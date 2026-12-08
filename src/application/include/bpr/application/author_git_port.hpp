@@ -3,6 +3,7 @@
 
 #include "bpr/core/author_worktree.hpp"
 #include "bpr/core/local_changes.hpp"
+#include "bpr/core/local_draft_change_run.hpp"
 
 #include <cstdint>
 #include <expected>
@@ -148,6 +149,17 @@ namespace bpr::application {
 		virtual auto list_worktrees(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::listed_worktree>> = 0;
 		/// \brief Every local branch, its tip and its upstream, read by the core.
 		virtual auto branch_upstreams(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::local_branch_upstream>> = 0;
+
+		// [[BPR-2068]], RFC-BPR-0115. What a change run is recorded and observed by: reads only.
+		/// \brief Every branch and tag (`refs/heads/`, `refs/tags/`) and the
+		/// object it names, as `for-each-ref` reads them. Refused as bounds
+		/// past `core::maximum_recorded_refs`.
+		virtual auto refs(const std::string& aWorktree, std::stop_token aStop) -> author_git_result<std::vector<core::worktree_ref>>
+		{
+			static_cast<void>(aWorktree);
+			static_cast<void>(aStop);
+			return std::unexpected{ author_git_error{ .Failure = author_git_failure::unavailable } };
+		}
 	};
 
 	enum class worktree_file_failure : std::uint8_t {
@@ -183,6 +195,25 @@ namespace bpr::application {
 		/// \brief Writes `aBytes` only when the file still holds `aExpected`; keeps its mode.
 		virtual auto write(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aExpected, const std::vector<std::uint8_t>& aBytes)
 			-> std::expected<void, worktree_file_failure> = 0;
+		/// \brief [[BPR-2068]]. Revert of a file a change run deleted: makes
+		/// it with `aBytes` only when nothing is at the path, making any
+		/// missing folder on the way without following a link.
+		virtual auto create(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aBytes) -> std::expected<void, worktree_file_failure>
+		{
+			static_cast<void>(aRoot);
+			static_cast<void>(aPath);
+			static_cast<void>(aBytes);
+			return std::unexpected{ worktree_file_failure::io };
+		}
+		/// \brief [[BPR-2068]]. Revert of a file a change run created: removes
+		/// it only when it is a regular file that still holds `aExpected`.
+		virtual auto remove(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aExpected) -> std::expected<void, worktree_file_failure>
+		{
+			static_cast<void>(aRoot);
+			static_cast<void>(aPath);
+			static_cast<void>(aExpected);
+			return std::unexpected{ worktree_file_failure::io };
+		}
 	};
 }
 

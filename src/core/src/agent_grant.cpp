@@ -56,6 +56,7 @@ namespace bpr::core {
 		case agent_grant_level::reads_only:       return "reads_only";
 		case agent_grant_level::scratch_folder:   return "scratch_folder";
 		case agent_grant_level::builds_and_tests: return "builds_and_tests";
+		case agent_grant_level::edits_worktree:   return "edits_worktree";
 		}
 		return "unknown";
 	}

@@ -1175,6 +1175,24 @@ namespace bpr::app {
 			// draft's grants for this agent (RFC-BPR-0104). The copy's own
 			// agent settings are the change's, so they are never loaded.
 			const auto checking = aRun.Check != application::local_check_mode::none;
+			// RFC-BPR-0115 ([[BPR-2068]]). A change run works in the draft's own
+			// worktree under the Edits this worktree grant: write rules (or
+			// Codex's profile) confined to it, builds there only when Build and
+			// run tests is on, and the worktree's own agent settings not loaded.
+			const auto changing = aRun.Change && !checking;
+			if (changing) {
+				auto spellings = application::agent_checkout_spellings(aRun.Folder);
+				if (!spellings) {
+					return { .Failure = "The worktree could not be resolved, so its own agent settings could not be shut out. Nothing ran." };
+				}
+				options.WritingOnly         = false;
+				options.PullRequestCheckout = std::move(*spellings);
+				auto grant                  = application::agent_launch_grant{ .ScratchLimitMiB = aRun.ScratchLimitMiB, .Worktree = aRun.Folder };
+				if (aRun.Builds) {
+					grant.BuildWorkspace = aRun.Folder;
+				}
+				options.Grant = std::move(grant);
+			}
 			if (checking) {
 				auto spellings = application::agent_checkout_spellings(aRun.Folder);
 				if (!spellings) {
@@ -1206,9 +1224,9 @@ namespace bpr::app {
 				},
 				options);
 			if (!launch) {
-				return { .Failure = launch.error() == application::agent_launch_failure::input_too_large
-							 ? "The question is longer than one request can carry."
-							 : "This agent cannot answer without tools here. Choose one that speaks Claude Code's stream JSON." };
+				return { .Failure = launch.error() == application::agent_launch_failure::input_too_large ? "The question is longer than one request can carry."
+							 : changing                                                                  ? "This agent cannot be given this worktree: its path must have no space or special character for Claude, and the agent must be Claude Code or Codex."
+																										 : "This agent cannot answer without tools here. Choose one that speaks Claude Code's stream JSON." };
 			}
 			auto request = *launch;
 			// [[BPR-2138]]. The draft's discussion is a native session: it
@@ -1216,11 +1234,12 @@ namespace bpr::app {
 			// saves it, and a later turn resumes it there by its handle.
 			if (core::session_mode_of(aRun.Path) == core::agent_session_mode::resumed) {
 				const auto folder = root / "local-draft-sessions-v1" / aRun.Draft;
-				if (!core::valid(core::local_draft_id{ aRun.Draft }) || !adapters::sqlite::create_storage_root_owner_private(folder)) {
+				// A change run's Changes session lives where it works: the worktree.
+				if (!changing && (!core::valid(core::local_draft_id{ aRun.Draft }) || !adapters::sqlite::create_storage_root_owner_private(folder))) {
 					return { .Failure = "The folder this draft's conversation runs in could not be made." };
 				}
 				request.NativeHandle     = aRun.Handle;
-				request.WorkingDirectory = folder.string();
+				request.WorkingDirectory = changing ? aRun.Folder : folder.string();
 				auto resumed             = application::prepare_native_agent_turn(request, false);
 				if (!resumed) {
 					return { .Failure = "This agent cannot resume the conversation's session." };
@@ -1241,7 +1260,7 @@ namespace bpr::app {
 			// commands it runs are what its report lists.
 			auto activity = core::agent_turn_activity{ };
 			auto sink     = application::agent_output_sink{ };
-			if (checking) {
+			if (checking || changing) {
 				request.WorkingDirectory = aRun.Folder;
 				sink                     = [&activity, &aRun, started = std::chrono::steady_clock::now()](const application::agent_stream_event& aEvent) {
 					const auto at = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
@@ -1266,7 +1285,7 @@ namespace bpr::app {
 			if (insights && feature) {
 				insights->record_agent({ .Kind = core::insights_agent_event_kind::started, .Feature = *feature });
 			}
-			const auto result = process->run(request, (aRun.Check == application::local_check_mode::run ? 60 : 10) * 60 * 1000, sink, aStop);
+			const auto result = process->run(request, (aRun.Check == application::local_check_mode::run || changing ? 60 : 10) * 60 * 1000, sink, aStop);
 			if (insights && feature) {
 				const auto reported = result.TurnCost ? result.TurnCost : (result.ReportedCostUsd ? core::parse_agent_cost(*result.ReportedCostUsd) : std::nullopt);
 				const auto ending   = aStop.stop_requested() || result.Outcome == application::agent_run_outcome::cancelled ? core::insights_agent_ending::stopped

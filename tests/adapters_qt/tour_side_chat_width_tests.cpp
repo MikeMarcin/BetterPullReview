@@ -277,6 +277,31 @@ auto main(int argc, char** argv) -> int
 				  chat->set_check_dispatch({ .Plan = [](const QString&) { } });
 				  chat->set_check_state(true, true, true, QString{ });
 			  } },
+		// RFC-BPR-0115 ([[BPR-2068]]). A local draft's change run: Ask for a
+		// change… and Edits this worktree beside Plan a check, and the run's
+		// changes card with a report, a claim and a refused Revert.
+		state{ "tour-change-run", [&] {
+				  editor.present_tour_session(answered(tourThread), std::nullopt);
+				  chat->open(tourThread);
+				  chat->set_check_dispatch({ .Plan = [](const QString&) { } });
+				  chat->set_check_state(true, true, true, QString{ });
+				  chat->set_change_dispatch({ .Ask = [](const QString&) { }, .Grant = [](bool) { } });
+				  chat->set_change_state(true, true, QString{ }, QString{ });
+				  auto run          = application::local_change_projection{ };
+				  run.Active        = true;
+				  run.Ended         = core::change_run_kind::ask_for_change;
+				  run.Question      = "Rename the frame counter in the renderer and its tests.";
+				  run.Answer        = "I renamed the counter in the renderer and in both tests.";
+				  run.Report        = { "Branch other moved from aaaaaaa to bbbbbbb." };
+				  run.RevertPath    = "src/renderer/frame_counter_with_a_long_name.cpp";
+				  run.RevertRefusal = "The file changed after the run, so it was not reverted.";
+				  for (const auto& path : { "src/renderer/frame_counter_with_a_long_name.cpp", "tests/renderer/frame_counter_tests.cpp" }) {
+					  auto each = core::run_change{ };
+					  each.Path = path;
+					  run.Changes.push_back(std::move(each));
+				  }
+				  chat->present_changes(run);
+			  } },
 	};
 
 	for (const auto& each : states) {
@@ -290,6 +315,8 @@ auto main(int argc, char** argv) -> int
 
 	// The History menu, as the chat opens it.
 	chat->set_check_dispatch({ });
+	chat->set_change_dispatch({ });
+	chat->present_changes({ });
 	states[0].Enter();
 	chat->resize(300, 760);
 	settle();

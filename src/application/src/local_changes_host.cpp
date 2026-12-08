@@ -468,7 +468,8 @@ namespace bpr::application {
 		++self.Generation;
 		self.Waiting    = { };
 		self.Url        = aSubject.FallbackUrl;
-		self.Projection = local_changes_projection{ .Active = true, .Subject = std::move(aSubject), .AgentAvailable = static_cast<bool>(self.Runner) };
+		auto excluded   = std::move(self.Projection.Excluded);
+		self.Projection = local_changes_projection{ .Active = true, .Subject = std::move(aSubject), .AgentAvailable = static_cast<bool>(self.Runner), .Excluded = std::move(excluded) };
 		self.publish();
 		// Opening reads the worktree only; GitHub is read on Check Again or Push.
 		self.observe_again(false);
@@ -578,10 +579,25 @@ namespace bpr::application {
 		});
 	}
 
+	void local_changes_host::set_excluded(std::string aWhy)
+	{
+		auto& self = *Implementation;
+		if (self.Projection.Excluded == aWhy) {
+			return;
+		}
+		self.Projection.Excluded = std::move(aWhy);
+		if (self.Projection.Active) {
+			self.publish();
+		}
+	}
+
 	void local_changes_host::commit(core::local_commit_request aRequest)
 	{
-		auto& self    = *Implementation;
-		auto  decided = core::decide_commit(self.Projection.Status, aRequest, self.Projection.HeadOnHost);
+		auto& self = *Implementation;
+		if (!self.Projection.Excluded.empty()) {
+			return;
+		}
+		auto decided = core::decide_commit(self.Projection.Status, aRequest, self.Projection.HeadOnHost);
 		if (!decided) {
 			return;
 		}
@@ -595,7 +611,7 @@ namespace bpr::application {
 	void local_changes_host::push()
 	{
 		auto& self = *Implementation;
-		if (!self.Projection.Command) {
+		if (!self.Projection.Command || !self.Projection.Excluded.empty()) {
 			return;
 		}
 		if (!self.Projection.Push.Offered) {
@@ -648,6 +664,9 @@ namespace bpr::application {
 	void local_changes_host::save(std::string aPath, std::vector<std::uint8_t> aRead, std::vector<std::uint8_t> aEdited)
 	{
 		auto& self = *Implementation;
+		if (!self.Projection.Excluded.empty()) {
+			return;
+		}
 		self.run(
 			local_changes_operation::saving,
 			[path = aPath, read = std::move(aRead), edited = std::move(aEdited)](implementation& aSelf, const local_changes_subject& aSubject, std::stop_token) {

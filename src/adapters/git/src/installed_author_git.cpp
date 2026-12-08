@@ -414,6 +414,24 @@ namespace bpr::adapters::git {
 				return std::move(*parsed);
 			}
 
+			/// [[BPR-2068]]. Every branch and tag, for a change run's record.
+			auto refs(const std::string& aWorktree, std::stop_token aStop) -> author_git_result<std::vector<core::worktree_ref>> override
+			{
+				auto run = launch(aWorktree, read_flags({ "for-each-ref", "--format=" + std::string{ core::worktree_ref_format }, "refs/heads", "refs/tags" }), { }, 4U * 1024U * 1024U,
+								  Deadlines.Read, aStop);
+				if (!run) {
+					return std::unexpected{ run.error() };
+				}
+				if (run->ExitCode != 0) {
+					return std::unexpected{ failure(author_git_failure::failed, *run) };
+				}
+				auto parsed = core::parse_worktree_refs(std::string_view{ run->Output.constData(), static_cast<std::size_t>(run->Output.size()) });
+				if (!parsed) {
+					return std::unexpected{ failure(author_git_failure::bounds, *run) };
+				}
+				return std::move(*parsed);
+			}
+
 		private:
 			/// Reads take no optional lock and run no fsmonitor, and a path is
 			/// that path, never a pattern or magic.
@@ -576,7 +594,7 @@ namespace bpr::adapters::git {
 #if defined(Q_OS_UNIX)
 		/// Walks a relative path from the root without following any link.
 		/// \returns The parent directory's descriptor and the last component.
-		[[nodiscard]] auto open_parent(const std::string& aRoot, const std::string& aPath, std::string& aLeaf) -> std::expected<int, application::worktree_file_failure>
+		[[nodiscard]] auto open_parent(const std::string& aRoot, const std::string& aPath, std::string& aLeaf, const bool aMake = false) -> std::expected<int, application::worktree_file_failure>
 		{
 			if (aPath.empty() || aPath.front() == '/' || aPath.find('\0') != std::string::npos) {
 				return std::unexpected{ application::worktree_file_failure::outside };
@@ -597,7 +615,12 @@ namespace bpr::adapters::git {
 					aLeaf = part;
 					return directory;
 				}
-				const auto next   = ::openat(directory, part.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+				auto next = ::openat(directory, part.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+				// [[BPR-2068]]. Restoring a deleted file makes the folders the
+				// run removed with it, each a new folder, never through a link.
+				if (next < 0 && errno == ENOENT && aMake && ::mkdirat(directory, part.c_str(), 0777) == 0) {
+					next = ::openat(directory, part.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+				}
 				const auto opened = next < 0 ? errno : 0;
 				::close(directory);
 				if (next < 0) {
@@ -744,6 +767,98 @@ namespace bpr::adapters::git {
 				static_cast<void>(aPath);
 				static_cast<void>(aExpected);
 				static_cast<void>(aBytes);
+				return std::unexpected{ application::worktree_file_failure::io };
+#endif
+			}
+
+			/// [[BPR-2068]]. A complete new file beside the place, then a link
+			/// into it that fails when anything is there: never half a file,
+			/// never over one.
+			auto create(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aBytes) -> std::expected<void, application::worktree_file_failure> override
+			{
+#if defined(Q_OS_UNIX)
+				auto leaf   = std::string{ };
+				auto parent = open_parent(aRoot, aPath, leaf, true);
+				if (!parent) {
+					return std::unexpected{ parent.error() };
+				}
+				const auto  closeParent = [&parent] { ::close(*parent); };
+				struct stat facts{ };
+				if (::fstatat(*parent, leaf.c_str(), &facts, AT_SYMLINK_NOFOLLOW) == 0) {
+					closeParent();
+					return std::unexpected{ application::worktree_file_failure::changed };
+				}
+				const auto temporary = "." + leaf + ".bpr-restore";
+				::unlinkat(*parent, temporary.c_str(), 0);
+				const auto created = ::openat(*parent, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
+				if (created < 0) {
+					closeParent();
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				auto written = std::size_t{ 0 };
+				while (written < aBytes.size()) {
+					const auto count = ::write(created, aBytes.data() + written, aBytes.size() - written);
+					if (count < 0 && errno == EINTR) {
+						continue;
+					}
+					if (count <= 0) {
+						break;
+					}
+					written += static_cast<std::size_t>(count);
+				}
+				const auto complete = written == aBytes.size() && ::fsync(created) == 0;
+				::close(created);
+				const auto linked = complete && ::linkat(*parent, temporary.c_str(), *parent, leaf.c_str(), 0) == 0;
+				const auto taken  = !linked && errno == EEXIST;
+				::unlinkat(*parent, temporary.c_str(), 0);
+				closeParent();
+				if (!linked) {
+					return std::unexpected{ taken ? application::worktree_file_failure::changed : application::worktree_file_failure::io };
+				}
+				return { };
+#else
+				static_cast<void>(aRoot);
+				static_cast<void>(aPath);
+				static_cast<void>(aBytes);
+				return std::unexpected{ application::worktree_file_failure::io };
+#endif
+			}
+
+			/// [[BPR-2068]]. Removes a regular file only while it holds `aExpected`.
+			auto remove(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aExpected) -> std::expected<void, application::worktree_file_failure> override
+			{
+#if defined(Q_OS_UNIX)
+				auto leaf   = std::string{ };
+				auto parent = open_parent(aRoot, aPath, leaf);
+				if (!parent) {
+					return std::unexpected{ parent.error() == application::worktree_file_failure::missing ? application::worktree_file_failure::changed : parent.error() };
+				}
+				const auto  closeParent = [&parent] { ::close(*parent); };
+				struct stat facts{ };
+				if (::fstatat(*parent, leaf.c_str(), &facts, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(facts.st_mode)) {
+					closeParent();
+					return std::unexpected{ application::worktree_file_failure::changed };
+				}
+				const auto current = ::openat(*parent, leaf.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+				auto       held    = std::vector<std::uint8_t>{ };
+				const auto read    = current >= 0 && read_all(current, aExpected.size() + 1U, held);
+				if (current >= 0) {
+					::close(current);
+				}
+				if (!read || held != aExpected) {
+					closeParent();
+					return std::unexpected{ application::worktree_file_failure::changed };
+				}
+				const auto removed = ::unlinkat(*parent, leaf.c_str(), 0) == 0;
+				closeParent();
+				if (!removed) {
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				return { };
+#else
+				static_cast<void>(aRoot);
+				static_cast<void>(aPath);
+				static_cast<void>(aExpected);
 				return std::unexpected{ application::worktree_file_failure::io };
 #endif
 			}

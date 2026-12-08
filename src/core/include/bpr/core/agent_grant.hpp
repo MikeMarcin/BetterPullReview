@@ -62,12 +62,15 @@ namespace bpr::core {
 	};
 
 	/// \brief What BPR lets one turn do beyond reading, in the words of the
-	/// grant line. A local draft's change run adds a fourth level later
-	/// (RFC-BPR-0115's "Edits this worktree"); nothing here assumes three.
+	/// grant line. [[BPR-2068]], RFC-BPR-0115: a local draft's change run
+	/// adds the fourth, "Edits this worktree", which only a local draft's
+	/// own worktree is given and which `grant_level` (a pull request's
+	/// turn) never answers.
 	enum class agent_grant_level : std::uint8_t {
 		reads_only,
 		scratch_folder,
 		builds_and_tests,
+		edits_worktree,
 	};
 
 	/// \brief [[BPR-2008]]. Where Build and run tests stands for one agent in

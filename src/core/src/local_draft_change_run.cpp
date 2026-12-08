@@ -1,0 +1,479 @@
+#include "bpr/core/local_draft_change_run.hpp"
+
+#include "bpr/core/utf8.hpp"
+
+#include <algorithm>
+#include <map>
+#include <ranges>
+#include <set>
+#include <utility>
+
+namespace bpr::core {
+	namespace {
+		[[nodiscard]] auto short_commit(const std::optional<git_commit_oid>& aCommit) -> std::string
+		{
+			if (!aCommit) {
+				return "nothing";
+			}
+			return std::string{ canonical_hex(*aCommit).view().substr(0U, 7U) };
+		}
+
+		/// "refs/heads/x" is "branch x"; "refs/tags/v1" is "tag v1".
+		[[nodiscard]] auto ref_words(const std::string_view aName) -> std::string
+		{
+			constexpr auto heads = std::string_view{ "refs/heads/" };
+			constexpr auto tags  = std::string_view{ "refs/tags/" };
+			if (aName.starts_with(heads)) {
+				return "Branch " + std::string{ aName.substr(heads.size()) };
+			}
+			if (aName.starts_with(tags)) {
+				return "Tag " + std::string{ aName.substr(tags.size()) };
+			}
+			return std::string{ aName };
+		}
+
+		[[nodiscard]] auto subject_place(const change_run_request_input& aInput) -> std::string
+		{
+			if (aInput.Path.empty()) {
+				return "the whole change";
+			}
+			if (aInput.FirstLine == 0U) {
+				return aInput.Path;
+			}
+			if (aInput.LastLine <= aInput.FirstLine) {
+				return aInput.Path + " line " + std::to_string(aInput.FirstLine);
+			}
+			return aInput.Path + " lines " + std::to_string(aInput.FirstLine) + "-" + std::to_string(aInput.LastLine);
+		}
+	} // namespace
+
+	auto stable_name(const change_run_kind aKind) noexcept -> std::string_view
+	{
+		switch (aKind) {
+		case change_run_kind::fix_note:       return "fix_note";
+		case change_run_kind::fix_finding:    return "fix_finding";
+		case change_run_kind::ask_for_change: return "ask_for_change";
+		case change_run_kind::merge_target:   return "merge_target";
+		case change_run_kind::squash:         return "squash";
+		case change_run_kind::rebase:         return "rebase";
+		}
+		return "ask_for_change";
+	}
+
+	auto change_run_words(const change_run_kind aKind) noexcept -> std::string_view
+	{
+		switch (aKind) {
+		case change_run_kind::fix_note:
+		case change_run_kind::fix_finding:    return "Fix";
+		case change_run_kind::ask_for_change: return "Ask for a change";
+		case change_run_kind::merge_target:   return "Merge target in";
+		case change_run_kind::squash:         return "Squash commits";
+		case change_run_kind::rebase:         return "Rebase onto target";
+		}
+		return "Ask for a change";
+	}
+
+	auto worktree_grant_question(const std::string_view aAgent, const std::string_view aWorktree, const bool aBuilds) -> std::string
+	{
+		auto text = "This lets " + std::string{ aAgent } + " change files in " + std::string{ aWorktree } + " and run commands there with your account's rights.";
+		if (aBuilds) {
+			text += " Build and run tests is on, so building runs this repository's code.";
+		}
+		return text + " Allow for this local draft?";
+	}
+
+	auto worktree_grant_tooltip(const std::string_view aAgent, const bool aGranted) -> std::string
+	{
+		if (!aGranted) {
+			return "Fix and Ask for a change ask before " + std::string{ aAgent } + " may change files in this local draft's worktree.";
+		}
+		return std::string{ aAgent } + " may change files in this local draft's worktree, as its own permission rules hold it. Uncheck to withdraw.";
+	}
+
+	auto stable_name(const change_run_block aBlock) noexcept -> std::string_view
+	{
+		switch (aBlock) {
+		case change_run_block::none:                  return "none";
+		case change_run_block::pull_request_review:   return "pull_request_review";
+		case change_run_block::no_worktree:           return "no_worktree";
+		case change_run_block::no_agent:              return "no_agent";
+		case change_run_block::running:               return "running";
+		case change_run_block::asking:                return "asking";
+		case change_run_block::other_branch:          return "other_branch";
+		case change_run_block::unsaved_edits:         return "unsaved_edits";
+		case change_run_block::refresh_pending:       return "refresh_pending";
+		case change_run_block::candidate_uncommitted: return "candidate_uncommitted";
+		case change_run_block::tracked_changes:       return "tracked_changes";
+		case change_run_block::head_not_candidate:    return "head_not_candidate";
+		}
+		return "none";
+	}
+
+	auto decide_change_run(const change_run_kind aKind, const change_run_facts& aFacts) -> change_run_block
+	{
+		if (!aFacts.LocalDraft) {
+			return change_run_block::pull_request_review;
+		}
+		if (!aFacts.Worktree) {
+			return change_run_block::no_worktree;
+		}
+		if (!aFacts.Agent) {
+			return change_run_block::no_agent;
+		}
+		if (aFacts.Running) {
+			return change_run_block::running;
+		}
+		if (aFacts.Asking) {
+			return change_run_block::asking;
+		}
+		if (aFacts.Branch.empty() || aFacts.Branch != aFacts.SourceBranch) {
+			return change_run_block::other_branch;
+		}
+		if (aFacts.UnsavedEdits) {
+			return change_run_block::unsaved_edits;
+		}
+		if (!history_run(aKind)) {
+			return aFacts.RefreshPending ? change_run_block::refresh_pending : change_run_block::none;
+		}
+		if (aFacts.CandidateUncommitted) {
+			return change_run_block::candidate_uncommitted;
+		}
+		if (aFacts.TrackedChanges) {
+			return change_run_block::tracked_changes;
+		}
+		if (!aFacts.Head || !aFacts.CandidateHead || *aFacts.Head != *aFacts.CandidateHead) {
+			return change_run_block::head_not_candidate;
+		}
+		return change_run_block::none;
+	}
+
+	auto change_run_block_words(const change_run_block aBlock, const std::string_view aSourceBranch) -> std::string
+	{
+		switch (aBlock) {
+		case change_run_block::none:                return { };
+		case change_run_block::pull_request_review: return "Only a local draft's own worktree can be changed by an agent.";
+		case change_run_block::no_worktree:         return "This draft's worktree cannot be read.";
+		case change_run_block::no_agent:            return "Choose an agent that can change files with the agent picker.";
+		case change_run_block::running:             return std::string{ change_run_exclusion_words };
+		case change_run_block::asking:              return "Wait for the agent to finish what it is doing in this draft.";
+		case change_run_block::other_branch:
+			return aSourceBranch.empty() ? std::string{ "Check out this draft's branch first." } : "Check out " + std::string{ aSourceBranch } + " first: it is this draft's branch.";
+		case change_run_block::unsaved_edits:         return "Save or discard your unsaved edits first.";
+		case change_run_block::refresh_pending:       return "Refresh first: the worktree holds changes this candidate does not.";
+		case change_run_block::candidate_uncommitted: return "Commit the candidate's files first: it is not fully committed.";
+		case change_run_block::tracked_changes:       return "Commit or discard the uncommitted changes to tracked files first.";
+		case change_run_block::head_not_candidate:    return "Refresh first: the branch's head is not the candidate's.";
+		}
+		return { };
+	}
+
+	auto parse_worktree_refs(const std::string_view aOutput) -> std::optional<std::vector<worktree_ref>>
+	{
+		auto refs = std::vector<worktree_ref>{ };
+		for (const auto range : std::views::split(aOutput, '\n')) {
+			const auto line = std::string_view{ range.begin(), range.end() };
+			if (line.empty()) {
+				continue;
+			}
+			const auto nul = line.find('\0');
+			if (nul == std::string_view::npos || refs.size() >= maximum_recorded_refs) {
+				return std::nullopt;
+			}
+			const auto name = line.substr(0U, nul);
+			const auto tip  = parse_git_commit_oid(line.substr(nul + 1U));
+			if (!tip || (!name.starts_with("refs/heads/") && !name.starts_with("refs/tags/")) || !utf8::valid(name)) {
+				return std::nullopt;
+			}
+			refs.push_back({ .Name = std::string{ name }, .Tip = *tip });
+		}
+		std::ranges::sort(refs);
+		return refs;
+	}
+
+	auto record_worktree(std::string aBranch, std::optional<git_commit_oid> aHead, std::vector<worktree_ref> aRefs, std::vector<capture_attempt> aAttempts)
+		-> std::optional<recorded_worktree>
+	{
+		if (aRefs.size() > maximum_recorded_refs) {
+			return std::nullopt;
+		}
+		std::ranges::sort(aRefs);
+		const auto [first, last] = std::ranges::unique(aRefs, { }, &worktree_ref::Name);
+		aRefs.erase(first, last);
+		auto record   = recorded_worktree{ .Branch = std::move(aBranch), .Head = aHead, .Refs = std::move(aRefs) };
+		auto seen     = std::set<std::string>{ };
+		auto total    = std::uint64_t{ 0U };
+		auto uncaught = std::set<std::string>{ };
+		for (auto& attempt : aAttempts) {
+			if (attempt.Path.empty() || !seen.insert(attempt.Path).second) {
+				continue;
+			}
+			const auto size = attempt.Bytes ? static_cast<std::uint64_t>(attempt.Bytes->size()) : 0U;
+			if (!attempt.Captured || size > maximum_recorded_file_bytes || total + size > maximum_recorded_total_bytes || record.Files.size() >= maximum_recorded_files) {
+				uncaught.insert(std::move(attempt.Path));
+				continue;
+			}
+			total += size;
+			record.Files.push_back({ .Path = std::move(attempt.Path), .Bytes = std::move(attempt.Bytes) });
+		}
+		std::ranges::sort(record.Files, { }, &recorded_file::Path);
+		record.Uncaptured.assign(uncaught.begin(), uncaught.end());
+		return record;
+	}
+
+	auto uncaptured_question(const std::span<const std::string> aPaths) -> std::string
+	{
+		constexpr auto shown = std::size_t{ 8U };
+		auto           names = std::string{ };
+		for (std::size_t index = 0U; index < aPaths.size() && index < shown; ++index) {
+			names += (index == 0U ? "" : ", ") + aPaths[index];
+		}
+		if (aPaths.size() > shown) {
+			names += " and " + std::to_string(aPaths.size() - shown) + " more";
+		}
+		return "BetterPullReview could not record " + names + " before the run, so it will not be able to revert " + (aPaths.size() == 1U ? "that file" : "those files")
+			+ ". Start the run anyway?";
+	}
+
+	auto change_run_paths(const recorded_worktree& aRecorded, const std::span<const std::string> aChangedSinceHead, const std::span<const std::string> aUntracked) -> std::vector<std::string>
+	{
+		auto paths = std::set<std::string>{ };
+		for (const auto& file : aRecorded.Files) {
+			paths.insert(file.Path);
+		}
+		paths.insert(aRecorded.Uncaptured.begin(), aRecorded.Uncaptured.end());
+		paths.insert(aChangedSinceHead.begin(), aChangedSinceHead.end());
+		paths.insert(aUntracked.begin(), aUntracked.end());
+		paths.erase(std::string{ });
+		return { paths.begin(), paths.end() };
+	}
+
+	auto stable_name(const run_change_kind aKind) noexcept -> std::string_view
+	{
+		switch (aKind) {
+		case run_change_kind::created:  return "created";
+		case run_change_kind::modified: return "modified";
+		case run_change_kind::deleted:  return "deleted";
+		}
+		return "modified";
+	}
+
+	auto stable_name(const run_change_state aState) noexcept -> std::string_view
+	{
+		switch (aState) {
+		case run_change_state::pending:  return "pending";
+		case run_change_state::kept:     return "kept";
+		case run_change_state::reverted: return "reverted";
+		}
+		return "pending";
+	}
+
+	auto compare_change_run(const std::span<const change_run_observation> aObserved) -> std::vector<run_change>
+	{
+		auto changes = std::vector<run_change>{ };
+		auto seen    = std::set<std::string_view>{ };
+		for (const auto& observed : aObserved) {
+			if (observed.Path.empty() || !seen.insert(observed.Path).second) {
+				continue;
+			}
+			if (observed.BeforeKnown && observed.AfterKnown && observed.Before == observed.After) {
+				continue;
+			}
+			auto kind = run_change_kind::modified;
+			if (observed.AfterKnown && !observed.After) {
+				kind = run_change_kind::deleted;
+			} else if (observed.BeforeKnown && !observed.Before) {
+				kind = run_change_kind::created;
+			}
+			changes.push_back({ .Path       = observed.Path,
+								.Kind       = kind,
+								.Before     = observed.BeforeKnown ? observed.Before : std::nullopt,
+								.After      = observed.AfterKnown ? observed.After : std::nullopt,
+								.Revertible = observed.BeforeKnown && observed.AfterKnown });
+		}
+		std::ranges::sort(changes, { }, &run_change::Path);
+		return changes;
+	}
+
+	auto stable_name(const revert_write aWrite) noexcept -> std::string_view
+	{
+		switch (aWrite) {
+		case revert_write::replace: return "replace";
+		case revert_write::remove:  return "remove";
+		case revert_write::create:  return "create";
+		}
+		return "replace";
+	}
+
+	auto stable_name(const revert_refusal aRefusal) noexcept -> std::string_view
+	{
+		switch (aRefusal) {
+		case revert_refusal::not_recorded:      return "not_recorded";
+		case revert_refusal::changed_since_run: return "changed_since_run";
+		case revert_refusal::reverted:          return "reverted";
+		}
+		return "not_recorded";
+	}
+
+	auto revert_refusal_words(const revert_refusal aRefusal) -> std::string
+	{
+		switch (aRefusal) {
+		case revert_refusal::not_recorded:      return "Its bytes could not be recorded before the run, so they cannot be restored.";
+		case revert_refusal::changed_since_run: return "The file changed after the run: it no longer holds what the run left, so nothing was written.";
+		case revert_refusal::reverted:          return "Already reverted.";
+		}
+		return { };
+	}
+
+	auto decide_revert(const run_change& aChange, const std::optional<std::vector<std::uint8_t>>& aNow) -> std::expected<revert_plan, revert_refusal>
+	{
+		if (aChange.State == run_change_state::reverted) {
+			return std::unexpected{ revert_refusal::reverted };
+		}
+		if (!aChange.Revertible) {
+			return std::unexpected{ revert_refusal::not_recorded };
+		}
+		// Only while the file still holds what the run left (RFC-BPR-0113's rule).
+		if (aNow != aChange.After) {
+			return std::unexpected{ revert_refusal::changed_since_run };
+		}
+		if (!aChange.Before) {
+			return revert_plan{ .Write = revert_write::remove, .Path = aChange.Path, .Expected = aChange.After.value_or(std::vector<std::uint8_t>{ }) };
+		}
+		if (!aChange.After) {
+			return revert_plan{ .Write = revert_write::create, .Path = aChange.Path, .Bytes = *aChange.Before };
+		}
+		return revert_plan{ .Write = revert_write::replace, .Path = aChange.Path, .Expected = *aChange.After, .Bytes = *aChange.Before };
+	}
+
+	auto with_state(std::vector<run_change> aChanges, const std::string_view aPath, const run_change_state aState) -> std::vector<run_change>
+	{
+		for (auto& change : aChanges) {
+			if (change.Path == aPath) {
+				change.State = aState;
+			}
+		}
+		return aChanges;
+	}
+
+	auto kept_paths(const std::span<const run_change> aChanges) -> std::vector<std::string>
+	{
+		auto paths = std::vector<std::string>{ };
+		for (const auto& change : aChanges) {
+			if (change.State == run_change_state::kept) {
+				paths.push_back(change.Path);
+			}
+		}
+		return paths;
+	}
+
+	auto report_ref_changes(const recorded_worktree& aRecorded, const std::string_view aSourceBranch, const std::string_view aBranchAfter, const std::optional<git_commit_oid>& aHeadAfter,
+							const std::span<const worktree_ref> aRefsAfter) -> change_run_ref_report
+	{
+		auto report           = change_run_ref_report{ .HeadBefore = aRecorded.Head, .HeadAfter = aHeadAfter, .BranchAfter = std::string{ aBranchAfter } };
+		report.HeadMoved      = aRecorded.Head != aHeadAfter;
+		report.BranchSwitched = aBranchAfter != aSourceBranch;
+		const auto source     = "refs/heads/" + std::string{ aSourceBranch };
+		auto       before     = std::map<std::string, git_commit_oid>{ };
+		auto       after      = std::map<std::string, git_commit_oid>{ };
+		for (const auto& ref : aRecorded.Refs) {
+			before.emplace(ref.Name, ref.Tip);
+		}
+		for (const auto& ref : aRefsAfter) {
+			after.emplace(ref.Name, ref.Tip);
+		}
+		auto names = std::set<std::string>{ };
+		for (const auto& [name, tip] : before) {
+			names.insert(name);
+		}
+		for (const auto& [name, tip] : after) {
+			names.insert(name);
+		}
+		for (const auto& name : names) {
+			if (name == source) {
+				continue;
+			}
+			const auto was = before.find(name);
+			const auto is  = after.find(name);
+			auto       old = was == before.end() ? std::optional<git_commit_oid>{ } : std::optional{ was->second };
+			auto       now = is == after.end() ? std::optional<git_commit_oid>{ } : std::optional{ is->second };
+			if (old != now) {
+				report.Others.push_back({ .Name = name, .Before = old, .After = now });
+			}
+		}
+		return report;
+	}
+
+	auto reports_unasked(const change_run_kind aKind, const change_run_ref_report& aReport) noexcept -> bool
+	{
+		return (!history_run(aKind) && aReport.HeadMoved) || aReport.BranchSwitched || !aReport.Others.empty();
+	}
+
+	auto ref_report_lines(const change_run_kind aKind, const change_run_ref_report& aReport) -> std::vector<std::string>
+	{
+		auto lines = std::vector<std::string>{ };
+		if (aReport.BranchSwitched) {
+			lines.push_back(aReport.BranchAfter.empty() ? std::string{ "The worktree is no longer on this draft's branch: its head is detached." }
+														: "The worktree is now on branch " + aReport.BranchAfter + ", not this draft's branch.");
+		}
+		if (aReport.HeadMoved && !history_run(aKind)) {
+			lines.push_back("The branch head moved from " + short_commit(aReport.HeadBefore) + " to " + short_commit(aReport.HeadAfter) + ". A fix run was told to make no commit.");
+		}
+		for (const auto& moved : aReport.Others) {
+			if (!moved.Before) {
+				lines.push_back(ref_words(moved.Name) + " was created at " + short_commit(moved.After) + ".");
+			} else if (!moved.After) {
+				lines.push_back(ref_words(moved.Name) + " was removed; it was at " + short_commit(moved.Before) + ".");
+			} else {
+				lines.push_back(ref_words(moved.Name) + " moved from " + short_commit(moved.Before) + " to " + short_commit(moved.After) + ".");
+			}
+		}
+		return lines;
+	}
+
+	auto compose_change_run_request(const change_run_request_input& aInput) -> change_run_request
+	{
+		auto request = change_run_request{ };
+		// The brief: what the run may and may not do. The launch's grant is
+		// what holds it; these words are what the agent follows.
+		request.Instructions = "You are changing files in the author's own Git worktree for a local pull request draft";
+		if (!aInput.Title.empty()) {
+			request.Instructions += " titled \"" + aInput.Title + "\"";
+		}
+		if (!aInput.SourceBranch.empty()) {
+			request.Instructions += " on branch " + aInput.SourceBranch;
+		}
+		request.Instructions += ". Your working directory is that worktree.\n\n";
+		if (!history_run(aInput.Kind)) {
+			request.Instructions += "Change only the files needed to do what is asked. Make no commit, push, branch change, checkout, reset, stash, rebase, merge or tag. "
+									"Do not change files outside this worktree. The author reviews every file you change and keeps or reverts each one.";
+		}
+		if (aInput.Builds) {
+			request.Instructions += " You may build and run tests in this worktree to check your change.";
+		}
+		request.Instructions += "\n\nWhen you are done, say in a few sentences what you changed and why, and anything you could not do.";
+		switch (aInput.Kind) {
+		case change_run_kind::fix_note:
+			request.Question = "Fix: " + aInput.Subject;
+			request.Text     = "Fix what this comment on " + subject_place(aInput) + " asks for:\n\n" + aInput.Subject;
+			break;
+		case change_run_kind::fix_finding:
+			request.Question = "Fix: " + aInput.Subject;
+			request.Text     = "Fix this finding on " + subject_place(aInput) + ":\n\n" + aInput.Subject;
+			break;
+		case change_run_kind::ask_for_change:
+			request.Question = aInput.Words;
+			request.Text     = "Make this change to " + subject_place(aInput) + ":\n\n" + aInput.Words;
+			break;
+		case change_run_kind::merge_target:
+		case change_run_kind::squash:
+		case change_run_kind::rebase:
+			request.Question = std::string{ change_run_words(aInput.Kind) };
+			request.Text     = std::string{ change_run_words(aInput.Kind) };
+			break;
+		}
+		if (aInput.Kind != change_run_kind::ask_for_change && !aInput.Words.empty()) {
+			request.Text += "\n\nThe author adds: " + aInput.Words;
+		}
+		return request;
+	}
+} // namespace bpr::core

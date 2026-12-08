@@ -3,6 +3,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/hex.hpp"
+#include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/utf8.hpp"
 
@@ -2118,6 +2119,39 @@ namespace bpr::application {
 		if (self.Projection.Draft) {
 			self.write(core::add_note(*self.Projection.Draft, self.Projection.Draft->Version, std::move(aText), std::move(aPath), core::note_origin::author, self.Now()));
 		}
+	}
+
+	void local_draft_workbench::record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle,
+													const std::optional<std::uint64_t> aCost)
+	{
+		auto& self = *Implementation;
+		if (!self.Projection.Draft || aAgent.empty()) {
+			return;
+		}
+		const auto bound = [](std::string aText) {
+			if (aText.size() > core::maximum_local_turn_bytes) {
+				aText.resize(core::maximum_local_turn_bytes);
+			}
+			return aText;
+		};
+		const auto now   = self.Now();
+		auto       asked = core::append_turn(*self.Projection.Draft, self.Projection.Draft->Version, core::local_changes_thread, aAgent, aAgentName,
+											 core::local_turn{ .Author = true, .Text = bound(std::move(aQuestion)) }, now);
+		if (!asked) {
+			self.prepare(std::unexpected{ asked.error() });
+			return;
+		}
+		auto answered = core::append_turn(asked->first, asked->first.Version, core::local_changes_thread, aAgent, aAgentName,
+										  core::local_turn{ .Author = false, .Text = bound(std::move(aAnswer)), .CostMicros = aCost }, now);
+		if (!answered) {
+			self.prepare(std::unexpected{ answered.error() });
+			return;
+		}
+		if (!aHandle.empty()) {
+			self.prepare(core::record_handle(answered->first, answered->first.Version, answered->second, std::move(aHandle), now));
+			return;
+		}
+		self.prepare(std::move(answered->first));
 	}
 
 	void local_draft_workbench::remove_note(const std::uint64_t aNote)

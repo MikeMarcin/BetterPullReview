@@ -302,6 +302,37 @@ that needed `-p` first.
   (`core::claude_variadic_options`), and every other rule [[BPR-2304]]
   checks.
 
+### Amendment: a local draft's worktree may be edited (2026-12-08, [[BPR-2068]])
+
+[RFC-BPR-0115](RFC-BPR-0115-agent-changes-in-a-local-pr-draft-worktree.md)
+adds a third allowance, defined there with its question, under amendment A2
+of the [local-draft authoring pack](assets/local-draft-authoring-v1/AMENDMENTS.md).
+
+- **Before:** Build and run tests "is never available for a checkout the
+  reviewer chose: BPR does not let an agent write into the reviewer's own
+  working tree".
+- **After:** unchanged for every pull request review. The one exception is a
+  change run on a local PR draft under **Edits this worktree**, asked once per
+  local draft and agent: Claude gets `Write` and `Edit` rules under the
+  worktree's root, Codex a profile that writes only there, and the worktree
+  is named as the checkout so its own agent settings never load. When Build
+  and run tests is on for the agent, the change run may also build and test
+  in that worktree.
+- **Before:** the grant states "Reads only", "Writes only in its scratch
+  folder", "Builds and tests in its disposable checkout".
+- **After:** a local draft's whole-change conversation also shows "Edits this
+  worktree", as a toggle beside Ask for a change…, checked only while the
+  draft and agent hold it; unchecking withdraws it.
+- **Before:** "Nothing here writes to GitHub or to a tracked file of the
+  reviewer's repository."
+- **After:** unchanged for the two allowances above. The third writes tracked
+  files of a local draft's own worktree, and only there; BPR records the
+  worktree before the run and offers Keep or Revert for each file after it.
+- Unchanged: the scratch folder and its bounds, builds only in the disposable
+  checkout for a pull request, the once-per-pull-request build question, no
+  network grant, no use of the word sandbox, tour runs read-only and the
+  one-shot hooks tool-free. Every acceptance criterion here is unchanged.
+
 ### Boundaries
 
 - Tour runs stay read-only. The one-shot hooks stay tool-free.

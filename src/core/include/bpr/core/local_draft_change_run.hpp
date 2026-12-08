@@ -1,0 +1,396 @@
+#ifndef BPR_SRC_CORE_INCLUDE_BPR_CORE_LOCAL_DRAFT_CHANGE_RUN_HPP
+#define BPR_SRC_CORE_INCLUDE_BPR_CORE_LOCAL_DRAFT_CHANGE_RUN_HPP
+
+#include "bpr/core/epoch_model.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// \file
+/// \brief RFC-BPR-0115 ([[BPR-2068]]). A change run: an agent turn whose
+/// working folder is a local draft's own worktree and which may change files
+/// there, under the Edits this worktree grant.
+/// \details Pure decisions over what the host observed: whether a run may
+/// start and why not, the worktree's state recorded before it, the run's
+/// changes (every file that differs from that state), whether Revert may
+/// write and what, the report of branches and tags that moved, and the text
+/// a run is briefed with. Nothing here reads a file, runs Git or starts an
+/// agent; the host records and observes through its isolated readers and the
+/// worktree write port and hands the facts in.
+namespace bpr::core {
+	/// \brief What a change run is for. The first three are fix runs, which
+	/// change files and make no commit; the last three are history runs
+	/// ([[BPR-2070]]), which may also run the author's Git to fetch the
+	/// target and create commits on the draft's branch.
+	enum class change_run_kind : std::uint8_t {
+		/// Fix on a Local comment of the draft.
+		fix_note,
+		/// Fix on a finding card of the draft's whole-change conversation.
+		fix_finding,
+		/// Ask for a change…: the whole change or attached lines, with the author's words.
+		ask_for_change,
+		merge_target,
+		squash,
+		rebase,
+	};
+	[[nodiscard]] auto stable_name(change_run_kind aKind) noexcept -> std::string_view;
+	/// \brief The control's name: "Fix", "Ask for a change", "Merge target
+	/// in", "Squash commits", "Rebase onto target".
+	[[nodiscard]] auto change_run_words(change_run_kind aKind) noexcept -> std::string_view;
+	/// \brief Whether the run rewrites or extends the branch's history.
+	[[nodiscard]] constexpr auto history_run(const change_run_kind aKind) noexcept -> bool
+	{
+		return aKind == change_run_kind::merge_target || aKind == change_run_kind::squash || aKind == change_run_kind::rebase;
+	}
+
+	/// \brief The thread a draft's Changes session keeps its turns under
+	/// (P07): one per draft and agent, bound to the worktree, so it continues
+	/// across candidates.
+	inline constexpr std::string_view local_changes_thread = "changes";
+
+	// --- The grant ------------------------------------------------------------------
+
+	/// \brief The grant line's fourth value, beside RFC-BPR-0104's three.
+	inline constexpr std::string_view edits_worktree_words = "Edits this worktree";
+	/// \brief The question the first change run for a local draft and agent
+	/// asks. With `aBuilds` (Build and run tests is on for the agent) it says
+	/// that building runs this repository's code. Never calls the grant a sandbox.
+	[[nodiscard]] auto worktree_grant_question(std::string_view aAgent, std::string_view aWorktree, bool aBuilds) -> std::string;
+	/// \brief The grant toggle's tooltip: what the grant allows and that the
+	/// agent's own permission system is what holds it.
+	[[nodiscard]] auto worktree_grant_tooltip(std::string_view aAgent, bool aGranted) -> std::string;
+
+	// --- Starting ---------------------------------------------------------------------
+
+	/// \brief What decides whether a change run may start now.
+	struct change_run_facts
+	{
+		/// The window shows a local draft; false for a pull request review,
+		/// which can never be given the grant.
+		bool LocalDraft = true;
+		/// The author's own worktree is known and readable.
+		bool Worktree = true;
+		/// An agent that can be granted a worktree is chosen.
+		bool Agent = true;
+		/// Another change run is running in this draft.
+		bool Running = false;
+		/// Anything else of the draft is with the agent (a question or a check).
+		bool Asking = false;
+		/// The worktree holds something the current candidate does not
+		/// describe: a refresh would capture a successor.
+		bool RefreshPending = false;
+		/// The checked-out branch, and the draft's source branch.
+		std::string Branch;
+		std::string SourceBranch;
+		/// An editor in the draft has unsaved edits.
+		bool UnsavedEdits = false;
+		// History runs ([[BPR-2070]]).
+		/// A tracked file has uncommitted changes, staged or not.
+		bool TrackedChanges = false;
+		/// The current candidate includes working files: it is not fully committed.
+		bool                          CandidateUncommitted = false;
+		std::optional<git_commit_oid> Head;
+		std::optional<git_commit_oid> CandidateHead;
+
+		auto operator<=>(const change_run_facts&) const = default;
+	};
+
+	/// \brief Why a change run may not start, first reason first.
+	enum class change_run_block : std::uint8_t {
+		none,
+		pull_request_review,
+		no_worktree,
+		no_agent,
+		running,
+		asking,
+		other_branch,
+		unsaved_edits,
+		refresh_pending,
+		// History runs.
+		candidate_uncommitted,
+		tracked_changes,
+		head_not_candidate,
+	};
+	[[nodiscard]] auto stable_name(change_run_block aBlock) noexcept -> std::string_view;
+	/// \brief The grant is not decided here: the host asks it once a run may
+	/// otherwise start. Pure.
+	[[nodiscard]] auto decide_change_run(change_run_kind aKind, const change_run_facts& aFacts) -> change_run_block;
+	/// \brief The reason in the author's words; empty for none.
+	[[nodiscard]] auto change_run_block_words(change_run_block aBlock, std::string_view aSourceBranch = { }) -> std::string;
+
+	/// \brief What a running change run makes unavailable in its draft.
+	enum class change_run_exclusion : std::uint8_t {
+		change_run,
+		save,
+		commit,
+		push,
+	};
+	/// \brief Why Save, Commit…, Push and a second change run are unavailable
+	/// while a run is running. Read-only conversations continue.
+	inline constexpr std::string_view change_run_exclusion_words = "Unavailable while the agent changes this worktree.";
+
+	// --- The recorded state -------------------------------------------------------------
+
+	/// \brief The most refs one record keeps; more refuses the run.
+	inline constexpr std::size_t maximum_recorded_refs = 4096U;
+	/// \brief The most bytes of one file, and of all files, a record keeps.
+	/// A file past either is named, and Revert is not offered for it.
+	inline constexpr std::uint64_t maximum_recorded_file_bytes  = 8ULL * 1024ULL * 1024ULL;
+	inline constexpr std::uint64_t maximum_recorded_total_bytes = 64ULL * 1024ULL * 1024ULL;
+	/// \brief The most uncommitted files one record keeps the bytes of.
+	inline constexpr std::size_t maximum_recorded_files = 2048U;
+
+	/// \brief A branch or tag and the commit it names: `refs/heads/…` or `refs/tags/…`.
+	struct worktree_ref
+	{
+		std::string    Name;
+		git_commit_oid Tip;
+
+		auto operator<=>(const worktree_ref&) const = default;
+	};
+
+	/// \brief One file with uncommitted changes as it was before the run: its
+	/// exact bytes, or none when it was absent (deleted and not committed).
+	struct recorded_file
+	{
+		std::string                              Path;
+		std::optional<std::vector<std::uint8_t>> Bytes;
+
+		auto operator<=>(const recorded_file&) const = default;
+	};
+
+	/// \brief One uncommitted path the host tried to capture: its bytes, none
+	/// for an absent file, or not captured (unreadable, a link, past a bound).
+	struct capture_attempt
+	{
+		std::string                              Path;
+		std::optional<std::vector<std::uint8_t>> Bytes;
+		bool                                     Captured = true;
+
+		auto operator<=>(const capture_attempt&) const = default;
+	};
+
+	/// \brief The worktree's state before a run: the branch and its head,
+	/// every other branch and tag, and the bytes of every uncommitted file.
+	struct recorded_worktree
+	{
+		std::string                   Branch;
+		std::optional<git_commit_oid> Head;
+		/// Sorted by name.
+		std::vector<worktree_ref> Refs;
+		/// Sorted by path.
+		std::vector<recorded_file> Files;
+		/// Uncommitted paths whose bytes could not be captured within the
+		/// bounds, sorted. The run starts only once the author accepted that
+		/// these cannot be reverted.
+		std::vector<std::string> Uncaptured;
+
+		auto operator<=>(const recorded_worktree&) const = default;
+	};
+
+	/// \brief The format `parse_worktree_refs` reads, one ref a line.
+	inline constexpr std::string_view worktree_ref_format = "%(refname)%00%(objectname)";
+	/// \brief Reads `git for-each-ref --format=<worktree_ref_format> refs/heads
+	/// refs/tags`. None when a line is malformed or there are more than
+	/// `maximum_recorded_refs`.
+	[[nodiscard]] auto parse_worktree_refs(std::string_view aOutput) -> std::optional<std::vector<worktree_ref>>;
+
+	/// \brief Records the state from what the host read. Attempts past
+	/// `maximum_recorded_files`, `maximum_recorded_file_bytes` or the total
+	/// are moved to `Uncaptured`; duplicates keep the first. None when there
+	/// are more refs than `maximum_recorded_refs`. Pure.
+	[[nodiscard]] auto record_worktree(std::string aBranch, std::optional<git_commit_oid> aHead, std::vector<worktree_ref> aRefs, std::vector<capture_attempt> aAttempts)
+		-> std::optional<recorded_worktree>;
+	/// \brief The question asked before a run when files could not be
+	/// captured, naming each (at most eight, then how many more).
+	[[nodiscard]] auto uncaptured_question(std::span<const std::string> aPaths) -> std::string;
+
+	// --- The run's changes --------------------------------------------------------------
+
+	/// \brief The paths to compare after a run: every recorded path, every
+	/// path that differs between the recorded head and the worktree now, and
+	/// every untracked path now. Sorted, each once.
+	[[nodiscard]] auto change_run_paths(const recorded_worktree& aRecorded, std::span<const std::string> aChangedSinceHead, std::span<const std::string> aUntracked)
+		-> std::vector<std::string>;
+
+	/// \brief One compared path: its bytes as recorded (the record's own, or
+	/// the recorded head's blob for a path that was clean) and on disk now.
+	/// None is an absent file; not known is a side that could not be read.
+	struct change_run_observation
+	{
+		std::string                              Path;
+		std::optional<std::vector<std::uint8_t>> Before;
+		bool                                     BeforeKnown = true;
+		std::optional<std::vector<std::uint8_t>> After;
+		bool                                     AfterKnown = true;
+
+		auto operator<=>(const change_run_observation&) const = default;
+	};
+
+	enum class run_change_kind : std::uint8_t {
+		created,
+		modified,
+		deleted,
+	};
+	[[nodiscard]] auto stable_name(run_change_kind aKind) noexcept -> std::string_view;
+
+	/// \brief What the author decided for one changed file.
+	enum class run_change_state : std::uint8_t {
+		/// Neither yet: the file stays as the run left it and is not selected.
+		pending,
+		/// Selected for the successor candidate.
+		kept,
+		/// The recorded bytes were written back.
+		reverted,
+	};
+	[[nodiscard]] auto stable_name(run_change_state aState) noexcept -> std::string_view;
+
+	/// \brief One file of the run's changes.
+	struct run_change
+	{
+		std::string     Path;
+		run_change_kind Kind = run_change_kind::modified;
+		/// The recorded bytes (none: absent) and the bytes the run left.
+		std::optional<std::vector<std::uint8_t>> Before;
+		std::optional<std::vector<std::uint8_t>> After;
+		/// The recorded bytes are known, so Revert can restore them.
+		bool             Revertible = true;
+		run_change_state State      = run_change_state::pending;
+
+		auto operator<=>(const run_change&) const = default;
+	};
+
+	/// \brief Every observed path whose bytes differ from the record, in path
+	/// order. A path whose recorded side is not known is listed and is not
+	/// revertible; one whose disk side is not known is listed as modified.
+	[[nodiscard]] auto compare_change_run(std::span<const change_run_observation> aObserved) -> std::vector<run_change>;
+
+	// --- Keep and Revert ------------------------------------------------------------------
+
+	/// \brief What Revert writes through the worktree write port.
+	enum class revert_write : std::uint8_t {
+		/// Replace the run's bytes with the recorded ones.
+		replace,
+		/// Remove a file the run created.
+		remove,
+		/// Restore a file the run deleted.
+		create,
+	};
+	[[nodiscard]] auto stable_name(revert_write aWrite) noexcept -> std::string_view;
+
+	struct revert_plan
+	{
+		revert_write Write = revert_write::replace;
+		std::string  Path;
+		/// The bytes the file must still hold (the run's), for replace and remove.
+		std::vector<std::uint8_t> Expected;
+		/// The recorded bytes, for replace and create.
+		std::vector<std::uint8_t> Bytes;
+
+		auto operator<=>(const revert_plan&) const = default;
+	};
+
+	enum class revert_refusal : std::uint8_t {
+		/// The recorded bytes could not be captured before the run.
+		not_recorded,
+		/// The file no longer holds what the run left.
+		changed_since_run,
+		/// Already reverted.
+		reverted,
+	};
+	[[nodiscard]] auto stable_name(revert_refusal aRefusal) noexcept -> std::string_view;
+	[[nodiscard]] auto revert_refusal_words(revert_refusal aRefusal) -> std::string;
+
+	/// \brief Revert's plan, given the file's bytes on disk now (none:
+	/// absent): only while the file still holds what the run left. Pure.
+	[[nodiscard]] auto decide_revert(const run_change& aChange, const std::optional<std::vector<std::uint8_t>>& aNow) -> std::expected<revert_plan, revert_refusal>;
+
+	/// \brief The changes with `aPath` in state `aState`; unchanged when no
+	/// change has that path.
+	[[nodiscard]] auto with_state(std::vector<run_change> aChanges, std::string_view aPath, run_change_state aState) -> std::vector<run_change>;
+	/// \brief The paths kept, in order: what the refresh selects.
+	[[nodiscard]] auto kept_paths(std::span<const run_change> aChanges) -> std::vector<std::string>;
+
+	// --- What else moved ------------------------------------------------------------------
+
+	/// \brief A branch or tag the run created, moved or removed.
+	struct ref_movement
+	{
+		std::string                   Name;
+		std::optional<git_commit_oid> Before;
+		std::optional<git_commit_oid> After;
+
+		auto operator<=>(const ref_movement&) const = default;
+	};
+
+	/// \brief What BPR reports after a run without the agent's word.
+	struct change_run_ref_report
+	{
+		/// The draft's branch head moved: for a fix run, something it did
+		/// not ask for; for a history run, the result.
+		bool                          HeadMoved = false;
+		std::optional<git_commit_oid> HeadBefore;
+		std::optional<git_commit_oid> HeadAfter;
+		/// The checked-out branch is no longer the draft's.
+		bool        BranchSwitched = false;
+		std::string BranchAfter;
+		/// Every other branch or tag that changed, by name.
+		std::vector<ref_movement> Others;
+
+		auto operator<=>(const change_run_ref_report&) const = default;
+	};
+
+	/// \brief Compares the refs after a run with the record. `aSourceBranch`
+	/// is the draft's branch, without `refs/heads/`. Pure.
+	[[nodiscard]] auto report_ref_changes(const recorded_worktree& aRecorded, std::string_view aSourceBranch, std::string_view aBranchAfter, const std::optional<git_commit_oid>& aHeadAfter,
+										  std::span<const worktree_ref> aRefsAfter) -> change_run_ref_report;
+	/// \brief Whether the report names anything a run of `aKind` did not ask
+	/// for: a fix run's moved head, a switched branch, or any other ref.
+	[[nodiscard]] auto reports_unasked(change_run_kind aKind, const change_run_ref_report& aReport) noexcept -> bool;
+	/// \brief The report's lines, each naming what moved: short commit
+	/// names, never the agent's account of it.
+	[[nodiscard]] auto ref_report_lines(change_run_kind aKind, const change_run_ref_report& aReport) -> std::vector<std::string>;
+
+	// --- The request ----------------------------------------------------------------------
+
+	/// \brief What one change run is asked to do.
+	struct change_run_request_input
+	{
+		change_run_kind Kind = change_run_kind::ask_for_change;
+		std::string     Title;
+		std::string     SourceBranch;
+		/// The author's instruction (Ask for a change…) or added words.
+		std::string Words;
+		/// The note or finding being fixed, verbatim.
+		std::string Subject;
+		/// The path and lines it is about; empty and zero for the whole change.
+		std::string   Path;
+		std::uint32_t FirstLine = 0U;
+		std::uint32_t LastLine  = 0U;
+		/// Build and run tests is on: the run may build and test here.
+		bool Builds = false;
+
+		auto operator<=>(const change_run_request_input&) const = default;
+	};
+	/// \brief The brief and the message, as a check's request is split.
+	struct change_run_request
+	{
+		std::string Instructions;
+		std::string Text;
+		/// The author's turn the Changes session records.
+		std::string Question;
+
+		auto operator<=>(const change_run_request&) const = default;
+	};
+	/// \brief A fix run is told to change files and to make no commit, push or
+	/// branch change; nothing it is told grants it more than the launch does.
+	[[nodiscard]] auto compose_change_run_request(const change_run_request_input& aInput) -> change_run_request;
+} // namespace bpr::core
+
+#endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_LOCAL_DRAFT_CHANGE_RUN_HPP

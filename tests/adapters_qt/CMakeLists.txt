@@ -3317,6 +3317,20 @@ bpr_add_network_isolated_test(NAME qt_tour_side_chat COMMAND test_tour_side_chat
 set_tests_properties(qt_tour_side_chat PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "tour-side-chat:pass" TIMEOUT 30)
 # The tour's side chat at its narrowest and two wider widths: every button and
 # label inside the column, none clipped, none over another, at each scale.
+# RFC-BPR-0115 ([[BPR-2068]]). A local draft's change run in the side chat:
+# Ask for a change… and Edits this worktree only on a local draft, the accent
+# only on the control that starts the run, and the changes card's Keep,
+# Revert, refusal and report.
+bpr_add_executable(test_better_pull_review_qt_local_change_card_tests local_change_card_tests.cpp)
+target_link_libraries(test_better_pull_review_qt_local_change_card_tests PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_better_pull_review_qt_local_change_card_tests)
+bpr_enable_warnings(test_better_pull_review_qt_local_change_card_tests)
+bpr_add_network_isolated_test(NAME qt_local_change_card COMMAND test_better_pull_review_qt_local_change_card_tests)
+set_tests_properties(qt_local_change_card PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "local-change-card:pass"
+    TIMEOUT 120)
+
 bpr_add_executable(test_tour_side_chat_width tour_side_chat_width_tests.cpp)
 target_link_libraries(test_tour_side_chat_width PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_tour_side_chat_width)

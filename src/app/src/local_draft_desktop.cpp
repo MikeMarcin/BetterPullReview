@@ -155,6 +155,39 @@ namespace bpr::app {
 						}
 					},
 			});
+		// RFC-BPR-0115 ([[BPR-2068]]). Change runs read and record the
+		// worktree on the author's Git lane and revert through the same file port.
+		GrantFile  = aProfileRoot / "agent-worktree-grants.txt";
+		ChangeRuns = std::make_unique<application::local_draft_change_host>(
+			*AuthorGit, *WorktreeFiles, core::make_xdiff_line_matcher(), *AuthorGitLane, aDecisions, *this,
+			application::local_change_grants{
+				.Granted =
+					[this](const std::string& aDraft, const std::string& aAgent) {
+						auto file = QFile{ QString::fromStdString(GrantFile.string()) };
+						if (aDraft.empty() || aAgent.empty() || !file.open(QIODevice::ReadOnly)) {
+							return false;
+						}
+						return file.readAll().split('\n').contains(QByteArray::fromStdString(aDraft + " " + aAgent));
+					},
+				.Remember =
+					[this](const std::string& aDraft, const std::string& aAgent, const bool aAllow) {
+						if (aDraft.empty() || aAgent.empty() || aAgent.find('\n') != std::string::npos) {
+							return;
+						}
+						auto       file  = QFile{ QString::fromStdString(GrantFile.string()) };
+						auto       lines = file.open(QIODevice::ReadOnly) ? file.readAll().split('\n') : QList<QByteArray>{ };
+						const auto key   = QByteArray::fromStdString(aDraft + " " + aAgent);
+						file.close();
+						lines.removeAll(key);
+						lines.removeAll(QByteArray{ });
+						if (aAllow) {
+							lines.append(key);
+						}
+						if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+							file.write(lines.join('\n') + (lines.isEmpty() ? QByteArray{ } : QByteArray{ "\n" }));
+						}
+					},
+			});
 		View->local_changes()->set_dispatch({
 			.Choose = [this](const core::local_comparison aComparison) { Changes->choose(aComparison); },
 			// RFC-BPR-0113 AC05. The file chosen replaces the Edit view's: unsaved edits are asked about first.
@@ -506,6 +539,165 @@ namespace bpr::app {
 		}
 		chat->set_check_state(grants.Scratch, grants.Builds, projection.ChecksAvailable && !projection.Asking,
 							  projection.Asking ? QStringLiteral("A question or a check is with the agent. Plan the next check when it ends.") : QString{ });
+		// RFC-BPR-0115 ([[BPR-2068]]). Change runs, only while the draft is on its own worktree.
+		if (ChangeRuns->projection().Active && projection.AgentAvailable) {
+			chat->set_change_dispatch({ .Ask    = [this](const QString& aWords) { ask_change(aWords); },
+										.Grant  = [this](const bool aOn) {
+											 const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+											 if (!choice) {
+												 present_change_state();
+												 return;
+											 }
+											 if (aOn) {
+												 const auto words = core::worktree_grant_question(choice->Name, ChangeRuns->projection().Subject.Worktree, core::grants_for(View->projection().Draft->Preparation.CheckGrants, choice->Identity).Builds);
+												 const auto yes   = GrantQuestion ? GrantQuestion(words)
+																				  : QMessageBox::question(Window.tour_editor(), QStringLiteral("Allow edits to this worktree"), QString::fromStdString(words)) == QMessageBox::Yes;
+												 if (!yes) {
+													 present_change_state();
+													 return;
+												 }
+											 }
+											 ChangeRuns->set_grant(choice->Identity, aOn); },
+										.Keep   = [this](const std::string& aPath) { ChangeRuns->keep(aPath); },
+										.Revert = [this](const std::string& aPath) { ChangeRuns->revert(aPath); },
+										.Show   = [this](const std::string& aPath) { ChangeRuns->show(aPath); } });
+		} else {
+			chat->set_change_dispatch({ });
+		}
+		present_change_state();
+	}
+
+	auto local_draft_desktop::change_facts() const -> core::change_run_facts
+	{
+		auto facts = core::change_run_facts{ .LocalDraft = View != nullptr && tour_shown() };
+		if (View == nullptr || !View->projection().Draft) {
+			facts.LocalDraft = false;
+			return facts;
+		}
+		const auto&       projection = View->projection();
+		const auto&       draft      = *projection.Draft;
+		const auto* const latest     = core::latest_candidate(draft);
+		facts.Worktree               = !projection.WorktreeMissing && ChangeRuns->projection().Active;
+		facts.Asking                 = projection.Asking;
+		facts.RefreshPending         = projection.RefreshOffered;
+		facts.Branch                 = projection.Branch;
+		facts.SourceBranch           = draft.Branch;
+		facts.UnsavedEdits           = View->unsaved_edits();
+		facts.Head                   = projection.Head;
+		facts.CandidateHead          = latest != nullptr ? std::optional{ latest->Head } : std::nullopt;
+		facts.CandidateUncommitted   = latest != nullptr && !latest->Included.empty();
+		const auto& status           = Changes->projection().Status;
+		facts.TrackedChanges         = !status.Staged.empty() || std::ranges::any_of(status.Unstaged, [](const core::local_status_entry& aEntry) { return aEntry.Status != core::local_file_status::untracked; });
+		return facts;
+	}
+
+	void local_draft_desktop::present_change_state()
+	{
+		if (!tour_shown()) {
+			return;
+		}
+		auto* const editor = Window.tour_editor();
+		if (editor == nullptr || editor->side_chat() == nullptr) {
+			return;
+		}
+		const auto choice  = AgentChooser ? AgentChooser() : std::nullopt;
+		const auto granted = choice && ChangeRuns->granted(choice->Identity);
+		auto       facts   = change_facts();
+		facts.Agent        = choice.has_value();
+		facts.Running      = application::running(ChangeRuns->projection());
+		const auto block   = core::decide_change_run(core::change_run_kind::ask_for_change, facts);
+		const auto name    = choice ? choice->Name : std::string{ "The agent" };
+		editor->side_chat()->set_change_state(granted, block == core::change_run_block::none, QString::fromStdString(core::change_run_block_words(block, facts.SourceBranch)),
+											  QString::fromStdString(core::worktree_grant_tooltip(name, granted)));
+	}
+
+	void local_draft_desktop::ask_change(const QString& aWords)
+	{
+		const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+		if (!choice || !tour_shown()) {
+			return;
+		}
+		const auto        builds = core::grants_for(View->projection().Draft->Preparation.CheckGrants, choice->Identity).Builds;
+		const auto* const kept   = core::current_conversation(*View->projection().Draft, core::local_changes_thread, choice->Identity);
+		ChangeRuns->start({ .Kind = core::change_run_kind::ask_for_change, .Words = aWords.toStdString() },
+						  { .Agent = choice->Identity, .AgentName = choice->Name, .Profile = choice->Profile, .Delivery = choice->Delivery, .Builds = builds, .Handle = kept != nullptr ? kept->Handle : std::string{ } });
+	}
+
+	void local_draft_desktop::publish(const application::local_change_projection& aProjection)
+	{
+		if (Closing || View == nullptr) {
+			return;
+		}
+		// AC02. While a run runs, Save, Commit… and Push say why they are unavailable.
+		Changes->set_excluded(application::running(aProjection) ? std::string{ core::change_run_exclusion_words } : std::string{ });
+		if (auto* const editor = Window.tour_editor(); editor != nullptr && editor->side_chat() != nullptr && tour_shown()) {
+			editor->side_chat()->present_changes(aProjection);
+		}
+		if (aProjection.Presented && aProjection.Revision != ChangeAsked) {
+			Window.present_local_comparison(aProjection.Presented);
+		}
+		ChangeAsked = aProjection.Revision;
+		present_change_state();
+		// The questions are asked once each, after this projection is out.
+		if (aProjection.Stage == application::local_change_stage::granting) {
+			QMetaObject::invokeMethod(
+				&Window,
+				[this, question = aProjection.GrantQuestion] {
+					if (Closing || ChangeRuns->projection().Stage != application::local_change_stage::granting) {
+						return;
+					}
+					const auto yes = GrantQuestion ? GrantQuestion(question)
+												   : QMessageBox::question(Window.tour_editor(), QStringLiteral("Allow edits to this worktree"), QString::fromStdString(question)) == QMessageBox::Yes;
+					ChangeRuns->answer_grant(yes);
+				},
+				Qt::QueuedConnection);
+		} else if (aProjection.Stage == application::local_change_stage::confirming) {
+			QMetaObject::invokeMethod(
+				&Window,
+				[this, question = aProjection.ConfirmQuestion] {
+					if (Closing || ChangeRuns->projection().Stage != application::local_change_stage::confirming) {
+						return;
+					}
+					const auto yes = ConfirmQuestion ? ConfirmQuestion(question)
+													 : QMessageBox::question(Window.tour_editor(), QStringLiteral("Start the run?"), QString::fromStdString(question)) == QMessageBox::Yes;
+					ChangeRuns->answer_confirm(yes);
+				},
+				Qt::QueuedConnection);
+		}
+	}
+
+	void local_draft_desktop::record(const application::local_change_turn& aTurn)
+	{
+		if (!Closing) {
+			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros);
+		}
+	}
+
+	void local_draft_desktop::keep(const std::string& aPath)
+	{
+		// Keep selects the file: the draft's ordinary refresh then offers it.
+		if (!Closing) {
+			Host->observe_saved(aPath);
+		}
+	}
+
+	void local_draft_desktop::reverted(const std::string& aPath)
+	{
+		static_cast<void>(aPath);
+		if (!Closing) {
+			Changes->refresh();
+		}
+	}
+
+	auto local_draft_desktop::change_runs() noexcept -> application::local_draft_change_host&
+	{
+		return *ChangeRuns;
+	}
+
+	void local_draft_desktop::set_change_questions(std::function<bool(const std::string&)> aGrant, std::function<bool(const std::string&)> aConfirm)
+	{
+		GrantQuestion   = std::move(aGrant);
+		ConfirmQuestion = std::move(aConfirm);
 	}
 
 	auto local_draft_desktop::check_question(const std::string& aWords) -> std::optional<application::local_check_question>
@@ -930,8 +1122,12 @@ namespace bpr::app {
 			if (Changes->projection().Active) {
 				Changes->close();
 			}
+			if (ChangeRuns->projection().Active) {
+				ChangeRuns->close();
+			}
 			return;
 		}
+		ChangeRuns->open({ .Draft = draft->Id.Value, .Worktree = draft->Worktree.Location, .SourceBranch = draft->Branch, .Title = draft->Title });
 		const auto* const latest     = core::latest_candidate(*draft);
 		const auto&       repository = draft->Target.Target.Repository;
 		auto              subject    = application::local_changes_subject{
@@ -1165,6 +1361,8 @@ namespace bpr::app {
 		}
 		Changes->set_agent(std::move(commit), CommitAgentLane.get());
 		View->local_changes()->set_agent_name(QStringLiteral("the agent"));
+		// RFC-BPR-0115. Change runs go to the same runner, on the same lane.
+		ChangeRuns->set_agent(aRunner, aLane, [this] { return change_facts(); });
 		Host->set_agent(std::move(aRunner), aLane);
 	}
 
@@ -1286,6 +1484,9 @@ namespace bpr::app {
 		if (Find) {
 			Find->shutdown();
 		}
+		if (ChangeRuns) {
+			ChangeRuns->shutdown();
+		}
 		if (Changes) {
 			Changes->shutdown();
 		}
@@ -1296,6 +1497,6 @@ namespace bpr::app {
 
 	auto local_draft_desktop::is_quiescent() const noexcept -> bool
 	{
-		return (!Host || Host->is_quiescent()) && (!Changes || Changes->is_quiescent()) && (!Find || Find->is_quiescent()) && (!Worktrees || Worktrees->is_quiescent());
+		return (!Host || Host->is_quiescent()) && (!Changes || Changes->is_quiescent()) && (!ChangeRuns || ChangeRuns->is_quiescent()) && (!Find || Find->is_quiescent()) && (!Worktrees || Worktrees->is_quiescent());
 	}
 }

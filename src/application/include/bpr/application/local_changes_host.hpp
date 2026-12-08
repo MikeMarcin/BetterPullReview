@@ -133,7 +133,11 @@ namespace bpr::application {
 		/// RFC-BPR-0113 AC04, AC05. Counts the saves that completed (wrote,
 		/// or found the disk already holding the text), so a second save of
 		/// the same path is told apart from the first.
-		std::uint64_t Saves                                             = 0U;
+		std::uint64_t Saves = 0U;
+		/// RFC-BPR-0115 AC02 ([[BPR-2068]]). Why Save, Commit… and Push are
+		/// unavailable now (a change run is changing this worktree); empty
+		/// while they are available.
+		std::string   Excluded;
 		std::uint64_t Revision                                          = 0U;
 		bool          operator==(const local_changes_projection&) const = default;
 	};
@@ -192,6 +196,9 @@ namespace bpr::application {
 		void check_again();
 		/// \brief The one-time question's answer; a yes is remembered for the subject.
 		void answer_consent(bool aAllow);
+		/// \brief RFC-BPR-0115 AC02. While `aWhy` is not empty, Save, Commit…
+		/// and Push do nothing and the projection says why.
+		void set_excluded(std::string aWhy);
 		/// \brief Writes the edited text when the disk still holds what was read.
 		void save(std::string aPath, std::vector<std::uint8_t> aRead, std::vector<std::uint8_t> aEdited);
 		void set_agent(local_commit_message_runner aRunner, effect_executor* aLane);

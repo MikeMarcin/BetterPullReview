@@ -3963,6 +3963,14 @@ namespace bpr::application {
 						}
 					}
 				}
+				// [[BPR-2068]]. Edits this worktree: writing and editing under
+				// the worktree's root, and nothing else is widened. A headless
+				// run cannot ask, so a command the reviewer's own settings do
+				// not allow is refused.
+				if (!aGrant->Worktree.empty()) {
+					rules.push_back("Write(/" + aGrant->Worktree + "/**)");
+					rules.push_back("Edit(/" + aGrant->Worktree + "/**)");
+				}
 				if (!aGrant->BuildWorkspace.empty()) {
 					for (const auto program : claude_build_programs) {
 						rules.push_back("Bash(" + std::string{ program } + ":*)");
@@ -3992,6 +4000,11 @@ namespace bpr::application {
 			}
 			if (!aGrant.BuildWorkspace.empty()) {
 				filesystem += "," + toml_string(aGrant.BuildWorkspace) + "=\"write\",\":tmpdir\"=\"write\"";
+			}
+			// [[BPR-2068]]. Edits this worktree: the worktree is written, and
+			// Codex's sandbox holds every command to it.
+			if (!aGrant.Worktree.empty() && aGrant.Worktree != aGrant.BuildWorkspace) {
+				filesystem += "," + toml_string(aGrant.Worktree) + "=\"write\"";
 			}
 			filesystem += "}";
 			const auto profile = std::string{ codex_grant_profile };
@@ -4143,7 +4156,10 @@ namespace bpr::application {
 		if (aOptions.Grant
 			&& (aOptions.WritingOnly || aOptions.ReadOnlyTools || aProfile.Protocol == core::agent_protocol::external_terminal
 				|| (!aOptions.Grant->ScratchFolder.empty() && !valid_agent_grant_path(aOptions.Grant->ScratchFolder))
-				|| (!aOptions.Grant->BuildWorkspace.empty() && !valid_agent_build_path(aOptions.Grant->BuildWorkspace)))) {
+				|| (!aOptions.Grant->BuildWorkspace.empty() && !valid_agent_build_path(aOptions.Grant->BuildWorkspace))
+				// [[BPR-2068]]. A Claude rule cannot carry a space; Codex's profile can.
+				|| (!aOptions.Grant->Worktree.empty()
+					&& (aProfile.Protocol == core::agent_protocol::claude_stream_json ? !valid_agent_grant_path(aOptions.Grant->Worktree) : !valid_agent_build_path(aOptions.Grant->Worktree))))) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
 		// F1 (third round). A grant never runs where the pull request's own
@@ -4160,7 +4176,8 @@ namespace bpr::application {
 		const auto codexSandbox = core::decide_codex_sandbox({ .ReadOnly = aOptions.ReadOnlyTools, .Granted = aOptions.Grant.has_value(), .RelyOnLauncher = aOptions.RelyOnLauncherSandbox });
 		if (aOptions.Grant
 			&& ((codex && aOptions.PullRequestCheckout.empty())
-				|| (!aOptions.Grant->BuildWorkspace.empty() && std::ranges::find(aOptions.PullRequestCheckout, aOptions.Grant->BuildWorkspace) == aOptions.PullRequestCheckout.end()))) {
+				|| (!aOptions.Grant->BuildWorkspace.empty() && std::ranges::find(aOptions.PullRequestCheckout, aOptions.Grant->BuildWorkspace) == aOptions.PullRequestCheckout.end())
+				|| (!aOptions.Grant->Worktree.empty() && std::ranges::find(aOptions.PullRequestCheckout, aOptions.Grant->Worktree) == aOptions.PullRequestCheckout.end()))) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
 		const auto metadata = core::agent_runtime_metadata{ .Requested = aOptions.Requested, .Configured = aProfile.DefaultSettings };

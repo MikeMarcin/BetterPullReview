@@ -6,6 +6,7 @@
 #include "bpr/application/author_git_port.hpp"
 #include "bpr/application/author_worktree.hpp"
 #include "bpr/application/local_changes_host.hpp"
+#include "bpr/application/local_draft_change_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/workspace_source_port.hpp"
@@ -67,7 +68,7 @@ namespace bpr::app {
 	/// (`local-draft-git-v1`), and the host over the profile's
 	/// `local-drafts.sqlite3`. Nothing here needs an account, a remote, an
 	/// agent or the network, and nothing writes the chosen worktree.
-	class local_draft_desktop final : public application::local_draft_workbench_port, public application::local_changes_port, public application::author_worktree_port
+	class local_draft_desktop final : public application::local_draft_workbench_port, public application::local_changes_port, public application::author_worktree_port, public application::local_change_port
 	{
 	public:
 		local_draft_desktop(qt::workbench_window& aWindow, const std::filesystem::path& aProfileRoot, std::filesystem::path aGitExecutable,
@@ -166,7 +167,17 @@ namespace bpr::app {
 		/// shown draft is associated with pull request `aNumber` in its store.
 		void associate_for_look(std::uint64_t aNumber);
 		/// \brief Replaces the one-time hooks question, for a course.
-		void               set_consent_question(std::function<bool()> aQuestion);
+		void set_consent_question(std::function<bool()> aQuestion);
+		/// \brief RFC-BPR-0115 ([[BPR-2068]]). A change run's state.
+		void publish(const application::local_change_projection& aProjection) override;
+		void record(const application::local_change_turn& aTurn) override;
+		void keep(const std::string& aPath) override;
+		void reverted(const std::string& aPath) override;
+		/// \brief The change runs' host, for a course.
+		[[nodiscard]] auto change_runs() noexcept -> application::local_draft_change_host&;
+		/// \brief Replaces the Edits this worktree question and the
+		/// unrecorded-files question, for a course.
+		void               set_change_questions(std::function<bool(const std::string&)> aGrant, std::function<bool(const std::string&)> aConfirm);
 		[[nodiscard]] auto view() noexcept -> qt::local_draft_parts*;
 		/// \brief Find in files over the shown candidate, through the window's Search tab.
 		void search(int aGesture);
@@ -305,9 +316,20 @@ namespace bpr::app {
 		application::effect_executor*                    AuthorGitLane = nullptr;
 		std::unique_ptr<application::local_changes_host> Changes;
 		std::filesystem::path                            ConsentFile;
-		std::unique_ptr<worker_executor>                 CommitAgentLane;
-		void                                             follow_author_state(const application::local_draft_workbench_projection& aProjection);
-		folder_chooser                                   Chooser;
+		/// RFC-BPR-0115 ([[BPR-2068]]). Change runs in the draft's own
+		/// worktree, and the Edits this worktree answers
+		/// (`agent-worktree-grants.txt`, one `DRAFT AGENT` a line).
+		std::unique_ptr<application::local_draft_change_host> ChangeRuns;
+		std::filesystem::path                                 GrantFile;
+		std::function<bool(const std::string&)>               GrantQuestion;
+		std::function<bool(const std::string&)>               ConfirmQuestion;
+		std::uint64_t                                         ChangeAsked = 0U;
+		void                                                  present_change_state();
+		void                                                  ask_change(const QString& aWords);
+		[[nodiscard]] auto                                    change_facts() const -> core::change_run_facts;
+		std::unique_ptr<worker_executor>                      CommitAgentLane;
+		void                                                  follow_author_state(const application::local_draft_workbench_projection& aProjection);
+		folder_chooser                                        Chooser;
 		/// [[BPR-2460]]. Author's worktree for a pull request read from GitHub:
 		/// reads on the workbench's effect lane, the author's Git on its own.
 		std::unique_ptr<application::author_worktree_host> Worktrees;

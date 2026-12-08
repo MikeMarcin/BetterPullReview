@@ -4518,8 +4518,19 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (tests-on only) serves check-failure-v1. Read-only: no grant,
 	# transport, mutation or publication change; the other two digests are
 	# unchanged.
+	# [[BPR-2068]] reseal: local_draft_desktop.cpp/.hpp compose a local
+	# draft's change runs (RFC-BPR-0115): the Edits this worktree grant, asked
+	# once per draft and agent and kept in the profile's
+	# agent-worktree-grants.txt, Ask for a change… in the whole-change chat,
+	# the changes card's Keep and Revert, and Local Changes' Save, Commit… and
+	# Push held while a run runs; window_tours.cpp gives the local draft
+	# runner's change run its grant (write and edit under the worktree only,
+	# builds there only when on, the worktree named so its own agent settings
+	# never load) and runs it in the worktree. No pull request review gains a
+	# grant; no transport, mutation or publication change; the other two
+	# digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "62fa529e374e2009800dbc456ab97c11ad123d722b8a57f48c57217644e26231"
+        "2c6b53305e57c805a9d77ef0ea756adfc8ec7a0bfed1588da65c87f90260f509"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

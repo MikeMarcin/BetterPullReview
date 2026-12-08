@@ -228,6 +228,10 @@ namespace bpr::application {
 		std::string Scratch;
 		/// Allow build and run tests is on: the copy is the build workspace.
 		bool Builds = false;
+		/// RFC-BPR-0115 ([[BPR-2068]]). A change run: in the draft's own
+		/// worktree (`Folder`), under the Edits this worktree grant, never a
+		/// check copy. Its session is the draft's Changes session.
+		bool Change = false;
 		/// The scratch folder limit as set, for the agent's instruction.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
 		/// What the run does as it does it, on the agent lane.
@@ -529,6 +533,10 @@ namespace bpr::application {
 		void show_candidate(std::uint64_t aOrdinal);
 		void open_file(std::string aPath);
 		void add_note(std::string aText, std::string aPath);
+		/// \brief RFC-BPR-0115 ([[BPR-2068]]). A change run ended: its
+		/// question and the agent's answer become turns of the draft's
+		/// Changes session, which keeps the agent's handle to resume.
+		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost);
 		void remove_note(std::uint64_t aNote);
 		void rename(std::string aTitle);
 		// RFC-BPR-0110: the description and the tour. Nothing here publishes.

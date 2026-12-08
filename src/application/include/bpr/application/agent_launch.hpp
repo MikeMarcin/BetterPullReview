@@ -258,6 +258,13 @@ namespace bpr::application {
 		std::string BuildWorkspace;
 		/// The folder's limit as set, for the agent's instruction.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
+		/// [[BPR-2068]], RFC-BPR-0115. Edits this worktree: a local draft's
+		/// own worktree, where a change run may create, change and delete
+		/// files; empty: none. Claude is given write and edit rules confined
+		/// to it, Codex a profile that writes only there. It is named as an
+		/// untrusted project like a pull request's checkout, so its own agent
+		/// settings are not loaded.
+		std::string Worktree;
 
 		auto operator<=>(const agent_launch_grant&) const = default;
 	};

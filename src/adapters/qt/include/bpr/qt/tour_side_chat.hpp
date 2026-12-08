@@ -20,6 +20,7 @@
 #include "bpr/qt/chat_history_menu.hpp"
 #include "bpr/qt/chat_notice_view.hpp"
 #include "bpr/qt/chat_transcript_view.hpp"
+#include "bpr/qt/local_change_card.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 
@@ -46,6 +47,7 @@ class QPlainTextEdit;
 class QPushButton;
 class QHBoxLayout;
 class QAction;
+class QCheckBox;
 
 class QVBoxLayout;
 
@@ -203,6 +205,26 @@ namespace bpr::qt {
 		/// \brief The draft's two grants for the chosen agent, and whether a
 		/// check can be planned now (and why not).
 		void set_check_state(bool aScratch, bool aBuilds, bool aAvailable, const QString& aWhy, bool aRebuild = false);
+		/// \brief RFC-BPR-0115 ([[BPR-2068]]). A local draft's change runs:
+		/// Ask for a change… with the composer's words, the grant line's
+		/// Edits this worktree toggle, and the run's changes card. Unset, a
+		/// pull request's chat offers neither the controls nor the grant.
+		struct change_dispatch
+		{
+			std::function<void(const QString&)>     Ask;
+			std::function<void(bool)>               Grant;
+			std::function<void(const std::string&)> Keep;
+			std::function<void(const std::string&)> Revert;
+			std::function<void(const std::string&)> Show;
+		};
+		void set_change_dispatch(change_dispatch aDispatch);
+		/// \brief Whether Edits this worktree is granted to the chosen agent,
+		/// and whether a change run can start now (and why not).
+		void               set_change_state(bool aGranted, bool aAvailable, const QString& aWhy, const QString& aGrantTip);
+		void               present_changes(const application::local_change_projection& aProjection);
+		[[nodiscard]] auto ask_change_button() const noexcept -> QPushButton* { return AskChange; }
+		[[nodiscard]] auto edits_worktree_toggle() const noexcept -> QCheckBox* { return EditsWorktree; }
+		[[nodiscard]] auto change_card() const noexcept -> local_change_card* { return ChangeCard; }
 		/// \brief Show: brings the tour to the chat's part, and a stop's code
 		/// into the diff.
 		void set_reveal_dispatch(std::function<void(const core::tour_thread&)> aReveal) { RevealDispatch = std::move(aReveal); }
@@ -548,7 +570,13 @@ namespace bpr::qt {
 		bool                                                                        CheckBuilds    = false;
 		bool                                                                        CheckAvailable = false;
 		QString                                                                     CheckWhy;
-		QPushButton*                                                                PlanCheck  = nullptr;
+		QPushButton*                                                                PlanCheck = nullptr;
+		change_dispatch                                                             Changes;
+		QPushButton*                                                                AskChange       = nullptr;
+		QCheckBox*                                                                  EditsWorktree   = nullptr;
+		local_change_card*                                                          ChangeCard      = nullptr;
+		bool                                                                        ChangeAvailable = false;
+		QString                                                                     ChangeWhy;
 		bool                                                                        ColumnOpen = false;
 		bool                                                                        InDrawer   = false;
 		core::tour_agent_session                                                    Session;

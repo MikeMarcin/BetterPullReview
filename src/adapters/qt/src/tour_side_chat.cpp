@@ -15,10 +15,12 @@
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/local_check_card.hpp"
+
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/skill_completer.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
+#include <QCheckBox>
 
 #include <QAbstractButton>
 #include <QClipboard>
@@ -389,6 +391,12 @@ namespace bpr::qt {
 		noticeBox->addWidget(CarriedAnswer);
 		Notice->hide();
 		under->addWidget(Notice);
+		// RFC-BPR-0115 ([[BPR-2068]]). A local draft's change run and its changes.
+		ChangeCard = new local_change_card{ body };
+		ChangeCard->set_dispatch({ .Keep   = [this](const std::string& aPath) { if (Changes.Keep) { Changes.Keep(aPath); } },
+								   .Revert = [this](const std::string& aPath) { if (Changes.Revert) { Changes.Revert(aPath); } },
+								   .Show   = [this](const std::string& aPath) { if (Changes.Show) { Changes.Show(aPath); } } });
+		under->addWidget(ChangeCard);
 		HeadMovedCard->set_dispatch({ .Chose = [this](const core::chat_notice_action aAction) {
 			if (Running || HistoryLoading || !RevisionChoiceRequired) {
 				return;
@@ -486,7 +494,32 @@ namespace bpr::qt {
 		PlanCheck->setFocusPolicy(Qt::TabFocus);
 		PlanCheck->hide();
 		sessionRow->addWidget(PlanCheck);
+		// RFC-BPR-0115 ([[BPR-2068]]). Ask for a change…: the composer's words,
+		// as a change run in the draft's own worktree. It starts a run, so it
+		// wears the agent accent; the grant toggle beside it does not.
+		AskChange = new quiet_push_button{ tr("Ask for a change…"), this };
+		AskChange->setObjectName(QStringLiteral("tourChatAskChange"));
+		AskChange->setFlat(true);
+		AskChange->setFocusPolicy(Qt::TabFocus);
+		AskChange->hide();
+		sessionRow->addWidget(AskChange);
+		EditsWorktree = new QCheckBox{ QString::fromUtf8(core::edits_worktree_words.data(), static_cast<qsizetype>(core::edits_worktree_words.size())), this };
+		EditsWorktree->setObjectName(QStringLiteral("tourChatEditsWorktree"));
+		EditsWorktree->hide();
+		sessionRow->addWidget(EditsWorktree);
 		under->addLayout(sessionRow);
+		connect(AskChange, &QPushButton::clicked, this, [this] {
+			const auto words = Composer->toPlainText().trimmed();
+			if (Changes.Ask && ChangeAvailable && !Running && !words.isEmpty()) {
+				Composer->clear();
+				Changes.Ask(words);
+			}
+		});
+		connect(EditsWorktree, &QCheckBox::clicked, this, [this](const bool aOn) {
+			if (Changes.Grant) {
+				Changes.Grant(aOn);
+			}
+		});
 
 		connect(PlanCheck, &QPushButton::clicked, this, [this] {
 			if (Checks.Plan && CheckAvailable && !Running) {
@@ -1249,6 +1282,27 @@ namespace bpr::qt {
 		refresh_actions();
 	}
 
+	void tour_side_chat::set_change_dispatch(change_dispatch aDispatch)
+	{
+		Changes = std::move(aDispatch);
+		refresh_actions();
+	}
+
+	void tour_side_chat::set_change_state(const bool aGranted, const bool aAvailable, const QString& aWhy, const QString& aGrantTip)
+	{
+		ChangeAvailable = aAvailable;
+		ChangeWhy       = aWhy;
+		EditsWorktree->setChecked(aGranted);
+		EditsWorktree->setToolTip(aGrantTip);
+		refresh_actions();
+	}
+
+	void tour_side_chat::present_changes(const application::local_change_projection& aProjection)
+	{
+		ChangeCard->present(aProjection);
+		EditsWorktree->setEnabled(!application::running(aProjection));
+	}
+
 	void tour_side_chat::set_check_state(const bool aScratch, const bool aBuilds, const bool aAvailable, const QString& aWhy, const bool aRebuild)
 	{
 		const auto changed = aRebuild || aScratch != CheckScratch || aBuilds != CheckBuilds;
@@ -1303,6 +1357,16 @@ namespace bpr::qt {
 											  : tr("The agent plans a check of what you wrote. Nothing runs until you press Run."));
 		if (checks) {
 			wear_agent_accent(*PlanCheck, palette());
+		}
+		const auto changes = Changes.Ask && thread && thread->Kind == core::tour_thread_kind::tour;
+		AskChange->setVisible(changes);
+		EditsWorktree->setVisible(changes);
+		AskChange->setEnabled(changes && ChangeAvailable && !Running && HostIdle && !blank);
+		AskChange->setToolTip(!ChangeAvailable ? ChangeWhy
+								  : blank      ? tr("Write what to change, then ask: the agent changes files in this draft's worktree, and you keep or revert each one.")
+											   : tr("The agent changes files in this draft's worktree as you wrote. You keep or revert each file it changed."));
+		if (changes) {
+			wear_agent_accent(*AskChange, palette());
 		}
 		// Said only where a question can be asked: the line is about the
 		// next one.

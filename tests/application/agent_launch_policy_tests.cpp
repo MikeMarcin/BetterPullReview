@@ -345,6 +345,54 @@ namespace {
 		static_cast<void>(checked(application::build_agent_launch(claude, supplement(), reader(), { .McpServers = core::agent_mcp_servers::own }), { }, "an Agent tab run with the agent's own MCP servers"));
 	}
 
+	/// [[BPR-2068]], RFC-BPR-0115 AC02. Edits this worktree reaches the
+	/// agent as write and edit under the draft's own worktree and nowhere
+	/// else; the worktree is named untrusted, so its own agent settings stay
+	/// unloaded; a grant naming a worktree the launch does not name as its
+	/// checkout is refused; and a launch without the grant (every pull
+	/// request review's) carries no write rule for its checkout.
+	void test_edits_this_worktree_reaches_only_the_worktree()
+	{
+		const auto worktree = std::string{ "/tmp/bpr-draft/worktree" };
+		const auto grant    = application::agent_launch_grant{ .Worktree = worktree };
+		const auto claude   = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement(), reader(),
+															  { .Grant = grant, .PullRequestCheckout = { worktree }, .Path = core::agent_run_path::self_review_loop });
+		expect(claude.has_value(), "Claude: a granted change run builds");
+		expect(has(claude->Arguments, "Write(/" + worktree + "/**)") && has(claude->Arguments, "Edit(/" + worktree + "/**)"), "Claude: write and edit under the worktree");
+		expect(std::ranges::none_of(claude->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("Bash(cmake") || aArgument.starts_with("Bash(ctest"); }),
+			   "Claude: no build program without the builds grant");
+		const auto problem = core::inspect_claude_arguments(claude->Arguments, { .UserSettingsOnly = true });
+		expect(!problem, std::string{ "Claude: the audited rules hold: " } + std::string{ problem ? core::stable_name(*problem) : "" });
+		const auto builds = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement(), reader(),
+															{ .Grant = application::agent_launch_grant{ .BuildWorkspace = worktree, .Worktree = worktree }, .PullRequestCheckout = { worktree } });
+		expect(builds && has(builds->Arguments, "Edit(/" + worktree + "/**)") && has(builds->Arguments, "Bash(cmake:*)"), "Claude: builds add the build programs beside the worktree's rules");
+
+		for (const auto protocol : { core::agent_protocol::codex_app_server, core::agent_protocol::codex_jsonl_exec }) {
+			const auto codex = application::build_agent_launch(profile(protocol), supplement(), reader(), { .Grant = grant, .PullRequestCheckout = { worktree }, .Path = core::agent_run_path::self_review_loop });
+			expect(codex.has_value(), "Codex: a granted change run builds");
+			expect(has(codex->Arguments, "permissions.betterpullreview_grant.filesystem={\":root\"=\"read\",\"" + worktree + "\"=\"write\"}"), "Codex: a profile that reads everything and writes only the worktree");
+			expect(has(codex->Arguments, "projects={\"" + worktree + "\"={trust_level=\"untrusted\"}}"), "Codex: the worktree is an untrusted project");
+			expect(has(codex->Arguments, "approval_policy=\"never\""), "Codex: a headless run asks nothing");
+		}
+
+		for (const auto protocol : { core::agent_protocol::claude_stream_json, core::agent_protocol::codex_app_server }) {
+			const auto elsewhere = application::build_agent_launch(profile(protocol), supplement(), reader(), { .Grant = grant, .PullRequestCheckout = { "/tmp/bpr-draft/other" } });
+			expect(!elsewhere && elsewhere.error() == application::agent_launch_failure::invalid_profile, "a worktree the launch does not name as its checkout is refused");
+			const auto unnamed = application::build_agent_launch(profile(protocol), supplement(), reader(), { .Grant = grant });
+			expect(!unnamed, "a worktree grant without its checkout is refused");
+			const auto readOnly = application::build_agent_launch(profile(protocol), supplement(), reader(), { .ReadOnlyTools = true, .Grant = grant, .PullRequestCheckout = { worktree } });
+			expect(!readOnly, "a read-only run never carries the grant");
+		}
+		const auto spaced = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement(), reader(),
+															{ .Grant = application::agent_launch_grant{ .Worktree = "/tmp/bpr draft" }, .PullRequestCheckout = { "/tmp/bpr draft" } });
+		expect(!spaced, "Claude: a worktree whose rule could not be confined is refused");
+
+		const auto review = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement(), reader(), { .PullRequestCheckout = { worktree }, .Path = core::agent_run_path::tour_side_chat });
+		expect(review && std::ranges::none_of(review->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("Write(") || aArgument.starts_with("Edit("); }), "a pull request review's run carries no write rule");
+		const auto codexReview = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), supplement(), reader(), { .PullRequestCheckout = { worktree }, .Path = core::agent_run_path::tour_side_chat });
+		expect(codexReview && std::ranges::none_of(codexReview->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("permissions."); }), "a pull request review's Codex run carries no write profile");
+	}
+
 	/// [[BPR-2178]]. The sandbox launcher of the owner's 2026-11-13 audit
 	/// needs `-p` first: every kind of Claude launch gives it first (after a
 	/// launcher's own fixed arguments for Check's turn), and each option that
@@ -1121,6 +1169,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_a_fresh_draft_carries_its_diff_up_front();
 	test_a_failed_sign_in_ends_the_run_at_once();
 	test_every_harness_run_reads_the_users_sign_in();
+	test_edits_this_worktree_reaches_only_the_worktree();
 	test_a_returning_question_is_one_fresh_tool_free_call();
 	test_selected_commits_ride_beside_the_question();
 	test_explain_this_file_is_one_fresh_tool_free_call();

@@ -2,6 +2,7 @@
 
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft.hpp"
+#include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/sha256.hpp"
 #include "bpr/core/utf8.hpp"
 
@@ -363,7 +364,8 @@ namespace bpr::core {
 
 		[[nodiscard]] auto thread_ok(const std::string_view aThread) -> bool
 		{
-			if (aThread == local_change_thread) {
+			// [[BPR-2068]]. The Changes session's thread.
+			if (aThread == local_change_thread || aThread == local_changes_thread) {
 				return true;
 			}
 			constexpr auto prefix = std::string_view{ "stop:" };
@@ -1246,7 +1248,9 @@ namespace bpr::core {
 	{
 		const auto latest = latest_ordinal(aDraft);
 		for (const auto& conversation : std::views::reverse(aDraft.Preparation.Conversations)) {
-			if (!conversation.Ended && conversation.Candidate == latest && conversation.Thread == aThread && conversation.Agent == aAgent
+			// [[BPR-2068]], P07. The Changes session is bound to the worktree,
+			// so it continues across candidates.
+			if (!conversation.Ended && (conversation.Candidate == latest || aThread == local_changes_thread) && conversation.Thread == aThread && conversation.Agent == aAgent
 				&& conversation.Turns.size() < maximum_local_turns) {
 				return &conversation;
 			}
