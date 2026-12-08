@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2586"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "self-review course fails on Windows",
+  "created": "2026-12-08T18:21:45.622117+00:00",
+  "base": "c8956b0ad015e1e7029809017e83aa1b031b5c08"
+}
