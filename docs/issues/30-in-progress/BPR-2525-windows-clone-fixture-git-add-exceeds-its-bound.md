@@ -86,5 +86,8 @@ Logs: `C:\bpr-winev\evidence\relrows\ctest-1.log` with its full output
 `C:\bpr-winev\evidence\dbgrows\ctest-1.log` with
 `dbgrows\lasttest-1.log` (Debug).
 
-Still open: the row in a full Windows suite (the two Release suites for
-[[BPR-2532]] include it; see below once they finish) and Ubuntu.
+Still open:
+- The row in a full Windows suite. The 2026-12-07 suites stopped at
+  preflight (see [[BPR-2532]]), and the owner ended the round before a
+  rerun.
+- The row on Ubuntu.

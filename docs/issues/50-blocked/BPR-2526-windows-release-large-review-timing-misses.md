@@ -108,3 +108,49 @@ above.
    `action` and attribute it.
 4. Acceptance stays as written: both courses pass three times solo and in
    the suite.
+
+## Windows round (2026-12-07): a startup regression, not a budget question
+
+Station: JaegAW (i9-10900KF, 128 GiB), Qt 6.12.1, MSVC 14.51,
+`windows-qualification-release` at 001daaa52 (main `0604cdd84` plus
+test-only logging). Run solo through an interactive scheduled task with
+the offscreen QPA. Logs: `C:\bpr-winev\evidence\largerev\` (three solo
+runs of the three rows), plus `ab`, `ab2` and `ab3` (A/B runs).
+
+- Launch and responsiveness rows: every run misses on the same two limits
+  and no others that recur. `composition_startup_render` and
+  `main_to_home_render` (limit 1000 ms) measured 5457.9 (cold first run),
+  1489.4, 1565.9, 1577.4, 1384.5 and 1629.1 ms. The launch script's
+  `ProcessToHomeMarkerMs` (limit 1000) measured 1550.8, 1622.3 and
+  1667.7 ms. `files_drawer_open`, the suspect named above, passed. Single
+  misses: `theme_dark` 175.4 once, and `fixture_connect` and
+  `paged_review_and_git_load` gaps of about 124 ms on the cold run only.
+- History: passed 3 of 3 solo (331.87, 319.76, 302.97 s). The shutdown gap
+  measured 76-83 ms, under the 100 ms target, with `gui_cpu` 0. On Windows
+  no wait is measured (`WaitMeasured:false`), so the gap is the GUI thread
+  blocked, not working.
+- Ruled out, by A/B on the same station:
+  - The lane against build 151's executable: build 151 measured 1281-1618
+    ms and the lane 918-1462 ms, so this lane did not regress it.
+  - Defender scanning of TEMP: no effect.
+  - The Windows font directory against a minimal one: no effect.
+- The comparison that matters is the same station's own record.
+  `docs/verification/BPR-0967-station/windows-*release-summary.json`
+  (2026-10-01, Qt 6.11.2) measured `composition_startup_render` at
+  515.1-600.8 ms and `ProcessToHomeMarkerMs` at 547.5-561.3 ms. Startup to
+  Home has therefore grown about 2.7x on the same hardware since October,
+  and build 151 already carries the growth.
+
+Conclusion: the launch miss is a regression to find, not a budget to
+raise. Raising the Windows limit to about 2000 ms (worst warm plus 22%,
+the Linux BPR-2215 precedent) would hide it. No limit was changed.
+
+Next step (station work):
+- Bisect `composition_startup_render` on JaegAW between the BPR-0967
+  basis (682ea1392) and 0604cdd84. Qt 6.11.2 to 6.12.1 is the first
+  suspect, and so is any composition-time work added since.
+- Profile the slow build's startup to Home, for example with ETW or a
+  timer trace around the composition steps.
+- Then fix, or bring the owner a per-platform limit with the cause named.
+- Still unrun: the in-suite runs (the 2026-12-07 suites stopped at
+  preflight, see BPR-2532). The owner ended the round before the bisect.

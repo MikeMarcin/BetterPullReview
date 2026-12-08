@@ -120,3 +120,21 @@ Release suites are not run (this station is a Mac). Remaining: run two full
 Windows Release suites on JaegAW containing this change, and record the
 three rows' results, plus any `agent-setup:` retry line or
 `waiting_for=host_work` line they print.
+
+### Windows round (2026-12-07): the suites did not start
+
+The station checkout `C:\bpr-winev\source` was cloned from a release
+checkout, so its `origin` named a local path. Two `windows-qualification-release`
+suites were queued at 8b8f4e596 (main `0604cdd84` plus this lane's test-only
+changes). Both stopped at the tooling preflight: `documentation_structure`
+refused with "project identity mismatch: origin does not name configured
+repository 'BetterPullReview'", and 1113 tests did not run. Logs:
+`C:\bpr-winev\evidence\suite1-plan6-preflight\suite\preflight.log` and
+`suite2-plan6-preflight`.
+
+`origin` is now set to the project URL. A run on that checkout also needs
+`.agents\skills\cpp-architecture-rules`, which is present there as a
+junction to the pinned payload in `C:\bpr-winev\skills\`. The owner ended
+the round before the suites were run again. Remaining work is unchanged: two
+consecutive full Windows Release suites, with the three rows' results and
+any `agent-setup:` or `waiting_for=host_work` line.
