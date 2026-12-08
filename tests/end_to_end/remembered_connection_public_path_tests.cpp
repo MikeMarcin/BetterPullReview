@@ -25,7 +25,11 @@
 #include <QThread>
 #include <QTimer>
 #include <atomic>
+#include <condition_variable>
+#include <cstddef>
 #include <iostream>
+#include <mutex>
+#include <stop_token>
 namespace {
 	using namespace bpr;
 	using app::detail::github_application_fixture_access;
@@ -517,6 +521,44 @@ namespace {
 		consent.stop();
 	}
 
+	/// [[BPR-2541]]. Holds the window's own /user read while the course asks,
+	/// so a session is being established for as long as it needs.
+	struct viewer_gate
+	{
+		std::mutex                  Mutex;
+		std::condition_variable_any Changed;
+		bool                        Held    = false;
+		std::size_t                 Waiting = 0U;
+
+		void pass(const std::stop_token& aStop)
+		{
+			auto lock = std::unique_lock{ Mutex };
+			if (!Held) {
+				return;
+			}
+			++Waiting;
+			static_cast<void>(Changed.wait(lock, aStop, [this] { return !Held; }));
+		}
+		void hold()
+		{
+			const auto lock = std::scoped_lock{ Mutex };
+			Held            = true;
+		}
+		void release()
+		{
+			{
+				const auto lock = std::scoped_lock{ Mutex };
+				Held            = false;
+			}
+			Changed.notify_all();
+		}
+		[[nodiscard]] auto waiting() -> std::size_t
+		{
+			const auto lock = std::scoped_lock{ Mutex };
+			return Waiting;
+		}
+	};
+
 	void native_replacement_and_legacy()
 	{
 		QTemporaryDir temporary;
@@ -532,6 +574,8 @@ namespace {
 		options.Offline                    = std::make_shared<app::detail::github_offline_fixture>();
 		options.GithubCliDiscoveryAccounts = std::vector<app::detail::github_public_path_fixture_options::github_cli_discovery_account>{ { .Hostname = "github.com", .Login = "octo-reviewer" } };
 		options.DeviceAuthorizationPending = std::make_shared<std::atomic_bool>(false);
+		auto viewer                        = std::make_shared<viewer_gate>();
+		options.BeforeViewerIdentity       = [viewer](const std::stop_token& aStop) { viewer->pass(aStop); };
 		auto store                         = adapters::sqlite::make_remembered_connection_store(*options.ApplicationDataRoot, core::default_bpr_profile_id);
 		auto application                   = start(options);
 		auto showCard                      = [&]() -> qt::server_card& {
@@ -553,10 +597,41 @@ namespace {
 		wait_for_state([&] { return application->window().device_authorization()->signing_in(); }, "replacement device flow waits");
 		QTimer consent;
 		refuse_questions(consent);
-		std::size_t asks      = 0U;
-		auto        cliDriver = std::make_unique<e2e::account_setup_driver>(application->window(), e2e::account_setup_driver::plan{ });
-		cliDriver->begin();
-		wait_for_state([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::github_cli; }, "explicit CLI replacement is durable", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-cli:status=" << application->window().session_panel()->status_text() << ":diagnostic=" << application->window().session_panel()->diagnostic_text() << ":asks=" << asks << ":factories=" << evidence.AccountFactoryCalls << ":wire=" << evidence.RecordingFailure << '\n'; });
+		std::size_t asks = 0U;
+		// [[BPR-2541]]. Product races found by RFC-BPR-0136's jitter (seed
+		// 1818949721), while the window's own account was established again
+		// (a device credential renewed) beside a CLI setup. First: the gh
+		// check that session ended was dropped unanswered, or answered "gh
+		// could not be checked"; it now runs again once the session settles.
+		auto* const setup = application->window().account_setup();
+		viewer->hold();
+		application->window().begin_account_setup(core::account_setup_server::github_com, "github.com", core::account_setup_way::github_cli);
+		application->window().connect_github_profile(native.Profile);
+		const auto checking = [&] { return application->window().github_cli_discovery_status()->text() == QStringLiteral("Checking GitHub CLI accounts…"); };
+		wait_for_state([&] { return viewer->waiting() != 0U && !checking(); }, "gh is checked while the window's own account is being established");
+		expect(setup->projection().State.Phase == core::account_setup_phase::inspecting_cli,
+			   "the setup's gh check waits for the session, phase " + std::to_string(static_cast<int>(setup->projection().State.Phase)) + ", problem "
+				   + std::to_string(static_cast<int>(setup->projection().State.Problem)));
+		viewer->release();
+		wait_for_state([&] { return setup->projection().State.Phase == core::account_setup_phase::choosing_account && !setup->projection().State.Accounts.empty(); }, "once it settles, gh's accounts are listed for Connect", [&] { std::cerr << "native-cli:phase=" << static_cast<int>(setup->projection().State.Phase) << ":accounts=" << setup->projection().State.Accounts.size() << ":problem=" << static_cast<int>(setup->projection().State.Problem) << ":visible=" << setup->isVisible() << ":status=" << static_cast<int>(application->window().session_panel()->status()) << '\n'; });
+		expect(setup->projection().State.Problem == core::account_setup_problem::none && application->window().session_panel()->status() == core::github_status::session_ready, "and the window's own account is established");
+		// Second: the same account established again while gh's accounts
+		// waited for Connect was taken as the setup's new account; the setup
+		// said connected and closed, and the CLI was never connected. It is
+		// not the setup's: gh's list stays for Connect.
+		auto establishing = false;
+		application->window().connect_github_profile(native.Profile);
+		wait_for_state([&] {
+			const auto status = application->window().session_panel()->status();
+			establishing      = establishing || status == core::github_status::establishing_session;
+			return establishing && status == core::github_status::session_ready;
+		},
+					   "the window's own account is established again");
+		expect(application->window().session_panel()->active_profile() == native.Profile, "it is the same account");
+		expect(setup->isVisible() && setup->projection().State.Phase == core::account_setup_phase::choosing_account && setup->projection().State.Way == core::account_setup_way::github_cli,
+			   "the CLI setup still lists gh's accounts for Connect, phase " + std::to_string(static_cast<int>(setup->projection().State.Phase)));
+		auto cliDriver = std::make_unique<e2e::account_setup_driver>(application->window(), e2e::account_setup_driver::plan{ });
+		wait_for_state([&] { auto saved=store->load({}); const auto row=saved ? core::select_remembered_connection(*saved) : std::nullopt; return row && row->Transport == core::remembered_connection_transport::github_cli; }, "explicit CLI replacement is durable", [&] { const auto evidence=github_application_fixture_access::evidence(*application); std::cerr << "native-cli:status=" << application->window().session_panel()->status_text() << ":diagnostic=" << application->window().session_panel()->diagnostic_text() << ":asks=" << asks << ":factories=" << evidence.AccountFactoryCalls << ":wire=" << evidence.RecordingFailure << ":setup=" << (setup != nullptr && setup->isVisible()) << ":phase=" << (setup != nullptr ? static_cast<int>(setup->projection().State.Phase) : -1) << ":problem=" << (setup != nullptr ? static_cast<int>(setup->projection().State.Problem) : -1) << ":way=" << (setup != nullptr ? static_cast<int>(setup->picked_way()) : -1) << ":signing_in=" << application->window().device_authorization()->signing_in() << ":connects=" << cliDriver->connects() << '\n'; });
 		const auto cli = *core::select_remembered_connection(*store->load({ }));
 		asks += cliDriver->connects();
 		expect(asks == 1U && cli.Profile != native.Profile && cli.Host == native.Host, "CLI replacement has a distinct stable connection on the same server");

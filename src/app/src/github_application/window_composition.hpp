@@ -2102,6 +2102,7 @@ namespace bpr::app {
 		void               compose_account_setup();
 		void               retire_account_setup();
 		void               observe_account_setup_session(const application::github_presentation_update& aUpdate);
+		[[nodiscard]] auto defer_account_setup_cli() -> bool;
 		void               observe_account_setup_device(const application::device_authorization_presentation& aPresentation);
 		void               answer_account_setup_cli(const std::vector<adapters::github::detail::gh_cli_inventory_account>* aDiscovered, qt::github_cli_discovery_state aFailure);
 		void               observe_account_setup_projection(const application::account_setup_projection& aProjection);
@@ -2576,6 +2577,10 @@ namespace bpr::app {
 		/// The gh check and the Enterprise server the setup waits on: its
 		/// request and the host asked about.
 		std::optional<std::pair<std::uint64_t, std::string>> AccountSetupCliRequest;
+		/// [[BPR-2541]]. The gh check waits for a session being established
+		/// (an account connected or its credential renewed) to settle, and
+		/// runs then: one checked meanwhile was answered failed.
+		bool                                                 AccountSetupCliDeferred = false;
 		std::optional<std::pair<std::uint64_t, std::string>> AccountSetupServerRequest;
 		/// The token the setup's field handed over, held only until its enroll.
 		std::optional<application::github_credential_material> AccountSetupToken;

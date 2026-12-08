@@ -73,6 +73,7 @@ namespace bpr::app {
 			AccountSetup->shutdown();
 		}
 		AccountSetupCliRequest.reset();
+		AccountSetupCliDeferred = false;
 		AccountSetupServerRequest.reset();
 		AccountSetupToken.reset();
 	}
@@ -82,8 +83,11 @@ namespace bpr::app {
 	// closed before an account was added ends a pasted link that waited on it.
 	void github_application::implementation::observe_account_setup_projection(const application::account_setup_projection& aProjection)
 	{
-		const auto phase  = aProjection.State.Phase;
-		const auto opened = AccountSetupLastPhase == core::account_setup_phase::idle && phase != core::account_setup_phase::idle;
+		const auto phase = aProjection.State.Phase;
+		// [[BPR-2541]]. A connected setup begun again (Use another account)
+		// opens anew too, over the account it connected: that is its baseline.
+		const auto opened = (AccountSetupLastPhase == core::account_setup_phase::idle || AccountSetupLastPhase == core::account_setup_phase::connected)
+			&& phase != core::account_setup_phase::idle && phase != core::account_setup_phase::connected;
 		const auto closed = AccountSetupLastPhase != core::account_setup_phase::idle && phase == core::account_setup_phase::idle;
 		if (opened) {
 			const auto session   = Host ? Host->accepted_session() : std::nullopt;
@@ -121,6 +125,13 @@ namespace bpr::app {
 		if (!AccountSetup->active()) {
 			return;
 		}
+		// [[BPR-2541]]. The session the gh check waited on has settled.
+		if (AccountSetupCliDeferred && Host && core::github_connection_setup_available(Host->state())) {
+			AccountSetupCliDeferred = false;
+			if (AccountSetupCliRequest) {
+				inspect_github_cli(AccountSetupCliRequest->first, AccountSetupCliRequest->second);
+			}
+		}
 		// Home began it because the window looked signed out; the window has an
 		// account after all, and no way was started.
 		if (authenticated && core::account_setup_superseded(AccountSetup->projection().State)) {
@@ -131,7 +142,16 @@ namespace bpr::app {
 		if (aUpdate.Session && aUpdate.Session->Account.value() != 0U && !aUpdate.Session->Login.empty()) {
 			const auto identity    = std::pair{ aUpdate.Session->Profile, aUpdate.Session->Account };
 			const auto established = status == core::github_status::session_ready;
-			if (established || AccountSetupBaseline != identity) {
+			// [[BPR-2541]]. The account the window had when the setup opened,
+			// established again (a session restored or checked again), is not
+			// the setup's while it waits on the reviewer: gh's accounts listed
+			// for Connect, a token being typed. Taken as the setup's, it closed
+			// a CLI setup before its Connect.
+			const auto phase   = AccountSetup->projection().State.Phase;
+			const auto waiting = phase == core::account_setup_phase::inspecting_cli || phase == core::account_setup_phase::choosing_account
+				|| phase == core::account_setup_phase::entering_token || phase == core::account_setup_phase::preparing_server
+				|| phase == core::account_setup_phase::browser_stopped;
+			if (AccountSetupBaseline != identity || (established && !waiting)) {
 				const auto* const profile = find_profile(aUpdate.Session->Profile);
 				auto              session = core::account_setup_session_observed{ };
 				session.Outcome           = core::account_setup_session::ready;
@@ -207,16 +227,33 @@ namespace bpr::app {
 
 	void github_application::implementation::inspect_github_cli(const std::uint64_t aRequest, const std::string& aHostname)
 	{
-		AccountSetupCliRequest = std::pair{ aRequest, aHostname };
+		AccountSetupCliRequest  = std::pair{ aRequest, aHostname };
+		AccountSetupCliDeferred = false;
 		// A check already running answers this request too.
 		if (!GithubCliDiscoveryPending) {
 			discover_github_cli_accounts(false);
+		}
+		if (!GithubCliDiscoveryPending && defer_account_setup_cli()) {
+			return;
 		}
 		if (!GithubCliDiscoveryPending) {
 			// Discovery could not start here (no gh offered, or no connection
 			// can be set up now); the setup says gh could not be checked.
 			answer_account_setup_cli(nullptr, qt::github_cli_discovery_state::process_failed);
 		}
+	}
+
+	// [[BPR-2541]]. While a session is being established (an account
+	// connected, or a device credential renewed in the background), gh cannot
+	// be checked; the setup's check waits for it to settle rather than say gh
+	// failed (`observe_account_setup_session` runs it then).
+	auto github_application::implementation::defer_account_setup_cli() -> bool
+	{
+		if (!AccountSetupCliRequest || Host == nullptr || core::github_connection_setup_available(Host->state())) {
+			return false;
+		}
+		AccountSetupCliDeferred = true;
+		return true;
 	}
 
 	auto github_application::implementation::native_enterprise_profile(const std::string& aHostname) const -> std::optional<core::host_profile_id>

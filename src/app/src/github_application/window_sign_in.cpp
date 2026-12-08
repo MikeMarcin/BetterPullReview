@@ -712,9 +712,11 @@ namespace bpr::app {
 						if (weak.expired() || Closing || Window == nullptr || GithubCliDiscoveryGeneration != discoveryGeneration) {
 							return;
 						}
+						// [[BPR-2541]]. A session is being established: the setup's
+						// check is not failed but run again once it settles
+						// (`retire_cli_discovery` keeps it waiting).
 						if (!core::github_connection_setup_available(Host->state())) {
 							retire_cli_discovery();
-							answer_account_setup_cli(nullptr, qt::github_cli_discovery_state::process_failed);
 							return;
 						}
 						GithubCliDiscoveryPending = false;
@@ -1054,5 +1056,13 @@ namespace bpr::app {
 		++GithubCliDiscoveryGeneration;
 		GithubCliDiscoveryPending = false;
 		Window->present_github_cli_discovery(qt::github_cli_discovery_state::idle);
+		// [[BPR-2541]]. The account setup's gh check this ended is not dropped
+		// unanswered: it runs again once no session is being established
+		// (`observe_account_setup_session`). Before, a session begun meanwhile
+		// (an account connected, a device credential renewed) left the setup
+		// checking gh for ever, or said gh could not be checked.
+		if (AccountSetupCliRequest) {
+			AccountSetupCliDeferred = true;
+		}
 	}
 }
