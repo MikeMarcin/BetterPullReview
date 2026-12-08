@@ -1,12 +1,15 @@
 #ifndef BPR_SRC_CORE_INCLUDE_BPR_CORE_PROMPT_RESULTS_HPP
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_PROMPT_RESULTS_HPP
 
+#include "bpr/core/review_preparation.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /// \file
 /// \brief RFC-BPR-0129 milestone 1 ([[BPR-2222]]). The Result catalog: what
@@ -106,6 +109,36 @@ namespace bpr::core {
 	/// \brief The refusal in words, naming the Feature and the Result: the
 	/// picker row's tooltip and accessible description.
 	[[nodiscard]] auto feature_refusal_text(feature_refusal aRefusal, prompt_result aResult, std::string_view aFeature) -> std::string;
+
+	/// \brief [[BPR-2223]], RFC-BPR-0129 AC05. One Feature row of the `/`
+	/// picker, beside the person's and the repository's skills.
+	struct feature_completion
+	{
+		/// What replaces the typed text after the slash: `bpr:<name>`.
+		std::string Insert;
+		/// The Feature's name in the registry (`prompt_features.hpp`).
+		std::string_view Name;
+		/// Why it cannot be named with the Result: the row is listed
+		/// disabled and says `feature_refusal_text`. None: it may be chosen.
+		std::optional<feature_refusal> Refusal;
+
+		auto operator<=>(const feature_completion&) const = default;
+	};
+	/// \brief The Feature rows for a typed prefix (after the slash), in the
+	/// registry's order: every Feature whose name starts with it, or with
+	/// what follows `bpr:`. An empty prefix and any start of `bpr:` list them
+	/// all, so `/bpr:` narrows the picker to Features; a `repo:` or
+	/// `personal:` prefix lists none. With a Result, a Feature it cannot
+	/// carry is listed with its refusal (every Feature, for a JSON Result
+	/// such as a tour chat's Tour reply); with none, every row may be chosen.
+	[[nodiscard]] auto complete_feature_references(std::string_view aPrefix, std::optional<prompt_result> aResult) -> std::vector<feature_completion>;
+
+	/// \brief [[BPR-2223]]. The Result a system prompt's flow reads, fixed
+	/// (RFC-BPR-0129, "Every prompt, by ID"): what Settings › Prompts shows
+	/// read-only above its text, and what its `/` picker checks Features
+	/// against. None for the two editable Features' texts, which are not
+	/// prompts.
+	[[nodiscard]] auto result_of_hook(writing_hook aHook) noexcept -> std::optional<prompt_result>;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_PROMPT_RESULTS_HPP

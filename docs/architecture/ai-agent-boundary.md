@@ -2551,6 +2551,22 @@ receive the same bytes there; only the route and Codex's helpers sentence (an
 agent addendum) differ. A writing request carries the Writing contract with
 only its own Result's rule (`application::writing_application_contract`).
 
+Settings › Prompts shows a suggested prompt's classes 2 to 7 read-only, as
+`application::preview_prompt_request` assembles them through
+`core::assemble_prompt_request` ([[BPR-2223]]): the family contract, the
+Result's contract, each declared Feature once and the two editable Features,
+the skills directive and each named skill (its text one press away), Codex's
+helpers sentence under Codex, and the scratch-folder and building grants
+under their conditions with their paths as placeholders. Class 8 is listed by
+field name and class 9 points here. The `/` picker lists the Features beside
+the skills (`core::complete_feature_references`); a Feature the field's
+Result cannot carry is listed disabled with `core::feature_refusal_text`. An
+unknown `/bpr:` name in a prompt's text is a blocking problem
+(`unknown_feature`) and holds the page's save
+(`prompt_edit_notice::unknown_feature`) until it is removed; in a composer it
+is sent as typed text. A system prompt's Result is its flow's, read-only
+(`core::result_of_hook`).
+
 ### Writing request and result bounds
 
 Moved from the Settings guide. Writing hooks hold text instructions only and

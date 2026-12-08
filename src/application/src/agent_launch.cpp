@@ -692,9 +692,7 @@ namespace bpr::application {
 		}
 
 		/// [[BPR-2004]]. What a Codex run is asked about helpers.
-		constexpr auto codex_foreground_helpers = std::string_view{
-			"Run any sub-agent or background task you start in the foreground: wait until every one has finished before you end your turn, and put what they found in your answer. Work still running when your turn ends is lost."
-		};
+		constexpr auto codex_foreground_helpers = codex_foreground_helpers_instruction;
 
 		[[nodiscard]] auto no_protocol_events()
 			-> std::vector<agent_protocol_event>

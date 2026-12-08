@@ -668,6 +668,26 @@ AC15's presented half to [[BPR-2227]]; AC03 on the flow Results, AC04 per
 family and the review skill's split (the Findings report and Report
 contracts still ride `brief.ReportFormat`) to [[BPR-2224]].
 
+**[[BPR-2223]] delivered (2026-12-08).** The `/` picker lists the Features
+beside the skills in every composer and the prompt editor
+(`core::complete_feature_references`; `/bpr:` narrows to Features), a
+Feature the field's Result cannot carry disabled with
+`core::feature_refusal_text` (every one in a tour chat). Settings › Prompts:
+the Result field replaces *Answer as* (`core::prompt_result_choices`,
+`core::set_prompt_result`, refused by name while a placement cannot open the
+Result; a placement the Result cannot open in is refused,
+`placement_refusal::result_not_for_surface`, and a kept one is named,
+`core::prompt_coerced_placements`); a system prompt shows its flow's Result
+read-only (`core::result_of_hook`). Under a prompt's text, an "Also sent"
+disclosure shows classes 2 to 7 verbatim from
+`application::preview_prompt_request` (agent addenda under their agent kind,
+grant addenda under their condition, each skill by name with its text one
+press away), class 8 by field name, where class 9 is documented, and the
+size against both bounds. An unknown `/bpr:` name is marked and holds the
+save, naming it (`prompt_problem::unknown_feature`,
+`prompt_edit_notice::unknown_feature`); a repeat and a Feature the Result
+cannot carry are marked as advice. The owner's look is filed under the card.
+
 ## Questions
 
 ### Open

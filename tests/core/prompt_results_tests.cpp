@@ -295,6 +295,67 @@ namespace {
 				   && !read_feature_block_place(":3"),
 			   "a place is path:line or path:first-last");
 	}
+	/// [[BPR-2223]], AC05. The `/` picker's Feature rows: `/bpr:` lists only
+	/// Features, each Feature the Result cannot carry is disabled with its
+	/// reason, every one in a tour chat; the editor's marks; a shipped flow
+	/// prompt's fixed Result.
+	void test_picker_and_marks()
+	{
+		const auto names = [](const std::vector<feature_completion>& aRows) {
+			auto list = std::vector<std::string>{ };
+			for (const auto& row : aRows) {
+				list.push_back(row.Insert);
+			}
+			return list;
+		};
+		const auto every = names(complete_feature_references("", prompt_result::answer));
+		expect(every.size() == prompt_features().size() && every.front() == "bpr:writing-style" && std::ranges::all_of(every, [](const std::string& aInsert) { return aInsert.starts_with("bpr:"); }),
+			   "a bare slash lists every Feature, inserted as /bpr:<name>");
+		expect(names(complete_feature_references("bpr:", prompt_result::answer)) == every && names(complete_feature_references("bp", prompt_result::answer)) == every, "/bpr: and any start of it list every Feature");
+		expect(names(complete_feature_references("bpr:sugg", prompt_result::answer)) == std::vector<std::string>{ "bpr:suggested-comment", "bpr:suggested-change" }
+				   && names(complete_feature_references("pro", prompt_result::answer)) == std::vector<std::string>{ "bpr:proposed-fix" },
+			   "a prefix narrows by name, with or without bpr:");
+		expect(complete_feature_references("repo:", prompt_result::answer).empty() && complete_feature_references("personal:s", prompt_result::answer).empty() && complete_feature_references("zzz", prompt_result::answer).empty(),
+			   "a skill's qualifier lists no Feature");
+		expect(std::ranges::none_of(complete_feature_references("", prompt_result::answer), [](const feature_completion& aRow) { return aRow.Refusal.has_value(); }), "an Answer may carry every Feature");
+		const auto tour = complete_feature_references("bpr:", prompt_result::tour_reply);
+		expect(!tour.empty() && std::ranges::all_of(tour, [](const feature_completion& aRow) { return aRow.Refusal == feature_refusal::json_result; }), "in a tour chat every Feature is disabled");
+		const auto claims  = complete_feature_references("bpr:", prompt_result::thread_claims);
+		const auto refused = [&claims](const std::string_view aName) {
+			const auto row = std::ranges::find(claims, aName, &feature_completion::Name);
+			return row != claims.end() && row->Refusal.has_value();
+		};
+		expect(!refused(suggested_comment_feature) && refused(suggested_change_feature) && refused(proposed_fix_feature) && !refused(writing_style_feature),
+			   "Thread claims carries only Suggested comment of the block Features");
+		expect(feature_refusal_text(feature_refusal::json_result, prompt_result::tour_reply, "suggested-comment").find("Tour reply") != std::string::npos, "the reason names the Result");
+		expect(std::ranges::all_of(complete_feature_references("", std::nullopt), [](const feature_completion& aRow) { return !aRow.Refusal; }), "with no Result every row may be chosen");
+		// The reference being typed is completed after `bpr:`.
+		const auto typed = skill_completion_at("Look /bpr:sug", 13U);
+		expect(typed && typed->Prefix == "bpr:sug" && typed->Begin == 5U, "/bpr: is a reference being typed");
+		expect(complete_skill_references("bpr:", std::vector<skill_entry>{ { .Name = "bpr-notes", .Source = skill_source::personal, .Origin = "~" } }).empty(), "/bpr: lists no skill");
+
+		// Marks: unknown each time, a repeat, a Feature the Result cannot carry.
+		const auto text  = std::string{ "Use /bpr:nope and /bpr:suggested-change, /bpr:suggested-change again, /bpr:proposed-fix, /bpr:nope." };
+		const auto marks = feature_reference_marks(text, prompt_result::thread_claims);
+		expect(marks.size() == 5U && marks[0].Mark == feature_mark::unknown && marks[0].Name == "nope" && text.substr(marks[0].Begin, marks[0].End - marks[0].Begin) == "/bpr:nope"
+				   && marks[1].Mark == feature_mark::refused && marks[1].Refusal == feature_refusal::not_carried && marks[2].Mark == feature_mark::repeated && marks[3].Mark == feature_mark::refused
+				   && marks[4].Mark == feature_mark::unknown,
+			   "the editor marks each unknown name, each repeat, and each Feature the Result cannot carry");
+		expect(feature_reference_marks("Plain /bpr:suggested-comment.", prompt_result::answer).empty(), "a known Feature named once marks nothing");
+		const auto macro    = prompt_macro{ .Id = "own.a", .Body = { .Name = "A", .Template = text, .Result = prompt_result::thread_claims } };
+		const auto problems = validate_prompt_macro(macro);
+		const auto count    = [&problems](const prompt_problem aProblem) { return std::ranges::count(problems, aProblem, &prompt_macro_problem::Problem); };
+		expect(count(prompt_problem::unknown_feature) == 2 && count(prompt_problem::repeated_feature) == 1 && count(prompt_problem::feature_not_carried) == 2 && !prompt_macro_valid(macro),
+			   "an unknown Feature blocks; a repeat and an uncarried Feature are advice");
+		expect(prompt_problem_blocks(prompt_problem::unknown_feature) && !prompt_problem_blocks(prompt_problem::repeated_feature) && stable_name(prompt_problem::unknown_feature) == "unknown-feature",
+			   "which of them block, and their names");
+
+		// A system prompt's Result is its flow's, fixed.
+		expect(result_of_hook(writing_hook::enhance_writing) == prompt_result::rewrite_text && result_of_hook(writing_hook::review_suggest_change) == prompt_result::line_suggestion
+				   && result_of_hook(writing_hook::review_proposed_fix) == prompt_result::thread_claims && result_of_hook(writing_hook::local_run_check) == prompt_result::check_plan_report
+				   && !result_of_hook(writing_hook::writing_style) && !result_of_hook(writing_hook::comment_labels),
+			   "each system prompt's Result is the table's; the editable Features have none");
+	}
 } // namespace
 
 auto main() -> int
@@ -305,6 +366,7 @@ auto main() -> int
 	test_shipped_results();
 	test_assembly();
 	test_blocks();
+	test_picker_and_marks();
 	std::cout << "prompt-results-tests:pass\n";
 	return EXIT_SUCCESS;
 }

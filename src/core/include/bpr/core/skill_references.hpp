@@ -130,7 +130,9 @@ namespace bpr::core {
 		auto operator<=>(const skill_completion_context&) const = default;
 	};
 	/// \brief The reference being typed at a cursor, or nothing when the
-	/// cursor is not inside one.
+	/// cursor is not inside one. [[BPR-2223]]: `bpr:` is typed as `repo:` and
+	/// `personal:` are, so `/bpr:` completes Features
+	/// (`complete_feature_references`).
 	[[nodiscard]] auto skill_completion_at(std::string_view aText, std::size_t aCursor) -> std::optional<skill_completion_context>;
 
 	/// \brief One completion row.

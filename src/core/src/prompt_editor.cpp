@@ -1,5 +1,9 @@
 #include "bpr/core/prompt_editor.hpp"
 
+#include "bpr/core/prompt_features.hpp"
+#include "bpr/core/prompt_results.hpp"
+#include "bpr/core/skill_references.hpp"
+
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -311,6 +315,15 @@ namespace bpr::core {
 	{
 		if (!aEditor.Pending || aEditor.Held || aEditor.Writing || !aEditor.Loaded) {
 			return std::nullopt;
+		}
+		// [[BPR-2223]], RFC-BPR-0129. An unknown `/bpr:` name refuses the
+		// save; the edits wait, kept, until it is gone.
+		if (!prompt_unknown_features(aEditor.Document).empty()) {
+			aEditor.Notice = prompt_edit_notice::unknown_feature;
+			return std::nullopt;
+		}
+		if (aEditor.Notice == prompt_edit_notice::unknown_feature) {
+			aEditor.Notice = prompt_edit_notice::none;
 		}
 		aEditor.Writing     = aEditor.Base;
 		aEditor.Pending     = false;
@@ -829,5 +842,76 @@ namespace bpr::core {
 			}
 		}
 		return problems;
+	}
+
+	auto prompt_result_choices(const prompt_macro& aMacro) -> std::vector<prompt_result>
+	{
+		auto choices = std::vector<prompt_result>{ };
+		for (const auto& entry : prompt_results()) {
+			if (entry.Result == aMacro.Body.Result || prompt_result_allowed(aMacro.Place, aMacro.Body.Subject, entry.Result)) {
+				choices.push_back(entry.Result);
+			}
+		}
+		return choices;
+	}
+
+	auto prompt_result_blockers(const prompt_macro& aMacro, const prompt_surfaces& aSurfaces, const prompt_result aResult) -> std::vector<prompt_surface>
+	{
+		auto blockers = std::vector<prompt_surface>{ };
+		for (const auto surface : surfaces_of(aSurfaces, aMacro.Id)) {
+			if (!result_opens_on(aMacro, surface, aResult)) {
+				blockers.push_back(surface);
+			}
+		}
+		return blockers;
+	}
+
+	auto set_prompt_result(prompt_editor& aEditor, const std::string& aId, const prompt_result aResult) -> prompt_edit_outcome
+	{
+		const auto surfaces = prompt_edit_view(aEditor).Surfaces;
+		return commit_prompt(aEditor, aId, false, [&surfaces, aResult](prompt_macro& aMacro) {
+			if (aMacro.Action != prompt_action::none || !prompt_result_blockers(aMacro, surfaces, aResult).empty()) {
+				return refused(prompt_edit_refusal::result_not_for_placements);
+			}
+			aMacro.Body.Result = aResult;
+			return prompt_edit_outcome{ };
+		});
+	}
+
+	auto prompt_coerced_placements(const prompt_macro& aMacro, const prompt_surfaces& aSurfaces) -> std::vector<prompt_coerced_placement>
+	{
+		auto coerced = std::vector<prompt_coerced_placement>{ };
+		for (const auto surface : surfaces_of(aSurfaces, aMacro.Id)) {
+			if (const auto placed = placed_on(aMacro, surface); placed.Body.Result != aMacro.Body.Result && aMacro.Action == prompt_action::none) {
+				coerced.push_back({ .Surface = surface, .Coerced = placed.Body.Result });
+			}
+		}
+		return coerced;
+	}
+
+	auto prompt_unknown_features(const prompt_edit_document& aDocument) -> std::vector<std::string>
+	{
+		auto       names = std::vector<std::string>{ };
+		const auto scan  = [&names](const std::string_view aText) {
+			for (auto& name : find_feature_references(aText)) {
+				if (find_prompt_feature(name) == nullptr && std::ranges::find(names, name) == names.end()) {
+					names.push_back(std::move(name));
+				}
+			}
+		};
+		for (const auto& macro : aDocument.Library) {
+			scan(macro.Body.Template);
+		}
+		for (const auto& layer : aDocument.Layers) {
+			for (const auto& macro : layer.Own) {
+				scan(macro.Body.Template);
+			}
+			for (const auto& change : layer.Overrides) {
+				if (change.Template) {
+					scan(*change.Template);
+				}
+			}
+		}
+		return names;
 	}
 } // namespace bpr::core

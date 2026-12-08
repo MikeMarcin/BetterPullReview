@@ -1,5 +1,10 @@
 #include "bpr/application/writing_hooks.hpp"
+#include "bpr/application/agent_launch.hpp"
+#include "bpr/application/launch_options.hpp"
+#include "bpr/application/skill_guidance.hpp"
+#include "bpr/application/tour_agent_context.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
+#include "bpr/core/agent_grant.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_request.hpp"
 #include "writing_hooks_data.hpp"
@@ -206,6 +211,43 @@ namespace bpr::application {
 	auto declared_block_features(const core::prompt_result aResult, const std::span<const std::string_view> aOwnTexts) -> std::vector<std::string>
 	{
 		return agent_tab_request(core::writing_hook_settings{ }, { }, aResult, aOwnTexts).Features;
+	}
+
+	auto preview_prompt_request(const core::writing_hook_settings& aSettings, const prompt_request_preview_input& aInput, const skill_library& aLibrary) -> core::prompt_request
+	{
+		const auto& entry    = core::result_entry(aInput.Result);
+		auto        input    = core::prompt_request_input{ .Result = aInput.Result, .Text = aInput.Text };
+		input.ResultContract = aInput.ResultContract;
+		const auto own       = std::array{ std::string_view{ aInput.Text } };
+		if (entry.Family == core::prompt_family::tour) {
+			input.FamilyContract = std::string{ tour_agent_guide() };
+			input.Material       = { "the tour, its parts and stops", "the stop or part asked about", "the typed words" };
+		} else {
+			input.FamilyContract = std::string{ core::agent_tab_contract() };
+			// As `agent_tab_request` attaches them for an Agent tab turn: a
+			// person reads the answer, and it may hold a comment to post.
+			input.AudienceFeatures.push_back({ .Name = std::string{ core::comment_labels_feature }, .Text = comment_labels_instructions(aSettings) });
+			input.AudienceFeatures.push_back({ .Name = std::string{ core::writing_style_feature }, .Text = writing_style_instructions(aSettings) });
+			input.AgentAddenda.push_back({ .Name = "Codex", .Text = std::string{ codex_foreground_helpers_instruction } });
+			input.GrantAddenda.push_back(
+				{ .Name = "While Use scratch folder is on", .Text = core::agent_scratch_instruction(launch_preview_words(launch_preview_value::scratch_folder), false, core::default_agent_scratch_limit_mib) });
+			input.GrantAddenda.push_back({ .Name = "While Building and testing is on", .Text = core::agent_builds_instruction(launch_preview_words(launch_preview_value::workspace)) });
+			input.Material = aInput.Place == core::prompt_place::conversation
+				? std::vector<std::string>{ "brief.* (the pull request: title, description, branches, changed files)", "the thread and its comments", "the diff it asks about", "the typed words" }
+				: std::vector<std::string>{ "brief.* (the pull request: title, description, branches, changed files)", "the diff it asks about", "the open file or selected lines", "the typed words" };
+		}
+		// Class 5: the skills the text names, each whole, after the line
+		// that tells the run what they are.
+		const auto guidance = resolve_skill_guidance(aLibrary, own);
+		if (!guidance.empty()) {
+			input.SkillsDirective = std::string{ inline_skill_directive() };
+			for (const auto index : guidance.Skills) {
+				if (index < aLibrary.Documents.size()) {
+					input.Skills.push_back({ .Name = aLibrary.Documents[index].Entry.Name, .Text = aLibrary.Documents[index].Text });
+				}
+			}
+		}
+		return core::assemble_prompt_request(input);
 	}
 
 	auto workshop_feedback_supplement(const core::writing_hook_settings& aSettings, review_label_helper aHelper) -> std::optional<core::supplement_feedback_guidance>

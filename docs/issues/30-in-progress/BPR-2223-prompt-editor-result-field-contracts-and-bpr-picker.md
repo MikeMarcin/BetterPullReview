@@ -58,3 +58,59 @@ and tour side chats and the hooks panel) lists only skills: no Feature row.
 
 RFC-BPR-0129 AC01 (in the editor, picker and Settings), AC02 (as the editor
 presents it), AC04 (the editor half), AC05, AC09 (the editor's surfaces).
+
+## Delivered (2026-12-08)
+
+Design: `frontend-design:frontend-design` loaded first. The surfaces keep
+the page's own grammar (inherited palette, no QSS, the accepted
+review-report-v001 treatment for read-only text).
+
+- **Features in `/`.** `core::complete_feature_references(prefix, result)`
+  lists every Feature in registry order; any start of `bpr:` lists them all
+  and a `repo:`/`personal:` prefix none; `skill_completion_at` accepts
+  `bpr:`. `skill_completer` shows them after the skills, marked
+  BetterPullReview ("Feature: <label>" and its description), and takes the
+  field's Result (`set_result`): a Feature the Result cannot carry is a
+  disabled row whose tooltip and accessible description are
+  `core::feature_refusal_text`; Up and Down pass over it, it cannot be
+  inserted, and a list of only disabled rows closes on Return or Tab with
+  the text as typed. Every composer gets it: the Agent tab's typed question
+  and the item chat answer Answers; a tour chat answers a Tour reply, so
+  every Feature is disabled; the system prompts' editor uses its prompt's
+  Result; the Prompts editor's text gains its own completer, fed the same
+  skills (`writing_hooks_panel::on_skills`).
+- **Result field.** *Answer as* is gone: a Result combo
+  (`promptsResult`) lists `core::prompt_result_choices` (the Results that
+  open where the prompt asks), each with its description.
+  `core::set_prompt_result` refuses a Result a current placement cannot
+  open (`prompt_edit_refusal::result_not_for_placements`) and the page
+  names those placements; an action row's Result is shown, disabled, as its
+  flow's. `placement_refusal::result_not_for_surface` keeps a prompt off a
+  surface its Result cannot open on (Add to shows the reason); a placement
+  kept from before is named in the editor
+  (`core::prompt_coerced_placements`). A system prompt shows its flow's
+  Result read-only (`core::result_of_hook`, `writingHookResult`).
+- **Classes 2 to 7.** `application::preview_prompt_request` assembles a
+  suggested prompt's request through `core::assemble_prompt_request`: the
+  family contract (Agent tab, or the tour guide), the Result's contract (the
+  Findings report's report format), each declared Feature once, Comment
+  labels and the Writing style, the skills directive and each named skill,
+  Codex's helpers sentence (`codex_foreground_helpers_instruction`, now
+  public) and the two grant addenda with placeholder paths. The editor's
+  "Also sent with this prompt" disclosure (closed by default) shows each part
+  verbatim and read-only under a heading naming its identity and revision,
+  agent kind or condition; each skill by name with its text behind a
+  disclosure; class 8 by field name; class 9 pointing at
+  `docs/architecture/ai-agent-boundary.md`; and the text, the instructions
+  and the request against their bounds (8 KiB, 24 KiB, 8 MiB).
+- **Unknown names.** `core::feature_reference_marks` marks each unknown
+  name, each repeat and each Feature the Result cannot carry;
+  `validate_prompt_macro` reports them (`unknown_feature` blocks;
+  `repeated_feature` and `feature_not_carried` are advice; a pack naming an
+  unknown Feature is `unsupported`). The editor underlines each mark and says
+  it under the text; while any prompt names an unknown Feature
+  `next_prompt_save` sends nothing (`prompt_edit_notice::unknown_feature`),
+  the status names each and the edits wait. A composer sends it as typed
+  text, unchanged.
+- **The frame.** `docs/architecture/ai-agent-boundary.md` records what the
+  editor shows and the picker decides.

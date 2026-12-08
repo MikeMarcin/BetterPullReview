@@ -13,9 +13,16 @@
 ///   Shift+Tab runs and inserts nothing (a field whose Tab moves focus moves
 ///   the keyboard back, and the list closes with it);
 /// - Tab with the list closed does what it did before: the field types a tab.
+///
+/// [[BPR-2223]], RFC-BPR-0129 AC05: `/` in a typed question lists the
+/// Features beside the skills, each marked BetterPullReview; `/bpr:` lists
+/// only Features; choosing one inserts its reference. A Feature the Result
+/// cannot carry (every one in a tour chat) is listed disabled with its reason
+/// as tooltip and accessible description, and cannot be inserted.
 
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/appearance_model.hpp"
+#include "bpr/core/prompt_features.hpp"
 #include "bpr/core/skill_references.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
@@ -32,6 +39,7 @@
 #include <QWindow>
 #include <qpa/qwindowsysteminterface.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -219,9 +227,62 @@ namespace {
 	}
 }
 
+namespace {
+	void test_features_in_the_picker()
+	{
+		auto                 profile = qt::appearance_profile{ qt::default_appearance_settings() };
+		qt::workbench_window window;
+		open_agent_tab(window, profile);
+		auto* const composer   = composer_of(window);
+		auto* const completion = window.agent_tab()->skill_completion();
+		type_into(*composer, QStringLiteral("Look /"));
+		const auto every = completion->rows();
+		expect(every.contains(QStringLiteral("/fixture-tester (Personal, ~/.claude/skills)")) && every.contains(QStringLiteral("/bpr:suggested-comment (BetterPullReview)"))
+				   && every.contains(QStringLiteral("/bpr:writing-style (BetterPullReview)")),
+			   "a bare slash lists the skills and the Features, each marked by source");
+		expect(completion->popup()->accessibleName() == QStringLiteral("Skills and Features"), "the list is named for what it holds");
+		type_into(*composer, QStringLiteral("Look /bpr:"));
+		const auto features = completion->rows();
+		expect(features.size() == static_cast<qsizetype>(core::prompt_features().size()) && std::ranges::all_of(features, [](const QString& aRow) { return aRow.startsWith(QStringLiteral("/bpr:")); }),
+			   "/bpr: lists only Features");
+		type_into(*composer, QStringLiteral("Look /bpr:sugg"));
+		platform_key(window, Qt::Key_Down, Qt::NoModifier, QString{ });
+		platform_key(window, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+		expect(composer->toPlainText() == QStringLiteral("Look /bpr:suggested-change "), "choosing a row inserts its reference");
+
+		// A Result that carries none: every Feature disabled, with why.
+		completion->set_result(core::prompt_result::tour_reply);
+		type_into(*composer, QStringLiteral("Look /bpr:"));
+		const auto disabled = completion->rows();
+		expect(!disabled.isEmpty() && std::ranges::all_of(disabled, [](const QString& aRow) { return aRow.contains(QStringLiteral("unavailable: A Tour reply answers one JSON object")); }),
+			   "every Feature is listed disabled with its reason");
+		auto* const first = completion->popup()->item(0);
+		expect(first != nullptr && (first->flags() & Qt::ItemIsEnabled) == 0 && first->toolTip().contains(QStringLiteral("Tour reply"))
+				   && first->data(Qt::AccessibleDescriptionRole).toString() == first->toolTip() && completion->popup()->currentRow() < 0,
+			   "a disabled row says why as its tooltip and accessible description, and is not highlighted");
+		platform_key(window, Qt::Key_Down, Qt::NoModifier, QString{ });
+		expect(completion->popup()->currentRow() < 0, "Up and Down pass over it");
+		platform_key(window, Qt::Key_Tab, Qt::NoModifier, QStringLiteral("\t"));
+		expect(composer->toPlainText() == QStringLiteral("Look /bpr:") && completion->popup()->isHidden(), "it cannot be inserted: the list closes and the text stays as typed");
+
+		// Thread claims carries Suggested comment only: the others disabled,
+		// and Down passes over them.
+		completion->set_result(core::prompt_result::thread_claims);
+		type_into(*composer, QStringLiteral("Look /bpr:sugg"));
+		expect(completion->rows() == QStringList{ QStringLiteral("/bpr:suggested-comment (BetterPullReview)"), QStringLiteral("/bpr:suggested-change (BetterPullReview, unavailable: A Thread claims has no place for a Suggested change.)") },
+			   "a Feature the Result cannot carry is disabled beside one it can");
+		platform_key(window, Qt::Key_Down, Qt::NoModifier, QString{ });
+		platform_key(window, Qt::Key_Tab, Qt::NoModifier, QStringLiteral("\t"));
+		expect(composer->toPlainText() == QStringLiteral("Look /bpr:suggested-comment "), "Down passes over the disabled row");
+		completion->set_result(core::prompt_result::answer);
+		window.hide();
+	}
+}
+
 auto main(int argc, char** argv) -> int
 {
 	QApplication application{ argc, argv };
+	test_features_in_the_picker();
 	test_tab_inserts_the_highlighted_skill();
 	test_shift_tab_is_the_fields_own();
 	test_tab_without_the_list_is_unchanged();

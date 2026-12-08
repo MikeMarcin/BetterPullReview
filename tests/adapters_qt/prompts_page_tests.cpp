@@ -14,14 +14,19 @@
 /// With `BPR_PROMPT_RENDER_ROOT` set, the page is saved there as PNGs.
 
 #include "../support/present_while_editing.hpp"
+#include "../support/wait_for_state.hpp"
+#include "bpr/core/prompt_features.hpp"
+#include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/prompt_words.hpp"
 #include "bpr/qt/prompts_page.hpp"
+#include "bpr/qt/skill_completer.hpp"
 #include "bpr/qt/writing_hooks_panel.hpp"
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QFrame>
 #include <QKeyEvent>
@@ -225,7 +230,7 @@ namespace {
 			auto* const box    = page.review_result_box();
 			auto* const title  = page.findChild<QLabel*>(QStringLiteral("promptsResultTitle"));
 			auto* const note   = page.findChild<QLabel*>(QStringLiteral("promptsResultNote"));
-			auto* const format = page.findChild<QPlainTextEdit*>(QStringLiteral("promptsResultText"));
+			auto*       format = page.findChild<QPlainTextEdit*>(QStringLiteral("promptsResultText"));
 			expect(body != nullptr && body->toPlainText().startsWith(QStringLiteral("Review this pull request as a careful colleague would")) && body->toPlainText().contains(QStringLiteral("Sections, in this order"))
 					   && body->toPlainText().contains(QStringLiteral("Severity:")) && body->toPlainText().contains(QStringLiteral("Tone:")) && !body->isReadOnly(),
 				   "the review prompt's editor holds its instructions, editable");
@@ -234,17 +239,18 @@ namespace {
 			// something read, not edited; the body's text is highlighted.
 			auto* const toggle = page.findChild<QToolButton*>(QStringLiteral("promptsResultToggle"));
 			auto* const insert = page.findChild<QWidget*>(QStringLiteral("promptsInsertRow"));
-			expect(box != nullptr && box->isVisibleTo(&page) && toggle != nullptr && toggle->isCheckable() && !toggle->isChecked() && toggle->text() == QStringLiteral("Result: Findings report \u2014 show format")
-					   && format != nullptr && !format->isVisibleTo(&page) && note != nullptr && !note->isVisibleTo(&page),
-				   "the Result section is one closed disclosure: its format is not shown by default");
+			expect(box != nullptr && box->isVisibleTo(&page) && toggle != nullptr && toggle->isCheckable() && !toggle->isChecked() && toggle->text().startsWith(QStringLiteral("Also sent with this prompt: "))
+					   && toggle->text().endsWith(QStringLiteral("\u2014 show")) && format != nullptr && !format->isVisibleTo(&page) && note != nullptr && !note->isVisibleTo(&page),
+				   "what is also sent is one closed disclosure: its format is not shown by default");
 			expect(body->mapTo(&page, QPoint{ }).y() < box->mapTo(&page, QPoint{ }).y() && (insert == nullptr || insert->mapTo(&page, QPoint{ }).y() < box->mapTo(&page, QPoint{ }).y()),
 				   "it stands under the body and the body's own Insert row");
 			toggle->click();
 			settle();
-			expect(format->isVisibleTo(&page) && note->isVisibleTo(&page) && note->text().startsWith(QStringLiteral("Read-only. Always added: the report format BetterPullReview reads."))
-					   && toggle->text() == QStringLiteral("Result: Findings report \u2014 hide format"),
+			format = page.findChild<QPlainTextEdit*>(QStringLiteral("promptsResultText"));
+			expect(format != nullptr && format->isVisibleTo(&page) && note->isVisibleTo(&page) && note->text().startsWith(QStringLiteral("Read-only. Always added after the text"))
+					   && toggle->text().endsWith(QStringLiteral("\u2014 hide")),
 				   "a click shows the format and says it is read-only and always added");
-			expect(format->isReadOnly() && format->textInteractionFlags() == Qt::TextSelectableByMouse && format->frameShape() == QFrame::NoFrame && format->viewport()->backgroundRole() == QPalette::Window
+			expect(format->isReadOnly() && (format->textInteractionFlags() & Qt::TextEditable) == 0 && format->frameShape() == QFrame::NoFrame && format->viewport()->backgroundRole() == QPalette::Window
 					   && format->toPlainText() == QStringLiteral("# Reports\n\nThe first line is the title.") && format->accessibleName().contains(QStringLiteral("read-only")),
 				   "the format is drawn as something read: no field's frame or ground, no caret, text that can only be selected");
 			const auto focus = body->document()->find(QStringLiteral("Focus:")).block();
@@ -252,7 +258,9 @@ namespace {
 			static_cast<void>(title);
 			page.select("agent-tab.what-could-break");
 			settle();
-			expect(!box->isVisibleTo(&page), "a prompt that asks no findings has no Result section");
+			expect(box->isVisibleTo(&page) && page.findChild<QPlainTextEdit*>(QStringLiteral("promptsResultText")) == nullptr, "a Report has no report format of its own to show");
+			toggle->setChecked(false);
+			settle();
 		}
 
 		// A filter that still shows the selection keeps it.
@@ -796,6 +804,112 @@ namespace {
 	}
 } // namespace
 
+namespace {
+	/// [[BPR-2223]], RFC-BPR-0129 AC01, AC02, AC04 (the editor half), AC05,
+	/// AC09: the Result field replaces Answer as; classes 2 to 7 read-only,
+	/// verbatim, from the assembled request, class 8 by field name; `/` in
+	/// the text lists Features; an unknown `/bpr:` name is marked and the save
+	/// is refused, naming it; a repeat is marked.
+	void test_result_and_sent(harness& aHarness)
+	{
+		auto& page = *aHarness.Page;
+		page.set_filter(qt::prompt_library_filter::all);
+		page.select("agent-tab.review-pull-request");
+		settle();
+		auto* const field = page.result_field();
+		expect(field != nullptr && field->isEnabled() && field->currentText() == QStringLiteral("Findings report") && field->accessibleName() == QStringLiteral("Result")
+				   && page.findChild<QToolButton*>(QStringLiteral("promptsAsQuestion")) == nullptr,
+			   "the Result field replaces Answer as, named for assistive technology");
+		auto listed = QStringList{ };
+		for (int index = 0; index < field->count(); ++index) {
+			listed << field->itemText(index);
+		}
+		expect(listed.contains(QStringLiteral("Answer")) && listed.contains(QStringLiteral("Report")) && !listed.contains(QStringLiteral("Rewrite text")) && !listed.contains(QStringLiteral("Tour reply")),
+			   "it lists the Results that open where the prompt asks");
+		expect(std::ranges::none_of(listed, [](const QString& aLabel) { return aLabel.contains(QStringLiteral("skill"), Qt::CaseInsensitive); }), "AC01: no Result is called a skill");
+		expect(field->focusPolicy() != Qt::NoFocus, "the field is reachable by keyboard");
+
+		// AC02: a Result a placement cannot open is refused, naming it.
+		const auto saves = aHarness.Saves.size();
+		expect(!page.choose_result(core::prompt_result::thread_claims) && page.editor().Document.Library.end() != std::ranges::find(page.editor().Document.Library, "agent-tab.review-pull-request", &core::prompt_macro::Id)
+				   && field->currentText() == QStringLiteral("Findings report"),
+			   "Thread claims is refused while it is on the pull request's surfaces");
+		auto* const status = page.findChild<QLabel*>(QStringLiteral("promptsStatus"));
+		expect(status != nullptr && status->text().contains(QStringLiteral("can't open on")) && status->text().contains(qt::prompt_surface_name(core::prompt_surface::pull_request_chips)),
+			   "the refusal names the placements");
+		settle();
+		expect(aHarness.Saves.size() == saves, "and nothing is saved");
+
+		// AC04 (the editor half): classes 2 to 7 verbatim, by part.
+		auto* const toggle = page.findChild<QToolButton*>(QStringLiteral("promptsResultToggle"));
+		toggle->setChecked(true);
+		settle();
+		const auto& sent = page.sent_request();
+		const auto  has  = [&sent](const core::prompt_request_class aClass, const std::string_view aName) {
+			return std::ranges::any_of(sent.Parts, [&](const core::prompt_request_part& aPart) { return aPart.Class == aClass && (aName.empty() || aPart.Name == aName); });
+		};
+		expect(has(core::prompt_request_class::family_contract, core::agent_tab_contract_identity) && has(core::prompt_request_class::feature_contract, core::writing_style_feature)
+				   && has(core::prompt_request_class::agent_addendum, "Codex") && has(core::prompt_request_class::grant_addendum, { }) && !sent.Material.empty(),
+			   "the family contract, the editable Features, the Codex addendum, the grant addenda and the material are all in the request");
+		auto shown = QStringList{ };
+		for (auto* const text : page.findChild<QWidget*>(QStringLiteral("promptsSentParts"))->findChildren<QPlainTextEdit*>()) {
+			shown << text->toPlainText();
+			expect(text->isReadOnly() && text->accessibleName().endsWith(QStringLiteral("read-only")), "each part is read-only and says so");
+		}
+		for (const auto& part : sent.Parts) {
+			if (part.Class != core::prompt_request_class::text) {
+				expect(shown.contains(QString::fromStdString(part.Text)), "every appended part is shown verbatim: " + std::string{ core::stable_name(part.Class) } + " " + part.Name);
+			}
+		}
+		auto* const material = page.findChild<QLabel*>(QStringLiteral("promptsSentMaterial"));
+		auto* const frame    = page.findChild<QLabel*>(QStringLiteral("promptsSentFrame"));
+		auto* const size     = page.findChild<QLabel*>(QStringLiteral("promptsSentSize"));
+		expect(material != nullptr && material->text().contains(QStringLiteral("brief.*")) && frame != nullptr && frame->text().contains(QStringLiteral("ai-agent-boundary.md")) && size != nullptr
+				   && size->text().contains(QStringLiteral("24,576")) && size->text().contains(QStringLiteral("8,388,608")),
+			   "class 8 by field name, class 9 where it is documented, the size against both bounds");
+		auto headings = QStringList{ };
+		for (auto* const label : page.findChild<QWidget*>(QStringLiteral("promptsSentParts"))->findChildren<QLabel*>()) {
+			headings << label->text();
+		}
+		expect(headings.contains(QStringLiteral("Only for Codex")) && headings.contains(QStringLiteral("While Use scratch folder is on"))
+				   && std::ranges::none_of(headings, [](const QString& aHeading) { return aHeading.startsWith(QStringLiteral("Skill")) && aHeading.contains(QStringLiteral("bpr:")); }),
+			   "agent addenda under their agent kind, grant addenda under their condition; no Feature is called a skill");
+		render(aHarness, QStringLiteral("prompts-sent-open"));
+
+		// `/bpr:` in the text: declared, its contract added once; a repeat and
+		// an unknown name marked; the save refused while one is unknown.
+		auto* const text = page.text_field();
+		page.edit_selected([](core::prompt_macro& aMacro) { aMacro.Body.Template += "\n/bpr:suggested-comment /bpr:suggested-comment"; });
+		settle();
+		expect(has(core::prompt_request_class::feature_contract, core::suggested_comment_feature)
+				   && std::ranges::count(page.sent_request().Parts, std::string{ core::suggested_comment_feature }, &core::prompt_request_part::Name) == 1,
+			   "a named Feature's contract is added once");
+		expect(page.feature_note()->isVisibleTo(&page) && page.feature_note()->text().contains(QStringLiteral("/bpr:suggested-comment is named again")) && text->extraSelections().size() == 1,
+			   "the repeat is marked in the text and said under it");
+		const auto before = aHarness.Saves.size();
+		page.edit_selected([](core::prompt_macro& aMacro) { aMacro.Body.Template += " /bpr:nope"; });
+		settle();
+		expect(page.feature_note()->text().contains(QStringLiteral("/bpr:nope isn't a Feature")) && text->extraSelections().size() == 2, "an unknown name is marked");
+		// A run of typing saves when it pauses: wait for the pause to end.
+		tests::wait_for_state([&page] { return page.editor().Notice == core::prompt_edit_notice::unknown_feature; }, "the save after the pause is refused");
+		expect(aHarness.Saves.size() == before && status->text().contains(QStringLiteral("/bpr:nope")) && page.saved_text() == QStringLiteral("Not saved"), "saving is refused, naming it");
+		render(aHarness, QStringLiteral("prompts-unknown-feature"));
+		page.edit_selected([](core::prompt_macro& aMacro) {
+			const auto at = aMacro.Body.Template.find("\n/bpr:suggested-comment");
+			aMacro.Body.Template.erase(at);
+		});
+		tests::wait_for_state([&] { return aHarness.Saves.size() > before; }, "the prompt saves once the unknown name is gone");
+		settle();
+		expect(aHarness.Saves.size() > before && !page.feature_note()->isVisibleTo(&page) && text->extraSelections().isEmpty(), "once it is gone the prompt saves");
+
+		// AC05 in the editor: `/` lists the Features the Result can carry.
+		auto* const completion = page.skill_completion();
+		expect(completion != nullptr && completion->result() == core::prompt_result::findings_report, "the text's `/` list checks Features against its Result");
+		toggle->setChecked(false);
+		settle();
+	}
+}
+
 auto main(int aArgc, char** aArgv) -> int
 {
 	auto application = QApplication{ aArgc, aArgv };
@@ -812,6 +926,7 @@ auto main(int aArgc, char** aArgv) -> int
 	test_repository(harnessed);
 	test_saving(harnessed);
 	test_system_prompts(harnessed);
+	test_result_and_sent(harnessed);
 	if (failures != 0) {
 		return EXIT_FAILURE;
 	}

@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -132,6 +133,37 @@ namespace bpr::core {
 	/// \brief The Features `aText` names in its own words, skipping every
 	/// reference a value touches, as skills are (`prompt_skill_text`).
 	[[nodiscard]] auto own_feature_references(std::string_view aText, std::span<const prompt_value_span> aValues) -> std::vector<std::string>;
+
+	/// \brief [[BPR-2223]]. What the prompt editor marks on a `/bpr:` reference.
+	enum class feature_mark : std::uint8_t {
+		/// No Feature has the name: the editor refuses to save, naming it; a
+		/// composer sends it as typed text.
+		unknown,
+		/// The Feature was named before in the same text: it adds nothing,
+		/// its contract is sent once.
+		repeated,
+		/// The Result cannot carry it: named, not declared, so its block
+		/// unlocks nothing (`Refusal` says why).
+		refused,
+	};
+	/// \brief `unknown`, `repeated`, `refused`.
+	[[nodiscard]] auto stable_name(feature_mark aMark) noexcept -> std::string_view;
+
+	/// \brief One marked `/bpr:` reference: the bytes it spans, from the slash.
+	struct feature_reference_mark
+	{
+		std::size_t                    Begin = 0U;
+		std::size_t                    End   = 0U;
+		std::string                    Name;
+		feature_mark                   Mark = feature_mark::unknown;
+		std::optional<feature_refusal> Refusal;
+
+		auto operator<=>(const feature_reference_mark&) const = default;
+	};
+	/// \brief Every `/bpr:` reference in a prompt's own text that the editor
+	/// marks, in order: an unknown name each time it appears, a known one
+	/// from its second time, and one `aResult` cannot carry (its first time).
+	[[nodiscard]] auto feature_reference_marks(std::string_view aText, prompt_result aResult) -> std::vector<feature_reference_mark>;
 
 	/// \brief Assembles one request's classes 1 to 7. Pure: equal inputs give
 	/// equal requests.

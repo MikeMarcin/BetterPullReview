@@ -2,10 +2,14 @@
 
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_macro.hpp"
+#include "bpr/core/skill_references.hpp"
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 /// \file
 /// \brief [[BPR-2222]], RFC-BPR-0129. The Result catalog, where each Result
@@ -219,6 +223,58 @@ namespace bpr::core {
 		}
 		}
 		return { };
+	}
+
+	auto complete_feature_references(std::string_view aPrefix, const std::optional<prompt_result> aResult) -> std::vector<feature_completion>
+	{
+		auto bare = std::string_view{ };
+		if (aPrefix.starts_with(feature_qualifier)) {
+			bare = aPrefix.substr(feature_qualifier.size());
+		} else if (feature_qualifier.starts_with(aPrefix)) {
+			bare = { };
+		} else if (aPrefix.find(':') != std::string_view::npos) {
+			return { };
+		} else {
+			bare = aPrefix;
+		}
+		auto rows = std::vector<feature_completion>{ };
+		for (const auto& feature : prompt_features()) {
+			if (!feature.Name.starts_with(bare)) {
+				continue;
+			}
+			rows.push_back({ .Insert  = std::string{ feature_qualifier } + std::string{ feature.Name },
+							 .Name    = feature.Name,
+							 .Refusal = aResult ? feature_refusal_for(*aResult, feature.Name) : std::nullopt });
+		}
+		return rows;
+	}
+
+	auto result_of_hook(const writing_hook aHook) noexcept -> std::optional<prompt_result>
+	{
+		switch (aHook) {
+		case writing_hook::outline:              return prompt_result::tour_outline;
+		case writing_hook::comment:              return prompt_result::tour_stop_comment;
+		case writing_hook::enhance_stop:
+		case writing_hook::enhance_writing:      return prompt_result::rewrite_text;
+		case writing_hook::local_description:    return prompt_result::description;
+		case writing_hook::local_discussion:     return prompt_result::draft_proposals;
+		case writing_hook::local_commit_message: return prompt_result::commit_message;
+		case writing_hook::review_latest_upload:
+		case writing_hook::review_explain_file:  return prompt_result::report;
+		// The old ID's "proposed fix" is Was this addressed?, not the Feature.
+		case writing_hook::review_proposed_fix:   return prompt_result::thread_claims;
+		case writing_hook::review_suggest_change: return prompt_result::line_suggestion;
+		case writing_hook::local_run_check:       return prompt_result::check_plan_report;
+		// The comment workshop, the typed question's comment style, and the
+		// two update runs answer in words.
+		case writing_hook::feedback:
+		case writing_hook::suggested_comment:
+		case writing_hook::review_update_from_target:
+		case writing_hook::reconcile_move:            return prompt_result::answer;
+		case writing_hook::writing_style:
+		case writing_hook::comment_labels:            return std::nullopt;
+		}
+		return std::nullopt;
 	}
 
 	auto prompt_result_allowed(const prompt_place aPlace, const prompt_subject aSubject, const prompt_result aResult) noexcept -> bool

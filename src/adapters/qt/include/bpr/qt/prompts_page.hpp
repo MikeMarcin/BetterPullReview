@@ -2,7 +2,9 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_PROMPTS_PAGE_HPP
 
 #include "bpr/application/prompt_macro_host.hpp"
+#include "bpr/application/skill_guidance.hpp"
 #include "bpr/core/prompt_editor.hpp"
+#include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 
 #include <QLineEdit>
@@ -51,6 +53,7 @@ class QVBoxLayout;
 /// what each surface shows, what differs and what a save's outcome does. The
 /// page presents, translates gestures, and sends the save the core makes.
 namespace bpr::qt {
+	class skill_completer;
 	class writing_hooks_panel;
 
 	/// \brief The library's filter.
@@ -143,13 +146,28 @@ namespace bpr::qt {
 		void set_filter(prompt_library_filter aFilter);
 		/// \brief [[BPR-2219]] (owner, 2026-11-16). The report format the
 		/// application always adds to a review prompt and reads the answer
-		/// by, shown read-only under the editor of a prompt that asks for
-		/// findings ("Result: Findings report"), so nothing a review is sent
-		/// with is hidden. It is closed behind a disclosure, under the
-		/// prompt's own Insert row, and drawn as something read, not edited
-		/// (look review-report-v001). Empty: the section is not shown.
-		void               set_review_result(const QString& aFormat);
+		/// by: the Findings report Result's contract, shown verbatim in the
+		/// prompt's "Also sent" section ([[BPR-2223]]).
+		void set_review_result(const QString& aFormat);
+		/// \brief [[BPR-2223]], RFC-BPR-0129 ("Nothing the agent is told is
+		/// hidden"). Under the prompt's own controls, closed behind a
+		/// disclosure and drawn as something read (look review-report-v001):
+		/// classes 2 to 7 of what its run is told, verbatim, from
+		/// `application::preview_prompt_request` (agent addenda under their
+		/// agent kind, grant addenda under their condition, each skill by name
+		/// with its text one press away), class 8 by field name, where class 9
+		/// is documented, and the assembled size against both bounds.
 		[[nodiscard]] auto review_result_box() const noexcept -> QWidget* { return ResultBox; }
+		[[nodiscard]] auto sent_request() const noexcept -> const core::prompt_request& { return Sent; }
+		/// \brief [[BPR-2223]]. The Result field (AC02): the Results that open
+		/// where the prompt asks; disabled, showing its flow's, for an action.
+		[[nodiscard]] auto result_field() const noexcept -> QComboBox* { return ResultChoice; }
+		/// \brief Chooses a Result, as the field does; false when refused.
+		auto choose_result(core::prompt_result aResult) -> bool;
+		/// \brief [[BPR-2223]]. The prompt text's `/` completion: skills and Features.
+		[[nodiscard]] auto skill_completion() const noexcept -> skill_completer* { return Completer; }
+		/// \brief What the editor says about the text's `/bpr:` references.
+		[[nodiscard]] auto feature_note() const noexcept -> QLabel* { return FeatureNote; }
 		/// \brief Undo and Redo, every edit of the layer shown; false with
 		/// nothing to do.
 		auto undo() -> bool;
@@ -211,6 +229,8 @@ namespace bpr::qt {
 		void arrange_library_tools();
 		void refresh_editor();
 		void rebuild_conditions();
+		/// [[BPR-2223]]. The text's `/bpr:` marks and the "Also sent" section.
+		void refresh_request(const core::prompt_macro& aMacro);
 		void add_group_rows(QVBoxLayout& aColumn, const core::prompt_macro_body& aBody, const core::prompt_condition_path& aPath);
 		void fill_condition_menu(QMenu& aMenu, const core::prompt_condition_path& aPath);
 		/// \brief Shows what a transition did, and sends the save it made.
@@ -252,26 +272,32 @@ namespace bpr::qt {
 		/// RFC-BPR-0136 ([[BPR-2539]]). Patterns being typed, kept by a
 		/// rebuild of the conditions for the same condition.
 		std::vector<QPointer<QLineEdit>> KeptPatterns;
-		QToolButton*                     UndoButton    = nullptr;
-		QToolButton*                     RedoButton    = nullptr;
-		QWidget*                         WhenUnmetRow  = nullptr;
-		QToolButton*                     UnmetHide     = nullptr;
-		QToolButton*                     UnmetDisable  = nullptr;
-		QComboBox*                       PromptsFor    = nullptr;
-		QLabel*                          Caption       = nullptr;
-		QLineEdit*                       Search        = nullptr;
-		QButtonGroup*                    Filters       = nullptr;
-		QListWidget*                     LibraryList   = nullptr;
-		QStackedWidget*                  EditorPages   = nullptr;
-		QLineEdit*                       Name          = nullptr;
-		QLabel*                          BuiltInTag    = nullptr;
-		QToolButton*                     AsQuestion    = nullptr;
-		QToolButton*                     AsFindings    = nullptr;
+		QToolButton*                     UndoButton   = nullptr;
+		QToolButton*                     RedoButton   = nullptr;
+		QWidget*                         WhenUnmetRow = nullptr;
+		QToolButton*                     UnmetHide    = nullptr;
+		QToolButton*                     UnmetDisable = nullptr;
+		QComboBox*                       PromptsFor   = nullptr;
+		QLabel*                          Caption      = nullptr;
+		QLineEdit*                       Search       = nullptr;
+		QButtonGroup*                    Filters      = nullptr;
+		QListWidget*                     LibraryList  = nullptr;
+		QStackedWidget*                  EditorPages  = nullptr;
+		QLineEdit*                       Name         = nullptr;
+		QLabel*                          BuiltInTag   = nullptr;
+		QComboBox*                       ResultChoice = nullptr;
+		QLabel*                          FeatureNote  = nullptr;
+		skill_completer*                 Completer    = nullptr;
+		QWidget*                         SentParts    = nullptr;
+		QLabel*                          SentSize     = nullptr;
+		QString                          ReviewFormat;
+		application::skill_library       Skills;
+		core::prompt_request             Sent;
+		bool                             SentShown     = false;
 		QPlainTextEdit*                  Text          = nullptr;
 		QWidget*                         ResultBox     = nullptr;
 		QToolButton*                     ResultToggle  = nullptr;
 		QWidget*                         ResultBody    = nullptr;
-		QPlainTextEdit*                  ResultText    = nullptr;
 		QLabel*                          ActionNote    = nullptr;
 		QWidget*                         InsertRow     = nullptr;
 		QLabel*                          Bytes         = nullptr;

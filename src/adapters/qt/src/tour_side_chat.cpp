@@ -440,7 +440,10 @@ namespace bpr::qt {
 		Composer->setAccessibleName(tr("Message to the tour agent"));
 		// [[BPR-1916]]. `/name` completion, the composer's own.
 		SkillCompletion = Field->skills();
-		Send            = Field->send_button();
+		// [[BPR-2223]], RFC-BPR-0129 AC05. A tour chat answers a Tour reply,
+		// one JSON object: every Feature is listed, disabled, with why.
+		SkillCompletion->set_result(core::prompt_result::tour_reply);
+		Send = Field->send_button();
 		// RFC-BPR-0126: Stop stays reachable while Send queues, beside it.
 		StopRun = Field->stop_button();
 		StopRun->setToolTip(tr("Stop the tour agent; nothing in the tour changes. Queued messages wait, paused."));

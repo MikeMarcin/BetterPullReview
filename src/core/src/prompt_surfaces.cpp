@@ -124,17 +124,27 @@ namespace bpr::core {
 	auto placement_reason(const placement_refusal aRefusal) -> std::string_view
 	{
 		switch (aRefusal) {
-		case placement_refusal::none:                 return "";
-		case placement_refusal::unknown_prompt:       return "That prompt is not in the library.";
-		case placement_refusal::action_not_chip:      return "This prompt runs an action, so it is in menus only, never a chip.";
-		case placement_refusal::placeholder_unfilled: return "The pull request can't fill this prompt's {file}, {lines} or similar.";
-		case placement_refusal::not_placed:           return "It is not on that surface.";
-		case placement_refusal::wrong_chat:           return "It was written for another chat.";
-		case placement_refusal::action_too_narrow:    return "This action asks about more than this menu's scope holds.";
-		case placement_refusal::action_not_commits:   return "This prompt runs an action of its own, which can't ask about selected commits.";
-		case placement_refusal::commits_only:         return "It asks about selected commits, which only the Commits selection menu holds.";
+		case placement_refusal::none:                   return "";
+		case placement_refusal::unknown_prompt:         return "That prompt is not in the library.";
+		case placement_refusal::action_not_chip:        return "This prompt runs an action, so it is in menus only, never a chip.";
+		case placement_refusal::placeholder_unfilled:   return "The pull request can't fill this prompt's {file}, {lines} or similar.";
+		case placement_refusal::not_placed:             return "It is not on that surface.";
+		case placement_refusal::wrong_chat:             return "It was written for another chat.";
+		case placement_refusal::action_too_narrow:      return "This action asks about more than this menu's scope holds.";
+		case placement_refusal::action_not_commits:     return "This prompt runs an action of its own, which can't ask about selected commits.";
+		case placement_refusal::commits_only:           return "It asks about selected commits, which only the Commits selection menu holds.";
+		case placement_refusal::result_not_for_surface: return "Its Result can't open here. Choose another Result to place it here.";
 		}
 		return "";
+	}
+
+	auto result_opens_on(const prompt_macro& aMacro, const prompt_surface aSurface, const prompt_result aResult) -> bool
+	{
+		if (aMacro.Action != prompt_action::none) {
+			return true;
+		}
+		const auto placed = placed_on(aMacro, aSurface);
+		return prompt_result_allowed(placed.Place, placed.Body.Subject, aResult);
 	}
 
 	auto placement_refusal_of(const prompt_macro& aMacro, const prompt_surface aSurface) -> placement_refusal
@@ -171,6 +181,12 @@ namespace bpr::core {
 					return placement_refusal::placeholder_unfilled;
 				}
 			}
+		}
+		// [[BPR-2223]], RFC-BPR-0129 AC02. A placement the Result cannot open
+		// in is not offered. One kept from before is coerced and named
+		// (`prompt_coerced_placements`).
+		if (!result_opens_on(aMacro, aSurface, aMacro.Body.Result)) {
+			return placement_refusal::result_not_for_surface;
 		}
 		return placement_refusal::none;
 	}

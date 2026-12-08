@@ -211,7 +211,7 @@ namespace bpr::core {
 		auto prefix = aText.substr(begin, aCursor - begin);
 		if (const auto colon = prefix.find(':'); colon != std::string_view::npos) {
 			const auto qualifier = prefix.substr(0U, colon + 1U);
-			if ((qualifier != repository_skill_qualifier && qualifier != personal_skill_qualifier) || prefix.find(':', colon + 1U) != std::string_view::npos) {
+			if ((qualifier != repository_skill_qualifier && qualifier != personal_skill_qualifier && qualifier != feature_qualifier) || prefix.find(':', colon + 1U) != std::string_view::npos) {
 				return std::nullopt;
 			}
 		}

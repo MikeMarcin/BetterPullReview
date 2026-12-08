@@ -6,6 +6,8 @@
 // from one function and read back as edited.
 
 #include "bpr/core/prompt_editor.hpp"
+#include "bpr/core/prompt_results.hpp"
+#include "bpr/core/prompt_surfaces.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -276,6 +278,52 @@ namespace {
 		const auto problems = prompt_placement_problems(macro, lists);
 		expect(problems.size() == 1U && problems.front().Problem == prompt_problem::no_name && problems.front().Surface == prompt_surface::pull_request_chips, "a placed prompt's blocking problem, by surface");
 	}
+	/// [[BPR-2223]], RFC-BPR-0129 AC02. The Result field: the choices where it
+	/// asks, a change its placements cannot open refused by name, a placement
+	/// its Result cannot open in not offered, a kept one named; an unknown
+	/// Feature refuses the save and the edits wait.
+	void test_results_and_unknown_features()
+	{
+		auto       editor  = loaded();
+		const auto review  = std::string{ "agent-tab.review-pull-request" };
+		const auto macro   = *macro_of(editor, review);
+		const auto choices = prompt_result_choices(macro);
+		expect(std::ranges::find(choices, prompt_result::findings_report) != choices.end() && std::ranges::find(choices, prompt_result::answer) != choices.end()
+				   && std::ranges::find(choices, prompt_result::rewrite_text) == choices.end() && std::ranges::find(choices, prompt_result::tour_reply) == choices.end(),
+			   "the field lists the Results that open where it asks; never a flow's");
+		const auto surfaces = prompt_edit_view(editor).Surfaces;
+		const auto blockers = prompt_result_blockers(macro, surfaces, prompt_result::thread_claims);
+		expect(!blockers.empty() && blockers == surfaces_of(surfaces, review), "every surface it is on refuses Thread claims");
+		const auto refused = set_prompt_result(editor, review, prompt_result::thread_claims);
+		expect(refused.Refusal == prompt_edit_refusal::result_not_for_placements && macro_of(editor, review)->Body.Result == prompt_result::findings_report && !editor.Pending,
+			   "a change its placements cannot open is refused and does not save");
+		expect(set_prompt_result(editor, review, prompt_result::report).Changed && macro_of(editor, review)->Body.Result == prompt_result::report && editor.Pending, "one they can open saves");
+		static_cast<void>(set_prompt_result(editor, review, prompt_result::findings_report));
+		const auto library = prompt_edit_view(editor).Library;
+		const auto action  = std::ranges::find_if(library, [](const prompt_macro& aMacro) { return aMacro.Action != prompt_action::none; });
+		expect(action != library.end() && set_prompt_result(editor, action->Id, prompt_result::answer).Refusal == prompt_edit_refusal::result_not_for_placements,
+			   "an action's Result is its flow's");
+		expect(placement_refusal_of(macro, prompt_surface::thread_chips) != placement_refusal::none && placement_refusal_of(macro, prompt_surface::thread_menu) == placement_refusal::result_not_for_surface,
+			   "a placement its Result cannot open in is not offered");
+		// A placement kept from before is coerced, and named.
+		auto kept = surfaces;
+		kept.Lists.at(static_cast<std::size_t>(prompt_surface::thread_menu)).push_back(review);
+		const auto co = prompt_coerced_placements(macro, kept);
+		expect(co.size() == 1U && co.front().Surface == prompt_surface::thread_menu && co.front().Coerced == prompt_result::answer, "a kept placement asks for an Answer, named");
+
+		// An unknown `/bpr:` name: the edits wait, unsaved, until it is gone.
+		while (next_prompt_save(editor)) {
+			settle_prompt_save(editor, prompt_save_outcome::stored);
+		}
+		auto edited          = *macro_of(editor, review);
+		edited.Body.Template = "Review it. /bpr:nope";
+		static_cast<void>(edit_prompt(editor, edited, false));
+		expect(prompt_unknown_features(editor.Document) == std::vector<std::string>{ "nope" } && !next_prompt_save(editor) && editor.Notice == prompt_edit_notice::unknown_feature && editor.Pending,
+			   "saving is refused, naming it, and the edit is kept");
+		edited.Body.Template = "Review it. /bpr:suggested-comment";
+		static_cast<void>(edit_prompt(editor, edited, false));
+		expect(next_prompt_save(editor).has_value() && editor.Notice == prompt_edit_notice::none, "once it is gone, everything waiting saves");
+	}
 } // namespace
 
 auto main() -> int
@@ -293,6 +341,7 @@ auto main() -> int
 	test_condition_room();
 	test_standing();
 	test_placement_problems();
+	test_results_and_unknown_features();
 	if (failures != 0) {
 		return EXIT_FAILURE;
 	}

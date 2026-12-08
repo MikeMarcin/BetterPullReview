@@ -782,6 +782,12 @@ namespace bpr::application {
 	inline constexpr std::string_view claude_slash_commands_off = "--disable-slash-commands";
 
 	inline constexpr std::size_t maximum_agent_input_bytes = 8U * 1024U * 1024U;
+	/// \brief [[BPR-2004]]. What a Codex run is asked about helpers: the
+	/// agent addendum (RFC-BPR-0129 class 6) the prompt editor shows under
+	/// Codex ([[BPR-2223]]).
+	inline constexpr std::string_view codex_foreground_helpers_instruction
+		= "Run any sub-agent or background task you start in the foreground: wait until every one has finished before you end your turn, and put what they found in your answer. Work still "
+		  "running when your turn ends is lost.";
 	/// \brief Validates encoded stdin including reserved App Server follow-ups.
 	[[nodiscard]] auto admit_agent_input(const agent_launch_request& aRequest)
 		-> std::expected<std::size_t, agent_launch_failure>;

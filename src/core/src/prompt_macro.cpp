@@ -1,6 +1,7 @@
 #include "bpr/core/prompt_macro.hpp"
 
 #include "bpr/core/agent_context_supplement.hpp"
+#include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/review_cycle_ignore.hpp"
 #include "bpr/core/skill_references.hpp"
@@ -1183,13 +1184,17 @@ namespace bpr::core {
 		case prompt_problem::quick_ask_not_for_subject:   return "quick-ask-not-for-subject";
 		case prompt_problem::quick_ask_without_scope:     return "quick-ask-without-scope";
 		case prompt_problem::scope_narrower_than_subject: return "scope-narrower-than-subject";
+		case prompt_problem::unknown_feature:             return "unknown-feature";
+		case prompt_problem::repeated_feature:            return "repeated-feature";
+		case prompt_problem::feature_not_carried:         return "feature-not-carried";
 		}
 		return "unknown";
 	}
 
 	auto prompt_problem_blocks(const prompt_problem aProblem) noexcept -> bool
 	{
-		return aProblem != prompt_problem::conditions_contradict && aProblem != prompt_problem::duplicate_name && aProblem != prompt_problem::credential_prefix;
+		return aProblem != prompt_problem::conditions_contradict && aProblem != prompt_problem::duplicate_name && aProblem != prompt_problem::credential_prefix
+			&& aProblem != prompt_problem::repeated_feature && aProblem != prompt_problem::feature_not_carried;
 	}
 
 	auto validate_prompt_macro(const prompt_macro& aMacro, const std::span<const prompt_macro> aSiblings) -> std::vector<prompt_macro_problem>
@@ -1278,6 +1283,13 @@ namespace bpr::core {
 		}
 		if (holds_credential_prefix(body.Name) || holds_credential_prefix(body.Template)) {
 			problems.push_back(problem(prompt_problem::credential_prefix));
+		}
+		// [[BPR-2223]]. Each `/bpr:` reference the text marks, in order.
+		for (const auto& mark : feature_reference_marks(body.Template, body.Result)) {
+			const auto kind = mark.Mark == feature_mark::unknown ? prompt_problem::unknown_feature
+				: mark.Mark == feature_mark::repeated            ? prompt_problem::repeated_feature
+																 : prompt_problem::feature_not_carried;
+			problems.push_back({ .Problem = kind, .Offset = mark.Begin, .Length = mark.End - mark.Begin, .Detail = mark.Name });
 		}
 		return problems;
 	}

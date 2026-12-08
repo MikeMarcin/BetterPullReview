@@ -338,6 +338,8 @@ namespace bpr::core {
 				case prompt_problem::subject_not_for_place:
 				case prompt_problem::result_not_for_place:
 				case prompt_problem::quick_ask_not_for_subject:
+				// [[BPR-2223]]. A Feature a later version has.
+				case prompt_problem::unknown_feature:
 					item.Problem = prompt_pack_item_problem::unsupported;
 					item.Detail  = problem.Detail.empty() ? std::string{ stable_name(problem.Problem) } : problem.Detail;
 					break;

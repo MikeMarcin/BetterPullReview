@@ -54,9 +54,16 @@ namespace bpr::core {
 		/// [[BPR-2248]]. A prompt about selected commits anywhere but the
 		/// Commits selection menu.
 		commits_only,
+		/// [[BPR-2223]], RFC-BPR-0129 AC02. The prompt's Result cannot open
+		/// where the surface asks (a Findings report in a thread's chat).
+		result_not_for_surface,
 	};
 	/// \brief The refusal in words, for a drop or an Add to item.
 	[[nodiscard]] auto placement_reason(placement_refusal aRefusal) -> std::string_view;
+	/// \brief [[BPR-2223]]. Whether `aResult` opens where `aMacro` asks when
+	/// it is placed on `aSurface`, uncoerced. An action row's Result is its
+	/// flow's, so it always does.
+	[[nodiscard]] auto result_opens_on(const prompt_macro& aMacro, prompt_surface aSurface, prompt_result aResult) -> bool;
 	/// \brief Whether `aMacro` may go on `aSurface`.
 	[[nodiscard]] auto placement_refusal_of(const prompt_macro& aMacro, prompt_surface aSurface) -> placement_refusal;
 	/// \brief Places `aId` on `aSurface` at `aAt` (the end by default); a

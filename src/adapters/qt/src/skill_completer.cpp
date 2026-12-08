@@ -1,5 +1,7 @@
 #include "bpr/qt/skill_completer.hpp"
 
+#include "bpr/core/prompt_features.hpp"
+
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QKeyEvent>
@@ -42,8 +44,11 @@ namespace bpr::qt {
 				auto* const       style  = widget != nullptr ? widget->style() : QApplication::style();
 				style->drawControl(QStyle::CE_ItemViewItem, &option, aPainter, widget);
 				const bool selected = (option.state & QStyle::State_Selected) != 0;
-				const auto text     = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
-				auto       quiet    = text;
+				// [[BPR-2223]]. A Feature the Result cannot carry reads as
+				// disabled, in the palette's own disabled text.
+				const bool enabled = (aIndex.flags() & Qt::ItemIsEnabled) != 0;
+				const auto text    = option.palette.color(enabled ? QPalette::Active : QPalette::Disabled, selected ? QPalette::HighlightedText : QPalette::Text);
+				auto       quiet   = text;
 				quiet.setAlphaF(selected ? 0.85F : 0.62F);
 				const auto area = option.rect.adjusted(10, 5, -10, -5);
 				auto       bold = option.font;
@@ -87,8 +92,8 @@ namespace bpr::qt {
 	{
 		Popup = new QListWidget{ };
 		Popup->setObjectName(QStringLiteral("skillCompletion"));
-		Popup->setAccessibleName(tr("Skills"));
-		Popup->setAccessibleDescription(tr("Up and Down choose a skill, Tab or Return inserts it, Escape closes the list."));
+		Popup->setAccessibleName(tr("Skills and Features"));
+		Popup->setAccessibleDescription(tr("Up and Down choose a skill or a Feature, Tab or Return inserts it, Escape closes the list. A Feature this prompt can't carry is listed disabled with its reason."));
 		// A tool tip window shows above the field and never takes its focus,
 		// so typing goes on in the field while the list is open.
 		Popup->setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint);
@@ -112,6 +117,35 @@ namespace bpr::qt {
 		refresh();
 	}
 
+	void skill_completer::set_result(const std::optional<core::prompt_result> aResult)
+	{
+		if (Result == aResult) {
+			return;
+		}
+		Result = aResult;
+		if (!Popup->isHidden()) {
+			refresh();
+		}
+	}
+
+	auto skill_completer::row_enabled(const int aRow) const -> bool
+	{
+		const auto* const item = Popup->item(aRow);
+		return item != nullptr && (item->flags() & Qt::ItemIsEnabled) != 0;
+	}
+
+	auto skill_completer::next_enabled(const int aRow, const int aStep) const -> int
+	{
+		const auto count = Popup->count();
+		for (int step = 1; step <= count; ++step) {
+			const auto row = ((aRow + step * aStep) % count + count) % count;
+			if (row_enabled(row)) {
+				return row;
+			}
+		}
+		return -1;
+	}
+
 	auto skill_completer::rows() const -> QStringList
 	{
 		auto shown = QStringList{ };
@@ -119,17 +153,29 @@ namespace bpr::qt {
 			return shown;
 		}
 		for (int row = 0; row < Popup->count(); ++row) {
-			shown.push_back(Popup->item(row)->text() + QStringLiteral(" (") + Popup->item(row)->data(source_role).toString() + QStringLiteral(")"));
+			auto source = Popup->item(row)->data(source_role).toString();
+			if (!row_enabled(row)) {
+				source += QStringLiteral(", unavailable: ") + Popup->item(row)->data(description_role).toString();
+			}
+			shown.push_back(Popup->item(row)->text() + QStringLiteral(" (") + source + QStringLiteral(")"));
 		}
 		return shown;
 	}
 
 	void skill_completer::accept_current()
 	{
-		if (!Popup->isHidden() && Popup->count() > 0) {
-			// No row highlighted: the first, the closest match.
-			accept_row(std::max(Popup->currentRow(), 0));
+		if (Popup->isHidden() || Popup->count() == 0) {
+			return;
 		}
+		// No row highlighted: the first that may be chosen, the closest match.
+		const auto row = row_enabled(Popup->currentRow()) ? Popup->currentRow() : next_enabled(-1, 1);
+		if (row < 0) {
+			// Every row is disabled (a tour chat's `/bpr:`): the list closes
+			// and the text stays as typed.
+			close_popup();
+			return;
+		}
+		accept_row(row);
 	}
 
 	auto skill_completer::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
@@ -143,10 +189,14 @@ namespace bpr::qt {
 		const auto* const key = static_cast<QKeyEvent*>(aEvent);
 		switch (key->key()) {
 		case Qt::Key_Down:
-			Popup->setCurrentRow((Popup->currentRow() + 1) % Popup->count());
+			if (const auto row = next_enabled(Popup->currentRow(), 1); row >= 0) {
+				Popup->setCurrentRow(row);
+			}
 			return true;
 		case Qt::Key_Up:
-			Popup->setCurrentRow((Popup->currentRow() + Popup->count() - 1) % Popup->count());
+			if (const auto row = next_enabled(Popup->currentRow() < 0 ? Popup->count() : Popup->currentRow(), -1); row >= 0) {
+				Popup->setCurrentRow(row);
+			}
 			return true;
 		case Qt::Key_Return:
 		case Qt::Key_Enter:
@@ -176,7 +226,7 @@ namespace bpr::qt {
 		}
 		const auto text   = Editor->toPlainText();
 		const auto cursor = Editor->textCursor();
-		if (Catalog.empty() || cursor.hasSelection() || !Editor->isVisible()) {
+		if (cursor.hasSelection() || !Editor->isVisible()) {
 			close_popup();
 			return;
 		}
@@ -184,7 +234,8 @@ namespace bpr::qt {
 		const auto bytes  = text.toUtf8();
 		Context           = core::skill_completion_at(std::string_view{ bytes.constData(), static_cast<std::size_t>(bytes.size()) }, static_cast<std::size_t>(before.size()));
 		Rows              = Context ? core::complete_skill_references(Context->Prefix, Catalog) : std::vector<core::skill_completion>{ };
-		if (Rows.empty()) {
+		Features          = Context ? core::complete_feature_references(Context->Prefix, Result) : std::vector<core::feature_completion>{ };
+		if (Rows.empty() && Features.empty()) {
 			close_popup();
 			return;
 		}
@@ -199,7 +250,24 @@ namespace bpr::qt {
 			item->setData(description_role, text_of(entry.Description));
 			item->setToolTip(text_of(entry.Description));
 		}
-		Popup->setCurrentRow(0);
+		// [[BPR-2223]]. The Features, after the skills: what the core lists
+		// and why one cannot be chosen, in its words.
+		for (const auto& row : Features) {
+			const auto* const feature = core::find_prompt_feature(row.Name);
+			auto* const       item    = new QListWidgetItem{ QStringLiteral("/") + text_of(row.Insert), Popup };
+			item->setData(source_role, tr("BetterPullReview"));
+			item->setData(kind_role, tr("BetterPullReview"));
+			item->setData(origin_role, feature != nullptr ? tr("Feature: %1").arg(QString::fromUtf8(feature->Label.data(), static_cast<qsizetype>(feature->Label.size()))) : tr("Feature"));
+			auto description = feature != nullptr ? QString::fromUtf8(feature->Description.data(), static_cast<qsizetype>(feature->Description.size())) : QString{ };
+			if (row.Refusal && Result) {
+				description = text_of(core::feature_refusal_text(*row.Refusal, *Result, row.Name));
+				item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
+			}
+			item->setData(description_role, description);
+			item->setToolTip(description);
+			item->setData(Qt::AccessibleDescriptionRole, description);
+		}
+		Popup->setCurrentRow(next_enabled(-1, 1));
 		const auto rowHeight = Popup->sizeHintForRow(0);
 		const auto visible   = std::min<int>(Popup->count(), 5);
 		const auto width     = std::max(420, Editor->width() / 2);
@@ -220,14 +288,17 @@ namespace bpr::qt {
 	{
 		Context.reset();
 		Rows.clear();
+		Features.clear();
 		Popup->hide();
 	}
 
 	void skill_completer::accept_row(const int aRow)
 	{
-		if (!Context || aRow < 0 || static_cast<std::size_t>(aRow) >= Rows.size()) {
+		if (!Context || aRow < 0 || static_cast<std::size_t>(aRow) >= Rows.size() + Features.size() || !row_enabled(aRow)) {
 			return;
 		}
+		const auto row    = static_cast<std::size_t>(aRow);
+		const auto insert = row < Rows.size() ? Rows[row].Insert : Features[row - Rows.size()].Insert;
 		auto       cursor = Editor->textCursor();
 		const auto prefix = text_of(Context->Prefix);
 		// The typed prefix is ASCII (letters, digits, `-` and `:`), so its
@@ -236,7 +307,7 @@ namespace bpr::qt {
 		const auto next     = Editor->document()->characterAt(cursor.selectionEnd());
 		const auto trailing = next == QLatin1Char(' ') || next == QLatin1Char('\t') ? QString{ } : QStringLiteral(" ");
 		Inserting           = true;
-		cursor.insertText(text_of(Rows[static_cast<std::size_t>(aRow)].Insert) + trailing);
+		cursor.insertText(text_of(insert) + trailing);
 		Editor->setTextCursor(cursor);
 		Inserting = false;
 		close_popup();

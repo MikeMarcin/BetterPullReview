@@ -1,5 +1,7 @@
 #include "bpr/qt/writing_hooks_panel.hpp"
 
+#include "bpr/core/prompt_results.hpp"
+
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/skill_completer.hpp"
@@ -305,6 +307,12 @@ namespace bpr::qt {
 		UsedBy = make_label(HookPage, QStringLiteral("writingHookUsedBy"));
 		UsedBy->setForegroundRole(QPalette::PlaceholderText);
 		page->addWidget(UsedBy);
+		// [[BPR-2223]], RFC-BPR-0129 (owner, Q3). A shipped flow prompt's
+		// Result is fixed, because its flow reads that answer: shown, not
+		// chosen.
+		ResultLine = make_label(HookPage, QStringLiteral("writingHookResult"));
+		ResultLine->setTextFormat(Qt::PlainText);
+		page->addWidget(ResultLine);
 		Scope = make_label(HookPage, QStringLiteral("writingHookScope"));
 		page->addWidget(Scope);
 		// Edit or Preview, and whether this prompt is the built-in one.
@@ -510,6 +518,9 @@ namespace bpr::qt {
 		}
 		Skills = aLibrary;
 		Completer->present(Skills.Catalog);
+		if (ShareSkills) {
+			ShareSkills(Skills);
+		}
 		refresh_preview();
 	}
 
@@ -702,6 +713,18 @@ namespace bpr::qt {
 		Title->setText(tr(about.Name));
 		Purpose->setText(tr(about.Purpose));
 		UsedBy->setText(tr(about.UsedBy));
+		{
+			const auto result = core::result_of_hook(hook);
+			ResultLine->setVisible(result.has_value());
+			if (result) {
+				const auto& entry = core::result_entry(*result);
+				const auto  label = QString::fromUtf8(entry.Label.data(), static_cast<qsizetype>(entry.Label.size()));
+				ResultLine->setText(tr("Result: %1. Fixed: this prompt's flow reads its answer as a %1.").arg(label));
+				ResultLine->setAccessibleName(tr("Result: %1, fixed, read-only").arg(label));
+			}
+			// `/bpr:` lists the Features this Result can carry.
+			Completer->set_result(result);
+		}
 		{
 			Loading            = true;
 			const auto text    = shown_text(hook);

@@ -1,6 +1,8 @@
 #ifndef BPR_APPLICATION_WRITING_HOOKS_HPP
 #define BPR_APPLICATION_WRITING_HOOKS_HPP
 #include "bpr/core/agent_context_supplement.hpp"
+#include "bpr/core/prompt_macro.hpp"
+#include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_results.hpp"
 #include "bpr/core/review_preparation.hpp"
 #include <array>
@@ -229,6 +231,28 @@ namespace bpr::application {
 	/// words declare under \p aResult, in first-reference order: the Features
 	/// whose blocks its answer may unlock (`core::read_feature_blocks`).
 	[[nodiscard]] auto declared_block_features(core::prompt_result aResult, std::span<const std::string_view> aOwnTexts) -> std::vector<std::string>;
+
+	struct skill_library;
+	/// \brief [[BPR-2223]], RFC-BPR-0129 ("Nothing the agent is told is
+	/// hidden"). What a suggested prompt's run is told, as its editor shows
+	/// it: classes 1 to 7 assembled by `core::assemble_prompt_request` from
+	/// the texts a run uses, and class 8 by field name.
+	struct prompt_request_preview_input
+	{
+		core::prompt_result Result = core::prompt_result::answer;
+		core::prompt_place  Place  = core::prompt_place::agent_tab;
+		/// The prompt's text as written, its placeholders unfilled.
+		std::string Text;
+		/// The Result's contract as the host reads it (the Findings report's
+		/// report format); empty where the family's contract is the rule.
+		std::string ResultContract;
+	};
+	/// \brief The Agent tab family carries its contract, the Features the
+	/// text declares and the two editable Features, the skills the text
+	/// names, Codex's helpers sentence (class 6) and the grant addenda with
+	/// their paths as placeholders (class 7); a tour chat's prompt carries the
+	/// tour guide. Pure: equal inputs give equal requests.
+	[[nodiscard]] auto preview_prompt_request(const core::writing_hook_settings& aSettings, const prompt_request_preview_input& aInput, const skill_library& aLibrary) -> core::prompt_request;
 	[[nodiscard]] auto workshop_feedback_supplement(const core::writing_hook_settings& aSettings, review_label_helper aHelper) -> std::optional<core::supplement_feedback_guidance>;
 }
 #endif

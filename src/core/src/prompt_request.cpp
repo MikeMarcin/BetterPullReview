@@ -70,6 +70,41 @@ namespace bpr::core {
 		return names;
 	}
 
+	auto stable_name(const feature_mark aMark) noexcept -> std::string_view
+	{
+		switch (aMark) {
+		case feature_mark::unknown:  return "unknown";
+		case feature_mark::repeated: return "repeated";
+		case feature_mark::refused:  return "refused";
+		}
+		return "unknown";
+	}
+
+	auto feature_reference_marks(const std::string_view aText, const prompt_result aResult) -> std::vector<feature_reference_mark>
+	{
+		auto marks = std::vector<feature_reference_mark>{ };
+		auto seen  = std::vector<std::string>{ };
+		for (auto& reference : find_feature_reference_spans(aText)) {
+			auto mark = feature_reference_mark{ .Begin = reference.Begin, .End = reference.End, .Name = std::move(reference.Name) };
+			if (find_prompt_feature(mark.Name) == nullptr) {
+				marks.push_back(std::move(mark));
+				continue;
+			}
+			if (std::ranges::find(seen, mark.Name) != seen.end()) {
+				mark.Mark = feature_mark::repeated;
+				marks.push_back(std::move(mark));
+				continue;
+			}
+			seen.push_back(mark.Name);
+			if (const auto refusal = feature_refusal_for(aResult, mark.Name)) {
+				mark.Mark    = feature_mark::refused;
+				mark.Refusal = refusal;
+				marks.push_back(std::move(mark));
+			}
+		}
+		return marks;
+	}
+
 	auto assemble_prompt_request(const prompt_request_input& aInput) -> prompt_request
 	{
 		auto       request = prompt_request{ };

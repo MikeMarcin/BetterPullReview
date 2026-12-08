@@ -828,6 +828,16 @@ namespace bpr::core {
 		/// Blocks. RFC-BPR-0128. A scope narrower than the About; `Detail`
 		/// is the scope's stable name.
 		scope_narrower_than_subject,
+		/// Blocks. [[BPR-2223]], RFC-BPR-0129. `/bpr:<name>` that names no
+		/// Feature; `Offset`, `Length`, `Detail` (the name).
+		unknown_feature,
+		/// Advice. [[BPR-2223]]. A Feature named a second time: its contract
+		/// is sent once. `Offset`, `Length`, `Detail`.
+		repeated_feature,
+		/// Advice. [[BPR-2223]]. A Feature the Result cannot carry: it is not
+		/// declared and its block unlocks nothing. `Offset`, `Length`,
+		/// `Detail`.
+		feature_not_carried,
 	};
 	[[nodiscard]] auto stable_name(prompt_problem aProblem) noexcept -> std::string_view;
 	/// \brief Whether `aProblem` blocks Save.

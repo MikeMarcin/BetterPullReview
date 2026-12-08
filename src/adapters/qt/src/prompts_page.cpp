@@ -1,4 +1,10 @@
 #include "bpr/qt/prompts_page.hpp"
+
+#include "bpr/application/agent_launch.hpp"
+#include "bpr/application/writing_hooks.hpp"
+#include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/prompt_features.hpp"
+#include "bpr/core/prompt_results.hpp"
 #include "bpr/qt/disclosure_button.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
@@ -6,6 +12,8 @@
 #include "bpr/qt/prompt_words.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/skill_completer.hpp"
+#include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/writing_hooks_panel.hpp"
 #include "conversation_glyphs.hpp"
 #include "held_editor.hpp"
@@ -29,6 +37,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -45,6 +54,8 @@
 #include <QStyledItemDelegate>
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
+#include <QTextCursor>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -952,14 +963,18 @@ namespace bpr::qt {
 		BuiltInTag->setWordWrap(false);
 		header->addWidget(BuiltInTag);
 		header->addStretch(1);
-		header->addWidget(new QLabel{ tr("Answer as"), page });
-		AsQuestion = segmented(tr("A question"), page);
-		AsQuestion->setObjectName(QStringLiteral("promptsAsQuestion"));
-		AsFindings = segmented(tr("Findings"), page);
-		AsFindings->setObjectName(QStringLiteral("promptsAsFindings"));
-		AsFindings->setToolTip(tr("A review with findings, about the pull request or the open file."));
-		header->addWidget(AsQuestion);
-		header->addWidget(AsFindings);
+		// [[BPR-2223]], RFC-BPR-0129 AC02. The Result replaces Answer as: one
+		// required field beside the name, listing the Results that open where
+		// the prompt asks, each with what it produces as its tooltip.
+		auto* const resultLabel = new QLabel{ tr("Result"), page };
+		ResultChoice            = new QComboBox{ page };
+		ResultChoice->setObjectName(QStringLiteral("promptsResult"));
+		ResultChoice->setAccessibleName(tr("Result"));
+		ResultChoice->setAccessibleDescription(tr("What this prompt produces, and where its answer opens"));
+		ResultChoice->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+		resultLabel->setBuddy(ResultChoice);
+		header->addWidget(resultLabel);
+		header->addWidget(ResultChoice);
 		column->addLayout(header);
 		// In a repository: which fields differ from app-wide, each with its
 		// way back.
@@ -994,21 +1009,28 @@ namespace bpr::qt {
 		// body's Markdown and its variables are coloured as they are typed.
 		new prompt_text_highlighter{ Text->document() };
 		left->addWidget(Text, 1);
+		// [[BPR-2223]]. `/` lists the person's and the repository's skills and
+		// the Features, those the Result cannot carry disabled.
+		Completer   = new skill_completer{ Text };
+		FeatureNote = secondary({ }, page);
+		FeatureNote->setObjectName(QStringLiteral("promptsFeatureNote"));
+		FeatureNote->hide();
+		left->addWidget(FeatureNote);
 		InsertRow = new QWidget{ page };
 		InsertRow->setObjectName(QStringLiteral("promptsInsertRow"));
 		auto* const insertLayout = new QHBoxLayout{ InsertRow };
 		insertLayout->setContentsMargins(0, 0, 0, 0);
 		insertLayout->setSpacing(4);
 		left->addWidget(InsertRow);
-		// [[BPR-2219]]. What a review prompt is always sent with: the report
-		// format the application reads the answer by. Look review-report-v001
-		// (owner, 2026-11-16: "the result needs to look non-editable ... we
-		// shouldn't show the result prompt by default it should require an
-		// extra click. And then those controls at the bottom look like
-		// they're attached to the result but they're really for modifying
-		// the prompt"): under the prompt's own controls, closed behind a
-		// disclosure, and drawn as something read, not edited (the pane's
-		// ground, no frame of a field, no caret).
+		// [[BPR-2219]], [[BPR-2223]]. What every run of the prompt is sent
+		// with besides its text. Look review-report-v001 (owner, 2026-11-16:
+		// "the result needs to look non-editable ... we shouldn't show the
+		// result prompt by default it should require an extra click. And then
+		// those controls at the bottom look like they're attached to the
+		// result but they're really for modifying the prompt"): under the
+		// prompt's own controls, closed behind a disclosure, and drawn as
+		// something read, not edited (the pane's ground, no frame of a field,
+		// no caret).
 		ResultBox = new QWidget{ page };
 		ResultBox->setObjectName(QStringLiteral("promptsResultBox"));
 		auto* const resultLayout = new QVBoxLayout{ ResultBox };
@@ -1017,37 +1039,38 @@ namespace bpr::qt {
 		ResultToggle = new disclosure_button{ ResultBox };
 		ResultToggle->setObjectName(QStringLiteral("promptsResultToggle"));
 		ResultToggle->setCheckable(true);
-		ResultToggle->setText(tr("Result: Findings report \u2014 show format"));
-		ResultToggle->setToolTip(tr("Always added to this prompt: the report format BetterPullReview reads. It is not edited here."));
+		ResultToggle->setToolTip(tr("Always added after this prompt's text: its contracts and Features, the skills it names, and what one agent or a grant adds. Read-only."));
 		resultLayout->addWidget(ResultToggle);
 		ResultBody = new QWidget{ ResultBox };
 		ResultBody->setObjectName(QStringLiteral("promptsResultBody"));
 		auto* const resultBody = new QVBoxLayout{ ResultBody };
 		resultBody->setContentsMargins(0, 0, 0, 0);
-		resultBody->setSpacing(4);
-		auto* const resultNote = new QLabel{ tr("Read-only. Always added: the report format BetterPullReview reads. It shows each finding at its place and makes Draft comment work, so it is not edited here."), ResultBody };
+		resultBody->setSpacing(6);
+		auto* const resultNote = new QLabel{ tr("Read-only. Always added after the text, in this order, whatever the text says: BetterPullReview reads the answer by these rules, so they are not edited here."), ResultBody };
 		resultNote->setObjectName(QStringLiteral("promptsResultNote"));
 		resultNote->setWordWrap(true);
 		resultNote->setForegroundRole(QPalette::PlaceholderText);
 		resultBody->addWidget(resultNote);
-		ResultText = new QPlainTextEdit{ ResultBody };
-		ResultText->setObjectName(QStringLiteral("promptsResultText"));
-		ResultText->setAccessibleName(tr("Result: Findings report, always added, read-only"));
-		ResultText->setReadOnly(true);
-		ResultText->setTextInteractionFlags(Qt::TextSelectableByMouse);
-		ResultText->setFocusPolicy(Qt::ClickFocus);
-		ResultText->setFrameShape(QFrame::NoFrame);
-		ResultText->viewport()->setBackgroundRole(QPalette::Window);
-		ResultText->setForegroundRole(QPalette::PlaceholderText);
-		ResultText->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-		ResultText->setMaximumHeight(170);
-		new prompt_text_highlighter{ ResultText->document() };
-		resultBody->addWidget(ResultText);
+		SentSize = new QLabel{ ResultBody };
+		SentSize->setObjectName(QStringLiteral("promptsSentSize"));
+		SentSize->setWordWrap(true);
+		SentSize->setForegroundRole(QPalette::PlaceholderText);
+		resultBody->addWidget(SentSize);
+		SentParts = new QWidget{ ResultBody };
+		SentParts->setObjectName(QStringLiteral("promptsSentParts"));
+		auto* const parts = new QVBoxLayout{ SentParts };
+		parts->setContentsMargins(0, 0, 0, 0);
+		parts->setSpacing(4);
+		resultBody->addWidget(SentParts);
 		ResultBody->hide();
 		resultLayout->addWidget(ResultBody);
 		connect(ResultToggle, &QToolButton::toggled, this, [this](const bool aOpen) {
 			ResultBody->setVisible(aOpen);
-			ResultToggle->setText(aOpen ? tr("Result: Findings report \u2014 hide format") : tr("Result: Findings report \u2014 show format"));
+			if (Selected) {
+				if (const auto* const macro = find(*Selected); macro != nullptr) {
+					refresh_request(*macro);
+				}
+			}
 		});
 		ResultBox->hide();
 		left->addWidget(ResultBox);
@@ -1191,14 +1214,11 @@ namespace bpr::qt {
 			const auto text = Text->toPlainText().toStdString();
 			edit_selected([&text](core::prompt_macro& aMacro) { aMacro.Body.Template = text; });
 		});
-		for (auto* const button : { AsQuestion, AsFindings }) {
-			connect(button, &QToolButton::clicked, this, [this, button] {
-				// [[BPR-2222]]. Until the editor's Result field ([[BPR-2223]]), the
-				// two buttons set the Result the kind they named migrates to.
-				const auto kind = button == AsFindings ? core::prompt_ask::review : core::prompt_ask::question;
-				edit_selected([kind](core::prompt_macro& aMacro) { aMacro.Body.Result = core::result_of_kind(kind, aMacro.Place); });
-			});
-		}
+		connect(ResultChoice, &QComboBox::activated, this, [this](const int aIndex) {
+			if (!Filling && aIndex >= 0) {
+				static_cast<void>(choose_result(static_cast<core::prompt_result>(ResultChoice->itemData(aIndex).toInt())));
+			}
+		});
 		for (auto* const button : { MatchAll, MatchAny, MatchNone }) {
 			connect(button, &QToolButton::clicked, this, [this, button] {
 				const auto match = button == MatchAny ? core::prompt_match::any : button == MatchNone ? core::prompt_match::none
@@ -1243,6 +1263,17 @@ namespace bpr::qt {
 				refilter();
 			}
 		});
+		// [[BPR-2223]]. The same skills the system prompts complete, for the
+		// text's `/` list and the skills it names in "Also sent".
+		Skills = System->skills();
+		Completer->present(Skills.Catalog);
+		System->on_skills([this](const application::skill_library& aLibrary) {
+			Skills = aLibrary;
+			Completer->present(Skills.Catalog);
+			if (const auto* const macro = Selected ? find(*Selected) : nullptr; macro != nullptr) {
+				refresh_request(*macro);
+			}
+		});
 		refilter();
 	}
 
@@ -1283,17 +1314,29 @@ namespace bpr::qt {
 	void prompts_page::show_status()
 	{
 		switch (Editor.Notice) {
-		case core::prompt_edit_notice::save_failed: Status->setText(tr("Your prompts couldn't be saved. The last change is kept here; it saves with the next one.")); break;
-		case core::prompt_edit_notice::save_stale:  Status->setText(tr("Another window changed your prompts first; this page shows theirs.")); break;
-		case core::prompt_edit_notice::unreadable:  Status->setText(tr("Your prompts can't be read, so the built-ins are shown and changes aren't saved.")); break;
+		case core::prompt_edit_notice::save_failed:     Status->setText(tr("Your prompts couldn't be saved. The last change is kept here; it saves with the next one.")); break;
+		case core::prompt_edit_notice::save_stale:      Status->setText(tr("Another window changed your prompts first; this page shows theirs.")); break;
+		case core::prompt_edit_notice::unreadable:      Status->setText(tr("Your prompts can't be read, so the built-ins are shown and changes aren't saved.")); break;
+		case core::prompt_edit_notice::unknown_feature: {
+			// [[BPR-2223]], RFC-BPR-0129. Saving is refused, naming each.
+			auto names = QStringList{ };
+			for (const auto& name : core::prompt_unknown_features(Editor.Document)) {
+				names << QStringLiteral("/bpr:") + QString::fromStdString(name);
+			}
+			Status->setText(names.size() == 1 ? tr("Not saved: %1 isn't a Feature. Remove it, or type / to choose one; your edits are kept here.").arg(names.front())
+											  : tr("Not saved: %1 aren't Features. Remove them, or type / to choose one; your edits are kept here.").arg(names.join(tr(", "))));
+			break;
+		}
 		case core::prompt_edit_notice::none:
 			if (Refusal.isEmpty()) {
 				Status->clear();
 			}
 			break;
 		}
-		SavedLabel->setText(core::prompt_edits_saving(Editor) ? tr("Saving…") : Editor.Held ? tr("Not saved")
-																							: tr("Saved"));
+		SavedLabel->setText(Editor.Notice == core::prompt_edit_notice::unknown_feature ? tr("Not saved")
+								: core::prompt_edits_saving(Editor)                    ? tr("Saving…")
+								: Editor.Held                                          ? tr("Not saved")
+																					   : tr("Saved"));
 	}
 
 	void prompts_page::set_repositories(const QStringList& aRepositories)
@@ -1619,9 +1662,42 @@ namespace bpr::qt {
 
 	void prompts_page::set_review_result(const QString& aFormat)
 	{
-		ResultText->setPlainText(aFormat);
-		const auto* const macro = Selected ? find(*Selected) : nullptr;
-		ResultBox->setVisible(macro != nullptr && macro->Body.Result == core::prompt_result::findings_report && !aFormat.isEmpty());
+		ReviewFormat = aFormat;
+		if (const auto* const macro = Selected ? find(*Selected) : nullptr; macro != nullptr) {
+			refresh_request(*macro);
+		}
+	}
+
+	auto prompts_page::choose_result(const core::prompt_result aResult) -> bool
+	{
+		if (!Selected || Filling) {
+			return false;
+		}
+		const auto* const macro = find(*Selected);
+		if (macro == nullptr) {
+			return false;
+		}
+		const auto blockers = core::prompt_result_blockers(*macro, View.Surfaces, aResult);
+		const auto from     = macro->Body.Result;
+		const auto outcome  = core::set_prompt_result(Editor, *Selected, aResult);
+		if (outcome.Refusal == core::prompt_edit_refusal::result_not_for_placements) {
+			// AC02: the change names the placements that refuse it, and does
+			// not save.
+			auto names = QStringList{ };
+			for (const auto surface : blockers) {
+				names << prompt_surface_name(surface);
+			}
+			const auto label = [](const core::prompt_result aOne) {
+				const auto text = core::result_entry(aOne).Label;
+				return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+			};
+			Refusal = names.isEmpty() ? tr("Its Result stays %1: this row runs an action, and its flow reads the answer.").arg(label(from))
+									  : tr("Its Result stays %1: a %2 can't open on %3. Take it off there first.").arg(label(from), label(aResult), names.join(tr(", ")));
+			Status->setText(Refusal);
+			refresh_editor();
+			return false;
+		}
+		return applied(outcome);
 	}
 
 	void prompts_page::set_filter(const prompt_library_filter aFilter)
@@ -1963,7 +2039,7 @@ namespace bpr::qt {
 		Filling                 = true;
 		const auto* const macro = Selected ? find(*Selected) : nullptr;
 		const auto        shown = macro != nullptr;
-		for (auto* const widget : std::initializer_list<QWidget*>{ Name, AsQuestion, AsFindings, Text, MatchAll, MatchAny, MatchNone, AddCondition, AddTo, Duplicate, Reset }) {
+		for (auto* const widget : std::initializer_list<QWidget*>{ Name, ResultChoice, Text, MatchAll, MatchAny, MatchNone, AddCondition, AddTo, Duplicate, Reset }) {
 			widget->setEnabled(shown);
 		}
 		if (!shown) {
@@ -1971,6 +2047,9 @@ namespace bpr::qt {
 			Text->clear();
 			BuiltInTag->clear();
 			ActionNote->hide();
+			ResultChoice->clear();
+			FeatureNote->hide();
+			ResultBox->hide();
 			OnSurfaces->setText(tr("Choose a prompt to edit it."));
 			while (auto* const item = Conditions->takeAt(0)) {
 				retire(item);
@@ -1984,9 +2063,6 @@ namespace bpr::qt {
 		}
 		const auto standing = core::prompt_standing_of(Editor, *macro);
 		BuiltInTag->setText(macro->BuiltIn ? (standing.Edited ? tr("Built-in, edited") : tr("Built-in")) : tr("Yours"));
-		AsQuestion->setChecked(core::kind_of_result(macro->Body.Result, macro->Place) == core::prompt_ask::question);
-		AsFindings->setChecked(macro->Body.Result == core::prompt_result::findings_report);
-		ResultBox->setVisible(macro->Body.Result == core::prompt_result::findings_report && !ResultText->toPlainText().isEmpty());
 		MatchAll->setChecked(macro->Body.Match == core::prompt_match::all);
 		MatchAny->setChecked(macro->Body.Match == core::prompt_match::any);
 		MatchNone->setChecked(macro->Body.Match == core::prompt_match::none);
@@ -1997,8 +2073,24 @@ namespace bpr::qt {
 		ActionNote->setVisible(system.has_value());
 		Text->setVisible(!system.has_value());
 		InsertRow->setVisible(!system.has_value());
-		AsQuestion->setEnabled(!system.has_value());
-		AsFindings->setEnabled(!system.has_value());
+		{
+			// AC02. Every Result that opens where it asks, its own selected; an
+			// action's is its flow's, shown and not chosen.
+			ResultChoice->clear();
+			for (const auto result : core::prompt_result_choices(*macro)) {
+				const auto& entry = core::result_entry(result);
+				ResultChoice->addItem(QString::fromUtf8(entry.Label.data(), static_cast<qsizetype>(entry.Label.size())), static_cast<int>(result));
+				ResultChoice->setItemData(ResultChoice->count() - 1, QString::fromUtf8(entry.Description.data(), static_cast<qsizetype>(entry.Description.size())), Qt::ToolTipRole);
+			}
+			ResultChoice->setCurrentIndex(ResultChoice->findData(static_cast<int>(macro->Body.Result)));
+			ResultChoice->setEnabled(!system.has_value());
+			const auto& entry = core::result_entry(macro->Body.Result);
+			const auto  label = QString::fromUtf8(entry.Label.data(), static_cast<qsizetype>(entry.Label.size()));
+			ResultChoice->setToolTip(system ? tr("Fixed: this row runs an action, and its flow reads the answer as a %1.").arg(label)
+											: QString::fromUtf8(entry.Description.data(), static_cast<qsizetype>(entry.Description.size())));
+			ResultChoice->setAccessibleName(system ? tr("Result, fixed") : tr("Result"));
+			Completer->set_result(macro->Body.Result);
+		}
 		if (system) {
 			ActionNote->setText(tr("This row runs an action. What it sends is a system prompt: <a href=\"%1\">edit it in the library</a>.").arg(*system));
 		} else if (Text->toPlainText().toStdString() != macro->Body.Template) {
@@ -2054,7 +2146,16 @@ namespace bpr::qt {
 		for (const auto& problem : core::prompt_placement_problems(*macro, View.Surfaces)) {
 			problems << tr("On %1 it isn't offered: %2.").arg(prompt_surface_name(problem.Surface), prompt_problem_words(problem.Problem));
 		}
+		// [[BPR-2223]]. A placement kept from before whose Result can't open
+		// there asks with another; the editor names it.
+		for (const auto& coerced : core::prompt_coerced_placements(*macro, View.Surfaces)) {
+			const auto own   = core::result_entry(macro->Body.Result).Label;
+			const auto other = core::result_entry(coerced.Coerced).Label;
+			problems << tr("On %1 it asks for an answer as a %2: a %3 can't open there.")
+							.arg(prompt_surface_name(coerced.Surface), QString::fromUtf8(other.data(), static_cast<qsizetype>(other.size())), QString::fromUtf8(own.data(), static_cast<qsizetype>(own.size())));
+		}
 		Problems->setText(problems.join(QLatin1Char('\n')));
+		refresh_request(*macro);
 		Duplicate->setEnabled(true);
 		if (Editor.Repository.empty()) {
 			Reset->setText(tr("Reset to default"));
@@ -2085,6 +2186,182 @@ namespace bpr::qt {
 																			   : tr("On %1 surfaces, outlined above").arg(on.size()));
 		show_status();
 		Filling = false;
+	}
+
+	namespace {
+		[[nodiscard]] auto words_of(const std::string_view aText) -> QString { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); }
+
+		/// The bytes before `aBytes` of `aText`, as a position in its QString.
+		[[nodiscard]] auto position_of(const std::string& aText, const std::size_t aBytes) -> int
+		{
+			return static_cast<int>(QString::fromUtf8(aText.data(), static_cast<qsizetype>(std::min(aBytes, aText.size()))).size());
+		}
+
+		/// What one part of the request is called above its text. Never a
+		/// skill, unless it is one (AC01).
+		[[nodiscard]] auto part_heading(const core::prompt_request_part& aPart) -> QString
+		{
+			const auto name = QString::fromStdString(aPart.Name);
+			switch (aPart.Class) {
+			case core::prompt_request_class::family_contract:  return QObject::tr("Family contract (%1, revision %2)").arg(name).arg(aPart.Revision);
+			case core::prompt_request_class::result_contract:  return QObject::tr("Result contract (%1, revision %2)").arg(name).arg(aPart.Revision);
+			case core::prompt_request_class::feature_contract: {
+				const auto* const feature = core::find_prompt_feature(aPart.Name);
+				const auto        label   = feature != nullptr ? words_of(feature->Label) : name;
+				return feature != nullptr && feature->Editable ? QObject::tr("Feature: %1 (/bpr:%2, your text in Settings › Prompts)").arg(label, name)
+															   : QObject::tr("Feature: %1 (/bpr:%2, revision %3)").arg(label, name).arg(aPart.Revision);
+			}
+			case core::prompt_request_class::skills:
+				return aPart.Name.empty() ? QObject::tr("Skills: the line that introduces the skills this text names") : QObject::tr("Skill: /%1").arg(name);
+			case core::prompt_request_class::agent_addendum: return QObject::tr("Only for %1").arg(name);
+			case core::prompt_request_class::grant_addendum: return name;
+			case core::prompt_request_class::text:
+			case core::prompt_request_class::material:
+			case core::prompt_request_class::frame:          break;
+			}
+			return name;
+		}
+
+		/// A part's text, drawn as something read: the pane's ground, no
+		/// field's frame, no caret, selectable.
+		[[nodiscard]] auto read_only_text(const QString& aText, const QString& aName, QWidget* const aParent) -> QPlainTextEdit*
+		{
+			auto* const text = new QPlainTextEdit{ aParent };
+			text->setPlainText(aText);
+			text->setAccessibleName(aName);
+			text->setReadOnly(true);
+			text->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+			text->setFocusPolicy(Qt::TabFocus);
+			text->setFrameShape(QFrame::NoFrame);
+			text->viewport()->setBackgroundRole(QPalette::Window);
+			text->setForegroundRole(QPalette::PlaceholderText);
+			text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+			// As tall as its text, about 72 characters to a line, up to 170
+			// pixels; a longer part scrolls.
+			auto lines = 0;
+			for (const auto& line : aText.split(QLatin1Char('\n'))) {
+				lines += std::max<int>(1, static_cast<int>((line.size() + 71) / 72));
+			}
+			text->setFixedHeight(std::min(170, lines * QFontMetrics{ text->font() }.lineSpacing() + 14));
+			text->setTabChangesFocus(true);
+			return text;
+		}
+	}
+
+	void prompts_page::refresh_request(const core::prompt_macro& aMacro)
+	{
+		// The text's `/bpr:` references: an unknown one, a repeat and one the
+		// Result cannot carry, each underlined where it is and said below.
+		{
+			const auto& text       = aMacro.Body.Template;
+			auto        selections = QList<QTextEdit::ExtraSelection>{ };
+			auto        lines      = QStringList{ };
+			const auto  system     = action_system_key(aMacro.Action);
+			for (const auto& mark : system ? std::vector<core::feature_reference_mark>{ } : core::feature_reference_marks(text, aMacro.Body.Result)) {
+				auto selection   = QTextEdit::ExtraSelection{ };
+				selection.cursor = QTextCursor{ Text->document() };
+				selection.cursor.setPosition(position_of(text, mark.Begin));
+				selection.cursor.setPosition(position_of(text, mark.End), QTextCursor::KeepAnchor);
+				selection.format.setUnderlineStyle(mark.Mark == core::feature_mark::unknown ? QTextCharFormat::WaveUnderline : QTextCharFormat::DotLine);
+				selection.format.setUnderlineColor(mark.Mark == core::feature_mark::unknown ? tour_error_colour(palette()) : palette().color(QPalette::PlaceholderText));
+				selections << selection;
+				const auto reference = QStringLiteral("/bpr:") + QString::fromStdString(mark.Name);
+				switch (mark.Mark) {
+				case core::feature_mark::unknown:  lines << tr("%1 isn't a Feature, so this prompt isn't saved until it's removed.").arg(reference); break;
+				case core::feature_mark::repeated: lines << tr("%1 is named again; its contract is sent once.").arg(reference); break;
+				case core::feature_mark::refused:
+					lines << tr("%1 isn't sent: %2").arg(reference, QString::fromStdString(core::feature_refusal_text(mark.Refusal.value_or(core::feature_refusal::not_carried), aMacro.Body.Result, mark.Name)));
+					break;
+				}
+			}
+			Text->setExtraSelections(selections);
+			lines.removeDuplicates();
+			FeatureNote->setText(lines.join(QLatin1Char('\n')));
+			FeatureNote->setVisible(!lines.isEmpty());
+		}
+		// "Also sent": an action row sends a system prompt, edited there.
+		if (action_system_key(aMacro.Action)) {
+			ResultBox->hide();
+			return;
+		}
+		const auto settings = System != nullptr ? System->settings() : core::writing_hook_settings{ };
+		const auto format   = aMacro.Body.Result == core::prompt_result::findings_report ? ReviewFormat.toStdString() : std::string{ };
+		auto       request  = application::preview_prompt_request(settings, { .Result = aMacro.Body.Result, .Place = aMacro.Place, .Text = aMacro.Body.Template, .ResultContract = format }, Skills);
+		const auto open     = ResultToggle->isChecked();
+		const auto bytes    = QLocale{ };
+		auto       counts   = 0;
+		for (const auto& part : request.Parts) {
+			counts += part.Class == core::prompt_request_class::text ? 0 : 1;
+		}
+		ResultToggle->setText(open ? tr("Also sent with this prompt: %n part(s), %1 bytes — hide", nullptr, counts).arg(bytes.toString(static_cast<qulonglong>(request.AppendedBytes)))
+								   : tr("Also sent with this prompt: %n part(s), %1 bytes — show", nullptr, counts).arg(bytes.toString(static_cast<qulonglong>(request.AppendedBytes))));
+		ResultToggle->setAccessibleName(tr("Also sent with this prompt, read-only"));
+		ResultBox->show();
+		// Sizes: the text against its own bound, the instructions against the
+		// system prompt's and the request against the agent input limit.
+		const auto instructions = request.AppendedBytes;
+		SentSize->setText(tr("The text is %1 of %2 bytes. With what is added, the instructions are %3 bytes: %4 Every request is at most %5 bytes; a larger one is refused before it starts.")
+							  .arg(bytes.toString(static_cast<qulonglong>(aMacro.Body.Template.size())), bytes.toString(static_cast<qulonglong>(core::maximum_prompt_template_bytes)),
+								   bytes.toString(static_cast<qulonglong>(instructions)),
+								   instructions > core::maximum_system_prompt_argument_bytes
+									   ? tr("over the %1 bytes an agent takes as its own instructions, so they go in the message.").arg(bytes.toString(static_cast<qulonglong>(core::maximum_system_prompt_argument_bytes)))
+									   : tr("within the %1 bytes an agent takes as its own instructions.").arg(bytes.toString(static_cast<qulonglong>(core::maximum_system_prompt_argument_bytes))),
+								   bytes.toString(static_cast<qulonglong>(application::maximum_agent_input_bytes))));
+		if (SentShown && request == Sent) {
+			return;
+		}
+		Sent               = std::move(request);
+		SentShown          = true;
+		auto* const layout = static_cast<QVBoxLayout*>(SentParts->layout());
+		while (auto* const item = layout->takeAt(0)) {
+			retire(item);
+		}
+		auto heading_of = [this](const QString& aText) {
+			auto* const label = new QLabel{ aText, SentParts };
+			label->setWordWrap(true);
+			auto font = label->font();
+			font.setWeight(QFont::DemiBold);
+			label->setFont(font);
+			return label;
+		};
+		for (const auto& part : Sent.Parts) {
+			if (part.Class == core::prompt_request_class::text) {
+				continue;
+			}
+			const auto title = part_heading(part);
+			layout->addWidget(heading_of(title));
+			auto* const text = read_only_text(QString::fromStdString(part.Text), tr("%1, read-only").arg(title), SentParts);
+			if (part.Class == core::prompt_request_class::result_contract) {
+				text->setObjectName(QStringLiteral("promptsResultText"));
+			}
+			if (part.Class == core::prompt_request_class::skills && !part.Name.empty()) {
+				// A skill by name, its text one press away.
+				text->setObjectName(QStringLiteral("promptsSkillText"));
+				auto* const show = new disclosure_button{ SentParts };
+				show->setObjectName(QStringLiteral("promptsSkillToggle"));
+				show->setCheckable(true);
+				show->setText(tr("Show /%1's text").arg(QString::fromStdString(part.Name)));
+				text->hide();
+				connect(show, &QToolButton::toggled, text, &QWidget::setVisible);
+				layout->addWidget(show);
+			}
+			layout->addWidget(text);
+		}
+		// Class 8 by field name, never printed; class 9 documented once.
+		auto material = QStringList{ };
+		for (const auto& field : Sent.Material) {
+			material << QString::fromStdString(field);
+		}
+		auto* const fields = new QLabel{ tr("Sent as data, never as instructions, and not shown here: %1.").arg(material.join(tr("; "))), SentParts };
+		fields->setObjectName(QStringLiteral("promptsSentMaterial"));
+		fields->setWordWrap(true);
+		fields->setForegroundRole(QPalette::PlaceholderText);
+		layout->addWidget(fields);
+		auto* const frame = new QLabel{ tr("The field names, separators and where each part goes for Claude or Codex are the same for every prompt, and documented in docs/architecture/ai-agent-boundary.md."), SentParts };
+		frame->setObjectName(QStringLiteral("promptsSentFrame"));
+		frame->setWordWrap(true);
+		frame->setForegroundRole(QPalette::PlaceholderText);
+		layout->addWidget(frame);
 	}
 
 	namespace {

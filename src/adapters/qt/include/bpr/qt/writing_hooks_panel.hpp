@@ -62,6 +62,15 @@ namespace bpr::qt {
 		[[nodiscard]] auto has_unsaved(core::writing_hook aHook) const -> bool { return Unsaved[static_cast<std::size_t>(aHook)].has_value(); }
 		[[nodiscard]] auto preview_text() const -> QString;
 		[[nodiscard]] auto skill_completion() const noexcept -> skill_completer* { return Completer; }
+		/// \brief [[BPR-2223]]. The skills presented last, and who else wants
+		/// them as they come (the Prompts page's own `/` list and preview).
+		[[nodiscard]] auto skills() const noexcept -> const application::skill_library& { return Skills; }
+		/// \brief [[BPR-2223]]. The profile's prompt texts as presented: the
+		/// editable Features' texts the Prompts page shows as sent.
+		[[nodiscard]] auto settings() const noexcept -> const core::writing_hook_settings& { return Settings; }
+		void               on_skills(std::function<void(const application::skill_library&)> aShare) { ShareSkills = std::move(aShare); }
+		/// \brief [[BPR-2223]]. The shown prompt's fixed Result, read-only.
+		[[nodiscard]] auto result_label() const noexcept -> QLabel* { return ResultLine; }
 
 		/// \brief [[BPR-2179]]. One system prompt as the Prompts library lists
 		/// it: its group (Tour tab, Comments and notes, Local drafts, Agent
@@ -101,6 +110,7 @@ namespace bpr::qt {
 		core::writing_hook_settings                                      Settings;
 		application::review_label_helper                                 LabelHelper = application::review_label_helper::off;
 		application::skill_library                                       Skills;
+		std::function<void(const application::skill_library&)>           ShareSkills;
 		application::skill_preview_agent                                 SkillAgent;
 		std::array<std::optional<std::string>, core::writing_hook_count> Unsaved;
 		std::optional<std::pair<core::writing_hook, std::string>>        Undo;
@@ -124,6 +134,7 @@ namespace bpr::qt {
 		QLabel*             Badge;
 		QLabel*             Purpose;
 		QLabel*             UsedBy;
+		QLabel*             ResultLine = nullptr;
 		QPushButton*        EditMode;
 		QPushButton*        PreviewMode;
 		QStackedWidget*     Views;

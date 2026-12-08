@@ -62,6 +62,10 @@ namespace bpr::core {
 		save_failed,
 		/// Another window wrote first; the page shows theirs.
 		save_stale,
+		/// [[BPR-2223]], RFC-BPR-0129. A prompt's text names a Feature that
+		/// does not exist (`prompt_unknown_features`): nothing saves until it
+		/// is removed; the edits are kept.
+		unknown_feature,
 	};
 
 	/// \brief A write to make: the differences, and the revision they were
@@ -169,6 +173,9 @@ namespace bpr::core {
 		fact_not_allowed,
 		/// Nothing to undo or redo.
 		no_step,
+		/// [[BPR-2223]], RFC-BPR-0129 AC02. A placement cannot open the
+		/// Result asked for; `prompt_result_blockers` names them.
+		result_not_for_placements,
 	};
 
 	/// \brief What an edit did.
@@ -322,6 +329,36 @@ namespace bpr::core {
 		auto operator<=>(const prompt_placement_problem&) const = default;
 	};
 	[[nodiscard]] auto prompt_placement_problems(const prompt_macro& aMacro, const prompt_surfaces& aSurfaces) -> std::vector<prompt_placement_problem>;
+
+	/// \brief [[BPR-2223]], RFC-BPR-0129 AC02. The Results the editor's
+	/// Result field lists for `aMacro`: each that opens where the prompt asks
+	/// (its place and About), in catalog order, and always its own. A
+	/// shipped flow prompt's Result is not chosen here at all.
+	[[nodiscard]] auto prompt_result_choices(const prompt_macro& aMacro) -> std::vector<prompt_result>;
+	/// \brief The surfaces `aMacro` is placed on that cannot open `aResult`,
+	/// in surface order: what refuses the change, by name.
+	[[nodiscard]] auto prompt_result_blockers(const prompt_macro& aMacro, const prompt_surfaces& aSurfaces, prompt_result aResult) -> std::vector<prompt_surface>;
+	/// \brief Sets the prompt's Result. Refused, changing nothing, while a
+	/// placement cannot open it (`prompt_result_blockers`), or when the
+	/// prompt runs an action, whose Result is its flow's.
+	auto set_prompt_result(prompt_editor& aEditor, const std::string& aId, prompt_result aResult) -> prompt_edit_outcome;
+
+	/// \brief One placement kept from before RFC-BPR-0129 whose Result cannot
+	/// open there: it asks with `Coerced` instead, and the editor names it.
+	struct prompt_coerced_placement
+	{
+		prompt_surface Surface = prompt_surface::pull_request_menu;
+		prompt_result  Coerced = prompt_result::answer;
+
+		auto operator<=>(const prompt_coerced_placement&) const = default;
+	};
+	[[nodiscard]] auto prompt_coerced_placements(const prompt_macro& aMacro, const prompt_surfaces& aSurfaces) -> std::vector<prompt_coerced_placement>;
+
+	/// \brief [[BPR-2223]]. Every `/bpr:` name that no Feature answers in the
+	/// texts the document would save (its library, and each repository's own
+	/// prompts and changed texts), each once, in order. While there is one,
+	/// `next_prompt_save` sends nothing and says `unknown_feature`.
+	[[nodiscard]] auto prompt_unknown_features(const prompt_edit_document& aDocument) -> std::vector<std::string>;
 } // namespace bpr::core
 
 #endif

@@ -108,6 +108,9 @@ namespace bpr::qt {
 		case quick_ask_not_for_subject:   return QObject::tr("an Ask menu can't ask about what it is about");
 		case quick_ask_without_scope:     return QObject::tr("it is in no Ask menu's scope");
 		case scope_narrower_than_subject: return QObject::tr("its menu is narrower than what it asks about");
+		case unknown_feature:             return QObject::tr("its text names a Feature that doesn't exist");
+		case repeated_feature:            return QObject::tr("its text names a Feature twice");
+		case feature_not_carried:         return QObject::tr("its Result can't carry a Feature its text names");
 		}
 		return { };
 	}
