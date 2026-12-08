@@ -2973,6 +2973,104 @@ namespace bpr::app::detail {
 			return response;
 		}
 
+		/// RFC-BPR-0138 ([[BPR-2552]]). The fixture server's answer to the
+		/// babysat read: one alias per pull request asked about, `b0` upward. A
+		/// pull request of the discovery fixture serves its next-move facts,
+		/// every check required and nothing failing on the base; with
+		/// `CheckFailed` set, a required build-linux has failed on its head.
+		/// Any other is null, as GitHub answers one the account cannot read.
+		[[nodiscard]] auto babysat_response(const fixture_recording_state& aState, const adapters::github::detail::wire_request& aRequest) -> wire_response
+		{
+			const auto& semantic = aRequest.Semantic;
+			const auto  ours     = std::string{ aState.Descriptor.Owner } + "/" + std::string{ aState.Descriptor.Name };
+			const auto  utf8     = [](const std::string_view aText) { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); };
+			const auto  nodes    = [](const QJsonArray& aNodes) { return QJsonObject{ { "nodes", aNodes } }; };
+			auto        data     = QJsonObject{ };
+			auto        errors   = QJsonArray{ };
+			for (std::size_t index = 0U; index < semantic.BabysatPullRequests.size(); ++index) {
+				const auto& [repository, number] = semantic.BabysatPullRequests[index];
+				const auto alias                 = QStringLiteral("b%1").arg(index);
+				const auto found                 = aState.PersonalDiscovery ? std::ranges::find(aState.PersonalDiscovery->OpenPullRequests, number, &github_personal_discovery_fixture::pull_request::Number)
+																			: std::vector<github_personal_discovery_fixture::pull_request>::const_iterator{ };
+				if (repository != ours || !aState.PersonalDiscovery || found == aState.PersonalDiscovery->OpenPullRequests.end()) {
+					data.insert(alias, QJsonValue::Null);
+					errors.append(QJsonObject{ { "type", "NOT_FOUND" }, { "path", QJsonArray{ alias } }, { "message", "Could not resolve to a PullRequest." } });
+					continue;
+				}
+				const auto facts = found->NextMove.value_or(github_personal_discovery_fixture::next_move_facts{ .Decision = "REVIEW_REQUIRED", .MergeState = "BLOCKED" });
+				const auto head  = QString{ 40, QLatin1Char('a') };
+				const auto check = [&semantic](const QString& aName, const QString& aStatus, const QJsonValue& aConclusion) {
+					auto context = QJsonObject{ { "__typename", "CheckRun" }, { "name", aName }, { "status", aStatus }, { "conclusion", aConclusion } };
+					if (!semantic.BabysatPlain) {
+						context.insert("isRequired", true);
+					}
+					return context;
+				};
+				auto contexts = QJsonArray{ };
+				for (std::uint32_t passed = 0U; passed < facts.PassedChecks; ++passed) {
+					contexts.append(check(QStringLiteral("check-%1").arg(passed), QStringLiteral("COMPLETED"), QStringLiteral("SUCCESS")));
+				}
+				if (!facts.FailedCheck.empty()) {
+					contexts.append(check(utf8(facts.FailedCheck), QStringLiteral("COMPLETED"), QStringLiteral("FAILURE")));
+				}
+				if (found->CheckFailed && found->CheckFailed->load()) {
+					contexts.append(check(QStringLiteral("build-linux"), QStringLiteral("COMPLETED"), QStringLiteral("FAILURE")));
+				}
+				for (std::uint32_t pending = 0U; pending < facts.PendingChecks; ++pending) {
+					contexts.append(check(QStringLiteral("running-%1").arg(pending), QStringLiteral("IN_PROGRESS"), QJsonValue::Null));
+				}
+				auto reviews = QJsonArray{ };
+				for (std::size_t review = 0U; review < facts.Reviews.size(); ++review) {
+					const auto& [who, state] = facts.Reviews[review];
+					reviews.append(QJsonObject{ { "id", QStringLiteral("PRR_%1_%2").arg(number).arg(review) }, { "state", utf8(state) }, { "submittedAt", "2026-11-09T10:00:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", utf8(who) } } } });
+				}
+				auto       threads = QJsonArray{ };
+				const auto thread  = [&threads, number](const bool aResolved, const QString& aLogin) {
+					const auto comment = QJsonObject{ { "id", QStringLiteral("RC_%1_%2").arg(number).arg(threads.size()) }, { "createdAt", "2026-11-09T10:05:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", aLogin } } } };
+					threads.append(QJsonObject{ { "isResolved", aResolved }, { "comments", QJsonObject{ { "nodes", QJsonArray{ comment } } } } });
+				};
+				for (std::uint32_t count = 0U; count < facts.Awaiting; ++count) {
+					thread(false, QStringLiteral("alice"));
+				}
+				for (std::uint32_t count = 0U; count < facts.Answered; ++count) {
+					thread(false, QStringLiteral("octo-reviewer"));
+				}
+				for (std::uint32_t count = 0U; count < facts.Resolved; ++count) {
+					thread(true, QStringLiteral("alice"));
+				}
+				auto requests = QJsonArray{ };
+				for (const auto& user : found->RequestedUsers) {
+					requests.append(QJsonObject{ { "requestedReviewer", QJsonObject{ { "__typename", "User" }, { "login", QString::fromStdString(user) } } } });
+				}
+				auto pull = QJsonObject{
+					{ "number", static_cast<qint64>(number) },
+					{ "state", "OPEN" },
+					{ "headRefOid", head },
+					{ "baseRefName", "main" },
+					{ "mergeStateStatus", utf8(facts.MergeState) },
+					{ "reviewDecision", facts.Decision.empty() ? QJsonValue{ QJsonValue::Null } : QJsonValue{ utf8(facts.Decision) } },
+					{ "autoMergeRequest", QJsonValue::Null },
+					{ "reviews", nodes(reviews) },
+					{ "comments", nodes(QJsonArray{ }) },
+					{ "reviewThreads", nodes(threads) },
+					{ "reviewRequests", nodes(requests) },
+					{ "commits", nodes(QJsonArray{ QJsonObject{ { "commit", QJsonObject{ { "oid", head }, { "committedDate", "2026-11-09T09:00:00Z" }, { "statusCheckRollup", QJsonObject{ { "contexts", nodes(contexts) } } } } } } }) },
+				};
+				if (!semantic.BabysatPlain) {
+					pull.insert("baseRef", QJsonObject{ { "target", QJsonObject{ { "statusCheckRollup", QJsonObject{ { "contexts", nodes(QJsonArray{ }) } } } } } });
+				}
+				data.insert(alias, QJsonObject{ { "pullRequest", pull } });
+			}
+			auto body = QJsonObject{ { "data", data } };
+			if (!errors.isEmpty()) {
+				body.insert("errors", errors);
+			}
+			auto response = wire_response{ .Status = 200, .Completeness = page_completeness::complete };
+			response.Headers.push_back({ .Name = "Content-Type", .Value = "application/json; charset=utf-8" });
+			response.Body = QJsonDocument{ body }.toJson(QJsonDocument::Compact).toStdString();
+			return response;
+		}
+
 		[[nodiscard]] auto home_membership_response(const fixture_recording_state& aState, const adapters::github::detail::wire_request& aRequest) -> wire_response
 		{
 			const auto& semantic   = aRequest.Semantic;
@@ -4144,6 +4242,15 @@ namespace bpr::app::detail {
 					return github_wire_success{ .Correlation = aRequest.Correlation, .Response = std::move(response) };
 				}
 
+				// RFC-BPR-0138 ([[BPR-2552]]). The babysat read, on the account's transport.
+				if (aRequest.Wire.Operation == read_operation::list_babysat_pull_requests) {
+					if (Role != fixture_transport_role::account || !adapters::github::detail::validate_github_wire_request(State->Profile, aRequest).has_value()) {
+						return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::malformed_response) };
+					}
+					auto babysat = babysat_response(*State, aRequest.Wire);
+					append_rate_limit_headers(babysat, aRequest.Wire.Operation);
+					return github_wire_success{ .Correlation = aRequest.Correlation, .Response = std::move(babysat) };
+				}
 				if (aRequest.Wire.Operation == read_operation::list_home_pull_requests) {
 					if (Role != fixture_transport_role::account || !adapters::github::detail::validate_github_wire_request(State->Profile, aRequest).has_value()) {
 						State->RecordingFailure = -5;

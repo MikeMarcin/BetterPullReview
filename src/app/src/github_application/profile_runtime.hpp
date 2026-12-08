@@ -638,6 +638,9 @@ namespace bpr::app {
 #endif
 #if defined(BPR_BUILD_TESTING)
 		bool CaptureSystemNotificationDisplay = false;
+		/// RFC-BPR-0138 ([[BPR-2552]]). What babysitting posted, kept for a course.
+		bool                                             CaptureBabysatNotifications = false;
+		std::vector<std::pair<std::string, std::string>> CapturedBabysatNotifications;
 #endif
 #if defined(BPR_BUILD_TESTING)
 		bool DisableNotificationRequestWire = false;

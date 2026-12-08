@@ -44,6 +44,7 @@
 #include <vector>
 
 class QSystemTrayIcon;
+class QTimer;
 
 namespace bpr::qt {
 	class device_authorization_panel;
@@ -52,6 +53,7 @@ namespace bpr::qt {
 } // namespace bpr::qt
 
 namespace bpr::application {
+	class babysitting_host;
 	class process_metrics_port;
 }
 namespace bpr::app::detail {
@@ -665,6 +667,9 @@ namespace bpr::app::detail {
 		bool                                             DisableAgentProcessLauncherComposition = false;
 		bool                                             DisableAgentHostComposition            = false;
 		bool                                             DisableAgentGestureWire                = false;
+		/// RFC-BPR-0138 ([[BPR-2552]]). Babysitting's notifications are kept
+		/// for the course (`babysat_notifications`) instead of being shown.
+		bool CaptureBabysatNotifications = false;
 		// RFC-BPR-0012 construction cuts. One per composed surface, each
 		// removing exactly one construction and nothing else, so a course can
 		// show that the gesture still fires and its effect is gone.
@@ -2307,6 +2312,13 @@ namespace bpr::app::detail {
 		/// found new activity on, as the activity host does after a poll (a
 		/// fixture profile never polls: its sign-in is native).
 		static void activity_arrived(github_application& aApplication, const std::vector<core::pull_request_ref>& aActive);
+		/// \brief RFC-BPR-0138 ([[BPR-2552]]). The profile's babysitting host,
+		/// its one timer, the tray its notifications are posted through, and
+		/// the title and body of each one posted while captured.
+		[[nodiscard]] static auto babysitting(github_application& aApplication) noexcept -> application::babysitting_host*;
+		[[nodiscard]] static auto babysitting_timer(github_application& aApplication) noexcept -> QTimer*;
+		[[nodiscard]] static auto babysitting_tray(github_application& aApplication) noexcept -> QSystemTrayIcon*;
+		[[nodiscard]] static auto babysat_notifications(const github_application& aApplication) -> std::vector<std::pair<std::string, std::string>>;
 		/// \brief [[BPR-1867]]. Whether the window still owes a reread.
 		[[nodiscard]] static auto reread_owed(const github_application& aApplication) noexcept -> bool;
 		[[nodiscard]] static auto held_syntax_blob_reads(const github_application& aApplication) -> std::size_t;

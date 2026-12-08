@@ -3658,6 +3658,11 @@ namespace bpr::app {
 		decltype(github_profile_runtime::DisableNotificationRequestWire)&   DisableNotificationRequestWire   = Profile->DisableNotificationRequestWire;
 		decltype(github_profile_runtime::DisableNotificationSelectionWire)& DisableNotificationSelectionWire = Profile->DisableNotificationSelectionWire;
 		decltype(github_profile_runtime::CapturedNotificationDisplays)&     CapturedNotificationDisplays     = Profile->CapturedNotificationDisplays;
+		// RFC-BPR-0138 ([[BPR-2552]]). Babysitting, for courses.
+		decltype(github_profile_runtime::Babysitting)&                  Babysitting                  = Profile->Babysitting;
+		decltype(github_profile_runtime::BabysittingTimer)&             BabysittingTimer             = Profile->BabysittingTimer;
+		decltype(github_profile_runtime::BabysittingSink)&              BabysittingSink              = Profile->BabysittingSink;
+		decltype(github_profile_runtime::CapturedBabysatNotifications)& CapturedBabysatNotifications = Profile->CapturedBabysatNotifications;
 
 		/// The last turn this composition handed to the launch path, kept so a
 		/// course can read what was dispatched. It cannot be read back off the

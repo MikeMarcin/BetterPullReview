@@ -5279,6 +5279,21 @@ set_tests_properties(application_home_next_move_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
     PASS_REGULAR_EXPRESSION "home-next-move-public-path:pass")
 
+# RFC-BPR-0138 ([[BPR-2552]]). Babysitting through the composed application:
+# starting sends nothing, the first read raises nothing, a failed required
+# check raises one metadata-only notification, once, and its click opens the
+# pull request.
+bpr_add_executable(test_babysitting_public_path babysitting_public_path_tests.cpp)
+target_link_libraries(test_babysitting_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+target_compile_definitions(test_babysitting_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_babysitting_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_babysitting_public_path)
+bpr_enable_warnings(test_babysitting_public_path)
+bpr_add_network_isolated_test(NAME application_babysitting_public_path WINDOWS_UNCONTAINED COMMAND test_babysitting_public_path)
+set_tests_properties(application_babysitting_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "babysitting-public-path:pass")
+
 # [[BPR-2048]] [[BPR-2049]]. One pull request too large to read fails no
 # refresh and opens to a card naming what was too large; a reviewed row back
 # for new commits keeps its verdict chip and offers no Seen or Approve again

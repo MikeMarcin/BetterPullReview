@@ -277,6 +277,7 @@ namespace bpr::app {
 				= aFixtureOptions.UseGrantedNotificationSink;
 			CaptureSystemNotificationDisplay
 				= aFixtureOptions.CaptureSystemNotificationDisplay;
+			CaptureBabysatNotifications = aFixtureOptions.CaptureBabysatNotifications;
 			DisableNotificationRequestWire
 				= aFixtureOptions.DisableNotificationRequestWire;
 			DisableNotificationSelectionWire
@@ -947,8 +948,14 @@ namespace bpr::app {
 			// RFC-BPR-0138 ([[BPR-2552]]). Babysitting's own sink on the same
 			// tray (a click reaches the sink that posted last), its own timer
 			// and its own store.
-			BabysittingSink  = ActivitySink->tray_icon() != nullptr ? std::make_unique<qt::pull_request_activity_notification_sink>(*ActivitySink->tray_icon(), nullptr)
-																	: std::make_unique<qt::pull_request_activity_notification_sink>(nullptr);
+			BabysittingSink = ActivitySink->tray_icon() != nullptr ? std::make_unique<qt::pull_request_activity_notification_sink>(*ActivitySink->tray_icon(), nullptr)
+																   : std::make_unique<qt::pull_request_activity_notification_sink>(nullptr);
+#if defined(BPR_BUILD_TESTING)
+			if (CaptureBabysatNotifications) {
+				BabysittingSink = std::make_unique<qt::pull_request_activity_notification_sink>(
+					[this](QSystemTrayIcon&, const QString& aTitle, const QString& aBody) { CapturedBabysatNotifications.emplace_back(aTitle.toStdString(), aBody.toStdString()); }, nullptr);
+			}
+#endif
 			BabysittingTimer = std::make_unique<qt::pull_request_activity_timer>([this] {
 				if (!Closing && Babysitting) {
 					Babysitting->tick();

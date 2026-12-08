@@ -162,6 +162,26 @@ namespace bpr::app {
 		aApplication.Implementation->hand_on_activity(aActive);
 	}
 
+	auto detail::github_application_fixture_access::babysitting(github_application& aApplication) noexcept -> application::babysitting_host*
+	{
+		return aApplication.Implementation ? aApplication.Implementation->Babysitting.get() : nullptr;
+	}
+
+	auto detail::github_application_fixture_access::babysitting_timer(github_application& aApplication) noexcept -> QTimer*
+	{
+		return aApplication.Implementation && aApplication.Implementation->BabysittingTimer ? aApplication.Implementation->BabysittingTimer->timer() : nullptr;
+	}
+
+	auto detail::github_application_fixture_access::babysitting_tray(github_application& aApplication) noexcept -> QSystemTrayIcon*
+	{
+		return aApplication.Implementation && aApplication.Implementation->BabysittingSink ? aApplication.Implementation->BabysittingSink->tray_icon() : nullptr;
+	}
+
+	auto detail::github_application_fixture_access::babysat_notifications(const github_application& aApplication) -> std::vector<std::pair<std::string, std::string>>
+	{
+		return aApplication.Implementation ? aApplication.Implementation->CapturedBabysatNotifications : std::vector<std::pair<std::string, std::string>>{ };
+	}
+
 	void detail::github_application_fixture_access::force_returning_review_head(github_application& aApplication, std::string aHead)
 	{
 		aApplication.Implementation->ReturningReviewHeadForTesting = std::move(aHead);
