@@ -1489,6 +1489,17 @@ namespace bpr::qt {
 		}
 	}
 
+	void workbench_window::close_tour_tab()
+	{
+		if (!DocumentTabDispatch || !TabsProjection) {
+			return;
+		}
+		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Tour; });
+		if (found != TabsProjection->Tabs.end()) {
+			DocumentTabDispatch(core::close_tab_intent{ .Tab = found->Id });
+		}
+	}
+
 	void workbench_window::close_local_tour_tab()
 	{
 		// A pull request's file comes in front as its own tab and the tour's
@@ -2286,6 +2297,9 @@ namespace bpr::qt {
 			NextTabAction->setEnabled(wired && count > 1U);
 			PreviousTabAction->setEnabled(wired && count > 1U);
 			CloseTabAction->setEnabled(wired && active);
+		}
+		if (CloseTourAction != nullptr) {
+			CloseTourAction->setEnabled(wired && TabsProjection.has_value() && std::ranges::any_of(TabsProjection->Tabs, &application::document_tab_entry::Tour));
 		}
 	}
 

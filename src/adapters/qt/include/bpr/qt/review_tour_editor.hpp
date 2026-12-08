@@ -150,6 +150,11 @@ namespace bpr::qt {
 		/// this draft" for a local draft with no number yet.
 		void               set_document_title(const QString& aTitle);
 		[[nodiscard]] auto document_title() const noexcept -> QLabel* { return DocTitle; }
+		/// \brief The tour's tab's way out (owner, 2026-12-08): Close tour,
+		/// on the title row, asks the window to close the tab. The draft is
+		/// kept as it is whenever the tab closes.
+		void               set_close_dispatch(std::function<void()> aDispatch);
+		[[nodiscard]] auto close_button() const noexcept -> QPushButton* { return DocClose; }
 		/// \brief RFC-BPR-0133. The one line of state under the title.
 		[[nodiscard]] auto document_state() const noexcept -> QLabel* { return DocState; }
 		/// \brief RFC-BPR-0133. The head card: Draft Tour, the whole tour's
@@ -489,8 +494,10 @@ namespace bpr::qt {
 		QWidget* RouteColumn = nullptr;
 		/// RFC-BPR-0133. The tour's tab: its title and line of state, the head
 		/// card, and whether what GitHub will show is open under it.
-		QWidget*                                                                     DocHeader       = nullptr;
-		QLabel*                                                                      DocTitle        = nullptr;
+		QWidget*                                                                     DocHeader = nullptr;
+		QLabel*                                                                      DocTitle  = nullptr;
+		QPushButton*                                                                 DocClose  = nullptr;
+		std::function<void()>                                                        CloseDispatch;
 		QLabel*                                                                      DocState        = nullptr;
 		QLabel*                                                                      DocMark         = nullptr;
 		QWidget*                                                                     HeadCard        = nullptr;

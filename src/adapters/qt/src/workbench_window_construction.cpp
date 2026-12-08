@@ -899,6 +899,18 @@ namespace bpr::qt {
 		// RFC-BPR-0133. The author's: the tour's tab, in Author.
 		connect(PrepareTourAction, &QAction::triggered, this, [this] { open_tour_tab(core::tour_entry_point::prepare); });
 		PrepareTourAction->setVisible(false);
+		// The owner, 2026-12-08: "I have no idea how to exit prepare tour in
+		// author mode". Its way out, beside the way in: offered while the
+		// tour's tab is open, shown wherever Prepare review tour is.
+		CloseTourAction = new QAction{ tr("Close review tour"), this };
+		CloseTourAction->setObjectName(QStringLiteral("closeReviewTourAction"));
+		CloseTourAction->setStatusTip(tr("Close the tour's tab. The tour is kept; Prepare review tour opens it again."));
+		CloseTourAction->setEnabled(false);
+		CloseTourAction->setVisible(false);
+		addAction(CloseTourAction);
+		PullRequestMenu->addAction(CloseTourAction);
+		connect(CloseTourAction, &QAction::triggered, this, [this] { close_tour_tab(); });
+		connect(PrepareTourAction, &QAction::visibleChanged, this, [this] { CloseTourAction->setVisible(PrepareTourAction->isVisible()); });
 		AddTourStopAction = new QAction{ tr("Add tour stop"), this };
 		AddTourStopAction->setObjectName(QStringLiteral("addTourStopAction"));
 		AddTourStopAction->setShortcuts(shortcut_keys(shortcut_command::add_tour_stop));

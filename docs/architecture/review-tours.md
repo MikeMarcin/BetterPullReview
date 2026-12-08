@@ -169,7 +169,11 @@ publication and recovery below are unchanged.
   stop, pencil, trash, proposals, chats or Publish.
 
 The tab is opened when asked and closes like any tab; the draft is saved
-whether its tab is open or not. A window reopened on the pull request does not
+whether its tab is open or not. Its named way out (owner, 2026-12-08: "I have
+no idea how to exit prepare tour in author mode") is **Close tour** at the
+end of its title row and **Close review tour** under Prepare review tour in
+the Pull Request menu, author-only and offered while the tab is open; both
+send the tab's own `close_tab_intent`, as its cross does. A window reopened on the pull request does not
 bring the tab back by itself (the remembered tabs are files'); any entry point
 does.
 

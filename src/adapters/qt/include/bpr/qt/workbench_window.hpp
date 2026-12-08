@@ -1317,7 +1317,10 @@ namespace bpr::qt {
 		[[nodiscard]] static auto local_refusal_words(const core::review_comment_draft& aDraft) -> QString;
 		[[nodiscard]] auto        prepare_tour_action() const noexcept -> QAction*;
 		[[nodiscard]] auto        add_tour_stop_action() const noexcept -> QAction*;
-		[[nodiscard]] auto        tour_editor() const noexcept -> review_tour_editor*;
+		/// \brief Close review tour, in the Pull Request menu under Prepare
+		/// review tour: offered while the tour's tab is open.
+		[[nodiscard]] auto close_tour_action() const noexcept -> QAction* { return CloseTourAction; }
+		[[nodiscard]] auto tour_editor() const noexcept -> review_tour_editor*;
 		/// \brief [[RFC-BPR-0105]]. The composition is opening a pull request
 		/// in this window, from Home, a link or a restored review: the review
 		/// surface returns to its default now, so a tab chosen while the pull
@@ -1334,6 +1337,12 @@ namespace bpr::qt {
 		/// goes to Author. A second use brings the same tab in front. For
 		/// anyone else nothing of tour writing exists and nothing happens.
 		void open_tour_tab(core::tour_entry_point aPoint = core::tour_entry_point::prepare);
+		/// \brief The tour's tab's way out (owner, 2026-12-08): the tab's
+		/// Close tour, and Close review tour in the Pull Request menu, close
+		/// the tour's tab as its cross does. The draft is kept; the window
+		/// stays in Author with the tab that comes in front. Nothing happens
+		/// while no tour's tab is open.
+		void close_tour_tab();
 		/// \brief RFC-BPR-0133 ([[BPR-2448]]). Follows the tour in the
 		/// drawer's Tour tab, beside the code: the drawer open on Tour, in
 		/// Review or, where the window already is, Author.
@@ -4185,6 +4194,7 @@ namespace bpr::qt {
 		void                                   update_tour_chat_badge();
 		QAction*                               PrepareTourAction = nullptr;
 		QAction*                               AddTourStopAction = nullptr;
+		QAction*                               CloseTourAction   = nullptr;
 		private_review_panel*                  PrivateReview     = nullptr;
 		side_chat_panel*                       SideChat          = nullptr;
 		finding_queue_view*                    FindingQueue      = nullptr;

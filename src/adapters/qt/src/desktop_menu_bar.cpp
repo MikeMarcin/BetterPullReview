@@ -132,6 +132,9 @@ namespace bpr::qt {
 		prepareTour->setObjectName(QStringLiteral("desktopPrepareReviewTourAction"));
 		prepareTour->setShortcuts(shortcut_keys(shortcut_command::prepare_tour));
 		prepareTour->setEnabled(false);
+		auto* const closeTour = PullRequestMenu->addAction(tr("Close review tour"));
+		closeTour->setObjectName(QStringLiteral("desktopCloseReviewTourAction"));
+		closeTour->setEnabled(false);
 		auto* const addTourStop = PullRequestMenu->addAction(tr("Add tour stop"));
 		addTourStop->setObjectName(QStringLiteral("desktopAddTourStopAction"));
 		addTourStop->setShortcuts(shortcut_keys(shortcut_command::add_tour_stop));

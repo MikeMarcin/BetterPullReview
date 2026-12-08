@@ -15647,6 +15647,97 @@ namespace {
 		window.hide();
 	}
 
+	/// \brief The owner, 2026-12-08: "I have no idea how to exit prepare tour
+	/// in author mode". The tour's tab names its way out: Close tour on its
+	/// title row, and Close review tour in the Pull Request menu under
+	/// Prepare review tour. Either closes the tour's tab as its cross does,
+	/// the file's tab comes back in front, and the tour is kept.
+	void test_the_tours_tab_has_a_visible_way_out()
+	{
+		qt::workbench_window window;
+		window.resize(1'440, 900);
+		window.show();
+		window.publish(both_files_enabled());
+		window.set_pull_request_author_case(core::author_case::open_pull_request);
+		auto* const editor = window.tour_editor();
+		auto        tour   = application::tour_presentation{ };
+		tour.Draft         = std::make_shared<const core::review_tour>(tests::review_tour_fixture());
+		editor->present(tour);
+		// As the composition does once the tour's draft is read.
+		window.prepare_tour_action()->setEnabled(true);
+		// Stands in for the tab host: a file's tab, and the tour's tab after
+		// it while it is open.
+		auto       closed   = std::vector<core::document_tab_id>{ };
+		auto       tourOpen = false;
+		const auto tabs     = [&tourOpen] {
+			auto projection = application::document_tabs_projection{ };
+			projection.Tabs.push_back({ .Id = core::document_tab_id{ 1 }, .State = core::document_tab_view_state::ready, .Active = !tourOpen });
+			if (tourOpen) {
+				projection.Tabs.push_back({ .Id = core::document_tab_id{ 2 }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true });
+			}
+			return projection;
+		};
+		window.set_document_tab_dispatch([&](const core::document_tab_intent& aIntent) {
+			if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+				tourOpen = true;
+			} else if (const auto* const close = std::get_if<core::close_tab_intent>(&aIntent); close != nullptr) {
+				closed.push_back(close->Tab);
+				tourOpen = tourOpen && close->Tab != core::document_tab_id{ 2 };
+			}
+			window.publish(tabs());
+		});
+		window.publish(tabs());
+		process_events();
+		auto* const close  = window.close_tour_action();
+		auto* const button = editor->close_button();
+		expect(close != nullptr && close->isVisible() && !close->isEnabled() && close->text() == QStringLiteral("Close review tour"),
+			   "the author's Pull Request menu shows Close review tour, off while no tour's tab is open");
+		auto*      menu    = window.findChild<QMenu*>(QStringLiteral("workbenchPullRequestMenu"));
+		const auto actions = menu != nullptr ? menu->actions() : QList<QAction*>{ };
+		const auto at      = actions.indexOf(window.prepare_tour_action());
+		expect(at >= 0 && at + 1 < actions.size() && actions[at + 1] == close, "it stands right under Prepare review tour");
+
+		// Prepare review tour: the tour's tab in front, in Author, its way out
+		// on its title row.
+		window.prepare_tour_action()->trigger();
+		process_events();
+		expect(window.tour_tab_shown() && window.current_modality() == qt::review_modality::author && editor->mode() == qt::tour_editor_mode::document,
+			   "Prepare review tour brings the tour's tab in front, in Author");
+		expect(button != nullptr && button->isVisible() && button->text() == QStringLiteral("Close tour") && close->isEnabled(),
+			   "the tab shows Close tour, and the menu's Close review tour is offered");
+		const auto titleRow = editor->document_title()->geometry();
+		const auto place    = button->geometry();
+		expect(place.top() < titleRow.bottom() && place.left() >= titleRow.right(), "Close tour stands on the title's row, after the title");
+		const auto draft = editor->shown().Draft;
+		if (const auto path = qEnvironmentVariable("BPR_QT_RENDER_PATH"); !path.isEmpty()) {
+			const QFileInfo file{ path };
+			expect(window.grab().save(QStringLiteral("%1/%2-tour-tab.png").arg(file.path(), file.completeBaseName()), "PNG"), "the tour's tab render is saved for inspection");
+		}
+
+		// Close tour: the tour's tab closes, the file's comes back in front,
+		// the tour is kept.
+		button->click();
+		process_events();
+		expect(closed == std::vector{ core::document_tab_id{ 2 } }, "Close tour asks to close the tour's tab, and only it");
+		expect(!window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::route && !button->isVisible() && !close->isEnabled(),
+			   "the tour's tab is gone and the file's is in front; Close review tour is off again");
+		expect(editor->shown().Draft == draft && editor->shown().Draft->Stops.size() == tests::review_tour_fixture().Stops.size(), "the tour is kept as it was");
+
+		// The menu's Close review tour does the same.
+		window.prepare_tour_action()->trigger();
+		process_events();
+		expect(window.tour_tab_shown() && close->isEnabled(), "Prepare review tour opens it again");
+		close->trigger();
+		process_events();
+		expect(closed.size() == 2U && closed.back() == core::document_tab_id{ 2 } && !window.tour_tab_shown(), "Close review tour closes the tour's tab");
+
+		// For anyone but the author neither exists.
+		window.set_pull_request_author_case(std::nullopt);
+		process_events();
+		expect(!close->isVisible(), "a reviewer's Pull Request menu has no Close review tour");
+		window.hide();
+	}
+
 	/// \brief [[BPR-2176]] (owner, 2026-11-14: "both of this speech bubble
 	/// boxes for add comment and add tour stop are both useless duplicate
 	/// ways"). The review bar has no Comment button and the Tour tab's header
@@ -27229,6 +27320,7 @@ auto main(int argc, char** argv) -> int
 		QStringLiteral("--review-bar-directions-round-2"),
 		QStringLiteral("--review-bar-accept-sheet"),
 		QStringLiteral("--document-tabs"),
+		QStringLiteral("--tour-way-out"),
 		QStringLiteral("--focus-order"),
 		QStringLiteral("--open-on-github"),
 		QStringLiteral("--open-review-from-home"),
@@ -27449,6 +27541,13 @@ auto main(int argc, char** argv) -> int
 		runCase("render_review_bar_accept_sheet", &render_review_bar_accept_sheet);
 		if (!listCases) {
 			std::cout << "review-bar-accept-sheet:pass\n";
+		}
+		return EXIT_SUCCESS;
+	}
+	if (QCoreApplication::arguments().contains(QStringLiteral("--tour-way-out"))) {
+		runCase("test_the_tours_tab_has_a_visible_way_out", &test_the_tours_tab_has_a_visible_way_out);
+		if (!listCases) {
+			std::cout << "tour-way-out:pass\n";
 		}
 		return EXIT_SUCCESS;
 	}
@@ -27764,6 +27863,7 @@ auto main(int argc, char** argv) -> int
 	runCase("test_threads_opens_a_thread_in_discuss", &test_threads_opens_a_thread_in_discuss);
 	runCase("test_a_large_file_leaves_the_widget_count_bounded", &test_a_large_file_leaves_the_widget_count_bounded);
 	runCase("test_the_duplicate_comment_and_add_stop_buttons_are_gone", &test_the_duplicate_comment_and_add_stop_buttons_are_gone);
+	runCase("test_the_tours_tab_has_a_visible_way_out", &test_the_tours_tab_has_a_visible_way_out);
 	if (!listCases) {
 		std::cout << "workbench-window-tests:pass\n";
 	}

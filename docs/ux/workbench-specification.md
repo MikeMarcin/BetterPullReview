@@ -938,6 +938,17 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
   its first stop. With no tour and not the author there is no Tour tab, and a
   private draft written on someone else's pull request before RFC-BPR-0133 is
   kept on disk and shown nowhere.
+- **Leaving the tour's tab.** The owner, 2026-12-08: "I have no idea how to
+  exit prepare tour in author mode". The tab's title row ends with **Close
+  tour**, and the Pull Request menu has **Close review tour** right under
+  Prepare review tour, offered while the tour's tab is open and, like it,
+  shown to the author only. Both close the tour's tab as its cross, its menu's
+  Close Tour and ⌘W do: the tab before it comes in front, the window stays in
+  Author, and the tour is kept as it is (it is saved as it is written, so
+  nothing is asked). Prepare review tour, Edit tour or Open tour opens it
+  again. Esc does not close it: inside the tab Esc already cancels a stop's
+  edit, keeps a stop being removed and restores an expanded chat, and a
+  second Esc would take the author out of the tab.
 
 Comments, Notes and Agent are not copies. The window owns one conversation
 panel, one notes panel and one agent page, and moves each between Review's tray

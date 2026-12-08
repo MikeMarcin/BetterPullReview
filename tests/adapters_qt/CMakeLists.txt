@@ -1717,6 +1717,19 @@ foreach(bpr_open_review_scale IN ITEMS 100 125 200)
     )
 endforeach()
 
+# The owner, 2026-12-08: "I have no idea how to exit prepare tour in author
+# mode". The tour's tab's Close tour and the Pull Request menu's Close review
+# tour, reached directly.
+bpr_add_network_isolated_test(
+    NAME qt_workbench_tour_way_out
+    COMMAND test_better_pull_review_qt_workbench_window_tests --tour-way-out
+)
+set_tests_properties(qt_workbench_tour_way_out PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=1.0;BPR_EXPECTED_QT_SCALE=1.0"
+    PASS_REGULAR_EXPRESSION "tour-way-out:pass"
+    TIMEOUT 60
+)
+
 # [[BPR-0985]]. Which conversation moves code, reached directly: the full
 # window run stops earlier at the epoch-row assertion [[BPR-0940]] owns.
 bpr_add_network_isolated_test(

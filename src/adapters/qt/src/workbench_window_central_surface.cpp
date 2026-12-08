@@ -1981,6 +1981,7 @@ namespace bpr::qt {
 		// In the drawer the tour is followed (RFC-BPR-0133).
 		TourEditor->set_mode(tour_editor_mode::route);
 		TourEditor->set_edit_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::edit_tour); });
+		TourEditor->set_close_dispatch([this] { close_tour_tab(); });
 		if (TourEditor->side_chat() != nullptr) {
 			TourEditor->side_chat()->set_prompt_menu_dispatch([this](const agent_suggestion& aPrompt, const agent_suggestion_menu_action aAction) { act_on_prompt_chip(aPrompt, aAction); });
 		}

@@ -1747,7 +1747,24 @@ namespace bpr::qt {
 			title.setWeight(QFont::DemiBold);
 			title.setPointSizeF(title.pointSizeF() * 1.6);
 			DocTitle->setFont(title);
-			column->addWidget(DocTitle);
+			// The owner, 2026-12-08: "I have no idea how to exit prepare tour
+			// in author mode". The tab's way out, named, on its own title
+			// row: the strip's small cross and Command-W were the only ones.
+			// The draft is kept as it is whenever the tab closes.
+			auto* const titleRow = new QHBoxLayout{ };
+			titleRow->setSpacing(12);
+			titleRow->addWidget(DocTitle, 1);
+			DocClose = new quiet_push_button{ tr("Close tour"), DocHeader };
+			DocClose->setObjectName(QStringLiteral("tourDocumentClose"));
+			DocClose->setToolTip(tr("Close the tour's tab and go back to the code. The tour is kept; Prepare review tour opens it again."));
+			DocClose->setAccessibleDescription(tr("Closes the tour's tab. The tour is kept."));
+			connect(DocClose, &QPushButton::clicked, this, [this] {
+				if (CloseDispatch) {
+					CloseDispatch();
+				}
+			});
+			titleRow->addWidget(DocClose, 0, Qt::AlignTop);
+			column->addLayout(titleRow);
 			auto* const stateRow = new QHBoxLayout{ };
 			stateRow->setSpacing(6);
 			DocMark = new QLabel{ DocHeader };
@@ -5039,6 +5056,8 @@ namespace bpr::qt {
 	}
 
 	void review_tour_editor::set_edit_tour_dispatch(std::function<void()> aDispatch) { EditTourDispatch = std::move(aDispatch); }
+
+	void review_tour_editor::set_close_dispatch(std::function<void()> aDispatch) { CloseDispatch = std::move(aDispatch); }
 
 	auto review_tour_editor::stop_being_written() const -> std::optional<core::tour_stop_id>
 	{
