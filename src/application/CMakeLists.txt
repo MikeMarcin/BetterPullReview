@@ -112,6 +112,7 @@ add_library(
         src/view_filter_memory_host.cpp
         src/discuss_preferences_host.cpp
         src/pull_request_activity_host.cpp
+        src/babysitting_host.cpp
         src/release_profile_cleanup.cpp
         src/personal_discovery_host.cpp
         src/review_queue_facts.cpp

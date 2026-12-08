@@ -380,6 +380,8 @@ namespace bpr::core {
 		std::vector<babysat_pull_request> PullRequests;
 		/// Pause babysitting: no babysat read for any of them.
 		bool Paused = false;
+		/// What new babysitting takes (Settings).
+		babysat_options Defaults;
 
 		auto operator<=>(const babysitting_state&) const = default;
 	};

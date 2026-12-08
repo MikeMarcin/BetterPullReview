@@ -1330,6 +1330,12 @@ bpr_enable_hardening(test_pull_request_activity_host)
 bpr_enable_warnings(test_pull_request_activity_host)
 bpr_add_network_isolated_test(NAME application_pull_request_activity_host COMMAND test_pull_request_activity_host)
 
+bpr_add_executable(test_babysitting_host babysitting_host_tests.cpp)
+target_link_libraries(test_babysitting_host PRIVATE BetterPullReview::Application)
+bpr_enable_hardening(test_babysitting_host)
+bpr_enable_warnings(test_babysitting_host)
+bpr_add_network_isolated_test(NAME application_babysitting_host COMMAND test_babysitting_host)
+
 # [[BPR-1914]], [[BPR-1915]]. A turn of the tour conversation: the request
 # replays the earlier turns with the passage and the question and carries the
 # style section, and the answer is read strictly.

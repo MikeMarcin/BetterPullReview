@@ -1,0 +1,192 @@
+#ifndef BPR_APPLICATION_BABYSITTING_HOST_HPP
+#define BPR_APPLICATION_BABYSITTING_HOST_HPP
+
+#include "bpr/application/personal_discovery_host.hpp"
+#include "bpr/application/port.hpp"
+#include "bpr/application/pull_request_activity_host.hpp"
+#include "bpr/core/babysitting.hpp"
+
+#include <compare>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+/// \file
+/// \brief RFC-BPR-0138 ([[BPR-2552]]). Reads the profile's babysat pull
+/// requests on their own cycle, hands each read to the core, keeps what it
+/// decided and tells me about a raise.
+/// \details One host per profile, with one timer. While an account session is
+/// adopted and babysitting is not paused, each cycle sends one batched read of
+/// every pull request babysat for that account: 60 seconds while a check runs
+/// or a merge state is not computed, 300 otherwise
+/// (`core::babysat_cycle_seconds`). While the remaining rate limit the last
+/// answer reported is under `core::babysat_rate_floor`, nothing is sent until
+/// it resets. The core decides; the host performs the read, the store's writes
+/// and the posting. It writes nothing to GitHub and starts no agent.
+namespace bpr::application {
+	/// \brief One batched read of the babysat pull requests of one account.
+	struct babysat_read_request
+	{
+		/// The accepted account session the read runs under.
+		personal_discovery_session Session;
+		/// This read's identity; its other fields are the session's.
+		core::github_session_request_context Context;
+		/// Sorted and unique, every one of the session's host and account, at
+		/// most `core::maximum_babysat_pull_requests`.
+		std::vector<core::pull_request_ref> PullRequests;
+
+		auto operator<=>(const babysat_read_request&) const = default;
+	};
+
+	/// \brief What the read held for one pull request, or why it could not.
+	struct babysat_read_result
+	{
+		core::pull_request_ref            Ref;
+		std::optional<core::babysat_read> Read;
+		/// Meaningful only without `Read`.
+		core::babysat_read_failure Failure = core::babysat_read_failure::unreachable;
+
+		auto operator<=>(const babysat_read_result&) const = default;
+	};
+
+	struct babysat_read_answer
+	{
+		/// One for each pull request asked about that the answer speaks of.
+		std::vector<babysat_read_result> Results;
+		/// The whole read failed: every pull request asked about takes it.
+		std::optional<core::babysat_read_failure> Failure;
+		/// `X-RateLimit-Remaining` and `X-RateLimit-Reset` of the answer.
+		std::optional<std::uint32_t> RateRemaining;
+		std::optional<std::int64_t>  RateReset;
+		/// A rate limit's `Retry-After`, in seconds.
+		std::optional<std::uint32_t> RetryAfter;
+		/// Wire requests the read sent.
+		std::uint32_t Requests = 0U;
+
+		auto operator<=>(const babysat_read_answer&) const = default;
+	};
+
+	using babysat_read_completion = std::function<void(babysat_read_answer)>;
+
+	/// \brief The provider's babysat read.
+	/// \details A submission that returns normally invokes its completion
+	/// exactly once, possibly before returning, on any thread.
+	class babysat_read_port
+	{
+	public:
+		virtual ~babysat_read_port()                                                                  = default;
+		virtual void read_babysat(babysat_read_request aRequest, babysat_read_completion aCompletion) = 0;
+	};
+
+	/// \brief The profile's babysitting store.
+	class babysitting_store_port
+	{
+	public:
+		virtual ~babysitting_store_port() = default;
+		/// \brief Writes the whole state. False when it could not.
+		[[nodiscard]] virtual auto store(const core::babysitting_state& aState) -> bool = 0;
+	};
+
+	/// \brief The one timer and the desktop's notification surface are the
+	/// activity notifications' ports: a single shot rearmed after each read,
+	/// and a post of a title and a body.
+	using babysitting_timer_port = pull_request_activity_timer_port;
+	using babysitting_sink_port  = pull_request_activity_sink_port;
+
+	/// \brief The title of a Babysat pull requests notification: the
+	/// category, the repository and the number. Never the pull request's title.
+	[[nodiscard]] auto babysat_notification_title(const core::pull_request_ref& aRef) -> std::string;
+
+	/// \brief Its body: the decision's own words (`core::babysat_text`), made
+	/// of check names, logins, counts and short commit ids.
+	[[nodiscard]] auto babysat_notification_body(const core::babysat_event& aEvent, const std::string& aBase) -> std::string;
+
+	/// \brief Whether a decision is told: a raise, and the end by a merge,
+	/// which is said once.
+	[[nodiscard]] auto babysat_notifies(const core::babysat_event& aEvent) noexcept -> bool;
+
+	struct babysitting_statistics
+	{
+		std::uint64_t Reads       = 0U;
+		std::uint64_t Requests    = 0U;
+		std::uint64_t Failed      = 0U;
+		std::uint64_t RateLimited = 0U;
+		/// Cycles the rate floor held back.
+		std::uint64_t Floored = 0U;
+		std::uint64_t Raised  = 0U;
+		std::uint64_t Posted  = 0U;
+		std::uint64_t Stale   = 0U;
+
+		auto operator<=>(const babysitting_statistics&) const = default;
+	};
+
+	/// \brief The host's clock, whole seconds since the epoch.
+	using babysitting_clock = std::function<std::int64_t()>;
+
+	class babysitting_host final
+	{
+	public:
+		babysitting_host(babysat_read_port&                   aProvider,
+						 babysitting_store_port&              aStore,
+						 effect_executor&                     aEffects,
+						 decision_executor&                   aDecisions,
+						 babysitting_timer_port&              aTimer,
+						 babysitting_sink_port&               aSink,
+						 babysitting_clock                    aClock,
+						 core::babysitting_state              aLoaded,
+						 std::shared_ptr<diagnostic_log_port> aLog = { });
+		~babysitting_host();
+
+		babysitting_host(const babysitting_host&)                    = delete;
+		auto operator=(const babysitting_host&) -> babysitting_host& = delete;
+		babysitting_host(babysitting_host&&)                         = delete;
+		auto operator=(babysitting_host&&) -> babysitting_host&      = delete;
+
+		/// \brief Adopts the profile's account session, or none (signed out).
+		/// \details A new session reads at once; the same again changes
+		/// nothing; none stops reading. Babysitting is kept either way.
+		void adopt(std::optional<personal_discovery_session> aSession);
+		/// \brief Babysit. Sends nothing to GitHub: the next cycle reads it,
+		/// at once when nothing is in flight.
+		[[nodiscard]] auto start(const core::pull_request_ref& aRef, bool aAuthored, bool aOpen) -> std::optional<core::babysit_refusal>;
+		/// \brief Stop babysitting.
+		void stop(const core::pull_request_ref& aRef);
+		/// \brief Pause babysitting, or resume it: while paused no babysat read
+		/// is sent for any pull request.
+		void pause(bool aPaused);
+		/// \brief I opened the pull request or its log.
+		void look(const core::pull_request_ref& aRef);
+		/// \brief Babysitting options… for one babysat pull request.
+		void set_options(const core::pull_request_ref& aRef, const core::babysat_options& aOptions);
+		/// \brief The Settings defaults new babysitting takes.
+		void               set_defaults(const core::babysat_options& aOptions);
+		[[nodiscard]] auto defaults() const noexcept -> const core::babysat_options&;
+		/// \brief The timer fired.
+		void tick();
+		/// \brief Called on the decision lane after the state changed, so Home
+		/// can follow `state()`.
+		void set_observer(std::function<void()> aObserver);
+		/// \brief A notification was clicked: the pull request it told about.
+		[[nodiscard]] auto activate() -> std::optional<core::pull_request_ref>;
+
+		void               shutdown() noexcept;
+		[[nodiscard]] auto state() const noexcept -> const core::babysitting_state&;
+		/// \brief The reset time of the rate limit holding babysat reads back;
+		/// none when nothing holds them back.
+		[[nodiscard]] auto rate_floor_until() const noexcept -> std::optional<std::int64_t>;
+		[[nodiscard]] auto statistics() const noexcept -> babysitting_statistics;
+		/// \brief No read and no write running or waiting.
+		[[nodiscard]] auto quiescent() const noexcept -> bool;
+		/// \brief Seconds the timer was last set to; none when not set.
+		[[nodiscard]] auto scheduled() const noexcept -> std::optional<std::uint32_t>;
+
+	private:
+		struct implementation;
+		std::shared_ptr<implementation> Impl;
+	};
+} // namespace bpr::application
+
+#endif
