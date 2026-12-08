@@ -1,12 +1,22 @@
 ---
 id: "RFC-BPR-0083"
 title: "Evaluate replacements for the hand-written Git metadata readers"
-status: "In Progress"
+status: "Auto-Verified"
 depends_on: ["RFC-BPR-0054"]
 metadata: {"rfc_base_sha":"9a4f61976bba23727acd77d10c23c041f87208f0","mandate_revision":"git-metadata-readers-r1","milestone_plan":{"id":"git-metadata-readers-v1","path":"docs/rfcs/plans/git-metadata-readers-v1/milestone-plan.json"}}
 ---
 
 # Evaluate replacements for the hand-written Git metadata readers
+
+## Closeout — 2026-12-08
+
+[[BPR-1464]] closes this RFC: AC01–AC07 pass against `9a4f61976` on the
+evidence of [[BPR-1454]]–[[BPR-1463]] that the
+[verification ledger](../verification/RFC-BPR-0083.md) and
+[decision record](../verification/RFC-BPR-0083-decision.md) name. K, the
+first-party readers, stays the product implementation for C1–C6; K's canary
+course passed on macOS, Linux and Windows ([[BPR-1462]]). A reftable checkout
+is refused under Q2 (a). Q3 was never asked.
 
 ## Note, 2026-11-20: Review Cycles retired
 

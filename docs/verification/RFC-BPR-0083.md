@@ -3,9 +3,11 @@
 Mandate `git-metadata-readers-r1`; immutable RFC_BASE_SHA
 `9a4f61976bba23727acd77d10c23c041f87208f0`. The
 [live import](../rfcs/assets/git-metadata-readers-v1.LIVE_IMPORT.md) retains the
-draft. The owner answered Q2 with option (a) on 2026-10-13; Q3 is open. All
-results below are macOS (arm64, Apple clang, Git 2.50.1 (Apple Git-155));
-nothing here is a Windows or Linux result.
+draft. The owner answered Q2 with option (a) on 2026-10-13; Q3 is open. Results
+are macOS (arm64, Apple clang, Git 2.50.1 (Apple Git-155)) unless a section
+names Linux or Windows: the station halves are under
+[Owner amendment, 2026-10-26](#owner-amendment-2026-10-26-station-halves) and
+[BPR-1462](#bpr-1462-ks-windows-canary-course-2026-12-08).
 
 ## BPR-1454 and BPR-1461: reader fixes and the reftable refusal
 

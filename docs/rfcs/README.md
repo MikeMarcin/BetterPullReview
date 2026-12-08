@@ -610,9 +610,9 @@ Mandate `diff-engine-evaluation-r1` adopts RFC-DRAFT-0018. [Import and provenanc
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0083](RFC-BPR-0083-git-metadata-readers.md) | Evaluate replacements for the hand-written Git metadata readers | In Progress | RFC-BPR-0054 |
+| [RFC-BPR-0083](RFC-BPR-0083-git-metadata-readers.md) | Evaluate replacements for the hand-written Git metadata readers | Auto-Verified | RFC-BPR-0054 |
 
-Mandate `git-metadata-readers-r1` adopts RFC-DRAFT-0019. [Import and provenance](assets/git-metadata-readers-v1.LIVE_IMPORT.md); [plan](plans/git-metadata-readers-v1/milestone-plan.json). The owner answered Q2 (a) on 2026-10-13; Q3 is unanswered.
+Mandate `git-metadata-readers-r1` adopts RFC-DRAFT-0019. [Import and provenance](assets/git-metadata-readers-v1.LIVE_IMPORT.md); [plan](plans/git-metadata-readers-v1/milestone-plan.json). The owner answered Q2 (a) on 2026-10-13; Q3 was never asked, because no candidate reached it. Closed 2026-12-08 by [BPR-1464](../issues/60-done/BPR-1464-close-rfc-0083.md): AC01–AC07 pass, K kept for every component, K's canary course passed on macOS, Linux and Windows.
 
 ## Inline images in Markdown bodies
 
