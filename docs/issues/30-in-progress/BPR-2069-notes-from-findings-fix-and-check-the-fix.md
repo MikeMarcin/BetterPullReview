@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2069"
 title: "Self-review with its own prompt, notes from findings, Fix, and Check the fix"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0115"]
 metadata: {"criteria":["AC01","AC05","AC06","AC13"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0008-notes-from-findings-fix-and-check-the-fix.md"}
 depends_on: ["BPR-2068", "BPR-2016"]
