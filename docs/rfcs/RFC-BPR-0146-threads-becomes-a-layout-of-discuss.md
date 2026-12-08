@@ -417,7 +417,7 @@ Imported 2026-12-08 at the owner's request ("Implement the RFC"); the
 draft as written. The [plan](plans/discuss-absorbs-threads-v1/MILESTONES.md)
 has one milestone per stage, each ending in an owner look:
 
-1. [One page](../issues/20-ready/BPR-2576-one-page-discuss-with-list-and-cards-layouts.md)
+1. [One page](../issues/30-in-progress/BPR-2576-one-page-discuss-with-list-and-cards-layouts.md)
 2. [One bar](../issues/10-backlog/BPR-2577-one-bar-quick-filters-filters-menu-and-carry-over.md)
 3. [Every filter in both layouts](../issues/10-backlog/BPR-2578-every-filter-in-both-layouts.md),
    then [closeout](../issues/10-backlog/BPR-2579-close-rfc-0146.md)
