@@ -808,6 +808,7 @@ namespace bpr::qt {
 				HomeMarkSeenAction->setStatusTip(QString::fromUtf8(tip.data(), static_cast<qsizetype>(tip.size())));
 			}
 		}
+		update_babysitting_actions();
 	}
 
 	void workbench_window::dispatch_home_ignore(const core::queue_item& aItem)
@@ -1907,6 +1908,7 @@ namespace bpr::qt {
 											  : QStringLiteral("Keep this repository so my pull requests in it are found; nothing changes on GitHub.");
 		SavePullRequestRepository->setToolTip(saveTip);
 		SavePullRequestRepository->setStatusTip(saveTip);
+		update_babysitting_actions();
 	}
 
 	void workbench_window::present_review_seen()

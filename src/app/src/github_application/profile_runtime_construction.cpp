@@ -967,6 +967,7 @@ namespace bpr::app {
 				[] { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); },
 				BabysittingStore->load(), DiagnosticLog);
 			BabysittingSink->set_activation([this] { activate_babysitting(); });
+			Babysitting->set_observer([this] { present_babysitting(); });
 		}
 #if defined(Q_OS_UNIX) || defined(Q_OS_WIN)
 		// Persistent private neighbourhood on the cache filesystem, outside

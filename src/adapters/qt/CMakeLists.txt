@@ -221,6 +221,7 @@ add_library(
         src/workbench_window_draft_roster.cpp
         src/workbench_window_github_presentation.cpp
         src/workbench_window_header_and_queue_settings.cpp
+        src/workbench_window_babysitting.cpp
         src/workbench_window_home_landing.cpp
         src/workbench_window_local_draft.cpp
         src/workbench_window_chat_expansion.cpp

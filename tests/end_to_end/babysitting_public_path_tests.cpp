@@ -15,6 +15,7 @@
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_list.hpp"
+#include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -22,7 +23,10 @@
 #include <QApplication>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
+#include <QMenu>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QSystemTrayIcon>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -70,6 +74,7 @@ try {
 		.CheckFailed = failed,
 		.NextMove    = app::detail::github_personal_discovery_fixture::next_move_facts{ .Decision = "REVIEW_REQUIRED", .MergeState = "BLOCKED" },
 	});
+	options.PersonalDiscovery->OpenPullRequests.push_back({ .Number = 4000U, .Author = "contributor-a", .RequestedUsers = { "octo-reviewer" } });
 	for (auto& pull : app::detail::home_next_move_fixture_pull_requests("octo-reviewer")) {
 		options.PersonalDiscovery->OpenPullRequests.push_back(std::move(pull));
 	}
@@ -114,12 +119,38 @@ try {
 		wait_for_state([&] { return host->statistics().Reads >= aReads && host->quiescent(); }, "babysat read " + std::to_string(aReads) + " completes", std::chrono::milliseconds{ 30'000 });
 	};
 
-	// Starting sends nothing: the next cycle reads it.
-	const auto ref = core::pull_request_ref{ .Host = "github.com", .Account = "octo-reviewer", .Repository = "octo-org/review-repository", .Number = babysat_number };
-	expect(!host->start(ref, true, true).has_value(), "an open pull request of mine is babysat");
-	expect(host->statistics().Reads == 0U && host->statistics().Requests == 0U, "Babysit sends nothing to GitHub");
-	expect(host->scheduled() == std::optional<std::uint32_t>{ 60U } && timer->isActive(), "the next cycle is armed, at most a minute away");
+	// [[BPR-2553]]. Babysit from Home's row menu, on my open pull request.
+	const auto ref    = core::pull_request_ref{ .Host = "github.com", .Account = "octo-reviewer", .Repository = "octo-org/review-repository", .Number = babysat_number };
+	const auto select = [&](const std::int64_t aNumber) {
+		for (const auto group : { qt::home_group::needs_you, qt::home_group::my_pull_requests, qt::home_group::waiting_on_others }) {
+			auto* const view = window->home_list()->state_view(group);
+			for (auto row = 0; view != nullptr && row < view->model()->rowCount(); ++row) {
+				const auto index = view->model()->index(row, 0);
+				if (index.data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(aNumber))) {
+					view->setFocus();
+					view->setCurrentIndex(index);
+					QApplication::processEvents();
+					return;
+				}
+			}
+		}
+		expect(false, "row #" + std::to_string(aNumber) + " is on Home");
+	};
+	auto* const babysit = window->home_babysit_action();
+	expect(window->home_row_menu()->actions().contains(babysit) && window->home_row_menu()->actions().contains(window->pause_babysitting_action()),
+		   "the row menu holds Babysit and Pause Babysitting");
+	select(babysat_number);
+	expect(babysit->isVisible() && babysit->isEnabled() && babysit->text() == QStringLiteral("Babysit"), "my open pull request offers Babysit");
+	babysit->trigger();
+	expect(core::babysat(host->state(), ref), "Babysit starts babysitting it");
+	expect(babysit->text() == QStringLiteral("Stop Babysitting") && window->pause_babysitting_action()->isVisible(), "the row now offers Stop Babysitting, and Pause shows");
+	expect(core::babysat(window->babysitting().State, ref), "the window shows what the profile holds");
 
+	// Another author's pull request is not offered Babysit.
+	select(4000);
+	expect(!babysit->isVisible(), "another author's pull request offers no Babysit");
+
+	// Starting sends nothing: the next cycle reads it.
 	// The first read records what it found and raises nothing.
 	cycle(1U);
 	expect(host->statistics().Requests == 1U && host->statistics().Failed == 0U, "one batched request for the account's cycle");
@@ -150,6 +181,25 @@ try {
 					   std::cout << "BABYSAT_CLICK looked=" << (found != state.PullRequests.end() && found->LastLookedAt.has_value())
 								 << " shown=" << (shown ? shown->Repository + "#" + std::to_string(shown->Number) : std::string{ "none" }) << " home=" << window->showing_home()
 								 << " status=" << static_cast<int>(window->session_panel()->status()) << " notice=" << window->home_open_notice()->text().toStdString() << '\n'; });
+
+	// [[BPR-2553]]. The Pull Request menu offers Stop Babysitting on it.
+	auto* const menuBabysit = window->babysit_pull_request_action();
+	wait_for_state([&] { return menuBabysit->isEnabled() && menuBabysit->text() == QStringLiteral("Stop Babysitting"); }, "the Pull Request menu offers Stop Babysitting");
+	menuBabysit->trigger();
+	expect(!core::babysat(host->state(), ref) && menuBabysit->text() == QStringLiteral("Babysit"), "Stop Babysitting from the Pull Request menu ends it");
+
+	// A ninth is refused, with the reason.
+	window->choose_home(true);
+	for (std::int64_t number = 4030; number <= 4037; ++number) {
+		select(number);
+		babysit->trigger();
+	}
+	expect(core::babysat_count(host->state()) == 8U, "eight are babysat");
+	select(4038);
+	babysit->trigger();
+	expect(core::babysat_count(host->state()) == 8U && !core::babysat(host->state(), core::pull_request_ref{ ref.Host, ref.Account, ref.Repository, 4038 }), "a ninth is refused");
+	const auto said = window->statusBar()->currentMessage();
+	expect(said.startsWith(QStringLiteral("Could not babysit octo-org/review-repository#4038: ")) && said.contains(QStringLiteral("8")), "the refusal says why: " + said.toStdString());
 
 	owner->begin_shutdown();
 	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");

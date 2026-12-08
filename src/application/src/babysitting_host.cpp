@@ -427,6 +427,23 @@ namespace bpr::application {
 		Impl->read();
 	}
 
+	auto babysitting_host::apply(const babysitting_intent& aIntent) -> std::optional<core::babysit_refusal>
+	{
+		switch (aIntent.Gesture) {
+		case babysitting_gesture::start:  return start(aIntent.Ref, aIntent.Authored, aIntent.Open);
+		case babysitting_gesture::stop:   stop(aIntent.Ref); break;
+		case babysitting_gesture::pause:  pause(true); break;
+		case babysitting_gesture::resume: pause(false); break;
+		case babysitting_gesture::look:   look(aIntent.Ref); break;
+		}
+		return std::nullopt;
+	}
+
+	auto babysitting_host::projection() const -> babysitting_projection
+	{
+		return { .State = Impl->State, .RateFloorUntil = Impl->FloorUntil };
+	}
+
 	void babysitting_host::set_observer(std::function<void()> aObserver)
 	{
 		Impl->Observer = std::move(aObserver);

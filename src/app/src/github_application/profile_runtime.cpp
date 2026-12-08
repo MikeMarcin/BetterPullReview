@@ -264,6 +264,19 @@ namespace bpr::app {
 		Babysitting->adopt(session ? application::personal_discovery_session_of(*session) : std::nullopt);
 	}
 
+	void github_profile_runtime::present_babysitting()
+	{
+		if (Closing || Babysitting == nullptr) {
+			return;
+		}
+		const auto projection = Babysitting->projection();
+		for_each_window([&](const window_observer& aObserver) {
+			if (aObserver.PresentBabysitting) {
+				aObserver.PresentBabysitting(projection);
+			}
+		});
+	}
+
 	void github_profile_runtime::activate_babysitting()
 	{
 		if (Closing || Babysitting == nullptr) {

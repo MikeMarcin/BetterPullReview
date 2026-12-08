@@ -1,6 +1,7 @@
 #ifndef BPR_APPLICATION_BABYSITTING_HOST_HPP
 #define BPR_APPLICATION_BABYSITTING_HOST_HPP
 
+#include "bpr/application/babysitting_projection.hpp"
 #include "bpr/application/personal_discovery_host.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/pull_request_activity_host.hpp"
@@ -166,6 +167,10 @@ namespace bpr::application {
 		[[nodiscard]] auto defaults() const noexcept -> const core::babysat_options&;
 		/// \brief The timer fired.
 		void tick();
+		/// \brief One window gesture; a refused Babysit says why.
+		[[nodiscard]] auto apply(const babysitting_intent& aIntent) -> std::optional<core::babysit_refusal>;
+		/// \brief What windows show.
+		[[nodiscard]] auto projection() const -> babysitting_projection;
 		/// \brief Called on the decision lane after the state changed, so Home
 		/// can follow `state()`.
 		void set_observer(std::function<void()> aObserver);

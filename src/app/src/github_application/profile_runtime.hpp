@@ -271,6 +271,8 @@ namespace bpr::app {
 			std::function<std::optional<core::pull_request_ref>()>            FocusedPullRequest;
 			std::function<bool(const std::optional<core::pull_request_ref>&)> OpenNotified;
 			std::function<void(bool, const QString&)>                         PresentActivity;
+			/// RFC-BPR-0138 ([[BPR-2553]]). The profile's babysitting, as windows show it.
+			std::function<void(const application::babysitting_projection&)> PresentBabysitting;
 			/// [[BPR-1867]]. Pull requests a poll found new activity on: a
 			/// window showing one reads it again by itself.
 			std::function<void(const std::vector<core::pull_request_ref>&)> ActivityArrived;
@@ -294,6 +296,8 @@ namespace bpr::app {
 		/// it reads under, and a click on a Babysat pull requests notification.
 		void adopt_babysitting();
 		void activate_babysitting();
+		/// \brief [[BPR-2553]]. Hands every window the babysitting it shows.
+		void present_babysitting();
 		/// \brief [[BPR-1867]]. Hands a poll's active pull requests to every window.
 		void activity_arrived(const std::vector<core::pull_request_ref>& aActive);
 		/// \brief Home's discovery gives way while a window waits on a read, and

@@ -9,6 +9,7 @@
 #include "bpr/application/setup_destination_projection.hpp"
 
 #include "bpr/application/appearance_runtime_ports.hpp"
+#include "bpr/application/babysitting_projection.hpp"
 #include "bpr/application/device_authorization_projection.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/epoch_projection.hpp"
@@ -1063,6 +1064,19 @@ namespace bpr::qt {
 		/// \brief The row menu's Mark New Commits Seen: the review's Seen,
 		/// from Home, shown only while the core offers it on the row.
 		[[nodiscard]] auto home_mark_seen_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0138 ([[BPR-2553]]). Where Babysit, Stop
+		/// babysitting, Pause babysitting and looking go: the profile's
+		/// babysitting, which answers a refused Babysit with its reason.
+		void set_babysitting_dispatch(std::function<std::optional<core::babysit_refusal>(const application::babysitting_intent&)> aDispatch);
+		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The profile's babysitting, as
+		/// every window shows it.
+		void               present_babysitting(const application::babysitting_projection& aProjection);
+		[[nodiscard]] auto babysitting() const noexcept -> const application::babysitting_projection&;
+		/// \brief RFC-BPR-0138. The Home row menu's Babysit, named Stop
+		/// Babysitting on a babysat row; offered on an open pull request of mine.
+		[[nodiscard]] auto home_babysit_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0138. Pause Babysitting, checked while paused.
+		[[nodiscard]] auto pause_babysitting_action() const noexcept -> QAction*;
 		/// \brief [[BPR-0990]]. Where Home's refresh glyph and Home's
 		/// activation go: the profile's discovery, never a provider.
 		void set_queue_discovery_dispatch(workbench_queue_discovery_dispatch aDispatch);
@@ -2272,6 +2286,8 @@ namespace bpr::qt {
 		/// \brief [[BPR-0990]]. The Pull Request menu and its two local gestures.
 		[[nodiscard]] auto pull_request_menu() const noexcept -> QMenu*;
 		[[nodiscard]] auto follow_pull_request_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0138 ([[BPR-2553]]). Beside Follow: Babysit, or Stop Babysitting.
+		[[nodiscard]] auto babysit_pull_request_action() const noexcept -> QAction*;
 		[[nodiscard]] auto save_pull_request_repository_action() const noexcept -> QAction*;
 		[[nodiscard]] auto show_review_threads_action() const noexcept -> QAction*;
 
@@ -4287,7 +4303,19 @@ namespace bpr::qt {
 		workbench_home_seen_dispatch                       HomeSeenDispatch;
 		QAction*                                           HomeIgnoreAction   = nullptr;
 		QAction*                                           HomeMarkSeenAction = nullptr;
-		workbench_queue_discovery_dispatch                 QueueDiscoveryDispatch;
+		// RFC-BPR-0138 ([[BPR-2553]]).
+		std::function<std::optional<core::babysit_refusal>(const application::babysitting_intent&)> BabysittingDispatch;
+		application::babysitting_projection                                                         Babysitting;
+		std::optional<core::pull_request_ref>                                                       BabysitLooked;
+		QAction*                                                                                    HomeBabysitAction      = nullptr;
+		QAction*                                                                                    PauseBabysittingAction = nullptr;
+		QAction*                                                                                    BabysitPullRequest     = nullptr;
+		void                                                                                        dispatch_babysit(const core::queue_item& aItem);
+		void                                                                                        update_babysitting_actions();
+		void                                                                                        build_babysitting_actions();
+		void                                                                                        build_babysit_pull_request_action(QMenu& aMenu);
+
+		workbench_queue_discovery_dispatch QueueDiscoveryDispatch;
 		/// [[BPR-1867]]. Coming back in front on the pull request shown.
 		std::function<void(std::int64_t)>                  PullRequestReturnDispatch;
 		std::function<void(const core::pull_request_ref&)> HomeReturnDispatch;

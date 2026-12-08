@@ -908,6 +908,11 @@ namespace bpr::qt {
 		HomeRowMenu->addAction(OpenOnGithubAction);
 		HomeRowMenu->addSeparator();
 		HomeRowMenu->addAction(HomeMarkSeenAction);
+		// RFC-BPR-0138 ([[BPR-2553]]). Babysit sits beside Ignore: both are
+		// mine to set on the row, and neither reaches GitHub.
+		build_babysitting_actions();
+		HomeRowMenu->addAction(HomeBabysitAction);
+		HomeRowMenu->addAction(PauseBabysittingAction);
 		HomeRowMenu->addAction(HomeIgnoreAction);
 		if (HomeRecentRemoveAction != nullptr) {
 			HomeRowMenu->addSeparator();

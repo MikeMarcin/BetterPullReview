@@ -1488,6 +1488,8 @@ namespace bpr::qt {
 			// The check mark is the queue's to decide.
 			update_pull_request_queue_actions();
 		});
+		// RFC-BPR-0138 ([[BPR-2553]]). Beside Follow.
+		build_babysit_pull_request_action(*PullRequestMenu);
 		// [[BPR-2049]]. The row's Seen, from the pull request itself: offered
 		// while my approval stands and commits followed it.
 		SeenPullRequest = PullRequestMenu->addAction(QStringLiteral("Mark New Commits &Seen"));

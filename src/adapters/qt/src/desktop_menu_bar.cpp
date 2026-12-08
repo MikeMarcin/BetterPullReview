@@ -100,6 +100,10 @@ namespace bpr::qt {
 		follow->setObjectName(QStringLiteral("desktopFollowPullRequestAction"));
 		follow->setCheckable(true);
 		follow->setEnabled(false);
+		// RFC-BPR-0138 ([[BPR-2553]]). The window's Babysit, beside Follow.
+		auto* const babysit = PullRequestMenu->addAction(QStringLiteral("Babysit"));
+		babysit->setObjectName(QStringLiteral("desktopBabysitPullRequestAction"));
+		babysit->setEnabled(false);
 		// [[BPR-2049]], [[BPR-2073]]. The window's Seen and What changed,
 		// offered and disabled, so the bar stays the window's.
 		auto* const seen = PullRequestMenu->addAction(QStringLiteral("Mark New Commits &Seen"));

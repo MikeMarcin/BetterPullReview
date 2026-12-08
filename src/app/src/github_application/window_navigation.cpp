@@ -1565,6 +1565,22 @@ DefectThreadNames.reset();
 		Profile->Observers.at(DraftWindow).OpenNotified = [this, weak](const std::optional<core::pull_request_ref>& aRef) {
 			return !weak.expired() && !Closing && Window && Window->open_notified_pull_request(aRef);
 		};
+		// RFC-BPR-0138 ([[BPR-2553]]). Babysitting: what every window shows,
+		// and where this window's Babysit, Stop, Pause and looking go.
+		Profile->Observers.at(DraftWindow).PresentBabysitting = [this, weak](const application::babysitting_projection& aProjection) {
+			if (!weak.expired() && !Closing && Window) {
+				Window->present_babysitting(aProjection);
+			}
+		};
+		Window->set_babysitting_dispatch([this, weak](const application::babysitting_intent& aIntent) -> std::optional<core::babysit_refusal> {
+			if (weak.expired() || Closing || Profile->Babysitting == nullptr) {
+				return core::babysit_refusal::not_open;
+			}
+			return Profile->Babysitting->apply(aIntent);
+		});
+		if (Profile->Babysitting != nullptr) {
+			Window->present_babysitting(Profile->Babysitting->projection());
+		}
 		Profile->Observers.at(DraftWindow).PresentActivity = [this, weak](const bool aEnabled, const QString& aStatus) {
 			if (!weak.expired() && !Closing && Window) {
 				Window->present_activity_notifications(aEnabled, aStatus);
