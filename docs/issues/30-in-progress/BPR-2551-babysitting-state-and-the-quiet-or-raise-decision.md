@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2551"
 title: "Babysitting state and the quiet-or-raise decision"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0138"]
 depends_on: []
 metadata: {"criteria":["AC02","AC03"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0001-babysitting-state-and-the-quiet-or-raise-decision.md"}
