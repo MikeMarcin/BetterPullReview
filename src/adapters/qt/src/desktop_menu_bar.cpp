@@ -83,6 +83,12 @@ namespace bpr::qt {
 		openOnGithub->setShortcuts(shortcut_keys(shortcut_command::open_on_github));
 		openOnGithub->setStatusTip(QStringLiteral("Open the pull request's page on GitHub, unavailable while no window is open"));
 		openOnGithub->setEnabled(false);
+		// [[BPR-2105]]. The window's Address Feedback, before the draft-state
+		// command and hidden as the window keeps it until the host offers it.
+		auto* const addressFeedback = PullRequestMenu->addAction(tr("Address &Feedback"));
+		addressFeedback->setObjectName(QStringLiteral("desktopAddressFeedbackAction"));
+		addressFeedback->setVisible(false);
+		addressFeedback->setEnabled(false);
 		// [[BPR-1852]]. The window's draft-state command, kept in its place and
 		// hidden as the window keeps it while nothing is offered.
 		auto* const draftState = PullRequestMenu->addAction(tr("Mark &Ready for Review"));
