@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2576"
 title: "One page: Discuss with List and Cards layouts"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0146"]
 depends_on: []
 metadata: {"criteria":["AC01","AC03","AC04","AC05","AC10","AC12","AC13","AC14"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0001"}
