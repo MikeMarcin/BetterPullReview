@@ -539,6 +539,22 @@ namespace {
 			}
 			expect(!windowLines.isEmpty() && desktopLines == windowLines,
 				   "Pull Request carries the window menu's own commands, on their keys, in the window menu's own order");
+			// The native course application_profile_empty_desktop_native_menu_bar
+			// expects the windowless bar to show every window command but the
+			// draft-state one and Address Feedback, which the window keeps hidden
+			// until offered. Those two must be exactly what this bar hides, or the
+			// Aqua-only course fails where nothing offscreen sees it ([[BPR-2105]]).
+			auto hiddenOnBar = QStringList{ };
+			for (auto index = qsizetype{ 0 }; index < pullRequestActions.size(); ++index) {
+				if (!pullRequestActions[index]->isSeparator() && !pullRequestActions[index]->isVisible()) {
+					hiddenOnBar.push_back(windowLines.value(index));
+				}
+			}
+			auto* const draftState      = window.draft_state_action();
+			auto* const addressFeedback = window.address_feedback_action();
+			expect(draftState != nullptr && addressFeedback != nullptr && !draftState->isVisible() && !addressFeedback->isVisible()
+					   && hiddenOnBar == withKeys({ addressFeedback, draftState }),
+				   "the bar hides exactly the window's Address Feedback and draft-state commands, which the window hides until offered");
 			// A command the window's Help hides until it applies (saved update
 			// drafts, while there are none) is not one it carries.
 			const auto shown = [](const QList<QAction*>& aActions) {
