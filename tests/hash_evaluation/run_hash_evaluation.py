@@ -65,8 +65,10 @@ def machine() -> dict:
         }
         facts["logical_cpus"] = text(["sysctl", "-n", "hw.logicalcpu"])
     elif os.name == "nt":
-        # No SHA-extension query from here; the Windows station records it (BPR-1448).
+        # [[BPR-1448]] The SHA-extension and SIMD flags come from the harness's
+        # CPUID probe (`cpu`), added in main() once the harness is found.
         facts["cpu"] = os.environ.get("PROCESSOR_IDENTIFIER", platform.processor())
+        facts["os"] = f"{platform.system()} {platform.release()} {platform.version()}"
         facts["logical_cpus"] = str(os.cpu_count())
     elif Path("/proc/cpuinfo").exists():
         cpuinfo = Path("/proc/cpuinfo").read_text()
@@ -220,11 +222,13 @@ def sweep256_phase(harness: Path, repository: Path, scratch: Path) -> dict:
     }
 
 
-def window_phase(build: Path) -> dict:
+def window_phase(build: Path, configuration: str) -> dict:
     """The window-thread baseline a later adoption is compared with."""
     rows = {}
+    # A multi-configuration tree (Visual Studio on Windows) needs its configuration named.
+    selected = ["-C", configuration] if configuration else []
     for name in ("application_feedback_counter_costs",):
-        result = run(["ctest", "--test-dir", str(build), "-R", f"^{name}$", "-j1", "--output-on-failure", "-V"], text=True)
+        result = run(["ctest", "--test-dir", str(build), *selected, "-R", f"^{name}$", "-j1", "--output-on-failure", "-V"], text=True)
         rows[name] = {"exit": result.returncode, "output": [line for line in result.stdout.splitlines() if line.split(": ", 1)[-1].startswith("feedback-cost")]}
     return rows
 
@@ -238,6 +242,7 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--no-large", action="store_true", help="skip the 256 MiB inputs")
     parser.add_argument("--card", default="BPR-1446", help="the station card the run is evidence for")
+    parser.add_argument("--configuration", default="", help="the ctest configuration of a multi-configuration tree, such as Release")
     options = parser.parse_args()
     phases = options.phases.split(",")
     unknown = sorted(set(phases) - set(ALL_PHASES))
@@ -248,6 +253,8 @@ def main() -> int:
     # Single-configuration generators put it beside its CMakeLists; Visual
     # Studio puts it in a configuration folder.
     candidates = [build / "tests" / "hash_evaluation" / folder / name for folder in ("", "Release", "RelWithDebInfo")]
+    if options.configuration:
+        candidates.insert(0, build / "tests" / "hash_evaluation" / options.configuration / name)
     harness = next((candidate for candidate in candidates if candidate.exists()), None)
     if harness is None:
         parser.error(f"no {name} under {build / 'tests' / 'hash_evaluation'}")
@@ -267,6 +274,12 @@ def main() -> int:
         "build": build_facts(build),
         "phases": {},
     }
+    if os.name == "nt":
+        probe = next((line for line in harness_lines(run([str(harness), "cpu"]).stdout) if line.get("command") == "cpu"), {})
+        if probe.get("cpuid"):
+            document["machine"]["sha_extensions"] = {"sha_ni": probe["sha_ni"]}
+            document["machine"]["simd"] = {flag: probe[flag] for flag in ("avx2", "avx", "ssse3", "bmi1", "bmi2")}
+        document["build"]["configuration"] = options.configuration
     failures = []
     if "correctness" in phases:
         correctness = {}
@@ -306,7 +319,7 @@ def main() -> int:
         document["phases"]["throughput"] = {"exit": result.returncode, "runs": options.runs, "lines": harness_lines(result.stdout)}
         document["machine"]["load_average_after_throughput"] = machine()["load_average"]
     if "window" in phases:
-        document["phases"]["window"] = window_phase(build)
+        document["phases"]["window"] = window_phase(build, options.configuration)
     document["failures"] = failures
     options.output.parent.mkdir(parents=True, exist_ok=True)
     options.output.write_text(json.dumps(document, indent=1) + "\n")

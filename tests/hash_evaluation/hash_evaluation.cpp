@@ -19,6 +19,7 @@
 
 #if defined(_WIN32)
 	#include <fcntl.h>
+	#include <intrin.h>
 	#include <io.h>
 #else
 	#include <time.h>
@@ -27,6 +28,9 @@
 #if defined(__APPLE__)
 	#include <pthread.h>
 	#include <sys/qos.h>
+#endif
+#if !defined(_WIN32) && (defined(__x86_64__) || defined(__i386__))
+	#include <cpuid.h>
 #endif
 
 /// \file
@@ -830,9 +834,43 @@ namespace {
 		return 0;
 	}
 
+	/// [[BPR-1448]] The x86 SHA and SIMD extensions from CPUID, which the
+	/// Windows driver has no system query for. Elsewhere it reports none.
+	auto run_cpu() -> int
+	{
+		std::array<unsigned int, 4> basic{ };
+		std::array<unsigned int, 4> extended{ };
+		auto                        known = false;
+#if defined(_M_X64) || defined(_M_IX86)
+		std::array<int, 4> registers{ };
+		__cpuid(registers.data(), 0);
+		const auto highest = static_cast<unsigned int>(registers[0]);
+		__cpuidex(registers.data(), 1, 0);
+		std::ranges::transform(registers, basic.begin(), [](int aValue) { return static_cast<unsigned int>(aValue); });
+		if (highest >= 7U) {
+			__cpuidex(registers.data(), 7, 0);
+			std::ranges::transform(registers, extended.begin(), [](int aValue) { return static_cast<unsigned int>(aValue); });
+		}
+		known = true;
+#elif defined(__x86_64__) || defined(__i386__)
+		known = __get_cpuid(1, &basic[0], &basic[1], &basic[2], &basic[3]) != 0;
+		static_cast<void>(__get_cpuid_count(7, 0, &extended[0], &extended[1], &extended[2], &extended[3]));
+#endif
+		const auto bit = [](unsigned int aRegister, unsigned int aBit) { return ((aRegister >> aBit) & 1U) != 0U ? "true" : "false"; };
+		if (!known) {
+			std::puts("{\"command\":\"cpu\",\"cpuid\":false}");
+			return 0;
+		}
+		// Leaf 1 ECX: SSSE3 bit 9, AVX bit 28. Leaf 7 EBX: BMI1 bit 3, AVX2 bit 5,
+		// BMI2 bit 8, SHA bit 29.
+		std::printf("{\"command\":\"cpu\",\"cpuid\":true,\"sha_ni\":%s,\"avx2\":%s,\"avx\":%s,\"ssse3\":%s,\"bmi1\":%s,\"bmi2\":%s}\n", bit(extended[1], 29U),
+					bit(extended[1], 5U), bit(basic[2], 28U), bit(basic[2], 9U), bit(extended[1], 3U), bit(extended[1], 8U));
+		return 0;
+	}
+
 	auto usage() -> int
 	{
-		std::fputs("usage: hash_evaluation kat CAVP_DIR | chunking | differential SEED [--large] | object-ids FILE... | sweep sha1|sha256 | collision DIR | throughput RUNS SEED\n",
+		std::fputs("usage: hash_evaluation kat CAVP_DIR | chunking | differential SEED [--large] | object-ids FILE... | sweep sha1|sha256 | collision DIR | throughput RUNS SEED | cpu\n",
 				   stderr);
 		return 2;
 	}
@@ -862,6 +900,9 @@ auto main(int aArgc, char** aArgv) -> int
 	}
 	if (command == "collision" && arguments.size() == 2U) {
 		return run_collisions(arguments[1]);
+	}
+	if (command == "cpu" && arguments.size() == 1U) {
+		return run_cpu();
 	}
 	if (command == "throughput" && arguments.size() == 3U) {
 		return run_throughput(std::stoull(arguments[1]), std::stoull(arguments[2]));

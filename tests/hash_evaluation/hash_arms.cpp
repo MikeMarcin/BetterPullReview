@@ -23,6 +23,20 @@ extern "C" {
 
 #if defined(__APPLE__)
 	#include <CommonCrypto/CommonDigest.h>
+#elif defined(_WIN32)
+	#if !defined(NOMINMAX)
+		#define NOMINMAX
+	#endif
+	#if !defined(WIN32_LEAN_AND_MEAN)
+		#define WIN32_LEAN_AND_MEAN
+	#endif
+	#include <windows.h>
+
+	// CNG declarations require the Windows types above.
+	#include <bcrypt.h>
+
+	#include <cstdlib>
+	#include <limits>
 #elif defined(BPR_HASH_EVALUATION_LIBCRYPTO)
 	#include <openssl/evp.h>
 
@@ -76,6 +90,8 @@ namespace bpr::hash_evaluation {
 		/// HACL*'s SHA-2 behind the core wrapper, so this arm measures the
 		/// product path and the "hacl" arm below the library called directly;
 		/// the two must agree everywhere, and their gap is the wrapper's cost.
+		/// Since [[BPR-1617]] the wrapper uses CommonCrypto on macOS and CNG on
+		/// Windows, and HACL* only where neither exists or starts.
 		class core_sha256 final : public hash_arm
 		{
 		public:
@@ -418,6 +434,71 @@ namespace bpr::hash_evaluation {
 		};
 #endif
 
+#if defined(_WIN32)
+		/// [[BPR-1448]] CNG's `BCrypt*` SHA-1 and SHA-256 through the Windows 10+
+		/// algorithm pseudo-handles, the Windows backend the RFC proposes behind
+		/// the host port. Each message gets its own hash object, as the core's
+		/// CNG SHA-256 stream does ([[BPR-1617]]). A failed CNG call stops the
+		/// harness: a digest of a partly hashed input must never count.
+		class cng_hash final : public hash_arm
+		{
+		public:
+			explicit cng_hash(hash_algorithm aAlgorithm)
+				: Algorithm(aAlgorithm)
+			{
+				cng_hash::reset();
+			}
+			cng_hash(const cng_hash&)                    = delete;
+			cng_hash(cng_hash&&)                         = delete;
+			auto operator=(const cng_hash&) -> cng_hash& = delete;
+			auto operator=(cng_hash&&) -> cng_hash&      = delete;
+			~cng_hash() override { release(); }
+
+			[[nodiscard]] auto name() const noexcept -> std::string_view override { return "cng"; }
+			[[nodiscard]] auto algorithm() const noexcept -> hash_algorithm override { return Algorithm; }
+			void               reset() override
+			{
+				release();
+				if (BCryptCreateHash(Algorithm == hash_algorithm::sha1 ? BCRYPT_SHA1_ALG_HANDLE : BCRYPT_SHA256_ALG_HANDLE, &Handle, nullptr, 0, nullptr, 0, 0) < 0) {
+					std::abort();
+				}
+			}
+			void update(std::span<const std::uint8_t> aBytes) override
+			{
+				for (auto rest = aBytes; !rest.empty();) {
+					const auto take = std::min(rest.size(), static_cast<std::size_t>((std::numeric_limits<ULONG>::max)()));
+					// CNG's historical mutable pointer is input-only for HashData.
+					if (BCryptHashData(Handle, const_cast<PUCHAR>(rest.data()), static_cast<ULONG>(take), 0) < 0) {
+						std::abort();
+					}
+					rest = rest.subspan(take);
+				}
+			}
+			[[nodiscard]] auto finish() -> digest override
+			{
+				digest result;
+				result.Size = digest_size(Algorithm);
+				if (BCryptFinishHash(Handle, result.Bytes.data(), static_cast<ULONG>(result.Size), 0) < 0) {
+					std::abort();
+				}
+				release();
+				return result;
+			}
+
+		private:
+			void release() noexcept
+			{
+				if (Handle != nullptr) {
+					static_cast<void>(BCryptDestroyHash(Handle));
+					Handle = nullptr;
+				}
+			}
+
+			hash_algorithm     Algorithm;
+			BCRYPT_HASH_HANDLE Handle = nullptr;
+		};
+#endif
+
 #if defined(BPR_HASH_EVALUATION_QT)
 		/// QCryptographicHash in the pinned Qt, the product's other hash.
 		class qt_hash final : public hash_arm
@@ -492,6 +573,8 @@ namespace bpr::hash_evaluation {
 			return std::make_unique<common_crypto_sha1>();
 		}
 		return std::make_unique<common_crypto_sha256>();
+#elif defined(_WIN32)
+		return std::make_unique<cng_hash>(aAlgorithm);
 #elif defined(BPR_HASH_EVALUATION_LIBCRYPTO)
 		return std::make_unique<libcrypto_hash>(aAlgorithm);
 #else

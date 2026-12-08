@@ -24,6 +24,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(bench_hash_evaluation PRIVATE ${bpr_hash_evaluation_libcrypto})
     target_compile_definitions(bench_hash_evaluation PRIVATE BPR_HASH_EVALUATION_LIBCRYPTO)
 endif()
+# [[BPR-1448]] On Windows CNG's SHA-1 and SHA-256 are the platform reference
+# and the host-port candidate; the core already links bcrypt for its SHA-256.
+if(WIN32)
+    target_link_libraries(bench_hash_evaluation PRIVATE bcrypt)
+endif()
 bpr_enable_hardening(bench_hash_evaluation)
 bpr_enable_warnings(bench_hash_evaluation)
 
