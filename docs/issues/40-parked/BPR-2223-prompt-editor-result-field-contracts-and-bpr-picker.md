@@ -2,7 +2,8 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2223"
 title: "Features in the / picker, and the prompt editor's Result field and read-only contracts and addenda"
-status: "In Progress"
+status: "Parked"
+parked_on: "human-review"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
@@ -114,3 +115,54 @@ review-report-v001 treatment for read-only text).
   text, unchanged.
 - **The frame.** `docs/architecture/ai-agent-boundary.md` records what the
   editor shows and the picker decides.
+
+## Evidence
+
+Implementation revision ee49e5fc3. Commands from the worktree, build `dev`:
+
+| Criterion | Check | Result |
+|---|---|---|
+| AC05 (core) | `ctest --preset dev -R '^core_prompt_results$'` (`test_picker_and_marks`: rows, `/bpr:` narrowing, refusals, every Feature disabled for a Tour reply, `/bpr:` lists no skill, marks, problems, `result_of_hook`) | Passed |
+| AC02 (core) | `ctest --preset dev -R '^core_prompt_editor$'` (`test_results_and_unknown_features`: choices, refusal by placement, an action's Result fixed, `result_not_for_surface`, coerced placement named, an unknown Feature holds the save and the edits wait) | Passed |
+| AC05 (picker, typed question) | `ctest --preset dev -R '^qt_skill_completion_keys$'` (`test_features_in_the_picker`: the Agent tab's field in a workbench window, platform keys; Features beside skills marked BetterPullReview; `/bpr:` Features only; Return inserts; a Tour reply disables every row with its reason as tooltip and accessible description; Down passes over a disabled row; Tab on all-disabled closes with the text as typed) | Passed |
+| AC01, AC02, AC04 (editor half), AC09 (named, reachable) | `ctest --preset dev -R '^qt_prompts_page$'` (`test_result_and_sent`: the Result field replaces Answer as, named; a Result its placements refuse is refused naming them and nothing saves; every appended part shown verbatim and read-only under its agent kind or condition; material by field name; the frame; both bounds; a repeat and an unknown name marked; the save refused naming `/bpr:nope`; it saves once removed) | Passed |
+| AC05 (a typed question carries the contract) | `ctest --preset dev -R '^application_agent_launch_policy$'` (BPR-2222's `test_an_agent_tab_turn_carries_its_contracts_on_every_route`, unchanged) | Passed |
+| Composed public path | `ctest --preset dev -R '^application_review_report_public_path$'` (Settings › Prompts in the composed window: the review prompt's report format read-only under its disclosure) | Passed |
+| Regression | `core_(skill_references|prompt_surfaces|prompt_macro|prompt_pack|prompt_headers_together|quick_ask|agent_queue)`, `application_(writing_delivery|prompt_macros_public_path|prompt_facts_public_path|agent_queue_restart_public_path)`, `qt_(item_side_chat|settings_window*|side_chat_panel|side_chat_tab_and_send*|prompt_macro_chips|tour_agent_session_view|tour_side_chat*|tour_chat_in_tab|chat_composer|settings_effect_boundary)` | Passed |
+| Boundaries | `core_dependency_boundary`, `core_boundary_contract`, `architecture_boundaries`, `architecture_boundary_contract` | Passed |
+| Gates | `_coding-standard/scripts/format.py --dry-run` on every touched C++ file, `scripts/verify_test_waits.py`, `scripts/verify_documentation.py --root .` | Clean |
+
+AC09's owner acceptance waits on the look below.
+
+## Owner look (prepared, not opened)
+
+Frozen build `bpr-2223-prompt-editor-v001`, root
+`/Users/jaeger/bpr-2223-prompt-editor-v001.p9vhc6hi`, launch
+`python3 /Users/jaeger/bpr-2223-prompt-editor-v001.p9vhc6hi/launch.py`,
+executable SHA-256 `853aadf1b3dfbe78a8077ce5c2fb1191a2d181edf7eb4ff10abced661ca4ec6f`.
+Tests-on, Fixture agent only (its `--check` passed: no real agent program
+started), fixture `conventional-comments-v1`, opening on the pull request.
+Session line: Frozen from ee49e5fc3d3d "Features in the / picker, the prompt
+editor's Result field and what else is sent (BPR-2223)"
+(2026-12-08T00:36:08-08:00), HEAD of worktree-agent-a598272842a81edd3 at
+freeze.
+
+To be asked in a fresh short attended-review session (not opened by the
+implementer; the coordinator batches it), one Accept/Reject each:
+
+1. `result-field` (AC02, AC09): Settings › Prompts › Review this pull
+   request. The Result field where Answer as was; choosing Thread claims is
+   refused, naming the surfaces, and nothing saves.
+2. `also-sent-section` (AC04 editor half, AC09): the "Also sent with this
+   prompt" disclosure under the text, closed by default; opened, each
+   contract, Feature, agent addendum and grant addendum read-only under its
+   heading, the material by field name and the sizes against both bounds.
+3. `features-in-picker` (AC05, AC01, AC09): type `/` in the prompt's text and
+   in the Agent tab's question: Features beside the skills, marked
+   BetterPullReview; `/bpr:` lists only Features; in a tour chat every
+   Feature is listed disabled with its reason.
+4. `unknown-feature-refused` (AC09): type `/bpr:nope` in a prompt's text:
+   underlined, said under the text, the page says Not saved naming it;
+   removing it saves.
+5. `system-prompt-result` (AC02): Settings › Prompts › System › Enhance
+   writing: its Result (Rewrite text) shown read-only above its text.
