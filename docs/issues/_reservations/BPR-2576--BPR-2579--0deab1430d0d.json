@@ -1,0 +1,13 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2576",
+    "BPR-2577",
+    "BPR-2578",
+    "BPR-2579"
+  ],
+  "reserve_for": "discuss-absorbs-threads-v1",
+  "purpose": "RFC-BPR-0146 import: three stage cards and a closeout card",
+  "created": "2026-12-08T08:31:30.159361+00:00",
+  "base": "6aed7acd3ccdc11abeb3bb899ba1e89119ea2820"
+}
