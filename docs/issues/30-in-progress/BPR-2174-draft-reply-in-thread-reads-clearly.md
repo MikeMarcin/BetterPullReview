@@ -27,3 +27,12 @@ My draft reply in a thread reads as my comment: its words shown as a post would 
 
 Verdict: **STILL-VALID**. The reply draft is still folded: conversation_open_card.cpp:1968-1970 ('Draft reply ' lead).
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Progress 2026-12-07 (stopped at the owner's request)
+
+Done at 24ccea784: the draft reply is drawn as my post in the thread (author, "Draft reply" in place of the local tag, the words as a post shows them), with its state toggle and an Edit button under it. `qt_conversation_cards_view` covers it (`test_a_draft_reply_reads_as_my_post`: post, Edit, undo/redo in the reply editor across saves and echoes); `application_local_comments_composition_public_path` checks the post.
+
+Remaining:
+
+- In the composed application, Edit on a draft reply made with Make draft opens an empty Reply field: `begin_thread_bound_reply` (src/app/src/github_application/window_review_drafts.cpp) returns early on the editor's still-held thread reply draft, so the draft reply's words never load. A composed undo/redo check (typing, Undo, Redo, saves) was written and failed there at "Edit opens the draft reply's words in the Reply field" (editor empty, no shown draft); it was withdrawn rather than committed failing. Fix the held-draft early return (src/app: reseal the digests in tests/end_to_end/application_review_round_trip_composition_contract.cmake), then restore the check.
+- Then the owner look: a frozen build on a fixture with a draft reply in a thread, one candidate for "reads as my comment" and one for undo/redo.
