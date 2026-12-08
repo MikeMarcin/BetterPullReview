@@ -56,7 +56,7 @@ first account, and `switch_account` waited only for `session_ready`. If
 Quit followed before the binding store landed, the grant was deleted, as
 designed. The product behaves correctly; the course quit too early.
 
-Fix (a369f2f05 after rebase on 2df063acf): `switch_account` now waits for
+Fix (7a7f22231 after rebase on 3b36aaea6): `switch_account` now waits for
 `device_binding_durable` after the replacement is accepted, the same wait
 the device-binding courses use. The course also prints `binding-state:
 durable=` as Quit begins. The format and `verify_test_waits.py` gates pass.

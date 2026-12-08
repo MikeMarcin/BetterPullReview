@@ -8,7 +8,7 @@ depends_on: []
 priority: "P3"
 platforms: ["win"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2346--BPR-2347--8f9f14ff6fa8.json","origin":"BPR-2215 known 0.5.0 intermittent, waived by the owner's standing rule (2026-11-21)","related_cards":["BPR-2215"]}
-acceptance: [{"criterion":"Log the push state at the Approve check","outcome":"pass","revision":"743b0c76a","evidence":{"kind":"artifact","detail":"tests/end_to_end/dependable_session_public_path_tests.cpp prints dependable-session:not-offered with home, shown PR, confirmed and sent state when the bounded wait runs out"}},{"criterion":"Reproduce on Windows","outcome":"pass","revision":"743b0c76a","evidence":{"kind":"command","command":"ctest --preset windows-qualification-release|windows-dev -R ^application_dependable_session_public_path$ repeated on JaegAW","detail":"Release 10/10 and Debug 5/5 passed; no recurrence (C:\\bpr-winev\\evidence\\relflaky, dbgflaky)"}}]
+acceptance: [{"criterion":"Log the push state at the Approve check","outcome":"pass","revision":"1670bfa21","evidence":{"kind":"artifact","detail":"tests/end_to_end/dependable_session_public_path_tests.cpp prints dependable-session:not-offered with home, shown PR, confirmed and sent state when the bounded wait runs out"}},{"criterion":"Reproduce on Windows","outcome":"pass","revision":"1670bfa21","evidence":{"kind":"command","command":"ctest --preset windows-qualification-release|windows-dev -R ^application_dependable_session_public_path$ repeated on JaegAW","detail":"Release 10/10 and Debug 5/5 passed; no recurrence (C:\\bpr-winev\\evidence\\relflaky, dbgflaky)"}}]
 ---
 
 # BPR-2347: The dependable-session course once saw Approve offered while a push was in flight on Windows
@@ -27,7 +27,7 @@ race) or the course observes too early, and log the push state at the check.
 
 ## Windows round (2026-12-07): logged, not reproduced
 
-743b0c76a (001daaa52 before the rebase) gives the course's Approve wait a
+1670bfa21 (001daaa52 before the rebase) gives the course's Approve wait a
 60 s bound. If the wait runs out, the course prints `dependable-session:not-offered`
 with these fields:
 - `waited_ms`
