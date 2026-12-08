@@ -394,10 +394,16 @@ try {
 	};
 	// Not writing: a return's reread would wait for that too.
 	std::cout << "open-pull-request-activity:before-return composing=" << window->composing() << " owed=" << access::reread_owed(*owner) << '\n';
-	surface->setFocus(Qt::MouseFocusReason);
-	if (auto* const writing = window->composing() ? QApplication::focusWidget() : nullptr; writing != nullptr) {
-		writing->clearFocus();
-	}
+	// Coming back in front can hand focus back to the drawer's comment
+	// editor, and a quiet reread waits while the reviewer writes; the reviewer
+	// clicks into the code to read.
+	const auto reading = [&] {
+		surface->setFocus(Qt::MouseFocusReason);
+		if (auto* const writing = window->composing() ? QApplication::focusWidget() : nullptr; writing != nullptr) {
+			writing->clearFocus();
+		}
+	};
+	reading();
 	expect(!window->composing(), "the reviewer is reading, not writing");
 	const auto beforeReturn = delay->RefreshesSeen.load();
 	const auto probesBefore = delay->FreshnessReads.load();
@@ -441,6 +447,8 @@ try {
 	++delay->ServerEdits;
 	aged(2);
 	comeBack();
+	wait_for_state([&] { return delay->FreshnessReads.load() == probesBefore + 2U; }, "coming back asks again", 20'000);
+	reading();
 	wait_for_state([&] { return delay->RefreshesSeen.load() == beforeReturn + 1U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
 				   "a changed answer reads the pull request again", 20'000);
 	expect(delay->FreshnessReads.load() == probesBefore + 2U, "after one probe");
@@ -453,17 +461,12 @@ try {
 	comeBack();
 	expect(delay->RefreshesSeen.load() == beforeReturn + 1U, "and once read, coming back again reads nothing");
 
-	// A probe that fails reads the pull request again, as before. By here
-	// focus is back in the drawer's comment editor, and a quiet reread waits
-	// while the reviewer writes, so the reviewer goes back to reading first.
-	surface->setFocus(Qt::MouseFocusReason);
-	if (auto* const writing = window->composing() ? QApplication::focusWidget() : nullptr; writing != nullptr) {
-		writing->clearFocus();
-	}
-	expect(!window->composing(), "the reviewer is reading again");
+	// A probe that fails reads the pull request again, as before.
 	delay->FreshnessFails = true;
 	aged(3);
 	comeBack();
+	wait_for_state([&] { return delay->FreshnessReads.load() == probesBefore + 3U; }, "coming back asks once more", 20'000);
+	reading();
 	wait_for_state([&] { return delay->RefreshesSeen.load() == beforeReturn + 2U && !access::reread_owed(*owner) && window->pull_request_refresh().Phase == core::refresh_phase::updated; },
 				   "a failed probe reads the pull request again", 20'000);
 	expect(delay->FreshnessReads.load() == probesBefore + 3U, "after the probe that failed");

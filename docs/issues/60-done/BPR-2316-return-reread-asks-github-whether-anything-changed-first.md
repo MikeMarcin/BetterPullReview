@@ -124,8 +124,10 @@ Landed 2026-12-08 on lane `worktree-agent-aa690c10b32bfe49a`.
   and `native_https_anonymous_read_contract` admit the operation where they
   should. Live: `python3 tests/scripts/freshness_live_course.py --tool
   <build>/tests/github_contract/reaction_live_course --work <scratch>` on
-  MikeMarcin/BPR-Test (pull requests 198 and 199, closed, branches deleted)
-  exited 0 (`freshness-live:OK`). The full read cost 14 requests (10 core,
+  MikeMarcin/BPR-Test exited 0 (`freshness-live:OK`) on pull requests 198
+  and 199 (199 with the status steps); 197, the first run, stopped at a
+  baseline taken inside GitHub's update-time lag, before the course retook
+  baselines. All three are closed and their branches deleted. The full read cost 14 requests (10 core,
   3 GraphQL, 1 search) and about 150 KB; the probe 1 GraphQL request and about
   450 bytes. Answers: nothing, unchanged; a pull request comment, changed; a
   reaction, unchanged (a named gap); that comment's edit, changed (the edit
@@ -135,6 +137,15 @@ Landed 2026-12-08 on lane `worktree-agent-aa690c10b32bfe49a`.
   thread and check stamps caught them. GitHub moved `updatedAt` a few seconds
   after a reply and after opening, so a baseline taken in that window was
   retaken once; in the product that costs one more reread.
+- Hostile (RFC-BPR-0136): `python3 scripts/run_test_suite.py --preset dev
+  --tests-regex '^application_open_pull_request_activity_public_path$'
+  --jitter-seed N --time-scale 3 --contend 2` passes for seeds 99, 2316 and 7
+  (`stress.jitter_seed` as given). Earlier runs found the course waiting on a
+  quiet reread while focus had come back to the drawer's comment editor; the
+  returns now click into the code before waiting. Two earlier seed-2316 runs
+  also stopped in the BPR-1867 writing section ("the comment is still being
+  written in the drawer"), before any probe, and the third passed, so that
+  section may race under jitter.
 - Composition: `application_review_round_trip_composition_contract` passes
   with the production manifest digest resealed (comment in the file);
   `architecture_boundaries` and `test_waits_contract` pass. clang-format 22
