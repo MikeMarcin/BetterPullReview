@@ -33,13 +33,18 @@ RFC base: `a9663a706fd72061f60b615bd8e749ee0ddb66b5`.
 
 | Criterion | Check | Result | Producing commit |
 |---|---|---|---|
-| **AC01:** Ask why it failed is on failed, timed-out, cancelled and action-required check rows and on no other row; a press opens the Agent tab with a chip naming the check and its commit and sends nothing. | Pending | Pending | Not implemented |
-| **AC02:** A question asked with the chip has the check as its subject, and its brief carries the check's name, producer, conclusion, summary and details address, with the provider's text marked as quoted data. | Pending | Pending | Not implemented |
-| **AC03:** BPR requests no log and passes no credential for the question, and no rerun or GitHub write exists on this path. | Pending | Pending | Not implemented |
-| **AC04:** An agent that cannot read the log produces an answer saying so, shown as a claim, and not an error state. | Pending | Pending | Not implemented |
-| **AC05:** The chip says when the head has moved past the check's commit, and a check gone from the current result set removes it. | Pending | Pending | Not implemented |
-| **AC06:** The operation is briefed by its own built-in prompt, whose edit reaches the next check question and no other prompt. | Pending | Pending | Not implemented |
-| **AC07:** On a frozen build serving a pull request with a failed check, the owner accepts the control, the chip and an answer. | Pending | Pending | Not implemented |
+| **AC01:** Ask why it failed is on failed, timed-out, cancelled and action-required check rows and on no other row; a press opens the Agent tab with a chip naming the check and its commit and sends nothing. | `qt_pull_request_overview_page` (`test_ask_why_a_check_failed`); `application_check_failure_public_path` on check-failure-v1: on build-linux, shader-lint, build-windows; not on build-mac, deploy-preview; the press shows the chip and sends nothing | pass (fixture) | `df2919b0c` |
+| **AC02:** A question asked with the chip has the check as its subject, and its brief carries the check's name, producer, conclusion, summary and details address, with the provider's text marked as quoted data. | `core_check_failure`, `core_agent_context_supplement`, `application_agent_launch_policy` (`test_a_check_question_is_one_fresh_tool_free_call`); course: subject `check`, the material carries name, producer, conclusion, details address, commit and the `> `-quoted summary, an injected instruction rides quoted | pass (fixture) | `df2919b0c` |
+| **AC03:** BPR requests no log and passes no credential for the question, and no rerun or GitHub write exists on this path. | Course: the account's read operations are equal before the press and after both answers; the request carries no credential and says no log was downloaded; the path calls no GitHub effect | pass (fixture) | `df2919b0c` |
+| **AC04:** An agent that cannot read the log produces an answer saying so, shown as a claim, and not an error state. | Course: the fixture agent without access to shader-lint's log says "I could not read this check's log" and answers from the summary as an ordinary answer | pass (fixture) | `df2919b0c` |
+| **AC05:** The chip says when the head has moved past the check's commit, and a check gone from the current result set removes it. | `core_check_failure` (`the_chip_follows_the_pull_request`); `present_asked_check` re-decides on every accepted read. No composed course moves a head under a chip | pass (core and code path) | `df2919b0c` |
+| **AC06:** The operation is briefed by its own built-in prompt, whose edit reaches the next check question and no other prompt. | `core_check_failure`, `application_agent_launch_policy`, `application_writing_delivery`, `sqlite_workbench_settings_storage` (`test_check_failure_hook_migrates_from_forty`), `qt_settings_window` | pass (fixture) | `df2919b0c` |
+| **AC07:** On a frozen build serving a pull request with a failed check, the owner accepts the control, the chip and an answer. | Attended review on the frozen build `bpr-2080-check-failure-v001` (see BPR-2080) | Pending: human-review | `df2919b0c` |
+
+Still open for closeout: the owner's AC07 verdict, and the card's run with an
+installed agent on a real failed check on `MikeMarcin/BPR-Test` (not run: it
+spends the owner's agent usage). Evidence ledger:
+[RFC-BPR-0119](../../verification/RFC-BPR-0119.md).
 
 ## Hygiene audit 2026-11-15
 

@@ -92,6 +92,6 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 ## Proposed delivery
 
-[Ask why it failed](../issues/30-in-progress/BPR-2080-ask-why-a-check-failed.md) and
+[Ask why it failed](../issues/40-parked/BPR-2080-ask-why-a-check-failed.md) and
 [closeout](../issues/10-backlog/BPR-2081-close-rfc-0119.md) form the fourth
 [milestone](plans/agent-assistance-v1/milestone-plan.json).
