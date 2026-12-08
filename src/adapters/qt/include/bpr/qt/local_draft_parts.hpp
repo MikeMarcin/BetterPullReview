@@ -255,6 +255,11 @@ namespace bpr::qt {
 		/// \brief [[BPR-2196]]. Ready for review or Publish update… pressed: the window's to perform.
 		std::function<void(core::author_handoff)> HandedOff;
 
+	protected:
+		/// \brief [[BPR-2587]]. The Local comments page's palette changed: Fix
+		/// and Check the fix wear the accent of the appearance now on screen.
+		auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override;
+
 	private:
 		void build();
 		void present_header();

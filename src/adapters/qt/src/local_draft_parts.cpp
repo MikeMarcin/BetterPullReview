@@ -14,6 +14,7 @@
 #include <QAction>
 #include <QComboBox>
 #include <QDateTime>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QInputDialog>
@@ -318,6 +319,9 @@ namespace bpr::qt {
 		noteActions->addWidget(NoteCheck);
 		noteActions->addWidget(NoteResolve);
 		noteColumn->addLayout(noteActions);
+		// [[BPR-2587]]. A changed theme or accent reaches the page, not these
+		// buttons' own palettes: re-wear the accent each time it does.
+		NotesPage->installEventFilter(this);
 		NoteEditor = new QLineEdit{ NotesPage };
 		NoteEditor->setObjectName(QStringLiteral("localDraftNoteEditor"));
 		NoteEditor->setAccessibleName(QStringLiteral("New local comment"));
@@ -1238,6 +1242,15 @@ namespace bpr::qt {
 	auto local_draft_parts::working_disclosure() const noexcept -> disclosure_button* { return WorkingDisclosure; }
 	auto local_draft_parts::notes() const noexcept -> QListWidget* { return Notes; }
 	auto local_draft_parts::note_editor() const noexcept -> QLineEdit* { return NoteEditor; }
+	auto local_draft_parts::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
+	{
+		if (aWatched == NotesPage && aEvent->type() == QEvent::PaletteChange) {
+			wear_agent_accent(*NoteFix, NotesPage->palette());
+			wear_agent_accent(*NoteCheck, NotesPage->palette());
+		}
+		return QObject::eventFilter(aWatched, aEvent);
+	}
+
 	auto local_draft_parts::note_fix_button() const noexcept -> QPushButton* { return NoteFix; }
 	auto local_draft_parts::note_check_button() const noexcept -> QPushButton* { return NoteCheck; }
 	auto local_draft_parts::note_resolve_button() const noexcept -> QPushButton* { return NoteResolve; }
