@@ -150,9 +150,15 @@ The Qt side is one `review_tour_editor` with two faces
 between the tab's page and the drawer; nothing is duplicated, so the model,
 publication and recovery below are unchanged.
 
-- **The tab (the writer).** A centred column, at most 860 pixels: the head
-  card (title, state, Draft Tour's row and the agent's bar), then every stop
-  as a card. A stop at rest reads: its title, its place as a link, its
+- **The tab (the writer).** A centred column, at most 860 pixels: the title
+  row (the title, the publication's action, **Close tour**), the line of
+  state, the head card (Draft Tour's row and the agent's bar), then every
+  stop as a card. Since the owner's 2026-12-08 "I don't even see how to
+  publish a tour anymore", the head's action (Publish…, Update on GitHub…,
+  Resume, Details) stands on the title row just before Close tour
+  (`tour_head_bar::set_actions_only`), not under Draft Tour in the head card;
+  the line under the title says where the tour stands, so the row has no
+  state words of its own. A stop at rest reads: its title, its place as a link, its
   explanation, its own lines as a code box (the stop's GitHub permalink,
   fetched and drawn by the existing snippet host; at most 40 lines), and what
   it still needs with its Accept button. The pencil writes it in place.

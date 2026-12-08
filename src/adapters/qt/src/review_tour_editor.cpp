@@ -1751,7 +1751,8 @@ namespace bpr::qt {
 			// in author mode". The tab's way out, named, on its own title
 			// row: the strip's small cross and Command-W were the only ones.
 			// The draft is kept as it is whenever the tab closes.
-			auto* const titleRow = new QHBoxLayout{ };
+			DocTitleRow          = new QHBoxLayout{ };
+			auto* const titleRow = DocTitleRow;
 			titleRow->setSpacing(12);
 			titleRow->addWidget(DocTitle, 1);
 			DocClose = new quiet_push_button{ tr("Close tour"), DocHeader };
@@ -5223,13 +5224,19 @@ namespace bpr::qt {
 		auto* const bands = static_cast<QVBoxLayout*>(layout());
 		if (document) {
 			// The head card: the agent's row over the publication's state.
+			// The owner, 2026-12-08: "I don't even see how to publish a tour
+			// anymore". Publish… (or Update on GitHub…, Resume, Details) is
+			// on the title row beside Close tour, not under Draft Tour in the
+			// head card; the head card keeps the agent's row.
 			auto* const head = static_cast<QVBoxLayout*>(HeadCard->layout());
 			head->addWidget(TourAgentPanel);
-			head->addWidget(Head);
+			DocTitleRow->insertWidget(DocTitleRow->indexOf(DocClose), Head, 0, Qt::AlignTop);
+			Head->set_actions_only(true);
 			// What GitHub will show: the local preview until one is captured.
 			static_cast<QVBoxLayout*>(PublicationPanel->layout())->insertWidget(1, Preview, 1);
 			Preview->setVisible(PublicationPreview->isHidden());
 		} else {
+			Head->set_actions_only(false);
 			bands->insertWidget(0, Head);
 			body->insertWidget(body->indexOf(HeadCard) + 1, TourAgentPanel);
 			if (auto* const previewPage = Roadmap->widget(Roadmap->count() - 1); previewPage != nullptr && Preview->parentWidget() != previewPage) {

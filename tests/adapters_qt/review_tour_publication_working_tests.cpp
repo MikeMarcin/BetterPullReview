@@ -108,13 +108,15 @@ namespace {
 		expect(top(head) == headAt && head->isVisible(), "AC01: scrolled to the end, the head stays where it was");
 		expect(editor.findChild<QPushButton*>(QStringLiteral("tourPreviewAndPublish")) == nullptr, "the bottom Preview and publish is gone");
 		save(editor, aPrefix, "-bands.png");
-		// The tour's tab: the head is the head card's, with Publish…, and
-		// scrolls with the document.
+		// The tour's tab: the head's actions are on the title's row, beside
+		// Close tour (owner, 2026-12-08: "I don't even see how to publish a
+		// tour anymore"), and scroll with the document.
 		editor.set_mode(qt::tour_editor_mode::document);
 		editor.resize(720, 620);
 		QApplication::processEvents();
 		auto* const publish = head->button(action::publish);
-		expect(publish != nullptr && publish->isVisible() && editor.head_card()->isVisible() && editor.head_card()->isAncestorOf(head) && scroll->isAncestorOf(head), "in the tour's tab Publish… is in the head card");
+		expect(publish != nullptr && publish->isVisible() && editor.head_card()->isVisible() && !editor.head_card()->isAncestorOf(head) && head->parentWidget() == editor.close_button()->parentWidget() && scroll->isAncestorOf(head),
+			   "in the tour's tab Publish… is on the title's row beside Close tour");
 		expect(!editor.edit_tour_button()->isVisible(), "and Edit tour is the follower's alone");
 		save(editor, aPrefix, "-document.png");
 	}

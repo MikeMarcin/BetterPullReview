@@ -15708,6 +15708,33 @@ namespace {
 		const auto titleRow = editor->document_title()->geometry();
 		const auto place    = button->geometry();
 		expect(place.top() < titleRow.bottom() && place.left() >= titleRow.right(), "Close tour stands on the title's row, after the title");
+		// The owner, 2026-12-08: "I don't even see how to publish a tour
+		// anymore". Publish… is on the same row, just before Close tour, not
+		// under Draft Tour in the head card.
+		auto* const publish = editor->head_bar()->button(core::tour_head_action::publish);
+		expect(publish != nullptr && publish->isVisible() && publish->isEnabled() && !editor->head_card()->isAncestorOf(publish) && editor->head_bar()->parentWidget() == button->parentWidget(),
+			   "Publish… is offered on the tour's tab's title row, outside the head card");
+		const auto publishAt = publish->mapTo(&window, QPoint{ 0, 0 });
+		const auto closeAt   = button->mapTo(&window, QPoint{ 0, 0 });
+		expect(std::abs(publishAt.y() - closeAt.y()) <= 4 && publishAt.x() + publish->width() <= closeAt.x() && closeAt.x() - (publishAt.x() + publish->width()) <= 24,
+			   "Publish… stands right before Close tour, level with it");
+		expect(!editor->head_bar()->state_label()->isVisible() && editor->document_state()->text().startsWith(QStringLiteral("Private draft")),
+			   "the row holds the actions alone; the line under the title says where the tour stands");
+		// A narrow window: the title wraps, neither button is cut.
+		window.resize(980, 900);
+		process_events();
+		expect(publish->isVisible() && button->isVisible() && publish->width() >= publish->sizeHint().width() && button->width() >= button->sizeHint().width()
+				   && editor->document_title()->geometry().right() < editor->head_bar()->geometry().left(),
+			   "in a narrow window Publish… and Close tour keep their words and the title gives way");
+		window.resize(1'440, 900);
+		process_events();
+		auto published = std::vector<qt::tour_editor_action>{ };
+		editor->set_dispatch([](const core::tour_command&) { }, [&published](const qt::tour_editor_action aAction) { published.push_back(aAction); });
+		publish->click();
+		process_events();
+		expect(editor->publication_open(), "Publish… there opens what GitHub will show, under the tour");
+		editor->show_publication(false);
+		process_events();
 		const auto draft = editor->shown().Draft;
 		if (const auto path = qEnvironmentVariable("BPR_QT_RENDER_PATH"); !path.isEmpty()) {
 			const QFileInfo file{ path };
@@ -15852,8 +15879,8 @@ namespace {
 				   && window.current_modality() == qt::review_modality::author && editor->selected_stop() != nullptr && editor->selected_stop()->Id == core::tour_stop_id{ 2 },
 			   "Edit tour opens the tour's tab in Author at the follower's stop");
 		expect(window.conversations_drawer()->isVisible() && window.files_drawer()->isVisible(), "both drawers stay beside the tour's tab");
-		expect(editor->document_title()->isVisible() && editor->document_title()->text() == QStringLiteral("Tour of this draft") && editor->head_card()->isVisible() && editor->head_card()->isAncestorOf(editor->head_bar()),
-			   "the tab's document has its title and its head card: " + editor->document_title()->text().toStdString());
+		expect(editor->document_title()->isVisible() && editor->document_title()->text() == QStringLiteral("Tour of this draft") && editor->head_card()->isVisible() && editor->head_bar()->parentWidget() == editor->document_title()->parentWidget(),
+			   "the tab's document has its title, its head card and the publication's actions on the title's row: " + editor->document_title()->text().toStdString());
 		expect(editor->stop_card_at(0) != nullptr && editor->stop_card_at(1) != nullptr && editor->stop_card_reader(0) != nullptr && editor->stop_card_reader(0)->isVisible() && editor->stop_card_reader(1) == editor->stop_reader(),
 			   "every stop is a card with its explanation: the open one with its fields, the other to read");
 		expect(window.findChild<QWidget*>(QStringLiteral("workbenchTourPage")) == nullptr && window.findChild<QPushButton*>(QStringLiteral("workbenchTourPageBack")) == nullptr

@@ -498,6 +498,7 @@ namespace bpr::qt {
 		QLabel*                                                                      DocTitle  = nullptr;
 		QPushButton*                                                                 DocClose  = nullptr;
 		std::function<void()>                                                        CloseDispatch;
+		QHBoxLayout*                                                                 DocTitleRow     = nullptr;
 		QLabel*                                                                      DocState        = nullptr;
 		QLabel*                                                                      DocMark         = nullptr;
 		QWidget*                                                                     HeadCard        = nullptr;

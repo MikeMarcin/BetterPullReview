@@ -949,6 +949,16 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
   again. Esc does not close it: inside the tab Esc already cancels a stop's
   edit, keeps a stop being removed and restores an expanded chat, and a
   second Esc would take the author out of the tab.
+- **Publishing from the tour's tab.** The owner, 2026-12-08: "I don't even
+  see how to publish a tour anymore". On a pull request's tour, the head's
+  action (Publish…, Update on GitHub…, Resume or Details) stands on the
+  tab's title row right before Close tour, the primary button there; the
+  head card under it keeps Draft Tour and the agent's row. A local draft's
+  tour has no Publish (RFC-BPR-0110 X04): an unpublished draft's tour is
+  carried onto the pull request Create Draft PR… makes and published there.
+  A draft associated with a pull request opened from GitHub into its
+  worktree ([[BPR-2460]], [[BPR-2507]]) shows its own tour in Author too, and
+  has no way to publish it yet; that gap is open.
 
 Comments, Notes and Agent are not copies. The window owns one conversation
 panel, one notes panel and one agent page, and moves each between Review's tray

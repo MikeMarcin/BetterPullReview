@@ -52,6 +52,13 @@ namespace bpr::qt {
 		/// how many to accept on the line under its title. A publication
 		/// under way, stopped or behind GitHub keeps its detail.
 		void set_brief(bool aBrief);
+		/// \brief The owner, 2026-12-08: "I don't even see how to publish a
+		/// tour anymore". On the tour's tab's title row the bar is its
+		/// actions and its progress alone, beside Close tour: the line under
+		/// the title already says where the tour stands. With no action and
+		/// nothing under way it takes no room.
+		void               set_actions_only(bool aOnly);
+		[[nodiscard]] auto actions_only() const noexcept -> bool { return ActionsOnly; }
 		/// \brief The actions shown, in order.
 		[[nodiscard]] auto shown_actions() const -> std::vector<core::tour_head_action>;
 
@@ -61,7 +68,8 @@ namespace bpr::qt {
 	private:
 		void                        restyle();
 		core::tour_head             Shown;
-		bool                        Brief = false;
+		bool                        Brief       = false;
+		bool                        ActionsOnly = false;
 		action_dispatch             Dispatch;
 		QLabel*                     State    = nullptr;
 		QProgressBar*               Progress = nullptr;

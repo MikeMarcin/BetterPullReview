@@ -187,6 +187,18 @@ namespace bpr::qt {
 																			   : nullptr;
 	}
 
+	void tour_head_bar::set_actions_only(const bool aOnly)
+	{
+		if (ActionsOnly == aOnly) {
+			return;
+		}
+		ActionsOnly = aOnly;
+		// Beside the title the bar has no inset of its own: its buttons line
+		// up with Close tour.
+		layout()->setContentsMargins(aOnly ? 0 : 10, aOnly ? 0 : 7, aOnly ? 0 : 10, aOnly ? 0 : 7);
+		present(Shown);
+	}
+
 	auto tour_head_bar::shown_actions() const -> std::vector<core::tour_head_action>
 	{
 		return Shown.Actions;
@@ -202,8 +214,10 @@ namespace bpr::qt {
 
 	void tour_head_bar::present(const core::tour_head& aHead)
 	{
-		Shown = aHead;
-		setVisible(aHead.State != core::tour_head_state::none);
+		Shown              = aHead;
+		const auto running = aHead.State == core::tour_head_state::publishing || aHead.State == core::tour_head_state::stopped;
+		setVisible(aHead.State != core::tour_head_state::none && (!ActionsOnly || !aHead.Actions.empty() || running));
+		State->setVisible(!ActionsOnly);
 		const auto title  = head_title(aHead);
 		const auto counts = aHead.State == core::tour_head_state::not_publishable || aHead.State == core::tour_head_state::publishable;
 		const auto detail = Brief && counts ? QString{ } : head_detail(aHead);
@@ -234,7 +248,6 @@ namespace bpr::qt {
 		if (auto* const details = button(core::tour_head_action::details)) {
 			details->setToolTip(tr("Show the publication's steps, under the tour."));
 		}
-		const auto running = aHead.State == core::tour_head_state::publishing || aHead.State == core::tour_head_state::stopped;
 		Progress->setVisible(running && aHead.Steps > 0U);
 		Progress->setRange(0, static_cast<int>(std::max<std::size_t>(aHead.Steps, 1U)));
 		// The bar fills with what GitHub has confirmed: the steps before the current one.
