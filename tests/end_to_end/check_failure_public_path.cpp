@@ -130,6 +130,11 @@ auto main(int argc, char** argv) -> int
 		window.open_agent_question();
 		auto* const tab = window.agent_tab();
 		wait([&] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; }, "the fixture agent is set up");
+		// [[BPR-2541]]. Found by RFC-BPR-0136's jitter (seed 3141874376): a
+		// question asked while the saved conversation is still loading is
+		// refused ("Saved conversation is still loading"), so the course asks
+		// once it is loaded, as a person sees it is.
+		wait([&] { return access::agent_conversation_loaded(*application).value_or(true); }, "the Agent tab's saved conversation is loaded");
 
 		// AC01: on the failed and timed-out rows, and no other.
 		for (const auto& [name, offered] : { std::pair{ "build-linux", true }, std::pair{ "shader-lint", true }, std::pair{ "build-windows", true }, std::pair{ "build-mac", false }, std::pair{ "deploy-preview", false } }) {
