@@ -43,7 +43,10 @@ and tour side chats and the hooks panel) lists only skills: no Feature row.
   composer it is sent as typed text, as today.
 - **The frame.** Document class 9 once in
   `docs/architecture/ai-agent-boundary.md`, beside the Writing style and
-  Comment labels notes already there.
+  Comment labels notes already there. Done by [[BPR-2222]] ("Results,
+  Features and the request's classes"); keep it current. The editor renders
+  `core::assemble_prompt_request` / `core::render_prompt_request`, and the
+  picker's disabled reason is `core::feature_refusal_text`.
 - **Design.** The workflow is the designer's call (owner decision 8). Load
   `frontend-design:frontend-design` first and say so in the report.
 - **The owner's look.** A frozen Fixture-agent build that opens on a

@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222", "BPR-2223", "BPR-2227"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M2","milestone_acceptance":"AC04, AC10, AC11, AC12","reconciled":"2026-12-07: hook list brought to the 18 of today (BPR-2274, BPR-2357, BPR-2379); exchange version brought to Profile Settings 5; owner question Q7 open","owner_question":"RFC-BPR-0129 Q7"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M2","milestone_acceptance":"AC03, AC04, AC10, AC11, AC12","reconciled":"2026-12-07: hook list brought to the 18 of today (BPR-2274, BPR-2357, BPR-2379); exchange version brought to Profile Settings 5; owner question Q7 open","owner_question":"RFC-BPR-0129 Q7"}
 ---
 
 # Every app flow is a shipped flow.* prompt; the hooks editor and review-skill panel removed, edits saved then dropped, the next Profile Settings version
@@ -55,6 +55,17 @@ by [[BPR-2274]]. Profile Settings is version 5, which reads versions 3 and 4
   flow prompts under `flow.*` IDs and the editable Features under their
   `feature.*` IDs. How it treats older files waits on Q7 below.
 - **Amendments.** Record the RFC-BPR-0092, 0107, 0118 and 0128 amendments.
+- **Carried from [[BPR-2222]] (2026-12-07).** The catalog
+  (`core/prompt_results.hpp`) names each flow Result and its contract; the
+  Writing contract is already split per Result
+  (`application::writing_application_contract(hook)`). While the review
+  skill is still whole, the Findings report and Report contracts ride
+  `brief.ReportFormat` (`report-templates.md`) and the Agent tab family
+  contract (`core::agent_tab_contract`) repeats rules the skill also states:
+  split them here. AC03 for the flow Results (a flow prompt whose text is one
+  sentence with no format guidance) and AC04's captured request for every
+  family, agent kind and grant need the flows as prompts, so they are
+  verified here.
 
 ## Owner question (RFC-BPR-0129 Q7, open)
 
@@ -71,6 +82,6 @@ The exchange slice waits on the answer; the rest of the card does not.
 
 ## Acceptance
 
-RFC-BPR-0129 AC04 (for every flow), AC10, AC11, AC12 (its version number read
+RFC-BPR-0129 AC03 (the flow Results), AC04 (for every flow), AC10, AC11, AC12 (its version number read
 as the next Profile Settings version, and its refusal of older files as Q7
 decides).
