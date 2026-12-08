@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2227"
 title: "Feature surfaces and flow controls with several prompts"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
