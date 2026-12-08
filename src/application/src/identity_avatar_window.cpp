@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace bpr::application {
 	struct identity_avatar_window::state : std::enable_shared_from_this<state>
@@ -31,8 +32,11 @@ namespace bpr::application {
 		facts_source                 Facts;
 		publication                  Publish;
 		std::map<std::string, entry> Entries;
-		std::string                  Scope;
-		bool                         Closed = false;
+		/// [[BPR-2541]]. Pictures asked before the window's facts were known,
+		/// by folded login and picture size, waiting for `retry_pending`.
+		std::map<std::pair<std::string, std::uint32_t>, core::identity_avatar_intent> Waiting;
+		std::string                                                                   Scope;
+		bool                                                                          Closed = false;
 
 		auto current_facts() const -> markdown_image_window_facts
 		{
@@ -81,6 +85,16 @@ namespace bpr::application {
 			for (const auto& intent : aIntents) {
 				const auto login  = core::identity_avatar_folded_login(intent.Login);
 				const auto pixels = core::identity_avatar_picture_pixels(intent.DevicePixels);
+				if (!capable && facts.Pending && Service != nullptr) {
+					// [[BPR-2541]]. The window holds no pull request yet: wait
+					// for it, as many as the window's queue, rather than refuse.
+					if (Waiting.contains({ login, pixels }) || Waiting.size() < core::identity_avatar_window_queue) {
+						Waiting.insert_or_assign({ login, pixels }, intent);
+					} else {
+						immediate.push_back({ .Login = login, .Pixels = pixels, .State = core::markdown_image_state::over_limit, .Image = nullptr });
+					}
+					continue;
+				}
 				if (!capable) {
 					immediate.push_back({ .Login = login, .Pixels = pixels, .State = core::markdown_image_state::failed, .Image = nullptr });
 					continue;
@@ -197,6 +211,19 @@ namespace bpr::application {
 		State->request(aIntents);
 	}
 
+	void identity_avatar_window::retry_pending()
+	{
+		if (State->Closed || State->Waiting.empty() || State->current_facts().Pending) {
+			return;
+		}
+		auto intents = std::vector<core::identity_avatar_intent>{ };
+		intents.reserve(State->Waiting.size());
+		for (auto& [key, intent] : std::exchange(State->Waiting, { })) {
+			intents.push_back(std::move(intent));
+		}
+		State->request(intents);
+	}
+
 	void identity_avatar_window::reset()
 	{
 		State->reset();
@@ -205,6 +232,7 @@ namespace bpr::application {
 	void identity_avatar_window::shutdown()
 	{
 		State->reset();
+		State->Waiting.clear();
 		State->Closed = true;
 	}
 

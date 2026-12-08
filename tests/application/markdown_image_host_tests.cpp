@@ -487,6 +487,7 @@ namespace {
 		markdown_image_service                  Service{ Decision, DecodeLane, &Fetch, &Decoder, core::markdown_image_memory_cache_bytes, Disk };
 		std::string                             Scope     = "scope-1";
 		bool                                    Available = true;
+		bool                                    Pending   = false;
 		core::markdown_image_fetch_policy       Policy{ .Contract = core::markdown_image_host_contract::github_com, .Hostname = "github.com", .CredentialAvailable = true };
 		std::vector<identity_avatar_projection> Published;
 		std::unique_ptr<identity_avatar_window> Window;
@@ -500,6 +501,7 @@ namespace {
 					auto facts      = markdown_image_window_facts{ };
 					facts.Scope     = Scope;
 					facts.Available = Available;
+					facts.Pending   = Pending;
 					facts.Policy    = Policy;
 					facts.Account   = 99U;
 					return facts;
@@ -590,6 +592,71 @@ namespace {
 			const auto* const octo = fixture.published("octo", 48U);
 			expect(octo != nullptr && octo->State != core::markdown_image_state::loaded && octo->Image == nullptr && fixture.Fetch.Calls.size() == 2U,
 				   "and the face keeps its initials, asked no more");
+		}
+	}
+
+	/// [[BPR-2541]]. A picture asked before the window holds a pull request
+	/// waits for it. Before, it was refused at once and its face kept its
+	/// initials for the window's life: a slow host, whose window drew its
+	/// people before it accepted the read, showed no picture at all
+	/// (`application_markdown_images_public_path` under jitter).
+	void avatar_waits_for_the_window_facts()
+	{
+		{
+			avatar_fixture fixture;
+			fixture.Available = false;
+			fixture.Pending   = true;
+			fixture.request({ { "octocat", 40U }, { "OctoCat", 44U } });
+			fixture.settle();
+			expect(fixture.Published.empty() && fixture.Fetch.Calls.empty(), "asked before the window's facts are known, a picture is neither refused nor fetched");
+			fixture.Window->retry_pending();
+			fixture.settle();
+			expect(fixture.Published.empty() && fixture.Fetch.Calls.empty(), "while the facts are still owed, asking again waits on");
+			fixture.Available = true;
+			fixture.Pending   = false;
+			fixture.Window->reset();
+			fixture.Window->retry_pending();
+			fixture.settle();
+			expect(fixture.Fetch.Calls.size() == 1U && fixture.Fetch.Calls[0].Request.First.Address == "https://avatars.githubusercontent.com/octocat?s=48",
+				   "once the window holds them, the waiting picture is fetched, once per person and size, even across a reset");
+			fixture.Fetch.ok(0);
+			fixture.settle();
+			const auto* const shown = fixture.published("octocat", 48U);
+			expect(shown != nullptr && shown->State == core::markdown_image_state::loaded, "and published");
+			fixture.Window->retry_pending();
+			fixture.settle();
+			expect(fixture.Fetch.Calls.size() == 1U, "a picture already asked again is not asked a third time");
+		}
+		{
+			avatar_fixture fixture;
+			fixture.Available = false;
+			fixture.Pending   = true;
+			fixture.request({ { "octocat", 40U } });
+			fixture.Pending = false;
+			fixture.Window->retry_pending();
+			fixture.settle();
+			expect(fixture.Published.size() == 1U && fixture.Published[0].State == core::markdown_image_state::failed && fixture.Fetch.Calls.empty(),
+				   "a window whose facts arrive unable to fetch refuses the waiting picture then, keeping the initials");
+		}
+		{
+			avatar_fixture fixture;
+			fixture.Available = false;
+			fixture.Pending   = true;
+			auto many         = std::vector<core::identity_avatar_intent>{ };
+			for (std::size_t index = 0U; index <= core::identity_avatar_window_queue; ++index) {
+				many.push_back({ "person" + std::to_string(index), 40U });
+			}
+			fixture.request(many);
+			expect(std::ranges::count(fixture.Published, core::markdown_image_state::over_limit, &identity_avatar_projection::State) == 1,
+				   "as many pictures wait as the window's queue holds; one more is over the limit");
+			fixture.Window->shutdown();
+			fixture.Available = true;
+			fixture.Pending   = false;
+			fixture.Window->retry_pending();
+			fixture.settle();
+			expect(fixture.Fetch.Calls.empty(), "a closed window asks nothing for its waiting pictures");
+			fixture.Service.shutdown();
+			fixture.settle();
 		}
 	}
 
@@ -753,6 +820,7 @@ int main()
 	avatar_ghes_private_mode();
 	avatar_ghes_cli_helper();
 	avatar_refusals_and_scope();
+	avatar_waits_for_the_window_facts();
 	avatar_restart_from_disk();
 	return EXIT_SUCCESS;
 }

@@ -20,8 +20,12 @@ namespace bpr::application {
 		std::optional<core::markdown_context> Context;
 		/// Changes whenever images of one scope must not reach another: the
 		/// window, session, identity generation, account and pull request.
-		std::string                       Scope;
-		bool                              Available = false;
+		std::string Scope;
+		bool        Available = false;
+		/// [[BPR-2541]]. Not available yet: the window holds no accepted pull
+		/// request, so its facts are not known. A person's picture asked now
+		/// waits for them rather than being refused for the window's life.
+		bool                              Pending = false;
 		core::markdown_image_fetch_policy Policy;
 		std::uint64_t                     Account = 0U;
 		/// The resolution request without its nodes and sequence.

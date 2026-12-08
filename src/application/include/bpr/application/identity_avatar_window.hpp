@@ -26,7 +26,9 @@ namespace bpr::application {
 	/// concurrency and its caches. A changed scope cancels everything earlier;
 	/// results are published only while their scope is still the current one.
 	/// A request asked again while it waits joins it. Without an authenticated
-	/// window every request is `failed` at once, so the initials stay.
+	/// window every request is `failed` at once, so the initials stay; one
+	/// asked before the window holds a pull request waits for it
+	/// ([[BPR-2541]]), bounded by the window's queue.
 	class identity_avatar_window
 	{
 	public:
@@ -40,7 +42,17 @@ namespace bpr::application {
 
 		/// \brief Admits the pictures a presentation asked for and starts what they need.
 		void request(std::span<const core::identity_avatar_intent> aIntents);
-		/// \brief Cancels every waiting picture.
+		/// \brief [[BPR-2541]]. Asks again for the pictures requested while the
+		/// facts were `Pending`, now that the window may hold them.
+		///
+		/// \details The host calls it when the window accepts a pull request.
+		/// Before, a picture asked while the window had none was refused at once
+		/// and its face kept its initials for the window's life; a slow host,
+		/// whose window drew its people before it accepted the read, lost
+		/// every picture that way.
+		void retry_pending();
+		/// \brief Cancels every waiting picture. A picture waiting for the
+		/// window's facts keeps waiting: it belongs to no scope yet.
 		void reset();
 		/// \brief Resets and refuses further requests.
 		void               shutdown();

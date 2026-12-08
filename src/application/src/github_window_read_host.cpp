@@ -733,6 +733,25 @@ namespace bpr::application {
 			std::optional<core::cached_review_overview> CachedOverview;
 		};
 
+		/// \brief [[BPR-2541]]. The pictures asked before this window held a
+		/// pull request are asked again on a later turn, once the snapshot
+		/// it accepts now has been published with its people.
+		void retry_pending_avatars()
+		{
+			if (!Avatars) {
+				return;
+			}
+			try {
+				DecisionLane.post([weak = weak_from_this()] {
+					if (auto host = weak.lock(); host && !host->Closing && host->Avatars) {
+						host->Avatars->retry_pending();
+					}
+				});
+			} catch (...) {
+				// A lane that refuses the post leaves the faces their initials.
+			}
+		}
+
 		void install_snapshot(github_pull_request_snapshot aSnapshot)
 		{
 			PendingInitialEpoch.reset();
@@ -777,6 +796,7 @@ namespace bpr::application {
 			} else {
 				MarkdownExhausted = true;
 			}
+			retry_pending_avatars();
 			if (!is_public_preview()) {
 				// Signed out there is no mutation lease to acquire.
 				renew_review_mutation_transport();
@@ -1904,6 +1924,9 @@ namespace bpr::application {
 			auto facts    = markdown_image_window_facts{ };
 			facts.Context = markdown_identity();
 			if (!facts.Context || !AcceptedSnapshot || !Session || !AcceptedSession || !AcceptedProfileAuthority) {
+				// [[BPR-2541]]. No accepted pull request yet: the facts are
+				// owed, not refused.
+				facts.Pending = !Closing && !MarkdownExhausted && !AcceptedSnapshot;
 				return facts;
 			}
 			const auto& snapshot  = *AcceptedSnapshot;

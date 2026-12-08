@@ -23,6 +23,7 @@
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_refusal.hpp"
+#include "bpr/qt/identity_avatar_pictures.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/settings_window.hpp"
@@ -815,6 +816,9 @@ namespace {
 					   return std::ranges::find(avatarReferences, aReference) != avatarReferences.end();
 				   });
 		};
+		// RFC-BPR-0136 ([[BPR-2541]]). The avatars load on their own lane, which
+		// a slow host answers after the bodies: wait for their first fetch.
+		wait_for_state([&] { return github_application_fixture_access::evidence(*owner).AvatarImageFetches > 0U; }, "the first run fetches its avatars", [&] { std::cerr << "avatars: asked=" << window.identity_avatar_pictures()->asked() << '\n'; });
 		const auto first = github_application_fixture_access::evidence(*owner);
 		expect(accounted(first), "every first-run body or controlled-avatar fetch is attributed");
 		auto unknown = first;
@@ -858,13 +862,15 @@ namespace {
 		// independent lanes. Observe the fixture's uncached avatar request
 		// before snapshotting its evidence; neither lane may hide body work
 		// or an unattributed fetch while the other is still answering.
+		// RFC-BPR-0136 ([[BPR-2541]]): the restart asks for its avatars before
+		// it holds the pull request; they wait for it rather than fail.
+		auto* const pictures = again.identity_avatar_pictures();
 		wait_for_state([&] {
 			const auto observed = github_application_fixture_access::evidence(*owner);
 			expect(accounted(observed), "every fetch remains attributed while the avatar probe answers");
 			expect(observed.MarkdownImageFetches == 0U && observed.MarkdownImageResolutions == 0U, "the avatar wait performs no cached-body work");
-			return observed.AvatarImageFetches > 0U;
-		},
-					   "the restart's independent avatar request is observed");
+			return observed.AvatarImageFetches > 0U; },
+					   "the restart's independent avatar request is observed", [&] { std::cerr << "restart avatars: asked=" << (pictures != nullptr ? pictures->asked() : 0U) << '\n'; });
 		const auto second = github_application_fixture_access::evidence(*owner);
 		expect(accounted(second), "every restart fetch is attributed without ignoring unknown activity");
 		if (second.MarkdownImageFetches != 0U || second.MarkdownImageResolutions != 0U) {
