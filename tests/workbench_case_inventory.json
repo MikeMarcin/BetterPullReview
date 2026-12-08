@@ -1,6 +1,6 @@
 {
   "schema": "bpr.workbench-cases.v1",
-  "source_sha256": "859b433872fe25a4234a13e4751a92345df1a03645fb6bba586d5344f959dfd7",
+  "source_sha256": "f37d8baea8b6c20d78086a65f82533d1391b5a795361dfb5de2babbf1671e0b9",
   "baseline_source_sha256": "494549614119eb58a6236503e29b5a64b0e6649b4f1dfed6a7106d1a27510b91",
   "preconditions": "Each row retains its own QApplication lifetime, original case order, fresh widgets and its original scale. NDEBUG and MSVC iterator diagnostics are configuration preconditions, never interchangeable evidence. The default has no NDEBUG branch and no asserted latency budget; 100ms is exclusive --conversation-reveal only.",
   "selector_cases": {
@@ -88,7 +88,8 @@
       "test_open_on_github_from_home_rows"
     ],
     "--open-review-from-home": [
-      "test_open_review_from_home_rows"
+      "test_open_review_from_home_rows",
+      "test_mark_seen_from_home_rows"
     ],
     "--agent-send-refusal": [
       "test_a_refused_send_says_why_beside_the_composer",

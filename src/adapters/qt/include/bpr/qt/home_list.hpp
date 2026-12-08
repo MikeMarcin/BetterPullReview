@@ -299,6 +299,9 @@ namespace bpr::qt {
 		/// ignored row to be unignored: Delete or Backspace on it, or an
 		/// ignored row's Unignore. The item says which it is.
 		void set_ignore_dispatch(std::function<void(const core::queue_item&)> aDispatch);
+		/// \brief A queue row asked to have its new commits marked seen:
+		/// Ctrl+Shift+U (⇧⌘U) on it. The window decides whether Seen is offered.
+		void set_seen_dispatch(std::function<void(const core::queue_item&)> aDispatch);
 		/// \brief RFC-BPR-0122 ([[BPR-2105]]). A Returned row's Address
 		/// feedback, its own button on hover and focus.
 		void set_address_feedback_dispatch(std::function<void(const core::queue_item&)> aDispatch);
@@ -574,6 +577,8 @@ namespace bpr::qt {
 		home_row_view*                               IgnoredView   = nullptr;
 		home_row_action*                             IgnoredAction = nullptr;
 		std::function<void(const core::queue_item&)> IgnoreDispatch;
+		/// Mark New Commits Seen, by its key.
+		std::function<void(const core::queue_item&)> SeenDispatch;
 		/// RFC-BPR-0122. A Returned row's Address feedback.
 		std::function<void(const core::queue_item&)> AddressFeedbackDispatch;
 		QLabel*                                      EmptySentence    = nullptr;

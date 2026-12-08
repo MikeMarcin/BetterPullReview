@@ -198,6 +198,9 @@ namespace bpr::qt {
 			// [[BPR-1683]]. Delete, or Backspace as macOS lists take it, as
 			// Recently viewed's Remove is; on an ignored row it unignores.
 			shortcut_entry{ .Command = command::home_ignore, .Group = home, .Binding = read, .Title = "Ignore or unignore the pull request", .Place = "On a Home pull request row", .Keys = "Del;Backspace", .Objects = "homeIgnoreAction" },
+			// The owner, 2026-12-08: "Let me mark a pr seen from home too."
+			// Mail's Mark as Read key; read by the lists, never the window's.
+			shortcut_entry{ .Command = command::home_mark_seen, .Group = home, .Binding = read, .Title = "Mark the new commits seen", .Place = "On a Home pull request row", .Keys = "Ctrl+Shift+U", .Objects = "homeMarkSeenAction" },
 			// [[BPR-1600]]. The window's Refresh key does whichever refresh is
 			// showing: the key is on this action while Home shows and on the pull
 			// request's otherwise, never on both. Like the pull request's, it

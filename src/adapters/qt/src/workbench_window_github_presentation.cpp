@@ -798,6 +798,16 @@ namespace bpr::qt {
 											   : QStringLiteral("Moves this pull request to Ignored at the bottom of Home; nothing changes on GitHub"));
 			HomeIgnoreAction->setEnabled(item != nullptr && static_cast<bool>(HomeIgnoreDispatch));
 		}
+		if (HomeMarkSeenAction != nullptr) {
+			const auto* const item    = target.has_value() ? std::get_if<core::queue_item>(&*target) : nullptr;
+			const auto        offered = item != nullptr && core::seen_offered(*item) && static_cast<bool>(HomeSeenDispatch);
+			HomeMarkSeenAction->setEnabled(offered);
+			if (offered) {
+				// The core's words for what Seen does and leaves standing.
+				const auto tip = core::review_followup_words_for(*item).SeenTip;
+				HomeMarkSeenAction->setStatusTip(QString::fromUtf8(tip.data(), static_cast<qsizetype>(tip.size())));
+			}
+		}
 	}
 
 	void workbench_window::dispatch_home_ignore(const core::queue_item& aItem)
@@ -831,6 +841,22 @@ namespace bpr::qt {
 		}
 		HomeSeenDispatch(application::queue_seen_intent{ .Ref = aItem.Ref, .Head = aItem.Facts.Waiting.Head }, { });
 		statusBar()->showMessage(seen_said(aItem), 8000);
+	}
+
+	void workbench_window::mark_home_row_seen(const core::queue_item& aItem)
+	{
+		if (!HomeSeenDispatch) {
+			return;
+		}
+		if (!core::seen_offered(aItem)) {
+			// The key reaches a row the menu would not offer Seen on.
+			statusBar()->showMessage(QStringLiteral("%1#%2 has no new commits to mark seen.")
+										 .arg(QString::fromStdString(aItem.Ref.Repository))
+										 .arg(aItem.Ref.Number),
+									 8000);
+			return;
+		}
+		mark_new_commits_seen(aItem);
 	}
 
 	void workbench_window::see_new_commits_from_review(const core::queue_item& aItem)
@@ -876,6 +902,7 @@ namespace bpr::qt {
 		// [[BPR-2217]] [[BPR-2503]]. The review bar's Seen, on the pull
 		// request it shows.
 		present_review_seen();
+		update_home_review_actions();
 	}
 
 	void workbench_window::set_home_ignore_dispatch(workbench_home_ignore_dispatch aDispatch)
@@ -887,6 +914,11 @@ namespace bpr::qt {
 	auto workbench_window::home_ignore_action() const noexcept -> QAction*
 	{
 		return HomeIgnoreAction;
+	}
+
+	auto workbench_window::home_mark_seen_action() const noexcept -> QAction*
+	{
+		return HomeMarkSeenAction;
 	}
 
 	void workbench_window::popup_home_row_menu(const QPoint& aGlobal)
@@ -906,6 +938,13 @@ namespace bpr::qt {
 		// [[BPR-1683]]. Ignore is a queue row's; a Recently viewed row is
 		// not ignored from there.
 		HomeIgnoreAction->setVisible(!recent);
+		// Offered only on a queue row with something unseen, as the review's
+		// Seen is. Asked of the item, not the action: a hidden action reads
+		// as disabled.
+		if (HomeMarkSeenAction != nullptr) {
+			const auto* const item = target.has_value() ? std::get_if<core::queue_item>(&*target) : nullptr;
+			HomeMarkSeenAction->setVisible(item != nullptr && core::seen_offered(*item) && static_cast<bool>(HomeSeenDispatch));
+		}
 		if (HomeOpenPreparationAction != nullptr) {
 			auto prepared = false;
 			if (target && std::holds_alternative<core::queue_item>(*target)) {

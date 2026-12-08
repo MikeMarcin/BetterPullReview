@@ -1035,6 +1035,11 @@ namespace bpr::qt {
 		IgnoreDispatch = std::move(aDispatch);
 	}
 
+	void home_list::set_seen_dispatch(std::function<void(const core::queue_item&)> aDispatch)
+	{
+		SeenDispatch = std::move(aDispatch);
+	}
+
 	void home_list::set_onboarding(const bool aOnboarding)
 	{
 		Onboarding = aOnboarding;
@@ -2742,6 +2747,16 @@ namespace bpr::qt {
 				if (const auto item = view->currentIndex().isValid() ? item_of(*view, view->currentIndex()) : std::nullopt;
 					item.has_value() && IgnoreDispatch) {
 					IgnoreDispatch(*item);
+				}
+				return true;
+			}
+			// The owner, 2026-12-08: "Let me mark a pr seen from home too."
+			// Ctrl+Shift+U (⇧⌘U, Mail's Mark as Read) marks the current row's
+			// new commits seen; the window says when there are none.
+			if (key->key() == Qt::Key_U && key->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
+				if (const auto item = view->currentIndex().isValid() ? item_of(*view, view->currentIndex()) : std::nullopt;
+					item.has_value() && SeenDispatch) {
+					SeenDispatch(*item);
 				}
 				return true;
 			}

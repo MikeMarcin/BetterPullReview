@@ -171,6 +171,8 @@ namespace bpr::qt {
 		home_resume,
 		/// [[BPR-1683]]. Ignore a Home row, or unignore an ignored one.
 		home_ignore,
+		/// Mark a Home row's new commits seen, as the review's Seen does.
+		home_mark_seen,
 		/// [[BPR-1600]]. Home's refresh, on the Refresh key while Home shows.
 		home_refresh,
 		/// [[BPR-1865]]. Home's filter, on Find's key while Home shows.

@@ -1060,6 +1060,9 @@ namespace bpr::qt {
 		void set_home_seen_dispatch(workbench_home_seen_dispatch aDispatch);
 		/// \brief [[BPR-1683]]. The row menu's Ignore, named Unignore on an ignored row.
 		[[nodiscard]] auto home_ignore_action() const noexcept -> QAction*;
+		/// \brief The row menu's Mark New Commits Seen: the review's Seen,
+		/// from Home, shown only while the core offers it on the row.
+		[[nodiscard]] auto home_mark_seen_action() const noexcept -> QAction*;
 		/// \brief [[BPR-0990]]. Where Home's refresh glyph and Home's
 		/// activation go: the profile's discovery, never a provider.
 		void set_queue_discovery_dispatch(workbench_queue_discovery_dispatch aDispatch);
@@ -3168,6 +3171,9 @@ namespace bpr::qt {
 		/// new commits, from its review or the Pull Request menu, when the
 		/// core offers it. Nothing is submitted to GitHub.
 		void mark_new_commits_seen(const core::queue_item& aItem);
+		/// \brief Seen from a Home row, by its menu or its key: as
+		/// `mark_new_commits_seen`, and a row with nothing to mark says so.
+		void mark_home_row_seen(const core::queue_item& aItem);
 		/// \brief [[BPR-2249]] [[BPR-2503]]. The review bar's Seen: once the
 		/// queue has recorded it, the review leaves exactly as a confirmed
 		/// Approve does.
@@ -4279,7 +4285,8 @@ namespace bpr::qt {
 		workbench_queue_follow_dispatch                    QueueFollowDispatch;
 		workbench_home_ignore_dispatch                     HomeIgnoreDispatch;
 		workbench_home_seen_dispatch                       HomeSeenDispatch;
-		QAction*                                           HomeIgnoreAction = nullptr;
+		QAction*                                           HomeIgnoreAction   = nullptr;
+		QAction*                                           HomeMarkSeenAction = nullptr;
 		workbench_queue_discovery_dispatch                 QueueDiscoveryDispatch;
 		/// [[BPR-1867]]. Coming back in front on the pull request shown.
 		std::function<void(std::int64_t)>                  PullRequestReturnDispatch;

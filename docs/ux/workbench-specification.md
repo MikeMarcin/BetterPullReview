@@ -1320,6 +1320,15 @@ a narrow column, and RFC-BPR-0032 gives it one job per row.
   on hover and focus, in its menu and on the same key, and returns to its own
   section. An ignored pull request that closes or merges leaves Home and is
   forgotten. Nothing changes on GitHub.
+- **Mark New Commits Seen** (the owner, 2026-12-08: "Let me mark a pr seen
+  from home too"). A queue row's menu offers it just before Ignore, and
+  ⇧⌘U (Ctrl+Shift+U) on the row does the same, exactly while the review
+  would offer Seen (`core::seen_offered`): my standing review has commits
+  since it that I have not said Seen on. It is the review's Seen, sent
+  through the same queue dispatch for the head the row shows, and the status
+  bar says it as Seen does. On a row with nothing unseen the menu hides it
+  and the key says "… has no new commits to mark seen." Rows carry no Seen
+  button. Nothing changes on GitHub.
 - **Group by** offers None (the default), Organization, Repository and
   Account. A group is a neutral panel headed by its owner's avatar
   ([People's avatars](#peoples-avatars)) — round for an account, a small

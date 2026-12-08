@@ -837,6 +837,26 @@ namespace bpr::qt {
 			}
 		});
 		HomeList->set_ignore_dispatch([this](const core::queue_item& aItem) { dispatch_home_ignore(aItem); });
+		// The owner, 2026-12-08: "Let me mark a pr seen from home too. Right
+		// now I'm getting spammed by PRs I've reviewed that get new minor
+		// commits I don't care about". The review's Seen, from a queue row's
+		// menu or its key, shown only while the core offers Seen on the row
+		// (`core::seen_offered`). It records the same seen head through the
+		// same queue dispatch; nothing reaches GitHub.
+		HomeMarkSeenAction = new QAction{ tr("Mark New Commits Seen"), this };
+		HomeMarkSeenAction->setObjectName(QStringLiteral("homeMarkSeenAction"));
+		HomeMarkSeenAction->setStatusTip(QStringLiteral("Marks the new commits and comments seen. Nothing is submitted to GitHub."));
+		menuKey(*HomeMarkSeenAction, shortcut_command::home_mark_seen);
+		HomeMarkSeenAction->setEnabled(false);
+		HomeMarkSeenAction->setVisible(false);
+		connect(HomeMarkSeenAction, &QAction::triggered, this, [this] {
+			if (const auto target = home_review_target(); target.has_value()) {
+				if (const auto* const item = std::get_if<core::queue_item>(&*target)) {
+					mark_home_row_seen(*item);
+				}
+			}
+		});
+		HomeList->set_seen_dispatch([this](const core::queue_item& aItem) { mark_home_row_seen(aItem); });
 		// [[BPR-1865]]. The filter decides nothing: the core ranks, the list
 		// shows what it found, and these keys move through it.
 		if (HomeFilter != nullptr) {
@@ -887,6 +907,7 @@ namespace bpr::qt {
 		HomeRowMenu->addSeparator();
 		HomeRowMenu->addAction(OpenOnGithubAction);
 		HomeRowMenu->addSeparator();
+		HomeRowMenu->addAction(HomeMarkSeenAction);
 		HomeRowMenu->addAction(HomeIgnoreAction);
 		if (HomeRecentRemoveAction != nullptr) {
 			HomeRowMenu->addSeparator();

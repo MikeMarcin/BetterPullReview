@@ -25182,6 +25182,102 @@ namespace {
 		process_events();
 	}
 
+	/// The owner, 2026-12-08: "Let me mark a pr seen from home too. Right now
+	/// I'm getting spammed by PRs I've reviewed that get new minor commits I
+	/// don't care about like merge base." Home's row menu offers Mark New
+	/// Commits Seen exactly where the review offers Seen (`core::seen_offered`),
+	/// with ⇧⌘U (Ctrl+Shift+U) read by the list. It sends the review's own
+	/// queue Seen intent, for the head the row shows, and nothing else; a row
+	/// with nothing unseen neither offers it nor sends anything by its key.
+	void test_mark_seen_from_home_rows()
+	{
+		qt::workbench_window window;
+		window.resize(1'280, 820);
+		auto seens = std::vector<application::queue_seen_intent>{ };
+		window.set_home_seen_dispatch([&seens](application::queue_seen_intent aIntent, qt::workbench_seen_answer) { seens.push_back(std::move(aIntent)); });
+		window.show();
+		process_events();
+		sign_in(window);
+		auto projection = discovery_projection({ .Host = "github.com", .Account = "octo-reviewer", .State = application::queue_discovery_state::current, .LastSuccess = 1'700'000'000, .Repositories = 1U });
+		auto approved   = core::queue_item{
+			.Ref        = { .Host = "github.com", .Account = "octo-reviewer", .Repository = "octo-org/app", .Number = 102 },
+			.Membership = { .Role = core::github_role::reviewer },
+			.Bucket     = core::attention_bucket::changed_since_my_review,
+		};
+		approved.Facts                     = core::queue_item_facts{ .Title = "Approved, then merged main", .Author = "octocat" };
+		approved.Facts.MyReview.Verdict    = core::my_review_verdict::approved;
+		approved.Facts.MyReview.NewCommits = true;
+		approved.Facts.Waiting.Head        = std::string(40U, 'b');
+		expect(core::seen_offered(approved), "the core offers Seen on an approval with commits since");
+		auto items = projection.Items;
+		items.push_back(approved);
+		projection.Items = core::ordered_queue(std::move(items));
+		window.publish(projection);
+		process_events();
+		auto* const view = window.home_list()->state_view(qt::home_group::needs_you);
+		expect(window.showing_home() && view != nullptr && view->isVisible() && view->model()->rowCount() >= 2, "Home lists both rows in Needs me");
+		auto rowOf = [&](const std::int64_t aNumber) {
+			for (auto row = 0; row < view->model()->rowCount(); ++row) {
+				view->setCurrentIndex(view->model()->index(row, 0));
+				if (const auto item = window.home_list()->current_queue_item(); item && item->Ref.Number == aNumber) {
+					return view->model()->index(row, 0);
+				}
+			}
+			return QModelIndex{ };
+		};
+		auto* const menu     = window.home_row_menu();
+		auto* const markSeen = window.home_mark_seen_action();
+		const auto  menuOn   = [&](const QModelIndex& aIndex) {
+			const auto centre = view->visualRect(aIndex).center();
+			auto       at     = QContextMenuEvent{ QContextMenuEvent::Mouse, centre, view->viewport()->mapToGlobal(centre) };
+			QApplication::sendEvent(view->viewport(), &at);
+			process_events();
+		};
+		expect(markSeen != nullptr && markSeen->objectName() == QStringLiteral("homeMarkSeenAction") && markSeen->text() == QStringLiteral("Mark New Commits Seen")
+				   && markSeen->shortcut() == QKeySequence{ Qt::CTRL | Qt::SHIFT | Qt::Key_U } && markSeen->shortcutContext() == Qt::WidgetShortcut
+				   && markSeen->isShortcutVisibleInContextMenu(),
+			   "Mark New Commits Seen shows ⇧⌘U, the list's key, never a window shortcut");
+
+		// A row with nothing unseen: not offered, and its key sends nothing.
+		const auto plain = rowOf(101);
+		expect(plain.isValid(), "the never-reviewed row is listed");
+		menuOn(plain);
+		expect(menu->isVisible() && !markSeen->isVisible(), "a row with nothing unseen does not offer Mark New Commits Seen");
+		menu->hide();
+		process_events();
+		window.activateWindow();
+		view->setFocus(Qt::OtherFocusReason);
+		view->setCurrentIndex(plain);
+		process_events();
+		deliver_key(window, Qt::Key_U, Qt::ControlModifier | Qt::ShiftModifier);
+		expect(seens.empty() && window.statusBar()->currentMessage() == QStringLiteral("octo-org/app#101 has no new commits to mark seen."),
+			   "its key sends nothing and says there is nothing to mark");
+
+		// The approved row with commits since: offered, with the core's words.
+		const auto moved = rowOf(102);
+		expect(moved.isValid(), "the approved row is listed");
+		menuOn(moved);
+		expect(menu->isVisible() && markSeen->isVisible() && markSeen->isEnabled()
+				   && markSeen->statusTip() == QString::fromUtf8(core::review_followup_words_for(approved).SeenTip.data()),
+			   "an approved row with commits since offers Mark New Commits Seen, saying what it does in the core's words");
+		save_open_review_render(*menu, QStringLiteral("queue-row-menu-mark-seen"));
+		markSeen->trigger();
+		menu->hide();
+		process_events();
+		expect(seens.size() == 1U && seens.back().Ref == approved.Ref && seens.back().Head == approved.Facts.Waiting.Head,
+			   "Mark New Commits Seen sends the review's Seen intent for the row's head, and nothing else");
+		expect(window.statusBar()->currentMessage().startsWith(QStringLiteral("Marked the new commits and comments on octo-org/app#102 seen")),
+			   "and says what it did as the review's Seen does");
+
+		// ⇧⌘U on the current row does the same.
+		view->setFocus(Qt::OtherFocusReason);
+		view->setCurrentIndex(moved);
+		process_events();
+		deliver_key(window, Qt::Key_U, Qt::ControlModifier | Qt::ShiftModifier);
+		expect(seens.size() == 2U && seens.back().Ref == approved.Ref && seens.back().Head == approved.Facts.Waiting.Head, "⇧⌘U on the row marks it seen too");
+		window.hide();
+	}
+
 	/// [[BPR-1342]]. The owner, 2026-10-08: "I should be able to open a review
 	/// and open a review in a new window from the home, including from right
 	/// click on a pr". Home's one row menu, for a queue row and a Recently
@@ -25284,10 +25380,14 @@ namespace {
 		auto* const preparation = window.home_open_preparation_action();
 		// [[BPR-2105]]. Address feedback precedes Open Local Preparation, shown
 		// only on a Returned row of mine; this row is not one.
-		expect(items.size() == 11 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
+		// Mark New Commits Seen precedes Ignore, shown only while the core
+		// offers Seen on the row; this row, never reviewed, has nothing to see.
+		auto* const markSeen = window.home_mark_seen_action();
+		expect(items.size() == 12 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
 				   && !items[3]->isVisible() && items[4] == preparation && !preparation->isVisible() && items[5]->isSeparator() && items[6] == page
-				   && items[7]->isSeparator() && items[8] == ignore && items[9]->isSeparator() && items[10] == drop && menu->defaultAction() == open,
-			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Ignore, then Remove from Recently Viewed");
+				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == ignore && items[10]->isSeparator() && items[11] == drop
+				   && menu->defaultAction() == open,
+			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), Ignore, then Remove from Recently Viewed");
 		expect(ignore->isVisible() && ignore->isEnabled() && ignore->text() == QStringLiteral("Ignore") && ignore->shortcut().isEmpty(),
 			   "on a queue row Ignore is offered, and its Delete is the list's, never the window's");
 		expect(open->text() == QStringLiteral("Open Review") && fresh->text() == QStringLiteral("Open Review in New Window") && open->isEnabled() && fresh->isEnabled()
@@ -27653,6 +27753,7 @@ auto main(int argc, char** argv) -> int
 	// [[BPR-1342]]. Open Review and Open Review in New Window from Home's rows.
 	if (QCoreApplication::arguments().contains(QStringLiteral("--open-review-from-home"))) {
 		runCase("test_open_review_from_home_rows", &test_open_review_from_home_rows);
+		runCase("test_mark_seen_from_home_rows", &test_mark_seen_from_home_rows);
 		if (!listCases) {
 			std::cout << "workbench-open-review-from-home:pass\n";
 		}

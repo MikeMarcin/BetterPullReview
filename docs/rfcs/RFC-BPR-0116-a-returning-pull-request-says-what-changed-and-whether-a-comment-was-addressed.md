@@ -145,6 +145,10 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 The owner, 2026-11-17: "Ideally fetching those historical things doesn't slow down our loading of the current state for reviewing", then "Put it off until you need it is probably the right lazy approach". Opening a returning pull request reads nothing of its earlier revision. What changed since my review is offered whenever the earlier reviewed (or Seen) head differs from the head; a press reads the change, fetching what the review lacks off the actor the review's own reads use, and then asks. AC02 is read as: when the earlier revision's material cannot be read, the press is refused on the Agent tab with that reason, and no answer labelled as what changed is sent; the control is no longer made unavailable in advance. Built and verified under [[BPR-2251]].
 
+### Owner amendment (2026-12-08): Seen from Home's row menu too
+
+The owner, 2026-12-08: "Let me mark a pr seen from home too. Right now I'm getting spammed by PRs I've reviewed that get new minor commits I don't care about like merge base." This narrows the owner's 2026-11-16 call that moved Seen off Home ("its dumb to put that on home, I'm going to look at the new commits from within the review"): Home's rows still carry no Seen button, but a queue row's menu offers Mark New Commits Seen, with ⇧⌘U (Ctrl+Shift+U) read by the list, exactly where the review offers Seen (`core::seen_offered`). It sends the review's own queue Seen for the head the row shows; nothing is submitted to GitHub. Whether a push that only merges the base branch should leave the row quiet without a Seen is an open design question, not decided here. Every other obligation here stands; no acceptance criterion is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** What changed since my review is offered only when the pull request has commits newer than the reviewer's last review or Seen; a press sends `analyze_latest_upload` with both revisions named in the brief; and the reply's code references open as links.
