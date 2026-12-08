@@ -864,10 +864,11 @@ namespace bpr::qt {
 			HomeRowMenu->addAction(HomeRecentResumeAction);
 		}
 		// RFC-BPR-0108 (X02). A pull request a local draft became opens its
-		// preparation from its own row: the row's mark, and this item.
+		// preparation from its own row: the row's mark, and this item, both
+		// only while the draft holds something unpublished ([[BPR-2550]]).
 		HomeOpenPreparationAction = new QAction{ QStringLiteral("Open Local Preparation"), this };
 		HomeOpenPreparationAction->setObjectName(QStringLiteral("homeOpenPreparationAction"));
-		HomeOpenPreparationAction->setStatusTip(QStringLiteral("Opens the local draft this pull request was prepared from"));
+		HomeOpenPreparationAction->setStatusTip(QStringLiteral("Opens the local draft that holds this pull request's unpublished work"));
 		HomeOpenPreparationAction->setVisible(false);
 		HomeRowMenu->addAction(HomeOpenPreparationAction);
 		connect(HomeOpenPreparationAction, &QAction::triggered, this, [this] {

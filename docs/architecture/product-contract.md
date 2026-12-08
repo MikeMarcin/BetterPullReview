@@ -409,6 +409,32 @@ A remembered worktree is checked before it is reopened: if its folder is gone
 or it is on another branch, the row says so in plain words and the clones are
 looked in again.
 
+### The Unpublished mark on Home
+
+A pull request whose local draft holds something GitHub does not have says
+**Unpublished** in its Home row's chip (**Draft, unpublished** on a GitHub
+draft), and its row menu offers **Open Local Preparation**. Both appear only
+then (RFC-BPR-0108 X02 as the owner amended it on 2026-12-07, [[BPR-2550]]);
+once everything is published the row has neither, and the draft is kept, so
+Open Worktree and Address feedback still find it. The core decides from the
+draft and the pull request's own tours kept on this computer, on each arrival
+at Home:
+
+- **The tour.** The pull request's own tour when one is kept here: not
+  published (its stops), or published with changes since (each change). With
+  none, the draft's own tour, which waits to be carried onto the pull
+  request and published from its Tour tab.
+- **The description.** The draft's description when it differs from the body
+  BetterPullReview published when it created the pull request, or, for a pull
+  request it did not create, whenever the draft has one.
+- **Local comments.** The author's own, which are only on this computer.
+  Context an authoring harness handed over is not counted.
+
+Commits are the worktree's, not the draft's, and are not part of the mark:
+Author's push row says whether they are on GitHub. The chip's tooltip, and the
+row's accessible description, name what is unpublished: "Not on GitHub yet: a
+tour of 2 stops and 1 local comment."
+
 ### Address feedback
 
 A pull request the viewer authored that is **Returned** (a reviewer's change

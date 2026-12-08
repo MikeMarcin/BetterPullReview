@@ -1702,6 +1702,58 @@ namespace {
 		expect(delegate->facts_rect(option_for(*mine, mine->model()->index(0, 0)), mine->model()->index(0, 0)).isEmpty(), "a row whose change was not read draws nothing");
 	}
 
+	/// [[BPR-2550]], RFC-BPR-0108 X02 as the owner amended it on 2026-12-07:
+	/// a row whose local draft holds something unpublished says
+	/// "Unpublished" ("Draft, unpublished" on a GitHub draft), its tooltip and
+	/// accessible description say what, and a row not in the map has no mark.
+	void test_an_unpublished_mark_says_what()
+	{
+		home_fixture home;
+		auto         queue   = one_account_queue();
+		queue[0].Facts.Draft = true;
+		home.Source.set_draft_placement(core::home_draft_placement::needs_me);
+		home.Source.apply(queue);
+		home.List.set_queue_status(true, true);
+		const auto tip = QStringLiteral("Not on GitHub yet: a tour of 2 stops.");
+		home.List.set_prepared({ { QStringLiteral("octo-org/app#101"), tip }, { QStringLiteral("acme-tools/build#201"), QStringLiteral("Not on GitHub yet: 1 local comment.") } });
+		home.List.show();
+		QApplication::processEvents();
+		auto* const delegate = home.List.row_delegate();
+		auto        found    = std::vector<QModelIndex>{ };
+		for (const auto group : { qt::home_group::needs_you, qt::home_group::waiting_on_others, qt::home_group::my_pull_requests }) {
+			if (auto* const view = home.List.state_view(group); view != nullptr) {
+				for (auto row = 0; row < view->model()->rowCount(); ++row) {
+					const auto index = view->model()->index(row, 0);
+					const auto width = delegate->draft_rect(option_for(*view, index), index).width();
+					const auto font  = QFontMetrics{ view->font() };
+					const auto who   = index.data(qt::home_row_role::identity).toString();
+					if (who == QStringLiteral("octo-org/app#101")) {
+						expect(index.data(qt::home_row_role::local_preparation).toBool() && index.data(qt::home_row_role::local_preparation_tip).toString() == tip,
+							   "the draft pull request's row is marked, with what is unpublished");
+						expect(width >= font.horizontalAdvance(qt::home_draft_unpublished_text()) && qt::home_draft_unpublished_text() == QStringLiteral("Draft, unpublished"),
+							   "a GitHub draft's chip says Draft, unpublished, whole");
+						expect(index.data(Qt::AccessibleDescriptionRole).toString().endsWith(QStringLiteral(". ") + tip), "the accessible description says what is unpublished");
+						found.push_back(index);
+					} else if (who == QStringLiteral("acme-tools/build#201")) {
+						expect(width >= font.horizontalAdvance(qt::home_unpublished_text()) && width < font.horizontalAdvance(qt::home_draft_unpublished_text())
+								   && qt::home_unpublished_text() == QStringLiteral("Unpublished"),
+							   "an open pull request's chip says Unpublished");
+						found.push_back(index);
+					} else {
+						expect(width == 0 && !index.data(qt::home_row_role::local_preparation).toBool() && index.data(qt::home_row_role::local_preparation_tip).toString().isEmpty()
+								   && !index.data(Qt::AccessibleDescriptionRole).toString().contains(QStringLiteral("Not on GitHub")),
+							   "a row with nothing unpublished has no mark and no words");
+					}
+				}
+			}
+		}
+		expect(found.size() == 2U, "both marked rows are listed");
+		home.List.set_prepared({ });
+		for (const auto& index : found) {
+			expect(!index.data(qt::home_row_role::local_preparation).toBool(), "once nothing is unpublished, the mark goes");
+		}
+	}
+
 	/// [[BPR-1365]]. The review this window has open is drawn quietly and never
 	/// with the selection's fill, in every theme, in the queue and in Recently
 	/// viewed; and the queue shows its selection only while it has Home's
@@ -2410,6 +2462,8 @@ auto main(int argc, char** argv) -> int
 	test_a_single_click_selects_and_a_double_click_opens();
 	// [[BPR-1365]]. The open review is quiet; Home shows one selection.
 	test_change_facts_keep_their_own_column();
+	// [[BPR-2550]]. The Unpublished mark.
+	test_an_unpublished_mark_says_what();
 	test_the_open_review_is_quiet_and_never_the_selection(renderPath);
 	test_a_selected_row_keeps_its_colours(renderPath);
 	test_my_review_verdict_on_rows(renderPath);

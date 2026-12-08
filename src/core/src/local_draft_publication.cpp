@@ -4,6 +4,7 @@
 #include "bpr/core/local_draft_tour.hpp"
 #include "bpr/core/review_cycle_publication.hpp"
 #include "bpr/core/sha256.hpp"
+#include "bpr/core/tour_publication_head.hpp"
 #include "bpr/core/utf8.hpp"
 #include "bpr/core/workflow_action.hpp"
 
@@ -414,6 +415,76 @@ namespace bpr::core {
 	auto draft_associated_only(const local_draft& aDraft) noexcept -> bool
 	{
 		return aDraft.Association.has_value() && !(aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked);
+	}
+
+	auto tour_standing(const review_tour& aTour) -> pull_request_tour_standing
+	{
+		if (aTour.ReadOnly) {
+			return { };
+		}
+		return { .Stops = aTour.Stops.size(), .Published = aTour.Remote.has_value(), .Changes = tour_unpublished_changes(aTour) };
+	}
+
+	auto decide_draft_unpublished(const local_draft& aDraft, const std::span<const pull_request_tour_standing> aTours) -> draft_unpublished
+	{
+		auto unpublished = draft_unpublished{ };
+		// The pull request's own tour, once one holds anything (or was
+		// published and lost its stops since), is the tour: the draft's was
+		// carried onto it, and it is what Publish… sends.
+		const auto holds = [](const pull_request_tour_standing& aTour) { return aTour.Stops != 0U || aTour.Published; };
+		if (std::ranges::any_of(aTours, holds)) {
+			for (const auto& tour : aTours) {
+				if (!holds(tour)) {
+					continue;
+				}
+				if (tour.Published) {
+					unpublished.TourChanges += tour.Changes;
+				} else {
+					unpublished.TourStops = std::max(unpublished.TourStops, tour.Stops);
+				}
+			}
+		} else {
+			unpublished.TourStops = aDraft.Preparation.Tour.Stops.size();
+		}
+		// The body published from here is the plan's; a draft associated
+		// with a pull request it did not create published none.
+		const auto& body        = aDraft.Preparation.Description.Body;
+		const auto  linked      = aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked;
+		unpublished.Description = !body.empty() && (!linked || aDraft.Publication->Plan.Body != body);
+		unpublished.LocalComments
+			= static_cast<std::size_t>(std::ranges::count(aDraft.Notes, note_origin::author, &local_draft_note::Origin));
+		return unpublished;
+	}
+
+	auto unpublished_words(const draft_unpublished& aUnpublished) -> std::string
+	{
+		const auto counted = [](const std::size_t aCount, const std::string_view aOne, const std::string_view aMany) {
+			return std::to_string(aCount) + " " + std::string{ aCount == 1U ? aOne : aMany };
+		};
+		auto parts = std::vector<std::string>{ };
+		if (aUnpublished.TourStops != 0U) {
+			parts.push_back("a tour of " + counted(aUnpublished.TourStops, "stop", "stops"));
+		}
+		if (aUnpublished.TourChanges != 0U) {
+			parts.push_back(counted(aUnpublished.TourChanges, "tour change", "tour changes"));
+		}
+		if (aUnpublished.Description) {
+			parts.emplace_back("the description");
+		}
+		if (aUnpublished.LocalComments != 0U) {
+			parts.push_back(counted(aUnpublished.LocalComments, "local comment", "local comments"));
+		}
+		if (parts.empty()) {
+			return { };
+		}
+		auto words = std::string{ "Not on GitHub yet: " };
+		for (std::size_t index = 0U; index < parts.size(); ++index) {
+			if (index != 0U) {
+				words += index + 1U == parts.size() ? " and " : ", ";
+			}
+			words += parts[index];
+		}
+		return words + ".";
 	}
 
 	auto decide_hosted_branch(const local_draft_candidate& aCandidate, const bool aObserved, const std::optional<git_commit_oid>& aHead) -> hosted_branch_state

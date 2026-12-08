@@ -5,7 +5,8 @@
 /// the digest and account, the journal through created, refused, not sent and
 /// uncertain answers, read-first recovery, a restart, explicit association of
 /// an existing pull request, drift, follow-ups, the stored form and a plan
-/// stored while it still bound evidence.
+/// stored while it still bound evidence, and ([[BPR-2550]]) what a draft on
+/// GitHub holds that GitHub does not.
 
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft.hpp"
@@ -242,6 +243,72 @@ namespace {
 	/// its digest covered it: the stored form is still read, its digest is
 	/// checked against the form it was made in and carried to the same plan
 	/// without evidence. A tampered one is refused.
+	/// [[BPR-2550]], owner 2026-12-07: "showing the mark only when there is
+	/// something unpublished is correct". Each kind a draft on GitHub can
+	/// hold that GitHub does not have, and the published case: nothing.
+	void test_unpublished_kinds()
+	{
+		// The owner's case: a pull request already on GitHub, a worktree
+		// associated with it, a tour made on it and published. Nothing is left.
+		const auto fresh      = make_draft();
+		auto       associated = ok(core::associate_draft(fresh, fresh.Version, { .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 7U, .HeadRef = "feature/search" },
+														 "main", 102),
+								   "associated with a pull request it did not create");
+		associated            = ok(core::edit_description(associated, associated.Version, associated.Title, "", 103), "no description of its own");
+		const auto published  = std::vector<core::pull_request_tour_standing>{ { .Stops = 3U, .Published = true, .Changes = 0U } };
+		auto       nothing    = core::decide_draft_unpublished(associated, published);
+		expect(!nothing.any() && core::unpublished_words(nothing).empty(), "a published tour and nothing else: no mark, no words");
+		expect(!core::decide_draft_unpublished(associated, { }).any(), "no tour anywhere is nothing unpublished");
+
+		// The tour: the pull request's own, not yet published.
+		auto tour = core::decide_draft_unpublished(associated, std::vector<core::pull_request_tour_standing>{ { .Stops = 2U } });
+		expect(tour.TourStops == 2U && tour.TourChanges == 0U && tour.any(), "an unpublished tour of the pull request's own is its stops");
+		expect(core::unpublished_words(tour) == "Not on GitHub yet: a tour of 2 stops.", "the tooltip names the tour");
+		// Tour edits: published, then changed.
+		auto edits = core::decide_draft_unpublished(associated, std::vector<core::pull_request_tour_standing>{ { .Stops = 3U, .Published = true, .Changes = 1U } });
+		expect(edits.TourChanges == 1U && edits.TourStops == 0U && core::unpublished_words(edits) == "Not on GitHub yet: 1 tour change.", "a published tour's change since");
+		auto emptied = core::decide_draft_unpublished(associated, std::vector<core::pull_request_tour_standing>{ { .Stops = 0U, .Published = true, .Changes = 2U } });
+		expect(emptied.TourChanges == 2U, "a published tour whose stops were all removed still has those removals to send");
+		// The draft's own tour, not yet carried onto the pull request.
+		const auto source = core::local_file_reading{ .Path = "src/search.cpp", .Text = std::string{ "int search();\nint more();\n" } };
+		auto       toured = ok(core::add_local_stop(associated, associated.Version, "Search", "Why it stops.", source, core::diff_side::right, 1U, 1U, 104), "a stop of the draft's own");
+		expect(core::decide_draft_unpublished(toured, { }).TourStops == 1U, "the draft's tour, with no tour of the pull request's here, is unpublished");
+		expect(core::decide_draft_unpublished(toured, std::vector<core::pull_request_tour_standing>{ { } }).TourStops == 1U, "an empty, unpublished tour of the pull request's holds nothing");
+		expect(!core::decide_draft_unpublished(toured, published).any(), "once the pull request's tour is published, the draft's (carried onto it) is not unpublished");
+		// Another account's tour of the same pull request: each counts.
+		auto both = core::decide_draft_unpublished(associated, std::vector<core::pull_request_tour_standing>{ { .Stops = 3U, .Published = true }, { .Stops = 4U } });
+		expect(both.TourStops == 4U, "an unpublished tour beside a published one is still unpublished");
+
+		// The description: a draft that only became the pull request's
+		// published none, so a body of its own is unpublished.
+		auto described = ok(core::edit_description(associated, associated.Version, associated.Title, "Written here.", 105), "a description of its own");
+		expect(core::decide_draft_unpublished(described, published).Description && core::unpublished_words(core::decide_draft_unpublished(described, published)) == "Not on GitHub yet: the description.",
+			   "a description never published from here is unpublished");
+		// One BetterPullReview created: its body was published; an edit since is not.
+		auto created = planned(make_draft());
+		created      = ok(core::authorize_local_publication(created, created.Version, created.Publication->Journal.Digest, core::github_account_id{ 7U }, 111), "confirmed");
+		created      = ok(core::begin_local_creation(created, created.Version, created.Publication->Journal.Generation, core::github_account_id{ 7U }, 112), "sending");
+		created      = ok(core::complete_local_creation(created, created.Version, core::local_creation_outcome::created, pull(commit('a')), { }, 113), "created");
+		expect(!core::decide_draft_unpublished(created, { }).any(), "the body published at creation is on GitHub");
+		auto rewritten = ok(core::edit_description(created, created.Version, created.Title, "## Why\n\nRewritten after.\n", 114), "edited after creation");
+		expect(core::decide_draft_unpublished(rewritten, { }).Description, "a description edited since it was published is unpublished");
+
+		// Local comments: the author's, not a harness's context.
+		auto noted = ok(core::add_note(associated, associated.Version, "From the harness.", "", core::note_origin::harness, 106), "harness context");
+		expect(!core::decide_draft_unpublished(noted, published).any(), "a harness's context is not for GitHub");
+		noted               = ok(core::add_note(noted, noted.Version, "Check this.", "src/search.cpp", core::note_origin::author, 107), "a local comment");
+		noted               = ok(core::add_note(noted, noted.Version, "And this.", "", core::note_origin::author, 108), "another");
+		const auto comments = core::decide_draft_unpublished(noted, published);
+		expect(comments.LocalComments == 2U && core::unpublished_words(comments) == "Not on GitHub yet: 2 local comments.", "the author's local comments are unpublished");
+
+		// Everything at once, in one sentence.
+		auto all = core::decide_draft_unpublished(ok(core::edit_description(noted, noted.Version, noted.Title, "Here.", 109), "and a description"),
+												  std::vector<core::pull_request_tour_standing>{ { .Stops = 1U }, { .Stops = 2U, .Published = true, .Changes = 3U } });
+		expect(core::unpublished_words(all) == "Not on GitHub yet: a tour of 1 stop, 3 tour changes, the description and 2 local comments.", "every kind, named once, in order");
+		const auto decided = core::decide_draft_unpublished(noted, published);
+		expect(decided == core::decide_draft_unpublished(noted, published), "equal inputs decide equally");
+	}
+
 	void test_plan_stored_with_evidence()
 	{
 		const auto draft   = planned(make_draft());
@@ -272,6 +339,7 @@ auto main() -> int
 	test_lost_answer_and_restart();
 	test_existing_drift_and_follow_ups();
 	test_plan_stored_with_evidence();
+	test_unpublished_kinds();
 	std::cout << "local-draft-publication-core:pass\n";
 	return EXIT_SUCCESS;
 }

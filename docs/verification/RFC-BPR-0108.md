@@ -181,3 +181,19 @@ What follows: [[BPR-2021]] (AC06 now passes) and [[BPR-2062]] are Done, and
 per platform, and the Edit view's underrail. [[BPR-2065]] stays In Progress:
 its AC06 (a stopped or timed-out push observed and not repeated; a review
 submission completing while a push is in flight) has no course yet.
+
+## The Unpublished mark (owner amendment, 2026-12-07)
+
+[[BPR-2550]] builds the amendment to X02 and AC08's mark: a pull request's
+Home row says Unpublished (Draft, unpublished), and offers Open Local
+Preparation, only while its associated draft holds something not on GitHub.
+
+| Check | Evidence | Result |
+|---|---|---|
+| Each unpublished kind and the all-published case | `core_local_draft_publication` (`test_unpublished_kinds`): the owner's case (associated, the pull request's tour published, nothing else) decides nothing and no words; an unpublished tour of the pull request's, a published tour's changes (also with every stop removed), the draft's own tour with no pull request tour kept, an unpublished tour beside another account's published one, a description never published from here or edited after BetterPullReview created the pull request, the author's local comments (a harness's context excluded), and all of them in one sentence | Pass |
+| The owner's case on Home | `application_local_draft_desktop_public_path`: a draft associated with `acme/engine#7` is marked with "Not on GitHub yet: 1 local comment."; with the comment removed it is not marked and is kept; a tour saved in the profile's tour store as the pull request's, unpublished, marks it "Not on GitHub yet: a tour of 2 stops."; published (review and stop comments bound, no change since), the row is not marked, the draft is kept and is still the pull request's mark with nothing unpublished | Pass |
+| The chip, its words and the menu | `qt_home_list_scale_{100,125,200}` (`test_an_unpublished_mark_says_what`): Draft, unpublished on a GitHub draft, Unpublished otherwise, each drawn whole; the tooltip role and the accessible description say what; an unmarked row has no chip or words; an empty map removes the mark. Open Local Preparation reads the same decision (`workbench_window_github_presentation.cpp`); its menu course was not rerun | Pass, the menu by inspection |
+
+The tour is read from the profile's tour store, where a published tour's
+record is the one Publish… writes; the course seeds that record rather than
+publishing through GitHub. Commits are not part of the mark.

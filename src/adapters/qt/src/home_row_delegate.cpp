@@ -322,11 +322,13 @@ namespace bpr::qt {
 				Comments            = aIndex.data(home_row_role::comments).toString();
 				// [[BPR-1365]]. The review this window has open says so in a word.
 				Tag = aIndex.data(home_row_role::reviewing).toBool() ? home_reviewing_text() : QString{ };
-				// RFC-BPR-0108 (X02, X03). Draft is GitHub's; a row prepared
-				// here says so in the same chip, so it stays one row.
-				const auto prepared = aIndex.data(home_row_role::local_preparation).toBool();
-				Draft               = aIndex.data(home_row_role::draft).toBool() ? (prepared ? QStringLiteral("Draft, prepared here") : QStringLiteral("Draft"))
-																				 : (prepared ? QStringLiteral("Prepared here") : QString{ });
+				// RFC-BPR-0108 (X02, X03). Draft is GitHub's; a row whose local
+				// draft holds something GitHub does not have says so in the
+				// same chip, so it stays one row. The owner's word, 2026-12-07
+				// ([[BPR-2550]]): "Yeah, unpublish sounds correct."
+				const auto unpublished = aIndex.data(home_row_role::local_preparation).toBool();
+				Draft                  = aIndex.data(home_row_role::draft).toBool() ? (unpublished ? home_draft_unpublished_text() : QStringLiteral("Draft"))
+																					: (unpublished ? home_unpublished_text() : QString{ });
 				// [[BPR-1718]]. My verdict leads the second line in a chip.
 				Verdict      = aIndex.data(home_row_role::verdict).toString();
 				VerdictState = static_cast<core::my_review_verdict>(aIndex.data(home_row_role::verdict_state).toInt());
@@ -814,6 +816,16 @@ namespace bpr::qt {
 		return QStringLiteral("Reviewing in this window");
 	}
 
+	auto home_unpublished_text() -> QString
+	{
+		return QStringLiteral("Unpublished");
+	}
+
+	auto home_draft_unpublished_text() -> QString
+	{
+		return QStringLiteral("Draft, unpublished");
+	}
+
 	auto home_tile_extent(const QFont& aFont) -> int
 	{
 		return std::max(tile_minimum, QFontMetrics{ aFont }.height());
@@ -1235,6 +1247,13 @@ namespace bpr::qt {
 		// nowhere else on the row ([[BPR-1354]]: every tooltip sits next to
 		// what it names).
 		if (aEvent != nullptr && aView != nullptr && aEvent->type() == QEvent::ToolTip && aIndex.isValid()) {
+			// [[BPR-2550]]. What is unpublished, right under the chip that says so.
+			if (const auto unpublished = aIndex.data(home_row_role::local_preparation_tip).toString(); !unpublished.isEmpty()) {
+				if (const auto chip = draft_rect(aOption, aIndex); chip.contains(aEvent->pos())) {
+					show_anchored_tooltip(*aView->viewport(), chip, unpublished);
+					return true;
+				}
+			}
 			const auto tip  = aIndex.data(home_row_role::verdict_tip).toString();
 			const auto chip = tip.isEmpty() ? QRect{ } : verdict_rect(aOption, aIndex);
 			if (chip.contains(aEvent->pos())) {

@@ -1,8 +1,10 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
+#include "../support/review_tour_fixture.hpp"
 #include "../support/test_expectation.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
 #include "bpr/adapters/sqlite/local_draft_store.hpp"
+#include "bpr/adapters/sqlite/review_tour_store.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/home_list.hpp"
@@ -298,6 +300,68 @@ try {
 		expect(window.home_drafts_list()->count() == 0 && !window.findChild<QWidget*>(QStringLiteral("homeInPreparation"))->isVisible(),
 			   "AC08: an associated draft is not listed In preparation");
 		expect(window.home_list() != nullptr && window.home_list()->prepared().contains(QStringLiteral("acme/engine#7")), "AC08: its pull request's row carries the mark");
+		// [[BPR-2550]]. The mark says what is unpublished: the author's local
+		// comment; the harness's context is not for GitHub.
+		expect(window.home_list()->prepared().value(QStringLiteral("acme/engine#7")) == QStringLiteral("Not on GitHub yet: 1 local comment."),
+			   "BPR-2550: the mark's words name the one local comment");
+
+		// [[BPR-2550]], the owner's case (2026-12-07): "I think I created a
+		// tour for it and published that tour. The pr was already on GitHub
+		// before I did that." The pull request's own tour lives in the
+		// profile's tour store; Home reads it there.
+		const auto profile = core::bpr_profile_id{ 1 };
+		s.Drafts->host().set_pull_request_tours([root = profileRoot.path(), profile] { return adapters::sqlite::make_review_tour_store(root, profile); });
+		{
+			auto       noted  = store->find(draftId);
+			const auto author = std::ranges::find(noted->Notes, core::note_origin::author, &core::local_draft_note::Origin);
+			expect(author != noted->Notes.end(), "the author's local comment is there");
+			auto cleared = core::remove_note(*noted, noted->Version, author->Id, 5'001);
+			expect(cleared && store->put(*cleared, noted->Version, { }).has_value(), "the local comment removed");
+		}
+		s.Drafts->host().refresh_home();
+		settle(s.Lanes);
+		expect(window.home_list()->prepared().isEmpty() && store->find(draftId).has_value(),
+			   "BPR-2550: an associated draft that holds nothing unpublished marks no row, and is kept");
+		auto tours = adapters::sqlite::make_review_tour_store(profileRoot.path(), profile);
+		auto made  = tests::review_tour_fixture();
+		auto added = made.Stops.front();
+		added.Id   = core::tour_stop_id{ 2U };
+		added.Body = "A second explanation.";
+		made.Stops.push_back(added);
+		made.LastStopId = 2U;
+		made            = tests::accept_tour_fixture(std::move(made));
+		auto saved      = tours->save(made, 0U, { });
+		expect(saved.has_value(), "the pull request's tour is made, unpublished");
+		auto target        = application::tour_saved_target{ };
+		target.Owner       = made.Owner;
+		target.Draft       = made.Id;
+		target.HostProfile = core::host_profile_id{ 1U };
+		target.Hostname    = "github.com";
+		target.Repository  = { "acme", "engine" };
+		target.Number      = core::pull_request_number{ 7U };
+		target.Base        = made.Base;
+		target.Head        = made.Head;
+		expect(tours->remember_target(target, { }).has_value(), "the tour is the pull request's");
+		s.Drafts->host().refresh_home();
+		settle(s.Lanes);
+		expect(window.home_list()->prepared().value(QStringLiteral("acme/engine#7")) == QStringLiteral("Not on GitHub yet: a tour of 2 stops."),
+			   "BPR-2550: a tour made on the pull request and not yet published marks its row");
+		std::cout << "local-draft: unpublished tour mark=" << window.home_list()->prepared().value(QStringLiteral("acme/engine#7")).toStdString() << '\n';
+		// Published, as Publish… records it: the review and each stop's comment.
+		auto published   = *saved;
+		published.Remote = core::tour_remote_binding{ .Entity = "PRR_1", .WebUrl = "https://github.com/acme/engine/pull/7#pullrequestreview-1", .Own = true };
+		for (auto& stop : published.Stops) {
+			stop.Remote   = core::tour_remote_binding{ .Kind = core::tour_remote_kind::line_comment, .Entity = "C" + std::to_string(stop.Id.value()), .WebUrl = "https://github.com/acme/engine/pull/7#discussion_r" + std::to_string(stop.Id.value()), .Own = true };
+			stop.Baseline = core::tour_field_baseline{ .Raw = stop.Body, .DraftText = stop.Body };
+		}
+		published.Revision = saved->Revision + 1U;
+		expect(core::tour_unpublished_changes(published) == 0U && tours->save(published, saved->Revision, { }).has_value(), "the tour is published, with nothing changed since");
+		s.Drafts->host().refresh_home();
+		settle(s.Lanes);
+		expect(window.home_list()->prepared().isEmpty(), "BPR-2550: once the tour is published, the row is no longer marked");
+		expect(store->find(draftId).has_value() && s.Drafts->host().home().Marks.size() == 1U && !s.Drafts->host().home().Marks.front().Unpublished.any(),
+			   "BPR-2550: the draft is kept and still found for its pull request, with nothing unpublished");
+		std::cout << "local-draft: published tour marks=" << window.home_list()->prepared().size() << '\n';
 
 		// AC07: discarding removes only the private preparation.
 		s.Drafts->host().resume(draftId);

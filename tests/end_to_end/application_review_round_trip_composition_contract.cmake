@@ -4458,8 +4458,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# so the file holds its first tab across a head move. Tab state only: no
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged.
+	# [[BPR-2550]] reseal over BPR-2533: window_construction.cpp hands the
+	# draft desktop's Home refresh the profile's tour store (read only, to
+	# decide whether a marked pull request's tour is published) and refreshes
+	# the marks on arriving at Home. No grant, provider, transport, mutation
+	# or publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "697c003ed991ae0340d52adc0ba91e87fc657b782b42caa358f8d4fcf58ecc18"
+        "a9998d96c41a14287ccf522386888457099c35017879fa078a9dc9e72407a3a0"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

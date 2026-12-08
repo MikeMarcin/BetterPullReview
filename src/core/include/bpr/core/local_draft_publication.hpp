@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,6 +32,7 @@ namespace bpr::core {
 	struct local_draft;
 	struct local_draft_candidate;
 	struct local_draft_id;
+	struct review_tour;
 
 	// --- On GitHub ----------------------------------------------------------------
 
@@ -51,6 +53,54 @@ namespace bpr::core {
 	/// creation of BetterPullReview's linked it. It has no publish steps to
 	/// show and no publication to check.
 	[[nodiscard]] auto draft_associated_only(const local_draft& aDraft) noexcept -> bool;
+
+	// --- What is not on GitHub yet ---------------------------------------------
+
+	/// \brief [[BPR-2550]]. Where one of the pull request's own tours, as kept
+	/// on this computer, stands against GitHub.
+	struct pull_request_tour_standing
+	{
+		std::size_t Stops = 0U;
+		/// It was published: GitHub holds it.
+		bool Published = false;
+		/// Parts of a published tour GitHub does not have (`tour_unpublished_changes`).
+		std::size_t Changes                                              = 0U;
+		auto        operator<=>(const pull_request_tour_standing&) const = default;
+	};
+	/// \brief [[BPR-2550]]. The standing of one tour kept here; a reader's
+	/// tour (read-only) is none of the author's and stands at nothing.
+	[[nodiscard]] auto tour_standing(const review_tour& aTour) -> pull_request_tour_standing;
+
+	/// \brief [[BPR-2550]], RFC-BPR-0108 X02 as the owner amended it on
+	/// 2026-12-07. What a draft on GitHub holds that GitHub does not have:
+	/// the only reason its pull request's Home row is marked Unpublished.
+	struct draft_unpublished
+	{
+		/// The tour is not published: its stops. The pull request's own tour
+		/// when one is kept here, else the draft's, which waits to be carried
+		/// onto the pull request and published from its Tour tab.
+		std::size_t TourStops = 0U;
+		/// The tour is published and has this many changes since.
+		std::size_t TourChanges = 0U;
+		/// The description differs from the body published from here, or none was.
+		bool Description = false;
+		/// The author's Local comments, only on this computer. Context an
+		/// authoring harness handed over is not counted: it is not for GitHub.
+		std::size_t LocalComments = 0U;
+
+		[[nodiscard]] auto any() const noexcept -> bool { return TourStops != 0U || TourChanges != 0U || Description || LocalComments != 0U; }
+		auto               operator<=>(const draft_unpublished&) const = default;
+	};
+	/// \brief [[BPR-2550]]. What `aDraft` holds that is not on GitHub, given
+	/// the pull request's own tours kept here (`aTours`, any account's).
+	/// \details Commits are the worktree's, not the draft's: they are not
+	/// decided here (Author's push row reads them from Git and GitHub). A
+	/// draft not on GitHub is nothing but unpublished and has no mark; this
+	/// decides only for a draft that is.
+	[[nodiscard]] auto decide_draft_unpublished(const local_draft& aDraft, std::span<const pull_request_tour_standing> aTours) -> draft_unpublished;
+	/// \brief [[BPR-2550]]. The mark's tooltip: "Not on GitHub yet: a tour of
+	/// 2 stops and 1 local comment." Empty when nothing is unpublished.
+	[[nodiscard]] auto unpublished_words(const draft_unpublished& aUnpublished) -> std::string;
 
 	// --- The hosted branch ------------------------------------------------------
 

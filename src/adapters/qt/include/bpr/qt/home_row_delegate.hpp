@@ -100,10 +100,13 @@ namespace bpr::qt {
 			/// [[BPR-2049]]. What the row's labelled action does, as its
 			/// tooltip says it; empty for none.
 			row_action_tip,
-			/// RFC-BPR-0108 (X02). True when a local PR draft of this profile
-			/// was associated with this pull request: the row is its one row,
-			/// and its chip says it was prepared here.
+			/// RFC-BPR-0108 (X02) as the owner amended it on 2026-12-07
+			/// ([[BPR-2550]]). True when the local PR draft associated with
+			/// this pull request holds something GitHub does not have: its
+			/// chip says Unpublished ("Draft, unpublished" for a GitHub draft).
 			local_preparation,
+			/// [[BPR-2550]]. What is unpublished, in words: the chip's tooltip.
+			local_preparation_tip,
 		};
 	} // namespace home_row_role
 
@@ -124,6 +127,11 @@ namespace bpr::qt {
 	[[nodiscard]] auto home_reviewing_text() -> QString;
 	/// \brief [[BPR-1365]]. What that row's accessible description begins with.
 	[[nodiscard]] auto home_reviewing_description() -> QString;
+	/// \brief [[BPR-2550]]. The chip of a row whose local draft holds
+	/// something GitHub does not have: "Unpublished", and "Draft, unpublished"
+	/// on a GitHub draft (RFC-BPR-0108 X02 as the owner amended it, 2026-12-07).
+	[[nodiscard]] auto home_unpublished_text() -> QString;
+	[[nodiscard]] auto home_draft_unpublished_text() -> QString;
 
 	/// \brief Home's section colours at text strength.
 	struct home_state_colours

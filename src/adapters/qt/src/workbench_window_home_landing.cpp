@@ -822,9 +822,13 @@ namespace bpr::qt {
 		HomeDraftsList->setFixedHeight(static_cast<int>(std::min<std::size_t>(DraftHome.InPreparation.size(), 5U)) * 26 + 2);
 		HomeDrafts->setVisible(!DraftHome.InPreparation.empty());
 		if (HomeList != nullptr) {
-			auto prepared = QSet<QString>{ };
+			// [[BPR-2550]]. Only a pull request whose draft holds something
+			// GitHub does not have is marked; the core says what, in words.
+			auto prepared = QHash<QString, QString>{ };
 			for (const auto& mark : DraftHome.Marks) {
-				prepared.insert(QStringLiteral("%1/%2#%3").arg(text(mark.Owner), text(mark.Name)).arg(mark.Number));
+				if (mark.Unpublished.any()) {
+					prepared.insert(QStringLiteral("%1/%2#%3").arg(text(mark.Owner), text(mark.Name)).arg(mark.Number), text(core::unpublished_words(mark.Unpublished)));
+				}
 			}
 			HomeList->set_prepared(std::move(prepared));
 		}

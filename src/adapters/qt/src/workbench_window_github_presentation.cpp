@@ -910,8 +910,9 @@ namespace bpr::qt {
 			auto prepared = false;
 			if (target && std::holds_alternative<core::queue_item>(*target)) {
 				const auto& ref = std::get<core::queue_item>(*target).Ref;
-				prepared        = std::ranges::any_of(DraftHome.Marks, [&ref](const application::local_draft_mark& aMark) {
-					return aMark.Owner + "/" + aMark.Name == ref.Repository && static_cast<std::int64_t>(aMark.Number) == ref.Number;
+				// [[BPR-2550]]. Offered while the draft holds something unpublished, as the row's mark is.
+				prepared = std::ranges::any_of(DraftHome.Marks, [&ref](const application::local_draft_mark& aMark) {
+					return aMark.Unpublished.any() && aMark.Owner + "/" + aMark.Name == ref.Repository && static_cast<std::int64_t>(aMark.Number) == ref.Number;
 				});
 			}
 			HomeOpenPreparationAction->setVisible(prepared);

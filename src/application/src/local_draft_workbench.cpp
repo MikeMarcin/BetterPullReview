@@ -16,6 +16,16 @@
 
 namespace bpr::application {
 	namespace {
+		/// [[BPR-2550]]. A tour target's host, owner or name and a draft
+		/// association's are the same, in any case, as GitHub compares them.
+		auto same_name(const std::string_view aLeft, const std::string_view aRight) -> bool
+		{
+			return std::ranges::equal(aLeft, aRight, [](const char aA, const char aB) {
+				const auto lower = [](const char aC) { return aC >= 'A' && aC <= 'Z' ? static_cast<char>(aC - 'A' + 'a') : aC; };
+				return lower(aA) == lower(aB);
+			});
+		}
+
 		/// RFC-BPR-0111. A failed GitHub call, in the author's words.
 		[[nodiscard]] auto publication_failure_words(const github_publication_error& aError) -> std::string
 		{
@@ -413,9 +423,38 @@ namespace bpr::application {
 														   .Branch     = draft.Branch,
 														   .Updated    = draft.Updated });
 						}
+						// [[BPR-2550]]. The pull requests' own tours kept here,
+						// read only when a draft is associated with one.
+						auto tours   = std::unique_ptr<review_tour_store>{ };
+						auto targets = std::vector<tour_saved_target>{ };
+						if (self->PullRequestTours && std::ranges::any_of(*drafts, [](const core::local_draft& aDraft) { return aDraft.Association.has_value(); })) {
+							tours = self->PullRequestTours();
+							if (tours) {
+								auto listed = tours->targets(self->Stop.get_token());
+								targets     = listed ? std::move(*listed) : std::vector<tour_saved_target>{ };
+							}
+						}
 						for (const auto& draft : *drafts) {
 							if (draft.Association) {
-								home.Marks.push_back({ .Id = draft.Id, .Host = draft.Association->Host, .Owner = draft.Association->Owner, .Name = draft.Association->Name, .Number = draft.Association->Number, .Location = draft.Worktree.Location, .Branch = draft.Branch });
+								const auto& association = *draft.Association;
+								auto        standings   = std::vector<core::pull_request_tour_standing>{ };
+								for (const auto& target : targets) {
+									if (target.Number.value() != association.Number || !same_name(target.Hostname, association.Host) || !same_name(target.Repository.Owner, association.Owner)
+										|| !same_name(target.Repository.Name, association.Name)) {
+										continue;
+									}
+									if (auto loaded = tours->load(target.Owner, target.Draft, self->Stop.get_token()); loaded && *loaded) {
+										standings.push_back(core::tour_standing(**loaded));
+									}
+								}
+								home.Marks.push_back({ .Id          = draft.Id,
+													   .Host        = association.Host,
+													   .Owner       = association.Owner,
+													   .Name        = association.Name,
+													   .Number      = association.Number,
+													   .Location    = draft.Worktree.Location,
+													   .Branch      = draft.Branch,
+													   .Unpublished = core::decide_draft_unpublished(draft, standings) });
 							}
 						}
 					}
@@ -1960,8 +1999,10 @@ namespace bpr::application {
 		std::mutex                            EffectMutex;
 		std::unique_ptr<local_draft_store>    Store;
 		std::unique_ptr<local_draft_git_port> Git;
-		std::mt19937_64                       Random;
-		std::stop_source                      Stop;
+		/// [[BPR-2550]]. Opens the pull requests' own tour store; may be empty.
+		std::function<std::unique_ptr<review_tour_store>()> PullRequestTours;
+		std::mt19937_64                                     Random;
+		std::stop_source                                    Stop;
 		/// RFC-BPR-0110. The agent runs: composed by the application, off both lanes.
 		local_draft_agent_runner AgentRunner;
 		effect_executor*         AgentLane = nullptr;
@@ -2014,6 +2055,13 @@ namespace bpr::application {
 	void local_draft_workbench::refresh_home()
 	{
 		Implementation->refresh_home();
+	}
+
+	void local_draft_workbench::set_pull_request_tours(std::function<std::unique_ptr<review_tour_store>()> aStore)
+	{
+		auto&      self       = *Implementation;
+		const auto lock       = std::scoped_lock{ self.EffectMutex };
+		self.PullRequestTours = std::move(aStore);
 	}
 
 	void local_draft_workbench::open_location(std::string aLocation, std::optional<std::string> aContext)

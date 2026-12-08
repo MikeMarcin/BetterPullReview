@@ -25077,6 +25077,32 @@ namespace {
 		auto  ignores = std::vector<core::home_ignore_intent>{ };
 		window.set_home_ignore_dispatch([&ignores](core::home_ignore_intent aIntent) { ignores.push_back(std::move(aIntent)); });
 
+		// [[BPR-2550]]. Open Local Preparation is offered only while the row's
+		// draft holds something unpublished: an association alone is not enough.
+		{
+			auto marked = application::local_draft_home_projection{ };
+			marked.Marks.push_back({ .Id = core::local_draft_id{ std::string(32U, 'a') }, .Host = "github.com", .Owner = "octo-org", .Name = "app", .Number = 101U });
+			const auto offered = [&] {
+				auto at = QContextMenuEvent{ QContextMenuEvent::Mouse, row.center(), view->viewport()->mapToGlobal(row.center()) };
+				QApplication::sendEvent(view->viewport(), &at);
+				process_events();
+				const auto visible = window.home_open_preparation_action()->isVisible();
+				window.home_row_menu()->hide();
+				process_events();
+				return visible;
+			};
+			window.present_local_drafts(marked);
+			process_events();
+			expect(!offered() && window.home_list()->prepared().isEmpty(), "BPR-2550: a draft with nothing unpublished neither marks the row nor offers Open Local Preparation");
+			marked.Marks.front().Unpublished.TourStops = 2U;
+			window.present_local_drafts(marked);
+			process_events();
+			expect(offered() && window.home_list()->prepared().value(QStringLiteral("octo-org/app#101")) == QStringLiteral("Not on GitHub yet: a tour of 2 stops."),
+				   "BPR-2550: a draft with an unpublished tour marks the row with its words and offers Open Local Preparation");
+			window.present_local_drafts({ });
+			process_events();
+		}
+
 		// The menu, on a queue row.
 		auto menuAt = QContextMenuEvent{ QContextMenuEvent::Mouse, row.center(), view->viewport()->mapToGlobal(row.center()) };
 		QApplication::sendEvent(view->viewport(), &menuAt);

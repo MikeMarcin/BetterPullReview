@@ -4,6 +4,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include "bpr/adapters/sqlite/review_tour_store.hpp"
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/application/device_authorization_application_host.hpp"
 #include "bpr/application/epoch_runtime_ports.hpp"
@@ -183,6 +184,10 @@ namespace bpr::app {
 		// their own isolated Git reader; signed out as well as in.
 		DraftDesktop = std::make_unique<local_draft_desktop>(*Window, ApplicationDataRoot, Profile->InstalledGit, windows_system_root(), WorkbenchEffects, DecisionLane,
 															 local_draft_syntax{ .Definitions = SyntaxDefinitions.get(), .Effects = &AppearanceEffects, .Insights = Profile->InsightsRecorder });
+		// [[BPR-2550]]. A pull request's own tour, kept in the profile's tour
+		// store, says whether its draft's tour is on GitHub yet.
+		DraftDesktop->host().set_pull_request_tours([root = ApplicationDataRoot, profile = DraftWindow.Profile] { return adapters::sqlite::make_review_tour_store(root, profile); });
+		DraftDesktop->host().refresh_home();
 		// RFC-BPR-0111. Create draft PR acts as this profile's accepted
 		// account through its pull request catalog (a gh connection carries
 		// it). A tests-enabled build creates nothing unless the agent-run live
@@ -689,6 +694,11 @@ namespace bpr::app {
 				} else {
 					Discovery->activate();
 				}
+				// [[BPR-2550]]. Arriving at Home reads the marks again: a tour
+				// published from a pull request since clears its row's.
+				if (DraftDesktop) {
+					DraftDesktop->host().refresh_home();
+				}
 			});
 		// [[BPR-1848]]. Coming back to Home from a pull request: discovery
 		// decides, through the core, whether that reads the row, the list or
@@ -697,6 +707,9 @@ namespace bpr::app {
 			[this](const core::pull_request_ref& aRef) {
 				if (!Closing && Discovery != nullptr) {
 					Discovery->returned(aRef);
+				}
+				if (!Closing && DraftDesktop) {
+					DraftDesktop->host().refresh_home();
 				}
 			});
 		// [[BPR-0660]]. Remembering a server is the same durable path.

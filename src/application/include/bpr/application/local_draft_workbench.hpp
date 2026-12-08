@@ -9,12 +9,14 @@
 #include "bpr/application/local_presentation.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/review_material_bridge.hpp"
+#include "bpr/application/review_tour_store.hpp"
 #include "bpr/core/agent_activity.hpp"
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_draft_tour.hpp"
 #include "bpr/core/local_tour_view.hpp"
 #include "bpr/core/review_cycle_views.hpp"
@@ -119,7 +121,13 @@ namespace bpr::application {
 		/// request's row can check it is still there before offering it.
 		std::string Location;
 		std::string Branch;
-		auto        operator<=>(const local_draft_mark&) const = default;
+		/// [[BPR-2550]]. What the draft holds that GitHub does not have; the
+		/// row is marked Unpublished, and offers Open Local Preparation, only
+		/// while `Unpublished.any()`. Every association is still a mark: the
+		/// pull request's other paths (its tour's carry, Address feedback, the
+		/// worktree it is checked out in) find its draft here.
+		core::draft_unpublished Unpublished;
+		auto                    operator<=>(const local_draft_mark&) const = default;
 	};
 	struct local_draft_home_projection
 	{
@@ -496,6 +504,11 @@ namespace bpr::application {
 
 		/// \brief Publishes Home's rows again.
 		void refresh_home();
+		/// \brief [[BPR-2550]]. The store the pull requests' own tours are
+		/// kept in, opened on the effect lane at each Home refresh: a marked
+		/// pull request's tour, published or not, decides whether its tour is
+		/// unpublished. None: only the drafts' own tours are read.
+		void set_pull_request_tours(std::function<std::unique_ptr<review_tour_store>()> aStore);
 		/// \brief Prepare pull request: opens the chosen worktree.
 		void open_location(std::string aLocation, std::optional<std::string> aContext = std::nullopt);
 		/// \brief Resumes a draft from In preparation or a pull request's mark.

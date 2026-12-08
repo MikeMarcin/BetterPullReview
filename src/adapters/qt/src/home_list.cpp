@@ -390,20 +390,28 @@ namespace bpr::qt {
 		return Chips;
 	}
 
-	void home_slice_model::set_prepared(const QSet<QString>* const aPrepared) noexcept
+	void home_slice_model::set_prepared(const QHash<QString, QString>* const aPrepared) noexcept
 	{
 		Prepared = aPrepared;
 	}
 
 	auto home_slice_model::data(const QModelIndex& aIndex, const int aRole) const -> QVariant
 	{
-		if (aRole == home_row_role::local_preparation) {
-			if (Prepared == nullptr || Prepared->isEmpty()) {
-				return false;
-			}
+		if (aRole == home_row_role::local_preparation || aRole == home_row_role::local_preparation_tip
+			|| (aRole == Qt::AccessibleDescriptionRole && Prepared != nullptr && !Prepared->isEmpty())) {
 			const auto repository = QSortFilterProxyModel::data(aIndex, review_landing_model::repository_role).toString();
 			const auto number     = QSortFilterProxyModel::data(aIndex, review_landing_model::number_role).toLongLong();
-			return Prepared->contains(QStringLiteral("%1#%2").arg(repository).arg(number));
+			const auto found      = Prepared == nullptr ? QHash<QString, QString>::const_iterator{ } : Prepared->constFind(QStringLiteral("%1#%2").arg(repository).arg(number));
+			const auto marked     = Prepared != nullptr && found != Prepared->cend();
+			if (aRole == home_row_role::local_preparation) {
+				return marked;
+			}
+			if (aRole == home_row_role::local_preparation_tip) {
+				return marked ? *found : QString{ };
+			}
+			// [[BPR-2550]]. The mark is said in words, as its tooltip says it.
+			const auto described = QSortFilterProxyModel::data(aIndex, aRole).toString();
+			return marked ? QStringLiteral("%1. %2").arg(described, *found) : described;
 		}
 		if (aRole == home_row_role::title_marks || aRole == home_row_role::identity_marks || aRole == home_row_role::author_marks) {
 			// [[BPR-1865]]. What the filter matched in this row, if it filters.
@@ -2792,7 +2800,7 @@ namespace bpr::qt {
 		return QScrollArea::eventFilter(aWatched, aEvent);
 	}
 
-	void home_list::set_prepared(QSet<QString> aPrepared)
+	void home_list::set_prepared(QHash<QString, QString> aPrepared)
 	{
 		if (aPrepared == Prepared) {
 			return;
@@ -2803,7 +2811,7 @@ namespace bpr::qt {
 		}
 	}
 
-	auto home_list::prepared() const noexcept -> const QSet<QString>&
+	auto home_list::prepared() const noexcept -> const QHash<QString, QString>&
 	{
 		return Prepared;
 	}

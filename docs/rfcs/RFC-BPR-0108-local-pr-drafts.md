@@ -220,6 +220,44 @@ with native keyboard and accessibility and ordinary pull request navigation
 preserved. AC08's last clause reads: a resumed local draft opens on Review
 with no chat open.
 
+### Owner amendment, 2026-12-07: the mark says Unpublished, and only then
+
+The owner, on a pull request of theirs that Home marked Prepared here:
+
+> Why is there a prepared here label on a live PR on my home? I think I
+> created a tour for it and published that tour. The pr was already on GitHub
+> before I did that. I don't have anything to do with it "here" anymore. So I
+> don't know what purpose that tag is serving.
+
+> Yeah I think showing the mark only when there is something unpublished is
+> correct. I think the chip label saying prepared here is long and confusing.
+> I think we can probably come up with a better word.
+
+Asked whether the word should be Unpublished: "Yeah, unpublish sounds
+correct." [[BPR-2550]] builds it. X02 and AC08's mark change as follows; the
+rest stands.
+
+- **When.** A pull request's row is marked, and its row menu offers Open
+  Local Preparation, only while the draft associated with it holds something
+  not yet on GitHub. Once everything is published there is no mark and no
+  menu item. The draft is kept, and still found for its pull request (Open
+  Worktree, Address feedback, the tour's carry).
+- **What counts.** Decided in the core from the draft and the pull request's
+  own tours kept on this computer: the tour (the pull request's own when one
+  is kept here, not published or changed since it was; else the draft's own
+  tour, not yet carried and published); the description (when it differs from
+  the body published from here, or none was); and the author's Local comments.
+  An authoring harness's context, agent conversations, proposals and check
+  grants are not for GitHub and do not count. Commits are the worktree's, not
+  the draft's, and are not part of the mark; Author's push row reads them.
+- **The word.** "Unpublished" ("Draft, unpublished" for a GitHub draft), in
+  place of "Prepared here". Its tooltip names what is unpublished ("Not on
+  GitHub yet: a tour of 2 stops and 1 local comment.").
+
+AC08's mark clause reads: a local draft associated with a pull request
+appears once, as that pull request's row, marked Unpublished while it holds
+something not on GitHub, and the mark opens its preparation.
+
 ### Owner amendment (2026-11-13): comments absorb notes
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: owner answer Q8: a local PR draft's notes are called Local comments, with Keep local and Keep all local (N); their record and storage are unchanged. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
@@ -262,7 +300,9 @@ the behaviour above, for the owner to see:
   Review Cycles keeps its section, unchanged, below Home's sections.
 - **The mark (X02).** A pull request a draft was associated with shows
   "Prepared here" ("Draft, prepared here" for a GitHub draft) in its row's
-  chip, and its row menu offers Open Local Preparation.
+  chip, and its row menu offers Open Local Preparation. Superseded by the
+  owner amendment of 2026-12-07: "Unpublished", and only while the draft
+  holds something not on GitHub.
 - **Areas.** Only Changes (with notes) is shown; Description and Tour come
   with their RFCs and are not shown before then. Evidence is not part of
   0.5.0 (owner amendment, 2026-11-12).
