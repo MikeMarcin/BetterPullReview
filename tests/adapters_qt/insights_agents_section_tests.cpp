@@ -141,20 +141,20 @@ try {
 	expect(stores->item(1, 1)->text().startsWith(QStringLiteral("At least ")) && stores->item(1, 1)->text().endsWith(QStringLiteral("measure cut short")), "a measure cut short says so");
 	expect(!stores->item(2, 1)->text().contains(QStringLiteral("cut short")), "a whole measure does not");
 	expect(status != nullptr && status->text().startsWith(QStringLiteral("On disk, at least ")), "the total says it is a floor");
-	if (const auto* storage = std::getenv("BPR_INSIGHTS_STORAGE_RENDER"); storage != nullptr && *storage != '\0') {
+	if (const QString storage = qEnvironmentVariable("BPR_INSIGHTS_STORAGE_RENDER"); !storage.isEmpty()) {
 		tabs->setCurrentIndex(3);
 		window.setAttribute(Qt::WA_DontShowOnScreen, true);
 		window.show();
 		QApplication::processEvents();
-		expect(window.grab().save(QString::fromLocal8Bit(storage)), "the storage render is saved");
+		expect(window.grab().save(storage), "the storage render is saved");
 		tabs->setCurrentIndex(tabs->count() - 1);
 	}
 
-	if (const auto* render = std::getenv("BPR_INSIGHTS_AGENTS_RENDER"); render != nullptr && *render != '\0') {
+	if (const QString render = qEnvironmentVariable("BPR_INSIGHTS_AGENTS_RENDER"); !render.isEmpty()) {
 		window.setAttribute(Qt::WA_DontShowOnScreen, true);
 		window.show();
 		QApplication::processEvents();
-		expect(window.grab().save(QString::fromLocal8Bit(render)), "the render is saved");
+		expect(window.grab().save(render), "the render is saved");
 	}
 	std::cout << "insights-agents-section:pass\n";
 	return 0;
