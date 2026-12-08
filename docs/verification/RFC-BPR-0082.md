@@ -5,9 +5,10 @@
 2026-10-13, and the L re-measurement Q1 asked for). Immutable RFC base
 `cc9e9376e1fc02e2cdf3154fa56dfcc14991a8d5`. Station measured: **macOS only**
 (Apple M4 Pro, 14 cores, 48 GiB, macOS 26.6.2, Apple clang 21, Release build).
-Linux ([[BPR-1468]]) and Windows ([[BPR-1469]]) are not measured; nothing in
-this report is a claim about them, and every gate below that says "on every
-platform" is so far satisfied or failed on macOS alone.
+Linux ([[BPR-1468]]) and Windows ([[BPR-1469]]) qualified the adopted stack
+instead of measuring candidates, under the owner's 2026-10-13 delegation (see
+[Platform status](#platform-status)); every gate below that says "on every
+platform" was satisfied or failed on macOS alone.
 
 Raw results: [macOS raw results](RFC-BPR-0082/macOS-raw.json) (every sample
 time and every outcome), the [generated macOS tables](RFC-BPR-0082/macOS-results.md)
@@ -190,7 +191,7 @@ they show.
 | Gate | How it was decided | Result |
 |---|---|---|
 | Correctness | `run_suites.py` and `run_inventories.py` against each candidate; `measure` validates all 86 comparisons per candidate (`validate_computed_file_diff`) and compares the reason with the baseline's. | Every P candidate, and L in the first pass: 2 refusals (`patho-crlf` under `ignore_trailing` and `ignore_all`: Git counts the CR of a CRLF line as trailing whitespace, the engine keeps line endings exact, and its class check refuses the matches). L re-measured: zero invalid results and zero new refusals; all 23 suite tests ran for each variant and failed only what the baseline failed in the same build, apart from adjudicated expectations: the budget-model `core_diff_compute` expectations (equally valid, as for P), a stopped preparation in `application_diff_host` that did not pause on two variants under load (interruption-model: xdiff is one restart unit), and one `application_large_review_prepared_open` timing comparison for `l-minimal` at load 30–39 that passed on a re-run at load 6 (timing-under-load). P's changed expectations that the inventories cover are adjudicated; under the shared station's load some P runs also failed `application_large_review_*` timing courses the baseline passed, left unadjudicated because P already fails the gate on its refusals. dtl as primary: 6 refusals (its restart past 2,000,000 path points returns common elements that join unequal lines), a crash (`std::length_error`) in `application_diff_host`, and a resumed run that never ends. Every C candidate other than dtl: zero invalid results, zero new refusals, and only changed expectations adjudicated as equally valid, interruption-model, hook artefacts or timing under load (passed on a re-run). |
-| Determinism | `determinism` runs every candidate twice per comparison; P's digests compared across Git 2.39.5, 2.50.1 and 2.56.0. | Repeatable on 86/86 for every candidate. P `myers` and `patience` identical across the three Gits; `minimal` differs on 14 comparisons between 2.39.5 and the two newer Gits; `histogram` differs on 1 between 2.56.0 and the two older. Cross-platform: not yet measured. |
+| Determinism | `determinism` runs every candidate twice per comparison; P's digests compared across Git 2.39.5, 2.50.1 and 2.56.0. | Repeatable on 86/86 for every candidate. P `myers` and `patience` identical across the three Gits; `minimal` differs on 14 comparisons between 2.39.5 and the two newer Gits; `histogram` differs on 1 between 2.56.0 and the two older. Cross-platform, for the adopted stack only: byte-identical equivalence-tool output on macOS, Linux and Windows ([Platform status](#platform-status)). |
 | Interruption | `stops`, on the 28 L-size and pathological comparisons, 10 stops each. | Baseline p95 0.40 ms. C candidates 0.22–0.77 ms. L returns at once by abandoning its worker, whose abandoned work runs on (p95 102–163 ms; re-measured 83–165 ms, return p95 below 0.001 ms). P 8.1–12.0 ms: the Git adapter's supervision polls every 10 ms wait slice, so P's latency is bounded by that slice plus the kill and reap; 2.39.5/2.56.0 variants sit around the 10 ms line, the installed Git's above it. |
 | Placement | Boundary checks in the proposed placement. | P and L live in an adapter; C candidates would sit in the core, where diff-match-patch would need an owner library approval and dtl and rapidfuzz-cpp have one since 2026-10-13 (Q2; dtl for per-line intraline use only), and the first-party matcher and post-pass need the owner's approval of hand-written diff code in the core (AGENTS.md). P keeps the engine as its fallback. The shipping configuration acquires and links nothing new (below). |
 | Licence | Per shipped file, below. | Recorded; owner answers named per candidate. |
@@ -365,10 +366,26 @@ render set the owner accepted (AC06); that tool's comparison with the recorded
 
 ## Platform status
 
-macOS: measured (this report). Linux and Windows: the cards [[BPR-1468]] and
-[[BPR-1469]] are eligible for those stations and unmeasured; cross-platform
-determinism is therefore open. The process shape's hook uses `posix_spawn`, so
-the Windows card also ports the hook's launch.
+macOS: measured (this report). Under the owner's 2026-10-13 delegation, Linux
+and Windows qualify the adopted stack instead of measuring candidates (the
+baseline and the evaluation build are retired, so the process-shape hook's
+Windows launch port is moot):
+
+- **Linux x64** ([[BPR-1468]], 2026-12-07, `0ab3df682`): `libbpr_xdiff.so`
+  linked dynamically, dtl and rapidfuzz-cpp header-only, the diff suites and
+  both architecture checks 30 of 30, the six package and release audits, and
+  the released 0.5.5 build 151 DEB carrying the library with its notice, offer
+  and corresponding source.
+- **Windows x64** ([[BPR-1469]], 2026-12-08, main `41a34fe0b`): the same
+  shape with `bpr_xdiff.dll`, 30 of 30, the six audits, and the 0.5.5 build
+  151 MSI carrying `bpr_xdiff.dll`, the notices and the offer, with the
+  Windows corresponding-source ZIP.
+
+Cross-platform determinism: the equivalence tool's raw output over the
+regenerated 86-pair corpus is byte-identical on macOS arm64 (Debug), Linux x64
+(Release, GCC) and Windows x64 (Release, MSVC)
+([committed output](RFC-BPR-0082/xdiff-equivalence-0ab3df682.tsv), SHA-256
+`9e524b8e…e94`), with GitHub hunk agreement 78 of 78 on each.
 
 ## Core placement amendment, 2026-10-18
 
