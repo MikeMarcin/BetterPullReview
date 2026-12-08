@@ -1,0 +1,13 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2546",
+    "BPR-2547",
+    "BPR-2548",
+    "BPR-2549"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "RFC-BPR-0136 BPR-2540 wide-font layout remedies",
+  "created": "2026-12-08T00:28:04.611284+00:00",
+  "base": "7b53c4be154f3c9185e63d00cc38c105b0ad39c6"
+}
