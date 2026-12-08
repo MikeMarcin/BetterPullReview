@@ -8,7 +8,7 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
-metadata: {"reservation": " [36mdocs/issues/_reservations/[0mBPR-2585--BPR-2585--17eb54a1701f.json", "origin": "found while checking BPR-1271 on 2026-12-08"}
+metadata: {"reservation": "docs/issues/_reservations/BPR-2585--BPR-2585--17eb54a1701f.json", "origin": "found while checking BPR-1271 on 2026-12-08"}
 ---
 
 # BPR-2585: Empty-desktop native menu bar course passes in an Aqua session
