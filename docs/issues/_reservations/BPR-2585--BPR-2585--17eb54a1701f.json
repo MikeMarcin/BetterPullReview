@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2585"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "empty-desktop native menu bar course",
+  "created": "2026-12-08T16:54:31.143071+00:00",
+  "base": "90c06039b74c3c5cbcf44f1d4a184e581e8eaae1"
+}
