@@ -518,12 +518,14 @@ namespace {
 			{ QStringLiteral("Tour"), QStringLiteral("Tour stop"), QStringLiteral("Whole tour") },
 			// [[BPR-2248]]. The Commits tab's selection menu.
 			{ QStringLiteral("Commits"), QStringLiteral("Selection menu") },
+			// RFC-BPR-0119. The Agent tab's chips while a failed check is attached.
+			{ QStringLiteral("Check"), QStringLiteral("Suggested chips") },
 		};
 		auto seen = QStringList{ };
 		for (const auto& group : groups) {
 			seen << group.join(QStringLiteral(" / "));
 		}
-		expect(groups == expected, "Add to heads Pull request, File, Thread, Tour and Commits, in that order: " + seen.join(QStringLiteral(" | ")).toStdString());
+		expect(groups == expected, "Add to heads Pull request, File, Thread, Tour, Commits and Check, in that order: " + seen.join(QStringLiteral(" | ")).toStdString());
 		// Every item and every group is the Surfaces section's own words.
 		for (std::size_t surface = 0U; surface < core::prompt_surface_count; ++surface) {
 			const auto* const action = sub->findChild<QAction*>(QStringLiteral("promptsAddTo-%1").arg(QString::fromLatin1(core::stable_name(static_cast<core::prompt_surface>(surface)))));
