@@ -3780,7 +3780,10 @@ auto main(int argc, char** argv) -> int
 			// this agent takes no system prompt, so it is the last field.
 			// [[BPR-2270]]: Comment labels comes first in it, since an Agent
 			// tab answer may hold comments for the reviewer to post.
-			&& field("writing_style").starts_with("Comment labels (the /bpr:comment-labels Feature).") && field("writing_style").find("`suggestion`: an improvement to code that works") != std::string::npos
+			// [[BPR-2222]]: the Agent tab contract leads, before Comment labels.
+			&& field("writing_style").starts_with("BetterPullReview's Agent tab (the Agent tab contract).")
+			&& field("writing_style").find("Comment labels (the /bpr:comment-labels Feature).") != std::string::npos
+			&& field("writing_style").find("`suggestion`: an improvement to code that works") != std::string::npos
 			&& field("writing_style").find("Writing style (the /bpr:writing-style Feature).") > field("writing_style").find("`typo`") && field("writing_style").find("Put the point first") != std::string::npos;
 		for (const auto& [name, value] : *actualFields) {
 			if (name.starts_with("brief.") || name == "writing_style") {
