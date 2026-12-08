@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2540"
 title: "Wide-font layout rows, and the six Windows title-row failures classified"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
 metadata: {"reservation": "docs/issues/_reservations/BPR-2535--BPR-2542--1258da8b832a.json", "origin": "split from RFC-BPR-0136 on 2026-12-07 after the owner's \"Accept all four\"", "criteria": ["AC05"]}
+acceptance: [{"criterion":"AC05","outcome":"pass","revision":"6f8e62b54","evidence":{"kind":"command","detail":"macOS dev tree. The nine _wide rows (qt_settings_window_scale_{125,150,200}_wide, qt_workbench_title_row_scale_{100,125,200}_wide, qt_workbench_window_scale_{100,125,200}_wide; BPR_TEST_FONT_STRETCH=125 through wide_font_startup.cpp) ran with ctest --preset dev and all nine failed; the plain rows pass. A stretch sweep at 105/110/115/125% over the plain rows classified each failing budget on the card: all layout defects (budgets sized to macOS text), except the negative control, a test artifact over the review bar's dropped positions, now checked first as its own precondition (plain qt_workbench_window_scale_* and qt_workbench_title_row_scale_* 6/6 pass with it). The six Windows 0.5.5 failures ('at 1600 every mode keeps its name and key beside the long title') reproduce at 125% at every scale: a layout defect. Remedies carded as BPR-2546 (title row, review bar), BPR-2547 (Settings), BPR-2548 (compact Home), BPR-2549 (Compose review words, drawer), each ending in an owner look; the nine rows land DISABLED naming their card (ctest shows Not Run (Disabled)), and --profile hostile leaves them out (excluded_disabled; runner tests pass)."}}]
 ---
 
 # BPR-2540: Wide-font layout rows, and the six Windows title-row failures classified
