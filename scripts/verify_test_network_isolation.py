@@ -459,7 +459,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_follow_up_public_path": "unmeasured (registered on macOS)",
     "application_finding_edit_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2227]]. The Agent tab's Feature blocks on the Fixture agent.
-    "application_feature_block_surfaces_public_path": "unmeasured (registered on macOS)",
+    # Measured contained at 4cb059386 (Release; passed directly in 11.0 s):
+    # "private data root refused" ([[BPR-2580]]).
+    "application_feature_block_surfaces_public_path": "private-data-root-refused",
     # [[BPR-1867]]. Automatic activity refresh uses the same fixture desktop root.
     "application_open_pull_request_activity_public_path": "private-desktop-root-refused",
     # [[BPR-1862]]. Draft deletion uses the private fixture profile and store.
