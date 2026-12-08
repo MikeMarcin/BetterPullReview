@@ -7,7 +7,7 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
-metadata: {"origin_rfc":"RFC-BPR-0093","origin":"Owner-directed useful-test audit; remaining unqualified memory risk is a separate follow-up, not a current resource-qualification claim","reservation":"docs/issues/_reservations/BPR-1768--BPR-1768--1126a18b58a3.json","related_cards":["BPR-1763","BPR-1764","BPR-1371","BPR-1767"],"runtime":"build/mimalloc-memory-r8/"}
+metadata: {"origin_rfc":"RFC-BPR-0093","origin":"Owner-directed useful-test audit; remaining unqualified memory risk is a separate follow-up, not a current resource-qualification claim","reservation":"docs/issues/_reservations/BPR-1768--BPR-1768--1126a18b58a3.json","related_cards":["BPR-1763","BPR-1764","BPR-1371","BPR-1767"],"runtime":"build/mimalloc-memory-r8/","runtime_archive":"RFC-BPR-0093-closeout-ehdkjmnz main-runtime/ (Mac copy absent 2026-12-08)"}
 ---
 
 # Qualify allocator-neutral process and allocated-heap regression evidence
@@ -83,3 +83,28 @@ pair do not establish a memory-use reduction or explain every timing miss.
 
 Verdict: **STILL-VALID**. No trend rule or memory regression signal adopted yet; unchanged since its 2026-10-26 triage.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Judged against main 2026-12-08
+
+Verdict: **STILL-VALID, not started in this lane.** Since the 2026-10-26 triage
+no commit adopts a memory regression signal, changes the four resource
+contracts or touches the allocator; RFC-BPR-0093 stays Auto-Verified.
+
+Two facts change how the next round starts:
+
+- The raw evidence AC1 tells the next round to reuse is no longer on this Mac.
+  `build/mimalloc-memory-r8/` left the main checkout in the RFC-BPR-0093
+  archive cleanup, and the archive the
+  [ledger](../../verification/RFC-BPR-0093.md#administrative-archive--accepted-pack-cleanup)
+  names, `/Users/jaeger/.codex/rfc-archives/RFC-BPR-0093-closeout-ehdkjmnz/`,
+  does not exist here any more (checked 2026-12-08; `~/.codex` holds no
+  `rfc-archives`). The Windows (`C:/code/bpr-rfc-archives/…`) and Ubuntu
+  (`/home/mmarcin/.local/state/bpr-rfc-archives/…`) copies were not checked
+  from this lane. AC1 must first find which raw records survive; the ledger's
+  summaries and numbers remain.
+- The work needs native Windows and Ubuntu runs (AC3 across "the selected
+  native allocators/platforms") and, for AC4, either a causal product change or
+  an owner-approved test amendment. A single Mac lane can do neither alone, so
+  the next round should be a station run with JaegAW and the Ubuntu host
+  reachable, starting with AC1's evidence inventory and AC2's oracle
+  counterexamples on all three.
