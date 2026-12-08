@@ -255,6 +255,8 @@ try {
 		expect(table->rowCount() == 4 && table->item(1, 0)->data(Qt::UserRole).toString() == QStringLiteral("last-look") && table->columnSpan(1, 0) == 2
 				   && table->item(1, 0)->text().startsWith(QStringLiteral("Last looked")),
 			   "the last-look line sits under the newest entry, across both columns");
+		expect(looked.focusWidget() != table && qobject_cast<QPushButton*>(looked.focusWidget()) != nullptr,
+			   "the log opens with the keyboard on Close, so no cell wears a focus frame");
 		looked.close();
 	}
 	// Babysitting Options… changes what is raised for this pull request.

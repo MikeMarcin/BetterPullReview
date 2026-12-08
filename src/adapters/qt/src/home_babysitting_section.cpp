@@ -348,6 +348,9 @@ namespace bpr::qt {
 		auto* const buttons = new QDialogButtonBox{ QDialogButtonBox::Close, this };
 		connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
 		column->addWidget(buttons);
+		// The table opens without the keyboard, so no cell wears a focus frame
+		// no pointer put there; Tab still reaches it.
+		buttons->button(QDialogButtonBox::Close)->setFocus();
 		resize(520, 460);
 	}
 
