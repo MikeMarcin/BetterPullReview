@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-0604"
 title: "Evaluate schema-based capability discovery"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0016"]
 depends_on: ["BPR-0559"]
 ---
