@@ -2196,6 +2196,15 @@ bpr_enable_warnings(test_better_pull_review_address_feedback_core_tests)
 bpr_add_network_isolated_test(NAME core_address_feedback COMMAND test_better_pull_review_address_feedback_core_tests)
 set_tests_properties(core_address_feedback PROPERTIES PASS_REGULAR_EXPRESSION "address-feedback-tests:pass")
 
+# RFC-BPR-0138 ([[BPR-2551]]). Babysitting's state and its quiet-or-raise
+# decision, row by row of the table, with no clock, request or Qt.
+bpr_add_executable(test_better_pull_review_babysitting_core_tests babysitting_tests.cpp)
+target_link_libraries(test_better_pull_review_babysitting_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysitting_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysitting_core_tests)
+bpr_add_network_isolated_test(NAME core_babysitting COMMAND test_better_pull_review_babysitting_core_tests)
+set_tests_properties(core_babysitting PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-tests:pass")
+
 # RFC-BPR-0134 ([[BPR-2479]]). The launch profile renderer, its checks and
 # Antigravity's check and standing.
 bpr_add_executable(test_better_pull_review_launch_profile_core_tests launch_profile_tests.cpp)
