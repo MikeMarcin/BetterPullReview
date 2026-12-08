@@ -403,10 +403,20 @@ try {
 	expect(panel, "real composition selects maintenance panel");
 	until([&] { return panel->action(command::preview_diagnostics)->isEnabled(); }, "native diagnostic capability is admitted independently of sign-in");
 	expect(panel->action(command::prepare_clear)->isEnabled() && panel->action(command::prepare_purge)->isEnabled(), "desktop composes the retirement and native cleanup capabilities");
+	// RFC-BPR-0136 ([[BPR-2541]]). The window's own start-up publications
+	// (its restored reviews and Home) reset their models; a slow host is
+	// still making them here, so the count starts once its hosts are idle.
+	until([&] { return app::detail::github_application_fixture_access::busy_host_lane(*owner).empty(); }, "the window's start-up reads are done before maintenance is observed",
+		  [&] { std::cerr << "busy host lane: " << app::detail::github_application_fixture_access::busy_host_lane(*owner) << '\n'; });
+	QApplication::processEvents();
 	unsigned                             resets = 0U;
+	std::string                          resetModels;
 	std::vector<QMetaObject::Connection> observers;
 	for (auto* model : window->findChildren<QAbstractItemModel*>()) {
-		observers.push_back(QObject::connect(model, &QAbstractItemModel::modelReset, window, [&] { ++resets; }));
+		observers.push_back(QObject::connect(model, &QAbstractItemModel::modelReset, window, [&, model] {
+			++resets;
+			resetModels += std::string{ " " } + model->metaObject()->className() + "/" + model->objectName().toStdString();
+		}));
 	}
 #if !defined(_WIN32)
 	{
@@ -517,7 +527,7 @@ try {
 	expect(!preview->toPlainText().contains(QStringLiteral("Unknown schema field fields")), "current session excludes retained prior session");
 	scope->setCurrentIndex(0);
 	expect(!panel->action(command::export_diagnostics)->isEnabled(), "changing scope invalidates preview before export");
-	expect(resets == 0U, "ordinary maintenance publications reset no workbench model");
+	expect(resets == 0U, "ordinary maintenance publications reset no workbench model; reset:" + resetModels);
 	for (const auto& observer : observers) {
 		QObject::disconnect(observer);
 	}

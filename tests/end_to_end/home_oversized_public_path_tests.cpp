@@ -27,6 +27,7 @@
 // With `--attended` the window stays open for the owner's look.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_list.hpp"
@@ -69,9 +70,11 @@ namespace {
 	/// what `aSaid` reports the window showing then.
 	void wait_for(const std::function<bool()>& aCondition, const char* aMessage, const int aTimeoutMs = 60000, const std::function<std::string()>& aSaid = { })
 	{
+		// RFC-BPR-0136 ([[BPR-2541]]): the ceiling scales with BPR_TEST_TIME_SCALE.
+		const auto    ceiling = bpr::tests::scaled_ms(aTimeoutMs);
 		QElapsedTimer elapsed;
 		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
+		while (!aCondition() && elapsed.elapsed() < ceiling) {
 			QApplication::processEvents();
 			QThread::msleep(1);
 		}

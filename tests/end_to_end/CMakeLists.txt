@@ -5656,8 +5656,10 @@ if(APPLE OR UNIX)
     bpr_add_network_isolated_test(NAME application_report_draft_reveal_public_path
         WINDOWS_UNCONTAINED
         COMMAND test_report_draft_reveal_public_path)
+    # RFC-BPR-0136 ([[BPR-2541]]): about 130 s plain and 175 s under the
+    # hostile profile's jitter (seed 3198691808), so its hang bound is 480 s.
     set_tests_properties(application_report_draft_reveal_public_path PROPERTIES
-        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180 PASS_REGULAR_EXPRESSION "report-draft-reveal:pass")
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 480 PASS_REGULAR_EXPRESSION "report-draft-reveal:pass")
 endif()
 # [[BPR-2248]]. The Commits tab's agent prompts on commit-selection-v1 (a merge
 # of main among four commits), answered by the fixture agent.
