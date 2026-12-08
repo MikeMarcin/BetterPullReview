@@ -7,8 +7,8 @@ immutable RFC_BASE_SHA `9a4f61976bba23727acd77d10c23c041f87208f0`. Evidence is
 macOS (arm64, Git 2.50.1). Under the owner's
 [2026-10-26 amendment](../rfcs/assets/git-metadata-readers-v1/proposed-owner-amendment-2026-10-26.md),
 L's Windows and Linux halves of H2 and H5 are not measured. K's Linux H2 is
-observed by v0.3.4's Ubuntu suites ([[BPR-1463]]). K's Windows H2 is pending
-on [[BPR-1462]].
+observed by v0.3.4's Ubuntu suites ([[BPR-1463]]). K's Windows H2 passed the
+Windows canary course on 2026-12-08 ([[BPR-1462]]).
 
 ## Owner answers relied on
 
@@ -24,7 +24,7 @@ on [[BPR-1462]].
 
 | Candidate | H1 | H2 | H3 | H4 | H5 | H6 | Eligible for |
 |---|---|---|---|---|---|---|---|
-| K, first-party readers fixed by BPR-1454 | pass: every divergence classified ([ledger](RFC-BPR-0083.md#bpr-1455-and-bpr-1456-the-differential-harness-and-canary-course)) | pass on macOS; Windows and Linux pending | pass: SHA-1 and SHA-256 in the shipped build | pass: first-party code | pass on macOS (`core-only`, architecture checks) | pass: every case under 1 s ([ledger](RFC-BPR-0083.md#bpr-1457-fuzz-oracles-adversarial-timing-and-scale)) | every component |
+| K, first-party readers fixed by BPR-1454 | pass: every divergence classified ([ledger](RFC-BPR-0083.md#bpr-1455-and-bpr-1456-the-differential-harness-and-canary-course)) | pass on macOS, Linux ([[BPR-1463]]) and Windows ([[BPR-1462]], [ledger](RFC-BPR-0083.md#bpr-1462-ks-windows-canary-course-2026-12-08)) | pass: SHA-1 and SHA-256 in the shipped build | pass: first-party code | pass on macOS (`core-only`, architecture checks) | pass: every case under 1 s ([ledger](RFC-BPR-0083.md#bpr-1457-fuzz-oracles-adversarial-timing-and-scale)) | every component |
 | L, libgit2 1.9.7 | fail: silent divergences in every component (a version 0 `refStorage`, a config Git refuses), plus C3 depth, C5 literal-prefix `**`, C6 directory and quoted patterns | fail: follows symlinked rule files and includes out of the root, opens an outside FIFO, opens paths itself | fail: SHA-256 only in the experimental build | open: needs Q3 and legal review (GCC-exception wording, unlisted LGPL xdiff) | not measured beyond macOS | fail: exponential wildmatch for C5 and C6 | none |
 | V, a vendored wildmatch | (matches K in the C locale; folds Latin-1 under a UTF-8 locale) | not separately evaluated | n/a | dual terms (GPL-2.0 with exception, Rich Salz's acknowledgement) | needs the owner's approval to sit in core (Q1) | fail: exponential on star patterns | none as is |
 | G, gitoxide | desk check only | — | — | — | fail: second toolchain, FFI and crate packaging | — | none (rejected) |
@@ -62,9 +62,9 @@ description need no change beyond what [[BPR-1454]] already recorded in the
 
 ## What could change a verdict
 
-- **K's H2 on Windows** ([[BPR-1462]]). A failure there is a defect to fix in
-  K: no other candidate is eligible. Linux passed in v0.3.4's suites
-  ([[BPR-1463]]).
+- **K's H2 on a new platform or Git.** It passed on macOS, Linux
+  ([[BPR-1463]]) and Windows ([[BPR-1462]], 2026-12-08). A future failure is a
+  defect to fix in K: no other candidate is eligible.
 - **Reading reftable.** Git 3.0 is announced to make reftable the default for new
   repositories, so refusals will grow. The ways to read it are a first-party
   reftable reader in core, which AGENTS.md says needs the owner's agreement

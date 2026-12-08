@@ -360,3 +360,22 @@ per-component `GMR summary` and `GMR canary` lines are not retained. For K
 on Windows, the same rows pass in the v0.3.4 Windows 11 suites (Git 2.55),
 but the canary course reports "skipped" there. Windows containment for K
 stays on [[BPR-1462]].
+
+## BPR-1462: K's Windows canary course (2026-12-08)
+
+[[BPR-1462]] extended the canary course to Windows and ran it on the native
+Windows 11 station (MSVC 19.51.36260, Release, Git for Windows 2.55.0) at
+`0d6938d27` (main `41a34fe0b` plus the harness change). The include names a
+named pipe the harness serves, then an outside file that sets
+`core.ignoreCase`; `.gitignore` and `.gitattributes` are symbolic links to
+outside rule files, and a checkout directory is a junction to an outside
+directory whose rule files would change the answers; hooks, `core.fsmonitor`,
+`core.pager`, the filter and the textconv driver name a `#!/bin/sh` logger.
+For every component C1–C6, K's containment, no execution and no writes pass:
+the pipe was never opened, no outside rule was followed, the logger never ran
+and the checkout was unchanged. The controls fire under real Git and an
+ordinary reader: Git opens the pipe, follows the outside include and runs
+fsmonitor, and an ordinary open through each link reads the outside rules.
+Checkout snapshots now run on Windows too; the corpus there has
+`unclassified=0 unchanged-checkouts=46 writes=0`. The card has the full
+output. K's H2 now passes on macOS, Linux and Windows.
