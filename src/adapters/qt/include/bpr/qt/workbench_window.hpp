@@ -150,6 +150,9 @@ class QVBoxLayout;
 
 namespace bpr::qt {
 	class compose_review_sheet;
+	class home_babysitting_section;
+	class babysitting_log_dialog;
+	class babysitting_options_dialog;
 	class author_description_editor;
 	class commit_filter_chip;
 	class generated_files_row;
@@ -1077,6 +1080,18 @@ namespace bpr::qt {
 		[[nodiscard]] auto home_babysit_action() const noexcept -> QAction*;
 		/// \brief RFC-BPR-0138. Pause Babysitting, checked while paused.
 		[[nodiscard]] auto pause_babysitting_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The row menu's Babysitting
+		/// Options… and Babysitting Log…, on a babysat row.
+		[[nodiscard]] auto home_babysitting_options_action() const noexcept -> QAction*;
+		[[nodiscard]] auto home_babysitting_log_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0138 as amended 2026-12-08. Home's Babysitting
+		/// section, its log and Babysitting Options.
+		[[nodiscard]] auto babysitting_section() const noexcept -> home_babysitting_section*;
+		[[nodiscard]] auto babysitting_log() const noexcept -> babysitting_log_dialog*;
+		[[nodiscard]] auto babysitting_options() const noexcept -> babysitting_options_dialog*;
+		/// \brief Opens a babysat pull request's activity log, which counts as
+		/// looking at it.
+		void open_babysitting_log(const core::pull_request_ref& aRef);
 		/// \brief [[BPR-0990]]. Where Home's refresh glyph and Home's
 		/// activation go: the profile's discovery, never a provider.
 		void set_queue_discovery_dispatch(workbench_queue_discovery_dispatch aDispatch);
@@ -4310,10 +4325,20 @@ namespace bpr::qt {
 		QAction*                                                                                    HomeBabysitAction      = nullptr;
 		QAction*                                                                                    PauseBabysittingAction = nullptr;
 		QAction*                                                                                    BabysitPullRequest     = nullptr;
-		void                                                                                        dispatch_babysit(const core::queue_item& aItem);
-		void                                                                                        update_babysitting_actions();
-		void                                                                                        build_babysitting_actions();
-		void                                                                                        build_babysit_pull_request_action(QMenu& aMenu);
+		QAction*                                                                                    HomeBabysittingOptions = nullptr;
+		QAction*                                                                                    HomeBabysittingLog     = nullptr;
+		home_babysitting_section*                                                                   BabysittingSection     = nullptr;
+		babysitting_log_dialog*                                                                     BabysittingLog         = nullptr;
+		babysitting_options_dialog*                                                                 BabysittingOptions     = nullptr;
+		/// Home's queue as the profile projected it, before babysitting's better facts.
+		std::vector<core::queue_item> QueueSourceItems;
+		void                          build_babysitting_section();
+		void                          update_babysitting_section();
+		[[nodiscard]] auto            babysat_queue_items() const -> std::vector<core::queue_item>;
+		void                          dispatch_babysit(const core::queue_item& aItem);
+		void                          update_babysitting_actions();
+		void                          build_babysitting_actions();
+		void                          build_babysit_pull_request_action(QMenu& aMenu);
 
 		workbench_queue_discovery_dispatch QueueDiscoveryDispatch;
 		/// [[BPR-1867]]. Coming back in front on the pull request shown.

@@ -73,6 +73,7 @@
 #include "bpr/qt/event_loop_device_timer.hpp"
 #include "bpr/qt/event_loop_executor.hpp"
 #include "bpr/qt/event_loop_metrics.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/insights_window.hpp"
 #include "bpr/qt/markdown_image_decoder.hpp"
 #include "bpr/qt/pull_request_activity_notifications.hpp"
@@ -100,6 +101,7 @@
 #include "tour_owner_service.hpp"
 
 #include <QMetaObject>
+#include <QPointer>
 #include <QString>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -298,6 +300,9 @@ namespace bpr::app {
 		void activate_babysitting();
 		/// \brief [[BPR-2553]]. Hands every window the babysitting it shows.
 		void present_babysitting();
+		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The Settings defaults new
+		/// babysitting takes, on Home & queue.
+		void attach_babysitting_settings(qt::settings_window& aSettings);
 		/// \brief [[BPR-1867]]. Hands a poll's active pull requests to every window.
 		void activity_arrived(const std::vector<core::pull_request_ref>& aActive);
 		/// \brief Home's discovery gives way while a window waits on a read, and
@@ -789,6 +794,7 @@ namespace bpr::app {
 		std::unique_ptr<qt::pull_request_activity_notification_sink> BabysittingSink;
 		std::unique_ptr<qt::pull_request_activity_timer>             BabysittingTimer;
 		std::unique_ptr<application::babysitting_host>               Babysitting;
+		QPointer<qt::babysitting_options_form>                       BabysittingDefaults;
 #if defined(BPR_AGENT_INTEGRATIONS)
 		/// [[BPR-2181]], RFC-BPR-0126 AC01. The review agent runtimes the
 		/// queue host starts the Agent tab's turns on: one per review session,

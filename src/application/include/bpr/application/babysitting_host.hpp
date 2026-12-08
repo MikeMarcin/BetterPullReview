@@ -97,13 +97,17 @@ namespace bpr::application {
 	using babysitting_timer_port = pull_request_activity_timer_port;
 	using babysitting_sink_port  = pull_request_activity_sink_port;
 
-	/// \brief The title of a Babysat pull requests notification: the
-	/// category, the repository and the number. Never the pull request's title.
-	[[nodiscard]] auto babysat_notification_title(const core::pull_request_ref& aRef) -> std::string;
+	/// \brief The title of a babysat pull request's notification: "#17 Fix the
+	/// cache key on Windows", or "#17" while its title is not known.
+	/// \details The owner, 2026-12-08 ([[BPR-2553]] design round): "Drop the
+	/// \"Babysat pull requests:\" prefix ... You recognize your own pull
+	/// request by its title faster than by its number."
+	[[nodiscard]] auto babysat_notification_title(const core::pull_request_ref& aRef, const std::string& aTitle) -> std::string;
 
-	/// \brief Its body: the decision's own words (`core::babysat_text`), made
-	/// of check names, logins, counts and short commit ids.
-	[[nodiscard]] auto babysat_notification_body(const core::babysat_event& aEvent, const std::string& aBase) -> std::string;
+	/// \brief Its body: what happened, then the repository, "build-linux
+	/// failed · octo-org/review-repository". Made of check names, logins,
+	/// counts and short commit ids; never source or comment text.
+	[[nodiscard]] auto babysat_notification_body(const core::pull_request_ref& aRef, const core::babysat_event& aEvent, const std::string& aBase) -> std::string;
 
 	/// \brief Whether a decision is told: a raise, and the end by a merge,
 	/// which is said once.
@@ -150,21 +154,26 @@ namespace bpr::application {
 		/// \details A new session reads at once; the same again changes
 		/// nothing; none stops reading. Babysitting is kept either way.
 		void adopt(std::optional<personal_discovery_session> aSession);
-		/// \brief Babysit. Sends nothing to GitHub: the next cycle reads it,
-		/// at once when nothing is in flight.
-		[[nodiscard]] auto start(const core::pull_request_ref& aRef, bool aAuthored, bool aOpen) -> std::optional<core::babysit_refusal>;
+		/// \brief Babysit. Writes nothing to GitHub and reads it at once: the
+		/// account's batched read is sent now, or as soon as the one in flight
+		/// answers, unless the rate floor, a rate limit's wait or Pause holds
+		/// reads back. The owner, 2026-12-08: "Read it immediately."
+		[[nodiscard]] auto start(const core::pull_request_ref& aRef, bool aAuthored, bool aOpen, std::string aTitle = { }) -> std::optional<core::babysit_refusal>;
 		/// \brief Stop babysitting.
 		void stop(const core::pull_request_ref& aRef);
 		/// \brief Pause babysitting, or resume it: while paused no babysat read
 		/// is sent for any pull request.
 		void pause(bool aPaused);
 		/// \brief I opened the pull request or its log.
-		void look(const core::pull_request_ref& aRef);
+		void look(const core::pull_request_ref& aRef, std::string aTitle = { });
 		/// \brief Babysitting options… for one babysat pull request.
 		void set_options(const core::pull_request_ref& aRef, const core::babysat_options& aOptions);
 		/// \brief The Settings defaults new babysitting takes.
 		void               set_defaults(const core::babysat_options& aOptions);
 		[[nodiscard]] auto defaults() const noexcept -> const core::babysat_options&;
+		/// \brief Adopts a whole babysitting state, as an attended look seeds
+		/// one: writes it and reads at once.
+		void restore(core::babysitting_state aState);
 		/// \brief The timer fired.
 		void tick();
 		/// \brief One window gesture; a refused Babysit says why.

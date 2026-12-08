@@ -2571,6 +2571,8 @@ namespace bpr::qt {
 			homeColumn->addLayout(noticeRow);
 			if (HomeList != nullptr) {
 				HomeList->adopt_recent(*recentList);
+				// RFC-BPR-0138 as amended 2026-12-08 ([[BPR-2553]]).
+				build_babysitting_section();
 				// [[BPR-1843]]. A Recently viewed row's Open on GitHub, from its
 				// icon button: the queue row's chip, naming this row's page.
 				HomeList->set_recent_page_dispatch([this](const int aRow) {

@@ -13,7 +13,10 @@
 #include "bpr/core/review_queue_attention.hpp"
 
 #include <QDesktopServices>
+#include <QGroupBox>
+#include <QLabel>
 #include <QUrl>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <limits>
@@ -138,6 +141,32 @@ namespace bpr::app {
 		if (Diagnostics) {
 			Diagnostics->attach(*Settings);
 		}
+		attach_babysitting_settings(*Settings);
+	}
+
+	void github_profile_runtime::attach_babysitting_settings(qt::settings_window& aSettings)
+	{
+		if (Babysitting == nullptr || aSettings.findChild<QWidget*>(QStringLiteral("babysittingSettingsGroup")) != nullptr) {
+			return;
+		}
+		// RFC-BPR-0138: what new babysitting takes; Babysitting Options… on a
+		// babysat row changes one pull request's.
+		auto* const group = new QGroupBox{ QStringLiteral("Babysitting") };
+		group->setObjectName(QStringLiteral("babysittingSettingsGroup"));
+		auto* const column = new QVBoxLayout{ group };
+		auto* const lead   = new QLabel{ QStringLiteral("For pull requests I start babysitting. A failed required check, a conflict, a review that asks for changes and a pull request that cannot be read are always told."), group };
+		lead->setWordWrap(true);
+		column->addWidget(lead);
+		BabysittingDefaults = new qt::babysitting_options_form{ group };
+		BabysittingDefaults->setObjectName(QStringLiteral("babysittingDefaultsForm"));
+		BabysittingDefaults->set_options(Babysitting->defaults());
+		BabysittingDefaults->set_change_observer([this] {
+			if (!Closing && Babysitting != nullptr && BabysittingDefaults) {
+				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::defaults, .Options = BabysittingDefaults->options() }));
+			}
+		});
+		column->addWidget(BabysittingDefaults);
+		aSettings.adopt_panel(qt::settings_page::home_and_queue, group);
 	}
 
 	void github_profile_runtime::present_diagnostic_export(core::bpr_window_context aContext, core::diagnostic_export_policy aPolicy)
@@ -270,6 +299,9 @@ namespace bpr::app {
 			return;
 		}
 		const auto projection = Babysitting->projection();
+		if (BabysittingDefaults && BabysittingDefaults->options() != projection.State.Defaults) {
+			BabysittingDefaults->set_options(projection.State.Defaults);
+		}
 		for_each_window([&](const window_observer& aObserver) {
 			if (aObserver.PresentBabysitting) {
 				aObserver.PresentBabysitting(projection);

@@ -40,6 +40,7 @@ namespace {
 		first.StartedAt         = 1'800'000'000;
 		first.LastLookedAt      = 1'800'000'500;
 		first.Base              = "main";
+		first.Title             = "Fix the cache key on Windows";
 		auto& memory            = first.Memory;
 		memory.Baseline         = true;
 		memory.Head             = "aaaaaaa1111111111111111111111111111111111";

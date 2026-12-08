@@ -22,6 +22,7 @@
 #include <QVariantList>
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <utility>
@@ -395,7 +396,33 @@ namespace bpr::qt {
 		Prepared = aPrepared;
 	}
 
+	void home_slice_model::set_babysat(const QSet<QString>* const aBabysat) noexcept
+	{
+		Babysat = aBabysat;
+	}
+
 	auto home_slice_model::data(const QModelIndex& aIndex, const int aRole) const -> QVariant
+	{
+		if (aRole == home_row_role::babysat || (aRole == Qt::AccessibleDescriptionRole && Babysat != nullptr && !Babysat->isEmpty())) {
+			const auto repository = QSortFilterProxyModel::data(aIndex, review_landing_model::repository_role).toString();
+			const auto number     = QSortFilterProxyModel::data(aIndex, review_landing_model::number_role).toLongLong();
+			const auto marked     = Babysat != nullptr && Babysat->contains(QStringLiteral("%1#%2").arg(repository).arg(number));
+			if (aRole == home_row_role::babysat) {
+				return marked;
+			}
+			// RFC-BPR-0138 ([[BPR-2553]]). The chip is said in words too.
+			auto described = prepared_description(aIndex);
+			return marked ? QStringLiteral("Babysitting. %1").arg(described) : described;
+		}
+		return prepared_data(aIndex, aRole);
+	}
+
+	auto home_slice_model::prepared_description(const QModelIndex& aIndex) const -> QString
+	{
+		return prepared_data(aIndex, Qt::AccessibleDescriptionRole).toString();
+	}
+
+	auto home_slice_model::prepared_data(const QModelIndex& aIndex, const int aRole) const -> QVariant
 	{
 		if (aRole == home_row_role::local_preparation || aRole == home_row_role::local_preparation_tip
 			|| (aRole == Qt::AccessibleDescriptionRole && Prepared != nullptr && !Prepared->isEmpty())) {
@@ -701,11 +728,24 @@ namespace bpr::qt {
 			});
 		}
 
+		// RFC-BPR-0138 as amended 2026-12-08 ([[BPR-2553]]). Babysitting, first
+		// and neutral in every arrangement: a line per babysat pull request,
+		// each of which also keeps its row in its own section below.
+		BabysittingPanel = new home_panel{ std::nullopt, home_panel_style::panel, Column };
+		BabysittingPanel->setObjectName(QStringLiteral("homeBabysittingPanel"));
+		BabysittingPanel->header()->setObjectName(QStringLiteral("homeBabysittingPanelHeader"));
+		BabysittingPanel->set_title(QStringLiteral("Babysitting"));
+		BabysittingPanel->set_collapse_observer([this](bool) { update_sticky_headers(); });
+		BabysittingPanel->installEventFilter(this);
+		BabysittingPanel->hide();
+		Layout->addWidget(BabysittingPanel);
+
 		Delegate = new home_row_delegate{ this };
 		for (auto index = std::size_t{ 0U }; index < state_count; ++index) {
 			const auto  group = groups[index];
 			auto* const model = new home_slice_model{ Queue, this };
 			model->set_prepared(&Prepared);
+			model->set_babysat(&Babysat);
 			auto* const panel   = new home_panel{ group, home_panel_style::panel, Column };
 			auto* const content = new QWidget{ panel };
 			auto* const column  = new QVBoxLayout{ content };
@@ -761,6 +801,7 @@ namespace bpr::qt {
 		// it has no header and no toggle either.
 		FlatModel = new home_slice_model{ Queue, this };
 		FlatModel->set_prepared(&Prepared);
+		FlatModel->set_babysat(&Babysat);
 		FlatModel->set_state_ordered(true);
 		FlatPanel = new home_panel{ std::nullopt, home_panel_style::panel, Column };
 		FlatPanel->setObjectName(QStringLiteral("homeFlatPanel"));
@@ -793,6 +834,7 @@ namespace bpr::qt {
 		// row's Unignore returns it to its own section.
 		IgnoredModel = new home_slice_model{ Queue, this };
 		IgnoredModel->set_prepared(&Prepared);
+		IgnoredModel->set_babysat(&Babysat);
 		IgnoredModel->set_state(home_group::ignored);
 		IgnoredPanel = new home_panel{ std::nullopt, home_panel_style::panel, Column };
 		IgnoredPanel->setObjectName(panel_name(home_group::ignored));
@@ -1060,6 +1102,25 @@ namespace bpr::qt {
 		refresh();
 	}
 
+	void home_list::adopt_babysitting(QWidget& aSection, std::function<std::vector<QWidget*>()> aFocusChain)
+	{
+		BabysittingPanel->set_content(&aSection);
+		BabysittingFocus = std::move(aFocusChain);
+	}
+
+	void home_list::set_babysitting(const int aCount, const QString& aSummary, const bool aShown)
+	{
+		BabysittingPanel->set_count(aCount);
+		BabysittingPanel->set_summary(aSummary);
+		BabysittingShown = aShown;
+		BabysittingPanel->setVisible(BabysittingShown && QueueReady && QueueAccount);
+	}
+
+	auto home_list::babysitting_panel() const noexcept -> home_panel*
+	{
+		return BabysittingPanel;
+	}
+
 	void home_list::set_recent(const int aCount, const QString& aSummary)
 	{
 		RecentCount = aCount;
@@ -1082,6 +1143,7 @@ namespace bpr::qt {
 		}
 		FlatPanel->set_state_colours(aColours);
 		RecentPanel->set_state_colours(aColours);
+		BabysittingPanel->set_state_colours(aColours);
 		IgnoredPanel->set_state_colours(aColours);
 		for (const auto& group : Groups) {
 			group->Panel->set_state_colours(aColours);
@@ -1336,6 +1398,7 @@ namespace bpr::qt {
 		const auto recentShown = Filter.Active ? static_cast<int>(std::ranges::count_if(RecentRank, [](const int aRank) { return aRank >= 0; })) : RecentCount;
 		RecentPanel->set_count(recentShown);
 		RecentPanel->setVisible(RecentView != nullptr && recentShown > 0);
+		BabysittingPanel->setVisible(BabysittingShown && shown);
 		const auto ignoredRows = IgnoredModel->rowCount();
 		IgnoredPanel->set_count(ignoredRows);
 		IgnoredPanel->set_summary(QStringLiteral("%1 ignored").arg(ignoredRows));
@@ -1489,6 +1552,7 @@ namespace bpr::qt {
 					const auto  state = groups[index];
 					auto* const model = new home_slice_model{ Queue, aGroup.Panel };
 					model->set_prepared(&Prepared);
+					model->set_babysat(&Babysat);
 					auto* const band = new home_panel{ state, home_panel_style::band, aGroup.Content };
 					auto* const view = new home_row_view{ band };
 					model->set_state(state);
@@ -1540,6 +1604,7 @@ namespace bpr::qt {
 			if (aGroup.RowsModel == nullptr) {
 				aGroup.RowsModel = new home_slice_model{ Queue, aGroup.Panel };
 				aGroup.RowsModel->set_prepared(&Prepared);
+				aGroup.RowsModel->set_babysat(&Babysat);
 				aGroup.RowsModel->set_state_ordered(true);
 				aGroup.RowsView = new home_row_view{ aGroup.Content };
 				adopt_rows(*aGroup.RowsView, *aGroup.RowsModel, QStringLiteral("homeGroupRows"), aGroup.Name);
@@ -1596,6 +1661,7 @@ namespace bpr::qt {
 		for (const auto& group : Groups) {
 			stick(group->Panel);
 		}
+		stick(BabysittingPanel);
 		stick(RecentPanel);
 		stick(IgnoredPanel);
 	}
@@ -2045,6 +2111,13 @@ namespace bpr::qt {
 		auto chain = std::vector<QWidget*>{ };
 		if (FilteredSentence != nullptr && !FilteredSentence->isHidden()) {
 			chain.push_back(FilteredSentence);
+		}
+		// RFC-BPR-0138 ([[BPR-2553]]). Babysitting is first on the page.
+		if (BabysittingPanel != nullptr && !BabysittingPanel->isHidden()) {
+			chain.push_back(BabysittingPanel->header());
+			if (!BabysittingPanel->collapsed() && BabysittingFocus) {
+				std::ranges::copy(BabysittingFocus(), std::back_inserter(chain));
+			}
 		}
 		for (const auto& stop : reading_order()) {
 			if (stop.Panel->header_shown()) {
@@ -2829,5 +2902,17 @@ namespace bpr::qt {
 	auto home_list::prepared() const noexcept -> const QHash<QString, QString>&
 	{
 		return Prepared;
+	}
+
+	void home_list::set_babysat(QSet<QString> aBabysat)
+	{
+		if (aBabysat == Babysat) {
+			return;
+		}
+		Babysat = std::move(aBabysat);
+		for (auto* const view : findChildren<QAbstractItemView*>()) {
+			view->doItemsLayout();
+			view->viewport()->update();
+		}
 	}
 } // namespace bpr::qt

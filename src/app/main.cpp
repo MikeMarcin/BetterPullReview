@@ -47,6 +47,7 @@
 #endif
 
 #if defined(BPR_BUILD_TESTING)
+	#include "bpr/application/babysitting_host.hpp"
 	#include "bpr/core/review_tour_markdown.hpp"
 	#include "bpr/qt/agent_feature.hpp"
 	#include "bpr/qt/agent_footer.hpp"
@@ -55,6 +56,7 @@
 	#include "bpr/qt/agent_setup_view.hpp"
 	#include "bpr/qt/agent_tab_view.hpp"
 	#include "bpr/qt/finding_queue_view.hpp"
+	#include "bpr/qt/home_babysitting_section.hpp"
 	#include "bpr/qt/overview_status_drawer.hpp"
 	#include "bpr/qt/side_chat_panel.hpp"
 	#include "bpr/qt/workshop_candidate_line.hpp"
@@ -341,6 +343,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-account-setup-look" },
 		bpr::app::command_line_option{ .Name = "attended-home-rows" },
 		bpr::app::command_line_option{ .Name = "attended-home-moves" },
+		bpr::app::command_line_option{ .Name = "attended-home-babysitting" },
 		bpr::app::command_line_option{ .Name = "attended-home-approvals" },
 		bpr::app::command_line_option{ .Name = "fixture-read-delay-ms", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "fixture-read-fail-number", .TakesValue = true },
@@ -6240,6 +6243,54 @@ namespace {
 		timer->start();
 	}
 
+	// RFC-BPR-0138 ([[BPR-2553]]). `--attended-home-babysitting`: the look's
+	// babysitting. Three of the moves fixture's pull requests of mine are
+	// babysat (Returned, Failing, Waiting) and one, which Home no longer
+	// lists, merged two days ago. Each log already holds quiet notes, raises
+	// and lifecycle entries, in the core's own words, and I last looked three
+	// hours ago. What the babysat read then finds on its first read is decided
+	// live: the memory is empty, so Returned and Failing are raised for real.
+	[[nodiscard]] auto attended_babysitting_state(const std::map<std::int64_t, bpr::core::pull_request_ref>& aRefs, const bpr::core::babysat_options& aDefaults) -> bpr::core::babysitting_state
+	{
+		using namespace bpr::core;
+		const auto now   = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+		const auto hour  = std::int64_t{ 60 } * 60;
+		const auto day   = 24 * hour;
+		auto       state = babysitting_state{ .Defaults = aDefaults };
+		const auto add   = [&](const pull_request_ref& aRef, std::string aTitle, const std::int64_t aStarted, std::vector<babysat_log_entry> aLog) -> babysat_pull_request& {
+			auto started = start_babysitting(std::move(state), aRef, true, true, aDefaults, aStarted);
+			state        = title_babysat(std::move(started.State), aRef, std::move(aTitle));
+			auto& pull   = *std::ranges::find(state.PullRequests, aRef, &babysat_pull_request::Ref);
+			append_babysat_log(pull.Log, aLog);
+			pull.Base              = "main";
+			pull.Memory.Baseline   = true;
+			pull.Memory.Head       = std::string(40U, 'a');
+			pull.Memory.LastReadAt = now - 30;
+			pull.LastLookedAt      = now - 3 * hour;
+			return pull;
+		};
+		const auto quiet = [](const std::int64_t aAt, std::string aText) { return babysat_log_entry{ .At = aAt, .Kind = babysat_log_kind::quiet, .Reason = babysat_reason::checks_running, .Text = std::move(aText) }; };
+		const auto raise = [](const std::int64_t aAt, const babysat_reason aReason, std::string aText) { return babysat_log_entry{ .At = aAt, .Kind = babysat_log_kind::raise, .Reason = aReason, .Text = std::move(aText) }; };
+		const auto back  = [](const std::int64_t aAt, std::string aText) { return babysat_log_entry{ .At = aAt, .Kind = babysat_log_kind::withdrawn, .Reason = babysat_reason::failing, .Text = std::move(aText) }; };
+		add(aRefs.at(4030), "Render retained frames before presenting", now - 2 * day,
+			{ quiet(now - 2 * day, "First read: head 81be07d, 6 checks"), quiet(now - day, "Required checks passed"), quiet(now - 20 * hour, "2 comments from bots"),
+			  raise(now - 6 * hour, babysat_reason::returned, "Returned: 2 comments from cy"), quiet(now - 5 * hour, "New head 3f9a2c1"), quiet(now - 2 * hour, "6 checks running") });
+		add(aRefs.at(4033), "Pool frames by size class", now - day,
+			{ quiet(now - day, "First read: head 5c01d9e, 4 checks"), raise(now - 9 * hour, babysat_reason::failing, "Failing: build-mac"), quiet(now - 8 * hour, "build-mac passed on a second run"),
+			  back(now - 8 * hour, "No longer failing: build-mac"), quiet(now - 4 * hour, "Optional check lint failed"), quiet(now - 90 * 60, "build-windows failed, also failing on main") });
+		add(aRefs.at(4037), "Resize without dropping the retained frame", now - 3 * day,
+			{ quiet(now - 3 * day, "First read: head 77d2b10, 5 checks"), quiet(now - 2 * day, "Required checks passed"), quiet(now - 26 * hour, "alice approved"),
+			  quiet(now - 40 * 60, "Waiting on cy for 3 d 0 h") });
+		auto merged   = aRefs.at(4030);
+		merged.Number = 4029;
+		auto& ended   = add(merged, "Drop the legacy swapchain path", now - 6 * day,
+							{ quiet(now - 6 * day, "First read: head 0e4f7aa, 5 checks"), raise(now - 3 * day, babysat_reason::ready, "Ready to merge"),
+							  babysat_log_entry{ .At = now - 2 * day, .Kind = babysat_log_kind::lifecycle, .Reason = babysat_reason::merged, .Text = "Merged; babysitting ended" } });
+		ended.EndedAt = now - 2 * day;
+		ended.End     = babysat_end::merged;
+		return state;
+	}
+
 	// [[BPR-1357]]. `--attended-home-look`: before a person looks, the
 	// fixture's account signs in, opens its pull request once from the Home
 	// bar (so Recently viewed holds it), saves its repository from Settings ›
@@ -6251,7 +6302,8 @@ namespace {
 		bpr::app::github_application&                                aApplication,
 		QString                                                      aPullRequest,
 		std::shared_ptr<bpr::app::detail::github_read_delay_fixture> aDelay,
-		const std::uint32_t                                          aMilliseconds)
+		const std::uint32_t                                          aMilliseconds,
+		const bool                                                   aBabysitting = false)
 	{
 		enum class step : std::uint8_t {
 			connect,
@@ -6259,6 +6311,7 @@ namespace {
 			opened,
 			save,
 			saved,
+			babysit,
 		};
 		struct look_state
 		{
@@ -6268,7 +6321,7 @@ namespace {
 		auto        state = std::make_shared<look_state>(look_state{ .Started = automated_clock::now() });
 		auto* const timer = new QTimer{ &aApplication.window() };
 		timer->setInterval(50);
-		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, state, pullRequest = std::move(aPullRequest), delay = std::move(aDelay), aMilliseconds, alive = aApplication.liveness()] {
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, state, pullRequest = std::move(aPullRequest), delay = std::move(aDelay), aMilliseconds, aBabysitting, alive = aApplication.liveness()] {
 			if (alive.expired()) {
 				return;
 			}
@@ -6326,9 +6379,57 @@ namespace {
 					window.settings()->hide();
 					window.home_action()->trigger();
 					delay->Milliseconds = aMilliseconds;
+					if (aBabysitting) {
+						state->Step = step::babysit;
+						return;
+					}
 					finish(QStringLiteral("ATTENDED_HOME_SHOWN:rows=%1:delay=%2ms").arg(rows()).arg(aMilliseconds));
 				}
 				return;
+			case step::babysit: {
+				// Home's action is a toggle, and the step before may have left
+				// the review showing: the look opens on Home.
+				if (!window.showing_home()) {
+					window.home_action()->trigger();
+					return;
+				}
+				// RFC-BPR-0138 ([[BPR-2553]]). The rows Home lists, by number.
+				auto refs = std::map<std::int64_t, bpr::core::pull_request_ref>{ };
+				for (const auto group : { bpr::qt::home_group::my_pull_requests, bpr::qt::home_group::waiting_on_others }) {
+					auto* const view = window.home_list()->state_view(group);
+					for (auto row = 0; view != nullptr && row < view->model()->rowCount(); ++row) {
+						view->setCurrentIndex(view->model()->index(row, 0));
+						if (const auto item = window.home_list()->current_queue_item(); item.has_value()) {
+							refs.emplace(item->Ref.Number, item->Ref);
+						}
+					}
+				}
+				auto* const host = bpr::app::detail::github_application_fixture_access::babysitting(aApplication);
+				if (host == nullptr || !refs.contains(4030) || !refs.contains(4033) || !refs.contains(4037)) {
+					return;
+				}
+				host->restore(attended_babysitting_state(refs, host->defaults()));
+				// Offscreen captures of this candidate for the review page, only
+				// when asked: Home once the first read landed, then a log.
+				if (const auto render = qEnvironmentVariable("BPR_ATTENDED_HOME_RENDER"); !render.isEmpty()) {
+					QTimer::singleShot(4000, &window, [&window, render, ref = refs.at(4033), alive] {
+						if (alive.expired()) {
+							return;
+						}
+						window.resize(1280, 860);
+						window.home_list()->verticalScrollBar()->setValue(0);
+						QCoreApplication::processEvents();
+						static_cast<void>(window.grab().save(render + QStringLiteral("/babysitting-home.png"), "PNG"));
+						window.open_babysitting_log(ref);
+						QCoreApplication::processEvents();
+						static_cast<void>(window.babysitting_log()->grab().save(render + QStringLiteral("/babysitting-log.png"), "PNG"));
+						window.babysitting_log()->close();
+						QTextStream{ stdout } << "ATTENDED_HOME_RENDERED\n";
+					});
+				}
+				finish(QStringLiteral("ATTENDED_HOME_SHOWN:rows=%1:delay=%2ms:babysat=3").arg(rows()).arg(aMilliseconds));
+				return;
+			}
 			}
 		});
 		timer->start();
@@ -14179,6 +14280,9 @@ auto main(int argc, char** argv) -> int
 		// [[RFC-BPR-0098]]. With the home look, ten pull requests of mine,
 		// one for each next move a fixture can show.
 		const auto attendedHomeMoves = launch.has("--attended-home-moves");
+		// RFC-BPR-0138 ([[BPR-2553]]). With the moves, three of mine babysat and
+		// one that merged, each with a log already holding quiet notes and raises.
+		const auto attendedHomeBabysitting = launch.has("--attended-home-babysitting");
 		// [[BPR-2217]]. With the home look, the fixture's own pull request
 		// (#17, the one that opens) is one I approved before commits were
 		// pushed, so its review offers Seen beside Approve, and #4004 one
@@ -14199,6 +14303,7 @@ auto main(int argc, char** argv) -> int
 		auto       readDelayFixture = std::shared_ptr<bpr::app::detail::github_read_delay_fixture>{ };
 		if ((readDelayText.has_value() && !readDelay.has_value()) || (readFailText.has_value() && !readFailNumber.has_value())
 			|| (attendedHomeRows && !attendedHomeLook) || (attendedHomeMoves && !attendedHomeLook) || (attendedHomeApprovals && !attendedHomeLook)
+			|| (attendedHomeBabysitting && !attendedHomeMoves)
 			|| (attendedHomeLook && (!attendedLaunch || attendedOpenPullRequest || attendedOpenSettings || attendedPreflightLook.has_value() || attendedTourStop || attendedWorkshopAgent.has_value() || attendedReadState))) {
 			QTextStream{ stdout } << "ATTENDED_LAUNCH_CONFIGURATION_FAILED\n";
 			return EXIT_FAILURE;
@@ -14877,7 +14982,7 @@ auto main(int argc, char** argv) -> int
 					if (attendedAccountSetupLook) {
 						schedule_attended_account_setup_look(*application, accountSetupApproval);
 					} else if (attendedHomeLook) {
-						schedule_attended_home_look(*application, attendedPullRequest, readDelayFixture ? readDelayFixture : std::make_shared<bpr::app::detail::github_read_delay_fixture>(), readDelay.value_or(0U));
+						schedule_attended_home_look(*application, attendedPullRequest, readDelayFixture ? readDelayFixture : std::make_shared<bpr::app::detail::github_read_delay_fixture>(), readDelay.value_or(0U), attendedHomeBabysitting);
 					} else {
 						schedule_attended_reveal(*application, std::string{ attendedOpenFile.value_or(std::string_view{ }) }, attendedPullRequest, std::move(look),
 												 attendedReadState ? std::optional<std::string>{ fixtureName } : std::nullopt, attendedOpenOnGithub);

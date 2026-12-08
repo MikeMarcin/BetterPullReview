@@ -1,7 +1,7 @@
 // RFC-BPR-0138 ([[BPR-2552]]). The babysitting host over a manual scheduler
 // and recorded provider answers: nothing sent on Babysit, one batched request
 // per account per cycle at 60 or 300 seconds, the rate floor, Pause, raises
-// told once in the Babysat pull requests category with metadata only and
+// told once, titled by its number and title, with metadata only and
 // opening their pull request, catch-up after the application was not running,
 // the end on a merge and a session that changed while a read ran.
 #include "bpr/application/babysitting_host.hpp"
@@ -169,29 +169,41 @@ namespace {
 		}
 	};
 
-	void test_babysit_sends_nothing_and_the_cycle_reads_all_at_once()
+	void test_babysit_reads_at_once_and_the_cycle_reads_all_together()
 	{
 		auto test = rig{ };
 		test.Host->adopt(session());
 		expect(test.Provider.Requests.empty(), "nothing babysat, nothing read");
 		expect(!test.Timer.Armed, "and no timer");
-		expect(!test.Host->start(ref(1), true, true), "Babysit starts");
-		expect(!test.Host->start(ref(7, "octo/gears"), true, true), "a second, in another repository");
+		// The owner, 2026-12-08: "Read it immediately." The read is the
+		// account's one batched read; it writes nothing to GitHub.
+		auto running = quiet_read(babysat_check_conclusion::running);
+		test.Provider.Script.push_back(answer({ { ref(1), running } }));
+		expect(!test.Host->start(ref(1), true, true, "Fix the cache key"), "Babysit starts");
 		test.Lane.drain();
-		expect(test.Provider.Requests.empty(), "starting sends nothing to GitHub");
-		expect(test.Timer.Armed == core::babysat_active_cycle_seconds, "the next cycle reads it");
+		expect(test.Provider.Requests.size() == 1U, "Babysit reads at once");
+		expect((test.Provider.Requests.front().PullRequests == std::vector{ ref(1) }), "the account's babysat pull requests");
 		expect(test.Store.Stored && core::babysat(*test.Store.Stored, ref(1)), "the state is written");
+		expect(test.Store.Stored->PullRequests.front().Title == "Fix the cache key", "with the title Home shows");
 		expect(test.Host->start(ref(2), false, true) == core::babysit_refusal::not_authored, "only my own");
 
-		auto running = quiet_read(babysat_check_conclusion::running);
-		test.Provider.Script.push_back(answer({ { ref(1), running }, { ref(7, "octo/gears"), quiet_read() } }));
+		// A second Babysit while a read is in flight reads again as it answers.
 		test.tick(60);
-		expect(test.Provider.Requests.size() == 1U, "one batched request per account per cycle");
-		expect((test.Provider.Requests.front().PullRequests == std::vector{ ref(7, "octo/gears"), ref(1) }), "naming every babysat pull request of the account, across repositories");
+		expect(test.Provider.Requests.size() == 2U && test.Host->statistics().Reads == 2U, "the cycle's read is in flight");
+		expect(!test.Host->start(ref(7, "octo/gears"), true, true), "a second, in another repository");
+		expect(test.Provider.Requests.size() == 2U, "nothing more while one is in flight");
+		expect(static_cast<bool>(test.Provider.Held), "held by the network");
+		test.Provider.Script.push_back(answer({ { ref(1), running }, { ref(7, "octo/gears"), quiet_read() } }));
+		std::exchange(test.Provider.Held, { })(answer({ { ref(1), running } }));
+		test.Lane.drain();
+		expect(test.Provider.Requests.size() == 3U, "then reads again at once");
+		const auto& second = std::ranges::find(test.Host->state().PullRequests, ref(7, "octo/gears"), &core::babysat_pull_request::Ref)->Memory;
+		expect(second.Baseline, "the second's first read is the one that asked about it, not the read in flight");
+		expect((test.Provider.Requests.back().PullRequests == std::vector{ ref(7, "octo/gears"), ref(1) }), "naming every babysat pull request of the account, across repositories");
 		expect(test.Timer.Armed == 60U, "60 seconds while a check runs");
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() }, { ref(7, "octo/gears"), quiet_read() } }));
 		test.tick(60);
-		expect(test.Provider.Requests.size() == 2U, "one more request");
+		expect(test.Provider.Requests.size() == 4U, "one batched request per account per cycle");
 		expect(test.Timer.Armed == 300U, "300 seconds otherwise");
 		expect(test.Sink.Posts.empty(), "the baseline and quiet notes tell nothing");
 	}
@@ -200,14 +212,14 @@ namespace {
 	{
 		auto test = rig{ };
 		test.Host->adopt(session());
-		static_cast<void>(test.Host->start(ref(1), true, true));
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
-		test.tick(60);
+		static_cast<void>(test.Host->start(ref(1), true, true, "Fix the cache key"));
+		test.Lane.drain();
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read(babysat_check_conclusion::failed) } }));
 		test.tick(300);
 		expect(test.Sink.Posts.size() == 1U, "a raise is one notification");
-		expect(test.Sink.Posts.front().first == "Babysat pull requests: octo/widgets #1", "in its own category, naming repository and number only");
-		expect(test.Sink.Posts.front().second == "Failing: build-linux", "its words are the decision's: a check name, no source or comment text");
+		expect(test.Sink.Posts.front().first == "#1 Fix the cache key", "titled by number and title, with no category prefix: " + test.Sink.Posts.front().first);
+		expect(test.Sink.Posts.front().second == "build-linux failed \u00B7 octo/widgets", "what happened, then the repository; no source or comment text: " + test.Sink.Posts.front().second);
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read(babysat_check_conclusion::failed) } }));
 		test.tick(300);
 		expect(test.Sink.Posts.size() == 1U, "the same standing reason does not notify again");
@@ -223,21 +235,24 @@ namespace {
 		test.Provider.Script.push_back(answer({ { ref(1), comments } }));
 		test.tick(300);
 		expect(test.Sink.Posts.size() == 2U, "six comments in one round raise once");
-		expect(test.Sink.Posts.back().second == "Returned: 6 comments from alice", "counted, by login, without their text");
+		expect(test.Sink.Posts.back().second == "6 comments from alice \u00B7 octo/widgets", "counted, by login, without their text");
 	}
 
 	void test_rate_floor_and_pause_stop_every_read()
 	{
 		auto test = rig{ };
 		test.Host->adopt(session());
-		static_cast<void>(test.Host->start(ref(1), true, true));
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }, 499U));
-		test.tick(60);
+		static_cast<void>(test.Host->start(ref(1), true, true));
+		test.Lane.drain();
 		expect(test.Host->rate_floor_until() == start + 3'600, "under 500 remaining, reads stop until the reset, and Home can say so");
 		test.tick(300);
 		expect(test.Provider.Requests.size() == 1U, "none sent under the floor");
 		expect(test.Timer.Armed == static_cast<std::uint32_t>(start + 3'600 - test.Now), "it waits for the reset");
 		expect(test.Host->statistics().Floored == 1U, "the held cycle is counted");
+		expect(!test.Host->start(ref(3), true, true), "Babysit under the floor");
+		test.Lane.drain();
+		expect(test.Provider.Requests.size() == 1U, "waits for the reset too: reading at once never passes the floor");
 		test.Now = start + 3'600;
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
 		test.Host->tick();
@@ -261,9 +276,9 @@ namespace {
 	{
 		auto before = rig{ };
 		before.Host->adopt(session());
-		static_cast<void>(before.Host->start(ref(1), true, true));
 		before.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
-		before.tick(60);
+		static_cast<void>(before.Host->start(ref(1), true, true));
+		before.Lane.drain();
 		before.Host->shutdown();
 		before.Lane.drain();
 		const auto saved = *before.Store.Stored;
@@ -286,15 +301,15 @@ namespace {
 	{
 		auto test = rig{ };
 		test.Host->adopt(session());
-		static_cast<void>(test.Host->start(ref(1), true, true));
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
-		test.tick(60);
+		static_cast<void>(test.Host->start(ref(1), true, true));
+		test.Lane.drain();
 		auto merged  = quiet_read();
 		merged.State = core::babysat_pull_request_state::merged;
 		test.Provider.Script.push_back(answer({ { ref(1), merged } }));
 		test.tick(300);
 		expect(!core::babysat(test.Host->state(), ref(1)), "a merged pull request stops being babysat");
-		expect(test.Sink.Posts.size() == 1U && test.Sink.Posts.front().second == "Merged; babysitting ended", "a merge is said once");
+		expect(test.Sink.Posts.size() == 1U && test.Sink.Posts.front().second == "Merged; babysitting ended \u00B7 octo/widgets", "a merge is said once");
 		expect(!test.Timer.Armed, "nothing is left to read");
 		test.tick(300);
 		expect(test.Provider.Requests.size() == 2U, "and nothing is read");
@@ -305,11 +320,11 @@ namespace {
 	{
 		auto test = rig{ };
 		test.Host->adopt(session());
-		static_cast<void>(test.Host->start(ref(1), true, true));
 		auto failed    = application::babysat_read_answer{ };
 		failed.Failure = core::babysat_read_failure::unreachable;
 		test.Provider.Script.push_back(failed);
-		test.tick(60);
+		static_cast<void>(test.Host->start(ref(1), true, true));
+		test.Lane.drain();
 		expect(test.Host->statistics().Failed == 1U, "a failed read is counted");
 		expect(test.Timer.Armed > 60U, "and backs off");
 		auto gone = application::babysat_read_answer{ };
@@ -324,7 +339,7 @@ namespace {
 		auto test = rig{ };
 		test.Host->adopt(session());
 		static_cast<void>(test.Host->start(ref(1), true, true));
-		test.tick(60);
+		test.Lane.drain();
 		expect(static_cast<bool>(test.Provider.Held), "the read is in flight");
 		auto held = std::move(test.Provider.Held);
 		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
@@ -343,7 +358,7 @@ namespace {
 
 auto main() -> int
 {
-	test_babysit_sends_nothing_and_the_cycle_reads_all_at_once();
+	test_babysit_reads_at_once_and_the_cycle_reads_all_together();
 	test_a_raise_is_told_once_with_metadata_and_opens_its_pull_request();
 	test_rate_floor_and_pause_stop_every_read();
 	test_catch_up_after_the_application_was_not_running();

@@ -60,7 +60,9 @@ namespace bpr::adapters::sqlite {
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_check(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, name TEXT NOT NULL, required INTEGER, conclusion INTEGER NOT NULL, on_base INTEGER, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_condition(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, reason INTEGER NOT NULL, subject TEXT NOT NULL, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_seen(babysat INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY(babysat, id)) STRICT, WITHOUT ROWID")
-				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_log(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, at INTEGER NOT NULL, kind INTEGER NOT NULL, reason INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")) {
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_log(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, at INTEGER NOT NULL, kind INTEGER NOT NULL, reason INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
+				// [[BPR-2553]]. Its own table, so a store written before it opens.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_title(babysat INTEGER PRIMARY KEY, title TEXT NOT NULL) STRICT")) {
 				return { };
 			}
 			return result;
@@ -208,7 +210,10 @@ namespace bpr::adapters::sqlite {
 					}
 					pullRequest.Log.push_back({ .At = integer(aRow, 0), .Kind = static_cast<core::babysat_log_kind>(kind), .Reason = static_cast<core::babysat_reason>(reason), .Text = text(aRow, 3) });
 				});
-				if (!checks || !conditions || !seen || !log || !known) {
+				const auto title         = each(db, "SELECT title FROM babysat_title WHERE babysat=?1", id, [&](sqlite3_stmt* aRow) {
+					pullRequest.Title = text(aRow, 0);
+				});
+				if (!checks || !conditions || !seen || !log || !title || !known) {
 					continue;
 				}
 				if (pullRequest.Log.size() > core::maximum_babysat_log_entries) {
@@ -254,7 +259,7 @@ namespace bpr::adapters::sqlite {
 			if (sqlite3_step(head->Value) != SQLITE_DONE || sqlite3_changes(db) != 1) {
 				return rollback();
 			}
-			for (const auto* table : { "DELETE FROM babysat", "DELETE FROM babysat_check", "DELETE FROM babysat_condition", "DELETE FROM babysat_seen", "DELETE FROM babysat_log" }) {
+			for (const auto* table : { "DELETE FROM babysat", "DELETE FROM babysat_check", "DELETE FROM babysat_condition", "DELETE FROM babysat_seen", "DELETE FROM babysat_log", "DELETE FROM babysat_title" }) {
 				if (!detail::execute(db, table)) {
 					return rollback();
 				}
@@ -264,7 +269,8 @@ namespace bpr::adapters::sqlite {
 			auto condition = detail::prepare(db, "INSERT INTO babysat_condition VALUES(?1,?2,?3,?4)");
 			auto seen      = detail::prepare(db, "INSERT OR IGNORE INTO babysat_seen VALUES(?1,?2)");
 			auto log       = detail::prepare(db, "INSERT INTO babysat_log VALUES(?1,?2,?3,?4,?5,?6)");
-			if (!row || !check || !condition || !seen || !log) {
+			auto title     = detail::prepare(db, "INSERT INTO babysat_title VALUES(?1,?2)");
+			if (!row || !check || !condition || !seen || !log || !title) {
 				return rollback();
 			}
 			auto id = std::int64_t{ 0 };
@@ -343,6 +349,15 @@ namespace bpr::adapters::sqlite {
 					sqlite3_bind_int64(value, 4, static_cast<std::int64_t>(item.Kind));
 					sqlite3_bind_int64(value, 5, static_cast<std::int64_t>(item.Reason));
 					bind_text(value, 6, item.Text);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
+				if (!pullRequest.Title.empty()) {
+					auto* const value = title->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					bind_text(value, 2, pullRequest.Title);
 					if (sqlite3_step(value) != SQLITE_DONE) {
 						return rollback();
 					}

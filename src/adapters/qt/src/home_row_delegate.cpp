@@ -329,6 +329,9 @@ namespace bpr::qt {
 				const auto unpublished = aIndex.data(home_row_role::local_preparation).toBool();
 				Draft                  = aIndex.data(home_row_role::draft).toBool() ? (unpublished ? home_draft_unpublished_text() : QStringLiteral("Draft"))
 																					: (unpublished ? home_unpublished_text() : QString{ });
+				// RFC-BPR-0138 as amended 2026-12-08 ([[BPR-2553]]). The owner:
+				// "Should probably give the main cards a babysit chip as well."
+				Babysat = aIndex.data(home_row_role::babysat).toBool() ? home_babysitting_chip_text() : QString{ };
 				// [[BPR-1718]]. My verdict leads the second line in a chip.
 				Verdict      = aIndex.data(home_row_role::verdict).toString();
 				VerdictState = static_cast<core::my_review_verdict>(aIndex.data(home_row_role::verdict_state).toInt());
@@ -448,13 +451,16 @@ namespace bpr::qt {
 				TextWidth              = std::max(1, textRight - TextLeft);
 				DraftWidth             = Draft.isEmpty() ? 0 : QFontMetrics{ aOption.font }.horizontalAdvance(Draft) + tag_pad_x * 2;
 				DraftHeight            = Draft.isEmpty() ? 0 : QFontMetrics{ aOption.font }.height() + tag_pad_y * 2;
-				FirstIndent            = DraftWidth > 0 ? DraftWidth + open_mark_gap : 0;
+				BabysatLeft            = DraftWidth > 0 ? DraftWidth + open_mark_gap : 0;
+				BabysatWidth           = Babysat.isEmpty() ? 0 : QFontMetrics{ aOption.font }.horizontalAdvance(Babysat) + tag_pad_x * 2;
+				BabysatHeight          = Babysat.isEmpty() ? 0 : QFontMetrics{ aOption.font }.height() + tag_pad_y * 2;
+				FirstIndent            = BabysatWidth > 0 ? BabysatLeft + BabysatWidth + open_mark_gap : BabysatLeft;
 
 				auto leadFormat   = QTextLayout::FormatRange{ };
 				leadFormat.start  = 0;
 				leadFormat.length = static_cast<int>(First.size());
 				leadFormat.format.setFontWeight(QFont::DemiBold);
-				FirstHeight = std::max(DraftHeight, lay_out(FirstLayout, First, aOption.font, std::max(1, TextWidth - FirstIndent), { leadFormat }));
+				FirstHeight = std::max({ DraftHeight, BabysatHeight, lay_out(FirstLayout, First, aOption.font, std::max(1, TextWidth - FirstIndent), { leadFormat }) });
 
 				auto secondFormats = QList<QTextLayout::FormatRange>{ };
 				if (authorStart >= 0 && aAuthorInk.isValid()) {
@@ -613,9 +619,13 @@ namespace bpr::qt {
 			int         HistoryTop      = 0;
 			QString     Tag;
 			QString     Draft;
-			int         DraftWidth  = 0;
-			int         DraftHeight = 0;
-			int         FirstIndent = 0;
+			int         DraftWidth = 0;
+			QString     Babysat;
+			int         BabysatLeft   = 0;
+			int         BabysatWidth  = 0;
+			int         BabysatHeight = 0;
+			int         DraftHeight   = 0;
+			int         FirstIndent   = 0;
 			QFont       SideFont;
 			QTextLayout FirstLayout;
 			QTextLayout SecondLayout;
@@ -824,6 +834,11 @@ namespace bpr::qt {
 	auto home_draft_unpublished_text() -> QString
 	{
 		return QStringLiteral("Draft, unpublished");
+	}
+
+	auto home_babysitting_chip_text() -> QString
+	{
+		return QStringLiteral("Babysitting");
 	}
 
 	auto home_tile_extent(const QFont& aFont) -> int
@@ -1040,6 +1055,23 @@ namespace bpr::qt {
 			aPainter->setFont(option.font);
 			aPainter->setPen(ink);
 			aPainter->drawText(chip, Qt::AlignCenter, layout.Draft);
+			aPainter->restore();
+		}
+		if (!layout.Babysat.isEmpty()) {
+			// [[BPR-2553]]. In the accent, not a state's colour: babysitting is
+			// mine to have turned on, not where the row is.
+			const auto chip   = QRect{ layout.TextLeft + layout.BabysatLeft, layout.ContentTop, layout.BabysatWidth, layout.BabysatHeight };
+			const auto accent = option.palette.color(QPalette::Highlight);
+			aPainter->save();
+			aPainter->setRenderHint(QPainter::Antialiasing, true);
+			auto fill = accent;
+			fill.setAlphaF(0.14F);
+			aPainter->setPen(QPen{ accent, 1.0 });
+			aPainter->setBrush(fill);
+			aPainter->drawRoundedRect(QRectF{ chip }.adjusted(0.5, 0.5, -0.5, -0.5), tag_radius, tag_radius);
+			aPainter->setFont(option.font);
+			aPainter->setPen(ink);
+			aPainter->drawText(chip, Qt::AlignCenter, layout.Babysat);
 			aPainter->restore();
 		}
 		if (layout.Opening) {

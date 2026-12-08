@@ -6,6 +6,7 @@
 #include <compare>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 /// \file
 /// \brief RFC-BPR-0138 ([[BPR-2553]]). What a window shows of babysitting and
@@ -33,6 +34,10 @@ namespace bpr::application {
 		resume,
 		/// I opened the pull request or its log.
 		look,
+		/// Babysitting Options… for one babysat pull request.
+		options,
+		/// The Settings defaults new babysitting takes.
+		defaults,
 	};
 
 	struct babysitting_intent
@@ -42,6 +47,11 @@ namespace bpr::application {
 		/// For `start`: what the window knows of the pull request.
 		bool Authored = false;
 		bool Open     = false;
+		/// For `start` and `look`: the title Home shows, for the Babysitting
+		/// section and the notification's title.
+		std::string Title;
+		/// For `options` and `defaults`.
+		core::babysat_options Options;
 
 		auto operator<=>(const babysitting_intent&) const = default;
 	};

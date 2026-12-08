@@ -1,16 +1,25 @@
 // RFC-BPR-0138 ([[BPR-2553]]). Babysitting's controls: Babysit and Stop
 // Babysitting on the Home row menu and the Pull Request menu, offered on an
-// open pull request of mine and on no other, and Pause Babysitting. The
-// window decides nothing: the profile's babysitting starts, refuses, stops
-// and pauses, and every window shows what it holds.
+// open pull request of mine and on no other, Pause Babysitting, Babysitting
+// Options… and the Babysitting section with its log (the owner's amendment of
+// 2026-12-08). The window decides nothing: the profile's babysitting starts,
+// refuses, stops and pauses, the core decides a babysat row's move from
+// better facts, and every window shows what the profile holds.
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
+#include "bpr/qt/home_row_delegate.hpp"
+#include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QAction>
+#include <QDateTime>
+#include <QLocale>
 #include <QMenu>
+#include <QSet>
 #include <QStatusBar>
 #include <QString>
 
+#include <algorithm>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -39,8 +48,180 @@ namespace bpr::qt {
 		if (Babysitting == aProjection) {
 			return;
 		}
-		Babysitting = aProjection;
+		const auto facts = Babysitting.State.PullRequests != aProjection.State.PullRequests;
+		Babysitting      = aProjection;
+		// AC03: a babysat row's move is decided from better facts, so Home's
+		// rows are given again whenever what babysitting knows changed.
+		if (facts && QueueLanding != nullptr && !QueueSourceItems.empty()) {
+			QueueLanding->apply(babysat_queue_items());
+			if (HomeList != nullptr) {
+				HomeList->refresh();
+			}
+		}
 		update_babysitting_actions();
+		update_babysitting_section();
+	}
+
+	auto workbench_window::babysat_queue_items() const -> std::vector<core::queue_item>
+	{
+		return core::babysat_queue(QueueSourceItems, Babysitting.State);
+	}
+
+	auto workbench_window::home_babysitting_options_action() const noexcept -> QAction*
+	{
+		return HomeBabysittingOptions;
+	}
+
+	auto workbench_window::home_babysitting_log_action() const noexcept -> QAction*
+	{
+		return HomeBabysittingLog;
+	}
+
+	auto workbench_window::babysitting_section() const noexcept -> home_babysitting_section*
+	{
+		return BabysittingSection;
+	}
+
+	auto workbench_window::babysitting_log() const noexcept -> babysitting_log_dialog*
+	{
+		return BabysittingLog;
+	}
+
+	auto workbench_window::babysitting_options() const noexcept -> babysitting_options_dialog*
+	{
+		return BabysittingOptions;
+	}
+
+	void workbench_window::open_babysitting_log(const core::pull_request_ref& aRef)
+	{
+		const auto& pullRequests = Babysitting.State.PullRequests;
+		const auto  found        = std::ranges::find(pullRequests, aRef, &core::babysat_pull_request::Ref);
+		if (found == pullRequests.end() || BabysittingLog == nullptr) {
+			return;
+		}
+		const auto item  = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
+		const auto title = item && !item->Facts.Title.empty() ? item->Facts.Title : found->Title;
+		BabysittingLog->setWindowTitle(QStringLiteral("Babysitting Log \u2014 #%1").arg(aRef.Number));
+		BabysittingLog->present(*found, QStringLiteral("#%1 %2\n%3").arg(aRef.Number).arg(text(title), named(aRef)), found->LastLookedAt);
+		// Opening the log counts as looking.
+		if (BabysittingDispatch) {
+			static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::look, .Ref = aRef, .Title = title }));
+		}
+	}
+
+	void workbench_window::build_babysitting_section()
+	{
+		if (HomeList == nullptr || BabysittingSection != nullptr) {
+			return;
+		}
+		BabysittingSection = new home_babysitting_section{ };
+		BabysittingSection->set_open_dispatch([this](const core::pull_request_ref& aRef) {
+			const auto item = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
+			if (item) {
+				open_pull_request_item(*item);
+			} else {
+				// Ended and no longer on Home: its log is what is left to read.
+				open_babysitting_log(aRef);
+			}
+		});
+		BabysittingSection->set_log_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_log(aRef); });
+		HomeList->adopt_babysitting(*BabysittingSection, [this] { return BabysittingSection->focus_chain(); });
+		BabysittingLog     = new babysitting_log_dialog{ this };
+		BabysittingOptions = new babysitting_options_dialog{ this };
+		connect(BabysittingOptions, &QDialog::accepted, this, [this] {
+			if (BabysittingDispatch && BabysittingOptions->ref()) {
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
+					.Gesture = application::babysitting_gesture::options, .Ref = *BabysittingOptions->ref(), .Options = BabysittingOptions->form()->options() }));
+			}
+		});
+		update_babysitting_section();
+	}
+
+	void workbench_window::update_babysitting_section()
+	{
+		if (BabysittingSection == nullptr || HomeList == nullptr) {
+			return;
+		}
+		const auto& state  = Babysitting.State;
+		const auto  now    = HomeClock ? HomeClock() : std::nullopt;
+		const auto& tones  = HomeList->row_delegate()->state_colours();
+		auto        active = std::vector<std::pair<std::optional<core::queue_item>, const core::babysat_pull_request*>>{ };
+		auto        ended  = std::vector<const core::babysat_pull_request*>{ };
+		for (const auto& pullRequest : state.PullRequests) {
+			if (pullRequest.EndedAt) {
+				// Stopped by me says nothing more; an end by itself stays
+				// while its log is kept.
+				if (pullRequest.End) {
+					ended.push_back(&pullRequest);
+				}
+				continue;
+			}
+			active.emplace_back(QueueLanding != nullptr ? QueueLanding->item_for(pullRequest.Ref) : std::nullopt, &pullRequest);
+		}
+		// RFC-BPR-0098's order, as the rows keep it in their own sections; a
+		// pull request Home does not list yet after them.
+		std::ranges::stable_sort(active, [](const auto& aLeft, const auto& aRight) {
+			if (aLeft.first.has_value() != aRight.first.has_value()) {
+				return aLeft.first.has_value();
+			}
+			return aLeft.first && core::queue_precedes(*aLeft.first, *aRight.first);
+		});
+		std::ranges::sort(ended, [](const auto* aLeft, const auto* aRight) { return *aLeft->EndedAt > *aRight->EndedAt; });
+		auto       lines  = std::vector<home_babysat_line>{ };
+		const auto latest = [&](home_babysat_line& aLine, const core::babysat_pull_request& aPullRequest) {
+			if (!aPullRequest.Log.empty()) {
+				const auto& newest = aPullRequest.Log.back();
+				aLine.Latest       = home_babysat_note(newest);
+				aLine.When         = home_babysat_age(newest.At, now);
+			}
+			const auto* const unseen = core::babysat_unseen_entry(aPullRequest);
+			aLine.Unseen             = unseen != nullptr;
+			aLine.Raised             = unseen != nullptr && unseen->Kind == core::babysat_log_kind::raise;
+		};
+		for (const auto& [item, pullRequest] : active) {
+			auto line  = home_babysat_line{ .Ref = pullRequest->Ref, .Number = QStringLiteral("#%1").arg(pullRequest->Ref.Number), .Repository = text(pullRequest->Ref.Repository) };
+			line.Title = text(item && !item->Facts.Title.empty() ? item->Facts.Title : pullRequest->Title);
+			if (item) {
+				line.Move = home_row_word(*item);
+				if (const auto tone = home_move_tone(*item)) {
+					line.Tone = tones.for_tone(static_cast<home_row_tone>(*tone));
+				}
+			} else {
+				line.Move = QStringLiteral("Reading");
+			}
+			latest(line, *pullRequest);
+			lines.push_back(std::move(line));
+		}
+		for (const auto* const pullRequest : ended) {
+			auto line = home_babysat_line{ .Ref = pullRequest->Ref, .Number = QStringLiteral("#%1").arg(pullRequest->Ref.Number), .Title = text(pullRequest->Title), .Repository = text(pullRequest->Ref.Repository), .Ended = true };
+			switch (*pullRequest->End) {
+			case core::babysat_end::merged:      line.Move = QStringLiteral("Merged"); break;
+			case core::babysat_end::closed:      line.Move = QStringLiteral("Closed"); break;
+			case core::babysat_end::lost_access: line.Move = QStringLiteral("Not readable"); break;
+			}
+			latest(line, *pullRequest);
+			const auto kept = QDateTime::fromSecsSinceEpoch(*pullRequest->EndedAt + core::babysat_log_retention_seconds);
+			line.Latest     = QStringLiteral("Log kept until %1").arg(QLocale{ }.toString(kept.date(), QStringLiteral("d MMM")));
+			lines.push_back(std::move(line));
+		}
+		BabysittingSection->set_lines(std::move(lines));
+		// The owner, 2026-12-08: "Should probably give the main cards a babysit
+		// chip as well." Each babysat row keeps its section and carries it.
+		auto chips = QSet<QString>{ };
+		for (const auto& [item, pullRequest] : active) {
+			chips.insert(QStringLiteral("%1#%2").arg(text(pullRequest->Ref.Repository)).arg(pullRequest->Ref.Number));
+		}
+		HomeList->set_babysat(std::move(chips));
+		auto status = QString{ };
+		if (state.Paused) {
+			status = QStringLiteral("Paused. Nothing is read until you resume: Pause Babysitting in a row's menu.");
+		} else if (Babysitting.RateFloorUntil) {
+			const auto reset = QDateTime::fromSecsSinceEpoch(*Babysitting.RateFloorUntil);
+			status           = QStringLiteral("GitHub's rate limit is low, so babysitting reads again at %1.").arg(QLocale{ }.toString(reset.time(), QLocale::ShortFormat));
+		}
+		BabysittingSection->set_status(status);
+		const auto count = static_cast<int>(core::babysat_count(state));
+		HomeList->set_babysitting(count, home_babysitting_summary(state), !BabysittingSection->lines().empty() || state.Paused);
 	}
 
 	auto workbench_window::babysitting() const noexcept -> const application::babysitting_projection&
@@ -75,13 +256,14 @@ namespace bpr::qt {
 			.Ref      = aItem.Ref,
 			.Authored = aItem.Membership.authored(),
 			.Open     = true,
+			.Title    = aItem.Facts.Title,
 		});
 		if (refusal) {
 			statusBar()->showMessage(QStringLiteral("Could not babysit %1: %2").arg(named(aItem.Ref), text(core::explanation(*refusal))), 10000);
 		} else if (on) {
 			statusBar()->showMessage(QStringLiteral("Stopped babysitting %1. Its log is kept for 14 days; nothing changed on GitHub.").arg(named(aItem.Ref)), 8000);
 		} else {
-			statusBar()->showMessage(QStringLiteral("Babysitting %1. It is read on the next cycle; nothing changes on GitHub.").arg(named(aItem.Ref)), 8000);
+			statusBar()->showMessage(QStringLiteral("Babysitting %1. It is read now and listed under Babysitting; nothing changes on GitHub.").arg(named(aItem.Ref)), 8000);
 		}
 		update_babysitting_actions();
 	}
@@ -107,6 +289,13 @@ namespace bpr::qt {
 			const auto  target = home_review_target();
 			const auto* item   = target ? std::get_if<core::queue_item>(&*target) : nullptr;
 			apply(HomeBabysitAction, item != nullptr ? std::optional<core::queue_item>{ *item } : std::nullopt);
+			const auto on = item != nullptr && core::babysat(Babysitting.State, item->Ref);
+			for (auto* const action : { HomeBabysittingOptions, HomeBabysittingLog }) {
+				if (action != nullptr) {
+					action->setVisible(on);
+					action->setEnabled(on && dispatchable);
+				}
+			}
 		}
 		if (BabysitPullRequest != nullptr && QueueLanding != nullptr) {
 			const auto ref = open_queue_ref();
@@ -139,6 +328,31 @@ namespace bpr::qt {
 				if (const auto* const item = std::get_if<core::queue_item>(&*target)) {
 					dispatch_babysit(*item);
 				}
+			}
+		});
+		const auto babysatTarget = [this]() -> std::optional<core::queue_item> {
+			const auto  target = home_review_target();
+			const auto* item   = target ? std::get_if<core::queue_item>(&*target) : nullptr;
+			return item != nullptr && core::babysat(Babysitting.State, item->Ref) ? std::optional{ *item } : std::nullopt;
+		};
+		HomeBabysittingOptions = new QAction{ QStringLiteral("Babysitting Options\u2026"), this };
+		HomeBabysittingOptions->setObjectName(QStringLiteral("homeBabysittingOptionsAction"));
+		HomeBabysittingOptions->setVisible(false);
+		HomeBabysittingOptions->setStatusTip(QStringLiteral("Choose whether Ready and Still waiting are told for this pull request, and how long reviewers may take."));
+		connect(HomeBabysittingOptions, &QAction::triggered, this, [this, babysatTarget] {
+			const auto item  = babysatTarget();
+			const auto found = item ? std::ranges::find(Babysitting.State.PullRequests, item->Ref, &core::babysat_pull_request::Ref) : Babysitting.State.PullRequests.end();
+			if (BabysittingOptions != nullptr && found != Babysitting.State.PullRequests.end()) {
+				BabysittingOptions->present(item->Ref, QStringLiteral("#%1 %2").arg(item->Ref.Number).arg(text(item->Facts.Title)), found->Options);
+			}
+		});
+		HomeBabysittingLog = new QAction{ QStringLiteral("Babysitting Log"), this };
+		HomeBabysittingLog->setObjectName(QStringLiteral("homeBabysittingLogAction"));
+		HomeBabysittingLog->setVisible(false);
+		HomeBabysittingLog->setStatusTip(QStringLiteral("Show what babysitting saw, kept quiet and raised for this pull request."));
+		connect(HomeBabysittingLog, &QAction::triggered, this, [this, babysatTarget] {
+			if (const auto item = babysatTarget()) {
+				open_babysitting_log(item->Ref);
 			}
 		});
 		PauseBabysittingAction = new QAction{ QStringLiteral("Pause Babysitting"), this };

@@ -1,12 +1,15 @@
 // RFC-BPR-0138 ([[BPR-2552]]), AC04 and AC05 through the composed application
 // on the public-path fixture, which answers the babysat read. The course signs
 // in, saves the repository and babysits one pull request of mine, and the
-// profile's own timer runs the cycles: starting sends nothing, the first read
-// records what it found and raises nothing, a required check that then fails
-// posts one notification whose title and body are exactly the category,
-// repository, number and check (no text of the pull request), the standing
-// failure is not told again, each cycle is one request, and a click on the
-// notification opens that pull request in the window.
+// profile's own timer runs the cycles: Babysit reads at once (the owner,
+// 2026-12-08), the first read records what it found and raises nothing, a
+// required check that then fails posts one notification titled by number and
+// title whose body names the check and the repository (no comment or source
+// text), the standing failure is not told again, each cycle is one request,
+// and a click on the notification opens that pull request in the window.
+// [[BPR-2553]]: the Babysitting section lists it while its row keeps its
+// section with a Babysitting chip, its Log opens the activity log, and
+// Babysitting Options… and the Settings defaults change what is raised.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
@@ -14,22 +17,28 @@
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/qt/github_session_panel.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
+#include "bpr/qt/home_panel.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 
 #include <algorithm>
 #include <atomic>
@@ -150,10 +159,10 @@ try {
 	select(4000);
 	expect(!babysit->isVisible(), "another author's pull request offers no Babysit");
 
-	// Starting sends nothing: the next cycle reads it.
-	// The first read records what it found and raises nothing.
-	cycle(1U);
-	expect(host->statistics().Requests == 1U && host->statistics().Failed == 0U, "one batched request for the account's cycle");
+	// The owner, 2026-12-08: "Read it immediately." The first read records
+	// what it found and raises nothing.
+	wait_for_state([&] { return host->statistics().Reads >= 1U && host->quiescent(); }, "Babysit reads at once", std::chrono::milliseconds{ 30'000 });
+	expect(host->statistics().Requests == 1U && host->statistics().Failed == 0U, "one batched request for the account");
 	expect(babysat().empty() && host->statistics().Raised == 0U, "the first read raises nothing");
 	expect(host->scheduled() == std::optional<std::uint32_t>{ 300U }, "nothing runs, so the next cycle is 300 seconds away");
 
@@ -162,8 +171,70 @@ try {
 	cycle(2U);
 	const auto posted = babysat();
 	expect(posted.size() == 1U, "a raise posts one notification, got " + std::to_string(posted.size()));
-	expect(posted[0].first == "Babysat pull requests: octo-org/review-repository #17", "the title is the category, repository and number: " + posted[0].first);
-	expect(posted[0].second == "Failing: build-linux", "the body names the failed check: " + posted[0].second);
+	const auto title = std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Title;
+	expect(!title.empty() && posted[0].first == "#17 " + title, "the title is the number and the pull request's title, no category prefix: " + posted[0].first);
+	expect(posted[0].second == "build-linux failed \u00B7 octo-org/review-repository", "the body names the failed check and the repository: " + posted[0].second);
+
+	// [[BPR-2553]]. The Babysitting section lists it; its row keeps its
+	// section and carries the Babysitting chip.
+	auto* const section = window->babysitting_section();
+	wait_for_state([&] { return section != nullptr && section->lines().size() == 1U && section->lines().front().Unseen && section->lines().front().Raised; },
+				   "the section's line says the unseen raise");
+	expect(window->home_list()->babysitting_panel()->isVisible() && window->home_list()->babysitting_panel()->title() == QStringLiteral("Babysitting"), "Home shows the Babysitting section");
+	// The line's move is Home's own word for the row, whatever Home last read.
+	const auto homeWord = [&](const std::int64_t aNumber) {
+		for (const auto group : { qt::home_group::needs_you, qt::home_group::my_pull_requests, qt::home_group::waiting_on_others }) {
+			auto* const view = window->home_list()->state_view(group);
+			for (auto row = 0; view != nullptr && row < view->model()->rowCount(); ++row) {
+				const auto index = view->model()->index(row, 0);
+				if (index.data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(aNumber))) {
+					return index.data(qt::home_row_role::reason_word).toString();
+				}
+			}
+		}
+		return QString{ };
+	};
+	expect(section->lines().front().Latest == QStringLiteral("build-linux failed"), "its line gives the newest entry: " + section->lines().front().Latest.toStdString());
+	expect(!section->lines().front().Move.isEmpty() && section->lines().front().Move == homeWord(babysat_number),
+		   "its line gives the row's move: " + section->lines().front().Move.toStdString() + " / " + homeWord(babysat_number).toStdString());
+	auto chipped = false;
+	for (const auto group : { qt::home_group::needs_you, qt::home_group::my_pull_requests, qt::home_group::waiting_on_others }) {
+		auto* const view = window->home_list()->state_view(group);
+		for (auto row = 0; view != nullptr && row < view->model()->rowCount(); ++row) {
+			const auto index = view->model()->index(row, 0);
+			if (index.data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#17"))) {
+				chipped = index.data(qt::home_row_role::babysat).toBool();
+			} else if (index.data(qt::home_row_role::babysat).toBool()) {
+				expect(false, "only the babysat row carries the chip");
+			}
+		}
+	}
+	expect(chipped, "the babysat row stays in its section and carries the Babysitting chip");
+	// Its Log opens the activity log, newest first, and counts as looking.
+	section->log_button(0U)->click();
+	auto* const log = window->babysitting_log();
+	wait_for_state([&] { return log->isVisible() && log->entries()->count() >= 2; }, "the log opens");
+	expect(log->entries()->item(0)->text().contains(QStringLiteral("Raised: Failing: build-linux")), "newest first: " + log->entries()->item(0)->text().toStdString());
+	wait_for_state([&] { return !section->lines().front().Unseen; }, "opening the log counts as looking");
+	log->close();
+	// Babysitting Options… changes what is raised for this pull request.
+	select(babysat_number);
+	auto* const optionsAction = window->home_babysitting_options_action();
+	expect(window->home_row_menu()->actions().contains(optionsAction) && optionsAction->isVisible() && optionsAction->isEnabled(), "the babysat row offers Babysitting Options…");
+	optionsAction->trigger();
+	auto* const dialog = window->babysitting_options();
+	wait_for_state([&] { return dialog->isVisible(); }, "Babysitting Options opens");
+	dialog->form()->raise_ready()->setChecked(false);
+	dialog->accept();
+	expect(!std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options.RaiseReady, "its options are the pull request's");
+	// The Settings defaults are what new babysitting takes.
+	window->open_repository_addition();
+	auto* const defaults = static_cast<qt::babysitting_options_form*>(window->settings()->findChild<QWidget*>(QStringLiteral("babysittingDefaultsForm")));
+	expect(defaults != nullptr, "Settings holds the babysitting defaults");
+	defaults->raise_still_waiting()->setChecked(false);
+	expect(!host->defaults().RaiseStillWaiting, "a changed default is kept");
+	window->settings()->hide();
+	window->choose_home(true);
 	expect(host->statistics().Requests == 2U, "one request per cycle");
 
 	// The same standing reason does not notify again.

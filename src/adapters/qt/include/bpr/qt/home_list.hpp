@@ -127,6 +127,9 @@ namespace bpr::qt {
 		/// ("owner/name#123") whose local draft holds something unpublished,
 		/// each with the words that say what; the list owns the map.
 		void set_prepared(const QHash<QString, QString>* aPrepared) noexcept;
+		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The babysat pull requests
+		/// ("owner/name#123"), whose rows carry the Babysitting chip.
+		void set_babysat(const QSet<QString>* aBabysat) noexcept;
 
 		[[nodiscard]] auto state() const noexcept -> std::optional<home_group>;
 		[[nodiscard]] auto key() const -> home_group_key;
@@ -144,6 +147,8 @@ namespace bpr::qt {
 		/// \brief The row of the queue's source model that one row of the
 		/// queue stands for, or -1.
 		[[nodiscard]] auto source_row(const QModelIndex& aQueueIndex) const -> int;
+		[[nodiscard]] auto prepared_data(const QModelIndex& aIndex, int aRole) const -> QVariant;
+		[[nodiscard]] auto prepared_description(const QModelIndex& aIndex) const -> QString;
 		[[nodiscard]] auto filtering() const noexcept -> bool;
 
 		review_landing_filter_model&   Queue;
@@ -154,6 +159,7 @@ namespace bpr::qt {
 		bool                           StateOrdered = false;
 		bool                           Chips        = true;
 		const QHash<QString, QString>* Prepared     = nullptr;
+		const QSet<QString>*           Babysat      = nullptr;
 	};
 
 	/// \brief [[BPR-0776]]. A list view exactly as tall as its rows, inside a panel.
@@ -283,13 +289,23 @@ namespace bpr::qt {
 
 		/// \brief Takes Recently viewed as the last panel.
 		void adopt_recent(home_recent_view& aRecent);
+		/// \brief RFC-BPR-0138 as amended 2026-12-08 ([[BPR-2553]]). Takes the
+		/// Babysitting section as the first panel, above every arrangement.
+		void adopt_babysitting(QWidget& aSection, std::function<std::vector<QWidget*>()> aFocusChain);
+		/// \brief Its count of babysat pull requests and collapsed summary; the
+		/// panel shows while it has a line or babysitting is paused.
+		void               set_babysitting(int aCount, const QString& aSummary, bool aShown);
+		[[nodiscard]] auto babysitting_panel() const noexcept -> home_panel*;
 		/// \brief RFC-BPR-0108 (X02) as amended 2026-12-07 ([[BPR-2550]]).
 		/// Marks the rows of these pull requests ("owner/name#123") Unpublished,
 		/// each with its tooltip: what its local draft holds that GitHub does not.
 		void               set_prepared(QHash<QString, QString> aPrepared);
 		[[nodiscard]] auto prepared() const noexcept -> const QHash<QString, QString>&;
-		void               set_open_dispatch(std::function<void(const core::queue_item&)> aDispatch);
-		void               set_settings_dispatch(std::function<void()> aDispatch);
+		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The rows of these pull requests
+		/// ("owner/name#123") carry the Babysitting chip.
+		void set_babysat(QSet<QString> aBabysat);
+		void set_open_dispatch(std::function<void(const core::queue_item&)> aDispatch);
+		void set_settings_dispatch(std::function<void()> aDispatch);
 		/// \brief [[BPR-1580]]. The filtered sentence's Clear filters.
 		void set_clear_filters_dispatch(std::function<void()> aDispatch);
 		/// \brief [[BPR-1843]]. A Recently viewed row's Open on GitHub, from its
@@ -483,6 +499,7 @@ namespace bpr::qt {
 
 		/// RFC-BPR-0108. The marked pull requests every slice reads.
 		QHash<QString, QString> Prepared;
+		QSet<QString>           Babysat;
 		void                    schedule_refresh();
 		/// \brief [[BPR-1865]]. Ranks again once whatever changed has landed.
 		void schedule_filter();
@@ -568,9 +585,13 @@ namespace bpr::qt {
 		home_slice_model*                         FlatModel = nullptr;
 		home_row_view*                            FlatView  = nullptr;
 		std::vector<std::unique_ptr<group_entry>> Groups;
-		home_panel*                               RecentPanel  = nullptr;
-		home_recent_view*                         RecentView   = nullptr;
-		home_row_action*                          RecentAction = nullptr;
+		home_panel*                               RecentPanel = nullptr;
+		/// RFC-BPR-0138 ([[BPR-2553]]).
+		home_panel*                            BabysittingPanel = nullptr;
+		bool                                   BabysittingShown = false;
+		std::function<std::vector<QWidget*>()> BabysittingFocus;
+		home_recent_view*                      RecentView   = nullptr;
+		home_row_action*                       RecentAction = nullptr;
 		/// [[BPR-1683]]. Ignored: its panel, slice, rows and Unignore.
 		home_panel*                                  IgnoredPanel  = nullptr;
 		home_slice_model*                            IgnoredModel  = nullptr;

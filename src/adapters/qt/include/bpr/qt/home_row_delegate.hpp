@@ -107,6 +107,9 @@ namespace bpr::qt {
 			local_preparation,
 			/// [[BPR-2550]]. What is unpublished, in words: the chip's tooltip.
 			local_preparation_tip,
+			/// RFC-BPR-0138 as amended 2026-12-08 ([[BPR-2553]]). True on a
+			/// babysat pull request's row: its Babysitting chip.
+			babysat,
 		};
 	} // namespace home_row_role
 
@@ -132,6 +135,8 @@ namespace bpr::qt {
 	/// on a GitHub draft (RFC-BPR-0108 X02 as the owner amended it, 2026-12-07).
 	[[nodiscard]] auto home_unpublished_text() -> QString;
 	[[nodiscard]] auto home_draft_unpublished_text() -> QString;
+	/// \brief RFC-BPR-0138 ([[BPR-2553]]). A babysat row's chip: "Babysitting".
+	[[nodiscard]] auto home_babysitting_chip_text() -> QString;
 
 	/// \brief Home's section colours at text strength.
 	struct home_state_colours

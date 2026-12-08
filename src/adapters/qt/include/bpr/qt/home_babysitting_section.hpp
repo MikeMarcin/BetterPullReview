@@ -1,0 +1,183 @@
+#ifndef BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_HOME_BABYSITTING_SECTION_HPP
+#define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_HOME_BABYSITTING_SECTION_HPP
+
+#include "bpr/core/babysitting.hpp"
+
+#include <QColor>
+#include <QDialog>
+#include <QString>
+#include <QWidget>
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <vector>
+
+class QCheckBox;
+class QGridLayout;
+class QLabel;
+class QListWidget;
+class QSpinBox;
+class QToolButton;
+
+/// \file
+/// \brief RFC-BPR-0138 as amended by the owner on 2026-12-08 ([[BPR-2553]]).
+/// Home's Babysitting section: one compact line per babysat pull request, the
+/// activity log it opens, and Babysitting Options.
+///
+/// \details The owner, rejecting a row mark and a log popover: "Why not just a
+/// category on home?", then "Yes, a section", "They don't have to leave their
+/// sections though" and "You can even design a compact form for babysit
+/// section, it doesn't have to look like the rest necessarily". Every row
+/// also stays in its RFC-BPR-0098 move section. The section decides nothing:
+/// the window builds its lines from the core's babysitting state and Home's
+/// queue, and it reports a line opened and a log asked for.
+namespace bpr::qt {
+	/// \brief One line of the Babysitting section, as the window built it.
+	///
+	/// \details The line's form is the section's; what it says is here, so
+	/// another form is a layout and not a new projection.
+	struct home_babysat_line
+	{
+		core::pull_request_ref Ref;
+		/// "#17".
+		QString Number;
+		/// The pull request's title; empty when not known.
+		QString Title;
+		/// "octo-org/review-repository".
+		QString Repository;
+		/// The next move's word ("Failing", "Waiting"), or how babysitting
+		/// ended ("Merged", "Closed").
+		QString Move;
+		/// The move's colour; invalid for a neutral word.
+		QColor Tone;
+		/// The newest log entry's words, and how long ago.
+		QString Latest;
+		QString When;
+		/// The newest entry is one I have not seen, and whether it is a raise.
+		bool Unseen = false;
+		bool Raised = false;
+		/// Babysitting ended; the line stays while its log is kept.
+		bool Ended = false;
+
+		auto operator==(const home_babysat_line&) const -> bool = default;
+	};
+
+	/// \brief The Babysitting section's content: a sentence for Pause or the
+	/// rate floor, then a line per babysat pull request.
+	class home_babysitting_section final : public QWidget
+	{
+	public:
+		explicit home_babysitting_section(QWidget* aParent = nullptr);
+
+		void set_lines(std::vector<home_babysat_line> aLines);
+		/// \brief Paused, or reads held back by the rate floor; empty for none.
+		void set_status(const QString& aStatus);
+		void set_open_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		void set_log_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+
+		[[nodiscard]] auto lines() const noexcept -> const std::vector<home_babysat_line>&;
+		[[nodiscard]] auto status_label() const noexcept -> QLabel*;
+		/// \brief The line's title link, which opens the pull request.
+		[[nodiscard]] auto open_label(std::size_t aLine) const -> QLabel*;
+		/// \brief The line's Log button.
+		[[nodiscard]] auto log_button(std::size_t aLine) const -> QToolButton*;
+		/// \brief The keyboard stops, in reading order.
+		[[nodiscard]] auto focus_chain() const -> std::vector<QWidget*>;
+
+	private:
+		void rebuild();
+
+		struct line_widgets
+		{
+			QLabel*      Dot  = nullptr;
+			QLabel*      Open = nullptr;
+			QLabel*      Move = nullptr;
+			QLabel*      Note = nullptr;
+			QLabel*      When = nullptr;
+			QToolButton* Log  = nullptr;
+		};
+
+		std::vector<home_babysat_line>                     Lines;
+		std::vector<line_widgets>                          Widgets;
+		QLabel*                                            Status = nullptr;
+		QGridLayout*                                       Grid   = nullptr;
+		std::function<void(const core::pull_request_ref&)> OpenDispatch;
+		std::function<void(const core::pull_request_ref&)> LogDispatch;
+	};
+
+	/// \brief The Babysitting section's collapsed summary: "3 babysat; 1 new
+	/// raise", "Paused; 2 babysat".
+	[[nodiscard]] auto home_babysitting_summary(const core::babysitting_state& aState) -> QString;
+
+	/// \brief A log entry as the section's line says it, beside the move's
+	/// word: "Failing: build-linux" is "build-linux failed", and "Blocked: " or
+	/// "Returned: " is dropped, as the notification says them.
+	[[nodiscard]] auto home_babysat_note(const core::babysat_log_entry& aEntry) -> QString;
+
+	/// \brief How long ago, compactly: "now", "4 min", "2 h", "3 d"; the
+	/// clock time without `aNow`.
+	[[nodiscard]] auto home_babysat_age(std::int64_t aAt, std::optional<std::int64_t> aNow) -> QString;
+
+	/// \brief One babysat pull request's activity log, newest first, with a
+	/// line where I last looked. It holds no source or comment text: the log's
+	/// entries are names, logins, counts and short commit ids.
+	class babysitting_log_dialog final : public QDialog
+	{
+	public:
+		explicit babysitting_log_dialog(QWidget* aParent = nullptr);
+
+		/// \brief Shows this log; `aLastLooked` is when I looked before opening it.
+		void               present(const core::babysat_pull_request& aPullRequest, const QString& aHeading, std::optional<std::int64_t> aLastLooked);
+		[[nodiscard]] auto ref() const noexcept -> const std::optional<core::pull_request_ref>&;
+		[[nodiscard]] auto entries() const noexcept -> QListWidget*;
+		[[nodiscard]] auto heading() const noexcept -> QLabel*;
+
+	private:
+		std::optional<core::pull_request_ref> Ref;
+		QLabel*                               Heading = nullptr;
+		QListWidget*                          Entries = nullptr;
+	};
+
+	/// \brief What is raised for a babysat pull request, and how long reviewers
+	/// may be awaited: Babysitting Options… and the Settings defaults.
+	class babysitting_options_form final : public QWidget
+	{
+	public:
+		explicit babysitting_options_form(QWidget* aParent = nullptr);
+
+		void               set_options(const core::babysat_options& aOptions);
+		[[nodiscard]] auto options() const -> core::babysat_options;
+		/// \brief Told on every change the person makes.
+		void set_change_observer(std::function<void()> aObserver);
+
+		[[nodiscard]] auto raise_ready() const noexcept -> QCheckBox*;
+		[[nodiscard]] auto raise_still_waiting() const noexcept -> QCheckBox*;
+		[[nodiscard]] auto wait_days() const noexcept -> QSpinBox*;
+
+	private:
+		QCheckBox*            RaiseReady        = nullptr;
+		QCheckBox*            RaiseStillWaiting = nullptr;
+		QSpinBox*             WaitDays          = nullptr;
+		std::function<void()> Observer;
+		bool                  Setting = false;
+	};
+
+	/// \brief Babysitting Options… for one babysat pull request.
+	class babysitting_options_dialog final : public QDialog
+	{
+	public:
+		explicit babysitting_options_dialog(QWidget* aParent = nullptr);
+
+		void               present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions);
+		[[nodiscard]] auto ref() const noexcept -> const std::optional<core::pull_request_ref>&;
+		[[nodiscard]] auto form() const noexcept -> babysitting_options_form*;
+
+	private:
+		std::optional<core::pull_request_ref> Ref;
+		QLabel*                               Heading = nullptr;
+		babysitting_options_form*             Form    = nullptr;
+	};
+} // namespace bpr::qt
+
+#endif

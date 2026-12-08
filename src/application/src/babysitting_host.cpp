@@ -1,6 +1,7 @@
 #include "bpr/application/babysitting_host.hpp"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 namespace bpr::application {
@@ -18,14 +19,39 @@ namespace bpr::application {
 		}
 	} // namespace
 
-	auto babysat_notification_title(const core::pull_request_ref& aRef) -> std::string
+	auto babysat_notification_title(const core::pull_request_ref& aRef, const std::string& aTitle) -> std::string
 	{
-		return "Babysat pull requests: " + aRef.Repository + " #" + std::to_string(aRef.Number);
+		auto title = "#" + std::to_string(aRef.Number);
+		return aTitle.empty() ? title : title + " " + aTitle;
 	}
 
-	auto babysat_notification_body(const core::babysat_event& aEvent, const std::string& aBase) -> std::string
+	auto babysat_notification_body(const core::pull_request_ref& aRef, const core::babysat_event& aEvent, const std::string& aBase) -> std::string
 	{
-		return core::babysat_text(aEvent, aBase);
+		auto what  = std::string{ };
+		auto names = std::string{ };
+		for (const auto& name : aEvent.Names) {
+			names += (names.empty() ? "" : ", ") + name;
+		}
+		if (aEvent.Decision == core::babysat_decision::raise && aEvent.Reason == core::babysat_reason::failing) {
+			what = names + " failed";
+		} else if (aEvent.Decision == core::babysat_decision::raise && aEvent.Reason == core::babysat_reason::did_not_finish) {
+			what = names + " did not finish";
+		} else {
+			// The log's words lead with the move ("Blocked: conflicts with
+			// main"); the title already says which pull request, so the
+			// notification says what happened.
+			what = core::babysat_text(aEvent, aBase);
+			for (const std::string_view lead : { "Failing: ", "Blocked: ", "Returned: " }) {
+				if (what.starts_with(lead)) {
+					what.erase(0, lead.size());
+					if (!what.empty() && what.front() >= 'a' && what.front() <= 'z') {
+						what.front() = static_cast<char>(what.front() - 'a' + 'A');
+					}
+					break;
+				}
+			}
+		}
+		return what + " \u00B7 " + aRef.Repository;
 	}
 
 	auto babysat_notifies(const core::babysat_event& aEvent) noexcept -> bool
@@ -51,6 +77,10 @@ namespace bpr::application {
 		std::optional<std::uint32_t>              Scheduled;
 		std::uint64_t                             NextRequest = first_babysat_request;
 		std::optional<std::uint64_t>              InFlight;
+		/// What the read in flight asked about: its answer speaks of no other.
+		std::vector<core::pull_request_ref> Asked;
+		/// Babysit was pressed while a read was in flight: read again at once.
+		bool ReadAgain = false;
 		/// The rate limit the last answer reported under the floor, until it resets.
 		std::optional<std::int64_t> FloorUntil;
 		/// A rate limit's or a failure's wait.
@@ -200,6 +230,8 @@ namespace bpr::application {
 			disarm();
 			const auto identity = NextRequest++;
 			InFlight            = identity;
+			ReadAgain           = false;
+			Asked               = targets();
 			++Statistics.Reads;
 			const auto& session = *Account;
 			auto        request = babysat_read_request{
@@ -210,7 +242,7 @@ namespace bpr::application {
 					.Profile            = session.Context.Profile,
 					.IdentityGeneration = session.Context.IdentityGeneration,
 				},
-				.PullRequests = targets(),
+				.PullRequests = Asked,
 			};
 			auto weak = weak_from_this();
 			try {
@@ -264,6 +296,10 @@ namespace bpr::application {
 			}
 			auto reads = std::vector<core::babysat_read>{ };
 			for (const auto& ref : targets()) {
+				if (!std::ranges::binary_search(Asked, ref)) {
+					// Babysat while the read ran: the next read is its first.
+					continue;
+				}
 				auto observation = core::babysat_observation{ .At = time };
 				if (aAnswer.Failure) {
 					observation.Failure = *aAnswer.Failure;
@@ -286,7 +322,8 @@ namespace bpr::application {
 						continue;
 					}
 					try {
-						if (Sink.post(babysat_notification_title(ref), babysat_notification_body(event, base))) {
+						const auto title = pullRequest != State.PullRequests.end() ? pullRequest->Title : std::string{ };
+						if (Sink.post(babysat_notification_title(ref, title), babysat_notification_body(ref, event, base))) {
 							++Statistics.Posted;
 							LastPosted = ref;
 						}
@@ -300,6 +337,10 @@ namespace bpr::application {
 				return;
 			}
 			Failures = 0U;
+			if (std::exchange(ReadAgain, false) && !limited) {
+				read();
+				return;
+			}
 			keep_cycling(limited ? *HoldUntil - time : core::babysat_cycle_seconds(reads));
 		}
 	};
@@ -336,7 +377,7 @@ namespace bpr::application {
 		impl.read();
 	}
 
-	auto babysitting_host::start(const core::pull_request_ref& aRef, const bool aAuthored, const bool aOpen) -> std::optional<core::babysit_refusal>
+	auto babysitting_host::start(const core::pull_request_ref& aRef, const bool aAuthored, const bool aOpen, std::string aTitle) -> std::optional<core::babysit_refusal>
 	{
 		auto& impl = *Impl;
 		if (impl.Closing) {
@@ -346,10 +387,16 @@ namespace bpr::application {
 		if (started.Refusal) {
 			return started.Refusal;
 		}
-		impl.State = std::move(started.State);
+		impl.State = core::title_babysat(std::move(started.State), aRef, std::move(aTitle));
 		impl.changed();
-		// RFC-BPR-0138: starting sends nothing; the next cycle reads it.
-		impl.keep_cycling(core::babysat_active_cycle_seconds);
+		// The owner, 2026-12-08: "Read it immediately." Starting writes nothing
+		// to GitHub; the account's one batched read goes now, after the read in
+		// flight, or when the rate floor or a wait lets it.
+		if (impl.InFlight) {
+			impl.ReadAgain = true;
+		} else {
+			impl.read();
+		}
 		return std::nullopt;
 	}
 
@@ -382,13 +429,13 @@ namespace bpr::application {
 		impl.read();
 	}
 
-	void babysitting_host::look(const core::pull_request_ref& aRef)
+	void babysitting_host::look(const core::pull_request_ref& aRef, std::string aTitle)
 	{
 		auto& impl = *Impl;
 		if (impl.Closing) {
 			return;
 		}
-		auto next = core::look_at_babysat(impl.State, aRef, impl.now());
+		auto next = core::title_babysat(core::look_at_babysat(impl.State, aRef, impl.now()), aRef, std::move(aTitle));
 		if (next != impl.State) {
 			impl.State = std::move(next);
 			impl.changed();
@@ -421,6 +468,22 @@ namespace bpr::application {
 		return Impl->State.Defaults;
 	}
 
+	void babysitting_host::restore(core::babysitting_state aState)
+	{
+		auto& impl = *Impl;
+		if (impl.Closing) {
+			return;
+		}
+		impl.State = std::move(aState);
+		impl.changed();
+		if (impl.InFlight) {
+			impl.ReadAgain = true;
+		} else {
+			impl.disarm();
+			impl.read();
+		}
+	}
+
 	void babysitting_host::tick()
 	{
 		Impl->Scheduled.reset();
@@ -430,11 +493,13 @@ namespace bpr::application {
 	auto babysitting_host::apply(const babysitting_intent& aIntent) -> std::optional<core::babysit_refusal>
 	{
 		switch (aIntent.Gesture) {
-		case babysitting_gesture::start:  return start(aIntent.Ref, aIntent.Authored, aIntent.Open);
-		case babysitting_gesture::stop:   stop(aIntent.Ref); break;
-		case babysitting_gesture::pause:  pause(true); break;
-		case babysitting_gesture::resume: pause(false); break;
-		case babysitting_gesture::look:   look(aIntent.Ref); break;
+		case babysitting_gesture::start:    return start(aIntent.Ref, aIntent.Authored, aIntent.Open, aIntent.Title);
+		case babysitting_gesture::stop:     stop(aIntent.Ref); break;
+		case babysitting_gesture::pause:    pause(true); break;
+		case babysitting_gesture::resume:   pause(false); break;
+		case babysitting_gesture::look:     look(aIntent.Ref, aIntent.Title); break;
+		case babysitting_gesture::options:  set_options(aIntent.Ref, aIntent.Options); break;
+		case babysitting_gesture::defaults: set_defaults(aIntent.Options); break;
 		}
 		return std::nullopt;
 	}

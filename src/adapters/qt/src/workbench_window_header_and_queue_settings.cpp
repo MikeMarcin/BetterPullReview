@@ -912,6 +912,8 @@ namespace bpr::qt {
 		// mine to set on the row, and neither reaches GitHub.
 		build_babysitting_actions();
 		HomeRowMenu->addAction(HomeBabysitAction);
+		HomeRowMenu->addAction(HomeBabysittingOptions);
+		HomeRowMenu->addAction(HomeBabysittingLog);
 		HomeRowMenu->addAction(PauseBabysittingAction);
 		HomeRowMenu->addAction(HomeIgnoreAction);
 		if (HomeRecentRemoveAction != nullptr) {

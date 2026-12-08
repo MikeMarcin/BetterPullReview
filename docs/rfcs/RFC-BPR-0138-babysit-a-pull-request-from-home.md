@@ -59,6 +59,12 @@ controls. Starting changes nothing on GitHub and starts no agent.
 
 - Babysitting is local state of the profile, keyed like Ignore (host,
   account, repository, pull request), and survives a restart.
+- Babysit reads the pull request at once: the account's one batched read is
+  sent now, or as soon as a read in flight answers, unless the rate floor, a
+  rate limit's wait or Pause holds reads back. That first read records what
+  already holds and raises nothing. (Owner amendment, 2026-12-08: "Read it
+  immediately." It replaces "the next cycle reads it". The quiet first read
+  was accepted the same day.)
 - At most 8 pull requests are babysat per profile. A ninth is refused with
   that reason.
 - It ends by itself when the pull request is merged or closed, or when the
@@ -86,8 +92,8 @@ has not computed yet, and 300 seconds otherwise.
 - It uses the existing backoff, cancellation and stale-session refusal of
   queue refresh ([RFC-BPR-0010](RFC-BPR-0010-review-queue-observers-notifications.md)).
   When the account's remaining rate limit, read from the response header,
-  is under 500, babysat reads stop until the limit resets, and the row says
-  so.
+  is under 500, babysat reads stop until the limit resets, and the
+  Babysitting section says so.
 - A fact the host cannot provide (an older GitHub Enterprise Server, a
   refused field) is unknown. An unknown requirement counts every check as
   required, as today. Nothing is guessed.
@@ -138,13 +144,20 @@ Failing.
 
 A raise does three things and nothing else.
 
-- **A local notification** in a category of its own, Babysat pull requests,
-  with the existing notification preferences and privacy
-  ([RFC-BPR-0010](RFC-BPR-0010-review-queue-observers-notifications.md)):
-  no source and no comment bodies. Activating it opens that pull request. A
-  raise is notified once, and not again while its reason stands.
-- **The Home row** leads its sentence with what was raised and takes the
-  tone RFC-BPR-0098 gives that move.
+- **A local notification** with the existing notification preferences and
+  privacy ([RFC-BPR-0010](RFC-BPR-0010-review-queue-observers-notifications.md)):
+  no source and no comment bodies. Its title is the pull request's number and
+  title, "#17 Fix the cache key on Windows"; its body says what happened and
+  where, "build-linux failed · octo-org/review-repository". Activating it
+  opens that pull request. A raise is notified once, and not again while its
+  reason stands. (Owner amendment, 2026-12-08, rejecting a "Babysat pull
+  requests:" title prefix: "You recognize your own pull request by its title
+  faster than by its number." It replaces "in a category of its own,
+  Babysat pull requests".)
+- **The Babysitting section's line** gives what was raised, marked new, in
+  the tone RFC-BPR-0098 gives that move. (Amended 2026-12-08 with Home
+  below; it replaces "The Home row leads its sentence with what was
+  raised".)
 - **An entry in the activity log.**
 
 ### The activity log
@@ -157,19 +170,51 @@ and short commit ids; never source or comment text. The log holds the last
 
 ### Home
 
-Sections do not change, following RFC-BPR-0098's settled choice of "a
-reason, not a section".
+> **Owner amendment, 2026-12-08** ([[BPR-2553]] design round, session
+> `acf2f03d91882b081712b094a20fa813`, and chat). The owner rejected the row
+> mark and the log popover: "Why not just a category on home?", then "Yes, a
+> section", "They don't have to leave their sections though", "You can even
+> design a compact form for babysit section, it doesn't have to look like the
+> rest necessarily" and "Should probably give the main cards a babysit chip as
+> well." This reverses P02 for babysitting. The text this replaces is kept
+> below.
 
-- A babysat row carries a babysitting mark and stays in the section its
-  move puts it in. Its sentence adds the newest entry I have not seen:
-  "build-linux passed on a second run. Waiting on 2 reviewers."
-- The mark opens the activity log, newest first, with a line where I last
-  looked. Opening the pull request or its log counts as looking.
-- The View menu's filters gain Babysat, and the My pull requests header
-  counts babysat rows.
+- Home gains a **Babysitting** section, first on the page in every
+  arrangement, with a compact line per babysat pull request: its number and
+  title, its next move in that move's tone, the newest log entry and how long
+  ago, with a dot while that entry is one I have not seen (in the move's
+  tone for a raise), and a **Log** button. A pull request whose babysitting
+  ended by itself (merged, closed, no longer readable) keeps a line saying so
+  while its log is kept. The section says when babysitting is paused and when
+  the rate floor holds reads back, and its header counts babysat pull
+  requests.
+- A babysat row also **stays in its own section**, in RFC-BPR-0098 order,
+  and carries a **Babysitting** chip.
+- **Log**, on the section's line and as Babysitting Log in the row menu,
+  opens the activity log, newest first, with a line where I last looked.
+  Opening the pull request or its log counts as looking.
 - **Babysitting options…** in the row menu holds what I chose for this pull
   request: whether Ready and Still waiting are raised, and the waiting time
-  (3 days by default). Defaults for new ones are in Settings.
+  (3 days by default). Defaults for new ones are in Settings, Home & queue.
+- No Babysat filter and no count in the My pull requests header: the
+  section is exactly the babysat pull requests and its header counts them, so
+  a filter would repeat it.
+
+Replaced text (proposed P02, kept for the record):
+
+> Sections do not change, following RFC-BPR-0098's settled choice of "a
+> reason, not a section".
+>
+> - A babysat row carries a babysitting mark and stays in the section its
+>   move puts it in. Its sentence adds the newest entry I have not seen:
+>   "build-linux passed on a second run. Waiting on 2 reviewers."
+> - The mark opens the activity log, newest first, with a line where I last
+>   looked. Opening the pull request or its log counts as looking.
+> - The View menu's filters gain Babysat, and the My pull requests header
+>   counts babysat rows.
+> - **Babysitting options…** in the row menu holds what I chose for this pull
+>   request: whether Ready and Still waiting are raised, and the waiting time
+>   (3 days by default). Defaults for new ones are in Settings.
 
 ### Boundaries
 
@@ -187,20 +232,21 @@ reason, not a section".
 
 The owner asked for the monitoring, the split between handling and raising,
 and Home as the place (D01, D02). How this RFC does it is proposed and not
-confirmed: P01 to P05 in the [decision record](assets/babysit-pr-v1/DECISIONS.md#decisions).
+confirmed: P01 to P05 in the [decision record](assets/babysit-pr-v1/DECISIONS.md#decisions),
+except where the owner amended it on 2026-12-08 (D12 to D16 there).
 
 ## Acceptance criteria
 
 - **AC01:** Babysit and Stop babysitting are on the Home row menu and the Pull Request menu of an open pull request I authored and on no other; starting sends nothing to GitHub and starts no agent; the state survives a restart; and a ninth babysat pull request is refused with the reason.
 - **AC02:** For each row of the decision table, a fixture with exactly those remembered and observed facts yields that decision from the core with no clock, request or Qt, and replaying the same observations yields the same decisions.
 - **AC03:** A failed check that is not required, and a required check that also fails on the base branch's head, leave a babysat row's move unchanged and raise nothing, while the same facts on a pull request that is not babysat still read Failing; with requirements unknown, every failed check raises.
-- **AC04:** A raise produces one notification in the Babysat pull requests category without source or comment text, whose activation opens that pull request; the same standing reason does not notify again; and six comments in one round raise once.
+- **AC04:** A raise produces one notification titled by the pull request's number and title, without source or comment text, whose activation opens that pull request; the same standing reason does not notify again; and six comments in one round raise once. *(Amended 2026-12-08 by the owner; was "one notification in the Babysat pull requests category".)*
 - **AC05:** With several babysat pull requests the host sends one batched request per account per cycle, at 60 seconds while a check runs and 300 seconds otherwise; with the remaining rate limit under 500 it sends none until reset and the row says so; and Pause babysitting stops every babysat read.
 - **AC06:** After the application was not running while a check failed and a review arrived, the first read raises each once and the log says how long nothing was watched.
 - **AC07:** A merged or closed pull request stops being babysat, a merge is said once, and its log remains readable for 14 days.
 - **AC08:** The activity log lists observations, quiet notes and raises newest first with a line at my last look, holds no source or comment text, and never exceeds 200 entries.
-- **AC09:** A babysat row keeps its section and RFC-BPR-0098 order, carries the mark, and its sentence gives the newest entry I have not seen; the Babysat filter shows exactly the babysat rows.
-- **AC10:** On a frozen build serving authored pull requests of which some are babysat, with a log that holds quiet notes and raises, the owner accepts the controls, the row, the log and the label.
+- **AC09:** A babysat row keeps its section and RFC-BPR-0098 order and carries the Babysitting chip, and also appears in Home's Babysitting section, whose line gives its move and its newest log entry, marked while I have not seen it, and whose Log opens its activity log; the section lists exactly the babysat pull requests, and those that ended by themselves while their log is kept. *(Amended 2026-12-08 by the owner; was "A babysat row keeps its section and RFC-BPR-0098 order, carries the mark, and its sentence gives the newest entry I have not seen; the Babysat filter shows exactly the babysat rows.")*
+- **AC10:** On a frozen build serving authored pull requests of which some are babysat, with a log that holds quiet notes and raises, the owner accepts the controls, the Babysitting section and its form, the row's chip, the log and the label. *(Amended 2026-12-08: "the row" became the section and the chip.)*
 
 ## Proposed delivery
 

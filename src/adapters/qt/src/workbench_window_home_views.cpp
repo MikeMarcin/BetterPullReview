@@ -832,10 +832,16 @@ namespace bpr::qt {
 		if (HomeClock) {
 			QueueLanding->set_now(HomeClock());
 		}
+		// RFC-BPR-0138 AC03 ([[BPR-2553]]). The queue as projected is kept; a
+		// babysat row's move is decided from better facts by the core.
 		if (aProjection.UpdatedItem) {
-			QueueLanding->apply_item(*aProjection.UpdatedItem);
+			if (const auto kept = std::ranges::find(QueueSourceItems, aProjection.UpdatedItem->Ref, &core::queue_item::Ref); kept != QueueSourceItems.end()) {
+				*kept = *aProjection.UpdatedItem;
+			}
+			QueueLanding->apply_item(core::babysat_item(*aProjection.UpdatedItem, Babysitting.State));
 		} else {
-			QueueLanding->apply(aProjection.Items);
+			QueueSourceItems = aProjection.Items;
+			QueueLanding->apply(babysat_queue_items());
 		}
 		if (RepositoriesTree != nullptr) {
 			if (aProjection.UpdatedItem) {
@@ -862,6 +868,7 @@ namespace bpr::qt {
 			// whichever state holds it. Restoring it neither expands a panel
 			// the reviewer collapsed nor scrolls the page.
 			HomeList->set_queue_status(QueueReady, HomeAccount);
+			update_babysitting_section();
 			HomeList->refresh();
 			if (selectedReview.has_value()) {
 				static_cast<void>(HomeList->select(*selectedReview, false));

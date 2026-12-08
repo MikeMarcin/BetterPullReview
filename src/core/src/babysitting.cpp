@@ -667,6 +667,41 @@ namespace bpr::core {
 		return aFacts;
 	}
 
+	auto babysat_item(queue_item aItem, const babysitting_state& aState) -> queue_item
+	{
+		const auto found = std::ranges::find(aState.PullRequests, aItem.Ref, &babysat_pull_request::Ref);
+		if (found != aState.PullRequests.end() && !found->EndedAt && found->Memory.Baseline) {
+			aItem.Facts.Waiting = babysat_waiting_facts(std::move(aItem.Facts.Waiting), found->Memory.Checks);
+		}
+		return aItem;
+	}
+
+	auto babysat_queue(const std::span<const queue_item> aItems, const babysitting_state& aState) -> std::vector<queue_item>
+	{
+		auto result  = std::vector<queue_item>{ };
+		auto changed = false;
+		result.reserve(aItems.size());
+		for (const auto& item : aItems) {
+			result.push_back(babysat_item(item, aState));
+			changed = changed || result.back() != item;
+		}
+		if (changed) {
+			// A row whose move changed takes its place in the order again; the
+			// others keep theirs.
+			std::ranges::stable_sort(result, queue_precedes);
+		}
+		return result;
+	}
+
+	auto title_babysat(babysitting_state aState, const pull_request_ref& aRef, std::string aTitle) -> babysitting_state
+	{
+		const auto found = std::ranges::find(aState.PullRequests, aRef, &babysat_pull_request::Ref);
+		if (found != aState.PullRequests.end() && !aTitle.empty()) {
+			found->Title = std::move(aTitle);
+		}
+		return aState;
+	}
+
 	auto babysat_unseen_entry(const babysat_pull_request& aPullRequest) noexcept -> const babysat_log_entry*
 	{
 		if (aPullRequest.Log.empty()) {

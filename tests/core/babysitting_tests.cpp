@@ -406,6 +406,24 @@ namespace {
 		expect(core::next_move_for(babysatItem) == core::authored_next_move::waiting, "the babysat row's move is unchanged by them");
 		const auto unknown = std::vector{ check("lint", babysat_check_conclusion::failed, std::nullopt), check("e2e", babysat_check_conclusion::failed, std::nullopt) };
 		expect(core::babysat_waiting_facts(facts, unknown).FailedChecks.size() == 2U, "with requirements unknown every failed check stays");
+
+		// [[BPR-2553]]. Home's queue: the babysat row reads from better facts
+		// and takes its place again; the others are untouched.
+		auto other            = item;
+		other.Ref.Number      = 8;
+		auto state            = core::start_babysitting({ }, item.Ref, true, true, { }, start).State;
+		state                 = core::title_babysat(std::move(state), item.Ref, "Fix the cache key");
+		auto& babysat         = state.PullRequests.front();
+		babysat.Memory.Checks = checks;
+		expect(babysat.Title == "Fix the cache key", "the title Home shows is kept");
+		const auto unread = core::babysat_queue(std::vector{ item, other }, state);
+		expect(core::next_move_for(unread.front()) == core::authored_next_move::failing, "before its first read nothing is known better");
+		babysat.Memory.Baseline = true;
+		const auto queue        = core::babysat_queue(std::vector{ item, other }, state);
+		expect(queue.size() == 2U && queue.front().Ref == other.Ref, "the babysat row moves after the Failing one, in RFC-BPR-0098's order");
+		expect(core::next_move_for(queue.back()) == core::authored_next_move::waiting, "the babysat row is no longer Failing");
+		expect(core::next_move_for(queue.front()) == core::authored_next_move::failing, "the same facts on a pull request that is not babysat still read Failing");
+		expect(core::babysat_item(other, state) == other, "a row that is not babysat is unchanged");
 	}
 
 	void test_state()

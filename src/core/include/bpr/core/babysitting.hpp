@@ -369,6 +369,10 @@ namespace bpr::core {
 		std::optional<std::int64_t> LastLookedAt;
 		/// The base branch's name as last read.
 		std::string Base;
+		/// [[BPR-2553]]. The pull request's title as Home last showed it, for
+		/// the Babysitting section and the notification's title; empty when
+		/// not known. The babysat read asks for no title.
+		std::string Title;
 
 		auto operator<=>(const babysat_pull_request&) const = default;
 	};
@@ -476,6 +480,18 @@ namespace bpr::core {
 	/// \brief The newest log entry I have not seen, for the Home row's
 	/// sentence; none when I have seen them all.
 	[[nodiscard]] auto babysat_unseen_entry(const babysat_pull_request& aPullRequest) noexcept -> const babysat_log_entry*;
+
+	/// \brief [[BPR-2553]]. Home's queue with each babysat row's next move
+	/// decided from `babysat_waiting_facts` (RFC-BPR-0138 AC03), in
+	/// `queue_precedes` order. Rows that are not babysat are unchanged.
+	[[nodiscard]] auto babysat_queue(std::span<const queue_item> aItems, const babysitting_state& aState) -> std::vector<queue_item>;
+
+	/// \brief [[BPR-2553]]. One queue item as `babysat_queue` gives it.
+	[[nodiscard]] auto babysat_item(queue_item aItem, const babysitting_state& aState) -> queue_item;
+
+	/// \brief [[BPR-2553]]. Records the title Home shows for a babysat pull
+	/// request; nothing for one that is not babysat or whose title is equal.
+	[[nodiscard]] auto title_babysat(babysitting_state aState, const pull_request_ref& aRef, std::string aTitle) -> babysitting_state;
 
 	/// \brief How many failed checks are not required, for the row's sentence.
 	[[nodiscard]] auto babysat_optional_failures(std::span<const babysat_check> aChecks) noexcept -> std::size_t;
