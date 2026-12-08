@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2570"
 title: "Design round for the workflow and the replies view"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0145"]
 depends_on: []
 metadata: {"criteria":["AC14"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0022-design-round-for-the-workflow-and-the-replies-view.md"}
+acceptance: [{"criterion":"AC14","outcome":"pass","revision":"9144e8c3c","evidence":{"kind":"observation","detail":"Attended review 2a5530994c4a21eae030c84c4da9a8d8 handed back 2026-12-08: owner accepted all four stage layouts and selected replies view B (sheet in the Feedback area); note and correction (Feedback is not a top-level modality) recorded in docs/design/address-feedback-v1/README.md"}}]
 ---
 
 # Design round for the workflow and the replies view
