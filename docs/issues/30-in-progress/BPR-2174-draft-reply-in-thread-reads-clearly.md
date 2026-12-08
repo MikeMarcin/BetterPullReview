@@ -30,7 +30,7 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 
 ## Progress 2026-12-07 (stopped at the owner's request)
 
-Done at 24ccea784: the draft reply is drawn as my post in the thread (author, "Draft reply" in place of the local tag, the words as a post shows them), with its state toggle and an Edit button under it. `qt_conversation_cards_view` covers it (`test_a_draft_reply_reads_as_my_post`: post, Edit, undo/redo in the reply editor across saves and echoes); `application_local_comments_composition_public_path` checks the post.
+Done at 2e78b3f89: the draft reply is drawn as my post in the thread (author, "Draft reply" in place of the local tag, the words as a post shows them), with its state toggle and an Edit button under it. `qt_conversation_cards_view` covers it (`test_a_draft_reply_reads_as_my_post`: post, Edit, undo/redo in the reply editor across saves and echoes); `application_local_comments_composition_public_path` checks the post.
 
 Remaining:
 
