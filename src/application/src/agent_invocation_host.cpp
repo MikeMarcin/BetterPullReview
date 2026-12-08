@@ -1,5 +1,6 @@
 #include "bpr/application/agent_invocation_host.hpp"
 #include "bpr/application/agent_conversation_host.hpp"
+#include "bpr/application/agent_finding_card_host.hpp"
 #include "bpr/application/agent_scratch_folder.hpp"
 #include "bpr/application/agent_session_management.hpp"
 #include "bpr/application/antigravity_settings_folder.hpp"
@@ -7,6 +8,7 @@
 #include "bpr/application/operation_diagnostics.hpp"
 #include "bpr/application/tour_agent_conversation.hpp"
 
+#include "bpr/core/agent_answer_findings.hpp"
 #include "bpr/core/hex.hpp"
 
 #include <algorithm>
@@ -339,6 +341,11 @@ namespace bpr::application {
 			bool                                 ResumedNative   = false;
 			bool                                 NativeSubmitted = false;
 			std::optional<private_run_admission> PrivateAdmission;
+			/// RFC-BPR-0121 ([[BPR-2084]]). The Insights row the turn counts
+			/// in, none for one Insights does not count; its ending is
+			/// counted once.
+			std::optional<core::insights_agent_feature> InsightsFeature;
+			std::atomic_bool                            InsightsEnded = false;
 			/// [[BPR-2007]]. The turn's scratch folder, its key under the
 			/// root, whether it is kept with a native session, and what it
 			/// held when the turn started.
@@ -862,6 +869,8 @@ namespace bpr::application {
 				ActiveInvocation = job;
 				ActiveJobs.store(1U, std::memory_order_release);
 			}
+			job->InsightsFeature = core::insights_agent_feature_of(aRequest.Path, aRequest.Context.EntryPoint, aRequest.Context.WorkshopOperation);
+			count_insights(*job, core::insights_agent_event{ .Kind = core::insights_agent_event_kind::started });
 			project_session_catalog(agent_session_catalog_projection{
 				.Latest       = job->Identity.Session,
 				.LatestStatus = core::observe_agent_session(
@@ -1819,7 +1828,66 @@ namespace bpr::application {
 					aResult.ScratchFolder.clear();
 				}
 			}
+			if (!aInvocation->InsightsEnded.exchange(true)) {
+				if (aResult.Outcome == agent_run_outcome::success) {
+					count_offered_cards(*aInvocation, aResult);
+				}
+				count_insights(*aInvocation, core::insights_agent_event{ .Kind = core::insights_agent_event_kind::ended, .Ending = insights_ending(aResult.Outcome), .Cost = aResult.TurnCost });
+			}
 			complete(std::move(aResult), aInvocation);
+		}
+
+		/// RFC-BPR-0121 ([[BPR-2084]]). How Insights counts a run's end: a
+		/// run stopped by the reviewer or the app's closing is stopped; any
+		/// other end without an answer failed.
+		static auto insights_ending(const agent_run_outcome aOutcome) noexcept -> core::insights_agent_ending
+		{
+			return aOutcome == agent_run_outcome::success  ? core::insights_agent_ending::answered
+				: aOutcome == agent_run_outcome::cancelled ? core::insights_agent_ending::stopped
+														   : core::insights_agent_ending::failed;
+		}
+		/// RFC-BPR-0121 ([[BPR-2084]]). Each finding card an answer offers,
+		/// by the identity its kept disposition is remembered under. Only a
+		/// live answer is offered: one restored from history was offered when
+		/// it was given.
+		void count_offered_cards(const invocation& aInvocation, const agent_run_result& aResult)
+		{
+			auto answer = std::string{ };
+			for (const auto& item : aResult.AssistantItems) {
+				answer += answer.empty() ? item : "\n\n" + item;
+			}
+			if (answer.empty()) {
+				for (const auto& event : aResult.Events) {
+					answer += event.Text;
+				}
+			}
+			if (answer.find(core::agent_findings_fence) == std::string::npos) {
+				return;
+			}
+			const auto cards = restore_agent_findings(answer, core::agent_finding_card_memory{ });
+			if (!cards) {
+				return;
+			}
+			for (auto& event : core::insights_finding_cards_offered(cards->Findings, cards->Cards.size(), { })) {
+				count_insights(aInvocation, std::move(event), true);
+			}
+		}
+		void count_insights(const invocation& aInvocation, core::insights_agent_event aEvent, const bool aOwnFeature = false)
+		{
+			if (!aInvocation.InsightsFeature) {
+				return;
+			}
+			auto observer = std::shared_ptr<insights_observer>{ };
+			{
+				std::scoped_lock lock{ InsightsMutex };
+				observer = Insights;
+			}
+			if (observer) {
+				if (!aOwnFeature) {
+					aEvent.Feature = *aInvocation.InsightsFeature;
+				}
+				observer->record_agent(std::move(aEvent));
+			}
 		}
 
 		void post_start(
@@ -2626,6 +2694,9 @@ namespace bpr::application {
 		/// [[BPR-2377]]. Removes a deleted session's own retained workspace;
 		/// none refuses such a deletion.
 		retained_workspace_files_port* RetainedFiles = nullptr;
+		/// RFC-BPR-0121 ([[BPR-2084]]). Where runs are counted; none counts nothing.
+		std::mutex                         InsightsMutex;
+		std::shared_ptr<insights_observer> Insights;
 
 		native_agent_session_store_port* NativeSessions;
 		diagnostic_log_port*             Log;
@@ -2768,6 +2839,12 @@ namespace bpr::application {
 	void agent_invocation_host::set_retained_workspace_files(retained_workspace_files_port* const aFiles)
 	{
 		Implementation->RetainedFiles = aFiles;
+	}
+
+	void agent_invocation_host::set_insights_observer(std::shared_ptr<insights_observer> aObserver)
+	{
+		std::scoped_lock lock{ Implementation->InsightsMutex };
+		Implementation->Insights = std::move(aObserver);
 	}
 
 	void agent_invocation_host::refresh_offerings()

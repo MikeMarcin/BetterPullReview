@@ -2,6 +2,7 @@
 #include "../support/test_expectation.hpp"
 #include "bpr/adapters/sqlite/insights_storage.hpp"
 #include "bpr/app/profile_desktop.hpp"
+#include "bpr/application/agent_launch.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/insights_calendar.hpp"
@@ -516,6 +517,29 @@ try {
 		foundInsights = foundInsights || table->item(row, 0)->text() == QStringLiteral("insights.sqlite3");
 	}
 	expect(foundInsights && !shell->findChild<QLabel*>(QStringLiteral("insightsLocalData"))->text().contains(QStringLiteral("unavailable")), "Summary and Storage display real data, including Insights itself");
+	// [[BPR-2101]] item 1. The agents' folders beside the profile root are
+	// measured with the stores: the fixture's two 3 MiB scratch folders.
+	const auto storeRow = [&](const QString& aName) -> int {
+		for (int row = 0; row < table->rowCount(); ++row) {
+			if (table->item(row, 0)->text() == aName) {
+				return row;
+			}
+		}
+		return -1;
+	};
+	expect(storeRow(QStringLiteral("Agent workspaces")) >= 0, "Storage has a row for the agent workspaces");
+	const auto scratchRow  = storeRow(QStringLiteral("Agent scratch folders"));
+	auto       scratchLeaf = root.filename();
+	scratchLeaf += "-agent-scratch-v1";
+	expect(scratchRow >= 0 && (!application::valid_agent_grant_path((root.parent_path() / scratchLeaf / "x").string()) || table->item(scratchRow, 1)->text() == QLocale{ }.formattedDataSize(6 * 1024 * 1024, 2)),
+		   "and one for the scratch folders, measured whole");
+	// RFC-BPR-0121 AC01, AC02. The composed snapshot carries the store's agent
+	// counts to the Agents section: AI review's four runs, one failed with no
+	// reported cost.
+	auto* agentFeatures = shell->findChild<QTableWidget*>(QStringLiteral("insightsAgentFeatures"));
+	until([&] { return agentFeatures->item(1, 1) != nullptr && agentFeatures->item(1, 1)->text() == QStringLiteral("4"); }, "the seeded agent runs reach the Agents section");
+	expect(agentFeatures->item(1, 2)->text() == QStringLiteral("3") && agentFeatures->item(1, 3)->text() == QStringLiteral("1") && agentFeatures->item(1, 5)->text() == QStringLiteral("$2.25 + 1 not reported"),
+		   "endings and spend arrive as stored");
 	auto* budget = shell->findChild<QWidget*>(QStringLiteral("insightsBudget"));
 	until([&] { return budget->property("ownRequests").toULongLong() == 412; }, "seeded real store reaches the Summary budget");
 	const auto expectedOther     = QStringLiteral("other clients about %1;").arg(QLocale{ }.toString(1240));
@@ -541,7 +565,7 @@ try {
 	expect(toolbar->geometry().top() == 0 && toolbar->height() == 40 && shell->windowFlags().testFlag(Qt::ExpandedClientAreaHint) && shell->windowFlags().testFlag(Qt::NoTitleBarBackgroundHint) && !shell->testAttribute(Qt::WA_ContentsMarginsRespectsSafeArea), "tabs and actions occupy the expanded native title row without an extra safe-area row");
 	expect(toolbar->geometry().bottom() < initialHeaderBox.top() && initialHeaderBox.bottom() < pages->geometry().top(), "the unified title row precedes a fixed title/status header and page body");
 	expect(qt::insights_window::content_size({ 1280, 1000 }) == QSize{ 900, 542 } && initialContent == qt::insights_window::content_size(shell->screen()->availableGeometry().size()), "the mockup dimensions clamp to the opening screen");
-	expect(tabs->count() == 6 && shell->minimumSize() == shell->maximumSize(), "six pages share one non-resizable size");
+	expect(tabs->count() == 7 && shell->minimumSize() == shell->maximumSize(), "seven pages share one non-resizable size");
 	// The offscreen screen can be only 400 logical pixels at 2x. First prove
 	// real-screen clamping above, then judge the preferred canvas at each DPI.
 	shell->setFixedSize(qt::insights_window::content_size({ 1280, 1000 }));

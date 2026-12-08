@@ -89,6 +89,10 @@ namespace bpr::qt {
 
 	using enhance_dispatch = std::function<void(enhance_request)>;
 	using enhance_cancel   = std::function<void(std::uint64_t)>;
+	/// \brief RFC-BPR-0121 ([[BPR-2084]]). The reviewer used (true) or
+	/// discarded (false) the suggestion one press offered. A suggestion
+	/// dropped unused, because the field holds another text, is neither.
+	using enhance_decided = std::function<void(std::uint64_t, bool)>;
 
 	/// \brief The Enhance control: an icon-only tool in the editor's own
 	/// toolbar. It starts a run, so it wears the Agent accent; while its run
@@ -171,7 +175,7 @@ namespace bpr::qt {
 	{
 	public:
 		enhance_binding(QPlainTextEdit& aEditor, enhance_surface aSurface, enhance_button& aButton, enhance_suggestion& aPanel, QObject* aParent);
-		void set_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel);
+		void set_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided = { });
 		/// \brief Takes the answer to this binding's own press; any other is ignored.
 		auto               present(const enhance_outcome& aOutcome) -> bool;
 		[[nodiscard]] auto pending() const noexcept -> std::optional<std::uint64_t> { return Running ? std::optional{ Asked.Id } : std::nullopt; }
@@ -192,6 +196,7 @@ namespace bpr::qt {
 		void press();
 		void use();
 		void discard();
+		void drop();
 
 		QPointer<QPlainTextEdit>     Editor;
 		enhance_surface              Surface;
@@ -200,6 +205,7 @@ namespace bpr::qt {
 		QPointer<enhance_suggestion> Panel;
 		enhance_dispatch             Dispatch;
 		enhance_cancel               Cancel;
+		enhance_decided              Decided;
 		enhance_request              Asked;
 		QString                      AskedText;
 		int                          AskedBegin = 0;

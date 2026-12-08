@@ -109,6 +109,7 @@ namespace bpr::app {
 		if (!self.Seed.ScratchRoot.empty()) {
 			self.Agent->set_scratch_root(self.Seed.ScratchRoot);
 		}
+		self.Agent->set_insights_observer(aPorts.Insights);
 		self.Agent->set_antigravity_qualifications(self.Seed.AntigravityQualified, application::current_agent_host_platform(), self.Seed.AntigravitySettingsFolder);
 		self.Agent->set_retired_observer([alive = std::weak_ptr<bool>{ self.Alive }, &self] {
 			if (const auto live = alive.lock(); live && *live) {

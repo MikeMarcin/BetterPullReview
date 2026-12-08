@@ -5,6 +5,8 @@
 #include "bpr/qt/native_window_chrome.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 
+#include "bpr/core/agent_cost.hpp"
+
 #include <QApplication>
 #include <QDateTime>
 #include <QEvent>
@@ -473,7 +475,7 @@ namespace bpr::qt {
 		Tabs = new segment_bar{ toolbar };
 		Tabs->setObjectName(QStringLiteral("insightsTabs"));
 		Tabs->setAccessibleName(tr("Insights views"));
-		for (const auto& name : { tr("Summary"), tr("Reviews"), tr("GitHub"), tr("Storage"), tr("Work"), tr("Energy") }) {
+		for (const auto& name : { tr("Summary"), tr("Reviews"), tr("GitHub"), tr("Storage"), tr("Work"), tr("Energy"), tr("Agents") }) {
 			Tabs->addTab(name);
 		}
 		bar->addWidget(Tabs);
@@ -520,7 +522,7 @@ namespace bpr::qt {
 
 	void insights_window::build_pages()
 	{
-		for (int index = 0; index < 6; ++index) {
+		for (int index = 0; index < 7; ++index) {
 			auto* page   = new QWidget{ Pages };
 			auto* column = new QVBoxLayout{ page };
 			column->setContentsMargins(16, 0, 16, 0);
@@ -557,6 +559,7 @@ namespace bpr::qt {
 				build_github_page(*column);
 			} else if (index == 3) {
 				StorageStatus = label(tr("On disk · not measured yet"), page, "heading");
+				StorageStatus->setObjectName(QStringLiteral("insightsStorageStatus"));
 				column->addWidget(StorageStatus);
 				Stores = new QTableWidget{ 0, 2, page };
 				Stores->setObjectName(QStringLiteral("insightsStores"));
@@ -586,10 +589,12 @@ namespace bpr::qt {
 				build_work_page(*column);
 			} else if (index == 5) {
 				build_energy_page(*column);
+			} else if (index == 6) {
+				build_agents_page(*column);
 			} else {
 				build_empty_page(index, *column);
 			}
-			if (index != 3 && index != 2 && index != 1 && index != 5 && index != 4) {
+			if (index != 3 && index != 2 && index != 1 && index != 5 && index != 4 && index != 6) {
 				column->addStretch();
 			}
 		}
@@ -889,6 +894,139 @@ namespace bpr::qt {
 		}
 	}
 
+	namespace {
+		using agent_metric = core::insights_agent_metric;
+		auto agent_count(const core::insights_agent_counts& aCounts, const agent_metric aMetric) -> std::uint64_t { return aCounts[static_cast<std::size_t>(aMetric)]; }
+		auto agent_runs_ended(const core::insights_agent_counts& aCounts) -> std::uint64_t
+		{
+			return agent_count(aCounts, agent_metric::answered) + agent_count(aCounts, agent_metric::failed) + agent_count(aCounts, agent_metric::stopped);
+		}
+		/// RFC-BPR-0121. What the agents reported, summed; a run that reported
+		/// nothing is Not reported and never adds a zero.
+		auto agent_spend(const core::insights_agent_counts& aCounts) -> QString
+		{
+			const auto unreported = agent_count(aCounts, agent_metric::unreported);
+			if (agent_count(aCounts, agent_metric::reported) == 0U) {
+				return unreported == 0U ? QStringLiteral("—") : QObject::tr("Not reported");
+			}
+			const auto spend = QString::fromStdString(core::agent_cost_words(agent_count(aCounts, agent_metric::spend)));
+			return unreported == 0U ? spend : QObject::tr("%1 + %2 not reported").arg(spend, QLocale{ }.toString(unreported));
+		}
+		auto agent_total(const std::array<core::insights_agent_counts, core::insights_agent_feature_count>& aRange) -> core::insights_agent_counts
+		{
+			auto total = core::insights_agent_counts{ };
+			for (const auto& counts : aRange) {
+				for (std::size_t metric = 0; metric < total.size(); ++metric) {
+					total[metric] += counts[metric];
+				}
+			}
+			return total;
+		}
+		auto feature_label(const core::insights_agent_feature aFeature) -> QString
+		{
+			const auto text = core::insights_agent_feature_label(aFeature);
+			return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+		}
+	}
+
+	void insights_window::build_agents_page(QVBoxLayout& aColumn)
+	{
+		auto* header       = new QHBoxLayout;
+		AgentsCountedSince = label(tr("Counted on this computer from the first launch that counts agents"), aColumn.parentWidget(), "small");
+		AgentsCountedSince->setObjectName(QStringLiteral("insightsAgentsCountedSince"));
+		header->addWidget(AgentsCountedSince, 1);
+		auto* rangeColumn = new QVBoxLayout;
+		AgentsRange       = ranges(*rangeColumn, { tr("This week"), tr("30 days"), tr("All time") }, tr("Agents range"), 1);
+		AgentsRange->setObjectName(QStringLiteral("insightsAgentsRange"));
+		header->addLayout(rangeColumn);
+		aColumn.addLayout(header);
+		auto*             tiles = grid(aColumn, 3);
+		const QStringList titles{ tr("Agent runs"), tr("Reported spend"), tr("Suggestions kept") };
+		for (int index = 0; index < 3; ++index) {
+			const auto labels                             = tile(*tiles, index, 3, titles[index], tr("No agent runs yet"));
+			AgentValues[static_cast<std::size_t>(index)]  = labels.Value;
+			AgentDetails[static_cast<std::size_t>(index)] = labels.Detail;
+			labels.Value->setObjectName(QStringLiteral("insightsAgentTotal%1").arg(index));
+		}
+		aColumn.addWidget(label(tr("By feature"), aColumn.parentWidget(), "heading"));
+		AgentFeatures = new QTableWidget{ static_cast<int>(core::insights_agent_feature_count), 10, aColumn.parentWidget() };
+		AgentFeatures->setObjectName(QStringLiteral("insightsAgentFeatures"));
+		AgentFeatures->setAccessibleName(tr("Agent runs, spend and suggestions by feature"));
+		AgentFeatures->setHorizontalHeaderLabels({ tr("Feature"), tr("Runs"), tr("Answered"), tr("Failed"), tr("Stopped"), tr("Spend"), tr("Offered"), tr("Kept"), tr("Dismissed"), tr("Neither") });
+		AgentFeatures->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+		for (int column = 1; column < 10; ++column) {
+			AgentFeatures->horizontalHeader()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
+		}
+		AgentFeatures->horizontalHeader()->setDefaultAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		AgentFeatures->verticalHeader()->hide();
+		AgentFeatures->setFrameShape(QFrame::NoFrame);
+		AgentFeatures->setShowGrid(false);
+		AgentFeatures->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		AgentFeatures->setSelectionBehavior(QAbstractItemView::SelectRows);
+		AgentFeatures->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		aColumn.addWidget(AgentFeatures, 1);
+		// The section says what it is: it ranks nothing and recommends nothing.
+		auto* note = label(tr("A record of what was kept, not of what was right. Spend is what each agent reported; a run that reported nothing is Not reported."), aColumn.parentWidget(), "small");
+		note->setObjectName(QStringLiteral("insightsAgentsNote"));
+		note->setWordWrap(true);
+		aColumn.addWidget(note);
+		connect(AgentsRange, &QTabBar::currentChanged, this, [this] { update_agents(); refresh_typography(); });
+		update_agents();
+	}
+
+	void insights_window::update_agents()
+	{
+		const auto  number = [](const std::uint64_t aValue) { return QLocale{ }.toString(aValue); };
+		const auto  date   = [](const std::int64_t aDay) { return QLocale{ }.toString(QDate{ 1970, 1, 1 }.addDays(aDay), QLocale::ShortFormat); };
+		const auto& range  = AgentsSnapshot.Ranges[static_cast<std::size_t>(std::clamp(AgentsRange->currentIndex(), 0, 2))];
+		AgentsCountedSince->setText(AgentsSnapshot.Available ? tr("Counted on this computer since %1").arg(date(AgentsSnapshot.StartedDay)) : tr("Local agent statistics unavailable"));
+		const auto total = agent_total(range);
+		const auto runs  = agent_count(total, agent_metric::started);
+		AgentValues[0]->setText(runs ? number(runs) : tr("No agent runs yet"));
+		AgentDetails[0]->setText(runs ? tr("%1 answered, %2 failed, %3 stopped").arg(number(agent_count(total, agent_metric::answered)), number(agent_count(total, agent_metric::failed)), number(agent_count(total, agent_metric::stopped))) : QString{ });
+		const auto ended = agent_runs_ended(total);
+		AgentValues[1]->setText(ended ? agent_spend(total) : tr("No agent runs yet"));
+		AgentDetails[1]->setText(ended ? tr("%1 of %2 runs reported a cost").arg(number(agent_count(total, agent_metric::reported)), number(ended)) : QString{ });
+		const auto offered = agent_count(total, agent_metric::offered);
+		AgentValues[2]->setText(offered ? number(agent_count(total, agent_metric::kept)) : tr("No suggestions yet"));
+		AgentDetails[2]->setText(offered ? tr("of %1 offered, %2 dismissed").arg(number(offered), number(agent_count(total, agent_metric::dismissed))) : QString{ });
+		const std::array shown{ runs != 0U, ended != 0U, offered != 0U };
+		for (std::size_t index = 0; index < AgentValues.size(); ++index) {
+			AgentValues[index]->setProperty("insightsType", shown[index] ? "value" : "empty");
+		}
+		for (std::size_t feature = 0; feature < core::insights_agent_feature_count; ++feature) {
+			const auto& counts   = range[feature];
+			const auto  row      = static_cast<int>(feature);
+			const auto  kind     = static_cast<core::insights_agent_feature>(feature);
+			const auto  suggests = core::insights_agent_feature_suggests(kind);
+			const auto  count    = [&](const agent_metric aMetric) { return number(agent_count(counts, aMetric)); };
+			const auto  offer    = [&](const agent_metric aMetric) { return suggests ? count(aMetric) : QStringLiteral("—"); };
+			const auto  cells    = std::array{
+				feature_label(kind),
+				count(agent_metric::started),
+				count(agent_metric::answered),
+				count(agent_metric::failed),
+				count(agent_metric::stopped),
+				agent_spend(counts),
+				offer(agent_metric::offered),
+				offer(agent_metric::kept),
+				offer(agent_metric::dismissed),
+				suggests ? number(core::insights_agent_neither(counts)) : QStringLiteral("—"),
+			};
+			for (std::size_t column = 0; column < cells.size(); ++column) {
+				auto* item = AgentFeatures->item(row, static_cast<int>(column));
+				if (item == nullptr) {
+					item = new QTableWidgetItem;
+					AgentFeatures->setItem(row, static_cast<int>(column), item);
+				}
+				item->setText(cells[column]);
+				item->setToolTip(cells[column]);
+				item->setTextAlignment((column == 0 ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter);
+			}
+			AgentFeatures->setRowHeight(row, 21);
+		}
+	}
+
 	void insights_window::build_github_page(QVBoxLayout& aColumn)
 	{
 		auto* tiles = grid(aColumn, 3);
@@ -1153,12 +1291,15 @@ namespace bpr::qt {
 		ReviewsSnapshot  = aSnapshot.Reviews;
 		EnergySnapshot   = aSnapshot.Energy;
 		WorkSnapshot     = aSnapshot.Work;
+		AgentsSnapshot   = aSnapshot.Agents;
 		update_work();
+		update_agents();
 		update_energy();
 		update_reviews();
 		update_github();
 		Status->setText(tr("Updated 0 sec. ago"));
-		LocalData->setText(aSnapshot.TotalBytes ? bytes(aSnapshot.TotalBytes) : tr("Measurement unavailable"));
+		LocalData->setText(!aSnapshot.TotalBytes ? tr("Measurement unavailable") : aSnapshot.CutShort ? tr("At least %1").arg(bytes(aSnapshot.TotalBytes))
+																									  : bytes(aSnapshot.TotalBytes));
 		LocalData->setProperty("insightsType", aSnapshot.TotalBytes ? "value" : "empty");
 		LocalDataDetail->setText(aSnapshot.TotalBytes ? tr("Git cache %1").arg(bytes(aSnapshot.GitBytes)) : QString{ });
 		const auto work = QString::fromStdString(aSnapshot.BackgroundWork).split(QLatin1Char{ '\n' });
@@ -1166,13 +1307,19 @@ namespace bpr::qt {
 		BackgroundWork->setProperty("insightsType", "value");
 		BackgroundWorkDetail->setText(work.value(1));
 		refresh_typography();
-		StorageStatus->setText(aSnapshot.TotalBytes ? tr("On disk, %1 in all").arg(bytes(aSnapshot.TotalBytes)) : tr("Storage measurement unavailable. A local file could not be measured."));
+		StorageStatus->setText(!aSnapshot.TotalBytes    ? tr("Storage measurement unavailable. A local file could not be measured.")
+								   : aSnapshot.CutShort ? tr("On disk, at least %1 in all. A folder had more files than one measure counts.").arg(bytes(aSnapshot.TotalBytes))
+														: tr("On disk, %1 in all").arg(bytes(aSnapshot.TotalBytes)));
 		StorageStatus->setToolTip(tr("SQLite sizes include WAL and SHM files. Measured %1.").arg(QLocale{ }.toString(QDateTime::fromSecsSinceEpoch(aSnapshot.StorageUnixSeconds).time(), QLocale::ShortFormat)));
 		Stores->setRowCount(static_cast<int>(aSnapshot.Storage.size()));
 		for (std::size_t index = 0; index < aSnapshot.Storage.size(); ++index) {
 			const auto& row = aSnapshot.Storage[index];
 			cell(*Stores, static_cast<int>(index), 0, QString::fromStdString(row.Name), row);
-			cell(*Stores, static_cast<int>(index), 1, row.Bytes ? (row.Budget ? tr("%1 of %2").arg(bytes(row.Bytes), bytes(row.Budget)) : bytes(row.Bytes)) : tr("Unavailable"), row);
+			// [[BPR-2101]]. A walk cut short says what it counted, as a floor.
+			const auto size = !row.Bytes ? tr("Unavailable") : row.CutShort ? tr("At least %1, measure cut short").arg(bytes(row.Bytes))
+				: row.Budget                                                ? tr("%1 of %2").arg(bytes(row.Bytes), bytes(row.Budget))
+																			: bytes(row.Bytes);
+			cell(*Stores, static_cast<int>(index), 1, size, row);
 			Stores->setRowHeight(static_cast<int>(index), row.Budget ? 38 : 28);
 		}
 	}

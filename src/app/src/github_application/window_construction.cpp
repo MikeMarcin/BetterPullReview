@@ -2,7 +2,6 @@
 
 #include <QFile>
 #include <QSaveFile>
-#include <QStandardPaths>
 
 #include "bpr/adapters/sqlite/review_tour_store.hpp"
 #include "bpr/app/native_filesystem_path.hpp"
@@ -399,7 +398,8 @@ namespace bpr::app {
 		// [[BPR-2051]]. Enhance on a draft comment, a reply or a private
 		// note reaches the writing operation a tour stop's Enhance uses.
 		Window->set_enhance_dispatch([this](qt::enhance_request aRequest) { request_enhancement(std::move(aRequest)); },
-									 [this](const std::uint64_t aRequest) { cancel_enhancement(aRequest); });
+									 [this](const std::uint64_t aRequest) { cancel_enhancement(aRequest); },
+									 [this](const std::uint64_t aRequest, const bool aKept) { count_enhancement(aRequest, aKept); });
 		if (Window->review_editor() != nullptr) {
 			Window->review_editor()->set_workshop_dispatch(
 				[this](qt::comment_workshop_request aRequest) {
@@ -1057,27 +1057,15 @@ namespace bpr::app {
 			// way the expiry sweep removes one.
 			AgentHost->set_retained_workspace_files(RetainedWorkspaceFiles.get());
 			AgentHost->set_antigravity_qualifications(antigravity_qualified(), application::current_agent_host_platform(), antigravity_settings_folder());
+			AgentHost->set_insights_observer(Profile->InsightsRecorder);
 			// [[BPR-2007]], RFC-BPR-0104. Scratch folders sit beside the
 			// profile's data. Claude cannot match a rule to a quoted path, so a
 			// root whose path has a space (macOS's "Application Support") moves
 			// to the user's cache folder, one per profile; with neither usable
 			// no folder is granted.
-			{
-				auto leaf = ApplicationDataRoot.filename();
-				leaf += "-agent-scratch-v1";
-				auto root = ApplicationDataRoot.parent_path() / leaf;
-				if (!application::valid_agent_grant_path((root / "x").string())) {
-					auto hash = std::uint64_t{ 14695981039346656037ULL };
-					for (const auto byte : ApplicationDataRoot.generic_string()) {
-						hash = (hash ^ static_cast<unsigned char>(byte)) * 1099511628211ULL;
-					}
-					root = std::filesystem::path{ QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString() } / "betterpullreview-agent-scratch-v1"
-						/ QString::number(hash, 16).toStdString();
-				}
-				if (application::valid_agent_grant_path((root / "x").string())) {
-					AgentHost->set_scratch_root(root);
-					AgentScratchRoot = root;
-				}
+			if (const auto root = agent_scratch_root(ApplicationDataRoot)) {
+				AgentHost->set_scratch_root(*root);
+				AgentScratchRoot = *root;
 			}
 			// RFC-BPR-0096, owner continue-at-latest amendment. A checkout
 			// Agent setup's check made carries a session from the probes'
@@ -1715,6 +1703,7 @@ namespace bpr::app {
 			dependencies.Effects  = &WorkbenchEffects;
 			dependencies.Decision = &DecisionLane;
 			dependencies.Loaded   = [this] { present_remembered_finding_cards(); };
+			dependencies.Insights = Profile->InsightsRecorder;
 			AgentFindingCards     = std::make_unique<application::agent_finding_card_host>(std::move(dependencies));
 		}
 		AgentFindingCards->load();

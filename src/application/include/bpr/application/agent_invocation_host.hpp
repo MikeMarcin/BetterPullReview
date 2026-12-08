@@ -8,6 +8,7 @@
 #include "bpr/application/agent_workspace.hpp"
 #include "bpr/application/agent_workspace_expiry.hpp"
 #include "bpr/application/diagnostic_log_port.hpp"
+#include "bpr/application/insights_observer.hpp"
 #include "bpr/application/native_agent_session.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/private_review_application_host.hpp"
@@ -333,6 +334,10 @@ namespace bpr::application {
 		/// workspace. Set once at composition; without one such a deletion is
 		/// refused and the session kept.
 		void set_retained_workspace_files(retained_workspace_files_port* aFiles);
+		/// \brief RFC-BPR-0121 ([[BPR-2084]]). Counts each admitted turn's
+		/// start and end, by its Insights row, with the cost its agent
+		/// reported. None counts nothing.
+		void set_insights_observer(std::shared_ptr<insights_observer> aObserver);
 		/// \brief [[BPR-2257]]. Decides the offered profiles again, for a
 		/// policy source that changed while a review is observed.
 		void refresh_offerings();

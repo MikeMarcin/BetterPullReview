@@ -27,6 +27,9 @@ namespace bpr::application {
 		virtual void               record_reviews(const std::vector<core::insights_review_event>&) { }
 		[[nodiscard]] virtual auto reviews(std::int64_t) -> core::insights_reviews_snapshot { return { }; }
 		[[nodiscard]] virtual auto github(std::int64_t) -> core::insights_github_snapshot { return { }; }
+		/// RFC-BPR-0121 ([[BPR-2084]]). Agent runs and suggestion outcomes.
+		virtual void               record_agents(const std::vector<core::insights_agent_event>&) { }
+		[[nodiscard]] virtual auto agents(std::int64_t) -> core::insights_agents_snapshot { return { }; }
 	};
 
 	/// \brief Tallies failed outcomes independently of diagnostic recording preferences.
@@ -43,6 +46,7 @@ namespace bpr::application {
 		void               record_review(core::insights_review_event aEvent) noexcept override;
 		void               record_energy(core::insights_energy_sample aSample) noexcept override;
 		void               record_work(core::insights_work_sample aSample) noexcept override;
+		void               record_agent(core::insights_agent_event aEvent) noexcept override;
 		[[nodiscard]] auto foreground() const noexcept -> bool override { return Foreground.load(); }
 		void               set_foreground(bool aForeground) noexcept { Foreground.store(aForeground); }
 
@@ -56,6 +60,7 @@ namespace bpr::application {
 		std::vector<core::insights_review_event>  ReviewEvents;
 		std::vector<core::insights_energy_sample> EnergySamples;
 		std::vector<core::insights_work_sample>   WorkSamples;
+		std::vector<core::insights_agent_event>   AgentEvents;
 		std::atomic_bool                          Foreground = false;
 		std::optional<core::insights_scope>       Selected;
 		bool                                      Pending = false;

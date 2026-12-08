@@ -40,6 +40,7 @@
 #include <QLocale>
 #include <QObject>
 #include <QScopeGuard>
+#include <QStandardPaths>
 
 #include <algorithm>
 #include <stdexcept>
@@ -63,6 +64,25 @@
 #endif
 
 namespace bpr::app {
+	auto agent_scratch_root(const std::filesystem::path& aApplicationDataRoot) -> std::optional<std::filesystem::path>
+	{
+		auto leaf = aApplicationDataRoot.filename();
+		leaf += "-agent-scratch-v1";
+		auto root = aApplicationDataRoot.parent_path() / leaf;
+		if (!application::valid_agent_grant_path((root / "x").string())) {
+			auto hash = std::uint64_t{ 14695981039346656037ULL };
+			for (const auto byte : aApplicationDataRoot.generic_string()) {
+				hash = (hash ^ static_cast<unsigned char>(byte)) * 1099511628211ULL;
+			}
+			root = std::filesystem::path{ QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString() } / "betterpullreview-agent-scratch-v1"
+				/ QString::number(hash, 16).toStdString();
+		}
+		if (!application::valid_agent_grant_path((root / "x").string())) {
+			return std::nullopt;
+		}
+		return root;
+	}
+
 #if defined(BPR_BUILD_TESTING)
 	namespace {
 		/// [[BPR-2249]]. The profile's queue store, whose one-record writes a
@@ -1000,10 +1020,19 @@ namespace bpr::app {
 	{
 		// Start only after construction succeeds; callbacks require a live decision lane.
 		try {
-			InsightsEffects.post([this, root = ApplicationDataRoot] {
+			// [[BPR-2101]]. The agents' workspaces and scratch folders, which
+			// live beside the profile root, are measured with its stores.
+			auto measured = std::vector<adapters::sqlite::insights_measured_folder>{ };
+			if (!AgentWorkspaceNeighbourhood.empty()) {
+				measured.push_back({ "Agent workspaces", AgentWorkspaceNeighbourhood });
+			}
+			if (const auto scratch = agent_scratch_root(ApplicationDataRoot)) {
+				measured.push_back({ "Agent scratch folders", *scratch });
+			}
+			InsightsEffects.post([this, root = ApplicationDataRoot, folders = std::move(measured)] {
 				std::shared_ptr<application::insights_storage_port> storage;
 				try {
-					storage = adapters::sqlite::make_insights_storage(root, [root] { return adapters::git::measure_installed_git_storage(root); });
+					storage = adapters::sqlite::make_insights_storage(root, [root] { return adapters::git::measure_installed_git_storage(root); }, folders);
 				} catch (...) { }
 				DecisionLane.post([this, admittedStorage = std::shared_ptr<application::insights_storage_port>{ std::move(storage) }] {
 					InsightsInitializing = false;

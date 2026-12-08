@@ -375,7 +375,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto label_controls() const noexcept -> feedback_label_controls*;
 		/// \brief [[BPR-2051]]. Enhance on the draft or reply written here:
 		/// where a press goes, and its answer. None without a field.
-		void               bind_enhance(enhance_dispatch aDispatch, enhance_cancel aCancel);
+		void               bind_enhance(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided = { });
 		auto               present_enhancement(const enhance_outcome& aOutcome) -> bool;
 		[[nodiscard]] auto enhance_control() const noexcept -> enhance_button* { return EnhanceButton; }
 		/// \brief [[BPR-2286]]. Ask about this, beside Enhance: where a press

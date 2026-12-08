@@ -1195,7 +1195,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto draft_editor() const -> QPlainTextEdit*;
 		/// \brief [[BPR-2051]]. Where Enhance on the draft or reply written
 		/// here goes, and how a run it started is stopped.
-		void set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel);
+		void set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided = { });
 		/// \brief [[BPR-2286]]. Ask about this beside Enhance on the open
 		/// card's field: the card's identity (a thread, or the draft being
 		/// written) and the field's text. Without it the control is hidden.
@@ -1539,6 +1539,7 @@ namespace bpr::qt {
 		std::function<void(const std::string&, const QString&)> AskAboutDispatch;
 		void                                                    bind_ask_about();
 		enhance_cancel                                          EnhanceCancel;
+		enhance_decided                                         EnhanceDecided;
 		QString                                                 Viewer;
 		std::string                                             Current;
 		bool                                                    PullRequestComments = false;

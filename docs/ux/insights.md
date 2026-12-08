@@ -5,7 +5,7 @@ on Windows and Linux. The shortcut is Command–Option–Shift–I on macOS and
 Ctrl–Alt–Shift–I elsewhere. Each profile has one window. Escape closes it.
 
 The content is fixed at 900 × 542 logical pixels and clamped to the opening
-screen’s available geometry with an 18 px margin. All six tabs keep that size.
+screen’s available geometry with an 18 px margin. All seven tabs keep that size.
 Only bounded ledgers inside a page scroll. The window follows the profile’s font
 and appearance. Centered tabs and two icon actions share the native title-bar
 row, using Qt's expanded client area and the workbench's macOS title suppression;
@@ -20,6 +20,8 @@ ranged activity, its local-day calendar and both Summary activity tiles. Energy
 now supplies native process measurements and the idle-cost tile, with the child
 measurement limit below. Work shows event-loop stalls and latency, diff work
 limits and slow paths, syntax cache figures, and source-search timings.
+Agents ([RFC-BPR-0121](../rfcs/RFC-BPR-0121-insights-shows-what-the-agents-did-and-what-was-kept.md))
+counts what the agents did and which of their suggestions were kept.
 
 The Core budget bar uses the lowest remaining response in the current reset
 window, subtracting this profile’s persisted BPR requests to estimate other
@@ -61,6 +63,16 @@ The total counts each component once; repository detail rows are not added
 again. An unreadable or linked entry is unavailable, rather than zero.
 Repository names learned from accepted reads stay local; an older unnamed
 cache uses its abbreviated cache identity until it is opened again.
+
+Two rows measure what agents leave outside the profile root ([[BPR-2101]]):
+Agent workspaces, the checkouts RFC-BPR-0096 retains for native conversations,
+and Agent scratch folders (RFC-BPR-0104). Each is walked on the same refresh,
+never following a link (a link counts nothing), and the walk stops after
+262,144 entries. A walk that stops early, or meets an entry it cannot read,
+shows what it counted as “At least …, measure cut short”, and the total then
+reads “at least”. A folder not yet made holds nothing. Settings › Agents &
+context removes retained workspaces (BPR-2293) and clears scratch folders
+(BPR-2007); this window still removes nothing.
 
 Reveal data folder opens this profile’s root. Manage cached repositories…
 opens the existing Storage & privacy controls. Export anonymized diagnostics…
@@ -129,6 +141,31 @@ weighted duration distributions for percentiles and medians. The snapshot reads
 only the retained facts on the Insights worker lane. With no observations, it
 names what will populate each figure rather than displaying a measured zero.
 
+
+Agents shows This week, 30 days and All time, with the date counting started
+(“Counted on this computer since …”). Three totals lead: agent runs, reported
+spend and suggestions kept. The table has one row per agent feature, in core's
+closed order: Agent tab, AI review findings, Explain this file, What changed
+and Was this addressed?, Enhance, Suggest the change, Tours, Local drafts,
+Local draft checks and Follow-up chats. Each
+row shows runs and how they ended (answered, failed, stopped) and spend. Spend
+sums the costs the agents reported; a run that reported none is “Not reported”
+and adds nothing, so a row reads “$2.48 + 1 not reported”, or “Not reported”
+when no run reported a cost, never $0.00. AI review (finding cards), Enhance and
+Tours (tour proposals) also show offered, kept, dismissed and neither; the other
+rows show a dash there. Each suggestion is offered once and decided once:
+keeping then dismissing or removing it subtracts nothing, and a decision on
+one offered before counting started is not counted. Kept is a finding drafted
+or kept as a local comment, an enhanced text used, or a tour proposal accepted.
+The note under the table says what it is: a record of what was kept, not of
+what was right. Agent setup's checks are not counted.
+
+Counts are taken when the event happens, on the Insights lane, and kept by day
+in `insights.sqlite3` (schema 6) with the suggestions' private identities.
+Counting starts the first time a build with the section runs; nothing is
+backfilled. Purge and reset follow the review stats. The anonymized export
+adds an `insights_agents` section of all-time counts and sums per feature,
+with no repository, pull request, path, prompt, identity or output.
 
 The available macOS implementation is verified under owner amendments r2 and r3.
 Official pinned Qt binaries remain in use; unsupported exact child CPU stays

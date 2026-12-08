@@ -1337,9 +1337,12 @@ namespace bpr::app {
 		/// [[BPR-2051]]. Enhance on a draft comment, a reply or a note: the
 		/// writing operation a tour stop's Enhance uses, with that surface's
 		/// own prompt, answered as a suggestion.
-		void               request_enhancement(qt::enhance_request aRequest);
-		void               cancel_enhancement(std::uint64_t aRequest);
-		void               answer_enhancement(std::uint64_t aRequest, std::optional<std::string> aReplacement, const QString& aNotice);
+		void request_enhancement(qt::enhance_request aRequest);
+		void cancel_enhancement(std::uint64_t aRequest);
+		void answer_enhancement(std::uint64_t aRequest, std::optional<std::string> aReplacement, const QString& aNotice);
+		/// RFC-BPR-0121 ([[BPR-2084]]). One Enhance suggestion offered (none),
+		/// used (true) or discarded (false), for Insights.
+		void               count_enhancement(std::uint64_t aRequest, std::optional<bool> aKept);
 		[[nodiscard]] auto enhancement_context_key() const -> std::array<std::uint8_t, 32>;
 
 		void dispatch_tour_action(qt::tour_editor_action aAction);

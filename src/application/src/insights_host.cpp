@@ -153,7 +153,7 @@ namespace bpr::application {
 	}
 	void insights_recorder::schedule()
 	{
-		if (Pending || !Storage || (Events.empty() && ReviewEvents.empty() && EnergySamples.empty() && WorkSamples.empty() && !Selected)) {
+		if (Pending || !Storage || (Events.empty() && ReviewEvents.empty() && EnergySamples.empty() && WorkSamples.empty() && AgentEvents.empty() && !Selected)) {
 			return;
 		}
 		Pending = true;
@@ -198,6 +198,22 @@ namespace bpr::application {
 			std::lock_guard lock{ Mutex };
 			if (WorkSamples.size() < 4096) {
 				WorkSamples.push_back(std::move(aSample));
+			}
+			schedule();
+		} catch (...) { }
+	}
+	void insights_recorder::record_agent(core::insights_agent_event aEvent) noexcept
+	{
+		try {
+			if (aEvent.UnixSeconds == 0) {
+				aEvent.UnixSeconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+				aEvent.LocalDay    = local_insights_day(aEvent.UnixSeconds);
+			}
+			std::lock_guard lock{ Mutex };
+			// Bounded intake, as the other observations: a store that cannot
+			// keep up loses counts rather than memory.
+			if (AgentEvents.size() < 4096) {
+				AgentEvents.push_back(std::move(aEvent));
 			}
 			schedule();
 		} catch (...) { }
@@ -266,6 +282,7 @@ namespace bpr::application {
 		std::vector<core::insights_energy_sample> energy;
 		std::vector<core::insights_review_event>  reviews;
 		std::vector<core::insights_work_sample>   work;
+		std::vector<core::insights_agent_event>   agents;
 		std::optional<core::insights_scope>       selected;
 		std::shared_ptr<insights_storage_port>    storage;
 		{
@@ -274,6 +291,7 @@ namespace bpr::application {
 			reviews.swap(ReviewEvents);
 			energy.swap(EnergySamples);
 			work.swap(WorkSamples);
+			agents.swap(AgentEvents);
 			selected = Selected;
 			Selected.reset();
 			storage = Storage;
@@ -283,6 +301,11 @@ namespace bpr::application {
 				storage->record(events, selected);
 			}
 			storage->record_reviews(reviews);
+		} catch (...) { }
+		try {
+			storage->record_agents(agents);
+		} catch (...) { }
+		try {
 			storage->record_energy(energy);
 			storage->record_work(work);
 		} catch (...) { }
@@ -320,13 +343,17 @@ namespace bpr::application {
 				auto       reviews   = core::insights_reviews_snapshot{ };
 				auto       energy    = core::insights_energy_snapshot{ };
 				auto       workStats = core::insights_work_snapshot{ };
+				auto       agents    = core::insights_agents_snapshot{ };
+				try {
+					agents = self->Storage->agents(built);
+				} catch (...) { }
 				try {
 					github    = self->Storage->github(built);
 					reviews   = self->Storage->reviews(built);
 					energy    = self->Storage->energy(built);
 					workStats = self->Storage->work(built);
 				} catch (...) { }
-				self->Decisions.post([self, measure, now, built, workSnapshot = std::move(workStats), energySnapshot = std::move(energy), reviewsSnapshot = std::move(reviews), githubSnapshot = std::move(github), measuredSnapshot = std::move(snapshot), work]() mutable {
+				self->Decisions.post([self, measure, now, built, agentsSnapshot = std::move(agents), workSnapshot = std::move(workStats), energySnapshot = std::move(energy), reviewsSnapshot = std::move(reviews), githubSnapshot = std::move(github), measuredSnapshot = std::move(snapshot), work]() mutable {
 					self->Pending = false;
 					if (self->Closing) {
 						return;
@@ -339,6 +366,7 @@ namespace bpr::application {
 					self->Snapshot.Work             = std::move(workSnapshot);
 					self->Snapshot.Energy           = std::move(energySnapshot);
 					self->Snapshot.Reviews          = std::move(reviewsSnapshot);
+					self->Snapshot.Agents           = std::move(agentsSnapshot);
 					self->Snapshot.Github           = std::move(githubSnapshot);
 					self->Snapshot.BuiltUnixSeconds = built;
 					self->Snapshot.BackgroundWork   = work;

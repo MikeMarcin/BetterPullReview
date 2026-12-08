@@ -1894,7 +1894,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto private_review() const noexcept -> private_review_panel* { return PrivateReview; }
 		/// \brief [[BPR-2051]]. Where Enhance on a draft comment, a reply or
 		/// a Local comment goes, and how a run it started is stopped.
-		void set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel);
+		void set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided = { });
 		/// \brief [[BPR-2051]]. The answer to one Enhance press, to the field
 		/// that asked; false when none still does.
 		auto present_enhancement(const enhance_outcome& aOutcome) -> bool;

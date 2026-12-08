@@ -269,6 +269,8 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # the shared ancestor primitive receives Win32 5 for READ_CONTROL on C:\
     # inside the AppContainer. The scratch root and its DOS name succeed.
     "sqlite_insights_storage": "ancestor-control-denied",
+    # [[BPR-2084]]. The same Insights store, opened the same way.
+    "sqlite_insights_agents_storage": "ancestor-control-denied",
     "sqlite_window_review_restoration_storage": "dos-volume-name",
     "application_windows_profile_storage_startup_contract": "dos-volume-name",
     "application_profile_management_public_path": "dos-volume-name",

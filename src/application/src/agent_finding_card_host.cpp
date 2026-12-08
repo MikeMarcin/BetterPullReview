@@ -1,5 +1,7 @@
 #include "bpr/application/agent_finding_card_host.hpp"
 
+#include "bpr/core/insights_agents.hpp"
+
 #include "bpr/application/agent_launch.hpp"
 #include "bpr/core/agent_answer_findings.hpp"
 #include "bpr/core/agent_session.hpp"
@@ -150,6 +152,13 @@ namespace bpr::application {
 		const auto kept = core::normalized(std::move(aRecord));
 		if (!host.Memory.remember(kept)) {
 			return;
+		}
+		// RFC-BPR-0121 ([[BPR-2084]]). The store counts a card's first
+		// decision only: undoing or changing it later subtracts nothing.
+		if (host.Dependencies.Insights) {
+			if (auto event = core::insights_finding_card_event(kept, { })) {
+				host.Dependencies.Insights->record_agent(std::move(*event));
+			}
 		}
 		host.Waiting.push_back(kept);
 		host.write_next();

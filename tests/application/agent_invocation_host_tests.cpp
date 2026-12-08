@@ -2155,6 +2155,46 @@ namespace {
 	/// message's 16 KiB reaches the agent with the prompt exactly once; one
 	/// past the tour prompt's bound is refused as too large before any
 	/// effect; a tour prompt on another launch is refused by name.
+	/// RFC-BPR-0121 ([[BPR-2084]]) AC01, AC03. A run counts once when it
+	/// starts and once when it ends, in the row its launch path names, and
+	/// each finding card its answer offers is offered once, in AI review's.
+	void test_a_run_is_counted_for_insights_where_it_ran()
+	{
+		class recorder final : public application::insights_observer
+		{
+		public:
+			void record(core::insights_event) noexcept override { }
+			void select(core::insights_scope) noexcept override { }
+			void record_agent(core::insights_agent_event aEvent) noexcept override
+			{
+				std::scoped_lock lock{ Mutex };
+				Events.push_back(std::move(aEvent));
+			}
+			std::mutex                              Mutex;
+			std::vector<core::insights_agent_event> Events;
+		};
+		auto test    = harness{ };
+		auto counted = std::make_shared<recorder>();
+		test.Host.set_insights_observer(counted);
+		test.Processes.AssistantItems = { "Two findings.\n\n```bpr-findings\n{\"findings\": [{\"path\": \"src/canary.cpp\", \"startLine\": 11, \"claim\": \"The loop never ends.\"}, "
+										  "{\"path\": \"src/canary.cpp\", \"startLine\": 12, \"claim\": \"The bound is unused.\"}]}\n```\n" };
+		test.Host.observe(core::application_session_id{ 1U }, authority(core::git_host_id{ 1U }), binding(core::git_host_id{ 1U }));
+		test.Host.dispatch(request(core::git_host_id{ 1U }, core::external_terminal_profile_id));
+		test.settle();
+		std::scoped_lock lock{ counted->Mutex };
+		const auto       count = [&](const core::insights_agent_event_kind aKind, const core::insights_agent_feature aFeature) {
+			return std::ranges::count_if(counted->Events, [&](const core::insights_agent_event& aEvent) { return aEvent.Kind == aKind && aEvent.Feature == aFeature; });
+		};
+		using kind    = core::insights_agent_event_kind;
+		using feature = core::insights_agent_feature;
+		expect(count(kind::started, feature::agent_tab) == 1 && count(kind::ended, feature::agent_tab) == 1, "an Agent tab run is counted once started and once ended");
+		const auto ended = std::ranges::find(counted->Events, kind::ended, &core::insights_agent_event::Kind);
+		expect(ended != counted->Events.end() && ended->Ending == core::insights_agent_ending::answered && !ended->Cost, "it answered, and its agent reported no cost");
+		expect(count(kind::offered, feature::ai_review) == 2, "each finding card the answer offers is counted once in AI review");
+		const auto offered = std::ranges::find(counted->Events, kind::offered, &core::insights_agent_event::Kind);
+		expect(offered != counted->Events.end() && offered->Identity.ends_with("/0") && counted->Events.size() == 4U, "by the identity its kept disposition is remembered under; nothing else is counted");
+	}
+
 	void test_a_tour_prompt_past_the_chat_bound_reaches_the_agent_once()
 	{
 		const auto hostId = core::git_host_id{ 1U };
@@ -3592,6 +3632,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_a_run_has_no_time_limit_unless_one_is_set();
 	test_a_tour_prompt_past_the_chat_bound_reaches_the_agent_once();
 	test_antigravity_review_scope();
+	test_a_run_is_counted_for_insights_where_it_ran();
 	std::cout << "agent-invocation-host-tests:pass\n";
 	return EXIT_SUCCESS;
 }

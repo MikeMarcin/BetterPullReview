@@ -1812,6 +1812,7 @@ namespace bpr::adapters::sqlite {
 				document->Descriptor.UnreadFiles = input.UnreadFiles;
 				if (aContext.ExportOptions.Policy == core::diagnostic_export_policy::anonymized) {
 					document->Bytes += insights_storage_export(self.Root);
+					document->Bytes += insights_agents_export_section(self.Root);
 					if (document->Bytes.size() > core::release_diagnostic_byte_limit) {
 						fail(reason::unavailable);
 					}

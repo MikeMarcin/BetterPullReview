@@ -2520,11 +2520,23 @@ profile’s first launch. Schema5 retains the start time, last measured aggregat
 repository display labels and adds numeric GitHub/process/problem history and
 the last observed account partition. It migrates schema 1 in one transaction.
 Schema3 adds lifetime review identities; schema4 adds retained Energy intervals
-and rollups; schema5 adds Work history. Storage sums file lengths and SQLite sidecars without reading
+and rollups; schema5 adds Work history; schema6 adds RFC-BPR-0121's agent
+counts (per day and feature) and suggestion identities, with their own start
+time. Storage sums file lengths and SQLite sidecars without reading
 other stores’ contents. Git repository bytes use the same bounded file inventory
 helper as the existing cache adapter; no cache session or Git process is opened.
 A changing or refused entry can make an observation unavailable. This is a local
 snapshot, not a transactional filesystem-wide snapshot across active writers.
+[[BPR-2101]]. The agent workspace neighbourhood and scratch root, outside the
+profile root, are measured on the same lane by a walk that follows no link and
+stops after a fixed entry count, reporting a lower bound marked cut short.
+
+RFC-BPR-0121's agent counts flow through `insights_observer::record_agent` on
+the same recorder. Core (`insights_agents.hpp`) owns the closed feature list,
+the run-path-to-feature mapping (total, no `default`), suggestion identities
+and the once-only admission rule; the agent invocation host counts started and
+ended runs and offered finding cards, the finding-card host counts kept and
+dismissed, composition counts Enhance and tour proposals and local-draft runs.
 
 The existing maintenance inventory recognizes Insights as profile state. Core
 classifies it as statistics, removed only by Reset everything among the four

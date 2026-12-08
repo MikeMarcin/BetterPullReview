@@ -537,6 +537,7 @@ namespace bpr::app {
 				.WorkspaceParent = AgentWorkspaceNeighbourhood,
 				.NativeSessions  = NativeAgentSessions.get(),
 				.Log             = DiagnosticLog,
+				.Insights        = InsightsRecorder,
 			};
 			// The review's epoch is accepted and observed after construction:
 			// the queue is told then that the session's agent may take a turn.

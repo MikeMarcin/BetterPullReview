@@ -4479,8 +4479,18 @@ function(bpr_verify_app_source_tree app_source_root)
 	# shared contract with the rewrite or outline rule. Prompt text only; no
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged.
+	# RFC-BPR-0121 ([[BPR-2084]]) and [[BPR-2101]] item 1 reseal over
+	# BPR-2222: profile_runtime.cpp, review_agent_stack, window_construction,
+	# window_follow_up and window_tours hand the profile's Insights recorder
+	# to the agent hosts and the finding-card host (counts only); window_tours
+	# counts tour proposals and the local-draft runner's runs, and
+	# window_composition.hpp declares Enhance's count. profile_runtime moves
+	# the scratch root's choice into agent_scratch_root and gives Insights'
+	# storage the agent workspace and scratch folders to measure. No grant,
+	# provider, transport, mutation or publication change; the other two
+	# digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "f640cd347c4ad3475bea56c491103c9bbbfdfb1d828fa9f10b8b6dc30997abc8"
+        "2471c42d60d2d0bf568c741e2a3aeee5fd4e07198f72ebc1b57476217c9e36af"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

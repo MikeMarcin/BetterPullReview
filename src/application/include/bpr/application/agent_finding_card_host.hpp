@@ -1,6 +1,7 @@
 #ifndef BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AGENT_FINDING_CARD_HOST_HPP
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AGENT_FINDING_CARD_HOST_HPP
 
+#include "bpr/application/insights_observer.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/core/agent_finding.hpp"
 #include "bpr/core/agent_finding_card_memory.hpp"
@@ -72,6 +73,9 @@ namespace bpr::application {
 		/// The kept records were read (or could not be): what is shown may
 		/// take them.
 		std::function<void()> Loaded;
+		/// RFC-BPR-0121 ([[BPR-2084]]). Where a card kept or dismissed is
+		/// counted; none counts nothing.
+		std::shared_ptr<insights_observer> Insights;
 	};
 
 	/// \brief Keeps the dispositions of stored answers' finding cards.

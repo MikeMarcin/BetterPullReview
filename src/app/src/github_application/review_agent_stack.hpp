@@ -84,6 +84,8 @@ namespace bpr::app {
 		std::filesystem::path                             WorkspaceParent;
 		application::native_agent_session_store_port*     NativeSessions = nullptr;
 		std::shared_ptr<application::diagnostic_log_port> Log;
+		/// RFC-BPR-0121 ([[BPR-2084]]). Where the stack's turns are counted.
+		std::shared_ptr<application::insights_observer> Insights;
 	};
 
 	class review_agent_stack final

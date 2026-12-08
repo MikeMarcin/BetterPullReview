@@ -3571,3 +3571,11 @@ set_tests_properties(
         ENVIRONMENT "${bpr_qt_github_common_environment}"
         PASS_REGULAR_EXPRESSION "chat-composer-tests:pass"
 )
+
+# RFC-BPR-0121 ([[BPR-2084]]). Insights' Agents section: a row per agent feature.
+bpr_add_executable(test_better_pull_review_qt_insights_agents_section_tests insights_agents_section_tests.cpp)
+target_link_libraries(test_better_pull_review_qt_insights_agents_section_tests PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_better_pull_review_qt_insights_agents_section_tests)
+bpr_enable_warnings(test_better_pull_review_qt_insights_agents_section_tests)
+bpr_add_network_isolated_test(NAME qt_insights_agents_section COMMAND test_better_pull_review_qt_insights_agents_section_tests)
+set_tests_properties(qt_insights_agents_section PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "insights-agents-section:pass")

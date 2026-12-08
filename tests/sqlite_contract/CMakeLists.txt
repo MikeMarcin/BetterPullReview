@@ -699,6 +699,17 @@ bpr_enable_warnings(test_insights_storage)
 bpr_add_network_isolated_test(NAME sqlite_insights_storage WINDOWS_UNCONTAINED COMMAND test_insights_storage)
 set_tests_properties(sqlite_insights_storage PROPERTIES ENVIRONMENT "TZ=PST8PDT")
 
+# RFC-BPR-0121 ([[BPR-2084]]). The Agents section's counts in the Insights store.
+bpr_add_executable(test_insights_agents_storage insights_agents_storage_tests.cpp)
+target_link_libraries(test_insights_agents_storage PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::Application BetterPullReview::SQLite3)
+if(WIN32)
+    target_link_libraries(test_insights_agents_storage PRIVATE advapi32 BetterPullReview::Platform)
+endif()
+bpr_enable_hardening(test_insights_agents_storage)
+bpr_enable_warnings(test_insights_agents_storage)
+bpr_add_network_isolated_test(NAME sqlite_insights_agents_storage WINDOWS_UNCONTAINED COMMAND test_insights_agents_storage)
+set_tests_properties(sqlite_insights_agents_storage PROPERTIES PASS_REGULAR_EXPRESSION "insights-agents-storage:pass" TIMEOUT 120)
+
 # [[BPR-1749]]. RFC-BPR-0092's agent setup preferences store.
 bpr_add_executable(test_agent_setup_storage agent_setup_storage_tests.cpp)
 target_link_libraries(test_agent_setup_storage PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::SQLite3)

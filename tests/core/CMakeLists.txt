@@ -1847,6 +1847,12 @@ bpr_enable_hardening(test_insights_core)
 bpr_enable_warnings(test_insights_core)
 bpr_add_network_isolated_test(NAME core_insights COMMAND test_insights_core)
 
+bpr_add_executable(test_insights_agents_core insights_agents_tests.cpp)
+target_link_libraries(test_insights_agents_core PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_insights_agents_core)
+bpr_enable_warnings(test_insights_agents_core)
+bpr_add_network_isolated_test(NAME core_insights_agents COMMAND test_insights_agents_core)
+
 # BPR-1619: public computation factories need only core and the xdiff DSO.
 bpr_add_executable(test_core_computation_boundaries core_computation_boundaries_tests.cpp)
 # Exclude the directory-wide host-backed product-diff helper: this course

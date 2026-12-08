@@ -1983,10 +1983,10 @@ namespace bpr::qt {
 		return AgentPanel;
 	}
 
-	void workbench_window::set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel)
+	void workbench_window::set_enhance_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided)
 	{
 		if (ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
-			ConversationPanel->cards()->set_enhance_dispatch(std::move(aDispatch), std::move(aCancel));
+			ConversationPanel->cards()->set_enhance_dispatch(std::move(aDispatch), std::move(aCancel), std::move(aDecided));
 		}
 	}
 

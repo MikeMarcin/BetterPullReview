@@ -134,6 +134,11 @@
 // One BPR profile's composition: its providers, hosts, stores, effect
 // lanes and windows, from construction to shutdown.
 namespace bpr::app {
+	/// \brief [[BPR-2007]], [[BPR-2101]]. Where a profile's agents get their
+	/// scratch folders: beside the profile root, or under the user's cache
+	/// when that path cannot be granted to an agent; none when neither can.
+	[[nodiscard]] auto agent_scratch_root(const std::filesystem::path& aApplicationDataRoot) -> std::optional<std::filesystem::path>;
+
 	class github_profile_runtime final : public std::enable_shared_from_this<github_profile_runtime>, public application::github_projection_port, public application::queue_window_context_port, public application::queue_landing_projection_port, public application::shared_draft_context_port, public application::window_review_restoration_projection_port
 	{
 	public:

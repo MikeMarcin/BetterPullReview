@@ -19,7 +19,7 @@ namespace bpr::adapters::sqlite {
 		constexpr std::uint64_t mib = 1024U * 1024U;
 		constexpr std::array    sidecars{ std::string_view{ "" }, std::string_view{ "-wal" }, std::string_view{ "-shm" }, std::string_view{ "-journal" }, std::string_view{ "-super-journal" } };
 		constexpr std::int64_t  insightsApplicationId = 1112557902;
-		constexpr std::int64_t  insightsSchemaVersion = 5;
+		constexpr std::int64_t  insightsSchemaVersion = 6;
 
 		auto add_bytes(std::uint64_t& aTotal, const std::uint64_t aValue) -> bool
 		{
@@ -218,7 +218,120 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 
+			// RFC-BPR-0121 ([[BPR-2084]]). Agent counts start with the first
+			// launch of a build that has them: nothing is backfilled.
+			if (*version < 6) {
+				constexpr std::array agentSchema{
+					"BEGIN IMMEDIATE",
+					"CREATE TABLE insights_agent_metadata(singleton INTEGER PRIMARY KEY CHECK(singleton=1),started_unix_seconds INTEGER NOT NULL) STRICT",
+					"INSERT INTO insights_agent_metadata VALUES(1,unixepoch())",
+					"CREATE TABLE insights_agent_days(day INTEGER NOT NULL,feature INTEGER NOT NULL CHECK(feature BETWEEN 0 AND 63),c0 INTEGER NOT NULL CHECK(c0>=0),c1 INTEGER NOT NULL CHECK(c1>=0),c2 INTEGER NOT NULL CHECK(c2>=0),c3 INTEGER NOT NULL CHECK(c3>=0),c4 INTEGER NOT NULL CHECK(c4>=0),c5 INTEGER NOT NULL CHECK(c5>=0),c6 INTEGER NOT NULL CHECK(c6>=0),c7 INTEGER NOT NULL CHECK(c7>=0),c8 INTEGER NOT NULL CHECK(c8>=0),c9 INTEGER NOT NULL CHECK(c9>=0),PRIMARY KEY(day,feature)) STRICT",
+					"CREATE TABLE insights_agent_suggestions(feature INTEGER NOT NULL CHECK(feature BETWEEN 0 AND 63),identity TEXT NOT NULL CHECK(length(identity) BETWEEN 1 AND 4096),decided INTEGER NOT NULL CHECK(decided IN (0,1)),PRIMARY KEY(feature,identity)) STRICT",
+					"PRAGMA user_version=6", "COMMIT"
+				};
+				for (const auto sql : agentSchema) {
+					if (!detail::execute(db, sql)) {
+						return { };
+					}
+				}
+			}
+
 			return opened;
+		}
+
+		/// The most suggestion identities kept; the oldest go first. A
+		/// decision on a forgotten one is not counted, as one never offered.
+		constexpr std::int64_t maximum_agent_suggestions = 65536;
+
+		auto agent_seen(sqlite3* aDatabase, const core::insights_agent_event& aEvent) -> core::insights_agent_suggestion_seen
+		{
+			auto query = detail::prepare(aDatabase, "SELECT decided FROM insights_agent_suggestions WHERE feature=?1 AND identity=?2");
+			if (!query) {
+				throw std::runtime_error{ "Agent suggestion read unavailable" };
+			}
+			sqlite3_bind_int(query->Value, 1, static_cast<int>(aEvent.Feature));
+			sqlite3_bind_text(query->Value, 2, aEvent.Identity.c_str(), static_cast<int>(aEvent.Identity.size()), SQLITE_TRANSIENT);
+			const auto status = sqlite3_step(query->Value);
+			if (status == SQLITE_ROW) {
+				return { .Offered = true, .Decided = sqlite3_column_int(query->Value, 0) != 0 };
+			}
+			if (status != SQLITE_DONE) {
+				throw std::runtime_error{ "Agent suggestion read failed" };
+			}
+			return { };
+		}
+		void note_agent_suggestion(sqlite3* aDatabase, const core::insights_agent_event& aEvent)
+		{
+			const auto offered = aEvent.Kind == core::insights_agent_event_kind::offered;
+			auto       query   = detail::prepare(aDatabase, offered ? "INSERT INTO insights_agent_suggestions VALUES(?1,?2,0)" : "UPDATE insights_agent_suggestions SET decided=1 WHERE feature=?1 AND identity=?2");
+			if (!query) {
+				throw std::runtime_error{ "Agent suggestion write unavailable" };
+			}
+			sqlite3_bind_int(query->Value, 1, static_cast<int>(aEvent.Feature));
+			sqlite3_bind_text(query->Value, 2, aEvent.Identity.c_str(), static_cast<int>(aEvent.Identity.size()), SQLITE_TRANSIENT);
+			if (sqlite3_step(query->Value) != SQLITE_DONE) {
+				throw std::runtime_error{ "Agent suggestion write failed" };
+			}
+		}
+		void add_agent_counts(sqlite3* aDatabase, const core::insights_agent_event& aEvent)
+		{
+			auto query = detail::prepare(aDatabase, "INSERT INTO insights_agent_days VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12) ON CONFLICT DO UPDATE SET c0=c0+excluded.c0,c1=c1+excluded.c1,c2=c2+excluded.c2,c3=c3+excluded.c3,c4=c4+excluded.c4,c5=c5+excluded.c5,c6=c6+excluded.c6,c7=c7+excluded.c7,c8=c8+excluded.c8,c9=c9+excluded.c9");
+			if (!query) {
+				throw std::runtime_error{ "Agent count write unavailable" };
+			}
+			sqlite3_bind_int64(query->Value, 1, aEvent.LocalDay);
+			sqlite3_bind_int(query->Value, 2, static_cast<int>(aEvent.Feature));
+			const auto counts = core::insights_agent_delta(aEvent);
+			for (std::size_t index = 0; index < counts.size(); ++index) {
+				sqlite3_bind_int64(query->Value, static_cast<int>(index + 3), static_cast<std::int64_t>(counts[index]));
+			}
+			if (sqlite3_step(query->Value) != SQLITE_DONE) {
+				throw std::runtime_error{ "Agent count write failed" };
+			}
+		}
+		auto valid_agent_event(const core::insights_agent_event& aEvent) noexcept -> bool
+		{
+			return static_cast<std::size_t>(aEvent.Feature) < core::insights_agent_feature_count && static_cast<unsigned>(aEvent.Kind) <= 4U && static_cast<unsigned>(aEvent.Ending) <= 2U
+				&& aEvent.Identity.size() <= 4096U && (!aEvent.Cost || *aEvent.Cost <= core::maximum_agent_cost);
+		}
+		void write_agent_event(sqlite3* aDatabase, const core::insights_agent_event& aEvent)
+		{
+			if (!valid_agent_event(aEvent)) {
+				return;
+			}
+			const auto suggestion = aEvent.Kind != core::insights_agent_event_kind::started && aEvent.Kind != core::insights_agent_event_kind::ended;
+			const auto seen       = suggestion && !aEvent.Identity.empty() ? agent_seen(aDatabase, aEvent) : core::insights_agent_suggestion_seen{ };
+			if (!core::insights_agent_admitted(aEvent, seen)) {
+				return;
+			}
+			if (suggestion) {
+				note_agent_suggestion(aDatabase, aEvent);
+			}
+			add_agent_counts(aDatabase, aEvent);
+		}
+		auto read_agent_buckets(sqlite3* aDatabase) -> std::vector<core::insights_agent_bucket>
+		{
+			auto query = detail::prepare(aDatabase, "SELECT day,feature,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9 FROM insights_agent_days ORDER BY day,feature");
+			if (!query) {
+				throw std::runtime_error{ "Agent counts unavailable" };
+			}
+			auto result = std::vector<core::insights_agent_bucket>{ };
+			auto status = SQLITE_ROW;
+			while ((status = sqlite3_step(query->Value)) == SQLITE_ROW) {
+				const auto feature = sqlite3_column_int(query->Value, 1);
+				if (feature < 0 || static_cast<std::size_t>(feature) >= core::insights_agent_feature_count) {
+					continue;
+				}
+				auto bucket = core::insights_agent_bucket{ .Day = sqlite3_column_int64(query->Value, 0), .Feature = static_cast<core::insights_agent_feature>(feature) };
+				for (std::size_t index = 0; index < bucket.Counts.size(); ++index) {
+					bucket.Counts[index] = static_cast<std::uint64_t>(sqlite3_column_int64(query->Value, static_cast<int>(index + 2)));
+				}
+				result.push_back(bucket);
+			}
+			if (status != SQLITE_DONE) {
+				throw std::runtime_error{ "Agent counts read failed" };
+			}
+			return result;
 		}
 
 		auto read_work(sqlite3* aDatabase) -> std::vector<core::insights_work_sample>
@@ -508,9 +621,10 @@ namespace bpr::adapters::sqlite {
 		class storage final : public application::insights_storage_port
 		{
 		public:
-			storage(std::filesystem::path aRoot, std::function<std::vector<application::insights_storage_row>()> aGit)
+			storage(std::filesystem::path aRoot, std::function<std::vector<application::insights_storage_row>()> aGit, std::vector<insights_measured_folder> aFolders)
 				: Root{ std::move(aRoot) }
 				, Git{ std::move(aGit) }
+				, Folders{ std::move(aFolders) }
 				, Available{ static_cast<bool>(open_database(Root)) }
 			{ }
 			auto measure() -> application::insights_snapshot override
@@ -520,7 +634,12 @@ namespace bpr::adapters::sqlite {
 					return result;
 				}
 				result.Storage = state_rows(Root);
-				auto git       = Git();
+				// [[BPR-2101]]. The agents' folders outside the profile root.
+				for (const auto& folder : Folders) {
+					result.Storage.push_back(measure_insights_folder(folder.Name, folder.Path));
+					result.CutShort = result.CutShort || result.Storage.back().CutShort;
+				}
+				auto git = Git();
 				if (auto connection = open_database(Root)) {
 					for (auto& row : git) {
 						auto query = detail::prepare(connection->Database.get(), "SELECT name FROM insights_repository_labels WHERE cache=?1");
@@ -718,6 +837,41 @@ namespace bpr::adapters::sqlite {
 				return connection ? read_reviews(connection->Database.get(), aNow) : core::insights_reviews_snapshot{ };
 			}
 
+			void record_agents(const std::vector<core::insights_agent_event>& aEvents) override
+			{
+				if (aEvents.empty()) {
+					return;
+				}
+				auto connection = open_database(Root);
+				if (!connection) {
+					throw std::runtime_error{ "Agent store unavailable" };
+				}
+				auto* db = connection->Database.get();
+				if (!detail::execute(db, "BEGIN IMMEDIATE")) {
+					throw std::runtime_error{ "Agent transaction unavailable" };
+				}
+				for (const auto& event : aEvents) {
+					write_agent_event(db, event);
+				}
+				const auto bound = "DELETE FROM insights_agent_suggestions WHERE rowid IN (SELECT rowid FROM insights_agent_suggestions ORDER BY rowid LIMIT max(0,(SELECT count(*) FROM insights_agent_suggestions)-" + std::to_string(maximum_agent_suggestions) + "))";
+				if (!detail::execute(db, bound.c_str()) || !detail::execute(db, "COMMIT")) {
+					throw std::runtime_error{ "Agent commit failed" };
+				}
+			}
+			auto agents(const std::int64_t aNow) -> core::insights_agents_snapshot override
+			{
+				auto connection = open_database(Root);
+				if (!connection) {
+					return { };
+				}
+				auto*      db      = connection->Database.get();
+				const auto started = detail::scalar_integer(db, "SELECT started_unix_seconds FROM insights_agent_metadata WHERE singleton=1");
+				if (!started) {
+					return { };
+				}
+				return core::build_insights_agents(read_agent_buckets(db), application::local_insights_day(*started), application::local_insights_day(aNow));
+			}
+
 			auto github(const std::int64_t aNow) -> core::insights_github_snapshot override
 			{
 				auto connection = open_database(Root);
@@ -749,13 +903,57 @@ namespace bpr::adapters::sqlite {
 			std::int64_t                                                    LastEnergyCompaction = 0;
 			std::filesystem::path                                           Root;
 			std::function<std::vector<application::insights_storage_row>()> Git;
+			std::vector<insights_measured_folder>                           Folders;
 			bool                                                            Available = false;
 		};
 	}
 
-	auto make_insights_storage(const std::filesystem::path& aRoot, std::function<std::vector<application::insights_storage_row>()> aGitInventory) -> std::unique_ptr<application::insights_storage_port>
+	auto make_insights_storage(const std::filesystem::path& aRoot, std::function<std::vector<application::insights_storage_row>()> aGitInventory, std::vector<insights_measured_folder> aFolders)
+		-> std::unique_ptr<application::insights_storage_port>
 	{
-		return std::make_unique<storage>(aRoot, std::move(aGitInventory));
+		return std::make_unique<storage>(aRoot, std::move(aGitInventory), std::move(aFolders));
+	}
+
+	auto measure_insights_folder(const std::string& aName, const std::filesystem::path& aPath, const std::size_t aEntries) -> application::insights_storage_row
+	{
+		auto            row = application::insights_storage_row{ .Name = aName };
+		std::error_code error;
+		const auto      status = std::filesystem::symlink_status(aPath, error);
+		if (status.type() == std::filesystem::file_type::not_found) {
+			row.Bytes = 0U;
+			return row;
+		}
+		if (error || !std::filesystem::is_directory(status)) {
+			return row;
+		}
+		std::uint64_t total = 0;
+		std::size_t   count = 0;
+		auto          it    = std::filesystem::recursive_directory_iterator{ aPath, std::filesystem::directory_options::none, error };
+		for (; !error && it != std::filesystem::recursive_directory_iterator{ }; it.increment(error)) {
+			if (++count > aEntries) {
+				row.CutShort = true;
+				break;
+			}
+			const auto entry = it->symlink_status(error);
+			if (error) {
+				break;
+			}
+			if (std::filesystem::is_symlink(entry)) {
+				// Never followed: a link into another tree counts nothing.
+				it.disable_recursion_pending();
+				continue;
+			}
+			if (!std::filesystem::is_regular_file(entry)) {
+				continue;
+			}
+			const auto length = it->file_size(error);
+			if (error || !add_bytes(total, length)) {
+				break;
+			}
+		}
+		row.CutShort = row.CutShort || static_cast<bool>(error);
+		row.Bytes    = total;
+		return row;
 	}
 
 	void record_insights_review(const std::filesystem::path& aRoot, core::insights_review_event aEvent) noexcept
@@ -782,6 +980,35 @@ namespace bpr::adapters::sqlite {
 		auto query = detail::prepare(connection->Database.get(), "INSERT INTO insights_repository_labels(cache,name) VALUES(?1,?2) ON CONFLICT(cache) DO UPDATE SET name=excluded.name");
 		return query && sqlite3_bind_text(query->Value, 1, aCache.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK
 			&& sqlite3_bind_text(query->Value, 2, aName.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK && sqlite3_step(query->Value) == SQLITE_DONE;
+	}
+
+	auto insights_agents_export_section(const std::filesystem::path& aRoot) -> std::string
+	{
+		try {
+			auto connection = open_connection(aRoot, SQLITE_OPEN_READONLY);
+			if (!connection) {
+				return { };
+			}
+			auto* db = connection->Database.get();
+			if (!detail::configure_connection(db, true)) {
+				return { };
+			}
+			const auto identity = detail::scalar_integer(db, "PRAGMA application_id");
+			const auto version  = detail::scalar_integer(db, "PRAGMA user_version");
+			if (identity != insightsApplicationId || !version || *version < 6 || *version > insightsSchemaVersion) {
+				return { };
+			}
+			auto allTime = std::array<core::insights_agent_counts, core::insights_agent_feature_count>{ };
+			for (const auto& bucket : read_agent_buckets(db)) {
+				auto& counts = allTime[static_cast<std::size_t>(bucket.Feature)];
+				for (std::size_t index = 0; index < counts.size(); ++index) {
+					counts[index] += bucket.Counts[index];
+				}
+			}
+			return "{\"section\":\"insights_agents\",\"features\":" + core::insights_agents_export(allTime) + "}\n";
+		} catch (...) {
+			return { };
+		}
 	}
 
 	auto insights_storage_export(const std::filesystem::path& aRoot) -> std::string

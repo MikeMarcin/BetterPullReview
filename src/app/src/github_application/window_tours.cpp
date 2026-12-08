@@ -7,6 +7,7 @@
 #include "bpr/application/review_tour_source.hpp"
 #include "bpr/application/skill_guidance.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/insights_agents.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -50,6 +51,24 @@
 #endif
 
 namespace bpr::app {
+	namespace {
+		/// RFC-BPR-0121 ([[BPR-2084]]). The suggestions a tour's pending
+		/// proposal offered, kept or dismissed between two states of it,
+		/// counted under the tour draft and its chat generation.
+		template <typename TDraft>
+		void count_tour_proposal(const std::shared_ptr<application::insights_recorder>& aInsights, const TDraft& aDraft, const core::tour_agent_session& aSession,
+								 const std::optional<core::tour_proposal>& aBefore, const std::optional<core::tour_proposal>& aAfter)
+		{
+			if (!aInsights || !aDraft) {
+				return;
+			}
+			const auto scope = "tour-draft/" + std::to_string(aDraft->Id.value()) + "/" + std::to_string(aDraft->ChatGeneration);
+			for (auto& event : core::insights_tour_proposal_events(aSession, aBefore, aAfter, scope)) {
+				aInsights->record_agent(std::move(event));
+			}
+		}
+	}
+
 	auto github_application::implementation::selected_tour_source() const -> std::optional<core::tour_source_range>
 	{
 		const auto* surface = Window->comparison_surface();
@@ -1090,6 +1109,7 @@ namespace bpr::app {
 		// [[BPR-2181]]. The tour session's retirement event releases the
 		// feedback queued for its draft.
 		TourSession->set_retired_observer([this] { tour_runtime_retired(); });
+		TourSession->set_insights_observer(Profile->InsightsRecorder);
 		// [[BPR-2377]]. Tour chats are read-only and share the pull request's
 		// workspace; a deleted one removes it only when nothing else uses it.
 		TourSession->set_retained_workspace_files(RetainedWorkspaceFiles.get());
@@ -1132,7 +1152,7 @@ namespace bpr::app {
 			std::string Text;
 		};
 		auto style  = std::make_shared<local_writing_style>();
-		auto runner = [profiles = std::make_shared<const std::vector<core::agent_profile>>(aProfiles), process = LocalDraftEntryProcess.get(), root = ApplicationDataRoot, style](
+		auto runner = [profiles = std::make_shared<const std::vector<core::agent_profile>>(aProfiles), process = LocalDraftEntryProcess.get(), root = ApplicationDataRoot, style, insights = Profile->InsightsRecorder](
 						  const application::local_draft_agent_run& aRun, const std::stop_token aStop, const std::vector<core::supplement_skill>& aSkills = { }) -> application::local_draft_agent_answer {
 			const auto profile = std::ranges::find_if(*profiles, [&aRun](const core::agent_profile& aProfile) { return aProfile.Id.value() == aRun.Profile; });
 			if (profile == profiles->end()) {
@@ -1240,7 +1260,20 @@ namespace bpr::app {
 					}
 				};
 			}
+			// RFC-BPR-0121 ([[BPR-2084]]). Each run that reaches its agent is
+			// counted in its row, with how it ended and what it reported.
+			const auto feature = core::insights_agent_feature_of(aRun.Path, std::nullopt, std::nullopt);
+			if (insights && feature) {
+				insights->record_agent({ .Kind = core::insights_agent_event_kind::started, .Feature = *feature });
+			}
 			const auto result = process->run(request, (aRun.Check == application::local_check_mode::run ? 60 : 10) * 60 * 1000, sink, aStop);
+			if (insights && feature) {
+				const auto reported = result.TurnCost ? result.TurnCost : (result.ReportedCostUsd ? core::parse_agent_cost(*result.ReportedCostUsd) : std::nullopt);
+				const auto ending   = aStop.stop_requested() || result.Outcome == application::agent_run_outcome::cancelled ? core::insights_agent_ending::stopped
+					: result.Outcome == application::agent_run_outcome::success                                             ? core::insights_agent_ending::answered
+																															: core::insights_agent_ending::failed;
+				insights->record_agent({ .Kind = core::insights_agent_event_kind::ended, .Feature = *feature, .Ending = ending, .Cost = reported });
+			}
 			// [[BPR-2154]]. What was steered into the run, settled by its end.
 			auto steered = std::vector<application::local_draft_steered>{ };
 			for (const auto& input : result.SteeredInputs) {
@@ -2165,6 +2198,7 @@ namespace bpr::app {
 		if (items || proposal->RevisesWaitingStops || proposal->RevisesStructure) {
 			const auto merged = core::merge_tour_proposal(TourProposal, std::move(*proposal));
 			core::remember_tour_proposal(TourAgent, TourProposal, merged);
+			count_tour_proposal(Profile->InsightsRecorder, TourHost ? TourHost->presentation().Draft : nullptr, TourAgent, TourProposal, merged);
 			TourProposal = merged;
 		}
 		if (refused > 0U) {
@@ -2643,6 +2677,7 @@ namespace bpr::app {
 		// [[BPR-2461]]. More stops than the change's budget: kept, with a note.
 		core::note_tour_stop_budget(proposed, TourDraftChange);
 		core::remember_tour_proposal(TourAgent, TourProposal, proposed);
+		count_tour_proposal(Profile->InsightsRecorder, TourHost ? TourHost->presentation().Draft : nullptr, TourAgent, TourProposal, proposed);
 		// [[BPR-2138]]. What the fresh first draft said, for the whole
 		// tour's next question.
 		TourDraftSeedRun = *aRun;
@@ -2731,6 +2766,7 @@ namespace bpr::app {
 			}
 		}
 		core::remember_tour_proposal(TourAgent, TourProposal, decided);
+		count_tour_proposal(Profile->InsightsRecorder, TourHost ? TourHost->presentation().Draft : nullptr, TourAgent, TourProposal, decided);
 		TourProposal = std::move(decided);
 		if (std::ranges::none_of(TourProposal->Items, [](const core::tour_proposal_item& aItem) { return aItem.Decision == core::tour_proposal_decision::pending; })) {
 			TourProposal.reset();
@@ -3003,7 +3039,25 @@ namespace bpr::app {
 		if (Closing || Window == nullptr) {
 			return;
 		}
-		static_cast<void>(Window->present_enhancement(qt::enhance_outcome{ .Id = aRequest, .Replacement = std::move(aReplacement), .Notice = aNotice }));
+		const auto offered = aReplacement.has_value();
+		if (Window->present_enhancement(qt::enhance_outcome{ .Id = aRequest, .Replacement = std::move(aReplacement), .Notice = aNotice }) && offered) {
+			count_enhancement(aRequest, std::nullopt);
+		}
+	}
+
+	void github_application::implementation::count_enhancement(const std::uint64_t aRequest, const std::optional<bool> aKept)
+	{
+		if (!Profile || !Profile->InsightsRecorder) {
+			return;
+		}
+		// Enhance requests are numbered from one in each launch; the launch's
+		// start names which launch.
+		static const auto launch = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+		auto              kind   = core::insights_agent_event_kind::offered;
+		if (aKept) {
+			kind = *aKept ? core::insights_agent_event_kind::kept : core::insights_agent_event_kind::dismissed;
+		}
+		Profile->InsightsRecorder->record_agent({ .Kind = kind, .Feature = core::insights_agent_feature::enhance, .Identity = "enhance/" + std::to_string(launch) + "/" + std::to_string(aRequest) });
 	}
 
 	void github_application::implementation::cancel_enhancement(const std::uint64_t aRequest)

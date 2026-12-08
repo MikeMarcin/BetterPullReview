@@ -1,6 +1,7 @@
 #ifndef BPR_APPLICATION_INSIGHTS_OBSERVER_HPP
 #define BPR_APPLICATION_INSIGHTS_OBSERVER_HPP
 #include "bpr/core/insights.hpp"
+#include "bpr/core/insights_agents.hpp"
 #include <memory>
 namespace bpr::application {
 	/// \brief Passive numeric accounting and private activity identity. Collection failure never changes an operation.
@@ -14,6 +15,9 @@ namespace bpr::application {
 		virtual void               record_work(core::insights_work_sample) noexcept { }
 		virtual void               record_energy(core::insights_energy_sample) noexcept { }
 		virtual void               record_review(core::insights_review_event) noexcept { }
+		/// \brief RFC-BPR-0121 ([[BPR-2084]]). One agent run or suggestion
+		/// event; the store counts each once.
+		virtual void record_agent(core::insights_agent_event) noexcept { }
 	};
 	struct insights_child_capture
 	{

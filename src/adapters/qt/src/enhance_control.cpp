@@ -509,10 +509,11 @@ namespace bpr::qt {
 		refresh();
 	}
 
-	void enhance_binding::set_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel)
+	void enhance_binding::set_dispatch(enhance_dispatch aDispatch, enhance_cancel aCancel, enhance_decided aDecided)
 	{
 		Dispatch = std::move(aDispatch);
 		Cancel   = std::move(aCancel);
+		Decided  = std::move(aDecided);
 		refresh();
 	}
 
@@ -629,6 +630,9 @@ namespace bpr::qt {
 		cursor.endEditBlock();
 		Editor->setTextCursor(cursor);
 		Suggestion.reset();
+		if (Decided) {
+			Decided(Asked.Id, true);
+		}
 		Panel->clear();
 		Editor->setFocus(Qt::OtherFocusReason);
 		refresh();
@@ -648,10 +652,18 @@ namespace bpr::qt {
 				Cancel(Asked.Id);
 			}
 		}
-		discard();
+		drop();
 	}
 
 	void enhance_binding::discard()
+	{
+		if (Suggestion && Decided) {
+			Decided(Asked.Id, false);
+		}
+		drop();
+	}
+
+	void enhance_binding::drop()
 	{
 		Suggestion.reset();
 		if (Panel != nullptr) {

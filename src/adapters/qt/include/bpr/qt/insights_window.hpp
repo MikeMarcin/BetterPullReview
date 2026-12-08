@@ -61,6 +61,8 @@ namespace bpr::qt {
 		void                            update_github_chart(bool aDay);
 		void                            update_problems();
 		void                            build_empty_page(int aIndex, QVBoxLayout& aColumn);
+		void                            build_agents_page(QVBoxLayout& aColumn);
+		void                            update_agents();
 		void                            refresh_typography();
 		application::insights_dispatch  Dispatch;
 		QTabBar*                        Tabs                 = nullptr;
@@ -108,9 +110,15 @@ namespace bpr::qt {
 		std::array<QLabel*, 3>       WorkValues{ }, WorkDetails{ };
 		QTableWidget*                WorkFacts = nullptr;
 		QTableWidget*                SlowFiles = nullptr;
-		QColor                       PrimaryChartColor;
-		QColor                       SecondaryChartColor;
-		std::int64_t                 BuiltUnixSeconds = 0;
+		/// RFC-BPR-0121 ([[BPR-2084]]). The Agents section.
+		core::insights_agents_snapshot AgentsSnapshot;
+		QTabBar*                       AgentsRange        = nullptr;
+		QLabel*                        AgentsCountedSince = nullptr;
+		std::array<QLabel*, 3>         AgentValues{ }, AgentDetails{ };
+		QTableWidget*                  AgentFeatures = nullptr;
+		QColor                         PrimaryChartColor;
+		QColor                         SecondaryChartColor;
+		std::int64_t                   BuiltUnixSeconds = 0;
 	};
 }
 

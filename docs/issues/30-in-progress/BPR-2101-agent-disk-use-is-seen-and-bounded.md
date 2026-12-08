@@ -58,3 +58,29 @@ is amended by this card's acceptance: the owner asked for bounded disk use.
 
 Verdict: **STILL-VALID**. Not built: Insights shows only store sizes (insights_window.cpp:559-564), with no row for workspaces or scratch folders, and there is no cleanup by pull request state.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Progress 2026-12-07 (stopped at the owner's request)
+
+- Item 1, built: Insights › Storage has rows for Agent workspaces (the
+  RFC-BPR-0096 neighbourhood) and Agent scratch folders (the RFC-BPR-0104
+  root, now chosen by `agent_scratch_root` for both the agents and
+  Insights), measured on the Insights lane with a walk that follows no link
+  and stops after 262,144 entries; a walk cut short reads "At least …,
+  measure cut short" and the total "at least". Evidence:
+  `sqlite_insights_agents_storage` (sum, link ignored, cut short at a bound,
+  missing folder empty, rows and total in `measure()`),
+  `qt_insights_agents_section` (row text, cut-short wording, total),
+  `application_insights_public_path` (the composed app's rows, the fixture's
+  two 3 MiB scratch folders measured whole).
+- Items 2 and 4: delivered by [[BPR-2293]] (`766f94c64`): Settings' retained
+  workspaces row with Remove, the KeepDays (7) and CapGb (20) policy, oldest
+  first, in-use kept and reported.
+- Item 3, not built: cleanup by pull request state. The seam is the queue's
+  `enrollment_departure` (closed, removed_by_reviewer), but a departure names
+  host/owner/repo/number while retained workspace keys and native session
+  scopes carry the epoch catalog's repository and pull request IDs; a lookup
+  from the ref to those IDs (or recording the ref beside the key) is needed,
+  plus the setting naming which states clean up. Worth its own card; this
+  lane could not allocate one (only the main integrator may reserve IDs).
+- Item 5, not prepared: the owner look (Insights' disk rows, the Settings
+  rows) on a frozen build of the `insights-budget-v1` fixture.

@@ -17,6 +17,7 @@
 #include "github_wire_request_validation.hpp"
 #include "github_wire_transport.hpp"
 
+#include "bpr/application/agent_launch.hpp"
 #include "bpr/application/git_protocol_v2.hpp"
 #include "bpr/application/git_smart_transport_port.hpp"
 
@@ -994,10 +995,94 @@ namespace bpr::app::detail {
 				: std::make_shared<deterministic_git_fixture>();
 		}
 
+		/// \brief RFC-BPR-0121 ([[BPR-2084]]), [[BPR-2101]]. The counts the
+		/// Agents look opens on, spread over three weeks, and a few scratch
+		/// folders beside the profile root for Storage's agent rows. Seeded
+		/// once: a store that already counts runs is left as it is.
+		void seed_insights_agents(application::insights_storage_port& aStore, const std::filesystem::path& aRoot, const std::int64_t aNow)
+		{
+			using kind          = core::insights_agent_event_kind;
+			using feature       = core::insights_agent_feature;
+			using ending        = core::insights_agent_ending;
+			const auto existing = aStore.agents(aNow);
+			for (const auto& counts : existing.Ranges[2]) {
+				if (counts[static_cast<std::size_t>(core::insights_agent_metric::started)] != 0U) {
+					return;
+				}
+			}
+			auto       events = std::vector<core::insights_agent_event>{ };
+			auto       serial = 0;
+			const auto add    = [&](const kind aKind, const feature aFeature, const std::int64_t aDaysAgo, const ending aEnding = ending::answered, const std::optional<std::uint64_t> aCost = std::nullopt) {
+				const auto when  = aNow - aDaysAgo * 86'400 - 60;
+				auto       event = core::insights_agent_event{ .Kind = aKind, .Feature = aFeature, .Ending = aEnding, .UnixSeconds = when, .LocalDay = application::local_insights_day(when) };
+				if (aCost) {
+					event.Cost = core::agent_cost{ *aCost };
+				}
+				if (aKind != kind::started && aKind != kind::ended) {
+					event.Identity = "fixture/" + std::to_string(static_cast<int>(aFeature)) + "/" + std::to_string(aKind == kind::offered ? ++serial : serial);
+				}
+				events.push_back(std::move(event));
+			};
+			const auto run = [&](const feature aFeature, const std::int64_t aDaysAgo, const ending aEnding, const std::optional<std::uint64_t> aCost) {
+				add(kind::started, aFeature, aDaysAgo);
+				add(kind::ended, aFeature, aDaysAgo, aEnding, aCost);
+			};
+			// Suggestions: offered, then kept, dismissed or left.
+			const auto suggest = [&](const feature aFeature, const std::int64_t aDaysAgo, const int aKept, const int aDismissed, const int aLeft) {
+				for (int index = 0; index < aKept + aDismissed + aLeft; ++index) {
+					add(kind::offered, aFeature, aDaysAgo);
+					if (index < aKept) {
+						add(kind::kept, aFeature, aDaysAgo);
+					} else if (index < aKept + aDismissed) {
+						add(kind::dismissed, aFeature, aDaysAgo);
+					}
+				}
+			};
+			run(feature::ai_review, 0, ending::answered, 412'000'000U);
+			run(feature::ai_review, 2, ending::answered, 638'000'000U);
+			run(feature::ai_review, 9, ending::failed, std::nullopt);
+			run(feature::ai_review, 16, ending::answered, 1'204'000'000U);
+			suggest(feature::ai_review, 0, 3, 1, 2);
+			suggest(feature::ai_review, 2, 2, 3, 1);
+			suggest(feature::ai_review, 16, 4, 2, 0);
+			for (int day = 0; day < 6; ++day) {
+				run(feature::enhance, day, ending::answered, 11'000'000U + static_cast<std::uint64_t>(day) * 1'000'000U);
+			}
+			suggest(feature::enhance, 0, 2, 1, 0);
+			suggest(feature::enhance, 3, 1, 1, 1);
+			run(feature::tour, 1, ending::answered, 590'000'000U);
+			run(feature::tour, 12, ending::stopped, 85'000'000U);
+			suggest(feature::tour, 1, 6, 1, 2);
+			suggest(feature::tour, 12, 2, 0, 1);
+			for (int day = 0; day < 4; ++day) {
+				run(feature::agent_tab, day, day == 2 ? ending::stopped : ending::answered, std::nullopt);
+			}
+			run(feature::agent_tab, 0, ending::answered, 96'000'000U);
+			run(feature::explain_file, 1, ending::answered, 54'000'000U);
+			run(feature::returning, 4, ending::answered, 133'000'000U);
+			run(feature::local_draft, 5, ending::answered, 21'000'000U);
+			run(feature::follow_up, 3, ending::failed, std::nullopt);
+			std::ranges::stable_sort(events, { }, &core::insights_agent_event::UnixSeconds);
+			aStore.record_agents(events);
+			auto leaf = aRoot.filename();
+			leaf += "-agent-scratch-v1";
+			const auto scratch = aRoot.parent_path() / leaf;
+			// Where the profile puts them; a root it cannot grant gets none here.
+			if (!application::valid_agent_grant_path((scratch / "x").string())) {
+				return;
+			}
+			for (const auto* name : { "fixture-session-one", "fixture-session-two" }) {
+				std::error_code error;
+				std::filesystem::create_directories(scratch / name, error);
+				std::ofstream{ scratch / name / "notes.txt", std::ios::binary } << std::string(3U * 1024U * 1024U, 'x');
+			}
+		}
+
 		auto seed_insights_budget(const std::filesystem::path& aRoot) -> std::int64_t
 		{
-			auto       store    = adapters::sqlite::make_insights_storage(aRoot, [] { return std::vector<application::insights_storage_row>{ }; });
-			const auto now      = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+			auto       store = adapters::sqlite::make_insights_storage(aRoot, [] { return std::vector<application::insights_storage_row>{ }; });
+			const auto now   = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+			seed_insights_agents(*store, aRoot, now);
 			const auto existing = store->github(now);
 			if (existing.Budgets[0].Limit) {
 				return existing.Budgets[0].ResetUnixSeconds;
