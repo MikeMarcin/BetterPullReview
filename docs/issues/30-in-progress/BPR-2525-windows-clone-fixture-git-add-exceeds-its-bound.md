@@ -64,3 +64,27 @@ passing in Windows Release and Debug, solo and in the suite, with the
 refresh still hashes 20,002 files on Windows (it did before this change too),
 and the Debug row's 430 s timeout also covers the workspace materializations,
 which this change does not touch.
+
+## Windows evidence (2026-12-07)
+
+Windows station JaegAW, `windows-dev` tree (Visual Studio 18 2026, MSVC
+14.51) built from `001daaa52` (`main` `0604cdd84` plus test-only logging in
+two unrelated courses), run in the owner's interactive session through a
+scheduled task, solo
+(`ctest --preset <preset> -R "^(…|git_process_contract|…)$" -j 1`):
+
+| Configuration | Result | Elapsed | `LINKED_CLONE_FIXTURE` |
+|---|---|---|---|
+| Release (`windows-qualification-release`) | Passed | 213.70 s | `files=20002:ms=51291` |
+| Debug (`windows-dev`) | Passed | 247.42 s | `files=20002:ms=52085` |
+
+The fixture now takes about 52 s of its 120 s bound on Windows, and the
+Debug row ends at 247 s of its 430 s timeout. Release
+`LINKED_CLONE_CHECKOUT:files=20003:seeded_ms=13601:seeded_written=20008:full_ms=11512:full_written=20008`.
+Logs: `C:\bpr-winev\evidence\relrows\ctest-1.log` with its full output
+`C:\bpr-winev\evidence\lasttest-before-dbgrows.log` (Release), and
+`C:\bpr-winev\evidence\dbgrows\ctest-1.log` with
+`dbgrows\lasttest-1.log` (Debug).
+
+Still open: the row in a full Windows suite (the two Release suites for
+[[BPR-2532]] include it; see below once they finish) and Ubuntu.
