@@ -1,3 +1,4 @@
+#include "../support/wait_for_state.hpp"
 #include "bpr/application/agent_comment_workshop_host.hpp"
 #include "bpr/core/feedback_workshop_candidate.hpp"
 #include "bpr/qt/feedback_label_controls.hpp"
@@ -245,6 +246,38 @@ namespace {
 				}
 			}
 		}
+	}
+
+	/// \brief [[BPR-2541]]. Product race, found by RFC-BPR-0136's jitter in
+	/// `application_open_pull_request_activity_public_path` (seed 3141874376):
+	/// a reread retired the composition while the editor's last typed edit
+	/// was still unanswered, and presented the same draft again at the same
+	/// revision. That read "changed in another window": the text went
+	/// read-only and the drawer draft being written moved to Discuss. Nothing
+	/// changed elsewhere, so the text stays writable and is sent again on the
+	/// revision it was typed on.
+	void test_a_recomposition_at_the_same_revision_keeps_an_unanswered_edit()
+	{
+		qt::review_draft_editor                            editor({ }, { });
+		std::vector<core::revisioned_review_draft_command> commands;
+		editor.set_revisioned_dispatch([&](auto aCommand) { commands.push_back(std::move(aCommand)); });
+		const auto initial = core::revisioned_review_draft{ a_draft("saved"), 1, core::review_draft_scope_id{ 9 } };
+		editor.present(initial);
+		editor.body_editor()->setPlainText(QStringLiteral("typed while the reread ran"));
+		expect(commands.size() == 1 && commands.back().ExpectedRevision == 1, "the typed edit is sent on revision 1 and left unanswered");
+		editor.present(qt::review_draft_editor_clear_reason::composition_retired);
+		editor.present(initial);
+		expect(editor.shown_draft().has_value() && !editor.body_editor()->isReadOnly() && editor.body_text() == "typed while the reread ran",
+			   "presented again at the revision it was typed on, the text stays writable");
+		expect(!editor.mutation_status_text().contains(QStringLiteral("another window")), "and nothing says it changed in another window: " + editor.mutation_status_text().toStdString());
+		tests::wait_for_state([&] { return commands.size() == 2U; }, "the unanswered edit is sent again");
+		expect(commands.back().Command.Body == "typed while the reread ran" && commands.back().ExpectedRevision == 1 && commands.back().Scope == initial.Scope,
+			   "on the revision and scope it was typed on");
+		auto committed       = initial;
+		committed.Revision   = 2;
+		committed.Draft.Body = commands.back().Command.Body;
+		editor.acknowledge(commands.back(), committed);
+		expect(!editor.rejected_candidate() && !editor.body_editor()->isReadOnly() && editor.body_text() == "typed while the reread ran", "its answer settles it");
 	}
 
 	/// \brief [[BPR-1298]]. A CRLF body written elsewhere keeps its line
@@ -1855,6 +1888,7 @@ auto main(int argc, char** argv) -> int
 	test_pending_mark_acknowledgement_keeps_the_new_selection();
 	test_navigation_acknowledgement_retains_later_local_text();
 	test_a_second_clear_retires_the_waiting_replacement();
+	test_a_recomposition_at_the_same_revision_keeps_an_unanswered_edit();
 	test_a_crlf_body_keeps_its_line_endings();
 	test_confirmed_publication_retires_only_matching_candidate();
 	test_revision_conflicts_retain_exact_candidate();

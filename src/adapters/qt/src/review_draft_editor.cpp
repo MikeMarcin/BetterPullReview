@@ -881,6 +881,21 @@ namespace bpr::qt {
 		state.Replacement.reset();
 		state.Accepted = aDraft;
 		state.Selected = true;
+		// [[BPR-2541]]. The draft presented again at the revision this
+		// editor's own unanswered edit was sent on (a reread composed the
+		// review again while it was saved) changed nowhere else: the text
+		// stays writable and goes again, as an edit whose answer never comes
+		// does, unless that answer arrives first. Before, it read "changed in
+		// another window", the text went read-only and a drawer draft being
+		// written moved to Discuss's composer.
+		if (state.Candidate && !state.Conflict && state.Candidate->ExpectedRevision == aDraft.Revision) {
+			Members.ShownDraft = aDraft.Draft;
+			state.InFlight     = true;
+			state.Deferred     = true;
+			state.Flush->start();
+			refresh_enablement();
+			return;
+		}
 		if (state.Candidate) {
 			state.Conflict     = true;
 			Members.ShownDraft = aDraft.Draft;
