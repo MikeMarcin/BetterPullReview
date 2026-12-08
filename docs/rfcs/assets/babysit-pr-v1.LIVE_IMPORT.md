@@ -25,7 +25,7 @@ were untracked in the main checkout and are committed here unchanged.
 | RFC-DRAFT-0006 | [RFC-BPR-0143](../RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md) |
 | RFC-DRAFT-0007 | [RFC-BPR-0144](../RFC-BPR-0144-a-raise-comes-with-one-decision-and-one-button.md) |
 | RFC-DRAFT-0008 | [RFC-BPR-0145](../RFC-BPR-0145-addressing-feedback-is-three-decisions.md) |
-| DRAFT-0001 | [BPR-2551](../../issues/10-backlog/BPR-2551-babysitting-state-and-the-quiet-or-raise-decision.md) |
+| DRAFT-0001 | [BPR-2551](../../issues/20-ready/BPR-2551-babysitting-state-and-the-quiet-or-raise-decision.md) |
 | DRAFT-0002 | [BPR-2552](../../issues/10-backlog/BPR-2552-the-babysat-read-its-cadence-and-raises.md) |
 | DRAFT-0003 | [BPR-2553](../../issues/10-backlog/BPR-2553-home-starts-shows-and-stops-babysitting.md) |
 | DRAFT-0004 | [BPR-2554](../../issues/10-backlog/BPR-2554-close-rfc-0138.md) (closeout) |
