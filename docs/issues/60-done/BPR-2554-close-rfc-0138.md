@@ -144,3 +144,17 @@ All ten criteria pass. Final verification at `52c4a192a` (code of
 'babysit|qt_home|qt_workbench_home|home_filter|home_next_move|github_babysat|qt_button_faces'`,
 22/22. [[BPR-2553]] is Done. RFC-BPR-0138 is proposed Auto-Verified on this
 lane; the integrator confirms it on `main` at integration.
+
+### Confirmed on main 2026-12-08
+
+The integrator rebased the lane onto `main` (`8e195a8cb`) and fast-forwarded
+`main` to `d1d426bac`; RFC-BPR-0138 is confirmed Auto-Verified there. The
+rebase kept both main's freshness read ([[BPR-2316]]) and the babysat read in
+the read contract (28 compiled reads), and both Mark New Commits Seen and the
+babysitting actions on Home's row menu; `coding-tidy` asked the babysat query
+builder to append rather than concatenate (`d1d426bac`, same bytes). At
+`d1d426bac`: `cmake --build --preset dev`, the documentation gate and its
+tests, format on the lane's C++ files, tidy on the hand-merged files, and
+`ctest --preset dev -R
+'babysit|babysat|qt_home|qt_workbench_home|home_filter|home_next_move|qt_button_faces|github_|gh_cli_transport|native_https_anonymous|check_failure|architecture|qt_composed_home|sqlite_babysitting|qt_workbench_window|command_correctness|workbench_case'`,
+84/84 (three wide-scale variants are registered disabled).
