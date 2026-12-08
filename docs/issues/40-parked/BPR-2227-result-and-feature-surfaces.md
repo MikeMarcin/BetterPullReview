@@ -2,7 +2,8 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2227"
 title: "Feature surfaces and flow controls with several prompts"
-status: "In Progress"
+status: "Parked"
+parked_on: "human-review"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
@@ -142,3 +143,40 @@ Commands from the worktree, build `dev`:
 | Gates | `_coding-standard/scripts/format.py` on every touched C++ file, `scripts/verify_test_waits.py`, `scripts/verify_documentation.py --root .` | Clean |
 
 AC09's owner acceptance waits on the look below.
+
+## Owner look (prepared, not opened)
+
+Frozen build `bpr-2227-feature-surfaces-v001`, root
+`/Users/jaeger/bpr-2227-feature-surfaces-v001.4qquob07`, launch
+`python3 /Users/jaeger/bpr-2227-feature-surfaces-v001.4qquob07/launch.py`,
+executable SHA-256 `d962bdf62646ae9fa1ee1426678fb8a48e89ddbd4624a608cd89b2d5af4d2532`.
+Tests-on, Fixture agent only (its `--check` passed: no real agent program
+started), fixture `nested-folders-v1`, opening on `src/engine/renderer.cpp`,
+with `--attended-feature-blocks` (four chips and a second Rewrite text
+prompt, Make it formal). Session line: Frozen from e0a0f3dc27de "Record what
+BPR-2227 delivered and its evidence" (2026-12-08T03:04:47-08:00), HEAD of
+worktree-agent-a6c92b5ac12285c78 at freeze.
+
+To be asked in a fresh short attended-review session (not opened by the
+implementer; the coordinator batches it), one Accept/Reject each:
+
+1. `suggested-comment-box` (AC07, AC03): the Every Feature block chip. The
+   Suggested comment is the answer's code box, headed with its Feature and
+   place, offering Draft comment beside Wrap and Copy; pressing it drafts at
+   `renderer.cpp:12–13` and reads Drafted.
+2. `suggested-change-box` (AC07): the same answer's Suggested change offers
+   Draft suggestion; the draft is a `suggestion` at its lines.
+3. `proposed-fix-box` (AC07, Q4): the same answer's Proposed fix is a
+   coloured diff with Apply disabled, its tooltip naming why; Copy copies the
+   patch.
+4. `missing-and-malformed-note` (AC07): the A block left out and Malformed
+   blocks chips. One quiet line under the answer names the block that did
+   not come or could not be used; the rest presents.
+5. `undeclared-plain-code` (AC15): the An undeclared block chip. The block
+   is a plain code box with no action and no note.
+6. `enhance-prompt-menu` (AC14): Enhance on a comment draft opens a menu,
+   the shipped prompt first, then Make it formal; choosing Make it formal
+   rewrites with it; it is never a chip on the Agent tab.
+7. `keyboard-and-names` (AC09): Tab reaches each box's action and the
+   Enhance menu; VoiceOver names each box by Feature and place and reads the
+   disabled Apply's reason.
