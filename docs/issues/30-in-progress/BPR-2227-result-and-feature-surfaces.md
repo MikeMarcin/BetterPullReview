@@ -61,3 +61,84 @@ adds a Draft comment beside them.
 
 RFC-BPR-0129 AC03 (the Agent tab Results), AC07, AC09 (these surfaces),
 AC14, AC15 (an undeclared block presented as plain code).
+
+## Delivered (2026-12-08)
+
+Design: `frontend-design:frontend-design` loaded first. A block is dressed in
+the answer's own framed code box rather than a new card: the box header
+names the Feature in ink and its place in the muted role, and its one action
+sits before Wrap and Copy as a quiet text button. A Proposed fix keeps the
+diff colouring and offers Apply disabled. A missing or unreadable block is
+one quiet line under the answer. Enhance shows a menu only when there is
+more than one prompt.
+
+- **Feature blocks on the Agent tab.** A turn fixes its Result and declared
+  Features when it is sent (`application::agent_tab_turn_declaration_of`,
+  `declared_block_features`; the host builds the request from the same
+  declaration). On the answer, `core::read_feature_blocks` decides each block
+  and `core::feature_blocks_by_fence` says which drawn fence is which
+  (`markdown_body_view::set_code_block_dresser`,
+  `markdown_code_block_dress`). A **Suggested comment** offers Draft comment
+  at its place, or Keep local where `core::feature_block_keep` says no line
+  takes a draft; a **Suggested change** offers Draft suggestion, which drafts
+  a `suggestion` at its lines; a **Proposed fix** (`bpr-proposed-fix` now
+  reads as a diff) offers Apply disabled with
+  `core::proposed_fix_apply_refusal` as tooltip and accessible
+  description, and Copy copies the patch. Each keep runs the host's own
+  paths (`act_on_feature_block`: the finding draft path with the block's
+  text, `draft_agent_answer`, `save_agent_note`); the button reads
+  Drafting…, then Drafted or Kept, and a refusal is said under the answer.
+  The answer's own Draft stays beside them.
+- **Missing and malformed.** Under the answer (`agentTurnFeatureNote`):
+  "The agent gave no Suggested comment." or "The agent's Proposed fix could
+  not be used: …"; the block offers nothing and the rest presents.
+- **Undeclared (AC15 presented).** A block whose Feature the turn did not
+  declare is a plain code box with no action and no note.
+- **Results (AC03).** A suggested prompt's Result rides the question
+  (`agent_question::Result`, `macro_send::Result`); a Report or Thread claims
+  prompt carries its Result's class 3 contract
+  (`core::agent_tab_result_contract`, also in the editor's Also sent), so a
+  prompt whose text says nothing of the form still answers in it.
+- **Flow controls (AC14).** `core::flow_of_result` (Rewrite text is
+  Enhance's), `core::prompt_result_authorable` (a person's own prompt may
+  choose it; a shipped one keeps to its place's Results),
+  `core::flow_prompt_choices` (the shipped Enhance first, then each own
+  prompt turned on, once) and `prompt_unmet::in_flow` (never a chip).
+  Enhance on a comment, reply or Local comment offers them by name
+  (`enhancePromptMenu`); the chosen prompt's text runs in place of the
+  Enhance writing hook, and a prompt gone or changed meanwhile is refused by
+  name. Settings › Prompts says where such a prompt is offered.
+- **Shipped prompts (AC08's last clause).** Review this pull request and
+  Review {file} (and Review commits) end with their Suggested comment and
+  Suggested change references (revision 3); What could this change break?
+  names a Suggested change and Draft a reply a Suggested comment
+  (revision 2).
+- **Fixture agent.** The plain answer carries each declared block; "leave
+  out the blocks", "malformed blocks" and "undeclared block" vary it; a
+  Report or Thread claims contract gets an answer in that shape. Canned
+  reports and reviews are unchanged.
+- **Look seeding.** `--attended-feature-blocks` gives a fresh profile four
+  chips (Every Feature block, A block left out, Malformed blocks, An
+  undeclared block) and a second Rewrite text prompt, Make it formal.
+- **Ending.** A turn's blocks are dressed, and its note said, when the turn
+  ends, also when the whole answer arrived while it was still working (the
+  hostile course found it, jitter seed 2227).
+
+## Evidence
+
+Implementation revisions 60e5b8deb, 97f2db7e4; pins resealed in 85dd1ee88.
+Commands from the worktree, build `dev`:
+
+| Criterion | Check | Result |
+|---|---|---|
+| AC03, AC07, AC15 (composed, Agent tab) | `ctest --preset dev -R '^application_feature_block_surfaces_public_path$'` (Fixture agent on nested-folders #21: a typed question naming three Features gets three boxes; Draft comment drafts at `renderer.cpp:12–13`, Draft suggestion drafts a suggestion, Apply is disabled naming its reason, the answer's Draft stays; a left-out and a malformed block are noted; an undeclared block is plain code; own Findings report and Report chips answer as a report with its verdict) | Passed |
+| Same, hostile | `python3 scripts/run_test_suite.py --preset dev --tests-regex '^application_feature_block_surfaces_public_path$' --jitter-seed 2227 --time-scale 3 --contend 2 --font-stretch 125`, then `--jitter-seed 9041` | Passed (seed 2227 failed before 97f2db7e4) |
+| AC03 (contracts) | `ctest --preset dev -R '^core_prompt_results$'` (`test_agent_tab_result_contracts`) and `application_agent_launch_policy` | Passed |
+| AC03 (Thread claims) | `application_returning_review_addressed_public_path` (unchanged) with the core contract test | Passed |
+| AC14 | `ctest --preset dev -R '^(qt_enhance_control|application_enhance_comment_note_public_path)$'` (several prompts offered by name, shipped first; Make it formal applies; never a chip) and `core_prompt_results` (flow, authorable, turned off) | Passed |
+| Fixture agent | `ctest --preset dev -R '^fixture_agent_answers$'` | Passed |
+| Regression | `core_(agent_question|markdown_code|prompt_surfaces|prompt_macro|prompt_editor|prompt_pack|quick_ask)`, `application_(prompt_macro_host|agent_keep_action_public_path|review_report_public_path|follow_up_public_path|writing_delivery|ask_menu_public_path|prompt_macros_public_path)`, `qt_(prompt_macro_chips|prompts_page|markdown_code_*|markdown_body_1_0|conversation_cards_view|agent_turn_fix|agent_finding_cards_retained|chat_transcript_view|agent_report_view|ask_menu)`, the workbench window tests | Passed |
+| Composition and boundaries | `application_review_round_trip_composition_contract` (production manifest pin resealed), `architecture_boundaries`, `architecture_boundary_contract`, `core_boundary_contract`, `core_dependency_boundary` | Passed |
+| Gates | `_coding-standard/scripts/format.py` on every touched C++ file, `scripts/verify_test_waits.py`, `scripts/verify_documentation.py --root .` | Clean |
+
+AC09's owner acceptance waits on the look below.
