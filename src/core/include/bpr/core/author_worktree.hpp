@@ -285,6 +285,9 @@ namespace bpr::core {
 		/// [[BPR-2510]]. A worktree of a clone found for this pull request is
 		/// already on it: that one is used, and no other is set up.
 		bool Found = false;
+		/// Owner, 2026-12-08 ("it finds my worktree but then it's a bunch of
+		/// clicks to use it"). Exactly one was found: it is the one to use.
+		bool FoundOne = false;
 	};
 
 	/// \brief The row's buttons. None while it is busy.
@@ -298,11 +301,16 @@ namespace bpr::core {
 		bool ChooseExisting = false;
 		/// [[BPR-2510]]. Use Found Worktree…: the worktree a clone already has.
 		bool UseFound = false;
+		/// Owner, 2026-12-08. With exactly one found, Use Found Worktree uses
+		/// it on that one press, judged as Choose Existing… judges a folder;
+		/// the set-up dialog is only for choosing among several.
+		bool UseFoundAtOnce = false;
 
 		auto operator<=>(const worktree_offer&) const = default;
 	};
 	/// \brief The row's buttons: Open once a worktree is set up; otherwise
-	/// Use Found in place of Set Up while one was found, and Choose Existing.
+	/// Use Found in place of Set Up while one was found (at once when it is
+	/// the only one), and Choose Existing.
 	[[nodiscard]] auto decide_worktree_offer(const worktree_row_facts& aFacts) noexcept -> worktree_offer;
 
 	// [[BPR-2510]]. The worktree a clone already has for the pull request,

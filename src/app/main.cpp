@@ -5891,9 +5891,13 @@ namespace {
 								  << ":selection=" << QString::fromUtf8(bpr::core::stable_name(discovery->Selection.State).data())
 								  << ":basis=" << QString::fromUtf8(bpr::core::stable_name(discovery->Selection.Candidates.front().Basis).data())
 								  << ":worktree=" << text(discovery->Selection.Candidates.front().Path) << ":set-up=" << (worktree.Offer.SetUp ? 1 : 0)
-								  << ":set-up-button=" << (workflow->findChild<QPushButton*>(QStringLiteral("authorSetUpWorktree")) != nullptr ? 1 : 0) << '\n';
+								  << ":set-up-button=" << (workflow->findChild<QPushButton*>(QStringLiteral("authorSetUpWorktree")) != nullptr ? 1 : 0)
+								  << ":button=" << use->text() << '\n';
+			// Owner, 2026-12-08. The only one found is used on this press;
+			// several open the dialog to choose.
+			const auto atOnce = worktree.Offer.UseFoundAtOnce;
 			use->click();
-			aStage = 11;
+			aStage = atOnce ? 3 : 11;
 			return false;
 		}
 		case 11: {
@@ -5996,11 +6000,20 @@ namespace {
 			if (!aWindow.showing_local_draft() || !draft || !draft->Association || aWindow.author_worktree_setup() != nullptr) {
 				return false;
 			}
+			// The worktree is read once before the look ends: This update has
+			// listed it.
+			const auto& local = aWindow.local_draft()->local_projection();
+			if (!local.Observed || local.Running != bpr::application::local_changes_operation::none) {
+				return false;
+			}
+			auto* const leftTabs = aWindow.file_search_tabs();
+			const auto  leftTab  = leftTabs == nullptr ? QString{ } : leftTabs->tabText(leftTabs->currentIndex());
 			// [[BPR-2507]]. The publication area under the checklist is judged
 			// too: an associated draft is offered no push, check or creation.
 			const auto* const publication = aWindow.local_draft()->publication();
 			const auto        offered     = publication->isVisibleTo(aWindow.local_draft()->workflow_page()) || workflow->text().contains(QStringLiteral("Not on GitHub"))
 				|| workflow->text().contains(QStringLiteral("Create draft pull request"));
+			QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_LOADED:left=" << leftTab << ":whole=" << local.WholePullRequest.size() << '\n';
 			aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_SET_UP:location=%1:branch=%2:pull-request=%3/%4/%5#%6:mode=%7:publish-steps=%8:checked=%9")
 						.arg(text(draft->Worktree.Location), text(draft->Branch), text(draft->Association->Host), text(draft->Association->Owner), text(draft->Association->Name))
 						.arg(draft->Association->Number)

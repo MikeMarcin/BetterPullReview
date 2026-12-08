@@ -434,11 +434,13 @@ namespace bpr::application {
 		void publish()
 		{
 			const auto found = Projection.Discovery && Projection.Discovery->Selection.State != core::worktree_selection_state::none;
+			const auto one   = found && Projection.Discovery->Selection.State == core::worktree_selection_state::found && Projection.Discovery->Selection.Candidates.size() == 1U;
 			Projection.Offer = core::decide_worktree_offer({ .PullRequest  = Projection.PullRequest.has_value() && core::valid(*Projection.PullRequest),
 															 .Associated   = Projection.Associated.has_value(),
 															 .GitAvailable = Projection.GitAvailable,
 															 .Activity     = Projection.Activity,
-															 .Found        = found });
+															 .Found        = found,
+															 .FoundOne     = one });
 			++Projection.Revision;
 			Port.publish(Projection);
 		}

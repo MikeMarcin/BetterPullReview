@@ -418,7 +418,15 @@ namespace {
 		expect(offer == core::worktree_offer{ }, "nothing is offered before the pull request is read");
 		// [[BPR-2510]]. A worktree found in a clone is used, never duplicated.
 		offer = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Found = true });
-		expect(offer.UseFound && !offer.SetUp && offer.ChooseExisting && !offer.Open, "one found: Use Found and Choose Existing, and no Set Up");
+		expect(offer.UseFound && !offer.UseFoundAtOnce && !offer.SetUp && offer.ChooseExisting && !offer.Open, "found among several: Use Found and Choose Existing, and no Set Up");
+		// Owner, 2026-12-08: "it finds my worktree but then it's a bunch of
+		// clicks to use it". The only one is used on the one press.
+		offer = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Found = true, .FoundOne = true });
+		expect(offer.UseFound && offer.UseFoundAtOnce && !offer.SetUp && offer.ChooseExisting, "exactly one found: Use Found uses it at once");
+		offer = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Activity = core::worktree_activity::reading, .Found = true, .FoundOne = true });
+		expect(!offer.UseFound && !offer.UseFoundAtOnce, "nothing is offered while one is being chosen");
+		offer = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true, .Found = true, .FoundOne = true });
+		expect(offer.Open && !offer.UseFoundAtOnce, "one already set up is opened, not used again");
 		offer = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true, .Found = true });
 		expect(offer.Open && !offer.UseFound, "one already set up is opened");
 	}

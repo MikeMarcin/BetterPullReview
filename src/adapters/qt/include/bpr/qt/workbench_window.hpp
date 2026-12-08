@@ -3545,6 +3545,7 @@ namespace bpr::qt {
 		application::author_worktree_projection WorktreeShown;
 		QPointer<author_worktree_dialog>        WorktreeDialog;
 		void                                    begin_worktree_setup();
+		void                                    use_found_worktree();
 		void                                    choose_existing_worktree();
 		void                                    open_author_worktree();
 		void                                    present_author_ask();

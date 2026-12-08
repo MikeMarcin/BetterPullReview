@@ -757,10 +757,10 @@ namespace bpr::qt {
 						->setToolTip(QObject::tr("Open the worktree set up for this pull request, to work on it."));
 				}
 				// [[BPR-2510]]. One found in a clone is used; Set Up is not
-				// offered beside it. Both open the same dialog.
-				if (offer.UseFound && Worktree.SetUp) {
-					button(QObject::tr("Use Found Worktree…"), QStringLiteral("authorUseFoundWorktree"), [this] { Worktree.SetUp(); })
-						->setToolTip(QObject::tr("A worktree of your clone is already on this pull request's branch: use it."));
+				// offered beside it. Owner, 2026-12-08: the only one found is
+				// used on this press; several open the dialog to choose.
+				if (offer.UseFound && Worktree.UseFound) {
+					button(author_use_found_text(WorktreeShown), QStringLiteral("authorUseFoundWorktree"), [this] { Worktree.UseFound(); })->setToolTip(author_use_found_tip(WorktreeShown));
 				}
 				if (offer.SetUp && Worktree.SetUp) {
 					button(QObject::tr("Set Up a Worktree…"), QStringLiteral("authorSetUpWorktree"), [this] { Worktree.SetUp(); })

@@ -392,10 +392,13 @@ linked for the agent's review of the repository, otherwise the clones in
 Settings' clone folders whose remotes name it. In those clones it looks for a
 worktree already on the pull request: one on its head branch, or on a branch
 of any local name that tracks it; otherwise one on a branch at the pull
-request's head commit. When it finds exactly one, the row offers **Use Found
-Worktree…** in place of a set-up, and the dialog opens on that clone, says how
-it was found and lists the worktree with **Use This Worktree**; when several
-qualify the author chooses, nothing is chosen for them. **Set Up a
+request's head commit. When it finds exactly one, the row says where it is
+checked out and offers **Use Found Worktree** in place of a set-up: that one
+press uses it, judged as a folder Choose Existing… names is, with no dialog
+(owner, 2026-12-08: "it finds my worktree but then it's a bunch of clicks to
+use it"). When several qualify the row offers **Use Found Worktree…**, and the
+dialog opens on that clone, says how they were found and lists them with
+**Use This Worktree**; the author chooses, nothing is chosen for them. **Set Up a
 Worktree…** is offered only when no worktree on the pull request is found, so
 a second one is never added. The author can still name another clone.
 

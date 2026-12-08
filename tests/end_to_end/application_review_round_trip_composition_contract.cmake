@@ -4558,8 +4558,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# language (core::suggestion_as_code_block). No grant, provider,
 	# transport, mutation or publication path change; the other two digests
 	# are unchanged.
+	# Owner 2026-12-08 reseal ("it finds my worktree but then it's a bunch of
+	# clicks to use it"): main.cpp's tests-on author-worktree course names the
+	# found worktree's button, goes on without the dialog when the only one
+	# found is used at once, and reports the left drawer's tab once This
+	# update has listed the worktree. Tests-on only: no grant, provider,
+	# transport, mutation or publication path change; the other two digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "bc00ed554f7d4fda9cad55105c8ad0b8ccd54cb4585edb2a7a111f45a5bba690"
+        "4d665cab3968d1d38891066ce5a8b7edf2461e7ad877fb22d6d3a2790fdd3bcb"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

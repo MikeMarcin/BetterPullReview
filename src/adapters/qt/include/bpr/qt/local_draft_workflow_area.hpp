@@ -56,6 +56,8 @@ namespace bpr::qt {
 		std::function<void()> ChooseExisting;
 		/// Open Worktree: the one already set up for this pull request.
 		std::function<void()> Open;
+		/// Use Found Worktree: the only one found at once, or the dialog to choose.
+		std::function<void()> UseFound;
 	};
 
 	/// \brief [[BPR-2196]], RFC-BPR-0112. Author's Workflow tab: the author's

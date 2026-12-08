@@ -2188,6 +2188,44 @@ namespace {
 		prefilled->cancel_button()->click();
 		process_events();
 
+		// Owner, 2026-12-08: "it finds my worktree but then it's a bunch of
+		// clicks to use it". The only one found is used on the one press,
+		// judged as a chosen folder is; no dialog opens.
+		{
+			const auto keptOffer = worktree.Offer;
+			worktree.Planning.reset();
+			worktree.Outcome.reset();
+			worktree.Offer = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Found = true, .FoundOne = true });
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			expect(shown(row("authorUseFoundWorktree")) && row("authorUseFoundWorktree")->text() == QStringLiteral("Use Found Worktree") && asked("workbenchAuthorUseFoundWorktree")->text() == QStringLiteral("Use Found Worktree")
+					   && row("authorUseFoundWorktree")->toolTip().contains(QStringLiteral("/work/engine-ranking")),
+				   "the only one found is offered without an ellipsis, naming its folder: " + row("authorUseFoundWorktree")->text().toStdString());
+			chosen.clear();
+			planned.clear();
+			row("authorUseFoundWorktree")->click();
+			process_events();
+			expect(chosen == std::vector<std::string>{ "/work/engine-ranking" } && planned.empty() && aWindow.author_worktree_setup() == nullptr,
+				   "the row's press uses it at once: no dialog, no plan asked");
+			asked("workbenchAuthorUseFoundWorktree")->click();
+			process_events();
+			expect(chosen.size() == 2U && chosen.back() == "/work/engine-ranking" && aWindow.author_worktree_setup() == nullptr, "and so does the ask's");
+			// Several found: the press opens the dialog to choose, as before.
+			auto several       = *worktree.Discovery;
+			several.Selection  = { .State = core::worktree_selection_state::ambiguous, .Candidates = { found, second } };
+			worktree.Discovery = several;
+			worktree.Offer     = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Found = true });
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			row("authorUseFoundWorktree")->click();
+			process_events();
+			expect(row("authorUseFoundWorktree") != nullptr && chosen.size() == 2U && aWindow.author_worktree_setup() != nullptr, "several found open the dialog and use nothing yet");
+			aWindow.author_worktree_setup()->cancel_button()->click();
+			process_events();
+			worktree.Discovery->Selection = { .State = core::worktree_selection_state::found, .Candidates = { found } };
+			worktree.Offer                = keptOffer;
+		}
+
 		// A remembered worktree that no longer serves says so, in plain ink.
 		worktree.Planning.reset();
 		worktree.Outcome.reset();

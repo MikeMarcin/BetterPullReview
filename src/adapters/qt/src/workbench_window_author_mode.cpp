@@ -136,6 +136,9 @@ namespace bpr::qt {
 		if (WorktreeDispatch.Open) {
 			row.Open = [this] { open_author_worktree(); };
 		}
+		if ((WorktreeDispatch.Plan && WorktreeDispatch.SetUp) || WorktreeDispatch.ChooseExisting) {
+			row.UseFound = [this] { use_found_worktree(); };
+		}
 		LocalDraft->workflow()->set_worktree_dispatch(std::move(row));
 	}
 
@@ -179,6 +182,8 @@ namespace bpr::qt {
 		AuthorAskState->setText(author_worktree_state_text(WorktreeShown));
 		AuthorAskSetUp->setVisible(offer.SetUp && static_cast<bool>(WorktreeDispatch.Plan) && static_cast<bool>(WorktreeDispatch.SetUp));
 		AuthorAskUseFound->setVisible(offer.UseFound && static_cast<bool>(WorktreeDispatch.Plan) && static_cast<bool>(WorktreeDispatch.ChooseExisting));
+		AuthorAskUseFound->setText(author_use_found_text(WorktreeShown));
+		AuthorAskUseFound->setToolTip(author_use_found_tip(WorktreeShown));
 		AuthorAskChoose->setVisible(offer.ChooseExisting && static_cast<bool>(WorktreeDispatch.ChooseExisting));
 		AuthorAskOpen->setVisible(offer.Open && static_cast<bool>(WorktreeDispatch.Open));
 		// [[BPR-2510]]. A refusal in the danger ink; a remembered worktree
@@ -204,6 +209,18 @@ namespace bpr::qt {
 		if (!chosen.isEmpty()) {
 			WorktreeDispatch.ChooseExisting(chosen.toStdString());
 		}
+	}
+
+	void workbench_window::use_found_worktree()
+	{
+		// Owner, 2026-12-08: "it finds my worktree but then it's a bunch of
+		// clicks to use it". The only one found is used on this press and
+		// judged as any chosen folder is; several open the dialog to choose.
+		if (const auto path = author_worktree_found_at_once(WorktreeShown); path && WorktreeDispatch.ChooseExisting) {
+			WorktreeDispatch.ChooseExisting(*path);
+			return;
+		}
+		begin_worktree_setup();
 	}
 
 	void workbench_window::begin_worktree_setup()
@@ -406,8 +423,8 @@ namespace bpr::qt {
 			};
 			AuthorAskOpen     = choice(tr("Open Worktree"), QStringLiteral("workbenchAuthorOpenWorktree"), tr("Open the worktree set up for this pull request, to work on it."),
 									   &workbench_window::open_author_worktree);
-			AuthorAskUseFound = choice(tr("Use Found Worktree…"), QStringLiteral("workbenchAuthorUseFoundWorktree"),
-									   tr("A worktree of your clone is already on this pull request's branch: use it."), &workbench_window::begin_worktree_setup);
+			AuthorAskUseFound = choice(author_use_found_text(WorktreeShown), QStringLiteral("workbenchAuthorUseFoundWorktree"), author_use_found_tip(WorktreeShown),
+									   &workbench_window::use_found_worktree);
 			AuthorAskSetUp    = choice(tr("Set Up a Worktree…"), QStringLiteral("workbenchAuthorSetUpWorktree"),
 									   tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."), &workbench_window::begin_worktree_setup);
 			AuthorAskChoose   = choice(tr("Choose Existing…"), QStringLiteral("workbenchAuthorChooseWorktree"), tr("A folder where this pull request's branch is already checked out."),

@@ -416,7 +416,9 @@ namespace bpr::core {
 		// [[BPR-2510]]. A worktree already on the pull request is used; a
 		// second one is never set up beside it.
 		offer.UseFound = aFacts.PullRequest && aFacts.Found;
-		offer.SetUp    = aFacts.PullRequest && aFacts.GitAvailable && !aFacts.Found;
+		// Owner, 2026-12-08. The only one found needs no second press.
+		offer.UseFoundAtOnce = offer.UseFound && aFacts.FoundOne;
+		offer.SetUp          = aFacts.PullRequest && aFacts.GitAvailable && !aFacts.Found;
 		return offer;
 	}
 

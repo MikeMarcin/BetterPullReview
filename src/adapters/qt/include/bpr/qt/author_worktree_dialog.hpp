@@ -8,6 +8,7 @@
 #include <QString>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,16 @@ namespace bpr::qt {
 	/// folder was refused, or that the worktree remembered for the pull
 	/// request no longer serves and was looked for again. Empty otherwise.
 	[[nodiscard]] auto author_worktree_notice_text(const application::author_worktree_projection& aProjection) -> QString;
+
+	/// \brief Owner, 2026-12-08: "it finds my worktree but then it's a bunch
+	/// of clicks to use it". The folder Use Found Worktree uses on its own
+	/// press, when the core offers the only one found at once; none when the
+	/// press opens the set-up dialog to choose.
+	[[nodiscard]] auto author_worktree_found_at_once(const application::author_worktree_projection& aProjection) -> std::optional<std::string>;
+	/// \brief Use Found Worktree's words: without the ellipsis when its press
+	/// uses the worktree, with it when it opens the dialog.
+	[[nodiscard]] auto author_use_found_text(const application::author_worktree_projection& aProjection) -> QString;
+	[[nodiscard]] auto author_use_found_tip(const application::author_worktree_projection& aProjection) -> QString;
 
 	/// \brief [[BPR-2510]]. How the dialog's clone was found, in the author's
 	/// words: linked for agent setup, or in their clone folders.

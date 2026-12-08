@@ -103,6 +103,28 @@ namespace bpr::qt {
 		return QObject::tr("Not checked out on %1").arg(this_computer());
 	}
 
+	auto author_worktree_found_at_once(const application::author_worktree_projection& aProjection) -> std::optional<std::string>
+	{
+		if (!aProjection.Offer.UseFoundAtOnce || !aProjection.Discovery || aProjection.Discovery->Selection.State != core::worktree_selection_state::found
+			|| aProjection.Discovery->Selection.Candidates.size() != 1U) {
+			return std::nullopt;
+		}
+		return aProjection.Discovery->Selection.Candidates.front().Path;
+	}
+
+	auto author_use_found_text(const application::author_worktree_projection& aProjection) -> QString
+	{
+		return author_worktree_found_at_once(aProjection) ? QObject::tr("Use Found Worktree") : QObject::tr("Use Found Worktree…");
+	}
+
+	auto author_use_found_tip(const application::author_worktree_projection& aProjection) -> QString
+	{
+		if (const auto path = author_worktree_found_at_once(aProjection)) {
+			return QObject::tr("Use the worktree at %1, already on this pull request's branch. Nothing in it changes.").arg(text_of(*path));
+		}
+		return QObject::tr("Worktrees of your clone are already on this pull request's branch: choose the one to use.");
+	}
+
 	auto author_worktree_notice_text(const application::author_worktree_projection& aProjection) -> QString
 	{
 		if (!aProjection.PullRequest || aProjection.Activity != core::worktree_activity::idle) {

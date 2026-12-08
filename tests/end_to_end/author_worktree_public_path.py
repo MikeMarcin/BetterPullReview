@@ -28,8 +28,12 @@ Two runs of the tests-on application, offscreen, each on its own data root:
    tracks the pull request's branch. The application is given only the folder
    the clone is in, as Settings' clone folders, the way agent setup finds a
    clone. Author's row finds that worktree and offers it in place of a
-   set-up; the dialog opens on the clone, says how it was found, and its Use
-   This Worktree shows the worktree's draft. No second worktree is added.
+   set-up. Owner, 2026-12-08 ("it finds my worktree but then it's a bunch of
+   clicks to use it"): it is the only one found, so Use Found Worktree, with
+   no ellipsis, uses it on that press and no dialog opens; the window shows
+   the worktree's draft with This update listed, and the left drawer on This
+   update ("the left drawer defaults to search for some reason"). No second
+   worktree is added.
 
 Usage: author_worktree_public_path.py APPLICATION GIT
 Prints `AUTHOR_WORKTREE_PUBLIC_PATH_OK`.
@@ -171,11 +175,11 @@ def test_a_worktree_is_found(parent: Path) -> None:
 
     line, log = run_until(["--github-fixture", "conversations-v1", "--author-clone-folder", str(local)], parent / "find", "ATTENDED_AUTHOR_WORKTREE_SET_UP")
     found = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_FOUND:")), "")
-    expect(found == f"ATTENDED_AUTHOR_WORKTREE_FOUND:clone={clone}:linked=0:selection=found:basis=tracking_branch:worktree={worktree}:set-up=0:set-up-button=0",
-           f"the row finds the worktree in the clone folder and offers no set-up: {found or log[-800:]}")
-    dialog = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_DIALOG:")), "")
-    expect(dialog.startswith(f"ATTENDED_AUTHOR_WORKTREE_DIALOG:clone={clone}:found=Found in your clone folders") and dialog.endswith(":set-up-shown=0"),
-           f"the dialog opens on the clone, says how it was found, and offers Use, not a set-up: {dialog}")
+    expect(found == f"ATTENDED_AUTHOR_WORKTREE_FOUND:clone={clone}:linked=0:selection=found:basis=tracking_branch:worktree={worktree}:set-up=0:set-up-button=0:button=Use Found Worktree",
+           f"the row finds the worktree in the clone folder, offers no set-up, and offers to use it at once: {found or log[-800:]}")
+    expect(not any(entry.startswith("ATTENDED_AUTHOR_WORKTREE_DIALOG:") for entry in log.splitlines()), "the only one found is used without the dialog")
+    loaded = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_LOADED:")), "")
+    expect(loaded.startswith("ATTENDED_AUTHOR_WORKTREE_LOADED:left=This update:"), f"the left drawer is on This update, not Search: {loaded or log[-800:]}")
     expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch=my-review:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github:checked=0"
     expect(line == expected, f"the window shows the found worktree's draft, in Author, on GitHub: {line or log[-800:]}")
     expect(git(clone, "worktree", "list", "--porcelain").count("worktree ") == before and not (local / "conversations-pr-418").exists(), "no second worktree is added")
