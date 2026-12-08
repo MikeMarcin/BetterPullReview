@@ -8,7 +8,7 @@ depends_on: []
 priority: "P3"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","origin":"BPR-2331's summary test, 2026-11-20","reservation":"docs/issues/_reservations/BPR-2335--BPR-2335--811f07397c0a.json","related_cards":["BPR-2331"],"acceptance":["AC1","AC2"]}
-acceptance: [{"criterion":"AC1","outcome":"pass","revision":"21c708edf","evidence":{"kind":"command","detail":"ctest -R 'qt_drawer_surfaces_fit_scale_|qt_agent_report_summary_': 7/7 passed (scale 100/125/200 and the native look). test_the_agent_tab_with_answered_turns_fits drags the conversations drawer to 280 and 760 over an answered turn, a report turn with its summary and held cards, and a turn with a finding card, with the application font as it is and 1.6 times, in all four themes. Red before the fix: the four larger-font 280 states failed, content 263 wide in a 262 px viewport. qt_agent_report_summary no longer prints that the conversation pans."}},{"criterion":"AC2","outcome":"pass","revision":"21c708edf","evidence":{"kind":"command","detail":"qt_drawer_surfaces_fit_scale_100/125/200 run test_the_agent_tab_with_answered_turns_fits (tests/adapters_qt/drawer_surfaces_fit_tests.cpp); all three passed."}}]
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"22ee13294","evidence":{"kind":"command","detail":"ctest -R 'qt_drawer_surfaces_fit_scale_|qt_agent_report_summary_': 7/7 passed (scale 100/125/200 and the native look). test_the_agent_tab_with_answered_turns_fits drags the conversations drawer to 280 and 760 over an answered turn, a report turn with its summary and held cards, and a turn with a finding card, with the application font as it is and 1.6 times, in all four themes. Red before the fix: the four larger-font 280 states failed, content 263 wide in a 262 px viewport. qt_agent_report_summary no longer prints that the conversation pans."}},{"criterion":"AC2","outcome":"pass","revision":"22ee13294","evidence":{"kind":"command","detail":"qt_drawer_surfaces_fit_scale_100/125/200 run test_the_agent_tab_with_answered_turns_fits (tests/adapters_qt/drawer_surfaces_fit_tests.cpp); all three passed."}}]
 ---
 
 # BPR-2335: An Agent tab turn makes the conversation pan sideways at the drawer's narrowest width
@@ -49,7 +49,7 @@ and at 1.6 times the font the summary's compact donut beside its legend
 needed 217 px of the reply's 216, so the content was 263 in a 262 px
 viewport. The ring now takes the room the legend leaves, down to
 `report_tally_pie::least_diameter` (36), and keeps the 56 and 72 px sizes
-where they fit (`21c708edf`). The fit course drags the drawer live rather
+where they fit (`22ee13294`). The fit course drags the drawer live rather
 than building the window at its width, because a window built at 280 with
 the larger font did not show it, and its pan diagnosis now adds the right
 margins of the layouts that hold a part, so a failure like this one names

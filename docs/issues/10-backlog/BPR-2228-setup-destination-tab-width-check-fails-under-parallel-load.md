@@ -110,7 +110,7 @@ owner stopped the round before they ran.
   (seed 1122336599). That run still passed its checks, so the print shows the
   refusal happening under load; a miss caused by it was not captured before
   the round stopped.
-- **Fixed (`b47fcf092`).** A store with no slot waits (`StoreDeferred`) and
+- **Fixed (`0a7515ace`).** A store with no slot waits (`StoreDeferred`) and
   is submitted when a terminal frees one, writing the record as it is then;
   the store it would supersede finishes meanwhile. Shutdown lets the newest
   live store write instead of cancelling it (the loss path the 2026-11-17
