@@ -171,8 +171,10 @@ cmake --workflow --preset dev
 The `dev` workflow configures, builds and tests the complete developer graph:
 the core, the application host, the Qt adapter, the application and every test.
 The build tree is `build/dev`. The first configure downloads pinned
-dependencies into `build/.cpm-cache`, which later configures and other presets
-reuse.
+dependencies into the shared per-user `bpr-cpm-cache` directory
+(`~/Library/Caches/bpr-cpm-cache` on macOS, `%LOCALAPPDATA%\bpr-cpm-cache` on
+Windows, `${XDG_CACHE_HOME:-~/.cache}/bpr-cpm-cache` on Linux), which later
+configures, other presets, and sibling worktrees reuse.
 
 The same steps, run one at a time:
 
@@ -256,9 +258,11 @@ are stored uncompressed): several worktrees' build trees share one copy of each
 object on disk. `du` still counts each clone in full.
 
 **Why hits survive across worktrees.** ccache's `base_dir` is the checkout's
-own source directory, so every path inside it, including the dependency cache
-in `build/.cpm-cache`, reaches the compiler relative to the build directory and
-hashes the same in every worktree. A unit whose command line or generated
+own source directory, so every path inside it, including dependency sources
+staged under `build/<preset>/_bpr/`, reaches the compiler relative to the build
+directory and hashes the same in every worktree. The shared per-user
+`bpr-cpm-cache` sits at one consistent absolute path across every worktree on
+the machine, so Qt include paths match across worktrees too. A unit whose command line or generated
 source names an absolute checkout path (a `-D…_ROOT="<checkout>/…"` fixture
 definition, or a Qt resource file, which records file modification times)
 misses across worktrees and compiles normally. Debug information names the
@@ -275,18 +279,32 @@ Two consequences of the relative paths:
   tree: `settings set target.source-map ../.. <checkout>` in LLDB, or
   `set substitute-path ../.. <checkout>` in GDB.
 
-**The dependency cache.** Each checkout's `build/.cpm-cache` holds about
-1.9 GB, 1.7 GB of it the pinned Qt, and a fresh worktree spends roughly a
-minute and a half downloading it. Worktrees can share one with
-`-DCPM_SOURCE_CACHE=<path outside every checkout>` on a new build tree (an
-existing tree configured with another cache fails with `Unknown CMake command
-"CPMAddPackage"`); the Qt provider and CPM lock their entries, so concurrent
-configures are safe. Use the same path in
-every worktree, or none: a shared cache is the same absolute path everywhere and
-still hits, but a tree using its own `build/.cpm-cache` and a tree using a
-shared one see different Qt include paths and do not share those units. The
-presets keep `build/.cpm-cache` because the release package records its
-`CPM_SOURCE_CACHE`.
+**The dependency cache.** Every preset shares one per-user `bpr-cpm-cache`
+directory outside all checkouts (`~/Library/Caches/bpr-cpm-cache` on macOS,
+`%LOCALAPPDATA%\bpr-cpm-cache` on Windows,
+`${XDG_CACHE_HOME:-~/.cache}/bpr-cpm-cache` on Linux), avoiding duplicating
+~1.9 GB (1.7 GB of it pinned Qt) in each worktree. `cmake/AitoCpm.cmake`
+resolves `CPM_SOURCE_CACHE` in precedence order:
+
+1. Explicit `-DCPM_SOURCE_CACHE=<path>` CMake cache variable,
+2. Non-empty `CPM_SOURCE_CACHE` environment variable,
+3. Platform per-user `bpr-cpm-cache` directory,
+4. Last-resort fallback `${CMAKE_BINARY_DIR}/_cpm-cache` when no user cache
+   environment variable is set.
+
+Every provider locks shared cache writes (`file(LOCK ...)`) and stages
+extracted and built files exclusively under each worktree's own
+`build/<preset>/`, so concurrent configures across worktrees are safe and
+compiled targets and tests stay strictly isolated per worktree. An existing
+build tree that previously cached `build/.cpm-cache` in `CMakeCache.txt` keeps
+that path until reconfigured cleanly; do not switch `CPM_SOURCE_CACHE` in place
+on an already-configured build directory (doing so fails with `Unknown CMake
+command "CPMAddPackage"`).
+
+Sandboxed agent runs hitting a cache miss need write access to the shared
+`bpr-cpm-cache` directory (matching `bpr-compiler-cache`), or can read a
+pre-warmed shared cache with `-DBPR_DEPENDENCY_OFFLINE=ON`, or pass an explicit
+`-DCPM_SOURCE_CACHE=<writable path>` override per invocation.
 
 ## Build jobserver
 

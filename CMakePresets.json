@@ -13,8 +13,7 @@
       "cacheVariables": {
         "BPR_DEPENDENCY_OFFLINE": "OFF",
         "BUILD_TESTING": "ON",
-        "CMAKE_TEST_BUILD_DEPENDS": "ON",
-        "CPM_SOURCE_CACHE": "${sourceDir}/build/.cpm-cache"
+        "CMAKE_TEST_BUILD_DEPENDS": "ON"
       },
       "warnings": {
         "author": true,

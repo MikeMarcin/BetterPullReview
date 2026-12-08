@@ -21,8 +21,9 @@
 # explicit CMAKE_<LANG>_COMPILER_LAUNCHER is left alone.
 #
 # Cross-worktree hits: base_dir is the checkout's own source directory, so the
-# compiler sees paths inside it, including the CPM cache under build/, as
-# relative to the build directory, and those are the same in every worktree.
+# compiler sees paths inside it, including staged dependency sources under
+# build/, as relative to the build directory, while the shared per-user CPM
+# cache uses one consistent path across worktrees.
 # A Debug unit's DWARF also names the compile directory, so the build
 # directory is mapped to `.` with -fdebug-prefix-map; ccache does not hash that
 # option and hashes the mapped directory instead.

@@ -253,7 +253,20 @@ class ReleaseBuildTests(unittest.TestCase):
         build = Path(self.temporary.name) / "production-build"
         command = ["cmake", "-S", str(ROOT), "-B", str(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
                    "-DBPR_BUILD_QT=OFF", "-DBUILD_TESTING=OFF", "-DBPR_ENABLE_CODING_TARGETS=OFF",
-                   "-DBPR_DEPENDENCY_OFFLINE=ON", "-DCPM_SOURCE_CACHE=" + os.environ.get("BPR_TEST_CPM_SOURCE_CACHE", str(ROOT / "build/.cpm-cache"))]
+                   "-DBPR_DEPENDENCY_OFFLINE=ON"]
+        explicit_cache = os.environ.get("BPR_TEST_CPM_SOURCE_CACHE")
+        if explicit_cache:
+            command.append(f"-DCPM_SOURCE_CACHE={explicit_cache}")
+        elif not os.environ.get("CPM_SOURCE_CACHE") and (ROOT / "build/.cpm-cache").is_dir():
+            default_user_cache = (
+                Path.home() / "Library/Caches/bpr-cpm-cache"
+                if sys.platform == "darwin"
+                else Path(os.environ.get("LOCALAPPDATA", "")) / "bpr-cpm-cache"
+                if sys.platform == "win32"
+                else Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "bpr-cpm-cache"
+            )
+            if not default_user_cache.is_dir():
+                command.append(f"-DCPM_SOURCE_CACHE={ROOT / 'build/.cpm-cache'}")
         for attempt in ("cold", "warm"):
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

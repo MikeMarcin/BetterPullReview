@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/AitoCpm.cmake")
 
 # Pinned Qt acquisition.
 #
@@ -267,6 +268,16 @@ function(bpr_acquire_qt output)
         return()
     endif()
 
+    if(NOT CPM_SOURCE_CACHE)
+        bpr_resolve_cpm_source_cache(bpr_qt_resolved_cache)
+        set(
+            CPM_SOURCE_CACHE
+            "${bpr_qt_resolved_cache}"
+            CACHE PATH
+            "Shared CPM source cache"
+            FORCE
+        )
+    endif()
     bpr_qt_platform_identity(qt_host qt_arch qt_directory)
     set(prefix_root "${CPM_SOURCE_CACHE}/bprqt/${BPR_QT_VERSION}")
     set(prefix "${prefix_root}/${BPR_QT_VERSION}/${qt_directory}")

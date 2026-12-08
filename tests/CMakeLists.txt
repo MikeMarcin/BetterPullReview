@@ -417,6 +417,18 @@ bpr_add_network_isolated_test(
 )
 set_tests_properties(compiler_cache_contract PROPERTIES TIMEOUT 60)
 
+# [[RFC-BPR-0137]] [[BPR-2544]]. Shared per-user CPM_SOURCE_CACHE precedence
+# and platform default contract in cmake/AitoCpm.cmake.
+bpr_add_network_isolated_test(
+    NAME cpm_cache_contract
+    COMMAND
+        "${CMAKE_COMMAND}"
+        "-DBPR_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DBPR_CONFIGURED_CPM_CACHE=${CPM_SOURCE_CACHE}"
+        -P "${PROJECT_SOURCE_DIR}/tests/cmake/cpm_cache_tests.cmake"
+)
+set_tests_properties(cpm_cache_contract PROPERTIES TIMEOUT 60)
+
 bpr_add_network_isolated_test(
     NAME package_runtime_contract
     WINDOWS_UNCONTAINED

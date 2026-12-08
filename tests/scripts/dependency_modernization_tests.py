@@ -1090,6 +1090,52 @@ class DependencyModernizationTests(unittest.TestCase):
         self.assertIn("BPR_DEPENDENCY_OFFLINE", bootstrap)
         self.assertIn('LOCK "${cpm_lock}"', bootstrap)
         self.assertIn("GUARD FUNCTION", bootstrap)
+        self.assertIn("bpr_cpm_cache_default_directory", bootstrap)
+        self.assertIn("bpr_resolve_cpm_source_cache", bootstrap)
+
+    def test_presets_do_not_hardcode_repo_local_cpm_cache(self) -> None:
+        presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))
+        for preset in presets.get("configurePresets", []):
+            cache_vars = preset.get("cacheVariables", {})
+            self.assertNotIn(
+                "CPM_SOURCE_CACHE",
+                cache_vars,
+                f"preset {preset.get('name')!r} must not hardcode CPM_SOURCE_CACHE",
+            )
+
+    def test_every_provider_locks_shared_cache_and_stages_in_binary_dir(self) -> None:
+        providers = sorted((ROOT / "cmake").glob("Bpr*Provider.cmake"))
+        self.assertGreaterEqual(len(providers), 18)
+        for path in providers:
+            raw = path.read_text(encoding="utf-8")
+            stripped = "\n".join(re.sub(r"#.*$", "", line) for line in raw.splitlines())
+            if "CPM_SOURCE_CACHE" not in stripped:
+                continue
+            has_lock = bool(re.search(r"file\(\s*LOCK\b", stripped))
+            delegates_to_locked_helper = "bpr_fetch_verified_archive(" in stripped
+            self.assertTrue(
+                has_lock or delegates_to_locked_helper,
+                f"{path.name} accesses CPM_SOURCE_CACHE without file(LOCK ...)",
+            )
+            if path.name != "BprQtProvider.cmake":
+                self.assertIn(
+                    "CMAKE_BINARY_DIR",
+                    stripped,
+                    f"{path.name} must stage extracted/built files under CMAKE_BINARY_DIR",
+                )
+            for match in re.finditer(r"add_subdirectory\(\s*([^\s)]+)", stripped):
+                source_arg = match.group(1)
+                self.assertNotIn(
+                    "_SOURCE_DIR",
+                    source_arg,
+                    f"{path.name} must not call add_subdirectory directly on a shared CPM_SOURCE_CACHE tree ({source_arg})",
+                )
+        release_archive = (ROOT / "cmake/BprReleaseArchiveProvider.cmake").read_text(encoding="utf-8")
+        self.assertRegex(
+            release_archive,
+            r'file\(\s*LOCK\s+"\$\{libarchive_lock\}"\s+GUARD\s+FUNCTION\s+TIMEOUT\s+\d+\s+RESULT_VARIABLE\s+lock_result\s*\)',
+        )
+        self.assertIn("${CMAKE_BINARY_DIR}/_bpr/libarchive-source", release_archive)
 
     def test_sqlite_archive_hash_mismatch_is_rejected(self) -> None:
         with contained_temporary_directory() as temporary_directory:

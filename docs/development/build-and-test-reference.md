@@ -240,9 +240,16 @@ The Qt-free `core-only` preset does not acquire it. Provenance is recorded in
 
 Producer hints are `Qt6_ROOT`/`Qt6_DIR`, `Python3_ROOT_DIR`, `Git_ROOT`,
 `CMAKE_PREFIX_PATH`, and `PKG_CONFIG_PATH`. `CPM_SOURCE_CACHE` selects the
-shared source cache used by the exact
-CPM 0.43.1 loader and SQLite 3.54.1 download-only provider. Presets use
-`build/.cpm-cache` so `dev` and `core-only` reuse the same verified source.
+shared source cache used by the exact CPM 0.43.1 loader and every pinned
+provider. Presets leave `CPM_SOURCE_CACHE` unset so `cmake/AitoCpm.cmake`
+defaults to the per-user `bpr-cpm-cache` directory
+(`~/Library/Caches/bpr-cpm-cache` on macOS, `%LOCALAPPDATA%\bpr-cpm-cache` on
+Windows, `${XDG_CACHE_HOME:-~/.cache}/bpr-cpm-cache` on Linux), shared across
+presets and sibling worktrees; pass `-DCPM_SOURCE_CACHE=<path>` or set the
+`CPM_SOURCE_CACHE` environment variable to override it. Sandboxed runs hitting a
+cache miss need write access to `bpr-cpm-cache`, or can run with
+`-DBPR_DEPENDENCY_OFFLINE=ON` against a pre-warmed cache or override
+`-DCPM_SOURCE_CACHE=<writable path>`.
 
 For a fail-closed cached configure, reuse an already generated build tree and
 cache:

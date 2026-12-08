@@ -6,6 +6,137 @@ set(
     "1c40fc102ce9625d7de7eb14f541cab30cc3138dca627f0b0ec40293ce6c2934"
 )
 
+# [[RFC-BPR-0137]] [[BPR-2544]]. Default shared CPM cache directory: the
+# platform's per-user cache root (matching bpr_compiler_cache_default_directory
+# in cmake/BprCompilerCache.cmake), never inside a checkout, falling back to
+# ${CMAKE_BINARY_DIR}/_cpm-cache only when no user cache environment variable
+# is set. Accepts explicit keyword overrides so script-mode tests can drive
+# every platform branch deterministically.
+function(bpr_cpm_cache_default_directory output)
+    cmake_parse_arguments(
+        PARSE_ARGV
+        1
+        arg
+        ""
+        "SYSTEM_NAME;HOME;LOCALAPPDATA;XDG_CACHE_HOME;BINARY_DIR"
+        ""
+    )
+    if(DEFINED arg_SYSTEM_NAME)
+        set(system_name "${arg_SYSTEM_NAME}")
+    elseif(APPLE)
+        set(system_name "Darwin")
+    elseif(WIN32)
+        set(system_name "Windows")
+    else()
+        set(system_name "Linux")
+    endif()
+
+    if(DEFINED arg_HOME)
+        set(user_home "${arg_HOME}")
+    else()
+        set(user_home "$ENV{HOME}")
+    endif()
+
+    if(DEFINED arg_LOCALAPPDATA)
+        set(local_app_data "${arg_LOCALAPPDATA}")
+    else()
+        set(local_app_data "$ENV{LOCALAPPDATA}")
+    endif()
+
+    if(DEFINED arg_XDG_CACHE_HOME)
+        set(xdg_cache_home "${arg_XDG_CACHE_HOME}")
+    else()
+        set(xdg_cache_home "$ENV{XDG_CACHE_HOME}")
+    endif()
+
+    if(DEFINED arg_BINARY_DIR)
+        set(binary_dir "${arg_BINARY_DIR}")
+    else()
+        set(binary_dir "${CMAKE_BINARY_DIR}")
+    endif()
+
+    set(root "")
+    if(system_name STREQUAL "Darwin")
+        if(NOT user_home STREQUAL "")
+            string(REGEX REPLACE "/+$" "" user_home "${user_home}")
+            set(root "${user_home}/Library/Caches")
+        endif()
+    elseif(system_name STREQUAL "Windows")
+        if(NOT local_app_data STREQUAL "")
+            if(WIN32)
+                file(TO_CMAKE_PATH "${local_app_data}" root)
+            else()
+                string(REPLACE "\\" "/" root "${local_app_data}")
+            endif()
+            string(REGEX REPLACE "/+$" "" root "${root}")
+        endif()
+    else()
+        if(NOT xdg_cache_home STREQUAL "")
+            string(REGEX REPLACE "/+$" "" root "${xdg_cache_home}")
+        elseif(NOT user_home STREQUAL "")
+            string(REGEX REPLACE "/+$" "" user_home "${user_home}")
+            set(root "${user_home}/.cache")
+        endif()
+    endif()
+
+    if(NOT root STREQUAL "")
+        set("${output}" "${root}/bpr-cpm-cache" PARENT_SCOPE)
+    else()
+        string(REGEX REPLACE "/+$" "" binary_dir "${binary_dir}")
+        set("${output}" "${binary_dir}/_cpm-cache" PARENT_SCOPE)
+    endif()
+endfunction()
+
+# Resolve CPM_SOURCE_CACHE in precedence order:
+#   1. Explicit CMake variable (-DCPM_SOURCE_CACHE=...)
+#   2. Non-empty environment variable ($ENV{CPM_SOURCE_CACHE})
+#   3. Platform per-user bpr-cpm-cache root (or ${CMAKE_BINARY_DIR}/_cpm-cache)
+function(bpr_resolve_cpm_source_cache output)
+    cmake_parse_arguments(
+        PARSE_ARGV
+        1
+        arg
+        ""
+        "EXPLICIT_CACHE;ENV_CACHE;SYSTEM_NAME;HOME;LOCALAPPDATA;XDG_CACHE_HOME;BINARY_DIR"
+        ""
+    )
+    if(DEFINED arg_EXPLICIT_CACHE)
+        set(explicit_cache "${arg_EXPLICIT_CACHE}")
+    elseif(DEFINED CPM_SOURCE_CACHE)
+        set(explicit_cache "${CPM_SOURCE_CACHE}")
+    else()
+        set(explicit_cache "")
+    endif()
+
+    if(DEFINED arg_ENV_CACHE)
+        set(env_cache "${arg_ENV_CACHE}")
+    else()
+        set(env_cache "$ENV{CPM_SOURCE_CACHE}")
+    endif()
+
+    set(resolved "")
+    if(NOT explicit_cache STREQUAL "")
+        set(resolved "${explicit_cache}")
+    elseif(NOT env_cache STREQUAL "")
+        set(resolved "${env_cache}")
+    else()
+        set(default_args)
+        foreach(key IN ITEMS SYSTEM_NAME HOME LOCALAPPDATA XDG_CACHE_HOME BINARY_DIR)
+            if(DEFINED arg_${key})
+                list(APPEND default_args "${key}" "${arg_${key}}")
+            endif()
+        endforeach()
+        bpr_cpm_cache_default_directory(resolved ${default_args})
+    endif()
+
+    if(WIN32)
+        file(TO_CMAKE_PATH "${resolved}" resolved)
+    elseif(DEFINED arg_SYSTEM_NAME AND arg_SYSTEM_NAME STREQUAL "Windows")
+        string(REPLACE "\\" "/" resolved "${resolved}")
+    endif()
+    set("${output}" "${resolved}" PARENT_SCOPE)
+endfunction()
+
 function(bpr_load_cpm)
     set(bpr_cpm_options
         CPM_USE_LOCAL_PACKAGES
@@ -29,13 +160,19 @@ function(bpr_load_cpm)
         set(ENV{${option}} "${${option}}")
     endforeach()
     if(NOT CPM_SOURCE_CACHE)
+        bpr_resolve_cpm_source_cache(bpr_resolved_cpm_cache)
         set(
             CPM_SOURCE_CACHE
-            "${CMAKE_BINARY_DIR}/_cpm-cache"
+            "${bpr_resolved_cpm_cache}"
             CACHE PATH
             "Shared CPM source cache"
             FORCE
         )
+    endif()
+    get_property(bpr_cpm_cache_reported GLOBAL PROPERTY BPR_CPM_CACHE_REPORTED)
+    if(NOT bpr_cpm_cache_reported)
+        set_property(GLOBAL PROPERTY BPR_CPM_CACHE_REPORTED TRUE)
+        message(STATUS "CPM source cache: ${CPM_SOURCE_CACHE}")
     endif()
     file(MAKE_DIRECTORY "${CPM_SOURCE_CACHE}/cpm")
     set(cpm_script "${CPM_SOURCE_CACHE}/cpm/CPM-${BPR_CPM_VERSION}.cmake")
