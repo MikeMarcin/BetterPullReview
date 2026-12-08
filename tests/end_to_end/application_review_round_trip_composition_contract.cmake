@@ -4529,8 +4529,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# never load) and runs it in the worktree. No pull request review gains a
 	# grant; no transport, mutation or publication change; the other two
 	# digests are unchanged.
+	# RFC-BPR-0136 ([[BPR-2541]]) reseal over main at e72ec4f30. Reviewed the
+	# BPR-2541 range on its card: window_sign_in.cpp keeps Home's unread
+	# count across a refresh whose read state is not composed yet;
+	# review_submission_workflow.cpp keeps a reply typed before the saved
+	# replies are read and saves it once they are; the public-path fixture
+	# (tests-on only) re-reads its Git fetch hold so a course can release it.
+	# No grant, provider, transport, mutation or publication change; the
+	# other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "2c6b53305e57c805a9d77ef0ea756adfc8ec7a0bfed1588da65c87f90260f509"
+        "7793275958794f7aa192fcc76f30cf456105305ce9879b4537cefa34a99d42df"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
