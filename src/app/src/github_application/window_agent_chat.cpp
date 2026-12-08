@@ -973,7 +973,26 @@ namespace bpr::app {
 			const auto entry          = invocation.Context.EntryPoint;
 			const auto postedComments = !aWritingOnly && entry != core::agent_entry_point::analyze_current_file
 				&& !(entry == core::agent_entry_point::workshop_comment && invocation.Context.WorkshopOperation == std::optional{ core::workshop_operation::suggest_change });
-			invocation.WritingStyle = application::prompt_features_for(hooks, { .HumanAudience = true, .PostedComments = postedComments });
+			const auto audience = application::prompt_feature_audience{ .HumanAudience = true, .PostedComments = postedComments };
+			if (aWritingOnly) {
+				invocation.WritingStyle = application::prompt_features_for(hooks, audience);
+			} else {
+				// [[BPR-2222]], RFC-BPR-0129. Every Agent tab family turn carries
+				// the Agent tab contract, whatever its text says, then the
+				// contract of each block Feature the person's own words declare:
+				// a typed question, or a suggested prompt's template text
+				// (`ChatSkillText`), never a value or material. Suggest the
+				// change answers JSON (Line suggestion), which declares none;
+				// a review answers a Findings report.
+				const auto typed = entry == core::agent_entry_point::ask_about_selection || entry == core::agent_entry_point::ask_about_conversation
+					|| entry == core::agent_entry_point::run_ai_review || entry == core::agent_entry_point::open_full_agent_session;
+				const auto result       = entry == core::agent_entry_point::workshop_comment && invocation.Context.WorkshopOperation == std::optional{ core::workshop_operation::suggest_change }
+					? core::prompt_result::line_suggestion
+					: entry == core::agent_entry_point::run_ai_review ? core::prompt_result::findings_report
+																	  : core::prompt_result::answer;
+				const auto own          = std::array{ ChatSkillText ? std::string_view{ *ChatSkillText } : std::string_view{ invocation.Context.ChatMessage } };
+				invocation.WritingStyle = application::agent_tab_instructions(hooks, audience, result, typed ? std::span<const std::string_view>{ own } : std::span<const std::string_view>{ });
+			}
 		}
 		// [[BPR-1900]]. Every tour writing run is the tour session's, never
 		// the Agent tab's: a drafting run in the review's workspace with

@@ -1,6 +1,7 @@
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/prompt_features.hpp"
+#include "bpr/core/prompt_request.hpp"
 #include "writing_hooks_data.hpp"
 #include <algorithm>
 namespace bpr::application {
@@ -82,7 +83,14 @@ namespace bpr::application {
 		return std::nullopt;
 	}
 	auto default_writing_hook_digest(const core::writing_hook aHook) -> std::array<std::uint8_t, 32> { return core::writing_digest(default_writing_hook(aHook)); }
-	auto writing_application_contract() -> std::string_view { return detail::WritingContract; }
+	auto writing_application_contract(const core::writing_hook aHook) -> std::string
+	{
+		auto shared = std::string_view{ detail::WritingContract };
+		while (!shared.empty() && (shared.back() == '\n' || shared.back() == ' ')) {
+			shared.remove_suffix(1U);
+		}
+		return std::string{ shared } + "\n\n" + std::string{ aHook == core::writing_hook::outline ? detail::WritingContractOutline : detail::WritingContractRewrite };
+	}
 	auto default_reconcile_prompt() -> std::string_view { return default_writing_hook(core::writing_hook::reconcile_move); }
 	auto effective_reconcile_prompt(const core::writing_hook_settings& aSettings) -> std::string_view
 	{
@@ -165,6 +173,41 @@ namespace bpr::application {
 		}
 		return text;
 	}
+	namespace {
+		/// [[BPR-2222]]. One request's classes 2 to 4 for an Agent tab turn.
+		auto agent_tab_request(const core::writing_hook_settings& aSettings, const prompt_feature_audience aAudience, const core::prompt_result aResult, const std::span<const std::string_view> aOwnTexts)
+			-> core::prompt_request
+		{
+			auto input           = core::prompt_request_input{ .Result = aResult };
+			input.FamilyContract = std::string{ core::agent_tab_contract() };
+			for (const auto text : aOwnTexts) {
+				input.Typed += input.Typed.empty() ? std::string{ text } : "\n" + std::string{ text };
+			}
+			// The editable Features as `prompt_features_for` attaches them:
+			// Comment labels, then the Writing style, each once.
+			const auto named = core::referenced_features(aOwnTexts);
+			const auto names = [&named](const std::string_view aFeature) { return std::ranges::find(named, aFeature) != named.end(); };
+			if (aAudience.PostedComments || names(core::comment_labels_feature)) {
+				input.AudienceFeatures.push_back({ .Name = std::string{ core::comment_labels_feature }, .Text = comment_labels_instructions(aSettings) });
+			}
+			if (aAudience.HumanAudience || names(core::writing_style_feature)) {
+				input.AudienceFeatures.push_back({ .Name = std::string{ core::writing_style_feature }, .Text = writing_style_instructions(aSettings) });
+			}
+			return core::assemble_prompt_request(input);
+		}
+	} // namespace
+
+	auto agent_tab_instructions(const core::writing_hook_settings& aSettings, const prompt_feature_audience aAudience, const core::prompt_result aResult, const std::span<const std::string_view> aOwnTexts)
+		-> std::string
+	{
+		return core::appended_contracts(agent_tab_request(aSettings, aAudience, aResult, aOwnTexts));
+	}
+
+	auto declared_block_features(const core::prompt_result aResult, const std::span<const std::string_view> aOwnTexts) -> std::vector<std::string>
+	{
+		return agent_tab_request(core::writing_hook_settings{ }, { }, aResult, aOwnTexts).Features;
+	}
+
 	auto workshop_feedback_supplement(const core::writing_hook_settings& aSettings, review_label_helper aHelper) -> std::optional<core::supplement_feedback_guidance>
 	{
 		const auto text = workshop_feedback_guidance(aSettings, aHelper);

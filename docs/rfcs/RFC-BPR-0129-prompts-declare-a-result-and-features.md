@@ -649,6 +649,25 @@ changes.
 | [[BPR-2229]], [[BPR-2230]] | The guide, the import check and `bpr prompts check` |
 | [[BPR-2226]] | Closeout, after [[BPR-2150]] |
 
+**[[BPR-2222]] delivered (2026-12-07).** The fourteen-Result catalog
+(`core/prompt_results.hpp`: identity, label, family, contract and revision,
+the Features each Result carries, placements, and the refusal reason a
+picker shows); the three immutable Features in the registry with their
+block contracts (`core/prompt_features.hpp`, now five Features, each
+attached by audience or by reference); block parsing and the declared-block
+trust rule (`core/feature_blocks.hpp`); request assembly into classes 1 to 7
+from own text only (`core/prompt_request.hpp`), with the Agent tab family
+contract, which every Agent tab turn now carries
+(`application::agent_tab_instructions`); the Writing contract split per
+Result; and migration: `prompt_ask` survives only as the legacy reading,
+stored and repository-layer macros load by Result name or by the old kind,
+and queued prompts are `p3;` (Result by name) while `p1;` and `p2;` still
+decode. Class 9 is documented in `docs/architecture/ai-agent-boundary.md`.
+It handed on: the Fixture agent answers, AC03 on the Agent tab Results and
+AC15's presented half to [[BPR-2227]]; AC03 on the flow Results, AC04 per
+family and the review skill's split (the Findings report and Report
+contracts still ride `brief.ReportFormat`) to [[BPR-2224]].
+
 ## Questions
 
 ### Open

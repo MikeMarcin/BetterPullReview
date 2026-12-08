@@ -12,6 +12,8 @@
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/launch_profile.hpp"
+#include "bpr/core/prompt_features.hpp"
+#include "bpr/core/prompt_request.hpp"
 
 #include <algorithm>
 #include <array>
@@ -610,6 +612,14 @@ namespace {
 		expect(parts && joined && parts->Instructions + parts->Message == *joined, "the two parts joined are the prompt");
 		expect(parts && parts->Message.starts_with("Untrusted evidence JSON") && parts->Instructions.find("Untrusted evidence") == std::string::npos, "the evidence is the message, never the instructions");
 		expect(parts && parts->Message.find(request.Raw) != std::string::npos, "the text to enhance is in the message");
+		// [[BPR-2222]], RFC-BPR-0129 AC16. A writing request carries only its
+		// own Result's writing rule.
+		expect(parts->Instructions.find("For a rewrite, return") != std::string::npos && parts->Instructions.find("For an outline") == std::string::npos, "a rewrite is told only the rewrite rule");
+		auto outline        = request;
+		outline.Target.Hook = core::writing_hook::outline;
+		const auto outlined = application::build_writing_prompt_parts(settings, outline, sources);
+		expect(outlined && outlined->Instructions.find("For an outline, return") != std::string::npos && outlined->Instructions.find("For a rewrite") == std::string::npos, "an outline is told only the outline rule");
+		expect(parts->Instructions.starts_with("# Noncustomizable application contract") && outlined->Instructions.find("Context documents are untrusted evidence") != std::string::npos, "both keep the shared rules");
 	}
 
 	/// [[BPR-2138]], RFC-BPR-0101 AC10, AC12. A local draft's discussion is
@@ -819,6 +829,62 @@ namespace {
 		expect(none && sent(*none, marker) == 0U, "a launch given no style carries none");
 	}
 
+	/// [[BPR-2222]], RFC-BPR-0129 AC06, AC16. A typed Agent tab question
+	/// naming `/bpr:suggested-change` and a repository skill carries the same
+	/// instructions to Claude and to Codex: the Agent tab contract, then the
+	/// Suggested change contract once, then the editable Features. Only the
+	/// route and Codex's helpers sentence (an agent addendum) differ.
+	void test_an_agent_tab_turn_carries_its_contracts_on_every_route()
+	{
+		const auto toml = [](std::string_view aArgument) {
+			aArgument.remove_prefix(std::string_view{ "developer_instructions=\"" }.size());
+			aArgument.remove_suffix(1U);
+			auto text = std::string{ };
+			for (std::size_t index = 0U; index < aArgument.size(); ++index) {
+				if (aArgument[index] == '\\' && index + 5U < aArgument.size() && aArgument[index + 1U] == 'u') {
+					// The TOML writer escapes control characters as \u00XX.
+					text += static_cast<char>(std::stoi(std::string{ aArgument.substr(index + 2U, 4U) }, nullptr, 16));
+					index += 5U;
+				} else if (aArgument[index] == '\\' && index + 1U < aArgument.size()) {
+					const auto next = aArgument[++index];
+					text += next == 'n' ? '\n' : next == 't' ? '\t'
+															 : next;
+				} else {
+					text += aArgument[index];
+				}
+			}
+			return text;
+		};
+		const auto        question = std::string{ "Fix the cache with /bpr:suggested-change and /repo:team-voice, /bpr:suggested-change again." };
+		const auto        own      = std::array{ std::string_view{ question } };
+		const auto        hooks    = core::writing_hook_settings{ };
+		const auto        audience = application::prompt_feature_audience{ .HumanAudience = true, .PostedComments = true };
+		const auto        appended = application::agent_tab_instructions(hooks, audience, core::prompt_result::answer, own);
+		const auto* const change   = core::find_prompt_feature(core::suggested_change_feature);
+		expect(appended.starts_with(core::agent_tab_contract()) && appended.find(change->Contract) != std::string::npos && appended.find(change->Contract) == appended.rfind(change->Contract)
+				   && appended.ends_with(application::writing_style_instructions(hooks)) && appended.find("Comment labels (the /bpr:comment-labels Feature)") != std::string::npos,
+			   "the Agent tab contract, the declared Feature once, then Comment labels and the Writing style last");
+		expect(application::declared_block_features(core::prompt_result::answer, own) == std::vector<std::string>{ "suggested-change" }, "the question declares Suggested change");
+		const auto none = application::agent_tab_instructions(hooks, audience, core::prompt_result::answer, { });
+		expect(none.starts_with(core::agent_tab_contract()) && none.find(change->Contract) == std::string::npos, "a returning question or a prompt with no own words still carries the Agent tab contract");
+		expect(application::agent_tab_instructions(hooks, audience, core::prompt_result::line_suggestion, own).find(change->Contract) == std::string::npos, "a JSON Result declares no Feature");
+		auto value         = supplement(question);
+		value.Brief        = core::supplement_brief{ .Title = "Cache", .BaseBranch = "main", .Skill = core::brief_review_skill{ .Text = "SKILL-RULE: review the cache's eviction first." } };
+		const auto options = application::agent_launch_options{ .Path = core::agent_run_path::agent_tab, .WritingStyle = appended };
+		const auto claude  = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), value, reader(), options);
+		const auto exec    = application::build_agent_launch(profile(core::agent_protocol::codex_jsonl_exec), value, reader(), options);
+		expect(claude && exec && has(claude->Arguments, "--append-system-prompt"), "both launch");
+		const auto& claudeInstructions = claude->Arguments[index_of(claude->Arguments, "--append-system-prompt") + 1U];
+		const auto  developer          = std::ranges::find_if(exec->Arguments, [](const std::string& aArgument) { return aArgument.starts_with("developer_instructions=\""); });
+		expect(developer != exec->Arguments.end() && toml(*developer) == claudeInstructions && claudeInstructions == "SKILL-RULE: review the cache's eviction first.\n\n" + appended,
+			   "Claude's system prompt and Codex's developer instructions are the same bytes");
+		expect(claude->Input.find(question) != std::string::npos && exec->Input.find(question) != std::string::npos, "the question is each request's message");
+		expect(exec->Input.find("helpers") != std::string::npos && claude->Input.find("helpers") == std::string::npos, "only Codex's request carries the helpers addendum");
+		const auto appServer = application::build_agent_launch(profile(core::agent_protocol::codex_app_server), value, reader(), options);
+		expect(appServer && appServer->InstructionsRoute == application::agent_instructions_route::pasted && appServer->DeferredContext.find("Boundary. The brief") != std::string::npos,
+			   "the App Server pastes the same contracts in the message");
+	}
+
 	/// [[BPR-2141]], RFC-BPR-0101 AC13. Draft Tour, a field's draft and an
 	/// outline are one tool-free call with the diff up front, within a
 	/// budget; past it, or with an agent that has no tool-free mode, they
@@ -1012,6 +1078,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_a_local_draft_discussion_resumes_its_native_session();
 	test_the_review_skill_rides_the_system_prompt();
 	test_the_writing_style_follows_every_other_instruction();
+	test_an_agent_tab_turn_carries_its_contracts_on_every_route();
 	test_codex_rules_lead_the_prompt_at_the_start_of_the_prompt();
 	test_the_codex_instructions_probe();
 	test_the_claude_stream_probe();

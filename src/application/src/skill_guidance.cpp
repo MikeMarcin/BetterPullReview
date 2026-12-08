@@ -210,7 +210,7 @@ namespace bpr::application {
 		if (aHook == core::writing_hook::feedback) {
 			preview.Text = "Sent with each comment workshop request while Review feedback guidance is on, as feedback_guidance.text:\n\n" + std::string{ aInstructions };
 		} else {
-			preview.Text = std::string{ writing_application_contract() } + "\nSelected writing instructions:\n" + std::string{ aInstructions }
+			preview.Text = writing_application_contract(aHook) + "\nSelected writing instructions:\n" + std::string{ aInstructions }
 				+ "\n\n[The answer schema, and the pull request's text and sources for this request, follow here.]";
 		}
 		if (preview.Guidance.empty() || !valid_documents(aLibrary, preview.Guidance)) {

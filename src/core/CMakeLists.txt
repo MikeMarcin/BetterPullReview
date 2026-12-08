@@ -193,6 +193,9 @@ add_library(
         src/skill_delivery.cpp
         src/skill_references.cpp
         src/prompt_features.cpp
+        src/prompt_results.cpp
+        src/prompt_request.cpp
+        src/feature_blocks.cpp
         src/prompt_macro.cpp
         src/prompt_surfaces.cpp
         src/prompt_editor.cpp

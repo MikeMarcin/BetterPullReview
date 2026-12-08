@@ -59,6 +59,11 @@ namespace bpr::core {
 		/// [[BPR-2248]]. With the commits an offer about selected commits
 		/// asks about, after its texts; `p1;` is read as before.
 		constexpr auto queued_prompt_commits_version = std::string_view{ "p2;" };
+		/// [[BPR-2222]], RFC-BPR-0129. The Result by its stable name in place
+		/// of the kind, and the commits' count always; `/bpr:` references stay
+		/// in the text unexpanded, and contracts are taken at dispatch from
+		/// the running build. `p1;` and `p2;` are read by kind.
+		constexpr auto queued_prompt_result_version = std::string_view{ "p3;" };
 
 		// [[BPR-2274]]. A queued prompt keeps the numbers it was written with
 		// before the tour's Problem and Solution chat went: place 3 was that
@@ -791,10 +796,12 @@ namespace bpr::core {
 
 	auto encode_queued_prompt(const prompt_offer& aOffer) -> std::string
 	{
-		auto text = std::string{ aOffer.Commits.empty() ? queued_prompt_version : queued_prompt_commits_version };
+		auto text = std::string{ queued_prompt_result_version };
 		put_number(text, wire_place(aOffer.Place));
 		put_number(text, wire_subject(aOffer.Subject));
-		put_number(text, static_cast<std::size_t>(aOffer.Kind));
+		const auto result = stable_name(aOffer.Result);
+		put_number(text, result.size());
+		text += result;
 		put_number(text, aOffer.Expansion.Cursor ? *aOffer.Expansion.Cursor + 1U : 0U);
 		put_number(text, aOffer.Expansion.Values.size());
 		for (const auto& value : aOffer.Expansion.Values) {
@@ -805,39 +812,50 @@ namespace bpr::core {
 			put_number(text, field->size());
 			text += *field;
 		}
-		if (!aOffer.Commits.empty()) {
-			put_number(text, aOffer.Commits.size());
-			for (const auto& commit : aOffer.Commits) {
-				put_number(text, commit.size());
-				text += commit;
-			}
+		put_number(text, aOffer.Commits.size());
+		for (const auto& commit : aOffer.Commits) {
+			put_number(text, commit.size());
+			text += commit;
 		}
 		return text;
 	}
 
 	auto decode_queued_prompt(std::string_view aText) -> std::optional<prompt_offer>
 	{
+		const auto withResult  = aText.starts_with(queued_prompt_result_version);
 		const auto withCommits = aText.starts_with(queued_prompt_commits_version);
-		if (!withCommits && !aText.starts_with(queued_prompt_version)) {
+		if (!withResult && !withCommits && !aText.starts_with(queued_prompt_version)) {
 			return std::nullopt;
 		}
 		aText.remove_prefix(queued_prompt_version.size());
 		const auto place   = place_of_wire(take_number(aText));
 		const auto subject = subject_of_wire(take_number(aText));
-		const auto kind    = take_number(aText);
-		const auto cursor  = take_number(aText);
-		const auto values  = take_number(aText);
-		// [[BPR-2281]]. Kind 2 was `description` for a few hours of 0.5.0's
-		// development ([[BPR-2280]]); such a queued prompt asks a question.
-		constexpr auto retiredDescription = std::size_t{ 2U };
-		if (!place || !subject || !kind
-			|| *kind > retiredDescription || !cursor || !values || *values > aText.size()) {
+		if (!place || !subject) {
+			return std::nullopt;
+		}
+		auto result = std::optional<prompt_result>{ };
+		if (withResult) {
+			const auto name = take_text(aText);
+			result          = name ? find_prompt_result(*name) : std::nullopt;
+		} else {
+			// [[BPR-2281]]. Kind 2 was `description` for a few hours of
+			// 0.5.0's development ([[BPR-2280]]); such a queued prompt asks
+			// a question. [[BPR-2222]]: an older entry decodes by kind.
+			constexpr auto retiredDescription = std::size_t{ 2U };
+			const auto     kind               = take_number(aText);
+			if (kind && *kind <= retiredDescription) {
+				result = result_of_kind(*kind == 1U ? prompt_ask::review : prompt_ask::question, *place);
+			}
+		}
+		const auto cursor = take_number(aText);
+		const auto values = take_number(aText);
+		if (!result || !cursor || !values || *values > aText.size()) {
 			return std::nullopt;
 		}
 		auto offer    = prompt_offer{ };
 		offer.Place   = *place;
 		offer.Subject = *subject;
-		offer.Kind    = *kind == retiredDescription ? prompt_ask::question : static_cast<prompt_ask>(*kind);
+		offer.Result  = *result;
 		for (auto index = std::size_t{ 0U }; index < *values; ++index) {
 			const auto begin = take_number(aText);
 			const auto end   = take_number(aText);
@@ -849,9 +867,9 @@ namespace bpr::core {
 		auto id    = take_text(aText);
 		auto label = take_text(aText);
 		auto body  = take_text(aText);
-		if (withCommits) {
+		if (withCommits || withResult) {
 			const auto count = take_number(aText);
-			if (!count || *count == 0U || *count > aText.size()) {
+			if (!count || (*count == 0U && !withResult) || *count > aText.size()) {
 				return std::nullopt;
 			}
 			for (auto index = std::size_t{ 0U }; index < *count; ++index) {

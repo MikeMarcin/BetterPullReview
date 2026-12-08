@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_PROMPT_MACRO_HPP
 
 #include "bpr/core/agent_question.hpp"
+#include "bpr/core/prompt_results.hpp"
 
 #include <array>
 #include <compare>
@@ -62,7 +63,9 @@ namespace bpr::core {
 	inline constexpr std::size_t prompt_subject_count = 8U;
 	[[nodiscard]] auto           stable_name(prompt_subject aSubject) noexcept -> std::string_view;
 
-	/// \brief How a macro is asked (the editor's Ask as).
+	/// \brief How a macro was asked before RFC-BPR-0129 (the editor's Ask
+	/// as). [[BPR-2222]]: the Result replaced it; it is read only to migrate
+	/// stored and queued prompts (`result_of_kind`).
 	enum class prompt_ask : std::uint8_t {
 		question,
 		/// A review with findings; the Agent tab only, about the pull
@@ -164,8 +167,38 @@ namespace bpr::core {
 
 	/// \brief Whether `aPlace` offers `aSubject` as About.
 	[[nodiscard]] auto prompt_subject_allowed(prompt_place aPlace, prompt_subject aSubject) noexcept -> bool;
-	/// \brief Whether `aKind` may be asked about `aSubject` in `aPlace`.
-	[[nodiscard]] auto prompt_ask_allowed(prompt_place aPlace, prompt_subject aSubject, prompt_ask aKind) noexcept -> bool;
+	/// \brief [[BPR-2222]], RFC-BPR-0129. Whether a prompt with `aResult`
+	/// may be placed about `aSubject` in `aPlace`: Answer and Report in the
+	/// Agent tab and a conversation; Findings report in the Agent tab about
+	/// the pull request, the open file or the selected commits; Thread
+	/// claims in a conversation; Tour reply in a tour chat. A flow Result
+	/// (Rewrite text, Tour draft, ...) opens only in its flow, at no place.
+	[[nodiscard]] auto prompt_result_allowed(prompt_place aPlace, prompt_subject aSubject, prompt_result aResult) noexcept -> bool;
+	/// \brief [[BPR-2222]]. The Result a placement the Result cannot open in
+	/// is coerced to, as a review was coerced to a question off the Agent
+	/// tab: `aResult` where it is allowed, else Tour reply at a tour place
+	/// and Answer elsewhere. The stored Result is kept; the editor names the
+	/// coercion.
+	[[nodiscard]] auto coerced_prompt_result(prompt_place aPlace, prompt_subject aSubject, prompt_result aResult) noexcept -> prompt_result;
+	/// \brief [[BPR-2222]]. The Result a stored kind migrates to: `review`
+	/// is Findings report; `question` is Tour reply at a tour place and
+	/// Answer elsewhere.
+	[[nodiscard]] auto result_of_kind(prompt_ask aKind, prompt_place aPlace) noexcept -> prompt_result;
+	/// \brief [[BPR-2222]]. The kind that migrates to `aResult` at `aPlace`,
+	/// or none for a Result no kind gave.
+	[[nodiscard]] auto kind_of_result(prompt_result aResult, prompt_place aPlace) noexcept -> std::optional<prompt_ask>;
+	/// \brief [[BPR-2222]]. A Result as a store or a file names it: a
+	/// Result's stable name, or a kind written before RFC-BPR-0129, migrated
+	/// at `aPlace`. For a changed shipped prompt, `aShipped` is its shipped
+	/// Result, which a stored kind equal to the shipped one keeps. None for a
+	/// name neither knows.
+	[[nodiscard]] auto stored_prompt_result(std::string_view aName, prompt_place aPlace, std::optional<prompt_result> aShipped = std::nullopt) noexcept
+		-> std::optional<prompt_result>;
+	/// \brief [[BPR-2222]]. How an exchanged file names a person's own
+	/// prompt's Result: the kind an older build reads when one gives it
+	/// (Answer, Findings report, Tour reply at a tour place), else the
+	/// Result's stable name.
+	[[nodiscard]] auto exchanged_result_name(prompt_result aResult, prompt_place aPlace) noexcept -> std::string_view;
 
 	/// \brief One fact a condition reads.
 	enum class prompt_fact : std::uint8_t {
@@ -320,7 +353,7 @@ namespace bpr::core {
 		/// What the chip expands into and sends.
 		std::string                   Template;
 		prompt_subject                Subject    = prompt_subject::pull_request;
-		prompt_ask                    Kind       = prompt_ask::question;
+		prompt_result                 Result     = prompt_result::answer;
 		std::vector<prompt_condition> Conditions = { };
 		/// RFC-BPR-0128. Listed in the Ask menus at `Scopes`.
 		bool          QuickAsk = false;
@@ -617,7 +650,7 @@ namespace bpr::core {
 		prompt_expansion Expansion;
 		prompt_place     Place   = prompt_place::agent_tab;
 		prompt_subject   Subject = prompt_subject::pull_request;
-		prompt_ask       Kind    = prompt_ask::question;
+		prompt_result    Result  = prompt_result::answer;
 		/// [[BPR-2248]]. The commits an offer about selected commits asks
 		/// about, full IDs oldest first, as decided at the press; empty for
 		/// every other offer.
@@ -726,7 +759,8 @@ namespace bpr::core {
 	/// `/some-skill` is sent as text. A reference that a value touches, or
 	/// that only reads as one because of a value beside it, is not a
 	/// reference here. With no values the result names exactly the
-	/// references of `Text`.
+	/// references of `Text`. [[BPR-2222]]: its `/bpr:` Feature references
+	/// are kept the same way, so a value never brings in a Feature either.
 	[[nodiscard]] auto prompt_skill_text(const prompt_expansion& aExpansion) -> std::string;
 
 	/// \brief RFC-BPR-0125 milestone 2. What an Agent tab offer names to
@@ -764,8 +798,8 @@ namespace bpr::core {
 		other_place_variable,
 		/// Blocks. About is not one of the place's.
 		subject_not_for_place,
-		/// Blocks. Ask as is not allowed for this About.
-		kind_not_for_subject,
+		/// Blocks. [[BPR-2222]]: the Result cannot open at this place and About.
+		result_not_for_place,
 		/// Blocks. More than `maximum_prompt_conditions`.
 		too_many_conditions,
 		/// Blocks. A fact this place does not hold; `Condition`.
@@ -874,7 +908,7 @@ namespace bpr::core {
 		std::string                                  Id;
 		std::optional<std::string>                   Name;
 		std::optional<std::string>                   Template;
-		std::optional<prompt_ask>                    Kind;
+		std::optional<prompt_result>                 Result;
 		std::optional<std::vector<prompt_condition>> Conditions;
 		std::optional<prompt_match>                  Match;
 		/// Set with `Conditions`: the nested groups as this repository has them.

@@ -2964,7 +2964,7 @@ namespace bpr::qt {
 			.Key       = QString::fromStdString(offer.Id),
 			.Name      = QString::fromStdString(offer.Label),
 			.Subject   = core::suggested_subject_of(offer.Subject),
-			.Review    = offer.Kind == core::prompt_ask::review,
+			.Review    = offer.Result == core::prompt_result::findings_report,
 			.Expansion = text,
 		};
 		const auto toEnd = [composer] {

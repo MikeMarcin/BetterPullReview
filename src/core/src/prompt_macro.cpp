@@ -455,7 +455,7 @@ namespace bpr::core {
 				.Expansion = std::move(aExpansion),
 				.Place     = aMacro.Place,
 				.Subject   = aMacro.Body.Subject,
-				.Kind      = aMacro.Body.Kind,
+				.Result    = aMacro.Body.Result,
 			};
 		}
 	} // namespace
@@ -569,15 +569,6 @@ namespace bpr::core {
 		case prompt_place::tour_whole:   return aSubject == prompt_subject::tour;
 		}
 		return false;
-	}
-
-	auto prompt_ask_allowed(const prompt_place aPlace, const prompt_subject aSubject, const prompt_ask aKind) noexcept -> bool
-	{
-		if (!prompt_subject_allowed(aPlace, aSubject)) {
-			return false;
-		}
-		return aKind == prompt_ask::question
-			|| (aPlace == prompt_place::agent_tab && (aSubject == prompt_subject::pull_request || aSubject == prompt_subject::open_file || aSubject == prompt_subject::selected_commits));
 	}
 
 	auto stable_name(const prompt_fact aFact) noexcept -> std::string_view
@@ -793,8 +784,15 @@ namespace bpr::core {
 		const auto touchesValue = [&aExpansion](const skill_reference& aReference) {
 			return std::ranges::any_of(aExpansion.Values, [&aReference](const prompt_value_span& aValue) { return aValue.Begin <= aReference.End && aReference.Begin <= aValue.End; });
 		};
+		// [[BPR-2222]]. A Feature is brought in the same way, only by the
+		// template's own text, so its `/bpr:` references ride here too.
+		auto references = find_skill_references(aExpansion.Text);
+		for (auto& reference : find_feature_reference_spans(aExpansion.Text)) {
+			references.push_back(std::move(reference));
+		}
+		std::ranges::sort(references, { }, &skill_reference::Begin);
 		auto text = std::string{ };
-		for (const auto& reference : find_skill_references(aExpansion.Text)) {
+		for (const auto& reference : references) {
 			if (touchesValue(reference)) {
 				continue;
 			}
@@ -1172,7 +1170,7 @@ namespace bpr::core {
 		case prompt_problem::unknown_variable:            return "unknown-variable";
 		case prompt_problem::other_place_variable:        return "other-place-variable";
 		case prompt_problem::subject_not_for_place:       return "subject-not-for-place";
-		case prompt_problem::kind_not_for_subject:        return "kind-not-for-subject";
+		case prompt_problem::result_not_for_place:        return "result-not-for-place";
 		case prompt_problem::too_many_conditions:         return "too-many-conditions";
 		case prompt_problem::fact_not_for_place:          return "fact-not-for-place";
 		case prompt_problem::no_patterns:                 return "no-patterns";
@@ -1218,8 +1216,8 @@ namespace bpr::core {
 		append_refusals(problems, text, false);
 		if (!prompt_subject_allowed(aMacro.Place, body.Subject)) {
 			problems.push_back(problem(prompt_problem::subject_not_for_place));
-		} else if (!prompt_ask_allowed(aMacro.Place, body.Subject, body.Kind)) {
-			problems.push_back(problem(prompt_problem::kind_not_for_subject));
+		} else if (!prompt_result_allowed(aMacro.Place, body.Subject, body.Result)) {
+			problems.push_back(problem(prompt_problem::result_not_for_place));
 		}
 		if (body.Conditions.size() > maximum_prompt_conditions) {
 			problems.push_back({ .Problem = prompt_problem::too_many_conditions, .Excess = body.Conditions.size() - maximum_prompt_conditions });

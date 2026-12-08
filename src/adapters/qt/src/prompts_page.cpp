@@ -1193,8 +1193,10 @@ namespace bpr::qt {
 		});
 		for (auto* const button : { AsQuestion, AsFindings }) {
 			connect(button, &QToolButton::clicked, this, [this, button] {
+				// [[BPR-2222]]. Until the editor's Result field ([[BPR-2223]]), the
+				// two buttons set the Result the kind they named migrates to.
 				const auto kind = button == AsFindings ? core::prompt_ask::review : core::prompt_ask::question;
-				edit_selected([kind](core::prompt_macro& aMacro) { aMacro.Body.Kind = kind; });
+				edit_selected([kind](core::prompt_macro& aMacro) { aMacro.Body.Result = core::result_of_kind(kind, aMacro.Place); });
 			});
 		}
 		for (auto* const button : { MatchAll, MatchAny, MatchNone }) {
@@ -1619,7 +1621,7 @@ namespace bpr::qt {
 	{
 		ResultText->setPlainText(aFormat);
 		const auto* const macro = Selected ? find(*Selected) : nullptr;
-		ResultBox->setVisible(macro != nullptr && macro->Body.Kind == core::prompt_ask::review && !aFormat.isEmpty());
+		ResultBox->setVisible(macro != nullptr && macro->Body.Result == core::prompt_result::findings_report && !aFormat.isEmpty());
 	}
 
 	void prompts_page::set_filter(const prompt_library_filter aFilter)
@@ -1982,9 +1984,9 @@ namespace bpr::qt {
 		}
 		const auto standing = core::prompt_standing_of(Editor, *macro);
 		BuiltInTag->setText(macro->BuiltIn ? (standing.Edited ? tr("Built-in, edited") : tr("Built-in")) : tr("Yours"));
-		AsQuestion->setChecked(macro->Body.Kind == core::prompt_ask::question);
-		AsFindings->setChecked(macro->Body.Kind == core::prompt_ask::review);
-		ResultBox->setVisible(macro->Body.Kind == core::prompt_ask::review && !ResultText->toPlainText().isEmpty());
+		AsQuestion->setChecked(core::kind_of_result(macro->Body.Result, macro->Place) == core::prompt_ask::question);
+		AsFindings->setChecked(macro->Body.Result == core::prompt_result::findings_report);
+		ResultBox->setVisible(macro->Body.Result == core::prompt_result::findings_report && !ResultText->toPlainText().isEmpty());
 		MatchAll->setChecked(macro->Body.Match == core::prompt_match::all);
 		MatchAny->setChecked(macro->Body.Match == core::prompt_match::any);
 		MatchNone->setChecked(macro->Body.Match == core::prompt_match::none);

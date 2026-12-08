@@ -147,7 +147,6 @@ namespace bpr::core {
 		}
 
 		constexpr std::size_t subject_count    = prompt_subject_count;
-		constexpr std::size_t ask_count        = 2U;
 		constexpr std::size_t match_count      = 3U;
 		constexpr std::size_t when_unmet_count = 2U;
 
@@ -211,7 +210,7 @@ namespace bpr::core {
 			wire.Name        = body.Name;
 			wire.Template    = body.Template;
 			wire.About       = std::string{ stable_name(body.Subject) };
-			wire.Ask         = std::string{ stable_name(body.Kind) };
+			wire.Ask         = std::string{ exchanged_result_name(body.Result, aMacro.Place) };
 			wire.Match       = std::string{ stable_name(body.Match) };
 			wire.WhenUnmet   = std::string{ stable_name(body.WhenUnmet) };
 			wire.QuickAsk    = body.QuickAsk;
@@ -265,9 +264,11 @@ namespace bpr::core {
 			};
 			const auto place   = by_stable_name<prompt_place>(aWire.Place, prompt_place_count);
 			const auto subject = by_stable_name<prompt_subject>(aWire.About, subject_count);
-			// [[BPR-2281]]. A pack written while `description` was a kind
-			// ([[BPR-2280]]) reads it as a question.
-			const auto ask   = aWire.Ask == "description" ? std::optional{ prompt_ask::question } : by_stable_name<prompt_ask>(aWire.Ask, ask_count);
+			// [[BPR-2222]]. A Result by its stable name, or a kind written
+			// before RFC-BPR-0129 migrated at the prompt's place; [[BPR-2281]]
+			// a pack written while `description` was a kind ([[BPR-2280]])
+			// reads it as a question.
+			const auto ask   = stored_prompt_result(aWire.Ask, place.value_or(prompt_place::agent_tab));
 			const auto match = by_stable_name<prompt_match>(aWire.Match, match_count);
 			const auto unmet = by_stable_name<prompt_when_unmet>(aWire.WhenUnmet, when_unmet_count);
 			note(place.has_value(), aWire.Place);
@@ -277,7 +278,7 @@ namespace bpr::core {
 			note(unmet.has_value(), aWire.WhenUnmet);
 			macro.Place    = place.value_or(prompt_place::agent_tab);
 			body.Subject   = subject.value_or(prompt_subject::pull_request);
-			body.Kind      = ask.value_or(prompt_ask::question);
+			body.Result    = ask.value_or(prompt_result::answer);
 			body.Match     = match.value_or(prompt_match::all);
 			body.WhenUnmet = unmet.value_or(prompt_when_unmet::disable);
 			for (const auto& name : aWire.Scopes.value_or(std::vector<std::string>{ })) {
@@ -335,7 +336,7 @@ namespace bpr::core {
 				case prompt_problem::other_place_variable:
 				case prompt_problem::fact_not_for_place:
 				case prompt_problem::subject_not_for_place:
-				case prompt_problem::kind_not_for_subject:
+				case prompt_problem::result_not_for_place:
 				case prompt_problem::quick_ask_not_for_subject:
 					item.Problem = prompt_pack_item_problem::unsupported;
 					item.Detail  = problem.Detail.empty() ? std::string{ stable_name(problem.Problem) } : problem.Detail;

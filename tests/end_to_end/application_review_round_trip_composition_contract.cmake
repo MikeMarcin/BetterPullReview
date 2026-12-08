@@ -4470,8 +4470,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# request and answer. Read-only on the review's cache: no fetch, grant,
 	# provider, transport, mutation or publication change; the other two
 	# digests are unchanged.
+	# [[BPR-2222]] reseal over BPR-2550 (RFC-BPR-0129 milestone 1): an Agent
+	# tab turn's instructions carry the Agent tab family contract, its Result
+	# contract and the declared Features' contracts that application's
+	# agent_tab_instructions assembles from core (window_agent_chat.cpp);
+	# the writing-only path is unchanged. tour_assist.cpp passes the query's
+	# writing hook to writing_application_contract, which now returns the
+	# shared contract with the rewrite or outline rule. Prompt text only; no
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "0683ed87e800c86c4be1e0b05bd21510028485cd84c1e86908dcce08f30c6664"
+        "f640cd347c4ad3475bea56c491103c9bbbfdfb1d828fa9f10b8b6dc30997abc8"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

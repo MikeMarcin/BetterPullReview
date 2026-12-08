@@ -216,7 +216,7 @@ namespace {
 		macro.Body.Name     = std::move(aName);
 		macro.Body.Template = std::move(aTemplate);
 		macro.Body.Subject  = aSubject;
-		macro.Body.Kind     = aAsk;
+		macro.Body.Result   = core::result_of_kind(aAsk, macro.Place);
 		return macro;
 	}
 

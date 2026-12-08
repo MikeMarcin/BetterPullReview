@@ -235,29 +235,55 @@ namespace {
 	/// at its press, as the store writes and reads it.
 	void test_decided_prompt()
 	{
-		auto offer      = prompt_offer{ .Id = "own.look-again", .Label = "Ready to look again?", .Place = prompt_place::agent_tab, .Subject = prompt_subject::open_file, .Kind = prompt_ask::review };
-		offer.Expansion = prompt_expansion{ .Text = "Has \xc3\xa9 {x} changed?\nYes;3:", .Cursor = 4U, .Values = { { .Begin = 4U, .End = 6U }, { .Begin = 8U, .End = 9U } } };
+		auto offer      = prompt_offer{ .Id = "own.look-again", .Label = "Ready to look again?", .Place = prompt_place::agent_tab, .Subject = prompt_subject::open_file, .Result = prompt_result::findings_report };
+		offer.Expansion = prompt_expansion{ .Text = "Has \xc3\xa9 {x} changed? /bpr:suggested-change\nYes;3:", .Cursor = 4U, .Values = { { .Begin = 4U, .End = 6U }, { .Begin = 8U, .End = 9U } } };
 		const auto kept = decode_queued_prompt(encode_queued_prompt(offer));
-		expect(kept && *kept == offer, "every part of the offer is read back as written");
+		expect(kept && *kept == offer, "every part of the offer is read back as written, its /bpr: reference unexpanded");
 		offer.Expansion.Cursor.reset();
 		offer.Expansion.Values.clear();
 		expect(decode_queued_prompt(encode_queued_prompt(offer)) == std::optional{ offer }, "no cursor and no values read back as none");
+		// [[BPR-2222]], RFC-BPR-0129. The new version stores the Result by its
+		// stable name, so a Result no kind had is kept.
+		const auto text = encode_queued_prompt(offer);
+		expect(text.starts_with("p3;") && text.find("15;findings-report") != std::string::npos, "p3 names the Result");
+		for (const auto result : { prompt_result::report, prompt_result::thread_claims, prompt_result::answer }) {
+			auto other   = offer;
+			other.Result = result;
+			expect(decode_queued_prompt(encode_queued_prompt(other)) == std::optional{ other }, std::string{ "the Result is kept: " } + std::string{ stable_name(result) });
+		}
+		expect(!decode_queued_prompt(text.substr(0U, text.size() - 1U)) && !decode_queued_prompt(text + "x") && !decode_queued_prompt("p4;" + text.substr(3U)) && !decode_queued_prompt(""),
+			   "a cut, padded or other version's value is none");
+		auto unknown = text;
+		unknown.replace(unknown.find("15;findings-report"), 18U, "15;findings-repory");
+		expect(!decode_queued_prompt(unknown), "a Result this build does not know is none");
+		// An older entry decodes by kind: `p1;` and `p2;` as written before.
+		const auto old = [](const std::size_t aPlace, const std::size_t aKind, const std::string_view aCommits) {
+			auto value = std::string{ aCommits.empty() ? "p1;" : "p2;" } + std::to_string(aPlace) + ";0;" + std::to_string(aKind) + ";0;0;3;id11;l4;body";
+			if (!aCommits.empty()) {
+				value += "1;40;" + std::string{ aCommits };
+			}
+			return value;
+		};
+		const auto review   = decode_queued_prompt(old(0U, 1U, { }));
+		const auto question = decode_queued_prompt(old(0U, 0U, { }));
+		const auto tour     = decode_queued_prompt(old(2U, 0U, { }));
+		expect(review && review->Result == prompt_result::findings_report && review->Expansion.Text == "body", "a p1 review reads as a Findings report, its text unchanged");
+		expect(question && question->Result == prompt_result::answer, "a p1 question reads as an Answer");
+		expect(tour && tour->Place == prompt_place::tour_stop && tour->Result == prompt_result::tour_reply, "a p1 question at a tour place reads as a Tour reply");
 		// [[BPR-2281]]. A prompt queued while kind 2 was `description`
 		// ([[BPR-2280]]) is read back as a question.
-		auto retired    = offer;
-		retired.Kind    = static_cast<prompt_ask>(2U);
-		const auto read = decode_queued_prompt(encode_queued_prompt(retired));
-		expect(read && read->Kind == prompt_ask::question, "a retired description kind reads as a question");
-		const auto text = encode_queued_prompt(offer);
-		expect(!decode_queued_prompt(text.substr(0U, text.size() - 1U)) && !decode_queued_prompt(text + "x") && !decode_queued_prompt("p2;" + text.substr(3U)) && !decode_queued_prompt(""),
-			   "a cut, padded or other version's value is none");
+		const auto retired = decode_queued_prompt(old(0U, 2U, { }));
+		expect(retired && retired->Result == prompt_result::answer, "a retired description kind reads as an Answer");
+		expect(!decode_queued_prompt(old(0U, 3U, { })), "a kind past description is none");
+		const auto oldCommits = decode_queued_prompt(old(0U, 1U, std::string(40U, 'c')));
+		expect(oldCommits && oldCommits->Commits == std::vector{ std::string(40U, 'c') }, "a p2 entry keeps its commits");
 		// [[BPR-2248]]. An offer about selected commits keeps them.
 		auto commits    = offer;
 		commits.Subject = prompt_subject::selected_commits;
 		commits.Commits = { std::string(40U, 'a'), std::string(40U, 'b') };
 		const auto both = encode_queued_prompt(commits);
-		expect(both.starts_with("p2;") && decode_queued_prompt(both) == std::optional{ commits }, "the commits an offer asks about are read back in order");
-		expect(!decode_queued_prompt(both.substr(0U, both.size() - 1U)) && !decode_queued_prompt("p1;" + both.substr(3U)), "a cut commit list, or one under the older version, is none");
+		expect(both.starts_with("p3;") && decode_queued_prompt(both) == std::optional{ commits }, "the commits an offer asks about are read back in order");
+		expect(!decode_queued_prompt(both.substr(0U, both.size() - 1U)) && !decode_queued_prompt("p1;" + both.substr(3U)), "a cut commit list, or one under an older version, is none");
 		auto shortId    = commits;
 		shortId.Commits = { "abc1234" };
 		expect(!decode_queued_prompt(encode_queued_prompt(shortId)), "a commit that is not a full ID is none");

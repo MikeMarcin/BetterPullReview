@@ -4254,12 +4254,22 @@ namespace bpr::adapters::sqlite {
 			return std::nullopt;
 		}
 
-		/// [[BPR-2281]]. A prompt's Answer as. `description` was a kind for a
-		/// few hours of 0.5.0's development ([[BPR-2280]]); the description is
-		/// now drafted by its own button, so such a prompt reads as a question.
-		[[nodiscard]] auto stored_ask(const std::string_view aName) -> std::optional<core::prompt_ask>
+		/// [[BPR-2222]], RFC-BPR-0129. A prompt's Result as stored: its stable
+		/// name, or a kind written before the Result replaced Ask as, migrated
+		/// at its place (`core::stored_prompt_result`); a changed built-in's
+		/// kind keeps the shipped Result unless it was changed. [[BPR-2281]]:
+		/// `description` was a kind for a few hours of 0.5.0's development
+		/// ([[BPR-2280]]), and reads as a question.
+		[[nodiscard]] auto stored_result(const std::string_view aName, const core::prompt_place aPlace, const std::string_view aBuiltin = { }) -> std::optional<core::prompt_result>
 		{
-			return aName == "description" ? std::optional{ core::prompt_ask::question } : named_value<core::prompt_ask>(aName, 2U);
+			if (!aBuiltin.empty()) {
+				for (const auto& shipped : core::shipped_prompt_macros()) {
+					if (shipped.Macro.Id == aBuiltin) {
+						return core::stored_prompt_result(aName, shipped.Macro.Place, shipped.Macro.Body.Result);
+					}
+				}
+			}
+			return core::stored_prompt_result(aName, aPlace);
 		}
 
 		[[nodiscard]] auto lines_name(const core::prompt_lines_value aLines) -> std::string_view
@@ -4616,7 +4626,7 @@ namespace bpr::adapters::sqlite {
 						macro.Body.Name       = column_text(row->Value, 4).value_or(std::string{ });
 						macro.Body.Template   = column_text(row->Value, 5).value_or(std::string{ });
 						const auto subject    = named_value<core::prompt_subject>(column_text(row->Value, 6).value_or(std::string{ }), core::prompt_subject_count);
-						const auto ask        = stored_ask(column_text(row->Value, 7).value_or(std::string{ }));
+						const auto ask        = stored_result(column_text(row->Value, 7).value_or(std::string{ }), macro.Place, kind == 0 ? std::string_view{ id } : std::string_view{ });
 						auto       match      = core::prompt_match::all;
 						auto       groups     = std::vector<core::prompt_condition_group>{ };
 						auto       unmet      = std::optional<core::prompt_when_unmet>{ };
@@ -4626,7 +4636,7 @@ namespace bpr::adapters::sqlite {
 						macro.Body.Match      = match;
 						known                 = known && subject && ask && when;
 						macro.Body.Subject    = subject.value_or(core::prompt_subject::pull_request);
-						macro.Body.Kind       = ask.value_or(core::prompt_ask::question);
+						macro.Body.Result     = ask.value_or(core::prompt_result::answer);
 						macro.Body.Conditions = when.value_or(std::vector<core::prompt_condition>{ });
 						macro.Body.QuickAsk   = sqlite3_column_int64(row->Value, 9) != 0;
 						const auto bits       = sqlite3_column_int64(row->Value, 10);
@@ -4771,14 +4781,15 @@ namespace bpr::adapters::sqlite {
 					auto       groups     = std::vector<core::prompt_condition_group>{ };
 					auto       unmet      = std::optional<core::prompt_when_unmet>{ };
 					auto       conditions = when ? decode_conditions(*when, nullptr, &groups, &unmet) : std::optional{ std::vector<core::prompt_condition>{ } };
-					const auto kindValue  = ask ? stored_ask(*ask) : std::optional{ core::prompt_ask::question };
+					const auto place      = named_value<core::prompt_place>(column_text(prompts->Value, 3).value_or(std::string{ }), core::prompt_place_count);
+					const auto kindValue  = ask ? stored_result(*ask, place.value_or(core::prompt_place::agent_tab), kind == 0 ? std::string_view{ id } : std::string_view{ }) : std::optional{ core::prompt_result::answer };
 					if (!conditions || !kindValue || repository.empty()) {
 						continue;
 					}
 					if (kind == 0) {
 						auto change = core::prompt_override{ .Id = std::move(id), .Name = name, .Template = text, .On = on };
 						if (ask) {
-							change.Kind = kindValue;
+							change.Result = kindValue;
 						}
 						if (when) {
 							change.WhenUnmet  = unmet.value_or(core::migrated_when_unmet(*conditions, groups));
@@ -4791,7 +4802,6 @@ namespace bpr::adapters::sqlite {
 						layer(repository).Overrides.push_back(std::move(change));
 						continue;
 					}
-					const auto place   = named_value<core::prompt_place>(column_text(prompts->Value, 3).value_or(std::string{ }), core::prompt_place_count);
 					const auto subject = named_value<core::prompt_subject>(column_text(prompts->Value, 4).value_or(std::string{ }), core::prompt_subject_count);
 					if (!place || !subject) {
 						continue;
@@ -4800,7 +4810,7 @@ namespace bpr::adapters::sqlite {
 					own.Body.Name       = name.value_or(std::string{ });
 					own.Body.Template   = text.value_or(std::string{ });
 					own.Body.Subject    = *subject;
-					own.Body.Kind       = *kindValue;
+					own.Body.Result     = *kindValue;
 					own.Body.Conditions = std::move(*conditions);
 					own.Body.Match      = match ? match_named(*match).value_or(core::prompt_match::all) : core::prompt_match::all;
 					own.Body.WhenUnmet  = unmet.value_or(core::migrated_when_unmet(own.Body.Conditions, groups));
@@ -4883,7 +4893,7 @@ namespace bpr::adapters::sqlite {
 								return false;
 							}
 						}
-						const auto ask   = change.Kind ? std::optional{ std::string{ core::stable_name(*change.Kind) } } : std::nullopt;
+						const auto ask   = change.Result ? std::optional{ std::string{ core::stable_name(*change.Result) } } : std::nullopt;
 						const auto match = change.Match ? std::optional{ std::string{ core::stable_name(*change.Match) } } : std::nullopt;
 						if (!row(0, change.Id, { }, { }, change.Name, change.Template, ask, conditions, match, change.On)) {
 							return false;
@@ -4894,7 +4904,7 @@ namespace bpr::adapters::sqlite {
 						const auto conditions = encode_conditions(own.Body.Conditions, core::prompt_match::all, own.Body.Groups, own.Body.WhenUnmet);
 						if (!conditions
 							|| !row(1, own.Id, std::string{ core::stable_name(own.Place) }, std::string{ core::stable_name(own.Body.Subject) }, own.Body.Name, own.Body.Template,
-									std::string{ core::stable_name(own.Body.Kind) }, conditions, std::string{ core::stable_name(own.Body.Match) }, own.On)) {
+									std::string{ core::stable_name(own.Body.Result) }, conditions, std::string{ core::stable_name(own.Body.Match) }, own.On)) {
 							return false;
 						}
 					}
@@ -4972,7 +4982,7 @@ namespace bpr::adapters::sqlite {
 					link.Version       = static_cast<std::uint32_t>(sqlite3_column_int64(row->Value, 3));
 					const auto place   = named_value<core::prompt_place>(column_text(row->Value, 4).value_or(std::string{ }), core::prompt_place_count);
 					const auto subject = named_value<core::prompt_subject>(column_text(row->Value, 7).value_or(std::string{ }), core::prompt_subject_count);
-					const auto ask     = stored_ask(column_text(row->Value, 8).value_or(std::string{ }));
+					const auto ask     = stored_result(column_text(row->Value, 8).value_or(std::string{ }), place.value_or(core::prompt_place::agent_tab));
 					auto       match   = core::prompt_match::all;
 					auto       groups  = std::vector<core::prompt_condition_group>{ };
 					auto       unmet   = std::optional<core::prompt_when_unmet>{ };
@@ -4984,7 +4994,7 @@ namespace bpr::adapters::sqlite {
 					link.Body.Name       = column_text(row->Value, 5).value_or(std::string{ });
 					link.Body.Template   = column_text(row->Value, 6).value_or(std::string{ });
 					link.Body.Subject    = *subject;
-					link.Body.Kind       = *ask;
+					link.Body.Result     = *ask;
 					link.Body.WhenUnmet  = unmet.value_or(core::migrated_when_unmet(*when, groups));
 					link.Body.Conditions = std::move(*when);
 					link.Body.Groups     = std::move(groups);
@@ -5045,7 +5055,7 @@ namespace bpr::adapters::sqlite {
 					bind_text(row->Value, 6, link.Body.Name);
 					bind_text(row->Value, 7, link.Body.Template);
 					bind_text(row->Value, 8, std::string{ core::stable_name(link.Body.Subject) });
-					bind_text(row->Value, 9, std::string{ core::stable_name(link.Body.Kind) });
+					bind_text(row->Value, 9, std::string{ core::stable_name(link.Body.Result) });
 					bind_text(row->Value, 10, *conditions);
 					sqlite3_bind_int64(row->Value, 11, link.Body.QuickAsk ? 1 : 0);
 					sqlite3_bind_int64(row->Value, 12, scope_bits(link.Body.Scopes));
@@ -5111,7 +5121,7 @@ namespace bpr::adapters::sqlite {
 				bind_text(row->Value, 6, aBody != nullptr ? aBody->Name : std::string{ });
 				bind_text(row->Value, 7, aBody != nullptr ? aBody->Template : std::string{ });
 				bind_text(row->Value, 8, aBody != nullptr ? std::string{ core::stable_name(aBody->Subject) } : std::string{ });
-				bind_text(row->Value, 9, aBody != nullptr ? std::string{ core::stable_name(aBody->Kind) } : std::string{ });
+				bind_text(row->Value, 9, aBody != nullptr ? std::string{ core::stable_name(aBody->Result) } : std::string{ });
 				bind_text(row->Value, 10, *conditions);
 				sqlite3_bind_int64(row->Value, 11, aBody != nullptr && aBody->QuickAsk ? 1 : 0);
 				sqlite3_bind_int64(row->Value, 12, aBody != nullptr ? scope_bits(aBody->Scopes) : 0);

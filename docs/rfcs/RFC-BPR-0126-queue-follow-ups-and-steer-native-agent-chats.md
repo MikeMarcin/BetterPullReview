@@ -467,3 +467,16 @@ list until its turn ends; whole-tour feedback during the first draft and a
 local draft's first description draft queue but cannot be steered; a build
 older than `4bda08895` cannot open a local draft saved with a steered
 message.
+
+## Post-closure amendment (owner, 2026-11-16; recorded 2026-12-07 by BPR-2222)
+
+[RFC-BPR-0129](RFC-BPR-0129-prompts-declare-a-result-and-features.md),
+adopted by the owner on 2026-11-16, amends this closed RFC: a queued
+suggested prompt stores its **Result** by stable name in place of its kind,
+in a new queued version (`p3;`, `core::encode_queued_prompt`), and keeps its
+`/bpr:` Feature references unexpanded in its text. Contracts are not stored:
+they are taken at dispatch from the running build. An older `p1;` or `p2;`
+entry decodes by kind (`review` a Findings report, `question` an Answer or,
+at a tour place, a Tour reply). No older build is required to read a new
+entry. Every other obligation and the closeout above stand; it is built and
+verified under RFC-BPR-0129 ([[BPR-2222]]).

@@ -95,7 +95,7 @@ namespace bpr::qt {
 		case unknown_variable:            return QObject::tr("it uses a placeholder that doesn't exist");
 		case other_place_variable:        return QObject::tr("it uses a placeholder this surface can't fill");
 		case subject_not_for_place:       return QObject::tr("it asks about something this surface doesn't hold");
-		case kind_not_for_subject:        return QObject::tr("it answers as findings, which this surface can't");
+		case result_not_for_place:        return QObject::tr("its Result can't open on this surface");
 		case too_many_conditions:         return QObject::tr("it has too many conditions");
 		case fact_not_for_place:          return QObject::tr("a condition reads something this surface doesn't hold");
 		case no_patterns:                 return QObject::tr("a condition has no pattern");

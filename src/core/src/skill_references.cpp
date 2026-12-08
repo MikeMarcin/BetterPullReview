@@ -118,7 +118,16 @@ namespace bpr::core {
 
 	auto find_feature_references(const std::string_view aText) -> std::vector<std::string>
 	{
-		auto found = std::vector<std::string>{ };
+		auto names = std::vector<std::string>{ };
+		for (auto& reference : find_feature_reference_spans(aText)) {
+			names.push_back(std::move(reference.Name));
+		}
+		return names;
+	}
+
+	auto find_feature_reference_spans(const std::string_view aText) -> std::vector<skill_reference>
+	{
+		auto found = std::vector<skill_reference>{ };
 		for (auto slash = aText.find('/'); slash != std::string_view::npos; slash = aText.find('/', slash + 1U)) {
 			if (!opens_reference(aText, slash) || !aText.substr(slash + 1U).starts_with(feature_qualifier)) {
 				continue;
@@ -130,7 +139,7 @@ namespace bpr::core {
 			}
 			const auto name = aText.substr(start, end - start);
 			if (valid_skill_name(name) && closes_reference(aText, end)) {
-				found.emplace_back(name);
+				found.push_back({ .Begin = slash, .End = end, .Name = std::string{ name } });
 			}
 		}
 		return found;

@@ -1,4 +1,7 @@
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/application-contract.md" WRITING_CONTRACT)
+# [[BPR-2222]], RFC-BPR-0129: the Writing contract per Result, each told only its own rule.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/application-contract-rewrite.md" WRITING_CONTRACT_REWRITE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/application-contract-outline.md" WRITING_CONTRACT_OUTLINE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/tour-outline.md" WRITING_OUTLINE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/tour-stop-comment.md" WRITING_COMMENT)
 # [[BPR-1090]] The review-feedback guidance, from the RFC-BPR-0051 pack fragment.
@@ -32,7 +35,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/review-updat
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/report-templates.md" WRITING_REPORT_TEMPLATES)
 # RFC-BPR-0096, owner continue-at-latest amendment: Ask the agent to reconcile.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/reconcile-move.md" WRITING_RECONCILE_MOVE)
-foreach(resource IN ITEMS application-contract tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move)
+foreach(resource IN ITEMS application-contract application-contract-rewrite application-contract-outline tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/${resource}.md")
 endforeach()
 configure_file(resources/writing_hooks_data.hpp.in writing_hooks_data.hpp @ONLY)

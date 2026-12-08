@@ -91,6 +91,9 @@ namespace bpr::core {
 	/// \brief [[BPR-2264]] The name of every `/bpr:<name>` in a text, in
 	/// order, by the same boundaries as a skill reference.
 	[[nodiscard]] auto find_feature_references(std::string_view aText) -> std::vector<std::string>;
+	/// \brief [[BPR-2222]] Every `/bpr:<name>` in a text with the bytes it
+	/// spans, from the slash; no qualifier.
+	[[nodiscard]] auto find_feature_reference_spans(std::string_view aText) -> std::vector<skill_reference>;
 
 	/// \brief The skills a set of texts names, resolved against a catalog.
 	struct skill_resolution

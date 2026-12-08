@@ -1,0 +1,1 @@
+For an outline, return titles, validated-candidate source references, brief private reasons and optional author questions only. Do not return publishable stop bodies, full-tour prose, completion flags or publication actions.

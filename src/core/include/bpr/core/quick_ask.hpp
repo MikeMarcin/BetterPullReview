@@ -211,7 +211,7 @@ namespace bpr::core {
 		prompt_scope   Scope   = prompt_scope::pull_request;
 		prompt_action  Action  = prompt_action::none;
 		prompt_subject Subject = prompt_subject::pull_request;
-		prompt_ask     Kind    = prompt_ask::question;
+		prompt_result  Result  = prompt_result::answer;
 		bool           Enabled = true;
 		/// Why it is greyed; `none` while enabled.
 		quick_ask_reason Reason = quick_ask_reason::none;
@@ -321,10 +321,10 @@ namespace bpr::core {
 	/// placed there, and what a press sends.
 	struct commit_ask_row
 	{
-		std::string Id;
-		std::string Label;
-		prompt_ask  Kind    = prompt_ask::question;
-		bool        Enabled = true;
+		std::string   Id;
+		std::string   Label;
+		prompt_result Result  = prompt_result::answer;
+		bool          Enabled = true;
 		/// The untrue condition a disabled row gives the reason of; none when
 		/// the selection itself refuses (`commit_asks::Refusal`).
 		std::optional<prompt_condition> Condition;

@@ -150,7 +150,7 @@ namespace bpr::core {
 
 		[[nodiscard]] auto row_of(const prompt_macro& aMacro, const prompt_scope aScope) -> quick_ask_row
 		{
-			return { .Id = aMacro.Id, .Label = aMacro.Body.Name, .Scope = aScope, .Action = aMacro.Action, .Subject = aMacro.Body.Subject, .Kind = aMacro.Body.Kind };
+			return { .Id = aMacro.Id, .Label = aMacro.Body.Name, .Scope = aScope, .Action = aMacro.Action, .Subject = aMacro.Body.Subject, .Result = aMacro.Body.Result };
 		}
 
 		[[nodiscard]] auto greyed(quick_ask_row aRow, const quick_ask_reason aReason) -> quick_ask_row
@@ -553,7 +553,7 @@ namespace bpr::core {
 				continue;
 			}
 			auto evaluation = evaluate_prompt_macro(macro, facts);
-			auto row        = commit_ask_row{ .Id = macro.Id, .Kind = macro.Body.Kind };
+			auto row        = commit_ask_row{ .Id = macro.Id, .Result = macro.Body.Result };
 			if (evaluation.Offer) {
 				row.Label = evaluation.Offer->Label;
 				if (aRefusal == commit_selection_refusal::none) {

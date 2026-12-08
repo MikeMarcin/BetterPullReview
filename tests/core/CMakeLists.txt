@@ -2178,3 +2178,12 @@ bpr_enable_hardening(test_better_pull_review_launch_profile_core_tests)
 bpr_enable_warnings(test_better_pull_review_launch_profile_core_tests)
 bpr_add_network_isolated_test(NAME core_launch_profile COMMAND test_better_pull_review_launch_profile_core_tests)
 set_tests_properties(core_launch_profile PROPERTIES PASS_REGULAR_EXPRESSION "launch-profile-tests:pass")
+
+# [[BPR-2222]], RFC-BPR-0129. The Result catalog, the five Features,
+# placements, migration, request assembly and Feature block trust.
+bpr_add_executable(test_better_pull_review_prompt_results_core_tests prompt_results_tests.cpp)
+target_link_libraries(test_better_pull_review_prompt_results_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_prompt_results_core_tests)
+bpr_enable_warnings(test_better_pull_review_prompt_results_core_tests)
+bpr_add_network_isolated_test(NAME core_prompt_results COMMAND test_better_pull_review_prompt_results_core_tests)
+set_tests_properties(core_prompt_results PROPERTIES PASS_REGULAR_EXPRESSION "prompt-results-tests:pass")

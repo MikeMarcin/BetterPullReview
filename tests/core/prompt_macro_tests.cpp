@@ -48,7 +48,9 @@ namespace {
 			// its body, which opens with that name; the body's own content
 			// is checked in `test_review_prompts_carry_their_instructions`.
 			const auto opens = offer.Label + " as a careful colleague would";
-			result.emplace_back(offer.Label, offer.Kind == prompt_ask::review && offer.Expansion.Text.starts_with(opens) ? offer.Label : offer.Expansion.Text, offer.Subject, offer.Kind, offer.finish());
+			// [[BPR-2222]]. The Result, read as the kind today's code asked by.
+			const auto kind = offer.Result == prompt_result::findings_report ? prompt_ask::review : prompt_ask::question;
+			result.emplace_back(offer.Label, kind == prompt_ask::review && offer.Expansion.Text.starts_with(opens) ? offer.Label : offer.Expansion.Text, offer.Subject, kind, offer.finish());
 		}
 		return result;
 	}
@@ -369,7 +371,7 @@ namespace {
 		expect(inName.size() == 2U && inName[0].Problem == other_place_variable && inName[0].InName && inName[0].Offset == 3U && inName[1].Problem == unknown_variable && !inName[1].InName,
 			   "variables are checked in the name and the template");
 		expect(problems({ .Id = "a", .Place = prompt_place::conversation, .Body = { .Name = "n", .Template = "x" } }) == std::vector{ subject_not_for_place }, "About is the place's");
-		expect(problems({ .Id = "a", .Body = { .Name = "n", .Template = "x", .Subject = prompt_subject::selected_lines, .Kind = prompt_ask::review } }) == std::vector{ kind_not_for_subject }, "lines are not reviewed");
+		expect(problems({ .Id = "a", .Body = { .Name = "n", .Template = "x", .Subject = prompt_subject::selected_lines, .Result = prompt_result::findings_report } }) == std::vector{ result_not_for_place }, "lines are not reviewed");
 		expect(problems({ .Id = "a", .Body = { .Name = "n", .Template = "x", .Conditions = { { .Fact = prompt_fact::path } } } }) == std::vector{ no_patterns }, "a pattern condition needs a pattern");
 		expect(problems({ .Id = "a", .Body = { .Name = "n", .Template = "x", .Conditions = { { .Fact = prompt_fact::path, .Patterns = { std::string(129U, 'p') } } } } }) == std::vector{ pattern_too_long }, "a pattern is 128 bytes");
 
@@ -514,7 +516,7 @@ namespace {
 		for (const auto& [id, name, opens] : { std::tuple{ "agent-tab.review-pull-request", "Review this pull request", "Review this pull request as a careful colleague would" },
 											   std::tuple{ "agent-tab.review-open-file", "Review {file}", "Review {file} as a careful colleague would" } }) {
 			const auto found = std::ranges::find(set, std::string{ id }, &prompt_macro::Id);
-			expect(found != set.end() && found->Body.Name == name && found->Body.Kind == prompt_ask::review && found->Body.Template.starts_with(opens), std::string{ id } + " keeps its name and opens its body with it");
+			expect(found != set.end() && found->Body.Name == name && found->Body.Result == prompt_result::findings_report && found->Body.Template.starts_with(opens), std::string{ id } + " keeps its name and opens its body with it");
 			for (const auto* const part : { "What to review:", "Focus:", "Sections, in this order", "- Must fix:", "- Not reviewed:", "Severity:", "Conventional Comments", "Verdict:", "Tone:" }) {
 				expect(found->Body.Template.find(part) != std::string::npos, std::string{ id } + " says " + part);
 			}
@@ -544,7 +546,7 @@ namespace {
 				expect(text.find(part) != std::string::npos, std::string{ id } + " says " + part);
 			}
 			expect(text.find("only where it is earned") == std::string::npos && text.find("No praise that is not earned") == std::string::npos, std::string{ id } + " no longer invites praise for what merely meets the bar");
-			const auto edited = prompt_macro_differences{ .Changes = { { .Id = id, .Body = prompt_macro_body{ .Name = "Mine", .Template = "Mine", .Kind = prompt_ask::review }, .WrittenAgainst = 1U } } };
+			const auto edited = prompt_macro_differences{ .Changes = { { .Id = id, .Body = prompt_macro_body{ .Name = "Mine", .Template = "Mine", .Result = prompt_result::findings_report }, .WrittenAgainst = 1U } } };
 			const auto merged = merge_prompt_macros(shipped, edited);
 			const auto entry  = std::ranges::find_if(merged.Entries, [id](const prompt_set_entry& aEntry) { return aEntry.Macro.Id == id; });
 			expect(entry != merged.Entries.end() && entry->Changed && entry->Outdated && entry->Macro.Body.Template == "Mine", std::string{ id } + " edited against revision 1 keeps its text and is Outdated");

@@ -1,11 +1,13 @@
 #ifndef BPR_APPLICATION_WRITING_HOOKS_HPP
 #define BPR_APPLICATION_WRITING_HOOKS_HPP
 #include "bpr/core/agent_context_supplement.hpp"
+#include "bpr/core/prompt_results.hpp"
 #include "bpr/core/review_preparation.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 namespace bpr::application {
@@ -129,7 +131,11 @@ namespace bpr::application {
 	[[nodiscard]] auto writing_hook_version_of(core::writing_hook aHook) noexcept -> std::string_view;
 	/// \brief Shipped instruction resource; no runtime file or repository lookup.
 	[[nodiscard]] auto default_writing_hook(core::writing_hook aHook) -> std::string_view;
-	[[nodiscard]] auto writing_application_contract() -> std::string_view;
+	/// \brief [[BPR-2222]], RFC-BPR-0129. The Writing family contract as one
+	/// writing request carries it: the shared rules, then only its own
+	/// Result's rule, an outline's for `writing_hook::outline` and a
+	/// rewrite's for every other hook.
+	[[nodiscard]] auto writing_application_contract(core::writing_hook aHook) -> std::string;
 	/// \brief The profile's override, or the shipped default when it has none.
 	[[nodiscard]] auto effective_writing_hook(const core::writing_hook_settings& aSettings, core::writing_hook aHook) -> std::string_view;
 
@@ -210,6 +216,19 @@ namespace bpr::application {
 	/// Writing style stays last.
 	[[nodiscard]] auto prompt_features_for(const core::writing_hook_settings& aSettings, prompt_feature_audience aAudience, std::span<const std::string_view> aOwnTexts = { })
 		-> std::string;
+	/// \brief [[BPR-2222]], RFC-BPR-0129. What every Agent tab family turn
+	/// appends after its own instructions, assembled by
+	/// `core::assemble_prompt_request`: the Agent tab contract (class 2),
+	/// then the contract of each block Feature its own text or typed words
+	/// (\p aOwnTexts, never a substituted value or material) declare and
+	/// \p aResult carries, each once (class 4), then the editable Features
+	/// `prompt_features_for` gives, the Writing style last.
+	[[nodiscard]] auto agent_tab_instructions(const core::writing_hook_settings& aSettings, prompt_feature_audience aAudience, core::prompt_result aResult, std::span<const std::string_view> aOwnTexts = { })
+		-> std::string;
+	/// \brief [[BPR-2222]]. The block Features a turn's own text and typed
+	/// words declare under \p aResult, in first-reference order: the Features
+	/// whose blocks its answer may unlock (`core::read_feature_blocks`).
+	[[nodiscard]] auto declared_block_features(core::prompt_result aResult, std::span<const std::string_view> aOwnTexts) -> std::vector<std::string>;
 	[[nodiscard]] auto workshop_feedback_supplement(const core::writing_hook_settings& aSettings, review_label_helper aHelper) -> std::optional<core::supplement_feedback_guidance>;
 }
 #endif

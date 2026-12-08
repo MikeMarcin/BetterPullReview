@@ -30,7 +30,7 @@ namespace bpr::application {
 		/// the press and complete (no `{cursor}` left for the reviewer).
 		[[nodiscard]] auto sent_as_text(const core::queued_input& aInput) -> bool
 		{
-			return aInput.Prompt && aInput.Prompt->Subject == core::prompt_subject::pull_request && aInput.Prompt->Kind == core::prompt_ask::question && !aInput.Prompt->finish()
+			return aInput.Prompt && aInput.Prompt->Subject == core::prompt_subject::pull_request && aInput.Prompt->Result != core::prompt_result::findings_report && !aInput.Prompt->finish()
 				&& !aInput.Prompt->Expansion.Text.empty();
 		}
 	} // namespace

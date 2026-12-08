@@ -3,6 +3,9 @@
 #include <string_view>
 namespace bpr::application::detail {
 inline constexpr std::string_view WritingContract = R"BPR(@WRITING_CONTRACT@)BPR";
+// [[BPR-2222]]: each writing Result's own rule.
+inline constexpr std::string_view WritingContractRewrite = R"BPR(@WRITING_CONTRACT_REWRITE@)BPR";
+inline constexpr std::string_view WritingContractOutline = R"BPR(@WRITING_CONTRACT_OUTLINE@)BPR";
 // RFC-BPR-0128: the report shape the Agent tab's requests carry.
 inline constexpr std::string_view ReportTemplates = R"BPR(@WRITING_REPORT_TEMPLATES@)BPR";
 // RFC-BPR-0096, owner continue-at-latest amendment: Ask the agent to reconcile.

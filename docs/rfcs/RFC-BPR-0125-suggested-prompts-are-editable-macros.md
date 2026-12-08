@@ -744,6 +744,10 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 
 The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-three-scopes-reports-in-a-file-tab.md) on 2026-11-13: one Ask control at the pull request, a file and a thread listing the quick asks (macros with Quick ask ticked) filtered by context, Was this addressed? on any thread, a merge of main as one line, and a long answer read as a report in a file tab. For this RFC: a macro gains a Quick ask checkbox and Thread, File and Pull request scopes (a quick ask can show in up to three places); the Ask menus are a new place a macro shows, beside the chips; What changed, Was this addressed? and Explain this file gain built-in rows whose sent prompts stay in Built-in prompts. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0128.
 
+### Owner amendment (2026-11-16, recorded 2026-12-07 by BPR-2222): the Result replaces Ask as
+
+The owner adopted [RFC-BPR-0129](RFC-BPR-0129-prompts-declare-a-result-and-features.md) on 2026-11-16. For this RFC: *Ask as* becomes the prompt's **Result**, one of RFC-BPR-0129's fourteen, and stored kinds migrate (`core::stored_prompt_result`): `review` is a Findings report, `question` an Answer, or a Tour reply at a tour place; a changed shipped prompt keeps its table Result unless its stored kind was changed. A placement the Result cannot open in is kept and coerced, as a review was coerced to a question off the Agent tab. Under Q6, `/` lists skills and Features ([[BPR-2223]]). Queued prompts store a Result (RFC-BPR-0126's amendment). [[BPR-2149]]'s prompt pack names the Result in its `ask` field: the kind an older build reads where one gives it (Answer, Findings report, Tour reply), the Result's stable name otherwise, and reads both; RFC-BPR-0129's next exchange version (its open Q7, [[BPR-2224]]) is unchanged here. Every other obligation stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0129.
+
 ## Acceptance criteria
 
 ### Milestone 1: the macro and its rules

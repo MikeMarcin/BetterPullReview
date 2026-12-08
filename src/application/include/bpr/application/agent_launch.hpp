@@ -369,7 +369,10 @@ namespace bpr::application {
 		/// end of the system prompt, or, where the instructions are pasted,
 		/// as the request's last field, `writing_style`.
 		/// [[BPR-2270]]: `prompt_features_for` puts Comment labels before the
-		/// Writing style here, when the request carries both.
+		/// Writing style here, when the request carries both. [[BPR-2222]]: an
+		/// Agent tab family turn puts `agent_tab_instructions` here, the
+		/// Agent tab contract and each declared block Feature's contract
+		/// ahead of those two (RFC-BPR-0129 classes 2 and 4).
 		std::string WritingStyle;
 		/// [[BPR-2463]] (owner, 2026-12-01). The agent's Skills setting.
 		/// The launch asks `core::decide_skill_delivery` with it, the

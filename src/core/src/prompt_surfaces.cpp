@@ -281,6 +281,7 @@ namespace bpr::core {
 			placed.Body.Subject  = prompt_subject::selected_commits;
 			placed.Body.QuickAsk = false;
 			placed.Body.Scopes   = { };
+			placed.Body.Result   = coerced_prompt_result(placed.Place, placed.Body.Subject, placed.Body.Result);
 			return placed;
 		}
 		if (!scope) {
@@ -291,6 +292,7 @@ namespace bpr::core {
 			}
 			placed.Body.QuickAsk = false;
 			placed.Body.Scopes   = { };
+			placed.Body.Result   = coerced_prompt_result(placed.Place, placed.Body.Subject, placed.Body.Result);
 			return placed;
 		}
 		if (is_menu(aSurface)) {
@@ -314,9 +316,9 @@ namespace bpr::core {
 			break;
 		case prompt_scope::pull_request: placed.Body.Subject = prompt_subject::pull_request; break;
 		}
-		if (!prompt_ask_allowed(placed.Place, placed.Body.Subject, placed.Body.Kind)) {
-			placed.Body.Kind = prompt_ask::question;
-		}
+		// [[BPR-2222]]. A placement the Result cannot open in is kept and
+		// coerced, as a review was coerced to a question off the Agent tab.
+		placed.Body.Result = coerced_prompt_result(placed.Place, placed.Body.Subject, placed.Body.Result);
 		return placed;
 	}
 
@@ -403,8 +405,9 @@ namespace bpr::core {
 			if (found->Template) {
 				macro.Body.Template = *found->Template;
 			}
-			if (found->Kind) {
-				macro.Body.Kind = *found->Kind;
+			if (found->Result) {
+				// [[BPR-2222]]. A layer read by kind, kept where its prompt's place allows.
+				macro.Body.Result = coerced_prompt_result(macro.Place, macro.Body.Subject, *found->Result);
 			}
 			if (found->Conditions) {
 				macro.Body.Conditions = *found->Conditions;
@@ -456,8 +459,8 @@ namespace bpr::core {
 			if (macro.Body.Template != app->Body.Template) {
 				change.Template = macro.Body.Template;
 			}
-			if (macro.Body.Kind != app->Body.Kind) {
-				change.Kind = macro.Body.Kind;
+			if (macro.Body.Result != app->Body.Result) {
+				change.Result = macro.Body.Result;
 			}
 			if (macro.Body.Conditions != app->Body.Conditions || macro.Body.Groups != app->Body.Groups || macro.Body.WhenUnmet != app->Body.WhenUnmet) {
 				change.Conditions = macro.Body.Conditions;

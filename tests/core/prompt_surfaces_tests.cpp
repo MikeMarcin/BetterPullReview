@@ -417,14 +417,14 @@ namespace {
 		expect(placement_refusal_of(own, prompt_surface::pull_request_chips) == placement_refusal::placeholder_unfilled, "only the selection fills {commits}");
 		const auto placed = placed_on(own, prompt_surface::commits_menu);
 		expect(placed.Place == prompt_place::agent_tab && placed.Body.Subject == prompt_subject::selected_commits && !placed.Body.QuickAsk, "placed there it asks about the selection");
-		expect(placed_on(find("commits.review"), prompt_surface::commits_menu).Body.Kind == prompt_ask::review, "a review stays a review");
+		expect(placed_on(find("commits.review"), prompt_surface::commits_menu).Body.Result == prompt_result::findings_report, "a review stays a review");
 
 		auto facts             = quick_ask_facts{ };
 		facts.Base.PullRequest = prompt_pull_request{ .Number = 7U, .Title = "t" };
 		const auto all         = placed_prompt_macros(macros, surfaces);
 		const auto selection   = std::vector{ std::string(40U, '1'), std::string(40U, '2') };
 		const auto asks        = decide_commit_asks(all, facts, selection, commit_selection_refusal::none);
-		expect(asks.Rows.size() == 2U && asks.Rows[0].Id == "commits.explain" && asks.Rows[0].Label == "Explain these commits" && asks.Rows[1].Kind == prompt_ask::review, "the two rows, in order");
+		expect(asks.Rows.size() == 2U && asks.Rows[0].Id == "commits.explain" && asks.Rows[0].Label == "Explain these commits" && asks.Rows[1].Result == prompt_result::findings_report, "the two rows, in order");
 		expect(asks.Rows[0].Enabled && asks.Rows[0].Offer && asks.Rows[0].Offer->Commits == selection && asks.Rows[0].Offer->Expansion.Text.starts_with("Explain commits 1111111, 2222222:"),
 			   "a press names the commits it asks about");
 		expect(asks.Rows[1].Offer && asks.Rows[1].Offer->Subject == prompt_subject::selected_commits && suggested_subject_of(asks.Rows[1].Offer->Subject) == agent_suggested_subject::pull_request,

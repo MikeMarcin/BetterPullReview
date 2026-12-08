@@ -1,6 +1,7 @@
 #include "bpr/core/prompt_macro.hpp"
 
 #include <cstdint>
+#include <optional>
 
 /// \file
 /// \brief RFC-BPR-0125. The shipped suggested prompts: the Agent tab's
@@ -10,7 +11,7 @@
 namespace bpr::core {
 	namespace {
 		/// A built-in whose name is its template.
-		auto plain(std::string aId, const prompt_place aPlace, const std::string& aText, const prompt_subject aSubject, std::vector<prompt_condition> aConditions = { }, const prompt_ask aKind = prompt_ask::question) -> prompt_builtin
+		auto plain(std::string aId, const prompt_place aPlace, const std::string& aText, const prompt_subject aSubject, std::vector<prompt_condition> aConditions = { }, const std::optional<prompt_result> aResult = std::nullopt) -> prompt_builtin
 		{
 			// [[BPR-2179]]: a built-in's row does what its conditions did
 			// before the choice was the prompt's (a reply where none can be
@@ -21,7 +22,7 @@ namespace bpr::core {
 					.Id      = std::move(aId),
 					.BuiltIn = true,
 					.Place   = aPlace,
-					.Body    = { .Name = aText, .Template = aText, .Subject = aSubject, .Kind = aKind, .Conditions = std::move(aConditions), .WhenUnmet = when },
+					.Body    = { .Name = aText, .Template = aText, .Subject = aSubject, .Result = aResult.value_or(result_of_kind(prompt_ask::question, aPlace)), .Conditions = std::move(aConditions), .WhenUnmet = when },
 				},
 			};
 		}
@@ -49,12 +50,25 @@ namespace bpr::core {
 			return aBuiltin;
 		}
 
+		/// [[BPR-2222]], RFC-BPR-0129 ("Every prompt, by ID"). The Result an
+		/// action row's flow answers with.
+		auto action_result(const prompt_action aAction) -> std::optional<prompt_result>
+		{
+			switch (aAction) {
+			case prompt_action::none:          return std::nullopt;
+			case prompt_action::what_changed:
+			case prompt_action::explain_file:  return prompt_result::report;
+			case prompt_action::was_addressed: return prompt_result::thread_claims;
+			}
+			return std::nullopt;
+		}
+
 		/// RFC-BPR-0128 (Q13). One of the host's actions as a built-in row:
 		/// what it sends stays in Built-in prompts.
 		auto action(std::string aId, const prompt_place aPlace, const std::string& aName, const prompt_subject aSubject, const prompt_action aAction, const prompt_scopes aScopes)
 			-> prompt_builtin
 		{
-			auto builtin         = quick(plain(std::move(aId), aPlace, aName, aSubject), aScopes);
+			auto builtin         = quick(plain(std::move(aId), aPlace, aName, aSubject, { }, action_result(aAction)), aScopes);
 			builtin.Macro.Action = aAction;
 			return builtin;
 		}
@@ -142,16 +156,17 @@ namespace bpr::core {
 			// and v005 (a block says so, and names its file and lines).
 			// [[BPR-2219]]. Shown by their names; what they send is their
 			// body, the review's instructions.
-			quick(revised(named(plain("agent-tab.review-pull-request", prompt_place::agent_tab, review_body("this pull request", "the change, then the code around it."), pull_request, { }, prompt_ask::review),
+			quick(revised(named(plain("agent-tab.review-pull-request", prompt_place::agent_tab, review_body("this pull request", "the change, then the code around it."), pull_request, { }, prompt_result::findings_report),
 								"Review this pull request"),
 						  review_revision),
 				  at_pull_request),
 			quick(revised(named(plain("agent-tab.review-open-file", prompt_place::agent_tab, review_body("{file}", "this file's change in the pull request, then the code around it; the rest of the pull request is context."), open_file,
-									  { }, prompt_ask::review),
+									  { }, prompt_result::findings_report),
 								"Review {file}"),
 						  review_revision),
 				  at_file),
-			quick(plain("agent-tab.what-could-break", prompt_place::agent_tab, "What could this change break?", pull_request), at_pull_request),
+			// [[BPR-2222]]. A Report (RFC-BPR-0129, "Every prompt, by ID").
+			quick(plain("agent-tab.what-could-break", prompt_place::agent_tab, "What could this change break?", pull_request, { }, prompt_result::report), at_pull_request),
 			// [[BPR-2281]] (owner, 2026-11-19). The pull request's description
 			// is drafted by Draft with agent beside it in Author, from the
 			// Description writing system prompt; it is no prompt here.
@@ -174,7 +189,7 @@ namespace bpr::core {
 				  "Explain these commits"),
 			revised(named(plain("commits.review", prompt_place::agent_tab,
 								review_body("commits {commits}", "only the changes these commits make, given commit by commit; the rest of the pull request is context, not under review. Merges of the base branch are left out."),
-								selected_commits, { }, prompt_ask::review),
+								selected_commits, { }, prompt_result::findings_report),
 						  "Review these commits"),
 					review_revision),
 			// [[BPR-1773]]: a reply only where one can be written.

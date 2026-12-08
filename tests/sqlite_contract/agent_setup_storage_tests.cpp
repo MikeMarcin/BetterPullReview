@@ -1210,15 +1210,22 @@ try {
 			}
 			expect(sqlite3_exec(database,
 								"INSERT INTO prompt_macros(kind,id,position,place,has_body,name,template,subject,ask,conditions,quick,scopes,on_state,written_against) "
-								"VALUES(1,'own.kept',0,'agent-tab',1,'Kept','Kept','pull-request','question','disable',0,0,1,0)",
+								"VALUES(1,'own.kept',0,'agent-tab',1,'Kept','Kept','pull-request','question','disable',0,0,1,0),"
+								"(1,'own.reviewed',1,'agent-tab',1,'Reviewed','Reviewed','pull-request','review','',0,0,1,0),"
+								"(1,'own.stop',2,'tour-stop',1,'Stop','Stop','stop','question','',0,0,1,0)",
 								nullptr, nullptr, nullptr)
 					   == SQLITE_OK,
-				   "with a row in it");
+				   "with rows in it, each with an earlier build's kind");
 			sqlite3_close_v2(database);
 		}
 		macros         = adapters::sqlite::make_prompt_macro_store(wide.path());
 		const auto old = macros->load();
-		expect(old && old->Differences.Own.size() == 1U && old->Differences.Own.front().Id == "own.kept", "the widened table keeps its rows");
+		expect(old && old->Differences.Own.size() == 3U && old->Differences.Own.front().Id == "own.kept", "the widened table keeps its rows");
+		// [[BPR-2222]], RFC-BPR-0129 AC08. An earlier build's kind loads as
+		// the Result the migration gives, its text unchanged.
+		expect(old->Differences.Own[0].Body.Result == core::prompt_result::answer && old->Differences.Own[1].Body.Result == core::prompt_result::findings_report
+				   && old->Differences.Own[2].Body.Result == core::prompt_result::tour_reply && old->Differences.Own[1].Body.Template == "Reviewed",
+			   "question is an Answer, review a Findings report, and a question at a tour stop a Tour reply");
 		// Twelve conditions, each with eight long patterns, nested two levels.
 		const auto leaf = [](const char aLetter) {
 			auto condition = core::prompt_condition{ .Fact = core::prompt_fact::path };

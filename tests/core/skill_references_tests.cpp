@@ -115,7 +115,9 @@ namespace {
 		expect(labels != nullptr && labels->Editable && labels->BlankTurnsOff && !style->BlankTurnsOff && labels->Hook == writing_hook::comment_labels && feature_of_hook(writing_hook::comment_labels) == labels
 				   && referenced_features(std::array{ std::string_view{ "/bpr:comment-labels and /bpr:writing-style" } }) == std::vector<std::string>{ "comment-labels", "writing-style" },
 			   "comment-labels is the second editable Feature, named like the first");
-		expect(prompt_features().size() == 2U && !find_prompt_feature("suggested-comment") && !feature_of_hook(writing_hook::outline), "the registry holds only what ships");
+		// [[BPR-2222]]. The three block Features joined the registry, immutable.
+		expect(prompt_features().size() == 5U && find_prompt_feature("suggested-comment") != nullptr && !find_prompt_feature("suggested-comment")->Editable && !feature_of_hook(writing_hook::outline),
+			   "the registry holds the two editable Features and the three immutable ones");
 	}
 
 	void front_matter()

@@ -183,7 +183,7 @@ namespace bpr::core {
 			switch (aField) {
 			case prompt_field::name:   aHere.Body.Name = aApp.Body.Name; break;
 			case prompt_field::text:   aHere.Body.Template = aApp.Body.Template; break;
-			case prompt_field::answer: aHere.Body.Kind = aApp.Body.Kind; break;
+			case prompt_field::answer: aHere.Body.Result = aApp.Body.Result; break;
 			case prompt_field::conditions:
 				aHere.Body.Conditions = aApp.Body.Conditions;
 				aHere.Body.Match      = aApp.Body.Match;
@@ -647,7 +647,7 @@ namespace bpr::core {
 		if (aApp.Body.Template != aHere.Body.Template) {
 			fields.push_back(prompt_field::text);
 		}
-		if (aApp.Body.Kind != aHere.Body.Kind) {
+		if (aApp.Body.Result != aHere.Body.Result) {
 			fields.push_back(prompt_field::answer);
 		}
 		// Review N3: the conditions are one override, as
