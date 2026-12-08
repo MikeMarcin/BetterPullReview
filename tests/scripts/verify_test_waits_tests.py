@@ -6,23 +6,24 @@ from __future__ import annotations
 import contextlib
 import io
 import pathlib
-import shutil
 import sys
-import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts import verify_test_waits  # noqa: E402
+from scripts.contained_temporary_support import ContainedTemporaryDirectory  # noqa: E402
 
 WAITS = 'void course()\n{\n\twait_for_state([&] { return done; }, "done");\n}\n'
 
 
 class TestWaits(unittest.TestCase):
     def setUp(self) -> None:
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix="bpr-test-waits-"))
-        self.addCleanup(shutil.rmtree, self.root, True)
+        # Contained on Windows: mkdtemp's owner-only root is refused there (BPR-0350).
+        temporary = ContainedTemporaryDirectory(prefix="bpr-test-waits-")
+        self.addCleanup(temporary.cleanup)
+        self.root = temporary.path
         (self.root / "tests/end_to_end").mkdir(parents=True)
         (self.root / "tests/support").mkdir(parents=True)
         self.write("tests/end_to_end/good_course.cpp", WAITS)

@@ -5,7 +5,7 @@ RFC-BPR-0136 ([[BPR-2538]]). `scripts/run_test_suite.py --contend N` starts N
 of these for the run's duration and stops each by its own process ID; a
 worker also ends by itself when its parent is gone or `--seconds` pass. Each
 worker alternates a short CPU spin with a small file written and fsynced in
-a scratch directory it makes (mkdtemp) and removes, so the courses share the
+a scratch directory it makes (scripts/contained_temporary_support) and removes, so the courses share the
 machine with load and a busy disk, as on a slow release host.
 """
 
@@ -17,8 +17,11 @@ import os
 import shutil
 import signal
 import sys
-import tempfile
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.contained_temporary_support import make_contained_temporary_directory  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -28,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--write-kib", type=int, default=256)
     args = parser.parse_args(argv)
     parent = os.getppid()
-    root = tempfile.mkdtemp(prefix="bpr-contention-")
+    root = str(make_contained_temporary_directory(prefix="bpr-contention-"))
     stopping = False
 
     def stop(_signal: int, _frame: object) -> None:
