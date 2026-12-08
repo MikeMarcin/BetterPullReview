@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2552"
 title: "The babysat read, its cadence and raises"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0138"]
 depends_on: ["BPR-2551"]
 metadata: {"criteria":["AC04","AC05","AC06","AC07"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0002-the-babysat-read-its-cadence-and-raises.md"}
