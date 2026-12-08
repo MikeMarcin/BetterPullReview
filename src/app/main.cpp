@@ -6317,6 +6317,9 @@ namespace {
 		{
 			step                        Step = step::connect;
 			automated_clock::time_point Started;
+			bool                        Refreshing = false;
+			bool                        Refreshed  = false;
+			automated_clock::time_point RefreshAt;
 		};
 		auto        state = std::make_shared<look_state>(look_state{ .Started = automated_clock::now() });
 		auto* const timer = new QTimer{ &aApplication.window() };
@@ -6393,6 +6396,22 @@ namespace {
 					window.home_action()->trigger();
 					return;
 				}
+				// Home's moves come from a refresh's batched read, as a person's
+				// first Refresh would give them: once, and the step waits for it
+				// to settle.
+				if (!state->Refreshed) {
+					if (!state->Refreshing && window.queue_refresh_action()->isEnabled()) {
+						window.queue_refresh_action()->trigger();
+						state->Refreshing = true;
+						state->RefreshAt  = automated_clock::now();
+					} else if (state->Refreshing && (!window.queue_refresh_action()->isEnabled() || automated_clock::now() - state->RefreshAt > std::chrono::seconds{ 5 })) {
+						state->Refreshed = true;
+					}
+					return;
+				}
+				if (!window.queue_refresh_action()->isEnabled()) {
+					return;
+				}
 				// RFC-BPR-0138 ([[BPR-2553]]). The rows Home lists, by number.
 				auto refs = std::map<std::int64_t, bpr::core::pull_request_ref>{ };
 				for (const auto group : { bpr::qt::home_group::my_pull_requests, bpr::qt::home_group::waiting_on_others }) {
@@ -6424,6 +6443,27 @@ namespace {
 						QCoreApplication::processEvents();
 						static_cast<void>(window.babysitting_log()->grab().save(render + QStringLiteral("/babysitting-log.png"), "PNG"));
 						window.babysitting_log()->close();
+						// The row menu and Babysitting Options… of a babysat row.
+						for (const auto group : { bpr::qt::home_group::my_pull_requests, bpr::qt::home_group::waiting_on_others }) {
+							auto* const view = window.home_list()->state_view(group);
+							for (auto row = 0; view != nullptr && row < view->model()->rowCount(); ++row) {
+								const auto index = view->model()->index(row, 0);
+								if (index.data(bpr::qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(ref.Number))) {
+									view->setFocus();
+									view->setCurrentIndex(index);
+								}
+							}
+						}
+						QCoreApplication::processEvents();
+						auto* const menu = window.home_row_menu();
+						menu->popup(window.mapToGlobal(QPoint{ 320, 240 }));
+						QCoreApplication::processEvents();
+						static_cast<void>(menu->grab().save(render + QStringLiteral("/babysitting-menu.png"), "PNG"));
+						menu->hide();
+						window.home_babysitting_options_action()->trigger();
+						QCoreApplication::processEvents();
+						static_cast<void>(window.babysitting_options()->grab().save(render + QStringLiteral("/babysitting-options.png"), "PNG"));
+						window.babysitting_options()->reject();
 						QTextStream{ stdout } << "ATTENDED_HOME_RENDERED\n";
 					});
 				}

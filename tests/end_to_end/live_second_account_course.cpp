@@ -79,6 +79,16 @@
 //       report and the finding cards showed (DIR/agent-review.json) and
 //       renders of the window and of the whole report page. It spends the
 //       installed agent's account; nothing is written to GitHub.
+//   --course babysit --root DIR --pull N
+//       RFC-BPR-0138 ([[BPR-2554]]). Saves MikeMarcin/BPR-Test, selects #N
+//       (which the signed-in account authored) on Home and presses Babysit
+//       on its row. After the first read, and after each of the operator's changes
+//       (`at-failed`, `at-reviewed`, `at-approved`), it waits for the next
+//       babysat read at the host's own cadence and writes the log, when it
+//       read and Home's Babysitting line into DIR/babysit.jsonl. Driven by
+//       `tests/end_to_end/babysit_live_course.py`, which makes the pull
+//       request, fails and passes its required check, reviews it as the test
+//       account and closes it. The course itself writes nothing to GitHub.
 //
 //   Every agent course gets the Agent tab ready as a reviewer does
 //   ([[BPR-2089]]): it walks the setup the tab shows (the agent, Keep a clone
@@ -97,6 +107,7 @@
 #include "../support/wait_for_state.hpp"
 #include "bpr/app/github_application.hpp"
 #include "bpr/app/profile_desktop.hpp"
+#include "bpr/application/babysitting_host.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
@@ -115,6 +126,8 @@
 #include "bpr/qt/epoch_line.hpp"
 #include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/generated_files_view.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
+#include "bpr/qt/home_list.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
@@ -282,7 +295,7 @@ namespace {
 			}
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
@@ -468,6 +481,124 @@ namespace {
 
 	/// Opens the pull request and its published tour as a reader would, and
 	/// leaves them open for a while; nothing here asks for a write.
+	/// RFC-BPR-0138 ([[BPR-2554]]). Babysits a pull request of mine and
+	/// reports what each change the operator makes was decided as. It runs
+	/// on the window's own babysitting, at the host's own cadence: a cycle is
+	/// waited for, never forced.
+	void babysit_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		// Home lists the pull request as a person's would: BPR-Test saved
+		// from Settings, then the row selected on Home.
+		aWindow.open_repository_addition();
+		require([&] { return aWindow.repository_addition_draft()->isVisible() && aWindow.saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card", std::chrono::seconds{ 60 });
+		aWindow.saved_repository_name()->setText(QStringLiteral("MikeMarcin/BPR-Test"));
+		auto* const add = aWindow.repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"));
+		require([&] { return add != nullptr && add->isEnabled(); }, "Add is offered", std::chrono::seconds{ 30 });
+		add->click();
+		aWindow.settings()->hide();
+		aWindow.choose_home(true);
+		const auto selectRow = [&] {
+			for (const auto group : { qt::home_group::needs_you, qt::home_group::my_pull_requests, qt::home_group::waiting_on_others, qt::home_group::following }) {
+				auto* const view = aWindow.home_list()->state_view(group);
+				for (auto row = 0; view != nullptr && row < view->model()->rowCount(); ++row) {
+					const auto index = view->model()->index(row, 0);
+					if (index.data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(aOptions.Pull))) {
+						view->setFocus();
+						view->setCurrentIndex(index);
+						QCoreApplication::processEvents();
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		require(selectRow, "the pull request's row on Home", std::chrono::seconds{ 240 });
+		auto* const babysit = aWindow.home_babysit_action();
+		require([&] { selectRow(); return babysit->isVisible() && babysit->isEnabled() && babysit->text() == QStringLiteral("Babysit"); }, "Babysit is offered on my pull request", std::chrono::seconds{ 60 });
+		const auto quote = [](const std::string& aText) {
+			auto out = std::string{ };
+			for (const auto character : aText) {
+				if (character == '"' || character == '\\') {
+					out += '\\';
+				}
+				out += character == '\n' || character == '\t' ? ' ' : character;
+			}
+			return "\"" + out + "\"";
+		};
+		const auto kind = [](const core::babysat_log_kind aKind) -> std::string {
+			switch (aKind) {
+			case core::babysat_log_kind::lifecycle: return "lifecycle";
+			case core::babysat_log_kind::quiet:     return "quiet";
+			case core::babysat_log_kind::raise:     return "raise";
+			case core::babysat_log_kind::withdrawn: return "withdrawn";
+			}
+			return "unknown";
+		};
+		const auto mine = [&]() -> const core::babysat_pull_request* {
+			const auto& pulls = aWindow.babysitting().State.PullRequests;
+			const auto  found = std::ranges::find_if(pulls, [&](const core::babysat_pull_request& aPull) { return aPull.Ref.Number == aOptions.Pull; });
+			return found != pulls.end() ? &*found : nullptr;
+		};
+		const auto readAt = [&]() -> std::int64_t {
+			const auto* const pull = mine();
+			return pull != nullptr && pull->Memory.LastReadAt ? *pull->Memory.LastReadAt : 0;
+		};
+		auto out    = std::ofstream{ aOptions.Root / "babysit.jsonl" };
+		auto reads  = 0;
+		auto report = [&](const std::string& aStep, std::int64_t aSince) {
+			const auto* const pull = mine();
+			auto              line = "{\"step\":" + quote(aStep) + ",\"reads\":" + std::to_string(reads) + ",\"read_at\":" + std::to_string(readAt()) + ",\"since_previous_read\":" + std::to_string(aSince)
+				+ ",\"babysat\":" + (pull != nullptr && !pull->EndedAt ? "true" : "false");
+			if (pull != nullptr) {
+				auto raised = 0;
+				line += ",\"title\":" + quote(pull->Title) + ",\"log\":[";
+				for (std::size_t i = 0; i < pull->Log.size(); ++i) {
+					raised += pull->Log[i].Kind == core::babysat_log_kind::raise ? 1 : 0;
+					line += std::string{ i == 0 ? "" : "," } + "{\"kind\":" + quote(kind(pull->Log[i].Kind)) + ",\"text\":" + quote(pull->Log[i].Text) + "}";
+				}
+				line += "],\"raised\":" + std::to_string(raised);
+				if (!pull->Log.empty() && pull->Log.back().Kind == core::babysat_log_kind::raise) {
+					line += ",\"notification_title\":" + quote(application::babysat_notification_title(pull->Ref, pull->Title));
+				}
+			}
+			if (auto* const section = aWindow.babysitting_section(); section != nullptr) {
+				for (const auto& shown : section->lines()) {
+					if (shown.Ref.Number == aOptions.Pull) {
+						line += ",\"section\":{\"move\":" + quote(text(shown.Move)) + ",\"latest\":" + quote(text(shown.Latest)) + ",\"unseen\":" + (shown.Unseen ? "true" : "false") + ",\"raised\":" + (shown.Raised ? "true" : "false") + "}";
+					}
+				}
+			}
+			line += "}";
+			out << line << '\n'
+				<< std::flush;
+			say("babysit:" + line);
+			return line;
+		};
+		// The next read at the host's own cadence: 60 seconds while a check
+		// runs, 300 otherwise.
+		const auto cycle = [&] {
+			const auto before = readAt();
+			require([&] { return readAt() > before; }, "the next babysat read", std::chrono::seconds{ 420 });
+			++reads;
+			return readAt() - before;
+		};
+		babysit->trigger();
+		require([&] { return readAt() != 0; }, "Babysit reads at once", std::chrono::seconds{ 120 });
+		++reads;
+		checkpoint(aOptions.Root, "failed", report("babysat", 0));
+		auto since = cycle();
+		checkpoint(aOptions.Root, "reviewed", report("failed", since));
+		since = cycle();
+		checkpoint(aOptions.Root, "approved", report("reviewed", since));
+		since = cycle();
+		report("approved", since);
+		selectRow();
+		require([&] { return babysit->text() == QStringLiteral("Stop Babysitting"); }, "the row offers Stop Babysitting", std::chrono::seconds{ 30 });
+		babysit->trigger();
+		require([&] { const auto* const pull = mine(); return pull == nullptr || pull->EndedAt.has_value(); }, "Stop Babysitting ends it", std::chrono::seconds{ 30 });
+		report("stopped", 0);
+	}
+
 	void reader_course(const options& aOptions, qt::workbench_window& aWindow)
 	{
 		open_pull(aWindow, aOptions.Pull);
@@ -2267,6 +2398,8 @@ try {
 		live_draft_course(chosen, *owner, *window);
 	} else if (chosen.Course == "live-draft-push") {
 		live_draft_push_course(chosen, *owner, *window);
+	} else if (chosen.Course == "babysit") {
+		babysit_course(chosen, *window);
 	} else {
 		reader_course(chosen, *window);
 	}
