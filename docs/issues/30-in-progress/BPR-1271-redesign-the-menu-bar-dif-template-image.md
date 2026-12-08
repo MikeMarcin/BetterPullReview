@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1271"
 title: "Redesign the menu-bar Dif template image"
-status: "Backlog"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
