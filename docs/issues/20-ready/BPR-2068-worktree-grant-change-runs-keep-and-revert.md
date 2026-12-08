@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2068"
 title: "The worktree grant, change runs, and Keep and Revert"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0115"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC11"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0007-worktree-grant-change-runs-keep-and-revert.md"}
 depends_on: ["BPR-2062", "BPR-2007", "BPR-2026"]
