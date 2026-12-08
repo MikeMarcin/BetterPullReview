@@ -2,12 +2,14 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1271"
 title: "Redesign the menu-bar Dif template image"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
 metadata: {"origin":"Owner note on attended item BPR-1250-help-v003, session f18e0aba4e53e518cd4f57a4dbcfc475, event 8, decision a2b6a4dd-6865-4c03-bc4b-c87b3f5c2012, 2026-10-04T04:12:30Z","reservation":"docs/issues/_reservations/BPR-1271--BPR-1271--c1d270d5fab0.json","related_rfcs":["RFC-BPR-0031"],"related_cards":["BPR-1250","BPR-0766","BPR-0767"]}
+parked_on: "human-review"
+acceptance: [{"criterion":"The owner accepts the new glyph as seen in the menu bar of a frozen build","outcome":"pending","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"artifact","detail":"Frozen root /Users/jaeger/bpr-1271-menubar-dif-v001._b3jt1ep, executable sha256 8f941b49c41b81205449a7e2c4b6319a56484c27bd3d9d3a8432119f5a1b239a, launcher --check passed; awaiting an Accept/Reject in a new attended session."}},{"criterion":"dif_status_item_template_contract, qt_menu_bar_status_item and qt_menu_bar_status_item_cocoa pass on the new pair","outcome":"pass","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"ctest --preset dev -R the three tests: passed (worktree build/dev, Aqua console session)."}},{"criterion":"application_profile_empty_desktop_native_menu_bar still passes in an Aqua session","outcome":"pending","revision":"7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd","evidence":{"kind":"command","detail":"Status-item checks pass; the course fails on 'every declared Pull Request command is offered in order with no window open', identically with main's template pair rebuilt into the same tree, so the failure predates this card and needs its own fix."}}]
 ---
 
 # BPR-1271: Redesign the menu-bar Dif template image
@@ -81,3 +83,40 @@ showing the chosen glyph in the menu bar, with the alternatives as media.
 
 Verdict: **STILL-VALID**. `scripts/dif_status_item_template.py` is unchanged since the owner's 2026-10-03 remark; no redesign has been made.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Redesign 2026-12-08
+
+Design pass made with the `frontend-design` skill. Candidates were rendered from
+the accepted master offscreen at 18 and 36 pixels on light, dark and highlighted
+bars: the current hollow head, a crisper hollow head, features only (ears,
+patches, nose, no outline), a solid head with seams, and a solid head with the
+patches as holes, with and without eye dots and with a rounded chin.
+
+The diagnosis: the hollow head inks the patches and ears and leaves the face
+transparent, so on a dark bar the face is the bar's dark and the patches are the
+light tint. That is Dif's negative, which is likely why it "doesn't look great"
+on the owner's dark bar. The chosen recipe, at `7da4c4c6a`, draws the head
+solid, leaves the eye patches and nose as holes with solid eye dots inside,
+separates each ear from the face with a three-quarter-point seam, and rounds the
+chin the neck cut left flat. On a dark bar the face is light and the patches
+dark, as Dif is. It stays 18 x 18 and 36 x 36: the canvas divides only those
+sizes exactly, and the C++ checks hold the size. The mouth is dropped because
+it cannot be drawn at 18 points.
+
+| Check | Result |
+|---|---|
+| `python3 scripts/dif_status_item_template.py check` | `STATUS_ITEM_TEMPLATE_OK: check` |
+| `ctest --preset dev -R '^(dif_status_item_template_contract\|qt_menu_bar_status_item(_cocoa)?\|application_profile_empty_desktop_native_menu_bar)$'` | the first three pass. The empty-desktop course passes its status-item checks (the item is visible, a mask, and the only one AppKit has) and fails one unrelated check, "every declared Pull Request command is offered in order with no window open". It fails identically with main's template pair rebuilt into the same tree, so it predates this card |
+
+The new contract control `test_control_a_head_without_its_five_features_is_refused`
+refuses a dark mask without five pieces or with a misplaced nose.
+
+Attended candidate (not opened by the implementer): frozen root
+`/Users/jaeger/bpr-1271-menubar-dif-v001._b3jt1ep`, `FROZEN_COMMIT`
+`7da4c4c6a6cdfd116d1bb0b3860603fba8ec7bdd`, executable sha256
+`8f941b49…a1b239a`, launch `python3 /Users/jaeger/bpr-1271-menubar-dif-v001._b3jt1ep/launch.py`
+(fixture `check-failure-v1`, fixture agent only, `--check` passed). Media:
+`/Users/jaeger/bpr-1271-menubar-dif-v001._b3jt1ep/bpr-1271-glyph-comparison.png`
+shows main's glyph, the chosen glyph and the plain-patch alternative at 2x and
+1x on the three bars. Question: "Does Dif now read well in your menu bar
+(light, dark and highlighted)? Accept, or Reject with what to change."
