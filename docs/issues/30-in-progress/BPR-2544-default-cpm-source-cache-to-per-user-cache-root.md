@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2544"
 title: "Default BetterPullReview CPM_SOURCE_CACHE to per-user cache root"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0137"]
 depends_on: []
 priority: "P2"
