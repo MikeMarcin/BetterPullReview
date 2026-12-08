@@ -106,6 +106,7 @@ add_library(
         src/agent_live_turn.cpp
         src/chat_tour_transcript.cpp
         src/view_filter_memory.cpp
+        src/discuss_layout.cpp
         src/pull_request_activity.cpp
         src/agent_chat_scope.cpp
         src/agent_question.cpp

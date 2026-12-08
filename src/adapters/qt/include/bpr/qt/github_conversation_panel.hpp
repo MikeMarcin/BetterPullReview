@@ -270,6 +270,9 @@ namespace bpr::qt {
 		/// Replies to you and [[BPR-2471]] Threads you're in off; each only
 		/// when asked.
 		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false, bool aMine = false);
+		/// \brief RFC-BPR-0146. Puts \p aWidget first in Discuss's bar: the
+		/// window's List | Cards switch.
+		void add_discuss_control(QWidget* aWidget);
 		/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip before
 		/// Replies to you: only the threads I posted in, resolved, outdated
 		/// and answered ones included, so it combines with Hide resolved.

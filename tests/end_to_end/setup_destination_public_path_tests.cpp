@@ -963,7 +963,7 @@ namespace {
 		}
 		page->new_threads_button()->click();
 		QApplication::processEvents();
-		expect(window.current_modality() == qt::review_modality::threads && window.finder()->filters().OnlyNew, "Go to them opens Threads with Only new on");
+		expect(window.discuss_list_shown() && window.finder()->filters().OnlyNew, "Go to them opens Threads with Only new on");
 		owner->begin_shutdown();
 		wait_for_state([&] { return owner->status().ShutdownComplete; }, "status-attention quiescence");
 	}
@@ -1652,8 +1652,8 @@ namespace {
 			   "the scan reads Discuss's list, its file scope and its counts");
 		expect_no_conversation_words("discuss");
 
-		window.choose_modality(qt::review_modality::threads);
-		wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->isVisible(); }, "Threads shows the finder");
+		window.show_threads_action()->trigger();
+		wait_for_state([&] { return window.discuss_list_shown() && window.finder()->isVisible(); }, "Threads shows the finder");
 		expect_no_conversation_words("threads");
 
 		window.open_settings(qt::settings_page::general);

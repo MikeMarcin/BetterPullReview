@@ -400,10 +400,10 @@ namespace {
 		// [[BPR-1493]]. RFC-BPR-0077's Find submenu, RFC-BPR-0076's file and
 		// change navigation and RFC-BPR-0074's Go to header/source lead the
 		// window's View, so they lead this one, each offered and disabled.
-		// [[BPR-1581]] [[BPR-1586]]: Show Thread in Discuss, in Review and in
-		// Threads follow Threads, so twenty-eight; [[BPR-2041]] adds Go to line
-		// and [[BPR-2455]] Expand Chat.
-		expect(viewActions.size() == 30 && viewActions[0]->text() == QStringLiteral("&Find") && viewActions[0]->menu() != nullptr
+		// [[BPR-1581]]: Show Thread in Discuss and in Review follow Threads
+		// (RFC-BPR-0146 removed Show Thread in Threads), so twenty-seven;
+		// [[BPR-2041]] adds Go to line and [[BPR-2455]] Expand Chat.
+		expect(viewActions.size() == 29 && viewActions[0]->text() == QStringLiteral("&Find") && viewActions[0]->menu() != nullptr
 				   && viewActions[0]->menu()->actions().size() == 6
 				   && viewActions[1]->text() == QStringLiteral("&Previous file")
 				   && viewActions[1]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Alt+Up") }
@@ -446,27 +446,25 @@ namespace {
 				   && viewActions[14]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+B") }
 				   // [[BPR-2455]]. Expand Chat follows Hide Drawers, keyless as in the window.
 				   && viewActions[15]->text() == QStringLiteral("Expand Chat") && viewActions[15]->shortcuts().isEmpty()
-				   && viewActions[16]->text() == QStringLiteral("&Threads")
+				   && viewActions[16]->text() == QStringLiteral("Find a &Thread")
 				   && viewActions[16]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+J") }
-				   // [[BPR-1581]] [[BPR-1586]]. The three thread moves follow Threads.
+				   // [[BPR-1581]]. The two thread moves follow Threads.
 				   && viewActions[17]->text() == QStringLiteral("Show Thread in Discuss")
 				   && viewActions[17]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Alt+3") }
 				   && viewActions[18]->text() == QStringLiteral("Show Thread in Review")
 				   && viewActions[18]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Alt+2") }
-				   && viewActions[19]->text() == QStringLiteral("Show Thread in Threads")
-				   && viewActions[19]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Alt+4") }
-				   && viewActions[20]->text() == QStringLiteral("&Updates Line") && viewActions[20]->isCheckable()
-				   && viewActions[21]->isSeparator() && viewActions[25]->isSeparator()
-				   && viewActions[26]->text() == QStringLiteral("Next Tab")
-				   && viewActions[27]->text() == QStringLiteral("Previous Tab") && viewActions[28]->isSeparator()
-				   && viewActions[29]->text() == QStringLiteral("&Settings…"),
+				   && viewActions[19]->text() == QStringLiteral("&Updates Line") && viewActions[19]->isCheckable()
+				   && viewActions[20]->isSeparator() && viewActions[24]->isSeparator()
+				   && viewActions[25]->text() == QStringLiteral("Next Tab")
+				   && viewActions[26]->text() == QStringLiteral("Previous Tab") && viewActions[27]->isSeparator()
+				   && viewActions[28]->text() == QStringLiteral("&Settings…"),
 			   "Line Details, Hide Drawers on its key and Threads on its key among them");
 		// [[BPR-1336]]. The zoom commands, on the window's keys, offered and off.
-		expect(viewActions[22]->text() == QStringLiteral("Zoom In")
-				   && viewActions[22]->shortcuts() == QList{ QKeySequence{ QStringLiteral("Ctrl+=") }, QKeySequence{ QStringLiteral("Ctrl++") } }
-				   && viewActions[23]->text() == QStringLiteral("Zoom Out") && viewActions[23]->shortcuts() == QList{ QKeySequence{ QStringLiteral("Ctrl+-") } }
-				   && viewActions[24]->text() == QStringLiteral("Actual Size") && viewActions[24]->shortcuts() == QList{ QKeySequence{ QStringLiteral("Ctrl+0") } }
-				   && !viewActions[22]->isEnabled() && !viewActions[23]->isEnabled() && !viewActions[24]->isEnabled(),
+		expect(viewActions[21]->text() == QStringLiteral("Zoom In")
+				   && viewActions[21]->shortcuts() == QList{ QKeySequence{ QStringLiteral("Ctrl+=") }, QKeySequence{ QStringLiteral("Ctrl++") } }
+				   && viewActions[22]->text() == QStringLiteral("Zoom Out") && viewActions[22]->shortcuts() == QList{ QKeySequence{ QStringLiteral("Ctrl+-") } }
+				   && viewActions[23]->text() == QStringLiteral("Actual Size") && viewActions[23]->shortcuts() == QList{ QKeySequence{ QStringLiteral("Ctrl+0") } }
+				   && !viewActions[21]->isEnabled() && !viewActions[22]->isEnabled() && !viewActions[23]->isEnabled(),
 			   "Zoom In, Zoom Out and Actual Size are offered with no window, on the window's keys, and disabled");
 		{
 			auto keys = QList<QKeySequence>{ };
@@ -479,7 +477,7 @@ namespace {
 		}
 		expect(std::ranges::none_of(viewActions, [](const QAction* const aAction) { return !aAction->isSeparator() && aAction->isEnabled(); }),
 			   "none of them actionable, because no window's presentation is theirs to change");
-		expect(viewActions[29]->menuRole() == QAction::PreferencesRole,
+		expect(viewActions[28]->menuRole() == QAction::PreferencesRole,
 			   "and Settings keeps the preferences role, so the application menu keeps its merged item");
 
 		// [[BPR-1035]]. And the window's Pull Request menu, between Profiles and
@@ -590,18 +588,18 @@ namespace {
 		expect(fileActions[3]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+W") }
 				   && pullRequestActions[10]->shortcut() == QKeySequence{ QStringLiteral("Alt+R") }
 				   && pullRequestActions[11]->shortcut() == QKeySequence{ QStringLiteral("Alt+C") }
-				   && pullRequestActions[8]->shortcut().isEmpty() && viewActions[20]->shortcut().isEmpty(),
+				   && pullRequestActions[8]->shortcut().isEmpty() && viewActions[19]->shortcut().isEmpty(),
 			   "Close Tab and composition retain their keys, and Updates Line claims none");
 #if defined(Q_OS_MACOS)
-		expect(viewActions[26]->shortcut() == QKeySequence{ QStringLiteral("Meta+Tab") }
-				   && viewActions[27]->shortcut() == QKeySequence{ QStringLiteral("Meta+Shift+Tab") },
+		expect(viewActions[25]->shortcut() == QKeySequence{ QStringLiteral("Meta+Tab") }
+				   && viewActions[26]->shortcut() == QKeySequence{ QStringLiteral("Meta+Shift+Tab") },
 			   "tab navigation keeps the physical Control key on macOS");
 #else
-		expect(viewActions[26]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Tab") }
-				   && viewActions[27]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Shift+Tab") },
+		expect(viewActions[25]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Tab") }
+				   && viewActions[26]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Shift+Tab") },
 			   "tab navigation keeps the Control key");
 #endif
-		for (auto* const action : { fileActions[3], viewActions[1], viewActions[2], viewActions[3], viewActions[4], viewActions[5], viewActions[6], viewActions[8], viewActions[9], viewActions[13], viewActions[14], viewActions[15], viewActions[16], viewActions[20], viewActions[22], viewActions[23], viewActions[24], viewActions[26], viewActions[27], pullRequestActions[0], pullRequestActions[1], pullRequestActions[4], pullRequestActions[5], pullRequestActions[8], pullRequestActions[10], pullRequestActions[11], pullRequestActions[12], pullRequestActions[13], helpActions[0], helpActions[2], helpActions[3], helpActions[5], helpActions[6] }) {
+		for (auto* const action : { fileActions[3], viewActions[1], viewActions[2], viewActions[3], viewActions[4], viewActions[5], viewActions[6], viewActions[8], viewActions[9], viewActions[13], viewActions[14], viewActions[15], viewActions[16], viewActions[19], viewActions[21], viewActions[22], viewActions[23], viewActions[25], viewActions[26], pullRequestActions[0], pullRequestActions[1], pullRequestActions[4], pullRequestActions[5], pullRequestActions[8], pullRequestActions[10], pullRequestActions[11], pullRequestActions[12], pullRequestActions[13], helpActions[0], helpActions[2], helpActions[3], helpActions[5], helpActions[6] }) {
 			action->trigger();
 		}
 		expect(managed == 1U && quit == 1U && intents.size() == 2U,

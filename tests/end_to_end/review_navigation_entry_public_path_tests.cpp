@@ -209,7 +209,7 @@ int main(int aArgc, char** aArgv)
 	window.home_open_action()->trigger();
 	wait_for_state([&] { return window.showing_overview() && window.overview_page()->projection().has_value() && window.next_file_action()->isEnabled(); }, "PR opens on Overview with navigation");
 	expect(window.document_tabs()->tabs().empty(), "Overview creates no source tab");
-	for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::threads }) {
+	for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss }) {
 		for (const auto command : { 2U, 3U }) {
 			window.choose_modality(modality);
 			settle();
@@ -242,7 +242,7 @@ int main(int aArgc, char** aArgv)
 	if (!cancellationOnly) {
 		// Each entry point shares the action. Physical keys traverse Qt's shortcut
 		// map, while menu activation and toolbar clicks use the same QAction.
-		for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::threads }) {
+		for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss }) {
 			for (std::size_t command = 0U; command < commands.size(); ++command) {
 				for (int entry = 0; entry < 3; ++entry) {
 					std::cout << "navigation modality=" << static_cast<int>(modality) << " command=" << command << " entry=" << entry << '\n'
@@ -296,7 +296,7 @@ int main(int aArgc, char** aArgv)
 				observedBound.start();
 			}
 		});
-		for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::threads }) {
+		for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss }) {
 			for (std::size_t command = 0U; command < commands.size(); ++command) {
 				open(*application, command < 2U ? (command == 0U ? order.front() : order.back()) : longFile);
 				if (command == 3U) {

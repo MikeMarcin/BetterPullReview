@@ -262,9 +262,8 @@ namespace bpr::core {
 		/// \brief [[BPR-1295]]. Hiding and showing the drawers is Review's.
 		///
 		/// \details Unlike a single drawer's toggle it is disabled where it
-		/// cannot act: Overview keeps every drawer collapsed, in Discuss
-		/// the conversation is the page, and in Threads ([[BPR-1293]])
-		/// the finder is. Like a drawer's, it does not wait for
+		/// cannot act: Overview keeps every drawer collapsed, and in Discuss,
+		/// in either layout, the conversation is the page. Like a drawer's, it does not wait for
 		/// a comparison: the room is the reviewer's either way.
 		[[nodiscard]] constexpr auto drawers_rejection(
 			const workbench_interaction_state& aState) noexcept
@@ -275,8 +274,6 @@ namespace bpr::core {
 				return workbench_reason_code::overview_keeps_drawers_collapsed;
 			case workbench_modality::discuss:
 				return workbench_reason_code::discuss_shows_the_conversation;
-			case workbench_modality::threads:
-				return workbench_reason_code::threads_finds_a_thread;
 			case workbench_modality::review:
 				break;
 			}
@@ -906,10 +903,6 @@ namespace bpr::core {
 	auto route_workbench_thread(const open_workbench_thread_intent& aIntent) noexcept
 		-> workbench_thread_route
 	{
-		if (aIntent.Destination == workbench_thread_destination::threads) {
-			// [[BPR-1601]]. Pathless comments have rows in Not on a file.
-			return workbench_thread_route{ .Modality = workbench_modality::threads };
-		}
 		const auto toDiscuss = aIntent.Destination == workbench_thread_destination::discuss;
 		if (toDiscuss && aIntent.Draft && aIntent.Origin == workbench_thread_origin::review) {
 			// [[BPR-1581]]. Discuss shows my draft in its composer.
@@ -922,6 +915,7 @@ namespace bpr::core {
 		if (toDiscuss && !aIntent.Draft) {
 			return workbench_thread_route{
 				.Modality = workbench_modality::discuss,
+				.Layout   = aIntent.Layout,
 				.Clear    = aIntent.Hiding,
 			};
 		}

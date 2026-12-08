@@ -49,6 +49,7 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QTextLayout>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -81,9 +82,13 @@ namespace bpr::qt {
 		constexpr int preview_width  = 340;
 		/// [[BPR-1356]]. The row's Discuss button: its height, the room either
 		/// side of its word, and the gap that keeps the words off it.
-		constexpr int         discuss_height  = 20;
-		constexpr int         discuss_padding = 9;
-		constexpr int         discuss_gap     = 8;
+		constexpr int discuss_height  = 20;
+		constexpr int discuss_padding = 9;
+		constexpr int discuss_gap     = 8;
+		/// RFC-BPR-0146. The arrow that opens a thread under its row, and the
+		/// gap between the row and the open card.
+		constexpr int         disclosure_size = 14;
+		constexpr int         expansion_gap   = 6;
 		constexpr std::size_t maximum_beads   = 9U;
 		constexpr std::size_t preview_lines   = 4U;
 		constexpr auto        draft_identity  = std::string_view{ "draft:unpublished" };
@@ -537,9 +542,9 @@ namespace bpr::qt {
 		QRect              Fold;
 		std::vector<QRect> Beads;
 		QRect              State;
-		/// [[BPR-1356]]. The Discuss button, while it shows.
-		QRect Discuss;
-		/// [[BPR-1582]]. The Review button, left of the Discuss button.
+		/// RFC-BPR-0146. The arrow that opens the thread under its row.
+		QRect Disclosure;
+		/// [[BPR-1582]]. The Review button.
 		QRect Review;
 		/// [[BPR-2092]]. A draft's "Draft" pill, and "Not in review" beside it.
 		QRect Tag;
@@ -644,14 +649,19 @@ namespace bpr::qt {
 			}
 			const auto* const view    = qobject_cast<const QAbstractItemView*>(aOption.widget);
 			const auto        focused = view != nullptr && view->hasFocus() && view->currentIndex() == aIndex;
-			Owner.paint_item(*aPainter, Model.Shown[row], aOption.rect, Owner.HoveredItem == Model.Shown[row], focused);
+			const auto        item    = Model.Shown[row];
+			// geometry_of keeps a row with its thread open under it to its top
+			// part (RFC-BPR-0146), so the item's whole rect goes in.
+			Owner.paint_item(*aPainter, item, aOption.rect, Owner.HoveredItem == item, focused);
 		}
 
 		[[nodiscard]] auto sizeHint(const QStyleOptionViewItem& aOption, const QModelIndex& aIndex) const -> QSize override
 		{
 			const auto row    = static_cast<std::size_t>(aIndex.row());
 			const auto header = row < Model.Shown.size() && Owner.Items[Model.Shown[row]]->Header && row > 0U;
-			return QSize{ aOption.rect.width(), header ? row_height + group_gap : row_height };
+			// RFC-BPR-0146. The row a thread is open under holds its card.
+			const auto extra = row < Model.Shown.size() ? Owner.expansion_extra(Model.Shown[row]) : 0;
+			return QSize{ aOption.rect.width(), (header ? row_height + group_gap : row_height) + extra };
 		}
 
 	private:
@@ -742,19 +752,25 @@ namespace bpr::qt {
 				return;
 			}
 			const auto item = Owner.Model->Shown[static_cast<std::size_t>(index.row())];
+			// RFC-BPR-0146 AC12. A press never scrolls the list: the row
+			// pressed is in view, and one with its thread open may be taller
+			// than the list.
+			setAutoScroll(false);
 			setCurrentIndex(index);
+			setAutoScroll(true);
 			if (Owner.Items[item]->Header) {
 				Owner.toggle_fold(Owner.Items[item]->Path);
 				return;
 			}
 			const auto geometry = Owner.geometry_of(item, visualRect(index));
-			// [[BPR-1356]] [[BPR-1582]]. The two buttons open at once.
+			// [[BPR-1582]]. The Review button opens at once. RFC-BPR-0146: the
+			// arrow opens or closes the thread under its row.
 			if (geometry.Review.contains(point)) {
 				Owner.pick(item, std::nullopt, core::workbench_thread_destination::review);
 				return;
 			}
-			if (geometry.Discuss.contains(point)) {
-				Owner.pick(item, std::nullopt, core::workbench_thread_destination::discuss);
+			if (geometry.Disclosure.contains(point)) {
+				Owner.toggle_expansion_at(item);
 				return;
 			}
 			if (geometry.Fold.contains(point)) {
@@ -773,7 +789,8 @@ namespace bpr::qt {
 		}
 
 		/// [[BPR-1582]]. A double click opens the row, at the post under the
-		/// pointer when it is on a bead: in Review, or with Shift in Discuss.
+		/// pointer when it is on a bead, in Review; RFC-BPR-0146: with Shift,
+		/// or for a comment not on a file, under its row.
 		void mouseDoubleClickEvent(QMouseEvent* aEvent) override
 		{
 			if (aEvent->button() != Qt::LeftButton) {
@@ -790,10 +807,15 @@ namespace bpr::qt {
 				return;
 			}
 			const auto geometry = Owner.geometry_of(item, visualRect(index));
-			if (geometry.Review.contains(point) || geometry.Discuss.contains(point) || geometry.Fold.contains(point)) {
+			if (geometry.Review.contains(point) || geometry.Disclosure.contains(point) || geometry.Fold.contains(point)) {
 				return;
 			}
-			Owner.pick(item, bead_at(item, geometry, point), thread_pick_destination(aEvent->modifiers()));
+			if (thread_pick_destination(aEvent->modifiers()) == core::workbench_thread_destination::discuss
+				|| Owner.Conversations[Owner.Items[item]->Conversation].Path.isEmpty()) {
+				Owner.toggle_expansion_at(item);
+				return;
+			}
+			Owner.pick(item, bead_at(item, geometry, point), core::workbench_thread_destination::review);
 		}
 
 		[[nodiscard]] auto bead_at(const std::size_t aItem, const conversation_finder::row_geometry& aGeometry, const QPoint aPoint) const -> std::optional<std::size_t>
@@ -825,7 +847,7 @@ namespace bpr::qt {
 					const auto rect     = visualRect(index);
 					const auto geometry = Owner.geometry_of(*item, rect);
 					Owner.HoveredItem   = hovered;
-					discuss             = geometry.Discuss.contains(point);
+					discuss             = geometry.Disclosure.contains(point);
 					review              = geometry.Review.contains(point);
 					for (std::size_t at = 0U; at < geometry.Beads.size(); ++at) {
 						if (geometry.Beads[at].adjusted(-1, -1, 1, 1).contains(point)) {
@@ -842,11 +864,11 @@ namespace bpr::qt {
 			if (!bead.has_value() && Owner.Bead < 0) {
 				Owner.hide_preview();
 			}
-			if (item != Owner.HoveredItem || bead != Owner.HoveredBead || discuss != Owner.HoveredDiscuss || review != Owner.HoveredReview) {
-				Owner.HoveredItem    = item;
-				Owner.HoveredBead    = bead;
-				Owner.HoveredDiscuss = discuss;
-				Owner.HoveredReview  = review;
+			if (item != Owner.HoveredItem || bead != Owner.HoveredBead || discuss != Owner.HoveredDisclosure || review != Owner.HoveredReview) {
+				Owner.HoveredItem       = item;
+				Owner.HoveredBead       = bead;
+				Owner.HoveredDisclosure = discuss;
+				Owner.HoveredReview     = review;
 				viewport()->update();
 			}
 			viewport()->setCursor(item.has_value() ? Qt::PointingHandCursor : Qt::ArrowCursor);
@@ -857,8 +879,8 @@ namespace bpr::qt {
 			QListView::leaveEvent(aEvent);
 			Owner.HoveredItem.reset();
 			Owner.HoveredBead.reset();
-			Owner.HoveredDiscuss = false;
-			Owner.HoveredReview  = false;
+			Owner.HoveredDisclosure = false;
+			Owner.HoveredReview     = false;
 			if (Owner.Bead < 0) {
 				Owner.hide_preview();
 			}
@@ -928,6 +950,78 @@ namespace bpr::qt {
 		{
 			QListView::scrollContentsBy(aDx, aDy);
 			Owner.hide_preview();
+			Owner.place_expansion();
+		}
+
+	public:
+		/// RFC-BPR-0146. The rows' height, without the spaces.
+		[[nodiscard]] auto content_height() const -> int
+		{
+			return contentsSize().height();
+		}
+
+		/// RFC-BPR-0146. Where a row starts in the content.
+		[[nodiscard]] auto content_top(const QModelIndex& aIndex) const -> int
+		{
+			return rectForIndex(aIndex).top();
+		}
+
+		/// RFC-BPR-0146. The scroll range with the spaces that keep the row
+		/// acted on in place: the first row may stand below the list's top.
+		void apply_space()
+		{
+			const auto [low, high] = core::discuss_list_range(Owner.Space, content_height(), viewport()->height());
+			verticalScrollBar()->setRange(low, high);
+		}
+
+		/// RFC-BPR-0146 AC12. Lays the rows out again after a thread opened
+		/// or closed, scrolling by what moved above \p aKey's row so it keeps
+		/// its place on screen.
+		void relayout_keeping(const std::string& aKey)
+		{
+			const auto before = Owner.item_index(aKey);
+			const auto top    = before.has_value() ? content_top(model()->index(static_cast<int>(*before), 0)) : 0;
+			const auto value  = verticalScrollBar()->value();
+			Anchoring         = true;
+			doItemsLayout();
+			Anchoring        = false;
+			const auto after = Owner.item_index(aKey);
+			const auto shift = before.has_value() && after.has_value() ? content_top(model()->index(static_cast<int>(*after), 0)) - top : 0;
+			const auto kept  = core::keep_list_row(value, shift, Owner.Space, content_height(), viewport()->height());
+			Owner.Space      = kept.Space;
+			const QSignalBlocker blocker{ verticalScrollBar() };
+			apply_space();
+			verticalScrollBar()->setValue(kept.Value);
+			QListView::scrollContentsBy(0, 0);
+			viewport()->update();
+			Owner.place_expansion();
+		}
+
+		bool Anchoring = false;
+
+	protected:
+		void updateGeometries() override
+		{
+			// The base clamps the value into its own range, which has no
+			// room above the first row: the value is kept across it, and
+			// only the spaces' range bounds it.
+			const auto value = verticalScrollBar()->value();
+			{
+				const QSignalBlocker blocker{ verticalScrollBar() };
+				QListView::updateGeometries();
+				if (Anchoring) {
+					// The value holds while the rows move; the range is set after.
+					verticalScrollBar()->setRange(std::min(value, verticalScrollBar()->minimum()) - content_height(), std::max(value, verticalScrollBar()->maximum()) + content_height());
+					verticalScrollBar()->setValue(value);
+					return;
+				}
+				apply_space();
+				verticalScrollBar()->setValue(value);
+			}
+			if (verticalScrollBar()->value() != value) {
+				viewport()->update();
+			}
+			Owner.place_expansion();
 		}
 
 	private:
@@ -1342,8 +1436,21 @@ namespace bpr::qt {
 		List->viewport()->setAutoFillBackground(true);
 		List->viewport()->setBackgroundRole(QPalette::Base);
 		Pages->addWidget(List);
-		List->setAccessibleDescription(QStringLiteral("Return or a double click opens a thread in Review; Shift and Return, or Shift and a double click, "
-													  "open it in Discuss; the menu key lists both and Mark as read"));
+		List->setAccessibleDescription(QStringLiteral("Return or a double click opens a thread in Review; Space, Shift and Return, or the arrow at the start "
+													  "of its row open it here, under its row; the menu key lists both and Mark as read"));
+		// RFC-BPR-0146 AC12. Scrolling down uses up the space above the first
+		// row before any row moves, and it never comes back; the space under
+		// the last row goes once it is out of sight.
+		connect(List->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](const int aValue) {
+			if (List->Anchoring) {
+				return;
+			}
+			const auto spent = core::spend_list_space(aValue, Space, List->content_height(), List->viewport()->height());
+			if (spent != Space) {
+				Space = spent;
+				List->apply_space();
+			}
+		});
 		// The button's name, directly below it; a file's header names its path.
 		anchor_tooltips(*List->viewport(), [this](const QPoint aPosition) -> std::optional<anchored_tooltip_target> {
 			const auto index = List->indexAt(aPosition);
@@ -1362,12 +1469,14 @@ namespace bpr::qt {
 					.Text   = QStringLiteral("Open in Review (%1)").arg(QKeySequence{ Qt::Key_Return }.toString(QKeySequence::NativeText)),
 				};
 			}
-			if (!geometry.Discuss.contains(aPosition)) {
+			if (!geometry.Disclosure.contains(aPosition)) {
 				return std::nullopt;
 			}
+			const auto open = Expanded == Conversations[Items[item]->Conversation].Id;
 			return anchored_tooltip_target{
-				.Anchor = geometry.Discuss,
-				.Text   = QStringLiteral("Open in Discuss (%1)").arg(QKeySequence{ Qt::SHIFT | Qt::Key_Return }.toString(QKeySequence::NativeText)),
+				.Anchor = geometry.Disclosure,
+				.Text   = (open ? QStringLiteral("Close this thread (%1)") : QStringLiteral("Read this thread here, under its row (%1)"))
+							  .arg(QKeySequence{ Qt::Key_Space }.toString(QKeySequence::NativeText)),
 			};
 		});
 		const auto makeEmpty = [this](const QString& aName, const QString& aText, const QString& aButton) {
@@ -1740,7 +1849,7 @@ namespace bpr::qt {
 		List->viewport()->update();
 	}
 
-	void conversation_finder::enter()
+	void conversation_finder::enter(const bool aFocusSearch)
 	{
 		refresh();
 		// Start on the conversation being read, so Return goes back to it.
@@ -1764,6 +1873,10 @@ namespace bpr::qt {
 			const auto index = Model->index(static_cast<int>(*at));
 			List->setCurrentIndex(index);
 			List->scrollTo(index, QAbstractItemView::PositionAtCenter);
+		}
+		if (!aFocusSearch) {
+			List->setFocus(Qt::OtherFocusReason);
+			return;
 		}
 		Search->setFocus(Qt::OtherFocusReason);
 		Search->selectAll();
@@ -1932,7 +2045,8 @@ namespace bpr::qt {
 	auto conversation_finder::row_rect(const std::string& aRowKey) const -> QRect
 	{
 		const auto at = item_index(aRowKey);
-		return at.has_value() ? List->visualRect(Model->index(static_cast<int>(*at))) : QRect{ };
+		// RFC-BPR-0146. Without the thread open under it.
+		return at.has_value() ? row_part(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))) : QRect{ };
 	}
 
 	auto conversation_finder::bead_rect(const std::string& aRowKey, const std::string& aPost) const -> QRect
@@ -2283,6 +2397,7 @@ namespace bpr::qt {
 
 	void conversation_finder::apply_filters(const bool /*aKeepCursor*/)
 	{
+		reset_space();
 		auto       shown     = std::vector<std::size_t>{ };
 		const auto searching = !Filters.Search.trimmed().isEmpty();
 		auto       matched   = std::vector<char>(Conversations.size(), 0);
@@ -2497,14 +2612,6 @@ namespace bpr::qt {
 		}
 	}
 
-	auto conversation_finder::discuss_shown(const std::size_t aItem) const -> bool
-	{
-		if (aItem >= Items.size() || Items[aItem]->Header || Conversations[Items[aItem]->Conversation].Draft) {
-			return false;
-		}
-		return HoveredItem == aItem || (!Cursor.empty() && Items[aItem]->Key == Cursor);
-	}
-
 	auto conversation_finder::review_shown(const std::size_t aItem) const -> bool
 	{
 		if (aItem >= Items.size() || Items[aItem]->Header || Conversations[Items[aItem]->Conversation].Path.isEmpty()) {
@@ -2529,23 +2636,27 @@ namespace bpr::qt {
 		// [[BPR-1356]]. Made for this opening and gone when it closes; the
 		// items are the shared row menu's ([[BPR-1590]]).
 		const auto  rowMenu = make_thread_row_menu(this, QStringLiteral("threadFinderRowMenu"), QStringLiteral("Thread row"), QStringLiteral("Read this thread beside its code"),
-												   QStringLiteral("Read this thread with the rest of the pull request's conversation"), false);
+												   QStringLiteral("Read this thread here, under its row"));
 		auto* const menu    = rowMenu.Menu;
 		OpenReview          = rowMenu.OpenReview;
-		OpenDiscuss         = rowMenu.OpenDiscuss;
+		ReadHere            = rowMenu.OpenDiscuss;
 		OpenReview->setObjectName(QStringLiteral("threadFinderOpenInReviewAction"));
-		OpenDiscuss->setObjectName(QStringLiteral("threadFinderOpenInDiscussAction"));
+		// RFC-BPR-0146 ([[BPR-2576]]). Read Here opens the thread under its
+		// row; nothing on a row changes the layout.
+		ReadHere->setObjectName(QStringLiteral("threadFinderReadHereAction"));
+		ReadHere->setText(Expanded == Conversations[Items[aItem]->Conversation].Id ? QStringLiteral("Close Here") : QStringLiteral("Read Here"));
+		ReadHere->setStatusTip(QStringLiteral("Open this thread under its row, with its posts, Reply and Resolve"));
 		const auto onFile = !Conversations[Items[aItem]->Conversation].Path.isEmpty();
 		OpenReview->setEnabled(onFile);
 		if (!onFile) {
-			OpenReview->setToolTip(QStringLiteral("This comment is not on a file; open it in Discuss"));
+			OpenReview->setToolTip(QStringLiteral("This comment is not on a file; read it here"));
 		}
-		menu->setDefaultAction(onFile ? OpenReview : OpenDiscuss);
-		// My draft is written beside its line; Discuss does not list it.
+		menu->setDefaultAction(onFile ? OpenReview : ReadHere);
+		// My draft is written beside its line, not read here.
 		if (Conversations[Items[aItem]->Conversation].Draft) {
-			OpenDiscuss->setEnabled(false);
-			OpenDiscuss->setToolTip(Conversations[Items[aItem]->Conversation].Local ? QStringLiteral("Your local comment is beside its line, in Review")
-																					: QStringLiteral("Your draft is written beside its line, in Review"));
+			ReadHere->setEnabled(false);
+			ReadHere->setToolTip(Conversations[Items[aItem]->Conversation].Local ? QStringLiteral("Your local comment is beside its line, in Review")
+																				 : QStringLiteral("Your draft is written beside its line, in Review"));
 		}
 		const auto menuPick = [this](const core::workbench_thread_destination aDestination) {
 			const auto row = std::ranges::find(Items, MenuRow, [](const std::unique_ptr<item>& aEntry) { return aEntry->Key; });
@@ -2554,7 +2665,12 @@ namespace bpr::qt {
 			}
 		};
 		QObject::connect(OpenReview, &QAction::triggered, this, [menuPick] { menuPick(core::workbench_thread_destination::review); });
-		QObject::connect(OpenDiscuss, &QAction::triggered, this, [menuPick] { menuPick(core::workbench_thread_destination::discuss); });
+		QObject::connect(ReadHere, &QAction::triggered, this, [this] {
+			const auto row = std::ranges::find(Items, MenuRow, [](const std::unique_ptr<item>& aEntry) { return aEntry->Key; });
+			if (!MenuRow.empty() && row != Items.end()) {
+				toggle_expansion_at(static_cast<std::size_t>(row - Items.begin()));
+			}
+		});
 		// RFC-BPR-0127 ([[BPR-2159]]). On my own rows, the move to the
 		// other unsent state: Make Draft on a Local comment, Keep Local on a
 		// saved draft. A published thread offers neither.
@@ -2661,9 +2777,9 @@ namespace bpr::qt {
 		return OpenReview;
 	}
 
-	auto conversation_finder::open_in_discuss_action() const noexcept -> QAction*
+	auto conversation_finder::read_here_action() const noexcept -> QAction*
 	{
-		return OpenDiscuss;
+		return ReadHere;
 	}
 
 	auto conversation_finder::read_action() const noexcept -> QAction*
@@ -2738,13 +2854,209 @@ namespace bpr::qt {
 		return QRect{ QPoint{ left, geometry.State.top() }, QPoint{ geometry.Box.right(), geometry.State.bottom() } };
 	}
 
-	auto conversation_finder::discuss_button_rect(const std::string& aRowKey) const -> QRect
+	auto conversation_finder::disclosure_rect(const std::string& aRowKey) const -> QRect
 	{
 		const auto at = item_index(aRowKey);
 		if (!at.has_value()) {
 			return { };
 		}
-		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Discuss;
+		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Disclosure;
+	}
+
+	void conversation_finder::set_expand_dispatch(finder_expand_dispatch aDispatch)
+	{
+		ExpandDispatch = std::move(aDispatch);
+	}
+
+	void conversation_finder::add_bar_widget(QWidget* const aWidget)
+	{
+		aWidget->setParent(Bar);
+		static_cast<QBoxLayout*>(Bar->layout())->insertWidget(0, aWidget);
+	}
+
+	void conversation_finder::toggle_expansion(const std::string& aRowKey)
+	{
+		if (const auto at = item_index(aRowKey); at.has_value()) {
+			toggle_expansion_at(Model->Shown[*at]);
+		}
+	}
+
+	void conversation_finder::toggle_expansion_at(const std::size_t aItem)
+	{
+		if (aItem >= Items.size() || Items[aItem]->Header) {
+			return;
+		}
+		const auto& conversation = Conversations[Items[aItem]->Conversation];
+		hide_preview();
+		if (conversation.Draft) {
+			// My draft and my local comment are written beside their line.
+			const auto                   text = conversation.Local ? QStringLiteral("Your local comment is written beside its line; Return opens it in Review.")
+																   : QStringLiteral("Your draft is written beside its line; Return opens it in Review.");
+			QAccessibleAnnouncementEvent event{ List, text };
+			event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+			QAccessible::updateAccessibility(&event);
+			return;
+		}
+		AnchorKey       = Items[aItem]->Key;
+		Cursor          = Items[aItem]->Key;
+		const auto open = Expanded != conversation.Id;
+		if (ExpandDispatch) {
+			// A copy: the window answers with present_expansion, which may
+			// rebuild nothing but moves the rows.
+			const auto location = finder_location{ .Thread = conversation.Id, .Post = conversation.Posts.front().Id, .Path = conversation.Path };
+			ExpandDispatch(location, open);
+		}
+	}
+
+	void conversation_finder::present_expansion(const std::string& aThread, QWidget* const aCard)
+	{
+		if (ExpandCard != nullptr && ExpandCard != aCard && ExpandCard->parentWidget() == List->viewport()) {
+			ExpandCard->hide();
+		}
+		Expanded     = aCard != nullptr ? aThread : std::string{ };
+		ExpandCard   = aCard;
+		ExpandHeight = 0;
+		if (aCard != nullptr) {
+			if (aCard->parentWidget() != List->viewport()) {
+				aCard->setParent(List->viewport());
+			}
+			ExpandHeight = std::max(0, aCard->heightForWidth(expansion_width()));
+		}
+		auto key = AnchorKey;
+		if (key.empty() || !item_index(key).has_value()) {
+			key = Cursor;
+		}
+		List->relayout_keeping(key);
+		if (aCard != nullptr) {
+			aCard->show();
+		}
+		QAccessibleAnnouncementEvent event{ List, aCard != nullptr ? QStringLiteral("Open here, under its row.") : QStringLiteral("Closed.") };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+	}
+
+	void conversation_finder::refresh_expansion(QWidget* const aCard)
+	{
+		if (aCard != ExpandCard) {
+			// The card was made again: the same thread, a new widget.
+			if (aCard == nullptr) {
+				present_expansion({ }, nullptr);
+				return;
+			}
+			ExpandCard = aCard;
+			if (aCard->parentWidget() != List->viewport()) {
+				aCard->setParent(List->viewport());
+			}
+			aCard->show();
+		}
+		if (ExpandCard == nullptr) {
+			return;
+		}
+		const auto height = std::max(0, ExpandCard->heightForWidth(expansion_width()));
+		if (height != ExpandHeight) {
+			// The card grows or shrinks under its row: nothing above moves.
+			ExpandHeight = height;
+			List->relayout_keeping(AnchorKey.empty() ? Cursor : AnchorKey);
+		} else {
+			place_expansion();
+		}
+	}
+
+	auto conversation_finder::expanded_thread() const noexcept -> const std::string&
+	{
+		return Expanded;
+	}
+
+	auto conversation_finder::expansion() const noexcept -> QWidget*
+	{
+		return ExpandCard;
+	}
+
+	auto conversation_finder::expansion_host() const noexcept -> QWidget*
+	{
+		return List->viewport();
+	}
+
+	auto conversation_finder::list_space() const noexcept -> core::discuss_list_space
+	{
+		return Space;
+	}
+
+	auto conversation_finder::expansion_width() const -> int
+	{
+		// As a row's box: the page up to the reading width.
+		const auto page = std::max(0, List->viewport()->width() - list_left - list_right);
+		return std::max(1, ReadingLimit.has_value() ? std::min(page, static_cast<int>(*ReadingLimit)) : page);
+	}
+
+	auto conversation_finder::expansion_row() const -> std::optional<std::size_t>
+	{
+		if (Expanded.empty() || ExpandCard == nullptr) {
+			return std::nullopt;
+		}
+		auto last = std::optional<std::size_t>{ };
+		for (std::size_t shown = 0U; shown < Model->Shown.size(); ++shown) {
+			const auto& entry = *Items[Model->Shown[shown]];
+			if (!entry.Header && Conversations[entry.Conversation].Id == Expanded) {
+				last = shown;
+			}
+		}
+		return last;
+	}
+
+	auto conversation_finder::expansion_extra(const std::size_t aItem) const -> int
+	{
+		const auto at = expansion_row();
+		return at.has_value() && Model->Shown[*at] == aItem ? ExpandHeight + 2 * expansion_gap : 0;
+	}
+
+	auto conversation_finder::row_part(const std::size_t aItem, const QRect& aRect) const -> QRect
+	{
+		const auto extra = aItem < Items.size() ? expansion_extra(aItem) : 0;
+		return extra > 0 ? aRect.adjusted(0, 0, 0, -extra) : aRect;
+	}
+
+	void conversation_finder::place_expansion()
+	{
+		if (ExpandCard == nullptr) {
+			return;
+		}
+		const auto at = expansion_row();
+		if (!at.has_value()) {
+			// A filter hides its row: the card waits, hidden.
+			ExpandCard->hide();
+			return;
+		}
+		const auto item  = Model->Shown[*at];
+		const auto rect  = List->visualRect(Model->index(static_cast<int>(*at)));
+		const auto box   = geometry_of(item, rect).Box;
+		const auto place = QRect{ box.left(), box.bottom() + 1 + expansion_gap, box.width(), ExpandHeight };
+		// A new width wraps the card again: its row keeps its place.
+		if (const auto height = std::max(0, ExpandCard->heightForWidth(expansion_width())); height != ExpandHeight) {
+			QTimer::singleShot(0, this, [this, key = Items[item]->Key] {
+				if (ExpandCard != nullptr) {
+					ExpandHeight = std::max(0, ExpandCard->heightForWidth(expansion_width()));
+					List->relayout_keeping(key);
+				}
+			});
+		}
+		if (ExpandCard->geometry() != place) {
+			ExpandCard->setGeometry(place);
+		}
+		if (!ExpandCard->isVisible()) {
+			ExpandCard->show();
+		}
+	}
+
+	void conversation_finder::reset_space()
+	{
+		// RFC-BPR-0146. Whatever rebuilds the list for another reason drops
+		// both spaces.
+		if (Space == core::discuss_list_space{ }) {
+			return;
+		}
+		Space = { };
+		List->apply_space();
 	}
 
 	void conversation_finder::toggle_fold(const QString& aPath)
@@ -2886,9 +3198,26 @@ namespace bpr::qt {
 				toggle_fold(Items[item]->Path);
 				return true;
 			}
-			// [[BPR-1356]]. Shift+Return opens the thread in Discuss.
-			const auto destination = thread_open_key(aEvent).value_or(core::workbench_thread_destination::review);
-			pick(item, Bead >= 0 && !aInSearch ? std::optional<std::size_t>{ static_cast<std::size_t>(Bead) } : std::nullopt, destination);
+			// RFC-BPR-0146 ([[BPR-2576]]). Shift+Return, and Return on a
+			// comment on no file, open the thread under its row; Return
+			// opens it beside its line in Review.
+			if (aEvent.modifiers().testFlag(Qt::ShiftModifier) || Conversations[Items[item]->Conversation].Path.isEmpty()) {
+				Cursor = Items[item]->Key;
+				toggle_expansion_at(item);
+				return true;
+			}
+			pick(item, Bead >= 0 && !aInSearch ? std::optional<std::size_t>{ static_cast<std::size_t>(Bead) } : std::nullopt, core::workbench_thread_destination::review);
+			return true;
+		}
+		case Qt::Key_Space: {
+			// RFC-BPR-0146. Space opens or closes the cursor's thread under
+			// its row; in the search it is a space.
+			if (aInSearch || !plain || aEvent.modifiers().testFlag(Qt::ShiftModifier) || !at.has_value()) {
+				return false;
+			}
+			if (!Items[Model->Shown[*at]]->Header) {
+				toggle_expansion_at(Model->Shown[*at]);
+			}
 			return true;
 		}
 		case Qt::Key_Menu:
@@ -3016,11 +3345,14 @@ namespace bpr::qt {
 	auto conversation_finder::geometry_of(const std::size_t aItem, const QRect& aRect) const -> row_geometry
 	{
 		auto geometry = row_geometry{ };
+		// RFC-BPR-0146. A row with its thread open under it is drawn in its
+		// top part.
+		const auto rect = row_part(aItem, aRect);
 		// [[BPR-1584]]. The rows fill the page up to the reading width; the
 		// people, counts and state stay at their right end.
-		const auto page  = std::max(0, aRect.width() - list_left - list_right);
+		const auto page  = std::max(0, rect.width() - list_left - list_right);
 		const auto width = ReadingLimit.has_value() ? std::min(page, static_cast<int>(*ReadingLimit)) : page;
-		geometry.Box     = QRect{ aRect.left() + list_left, aRect.bottom() - row_height + 1, std::max(0, width), row_height };
+		geometry.Box     = QRect{ rect.left() + list_left, rect.bottom() - row_height + 1, std::max(0, width), row_height };
 		if (aItem >= Items.size() || Items[aItem]->Header) {
 			return geometry;
 		}
@@ -3029,12 +3361,17 @@ namespace bpr::qt {
 		const auto& row          = conversation.Rows[Items[aItem]->Row];
 		geometry.Line            = QRect{ box.left(), box.top(), line_width, row_height };
 		geometry.Connectors      = QRect{ geometry.Line.right() + 1, box.top(), static_cast<int>(row.Level) * level_width, row_height };
-		geometry.Mark            = QRect{ geometry.Connectors.right() + 1, box.top() + (row_height - mark_size) / 2, mark_size, mark_size };
-		const auto right         = box.right() - row_padding;
-		geometry.State           = QRect{ right - state_width + 1, box.top(), state_width, row_height };
-		const auto beads         = beads_of(aItem);
-		auto       x             = geometry.State.left();
-		const auto top           = box.top() + (row_height - bead_size) / 2;
+		// RFC-BPR-0146. The arrow at the start of a thread's first row, in
+		// the line's column, before its number.
+		if (Items[aItem]->Row == 0U && !conversation.Draft) {
+			geometry.Disclosure = QRect{ box.left() + 2, box.top() + (row_height - disclosure_size) / 2, disclosure_size, disclosure_size };
+		}
+		geometry.Mark    = QRect{ geometry.Connectors.right() + 1, box.top() + (row_height - mark_size) / 2, mark_size, mark_size };
+		const auto right = box.right() - row_padding;
+		geometry.State   = QRect{ right - state_width + 1, box.top(), state_width, row_height };
+		const auto beads = beads_of(aItem);
+		auto       x     = geometry.State.left();
+		const auto top   = box.top() + (row_height - bead_size) / 2;
 		geometry.Beads.resize(beads.size());
 		for (auto at = beads.size(); at-- > 0U;) {
 			x -= bead_size;
@@ -3066,21 +3403,14 @@ namespace bpr::qt {
 			geometry.Tag        = QRect{ wordsRight - tagWidth, pillTop, tagWidth, discuss_height };
 			wordsRight          = geometry.Tag.left() - discuss_gap;
 		}
-		if (discuss_shown(aItem)) {
-			// [[BPR-1356]]. The button takes the end of the words, so the
-			// people never move when it shows.
-			const auto pillWidth = QFontMetrics{ label }.horizontalAdvance(QStringLiteral("Discuss")) + 2 * discuss_padding;
-			geometry.Discuss     = QRect{ wordsRight - pillWidth, pillTop, pillWidth, discuss_height };
-			wordsRight           = geometry.Discuss.left() - discuss_gap / 2;
-		}
 		if (review_shown(aItem)) {
-			// [[BPR-1582]]. Review first, then Discuss: one pair, as the menu
-			// orders them.
+			// [[BPR-1582]]. The button takes the end of the words, so the
+			// people never move when it shows. RFC-BPR-0146 removed the
+			// Discuss button beside it ([[BPR-1356]]): nothing on a row
+			// changes the layout.
 			const auto pillWidth = QFontMetrics{ label }.horizontalAdvance(QStringLiteral("Review")) + 2 * discuss_padding;
 			geometry.Review      = QRect{ wordsRight - pillWidth, pillTop, pillWidth, discuss_height };
 			wordsRight           = geometry.Review.left() - discuss_gap;
-		} else if (!geometry.Discuss.isEmpty()) {
-			wordsRight = geometry.Discuss.left() - discuss_gap;
 		}
 		geometry.Words = QRect{ wordsLeft, box.top(), std::max(0, wordsRight - wordsLeft), row_height };
 		return geometry;
@@ -3480,7 +3810,27 @@ namespace bpr::qt {
 			}
 		}
 		paintPill(geometry.Review, HoveredItem == aItem && HoveredReview, QStringLiteral("Review"));
-		paintPill(geometry.Discuss, HoveredItem == aItem && HoveredDiscuss, QStringLiteral("Discuss"));
+		// RFC-BPR-0146. The arrow points right, and down while the thread is
+		// open under the row; it turns at once, with no animation.
+		if (!geometry.Disclosure.isEmpty()) {
+			const auto expanded = Expanded == conversation.Id;
+			const auto centre   = QRectF{ geometry.Disclosure }.center();
+			const auto reach    = disclosure_size * 0.22;
+			auto       arrow    = QPainterPath{ };
+			if (expanded) {
+				arrow.moveTo(centre + QPointF{ -reach * 1.3, -reach * 0.6 });
+				arrow.lineTo(centre + QPointF{ 0.0, reach * 0.8 });
+				arrow.lineTo(centre + QPointF{ reach * 1.3, -reach * 0.6 });
+			} else {
+				arrow.moveTo(centre + QPointF{ -reach * 0.6, -reach * 1.3 });
+				arrow.lineTo(centre + QPointF{ reach * 0.8, 0.0 });
+				arrow.lineTo(centre + QPointF{ -reach * 0.6, reach * 1.3 });
+			}
+			aPainter.setOpacity(1.0);
+			aPainter.setBrush(Qt::NoBrush);
+			aPainter.setPen(QPen{ HoveredItem == aItem && HoveredDisclosure ? colours.Signal : (expanded ? colours.Ink : colours.Faint), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin });
+			aPainter.drawPath(arrow);
+		}
 		aPainter.restore();
 	}
 } // namespace bpr::qt

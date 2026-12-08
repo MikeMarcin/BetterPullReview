@@ -500,8 +500,6 @@ namespace bpr::qt {
 		/// \brief [[BPR-1581]]. The exact comment or reply named by its body
 		/// menu in Review, to show in Discuss.
 		std::function<void(const std::string&)> ShowInDiscussRequested;
-		/// \brief [[BPR-1586]]. The same post, to show in Threads.
-		std::function<void(const std::string&)> ShowInThreadsRequested;
 		/// \brief [[BPR-1699]]. How many posts a login wrote that are
 		/// new, over the pull request; none while the read state is unknown.
 		std::function<std::optional<std::size_t>(const QString&)> AuthorUnread;

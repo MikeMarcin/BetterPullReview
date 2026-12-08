@@ -213,12 +213,13 @@ namespace {
 						   "the key " + text.toStdString() + " is held twice in the assembled window");
 				}
 			}
-			// [[BPR-1293]]. Threads takes Ctrl+4, and Ctrl+J goes to it.
+			// [[BPR-1293]]. Ctrl+J goes to Discuss's List; RFC-BPR-0146 gave
+			// Ctrl+4 to Author.
 			expect(seen[QStringLiteral("Ctrl+B")] == QStringLiteral("toggleWorkbenchDrawersAction")
 					   && seen[QStringLiteral("Ctrl+3")] == QStringLiteral("reviewModalityDiscussAction")
-					   && seen[QStringLiteral("Ctrl+4")] == QStringLiteral("reviewModalityThreadsAction")
+					   && (!seen.contains(QStringLiteral("Ctrl+4")) || seen[QStringLiteral("Ctrl+4")] == QStringLiteral("reviewModalityAuthorAction"))
 					   && seen[QStringLiteral("Ctrl+J")] == QStringLiteral("showWorkbenchThreadsAction"),
-				   "the assembled window gives Ctrl+B to Hide Drawers, Ctrl+3 to Discuss, and Ctrl+4 and Ctrl+J to Threads, each once");
+				   "the assembled window gives Ctrl+B to Hide Drawers, Ctrl+3 to Discuss, and Ctrl+J to Discuss's List, each once");
 		}
 		auto*       files = window.files_drawer()->contents_view();
 		QModelIndex selected;
@@ -247,16 +248,12 @@ namespace {
 		expect(threads != nullptr && threads->isEnabled() && threads->shortcut() == QKeySequence{ QStringLiteral("Ctrl+J") },
 			   "the composed window retains its enabled Command-J action");
 		threads->trigger();
-		wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->search_field()->hasFocus(); },
+		wait_for_state([&] { return window.discuss_list_shown() && window.finder()->search_field()->hasFocus(); },
 					   "Command-J's action enters Threads with search focused through the real host");
 		threads->trigger();
 		wait_for_state([&] { return window.current_modality() == qt::review_modality::review && surface->right_pane()->hasFocus(); },
 					   "Command-J's action returns to Review with code focus restored");
-		window.modality()->action(qt::review_modality::threads)->trigger();
-		wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->search_field()->hasFocus(); },
-					   "the composed Threads tab still enters the finder with search focused");
-		threads->trigger();
-		wait_for_state([&] { return window.current_modality() == qt::review_modality::review; }, "Threads returns to the composed comparison");
+
 		expect(surface->select_conversation_line(core::diff_side::right, 3U), "save an exact semantic reading line");
 		const auto savedKey       = surface->current_context()->Key;
 		const auto savedSelection = surface->selection();

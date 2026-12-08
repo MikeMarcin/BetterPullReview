@@ -456,6 +456,13 @@ namespace bpr::qt {
 		invalidate();
 	}
 
+	void discuss_flow_layout::add_leading(QWidget* const aWidget)
+	{
+		addChildWidget(aWidget);
+		Items.push_front(new QWidgetItem{ aWidget });
+		invalidate();
+	}
+
 	void discuss_flow_layout::addItem(QLayoutItem* const aItem)
 	{
 		// The trailing item stays last.

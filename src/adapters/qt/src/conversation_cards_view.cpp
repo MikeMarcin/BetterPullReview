@@ -904,16 +904,6 @@ namespace bpr::qt {
 					ActionDispatch(card_action::show_in_discuss, identity);
 				}
 			});
-			// [[BPR-1586]]. My draft's own row in Threads.
-			auto* const threads = menu->addAction(QStringLiteral("Show in Threads"));
-			threads->setObjectName(QStringLiteral("draftShowInThreadsAction"));
-			threads->setEnabled(static_cast<bool>(ActionDispatch));
-			threads->setToolTip(QStringLiteral("Show this draft's row in Threads"));
-			connect(threads, &QAction::triggered, menu, [this, identity = at->Id] {
-				if (ActionDispatch) {
-					ActionDispatch(card_action::show_in_threads, identity);
-				}
-			});
 			// RFC-BPR-0127. Ask agent on my own unsent comment, Local or
 			// Draft (the Notes tab's, once only a note's).
 			auto* const ask = menu->addAction(at->Local ? QStringLiteral("Ask agent about this local comment") : QStringLiteral("Ask agent about this draft"));
@@ -990,12 +980,6 @@ namespace bpr::qt {
 			show->setEnabled(static_cast<bool>(ActionDispatch));
 			show->setToolTip(QStringLiteral("Show this thread in Discuss, with the rest of the conversation"));
 			connect(show, &QAction::triggered, menu, [this, post] { if (ActionDispatch) { ActionDispatch(card_action::show_in_discuss, post); } });
-			// [[BPR-1586]]. The same thread's row in Threads.
-			auto* threads = menu->addAction(QStringLiteral("Show in Threads"));
-			threads->setObjectName(QStringLiteral("threadShowInThreadsAction"));
-			threads->setEnabled(static_cast<bool>(ActionDispatch));
-			threads->setToolTip(QStringLiteral("Show this thread's row in Threads"));
-			connect(threads, &QAction::triggered, menu, [this, post] { if (ActionDispatch) { ActionDispatch(card_action::show_in_threads, post); } });
 		}
 		// RFC-BPR-0128 ([[BPR-2164]]). One Ask item, its quick asks under it,
 		// in the place of Ask agent about this conversation and Was This
@@ -2201,7 +2185,7 @@ namespace bpr::qt {
 	{
 		auto anchor = QPointer<QWidget>{ };
 		auto before = 0;
-		if (OpenCard != nullptr) {
+		if (OpenCard != nullptr && !lent()) {
 			for (auto* const post : OpenCard->posts()) {
 				const auto box = QRect{ post->mapTo(viewport(), QPoint{ }), post->size() };
 				if (post->isVisible() && box.intersects(viewport()->rect())) {
@@ -2212,7 +2196,7 @@ namespace bpr::qt {
 			}
 		}
 		relayout();
-		if (anchor && OpenCard != nullptr && OpenCard->isAncestorOf(anchor) && anchor->isVisible()) {
+		if (anchor && OpenCard != nullptr && !lent() && OpenCard->isAncestorOf(anchor) && anchor->isVisible()) {
 			OpenCard->layout()->activate();
 			const auto shift = anchor->mapTo(viewport(), QPoint{ }).y() - before;
 			verticalScrollBar()->setValue(verticalScrollBar()->value() + shift);
@@ -2698,6 +2682,35 @@ namespace bpr::qt {
 	auto conversation_cards_view::open_card() const -> QWidget*
 	{
 		return OpenCard;
+	}
+
+	void conversation_cards_view::lend_open_card(QWidget* const aHost, std::function<void()> aChanged)
+	{
+		LendHost    = aHost;
+		LendChanged = aHost != nullptr ? std::move(aChanged) : std::function<void()>{ };
+		if (aHost != nullptr && GeometryPending) {
+			measure_cards();
+		}
+		if (OpenCard != nullptr) {
+			OpenCard->setParent(aHost != nullptr ? aHost : viewport());
+			OpenCard->show();
+		}
+		if (aHost == nullptr) {
+			place_cards(true);
+		}
+		tell_lender();
+	}
+
+	auto conversation_cards_view::lent() const noexcept -> bool
+	{
+		return !LendHost.isNull();
+	}
+
+	void conversation_cards_view::tell_lender() const
+	{
+		if (LendHost && LendChanged) {
+			LendChanged();
+		}
 	}
 
 	auto conversation_cards_view::edge_chips() const -> std::vector<QAbstractButton*>
@@ -4026,7 +4039,7 @@ namespace bpr::qt {
 		// but measure their text only when the drawer can present them.
 		// Overview's initial snapshot otherwise measures every PR thread.
 		GeometryPending = true;
-		if (isVisible() || !window()->isVisible()) {
+		if (isVisible() || !window()->isVisible() || lent()) {
 			measure_cards();
 		}
 		if (LayoutObserver) {
@@ -4077,6 +4090,7 @@ namespace bpr::qt {
 				OpenCard->hide();
 				OpenCard->deleteLater();
 				OpenCard = nullptr;
+				tell_lender();
 			}
 			return;
 		}
@@ -4172,7 +4186,7 @@ namespace bpr::qt {
 			}
 			style.Suggestions = std::move(shown);
 		}
-		OpenCard = new open_thread_card{ card, style, viewport() };
+		OpenCard = new open_thread_card{ card, style, LendHost ? LendHost.data() : viewport() };
 		OpenCard->set_field_maximum(field_share());
 		OpenCard->setProperty("threadKey", key);
 		if (OpenCard->label_controls() != nullptr) {
@@ -4368,12 +4382,6 @@ namespace bpr::qt {
 				dispatch(card_action::show_in_discuss, aPost);
 			}
 		};
-		OpenCard->ShowInThreadsRequested = [this](const std::string& aPost) {
-			const auto dispatch = ActionDispatch;
-			if (dispatch) {
-				dispatch(card_action::show_in_threads, aPost);
-			}
-		};
 		// [[BPR-1699]]. A post's Mark all from its author as read.
 		OpenCard->AuthorUnread = [this](const QString& aLogin) -> std::optional<std::size_t> {
 			return ReadStateKnown ? std::optional{ unread_post_count_from(aLogin) } : std::nullopt;
@@ -4408,12 +4416,12 @@ namespace bpr::qt {
 		for (auto* const post : OpenCard->posts()) {
 			auto* const reader = post->reader();
 			connect(reader->rendered_view(), &QTextEdit::cursorPositionChanged, OpenCard, [this, view = reader->rendered_view()] {
-				if (view->hasFocus()) {
+				if (view->hasFocus() && !lent()) {
 					reveal_reading(QRect{ view->viewport()->mapTo(viewport(), view->cursorRect().topLeft()), view->cursorRect().size() });
 				}
 			});
 			connect(reader->source_view(), &QPlainTextEdit::cursorPositionChanged, OpenCard, [this, view = reader->source_view()] {
-				if (view->hasFocus()) {
+				if (view->hasFocus() && !lent()) {
 					reveal_reading(QRect{ view->viewport()->mapTo(viewport(), view->cursorRect().topLeft()), view->cursorRect().size() });
 				}
 			});
@@ -4423,6 +4431,7 @@ namespace bpr::qt {
 			previous->hide();
 			previous->deleteLater();
 		}
+		tell_lender();
 		present_comment_edit();
 		if (hadFocus) {
 			auto* scope = static_cast<QWidget*>(OpenCard);
@@ -4628,6 +4637,14 @@ namespace bpr::qt {
 		const auto index = card_index(Open);
 		if (!index.has_value()) {
 			OpenCard->hide();
+			return;
+		}
+		// RFC-BPR-0146. Discuss's List places a lent card under its row.
+		if (lent()) {
+			if (!OpenCard->isVisible()) {
+				OpenCard->show();
+			}
+			tell_lender();
 			return;
 		}
 		const auto& card = Cards[*index];
@@ -5332,7 +5349,7 @@ namespace bpr::qt {
 		// A new viewport changes wrapping and placement, not the projected
 		// cards or their timeline order.
 		GeometryPending = true;
-		if (isVisible() || !window()->isVisible()) {
+		if (isVisible() || !window()->isVisible() || lent()) {
 			measure_cards();
 		}
 		if (LayoutObserver) {
@@ -5351,6 +5368,10 @@ namespace bpr::qt {
 
 	void conversation_cards_view::reveal_focus(QWidget& aWidget)
 	{
+		// RFC-BPR-0146. A lent card is kept in view by Discuss's List.
+		if (lent()) {
+			return;
+		}
 		auto area = QRect{ aWidget.mapTo(viewport(), QPoint{ 0, 0 }), aWidget.size() };
 		if (const auto* const text = qobject_cast<const QTextEdit*>(&aWidget); text != nullptr) {
 			area = QRect{ text->viewport()->mapTo(viewport(), text->cursorRect().topLeft()), text->cursorRect().size() };
@@ -5584,7 +5605,9 @@ namespace bpr::qt {
 		if (auto* const editor = OpenCard->reply_editor(); editor != nullptr) {
 			editor->setFocus(Qt::OtherFocusReason);
 			place_cards(true);
-			ensure_visible(QRect{ editor->mapTo(viewport(), QPoint{ 0, 0 }), editor->size() });
+			if (!lent()) {
+				ensure_visible(QRect{ editor->mapTo(viewport(), QPoint{ 0, 0 }), editor->size() });
+			}
 		}
 	}
 

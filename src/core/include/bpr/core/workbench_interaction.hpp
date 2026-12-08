@@ -3,6 +3,7 @@
 
 #include "bpr/core/diff_model.hpp"
 #include "bpr/core/diff_semantics.hpp"
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/header_source_navigation.hpp"
 
 #include <array>
@@ -87,9 +88,6 @@ namespace bpr::core {
 		/// [[BPR-1295]]. In Discuss the conversation is the page, not a
 		/// drawer, so hiding and showing the drawers is not offered there.
 		discuss_shows_the_conversation,
-		/// [[BPR-1293]] [[BPR-1341]]. Threads is a page that finds a thread;
-		/// its drawers are hidden, so hiding and showing them is not offered.
-		threads_finds_a_thread,
 		header_source_requires_review,
 		header_source_no_selection,
 		header_source_unsupported_file,
@@ -106,15 +104,13 @@ namespace bpr::core {
 	/// with `overview_keeps_drawers_collapsed`. [[BPR-1295]]: Review keeps the
 	/// arrangement it last had in the window, so entering it is the core's
 	/// decision too. Discuss's preset is exact set-drawer intents the window
-	/// sends, as before. Read merged into Review on 2026-10-06. [[BPR-1293]]:
-	/// Threads is a page that finds a thread across the pull
-	/// request. It has no preset: entering and leaving it changes no drawer,
-	/// and the window hides the drawers while it shows, as Discuss does.
+	/// sends, as before. Read merged into Review on 2026-10-06.
+	/// RFC-BPR-0146 ([[BPR-2576]]): Threads, the page that found a thread
+	/// ([[BPR-1293]]), is Discuss's List layout and no longer a modality.
 	enum class workbench_modality : std::uint8_t {
 		overview,
 		review,
 		discuss,
-		threads,
 	};
 
 	/// \brief [[BPR-1295]]. How a modality is being entered.
@@ -253,8 +249,8 @@ namespace bpr::core {
 	/// remembers which were open. With none open, the remembered drawers
 	/// open again, or Review's preset when nothing is remembered. Overview
 	/// refuses it with `overview_keeps_drawers_collapsed`, Discuss with
-	/// `discuss_shows_the_conversation` and Threads with
-	/// `threads_finds_a_thread` ([[BPR-1293]]).
+	/// `discuss_shows_the_conversation`, in either of its layouts
+	/// (RFC-BPR-0146).
 	struct toggle_workbench_drawers_intent
 	{
 		auto operator<=>(const toggle_workbench_drawers_intent&) const = default;
@@ -601,22 +597,21 @@ namespace bpr::core {
 
 	/// \brief [[BPR-1356]]. Where a thread is asked to open.
 	///
-	/// \details In Threads a click or Return asks for Review, as [[BPR-1293]]
-	/// built it, and the row's Discuss button, Shift+Return and the row
-	/// menu's Open in Discuss ask for Discuss. [[BPR-1581]]: Show in Discuss
-	/// asks for Discuss from Review, and Open in Review for Review from
-	/// Discuss.
+	/// \details On a List row Return or a double click asks for Review, as
+	/// [[BPR-1293]] built it. [[BPR-1581]]: Show in Discuss asks for Discuss
+	/// from Review, and Open in Review for Review from Discuss.
+	/// RFC-BPR-0146 ([[BPR-2576]]) removed Threads, which Show in Threads
+	/// asked for ([[BPR-1586]]); a route to Discuss carries the layout.
 	enum class workbench_thread_destination : std::uint8_t {
 		review,
 		discuss,
-		/// [[BPR-1586]]. Show in Threads from Review: the thread's row.
-		threads,
 	};
 
 	/// \brief [[BPR-1581]]. Where the gesture that moves a thread was made.
 	enum class workbench_thread_origin : std::uint8_t {
-		/// A Threads row ([[BPR-1293]], [[BPR-1356]], [[BPR-1582]]).
-		threads,
+		/// A row of Discuss's List layout ([[BPR-1293]], [[BPR-1582]],
+		/// RFC-BPR-0146).
+		list,
 		/// A thread's note, its open card, one of its posts or the code's line
 		/// in Review.
 		review,
@@ -662,7 +657,10 @@ namespace bpr::core {
 	{
 		workbench_thread_destination Destination = workbench_thread_destination::review;
 		/// [[BPR-1581]]. Where the gesture was made.
-		workbench_thread_origin Origin = workbench_thread_origin::threads;
+		workbench_thread_origin Origin = workbench_thread_origin::list;
+		/// RFC-BPR-0146. The layout Discuss opens in: the window's remembered
+		/// one.
+		discuss_layout Layout = discuss_layout::cards;
 		/// My unpublished comment, written or pending: it is written beside
 		/// its line, in Review's notes, and Discuss does not list it.
 		bool Draft = false;
@@ -683,15 +681,14 @@ namespace bpr::core {
 	/// or not at all.
 	enum class workbench_thread_route_reason : std::uint8_t {
 		none,
-		/// Discuss was asked for my draft from Threads; it opens in Review.
+		/// Discuss was asked for my draft from a List row; it opens in Review.
 		draft_opens_in_review,
 		/// [[BPR-1581]]. Discuss was asked for my draft from Review. Discuss
 		/// lists no draft, so it opens in Discuss's composer, as the drawer's
 		/// Maximize does.
 		draft_opens_in_composer,
 		/// [[BPR-1581]]. Review was asked for a comment that is not on a file;
-		/// Review has no place for it, so nothing moves. [[BPR-1586]]: nor
-		/// has Threads a row for it.
+		/// Review has no place for it, so nothing moves.
 		not_on_a_file,
 		/// [[BPR-1581]]. Review was asked for a thread with no current line;
 		/// it opens among its file's threads that have no line.
@@ -709,7 +706,9 @@ namespace bpr::core {
 	/// composer rather than its list.
 	struct workbench_thread_route
 	{
-		workbench_modality            Modality     = workbench_modality::review;
+		workbench_modality Modality = workbench_modality::review;
+		/// RFC-BPR-0146. Discuss's layout when `Modality` is Discuss.
+		discuss_layout                Layout       = discuss_layout::cards;
 		bool                          OpenComments = false;
 		workbench_discuss_filters     Clear;
 		workbench_thread_route_reason Reason    = workbench_thread_route_reason::none;
@@ -726,10 +725,10 @@ namespace bpr::core {
 	/// a thread with no current line opens there among its file's threads
 	/// with none; a comment that is not on a file has no place in Review.
 	/// Discuss is Discuss with every filter that would hide the thread
-	/// cleared, so asking for a thread always shows it. My draft is not in
-	/// Discuss's list: asked for from Threads it opens in Review, and from
-	/// Review in Discuss's composer. [[BPR-1586]]: Threads shows the thread's
-	/// row, my draft's included; pathless comments appear in Not on a file.
+	/// cleared, so asking for a thread always shows it, in the layout the
+	/// intent names (RFC-BPR-0146). My draft is not in Discuss's list: asked
+	/// for from a List row it opens in Review, and from Review in Discuss's
+	/// composer.
 	[[nodiscard]] auto route_workbench_thread(
 		const open_workbench_thread_intent& aIntent) noexcept
 		-> workbench_thread_route;

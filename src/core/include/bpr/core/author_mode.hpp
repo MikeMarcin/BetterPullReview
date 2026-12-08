@@ -63,13 +63,15 @@ namespace bpr::core {
 	/// one offer no Author.
 	[[nodiscard]] auto author_case_of(const author_facts& aFacts) noexcept -> std::optional<author_case>;
 
-	/// \brief The window's five modes, in the switcher's order (their keys'
-	/// order: Command-1 to Command-5).
+	/// \brief The window's four modes, in the switcher's order (their keys'
+	/// order: Command-1 to Command-4).
+	///
+	/// \details RFC-BPR-0146 ([[BPR-2576]]): Threads is a layout of Discuss,
+	/// not a mode, and Author moved from Command-5 to Command-4.
 	enum class author_mode : std::uint8_t {
 		overview,
 		review,
 		discuss,
-		threads,
 		author,
 	};
 	[[nodiscard]] auto stable_name(author_mode aMode) noexcept -> std::string_view;
@@ -81,8 +83,8 @@ namespace bpr::core {
 	/// owns, and anyone else's, open as the window's own setting says
 	/// (`aOtherwise`, Overview by default). After that the window reopens in
 	/// the mode it was left in (`aLeftIn`), unless that mode is Author and
-	/// Author is no longer offered. A local draft has no Discuss or Threads
-	/// until its pull request exists, so a draft left there opens in Author.
+	/// Author is no longer offered. A local draft has no Discuss until its
+	/// pull request exists, so a draft left there opens in Author.
 	[[nodiscard]] auto opening_mode(std::optional<author_case> aCase, std::optional<author_mode> aLeftIn, author_mode aOtherwise) noexcept -> author_mode;
 
 	/// \brief The one handoff at the right end of Author's bar.

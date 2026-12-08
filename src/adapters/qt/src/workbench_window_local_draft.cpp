@@ -129,7 +129,7 @@ namespace bpr::qt {
 		}
 		// Discuss and Threads wait until a pull request exists.
 		if (Modality != nullptr) {
-			for (const auto waiting : { review_modality::discuss, review_modality::threads }) {
+			for (const auto waiting : { review_modality::discuss }) {
 				if (auto* const action = Modality->action(waiting); action != nullptr) {
 					if (!action->property("bprLocalDraftTip").isValid()) {
 						action->setProperty("bprLocalDraftTip", action->toolTip());
@@ -195,7 +195,7 @@ namespace bpr::qt {
 		LocalFiles.clear();
 		LocalPageTitle.clear();
 		if (Modality != nullptr) {
-			for (const auto waiting : { review_modality::discuss, review_modality::threads }) {
+			for (const auto waiting : { review_modality::discuss }) {
 				if (auto* const action = Modality->action(waiting); action != nullptr) {
 					action->setEnabled(true);
 					if (const auto tip = action->property("bprLocalDraftTip"); tip.isValid()) {

@@ -580,8 +580,6 @@ namespace bpr::qt {
 			reason = QStringLiteral("Overview keeps every drawer closed");
 		} else if (projection && projection->DisabledReason == core::workbench_reason_code::discuss_shows_the_conversation) {
 			reason = QStringLiteral("In Discuss the thread is the page");
-		} else if (projection && projection->DisabledReason == core::workbench_reason_code::threads_finds_a_thread) {
-			reason = QStringLiteral("In Threads the finder is the page");
 		}
 		describe_action(ToggleDrawersAction, enabled, QStringLiteral("%1 (%2)").arg(name, key), reason);
 		if (auto* const button = PrimaryToolbar != nullptr ? qobject_cast<QToolButton*>(PrimaryToolbar->widgetForAction(ToggleDrawersAction)) : nullptr;
@@ -785,7 +783,7 @@ namespace bpr::qt {
 		// Overview, which the core does not see, leaves them as Discuss does.
 		const auto fullPage = CompositionPage != nullptr || local_overview()
 			|| (Modality != nullptr
-				&& (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads));
+				&& Modality->current() == review_modality::discuss);
 		for (auto& entry : Drawers) {
 			entry.Panel->setVisible(
 				!fullPage
@@ -913,7 +911,7 @@ namespace bpr::qt {
 	{
 		if (CompositionPage != nullptr || local_overview()
 			|| (Modality != nullptr
-				&& (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads))) {
+				&& Modality->current() == review_modality::discuss)) {
 			return { 0, 0, CentralSplitter->width(), 0 };
 		}
 		const auto granted = [](const std::uint32_t aWidth, const std::uint32_t aDefault) {

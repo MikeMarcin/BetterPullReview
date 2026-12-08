@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -380,12 +381,39 @@ namespace {
 			   "branching-thread-v1: the first comment and three branches, C's unanswered aside on C's row");
 	}
 
+	/// \brief RFC-BPR-0146. A stand-in for the open card a window lends: a
+	/// fixed height at any width.
+	class fake_card final : public QWidget
+	{
+	public:
+		explicit fake_card(const int aHeight)
+			: Height{ aHeight }
+		{ }
+
+		[[nodiscard]] auto hasHeightForWidth() const -> bool override
+		{
+			return true;
+		}
+
+		[[nodiscard]] auto heightForWidth(int /*aWidth*/) const -> int override
+		{
+			return Height;
+		}
+
+		int Height;
+	};
+
 	struct page
 	{
 		qt::conversation_finder                         Finder;
 		std::vector<qt::finder_location>                Picks;
 		std::vector<core::workbench_thread_destination> Destinations;
 		int                                             Leaves = 0;
+		/// RFC-BPR-0146. What the expand gesture asked for, and the card a
+		/// window would lend for it.
+		std::vector<std::pair<qt::finder_location, bool>> Expands;
+		std::unique_ptr<fake_card>                        Card;
+		int                                               CardHeight = 300;
 
 		page()
 		{
@@ -398,6 +426,14 @@ namespace {
 				Destinations.push_back(aDestination);
 			});
 			Finder.set_leave_dispatch([this] { ++Leaves; });
+			Finder.set_expand_dispatch([this](const qt::finder_location& aLocation, const bool aOpen) {
+				Expands.emplace_back(aLocation, aOpen);
+				auto previous = std::move(Card);
+				if (aOpen) {
+					Card = std::make_unique<fake_card>(CardHeight);
+				}
+				Finder.present_expansion(aOpen ? aLocation.Thread : std::string{ }, Card.get());
+			});
 			Finder.show();
 			QApplication::processEvents();
 			Finder.enter();
@@ -723,9 +759,10 @@ namespace {
 		expect(shown.Picks.back().Post == "review-comment:branching-thread-v1-cc01", "a branch row picks the branch's first post");
 		expect(std::ranges::all_of(shown.Destinations, [](const core::workbench_thread_destination aDestination) { return aDestination == core::workbench_thread_destination::review; }),
 			   "a double click and Return ask for Review");
+		const auto picked = shown.Picks.size();
 		double_click(*finder.list(), QPoint{ finder.row_rect(branchC).left() + 140, finder.row_rect(branchC).center().y() }, Qt::ShiftModifier);
-		expect(shown.Destinations.back() == core::workbench_thread_destination::discuss && shown.Picks.back().Post == "review-comment:branching-thread-v1-cc01",
-			   "Shift and a double click ask for Discuss");
+		expect(shown.Picks.size() == picked && !shown.Expands.empty() && shown.Expands.back().second && shown.Expands.back().first.Thread == "review-thread:branching-thread-v1",
+			   "Shift and a double click open the thread under its row (RFC-BPR-0146)");
 
 		// Reopening starts on the conversation open in Review.
 		finder.set_reading({ .Thread = "review-thread:t656", .Post = "review-comment:t656-3" });
@@ -737,59 +774,63 @@ namespace {
 		expect(finder.row_text(branchC).startsWith(QStringLiteral("Branch: reviewer-four")), "a branch row says so");
 	}
 
-	/// \brief [[BPR-1356]]. Discuss from Threads: the row's Discuss button on
-	/// the row under the pointer and the cursor's row, Shift+Return, and the
-	/// row menu with both destinations; my draft is never offered Discuss.
-	void test_discuss_button_shift_return_and_menu()
+	/// \brief RFC-BPR-0146 ([[BPR-2576]]) AC05. Reading a thread under its
+	/// row: the arrow, Space, Shift+Return and the menu's Read Here; one
+	/// thread open at a time; my draft is never read here.
+	void test_disclosure_space_shift_return_and_menu()
 	{
 		auto        shown  = page{ };
 		auto&       finder = shown.Finder;
 		const auto  t656   = std::string{ "row:review-thread:t656/review-comment:t656-1" };
 		const auto& first  = finder.cursor_key();
-		expect(!finder.discuss_button_rect(first).isEmpty() && finder.discuss_button_rect(t656).isEmpty(),
-			   "the cursor's row shows the Discuss button and a row that is neither hovered nor the cursor's does not");
+		expect(!finder.disclosure_rect(first).isEmpty() && !finder.disclosure_rect(t656).isEmpty(), "every thread's first row has its arrow");
 		for (const auto& entry : finder.shown_keys()) {
 			if (entry.starts_with("file:")) {
-				expect(finder.discuss_button_rect(entry).isEmpty(), "a file's header has no Discuss button");
+				expect(finder.disclosure_rect(entry).isEmpty(), "a file's header has no arrow");
 			}
 		}
 		finder.list()->scrollTo(finder.list()->model()->index(0, 0));
-		const auto box = finder.row_rect(t656);
-		hover(*finder.list(), QPoint{ box.left() + 80, box.center().y() });
-		const auto button = finder.discuss_button_rect(t656);
-		expect(!button.isEmpty() && box.contains(button), "hovering a row shows its button inside the row");
+		const auto box   = finder.row_rect(t656);
+		const auto arrow = finder.disclosure_rect(t656);
+		expect(box.contains(arrow), "the arrow sits inside its row");
 		for (const auto& bead : finder.shown_beads(t656)) {
-			expect(finder.bead_rect(t656, bead).left() > button.right(), "the button sits left of the people, so they never move");
+			expect(finder.bead_rect(t656, bead).left() > arrow.right(), "the arrow sits left of the people");
 		}
-		press(*finder.list(), button.center());
-		expect(shown.Picks.size() == 1U && shown.Picks.back().Thread == "review-thread:t656" && shown.Picks.back().Post == "review-comment:t656-1"
-				   && shown.Destinations.back() == core::workbench_thread_destination::discuss,
-			   "the button asks for Discuss at the row's first post");
+		const auto picks = shown.Picks.size();
+		press(*finder.list(), arrow.center());
+		expect(shown.Picks.size() == picks && shown.Expands.size() == 1U && shown.Expands.back().second && shown.Expands.back().first.Thread == "review-thread:t656",
+			   "a press on the arrow opens the thread under its row and picks nothing");
+		expect(finder.expanded_thread() == "review-thread:t656" && finder.expansion() == shown.Card.get() && shown.Card->isVisible(), "the card shows under the row");
+		expect(finder.expansion()->geometry().top() > finder.row_rect(t656).bottom(), "below the row");
+		press(*finder.list(), finder.disclosure_rect(t656).center());
+		expect(shown.Expands.size() == 2U && !shown.Expands.back().second && finder.expanded_thread().empty(), "a second press closes it");
 
-		// Shift+Return, from the search and from the list, with a post chosen.
+		// Space and Shift+Return, from the list.
+		finder.list()->setFocus(Qt::OtherFocusReason);
+		finder.reveal("review-thread:t656", "review-comment:t656-1");
+		key(*finder.list(), Qt::Key_Space, QStringLiteral(" "));
+		expect(shown.Expands.size() == 3U && shown.Expands.back().second && finder.expanded_thread() == "review-thread:t656", "Space opens the cursor's thread");
+		key(*finder.list(), Qt::Key_Space, QStringLiteral(" "));
+		expect(shown.Expands.size() == 4U && !shown.Expands.back().second, "and Space again closes it");
 		auto shiftReturn = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier };
-		finder.enter();
-		QApplication::sendEvent(finder.search_field(), &shiftReturn);
-		expect(shown.Destinations.back() == core::workbench_thread_destination::discuss && shown.Picks.back().Thread == "review-thread:t656",
-			   "Shift+Return in the search asks for Discuss for the cursor's row, kept from the press");
-		key(*finder.search_field(), Qt::Key_Down);
-		key(*finder.list(), Qt::Key_Down);
-		key(*finder.list(), Qt::Key_Right);
-		const auto post = finder.cursor_post();
 		QApplication::sendEvent(finder.list(), &shiftReturn);
-		expect(shown.Destinations.back() == core::workbench_thread_destination::discuss && shown.Picks.back().Post == post,
-			   "Shift+Return in the list asks for Discuss at the post under the cursor");
+		expect(shown.Expands.size() == 5U && shown.Expands.back().second && shown.Picks.size() == picks, "Shift+Return opens it too, and picks nothing");
+		// In the search Space is a space.
+		finder.search_field()->setFocus(Qt::OtherFocusReason);
+		key(*finder.search_field(), Qt::Key_Space, QStringLiteral(" "));
+		expect(shown.Expands.size() == 5U, "Space in the search types");
+		finder.search_field()->clear();
 
-		// The row menu: a right click on a bead, then each destination.
+		// The row menu: Read Here, beside Open in Review.
 		const auto bead = finder.bead_rect(t656, "review-comment:t656-3");
 		finder.popup_row_menu(t656, bead.center());
 		auto* menu = finder.row_menu();
-		expect(menu != nullptr && menu->isVisible() && menu->defaultAction() == finder.open_in_review_action() && finder.open_in_discuss_action()->isEnabled(),
-			   "the row menu opens with Open in Review as its default");
+		expect(menu != nullptr && menu->isVisible() && menu->defaultAction() == finder.open_in_review_action() && finder.read_here_action()->isEnabled()
+				   && finder.read_here_action()->objectName() == QStringLiteral("threadFinderReadHereAction"),
+			   "the row menu opens with Open in Review as its default and offers Read Here");
 		menu->hide();
-		finder.open_in_discuss_action()->trigger();
-		expect(shown.Destinations.back() == core::workbench_thread_destination::discuss && shown.Picks.back().Post == "review-comment:t656-3",
-			   "Open in Discuss asks for Discuss at the post the right click was on");
+		finder.read_here_action()->trigger();
+		expect(shown.Expands.back().first.Thread == "review-thread:t656" && !shown.Expands.back().second, "Read Here on the open thread closes it");
 		auto right = QContextMenuEvent{ QContextMenuEvent::Mouse, QPoint{ box.left() + 80, box.center().y() }, finder.list()->viewport()->mapToGlobal(QPoint{ box.left() + 80, box.center().y() }) };
 		QApplication::sendEvent(finder.list()->viewport(), &right);
 		menu = finder.row_menu();
@@ -798,15 +839,8 @@ namespace {
 		finder.open_in_review_action()->trigger();
 		expect(shown.Destinations.back() == core::workbench_thread_destination::review && shown.Picks.back().Post == "review-comment:t656-1",
 			   "Open in Review asks for Review at the row's first post");
-		const auto picks   = shown.Picks.size();
-		auto       menuKey = QKeyEvent{ QEvent::KeyPress, Qt::Key_Menu, Qt::NoModifier };
-		finder.list()->setFocus(Qt::OtherFocusReason);
-		QApplication::sendEvent(finder.list(), &menuKey);
-		menu = finder.row_menu();
-		expect(menu != nullptr && menu->isVisible() && shown.Picks.size() == picks, "the menu key opens the cursor's row menu and picks nothing");
-		menu->hide();
 
-		// My draft: written beside its line, so never offered Discuss.
+		// My draft: written beside its line, so never read here.
 		finder.set_draft(qt::finder_draft{ .File = core::file_identity_of("src/engine/renderer.cpp"), .Line = 20U, .Body = QStringLiteral("draft words"), .Author = QStringLiteral("fixture-author") });
 		finder.refresh();
 		const auto draft = std::string{ "row:draft:unpublished/draft:unpublished" };
@@ -815,12 +849,84 @@ namespace {
 		finder.list()->scrollTo(finder.list()->model()->index(static_cast<int>(std::ranges::find(keys, draft) - keys.begin()), 0));
 		QApplication::processEvents();
 		const auto draftBox = finder.row_rect(draft);
-		hover(*finder.list(), QPoint{ draftBox.left() + 80, draftBox.center().y() });
-		expect(finder.discuss_button_rect(draft).isEmpty(), "my draft's row has no Discuss button");
+		expect(finder.disclosure_rect(draft).isEmpty(), "my draft's row has no arrow");
 		finder.popup_row_menu(draft, QPoint{ draftBox.left() + 80, draftBox.center().y() });
 		menu = finder.row_menu();
-		expect(menu != nullptr && menu->isVisible() && !finder.open_in_discuss_action()->isEnabled() && finder.open_in_review_action()->isEnabled(), "and its menu offers Review alone");
+		expect(menu != nullptr && menu->isVisible() && !finder.read_here_action()->isEnabled() && finder.open_in_review_action()->isEnabled(), "and its menu offers Review alone");
 		menu->hide();
+	}
+
+	/// \brief RFC-BPR-0146 AC12. The row acted on keeps its place: with a
+	/// thread open above and room to scroll, above with no room, below, and
+	/// at the end of the list; one thread open at most; and the space made
+	/// above the first row goes as the list scrolls down, for good.
+	void test_expansion_keeps_the_row_in_place()
+	{
+		auto  shown  = page{ };
+		auto& finder = shown.Finder;
+		finder.resize(1000, 420);
+		QApplication::processEvents();
+		auto* const bar  = finder.list()->verticalScrollBar();
+		const auto  rows = shown_rows(finder);
+		expect(rows.size() >= 6U, "enough rows to scroll with a thread open");
+		const auto top = [&finder](const std::string& aKey) { return finder.row_rect(aKey).top(); };
+		const auto act = [&finder](const std::string& aKey) { press(*finder.list(), finder.disclosure_rect(aKey).center()); };
+
+		// Below: nothing above moves, so the row stays without scrolling.
+		bar->setValue(0);
+		const auto first  = rows.front();
+		const auto before = top(first);
+		act(first);
+		expect(std::abs(top(first) - before) <= 1 && finder.expanded_thread() == shown.Expands.back().first.Thread, "a row opened at the top stays where it was");
+		expect(bar->value() == 0 && finder.list_space().Top == 0, "nothing scrolled");
+		{
+			// The row is drawn in its own place, above its card: its pixels
+			// are not one blank colour.
+			const auto image = finder.list()->viewport()->grab().toImage();
+			const auto row   = finder.row_rect(first).intersected(image.rect());
+			auto       inked = false;
+			for (auto y = row.top(); y <= row.bottom() && !inked; ++y) {
+				for (auto x = row.left(); x <= row.right() && !inked; ++x) {
+					inked = image.pixelColor(x, y) != image.pixelColor(row.left(), row.top());
+				}
+			}
+			expect(!row.isEmpty() && inked, "the row with its thread open is drawn where it stands");
+			expect(shown.Card != nullptr && shown.Card->geometry().top() > finder.row_rect(first).bottom(), "its card is under it");
+		}
+
+		// Another thread open above, with no room to scroll: the list makes
+		// room above the first row.
+		const auto second = rows[1];
+		const auto at     = top(second);
+		act(second);
+		expect(std::abs(top(second) - at) <= 1, "a row under an open thread stays where it was when that thread closes");
+		expect(finder.expanded_thread() == shown.Expands.back().first.Thread && shown.Expands.back().first.Thread != shown.Expands.front().first.Thread, "one thread open at most");
+		const auto space = finder.list_space().Top;
+		expect(space > 0 && bar->minimum() == -space && bar->value() == -space, "the space above the first row is the closed thread's height");
+		// Scrolling down spends that space and the rows move only by what
+		// was scrolled; scrolling back does not bring it back.
+		const auto scrolled = std::min(60, space);
+		const auto then     = top(second);
+		bar->setValue(bar->value() + scrolled);
+		QApplication::processEvents();
+		expect(finder.list_space().Top == space - scrolled && std::abs(top(second) - (then - scrolled)) <= 1, "scrolling down shrinks the space by what was scrolled");
+		bar->setValue(bar->minimum() - 100);
+		QApplication::processEvents();
+		expect(bar->minimum() == -(space - scrolled) && finder.list_space().Top == space - scrolled, "scrolling back up does not bring it back");
+
+		// With room to scroll: the list scrolls by what closed above.
+		bar->setValue(bar->maximum());
+		QApplication::processEvents();
+		const auto last = rows.back();
+		const auto end  = top(last);
+		act(last);
+		expect(std::abs(top(last) - end) <= 1, "a row at the end of the list stays where it was");
+		const auto previous = rows[rows.size() - 2U];
+		const auto under    = top(previous);
+		act(previous);
+		expect(std::abs(top(previous) - under) <= 1, "a row above an open thread stays where it was");
+		const auto count = std::ranges::count_if(shown.Expands, [](const auto& aEntry) { return aEntry.second; });
+		expect(count >= 4, "each press opened a thread");
 	}
 
 	/// \brief The page as drawn: light and dark, the high-contrast palettes,
@@ -876,11 +982,11 @@ namespace {
 						   std::string{ "a bead sits inside its row, clear of the words: " } + entry.Name);
 				}
 			}
-			// [[BPR-1356]]. The cursor's row shows its Discuss button, inside the
-			// row and clear of the people, at every width.
+			// RFC-BPR-0146. The cursor's row shows its arrow, inside the row
+			// and clear of the people, at every width.
 			const auto cursor = finder.cursor_key();
-			const auto button = finder.discuss_button_rect(cursor);
-			expect(!button.isEmpty() && finder.row_rect(cursor).contains(button), std::string{ "the Discuss button sits inside its row: " } + entry.Name);
+			const auto button = finder.disclosure_rect(cursor);
+			expect(!button.isEmpty() && finder.row_rect(cursor).contains(button), std::string{ "the arrow sits inside its row: " } + entry.Name);
 			for (const auto& bead : finder.shown_beads(cursor)) {
 				expect(finder.bead_rect(cursor, bead).left() > button.right(), std::string{ "and left of the people: " } + entry.Name);
 			}
@@ -919,13 +1025,10 @@ namespace {
 		finder.list()->scrollTo(finder.list()->model()->index(0, 0));
 		const auto box = finder.row_rect(t656);
 		hover(*finder.list(), QPoint{ box.left() + 80, box.center().y() });
-		const auto review  = finder.review_button_rect(t656);
-		const auto discuss = finder.discuss_button_rect(t656);
-		expect(!review.isEmpty() && box.contains(review) && review.right() < discuss.left() && discuss.left() - review.right() <= 8 && review.top() == discuss.top()
-				   && review.height() == discuss.height(),
-			   "hovering a row shows Review then Discuss, one pair inside the row");
+		const auto review = finder.review_button_rect(t656);
+		expect(!review.isEmpty() && box.contains(review), "hovering a row shows Review inside the row; RFC-BPR-0146 removed Discuss beside it");
 		for (const auto& bead : finder.shown_beads(t656)) {
-			expect(finder.bead_rect(t656, bead).left() > discuss.right(), "the pair sits left of the people");
+			expect(finder.bead_rect(t656, bead).left() > review.right(), "Review sits left of the people");
 		}
 		qt::hide_anchored_tooltip();
 		QHelpEvent help{ QEvent::ToolTip, review.center(), finder.list()->viewport()->mapToGlobal(review.center()) };
@@ -938,14 +1041,12 @@ namespace {
 		press(*finder.list(), review.center());
 		expect(shown.Picks.size() == picks + 1U && shown.Destinations.back() == core::workbench_thread_destination::review && shown.Picks.back().Thread == "review-thread:t656",
 			   "a press on the Review button opens the row in Review at once");
-		press(*finder.list(), finder.discuss_button_rect(t656).center());
-		expect(shown.Destinations.back() == core::workbench_thread_destination::discuss, "a press on the Discuss button opens it in Discuss");
 
-		// The row menu: Open in Review, Open in Discuss, then the read command.
+		// The row menu: Open in Review, Read Here, then the read command.
 		finder.popup_row_menu(t656, QPoint{ box.left() + 80, box.center().y() });
 		auto* menu = finder.row_menu();
 		expect(menu != nullptr && finder.read_action() != nullptr && finder.read_action()->text() == QStringLiteral("Mark as Read") && finder.read_action()->isEnabled()
-				   && menu->actions().indexOf(finder.read_action()) > menu->actions().indexOf(finder.open_in_discuss_action()),
+				   && menu->actions().indexOf(finder.read_action()) > menu->actions().indexOf(finder.read_here_action()),
 			   "a thread with new posts offers Mark as Read after the two destinations");
 		menu->hide();
 		finder.read_action()->trigger();
@@ -1228,7 +1329,8 @@ namespace {
 		expect(finder.conversations().front().Unread == 1U && finder.list()->model()->index(0, 0).data(Qt::AccessibleTextRole).toString().contains(QStringLiteral("1 new")), "the pathless header carries the new count accessibly");
 		const auto row = finder.shown_keys().back();
 		finder.popup_row_menu(row, finder.row_rect(row).center());
-		expect(!finder.open_in_review_action()->isEnabled() && finder.open_in_discuss_action()->isEnabled(), "pathless comments offer Discuss, with Review unavailable");
+		expect(!finder.open_in_review_action()->isEnabled() && finder.read_here_action()->isEnabled() && finder.row_menu()->defaultAction() == finder.read_here_action(),
+			   "pathless comments are read here, with Review unavailable");
 		finder.row_menu()->close();
 		// Rebuilt only when shown: a hidden finder adopting a forest reads nothing.
 		finder.hide();
@@ -1359,7 +1461,8 @@ int main(int aArgc, char** aArgv)
 	test_my_drafts();
 	test_folding();
 	test_keys_and_pick();
-	test_discuss_button_shift_return_and_menu();
+	test_disclosure_space_shift_return_and_menu();
+	test_expansion_keeps_the_row_in_place();
 	test_review_button_and_read_menu();
 	test_rows_fill_the_reading_width();
 	test_rows_show_one_clean_line();

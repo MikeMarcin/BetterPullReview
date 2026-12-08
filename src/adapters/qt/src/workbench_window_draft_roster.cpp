@@ -175,8 +175,7 @@ namespace bpr::qt {
 		if (Finder == nullptr) {
 			return false;
 		}
-		choose_home(false);
-		choose_modality(review_modality::threads);
+		enter_discuss_list(core::discuss_gesture::list_entry);
 		if (!Finder->show_state(aState, aPath)) {
 			statusBar()->showMessage(aState == finder_state::local ? tr("No local comments of yours here.") : tr("Nothing of yours here."));
 			return false;
@@ -231,8 +230,7 @@ namespace bpr::qt {
 		if (Finder == nullptr) {
 			return false;
 		}
-		choose_home(false);
-		choose_modality(review_modality::threads);
+		enter_discuss_list(core::discuss_gesture::list_entry);
 		if (!Finder->show_drafts(aPath)) {
 			statusBar()->showMessage(tr("No drafts of yours here."));
 			return false;

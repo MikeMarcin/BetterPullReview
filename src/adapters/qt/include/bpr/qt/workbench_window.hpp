@@ -148,6 +148,7 @@ class QVBoxLayout;
 
 namespace bpr::qt {
 	class compose_review_sheet;
+	class discuss_layout_switch;
 	class author_description_editor;
 	class commit_filter_chip;
 	class generated_files_row;
@@ -821,20 +822,36 @@ namespace bpr::qt {
 		/// the thread opens at the post, selected, in view and focused, and
 		/// the post's arrival is marked briefly. False when nothing moved; the
 		/// status bar says why.
-		auto move_thread(const std::string& aIdentity, core::workbench_thread_origin aOrigin, core::workbench_thread_destination aDestination) -> bool;
+		/// RFC-BPR-0146 ([[BPR-2576]]): a route to Discuss opens \p aLayout;
+		/// in List the thread opens under its row.
+		auto move_thread(const std::string& aIdentity, core::workbench_thread_origin aOrigin, core::workbench_thread_destination aDestination,
+						 core::discuss_layout aLayout = core::discuss_layout::cards) -> bool;
 		/// \brief [[BPR-1581]]. Show in Discuss (⌥⌘3) or Show in Review (⌥⌘2)
 		/// for what the window holds selected, as
 		/// `core::choose_workbench_thread_target` chooses it.
 		auto               show_selected_thread(core::workbench_thread_destination aDestination) -> bool;
 		[[nodiscard]] auto show_thread_in_discuss_action() const noexcept -> QAction*;
 		[[nodiscard]] auto show_thread_in_review_action() const noexcept -> QAction*;
-		/// \brief [[BPR-1586]]. Show Thread in Threads (⌥⌘4), from Review.
-		[[nodiscard]] auto show_thread_in_threads_action() const noexcept -> QAction*;
-		/// \brief [[BPR-1293]]. Threads, the pull request's finder page.
+		/// \brief [[BPR-1293]]. Discuss's List layout (Threads' page until
+		/// RFC-BPR-0146), the pull request's finder.
 		[[nodiscard]] auto finder() const noexcept -> conversation_finder*;
-		/// \brief [[BPR-1293]]. Command-J (Ctrl+J): goes to Threads, and
-		/// from it back to the modality it was entered from.
+		/// \brief [[BPR-1293]]. Command-J (Ctrl+J): Discuss's List with the
+		/// search focused, and from it back to the modality and layout it
+		/// was pressed in.
 		[[nodiscard]] auto show_threads_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0146 ([[BPR-2576]]). The layout Discuss shows, or
+		/// would show on returning to it in this window.
+		[[nodiscard]] auto discuss_layout_shown() const noexcept -> core::discuss_layout;
+		/// \brief RFC-BPR-0146. Whether Discuss's List is the page shown.
+		[[nodiscard]] auto discuss_list_shown() const -> bool;
+		/// \brief RFC-BPR-0146. The List | Cards switch in each layout's bar.
+		[[nodiscard]] auto discuss_layout_switch_in(core::discuss_layout aLayout) const noexcept -> discuss_layout_switch*;
+		/// \brief RFC-BPR-0146. The reviewer chose \p aLayout, by its switch:
+		/// Discuss shows it, the selection kept, and it is remembered.
+		void switch_discuss_layout(core::discuss_layout aLayout);
+		/// \brief RFC-BPR-0146. Command-3 and the Discuss segment: Discuss in
+		/// the remembered layout, or the other layout while Discuss shows.
+		void choose_discuss();
 		/// \brief [[BPR-1293]]. [[BPR-1087]]'s conversations per label, for
 		/// the finder's label filter.
 		void set_conversation_labels(std::optional<application::conversation_labels_projection> aLabels);
@@ -2943,7 +2960,11 @@ namespace bpr::qt {
 		void present_finder_reading();
 		/// \brief [[BPR-1356]]. Discuss with the route's filters cleared and
 		/// the thread's card open at \p aPost, selected, in view and focused.
-		auto open_conversation_in_discuss(const std::string& aThread, const std::string& aPost, const core::workbench_discuss_filters& aClear) -> bool;
+		auto open_conversation_in_discuss(const std::string& aThread, const std::string& aPost, const core::workbench_discuss_filters& aClear,
+										  core::discuss_layout aLayout = core::discuss_layout::cards) -> bool;
+		/// RFC-BPR-0146. Whether Discuss's page, List or Cards, is the one
+		/// shown (not a composer, not Home): the surface last applied.
+		[[nodiscard]] auto discuss_surface_shown() const -> bool;
 		// [[BPR-0661]]. The preference rows and what honours them.
 		/// [[BPR-1597]]. The review rows go on Settings › Review, the comment
 		/// rows on Settings › Comments.
@@ -2991,8 +3012,27 @@ namespace bpr::qt {
 		[[nodiscard]] auto thread_card_on_line(core::diff_side aSide, std::uint32_t aLine) const -> std::optional<std::string>;
 		/// [[BPR-1581]]. Updates Show in Discuss and Show in Review.
 		void update_show_thread_actions();
-		/// [[BPR-1586]]. Threads with the thread's row the cursor's, at its post.
+		/// [[BPR-1586]]. Discuss's List with the thread's row the cursor's, at
+		/// its post (RFC-BPR-0146: an entry that landed in Threads).
 		auto show_thread_in_threads(const std::string& aThread, const std::string& aPost) -> bool;
+		/// RFC-BPR-0146. What `core::decide_discuss_layout` is told.
+		[[nodiscard]] auto discuss_layout_facts() const -> core::discuss_layout_facts;
+		/// RFC-BPR-0146. Discuss's List, for ⌘J (`find`) or an entry that
+		/// landed in Threads (`list_entry`).
+		void enter_discuss_list(core::discuss_gesture aGesture);
+		/// RFC-BPR-0146. Shows \p aLayout while Discuss shows, keeping the
+		/// selected conversation and post and the keyboard in the list.
+		void show_discuss_layout(core::discuss_layout aLayout);
+		/// RFC-BPR-0146. Remembers \p aLayout with Discuss's filters.
+		void remember_discuss_layout(core::discuss_layout aLayout);
+		/// RFC-BPR-0146. Lends the open card to List while it shows, and
+		/// takes it back for Cards.
+		void apply_discuss_list_card();
+		/// RFC-BPR-0146. Tells List which thread is open under its row.
+		void present_list_expansion();
+		/// RFC-BPR-0146. Space, Shift+Return or a row's arrow in List: opens
+		/// the thread under its row, or closes it.
+		void read_thread_here(const std::string& aThread, const std::string& aPost, bool aOpen);
 		void apply_line_numbers();
 		void dispatch_one_pane_toggle();
 		void apply_one_pane();
@@ -3918,10 +3958,22 @@ namespace bpr::qt {
 		/// [[BPR-1581]]. ⌥⌘3 and ⌥⌘2.
 		QAction* ShowInDiscussAction = nullptr;
 		QAction* ShowInReviewAction  = nullptr;
-		QAction* ShowInThreadsAction = nullptr;
-		/// The modality Threads was entered from, and where focus was.
+		/// The modality and layout List was entered from by ⌘J or an entry,
+		/// and where focus was.
 		std::optional<review_modality> ThreadsReturn;
+		core::discuss_layout           ThreadsReturnLayout = core::discuss_layout::cards;
 		QPointer<QWidget>              ThreadsReturnFocus;
+		/// RFC-BPR-0146 ([[BPR-2576]]). The layout Discuss shows; the one
+		/// remembered is `ViewFilters.Discuss.Layout`.
+		core::discuss_layout DiscussShowing = core::discuss_layout::cards;
+		/// The layout the next entry into Discuss shows; Cards when unset.
+		std::optional<core::discuss_layout> EnteringLayout;
+		/// List shows for a look that ⌘J or Esc ends.
+		bool Finding = false;
+		/// Whether List's search takes the keyboard when List shows.
+		bool                   ListFocusSearch   = true;
+		discuss_layout_switch* ListLayoutSwitch  = nullptr;
+		discuss_layout_switch* CardsLayoutSwitch = nullptr;
 		/// A pick waiting for its file's comparison to show the thread.
 		struct conversation_pick
 		{

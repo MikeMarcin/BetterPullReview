@@ -4,6 +4,7 @@
 #include "bpr/application/github_projection.hpp"
 #include "bpr/application/overview_feedback.hpp"
 #include "bpr/core/diff_model.hpp"
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/view_filter_memory.hpp"
 #include "bpr/core/workbench_interaction.hpp"
@@ -48,8 +49,12 @@ namespace bpr::qt::detail {
 /// and [[BPR-1087]]'s label lists, and decides nothing about any of them: a
 /// pick is reported, and the window turns it into the file selection and the
 /// thread opening that already exist. [[BPR-1356]]: a pick names the
-/// destination its gesture asked for, Review or Discuss, and the core
-/// decides where it opens.
+/// destination its gesture asked for and the core decides where it opens.
+///
+/// RFC-BPR-0146 ([[BPR-2576]]): this is Discuss's List layout. A thread
+/// opens under its row, one at a time, as the open card Cards draws, which
+/// the window lends it; nothing on a row changes the layout, and the row
+/// acted on never moves (`core::keep_list_row`).
 namespace bpr::qt {
 	/// \brief The outline beside a branch row: one cell per level.
 	enum class finder_connector : std::uint8_t {
@@ -266,14 +271,19 @@ namespace bpr::qt {
 	};
 
 	/// \brief A pick: the conversation, the post to open it at, and where the
-	/// gesture asked for it ([[BPR-1356]]): a click, Return and Open in
-	/// Review ask for Review; the row's Discuss button, Shift+Return and Open
-	/// in Discuss ask for Discuss.
+	/// gesture asked for it ([[BPR-1356]]): a double click, Return and Open
+	/// in Review ask for Review. RFC-BPR-0146: reading a thread here is not a
+	/// pick but an expansion (`finder_expand_dispatch`).
 	using finder_pick_dispatch = std::function<void(const finder_location&, core::workbench_thread_destination)>;
 
 	/// \brief [[BPR-1582]]. The row menu's Mark as read (true) or Mark as
 	/// unread (false) for one thread, by its root's identity.
 	using finder_read_dispatch = std::function<void(const std::string&, bool)>;
+
+	/// \brief RFC-BPR-0146 ([[BPR-2576]]). Asks to open (true) or close
+	/// (false) one thread under its row; the window answers with
+	/// `conversation_finder::present_expansion`.
+	using finder_expand_dispatch = std::function<void(const finder_location&, bool)>;
 
 	class finder_model;
 	class finder_list;
@@ -338,7 +348,9 @@ namespace bpr::qt {
 		void               set_reading(finder_reading aReading);
 		/// \brief Shown as the page: the search has focus and the cursor is on
 		/// the conversation open in Review, or kept, or on the first row.
-		void enter();
+		/// RFC-BPR-0146: a switch of layout leaves the keyboard on the list
+		/// instead (`aFocusSearch` false).
+		void enter(bool aFocusSearch = true);
 		/// \brief [[BPR-1586]]. Puts the cursor on a thread's row, at \p aPost
 		/// when the row holds it, scrolled into view with the keyboard on the
 		/// list. A filter or a folded file that hides the row is cleared, and
@@ -388,23 +400,47 @@ namespace bpr::qt {
 		/// \brief A row's rectangle and one bead's, in the list's viewport.
 		[[nodiscard]] auto row_rect(const std::string& aRowKey) const -> QRect;
 		[[nodiscard]] auto bead_rect(const std::string& aRowKey, const std::string& aPost) const -> QRect;
-		/// \brief [[BPR-1356]]. The row's Discuss button, in the list's
-		/// viewport, while it shows: on the row under the pointer and on the
-		/// cursor's row, never on a file's header or my draft. Empty otherwise.
-		[[nodiscard]] auto discuss_button_rect(const std::string& aRowKey) const -> QRect;
-		/// \brief [[BPR-1582]]. The row's Review button, beside its Discuss
-		/// button and shown with it; on my draft, alone. Empty otherwise.
+		/// \brief RFC-BPR-0146. The arrow at the start of a thread's first
+		/// row that opens it under its row; empty on a file's header, a later
+		/// row and my draft or local comment.
+		[[nodiscard]] auto disclosure_rect(const std::string& aRowKey) const -> QRect;
+		/// \brief [[BPR-1582]]. The row's Review button, on the row under
+		/// the pointer and the cursor's row. Empty otherwise.
 		[[nodiscard]] auto review_button_rect(const std::string& aRowKey) const -> QRect;
 		/// \brief [[BPR-1582]]. A row's people, counts and state: the
 		/// rectangle from its first bead to its right end.
 		[[nodiscard]] auto trailing_rect(const std::string& aRowKey) const -> QRect;
 		/// \brief [[BPR-1356]]. The row menu while it is open, or null: Open in
-		/// Review, the default, and Open in Discuss, each showing its key. It
+		/// Review, the default, and Read Here (RFC-BPR-0146), each showing its
+		/// key. It
 		/// and its items are made for each opening and go when it closes, as
 		/// the code's menu does, so its keys are never a window's.
 		[[nodiscard]] auto row_menu() const noexcept -> QMenu*;
 		[[nodiscard]] auto open_in_review_action() const noexcept -> QAction*;
-		[[nodiscard]] auto open_in_discuss_action() const noexcept -> QAction*;
+		[[nodiscard]] auto read_here_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0146. Where opening a thread under its row goes.
+		void set_expand_dispatch(finder_expand_dispatch aDispatch);
+		/// \brief RFC-BPR-0146. Puts \p aWidget at the start of the bar,
+		/// before the search: the window's List | Cards switch.
+		void add_bar_widget(QWidget* aWidget);
+		/// \brief RFC-BPR-0146. Opens or closes the thread on a row under it,
+		/// as its arrow, Space and Shift+Return do; the row stays where it is.
+		void toggle_expansion(const std::string& aRowKey);
+		/// \brief RFC-BPR-0146. The window's answer: \p aCard (the open card,
+		/// lent) shows under \p aThread's row, or none closes what is open.
+		/// The row acted on keeps its place on screen.
+		void present_expansion(const std::string& aThread, QWidget* aCard);
+		/// \brief RFC-BPR-0146. The lent card changed height or was made again.
+		void refresh_expansion(QWidget* aCard);
+		/// \brief The thread open under its row, or empty.
+		[[nodiscard]] auto expanded_thread() const noexcept -> const std::string&;
+		/// \brief The card under its row, or null.
+		[[nodiscard]] auto expansion() const noexcept -> QWidget*;
+		/// \brief Where a lent card lives: the list's viewport.
+		[[nodiscard]] auto expansion_host() const noexcept -> QWidget*;
+		/// \brief RFC-BPR-0146 AC12. The space above the first row and under
+		/// the last that keeps the row acted on in place.
+		[[nodiscard]] auto list_space() const noexcept -> core::discuss_list_space;
 		/// \brief [[BPR-1582]]. Mark as read or Mark as unread, as the
 		/// thread's read state decides, while the menu is open.
 		[[nodiscard]] auto read_action() const noexcept -> QAction*;
@@ -471,7 +507,17 @@ namespace bpr::qt {
 		[[nodiscard]] auto count_of(finder_state aState) const -> std::size_t;
 		void               tell_filter_choice() const;
 		void               pick(std::size_t aItem, std::optional<std::size_t> aBead, core::workbench_thread_destination aDestination);
-		[[nodiscard]] auto discuss_shown(std::size_t aItem) const -> bool;
+		/// RFC-BPR-0146. The shown index of the row a thread opens under,
+		/// its conversation's last.
+		[[nodiscard]] auto expansion_row() const -> std::optional<std::size_t>;
+		/// RFC-BPR-0146. The width an open thread takes under its row.
+		[[nodiscard]] auto expansion_width() const -> int;
+		/// RFC-BPR-0146. The part of an item's rectangle its row is drawn in.
+		[[nodiscard]] auto row_part(std::size_t aItem, const QRect& aRect) const -> QRect;
+		[[nodiscard]] auto expansion_extra(std::size_t aItem) const -> int;
+		void               toggle_expansion_at(std::size_t aItem);
+		void               place_expansion();
+		void               reset_space();
 		[[nodiscard]] auto review_shown(std::size_t aItem) const -> bool;
 		void               popup_menu(std::size_t aItem, std::optional<std::size_t> aBead, QPoint aGlobal);
 		void               toggle_fold(const QString& aPath);
@@ -529,8 +575,8 @@ namespace bpr::qt {
 		int                                Bead = -1;
 		std::optional<std::size_t>         HoveredItem;
 		std::optional<std::size_t>         HoveredBead;
-		/// [[BPR-1356]]. The pointer is on the hovered row's Discuss button.
-		bool HoveredDiscuss = false;
+		/// RFC-BPR-0146. The pointer is on the hovered row's arrow.
+		bool HoveredDisclosure = false;
 		/// [[BPR-1582]]. The pointer is on the hovered row's Review button.
 		bool HoveredReview = false;
 		/// [[BPR-1356]]. The row menu, and the row and post it was opened on.
@@ -538,7 +584,7 @@ namespace bpr::qt {
 		/// RFC-BPR-0127. The state filter's four choices, while open.
 		QPointer<QMenu>            StateMenu;
 		QPointer<QAction>          OpenReview;
-		QPointer<QAction>          OpenDiscuss;
+		QPointer<QAction>          ReadHere;
 		QPointer<QAction>          ReadAction;
 		QPointer<QAction>          MoveAction;
 		QPointer<QAction>          AuthorReadAction;
@@ -567,6 +613,15 @@ namespace bpr::qt {
 		QWidget*              Empty      = nullptr;
 		QWidget*              NoneOnFile = nullptr;
 		finder_preview*       Preview    = nullptr;
+
+		/// RFC-BPR-0146 ([[BPR-2576]]). The thread open under its row, its
+		/// card and the card's height; the row a gesture acted on.
+		finder_expand_dispatch   ExpandDispatch;
+		std::string              Expanded;
+		QPointer<QWidget>        ExpandCard;
+		int                      ExpandHeight = 0;
+		std::string              AnchorKey;
+		core::discuss_list_space Space;
 	};
 } // namespace bpr::qt
 

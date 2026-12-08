@@ -410,7 +410,7 @@ try {
 	// what the read is on.
 	{
 		const auto said = QRegularExpression{ QStringLiteral("loading|refreshing|still waiting|pages received|catalogue"), QRegularExpression::CaseInsensitiveOption };
-		for (const auto modality : { qt::review_modality::overview, qt::review_modality::review, qt::review_modality::discuss, qt::review_modality::threads }) {
+		for (const auto modality : { qt::review_modality::overview, qt::review_modality::review, qt::review_modality::discuss }) {
 			window->choose_modality(modality);
 			for (auto settle = 0; settle < 10; ++settle) {
 				turn();

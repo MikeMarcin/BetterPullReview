@@ -1,1 +1,18 @@
-[]
+[
+	{
+		"body": "Before this lands: does Discuss keep its place when the panel narrows? The PR description says yes; the notes don't.",
+		"node_id": "IC_bt_1",
+		"user": {
+			"login": "jiayin",
+			"node_id": "U_fixture_jiayin"
+		}
+	},
+	{
+		"body": "fixture-lint summary: 2 warnings in 2 files, 1 resolved. See the threads on the files.",
+		"node_id": "IC_bt_2",
+		"user": {
+			"login": "fixture-lint[bot]",
+			"node_id": "BOT_fixture-lint"
+		}
+	}
+]

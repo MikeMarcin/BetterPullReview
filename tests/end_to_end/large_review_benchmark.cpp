@@ -2197,7 +2197,7 @@ namespace bpr::e2e::large_review {
 				++aReport.InteractionFrames;
 				return true;
 			};
-			require(measure_wait(aApplication, aBudget, aReport, "conversations_enter", [&] { enter->trigger(); }, [&] { return window.current_modality() == qt::review_modality::threads && finder->isVisible()
+			require(measure_wait(aApplication, aBudget, aReport, "conversations_enter", [&] { enter->trigger(); }, [&] { return window.discuss_list_shown() && finder->isVisible()
 																															 && rows() == 1000 && !window.files_drawer()->isVisible() && page(); }), "Threads did not render every thread");
 			saveFrame("conversations_enter");
 			require(measure_wait(aApplication, aBudget, aReport, "conversations_search", [&] { finder->search_field()->setText(QStringLiteral("observation 0042")); }, [&] { return rows() == 1 && page(); }), "the search did not find its one conversation");

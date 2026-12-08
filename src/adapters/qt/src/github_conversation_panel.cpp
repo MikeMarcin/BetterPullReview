@@ -853,6 +853,11 @@ namespace bpr::qt {
 		return view;
 	}
 
+	void github_conversation_panel::add_discuss_control(QWidget* const aWidget)
+	{
+		DiscussFlow->add_leading(aWidget);
+	}
+
 	void github_conversation_panel::clear_discuss_filters(const bool aScope, const bool aOnlyNew, const bool aHideResolved, const bool aListing, const bool aRepliesToMe, const bool aMine)
 	{
 		if (!Discuss) {

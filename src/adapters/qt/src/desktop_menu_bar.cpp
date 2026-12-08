@@ -220,7 +220,7 @@ namespace bpr::qt {
 		// [[BPR-1293]] [[BPR-1304]] [[BPR-1341]]. Threads, after Hide Drawers as in the
 		// window's menu. BPR-1293 gave the window's View this item and not this
 		// bar's, so the last close took it off the bar.
-		auto* const threads = ViewMenu->addAction(QStringLiteral("&Threads"));
+		auto* const threads = ViewMenu->addAction(QStringLiteral("Find a &Thread"));
 		threads->setObjectName(QStringLiteral("desktopShowThreadsAction"));
 		threads->setShortcuts(shortcut_keys(shortcut_command::find_thread));
 		threads->setEnabled(false);
@@ -229,7 +229,6 @@ namespace bpr::qt {
 		for (const auto& [text, name, command] : {
 				 std::tuple{ QStringLiteral("Show Thread in Discuss"), QStringLiteral("desktopShowThreadInDiscussAction"), shortcut_command::show_in_discuss },
 				 std::tuple{ QStringLiteral("Show Thread in Review"), QStringLiteral("desktopShowThreadInReviewAction"), shortcut_command::show_in_review },
-				 std::tuple{ QStringLiteral("Show Thread in Threads"), QStringLiteral("desktopShowThreadInThreadsAction"), shortcut_command::show_in_threads },
 			 }) {
 			auto* const show = ViewMenu->addAction(text);
 			show->setObjectName(name);

@@ -434,35 +434,33 @@ namespace bpr::qt {
 		bool        Submitting = false;
 	};
 
-	/// \brief The four review modalities, in strip order, which is their
-	/// keys' order.
+	/// \brief The review modalities, in strip order, which is their keys'
+	/// order.
 	///
 	/// \details [[BPR-1295]]. Read merged into Review on 2026-10-06.
-	/// [[BPR-1293]]. Threads, the pull request's finder, is fourth on
-	/// Ctrl+4, after Discuss on Ctrl+3 (the owner, 2026-10-06: "can we swap
-	/// discuss to 3 and conversations to 4"). [[BPR-1341]]: named Conversations
-	/// until 2026-10-08, when the owner renamed it Threads.
+	/// RFC-BPR-0146 ([[BPR-2576]]): Threads ([[BPR-1293]]) is Discuss's List
+	/// layout, not a modality. Discuss is on Ctrl+3, which switches its
+	/// layout while it shows.
 	enum class review_modality : std::uint8_t {
 		overview,
 		review,
 		discuss,
-		threads,
-		/// [[BPR-2196]]. The author's mode, last on Ctrl+5, present only
-		/// when the viewer owns the pull request or the local draft.
+		/// [[BPR-2196]]. The author's mode, last on Ctrl+4 (RFC-BPR-0146; it
+		/// was Ctrl+5), present only when the viewer owns the pull request or
+		/// the local draft.
 		author,
 	};
 
-	inline constexpr std::size_t review_modality_count = 5U;
+	inline constexpr std::size_t review_modality_count = 4U;
 
 	[[nodiscard]] auto review_modality_title(review_modality aModality) -> QString;
 
 	/// \brief [[BPR-1295]]. The key that chooses a modality.
 	///
 	/// \details Set per modality rather than by strip position: Overview
-	/// Ctrl+1, Review Ctrl+2, Discuss Ctrl+3 and Threads Ctrl+4
-	/// (Command on macOS); the owner, 2026-10-06: "can we swap discuss to 3
-	/// and conversations to 4". Ctrl+J also goes to Threads, from the
-	/// window's own action ([[BPR-1293]]).
+	/// Ctrl+1, Review Ctrl+2, Discuss Ctrl+3 and Author Ctrl+4 (Command on
+	/// macOS). Ctrl+J goes to Discuss's List with its search, from the
+	/// window's own action ([[BPR-1293]], RFC-BPR-0146).
 	[[nodiscard]] auto review_modality_shortcut(review_modality aModality) -> QKeySequence;
 
 	using review_modality_dispatch = std::function<void(review_modality)>;
@@ -497,7 +495,7 @@ namespace bpr::qt {
 		/// so the row can be fitted again for the open mode's name.
 		void set_reshape_observer(std::function<void()> aObserver);
 		/// \brief [[BPR-2196]]. Shows or removes Author, the last segment. Absent,
-		/// its key does nothing and the other four keep theirs.
+		/// its key does nothing and the other three keep theirs.
 		void               set_author_offered(bool aOffered);
 		[[nodiscard]] auto author_offered() const noexcept -> bool;
 		[[nodiscard]] auto current() const noexcept -> review_modality;

@@ -9,6 +9,7 @@
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/discuss_layout_switch.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
@@ -1105,10 +1106,6 @@ namespace bpr::qt {
 					// [[BPR-1581]]. The thread, or the post its menu was on.
 					static_cast<void>(move_thread(aIdentity, core::workbench_thread_origin::review, core::workbench_thread_destination::discuss));
 					break;
-				case card_action::show_in_threads:
-					// [[BPR-1586]]. Its row in Threads, at that post.
-					static_cast<void>(move_thread(aIdentity, core::workbench_thread_origin::review, core::workbench_thread_destination::threads));
-					break;
 				}
 			});
 		ConversationPanel->cards()->set_excerpt_locator(
@@ -1171,7 +1168,7 @@ namespace bpr::qt {
 				// [[BPR-1293]]. So is Threads: the arrows move the
 				// comparison underneath, not the finder's cursor.
 				if (Modality != nullptr
-					&& (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads)) {
+					&& Modality->current() == review_modality::discuss) {
 					update_strip_positions();
 					update_home_landing();
 					return;
@@ -1437,6 +1434,17 @@ namespace bpr::qt {
 			static_cast<void>(open_thread_from_threads(aLocation.Thread, aLocation.Post, aDestination));
 		});
 		Finder->set_leave_dispatch([this] { leave_threads(); });
+		// RFC-BPR-0146 ([[BPR-2576]]). Space, Shift+Return or a row's arrow
+		// opens the thread under its row: the card Discuss holds open, lent.
+		Finder->set_expand_dispatch([this](const finder_location& aLocation, const bool aOpen) { read_thread_here(aLocation.Thread, aLocation.Post, aOpen); });
+		// The List | Cards switch, first in each layout's bar.
+		ListLayoutSwitch = new discuss_layout_switch{ QStringLiteral("threadFinderLayout"), Finder };
+		ListLayoutSwitch->set_layout(core::discuss_layout::list);
+		ListLayoutSwitch->set_dispatch([this](const core::discuss_layout aLayout) { switch_discuss_layout(aLayout); });
+		Finder->add_bar_widget(ListLayoutSwitch);
+		CardsLayoutSwitch = new discuss_layout_switch{ QStringLiteral("conversationDiscussLayout"), ConversationPanel };
+		CardsLayoutSwitch->set_dispatch([this](const core::discuss_layout aLayout) { switch_discuss_layout(aLayout); });
+		ConversationPanel->add_discuss_control(CardsLayoutSwitch);
 		// RFC-BPR-0127 ([[BPR-2159]]). The row menu's Make Draft and Keep
 		// Local.
 		Finder->set_move_dispatch([this](const std::uint64_t aId, const bool aKeepLocal) {

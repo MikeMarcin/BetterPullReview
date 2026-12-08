@@ -59,6 +59,17 @@ namespace {
 		process_events();
 	}
 
+	/// RFC-BPR-0146. Discuss's List (Threads' page until then), by ⌘J, which
+	/// leaves the remembered layout alone.
+	void show_list(qt::workbench_window& aWindow)
+	{
+		if (!aWindow.discuss_list_shown()) {
+			aWindow.show_threads_action()->trigger();
+			QApplication::processEvents();
+		}
+		expect(aWindow.discuss_list_shown(), "Discuss's List shows");
+	}
+
 	[[nodiscard]] auto threads_chip(qt::workbench_window& aWindow, const char* const aName) -> QAbstractButton*
 	{
 		auto* const chip = aWindow.finder()->findChild<QAbstractButton*>(QString::fromLatin1(aName));
@@ -108,12 +119,12 @@ namespace {
 		expect(shows(*a, none), "the first window's Discuss is still its own");
 
 		// Threads in the first window.
-		first.choose_modality(qt::review_modality::threads);
+		show_list(first);
 		process_events();
 		threads_chip(first, "threadFinderHideResolved")->click();
 		process_events();
 		expect(memory.Defaults.Threads == hide && first.finder()->filters().HideResolved, "a press on Threads is remembered");
-		second.choose_modality(qt::review_modality::threads);
+		show_list(second);
 		process_events();
 		expect(!second.finder()->filters().HideResolved, "the second window's Threads is still its own");
 
@@ -127,7 +138,7 @@ namespace {
 
 		// The second window opens another pull request: every view takes the memory.
 		open_pull_request(second);
-		second.choose_modality(qt::review_modality::threads);
+		show_list(second);
 		process_events();
 		expect(second.finder()->filters().HideResolved && !second.finder()->filters().OnlyNew, "Threads opens with the last Threads choice, made in the other window");
 		second.choose_modality(qt::review_modality::discuss);
@@ -256,7 +267,7 @@ namespace {
 		qt::workbench_window window;
 		memory.attach(window);
 		open_pull_request(window);
-		window.choose_modality(qt::review_modality::threads);
+		show_list(window);
 		process_events();
 		auto* const chip = threads_chip(window, "threadFinderHideBots");
 		expect(!chip->isChecked() && !window.finder()->filters().HideBots, "a fresh profile shows bot threads");
@@ -265,14 +276,14 @@ namespace {
 		expect(memory.Defaults.Threads == core::view_filter_choice{ .HideBots = true } && window.view_filters().Threads.HideBots, "a press is remembered as Threads' choice");
 		expect(!memory.Defaults.Discuss && !memory.Defaults.ReviewComments, "and as no other view's");
 		open_pull_request(window);
-		window.choose_modality(qt::review_modality::threads);
+		show_list(window);
 		process_events();
 		expect(chip->isChecked() && window.finder()->filters().HideBots, "the next pull request opens with it on");
 		chip->click();
 		process_events();
 		expect(memory.Defaults.Threads == core::view_filter_choice{ }, "turned off, it is remembered off");
 		open_pull_request(window);
-		window.choose_modality(qt::review_modality::threads);
+		show_list(window);
 		process_events();
 		expect(!chip->isChecked() && !window.finder()->filters().HideBots, "and the next pull request opens with it off");
 	}

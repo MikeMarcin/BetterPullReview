@@ -146,6 +146,8 @@ namespace bpr::qt {
 
 		/// \brief Adds \p aWidget as the trailing item.
 		void add_trailing(QWidget* aWidget);
+		/// \brief RFC-BPR-0146. Adds \p aWidget as the first item.
+		void add_leading(QWidget* aWidget);
 
 		void               addItem(QLayoutItem* aItem) override;
 		[[nodiscard]] auto count() const -> int override;

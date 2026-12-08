@@ -629,12 +629,6 @@ namespace bpr::qt {
 		case core::workbench_thread_destination::discuss:
 			static_cast<void>(show_draft_in_discuss(card));
 			return;
-		case core::workbench_thread_destination::threads:
-			refresh_cards();
-			if (!show_thread_in_threads(card, std::string{ })) {
-				statusBar()->showMessage(tr("Threads lists your draft once it is open beside its line."));
-			}
-			return;
 		case core::workbench_thread_destination::review:
 			break;
 		}
@@ -904,7 +898,7 @@ namespace bpr::qt {
 		// foot of the open thread; it is the same draft, and nothing publishes
 		// but its Publish.
 		const auto inPlace = [this, &aIdentity, aInPlace] {
-			const auto discuss = Modality != nullptr && (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads);
+			const auto discuss = Modality != nullptr && Modality->current() == review_modality::discuss;
 			return aInPlace && !discuss && Drawers[1].Panel->state() == core::workbench_drawer_state::expanded
 				&& TrayTabs != nullptr && TrayTabs->currentIndex() == tray_comments_tab
 				&& std::ranges::any_of(ConversationPanel->cards()->cards(), [&aIdentity](const thread_card& aCard) { return aCard.Id == aIdentity; });

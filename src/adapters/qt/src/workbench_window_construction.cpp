@@ -636,6 +636,12 @@ namespace bpr::qt {
 		// [[BPR-1295]]. The strip's button and key choose; choosing Review
 		// while it shows is the way back to its preset.
 		Modality->set_dispatch([this](const review_modality aModality) {
+			// RFC-BPR-0146 ([[BPR-2576]]). Command-3 opens Discuss in the
+			// remembered layout, and switches layout while Discuss shows.
+			if (aModality == review_modality::discuss && HasGithubPullRequest && !LocalDraftShown) {
+				choose_discuss();
+				return;
+			}
 			choose_modality(aModality, core::workbench_modality_entry::choose);
 		});
 		// [[BPR-2197]]. The face that names the open mode is as wide as its

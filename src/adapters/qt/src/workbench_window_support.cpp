@@ -169,10 +169,6 @@ namespace bpr::qt {
 			return QStringLiteral(
 				"In Discuss the thread is the page. Choose Review to "
 				"hide or show the drawers.");
-		case core::workbench_reason_code::threads_finds_a_thread:
-			return QStringLiteral(
-				"In Threads the finder is the page. Choose Review to "
-				"hide or show the drawers.");
 		case core::workbench_reason_code::header_source_requires_review:
 			return QStringLiteral("Choose Review to go to a matching header or source file.");
 		case core::workbench_reason_code::header_source_no_selection:

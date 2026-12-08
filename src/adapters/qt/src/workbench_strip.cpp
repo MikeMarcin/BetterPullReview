@@ -1184,8 +1184,6 @@ namespace bpr::qt {
 			return QStringLiteral("Review");
 		case review_modality::discuss:
 			return QStringLiteral("Discuss");
-		case review_modality::threads:
-			return QStringLiteral("Threads");
 		case review_modality::author:
 			return QStringLiteral("Author");
 		}
@@ -1201,8 +1199,6 @@ namespace bpr::qt {
 			return shortcut_key(shortcut_command::review);
 		case review_modality::discuss:
 			return shortcut_key(shortcut_command::discuss);
-		case review_modality::threads:
-			return shortcut_key(shortcut_command::threads);
 		case review_modality::author:
 			return shortcut_key(shortcut_command::author);
 		}
@@ -1223,8 +1219,8 @@ namespace bpr::qt {
 			case review_modality::overview:
 				// [[BPR-1295]]. It said Overview opened the files drawer, but
 				// Overview has closed every drawer since [[BPR-0674]].
-				// [[BPR-1324]]. Each segment's tooltip names its key, as
-				// Threads' does, so a compact segment keeps the hint.
+				// [[BPR-1324]]. Each segment's tooltip names its key, so a
+				// compact segment keeps the hint.
 				return QStringLiteral(
 						   "Read the pull request overview, with every drawer closed (%1).")
 					.arg(modality_key(review_modality::overview));
@@ -1234,13 +1230,10 @@ namespace bpr::qt {
 						   "Review again to open Files and Comments.")
 					.arg(modality_key(review_modality::review));
 			case review_modality::discuss:
+				// RFC-BPR-0146. One page, two layouts: the key switches them.
 				return QStringLiteral(
-						   "Collapse the files drawer and give the thread the room (%1).")
-					.arg(modality_key(review_modality::discuss));
-			case review_modality::threads:
-				// [[BPR-1293]]. The card's words, with both keys named.
-				return QStringLiteral("Find a thread in the pull request (%1, %2)")
-					.arg(modality_key(review_modality::threads),
+						   "Read and answer the pull request's conversation, as a List or as Cards (%1; %1 again switches layout; %2 finds a thread).")
+					.arg(modality_key(review_modality::discuss),
 						 QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText));
 			case review_modality::author:
 				// [[BPR-2196]]. The author's own mode, there only for them.
@@ -1252,8 +1245,7 @@ namespace bpr::qt {
 
 		/// \brief [[BPR-2197]]. A mode's glyph, one the drawers already
 		/// draw: Overview the rendered post, Review the source view's
-		/// brackets, Discuss the Comments tab's balloon, Threads the finder,
-		/// Author the Edit view's caret frame. The open mode's is in the
+		/// brackets, Discuss the Comments tab's balloon, Author the Edit view's caret frame. The open mode's is in the
 		/// highlighted-text ink, on the accent.
 		[[nodiscard]] auto modality_icon(const review_modality aModality, const QPalette& aPalette, const bool aOpen) -> QIcon
 		{
@@ -1265,8 +1257,6 @@ namespace bpr::qt {
 				return conversation_icon(conversation_glyph::source, ink);
 			case review_modality::discuss:
 				return conversation_icon(conversation_glyph::comment, ink);
-			case review_modality::threads:
-				return conversation_icon(conversation_glyph::finder, ink);
 			case review_modality::author: {
 				auto palette = aPalette;
 				palette.setColor(QPalette::Active, QPalette::ButtonText, ink);
@@ -1284,7 +1274,7 @@ namespace bpr::qt {
 		setAccessibleName(QStringLiteral("Review modality"));
 		setAccessibleDescription(QStringLiteral(
 			"Overview, Review and Discuss presets for which drawers are open, "
-			"and Threads, which finds a thread in the pull request"));
+			"and Author on your own pull request"));
 		setFocusPolicy(Qt::NoFocus);
 		auto* const row = new QHBoxLayout{ this };
 		row->setContentsMargins(2, 2, 2, 2);

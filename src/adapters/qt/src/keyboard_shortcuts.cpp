@@ -99,8 +99,10 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::leave_composer, .Group = comments, .Binding = bound, .Title = "Back from the composer", .Place = "In Discuss's composer", .Keys = "Escape", .Objects = "composeReviewPageEscape;composeInlineDraftPageEscape;workbenchWorkshopHeaderEscape;composeReviewSheetEscape;workbenchTourPageEscape" },
 			shortcut_entry{ .Command = command::label_menu, .Group = comments, .Binding = read, .Title = "Choose the comment's label", .Place = "In a comment editor", .Keys = "Ctrl+L" },
 			shortcut_entry{ .Command = command::label_key, .Group = comments, .Binding = bound, .Title = "Show the label key", .Place = "On Overview", .Keys = "Alt+K", .Objects = "overviewLabelKeyShortcut" },
-			shortcut_entry{ .Command = command::thread_open_review, .Group = comments, .Binding = read, .Title = "Open the thread in Review", .Place = "In Threads", .Keys = "Return", .Objects = "threadFinderOpenInReviewAction" },
-			shortcut_entry{ .Command = command::thread_open_discuss, .Group = comments, .Binding = read, .Title = "Open the thread in Discuss", .Place = "In Threads", .Keys = "Shift+Return", .Objects = "threadFinderOpenInDiscussAction" },
+			shortcut_entry{ .Command = command::thread_open_review, .Group = comments, .Binding = read, .Title = "Open the thread in Review", .Place = "In Discuss's List", .Keys = "Return", .Objects = "threadFinderOpenInReviewAction" },
+			shortcut_entry{ .Command = command::thread_open_discuss, .Group = comments, .Binding = read, .Title = "Read the thread here: under its row in List, in the composer on a pending comment", .Place = "In Discuss's List", .Keys = "Shift+Return", .Objects = "threadFinderReadHereAction" },
+			// RFC-BPR-0146 ([[BPR-2576]]). One thread at a time opens under its row.
+			shortcut_entry{ .Command = command::thread_read_here, .Group = comments, .Binding = read, .Title = "Open or close the thread under its row", .Place = "In Discuss's List", .Keys = "Space" },
 			// [[BPR-1719]]. The pending rows read these ahead of any window shortcut.
 			shortcut_entry{ .Command = command::extend_pending_comments, .Group = comments, .Binding = read, .Title = "Select more comments", .Place = in_pending, .Keys = "Shift+Up;Shift+Down" },
 			shortcut_entry{ .Command = command::select_pending_comments, .Group = comments, .Binding = read, .Title = "Select every comment", .Place = in_pending, .Standard = QKeySequence::SelectAll },
@@ -150,15 +152,14 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::overview, .Group = views, .Binding = bound, .Title = "Overview", .Keys = "Ctrl+1", .Objects = "reviewModalityOverviewAction" },
 			shortcut_entry{ .Command = command::review, .Group = views, .Binding = bound, .Title = "Review", .Keys = "Ctrl+2", .Objects = "reviewModalityReviewAction" },
 			shortcut_entry{ .Command = command::discuss, .Group = views, .Binding = bound, .Title = "Discuss", .Keys = "Ctrl+3", .Objects = "reviewModalityDiscussAction" },
-			shortcut_entry{ .Command = command::threads, .Group = views, .Binding = bound, .Title = "Threads", .Keys = "Ctrl+4", .Objects = "reviewModalityThreadsAction" },
-			shortcut_entry{ .Command = command::author, .Group = views, .Binding = bound, .Title = "Author", .Place = "On your own pull request or local draft", .Keys = "Ctrl+5", .Objects = "reviewModalityAuthorAction" },
-			shortcut_entry{ .Command = command::find_thread, .Group = views, .Binding = bound, .Title = "Find a thread, or go back", .Keys = "Ctrl+J", .Objects = "showWorkbenchThreadsAction;desktopShowThreadsAction" },
+			// RFC-BPR-0146 ([[BPR-2576]]). Threads is Discuss's List: Command-3
+			// while Discuss shows switches layout, and Author moved up to 4.
+			shortcut_entry{ .Command = command::author, .Group = views, .Binding = bound, .Title = "Author", .Place = "On your own pull request or local draft", .Keys = "Ctrl+4", .Objects = "reviewModalityAuthorAction" },
+			shortcut_entry{ .Command = command::find_thread, .Group = views, .Binding = bound, .Title = "Find a thread in Discuss's List, or go back", .Keys = "Ctrl+J", .Objects = "showWorkbenchThreadsAction;desktopShowThreadsAction" },
 			// [[BPR-1581]]. The selected thread in the other view, beside ⌘3 and
 			// ⌘2. Ctrl+Alt is AltGr on Windows, so both step aside while typing.
 			shortcut_entry{ .Command = command::show_in_discuss, .Group = views, .Binding = bound, .Title = "Show the selected thread in Discuss", .Place = "In Review", .Keys = "Ctrl+Alt+3", .StepsAsideWhileTyping = true, .Objects = "showThreadInDiscussAction;desktopShowThreadInDiscussAction;codeContextMenuShowInDiscuss;threadShowInDiscussAction;postShowInDiscuss" },
 			shortcut_entry{ .Command = command::show_in_review, .Group = views, .Binding = bound, .Title = "Show the selected thread in Review", .Place = "In Discuss", .Keys = "Ctrl+Alt+2", .StepsAsideWhileTyping = true, .Objects = "showThreadInReviewAction;desktopShowThreadInReviewAction;threadOpenInReviewAction;postOpenInReview" },
-			// [[BPR-1586]]. Its row in Threads, beside ⌘4.
-			shortcut_entry{ .Command = command::show_in_threads, .Group = views, .Binding = bound, .Title = "Show the selected thread in Threads", .Place = "In Review", .Keys = "Ctrl+Alt+4", .StepsAsideWhileTyping = true, .Objects = "showThreadInThreadsAction;desktopShowThreadInThreadsAction;codeContextMenuShowInThreads;threadShowInThreadsAction;postShowInThreads;draftShowInThreadsAction" },
 
 			// The comparison and its history.
 			shortcut_entry{ .Command = command::whole_pr, .Group = comparison, .Binding = bound, .Title = "Whole pull request", .Place = in_updates, .Keys = "Alt+1", .Objects = "wholePrComparisonAction" },

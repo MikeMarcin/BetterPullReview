@@ -45,6 +45,7 @@ add_library(
         src/generated_files_view.cpp
         src/compose_review_sheet.cpp
         src/thread_pick_gestures.cpp
+        src/discuss_layout_switch.cpp
         src/keyboard_shortcuts.cpp
         src/keyboard_shortcuts_window.cpp
         src/about_window.cpp
@@ -215,6 +216,7 @@ add_library(
         src/workbench_window_comments_and_threads.cpp
         src/workbench_window_construction.cpp
         src/workbench_window_defects_and_home_rows.cpp
+        src/workbench_window_discuss_layout.cpp
         src/workbench_window_drafts_and_behaviour.cpp
         src/workbench_window_draft_roster.cpp
         src/workbench_window_github_presentation.cpp
