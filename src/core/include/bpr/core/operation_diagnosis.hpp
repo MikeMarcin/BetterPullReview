@@ -260,6 +260,9 @@ namespace bpr::core {
 		/// `locked` when another Git command holds a lock there, `unsupported`
 		/// for a shallow, partial or otherwise unsuitable clone.
 		head_fetch,
+		/// [[BPR-2323]]. Discard on a side chat's proposal or proposed edit
+		/// of a finding: the apply action it was for, and lengths only.
+		side_chat_discard,
 	};
 
 	/// \brief [[RFC-BPR-0105]]. What a review submission line is about: what

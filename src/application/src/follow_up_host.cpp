@@ -275,9 +275,16 @@ namespace bpr::application {
 	{
 		auto&       self  = *Implementation;
 		auto* const state = self.open_state();
-		if (self.Stopped || state == nullptr || !core::discard_follow_up(*state, aProposal)) {
+		if (self.Stopped || state == nullptr || !state->Proposal || state->Proposal->Id != aProposal) {
 			return false;
 		}
+		// [[BPR-2323]]. What was discarded, by its action and length.
+		const auto trace
+			= core::side_chat_trace{ .Item = state->Subject.Kind, .Round = static_cast<std::uint32_t>(state->Rounds.size()), .Apply = state->Proposal->Apply, .AfterChars = core::character_count(state->Proposal->Text) };
+		if (!core::discard_follow_up(*state, aProposal)) {
+			return false;
+		}
+		self.log(core::operation_action::side_chat_discard, trace, 0U);
 		self.publish();
 		return true;
 	}
@@ -325,9 +332,17 @@ namespace bpr::application {
 	{
 		auto&       self  = *Implementation;
 		auto* const state = self.open_state();
-		if (self.Stopped || state == nullptr || !core::discard_follow_up_edit(*state, aProposal)) {
+		if (self.Stopped || state == nullptr) {
 			return false;
 		}
+		const auto before = state->Edit ? core::character_count(state->Edit->Before.Comment) : 0U;
+		const auto after  = state->Edit ? core::character_count(state->Edit->After.Comment) : 0U;
+		if (!core::discard_follow_up_edit(*state, aProposal)) {
+			return false;
+		}
+		// [[BPR-2323]]. A proposed edit of a finding, discarded.
+		self.log(core::operation_action::side_chat_discard,
+				 { .Item = state->Subject.Kind, .Round = static_cast<std::uint32_t>(state->Rounds.size()), .Apply = core::follow_up_apply::edit_finding, .BeforeChars = before, .AfterChars = after }, 0U);
 		self.publish();
 		return true;
 	}

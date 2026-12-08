@@ -401,6 +401,23 @@ namespace {
 		expect(ticks.find("`````diff\n") != std::string::npos && ticks.ends_with("\n`````"), "the fence outruns the code's backticks");
 	}
 
+	/// \brief [[BPR-2323]]. A suggestion on a line GitHub attaches nothing to
+	/// goes on the file as a code block in the file's language.
+	void test_a_suggestion_becomes_a_code_block_for_the_file()
+	{
+		const auto body = std::string{ "issue: the second site.\n\n```suggestion\n\tclamp(width, 1);\n```\n" };
+		const auto code = suggestion_as_code_block(body, "src/engine/Renderer.CPP");
+		expect(code == "issue: the second site.\n\n```cpp\n\tclamp(width, 1);\n```\n", "the fence names the file's language and nothing else changes");
+		expect(classify_review_body(code) == review_body_compatibility::portable, "the result can go on the file");
+		expect(suggestion_as_code_block("```` suggestion\nx\n````\n~~~suggestion\ny\n~~~", "a/b.py") == "```` py\nx\n````\n~~~py\ny\n~~~", "every suggestion fence, backticks or tildes, spaces kept");
+		expect(suggestion_as_code_block("```suggestion\nx\n```", "Makefile") == "```text\nx\n```", "a file with no known language is text");
+		expect(suggestion_as_code_block("```suggestion\nx\n```", "notes.unknownext") == "```text\nx\n```", "an unknown extension is text");
+		const auto odd = suggestion_as_code_block("``suggestion `` and ```suggestionsuggestion\n```", ".hidden");
+		expect(classify_review_body(odd) == review_body_compatibility::portable && odd.starts_with("``suggestion"), "a short run is no fence; a doubled word is still portable");
+		const auto portable = std::string{ "nit: name it.\n\n```cpp\nint x;\n```" };
+		expect(suggestion_as_code_block(portable, "a.cpp") == portable, "a portable body is unchanged");
+	}
+
 	void test_carry_needs_every_line_unchanged()
 	{
 		// Old lines 0..9; the new head inserts two lines before line 4 and changes line 8.
@@ -591,6 +608,7 @@ auto main(const int aArgc, char** const aArgv) -> int
 	test_a_body_splits_back_exactly();
 	test_a_kept_draft_opens_again();
 	test_convert_writes_the_change_as_text();
+	test_a_suggestion_becomes_a_code_block_for_the_file();
 	test_carry_needs_every_line_unchanged();
 	test_a_suggestion_from_an_earlier_head_carries_or_copies();
 	std::cout << "pull request suggestion tests passed\n";

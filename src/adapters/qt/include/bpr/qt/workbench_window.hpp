@@ -668,6 +668,9 @@ namespace bpr::qt {
 			/// The core's decision: why, and the actions Finish your review
 			/// and the comment offer.
 			std::optional<core::unattachable_comment_decision> Decision;
+			/// [[BPR-2323]]. Its words hold a suggested change, which goes on
+			/// the file only as a code block.
+			bool Suggestion = false;
 
 			auto operator==(const unplaceable_review_comment&) const -> bool = default;
 		};
@@ -4079,10 +4082,19 @@ namespace bpr::qt {
 		void                                                                                                              resume_pending_unattachable();
 		[[nodiscard]] auto                                                                                                unplaceable_hold(const unplaceable_review_comment& aComment) const -> std::pair<QString, QString>;
 		void                                                                                                              publish_pending_file_comment();
-		QString                                                                                                           CommentDraftUnavailable;
-		std::optional<core::source_line_ref>                                                                              WritingAnchor;
-		QAction*                                                                                                          AddCommentAction   = nullptr;
-		QAction*                                                                                                          LocalCommentAction = nullptr;
+		/// [[BPR-2323]]. The shown draft's suggested change made a code block
+		/// in its file's language, as one edit of the field, before it goes
+		/// on the file; a draft without one is left as it is. True when it
+		/// changed the field.
+		[[nodiscard]] auto make_shown_suggestion_code() -> bool;
+		/// [[BPR-2323]]. Publish of `aDraft` once the field's edit is kept and
+		/// its words are portable, while it is the draft shown.
+		void                                 publish_when_ready(core::review_draft_id aDraft);
+		QMetaObject::Connection              PublishWhenReady;
+		QString                              CommentDraftUnavailable;
+		std::optional<core::source_line_ref> WritingAnchor;
+		QAction*                             AddCommentAction   = nullptr;
+		QAction*                             LocalCommentAction = nullptr;
 		/// RFC-BPR-0127. The drawer's composer opens, or was switched, on Local.
 		bool              ComposeLocal        = false;
 		QAction*          SuggestChangeAction = nullptr;

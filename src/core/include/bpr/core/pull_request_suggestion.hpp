@@ -210,6 +210,16 @@ namespace bpr::core {
 	[[nodiscard]] auto convert_suggestion_to_text(std::string_view aProse, std::uint32_t aFirst, std::uint32_t aLast, std::span<const std::string> aOriginal,
 												  std::span<const std::string> aBlock) -> std::string;
 
+	/// \brief [[BPR-2323]]. A suggestion body made fit for a comment on the
+	/// file: every fence `classify_review_body` reads as a suggestion names the
+	/// language of `aPath` instead (its extension, when GitHub's Markdown
+	/// knows it; `text` otherwise), and nothing else changes.
+	/// \details A suggested change needs a line GitHub attaches the comment
+	/// to; on the file it can only be shown as code, without Commit
+	/// suggestion. The result is always portable (`classify_review_body`); a
+	/// portable body comes back unchanged.
+	[[nodiscard]] auto suggestion_as_code_block(std::string_view aBody, std::string_view aPath) -> std::string;
+
 	/// \brief Where a suggestion's lines are at a newer head, when every one of
 	/// them is unchanged there and they stay together; none otherwise.
 	/// \details `aOldToNew`'s left document is the head the edit was made on and

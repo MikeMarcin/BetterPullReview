@@ -7,7 +7,7 @@ rfcs: []
 depends_on: ["BPR-2322"]
 priority: "P1"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"defect","found_by":"owner, 2026-11-20, build 71 on macOS, a GitHub Enterprise pull request: from a report's finding the owner asked a follow-up, used Update suggested comment, drafted the comment and published. GitHub refused the line, the app's advice led to a second refusal, and after a restart the follow-up and the update were gone. A second follow-up the same morning showed the same: nothing of it is stored","reconciled_with":"BPR-2322 (owner, 2026-11-20: \"You're going to have to reconcile this one with what we've actually decided to do with follow-ups\")","reservation":"docs/issues/_reservations/BPR-2323--BPR-2323--bbd90ddef505.json","related_cards":["BPR-1084","BPR-1706","BPR-1735","BPR-1736","BPR-2232","BPR-2286","BPR-2322"],"related_rfcs":["RFC-BPR-0127","RFC-BPR-0128"]}
+metadata: {"kind":"defect","found_by":"owner, 2026-11-20, build 71 on macOS, a GitHub Enterprise pull request: from a report's finding the owner asked a follow-up, used Update suggested comment, drafted the comment and published. GitHub refused the line, the app's advice led to a second refusal, and after a restart the follow-up and the update were gone. A second follow-up the same morning showed the same: nothing of it is stored","reconciled_with":"BPR-2322 (owner, 2026-11-20: \"You're going to have to reconcile this one with what we've actually decided to do with follow-ups\")","reservation":"docs/issues/_reservations/BPR-2323--BPR-2323--bbd90ddef505.json","related_cards":["BPR-1084","BPR-1706","BPR-1735","BPR-1736","BPR-2232","BPR-2286","BPR-2322","BPR-2352","BPR-2376","BPR-2414","BPR-2454","BPR-2465"],"rescoped_20261208":"A-C delivered by BPR-2376, BPR-2414 and BPR-2465 (Undo/Redo and the round chip superseded); D and the Discard line done here; Verbose content, key and agent, Update draft and Restore lines remain","related_rfcs":["RFC-BPR-0127","RFC-BPR-0128"]}
 ---
 
 # BPR-2323: A finding's side chat and its updated suggested comment are not stored, the report shows the update as an extra block, an existing draft keeps the old text, and a suggestion outside the diff can be drafted but never published
@@ -28,6 +28,85 @@ shown, not any of these:
   drafted as a suggestion GitHub can never take, and the app's advice after
   the refusal could not work either.
 - **E.** None of it is in the diagnostic log.
+
+## Judged against BPR-2465 and main (2026-12-08)
+
+Read against main at `db4f478c0`. Most of this card was delivered by later
+cards; what was left of D and part of E is done here; the rest of E stays
+open in this card.
+
+| Part | Where it stands | By |
+|---|---|---|
+| A. Stored side chat | Done otherwise. An item's chat keeps sessions under its own native scope, and History reopens their rounds after a restart ([[BPR-2414]]); a used update of a report's finding is an edit record in `agent_finding_edits` and survives a restart ([[BPR-2465]]). The "Follow-up (3 rounds)" chip is superseded by History. | BPR-2414, BPR-2465 |
+| B. Update edits the report | Done otherwise. No "Suggested comment, updated:" block: the finding is drawn revised, its Suggested change moved with it ([[BPR-2376]]), and an edit says "Edited by you." with Restore original ([[BPR-2465]]). Undo and Redo of the report are superseded by Restore original (BPR-2465's decision, made for the owner). | BPR-2376, BPR-2465 |
+| C. The draft follows | Done otherwise. An unchanged draft follows the update in one revisioned edit; a changed one is kept and the finding offers Update draft ([[BPR-2376]]); a moved finding moves its draft ([[BPR-2465]]). | BPR-2376, BPR-2465 |
+| D. A suggestion outside the diff | Partly otherwise: the agent writes no suggestion on unchanged lines ([[BPR-2352]]), and a draft GitHub cannot attach shows the warning with Move, Place nearby and Post on file instead of a silent publish ([[BPR-2454]]). **Left, done here:** Post on file of a suggestion was still refused (`incompatible_body`), and the advice after `off_hunk_refused` still said "Publish as file comment?". | this lane |
+| E. Logging | Partly otherwise: `agent.side_chat` Standard lines for a question, a proposal and a Use or Apply, with refusals and lengths ([[BPR-2322]], [[BPR-2465]]). **Done here:** Discard. **Still open:** see Remaining. | this lane, open |
+
+### Done here
+
+- Core `suggestion_as_code_block` (`pull_request_suggestion.hpp`): every fence
+  `classify_review_body` reads as a suggestion names the file's language
+  instead (its extension when GitHub's Markdown knows it, `text` otherwise);
+  the result is always portable.
+- The unattachable warning (`unattachable_notice_of`, new `aSuggestion`) says,
+  where Post on file is offered for a suggestion, "On the file, its suggested
+  change becomes a code block, without Commit suggestion." and Post's tip says
+  it is made one first.
+- Post on file of a suggestion, in the drawer and from Finish your review,
+  first makes the field's suggestion a code block as one edit of the field,
+  then publishes once that edit is kept (`make_shown_suggestion_code`,
+  `publish_when_ready`); with a review in progress the file comment the
+  review carries takes the converted words (`post_draft_on_file_in_review`).
+- After `off_hunk_refused` a suggestion is told "A suggested change can't go
+  on the file as it is: Post on file sends it as a code block, without Commit
+  suggestion."; after `incompatible_body` it is told to move it to a changed
+  line or choose Post on file.
+- `side_chat_discard`: Discard of a proposal or of a proposed finding edit is
+  one Standard `agent.side_chat` line with the apply action it was for and
+  its lengths, no words.
+
+### Verification of what was done here
+
+macOS arm64, dev preset (Debug), Fixture agent only, over main `db4f478c0`.
+
+| Check | Result |
+|---|---|
+| `core_pull_request_suggestion` (`test_a_suggestion_becomes_a_code_block_for_the_file`: the fence takes the extension, case folded; backtick and tilde fences, spaces kept; no known language is `text`; a two-backtick run is no fence; the result always portable; a portable body unchanged) | pass |
+| `core_operation_diagnosis` (a `side_chat_discard` line reads back, names its action, refused without one) | pass |
+| `application_follow_up_host` (a Discard of a proposal and of a proposed finding edit is one line with its action and length; a stale Discard writes none; no line holds a word) | pass (first run failed on the course's own line count, which the two new lines moved; recounted) |
+| `qt_unattachable_notice_view` (the suggestion sentence where Post on file is offered, Post's tip, nothing said where it is not offered) | pass |
+| `application_unattachable_comment_public_path`, new last step: a `suggestion` on head line 86 of review.cpp, opened afresh; the warning says "without Commit suggestion", Post's tip says "code block"; Post posts one file comment linking line 86 whose words are the comment with a `cpp` fence | pass (the first run failed at writing the comment straight after the previous Post, on the same line; the step now reopens the pull request first) |
+| `qt_review_draft_editor`, `qt_review_submission_editor_scale_100`, `application_label_authoring_contract` (the `incompatible_body` words still lead), `application_follow_up_public_path`, `application_finding_edit_public_path` | pass |
+| `application_review_round_trip_composition_contract`: production manifest digest resealed `18646ef4…` to `bc00ed55…`; full-application and mutation-branch pins unchanged | pass |
+| `architecture_boundaries`; `format_check.py` (clang-format 22.1.8) on the 17 changed C++ files; `scripts/verify_test_waits.py` | pass |
+| `tidy.py` on the changed sources and tests | one finding, `workbench_window_comments_and_threads.cpp:1682` (`TrayTourCount` null), in code this change does not touch |
+| `python3 scripts/verify_documentation.py --root .` | `DOCUMENTATION_OK` |
+
+Not run: a failing-before run of the new course step (the words it checks are
+new; without the change Post on file of a suggestion ends in the policy's
+`incompatible_body`, as `review_publication_policy.cpp`'s `fallback` and the
+card's step 6 show), and the in-review Post on file of a suggestion through
+a course (`post_draft_on_file_in_review`; covered by reading only).
+
+### Remaining (this card stays open for it)
+
+- Change 5's Verbose content (the question, answer, proposed text, finding
+  title, path and lines on the side chat events) and Change 6's export test
+  (AC7's markers). The diagnostic line today admits enums, counts and lengths
+  only (`core::operation_diagnosis`: "nothing here names … body"), so this is
+  a new content channel through the log writer and the anonymized export, not
+  a field.
+- The finding's key and the agent on every side chat line, in a form the
+  anonymizer treats as an identifier.
+- Standard lines for Update draft from the report and Restore original (both
+  in the window, outside `follow_up_host`).
+- A publish the policy refuses before any request: `incompatible_body` maps to
+  `operation_failure::incompatible_body` on the review mutation line, but no
+  course here shows the line is written (the card's step 4 is unconfirmed).
+- AC4's first half as worded (a finding off the diff is never *drafted* as a
+  suggestion): not done. The draft keeps the agent's words and the warning
+  stops it from being published as a suggestion GitHub must refuse.
 
 ## Observed (build 71, before BPR-2322)
 

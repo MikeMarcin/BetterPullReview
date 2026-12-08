@@ -4550,8 +4550,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (local-draft.self-review) and tour_assist.cpp names it. No new grant;
 	# no transport, mutation or publication change; the other two digests
 	# are unchanged.
+	# [[BPR-2323]] reseal over main at db4f478c0. Reviewed on the card:
+	# window_commit_filter.cpp marks a held comment whose words hold a
+	# suggested change, so its warning says Post on file sends it as a code
+	# block; window_unattachable_comment.cpp gives the file comment a review
+	# in progress carries the suggestion as a code block in the file's
+	# language (core::suggestion_as_code_block). No grant, provider,
+	# transport, mutation or publication path change; the other two digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "18646ef4059e377ee000dded220983f62c138d0617a84730071ad0849044b43d"
+        "bc00ed554f7d4fda9cad55105c8ad0b8ccd54cb4585edb2a7a111f45a5bba690"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

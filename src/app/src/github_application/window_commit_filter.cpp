@@ -702,6 +702,8 @@ namespace bpr::app {
 											.StartLine = comment.StartLine,
 											.Commit    = QString::fromUtf8(hex.view().substr(0U, 7U)),
 											.Decision  = core::decide_unattachable_comment({ .Target = *target, .Side = comment.Side, .Line = comment.Line, .StartLine = comment.StartLine, .OwnSideLines = source->BaseToHead, .AgentReady = agent_ready_now(), .Occupied = std::move(occupied) }),
+											// [[BPR-2323]]. A suggested change goes on the file only as code.
+											.Suggestion = core::classify_review_body(comment.Body) == core::review_body_compatibility::requires_line_subject,
 										});
 			ids.push_back(comment.Draft);
 		}

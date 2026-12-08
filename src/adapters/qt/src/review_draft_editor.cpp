@@ -4,6 +4,7 @@
 
 #include "bpr/core/feedback_workshop_candidate.hpp"
 #include "bpr/core/line_endings.hpp"
+#include "bpr/core/review_publication_policy.hpp"
 
 #include "bpr/qt/feedback_label_controls.hpp"
 #include "bpr/qt/suggestion_mark.hpp"
@@ -1185,7 +1186,11 @@ namespace bpr::qt {
 			// [[BPR-1736]]. A refusal no recorded shape matched, of a line
 			// outside the diff: asked once. The draft is kept, and Publish
 			// now posts it as a file comment that links to the line.
-			set_publication_status(QStringLiteral("GitHub refused a line comment here. Publish as file comment?"));
+			// [[BPR-2323]]. A suggested change cannot go on the file as it is:
+			// the advice names the action that can succeed.
+			set_publication_status(core::classify_review_body(body_text()) == core::review_body_compatibility::requires_line_subject
+									   ? QStringLiteral("GitHub refused a line comment here. A suggested change can't go on the file as it is: Post on file sends it as a code block, without Commit suggestion.")
+									   : QStringLiteral("GitHub refused a line comment here. Publish as file comment?"));
 			break;
 		case application::review_mutation_failure::not_confirmed:
 			// [[BPR-1741]]. Only a reaction or a resolution says this.
@@ -1204,8 +1209,11 @@ namespace bpr::qt {
 				"Publication was refused because the pull request head moved."));
 			break;
 		case application::review_mutation_failure::incompatible_body:
-			set_publication_status(QStringLiteral(
-				"This comment needs a supported inline line anchor. Your draft text is kept."));
+			// [[BPR-2323]]. For a suggested change, with what can succeed:
+			// plain Publish cannot.
+			set_publication_status(core::classify_review_body(body_text()) == core::review_body_compatibility::requires_line_subject
+									   ? QStringLiteral("This comment needs a supported inline line anchor. Your draft text is kept. A suggested change can't go on the file: move it to a changed line, or choose Post on file to send it as a code block.")
+									   : QStringLiteral("This comment needs a supported inline line anchor. Your draft text is kept."));
 			// [[BPR-1084]]. GitHub refused an inline comment on this line and
 			// a suggestion cannot go as a file comment: the mark says so
 			// before the next Publish.

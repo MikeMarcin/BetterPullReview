@@ -1,4 +1,5 @@
 #include "bpr/core/overview_tour.hpp"
+#include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_publication_policy.hpp"
 #include "bpr/core/suggestion_draft.hpp"
@@ -71,6 +72,8 @@
 #include <QStatusBar>
 #include <QString>
 #include <QTabBar>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -203,7 +206,11 @@ namespace bpr::qt {
 		if (shown.Unattachable.has_value()) {
 			const auto& draft     = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
 			const auto  consented = draft.has_value() && FilePostConsent == std::optional{ draft->Id };
-			return { unattachable_notice_of(*shown.Unattachable, agent_name_now(), shown.Commit, false, shown.Learned == std::optional{ core::off_hunk_creation_capability::unknown }).Reason, !consented };
+			const auto  suggestion
+				= draft.has_value() && core::classify_review_body(ReviewEditor->body_editor()->toPlainText().toStdString()) == core::review_body_compatibility::requires_line_subject;
+			return { unattachable_notice_of(*shown.Unattachable, agent_name_now(), shown.Commit, false, shown.Learned == std::optional{ core::off_hunk_creation_capability::unknown }, false, suggestion)
+						 .Reason,
+					 !consented };
 		}
 		switch (target.Placement) {
 		case placement::head:
@@ -349,12 +356,14 @@ namespace bpr::qt {
 
 	auto workbench_window::unattachable_notice(const core::review_draft_id aDraft) const -> unattachable_notice_presentation
 	{
-		auto        decision = std::optional<core::unattachable_comment_decision>{ };
-		auto        commit   = QString{ };
-		auto        asks     = false;
-		const auto& draft    = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
+		auto        decision   = std::optional<core::unattachable_comment_decision>{ };
+		auto        commit     = QString{ };
+		auto        asks       = false;
+		auto        suggestion = false;
+		const auto& draft      = ReviewEditor != nullptr ? ReviewEditor->shown_draft() : std::nullopt;
 		if (draft.has_value() && draft->Id == aDraft) {
-			decision = shown_unattachable();
+			decision   = shown_unattachable();
+			suggestion = core::classify_review_body(ReviewEditor->body_editor()->toPlainText().toStdString()) == core::review_body_compatibility::requires_line_subject;
 			if (const auto& placed = filtered_comment_placement(); placed.has_value() && placed->Selection == draft->Anchor && placed->Unattachable.has_value()) {
 				commit = placed->Commit;
 				asks   = placed->Learned == std::optional{ core::off_hunk_creation_capability::unknown };
@@ -362,8 +371,9 @@ namespace bpr::qt {
 		}
 		if (!decision.has_value()) {
 			if (const auto found = UnplaceableComments.find(aDraft); found != UnplaceableComments.end() && found->second.Decision.has_value()) {
-				decision = found->second.Decision;
-				commit   = found->second.Commit;
+				decision   = found->second.Decision;
+				commit     = found->second.Commit;
+				suggestion = found->second.Suggestion;
 			}
 		}
 		if (!decision.has_value()) {
@@ -371,7 +381,7 @@ namespace bpr::qt {
 		}
 		const auto outcome = PlacementOutcomes.find(aDraft);
 		const auto running = outcome != PlacementOutcomes.end() && outcome->second.first;
-		auto       shown   = unattachable_notice_of(*decision, agent_name_now(), commit, running, asks, PostOnFileJoinsReview);
+		auto       shown   = unattachable_notice_of(*decision, agent_name_now(), commit, running, asks, PostOnFileJoinsReview, suggestion);
 		if (outcome != PlacementOutcomes.end() && !outcome->second.second.isEmpty()) {
 			shown.Outcome = outcome->second.second;
 		}
@@ -424,6 +434,12 @@ namespace bpr::qt {
 			// to its line, exactly as the warning said.
 			FilePostConsent = draft->Id;
 			present_filtered_notice();
+			// [[BPR-2323]]. A suggested change goes as code: Publish waits for
+			// that edit to be kept, then posts it.
+			if (make_shown_suggestion_code()) {
+				publish_when_ready(draft->Id);
+				return;
+			}
 			if (ReviewEditor->publish_action()->isEnabled()) {
 				ReviewEditor->publish_action()->trigger();
 			}
@@ -474,12 +490,58 @@ namespace bpr::qt {
 			FilePostConsent = draft->Id;
 			present_filtered_notice();
 		}
-		if (!WholeDiffPlacement.has_value() || WholeDiffPlacement->Selection != draft->Anchor || WholeDiffPlacement->Target.Placement != core::filtered_comment_placement::file_comment
-			|| !ReviewEditor->publish_action()->isEnabled()) {
+		if (!WholeDiffPlacement.has_value() || WholeDiffPlacement->Selection != draft->Anchor || WholeDiffPlacement->Target.Placement != core::filtered_comment_placement::file_comment) {
+			return;
+		}
+		if (make_shown_suggestion_code()) {
+			PendingFilePublish.reset();
+			publish_when_ready(draft->Id);
+			return;
+		}
+		if (!ReviewEditor->publish_action()->isEnabled()) {
 			return;
 		}
 		PendingFilePublish.reset();
 		ReviewEditor->publish_action()->trigger();
+	}
+
+	auto workbench_window::make_shown_suggestion_code() -> bool
+	{
+		auto* const field = ReviewEditor != nullptr ? ReviewEditor->body_editor() : nullptr;
+		if (field == nullptr || field->isReadOnly()) {
+			return false;
+		}
+		const auto body = field->toPlainText().toStdString();
+		if (core::classify_review_body(body) != core::review_body_compatibility::requires_line_subject) {
+			return false;
+		}
+		// One edit of the field, so Undo takes it back while it is kept.
+		auto cursor = QTextCursor{ field->document() };
+		cursor.select(QTextCursor::Document);
+		cursor.insertText(QString::fromStdString(core::suggestion_as_code_block(body, active_document_path().toStdString())));
+		return true;
+	}
+
+	void workbench_window::publish_when_ready(const core::review_draft_id aDraft)
+	{
+		auto* const publish = ReviewEditor != nullptr ? ReviewEditor->publish_action() : nullptr;
+		if (publish == nullptr) {
+			return;
+		}
+		disconnect(PublishWhenReady);
+		const auto ready = [this, aDraft, publish] {
+			const auto& shown = ReviewEditor->shown_draft();
+			if (!shown.has_value() || shown->Id != aDraft) {
+				disconnect(PublishWhenReady);
+				return;
+			}
+			if (publish->isEnabled() && core::classify_review_body(shown->Body) == core::review_body_compatibility::portable) {
+				disconnect(PublishWhenReady);
+				publish->trigger();
+			}
+		};
+		PublishWhenReady = connect(publish, &QAction::changed, this, ready);
+		ready();
 	}
 
 	void workbench_window::present_filtered_notice()

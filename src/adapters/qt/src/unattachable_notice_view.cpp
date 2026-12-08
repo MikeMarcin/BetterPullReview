@@ -28,7 +28,7 @@ namespace bpr::qt {
 	} // namespace
 
 	auto unattachable_notice_of(const core::unattachable_comment_decision& aDecision, const QString& aAgent, const QString& aCommit, const bool aRunning, const bool aAsksFirst,
-								const bool aJoinsReview) -> unattachable_notice_presentation
+								const bool aJoinsReview, const bool aSuggestion) -> unattachable_notice_presentation
 	{
 		const auto agent = aAgent.isEmpty() ? QStringLiteral("the agent") : aAgent;
 		const auto here  = line_words(aDecision.Side, aDecision.Line);
@@ -56,6 +56,12 @@ namespace bpr::qt {
 		auto shown   = unattachable_notice_presentation{ };
 		shown.Reason = aDecision.Actions.empty() ? QStringLiteral("%1 Write it on one line near a change, or delete it.").arg(why)
 												 : QStringLiteral("%1 Nothing is sent until you choose where it goes.").arg(why);
+		// [[BPR-2323]]. A suggested change on the file can only be shown as
+		// code: said before Post, which makes it one.
+		const auto code = aSuggestion && aDecision.offers(action::post_as_file_comment);
+		if (code) {
+			shown.Reason += QStringLiteral(" On the file, its suggested change becomes a code block, without Commit suggestion.");
+		}
 		for (const auto kind : aDecision.Actions) {
 			switch (kind) {
 			case action::move_to_line: {
@@ -80,6 +86,9 @@ namespace bpr::qt {
 				auto tip = aJoinsReview ? QStringLiteral("Adds it to your review as a comment on the file that links to %1. It is posted when you submit the review.").arg(here)
 					: aAsksFirst        ? QStringLiteral("Posts it now, on its own. GitHub is asked for %1 first; if it refuses, it is a comment on the file that links to %1. It is not part of a review.").arg(here)
 										: QStringLiteral("Posts it now, on its own, as a comment on the file that links to %1. It is not part of a review.").arg(here);
+				if (code) {
+					tip += QStringLiteral(" Its suggested change is made a code block in the file's language first.");
+				}
 				shown.Actions.push_back({ .Kind = kind, .Words = QStringLiteral("Post on file"), .Tip = std::move(tip), .Enabled = true });
 				break;
 			}

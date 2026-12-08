@@ -64,6 +64,15 @@ namespace {
 		expect(later.Reason.contains(QStringLiteral("a later commit changed it, and commit abc1234 shows no change near it")), "an outdated line names its commit");
 		const auto range = qt::unattachable_notice_of(decision(core::unattachable_reason::range_outside_changes, { }), QString{ }, QString{ });
 		expect(range.Reason.endsWith(QStringLiteral("Write it on one line near a change, or delete it.")) && range.Actions.empty(), "with nothing to offer it says what to do");
+		// [[BPR-2323]]. A suggested change goes on the file only as code: the
+		// block says so before Post, and Post's tip says it makes one.
+		const auto code = qt::unattachable_notice_of(decision(core::unattachable_reason::outside_changes, { action::move_to_line, action::post_as_file_comment }, 22U), QString{ }, QString{ }, false, false, false, true);
+		expect(code.Reason.endsWith(QStringLiteral("Nothing is sent until you choose where it goes. On the file, its suggested change becomes a code block, without Commit suggestion.")),
+			   "a suggestion says it goes on the file as code");
+		expect(code.Actions[1].Words == QStringLiteral("Post on file") && code.Actions[1].Tip.endsWith(QStringLiteral("Its suggested change is made a code block in the file's language first.")) && code.Actions[0].Tip == near.Actions[0].Tip,
+			   "Post on file's tip says so too; Move's is unchanged");
+		const auto noPost = qt::unattachable_notice_of(decision(core::unattachable_reason::range_outside_changes, { }), QString{ }, QString{ }, false, false, false, true);
+		expect(noPost.Reason == range.Reason, "where Post on file is not offered nothing is said of the file");
 	}
 
 	void the_block()

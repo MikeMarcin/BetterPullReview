@@ -174,6 +174,21 @@ auto main() -> int
 				   && lines[4].SideChat->BeforeChars == 27U && lines[4].SideChat->AfterChars == 58U,
 			   "the Use applied is logged with its before and after lengths");
 	}
+	{
+		// [[BPR-2323]]. A proposal discarded: one line, the action it was
+		// for and its length; a stale Discard writes nothing.
+		answer = std::expected<std::string, std::string>{ "issue: drop the second call." };
+		expect(host.propose(agent, core::follow_up_apply::update_suggestion, proposal->Text) == core::follow_up_refusal::none, "another proposal is asked for");
+		agentLane.drain();
+		decisions.drain();
+		const auto again  = published.back().Open->Proposal;
+		const auto before = log->ended().size();
+		expect(again && !host.discard(again->Id + 1U) && host.discard(again->Id) && !published.back().Open->Proposal, "Discard drops the proposal shown, not another");
+		const auto lines = log->ended();
+		expect(lines.size() == before + 1U && lines.back().Action == core::operation_action::side_chat_discard && lines.back().SideChat->Apply == core::follow_up_apply::update_suggestion
+				   && lines.back().SideChat->AfterChars == 28U && lines.back().Failure == core::operation_failure::none,
+			   "the Discard is logged with its action and the length it dropped");
+	}
 
 	// A failure and a stop say why; a stopped run's late answer is dropped.
 	answer = std::unexpected{ std::string{ "The agent did not answer (timeout)." } };
@@ -189,12 +204,12 @@ auto main() -> int
 	expect(published.back().RunFailure == "Stopped." && published.back().Open->Rounds.size() == 1U && published.back().Open->Phase == core::follow_up_phase::idle, "Stop ends the run, adding no round");
 	{
 		const auto lines = log->ended();
-		expect(lines.size() == 7U && lines[5].Failure == core::operation_failure::operation_failed && lines[6].Failure == core::operation_failure::cancelled, "a failed and a stopped question are logged as such");
+		expect(lines.size() == 9U && lines[7].Failure == core::operation_failure::operation_failed && lines[8].Failure == core::operation_failure::cancelled, "a failed and a stopped question are logged as such");
 		// No words: not the question, the answer, the proposal, the item's
 		// text, its title or its path.
 		for (const auto& event : log->Events) {
 			const auto text = std::string{ event.Summary.text() };
-			for (const auto* const word : { "Why", "Because", "step()", "loop runs", "src/a.cpp", "And now", "Stop me", "timeout" }) {
+			for (const auto* const word : { "Why", "Because", "step()", "loop runs", "second call", "src/a.cpp", "And now", "Stop me", "timeout" }) {
 				expect(text.find(word) == std::string::npos, "no line holds any of the words");
 			}
 		}
@@ -375,7 +390,15 @@ auto main() -> int
 		lane.drain();
 		decided.drain();
 		expect(shown.back().Open->Edit && shown.back().Open->Edit->After.Label == "nitpick", "another proposal waits");
+		const auto endedBefore = lines->ended().size();
 		expect(!edits.discard_edit(id) && edits.discard_edit(shown.back().Open->Edit->Id) && !shown.back().Open->Edit && shown.back().Open->Subject.Finding->Label == "issue", "Discard drops it and changes nothing");
+		{
+			// [[BPR-2323]]. The Discard is one line; the refused one none.
+			const auto discarded = lines->ended();
+			expect(discarded.size() == endedBefore + 1U && discarded.back().Action == core::operation_action::side_chat_discard && discarded.back().Failure == core::operation_failure::none
+					   && discarded.back().SideChat && discarded.back().SideChat->Apply == std::optional{ core::follow_up_apply::edit_finding },
+				   "a Discard is one side chat line naming the edit it discarded");
+		}
 		expect(edits.apply_edit(id, core::finding_edit_scope::finding).Refusal == core::finding_edit_refusal::no_proposal, "and there is nothing left to apply");
 		edits.close();
 		expect(edits.apply_edit(id, core::finding_edit_scope::finding).Refusal == core::finding_edit_refusal::no_proposal && !edits.discard_edit(id), "a closed chat applies nothing");

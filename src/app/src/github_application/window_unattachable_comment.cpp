@@ -13,6 +13,7 @@
 
 #include "github_application/window_composition.hpp"
 
+#include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 
@@ -111,7 +112,10 @@ namespace bpr::app {
 				Window->present_placement_outcome(aDraft, false, QStringLiteral("Not added: the pull request moved on. Your comment is still here."));
 				return;
 			}
-			const auto body = Window->review_editor()->body_editor()->toPlainText();
+			// [[BPR-2323]]. A suggested change goes on the file as code, in the
+			// same edit that makes it a file comment.
+			const auto path = mark.Path;
+			const auto body = QString::fromStdString(core::suggestion_as_code_block(Window->review_editor()->body_editor()->toPlainText().toStdString(), path));
 			if (!Window->review_editor()->convert_to_file_comment(body, std::move(mark))) {
 				Window->present_placement_outcome(aDraft, false, QStringLiteral("Not added: this comment can't be changed now. Your comment is still here."));
 				return;
@@ -126,7 +130,7 @@ namespace bpr::app {
 			return;
 		}
 		auto command             = core::revisioned_review_draft_command{ };
-		command.Command          = core::review_draft_command{ .Id = aDraft, .Kind = core::review_draft_command_kind::edit, .Body = read.Accepted->Draft.Body };
+		command.Command          = core::review_draft_command{ .Id = aDraft, .Kind = core::review_draft_command_kind::edit, .Body = core::suggestion_as_code_block(read.Accepted->Draft.Body, read.Accepted->Draft.InReview->Path) };
 		command.ExpectedRevision = read.Accepted->Revision;
 		command.Scope            = read.Accepted->Scope;
 		command.ToFileSubject    = true;

@@ -3962,7 +3962,14 @@ that cannot finish deletes its pending review, and a recovery never submits
 one. A server that refuses a file thread (an older GitHub Enterprise Server)
 has the review reported not published with nothing posted; for the rest of
 the session its file comments in a review are held with Post on file, which
-then posts on its own. A range outside a
+then posts on its own. [[BPR-2323]]: a suggested change needs a line GitHub
+attaches it to, so on the file it can only be code. Where Post on file is
+offered for a comment holding one, the warning adds "On the file, its suggested
+change becomes a code block, without Commit suggestion.", and Post on file
+first rewrites each suggestion fence to the file's language (one edit of the
+field) and then posts or adds it; the refusal advice after an unclassified
+refusal or an `incompatible_body` names Post on file instead of plain Publish,
+which cannot succeed for a suggestion. A range outside a
 hunk is held with no action: it is deleted or written on one line. A review
 that carried such a line because GitHub had accepted one, and that GitHub then
 refuses for a line it can't place, is reported not published; the learned fact

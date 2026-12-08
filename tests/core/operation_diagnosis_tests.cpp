@@ -458,6 +458,14 @@ namespace {
 		expect(!parse_operation_diagnosis("action=side_chat_ask failure=none process=none exit=none duration_ms=1 count=0 written=0 read_back=0 item=finding round=1 apply=none refusal=none question_chars=1 answer_chars=1 before_chars=0 after_chars=0"),
 			   "an unknown item kind is refused");
 		expect(character_count("héllo") == 5U && character_count("") == 0U, "lengths count characters, not bytes");
+		// [[BPR-2323]]. Discard: the action the proposal was for, and lengths.
+		const auto discarded = operation_diagnosis{ .Action = operation_action::side_chat_discard, .SideChat = side_chat_trace{ .Item = follow_up_subject_kind::suggested_comment, .Round = 2U, .Apply = follow_up_apply::edit_finding, .BeforeChars = 12U, .AfterChars = 30U } };
+		expect(family(operation_action::side_chat_discard) == operation_diagnosis_family::side_chat && parse_operation_diagnosis(describe(discarded)) == discarded
+				   && describe(discarded).starts_with("action=side_chat_discard failure=none") && describe(discarded).find("apply=edit_finding refusal=none") != std::string::npos,
+			   "a Discard is a side chat line naming what it discarded");
+		auto unnamed            = discarded;
+		unnamed.SideChat->Apply = std::nullopt;
+		expect(describe(unnamed).empty(), "a Discard names its apply action");
 		// [[BPR-2325]]. Findings reopened because their draft was deleted.
 		const auto cleared = operation_diagnosis{ .Action = operation_action::finding_draft_cleared, .Count = 2U };
 		expect(describe(cleared) == "action=finding_draft_cleared failure=none process=none exit=none duration_ms=0 count=2 written=0 read_back=0" && parse_operation_diagnosis(describe(cleared)) == cleared

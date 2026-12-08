@@ -63,8 +63,12 @@ namespace bpr::qt {
 	/// \param aJoinsReview [[BPR-2457]]. A review is in progress and takes a
 	/// file comment (`core::decide_file_comment_destination`): Post on file
 	/// adds the comment to it rather than posting now.
+	/// \param aSuggestion [[BPR-2323]]. The comment holds a suggested change
+	/// (`core::classify_review_body`), which needs a line GitHub attaches it
+	/// to: where Post on file is offered, the block says the change goes on
+	/// the file as a code block, without Commit suggestion.
 	[[nodiscard]] auto unattachable_notice_of(const core::unattachable_comment_decision& aDecision, const QString& aAgent, const QString& aCommit, bool aRunning = false,
-											  bool aAsksFirst = false, bool aJoinsReview = false) -> unattachable_notice_presentation;
+											  bool aAsksFirst = false, bool aJoinsReview = false, bool aSuggestion = false) -> unattachable_notice_presentation;
 
 	class unattachable_notice_view final : public QWidget
 	{

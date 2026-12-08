@@ -1,5 +1,6 @@
 #include "bpr/core/pull_request_suggestion.hpp"
 
+#include "bpr/core/markdown_code.hpp"
 #include "bpr/core/review_publication_policy.hpp"
 
 #include <algorithm>
@@ -269,6 +270,46 @@ namespace bpr::core {
 		}
 		body += fence;
 		return body;
+	}
+
+	auto suggestion_as_code_block(const std::string_view aBody, const std::string_view aPath) -> std::string
+	{
+		// The file's extension, as the info string, when it names a language.
+		const auto slash     = aPath.find_last_of('/');
+		const auto name      = slash == std::string_view::npos ? aPath : aPath.substr(slash + 1U);
+		const auto dot       = name.find_last_of('.');
+		auto       extension = dot == std::string_view::npos || dot == 0U ? std::string{ } : std::string{ name.substr(dot + 1U) };
+		std::ranges::transform(extension, extension.begin(), [](const char aChar) { return aChar >= 'A' && aChar <= 'Z' ? static_cast<char>(aChar - 'A' + 'a') : aChar; });
+		const auto language = !extension.empty() && markdown_code_language_of(extension).Kind == markdown_code_kind::language ? extension : std::string{ "text" };
+		// The same scan `classify_review_body` makes, so what it reads as a
+		// suggestion is exactly what is renamed.
+		constexpr auto word   = std::string_view{ "suggestion" };
+		auto           result = std::string{ };
+		result.reserve(aBody.size() + language.size());
+		for (auto offset = std::size_t{ 0U }; offset < aBody.size();) {
+			const auto marker = aBody[offset];
+			if (marker != '`' && marker != '~') {
+				result += marker;
+				++offset;
+				continue;
+			}
+			auto end = offset;
+			while (end < aBody.size() && aBody[end] == marker) {
+				++end;
+			}
+			auto info = end;
+			while (info < aBody.size() && (aBody[info] == ' ' || aBody[info] == '\t')) {
+				++info;
+			}
+			const auto fence = end - offset >= 3U;
+			result.append(aBody.substr(offset, info - offset));
+			offset = info;
+			if (fence && aBody.substr(info).starts_with(word)) {
+				result += language;
+				offset += word.size();
+			}
+		}
+		return result;
 	}
 
 	auto decide_suggestion_carry(const line_correspondence& aOldToNew, const std::uint32_t aFirst, const std::uint32_t aLast)

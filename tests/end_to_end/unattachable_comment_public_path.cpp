@@ -30,7 +30,10 @@
 ///   file comment, linking head line 86, through GitHub's pending review: one
 ///   pending review, one file thread, one submit;
 /// - with no review in progress, Post on file posts a comment at once, the
-///   one file comment posted on its own.
+///   one file comment posted on its own;
+/// - [[BPR-2323]] a suggested change on the far line: the warning says it
+///   goes on the file as code, without Commit suggestion, and Post on file
+///   posts it with its fence in the file's language instead of being refused.
 ///
 /// `--before` drives the same window to the states the owner reported and
 /// draws them, asserting nothing about the warning: the build before this
@@ -488,6 +491,35 @@ auto main(int argc, char** argv) -> int
 		expect(posted.LastFile && posted.LastPath == "review.cpp"
 				   && posted.LastBody == "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L" + std::to_string(far + 1U) + "\n\n" + aloneBody.toStdString(),
 			   "a file comment linking to head line 86, its words as written");
+
+		// [[BPR-2323]]. A suggested change on a line GitHub attaches nothing
+		// to can only go on the file as code: the warning says so before
+		// Post, and Post makes it a block in the file's language first, then
+		// posts it, without Commit suggestion.
+		const auto suggestionBody = QStringLiteral("issue: the same clamp is missing here.\n\n```suggestion\n\tclamp(width, 1);\n```");
+		const auto codeBody       = QStringLiteral("issue: the same clamp is missing here.\n\n```cpp\n\tclamp(width, 1);\n```");
+		// Opened afresh, as the comment just posted has its own thread there.
+		shutdown(*application);
+		application.reset();
+		application = make();
+		open(*application);
+		window = &application->window();
+		agent_ready(*window);
+		wait([&] { return !notice_at(*window, far).isEmpty(); }, "GitHub's diff of review.cpp is read for the suggestion");
+		const auto filesCode = access::review_mutation_evidence(*application).FilePosts;
+		write(*window, far, suggestionBody);
+		wait([&] { return card_child(*window, QStringLiteral("threadDraftUnattachablePost")) != nullptr; }, "Post on file is offered for the suggestion");
+		auto* const codeWhy = card_child<QLabel>(*window, QStringLiteral("threadDraftUnattachableReason"));
+		expect(codeWhy != nullptr && codeWhy->text().contains(QStringLiteral("without Commit suggestion")),
+			   "the warning says the suggestion goes on the file as code: " + (codeWhy ? codeWhy->text().toStdString() : std::string{ "none" }));
+		auto* const code = card_child(*window, QStringLiteral("threadDraftUnattachablePost"));
+		expect(code->toolTip().contains(QStringLiteral("code block")), "Post on file's tip says it becomes a code block: " + code->toolTip().toStdString());
+		code->click();
+		wait([&] { return access::review_mutation_evidence(*application).FilePosts == filesCode + 1U; }, "Post on file posts the suggestion as code, not refused");
+		const auto coded = access::review_mutation_evidence(*application);
+		expect(coded.LastFile && coded.LastPath == "review.cpp"
+				   && coded.LastBody == "https://github.com/octo-org/review-repository/blob/" + access::accepted_head(*application) + "/review.cpp#L" + std::to_string(far + 1U) + "\n\n" + codeBody.toStdString(),
+			   "a file comment linking to head line 86, its suggestion a cpp block: " + coded.LastBody);
 		shutdown(*application);
 	} catch (const std::exception& aError) {
 		std::cerr << "unattachable-comment:fail " << aError.what() << '\n';
