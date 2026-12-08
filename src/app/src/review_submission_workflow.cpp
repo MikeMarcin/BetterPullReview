@@ -1721,7 +1721,11 @@ namespace bpr::app {
 		if (Sending) {
 			return;
 		}
-		if (!Ready && aAction != core::conversation_reply_action::open) {
+		// [[BPR-2541]]. Text typed while the saved replies are still being read
+		// is kept in the reply, to be saved once they are: before, the edit was
+		// dropped and the reply's first presentation after the read replaced
+		// what the reviewer had typed with the empty text it opened with.
+		if (!Ready && aAction != core::conversation_reply_action::open && aAction != core::conversation_reply_action::edit) {
 			return;
 		}
 		if (aAction == core::conversation_reply_action::open) {

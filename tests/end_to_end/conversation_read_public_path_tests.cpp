@@ -60,7 +60,8 @@ int main(int aArgc, char** aArgv)
 	options.ReviewSubmissionServer = server;
 	options.RepeatReadSessions     = true;
 	std::unique_ptr<app::github_application> application;
-	const auto                               start = [&] {
+	auto                                     releaseReplies = std::function<void()>{ };
+	const auto                               start          = [&](const bool aHoldReplies = false) {
 		bool terminal = false;
 		auto startup  = access::start(app::detail::github_public_path_fixture::conversations_v1, options, [&](auto aResult) {
 			terminal = true;
@@ -75,6 +76,13 @@ int main(int aArgc, char** aArgv)
 		window.resize(1280, 900);
 		window.github_connect_action()->trigger();
 		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "fixture account connects");
+		if (aHoldReplies) {
+			// [[BPR-2541]]. The saved replies are read on the publication lane
+			// when the pull request is accepted; held, a reply typed now is
+			// typed before they are, as a slow host types it.
+			releaseReplies = access::hold_review_submission_effects(*application);
+			expect(static_cast<bool>(releaseReplies), "the publication lane can be held while the saved replies are read");
+		}
 		window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/conversations#418"));
 		window.home_open_action()->trigger();
 		wait_for_state([&] { return window.overview_page()->projection().has_value(); }, "ordinary pull request opens");
@@ -83,7 +91,7 @@ int main(int aArgc, char** aArgv)
 		application->begin_shutdown();
 		application.reset();
 	};
-	start();
+	start(true);
 	const auto render = [&](const QString& aName) {
 		const auto root = qEnvironmentVariable("BPR_CONVERSATION_RENDER_ROOT");
 		if (!root.isEmpty()) {
@@ -149,6 +157,19 @@ int main(int aArgc, char** aArgv)
 		QApplication::processEvents();
 		release();
 		wait_for_state([&] { return unread(comment) == 0U && count() == QStringLiteral("1 new comment in the conversation"); }, "clicking the card clears its badge after the durable read result");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		// [[BPR-2541]]. Product race, found under the hostile profile's
+		// jitter: the reply typed while the saved replies were still being
+		// read lost its text when they arrived. Release them now: the text and
+		// caret stay, and the reply is saved as typed.
+		const auto replyStatus = [&] {
+			auto* const label = firstCards->open_card()->findChild<QLabel*>(QStringLiteral("threadReplyStatus"));
+			return label == nullptr ? QString{ } : label->text();
+		};
+		std::cout << "conversation-read:reply-typed-while " << replyStatus().toStdString() << '\n';
+		releaseReplies();
+		wait_for_state([&] { return replyStatus().startsWith(QStringLiteral("Saved locally.")); }, "the reply typed before the saved replies were read is saved",
+					   [&] { std::cerr << "reply status: " << replyStatus().toStdString() << " text: " << (pendingReply ? pendingReply->toPlainText().toStdString() : std::string{ }) << '\n'; });
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		expect(pendingReply && pendingReply == firstCards->reply_editor() && pendingReply->isVisible()
 				   && pendingReply->toPlainText() == QStringLiteral("Local reply while the read result is pending.") && pendingReply->textCursor().position() == 6,
