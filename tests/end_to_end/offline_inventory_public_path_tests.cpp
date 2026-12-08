@@ -470,11 +470,7 @@ try {
 	// [[BPR-2349]]. The vault as Quit finds it and as it leaves it: an
 	// export that comes out empty names which of these changed.
 	const auto vault = [&](const char* aWhen) {
-		const auto evidence = access::evidence(*owner);
-		std::cerr << "vault-state: phase=" << argument << " when=" << aWhen << " secret_retained=" << evidence.SecretRetained
-				  << " refresh_retained=" << evidence.RefreshRetained << " vault_stores=" << evidence.VaultStores << " refresh_stores=" << evidence.RefreshStores
-				  << " refresh_retrieves=" << evidence.RefreshRetrieves << " refresh_deletes=" << evidence.RefreshDeletes
-				  << " credential_deleted=" << evidence.CredentialDeleted << " status=" << static_cast<int>(window.session_panel()->status()) << '\n';
+		std::cerr << "vault-state: phase=" << argument << " when=" << aWhen << ' ' << app::detail::describe_github_fixture_vault(options.SharedDeviceVault) << '\n';
 	};
 	vault("before-quit");
 	quit->trigger();
@@ -482,6 +478,7 @@ try {
 	vault("after-quit");
 	diagnosticOwner = nullptr;
 	desktop.reset();
+	vault("after-reset");
 	const auto exported = app::detail::export_github_fixture_vault(options.SharedDeviceVault);
 	expect(exported.size() <= 2048U, "synthetic vault output bounded");
 	// [[BPR-2349]]. An empty export means the next phase starts with no

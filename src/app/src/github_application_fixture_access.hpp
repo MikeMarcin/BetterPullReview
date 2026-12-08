@@ -199,6 +199,11 @@ namespace bpr::app::detail {
 	/// only the initial documented fixture grant, GitHub.com and Default profile;
 	/// no refresh rotation, production-vault access or product switch is added.
 	[[nodiscard]] auto export_github_fixture_vault(const std::shared_ptr<github_fixture_vault_state>& aState) -> std::string;
+	/// \brief [[BPR-2349]]. What the export reads, in one line: whether the
+	/// context, credential and refresh slots are filled, the context's
+	/// validity, the operations still pending and the erasures counted. Names
+	/// which condition left an export empty.
+	[[nodiscard]] auto describe_github_fixture_vault(const std::shared_ptr<github_fixture_vault_state>& aState) -> std::string;
 	/// \brief Recreates the exact synthetic authority and slots with fresh per-process effect counters.
 	[[nodiscard]] auto import_github_fixture_vault(std::string_view aBytes) -> std::shared_ptr<github_fixture_vault_state>;
 

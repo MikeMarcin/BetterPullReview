@@ -5043,6 +5043,20 @@ namespace bpr::app::detail {
 		return bytes.size() <= 1024 ? bytes.toHex().toStdString() : std::string{ };
 	}
 
+	auto describe_github_fixture_vault(const std::shared_ptr<github_fixture_vault_state>& aState) -> std::string
+	{
+		if (!aState) {
+			return "absent";
+		}
+		const std::scoped_lock lock{ aState->Mutex };
+		const auto             flag = [](const bool aValue) { return aValue ? std::string{ "1" } : std::string{ "0" }; };
+		return "context=" + flag(aState->Context.has_value()) + " context_valid=" + flag(aState->Context && application::valid(*aState->Context))
+			+ " credential=" + flag(aState->Credential.has_value()) + " refresh=" + flag(aState->Refresh.has_value())
+			+ " pending=" + std::to_string(aState->Pending.size()) + " deleted=" + flag(aState->Deleted) + " stores=" + std::to_string(aState->Stores)
+			+ " refresh_stores=" + std::to_string(aState->RefreshStores) + " refresh_deletes=" + std::to_string(aState->RefreshDeletes)
+			+ " delete_attempts=" + std::to_string(aState->VaultDeleteAttempts) + " refresh_delete_attempts=" + std::to_string(aState->RefreshDeleteAttempts);
+	}
+
 	auto import_github_fixture_vault(std::string_view aBytes) -> std::shared_ptr<github_fixture_vault_state>
 	{
 		if (aBytes.empty() || aBytes.size() > 2048U) {
