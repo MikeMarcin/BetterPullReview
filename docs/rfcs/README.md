@@ -933,7 +933,7 @@ Imported 2026-12-07 from `AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfc
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0138](RFC-BPR-0138-babysit-a-pull-request-from-home.md) | Babysit a pull request from Home: BPR watches it and tells me when it is my move | In Progress | RFC-BPR-0010, RFC-BPR-0068, RFC-BPR-0069, RFC-BPR-0098 |
+| [RFC-BPR-0138](RFC-BPR-0138-babysit-a-pull-request-from-home.md) | Babysit a pull request from Home: BPR watches it and tells me when it is my move | Auto-Verified | RFC-BPR-0010, RFC-BPR-0068, RFC-BPR-0069, RFC-BPR-0098 |
 | [RFC-BPR-0139](RFC-BPR-0139-babysitting-reruns-a-check-and-merges-the-base-in.md) | Babysitting reruns a check that did not finish, and merges the base in when that is all that is left | Proposed | RFC-BPR-0068, RFC-BPR-0069, RFC-BPR-0138 |
 | [RFC-BPR-0140](RFC-BPR-0140-an-uninteresting-update-is-marked-seen-for-me.md) | An uninteresting update to a pull request I reviewed is marked seen for me | Proposed | RFC-BPR-0007, RFC-BPR-0089, RFC-BPR-0116, RFC-BPR-0138 |
 | [RFC-BPR-0141](RFC-BPR-0141-babysitting-has-an-agent-prepare-the-answer.md) | Babysitting has an agent prepare the answer I will want, under a budget | Proposed | RFC-BPR-0101, RFC-BPR-0107, RFC-BPR-0116, RFC-BPR-0119, RFC-BPR-0123, RFC-BPR-0138, RFC-BPR-0140, RFC-BPR-0143 |
