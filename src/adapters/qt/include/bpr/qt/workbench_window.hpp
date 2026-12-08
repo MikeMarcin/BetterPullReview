@@ -1078,8 +1078,6 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0138. The Home row menu's Babysit, named Stop
 		/// Babysitting on a babysat row; offered on an open pull request of mine.
 		[[nodiscard]] auto home_babysit_action() const noexcept -> QAction*;
-		/// \brief RFC-BPR-0138. Pause Babysitting, checked while paused.
-		[[nodiscard]] auto pause_babysitting_action() const noexcept -> QAction*;
 		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The row menu's Babysitting
 		/// Options… and Babysitting Log…, on a babysat row.
 		[[nodiscard]] auto home_babysitting_options_action() const noexcept -> QAction*;
@@ -4323,7 +4321,6 @@ namespace bpr::qt {
 		application::babysitting_projection                                                         Babysitting;
 		std::optional<core::pull_request_ref>                                                       BabysitLooked;
 		QAction*                                                                                    HomeBabysitAction      = nullptr;
-		QAction*                                                                                    PauseBabysittingAction = nullptr;
 		QAction*                                                                                    BabysitPullRequest     = nullptr;
 		QAction*                                                                                    HomeBabysittingOptions = nullptr;
 		QAction*                                                                                    HomeBabysittingLog     = nullptr;

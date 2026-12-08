@@ -10,12 +10,14 @@
 #include <QFont>
 #include <QFormLayout>
 #include <QGridLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
-#include <QListWidget>
 #include <QLocale>
 #include <QPalette>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -117,7 +119,23 @@ namespace bpr::qt {
 		Status->setTextFormat(Qt::PlainText);
 		Status->setContentsMargins(line_inset, 2, line_inset, 4);
 		Status->hide();
-		column->addWidget(Status);
+		// The section's own control: Pause or Resume every babysat read.
+		Pause = new QToolButton{ this };
+		Pause->setObjectName(QStringLiteral("homeBabysittingPause"));
+		Pause->setAutoRaise(true);
+		Pause->setFocusPolicy(Qt::StrongFocus);
+		Pause->hide();
+		connect(Pause, &QToolButton::clicked, this, [this] {
+			if (PauseDispatch) {
+				PauseDispatch(!Paused);
+			}
+		});
+		auto* const top = new QHBoxLayout{ };
+		top->setContentsMargins(0, 0, line_inset - 6, 0);
+		top->setSpacing(6);
+		top->addWidget(Status, 1);
+		top->addWidget(Pause, 0, Qt::AlignRight | Qt::AlignTop);
+		column->addLayout(top);
 		Grid = new QGridLayout{ };
 		Grid->setContentsMargins(line_inset, 0, line_inset - 6, 0);
 		Grid->setHorizontalSpacing(10);
@@ -142,6 +160,29 @@ namespace bpr::qt {
 		Status->setText(aStatus);
 		Status->setAccessibleName(aStatus);
 		Status->setVisible(!aStatus.isEmpty());
+	}
+
+	void home_babysitting_section::set_paused(const bool aPaused, const bool aShown, const bool aEnabled)
+	{
+		Paused = aPaused;
+		Pause->setText(aPaused ? QStringLiteral("Resume Babysitting") : QStringLiteral("Pause Babysitting"));
+		const auto tip = aPaused ? QStringLiteral("Read every babysat pull request again. Nothing changes on GitHub.")
+								 : QStringLiteral("Stop every babysat read until I resume; each stays babysat. Nothing changes on GitHub.");
+		Pause->setToolTip(tip);
+		Pause->setAccessibleName(Pause->text());
+		Pause->setAccessibleDescription(tip);
+		Pause->setVisible(aShown);
+		Pause->setEnabled(aEnabled);
+	}
+
+	void home_babysitting_section::set_pause_dispatch(std::function<void(bool)> aDispatch)
+	{
+		PauseDispatch = std::move(aDispatch);
+	}
+
+	auto home_babysitting_section::pause_button() const noexcept -> QToolButton*
+	{
+		return Pause;
 	}
 
 	void home_babysitting_section::set_open_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
@@ -177,6 +218,9 @@ namespace bpr::qt {
 	auto home_babysitting_section::focus_chain() const -> std::vector<QWidget*>
 	{
 		auto chain = std::vector<QWidget*>{ };
+		if (Pause->isVisible()) {
+			chain.push_back(Pause);
+		}
 		for (const auto& widgets : Widgets) {
 			chain.push_back(widgets.Open);
 			chain.push_back(widgets.Log);
@@ -288,10 +332,16 @@ namespace bpr::qt {
 		Heading->setWordWrap(true);
 		Heading->setTextFormat(Qt::PlainText);
 		column->addWidget(Heading);
-		Entries = new QListWidget{ this };
+		Entries = new QTableWidget{ 0, 2, this };
 		Entries->setObjectName(QStringLiteral("babysittingLogEntries"));
+		Entries->setHorizontalHeaderLabels({ QStringLiteral("Time"), QStringLiteral("Message") });
+		Entries->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+		Entries->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+		Entries->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+		Entries->verticalHeader()->hide();
 		Entries->setSelectionMode(QAbstractItemView::NoSelection);
-		Entries->setUniformItemSizes(false);
+		Entries->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		Entries->setShowGrid(false);
 		Entries->setWordWrap(true);
 		Entries->setAccessibleName(QStringLiteral("Activity log, newest first"));
 		column->addWidget(Entries, 1);
@@ -305,35 +355,50 @@ namespace bpr::qt {
 	{
 		Ref = aPullRequest.Ref;
 		Heading->setText(aHeading);
-		Entries->clear();
+		Entries->clearSpans();
+		Entries->setRowCount(0);
 		const auto muted  = palette().color(QPalette::PlaceholderText);
 		auto       marked = false;
+		const auto cell   = [this](const int aRow, const int aColumn, const QString& aText, const QString& aKind) {
+			auto* const item = new QTableWidgetItem{ aText };
+			item->setData(Qt::UserRole, aKind);
+			item->setFlags(Qt::ItemIsEnabled);
+			item->setTextAlignment(Qt::AlignLeft | Qt::AlignTop);
+			Entries->setItem(aRow, aColumn, item);
+			return item;
+		};
 		for (auto entry = aPullRequest.Log.rbegin(); entry != aPullRequest.Log.rend(); ++entry) {
 			if (!marked && aLastLooked && entry->At <= *aLastLooked && entry != aPullRequest.Log.rbegin()) {
-				// The line where I last looked: everything above it is new to me.
-				auto* const line = new QListWidgetItem{ QStringLiteral("Last looked %1").arg(clock_time(*aLastLooked)), Entries };
-				line->setData(Qt::UserRole, QStringLiteral("last-look"));
+				// The line where I last looked, across both columns: everything
+				// above it is new to me.
+				const auto row = Entries->rowCount();
+				Entries->insertRow(row);
+				auto* const line = cell(row, 0, QStringLiteral("Last looked %1").arg(clock_time(*aLastLooked)), QStringLiteral("last-look"));
 				line->setForeground(palette().color(QPalette::Highlight));
 				line->setTextAlignment(Qt::AlignCenter);
-				line->setFlags(Qt::ItemIsEnabled);
+				Entries->setSpan(row, 0, 1, 2);
 				marked = true;
 			}
 			if (aLastLooked && entry->At <= *aLastLooked) {
 				marked = true;
 			}
-			const auto  kind = kind_word(entry->Kind);
-			auto* const item = new QListWidgetItem{ Entries };
-			item->setText(QStringLiteral("%1   %2%3").arg(clock_time(entry->At), kind.isEmpty() ? QString{ } : kind + QStringLiteral(": "), text(entry->Text)));
-			item->setData(Qt::UserRole, kind.isEmpty() ? QStringLiteral("lifecycle") : kind.toLower());
-			item->setFlags(Qt::ItemIsEnabled);
+			const auto kind = kind_word(entry->Kind);
+			const auto role = kind.isEmpty() ? QStringLiteral("lifecycle") : kind.toLower();
+			const auto row  = Entries->rowCount();
+			Entries->insertRow(row);
+			auto* const when    = cell(row, 0, clock_time(entry->At), role);
+			auto* const message = cell(row, 1, (kind.isEmpty() ? QString{ } : kind + QStringLiteral(": ")) + text(entry->Text), role);
 			if (entry->Kind == core::babysat_log_kind::raise) {
-				auto font = item->font();
+				auto font = message->font();
 				font.setWeight(QFont::DemiBold);
-				item->setFont(font);
+				message->setFont(font);
+				when->setFont(font);
 			} else if (entry->Kind != core::babysat_log_kind::lifecycle) {
-				item->setForeground(muted);
+				message->setForeground(muted);
+				when->setForeground(muted);
 			}
 		}
+		Entries->resizeRowsToContents();
 		show();
 		raise();
 		activateWindow();
@@ -344,7 +409,7 @@ namespace bpr::qt {
 		return Ref;
 	}
 
-	auto babysitting_log_dialog::entries() const noexcept -> QListWidget*
+	auto babysitting_log_dialog::entries() const noexcept -> QTableWidget*
 	{
 		return Entries;
 	}

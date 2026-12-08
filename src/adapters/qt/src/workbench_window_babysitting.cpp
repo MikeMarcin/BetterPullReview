@@ -1,6 +1,6 @@
 // RFC-BPR-0138 ([[BPR-2553]]). Babysitting's controls: Babysit and Stop
 // Babysitting on the Home row menu and the Pull Request menu, offered on an
-// open pull request of mine and on no other, Pause Babysitting, Babysitting
+// open pull request of mine and on no other, Pause Babysitting on the section, Babysitting
 // Options… and the Babysitting section with its log (the owner's amendment of
 // 2026-12-08). The window decides nothing: the profile's babysitting starts,
 // refuses, stops and pauses, the core decides a babysat row's move from
@@ -125,6 +125,14 @@ namespace bpr::qt {
 			}
 		});
 		BabysittingSection->set_log_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_log(aRef); });
+		// The owner, 2026-12-08: Pause is the section's, not a row's.
+		BabysittingSection->set_pause_dispatch([this](const bool aPause) {
+			if (BabysittingDispatch) {
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
+					.Gesture = aPause ? application::babysitting_gesture::pause : application::babysitting_gesture::resume }));
+			}
+			update_babysitting_actions();
+		});
 		HomeList->adopt_babysitting(*BabysittingSection, [this] { return BabysittingSection->focus_chain(); });
 		BabysittingLog     = new babysitting_log_dialog{ this };
 		BabysittingOptions = new babysitting_options_dialog{ this };
@@ -214,7 +222,7 @@ namespace bpr::qt {
 		HomeList->set_babysat(std::move(chips));
 		auto status = QString{ };
 		if (state.Paused) {
-			status = QStringLiteral("Paused. Nothing is read until you resume: Pause Babysitting in a row's menu.");
+			status = QStringLiteral("Paused. Nothing is read until you press Resume Babysitting.");
 		} else if (Babysitting.RateFloorUntil) {
 			const auto reset = QDateTime::fromSecsSinceEpoch(*Babysitting.RateFloorUntil);
 			status           = QStringLiteral("GitHub's rate limit is low, so babysitting reads again at %1.").arg(QLocale{ }.toString(reset.time(), QLocale::ShortFormat));
@@ -232,11 +240,6 @@ namespace bpr::qt {
 	auto workbench_window::home_babysit_action() const noexcept -> QAction*
 	{
 		return HomeBabysitAction;
-	}
-
-	auto workbench_window::pause_babysitting_action() const noexcept -> QAction*
-	{
-		return PauseBabysittingAction;
 	}
 
 	auto workbench_window::babysit_pull_request_action() const noexcept -> QAction*
@@ -310,11 +313,9 @@ namespace bpr::qt {
 			// The Pull Request menu keeps its item, disabled, when it does not apply.
 			BabysitPullRequest->setVisible(true);
 		}
-		if (PauseBabysittingAction != nullptr) {
+		if (BabysittingSection != nullptr) {
 			const auto any = core::babysat_count(Babysitting.State) != 0U;
-			PauseBabysittingAction->setChecked(Babysitting.State.Paused);
-			PauseBabysittingAction->setVisible(any || Babysitting.State.Paused);
-			PauseBabysittingAction->setEnabled(dispatchable);
+			BabysittingSection->set_paused(Babysitting.State.Paused, any || Babysitting.State.Paused, dispatchable);
 		}
 	}
 
@@ -354,19 +355,6 @@ namespace bpr::qt {
 			if (const auto item = babysatTarget()) {
 				open_babysitting_log(item->Ref);
 			}
-		});
-		PauseBabysittingAction = new QAction{ QStringLiteral("Pause Babysitting"), this };
-		PauseBabysittingAction->setObjectName(QStringLiteral("pauseBabysittingAction"));
-		PauseBabysittingAction->setCheckable(true);
-		PauseBabysittingAction->setVisible(false);
-		PauseBabysittingAction->setToolTip(QStringLiteral("Stop every babysat read until I resume. Nothing changes on GitHub."));
-		PauseBabysittingAction->setStatusTip(PauseBabysittingAction->toolTip());
-		connect(PauseBabysittingAction, &QAction::triggered, this, [this](const bool aChecked) {
-			if (BabysittingDispatch) {
-				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
-					.Gesture = aChecked ? application::babysitting_gesture::pause : application::babysitting_gesture::resume }));
-			}
-			update_babysitting_actions();
 		});
 	}
 

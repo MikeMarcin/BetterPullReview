@@ -72,7 +72,10 @@ controls. Starting changes nothing on GitHub and starts no agent.
   said once.
 - **Pause babysitting** on Home pauses every babysat pull request of the
   profile: no babysat read, and nothing a later RFC of this pack adds. Home
-  says it is paused for as long as it is.
+  says it is paused for as long as it is. *(Owner, 2026-12-08, at the AC10
+  look: Pause and Resume Babysitting are the Babysitting section's own
+  control and in no row or pull request menu, where "it reads the same as
+  stop"; D17.)*
 
 "Babysit" is the working word, from the owner's request. The owner judges
 the label with the rest of the surface.
@@ -191,7 +194,9 @@ and short commit ids; never source or comment text. The log holds the last
 - A babysat row also **stays in its own section**, in RFC-BPR-0098 order,
   and carries a **Babysitting** chip.
 - **Log**, on the section's line and as Babysitting Log in the row menu,
-  opens the activity log, newest first, with a line where I last looked.
+  opens the activity log, newest first, with a line where I last looked, as
+  a table of two columns, the time and the message (owner, 2026-12-08, at
+  the AC10 look; D18).
   Opening the pull request or its log counts as looking.
 - **Babysitting options…** in the row menu holds what I chose for this pull
   request: whether Ready and Still waiting are raised, and the waiting time

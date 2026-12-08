@@ -16,7 +16,7 @@
 class QCheckBox;
 class QGridLayout;
 class QLabel;
-class QListWidget;
+class QTableWidget;
 class QSpinBox;
 class QToolButton;
 
@@ -73,8 +73,16 @@ namespace bpr::qt {
 		void set_lines(std::vector<home_babysat_line> aLines);
 		/// \brief Paused, or reads held back by the rate floor; empty for none.
 		void set_status(const QString& aStatus);
-		void set_open_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
-		void set_log_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		/// \brief The owner, rejecting Pause in a row's menu ("it reads the
+		/// same as stop"): Pause Babysitting and Resume Babysitting are the
+		/// section's, for every babysat pull request at once. `aShown` while
+		/// anything is babysat or paused.
+		void set_paused(bool aPaused, bool aShown, bool aEnabled);
+		/// \brief Told `true` to pause, `false` to resume.
+		void               set_pause_dispatch(std::function<void(bool)> aDispatch);
+		[[nodiscard]] auto pause_button() const noexcept -> QToolButton*;
+		void               set_open_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		void               set_log_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 
 		[[nodiscard]] auto lines() const noexcept -> const std::vector<home_babysat_line>&;
 		[[nodiscard]] auto status_label() const noexcept -> QLabel*;
@@ -101,7 +109,10 @@ namespace bpr::qt {
 		std::vector<home_babysat_line>                     Lines;
 		std::vector<line_widgets>                          Widgets;
 		QLabel*                                            Status = nullptr;
-		QGridLayout*                                       Grid   = nullptr;
+		QToolButton*                                       Pause  = nullptr;
+		bool                                               Paused = false;
+		std::function<void(bool)>                          PauseDispatch;
+		QGridLayout*                                       Grid = nullptr;
 		std::function<void(const core::pull_request_ref&)> OpenDispatch;
 		std::function<void(const core::pull_request_ref&)> LogDispatch;
 	};
@@ -120,7 +131,8 @@ namespace bpr::qt {
 	[[nodiscard]] auto home_babysat_age(std::int64_t aAt, std::optional<std::int64_t> aNow) -> QString;
 
 	/// \brief One babysat pull request's activity log, newest first, with a
-	/// line where I last looked. It holds no source or comment text: the log's
+	/// line where I last looked: a table of the time and the message, as the
+	/// owner asked ("a table with columns for the timestamp and messages"). It holds no source or comment text: the log's
 	/// entries are names, logins, counts and short commit ids.
 	class babysitting_log_dialog final : public QDialog
 	{
@@ -130,13 +142,13 @@ namespace bpr::qt {
 		/// \brief Shows this log; `aLastLooked` is when I looked before opening it.
 		void               present(const core::babysat_pull_request& aPullRequest, const QString& aHeading, std::optional<std::int64_t> aLastLooked);
 		[[nodiscard]] auto ref() const noexcept -> const std::optional<core::pull_request_ref>&;
-		[[nodiscard]] auto entries() const noexcept -> QListWidget*;
+		[[nodiscard]] auto entries() const noexcept -> QTableWidget*;
 		[[nodiscard]] auto heading() const noexcept -> QLabel*;
 
 	private:
 		std::optional<core::pull_request_ref> Ref;
 		QLabel*                               Heading = nullptr;
-		QListWidget*                          Entries = nullptr;
+		QTableWidget*                         Entries = nullptr;
 	};
 
 	/// \brief What is raised for a babysat pull request, and how long reviewers

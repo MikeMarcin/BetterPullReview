@@ -27,15 +27,17 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDateTime>
 #include <QDialogButtonBox>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -146,13 +148,18 @@ try {
 		expect(false, "row #" + std::to_string(aNumber) + " is on Home");
 	};
 	auto* const babysit = window->home_babysit_action();
-	expect(window->home_row_menu()->actions().contains(babysit) && window->home_row_menu()->actions().contains(window->pause_babysitting_action()),
-		   "the row menu holds Babysit and Pause Babysitting");
+	expect(window->home_row_menu()->actions().contains(babysit), "the row menu holds Babysit");
+	// The owner, 2026-12-08: Pause "reads the same as stop" in a row's menu;
+	// it is the Babysitting section's.
+	expect(std::ranges::none_of(window->home_row_menu()->actions(), [](const QAction* aAction) { return aAction->text().contains(QStringLiteral("Pause")); }),
+		   "no row menu item pauses babysitting");
 	select(babysat_number);
 	expect(babysit->isVisible() && babysit->isEnabled() && babysit->text() == QStringLiteral("Babysit"), "my open pull request offers Babysit");
 	babysit->trigger();
 	expect(core::babysat(host->state(), ref), "Babysit starts babysitting it");
-	expect(babysit->text() == QStringLiteral("Stop Babysitting") && window->pause_babysitting_action()->isVisible(), "the row now offers Stop Babysitting, and Pause shows");
+	expect(babysit->text() == QStringLiteral("Stop Babysitting") && !window->babysitting_section()->pause_button()->isHidden()
+			   && window->babysitting_section()->pause_button()->text() == QStringLiteral("Pause Babysitting"),
+		   "the row now offers Stop Babysitting, and the section offers Pause Babysitting");
 	expect(core::babysat(window->babysitting().State, ref), "the window shows what the profile holds");
 
 	// Another author's pull request is not offered Babysit.
@@ -167,6 +174,13 @@ try {
 	expect(host->scheduled() == std::optional<std::uint32_t>{ 300U }, "nothing runs, so the next cycle is 300 seconds away");
 
 	// A required check fails: one notification, metadata only.
+	// The log's times are whole seconds and an entry is new to me only after
+	// my last look; the failure lands in a later second than Babysit.
+	{
+		const auto* const kept   = &*std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref);
+		const auto        looked = kept->LastLookedAt.value_or(kept->StartedAt);
+		wait_for_state([&] { return QDateTime::currentSecsSinceEpoch() > looked; }, "a second after the last look");
+	}
 	failed->store(true);
 	cycle(2U);
 	const auto posted = babysat();
@@ -177,9 +191,14 @@ try {
 
 	// [[BPR-2553]]. The Babysitting section lists it; its row keeps its
 	// section and carries the Babysitting chip.
-	auto* const section = window->babysitting_section();
-	wait_for_state([&] { return section != nullptr && section->lines().size() == 1U && section->lines().front().Unseen && section->lines().front().Raised; },
-				   "the section's line says the unseen raise");
+	auto* const section     = window->babysitting_section();
+	const auto  sectionSays = [&] { return section != nullptr && section->lines().size() == 1U && section->lines().front().Unseen && section->lines().front().Raised; };
+	wait_for_state(sectionSays, "the section's line says the unseen raise", [&] {
+		const auto* const kept = &*std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref);
+		std::cout << "section-diagnosis: lines=" << (section ? section->lines().size() : 99U) << " unseen=" << (section && !section->lines().empty() ? section->lines().front().Unseen : false)
+				  << " raised=" << (section && !section->lines().empty() ? section->lines().front().Raised : false) << " window_log=" << window->babysitting().State.PullRequests.front().Log.size()
+				  << " host_log=" << kept->Log.size() << " looked=" << (kept->LastLookedAt ? *kept->LastLookedAt : -1) << " last_at=" << kept->Log.back().At << '\n';
+	});
 	expect(window->home_list()->babysitting_panel()->isVisible() && window->home_list()->babysitting_panel()->title() == QStringLiteral("Babysitting"), "Home shows the Babysitting section");
 	// The line's move is Home's own word for the row, whatever Home last read.
 	const auto homeWord = [&](const std::int64_t aNumber) {
@@ -213,10 +232,31 @@ try {
 	// Its Log opens the activity log, newest first, and counts as looking.
 	section->log_button(0U)->click();
 	auto* const log = window->babysitting_log();
-	wait_for_state([&] { return log->isVisible() && log->entries()->count() >= 2; }, "the log opens");
-	expect(log->entries()->item(0)->text().contains(QStringLiteral("Raised: Failing: build-linux")), "newest first: " + log->entries()->item(0)->text().toStdString());
+	wait_for_state([&] { return log->isVisible() && log->entries()->rowCount() >= 2; }, "the log opens");
+	// The owner, 2026-12-08: "a table with columns for the timestamp and
+	// messages".
+	expect(log->entries()->columnCount() == 2 && log->entries()->horizontalHeaderItem(0)->text() == QStringLiteral("Time")
+			   && log->entries()->horizontalHeaderItem(1)->text() == QStringLiteral("Message"),
+		   "the log is a table of the time and the message");
+	expect(!log->entries()->item(0, 0)->text().isEmpty() && log->entries()->item(0, 1)->text().contains(QStringLiteral("Raised: Failing: build-linux")),
+		   "newest first: " + log->entries()->item(0, 1)->text().toStdString());
 	wait_for_state([&] { return !section->lines().front().Unseen; }, "opening the log counts as looking");
 	log->close();
+	// The line where I last looked spans both columns between what was new
+	// and what was not.
+	{
+		auto looked = qt::babysitting_log_dialog{ };
+		auto pull   = core::babysat_pull_request{ .Ref = ref };
+		pull.Log    = { { .At = 1'000, .Kind = core::babysat_log_kind::lifecycle, .Text = "Babysitting started" },
+						{ .At = 2'000, .Kind = core::babysat_log_kind::quiet, .Text = "alice approved" },
+						{ .At = 3'000, .Kind = core::babysat_log_kind::raise, .Text = "Failing: build-linux" } };
+		looked.present(pull, QStringLiteral("#17"), std::int64_t{ 2'500 });
+		auto* const table = looked.entries();
+		expect(table->rowCount() == 4 && table->item(1, 0)->data(Qt::UserRole).toString() == QStringLiteral("last-look") && table->columnSpan(1, 0) == 2
+				   && table->item(1, 0)->text().startsWith(QStringLiteral("Last looked")),
+			   "the last-look line sits under the newest entry, across both columns");
+		looked.close();
+	}
 	// Babysitting Options… changes what is raised for this pull request.
 	select(babysat_number);
 	auto* const optionsAction = window->home_babysitting_options_action();
@@ -236,10 +276,16 @@ try {
 	window->settings()->hide();
 	window->choose_home(true);
 	expect(host->statistics().Requests == 2U, "one request per cycle");
-
 	// The same standing reason does not notify again.
 	cycle(3U);
 	expect(babysat().size() == 1U && host->statistics().Requests == 3U, "a standing failure is not told twice");
+	// Pause and Resume are the section's, for every babysat read.
+	auto* const pause = section->pause_button();
+	pause->click();
+	wait_for_state([&] { return host->state().Paused && pause->text() == QStringLiteral("Resume Babysitting"); }, "the section's Pause Babysitting pauses");
+	expect(section->status_label()->text().contains(QStringLiteral("Resume Babysitting")), "the section says how to resume: " + section->status_label()->text().toStdString());
+	pause->click();
+	wait_for_state([&] { return !host->state().Paused && pause->text() == QStringLiteral("Pause Babysitting"); }, "Resume Babysitting resumes");
 
 	// A click opens that pull request.
 	expect(window->shown_pull_request() != std::optional<core::pull_request_ref>{ ref }, "the pull request is not open yet");
