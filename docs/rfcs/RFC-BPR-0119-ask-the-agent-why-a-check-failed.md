@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0119"
 title: "Ask the agent why a check failed"
-status: "Proposed"
+status: "In Progress"
 metadata: {"origin":"imported 2026-11-10 from the agent-assistance-v1 pack, where it was RFC-DRAFT-0004","inspected_revision":"90785ae34aeccf63724b9e5e7a70446f89341ec5","milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"baseline":"a9663a706fd72061f60b615bd8e749ee0ddb66b5"}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0068", "RFC-BPR-0101", "RFC-BPR-0102"]
 ---
@@ -92,6 +92,6 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 ## Proposed delivery
 
-[Ask why it failed](../issues/10-backlog/BPR-2080-ask-why-a-check-failed.md) and
+[Ask why it failed](../issues/30-in-progress/BPR-2080-ask-why-a-check-failed.md) and
 [closeout](../issues/10-backlog/BPR-2081-close-rfc-0119.md) form the fourth
 [milestone](plans/agent-assistance-v1/milestone-plan.json).

@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2080"
 title: "Ask why a check failed"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0119"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0008-ask-why-a-check-failed.md"}
 depends_on: []
