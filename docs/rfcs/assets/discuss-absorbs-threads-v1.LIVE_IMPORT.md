@@ -15,7 +15,7 @@ reserved the card IDs ([receipt](../../issues/_reservations/BPR-2576--BPR-2579--
 | Draft | Live |
 |---|---|
 | RFC-DRAFT-0031 | [RFC-BPR-0146](../RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md) |
-| DRAFT-0001 (Stage 1, One page) | [BPR-2576](../../issues/30-in-progress/BPR-2576-one-page-discuss-with-list-and-cards-layouts.md) |
+| DRAFT-0001 (Stage 1, One page) | [BPR-2576](../../issues/40-parked/BPR-2576-one-page-discuss-with-list-and-cards-layouts.md) |
 | DRAFT-0002 (Stage 2, One bar) | [BPR-2577](../../issues/10-backlog/BPR-2577-one-bar-quick-filters-filters-menu-and-carry-over.md) |
 | DRAFT-0003 (Stage 3, Every filter in both layouts) | [BPR-2578](../../issues/10-backlog/BPR-2578-every-filter-in-both-layouts.md) |
 | DRAFT-0004 (closeout) | [BPR-2579](../../issues/10-backlog/BPR-2579-close-rfc-0146.md) |

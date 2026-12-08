@@ -1,0 +1,123 @@
+---
+schema: "implement-rfc.card.v1"
+id: "BPR-2576"
+title: "One page: Discuss with List and Cards layouts"
+status: "Parked"
+rfcs: ["RFC-BPR-0146"]
+depends_on: []
+metadata: {"criteria":["AC01","AC03","AC04","AC05","AC10","AC12","AC13","AC14"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0001"}
+parked_on: "human-review"
+---
+
+# One page: Discuss with List and Cards layouts
+
+## Scope and acceptance
+
+Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md), criteria `AC01`, `AC03`, `AC04`, `AC05`, `AC10`, `AC12`, `AC13`, `AC14`.
+
+Stage 1 of the RFC. The Threads modality is removed and Discuss gets two
+layouts, **List** (today's Threads rows) and **Cards** (today's Discuss), with
+one shared selection. Each layout still shows the bar it has today; the
+merged bar is [[BPR-2577]].
+
+- The strip reads Overview ⌘1, Review ⌘2, Discuss ⌘3 and Author ⌘4 where
+  offered; ⌘5 is unbound. ⌘3 while Discuss shows switches layout and is
+  remembered per profile ([[BPR-1844]]'s rules); a fresh or carried-over
+  profile starts in Cards.
+- ⌘J opens List with the search focused from anywhere, and ⌘J again or Esc
+  on an empty search returns to the modality and layout it came from without
+  changing the remembered layout. ⌥⌘3 opens Discuss on the thread in the
+  remembered layout. ⌥⌘4 and every Show in Threads item are removed.
+- Entries land as the RFC's Keys and entries table says: Discuss's in Cards,
+  Threads' (the draft roster's rows, Show All/Draft/Local of mine) in List.
+- In List a thread opens under its row by its arrow, Space or Shift+Return,
+  one at a time, with Reply and Resolve; Return opens it in Review (a comment
+  not on a file opens under its row). The row's Discuss pill and Open in
+  Discuss are removed. The row acted on does not move (AC12), with the
+  ratcheting space above the first row.
+- Core: `workbench_modality` and `author_mode` lose `threads`;
+  `workbench_thread_destination` loses `threads` and a route to Discuss
+  carries the layout. A stored or restored Threads modality opens Discuss in
+  List.
+
+Load `frontend-design:frontend-design` before the Qt work and say so in the
+report. The stage ends in the owner's look (AC10, Stage 1).
+
+## Intended verification
+
+Core tests for the modality set, the layout memory and carry-over, the
+route to Discuss with a layout, and the scroll-anchor arithmetic of AC12.
+Qt tests through the composed window: the strip and View menu, ⌘3, ⌘J and
+Esc, ⌥⌘3, the shortcut table bound once, switching layout keeping the
+selection and focus, a thread opened under its row with Reply and Resolve,
+and AC12's four placements by pointer and by Space. A frozen tests-on build
+on a fixture with threads, bot threads, drafts and comments not on a file
+for the owner's look.
+
+## Checkpoint, 2026-12-08 (M1, lane `claude/threads-layout-discuss-6303be`)
+
+Candidate `d89579dd0`, "BPR-2576: Discuss has List and Cards layouts;
+Threads is gone". `frontend-design:frontend-design` was loaded before the Qt
+work.
+
+- **Core.** `discuss_layout` (`src/core/{include/bpr/core,src}/discuss_layout.*`)
+  decides Command-3, Command-J, the switch, every entry and leaving, and the
+  arithmetic that keeps the acted-on row in place (`keep_list_row`,
+  `discuss_list_range`, `spend_list_space`). The remembered layout is bit 64
+  of Discuss's view filter. `workbench_modality`, `author_mode` and
+  `workbench_thread_destination` no longer have `threads`.
+- **Qt.** The List is the former Threads page. The one open card is lent to
+  the List's viewport and placed under its thread's last shown row, with
+  space above the first row held as a negative scroll minimum. There is a
+  List | Cards switch in each bar (`discuss_layout_switch`), and the window's
+  layout logic is in `workbench_window_discuss_layout.cpp`. Command-J is
+  enabled as soon as a pull request is shown.
+- **Fixture.** `bot-threads-v1` gains two comments not on a file, one by a
+  person and one by a bot (`scripts/build_bot_threads_fixture.py`).
+
+Verification at the candidate:
+
+- `ctest --preset dev -R '^core_(discuss_layout|workbench_interaction|drawer_tabs|view_filter_memory|author_mode)$'`:
+  5 of 5 passed.
+- `ctest --preset dev -R '^qt_(conversation_finder_scale_(100|125|200)|view_filter_memory_window|review_submission_editor_scale_(100|125|200)|workbench_window_scale_(100|125|200)|composed_github_scale_100|composed_inline_drawer_scale_100|composed_long_thread_scale_100|composed_resident_drawer_filters|profiles_settings_panel)$'`:
+  14 of 15 passed. `qt_profiles_settings_panel` fails on "Pull Request
+  carries the window menu's own commands". That failure predates this card:
+  BPR-2105 (`e29365457`) added Address Feedback to the window's Pull Request
+  menu and not to the desktop bar. The same test's View-menu checks pass
+  first.
+- `tests/scripts/github_contract_fixture_security_tests.py` passes (18 tests),
+  and `tests/scripts/recorded_pull_request_fixture_tests.py` prints
+  `RECORDED_FIXTURE_OK`.
+- clang-format 22 is clean on every touched file. `tidy.py
+  --warnings-as-errors` passes on `discuss_layout.cpp`,
+  `discuss_layout_switch.cpp`, `workbench_window_discuss_layout.cpp` and
+  `conversation_finder.cpp`. Tidy was not run on the other changed
+  translation units.
+- `verify_documentation.py --root .` prints `DOCUMENTATION_OK`.
+
+Pending:
+
+- The owner's look (AC10, Stage 1) is prepared, and no answer is recorded
+  yet.
+  - Frozen build: `python3 scripts/freeze_attended_build.py freeze --name
+    bpr-2576-one-page-v001 --fixture bot-threads-v1 --open-file
+    src/adapters/qt/src/conversation_cards_view.cpp
+    --argument=--attended-read-state --ready ATTENDED_FILE_SHOWN --wait 300`,
+    rooted at `/Users/jaeger/bpr-2576-one-page-v001.sjrto4im`. It was frozen
+    from `d89579dd0031` (session line: "Frozen from d89579dd0031 “BPR-2576:
+    Discuss has List and Cards layouts; Threads is gone”"). Its `--check`
+    passed: the fixture agent only, and the file was shown. The lane's next
+    commit, `bf29ba5be`, changes one word of the strip's Discuss tooltip and
+    tests only.
+  - Attended-review session `8e41058cdaa82e6cfe11ef61977b5452`, legacy and
+    served on loopback. State:
+    `/Users/jaeger/.attended-review-state/bpr-2576-one-page-v001-2026-12-08/attended-review`.
+  - It has five Accept/Reject questions, one per criterion:
+    `bpr-2576-strip-and-switch` (AC01, AC13), `bpr-2576-find-and-return`
+    (AC04), `bpr-2576-read-under-row` (AC05), `bpr-2576-row-stays` (AC12) and
+    `bpr-2576-switch-keeps-place` (AC03). All five are ready and protected,
+    and the event cursor is 15.
+- The workbench spec and shortcut table are AC09, at closeout ([[BPR-2579]]).
+- The card moves made on this lane (import, Ready, Claim, In Progress) are
+  not yet mirrored to `main`. The main checkout holds untracked copies of the
+  import, and this lane did not modify that checkout.
