@@ -7,6 +7,7 @@
 #include "button_surface.hpp"
 
 #include <QAction>
+#include <QContextMenuEvent>
 #include <QEvent>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -286,6 +287,43 @@ namespace bpr::qt {
 
 	auto agent_suggestion_list::more_button() const -> QPushButton* { return MoreButton.data(); }
 
+	auto agent_suggestion_list::chip_menu() const -> QMenu* { return ChipMenu.data(); }
+
+	void agent_suggestion_list::open_chip_menu(QPushButton& aButton, const QPoint& aAt)
+	{
+		const auto key   = aButton.property("agentPromptKey").toString();
+		const auto found = std::ranges::find(Chips, key, &agent_suggestion::Key);
+		if (!Menu || found == Chips.end() || !found->Editable) {
+			return;
+		}
+		if (ChipMenu != nullptr) {
+			ChipMenu->close();
+		}
+		// Owned by the list, not the chip: Turn off takes the chip away
+		// while its menu is still closing.
+		auto* const menu = new QMenu{ this };
+		menu->setObjectName(QStringLiteral("agentSuggestionChipMenu"));
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		menu->setAccessibleName(tr("%1 menu").arg(found->Label));
+		const auto add = [this, menu, prompt = *found](const QString& aText, const QString& aName, const QString& aTip, const agent_suggestion_menu_action aAction) {
+			auto* const action = menu->addAction(aText);
+			action->setObjectName(aName);
+			action->setToolTip(aTip);
+			connect(action, &QAction::triggered, this, [this, prompt, aAction] {
+				if (Menu) {
+					Menu(prompt, aAction);
+				}
+			});
+		};
+		add(tr("Edit this prompt…"), QStringLiteral("agentSuggestionEdit"), tr("Open Settings › Prompts on this prompt."), agent_suggestion_menu_action::edit);
+		add(tr("Turn off"), QStringLiteral("agentSuggestionTurnOff"), tr("Stop suggesting this prompt. Undo in the status bar brings it back."), agent_suggestion_menu_action::turn_off);
+		menu->addSeparator();
+		add(tr("Suggested prompts settings…"), QStringLiteral("agentSuggestionSettings"), tr("Open Settings › Prompts."), agent_suggestion_menu_action::settings);
+		menu->setToolTipsVisible(true);
+		ChipMenu = menu;
+		menu->popup(aAt);
+	}
+
 	void agent_suggestion_list::choose(const QString& aKey, const bool aEditFirst)
 	{
 		if (Choose) {
@@ -298,6 +336,20 @@ namespace bpr::qt {
 		// [[BPR-1872]]. A suggested prompt reads Shift on the press that
 		// clicks it; Return and Enter choose it too, as Space does.
 		if (aWatched->objectName() == QStringLiteral("agentSuggestion")) {
+			auto* const button = static_cast<QPushButton*>(aWatched);
+			// [[BPR-2148]]. The chip's menu: by right-click, or by the Menu
+			// key (Shift+F10 where there is none) on the focused chip.
+			if (aEvent->type() == QEvent::ContextMenu) {
+				open_chip_menu(*button, static_cast<QContextMenuEvent*>(aEvent)->globalPos());
+				return true;
+			}
+			if (aEvent->type() == QEvent::KeyPress) {
+				const auto* const key = static_cast<QKeyEvent*>(aEvent);
+				if (key->key() == Qt::Key_Menu || (key->key() == Qt::Key_F10 && (key->modifiers() & Qt::ShiftModifier) != 0)) {
+					open_chip_menu(*button, button->mapToGlobal(QPoint{ 0, button->height() }));
+					return true;
+				}
+			}
 			if (aEvent->type() == QEvent::MouseButtonRelease) {
 				EditFirst = (static_cast<QMouseEvent*>(aEvent)->modifiers() & Qt::ShiftModifier) != 0;
 			} else if (aEvent->type() == QEvent::KeyRelease || aEvent->type() == QEvent::KeyPress) {
@@ -306,7 +358,6 @@ namespace bpr::qt {
 				if (key->key() == Qt::Key_Space) {
 					EditFirst = shift;
 				} else if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) && aEvent->type() == QEvent::KeyPress) {
-					auto* const button = static_cast<QPushButton*>(aWatched);
 					if (button->isEnabled() && !key->isAutoRepeat()) {
 						choose(button->property("agentPromptKey").toString(), shift);
 					}

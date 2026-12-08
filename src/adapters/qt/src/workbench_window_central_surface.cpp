@@ -1923,6 +1923,8 @@ namespace bpr::qt {
 			}
 		}
 		AgentTab->set_setup_dispatch([this] { open_settings(settings_page::agents_and_context); });
+		// [[BPR-2148]] (AC22). A chip's menu acts through Settings › Prompts.
+		AgentTab->set_prompt_menu_dispatch([this](const agent_suggestion& aPrompt, const agent_suggestion_menu_action aAction) { act_on_prompt_chip(aPrompt, aAction); });
 		AgentSetup = new agent_setup_view{ agentPage };
 		AgentSetup->hide();
 		agentPageLayout->addWidget(AgentTab, 1);
@@ -1979,6 +1981,9 @@ namespace bpr::qt {
 		// In the drawer the tour is followed (RFC-BPR-0133).
 		TourEditor->set_mode(tour_editor_mode::route);
 		TourEditor->set_edit_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::edit_tour); });
+		if (TourEditor->side_chat() != nullptr) {
+			TourEditor->side_chat()->set_prompt_menu_dispatch([this](const agent_suggestion& aPrompt, const agent_suggestion_menu_action aAction) { act_on_prompt_chip(aPrompt, aAction); });
+		}
 		tourHolding->addWidget(TourEditor);
 		// RFC-BPR-0133 ([[BPR-2448]]). The author who has no tour yet: one
 		// sentence and Prepare review tour.

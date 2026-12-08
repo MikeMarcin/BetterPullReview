@@ -117,6 +117,10 @@ namespace bpr::qt {
 
 		/// \brief Selects a prompt, as clicking its library row does.
 		void select(const std::string& aId);
+		/// \brief [[BPR-2148]], RFC-BPR-0125 AC22. Edit this prompt…: the
+		/// library unfiltered, `aId` chosen in the editor and brought into
+		/// view; false when there is no such prompt.
+		auto reveal_prompt(const std::string& aId) -> bool;
 		/// \brief Selects a system prompt by its key.
 		void               select_system(int aKey);
 		[[nodiscard]] auto selected() const -> std::optional<std::string>;

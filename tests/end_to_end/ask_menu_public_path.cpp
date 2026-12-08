@@ -75,6 +75,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDialog>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -737,6 +738,73 @@ auto main(int argc, char** argv) -> int
 			};
 			window.open_agent_question();
 			wait([&] { return chips().contains(QStringLiteral("Review this pull request")) && chips().contains(QStringLiteral("What could this change break?")); }, "the shipped chips show");
+			// [[BPR-2148]], RFC-BPR-0125 AC22 through the composed window: a
+			// chip's menu turns its prompt off through Settings › Prompts and
+			// the store, the open window loses the chip, and the status bar's
+			// Undo brings it back; Edit this prompt… opens Settings on it.
+			{
+				const auto breakName = QStringLiteral("What could this change break?");
+				const auto chipNamed = [&](const QString& aName) -> QPushButton* {
+					for (auto* const chip : tab->suggestion_buttons()) {
+						if (chip->property("agentPrompt").toString() == aName && chip->isVisibleTo(tab)) {
+							return chip;
+						}
+					}
+					return nullptr;
+				};
+				const auto openMenu = [&](QPushButton& aChip) {
+					const auto at    = aChip.rect().center();
+					auto       right = QContextMenuEvent{ QContextMenuEvent::Mouse, at, aChip.mapToGlobal(at) };
+					QApplication::sendEvent(&aChip, &right);
+					QApplication::processEvents();
+					auto* const menu = tab->suggestion_list()->chip_menu();
+					expect(menu != nullptr && menu->isVisible(), "a chip's right-click opens its menu");
+					return menu;
+				};
+				auto* menu = openMenu(*chipNamed(breakName));
+				menu->findChild<QAction*>(QStringLiteral("agentSuggestionTurnOff"))->trigger();
+				menu->close();
+				wait([&] { return chipNamed(breakName) == nullptr && !chips().isEmpty(); }, "Turn off removes the chip from the open window");
+				auto* const undo = window.prompt_turn_off_undo();
+				expect(undo != nullptr && undo->isVisibleTo(&window), "the status bar offers Undo");
+				undo->click();
+				wait([&] { return chipNamed(breakName) != nullptr; }, "Undo returns the chip");
+				menu = openMenu(*chipNamed(breakName));
+				menu->findChild<QAction*>(QStringLiteral("agentSuggestionEdit"))->trigger();
+				menu->close();
+				QApplication::processEvents();
+				expect(window.settings()->isVisible() && window.settings()->current_page() == qt::settings_page::prompts && window.prompts()->name_field()->text() == breakName,
+					   "Edit this prompt… opens Settings › Prompts on that prompt");
+				window.settings()->hide();
+				window.open_agent_question();
+			}
+			// [[BPR-2150]], RFC-BPR-0125 AC17 through the composed window: a
+			// prompt whose condition is a path of `*.cpp`, made and placed in
+			// Settings › Prompts, is a chip while a .cpp file is open and is
+			// absent for a .md file. It is deleted again before the rest.
+			{
+				window.reveal_prompt_macros();
+				auto* const page   = window.prompts();
+				const auto  cppId  = page->new_prompt();
+				const auto  cppTip = QStringLiteral("C++ pitfalls in this file");
+				page->edit_selected([&cppTip](core::prompt_macro& aMacro) {
+					aMacro.Body.Name       = cppTip.toStdString();
+					aMacro.Body.Template   = "Check {file} for C++ pitfalls.";
+					aMacro.Body.Subject    = core::prompt_subject::open_file;
+					aMacro.Body.Conditions = { { .Fact = core::prompt_fact::path, .Patterns = { "*.cpp" } } };
+				});
+				expect(page->place(cppId, core::prompt_surface::file_chips) == core::placement_refusal::none, "the path prompt is placed on the file's chips");
+				window.settings()->hide();
+				window.open_agent_question();
+				wait([&] { return chips().contains(cppTip); }, "AC17 with a .cpp file open the *.cpp prompt is a chip");
+				wait([&] { return window.go_to_file_line(QStringLiteral("docs/guide.md"), 1U, false) && window.active_document_path() == QStringLiteral("docs/guide.md"); }, "a Markdown file opens");
+				window.open_agent_question();
+				wait([&] { return !chips().isEmpty() && !chips().contains(cppTip); }, "AC17 with a .md file open it is absent");
+				expect(page->delete_prompt(cppId), "the path prompt is deleted again");
+				wait([&] { return window.go_to_file_line(path, 12U, false) && window.active_document_path() == path; }, "the .cpp file opens again");
+				window.open_agent_question();
+				wait([&] { return !chips().isEmpty() && !chips().contains(cppTip); }, "deleted, it is no chip");
+			}
 			// [[BPR-2179]]: Settings › Prompts, Surfaces above the library.
 			window.reveal_prompt_macros();
 			auto* const page = window.prompts();

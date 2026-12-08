@@ -438,6 +438,38 @@ void test_window_facts()
 	expect(!listed(), "marked reviewed, it is not listed");
 }
 
+// [[BPR-2148]], RFC-BPR-0125 AC23 (Q6). `/p ` and the words after it name
+// this place's prompts; `/` alone and `/p` without its space are left to the
+// skills, and the words keep the names they each start a word of.
+void test_prompt_names_after_slash_p()
+{
+	const auto at = [](const std::string_view aText) { return prompt_name_completion_at(aText, aText.size()); };
+	expect(!at("/").has_value() && !at("/p").has_value() && !at("/pr").has_value(), "/ and /p without a space are a skill's");
+	expect(at("/p ") == prompt_name_completion_context{ .Begin = 0U, .Words = "" }, "/p and a space opens prompt names");
+	expect(at("Please /p sec pa") == prompt_name_completion_context{ .Begin = 7U, .Words = "sec pa" }, "the words after /p up to the cursor");
+	expect(at("(/p re") == prompt_name_completion_context{ .Begin = 1U, .Words = "re" }, "after an opening bracket, as a skill");
+	expect(!at("a/p re").has_value() && !at("http://x/p re").has_value(), "a /p inside a word is no reference");
+	expect(!at("/p review\nmore").has_value(), "a line break ends it");
+	expect(at("first line\n/p ex") == prompt_name_completion_context{ .Begin = 11U, .Words = "ex" }, "on the cursor's own line");
+	expect(!at("/p " + std::string(maximum_prompt_name_words_bytes + 1U, 'a')).has_value(), "past its longest it is ordinary text");
+	expect(!prompt_name_completion_at("/p review", 2U).has_value(), "the cursor before the space");
+	expect(prompt_name_completion_at("/p sec and more", 6U) == prompt_name_completion_context{ .Begin = 0U, .Words = "sec" }, "only up to the cursor");
+
+	auto offers = std::vector<prompt_offer>{ };
+	for (const auto* const label : { "Review this pull request", "Security pass on renderer.cpp", "Explain renderer.cpp lines 5\xe2\x80\x93"
+																								  "8",
+									 "What could this change break?" }) {
+		offers.push_back({ .Id = std::string{ "id." } + label, .Label = label });
+	}
+	expect(complete_prompt_names("", offers) == std::vector<std::size_t>{ 0U, 1U, 2U, 3U }, "no words keep every prompt, in order");
+	expect(complete_prompt_names("re", offers) == std::vector<std::size_t>{ 0U, 1U, 2U }, "a word starting any word of the name");
+	expect(complete_prompt_names("RENDER", offers) == std::vector<std::size_t>{ 1U, 2U }, "ASCII case folded");
+	expect(complete_prompt_names("sec ren", offers) == std::vector<std::size_t>{ 1U }, "every word typed starts one of the name's");
+	expect(complete_prompt_names("renderer.cpp", offers) == std::vector<std::size_t>{ 1U, 2U }, "typed punctuation splits words as the name's does");
+	expect(complete_prompt_names("view", offers).empty(), "a word's middle is no match");
+	expect(complete_prompt_names("break?", offers) == std::vector<std::size_t>{ 3U }, "the name's punctuation is not a word");
+}
+
 auto main() -> int
 {
 	test_legality();
@@ -448,6 +480,7 @@ auto main() -> int
 	test_wide_ask_is_capped();
 	test_chat_prompts_read_the_review();
 	test_window_facts();
+	test_prompt_names_after_slash_p();
 	std::cout << "quick-ask-tests:pass\n";
 	return EXIT_SUCCESS;
 }

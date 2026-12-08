@@ -1606,4 +1606,61 @@ namespace bpr::qt {
 			Prompts->reveal();
 		}
 	}
+
+	void workbench_window::act_on_prompt_chip(const agent_suggestion& aPrompt, const agent_suggestion_menu_action aAction)
+	{
+		if (Prompts == nullptr) {
+			return;
+		}
+		const auto id = aPrompt.Key.toStdString();
+		switch (aAction) {
+		case agent_suggestion_menu_action::settings: reveal_prompt_macros(); return;
+		case agent_suggestion_menu_action::edit:
+			open_settings(settings_page::prompts);
+			static_cast<void>(Prompts->reveal_prompt(id));
+			return;
+		case agent_suggestion_menu_action::turn_off: break;
+		}
+		// RFC-BPR-0125 AC22. Turned off as the On box in Settings › Prompts
+		// turns it off: the same editor, the same save; the chats show the
+		// stored set again when it lands.
+		const auto turnedOn = [this, &id]() -> std::optional<bool> {
+			const auto& library = Prompts->library();
+			const auto  found   = std::ranges::find(library, id, &core::prompt_macro::Id);
+			return found == library.end() ? std::nullopt : std::optional{ found->On };
+		};
+		// The chip's own words name it, its variables filled in.
+		const auto& name = aPrompt.Label;
+		Prompts->set_on(id, false);
+		if (turnedOn() != false) {
+			statusBar()->showMessage(tr("“%1” was not turned off. %2").arg(name, Prompts->last_refusal()), 10000);
+			return;
+		}
+		if (PromptUndo == nullptr) {
+			PromptUndo = new quiet_tool_button{ statusBar() };
+			PromptUndo->setObjectName(QStringLiteral("promptTurnOffUndo"));
+			PromptUndo->setText(tr("Undo"));
+			PromptUndo->setAutoRaise(true);
+			statusBar()->addPermanentWidget(PromptUndo);
+			connect(PromptUndo, &QToolButton::clicked, this, [this] {
+				PromptUndo->hide();
+				if (Prompts != nullptr && !PromptUndone.empty()) {
+					Prompts->set_on(std::exchange(PromptUndone, { }), true);
+				}
+				statusBar()->clearMessage();
+			});
+			// Offered only while its own message shows.
+			connect(statusBar(), &QStatusBar::messageChanged, PromptUndo, [this](const QString& aMessage) {
+				if (aMessage != PromptUndoMessage) {
+					PromptUndo->hide();
+				}
+			});
+		}
+		PromptUndone      = id;
+		PromptUndoMessage = tr("Turned off the suggested prompt “%1”.").arg(name);
+		PromptUndo->setToolTip(tr("Turn “%1” back on").arg(name));
+		PromptUndo->setAccessibleName(tr("Undo turning off %1").arg(name));
+		statusBar()->showMessage(PromptUndoMessage, 15000);
+		PromptUndo->show();
+	}
 } // namespace bpr::qt

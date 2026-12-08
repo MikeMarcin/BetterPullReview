@@ -124,7 +124,7 @@ namespace bpr::qt {
 
 		[[nodiscard]] auto suggestion_of(const core::prompt_offer& aOffer) -> agent_suggestion
 		{
-			return { .Key = QString::fromStdString(aOffer.Id), .Label = QString::fromStdString(aOffer.Label), .Expansion = QString::fromStdString(aOffer.Expansion.Text), .Finish = aOffer.finish() };
+			return { .Key = QString::fromStdString(aOffer.Id), .Label = QString::fromStdString(aOffer.Label), .Expansion = QString::fromStdString(aOffer.Expansion.Text), .Finish = aOffer.finish(), .Editable = true };
 		}
 
 		/// The caret's place in a drafted expansion: at `{cursor}`, or at
@@ -953,6 +953,12 @@ namespace bpr::qt {
 		// [[BPR-1916]]. `/name` completion of the person's own skills, the
 		// composer's own.
 		SkillCompletion = field->skills();
+		// [[BPR-2148]] (Q6). `/p ` lists the prompts a press would find now.
+		SkillCompletion->set_prompt_names(
+			[this] {
+				return alive() && PromptSource ? PromptSource(prompt_view()).Pressable : std::vector<core::prompt_offer>{ };
+			},
+			[this](const QString& aKey) { draft_prompt_here(aKey); });
 		// RFC-BPR-0125 (Q2). An emptied field holds no suggested prompt.
 		connect(composer, &QPlainTextEdit::textChanged, this, [this] {
 			if (DraftedMacro && Composer->toPlainText().trimmed().isEmpty()) {
@@ -3240,6 +3246,45 @@ namespace bpr::qt {
 		DraftedMacro = std::move(carried);
 		present_macro_chip();
 		composer->setFocus(Qt::OtherFocusReason);
+	}
+
+	void agent_tab_view::draft_prompt_here(const QString& aKey)
+	{
+		if (!alive()) {
+			return;
+		}
+		// RFC-BPR-0125 AC23 (Q6). Expanded against the facts at the choice,
+		// as a press is; one that no longer applies does nothing.
+		refresh_suggestions();
+		const auto* const found = offered(aKey);
+		if (found == nullptr) {
+			return;
+		}
+		const auto offer = *found;
+		const auto text  = QString::fromStdString(offer.Expansion.Text);
+		auto       at    = Composer->textCursor();
+		const auto from  = at.position();
+		at.insertText(text);
+		at.setPosition(from + caret_of(offer.Expansion));
+		Composer->setTextCursor(at);
+		// Q2. Drafted, it keeps its subject and kind behind its chip.
+		DraftedMacro = macro_send{
+			.Key       = QString::fromStdString(offer.Id),
+			.Name      = QString::fromStdString(offer.Label),
+			.Subject   = core::suggested_subject_of(offer.Subject),
+			.Review    = offer.Result == core::prompt_result::findings_report,
+			.Result    = offer.Result,
+			.Expansion = text,
+		};
+		present_macro_chip();
+		Composer->setFocus(Qt::OtherFocusReason);
+	}
+
+	void agent_tab_view::set_prompt_menu_dispatch(agent_suggestion_list::menu_dispatch aDispatch)
+	{
+		if (Suggestions != nullptr) {
+			Suggestions->set_menu_dispatch(std::move(aDispatch));
+		}
 	}
 
 	void agent_tab_view::present_macro_chip()

@@ -117,6 +117,12 @@ namespace bpr::qt {
 		refresh();
 	}
 
+	void skill_completer::set_prompt_names(prompt_names_source aSource, prompt_chosen aChosen)
+	{
+		PromptSource = std::move(aSource);
+		PromptChosen = std::move(aChosen);
+	}
+
 	void skill_completer::set_result(const std::optional<core::prompt_result> aResult)
 	{
 		if (Result == aResult) {
@@ -153,6 +159,10 @@ namespace bpr::qt {
 			return shown;
 		}
 		for (int row = 0; row < Popup->count(); ++row) {
+			if (PromptContext) {
+				shown.push_back(Popup->item(row)->text() + QStringLiteral(" (Prompt)"));
+				continue;
+			}
 			auto source = Popup->item(row)->data(source_role).toString();
 			if (!row_enabled(row)) {
 				source += QStringLiteral(", unavailable: ") + Popup->item(row)->data(description_role).toString();
@@ -232,9 +242,19 @@ namespace bpr::qt {
 		}
 		const auto before = text.left(cursor.position()).toUtf8();
 		const auto bytes  = text.toUtf8();
-		Context           = core::skill_completion_at(std::string_view{ bytes.constData(), static_cast<std::size_t>(bytes.size()) }, static_cast<std::size_t>(before.size()));
-		Rows              = Context ? core::complete_skill_references(Context->Prefix, Catalog) : std::vector<core::skill_completion>{ };
-		Features          = Context ? core::complete_feature_references(Context->Prefix, Result) : std::vector<core::feature_completion>{ };
+		// [[BPR-2148]] (Q6). `/p ` and words name this place's prompts; `/`
+		// alone and `/p` without its space stay the skills'.
+		PromptContext = PromptSource ? core::prompt_name_completion_at(std::string_view{ bytes.constData(), static_cast<std::size_t>(bytes.size()) }, static_cast<std::size_t>(before.size())) : std::nullopt;
+		if (PromptContext) {
+			refresh_prompts();
+			return;
+		}
+		Prompts.clear();
+		Popup->setAccessibleName(tr("Skills and Features"));
+		Popup->setAccessibleDescription(tr("Up and Down choose a skill or a Feature, Tab or Return inserts it, Escape closes the list. A Feature this prompt can't carry is listed disabled with its reason."));
+		Context  = core::skill_completion_at(std::string_view{ bytes.constData(), static_cast<std::size_t>(bytes.size()) }, static_cast<std::size_t>(before.size()));
+		Rows     = Context ? core::complete_skill_references(Context->Prefix, Catalog) : std::vector<core::skill_completion>{ };
+		Features = Context ? core::complete_feature_references(Context->Prefix, Result) : std::vector<core::feature_completion>{ };
 		if (Rows.empty() && Features.empty()) {
 			close_popup();
 			return;
@@ -268,6 +288,43 @@ namespace bpr::qt {
 			item->setData(Qt::AccessibleDescriptionRole, description);
 		}
 		Popup->setCurrentRow(next_enabled(-1, 1));
+		place_popup();
+	}
+
+	void skill_completer::refresh_prompts()
+	{
+		Context.reset();
+		Rows.clear();
+		Features.clear();
+		const auto offers = PromptSource();
+		Prompts.clear();
+		for (const auto index : core::complete_prompt_names(PromptContext->Words, offers)) {
+			Prompts.push_back(offers[index]);
+		}
+		if (Prompts.empty()) {
+			close_popup();
+			return;
+		}
+		Popup->setAccessibleName(tr("Suggested prompts"));
+		Popup->setAccessibleDescription(tr("Up and Down choose a suggested prompt, Tab or Return puts it in the question field in place of what you typed, Escape closes the list. Nothing is sent."));
+		Popup->clear();
+		for (const auto& offer : Prompts) {
+			const auto  expansion = text_of(offer.Expansion.Text);
+			auto* const item      = new QListWidgetItem{ text_of(offer.Label), Popup };
+			item->setData(source_role, tr("Prompt"));
+			item->setData(kind_role, tr("Prompt"));
+			// What it puts in the field: its first line, then how.
+			item->setData(origin_role, expansion.section(QLatin1Char{ '\n' }, 0, 0));
+			item->setData(description_role, tr("Puts it in the question field. Nothing is sent."));
+			item->setToolTip(expansion);
+			item->setData(Qt::AccessibleDescriptionRole, expansion);
+		}
+		Popup->setCurrentRow(0);
+		place_popup();
+	}
+
+	void skill_completer::place_popup()
+	{
 		const auto rowHeight = Popup->sizeHintForRow(0);
 		const auto visible   = std::min<int>(Popup->count(), 5);
 		const auto width     = std::max(420, Editor->width() / 2);
@@ -289,11 +346,34 @@ namespace bpr::qt {
 		Context.reset();
 		Rows.clear();
 		Features.clear();
+		PromptContext.reset();
+		Prompts.clear();
 		Popup->hide();
 	}
 
 	void skill_completer::accept_row(const int aRow)
 	{
+		if (PromptContext) {
+			if (aRow < 0 || static_cast<std::size_t>(aRow) >= Prompts.size()) {
+				return;
+			}
+			// [[BPR-2148]] (Q6). The typed `/p …` goes; the chat puts the
+			// prompt's expansion where it began, as a draft.
+			const auto key    = text_of(Prompts[static_cast<std::size_t>(aRow)].Id);
+			const auto text   = Editor->toPlainText().toUtf8();
+			const auto begin  = static_cast<int>(QString::fromUtf8(text.constData(), static_cast<qsizetype>(PromptContext->Begin)).size());
+			auto       cursor = Editor->textCursor();
+			cursor.setPosition(begin, QTextCursor::KeepAnchor);
+			Inserting = true;
+			cursor.removeSelectedText();
+			Editor->setTextCursor(cursor);
+			close_popup();
+			if (PromptChosen) {
+				PromptChosen(key);
+			}
+			Inserting = false;
+			return;
+		}
 		if (!Context || aRow < 0 || static_cast<std::size_t>(aRow) >= Rows.size() + Features.size() || !row_enabled(aRow)) {
 			return;
 		}

@@ -572,6 +572,13 @@ namespace bpr::qt {
 		void choose_prompt(const QString& aPrompt, bool aEditFirst);
 		/// \brief A press on one decided offer.
 		void press_offer(const core::prompt_offer& aChosen, bool aEditFirst);
+		/// \brief [[BPR-2148]], RFC-BPR-0125 AC23. The offered prompt keyed
+		/// `aKey`, chosen after `/p `: its expansion put in the field at the
+		/// cursor, the caret at its `{cursor}` or end, held as a drafted
+		/// prompt (Q2). Nothing is sent.
+		void draft_prompt_here(const QString& aKey);
+		/// \brief [[BPR-2148]], RFC-BPR-0125 AC22. Where a chip's menu goes.
+		void set_prompt_menu_dispatch(agent_suggestion_list::menu_dispatch aDispatch);
 		/// \brief Reads the panels again and redraws.
 		void refresh();
 		/// \brief The question field takes the keyboard.

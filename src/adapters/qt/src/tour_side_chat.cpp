@@ -443,6 +443,15 @@ namespace bpr::qt {
 		// [[BPR-2223]], RFC-BPR-0129 AC05. A tour chat answers a Tour reply,
 		// one JSON object: every Feature is listed, disabled, with why.
 		SkillCompletion->set_result(core::prompt_result::tour_reply);
+		// [[BPR-2148]] (Q6). `/p ` lists the prompts a press would find now.
+		SkillCompletion->set_prompt_names(
+			[this] {
+				const auto offers = prompt_offers();
+				auto       all    = offers.Chips;
+				all.insert(all.end(), offers.More.begin(), offers.More.end());
+				return all;
+			},
+			[this](const QString& aKey) { draft_prompt_here(aKey); });
 		Send = Field->send_button();
 		// RFC-BPR-0126: Stop stays reachable while Send queues, beside it.
 		StopRun = Field->stop_button();
@@ -896,11 +905,10 @@ namespace bpr::qt {
 		refresh_actions();
 	}
 
-	void tour_side_chat::choose_prompt(const QString& aPrompt, const bool aEditFirst)
+	auto tour_side_chat::chosen_offer(const QString& aPrompt) const -> std::optional<core::prompt_offer>
 	{
-		const auto thread = current();
-		if (!thread || !PromptSource) {
-			return;
+		if (!current() || !PromptSource) {
+			return std::nullopt;
 		}
 		// RFC-BPR-0125. A press expands against the facts at the press; one
 		// that no longer applies does nothing.
@@ -912,15 +920,16 @@ namespace bpr::qt {
 		if (found == all.end()) {
 			found = std::ranges::find(all, key, &core::prompt_offer::Label);
 		}
-		if (found == all.end()) {
-			return;
-		}
-		const auto offer = *found;
-		const auto text  = QString::fromStdString(offer.Expansion.Text);
+		return found == all.end() ? std::nullopt : std::optional{ *found };
+	}
+
+	void tour_side_chat::follow_selection(const core::prompt_offer& aOffer)
+	{
 		// [[BPR-1934]] v002. Explain the selected block: asked in the
 		// selected part's chat, opened if it is not the one shown, with
 		// exactly the selected text quoted.
-		if (offer.Subject == core::prompt_subject::selected_text && Selection) {
+		const auto thread = current();
+		if (thread && aOffer.Subject == core::prompt_subject::selected_text && Selection) {
 			const auto chosen = *Selection;
 			if (chosen.Thread != *thread) {
 				open(chosen.Thread, chosen.Passage, false);
@@ -929,6 +938,43 @@ namespace bpr::qt {
 				show_passage();
 			}
 		}
+	}
+
+	void tour_side_chat::draft_prompt_here(const QString& aKey)
+	{
+		const auto found = chosen_offer(aKey);
+		if (!found) {
+			return;
+		}
+		// [[BPR-2148]], RFC-BPR-0125 AC23 (Q6). Where `/p …` was typed, as
+		// a draft: nothing is sent.
+		follow_selection(*found);
+		const auto text = QString::fromStdString(found->Expansion.Text);
+		auto       at   = Composer->textCursor();
+		const auto from = at.position();
+		at.insertText(text);
+		at.setPosition(from + static_cast<int>(QString::fromUtf8(found->Expansion.Text.data(), static_cast<qsizetype>(found->Expansion.Cursor.value_or(found->Expansion.Text.size()))).size()));
+		Composer->setTextCursor(at);
+		Composer->setFocus(Qt::OtherFocusReason);
+	}
+
+	void tour_side_chat::set_prompt_menu_dispatch(agent_suggestion_list::menu_dispatch aDispatch)
+	{
+		PromptMenu = std::move(aDispatch);
+		if (Suggestions != nullptr) {
+			Suggestions->set_menu_dispatch(PromptMenu);
+		}
+	}
+
+	void tour_side_chat::choose_prompt(const QString& aPrompt, const bool aEditFirst)
+	{
+		const auto found = chosen_offer(aPrompt);
+		if (!found) {
+			return;
+		}
+		const auto offer = *found;
+		const auto text  = QString::fromStdString(offer.Expansion.Text);
+		follow_selection(offer);
 		const auto draft = Composer->toPlainText();
 		// A prompt the reviewer finishes ("Focus on …") is always put in the
 		// composer, with its words there to be completed.
@@ -1352,7 +1398,7 @@ namespace bpr::qt {
 		auto       chips  = std::vector<agent_suggestion>{ };
 		auto       more   = std::vector<agent_suggestion>{ };
 		const auto shown  = [](const core::prompt_offer& aOffer) {
-			return agent_suggestion{ .Key = QString::fromStdString(aOffer.Id), .Label = QString::fromStdString(aOffer.Label), .Expansion = QString::fromStdString(aOffer.Expansion.Text), .Finish = aOffer.finish() };
+			return agent_suggestion{ .Key = QString::fromStdString(aOffer.Id), .Label = QString::fromStdString(aOffer.Label), .Expansion = QString::fromStdString(aOffer.Expansion.Text), .Finish = aOffer.finish(), .Editable = true };
 		};
 		std::ranges::transform(offers.Chips, std::back_inserter(chips), shown);
 		std::ranges::transform(offers.More, std::back_inserter(more), shown);
@@ -2201,6 +2247,7 @@ namespace bpr::qt {
 			Suggestions = new agent_suggestion_list{ tr("Or try:"), Transcript->widget() };
 			Suggestions->setObjectName(QStringLiteral("tourSideChatSuggestions"));
 			Suggestions->set_choose_dispatch([this](const QString& aPrompt, const bool aEditFirst) { choose_prompt(aPrompt, aEditFirst); });
+			Suggestions->set_menu_dispatch(PromptMenu);
 			Accented.emplace_back(Suggestions.data());
 			Transcript->trail()->addWidget(Suggestions);
 		}

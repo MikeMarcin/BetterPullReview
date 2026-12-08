@@ -310,6 +310,35 @@ namespace bpr::core {
 	/// \brief A chat's offers from the placed macros.
 	[[nodiscard]] auto decide_chat_prompts(std::span<const prompt_macro> aPlaced, const prompt_facts& aFacts) -> chat_prompts;
 
+	/// \brief [[BPR-2148]], RFC-BPR-0125 AC23 (Q6). Where a prompt's name is
+	/// being typed: `/p`, a space and the words after it, up to the cursor.
+	struct prompt_name_completion_context
+	{
+		/// The slash of `/p `: what a choice replaces runs from here to the
+		/// cursor.
+		std::size_t Begin = 0U;
+		/// What was typed after `/p `, as typed.
+		std::string Words;
+
+		auto operator<=>(const prompt_name_completion_context&) const = default;
+	};
+
+	/// \brief The longest run of words after `/p ` still read as a name.
+	inline constexpr std::size_t maximum_prompt_name_words_bytes = 80U;
+
+	/// \brief The prompt name being typed at a cursor: the nearest `/p ` on
+	/// the cursor's line whose slash begins a word (the text's start, or
+	/// after a space, tab, line break or `(`, `[`, `"` or `'`), with at most
+	/// `maximum_prompt_name_words_bytes` after it. Nothing for `/p` without
+	/// its space, which `skill_completion_at` reads as a skill.
+	[[nodiscard]] auto prompt_name_completion_at(std::string_view aText, std::size_t aCursor) -> std::optional<prompt_name_completion_context>;
+
+	/// \brief The offers whose name matches `aWords`, in their order, as
+	/// indexes into `aOffers`: every typed word starts a word of the name
+	/// (ASCII case folded; a word is a run of letters and digits, any byte
+	/// past ASCII a letter). No words keep every offer.
+	[[nodiscard]] auto complete_prompt_names(std::string_view aWords, std::span<const prompt_offer> aOffers) -> std::vector<std::size_t>;
+
 	/// \brief [[BPR-2181]] (AC13). The decided expansion of an ordinary
 	/// quick ask pressed, for one of the threads or files it runs
 	/// on (`aItem`, empty for its own subject): what its queued input carries,

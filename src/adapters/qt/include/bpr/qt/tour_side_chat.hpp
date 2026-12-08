@@ -252,6 +252,12 @@ namespace bpr::qt {
 		/// \brief The decided offers shown again (the source's answer may
 		/// have changed).
 		void refresh_prompts();
+		/// \brief [[BPR-2148]], RFC-BPR-0125 AC23. The offered prompt keyed
+		/// `aKey`, chosen after `/p `: its expansion put in the field at the
+		/// cursor, the caret at its `{cursor}` or end. Nothing is sent.
+		void draft_prompt_here(const QString& aKey);
+		/// \brief [[BPR-2148]], RFC-BPR-0125 AC22. Where a chip's menu goes.
+		void set_prompt_menu_dispatch(agent_suggestion_list::menu_dispatch aDispatch);
 		/// \brief [[BPR-1934]]. The open chat's suggested prompts, in the
 		/// Agent tab's component, while the chat has no turns; otherwise null.
 		/// Hidden while the agent is not set up ([[BPR-1881]]).
@@ -502,7 +508,12 @@ namespace bpr::qt {
 		void               send(const QString& aQuestion, bool aUpdate, std::optional<core::tour_passage> aUpdatePassage = std::nullopt);
 		/// [[BPR-1934]]. A suggested prompt chosen: sent, or put in the
 		/// composer to edit or finish, as the core decides for the Agent tab.
-		void               choose_prompt(const QString& aPrompt, bool aEditFirst);
+		void choose_prompt(const QString& aPrompt, bool aEditFirst);
+		/// The offer keyed or named `aPrompt`, decided now; none when it no
+		/// longer applies.
+		[[nodiscard]] auto chosen_offer(const QString& aPrompt) const -> std::optional<core::prompt_offer>;
+		/// An offer about selected text goes to the selected part's chat.
+		void               follow_selection(const core::prompt_offer& aOffer);
 		[[nodiscard]] auto prompts_usable() const -> bool;
 		/// Why no suggested prompt can be pressed now, as core decides: the
 		/// revision choice first, which the greyed prompts then say.
@@ -635,6 +646,9 @@ namespace bpr::qt {
 		turn_name_source                TurnNames;
 		std::set<std::string>           PromptsShown;
 		QPointer<agent_suggestion_list> Suggestions;
+		/// [[BPR-2148]]. Where a chip's menu goes; handed to the chips when
+		/// they are made.
+		agent_suggestion_list::menu_dispatch PromptMenu;
 		/// [[BPR-1934]] v002. The selected text, the part it is in, and the
 		/// label its prompt has now.
 		struct offered_selection

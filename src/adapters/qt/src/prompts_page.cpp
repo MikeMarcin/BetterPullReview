@@ -1759,6 +1759,22 @@ namespace bpr::qt {
 		refresh_all();
 	}
 
+	auto prompts_page::reveal_prompt(const std::string& aId) -> bool
+	{
+		if (find(aId) == nullptr) {
+			return false;
+		}
+		// [[BPR-2148]] (AC22). Edit this prompt…: whatever the library was
+		// narrowed to, the prompt is listed, chosen and its name has the
+		// keyboard.
+		Search->clear();
+		set_filter(prompt_library_filter::all);
+		select(aId);
+		reveal();
+		Name->setFocus(Qt::OtherFocusReason);
+		return Selected == aId;
+	}
+
 	void prompts_page::select_system(const int aKey)
 	{
 		Selected.reset();

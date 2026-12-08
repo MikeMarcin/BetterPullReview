@@ -19,10 +19,14 @@
 #include "bpr/application/prompt_turn_name_host.hpp"
 #include "bpr/core/agent_question.hpp"
 #include "bpr/core/prompt_macro.hpp"
+#include "bpr/core/prompt_surfaces.hpp"
+#include "bpr/core/quick_ask.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_suggestion_list.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
+#include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
+#include "bpr/qt/skill_completer.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include "../support/qt_prompt_sources.hpp"
@@ -30,19 +34,24 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QFileInfo>
 #include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QListWidget>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <optional>
@@ -599,6 +608,190 @@ namespace {
 		settle();
 		expect(!tab.macro_chip()->isVisibleTo(&tab), "AC10 emptying the field removes the chip");
 	}
+
+	/// [[BPR-2148]]. A store of the test's own, kept as a composition's host
+	/// keeps one: Settings › Prompts saves into it, the window is shown the
+	/// stored set again and the Agent tab's chips are decided from it.
+	struct prompt_store
+	{
+		explicit prompt_store(harness& aHarness)
+			: Harness{ aHarness }
+		{
+			auto* const page = Harness.Window.prompts();
+			page->set_save_dispatch([this, page](core::prompt_save_request aRequest) {
+				Stored = std::move(aRequest.Differences);
+				++Revision;
+				page->settle_save(core::prompt_save_outcome::stored);
+				Harness.Window.present_prompt_macros(projection());
+			});
+			Harness.tab().set_prompt_source([this](const core::prompt_chat_view& aView) {
+				auto       facts       = core::quick_ask_facts{ };
+				const auto context     = Harness.tab().suggestion_context_now();
+				facts.Base.PullRequest = context.PullRequest;
+				facts.Base.Repository  = context.Repository;
+				const auto placed      = core::placed_prompt_macros(core::merge_prompt_macros(core::shipped_prompt_macros(), Stored));
+				return core::decide_chat_prompts(placed, core::chat_prompt_facts(facts, aView));
+			});
+			Harness.Window.present_prompt_macros(projection());
+			settle();
+		}
+
+		~prompt_store()
+		{
+			Harness.Window.prompts()->set_save_dispatch({ });
+			tests::install_prompt_source(Harness.tab(), tests::shipped_placed_prompts());
+			settle();
+		}
+
+		prompt_store(const prompt_store&)                    = delete;
+		auto operator=(const prompt_store&) -> prompt_store& = delete;
+
+		[[nodiscard]] auto projection() const -> application::prompt_macro_projection
+		{
+			return { .Set = core::merge_prompt_macros(core::shipped_prompt_macros(), Stored), .Revision = Revision, .Readable = true, .Loaded = true, .Newer = { }, .LastWrite = { } };
+		}
+
+		harness&                       Harness;
+		core::prompt_macro_differences Stored;
+		std::uint64_t                  Revision = 0U;
+	};
+
+	/// RFC-BPR-0125 AC22. A chip's menu opens by mouse and by the Menu key;
+	/// Edit this prompt… opens Settings on it; Turn off removes the chip and
+	/// Undo returns it.
+	void test_ac22_chip_menu(harness& aHarness)
+	{
+		auto&       tab    = aHarness.tab();
+		auto* const list   = tab.suggestion_list();
+		const auto  store  = prompt_store{ aHarness };
+		const auto  name   = QStringLiteral("Review this pull request");
+		const auto  id     = std::string{ "agent-tab.review-pull-request" };
+		auto*       review = aHarness.chip(name);
+		expect(review != nullptr, "AC22 the shipped review chip shows");
+		{
+			const auto at    = review->rect().center();
+			auto       right = QContextMenuEvent{ QContextMenuEvent::Mouse, at, review->mapToGlobal(at) };
+			QCoreApplication::sendEvent(review, &right);
+			settle();
+		}
+		auto* menu = list->chip_menu();
+		expect(menu != nullptr && menu->isVisible(), "AC22 a right-click opens the chip's menu");
+		auto texts = QStringList{ };
+		for (auto* const action : menu->actions()) {
+			if (!action->isSeparator()) {
+				texts << action->text();
+			}
+		}
+		expect(texts == QStringList{ QStringLiteral("Edit this prompt…"), QStringLiteral("Turn off"), QStringLiteral("Suggested prompts settings…") }, "AC22 the menu holds Edit this prompt…, Turn off and Suggested prompts settings…");
+		render(*menu, QStringLiteral("bpr-2148-chip-menu"));
+		menu->findChild<QAction*>(QStringLiteral("agentSuggestionTurnOff"))->trigger();
+		menu->close();
+		settle();
+		expect(aHarness.chip(name) == nullptr, "AC22 Turn off removes the chip");
+		const auto off = core::merge_prompt_macros(core::shipped_prompt_macros(), store.Stored).macros();
+		expect(std::ranges::any_of(off, [&id](const core::prompt_macro& aMacro) { return aMacro.Id == id && !aMacro.On; }), "AC22 and the stored prompt is off, as Settings › Prompts' On box leaves it");
+		auto* const undo = aHarness.Window.prompt_turn_off_undo();
+		expect(undo != nullptr && undo->isVisibleTo(&aHarness.Window) && aHarness.Window.statusBar()->currentMessage().contains(name), "AC22 the status bar says so and offers Undo");
+		render(*aHarness.Window.statusBar(), QStringLiteral("bpr-2148-turned-off-status"));
+		undo->click();
+		settle();
+		expect(aHarness.chip(name) != nullptr && !undo->isVisibleTo(&aHarness.Window), "AC22 Undo returns the chip");
+
+		// The Menu key on the focused chip, then Edit this prompt….
+		review = aHarness.chip(name);
+		aHarness.Window.activateWindow();
+		review->setFocus(Qt::TabFocusReason);
+		{
+			auto key = QKeyEvent{ QEvent::KeyPress, Qt::Key_Menu, Qt::NoModifier };
+			QCoreApplication::sendEvent(review, &key);
+			settle();
+		}
+		menu = list->chip_menu();
+		expect(menu != nullptr && menu->isVisible(), "AC22 the Menu key opens the chip's menu");
+		menu->findChild<QAction*>(QStringLiteral("agentSuggestionEdit"))->trigger();
+		menu->close();
+		settle();
+		auto* const page = aHarness.Window.prompts();
+		expect(aHarness.Window.settings()->isVisible() && aHarness.Window.settings()->current_page() == qt::settings_page::prompts && page->selected() == std::optional{ id } && page->name_field()->text() == name,
+			   "AC22 Edit this prompt… opens Settings › Prompts on that prompt");
+		aHarness.Window.settings()->hide();
+		settle();
+		{
+			auto key = QKeyEvent{ QEvent::KeyPress, Qt::Key_F10, Qt::ShiftModifier };
+			QCoreApplication::sendEvent(aHarness.chip(name), &key);
+			settle();
+		}
+		menu = list->chip_menu();
+		expect(menu != nullptr && menu->isVisible(), "Shift+F10 opens it too");
+		menu->findChild<QAction*>(QStringLiteral("agentSuggestionSettings"))->trigger();
+		menu->close();
+		settle();
+		expect(aHarness.Window.settings()->isVisible() && aHarness.Window.settings()->current_page() == qt::settings_page::prompts, "Suggested prompts settings… opens Settings › Prompts");
+		aHarness.Window.settings()->hide();
+		settle();
+	}
+
+	/// RFC-BPR-0125 AC23, with RFC-BPR-0129's amendment (`/` lists skills
+	/// and Features). `/p ` and letters list this place's prompts; choosing
+	/// one replaces the typed `/p …` with its expansion and sends nothing.
+	void test_ac23_slash_p(harness& aHarness)
+	{
+		auto&       tab        = aHarness.tab();
+		auto&       field      = aHarness.field();
+		auto* const completion = tab.skill_completion();
+		completion->present({ core::skill_entry{ .Name = "pr-notes", .Description = "Notes", .Source = core::skill_source::personal, .Origin = "~/.claude/skills" } });
+		const auto type = [&field](const QString& aText) {
+			field.setFocus(Qt::OtherFocusReason);
+			field.clear();
+			field.insertPlainText(aText);
+			field.moveCursor(QTextCursor::End);
+			settle();
+		};
+		const auto prompts = [completion] { return std::ranges::count_if(completion->rows(), [](const QString& aRow) { return aRow.endsWith(QStringLiteral(" (Prompt)")); }); };
+		type(QStringLiteral("/"));
+		expect(!completion->rows().isEmpty() && prompts() == 0 && completion->rows().front().startsWith(QStringLiteral("/pr-notes")), "AC23 / and letters list skills (and Features), no prompt");
+		type(QStringLiteral("/p"));
+		expect(prompts() == 0 && completion->rows().contains(QStringLiteral("/pr-notes (Personal, ~/.claude/skills)")), "AC23 /p without its space is still a skill's prefix");
+		type(QStringLiteral("/p "));
+		const auto offered = tab.suggestions();
+		expect(prompts() == completion->rows().size() && completion->rows().size() >= offered.size() && completion->rows().contains(QStringLiteral("Review this pull request (Prompt)")), "AC23 /p and a space lists this place's prompts");
+		expect(completion->popup()->accessibleName() == QStringLiteral("Suggested prompts"), "the list says what it lists");
+		type(QStringLiteral("Before that, /p could brea"));
+		expect(completion->rows() == QStringList{ QStringLiteral("What could this change break? (Prompt)") }, "AC23 the letters keep the prompts whose name has a word starting with them");
+		render(*completion->popup(), QStringLiteral("bpr-2148-slash-p-popup"));
+		const auto sent = aHarness.Sends.size();
+		{
+			auto press = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
+			QCoreApplication::sendEvent(&field, &press);
+			settle();
+		}
+		expect(aHarness.Sends.size() == sent, "AC23 choosing one sends nothing");
+		expect(field.toPlainText().startsWith(QStringLiteral("Before that, ")) && !field.toPlainText().contains(QStringLiteral("/p ")) && field.toPlainText().size() > QStringLiteral("Before that, ").size() + 10,
+			   "AC23 the typed /p … is replaced by the expansion");
+		expect(tab.macro_chip()->isVisibleTo(&tab) && tab.macro_chip_text() == QStringLiteral("What could this change break?"), "AC23 drafted, it keeps its prompt as a removable chip (Q2)");
+		expect(completion->popup()->isHidden(), "the list closes");
+		// An unchosen `/p …`, `/model` and a typed `/skill-name` behave as before.
+		type(QStringLiteral("/p could brea"));
+		{
+			auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
+			QCoreApplication::sendEvent(&field, &escape);
+			settle();
+		}
+		tab.ask_button()->click();
+		settle();
+		expect(aHarness.Sends.size() == sent + 1U && aHarness.Sends.back().Text == "/p could brea", "AC23 an unchosen /p … is sent as typed");
+		aHarness.answer(QStringLiteral("Answered."));
+		type(QStringLiteral("/model gpt-x"));
+		expect(prompts() == 0, "AC23 /model lists no prompt");
+		tab.ask_button()->click();
+		settle();
+		expect(aHarness.Sends.size() == sent + 1U, "AC23 a typed /model is still a command");
+		type(QStringLiteral("Use /pr-notes here"));
+		expect(prompts() == 0, "AC23 a typed /skill-name lists no prompt");
+		field.clear();
+		completion->present({ });
+		settle();
+	}
 } // namespace
 
 auto main(int aArgc, char** aArgv) -> int
@@ -611,6 +804,8 @@ auto main(int aArgc, char** aArgv) -> int
 	test_ac10_drafted_macro_keeps_subject(harnessed);
 	test_ac09_values_cannot_command(harnessed);
 	test_ac07_tooltip_turn_and_restart(harnessed);
+	test_ac22_chip_menu(harnessed);
+	test_ac23_slash_p(harnessed);
 	std::cout << "prompt-macro-chips:pass\n";
 	return EXIT_SUCCESS;
 }

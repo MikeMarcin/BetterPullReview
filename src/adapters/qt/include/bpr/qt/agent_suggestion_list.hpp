@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <cstdint>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -30,8 +31,22 @@ namespace bpr::qt {
 		QString Expansion;
 		/// A plain press puts it in the question field (`{cursor}`).
 		bool Finish = false;
+		/// [[BPR-2148]]. One of the profile's prompts, which Settings ›
+		/// Prompts edits: its chip has a menu. The host's own questions
+		/// (What changed since my review) have none.
+		bool Editable = false;
 
 		auto operator==(const agent_suggestion&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2148]], RFC-BPR-0125 AC22. What a chip's menu asks for.
+	enum class agent_suggestion_menu_action : std::uint8_t {
+		/// Edit this prompt…: Settings › Prompts on that prompt.
+		edit,
+		/// Turn off: the prompt off, with Undo.
+		turn_off,
+		/// Suggested prompts settings…: Settings › Prompts.
+		settings,
 	};
 
 	/// \brief [[BPR-1877]], [[BPR-1934]], RFC-BPR-0125. Suggested prompts for
@@ -48,6 +63,10 @@ namespace bpr::qt {
 	/// is the chip's text and the accessible description holds the rest. The
 	/// owner decides what a choice does, which prompts there are and when
 	/// they show; this only presents them.
+	///
+	/// [[BPR-2148]], RFC-BPR-0125 AC22. A chip of the profile's prompts has
+	/// a menu, by right-click or the Menu key (Shift+F10 too): Edit this
+	/// prompt…, Turn off and Suggested prompts settings….
 	class agent_suggestion_list final : public QWidget
 	{
 	public:
@@ -60,6 +79,12 @@ namespace bpr::qt {
 
 		explicit agent_suggestion_list(const QString& aLead, QWidget* aParent = nullptr);
 		void set_choose_dispatch(choose_dispatch aChoose) { Choose = std::move(aChoose); }
+		/// \brief [[BPR-2148]]. A chip's menu chose `aAction` for the prompt
+		/// the chip shows. Without one a chip has no menu.
+		using menu_dispatch = std::function<void(const agent_suggestion& aPrompt, agent_suggestion_menu_action aAction)>;
+		void set_menu_dispatch(menu_dispatch aMenu) { Menu = std::move(aMenu); }
+		/// \brief The last chip menu opened, while it is open.
+		[[nodiscard]] auto chip_menu() const -> QMenu*;
 		/// \brief The chips and More's items, in order. The chips are made
 		/// again only when their keys or names change, so the keyboard's
 		/// place survives a refresh that changes neither; what they send is
@@ -99,8 +124,12 @@ namespace bpr::qt {
 		void fit_chips();
 		void present_more();
 		void open_more();
+		/// [[BPR-2148]]. The chip's menu, by right-click or the Menu key.
+		void open_chip_menu(QPushButton& aButton, const QPoint& aAt);
 
 		choose_dispatch                    Choose;
+		menu_dispatch                      Menu;
+		QPointer<QMenu>                    ChipMenu;
 		QVBoxLayout*                       Column = nullptr;
 		QLabel*                            Lead   = nullptr;
 		std::vector<agent_suggestion>      Chips;

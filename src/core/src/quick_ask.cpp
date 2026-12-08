@@ -513,6 +513,81 @@ namespace bpr::core {
 		return decided;
 	}
 
+	namespace {
+		/// A letter or digit of a prompt name's word; a byte past ASCII is
+		/// part of a word, so a UTF-8 letter never splits one.
+		[[nodiscard]] auto word_byte(const char aByte) noexcept -> bool
+		{
+			const auto byte = static_cast<unsigned char>(aByte);
+			return byte >= 0x80U || (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z');
+		}
+
+		[[nodiscard]] auto folded(const char aByte) noexcept -> char { return aByte >= 'A' && aByte <= 'Z' ? static_cast<char>(aByte - 'A' + 'a') : aByte; }
+
+		[[nodiscard]] auto words_of(const std::string_view aText) -> std::vector<std::string>
+		{
+			auto words = std::vector<std::string>{ };
+			auto word  = std::string{ };
+			for (const auto byte : aText) {
+				if (word_byte(byte)) {
+					word.push_back(folded(byte));
+				} else if (!word.empty()) {
+					words.push_back(std::exchange(word, { }));
+				}
+			}
+			if (!word.empty()) {
+				words.push_back(std::move(word));
+			}
+			return words;
+		}
+
+		/// The slash of a reference begins a word, as `/skill`'s does.
+		[[nodiscard]] auto begins_word(const std::string_view aText, const std::size_t aSlash) noexcept -> bool
+		{
+			if (aSlash == 0U) {
+				return true;
+			}
+			const auto before = aText[aSlash - 1U];
+			return before == ' ' || before == '\t' || before == '\n' || before == '\r' || before == '(' || before == '[' || before == '"' || before == '\'';
+		}
+	} // namespace
+
+	auto prompt_name_completion_at(const std::string_view aText, const std::size_t aCursor) -> std::optional<prompt_name_completion_context>
+	{
+		constexpr auto opener = std::string_view{ "/p " };
+		if (aCursor < opener.size() || aCursor > aText.size()) {
+			return std::nullopt;
+		}
+		const auto line  = aText.substr(0U, aCursor).find_last_of("\r\n");
+		const auto first = line == std::string_view::npos ? 0U : line + 1U;
+		// The nearest `/p ` before the cursor on its line that begins a word.
+		for (auto at = aCursor - opener.size() + 1U; at-- > first;) {
+			if (aText.substr(at, opener.size()) != opener || !begins_word(aText, at)) {
+				continue;
+			}
+			const auto words = aText.substr(at + opener.size(), aCursor - at - opener.size());
+			if (words.size() > maximum_prompt_name_words_bytes) {
+				return std::nullopt;
+			}
+			return prompt_name_completion_context{ .Begin = at, .Words = std::string{ words } };
+		}
+		return std::nullopt;
+	}
+
+	auto complete_prompt_names(const std::string_view aWords, const std::span<const prompt_offer> aOffers) -> std::vector<std::size_t>
+	{
+		const auto typed   = words_of(aWords);
+		auto       matches = std::vector<std::size_t>{ };
+		for (std::size_t index = 0U; index < aOffers.size(); ++index) {
+			const auto name  = words_of(aOffers[index].Label);
+			const auto found = std::ranges::all_of(typed, [&name](const std::string& aTyped) { return std::ranges::any_of(name, [&aTyped](const std::string& aWord) { return aWord.starts_with(aTyped); }); });
+			if (found) {
+				matches.push_back(index);
+			}
+		}
+		return matches;
+	}
+
 	auto decide_quick_ask_prompt(const prompt_macro& aMacro, const quick_ask_facts& aFacts, const std::string_view aItem) -> std::optional<prompt_offer>
 	{
 		if (aMacro.Action != prompt_action::none) {

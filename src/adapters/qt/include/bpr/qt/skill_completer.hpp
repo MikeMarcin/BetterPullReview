@@ -2,11 +2,13 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_SKILL_COMPLETER_HPP
 
 #include "bpr/core/prompt_results.hpp"
+#include "bpr/core/quick_ask.hpp"
 #include "bpr/core/skill_references.hpp"
 
 #include <QObject>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -31,6 +33,13 @@ namespace bpr::qt {
 	/// is listed disabled, its reason (`core::feature_refusal_text`) its
 	/// tooltip and accessible description; Up and Down pass over it and it
 	/// cannot be inserted.
+	///
+	/// [[BPR-2148]], RFC-BPR-0125 AC23 (Q6). In a field whose chat offers
+	/// suggested prompts (`set_prompt_names`), `/p`, a space and letters list
+	/// this place's prompts instead (`core::complete_prompt_names`); choosing
+	/// one removes the typed `/p …` and hands the prompt to the chat, which
+	/// puts its expansion where it was. Nothing is sent, and a `/p …` never
+	/// chosen stays text.
 	class skill_completer final : public QObject
 	{
 	public:
@@ -47,19 +56,29 @@ namespace bpr::qt {
 		[[nodiscard]] auto result() const noexcept -> std::optional<core::prompt_result> { return Result; }
 		/// \brief The rows shown, as `NAME (source, origin)`, a Feature as
 		/// `/bpr:NAME (BetterPullReview)` and, when disabled,
-		/// `/bpr:NAME (BetterPullReview, unavailable: REASON)`; empty when
-		/// closed.
+		/// `/bpr:NAME (BetterPullReview, unavailable: REASON)`, a prompt after
+		/// `/p ` as `NAME (Prompt)`; empty when closed.
 		[[nodiscard]] auto rows() const -> QStringList;
 		[[nodiscard]] auto popup() const noexcept -> QListWidget* { return Popup; }
 		/// \brief Inserts the chosen row, or the first when none is, as Return
 		/// and Tab do.
 		void accept_current();
+		/// \brief The chat's prompts as a press would find them now.
+		using prompt_names_source = std::function<std::vector<core::prompt_offer>()>;
+		/// \brief A prompt was chosen after `/p `: the typed `/p …` is gone
+		/// and the cursor stands where it began.
+		using prompt_chosen = std::function<void(const QString& aKey)>;
+		/// \brief Lists prompts after `/p `; without a source `/p ` is text.
+		void set_prompt_names(prompt_names_source aSource, prompt_chosen aChosen);
 
 	protected:
 		auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override;
 
 	private:
-		void               refresh();
+		void refresh();
+		/// [[BPR-2148]]. Lists the prompts matching the words after `/p `.
+		void               refresh_prompts();
+		void               place_popup();
 		void               close_popup();
 		void               accept_row(int aRow);
 		[[nodiscard]] auto row_enabled(int aRow) const -> bool;
@@ -72,7 +91,12 @@ namespace bpr::qt {
 		std::vector<core::feature_completion>         Features;
 		std::optional<core::prompt_result>            Result = core::prompt_result::answer;
 		std::optional<core::skill_completion_context> Context;
-		bool                                          Inserting = false;
+		prompt_names_source                           PromptSource;
+		prompt_chosen                                 PromptChosen;
+		/// The prompts listed after `/p `, and where it was typed.
+		std::vector<core::prompt_offer>                     Prompts;
+		std::optional<core::prompt_name_completion_context> PromptContext;
+		bool                                                Inserting = false;
 	};
 }
 

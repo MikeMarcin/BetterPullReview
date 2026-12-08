@@ -51,6 +51,7 @@
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
+#include "bpr/qt/agent_suggestion_list.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
@@ -1875,6 +1876,14 @@ namespace bpr::qt {
 		void present_prompt_macros(const application::prompt_macro_projection& aProjection);
 		/// \brief Edit Quick Asks…: Settings › Prompts, brought into view.
 		void reveal_prompt_macros();
+		/// \brief [[BPR-2148]], RFC-BPR-0125 AC22. A chip's menu, from the
+		/// Agent tab or a tour chat: Edit this prompt… opens Settings ›
+		/// Prompts on it; Turn off turns it off through Settings › Prompts'
+		/// own editor and the status bar offers Undo; Suggested prompts
+		/// settings… opens the section.
+		void act_on_prompt_chip(const agent_suggestion& aPrompt, agent_suggestion_menu_action aAction);
+		/// \brief The status bar's Undo after Turn off, while it is offered.
+		[[nodiscard]] auto prompt_turn_off_undo() const noexcept -> QToolButton* { return PromptUndo; }
 		/// [[BPR-1301]]. Settings > Agents: its Claude process wrapper.
 		[[nodiscard]] auto claude_wrapper() const noexcept -> claude_wrapper_panel* { return ClaudeWrapper; }
 		/// [[BPR-1753]], RFC-BPR-0092. The Agent tab's setup and its
@@ -4432,41 +4441,46 @@ namespace bpr::qt {
 		github_pull_request_panel*                         PullRequestPanel   = nullptr;
 		appearance_settings_panel*                         AppearanceSettings = nullptr;
 		QPointer<settings_window>                          MountedSettings;
-		writing_hooks_panel*                               WritingHooks     = nullptr;
-		prompts_page*                                      Prompts          = nullptr;
-		claude_wrapper_panel*                              ClaudeWrapper    = nullptr;
-		agent_setup_view*                                  AgentSetup       = nullptr;
-		agent_programs_panel*                              AgentPrograms    = nullptr;
-		profiles_settings_panel*                           ProfilesSettings = nullptr;
-		clone_folders_panel*                               CloneFolders     = nullptr;
-		review_skill_panel*                                ReviewSkill      = nullptr;
-		std::function<void()>                              InsightsPresenter;
-		std::function<void(std::optional<settings_page>)>  SettingsPresenter;
-		settings_window*                                   SettingsWindow          = nullptr;
-		QWidget*                                           AccountsPanel           = nullptr;
-		QAction*                                           SettingsAction          = nullptr;
-		QAction*                                           KeyboardShortcutsAction = nullptr;
-		keyboard_shortcuts_window*                         KeyboardShortcuts       = nullptr;
-		QStackedWidget*                                    PullRequestStack        = nullptr;
-		QLabel*                                            EmptyStateTitleLabel    = nullptr;
-		QLabel*                                            EmptyStateBodyLabel     = nullptr;
-		QString                                            LastGithubAnnouncement;
-		QAction*                                           GithubConnectAction = nullptr;
-		QAction*                                           GithubOpenAction    = nullptr;
-		QAction*                                           GithubRefreshAction = nullptr;
-		application::setup_destination_dispatch            SetupDestinationDispatch;
-		std::optional<core::setup_request_id>              SetupDestinationRequest;
-		bool                                               SetupDestinationNeedsHome = false;
-		QPushButton*                                       SetupContinueButton       = nullptr;
-		QPushButton*                                       SetupCancelButton         = nullptr;
-		bool                                               ApplyingSetupProjection   = false;
-		std::vector<application::github_profile_option>    GithubProfiles;
-		application::github_intent_dispatch                GithubDispatch;
-		application::public_preview_presentation           PublicPreview;
-		std::uint64_t                                      PublicPreviewNow       = 0;
-		bool                                               PublicPreviewSignedOut = false;
-		bool                                               HasGithubPullRequest   = false;
-		bool                                               HasCachedOverview      = false;
+		writing_hooks_panel*                               WritingHooks = nullptr;
+		prompts_page*                                      Prompts      = nullptr;
+		/// [[BPR-2148]]. Undo after a chip's Turn off, in the status bar
+		/// beside its message, and the prompt it turns back on.
+		QToolButton*                                      PromptUndo = nullptr;
+		std::string                                       PromptUndone;
+		QString                                           PromptUndoMessage;
+		claude_wrapper_panel*                             ClaudeWrapper    = nullptr;
+		agent_setup_view*                                 AgentSetup       = nullptr;
+		agent_programs_panel*                             AgentPrograms    = nullptr;
+		profiles_settings_panel*                          ProfilesSettings = nullptr;
+		clone_folders_panel*                              CloneFolders     = nullptr;
+		review_skill_panel*                               ReviewSkill      = nullptr;
+		std::function<void()>                             InsightsPresenter;
+		std::function<void(std::optional<settings_page>)> SettingsPresenter;
+		settings_window*                                  SettingsWindow          = nullptr;
+		QWidget*                                          AccountsPanel           = nullptr;
+		QAction*                                          SettingsAction          = nullptr;
+		QAction*                                          KeyboardShortcutsAction = nullptr;
+		keyboard_shortcuts_window*                        KeyboardShortcuts       = nullptr;
+		QStackedWidget*                                   PullRequestStack        = nullptr;
+		QLabel*                                           EmptyStateTitleLabel    = nullptr;
+		QLabel*                                           EmptyStateBodyLabel     = nullptr;
+		QString                                           LastGithubAnnouncement;
+		QAction*                                          GithubConnectAction = nullptr;
+		QAction*                                          GithubOpenAction    = nullptr;
+		QAction*                                          GithubRefreshAction = nullptr;
+		application::setup_destination_dispatch           SetupDestinationDispatch;
+		std::optional<core::setup_request_id>             SetupDestinationRequest;
+		bool                                              SetupDestinationNeedsHome = false;
+		QPushButton*                                      SetupContinueButton       = nullptr;
+		QPushButton*                                      SetupCancelButton         = nullptr;
+		bool                                              ApplyingSetupProjection   = false;
+		std::vector<application::github_profile_option>   GithubProfiles;
+		application::github_intent_dispatch               GithubDispatch;
+		application::public_preview_presentation          PublicPreview;
+		std::uint64_t                                     PublicPreviewNow       = 0;
+		bool                                              PublicPreviewSignedOut = false;
+		bool                                              HasGithubPullRequest   = false;
+		bool                                              HasCachedOverview      = false;
 		/// [[BPR-1200]]. The read in progress has shown its overview, so this
 		/// connection can read what it names.
 		bool LoadingOverviewShown = false;
