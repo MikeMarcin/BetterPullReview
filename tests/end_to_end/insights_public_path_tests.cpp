@@ -531,8 +531,12 @@ try {
 	const auto scratchRow  = storeRow(QStringLiteral("Agent scratch folders"));
 	auto       scratchLeaf = root.filename();
 	scratchLeaf += "-agent-scratch-v1";
-	expect(scratchRow >= 0 && (!application::valid_agent_grant_path((root.parent_path() / scratchLeaf / "x").string()) || table->item(scratchRow, 1)->text() == QLocale{ }.formattedDataSize(6 * 1024 * 1024, 2)),
-		   "and one for the scratch folders, measured whole");
+	// A root no grant can name has no scratch folders: the fixture seeds none
+	// and the profile may measure none. On Windows no path is grantable (a
+	// grant path starts with '/'), so there the row is not required.
+	if (application::valid_agent_grant_path((root.parent_path() / scratchLeaf / "x").string())) {
+		expect(scratchRow >= 0 && table->item(scratchRow, 1)->text() == QLocale{ }.formattedDataSize(6 * 1024 * 1024, 2), "and one for the scratch folders, measured whole");
+	}
 	// RFC-BPR-0121 AC01, AC02. The composed snapshot carries the store's agent
 	// counts to the Agents section: AI review's four runs, one failed with no
 	// reported cost.
