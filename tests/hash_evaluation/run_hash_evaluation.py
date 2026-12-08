@@ -206,10 +206,17 @@ def sweep256_phase(harness: Path, repository: Path, scratch: Path) -> dict:
     export = subprocess.Popen(
         ["git", "-C", str(repository), "fast-export", "--signed-tags=strip", "--tag-of-filtered-object=drop", "--reencode=no", "main"], stdout=subprocess.PIPE
     )
-    imported = run(["git", "-C", str(converted), "fast-import", "--quiet"], stdin=export.stdout)
+    # The history holds paths Windows cannot check out (a `*` in a name), which
+    # Git for Windows refuses on import by default. The converted repository is
+    # bare and never checked out, so the NTFS path protection is off for it.
+    imported = run(["git", "-C", str(converted), "-c", "core.protectNTFS=false", "fast-import", "--quiet"], stdin=export.stdout)
+    # Close this end so a writer whose reader died stops instead of waiting on a
+    # full pipe.
+    export.stdout.close()
     export.wait()
     batch = subprocess.Popen(["git", "-C", str(converted), "cat-file", "--batch-all-objects", "--batch"], stdout=subprocess.PIPE)
     sweep = run([str(harness), "sweep", "sha256"], stdin=batch.stdout)
+    batch.stdout.close()
     batch.wait()
     return {
         "source_head": text(["git", "-C", str(repository), "rev-parse", "main"]),
