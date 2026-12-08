@@ -150,6 +150,11 @@ namespace {
 		aAccount->store(aNext);
 		aWindow.home_landing()->primary_button()->click();
 		wait_for([&] { return aWindow.session_panel()->status() == core::github_status::session_ready; }, "replacement account accepted");
+		// [[BPR-2349]]. An accepted device grant is remembered only once its
+		// binding is durable, and an orderly Quit deletes a grant that is
+		// not yet remembered. A phase that quits straight after the switch
+		// would then hand the next phase an empty vault.
+		wait_for([&] { return access::device_binding_durable(*diagnosticOwner); }, "replacement account's device grant is remembered");
 		expect(aWindow.account_action()->text().contains(QString::number(aNext)), "account strip binds generated viewer");
 	}
 
@@ -472,6 +477,9 @@ try {
 	const auto vault = [&](const char* aWhen) {
 		std::cerr << "vault-state: phase=" << argument << " when=" << aWhen << ' ' << app::detail::describe_github_fixture_vault(options.SharedDeviceVault) << '\n';
 	};
+	// The owner is gone once Quit has drained, so only this line can say
+	// whether the accepted grant was remembered when Quit began.
+	std::cerr << "binding-state: phase=" << argument << " durable=" << access::device_binding_durable(*owner) << '\n';
 	vault("before-quit");
 	quit->trigger();
 	wait_for([&] { return desktop->is_quiescent(); }, "Quit drains persisted reading and all services");
