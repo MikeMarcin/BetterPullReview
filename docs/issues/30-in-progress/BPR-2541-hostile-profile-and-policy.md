@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2541"
 title: "The hostile test profile and the pre-merge policy"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0136"]
 depends_on: ["BPR-2535", "BPR-2536", "BPR-2537", "BPR-2538", "BPR-2539", "BPR-2540"]
 priority: "P2"
