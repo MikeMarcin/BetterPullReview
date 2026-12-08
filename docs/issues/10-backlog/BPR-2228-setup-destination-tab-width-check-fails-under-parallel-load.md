@@ -88,3 +88,40 @@ Left in Backlog: neither acceptance item is met.
 Next: find who adopts a width of 2 on the third start without changing the
 timing (for example, record adopts in memory and print them only on a
 miss), and follow the Enterprise connect gesture after a replaced target.
+
+## Round 2026-12-07: cause found and fixed in the host; load acceptance not run
+
+Left in Backlog: `BPR-2228:fixed` still needs its twenty loaded runs, and the
+owner stopped the round before they ran.
+
+- **Cause (tab width).** `appearance_preferences_application_host` bounds
+  outstanding requests at 8 (`appearance_host_limits::OutstandingRequests`),
+  and a superseded store keeps its slot until its terminal comes back. The
+  course's gestures (2, 8, 4, then four modes, each `apply_appearance_gesture`
+  up to four adoptions) come faster than a loaded, jittered effect lane runs
+  them, so the slots fill. `submit_settings_store` then retired the live store
+  (stop requested) *before* `reserve` failed, published `host_failure`, and
+  submitted nothing: every choice after the last store that ran was lost, and
+  the next start read width 2. The in-memory settings stayed right, which is
+  why the second start's checks passed and only the remount missed.
+- **Reproduced.** The unfixed host with a temporary print on that refusal, run
+  8 at a time with `BPR_TEST_JITTER_SEED` on the loaded shared Mac, printed
+  `store refused: 8 outstanding, tab width 4` within the first batch
+  (seed 1122336599). That run still passed its checks, so the print shows the
+  refusal happening under load; a miss caused by it was not captured before
+  the round stopped.
+- **Fixed (`b47fcf092`).** A store with no slot waits (`StoreDeferred`) and
+  is submitted when a terminal frees one, writing the record as it is then;
+  the store it would supersede finishes meanwhile. Shutdown lets the newest
+  live store write instead of cancelling it (the loss path the 2026-11-17
+  round found), and a store failing while closing still clears `durable()`.
+  `application_appearance_host`:
+  `test_shutdown_keeps_the_newest_queued_store` (red on the old host:
+  "the superseded store does not write; the newest does") and
+  `test_a_store_without_a_slot_waits_and_writes_the_last_choice`; the suite
+  passes.
+- **Not done.** Twenty `ctest -j4` runs of
+  `application_setup_destination_public_path` beside other composed GUI
+  courses on the fixed build. The "accepted exact setup opens the recorded
+  pull request" miss (Enterprise `connect_native`) was not looked at; it has
+  a different cause.
