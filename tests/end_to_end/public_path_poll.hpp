@@ -13,6 +13,7 @@
 /// only in whether the budget was a parameter. Both are gone; the budget is always
 /// a parameter and every call site keeps the value it had.
 
+#include "../support/wait_for_state.hpp"
 #include "public_path_wait.hpp"
 
 #include <QApplication>
@@ -34,6 +35,10 @@ namespace bpr::e2e {
 
 	/// \brief Polls `aPredicate` until it holds or the budget elapses.
 	///
+	/// \details RFC-BPR-0136 ([[BPR-2541]]). The budget is multiplied by
+	/// `BPR_TEST_TIME_SCALE`, as every state wait's ceiling is: a slow host,
+	/// or the `hostile` profile, raises the scale rather than the budgets.
+	///
 	/// \details On timeout the predicate is evaluated once more against
 	/// `aTerms`, so the report describes the state at the moment waiting stopped
 	/// rather than an arbitrary earlier poll. `aTerms` is left untouched on
@@ -47,9 +52,10 @@ namespace bpr::e2e {
 		Predicate                       aPredicate,
 		const std::chrono::milliseconds aBudget) -> bool
 	{
-		auto timer = QElapsedTimer{ };
+		const auto bound = bpr::tests::scaled(aBudget);
+		auto       timer = QElapsedTimer{ };
 		timer.start();
-		while (timer.elapsed() < aBudget.count()) {
+		while (timer.elapsed() < bound.count()) {
 			QApplication::processEvents(QEventLoop::AllEvents, 20);
 			auto ignored = wait_terms{ };
 			if (aPredicate(ignored)) {

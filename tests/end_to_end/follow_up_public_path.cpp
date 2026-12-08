@@ -254,7 +254,7 @@ namespace {
 		wait_for_sessions(aFollowUp);
 		aFollowUp.apply_button()->click();
 		if (!e2e::wait_until_plain([&] { return !aFollowUp.proposal_text().isEmpty() && !aFollowUp.running(); }, e2e::extended_agent_budget)) {
-			throw std::runtime_error{ aAction.toStdString() + " proposes a text; it says: " + aFollowUp.status_text().toStdString() };
+			throw std::runtime_error{ aAction.toStdString() + " proposes a text; it says: " + aFollowUp.status_text().toStdString() + " (apply enabled " + std::to_string(aFollowUp.apply_button()->isEnabled()) + ", running " + std::to_string(aFollowUp.running()) + ")" };
 		}
 	}
 } // namespace

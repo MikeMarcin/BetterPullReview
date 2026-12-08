@@ -265,6 +265,9 @@ auto main(int argc, char** argv) -> int
 		check("No open threads", slider, { }, true);
 		check("Has open threads", renderer, { }, true);
 		settle("after the resolve");
+		// RFC-BPR-0136 ([[BPR-2541]]). The card shows the thread resolved while
+		// its mutation is on its way; a slow host sends it after the facts move.
+		wait([&] { return access::review_mutation_evidence(*application).Resolutions != 0U; }, "the resolution reaches the fixture GitHub");
 		expect(access::review_mutation_evidence(*application).Resolutions == 1U, "one resolution was asked of the fixture GitHub");
 
 		// Mark renderer.cpp reviewed (read), as its toggle does.

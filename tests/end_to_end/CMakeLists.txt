@@ -4943,8 +4943,10 @@ target_compile_definitions(test_remembered_connection_public_path PRIVATE BPR_BU
 bpr_enable_hardening(test_remembered_connection_public_path)
 bpr_enable_warnings(test_remembered_connection_public_path)
 if(APPLE)
+    # RFC-BPR-0136 ([[BPR-2541]]): it passes in about three minutes under the
+    # hostile profile's jitter (seed 766395317), so its hang bound is 480 s.
     bpr_add_network_isolated_test(NAME application_remembered_connection_public_path COMMAND test_remembered_connection_public_path)
-    set_tests_properties(application_remembered_connection_public_path PROPERTIES ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120 PASS_REGULAR_EXPRESSION "remembered-connection-public-path-tests:pass")
+    set_tests_properties(application_remembered_connection_public_path PROPERTIES ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 480 PASS_REGULAR_EXPRESSION "remembered-connection-public-path-tests:pass")
 endif()
 
 # BPR-1410: each startup and explicit last-window-close phase runs in a new process.

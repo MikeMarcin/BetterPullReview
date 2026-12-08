@@ -483,7 +483,9 @@ namespace bpr::app::detail {
 		/// large repository's clone does, so a file can be opened while the
 		/// review's Git objects are still on their way. A cancelled fetch stops
 		/// waiting at once. `GitFetchesHeld` counts the fetches it held and
-		/// `GitFetchReleasedAt` is when the last one began to answer.
+		/// `GitFetchReleasedAt` is when the last one began to answer. A held
+		/// fetch reads the hold again as it waits ([[BPR-2541]]): set long, then
+		/// to zero, it is held until the course lets it go.
 		std::atomic<std::uint32_t>                              GitFetchMilliseconds{ 0U };
 		std::atomic<std::uint32_t>                              GitFetchesHeld{ 0U };
 		std::atomic<std::chrono::steady_clock::time_point::rep> GitFetchReleasedAt{ 0 };

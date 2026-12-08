@@ -43,6 +43,14 @@ TRANSACTION = "0f5c1e2a-6b7d-4c8e-9f10-112233445566"
 RESET_WORDS = ("Clear caches", "Reset everything")
 
 
+def time_scale():
+    """BPR_TEST_TIME_SCALE, never below 1 (tests/support/wait_for_state.hpp)."""
+    try:
+        return max(1.0, float(os.environ.get("BPR_TEST_TIME_SCALE", "1")))
+    except ValueError:
+        return 1.0
+
+
 def fail(message, log=""):
     print(f"UPDATE_LIFETIME_REFUSAL_COURSE_FAILED: {message}")
     if log:
@@ -54,10 +62,12 @@ def run(executable, root, *extra):
     environment = {key: value for key, value in os.environ.items() if key != "BPR_AUTOMATED_TEST_BOUNDARY"}
     environment["QT_QPA_PLATFORM"] = "offscreen"
     make_root_private(root)
+    # RFC-BPR-0136 ([[BPR-2541]]): the run's own budget, not the 8 s default a
+    # jittered or slow host overruns, scaled as the course's ceilings are.
     command = [str(executable), "--self-test", "--github-fixture", "github-com", "--epoch-fixture-root", str(root),
-               "--epoch-fixture-phase", "single", *extra]
+               "--epoch-fixture-phase", "single", "--automated-run-budget-ms", str(int(60_000 * time_scale())), *extra]
     result = subprocess.run(command, cwd=str(root), env=environment, capture_output=True, text=True,
-                            timeout=120, check=False)
+                            timeout=120 * time_scale(), check=False)
     return result.returncode, result.stdout + result.stderr
 
 

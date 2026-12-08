@@ -3201,8 +3201,12 @@ namespace bpr::app::detail {
 				// else waits on it.
 				if (State->ReadDelay && State->ReadDelay->GitFetchMilliseconds.load() != 0U) {
 					++State->ReadDelay->GitFetchesHeld;
-					const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds{ State->ReadDelay->GitFetchMilliseconds.load() };
-					while (std::chrono::steady_clock::now() < until && !aStop.stop_requested() && !revoked()) {
+					// [[BPR-2541]]. The hold is read again as it runs, so a course
+					// can hold the clone until it has seen what it waits for and
+					// then let it go, rather than guess a slow host's timing.
+					const auto started = std::chrono::steady_clock::now();
+					while (std::chrono::steady_clock::now() < started + std::chrono::milliseconds{ State->ReadDelay->GitFetchMilliseconds.load() } && !aStop.stop_requested()
+						   && !revoked()) {
 						std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
 					}
 					if (aStop.stop_requested() || revoked()) {

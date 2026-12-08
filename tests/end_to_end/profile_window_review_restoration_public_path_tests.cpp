@@ -931,11 +931,11 @@ auto main(int aArgc, char** aArgv) -> int
 			first->home_action()->trigger();
 			std::cerr << "home-after-gesture=" << first->showing_home() << '\n';
 			github_application_fixture_access::hold_window_read_terminal(*owner, firstContext, false);
-			// The read lane posts released terminals as queued MetaCalls on this
-			// thread. A later queued barrier observes their actual delivery.
-			bool delivered = false;
-			QMetaObject::invokeMethod(&application, [&] { delivered = true; }, Qt::QueuedConnection);
-			wait_for_state([&] { return delivered; }, "released read terminal reaches decision lane after Home gesture");
+			// RFC-BPR-0136 ([[BPR-2541]]). The read lane posts the released
+			// terminal when it gets to it, which a slow host does after a queued
+			// barrier posted now: wait for the accepted read itself.
+			wait_for_state([&] { return github_application_fixture_access::large_review_snapshot(*owner, firstContext).has_value(); },
+						   "released read terminal reaches decision lane after Home gesture");
 			const auto snapshot = github_application_fixture_access::large_review_snapshot(*owner, firstContext);
 			std::cerr << "home-after-terminal=" << first->showing_home() << " accepted-snapshot=" << bool(snapshot) << '\n';
 			// [[BPR-2216]]. Home over a reading opened from its row shows Home

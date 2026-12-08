@@ -122,13 +122,17 @@ auto main(int aArgc, char** aArgv) -> int
 try {
 	QApplication application{ aArgc, aArgv };
 	QApplication::setQuitOnLastWindowClosed(false);
-	const auto    arguments   = QApplication::arguments();
-	const auto    measureOnly = arguments.contains(QStringLiteral("--measure-only"));
-	const auto    cloneFails  = arguments.contains(QStringLiteral("--clone-fails"));
-	const auto    renderIndex = arguments.indexOf(QStringLiteral("--render-directory"));
-	const auto    renders     = renderIndex >= 0 ? arguments.value(renderIndex + 1) : QString{ };
-	const auto    holdIndex   = arguments.indexOf(QStringLiteral("--clone-ms"));
-	const auto    hold        = holdIndex >= 0 ? arguments.value(holdIndex + 1).toUInt() : 2500U;
+	const auto arguments   = QApplication::arguments();
+	const auto measureOnly = arguments.contains(QStringLiteral("--measure-only"));
+	const auto cloneFails  = arguments.contains(QStringLiteral("--clone-fails"));
+	const auto renderIndex = arguments.indexOf(QStringLiteral("--render-directory"));
+	const auto renders     = renderIndex >= 0 ? arguments.value(renderIndex + 1) : QString{ };
+	const auto holdIndex   = arguments.indexOf(QStringLiteral("--clone-ms"));
+	// RFC-BPR-0136 ([[BPR-2541]]). Without `--clone-ms` the clone is held
+	// until the course has seen both choices named, then let go: a fixed hold
+	// ran out before a slow host listed the files.
+	const auto    heldUntilSeen = holdIndex < 0;
+	const auto    hold          = heldUntilSeen ? 3'600'000U : arguments.value(holdIndex + 1).toUInt();
 	QTemporaryDir temporary;
 	expect(temporary.isValid(), "private file-open course root");
 	const auto root = e2e::private_data_root(temporary).value_or(std::filesystem::path{ });
@@ -195,15 +199,31 @@ try {
 
 	auto* const surface = window->comparison_surface();
 	auto* const veil    = surface->comparison_veil();
-	const auto  choose  = [&](const QModelIndex& aFile) {
-		drawer->selectionModel()->setCurrentIndex(aFile, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-		for (auto turn = 0; turn < 20; ++turn) {
-			QApplication::processEvents();
-		}
-	};
-	const auto nameOf  = [&](const QModelIndex& aFile) { return aFile.data(Qt::DisplayRole).toString(); };
+	const auto  nameOf  = [&](const QModelIndex& aFile) { return aFile.data(Qt::DisplayRole).toString(); };
+	// The plate says it is loading the chosen file: "Loading <file>…", or,
+	// while the host reports the clone's fetch ([[BPR-2291]]), the fetch on
+	// the plate and the file under it ("Nothing has arrived yet. <file> opens
+	// when it does."), for the file the comparison waits for.
 	const auto waiting = [&](const QModelIndex& aFile) {
-		return !surface->idle() && veil->busy() && veil->words().Loading.contains(nameOf(aFile));
+		const auto  name    = nameOf(aFile);
+		const auto& words   = veil->words();
+		const auto  fetched = words.Loading.startsWith(QStringLiteral("Fetching "));
+		return !surface->idle() && veil->busy() && surface->waiting_path().endsWith(name) && (words.Loading.contains(name) || fetched);
+	};
+	// RFC-BPR-0136 ([[BPR-2541]]). The plate names the file once the host has
+	// answered the choice, which a slow host answers late, and a slow host's
+	// clone reports its fetch before the choice rather than after it: wait for
+	// either form, or for the clone's release (after which the checks below
+	// say what went wrong), not for a count of event turns.
+	const auto choose = [&](const QModelIndex& aFile) {
+		drawer->selectionModel()->setCurrentIndex(aFile, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		if (measureOnly) {
+			for (auto turn = 0; turn < 20; ++turn) {
+				QApplication::processEvents();
+			}
+			return;
+		}
+		wait_for_state([&] { return waiting(aFile) || delay->GitFetchReleasedAt.load() != 0; }, "the chosen file is named on the loading plate");
 	};
 
 	// The first choice names itself.
@@ -235,6 +255,9 @@ try {
 	};
 	render(QStringLiteral("loading.png"), 1000);
 	render(QStringLiteral("loading-slow.png"), 5000);
+	if (heldUntilSeen) {
+		delay->GitFetchMilliseconds = 0U;
+	}
 
 	if (cloneFails) {
 		// The clone fails: the chosen file says why in its place.
@@ -281,7 +304,7 @@ try {
 			  << " preempted=" << work.PreparationsPreempted << '\n';
 	expect(measureOnly || work.PreparationsStartedBeforeOpenedFile == 0U, "no preparation round went ahead of the chosen file");
 	expect(measureOnly || !veil->busy() || veil->words().Loading != QStringLiteral("Loading %1…").arg(nameOf(files[1])), "nothing waits once it shows");
-	std::cout << "file-open-while-loading:timing clone-ms=" << hold << " open-to-shown=" << (shown - opened)
+	std::cout << "file-open-while-loading:timing clone-ms=" << (heldUntilSeen ? std::string{ "held-until-seen" } : std::to_string(hold)) << " open-to-shown=" << (shown - opened)
 			  << " chosen-to-shown=" << (shown - chosen) << " clone-answered-to-shown=" << (shown - released)
 			  << " clone-answered-to-epoch-ready=" << (ready.value_or(shown) - released)
 			  << " clone-answered-to-diff-requested=" << (requested.value_or(shown) - released)

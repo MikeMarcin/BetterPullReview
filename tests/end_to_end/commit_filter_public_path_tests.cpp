@@ -778,13 +778,18 @@ namespace {
 			window.grab().save(directory + QStringLiteral("/split-window.png"));
 		}
 
-		// Read is each diff's own; the row is read once both are.
+		// Read is each diff's own; the row is read once both are. RFC-BPR-0136
+		// ([[BPR-2541]]): Mark read is offered once the diff's seen state has
+		// landed, which a slow host lands late; a disabled action does nothing.
+		const auto offersRead = [&] { return window.read_action()->isEnabled() && window.read_action()->text() != QStringLiteral("Mark &unread"); };
+		wait_for_state(offersRead, "Mark read is offered on the second diff");
 		window.read_action()->trigger();
 		wait_for_state([&] { return strip->parts()[1]->text().endsWith(QStringLiteral("(read)")) && strip->parts()[0]->text().endsWith(QStringLiteral("(seen)")); },
 					   "Mark read on the second diff reads only it");
 		expect(overview_read(window, split_version) != std::optional{ core::file_read_state::read }, "the file's row is not read while one diff is only seen");
 		strip->parts()[0]->click();
 		wait_for_state([&] { return shown(window, split_version) && strip->parts()[0]->isChecked(); }, "back on the first diff");
+		wait_for_state(offersRead, "Mark read is offered on the first diff");
 		window.read_action()->trigger();
 		wait_for_state([&] { return strip->parts()[0]->text().endsWith(QStringLiteral("(read)")) && overview_read(window, split_version) == std::optional{ core::file_read_state::read }; },
 					   "once both diffs are read the file's row is read");

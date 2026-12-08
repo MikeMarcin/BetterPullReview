@@ -688,8 +688,15 @@ try {
 	QApplication::sendEvent(management.profiles(), &activate);
 	QApplication::processEvents();
 	expect(owner->windows().size() == 1U && owner->window(second) == windowB, "activating the survivor adds no duplicate owner or session");
+	// RFC-BPR-0136 ([[BPR-2541]]). The first window's retirement and the
+	// activation save the window set on the registry's own lane; until that
+	// save lands a profile change is refused as busy ("Another profile change
+	// is in progress"), which a slow host shows here. Wait for the management
+	// to be idle, as its Create action says, before New Window.
+	wait_for_state([&] { return management.create_button()->isEnabled(); }, "profile management is idle again after the activation");
 	action(*windowB, "newBprWindowAction")->trigger();
-	wait_for_state([&] { return owner->windows().size() == 2U; }, "New Window remains usable after initial retirement");
+	wait_for_state([&] { return owner->windows().size() == 2U; }, "New Window remains usable after initial retirement", [&] { std::cerr << "new-window: enabled=" << action(*windowB, "newBprWindowAction")->isEnabled()
+																																		<< " notice=" << management.findChild<QLabel*>(QStringLiteral("profileFailureText"))->text().toStdString() << '\n'; });
 	qt::workbench_window* windowC = nullptr;
 	for (const auto context : owner->windows()) {
 		expect(context != first, "retired context is never reused");

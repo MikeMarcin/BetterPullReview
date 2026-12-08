@@ -86,7 +86,9 @@ try {
 	wait_for_state([&] { return access::reveal_fixture_file(*application, "src/adapters/qt/src/conversation_cards_view.cpp") == app::detail::fixture_file_reveal_result::shown; }, "a file is shown in Review");
 	const auto marked = access::apply_fixture_read_state(*application, "conversations-v1");
 	expect(marked.has_value() && *marked > 0U, "the fixture's read state is recorded through the ledger");
-	settle();
+	// RFC-BPR-0136 ([[BPR-2541]]). The marks are durable, and so shown, once the
+	// ledger has written them; a slow host writes them late.
+	wait_for_state([&] { return access::review_ledger_settled(*application); }, "the fixture's read state is written");
 	window.choose_modality(qt::review_modality::discuss);
 	auto* const panel = window.conversation_panel();
 	auto* const cards = panel->cards();
