@@ -4565,8 +4565,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# update has listed the worktree. Tests-on only: no grant, provider,
 	# transport, mutation or publication path change; the other two digests
 	# are unchanged.
+	# RFC-BPR-0136 ([[BPR-2541]]) reseal over main at 3da81d0f0. Reviewed on
+	# the card: window_account_setup.cpp, window_sign_in.cpp and
+	# window_composition.hpp keep a GitHub CLI setup's gh check waiting while
+	# a session is being established and run it once it settles, and take a
+	# setup begun again from connected with the current session as its
+	# baseline; the public-path fixture (tests-on only) serves the recorded
+	# pull request's head in personal discovery. No grant, provider,
+	# transport, mutation or publication change; the other two digests are
+	# unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "4d665cab3968d1d38891066ce5a8b7edf2461e7ad877fb22d6d3a2790fdd3bcb"
+        "5c5c4cc2666873a150b51f842070eb3e64ea73f3e15fc781e136e36f59535a05"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
