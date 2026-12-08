@@ -831,7 +831,7 @@ Imported 2026-11-11 at the owner's request ("/author-rfc a pack for this and mes
 |---|---|---|---|
 | [RFC-BPR-0125](RFC-BPR-0125-suggested-prompts-are-editable-macros.md) | Suggested prompts are editable macros with rules for where and when they show | In Progress | RFC-BPR-0092, RFC-BPR-0101, RFC-BPR-0102, RFC-BPR-0107 |
 
-Drafted 2026-11-12 from the owner's idea ("I wonder if we can make suggested prompts configurable macros we can add/remove/edit in the settings"). The owner answered Q1 to Q10 the same day, Q6 otherwise than recommended (`/` stays skills only; prompts are reached with `/p `), and asked for implementation. BPR-2144, BPR-2145 and BPR-2146 are Done; BPR-2147 to BPR-2149 wait in Backlog. [Mockup](RFC-BPR-0125-suggested-prompts-are-editable-macros-mockup.html). Its proposed amendments to RFC-BPR-0102 and RFC-BPR-0107 are applied by the owning milestones, not at drafting.
+Drafted 2026-11-12 from the owner's idea ("I wonder if we can make suggested prompts configurable macros we can add/remove/edit in the settings"). The owner answered Q1 to Q10 the same day, Q6 otherwise than recommended (`/` stays skills only; prompts are reached with `/p `), and asked for implementation. BPR-2144 to BPR-2149 are Done (BPR-2147 superseded by the Prompts section). The closeout BPR-2150 ran on 2026-12-08 and left it In Progress: AC14 waits on BPR-2223's look, AC21 on an owner look, AC16 and AC18 on the owner's word. [Mockup](RFC-BPR-0125-suggested-prompts-are-editable-macros-mockup.html). Its proposed amendments to RFC-BPR-0102 and RFC-BPR-0107 are recorded on RFC-BPR-0102, RFC-BPR-0107, RFC-BPR-0119 and BPR-1934 (2026-12-08).
 
 ## Queue and steer
 

@@ -120,6 +120,10 @@ editor in the diff has a use for Escape first. The chip disappears with it.
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: the explicit private material a question may carry is local comments and drafts; the wording changes, the rule does not. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
 
+### Amendment (RFC-BPR-0125, applied 2026-12-08 by [[BPR-2150]]): suggestions are macros
+
+[RFC-BPR-0125](RFC-BPR-0125-suggested-prompts-are-editable-macros.md), built by [[BPR-2144]] and [[BPR-2145]]: "a suggestion is a subject and a text" becomes a subject, a name and a template, expanded by the core against the facts at the press. A suggestion put in the field to edit first keeps its subject, shown as a removable chip; removed, the text is sent as a typed question (RFC-BPR-0125 Q2, AC10). Every other obligation here stands; no acceptance criterion is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** From Overview with nothing selected, "Review this pull request"

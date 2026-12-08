@@ -321,6 +321,10 @@ right?" The answer is yes, and it changes the selective export above:
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: purpose IDs are unchanged (`enhance.note` stays readable as `enhance.writing`); wording only. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
 
+### Amendment (RFC-BPR-0125, applied 2026-12-08 by [[BPR-2150]]): suggested prompts are shared as a pack
+
+[RFC-BPR-0125](RFC-BPR-0125-suggested-prompts-are-editable-macros.md), built by [[BPR-2149]]: the exchange carries the reviewer's own suggested prompts as a prompt pack, and a file with a pack is version 2 (the pack's ID, label and version, each prompt's UUID), merged by UUID on import and never by name; a file with no pack stays version 1 and imports as before. The remark above that the tour-chat suggestions would be a later purpose "if Settings ever makes them editable" is replaced: they are macro items of the pack like every suggested prompt, not prompt purposes. Every other obligation here stands; no acceptance criterion is rewritten.
+
 ### Owner amendment (2026-11-15, [[BPR-2198]]): Profile Settings
 
 The owner, 2026-11-15: "this feature becomes import profile settings export

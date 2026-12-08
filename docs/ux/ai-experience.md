@@ -16,6 +16,27 @@ The functional core decides whether an explicit AI action is legal, what local c
   subject and sends nothing; Edit Quick Asks… opens Settings at the prompts.
   The agent controls these replace (Ask agent and Was this addressed? in a
   thread's header, Explain this file in the file's header) are gone.
+- **Suggested prompts are macros** (RFC-BPR-0125). Every chip under the
+  Agent tab's question field, in a conversation and in each tour chat is a
+  macro: a name and a template over a closed set of `{variables}`, a subject,
+  a Result (RFC-BPR-0129, which replaced *Ask as*) and conditions on the
+  review's facts. The core decides which show, in the reviewer's order, five
+  as chips and the rest under More prompts (n)…, and expands each against the
+  facts at the press; no widget builds a prompt's text. A click sends the
+  expansion, Shift-click (or Shift+Return) puts it in the question field with
+  its chip there, and a template with `{cursor}` is always put in the field.
+  A chip's tooltip and accessible description hold what it sends, and the
+  turn shows the text under the macro's name. The shipped set is the
+  built-ins; the reviewer edits, adds, orders, places and turns them off in
+  Settings › Prompts (Surfaces above the Prompt library, [[BPR-2179]]), and
+  shares their own as a prompt pack ([[BPR-2149]]). A chip's menu, by
+  right-click or the Menu key, has Edit this prompt… (Settings › Prompts on
+  it), Turn off (the status bar offers Undo) and Suggested prompts
+  settings…. In a composer with `/` completion, `/` lists skills and
+  Features (RFC-BPR-0129); `/p`, a space and letters list this place's
+  prompts whose name has a word starting with them, and choosing one replaces
+  the typed `/p …` with its expansion as a draft. Nothing is resolved at
+  send: a `/p …` never chosen is sent as typed ([[BPR-2148]]).
 - Reports (RFC-BPR-0128): an answer that is a report (What changed since my
   review, Explain this file and Was this addressed? about several threads
   always; any other by its shape) is a card where it was asked, its summary

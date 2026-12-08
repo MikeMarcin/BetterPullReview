@@ -200,3 +200,11 @@ Dev build:
 ## Accepted
 
 The owner accepted v002 (Explain selection) on 2026-11-08 (attended review, no note).
+
+## Amendment (RFC-BPR-0125, applied 2026-12-08 by [[BPR-2150]])
+
+`tour_chat_prompts` gave way to the shipped set: the tour chats' prompts are
+built-in macros of the tour places, decided by the core and shown from the
+window composition's offers ([[BPR-2145]], [[BPR-2181]]). What a chip sends
+is unchanged from this card's accepted v002; the reviewer can now edit, order
+and turn them off in Settings › Prompts.
