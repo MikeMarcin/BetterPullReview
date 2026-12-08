@@ -554,17 +554,21 @@ namespace bpr::adapters::github::detail {
 				const auto literal               = std::to_string(number);
 				document.Variables.emplace("o" + at, repository.substr(0U, slash));
 				document.Variables.emplace("n" + at, repository.substr(slash + 1U));
-				query += (index == 0U ? "$o" : ",$o") + at + ":String!,$n" + at + ":String!";
-				const auto required = aRequest.BabysatPlain ? std::string{ } : " isRequired(pullRequestNumber:" + literal + ")";
-				selection += " b" + at + ":repository(owner:$o" + at + ",name:$n" + at + "){pullRequest(number:" + literal + "){...BabysatPullRequest"
-					+ " commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion" + required
-					+ "} ... on StatusContext{context state" + required + "}}}}}}}";
+				query.append(index == 0U ? "$o" : ",$o").append(at).append(":String!,$n").append(at).append(":String!");
+				auto required = std::string{ };
+				if (!aRequest.BabysatPlain) {
+					required.append(" isRequired(pullRequestNumber:").append(literal).append(")");
+				}
+				selection.append(" b").append(at).append(":repository(owner:$o").append(at).append(",name:$n").append(at);
+				selection.append("){pullRequest(number:").append(literal).append("){...BabysatPullRequest");
+				selection.append(" commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion");
+				selection.append(required).append("} ... on StatusContext{context state").append(required).append("}}}}}}}");
 				if (!aRequest.BabysatPlain) {
 					selection += " baseRef{target{... on Commit{statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}";
 				}
 				selection += "}}";
 			}
-			query += "){" + selection + "} ";
+			query.append("){").append(selection).append("} ");
 			query += babysat_pull_request_fragment;
 			document.Query = query;
 			auto bytes     = glz::write<read_request_json_options{ }>(document);
