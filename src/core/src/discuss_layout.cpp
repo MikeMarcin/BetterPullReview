@@ -7,10 +7,11 @@ namespace bpr::core {
 	{
 		switch (aGesture) {
 		case discuss_gesture::choose:
-			// Command-3 while Discuss shows switches layout, and that is the
-			// reviewer's choice; entering opens the remembered one.
+			// Command-3 opens Discuss in the remembered layout; while Discuss
+			// shows it changes nothing (the owner, 2026-12-08: "get rid of
+			// cmd3 as toggle and just have cmdj toggle").
 			if (aFacts.Shown) {
-				return { .Enter = true, .Layout = other_layout(aFacts.Showing), .Remember = true };
+				return { .Layout = aFacts.Showing, .Finding = aFacts.Finding };
 			}
 			return { .Enter = true, .Layout = aFacts.Remembered };
 		case discuss_gesture::switch_to_list:
@@ -22,10 +23,14 @@ namespace bpr::core {
 			return { .Enter = true, .Layout = layout, .Remember = true };
 		}
 		case discuss_gesture::find:
-			if (aFacts.Shown && aFacts.Showing == discuss_layout::list && aFacts.Finding) {
-				return { .Layout = aFacts.Remembered, .Return = true };
+			// Command-J while Discuss shows is the switch: the other layout,
+			// remembered, the keyboard staying in the list. From elsewhere
+			// it is a look for a thread: List with its search, remembering
+			// nothing, that Esc on the empty search ends.
+			if (aFacts.Shown) {
+				return { .Enter = true, .Layout = other_layout(aFacts.Showing), .Remember = true };
 			}
-			return { .Enter = true, .Layout = discuss_layout::list, .FocusSearch = true, .Finding = aFacts.Finding || !(aFacts.Shown && aFacts.Showing == discuss_layout::list) };
+			return { .Enter = true, .Layout = discuss_layout::list, .FocusSearch = true, .Finding = true };
 		case discuss_gesture::leave:
 			if (aFacts.Shown && aFacts.Showing == discuss_layout::list && aFacts.Finding) {
 				return { .Layout = aFacts.Remembered, .Return = true };

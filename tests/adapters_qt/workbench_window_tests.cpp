@@ -2479,7 +2479,7 @@ namespace {
 		expect(window.findChild<QAction*>(QStringLiteral("reviewModalityThreadsAction")) == nullptr
 				   && window.findChild<QAbstractButton*>(QStringLiteral("reviewModalityThreadsButton")) == nullptr
 				   && modality->button(qt::review_modality::discuss)->toolTip()
-					   == QStringLiteral("Read and answer the pull request's threads, as a List or as Cards (%1; %1 again switches layout; %2 finds a thread).")
+					   == QStringLiteral("Read and answer the pull request's threads, as a List or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
 							  .arg(QKeySequence{ QStringLiteral("Ctrl+3") }.toString(QKeySequence::NativeText), QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText))
 				   && modality->button(qt::review_modality::discuss)->objectName() == QStringLiteral("reviewModalityDiscussButton"),
 			   "the strip offers no Threads; Discuss's tooltip names its keys and its names are unchanged");
@@ -21641,11 +21641,10 @@ namespace {
 		process_events();
 		expect(!action->isEnabled() && action->toolTip() == QStringLiteral("In Discuss the thread is the page"),
 			   "Discuss disables it and says why");
-		// Command-3 again: Discuss's List (no pull request here, so not ⌘J).
-		window.choose_discuss();
-		process_events();
-		expect(window.discuss_list_shown() && !action->isEnabled() && action->toolTip() == QStringLiteral("In Discuss the thread is the page"),
-			   "Discuss's List disables it too and says why");
+		// Discuss's List disables it too; with no pull request here neither
+		// Command-J nor the switch reaches the List (Command-3 no longer
+		// switches, owner amendment 2026-12-08), so
+		// test_threads_finds_and_picks_into_review checks it there.
 		window.choose_modality(qt::review_modality::discuss);
 		process_events();
 		const auto before = toggles;
@@ -21712,7 +21711,9 @@ namespace {
 	/// real core: Command-J goes there from Overview, Review and Discuss's
 	/// Cards with the search focused; the drawers are hidden there and Review
 	/// comes back as it was; Command-B is disabled; Esc on an empty search
-	/// and Command-J go back where it was entered from; and a
+	/// goes back where it was entered from; in Discuss Command-J switches
+	/// List and Cards and Command-3 does not (owner amendment, 2026-12-08);
+	/// and a
 	/// pick enters Review on the conversation's file, opens Comments if it is
 	/// closed and opens the thread in place at the picked post once the file's
 	/// comparison shows it.
@@ -21832,10 +21833,15 @@ namespace {
 		expect(rows == std::vector<std::string>{ "file:src/file.cpp", "row:review-thread:late/review-comment:late-1", "file:src/other.cpp", "row:review-thread:off/review-comment:off-1", "file:", "row:issue-comment:c1/issue-comment:c1" },
 			   "threads are grouped by file, followed by the pull request comment under Not on a file");
 		save_render(window, QStringLiteral("conversations-page"));
-		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		const auto leave = [&finder] {
+			auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
+			QApplication::sendEvent(finder->search_field(), &escape);
+			process_events();
+		};
+		leave();
 		expect(window.current_modality() == qt::review_modality::review && drawers() == hidden && hide->isChecked()
 				   && window.comparison_surface()->right_pane()->hasFocus(),
-			   "Command-J again returns to Review as it was, drawers hidden, keyboard in the code");
+			   "Esc on the empty search returns to Review as it was, drawers hidden, keyboard in the code");
 		deliver_key(window, Qt::Key_B, Qt::ControlModifier);
 		expect(files->isVisible() && comments->isVisible(), "and Command-B still shows the set it hid");
 		// With Review's drawers open, the List hides them, and Review shows
@@ -21845,17 +21851,17 @@ namespace {
 		expect(window.discuss_list_shown() && !files->isVisible() && !comments->isVisible()
 				   && window.central_splitter()->sizes().at(0) == 0 && window.central_splitter()->sizes().at(1) == 0,
 			   "open drawers are hidden while the List shows, and the finder takes the width");
-		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		leave();
 		expect(window.current_modality() == qt::review_modality::review && files->isVisible() && comments->isVisible() && drawers() == open,
 			   "back in Review they show again");
 
-		// RFC-BPR-0146 AC04. From Overview and from Discuss's Cards; Esc on
-		// an empty search goes back to the modality and layout.
-		for (const auto from : { qt::review_modality::overview, qt::review_modality::discuss }) {
+		// RFC-BPR-0146 AC04. From Overview; Esc on an empty search goes
+		// back to the modality.
+		for (const auto from : { qt::review_modality::overview }) {
 			window.choose_modality(from);
 			process_events();
 			deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-			expect(window.discuss_list_shown() && finder->search_field()->hasFocus(), "Command-J enters the List from Overview and Discuss's Cards");
+			expect(window.discuss_list_shown() && finder->search_field()->hasFocus(), "Command-J enters the List from Overview");
 			finder->search_field()->setText(QStringLiteral("other"));
 			auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
 			QApplication::sendEvent(finder->search_field(), &escape);
@@ -21866,23 +21872,40 @@ namespace {
 			expect(window.current_modality() == from && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
 				   "Esc on an empty search returns to the modality and layout it came from, the remembered layout unchanged");
 		}
-		// RFC-BPR-0146 AC13. Ctrl+3 while Discuss shows switches layout and
-		// remembers it; Ctrl+3 again switches back.
+		// RFC-BPR-0146 AC13, as amended 2026-12-08 (the owner: "get rid of
+		// cmd3 as toggle and just have cmdj toggle"). Ctrl+J while Discuss
+		// shows switches layout and remembers it, the keyboard on the list;
+		// Ctrl+3 there changes nothing.
 		window.choose_modality(qt::review_modality::discuss);
 		process_events();
 		window.modality()->action(qt::review_modality::discuss)->trigger();
 		process_events();
+		expect(window.current_modality() == qt::review_modality::discuss && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "Ctrl+3 in Discuss's Cards changes nothing");
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
 		expect(window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::list && finder->list()->hasFocus(),
-			   "Ctrl+3 in Discuss's Cards switches to the List, remembered, the keyboard on the list");
+			   "Ctrl+J in Discuss's Cards switches to the List, remembered, the keyboard on the list");
+		window.modality()->action(qt::review_modality::discuss)->trigger();
+		process_events();
+		expect(window.discuss_list_shown(), "Ctrl+3 in the List changes nothing either");
 		window.choose_modality(qt::review_modality::review);
 		process_events();
 		window.modality()->action(qt::review_modality::discuss)->trigger();
 		process_events();
 		expect(window.discuss_list_shown(), "Ctrl+3 from Review opens the remembered List");
-		window.modality()->action(qt::review_modality::discuss)->trigger();
-		process_events();
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
 		expect(window.current_modality() == qt::review_modality::discuss && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
-			   "and Ctrl+3 again switches back to the Cards, remembered");
+			   "and Ctrl+J again switches back to the Cards, remembered");
+		// A look begun by Ctrl+J from Review: Ctrl+J again is still the
+		// switch, to the Cards, and the look is over.
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		expect(window.discuss_list_shown() && finder->search_field()->hasFocus() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "Ctrl+J from Review opens the List with its search, remembering nothing");
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		expect(window.current_modality() == qt::review_modality::discuss && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "and Ctrl+J there switches to the Cards rather than going back to Review");
 		expect(window.discuss_layout_switch_in(core::discuss_layout::cards) != nullptr && window.discuss_layout_switch_in(core::discuss_layout::cards)->isVisible()
 				   && window.discuss_layout_switch_in(core::discuss_layout::cards)->cards_button()->isChecked(),
 			   "the Cards' bar shows its List | Cards switch on Cards");

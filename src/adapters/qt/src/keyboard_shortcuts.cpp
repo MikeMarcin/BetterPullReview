@@ -152,10 +152,11 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::overview, .Group = views, .Binding = bound, .Title = "Overview", .Keys = "Ctrl+1", .Objects = "reviewModalityOverviewAction" },
 			shortcut_entry{ .Command = command::review, .Group = views, .Binding = bound, .Title = "Review", .Keys = "Ctrl+2", .Objects = "reviewModalityReviewAction" },
 			shortcut_entry{ .Command = command::discuss, .Group = views, .Binding = bound, .Title = "Discuss", .Keys = "Ctrl+3", .Objects = "reviewModalityDiscussAction" },
-			// RFC-BPR-0146 ([[BPR-2576]]). Threads is Discuss's List: Command-3
-			// while Discuss shows switches layout, and Author moved up to 4.
+			// RFC-BPR-0146 ([[BPR-2576]]). Threads is Discuss's List: Command-J
+			// while Discuss shows switches layout (owner amendment, 2026-12-08;
+			// Command-3 only opens Discuss), and Author moved up to 4.
 			shortcut_entry{ .Command = command::author, .Group = views, .Binding = bound, .Title = "Author", .Place = "On your own pull request or local draft", .Keys = "Ctrl+4", .Objects = "reviewModalityAuthorAction" },
-			shortcut_entry{ .Command = command::find_thread, .Group = views, .Binding = bound, .Title = "Find a thread in Discuss's List, or go back", .Keys = "Ctrl+J", .Objects = "showWorkbenchThreadsAction;desktopShowThreadsAction" },
+			shortcut_entry{ .Command = command::find_thread, .Group = views, .Binding = bound, .Title = "Switch Discuss between List and Cards, or find a thread in its List", .Keys = "Ctrl+J", .Objects = "showWorkbenchThreadsAction;desktopShowThreadsAction" },
 			// [[BPR-1581]]. The selected thread in the other view, beside ⌘3 and
 			// ⌘2. Ctrl+Alt is AltGr on Windows, so both step aside while typing.
 			shortcut_entry{ .Command = command::show_in_discuss, .Group = views, .Binding = bound, .Title = "Show the selected thread in Discuss", .Place = "In Review", .Keys = "Ctrl+Alt+3", .StepsAsideWhileTyping = true, .Objects = "showThreadInDiscussAction;desktopShowThreadInDiscussAction;codeContextMenuShowInDiscuss;threadShowInDiscussAction;postShowInDiscuss" },

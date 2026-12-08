@@ -24,10 +24,10 @@ namespace {
 		expect(decide_discuss_layout(away, discuss_gesture::choose) == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::list },
 			   "Command-3 from elsewhere opens the remembered layout and remembers nothing");
 		const auto cards = discuss_layout_facts{ .Shown = true, .Showing = discuss_layout::cards, .Remembered = discuss_layout::cards };
-		expect(decide_discuss_layout(cards, discuss_gesture::choose) == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::list, .Remember = true },
-			   "Command-3 while Discuss shows switches layout and remembers it");
+		expect(decide_discuss_layout(cards, discuss_gesture::choose) == discuss_layout_step{ .Layout = discuss_layout::cards },
+			   "Command-3 while Discuss shows changes nothing: it is not the switch (owner amendment, 2026-12-08)");
 		const auto list = discuss_layout_facts{ .Shown = true, .Showing = discuss_layout::list, .Remembered = discuss_layout::list };
-		expect(decide_discuss_layout(list, discuss_gesture::choose).Layout == discuss_layout::cards, "and back");
+		expect(decide_discuss_layout(list, discuss_gesture::choose) == discuss_layout_step{ .Layout = discuss_layout::list }, "in List either");
 		expect(decide_discuss_layout(cards, discuss_gesture::switch_to_list) == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::list, .Remember = true },
 			   "the switch shows and remembers its layout");
 		expect(!decide_discuss_layout(cards, discuss_gesture::switch_to_cards).Enter && !decide_discuss_layout(cards, discuss_gesture::switch_to_cards).Remember,
@@ -39,22 +39,28 @@ namespace {
 			   "a Threads entry lands in List, remembers nothing and goes back on Esc");
 	}
 
-	/// AC04. Command-J from anywhere, and back.
-	void test_find_and_back()
+	/// AC04 and AC13, as amended 2026-12-08. Command-J toggles List and
+	/// Cards in Discuss; from elsewhere it finds, and Esc goes back.
+	void test_find_and_toggle()
 	{
-		for (const auto& from : { discuss_layout_facts{ .Remembered = discuss_layout::cards }, discuss_layout_facts{ .Shown = true, .Showing = discuss_layout::cards } }) {
-			const auto find = decide_discuss_layout(from, discuss_gesture::find);
-			expect(find == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::list, .FocusSearch = true, .Finding = true },
-				   "Command-J opens List with the search, for a look that goes back, remembering nothing");
-		}
-		const auto finding = discuss_layout_facts{ .Shown = true, .Showing = discuss_layout::list, .Remembered = discuss_layout::cards, .Finding = true };
-		expect(decide_discuss_layout(finding, discuss_gesture::find).Return && !decide_discuss_layout(finding, discuss_gesture::find).Remember, "Command-J again goes back");
-		expect(decide_discuss_layout(finding, discuss_gesture::leave).Return, "so does Esc on an empty search");
+		const auto find = decide_discuss_layout(discuss_layout_facts{ .Remembered = discuss_layout::cards }, discuss_gesture::find);
+		expect(find == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::list, .FocusSearch = true, .Finding = true },
+			   "Command-J from elsewhere opens List with the search, for a look Esc ends, remembering nothing");
+		const auto cards = discuss_layout_facts{ .Shown = true, .Showing = discuss_layout::cards, .Remembered = discuss_layout::cards };
+		expect(decide_discuss_layout(cards, discuss_gesture::find) == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::list, .Remember = true },
+			   "Command-J in Cards switches to List and remembers it, the keyboard staying in the list");
 		const auto chosenList = discuss_layout_facts{ .Shown = true, .Showing = discuss_layout::list, .Remembered = discuss_layout::list };
-		const auto again      = decide_discuss_layout(chosenList, discuss_gesture::find);
-		expect(again.Enter && again.FocusSearch && !again.Finding && !again.Return, "in a List the reviewer chose, Command-J only focuses the search");
-		expect(!decide_discuss_layout(chosenList, discuss_gesture::leave).Return && !decide_discuss_layout(chosenList, discuss_gesture::leave).Enter, "and Esc has nowhere to go back to");
-		expect(!decide_discuss_layout(finding, discuss_gesture::choose).Finding, "Command-3 during the look ends it");
+		expect(decide_discuss_layout(chosenList, discuss_gesture::find) == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::cards, .Remember = true },
+			   "and in List back to Cards, remembered");
+		const auto finding = discuss_layout_facts{ .Shown = true, .Showing = discuss_layout::list, .Remembered = discuss_layout::cards, .Finding = true };
+		const auto toggled = decide_discuss_layout(finding, discuss_gesture::find);
+		expect(toggled == discuss_layout_step{ .Enter = true, .Layout = discuss_layout::cards, .Remember = true },
+			   "Command-J during a look toggles too: Cards, remembered, and the look is over");
+		expect(decide_discuss_layout(finding, discuss_gesture::leave).Return && !decide_discuss_layout(finding, discuss_gesture::leave).Remember,
+			   "Esc on an empty search goes back from the look");
+		expect(!decide_discuss_layout(chosenList, discuss_gesture::leave).Return && !decide_discuss_layout(chosenList, discuss_gesture::leave).Enter,
+			   "and in a List the reviewer chose, Esc has nowhere to go back to");
+		expect(decide_discuss_layout(finding, discuss_gesture::choose).Finding, "Command-3 during the look changes nothing");
 	}
 
 	/// AC12. The row acted on stays where it is.
@@ -95,7 +101,7 @@ namespace {
 auto main() -> int
 {
 	test_layout_gestures();
-	test_find_and_back();
+	test_find_and_toggle();
 	test_the_row_stays();
 	test_the_space_ratchets_down();
 	if (failures != 0) {

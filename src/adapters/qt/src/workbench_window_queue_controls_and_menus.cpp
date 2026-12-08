@@ -1664,16 +1664,17 @@ namespace bpr::qt {
 		connect(ToggleDrawersAction, &QAction::triggered, this, [this] {
 			dispatch_drawers_toggle();
 		});
-		// [[BPR-1293]]. Command-J (Ctrl+J), unbound before: straight to
-		// Discuss's List (RFC-BPR-0146; Threads before) with its search
-		// focused, from Overview, Review or Discuss, and back from it.
+		// [[BPR-1293]]. Command-J (Ctrl+J), unbound before: from Overview or
+		// Review straight to Discuss's List (RFC-BPR-0146; Threads before)
+		// with its search focused; in Discuss, the List | Cards switch (owner
+		// amendment, 2026-12-08).
 		ShowThreadsAction = new QAction{ QStringLiteral("Find a &Thread"), this };
 		ShowThreadsAction->setObjectName(QStringLiteral("showWorkbenchThreadsAction"));
 		ShowThreadsAction->setShortcuts(shortcut_keys(shortcut_command::find_thread));
 		ShowThreadsAction->setShortcutContext(Qt::WindowShortcut);
 		ShowThreadsAction->setEnabled(false);
 		{
-			const auto tip = QStringLiteral("Find a thread in Discuss's List; again to go back (%1)").arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
+			const auto tip = QStringLiteral("Find a thread in Discuss's List; in Discuss, switch between List and Cards (%1)").arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
 			ShowThreadsAction->setToolTip(tip);
 			ShowThreadsAction->setStatusTip(tip);
 		}

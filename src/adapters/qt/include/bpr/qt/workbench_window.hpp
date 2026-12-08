@@ -835,9 +835,9 @@ namespace bpr::qt {
 		/// \brief [[BPR-1293]]. Discuss's List layout (Threads' page until
 		/// RFC-BPR-0146), the pull request's finder.
 		[[nodiscard]] auto finder() const noexcept -> conversation_finder*;
-		/// \brief [[BPR-1293]]. Command-J (Ctrl+J): Discuss's List with the
-		/// search focused, and from it back to the modality and layout it
-		/// was pressed in.
+		/// \brief [[BPR-1293]], RFC-BPR-0146. Command-J (Ctrl+J): in Discuss
+		/// the List | Cards switch; elsewhere Discuss's List with the search
+		/// focused, which Esc on the empty search leaves.
 		[[nodiscard]] auto show_threads_action() const noexcept -> QAction*;
 		/// \brief RFC-BPR-0146 ([[BPR-2576]]). The layout Discuss shows, or
 		/// would show on returning to it in this window.
@@ -850,7 +850,7 @@ namespace bpr::qt {
 		/// Discuss shows it, the selection kept, and it is remembered.
 		void switch_discuss_layout(core::discuss_layout aLayout);
 		/// \brief RFC-BPR-0146. Command-3 and the Discuss segment: Discuss in
-		/// the remembered layout, or the other layout while Discuss shows.
+		/// the remembered layout; nothing while Discuss shows.
 		void choose_discuss();
 		/// \brief [[BPR-1293]]. [[BPR-1087]]'s conversations per label, for
 		/// the finder's label filter.
@@ -2937,7 +2937,8 @@ namespace bpr::qt {
 		/// [[BPR-1046]]. Completes or refuses a reply that waited for its
 		/// thread's comparison, once a comparison has arrived.
 		void resume_deferred_reply();
-		/// \brief [[BPR-1293]]. ⌘J: Threads, or back from it.
+		/// \brief [[BPR-1293]], RFC-BPR-0146. ⌘J: switches layout in Discuss,
+		/// else opens List with its search.
 		void toggle_threads();
 		/// \brief [[BPR-1589]]. Tells the Status drawer how many threads have
 		/// new posts, and opens Threads with Only new for its Go to them.
@@ -3968,7 +3969,8 @@ namespace bpr::qt {
 		core::discuss_layout DiscussShowing = core::discuss_layout::cards;
 		/// The layout the next entry into Discuss shows; Cards when unset.
 		std::optional<core::discuss_layout> EnteringLayout;
-		/// List shows for a look that ⌘J or Esc ends.
+		/// List shows for a look that Esc ends; ⌘J or the switch ends it in
+		/// Cards.
 		bool Finding = false;
 		/// Whether List's search takes the keyboard when List shows.
 		bool                   ListFocusSearch   = true;

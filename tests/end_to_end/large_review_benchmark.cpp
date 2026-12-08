@@ -2181,7 +2181,7 @@ namespace bpr::e2e::large_review {
 				"drawer/theme interaction changed comparison identity or reclassified source");
 		verify_large(surface, aManifest);
 		// [[BPR-1293]]. Threads over 1,000 threads in 512 files: Command-J
-		// in and out, a search and its clearing, each one input against the
+		// in and Esc out, a search and its clearing, each one input against the
 		// 100 ms target; then a pick, whose input is measured alone and whose
 		// file load and thread opening are measured as a file selection is.
 		{
@@ -2202,10 +2202,16 @@ namespace bpr::e2e::large_review {
 			saveFrame("conversations_enter");
 			require(measure_wait(aApplication, aBudget, aReport, "conversations_search", [&] { finder->search_field()->setText(QStringLiteral("observation 0042")); }, [&] { return rows() == 1 && page(); }), "the search did not find its one conversation");
 			require(measure_wait(aApplication, aBudget, aReport, "conversations_search_clear", [&] { finder->search_field()->clear(); }, [&] { return rows() == 1000 && page(); }), "clearing the search did not show every conversation");
-			require(measure_wait(aApplication, aBudget, aReport, "conversations_leave", [&] { enter->trigger(); }, [&] { return window.current_modality() == qt::review_modality::review && !finder->isVisible()
-																															 && window.files_drawer()->isVisible() && window.conversations_drawer()->isVisible()
-																															 && std::pair{ window.files_drawer()->width(), window.conversations_drawer()->width() } == widthsC
-																															 && quiet(aApplication) && rendered(); }), "Command-J did not return to Review as it was");
+			// RFC-BPR-0146, amended 2026-12-08: Command-J in Discuss switches
+			// layout; Esc on the empty search goes back.
+			const auto leave = [finder] {
+				auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
+				QApplication::sendEvent(finder->search_field(), &escape);
+			};
+			require(measure_wait(aApplication, aBudget, aReport, "conversations_leave", leave, [&] { return window.current_modality() == qt::review_modality::review && !finder->isVisible()
+																										 && window.files_drawer()->isVisible() && window.conversations_drawer()->isVisible()
+																										 && std::pair{ window.files_drawer()->width(), window.conversations_drawer()->width() } == widthsC
+																										 && quiet(aApplication) && rendered(); }), "Esc did not return to Review as it was");
 			enter->trigger();
 			finder->search_field()->setText(QStringLiteral("observation 0042"));
 			QApplication::processEvents();

@@ -59,11 +59,18 @@ namespace {
 		process_events();
 	}
 
-	/// RFC-BPR-0146. Discuss's List (Threads' page until then), by ⌘J, which
-	/// leaves the remembered layout alone.
+	/// RFC-BPR-0146. Discuss's List (Threads' page until then), by ⌘J: from
+	/// elsewhere a look that leaves the remembered layout alone, in Discuss's
+	/// Cards the switch (amended 2026-12-08).
 	void show_list(qt::workbench_window& aWindow)
 	{
 		if (!aWindow.discuss_list_shown()) {
+			// From Cards Command-J would switch and remember the layout;
+			// from Review it is a look that remembers nothing.
+			if (aWindow.current_modality() == qt::review_modality::discuss) {
+				aWindow.choose_modality(qt::review_modality::review);
+				QApplication::processEvents();
+			}
 			aWindow.show_threads_action()->trigger();
 			QApplication::processEvents();
 		}

@@ -17,7 +17,7 @@ namespace bpr::qt {
 		auto* const row = new QHBoxLayout{ this };
 		row->setContentsMargins(0, 0, 0, 0);
 		row->setSpacing(0);
-		const auto key  = shortcut_keys(shortcut_command::discuss).value(0).toString(QKeySequence::NativeText);
+		const auto key  = shortcut_keys(shortcut_command::find_thread).value(0).toString(QKeySequence::NativeText);
 		const auto make = [this, row, &aName, &key](const QString& aText, const discuss_tool_shape aShape, const conversation_glyph aGlyph, const core::discuss_layout aLayout,
 													const QString& aTip) {
 			auto* const segment = new discuss_tool{ this };

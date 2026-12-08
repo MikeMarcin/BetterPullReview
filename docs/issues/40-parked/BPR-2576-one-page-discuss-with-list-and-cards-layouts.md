@@ -21,13 +21,16 @@ one shared selection. Each layout still shows the bar it has today; the
 merged bar is [[BPR-2577]].
 
 - The strip reads Overview ⌘1, Review ⌘2, Discuss ⌘3 and Author ⌘4 where
-  offered; ⌘5 is unbound. ⌘3 while Discuss shows switches layout and is
+  offered; ⌘5 is unbound. ⌘3 opens Discuss in the remembered layout and
+  does not switch it. ⌘J while Discuss shows switches layout and is
   remembered per profile ([[BPR-1844]]'s rules); a fresh or carried-over
-  profile starts in Cards.
-- ⌘J opens List with the search focused from anywhere, and ⌘J again or Esc
-  on an empty search returns to the modality and layout it came from without
-  changing the remembered layout. ⌥⌘3 opens Discuss on the thread in the
-  remembered layout. ⌥⌘4 and every Show in Threads item are removed.
+  profile starts in Cards (owner amendment, 2026-12-08: "Let's get rid of
+  cmd3 as toggle and just have cmdj toggle").
+- ⌘J from Overview or Review opens List with the search focused, and Esc
+  on an empty search returns to the modality it came from without changing
+  the remembered layout; ⌘J there is the switch, to Cards. ⌥⌘3 opens
+  Discuss on the thread in the remembered layout. ⌥⌘4 and every Show in
+  Threads item are removed.
 - Entries land as the RFC's Keys and entries table says: Discuss's in Cards,
   Threads' (the draft roster's rows, Show All/Draft/Local of mine) in List.
 - In List a thread opens under its row by its arrow, Space or Shift+Return,
@@ -121,3 +124,40 @@ Pending:
 - The card moves made on this lane (import, Ready, Claim, In Progress) are
   not yet mirrored to `main`. The main checkout holds untracked copies of the
   import, and this lane did not modify that checkout.
+
+## The owner's first look, 2026-12-08 (session `8e41058c…`)
+
+Handed back at event 47. Each verdict is bound to the candidate frozen from
+`d89579dd0031`. Protection was released with `resume-development --all` at
+event 48. The verdicts and notes stay recorded.
+
+- `bpr-2576-strip-and-switch`: Accept.
+- `bpr-2576-row-stays`: Accept.
+- `bpr-2576-find-and-return`: Reject. "Let's get rid of the cmd+3 toggle
+  and jst keep cmd j as toggle between threads and cards."
+- `bpr-2576-switch-keeps-place`: Reject. "Let's get rid of cmd3 as toggle
+  and just have cmdj toggle."
+- `bpr-2576-read-under-row`: Reject. "No no certainly not when there are
+  multiple branches." The screenshot showed the branch rows, with the whole
+  thread drawn again as a flat card under them.
+- In chat: "it doesn't feel like a clean unified thing it feels like 2
+  things smashed together and not good. Even the colors dont match between
+  modes and the layout doesn't look good compared with mockups".
+
+What changed in response:
+
+- `85305db50` draws both layouts as one page: the same ground, bar, switch
+  position and reading column. A branched thread that is open under its row
+  folds its branch rows into its first row. The commit message has the
+  details.
+- **Owner amendment: ⌘J toggles and ⌘3 does not.** ⌘3 opens Discuss in the
+  remembered layout and does nothing while Discuss shows. ⌘J while Discuss
+  shows switches List and Cards, as the switch does: the selection stays,
+  the keyboard stays in the list, and the layout is remembered. ⌘J from
+  Overview or Review still opens List with the search focused, as a look
+  that remembers nothing. Esc on an empty search ends that look and returns
+  to where it began. ⌘J during the look does not go back; it switches to
+  Cards. This return behaviour was decided here, because the owner asked
+  only that ⌘J be the toggle. The amendment is in the RFC under Keys and
+  entries, in Q4, AC04 and AC13, in the milestone plan's exit, and in
+  [[BPR-2579]]'s checklist.

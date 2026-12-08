@@ -19,7 +19,8 @@
 
 /// \file
 /// \brief RFC-BPR-0146 ([[BPR-2576]]). Discuss's two layouts, List and Cards:
-/// the core decides what Command-3, Command-J, the switch and an entry do
+/// the core decides what Command-3, Command-J (the switch while Discuss
+/// shows), the List | Cards switch and an entry do
 /// (`core::decide_discuss_layout`); the window shows it, keeps the selection
 /// and lends the one open card to List, under its row.
 namespace bpr::qt {
@@ -67,12 +68,9 @@ namespace bpr::qt {
 	{
 		const auto facts = discuss_layout_facts();
 		const auto step  = core::decide_discuss_layout(facts, core::discuss_gesture::choose);
-		if (step.Remember) {
-			remember_discuss_layout(step.Layout);
-		}
-		if (facts.Shown) {
-			// Command-3 while Discuss shows: the other layout, chosen.
-			Finding = false;
+		if (!step.Enter) {
+			// Command-3 while Discuss shows opens nothing new; Command-J is
+			// the switch (owner amendment, 2026-12-08).
 			show_discuss_layout(step.Layout);
 			return;
 		}
@@ -180,6 +178,21 @@ namespace bpr::qt {
 	void workbench_window::toggle_threads()
 	{
 		if (Modality == nullptr || !HasGithubPullRequest) {
+			return;
+		}
+		const auto facts = discuss_layout_facts();
+		if (facts.Shown) {
+			// In Discuss, Command-J is the switch: the other layout,
+			// remembered, keeping the selection and the keyboard in the list.
+			const auto step = core::decide_discuss_layout(facts, core::discuss_gesture::find);
+			if (step.Remember) {
+				remember_discuss_layout(step.Layout);
+			}
+			Finding = step.Finding;
+			if (!Finding) {
+				ThreadsReturn.reset();
+			}
+			show_discuss_layout(step.Layout);
 			return;
 		}
 		enter_discuss_list(core::discuss_gesture::find);

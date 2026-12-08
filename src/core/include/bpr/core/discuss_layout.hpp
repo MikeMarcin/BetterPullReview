@@ -9,10 +9,13 @@
 /// toggle within discuss instead of a full on modality." Threads, the page
 /// that found a thread ([[BPR-1293]]), is Discuss's **List** layout; the
 /// Discuss of before is **Cards**. Both show the same conversations with one
-/// selection; only the List | Cards switch and Command-3 while Discuss shows
+/// selection; only the List | Cards switch and Command-J while Discuss shows
 /// change the layout, and that choice is remembered for the profile by
-/// [[BPR-1844]]'s rules. Command-J shows List with its search for one look
-/// and goes back where it was pressed without changing what is remembered.
+/// [[BPR-1844]]'s rules. Command-3 opens Discuss in the remembered layout and
+/// does not switch it (the owner, 2026-12-08: "get rid of cmd3 as toggle and
+/// just have cmdj toggle"). From elsewhere Command-J shows List with its
+/// search for a look that Esc on the empty search ends, going back where it
+/// was pressed without changing what is remembered.
 ///
 /// In List one thread at a time opens under its row (the owner, 2026-12-08:
 /// "One at a time"), and the row acted on never moves (the owner: "make sure
@@ -46,13 +49,13 @@ namespace bpr::core {
 
 	/// \brief A gesture that shows Discuss in a layout, or leaves it.
 	enum class discuss_gesture : std::uint8_t {
-		/// Command-3 or the Discuss segment.
+		/// Command-3 or the Discuss segment: opens, never switches.
 		choose,
 		/// The List | Cards switch, on List.
 		switch_to_list,
 		/// The List | Cards switch, on Cards.
 		switch_to_cards,
-		/// Command-J.
+		/// Command-J: switches layout while Discuss shows, else finds.
 		find,
 		/// Esc on List's empty search.
 		leave,
@@ -74,8 +77,8 @@ namespace bpr::core {
 		discuss_layout Showing = discuss_layout::cards;
 		/// The profile's remembered layout, as this window took it.
 		discuss_layout Remembered = discuss_layout::cards;
-		/// List shows for a look that goes back: Command-J's, or an entry's
-		/// from another place.
+		/// List shows for a look that Esc goes back from: Command-J's from
+		/// another place, or an entry's.
 		bool Finding = false;
 
 		auto operator<=>(const discuss_layout_facts&) const = default;

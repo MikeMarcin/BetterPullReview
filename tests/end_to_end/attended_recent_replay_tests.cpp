@@ -17,6 +17,7 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -250,9 +251,12 @@ namespace {
 		threads->trigger();
 		wait_for_state([&] { return window.discuss_list_shown() && window.finder()->search_field()->hasFocus(); },
 					   "Command-J's action enters Threads with search focused through the real host");
-		threads->trigger();
+		// RFC-BPR-0146, amended 2026-12-08: Command-J in Discuss switches
+		// layout; Esc on the empty search goes back.
+		auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
+		QApplication::sendEvent(window.finder()->search_field(), &escape);
 		wait_for_state([&] { return window.current_modality() == qt::review_modality::review && surface->right_pane()->hasFocus(); },
-					   "Command-J's action returns to Review with code focus restored");
+					   "Esc on the empty search returns to Review with code focus restored");
 
 		expect(surface->select_conversation_line(core::diff_side::right, 3U), "save an exact semantic reading line");
 		const auto savedKey       = surface->current_context()->Key;

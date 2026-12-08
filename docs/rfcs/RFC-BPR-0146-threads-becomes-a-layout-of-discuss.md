@@ -247,13 +247,25 @@ bring it back.
 
 | Gesture | Does |
 |---|---|
-| ⌘3, the Discuss segment | Opens Discuss in the layout this window used last. A fresh profile opens Cards (the owner, 2026-12-08: "I think cards is the better default I find myself using discuss more than threads today"). |
-| ⌘3 while Discuss shows | Switches layout. |
-| ⌘J | From anywhere, Discuss included: List with the search focused. ⌘J again, or Esc on an empty search, returns to the modality and layout it was pressed in, and does not change the remembered layout. |
+| ⌘3, the Discuss segment | Opens Discuss in the layout this window used last. A fresh profile opens Cards (the owner, 2026-12-08: "I think cards is the better default I find myself using discuss more than threads today"). While Discuss shows it does nothing. |
+| ⌘J while Discuss shows | Switches layout, as the List \| Cards switch does: the selection kept in view, the keyboard in the list, and the layout remembered. |
+| ⌘J elsewhere | Overview or Review: List with the search focused, for a look that does not change the remembered layout. Esc on an empty search returns to the modality it was pressed in. ⌘J again is the switch, to Cards, and remembers it. |
 | ⌥⌘3, Show in Discuss | From Review: opens Discuss on that thread in the remembered layout. My draft still opens in the composer. |
 | Space, ⇧↩ or the row's arrow, in List | Opens or closes that thread under its row. |
 | ⌘4 | Author, where offered. It was ⌘5. |
 | ⌥⌘4, Show in Threads | Removed, with its menu items. |
+
+Owner amendment, 2026-12-08, from the Stage 1 look (session
+`8e41058c…`): ⌘3 no longer switches layout; ⌘J does. On the find-and-return
+question the owner wrote "Let's get rid of the cmd+3 toggle and jst keep cmd
+j as toggle between threads and cards", and on the switch-keeps-place
+question "Let's get rid of cmd3 as toggle and just have cmdj toggle". The
+table above is the amended text. Before it, ⌘3 while Discuss showed switched
+layout, and ⌘J from anywhere, Discuss included, opened List with the search
+for a look that ⌘J again or Esc ended. Decided with it: ⌘J from Overview or
+Review is still a look that Esc on an empty search ends, since the owner
+asked only for ⌘J to toggle, and once in Discuss ⌘J is the switch and goes
+nowhere back.
 
 Every entry that lands in Discuss today (an Overview count, Replies to you,
 the Status drawer's new-comments line, a `#pullrequestreview-` link, Compose
@@ -312,7 +324,7 @@ Adoption replaces these; this draft leaves them untouched.
 
 | Source at `6aed7acd3` | Change |
 |---|---|
-| RFC-BPR-0028, Modalities paragraph (lines 186-197) and AC-03's amendments (lines 339-345) | Three modalities and Author: Overview ⌘1, Review ⌘2, Discuss ⌘3, Author ⌘4. ⌘J opens Discuss's List. A dated amendment, as [[BPR-1341]]'s was. |
+| RFC-BPR-0028, Modalities paragraph (lines 186-197) and AC-03's amendments (lines 339-345) | Three modalities and Author: Overview ⌘1, Review ⌘2, Discuss ⌘3, Author ⌘4. ⌘J opens Discuss's List, and switches List and Cards in Discuss. A dated amendment, as [[BPR-1341]]'s was. |
 | RFC-BPR-0052, document-tab paragraph (line 221) and AC-06 | "Threads" becomes "Discuss in either layout": no tab, the window's comparison underneath. |
 | `docs/ux/workbench-specification.md`: the title-row diagram (line 39), Modalities, Threads beside Discuss, Hide bot threads, Open in Discuss from Threads (replaced by reading a thread under its row), Show in Discuss and back, and the shortcut table (lines 1966-1973) | Rewritten to this RFC. |
 | `core::filter_view::threads`, `view_filter_choice::FoldBots` and `HideBots` ([[BPR-1844]], [[BPR-2492]], [[BPR-2504]]) | As under The core. |
@@ -337,7 +349,9 @@ that, with what was decided.
   draft or local comment is a one-line note in its file's place, so Show
   means the same in both layouts.
 - **Q4. A key for the switch.** Answered by the owner, 2026-12-08: "⌘3 in
-  discuss is clever lets try it".
+  discuss is clever lets try it". Amended by the owner the same day after
+  trying it on the Stage 1 build: "Let's get rid of cmd3 as toggle and just
+  have cmdj toggle". ⌘J switches layout in Discuss; ⌘3 only opens Discuss.
 - **Q5. ⌘4.** Answered by the owner, 2026-12-08: "Author moves up to 4".
 - **Q6. The layouts' names.** Answered by the owner, 2026-12-08: "List and
   Cards". The owner first offered "Thread and Card?" and then "Comments and
@@ -368,9 +382,10 @@ that, with what was decided.
   bot runs Cards folds and says it folds.
 - **AC03:** Switching layout keeps the selected conversation and post, in
   view, and the keyboard in the list.
-- **AC04:** ⌘J from Overview, Review and Discuss in Cards opens List with the
-  search focused; ⌘J again or Esc on an empty search returns to the modality
-  and layout it came from, and the remembered layout is unchanged.
+- **AC04:** ⌘J from Overview and Review opens List with the search
+  focused, and Esc on an empty search returns to the modality it came from,
+  the remembered layout unchanged; ⌘J while Discuss shows switches between
+  List and Cards as AC03 and AC13 say (owner amendment, 2026-12-08).
 - **AC05:** In List, Return opens the thread in Review; Space, Shift+Return
   and the row's arrow open that thread under its row with the layout still
   List and every other thread still a row, closing any thread that was open,
@@ -404,9 +419,11 @@ that, with what was decided.
   list down then shrinks the space above the first row by what was scrolled
   with no row moving until it is gone, and scrolling back up does not bring
   it back.
-- **AC13:** ⌘3 while Discuss shows switches between List and Cards and
-  is remembered as the layout; ⌘4 enters Author where it is offered and does
-  nothing where it is not; ⌘5 is unbound.
+- **AC13:** ⌘J while Discuss shows switches between List and Cards and
+  is remembered as the layout, and ⌘3 opens Discuss in the remembered layout
+  and does not switch it (owner amendment, 2026-12-08; it was ⌘3 that
+  switched); ⌘4 enters Author where it is offered and does nothing where it
+  is not; ⌘5 is unbound.
 - **AC14:** A fresh profile, and a profile carried over from a build with
   two pages, open Discuss in Cards until the reviewer switches.
 

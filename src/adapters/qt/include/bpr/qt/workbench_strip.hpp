@@ -439,8 +439,8 @@ namespace bpr::qt {
 	///
 	/// \details [[BPR-1295]]. Read merged into Review on 2026-10-06.
 	/// RFC-BPR-0146 ([[BPR-2576]]): Threads ([[BPR-1293]]) is Discuss's List
-	/// layout, not a modality. Discuss is on Ctrl+3, which switches its
-	/// layout while it shows.
+	/// layout, not a modality. Discuss is on Ctrl+3, which opens it in the
+	/// remembered layout; Ctrl+J switches the layout while it shows.
 	enum class review_modality : std::uint8_t {
 		overview,
 		review,
@@ -459,8 +459,9 @@ namespace bpr::qt {
 	///
 	/// \details Set per modality rather than by strip position: Overview
 	/// Ctrl+1, Review Ctrl+2, Discuss Ctrl+3 and Author Ctrl+4 (Command on
-	/// macOS). Ctrl+J goes to Discuss's List with its search, from the
-	/// window's own action ([[BPR-1293]], RFC-BPR-0146).
+	/// macOS). Ctrl+J goes to Discuss's List with its search, and switches
+	/// layout in Discuss, from the window's own action ([[BPR-1293]],
+	/// RFC-BPR-0146).
 	[[nodiscard]] auto review_modality_shortcut(review_modality aModality) -> QKeySequence;
 
 	using review_modality_dispatch = std::function<void(review_modality)>;

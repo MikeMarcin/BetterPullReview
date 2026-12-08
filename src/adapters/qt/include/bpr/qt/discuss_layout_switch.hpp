@@ -16,7 +16,7 @@ class QAbstractButton;
 /// it is pressed. It shows the layout and tells its owner the one chosen; the
 /// window decides what changes.
 namespace bpr::qt {
-	/// \brief Two segments, List and Cards, with ⌘3's tip.
+	/// \brief Two segments, List and Cards, with ⌘J's tip.
 	class discuss_layout_switch final : public QWidget
 	{
 	public:

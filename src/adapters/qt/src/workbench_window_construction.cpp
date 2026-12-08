@@ -637,7 +637,7 @@ namespace bpr::qt {
 		// while it shows is the way back to its preset.
 		Modality->set_dispatch([this](const review_modality aModality) {
 			// RFC-BPR-0146 ([[BPR-2576]]). Command-3 opens Discuss in the
-			// remembered layout, and switches layout while Discuss shows.
+			// remembered layout; Command-J, not Command-3, switches it.
 			if (aModality == review_modality::discuss && HasGithubPullRequest && !LocalDraftShown) {
 				choose_discuss();
 				return;

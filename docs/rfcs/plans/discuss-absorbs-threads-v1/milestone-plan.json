@@ -24,7 +24,7 @@
       "depends_on": [],
       "exit_criteria": [
         "The strip and the View menu offer Overview, Review, Discuss and Author on Command-4 where offered, with no Threads modality, and a stored or restored Threads modality opens Discuss in List (AC01, AC13, AC14).",
-        "Switching layout keeps the selected conversation and post in view and the keyboard in the list; Command-3 while Discuss shows switches layout and is remembered (AC03, AC13).",
+        "Switching layout keeps the selected conversation and post in view and the keyboard in the list; Command-J while Discuss shows switches layout and is remembered, and Command-3 does not (AC03, AC13, owner amendment 2026-12-08).",
         "Command-J, Esc on an empty search, Option-Command-3 and every entry land as the Keys and entries table says; Option-Command-4 and Show in Threads are gone and each key is bound once (AC04, AC05).",
         "In List one thread opens under its row by its arrow, Space or Shift+Return with Reply and Resolve, no control on a row changes the layout, and the row acted on does not move (AC05, AC12).",
         "The owner accepts Stage 1 on a frozen tests-on build whose fixture holds threads, bot threads, drafts and comments not on a file (AC10, Stage 1)."
