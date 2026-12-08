@@ -764,9 +764,14 @@ namespace bpr::qt {
 	{
 		ReadingLimit = aLimit;
 		// The column's resize lays the page and its code boxes out again
-		// (`eventFilter`), so the report shown takes the width at once. Its
-		// width grows with the text zoom, so a line holds the words it held.
-		Column->setMaximumWidth(aLimit.has_value() ? static_cast<int>(std::lround(*aLimit * text_zoom_factor(*this))) : QWIDGETSIZE_MAX);
+		// (`eventFilter`), so the report shown takes the width at once. The
+		// width is the interface's pixels at every text zoom: zoomed, the
+		// larger type wraps to more lines in the same column, as a reader's
+		// does. The owner, 2026-12-08, of a column that grew with the zoom
+		// and so kept every line's words: "Review report line wrapping seems
+		// broken for text zoom. Or rather it doesn't seem to adjust at all
+		// for it."
+		Column->setMaximumWidth(aLimit.has_value() ? static_cast<int>(*aLimit) : QWIDGETSIZE_MAX);
 		// Capped, the stretches either side centre it; uncapped they take
 		// nothing and it fills the room.
 		if (auto* const centre = qobject_cast<QBoxLayout*>(Column->parentWidget()->layout()); centre != nullptr && centre->count() == 3) {
@@ -1091,10 +1096,9 @@ namespace bpr::qt {
 		if (aEvent->type() == QEvent::PaletteChange && Sections != nullptr) {
 			render_dressed();
 		}
-		// The text zoom moved: the column's width, the page's type and the
-		// section headings follow it.
+		// The text zoom moved: the page's type and the section headings
+		// follow it, and the page wraps again in its column.
 		if (aEvent->type() == QEvent::FontChange && Sections != nullptr) {
-			set_reading_limit(ReadingLimit);
 			dress_headings();
 			render_dressed();
 		}

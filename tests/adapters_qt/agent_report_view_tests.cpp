@@ -4,6 +4,7 @@
 // directly for a file that exists, and a link is followed as its text.
 #include "../support/synthetic_review_report.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../support/window_system_keys.hpp"
 #include "../support/window_system_mouse.hpp"
 #include "bpr/qt/agent_report_view.hpp"
@@ -16,6 +17,7 @@
 #include "bpr/qt/keyboard_focus_ring.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/report_page.hpp"
+#include "bpr/qt/text_zoom.hpp"
 
 #include "bpr/application/markdown_code_syntax.hpp"
 
@@ -40,6 +42,8 @@
 #include <QTextTable>
 #include <QUrl>
 #include <QUuid>
+#include <QVBoxLayout>
+#include <QWidget>
 
 #include <algorithm>
 #include <cmath>
@@ -296,6 +300,104 @@ namespace {
 			view.set_reading_limit(limit);
 			settle();
 			checkWidth(limit, name);
+		}
+	}
+
+	/// \brief A report page's one long paragraph as laid out now.
+	struct zoomed_paragraph
+	{
+		int   Lines  = 0;
+		int   Pixels = 0;
+		int   Column = 0;
+		qreal Widest = 0.0;
+	};
+
+	/// \details The window's pending layouts run first: a column given another
+	/// width is measured at it, not before its layout takes it.
+	[[nodiscard]] auto paragraph_on_page(bpr::qt::agent_report_view& aView, const QString& aOpening) -> zoomed_paragraph
+	{
+		for (auto pass = 0; pass < 3; ++pass) {
+			QApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+		}
+		auto        result   = zoomed_paragraph{ .Column = aView.column()->width() };
+		auto* const document = aView.dressed_view()->document();
+		for (auto block = document->begin(); block.isValid(); block = block.next()) {
+			if (!block.text().startsWith(aOpening) || block.layout() == nullptr) {
+				continue;
+			}
+			result.Lines  = block.layout()->lineCount();
+			result.Pixels = block.begin().atEnd() ? 0 : block.begin().fragment().charFormat().font().pixelSize();
+			for (auto line = 0; line < block.layout()->lineCount(); ++line) {
+				result.Widest = std::max(result.Widest, block.layout()->lineAt(line).naturalTextWidth());
+			}
+			break;
+		}
+		return result;
+	}
+
+	/// Owner, 2026-12-08: "Review report line wrapping seems broken for text
+	/// zoom. Or rather it doesn't seem to adjust at all for it." The report's
+	/// column grew with the text zoom, so in a pane wider than the reading
+	/// width every line kept its words at every zoom. The column is the
+	/// reading width in the interface's pixels: zoomed in, the paragraph
+	/// takes more lines in the same column, zoomed out fewer, and nothing
+	/// pans sideways. A report first shown at a zoom (the window's stored
+	/// zoom at start) wraps as one zoomed live.
+	void check_text_zoom_rewraps()
+	{
+		namespace core      = bpr::core;
+		const auto opening  = QStringLiteral("Every reader of this paragraph");
+		const auto markdown = QStringLiteral("# Review of #8\n\n**Verdict:** Needs changes\n\nOne fix.\n\n## Must fix\n\n### issue: A long reason\n\n`src/a.cpp:12`\n\n%1 %2\n")
+								  .arg(opening, QStringLiteral("sees the words wrap where the column ends, and the column ends where the reading width says. ").repeated(6));
+		const auto present  = [&](bpr::qt::agent_report_view& aView) {
+			aView.present({ .Turn = 1U, .Title = QStringLiteral("Review of #8"), .Markdown = markdown, .Question = QStringLiteral("Review this pull request"), .Byline = { } });
+		};
+		const auto cap = static_cast<int>(*core::reading_width_limit(core::default_reading_width));
+		// The owner's case, a pane wider than the reading width, and one
+		// narrower, where the column is the pane's room.
+		for (const auto paneWidth : { 1'700, 900 }) {
+			const auto pane = std::string{ " in a " } + std::to_string(paneWidth) + " pixel pane";
+			auto       host = QWidget{ };
+			auto*      view = new bpr::qt::agent_report_view{ &host };
+			(new QVBoxLayout{ &host })->addWidget(view);
+			host.resize(paneWidth, 800);
+			host.show();
+			present(*view);
+			bpr::tests::wait_for_state([&] { return view->dressed_shown() && paragraph_on_page(*view, opening).Lines > 0; }, "the report is a page with its paragraph" + pane, { });
+			const auto actual = paragraph_on_page(*view, opening);
+			const auto column = actual.Column;
+			std::cout << "BPR text zoom" << pane << ": 100% " << actual.Lines << " lines, column " << column << "\n";
+			expect(paneWidth < 1'200 || column == cap, "a wide pane's column is the reading width" + pane);
+			const auto check = [&](const std::uint32_t aPercent, const std::string& aName) {
+				auto at = aName;
+				at += pane;
+				expect(bpr::qt::set_text_zoom(host, aPercent), "the zoom moves to " + at);
+				const auto pixels = static_cast<int>(std::lround(14.0 * aPercent / 100.0));
+				bpr::tests::wait_for_state([&] { return paragraph_on_page(*view, opening).Pixels == pixels; }, "the paragraph's type follows " + at, { });
+				const auto zoomed = paragraph_on_page(*view, opening);
+				std::cout << "BPR text zoom" << pane << ": " << aName << " " << zoomed.Lines << " lines, column " << zoomed.Column << ", widest " << zoomed.Widest << "\n";
+				expect(zoomed.Column == column, "the column keeps its width at " + at + ": " + std::to_string(zoomed.Column) + " not " + std::to_string(column));
+				expect(view->dressed_view()->document()->textWidth() == column && view->dressed_view()->horizontalScrollBar()->maximum() == 0, "the page wraps at the column and never pans sideways at " + at);
+				expect(zoomed.Widest <= column, "no line runs past the column at " + at);
+				return zoomed;
+			};
+			const auto larger = check(150U, "150%");
+			expect(larger.Lines > actual.Lines, "zoomed in, the paragraph takes more lines" + pane + ": " + std::to_string(larger.Lines) + " against " + std::to_string(actual.Lines));
+			const auto smaller = check(67U, "67%");
+			expect(smaller.Lines < actual.Lines, "zoomed out, the paragraph takes fewer lines" + pane + ": " + std::to_string(smaller.Lines) + " against " + std::to_string(actual.Lines));
+			const auto again = check(core::actual_text_zoom_percent, "Actual Size");
+			expect(again.Lines == actual.Lines, "at Actual Size the paragraph wraps as it did");
+			// At start: the window's zoom is set before the report is shown.
+			auto  later     = QWidget{ };
+			auto* startView = new bpr::qt::agent_report_view{ &later };
+			(new QVBoxLayout{ &later })->addWidget(startView);
+			later.resize(paneWidth, 800);
+			expect(bpr::qt::set_text_zoom(later, 150U), "the window starts at 150%" + pane);
+			later.show();
+			present(*startView);
+			bpr::tests::wait_for_state([&] { return startView->dressed_shown() && paragraph_on_page(*startView, opening).Pixels == 21; }, "a report shown at 150% draws its type at 150%" + pane, { });
+			const auto started = paragraph_on_page(*startView, opening);
+			expect(started.Column == column && started.Lines == larger.Lines, "a report shown at 150% wraps as one zoomed to it live" + pane + ": " + std::to_string(started.Lines) + " lines, column " + std::to_string(started.Column));
 		}
 	}
 
@@ -1268,6 +1370,7 @@ try {
 	check_keep_chip();
 	check_a_link_takes_one_click();
 	check_reading_width();
+	check_text_zoom_rewraps();
 	check_question_link();
 	check_long_report_renders();
 	std::cout << "AGENT_REPORT_VIEW_OK\n";
