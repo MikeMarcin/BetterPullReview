@@ -26,10 +26,16 @@ namespace bpr::application {
 	struct overview_check_row
 	{
 		std::string Identity, Name, Producer, Kind, Outcome, Description, DetailsUrl;
-		std::string Requirement                                  = "Requirement unknown";
-		bool        Failed                                       = false;
-		bool        Pending                                      = false;
-		bool        LinkAvailable                                = false;
+		std::string Requirement   = "Requirement unknown";
+		bool        Failed        = false;
+		bool        Pending       = false;
+		bool        LinkAvailable = false;
+		/// RFC-BPR-0119 ([[BPR-2080]]). A failed, timed-out, cancelled or
+		/// action-required result offers Ask why it failed; a waiting
+		/// required check and every other result do not.
+		bool Askable = false;
+		/// The full commit ID the result ran on; empty when unknown.
+		std::string Commit;
 		auto        operator<=>(const overview_check_row&) const = default;
 	};
 

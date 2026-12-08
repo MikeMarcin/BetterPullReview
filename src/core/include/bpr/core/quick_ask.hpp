@@ -112,6 +112,11 @@ namespace bpr::core {
 		errored,
 	};
 
+	/// \brief RFC-BPR-0119 ([[BPR-2080]]). Whether a check that ended so
+	/// failed: failure, timeout, cancellation, action required or an errored
+	/// status. Such a check, and no other, offers Ask why it failed.
+	[[nodiscard]] auto check_end_failed(quick_ask_check_end aEnd) noexcept -> bool;
+
 	/// \brief [[BPR-2221]]. One check or status of the pull request.
 	struct quick_ask_check
 	{
@@ -286,6 +291,9 @@ namespace bpr::core {
 		/// A tour chat's own part, and the part where tour text is selected.
 		std::optional<prompt_tour_part> TourPart;
 		std::optional<prompt_tour_part> Selection;
+		/// RFC-BPR-0119 ([[BPR-2080]]). The check the Agent tab's chip
+		/// names, by identity: only its own prompts are offered.
+		std::optional<std::string> Check;
 
 		auto operator<=>(const prompt_chat_view&) const = default;
 	};

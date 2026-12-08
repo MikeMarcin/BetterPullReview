@@ -222,6 +222,50 @@ namespace {
 			   "a cleared open cannot be revived by late provisional results");
 	}
 
+	/// RFC-BPR-0119 ([[BPR-2080]]) AC01. Ask why it failed is on the
+	/// selected failed check only, and its press hands the host that check.
+	void test_ask_why_a_check_failed()
+	{
+		qt::pull_request_overview_page page;
+		page.resize(1000, 760);
+		page.show();
+		auto shown      = projection();
+		shown.CheckRows = {
+			{ .Identity = "check:failed", .Name = "build-linux", .Outcome = "Failed", .Failed = true, .Askable = true, .Commit = std::string(40U, 'a') },
+			{ .Identity = "check:passed", .Name = "build-mac", .Outcome = "Passed" },
+			{ .Identity = "required:docs:any", .Name = "docs", .Outcome = "Waiting for check result", .Pending = true },
+		};
+		page.present(shown);
+		page.status_drawer()->show_tab(qt::overview_drawer_tab::status);
+		auto* const header = page.status_section_header(qt::overview_status_section::checks);
+		if (!header->isChecked()) {
+			header->click();
+		}
+		auto* const list = page.findChild<QTreeWidget*>(QStringLiteral("overviewCheckList"));
+		auto* const ask  = page.check_ask_button();
+		const auto  row  = [list](const QString& aIdentity) {
+			for (int index = 0; index < list->topLevelItemCount(); ++index) {
+				if (list->topLevelItem(index)->data(0, Qt::UserRole).toString() == aIdentity) {
+					return list->topLevelItem(index);
+				}
+			}
+			return static_cast<QTreeWidgetItem*>(nullptr);
+		};
+		list->setCurrentItem(row(QStringLiteral("check:failed")));
+		QApplication::processEvents();
+		expect(ask != nullptr && ask->isHidden(), "with no host to ask, the control is never shown");
+		auto asked = std::vector<std::string>{ };
+		page.set_check_ask_dispatch([&asked](const std::string& aIdentity) { asked.push_back(aIdentity); });
+		expect(!ask->isHidden() && ask->text() == QStringLiteral("Ask why it failed"), "a failed check offers Ask why it failed");
+		ask->click();
+		expect(asked == std::vector<std::string>{ "check:failed" }, "the press names the check, and only that");
+		for (const auto* const other : { "check:passed", "required:docs:any" }) {
+			list->setCurrentItem(row(QString::fromLatin1(other)));
+			QApplication::processEvents();
+			expect(ask->isHidden(), std::string{ "no control on " } + other);
+		}
+	}
+
 	void test_local_progress_loads_independently()
 	{
 		using readiness = application::overview_readiness;
@@ -4745,6 +4789,7 @@ auto main(int argc, char** argv) -> int
 	test_local_chip_and_my_review_by_state();
 	test_checks_load_independently_of_remaining_status();
 	test_local_progress_loads_independently();
+	test_ask_why_a_check_failed();
 	test_history_publication_does_not_touch_file_rows();
 	test_cached_catalogue_availability_and_navigation();
 	test_column_sizing_measures_visible_files();

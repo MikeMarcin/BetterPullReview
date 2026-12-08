@@ -472,9 +472,16 @@ namespace bpr::app {
 			}
 			break;
 		case core::agent_question_subject::conversation: break;
+		// RFC-BPR-0119. A check's question is about the check: its material
+		// rides up front, and no file or selection is offered as its subject.
+		case core::agent_question_subject::check:
+			aObservation.Files.clear();
+			aObservation.Selection.reset();
+			break;
 		}
 		aObservation.Subject = std::move(subject);
-		if (reviewing && aQuestion.Subject != core::agent_question_subject::lines && aQuestion.Subject != core::agent_question_subject::conversation && !openPath.empty()) {
+		if (reviewing && aQuestion.Subject != core::agent_question_subject::lines && aQuestion.Subject != core::agent_question_subject::conversation
+			&& aQuestion.Subject != core::agent_question_subject::check && !openPath.empty()) {
 			auto looking = core::supplement_looking_at{ .Path = openPath };
 			if (current && surface->selection()) {
 				looking.Line   = surface->selection()->PreferredLine.Line + 1U;
@@ -654,7 +661,13 @@ namespace bpr::app {
 		if (suggesting && !compose_suggest_change(observation)) {
 			return false;
 		}
-		const auto firstAnswer = returning || explaining || suggesting;
+		// RFC-BPR-0119 ([[BPR-2080]]). A check question carries the checks
+		// it names, as BetterPullReview already holds them, or is refused.
+		const auto checking = aEntryPoint == core::agent_entry_point::ask_about_check;
+		if (checking && !compose_check(observation)) {
+			return false;
+		}
+		const auto firstAnswer = returning || explaining || suggesting || checking;
 		// [[BPR-2248]]. A Commits selection prompt carries the selected
 		// commits, read at its release, beside its question: only the turn
 		// its send starts sees the material.
@@ -1037,6 +1050,8 @@ namespace bpr::app {
 		// RFC-BPR-0118: Suggest the change's first answer is one too.
 		const auto returning = invocation.Context.EntryPoint == core::agent_entry_point::analyze_latest_upload || invocation.Context.EntryPoint == core::agent_entry_point::evaluate_proposed_fix
 			|| invocation.Context.EntryPoint == core::agent_entry_point::analyze_current_file
+			// RFC-BPR-0119: a check question's first answer is one too.
+			|| invocation.Context.EntryPoint == core::agent_entry_point::ask_about_check
 			|| (invocation.Context.EntryPoint == core::agent_entry_point::workshop_comment && invocation.Context.WorkshopOperation == std::optional{ core::workshop_operation::suggest_change });
 		if (AgentSetup && !aExistingCheckoutChosen && !returning) {
 			const auto preferences = AgentSetup->projection().Preferences;
@@ -1761,7 +1776,8 @@ namespace bpr::app {
 			// RFC-BPR-0116. Was this addressed? and What changed since my
 			// review keep the entry point the core gave them.
 			const auto returning = send->Question
-				&& (send->Question->EntryPoint == core::agent_entry_point::evaluate_proposed_fix || send->Question->EntryPoint == core::agent_entry_point::analyze_latest_upload || send->Question->EntryPoint == core::agent_entry_point::analyze_current_file);
+				&& (send->Question->EntryPoint == core::agent_entry_point::evaluate_proposed_fix || send->Question->EntryPoint == core::agent_entry_point::analyze_latest_upload || send->Question->EntryPoint == core::agent_entry_point::analyze_current_file
+					|| send->Question->EntryPoint == core::agent_entry_point::ask_about_check);
 			const auto action   = AskedConversation && !returning ? core::agent_action_intent{ core::agent_entry_point::ask_about_conversation } : send->Action;
 			const auto question = AskedConversation && !returning ? std::optional{ core::agent_question{ .Subject = core::agent_question_subject::conversation, .EntryPoint = core::agent_entry_point::ask_about_conversation } } : send->Question;
 			static_cast<void>(

@@ -153,8 +153,10 @@ namespace {
 		const auto set = shipped_set();
 		// RFC-BPR-0128 added three action rows (What changed, Explain this file,
 		// Was this addressed?), which are never chips. [[BPR-2248]] added the
-		// Commits selection's two, which are never chips either.
-		expect(set.size() == 23U, "23 built-ins");
+		// Commits selection's two, which are never chips either. RFC-BPR-0119
+		// ([[BPR-2080]]) added Why did a check fail?, an action row, and the
+		// check's two, chips only while a check is attached.
+		expect(set.size() == 26U, "26 built-ins");
 		// [[BPR-2281]] (owner, 2026-11-19). The description is drafted by
 		// Draft with agent in Author, from a system prompt: no shipped
 		// prompt drafts it.
@@ -426,7 +428,7 @@ namespace {
 				agentTab.push_back(entry.Macro.Id);
 			}
 		}
-		expect(agentTab == std::vector<std::string>{ "own.1", "agent-tab.what-could-break", "agent-tab.review-pull-request", "agent-tab.review-open-file", "agent-tab.explain-line", "agent-tab.explain-block", "agent-tab.what-changed", "agent-tab.explain-file", "commits.explain", "commits.review" },
+		expect(agentTab == std::vector<std::string>{ "own.1", "agent-tab.what-could-break", "agent-tab.review-pull-request", "agent-tab.review-open-file", "agent-tab.explain-line", "agent-tab.explain-block", "agent-tab.what-changed", "agent-tab.explain-file", "agent-tab.check-failure", "check.why-failed", "check.change-caused", "commits.explain", "commits.review" },
 			   "the stored order, then the built-ins it does not name after the place's last built-in");
 		const auto entry = [&merged](const std::string_view aId) {
 			return *std::ranges::find_if(merged.Entries, [aId](const prompt_set_entry& aEntry) { return aEntry.Macro.Id == aId; });
@@ -448,7 +450,7 @@ namespace {
 				newPlace.push_back(item.Macro.Id);
 			}
 		}
-		expect(newPlace == std::vector<std::string>{ "agent-tab.explain-block", "own.1", "agent-tab.review-pull-request", "agent-tab.review-open-file", "agent-tab.what-could-break", "agent-tab.explain-line", "agent-tab.new", "agent-tab.what-changed", "agent-tab.explain-file", "commits.explain", "commits.review" },
+		expect(newPlace == std::vector<std::string>{ "agent-tab.explain-block", "own.1", "agent-tab.review-pull-request", "agent-tab.review-open-file", "agent-tab.what-could-break", "agent-tab.explain-line", "agent-tab.new", "agent-tab.what-changed", "agent-tab.explain-file", "agent-tab.check-failure", "check.why-failed", "check.change-caused", "commits.explain", "commits.review" },
 			   "a new built-in appears on, after its place's other built-ins");
 
 		// The profile bound.

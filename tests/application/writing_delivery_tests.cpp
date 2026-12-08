@@ -182,7 +182,7 @@ int main()
 																					  "local.description", "local.discussion", "local.commit-message",
 																					  "review.latest-upload", "review.proposed-fix", "review.explain-file", "review.suggest-change", "local-draft.run-check",
 																					  "feature.writing-style", "feature.comment-labels", "review.update-from-target",
-																					  "agent.reconcile-move" };
+																					  "agent.reconcile-move", "review.check-failure" };
 		for (std::size_t index = 0; index < core::writing_hook_count; ++index) {
 			const auto hook = static_cast<core::writing_hook>(index);
 			expect(application::writing_hook_purpose(hook) == purposes[index] && application::writing_hook_of_purpose(purposes[index]) == hook, "every prompt has one stable purpose ID, and the ID names it");

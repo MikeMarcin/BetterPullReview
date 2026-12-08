@@ -35,7 +35,9 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/review-updat
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/report-templates.md" WRITING_REPORT_TEMPLATES)
 # RFC-BPR-0096, owner continue-at-latest amendment: Ask the agent to reconcile.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/reconcile-move.md" WRITING_RECONCILE_MOVE)
-foreach(resource IN ITEMS application-contract application-contract-rewrite application-contract-outline tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move)
+# RFC-BPR-0119: Why a check failed.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/review-check-failure.md" WRITING_REVIEW_CHECK_FAILURE)
+foreach(resource IN ITEMS application-contract application-contract-rewrite application-contract-outline tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move review-check-failure)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/${resource}.md")
 endforeach()
 configure_file(resources/writing_hooks_data.hpp.in writing_hooks_data.hpp @ONLY)

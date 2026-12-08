@@ -791,6 +791,7 @@ namespace bpr::application {
 				row.Kind             = check.Source == github_check_source::check_run ? "Check run" : "Commit status";
 				row.Description      = check.Description;
 				row.DetailsUrl       = check.DetailsUrl;
+				row.Commit           = std::string{ check.EvaluatedOid.value() };
 				auto linkContext     = core::markdown_context{ };
 				linkContext.Revision = 1U;
 				const auto link      = core::admit_markdown_link({ linkContext, { }, row.DetailsUrl }, { .Context = linkContext, .BodyAvailable = true, .BrowserAvailable = true });
@@ -831,6 +832,8 @@ namespace bpr::application {
 					case github_check_conclusion::uninitialized: row.Outcome = "Unknown"; break;
 					}
 				}
+				// RFC-BPR-0119 (AC01). Exactly the failed outcomes.
+				row.Askable = row.Failed;
 				aProjection.CheckRows.push_back(std::move(row));
 				if (check.Status != github_check_status::completed) {
 					++checks.Pending;
@@ -1016,6 +1019,24 @@ namespace bpr::application {
 		}
 		projection.ChecksNote += "\nMerge rules and required checks are still loading.";
 		return { .Checks = projection.Checks, .CheckRows = std::move(projection.CheckRows), .ChecksComplete = projection.ChecksComplete, .ChecksNote = std::move(projection.ChecksNote) };
+	}
+
+	auto failed_checks(const github_pull_request_snapshot& aSnapshot) -> std::vector<failed_check>
+	{
+		auto failed = std::vector<failed_check>{ };
+		if (aSnapshot.PullRequest.HeadOid.value().empty()) {
+			return failed;
+		}
+		const auto rows = project_loading_overview_checks(aSnapshot.PullRequest, aSnapshot.Checks, aSnapshot.ChecksAvailability, aSnapshot.StatusesAvailability);
+		for (const auto& row : rows.CheckRows) {
+			if (row.Askable) {
+				failed.push_back({
+					.Identity = row.Identity,
+					.Input    = { .Name = row.Name, .Producer = row.Producer, .Conclusion = row.Outcome, .Summary = row.Description, .DetailsUrl = row.DetailsUrl, .Commit = row.Commit },
+				});
+			}
+		}
+		return failed;
 	}
 
 	auto overview_done_files(const pull_request_overview_projection& aProjection) -> std::vector<std::string>

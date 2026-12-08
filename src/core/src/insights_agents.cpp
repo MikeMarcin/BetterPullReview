@@ -60,11 +60,13 @@ namespace bpr::core {
 			switch (aEntryPoint) {
 			case agent_entry_point::ask_about_selection:
 			case agent_entry_point::ask_about_conversation:
-			case agent_entry_point::open_full_agent_session: return insights_agent_feature::agent_tab;
-			case agent_entry_point::run_ai_review:           return insights_agent_feature::ai_review;
-			case agent_entry_point::analyze_current_file:    return insights_agent_feature::explain_file;
+			case agent_entry_point::open_full_agent_session:
+			// RFC-BPR-0119. A check question is an Agent tab question.
+			case agent_entry_point::ask_about_check:       return insights_agent_feature::agent_tab;
+			case agent_entry_point::run_ai_review:         return insights_agent_feature::ai_review;
+			case agent_entry_point::analyze_current_file:  return insights_agent_feature::explain_file;
 			case agent_entry_point::analyze_latest_upload:
-			case agent_entry_point::evaluate_proposed_fix:   return insights_agent_feature::returning;
+			case agent_entry_point::evaluate_proposed_fix: return insights_agent_feature::returning;
 			case agent_entry_point::workshop_comment:
 				return aOperation == std::optional{ workshop_operation::suggest_change } ? insights_agent_feature::suggested_change : insights_agent_feature::enhance;
 			}

@@ -54,6 +54,9 @@ namespace bpr::core {
 		/// [[BPR-2248]]. A prompt about selected commits anywhere but the
 		/// Commits selection menu.
 		commits_only,
+		/// RFC-BPR-0119. A prompt about a check anywhere but the check's
+		/// chips.
+		check_only,
 		/// [[BPR-2223]], RFC-BPR-0129 AC02. The prompt's Result cannot open
 		/// where the surface asks (a Findings report in a thread's chat).
 		result_not_for_surface,

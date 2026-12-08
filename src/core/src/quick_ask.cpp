@@ -399,7 +399,10 @@ namespace bpr::core {
 						withheld.Unmet = prompt_unmet::needs_file;
 					}
 					break;
-				case prompt_action::none: decided = ordinary(std::move(row), macro, aFacts, withheld); break;
+				// RFC-BPR-0119. Why did a check fail? is about the pull request,
+				// greyed by its own condition while no check on the head failed.
+				case prompt_action::check_failure:
+				case prompt_action::none:          decided = ordinary(std::move(row), macro, aFacts, withheld); break;
 				}
 				if (!decided) {
 					menu.Hidden.push_back(std::move(withheld));
@@ -463,13 +466,26 @@ namespace bpr::core {
 		return decided;
 	}
 
+	auto check_end_failed(const quick_ask_check_end aEnd) noexcept -> bool
+	{
+		switch (aEnd) {
+		case quick_ask_check_end::failure:
+		case quick_ask_check_end::timed_out:
+		case quick_ask_check_end::cancelled:
+		case quick_ask_check_end::action_required:
+		case quick_ask_check_end::errored:         return true;
+		case quick_ask_check_end::unfinished:
+		case quick_ask_check_end::success:
+		case quick_ask_check_end::neutral:
+		case quick_ask_check_end::skipped:
+		case quick_ask_check_end::stale:           return false;
+		}
+		return false;
+	}
+
 	auto decide_checks_failing(const std::span<const quick_ask_check> aChecks, const std::string_view aHead, const bool aComplete) -> std::optional<bool>
 	{
-		const auto failed = std::ranges::any_of(aChecks, [aHead](const quick_ask_check& aCheck) {
-			using enum quick_ask_check_end;
-			const auto ended = aCheck.End == failure || aCheck.End == timed_out || aCheck.End == cancelled || aCheck.End == action_required || aCheck.End == errored;
-			return ended && (aCheck.Commit.empty() || aCheck.Commit == aHead);
-		});
+		const auto failed = std::ranges::any_of(aChecks, [aHead](const quick_ask_check& aCheck) { return check_end_failed(aCheck.End) && (aCheck.Commit.empty() || aCheck.Commit == aHead); });
 		if (failed) {
 			return true;
 		}
@@ -496,6 +512,7 @@ namespace bpr::core {
 		}
 		facts.Thread    = aView.TourPart;
 		facts.Selection = aView.Selection;
+		facts.Check     = aView.Check;
 		return facts;
 	}
 

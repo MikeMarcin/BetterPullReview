@@ -115,6 +115,11 @@ namespace bpr::qt {
 			  "What the agent is told when you ask it to bring the work it kept on a branch onto the pull request's new head.",
 			  "Sent after the note about the update when you choose to have the agent reconcile. Both heads, the saved branch and any conflicting files are supplied with "
 			  "each request; nothing is pushed." },
+			// RFC-BPR-0119 ([[BPR-2080]]). Why a check failed (P02).
+			{ core::writing_hook::review_check_failure, "Why a check failed", "Overview, a failed check's Ask why it failed; Ask, Why did a check fail?",
+			  "What the agent is told when you ask why a check failed.",
+			  "Sent with a question about a failed check. The check's name, producer, conclusion, summary and details address go with it as quoted data; no log is "
+			  "downloaded, nothing is rerun and nothing is posted." },
 		} };
 
 		[[nodiscard]] auto facts_of(const core::writing_hook aHook) -> const prompt_facts& { return facts[static_cast<std::size_t>(aHook)]; }
@@ -122,7 +127,7 @@ namespace bpr::qt {
 		[[nodiscard]] constexpr auto returning_hook(const core::writing_hook aHook) noexcept -> bool
 		{
 			return aHook == core::writing_hook::review_latest_upload || aHook == core::writing_hook::review_proposed_fix || aHook == core::writing_hook::review_explain_file
-				|| aHook == core::writing_hook::review_suggest_change;
+				|| aHook == core::writing_hook::review_suggest_change || aHook == core::writing_hook::review_check_failure;
 		}
 
 		/// A prompt's row: its name, where it is used on a quieter second
@@ -273,7 +278,7 @@ namespace bpr::qt {
 		// RFC-BPR-0116. The returning questions, and RFC-BPR-0117's Explain
 		// this file, before the review skill.
 		for (const auto hook : { core::writing_hook::review_latest_upload, core::writing_hook::review_proposed_fix, core::writing_hook::review_explain_file, core::writing_hook::review_suggest_change, core::writing_hook::review_update_from_target,
-								 core::writing_hook::reconcile_move }) {
+								 core::writing_hook::reconcile_move, core::writing_hook::review_check_failure }) {
 			auto* const item = new QListWidgetItem{ tr(facts_of(hook).Name), Hook };
 			item->setData(hook_role, static_cast<int>(hook));
 			item->setData(usage_role, tr(facts_of(hook).Where));
@@ -762,6 +767,7 @@ namespace bpr::qt {
 								   : suggested                                         ? tr("Test uses a tour field. Ask the agent a question in the Agent tab to try this format.")
 								   : hook == core::writing_hook::review_explain_file   ? tr("Test uses a tour field. Press Explain this file over a file in Review to try this prompt.")
 								   : hook == core::writing_hook::review_suggest_change ? tr("Test uses a tour field. Press Suggest the change on a draft comment to try this prompt.")
+								   : hook == core::writing_hook::review_check_failure  ? tr("Test uses a tour field. Press Ask why it failed on a failed check in Overview to try this prompt.")
 								   : returning                                         ? tr("Test uses a tour field. Ask it on a pull request with commits since your review to try this prompt.")
 								   : local                                             ? tr("Test uses a tour field. Ask in a local draft's conversation to try this prompt.")
 								   : hook == core::writing_hook::comment_labels        ? tr("Test uses a tour field. Ask the agent for a review to try these labels.")

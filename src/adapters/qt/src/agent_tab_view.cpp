@@ -3107,8 +3107,11 @@ namespace bpr::qt {
 	auto agent_tab_view::prompt_view() const -> core::prompt_chat_view
 	{
 		const auto context = current_suggestion_context();
-		auto       view    = core::prompt_chat_view{ .Place = ConversationShown ? core::prompt_place::conversation : core::prompt_place::agent_tab, .ChatEmpty = Turns.empty() };
-		if (ConversationShown) {
+		const auto check   = ConversationShown && ConversationShown->Check;
+		auto       view    = core::prompt_chat_view{ .Place = ConversationShown && !check ? core::prompt_place::conversation : core::prompt_place::agent_tab, .ChatEmpty = Turns.empty() };
+		if (check) {
+			view.Check = ConversationShown->Key;
+		} else if (ConversationShown) {
 			view.Thread       = ConversationShown->Key;
 			view.TakesReplies = ConversationShown->Replies;
 		}
@@ -3297,6 +3300,7 @@ namespace bpr::qt {
 			const auto as = DraftedMacro->Review                                         ? tr("Sent as a review")
 				: DraftedMacro->Subject == core::agent_suggested_subject::open_file      ? tr("Sent as a question about the open file")
 				: DraftedMacro->Subject == core::agent_suggested_subject::selected_lines ? tr("Sent as a question about the selected lines")
+				: ConversationShown && ConversationShown->Check                          ? tr("Sent as a question about the check")
 				: ConversationShown                                                      ? tr("Sent as a question about the conversation")
 																						 : tr("Sent as a question about the pull request");
 			MacroChip->setToolTip(tr("%1, as the suggested prompt %2 is. Remove this to send what you wrote as a typed question.").arg(as, DraftedMacro->Name));
@@ -3579,6 +3583,31 @@ namespace bpr::qt {
 		SendingExplain = aPath;
 		ask();
 		SendingExplain.clear();
+		if (KeepingDraft) {
+			composer->setPlainText(draft);
+		} else if (!send_refusal_text().isEmpty()) {
+			composer->clear();
+		}
+		KeepingDraft = false;
+		return send_refusal_text();
+	}
+
+	auto agent_tab_view::ask_check_failure(const QString& aQuestion) -> QString
+	{
+		if (!alive() || aQuestion.isEmpty()) {
+			return tr("Not sent.");
+		}
+		if (State == agent_tab_state::working) {
+			return tr("Not sent. The agent is answering another question.");
+		}
+		auto* const composer = Composer;
+		const auto  draft    = composer->toPlainText();
+		composer->setPlainText(aQuestion);
+		// Sent alone, as a suggestion is; what the reviewer had typed stays.
+		KeepingDraft = !draft.trimmed().isEmpty();
+		SendingCheck = true;
+		ask();
+		SendingCheck = false;
 		if (KeepingDraft) {
 			composer->setPlainText(draft);
 		} else if (!send_refusal_text().isEmpty()) {
@@ -4888,7 +4917,11 @@ namespace bpr::qt {
 		ConversationChip->setVisible(ConversationShown.has_value());
 		ConversationText->setText(ConversationShown ? ConversationShown->Text : QString{ });
 		ConversationChip->setToolTip(ConversationShown ? ConversationShown->Detail : QString{ });
-		Composer->setPlaceholderText(ConversationShown ? tr("Ask about this conversation…") : tr("Ask about this pull request…"));
+		const auto check = ConversationShown && ConversationShown->Check;
+		Composer->setPlaceholderText(check ? tr("Ask about this check…") : ConversationShown ? tr("Ask about this conversation…")
+																							 : tr("Ask about this pull request…"));
+		ConversationClose->setToolTip(check ? tr("Stop asking about this check") : tr("Stop asking about this conversation"));
+		ConversationClose->setAccessibleName(ConversationClose->toolTip());
 		refresh_suggestions();
 	}
 
@@ -5779,7 +5812,7 @@ namespace bpr::qt {
 		// RFC-BPR-0126 Q4/Q5 as answered: while a turn runs or messages wait,
 		// a typed message is a follow-up (Queue by default, Steer by the
 		// setting; Cmd+Return the other for one message).
-		const auto typed = !SendingMacro && !SendingReturning && SendingExplain.isEmpty() && SendingSuggest.isEmpty() && !SendingPlace && !DraftedMacro && !Releasing;
+		const auto typed = !SendingMacro && !SendingReturning && SendingExplain.isEmpty() && !SendingCheck && SendingSuggest.isEmpty() && !SendingPlace && !DraftedMacro && !Releasing;
 		// AC10: the core decides, over the run the tab shows and the queue.
 		const auto followUp = core::decide_follow_up({ .TurnShown = State == agent_tab_state::working, .QueueHolds = QueueOccupied, .Empty = text.isEmpty(), .SteerByDefault = FollowUpSteer, .Opposite = Opposite });
 		if (typed && FollowUp && followUp != core::follow_up::send) {
@@ -5812,7 +5845,8 @@ namespace bpr::qt {
 		const auto facts   = core::agent_question_facts{
 			.LinesAttached        = lines_attached(),
 			.LinesSelected        = context.Lines.has_value(),
-			.ConversationAttached = ConversationShown.has_value(),
+			.ConversationAttached = ConversationShown.has_value() && !ConversationShown->Check,
+			.CheckAttached        = (ConversationShown.has_value() && ConversationShown->Check) || SendingCheck,
 			.Suggested            = SendingMacro ? SendingMacro->Subject : std::nullopt,
 			.Review               = SendingMacro && SendingMacro->Review,
 			.OpenFile             = context.OpenFile.toStdString(),
@@ -5824,7 +5858,7 @@ namespace bpr::qt {
 		if (!LastQuestion) {
 			// Not offered as it stands; sent as a question about the pull
 			// request rather than refused after the press.
-			LastQuestion = core::decide_agent_question(core::agent_question_facts{ .ConversationAttached = facts.ConversationAttached });
+			LastQuestion = core::decide_agent_question(core::agent_question_facts{ .ConversationAttached = facts.ConversationAttached, .CheckAttached = facts.CheckAttached });
 		}
 		// [[BPR-2227]], RFC-BPR-0129 (AC03). A suggested prompt's Result goes
 		// with it, so its contract rides the turn.

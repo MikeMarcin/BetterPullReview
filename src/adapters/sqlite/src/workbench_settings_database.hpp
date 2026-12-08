@@ -109,7 +109,9 @@ namespace bpr::adapters::sqlite::detail {
 	/// the default width for a migrated row.
 	/// Forty since RFC-BPR-0096's continue-at-latest amendment: Ask the agent
 	/// to reconcile's prompt, empty (the shipped text) for a migrated row.
-	inline constexpr std::int64_t workbench_settings_schema_version = 40;
+	/// Forty-one since RFC-BPR-0119 ([[BPR-2080]]): Why a check failed's
+	/// prompt, empty (the shipped text) for a migrated row.
+	inline constexpr std::int64_t workbench_settings_schema_version = 41;
 
 	/// \brief Owns the durable workbench layout database.
 	///

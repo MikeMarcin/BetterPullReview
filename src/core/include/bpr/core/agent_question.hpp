@@ -31,12 +31,15 @@ namespace bpr::core {
 		lines,
 		/// A review thread or a private note ([[BPR-1773]]), unchanged.
 		conversation,
+		/// RFC-BPR-0119 ([[BPR-2080]]). One check, or the head's failed
+		/// checks, as `check.*` names them.
+		check,
 	};
 
-	inline constexpr std::size_t agent_question_subject_count = 4U;
+	inline constexpr std::size_t agent_question_subject_count = 5U;
 
 	static_assert(
-		static_cast<std::size_t>(agent_question_subject::conversation) + 1U
+		static_cast<std::size_t>(agent_question_subject::check) + 1U
 			== agent_question_subject_count,
 		"agent_question_subject_count must cover every declared subject");
 
@@ -66,6 +69,9 @@ namespace bpr::core {
 		bool LinesSelected = false;
 		/// A conversation chip is attached.
 		bool ConversationAttached = false;
+		/// RFC-BPR-0119. A check chip is attached, or Why did a check fail?
+		/// was pressed.
+		bool CheckAttached = false;
 		/// The suggestion pressed, if the question is one; none for a typed
 		/// question.
 		std::optional<agent_suggested_subject> Suggested;
@@ -117,7 +123,9 @@ namespace bpr::core {
 	///    request (`analyze_latest_upload`) whatever is attached; Was this
 	///    addressed? is about the attached conversation
 	///    (`evaluate_proposed_fix`) and is not sent without one.
-	/// 1. A conversation chip makes the conversation the subject
+	/// 1. RFC-BPR-0119. A check chip makes the check the subject
+	///    (`ask_about_check`), whatever is selected or suggested.
+	///    A conversation chip makes the conversation the subject
 	///    (`ask_about_conversation`).
 	/// 2. A suggestion names its own subject: the pull request, the open file
 	///    or the selected lines. A review suggestion is sent with

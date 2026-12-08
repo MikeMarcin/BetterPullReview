@@ -448,7 +448,9 @@ the pull request, file and thread **Ask** menus and their suggested chips (up
 to 5 show), the tour's stop, part and whole-tour chats, and the Commits tab's
 **Selection menu**, which asks about the selected commits (**Explain these
 commits** and **Review these commits** ship there; a prompt there may use
-`{commits}`, their short IDs). Drag a prompt up
+`{commits}`, their short IDs), and the **Check** chips, shown while a failed
+check is attached to the Agent tab (**Why did this fail?** and **Did this
+change cause it?** ship there). Drag a prompt up
 from the **Prompt library**, or right-click it and choose **Add to**. The
 library holds every prompt and filters by **All**, **Built-in**, **Yours**,
 **Not on a surface** or **System**. **New prompt** adds one of your own (the
@@ -467,7 +469,13 @@ Asks…** opens this page. Every change saves as it is made.
 The **System** prompts are the ones the app sends itself; they can be edited
 and reset but not placed on a surface. They include the review skill, the
 prompts in the sections below, and the Agent tab's **What changed**, **Was
-this addressed**, **Explain this file** and **Suggest the change**.
+this addressed**, **Explain this file**, **Suggest the change** and **Why a
+check failed**. **Why a check failed** briefs a question asked with a failed
+check attached (Overview's **Ask why it failed**) or the pull request's **Why
+did a check fail?**: the request carries the check's name, producer,
+conclusion, the provider's summary as quoted text, its details address and
+commit. BetterPullReview downloads no log and passes no credential; an agent
+that cannot read the log answers from the summary and says so.
 
 **Update from target** controls what the agent does when you press **Update
 from target with agent** on a pull request you authored. Status also offers

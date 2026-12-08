@@ -195,6 +195,7 @@ if(BPR_BUILD_QT)
             src/github_application/window_quick_ask.cpp
             src/github_application/window_follow_up.cpp
             src/github_application/window_chat_queues.cpp
+            src/github_application/window_check_asks.cpp
             src/github_application/window_local_comments.cpp
             src/github_application/window_github_reads.cpp
             src/github_application/window_navigation.cpp
@@ -633,6 +634,7 @@ if(BPR_BUILD_QT)
 		src/app/src/github_application/window_quick_ask.cpp
 		src/app/src/github_application/window_follow_up.cpp
 		src/app/src/github_application/window_chat_queues.cpp
+		src/app/src/github_application/window_check_asks.cpp
 		src/app/src/github_application/window_local_comments.cpp
 		src/app/src/github_application/window_github_reads.cpp
 		src/app/src/github_application/window_navigation.cpp

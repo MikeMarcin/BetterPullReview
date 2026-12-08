@@ -344,6 +344,12 @@ namespace bpr::qt {
 		CheckLinkDispatch = std::move(aDispatch);
 	}
 
+	void pull_request_overview_page::set_check_ask_dispatch(std::function<void(const std::string&)> aDispatch)
+	{
+		CheckAskDispatch = std::move(aDispatch);
+		present_selected_check();
+	}
+
 	void pull_request_overview_page::present_checks(const bool aSamePullRequest)
 	{
 		const auto& rows     = Projection ? Projection->CheckRows : ObservedChecks->CheckRows;
@@ -429,6 +435,7 @@ namespace bpr::qt {
 			CheckHeading->clear();
 			CheckDescription->clear();
 			CheckOpen->setEnabled(false);
+			CheckAsk->hide();
 			return;
 		}
 		const auto heading = text(row->Name) + QStringLiteral("\n%1: %2\n%3\n%4").arg(text(row->Kind), text(row->Outcome), row->Producer.empty() ? QStringLiteral("Producer unknown") : text(row->Producer), text(row->Requirement));
@@ -450,6 +457,7 @@ namespace bpr::qt {
 		if (!Projection) {
 			CheckOpen->setToolTip(QStringLiteral("Available when the review has loaded"));
 		}
+		CheckAsk->setVisible(Projection.has_value() && row->Askable && CheckAskDispatch);
 	}
 
 	void pull_request_overview_page::present_files_heading(const application::pull_request_overview_projection& aProjection)
@@ -591,6 +599,7 @@ namespace bpr::qt {
 		CheckList->clear();
 		CheckDescription->clear();
 		CheckOpen->setEnabled(false);
+		CheckAsk->hide();
 		Cached = false;
 		CachedBase.clear();
 		CachedHead.clear();

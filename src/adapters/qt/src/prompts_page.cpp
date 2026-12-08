@@ -184,6 +184,7 @@ namespace bpr::qt {
 			case tour_stop:          return prompts_page::tr("Tour stop");
 			case whole_tour:         return prompts_page::tr("Whole tour");
 			case commits_menu:       return prompts_page::tr("Commits");
+			case check_chips:        return prompts_page::tr("Check");
 			}
 			return { };
 		}
@@ -562,6 +563,7 @@ namespace bpr::qt {
 			case core::prompt_action::what_changed:  return static_cast<int>(core::writing_hook::review_latest_upload);
 			case core::prompt_action::was_addressed: return static_cast<int>(core::writing_hook::review_proposed_fix);
 			case core::prompt_action::explain_file:  return static_cast<int>(core::writing_hook::review_explain_file);
+			case core::prompt_action::check_failure: return static_cast<int>(core::writing_hook::review_check_failure);
 			case core::prompt_action::none:          return std::nullopt;
 			}
 			return std::nullopt;
@@ -797,8 +799,16 @@ namespace bpr::qt {
 			addList(*layout, prompt_surface::commits_menu, surface_list_name(prompt_surface::commits_menu), tr("asks about the selected commits"));
 			layout->addStretch(1);
 			commits->addWidget(frame, 1, Qt::AlignTop);
-			// As wide as one panel of the row above.
-			commits->addStretch(2);
+		}
+		// RFC-BPR-0119 ([[BPR-2080]]). The Agent tab's chips while a failed
+		// check is attached.
+		{
+			auto [frame, layout] = panel(surface_panel_name(prompt_surface::check_chips));
+			addList(*layout, prompt_surface::check_chips, surface_list_name(prompt_surface::check_chips), tr("while a failed check is attached"));
+			layout->addStretch(1);
+			commits->addWidget(frame, 1, Qt::AlignTop);
+			// Each as wide as one panel of the row above.
+			commits->addStretch(1);
 		}
 		aColumn.addLayout(commits);
 
@@ -2750,6 +2760,7 @@ namespace bpr::qt {
 		}
 		group(tour_group_name(), tour_surfaces, surface_panel_name);
 		group(surface_panel_name(prompt_surface::commits_menu), std::array{ prompt_surface::commits_menu }, surface_list_name);
+		group(surface_panel_name(prompt_surface::check_chips), std::array{ prompt_surface::check_chips }, surface_list_name);
 	}
 
 	void prompts_page::fill_library_menu(QMenu& aMenu, const std::string& aId)

@@ -616,7 +616,8 @@ namespace bpr::app {
 		case core::agent_entry_point::workshop_comment:
 		case core::agent_entry_point::run_ai_review:
 		case core::agent_entry_point::open_full_agent_session:
-		case core::agent_entry_point::ask_about_conversation:  return true;
+		case core::agent_entry_point::ask_about_conversation:
+		case core::agent_entry_point::ask_about_check:         return true;
 		}
 		// A fresh first answer carries no earlier conversation (RFC-BPR-0101,
 		// 2026-11-12): it is one call, and its context is the request.
@@ -637,6 +638,7 @@ namespace bpr::app {
 		const auto hook  = aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_latest_upload ? core::writing_hook::review_latest_upload
 			: aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_current_file               ? core::writing_hook::review_explain_file
 			: aInvocation.Context.EntryPoint == core::agent_entry_point::workshop_comment                   ? core::writing_hook::review_suggest_change
+			: aInvocation.Context.EntryPoint == core::agent_entry_point::ask_about_check                    ? core::writing_hook::review_check_failure
 																											: core::writing_hook::review_proposed_fix;
 		auto       text  = std::string{ application::default_writing_hook(hook) };
 		if (Profile && Profile->WorkbenchPreferences) {

@@ -5672,6 +5672,21 @@ if(APPLE OR UNIX)
     set_tests_properties(application_commit_asks_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180 PASS_REGULAR_EXPRESSION "commit-asks:pass")
 endif()
+# RFC-BPR-0119 ([[BPR-2080]]). Ask why a check failed on check-failure-v1
+# (failed checks with provider text), answered by the fixture agent.
+bpr_add_executable(test_check_failure_public_path check_failure_public_path.cpp)
+target_link_libraries(test_check_failure_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_check_failure_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_check_failure_public_path)
+bpr_enable_warnings(test_check_failure_public_path)
+add_dependencies(test_check_failure_public_path bpr_fixture_agent)
+if(APPLE OR UNIX)
+    bpr_add_network_isolated_test(NAME application_check_failure_public_path
+        WINDOWS_UNCONTAINED
+        COMMAND test_check_failure_public_path)
+    set_tests_properties(application_check_failure_public_path PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180 PASS_REGULAR_EXPRESSION "check-failure:pass")
+endif()
 # [[BPR-2280]], [[BPR-2281]]. Draft Description beside Author's description fills its
 # editor, Save writes once, a stale save is refused.
 bpr_add_executable(test_draft_description_public_path draft_description_public_path.cpp)

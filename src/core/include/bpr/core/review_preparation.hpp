@@ -61,6 +61,9 @@ namespace bpr::core {
 	///
 	/// RFC-BPR-0096, owner continue-at-latest amendment: `reconcile_move`,
 	/// what Ask <agent> to reconcile sends after a move's note.
+	///
+	/// RFC-BPR-0119 ([[BPR-2080]]): `review_check_failure`, the system
+	/// prompt of a question about why a check failed.
 	enum class writing_hook : std::uint8_t { outline,
 											 comment,
 											 feedback,
@@ -78,8 +81,9 @@ namespace bpr::core {
 											 writing_style,
 											 comment_labels,
 											 review_update_from_target,
-											 reconcile_move };
-	inline constexpr std::size_t writing_hook_count = 18;
+											 reconcile_move,
+											 review_check_failure };
+	inline constexpr std::size_t writing_hook_count = 19;
 	/// \brief [[BPR-2051]] Whether the hook is one of the Enhance prompts.
 	[[nodiscard]] constexpr auto enhance_hook(const writing_hook aHook) noexcept -> bool { return aHook >= writing_hook::enhance_stop && aHook <= writing_hook::enhance_writing; }
 	/// \brief The review-preparation hooks, `outline` and `comment`. [[BPR-2274]]

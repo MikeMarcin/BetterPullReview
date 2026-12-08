@@ -833,6 +833,7 @@ namespace bpr::app {
 		};
 		evidence.LastTurn         = implementation->LastChatTurn;
 		evidence.LastConversation = implementation->LastAgentConversation;
+		evidence.LastCheckFailure = implementation->LastCheckFailure;
 		if (implementation->ChatHost != nullptr) {
 			evidence.Session    = implementation->ChatHost->session();
 			evidence.Observed   = implementation->ChatHost->observed();

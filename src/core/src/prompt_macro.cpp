@@ -15,7 +15,7 @@ namespace bpr::core {
 	static_assert(maximum_prompt_expansion_bytes == maximum_chat_message_bytes, "an expansion is bounded as a chat message is");
 	static_assert(maximum_prompt_expansion_bytes == maximum_tour_question_bytes, "an expansion is bounded as a tour question is");
 	static_assert(static_cast<std::size_t>(prompt_place::tour_whole) + 1U == prompt_place_count, "prompt_place_count covers every place");
-	static_assert(static_cast<std::size_t>(prompt_subject::selected_commits) + 1U == prompt_subject_count, "prompt_subject_count covers every subject");
+	static_assert(static_cast<std::size_t>(prompt_subject::check) + 1U == prompt_subject_count, "prompt_subject_count covers every subject");
 	static_assert(static_cast<std::size_t>(prompt_fact::replies_since_mine) + 1U == prompt_fact_count, "prompt_fact_count covers every fact");
 	static_assert(static_cast<std::size_t>(prompt_variable::cursor) + 1U == prompt_variable_count, "prompt_variable_count covers every variable");
 
@@ -149,6 +149,7 @@ namespace bpr::core {
 			case prompt_subject::selected_lines:   return prompt_unmet::needs_lines;
 			case prompt_subject::selected_text:    return prompt_unmet::needs_selected_text;
 			case prompt_subject::selected_commits: return prompt_unmet::needs_commits;
+			case prompt_subject::check:            return prompt_unmet::needs_check;
 			case prompt_subject::pull_request:
 			case prompt_subject::conversation:
 			case prompt_subject::stop:
@@ -169,6 +170,7 @@ namespace bpr::core {
 			case prompt_unmet::needs_pull_request:      return aFacts.PullRequest.has_value();
 			case prompt_unmet::needs_repository:        return aFacts.Repository.has_value();
 			case prompt_unmet::needs_commits:           return !aFacts.Commits.empty();
+			case prompt_unmet::needs_check:             return aFacts.Check.has_value();
 			case prompt_unmet::off:
 			case prompt_unmet::invalid:
 			case prompt_unmet::condition:
@@ -484,6 +486,7 @@ namespace bpr::core {
 		case prompt_subject::selected_text:    return "selected-text";
 		case prompt_subject::tour:             return "tour";
 		case prompt_subject::selected_commits: return "selected-commits";
+		case prompt_subject::check:            return "check";
 		}
 		return "unknown";
 	}
@@ -533,6 +536,7 @@ namespace bpr::core {
 		case prompt_action::what_changed:  return "what-changed";
 		case prompt_action::was_addressed: return "was-addressed";
 		case prompt_action::explain_file:  return "explain-file";
+		case prompt_action::check_failure: return "check-failure";
 		}
 		return "unknown";
 	}
@@ -547,7 +551,8 @@ namespace bpr::core {
 		case prompt_subject::stop:
 		case prompt_subject::selected_text:
 		case prompt_subject::tour:
-		case prompt_subject::selected_commits: return std::nullopt;
+		case prompt_subject::selected_commits:
+		case prompt_subject::check:            return std::nullopt;
 		}
 		return std::nullopt;
 	}
@@ -565,7 +570,8 @@ namespace bpr::core {
 	{
 		switch (aPlace) {
 		case prompt_place::agent_tab:
-			return aSubject == prompt_subject::pull_request || aSubject == prompt_subject::open_file || aSubject == prompt_subject::selected_lines || aSubject == prompt_subject::selected_commits;
+			return aSubject == prompt_subject::pull_request || aSubject == prompt_subject::open_file || aSubject == prompt_subject::selected_lines || aSubject == prompt_subject::selected_commits
+				|| aSubject == prompt_subject::check;
 		case prompt_place::conversation: return aSubject == prompt_subject::conversation;
 		case prompt_place::tour_stop:    return aSubject == prompt_subject::stop || aSubject == prompt_subject::selected_text;
 		case prompt_place::tour_whole:   return aSubject == prompt_subject::tour;
@@ -819,6 +825,9 @@ namespace bpr::core {
 		// [[BPR-2248]]. Asked as the pull request's question; the commits
 		// ride beside it.
 		case prompt_subject::selected_commits: return agent_suggested_subject::pull_request;
+		// RFC-BPR-0119. The attached check decides the question
+		// (`agent_question_facts::CheckAttached`), not the suggestion.
+		case prompt_subject::check: break;
 		}
 		return std::nullopt;
 	}
@@ -897,6 +906,7 @@ namespace bpr::core {
 		case prompt_unmet::condition:               return "condition";
 		case prompt_unmet::expansion_too_long:      return "expansion-too-long";
 		case prompt_unmet::needs_commits:           return "needs-commits";
+		case prompt_unmet::needs_check:             return "needs-check";
 		case prompt_unmet::in_flow:                 return "in-flow";
 		}
 		return "unknown";
@@ -1152,6 +1162,12 @@ namespace bpr::core {
 			const auto takenAbove = macro.Body.Subject == prompt_subject::selected_text && selectionPlace == macro.Place;
 			// RFC-BPR-0128. An action row is asked from the Ask menus; the
 			// Agent tab keeps its own returning suggestions.
+			// RFC-BPR-0119. While a check is attached the Agent tab offers
+			// only the prompts about it; the others wait for it to go.
+			const auto aboutCheck = macro.Body.Subject == prompt_subject::check;
+			if (aFacts.Place == prompt_place::agent_tab && aFacts.Check.has_value() != aboutCheck) {
+				continue;
+			}
 			if (macro.Place == aFacts.Place && !takenAbove && macro.Action == prompt_action::none && chip(macro)) {
 				consider(macro, aFacts, false);
 			}

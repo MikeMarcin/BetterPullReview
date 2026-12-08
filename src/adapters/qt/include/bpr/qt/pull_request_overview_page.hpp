@@ -736,6 +736,12 @@ namespace bpr::qt {
 		[[nodiscard]] auto people_summary() const noexcept -> QLabel*;
 		/// \brief Sends an explicit check destination gesture to the accepted host.
 		void set_check_link_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch);
+		/// \brief RFC-BPR-0119 ([[BPR-2080]]). Ask why it failed on the
+		/// selected failed check: the host opens the Agent tab with the
+		/// check attached and sends nothing. Without a dispatch the control
+		/// is never shown.
+		void               set_check_ask_dispatch(std::function<void(const std::string&)> aDispatch);
+		[[nodiscard]] auto check_ask_button() const noexcept -> QPushButton* { return CheckAsk; }
 
 		/// \brief [[BPR-1089]]. Takes the host's counts for the view's request.
 		/// \details A projection for another request than the view's current
@@ -1020,6 +1026,8 @@ namespace bpr::qt {
 		QLabel*                                                                         CheckHeading          = nullptr;
 		QPlainTextEdit*                                                                 CheckDescription      = nullptr;
 		QPushButton*                                                                    CheckOpen             = nullptr;
+		QPushButton*                                                                    CheckAsk              = nullptr;
+		std::function<void(const std::string&)>                                         CheckAskDispatch;
 		QHash<QString, QTreeWidgetItem*>                                                CheckItems;
 		std::function<void(const std::string&, const std::string&)>                     CheckLinkDispatch;
 		overview_colours                                                                Colours;

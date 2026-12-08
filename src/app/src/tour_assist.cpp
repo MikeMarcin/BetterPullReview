@@ -94,6 +94,8 @@ namespace bpr::app {
 		case core::writing_hook::review_update_from_target: return "review-update-from-target";
 		// RFC-BPR-0096, owner continue-at-latest amendment.
 		case core::writing_hook::reconcile_move: return "reconcile-move";
+		// RFC-BPR-0119 ([[BPR-2080]]).
+		case core::writing_hook::review_check_failure: return "review-check-failure";
 		}
 		return "outline";
 	}

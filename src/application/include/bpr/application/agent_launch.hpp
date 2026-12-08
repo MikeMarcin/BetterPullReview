@@ -147,6 +147,10 @@ namespace bpr::application {
 		/// with their messages and own changes, up front. Absent for every
 		/// other launch.
 		std::optional<core::supplement_commits> Commits;
+		/// RFC-BPR-0119 ([[BPR-2080]]). The failed checks a check question
+		/// asks about, their provider text quoted, up front. Absent for
+		/// every other launch.
+		std::optional<core::supplement_check_failure> CheckFailure;
 		/// [[BPR-1916]], [[BPR-2463]]. Skills the prompt named, as the host
 		/// read them (`application::inline_skills`); empty for every launch
 		/// that named none. The launch decides how they reach the run.

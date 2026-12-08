@@ -570,7 +570,7 @@ namespace bpr::adapters::sqlite {
 				// SHA-256 is `text_digest`: a row for other text says nothing.
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS prompt_provenance("
-									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 17),"
+									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 18),"
 									"text_digest BLOB NOT NULL CHECK(length(text_digest)=32),"
 									"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) BETWEEN 1 AND 64)) STRICT")
 				// [[BPR-2016]]. An import's hooks before it, kept while the
@@ -578,7 +578,7 @@ namespace bpr::adapters::sqlite {
 				// crash between them is undone at the next start.
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS configuration_import_journal("
-									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 17),"
+									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 18),"
 									"revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
 									"text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) <= 8192)) STRICT")
 				// [[BPR-2032]], RFC-BPR-0112. The profile's optional workflows,
@@ -696,19 +696,20 @@ namespace bpr::adapters::sqlite {
 			// with its rows for 0 and 1 dropped and the rest renumbered.
 			// [[BPR-2357]]. Widen 0 to 15 in place, preserving current IDs.
 			// RFC-BPR-0096, continue-at-latest amendment. Widen 0 to 16 in place too.
-			static_assert(core::writing_hook_count == 18U, "the hook tables' check names the last hook");
+			// RFC-BPR-0119 ([[BPR-2080]]). Widen 0 to 17 in place too.
+			static_assert(core::writing_hook_count == 19U, "the hook tables' check names the last hook");
 			for (const auto& [table, definition, columns] : std::array{
 					 std::tuple{ std::string_view{ "prompt_provenance" },
-								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 17),text_digest BLOB NOT NULL CHECK(length(text_digest)=32),"
+								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 18),text_digest BLOB NOT NULL CHECK(length(text_digest)=32),"
 												   "version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) BETWEEN 1 AND 64)" },
 								 std::string_view{ "text_digest,version" } },
 					 std::tuple{ std::string_view{ "configuration_import_journal" },
-								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 17),revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
+								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 18),revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
 												   "text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) <= 8192)" },
 								 std::string_view{ "revision_after,text" } } }) {
 				auto query = std::string{ "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" };
 				query += table;
-				query += "' AND sql NOT LIKE '%hook >= 0 AND hook <= 17)%'";
+				query += "' AND sql NOT LIKE '%hook >= 0 AND hook <= 18)%'";
 				const auto narrow = detail::scalar_integer(db, query);
 				if (!narrow) {
 					return { };
@@ -739,7 +740,7 @@ namespace bpr::adapters::sqlite {
 				};
 				auto rename = statement("ALTER TABLE ", " RENAME TO narrow_", { });
 				rename += table;
-				const auto previous = detail::scalar_integer(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" + std::string{ table } + "' AND (sql LIKE '%hook >= 0 AND hook <= 15)%' OR sql LIKE '%hook >= 0 AND hook <= 16)%')");
+				const auto previous = detail::scalar_integer(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" + std::string{ table } + "' AND (sql LIKE '%hook >= 0 AND hook <= 15)%' OR sql LIKE '%hook >= 0 AND hook <= 16)%' OR sql LIKE '%hook >= 0 AND hook <= 17)%')");
 				if (!previous) {
 					static_cast<void>(detail::execute(db, "ROLLBACK"));
 					return { };

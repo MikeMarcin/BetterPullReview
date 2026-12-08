@@ -8,6 +8,7 @@
 #include "bpr/application/overview_status_sections.hpp"
 #include "bpr/application/review_ledger_port.hpp"
 #include "bpr/core/auto_merge.hpp"
+#include "bpr/core/check_failure.hpp"
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/file_progress_mark.hpp"
@@ -82,6 +83,20 @@ namespace bpr::application {
 	[[nodiscard]] auto project_loading_overview_checks(const github_pull_request_record&       aPullRequest,
 													   const std::vector<github_check_record>& aChecks, github_collection_availability aRuns,
 													   github_collection_availability aStatuses) -> overview_checks_projection;
+
+	/// \brief RFC-BPR-0119 ([[BPR-2080]]). One failed check of the head as
+	/// a check question reads it, by its Overview row identity.
+	struct failed_check
+	{
+		std::string               Identity;
+		core::check_failure_input Input;
+
+		auto operator<=>(const failed_check&) const = default;
+	};
+	/// \brief The snapshot's failed, timed-out, cancelled and
+	/// action-required checks, in the Overview's order: exactly the rows
+	/// that offer Ask why it failed.
+	[[nodiscard]] auto failed_checks(const github_pull_request_snapshot& aSnapshot) -> std::vector<failed_check>;
 
 	[[nodiscard]] auto project_loading_overview_people(const github_pull_request_snapshot& aPeople) -> overview_people_projection;
 	[[nodiscard]] auto project_loading_overview_merge(const github_merge_observation& aMerge) -> overview_merge_projection;

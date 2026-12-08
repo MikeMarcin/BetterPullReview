@@ -36,18 +36,23 @@ namespace bpr::core {
 		/// private note, with the lines it is attached to. Its subject is the
 		/// conversation the reviewer chose, never the selection.
 		ask_about_conversation,
+		/// RFC-BPR-0119 ([[BPR-2080]]). Ask why a check failed: its subject
+		/// is the check (or the head's failed checks), with what BPR read of
+		/// them up front. Like the returning questions, its first answer is a
+		/// fresh run briefed by its own built-in prompt.
+		ask_about_check,
 	};
 
 	/// \brief The number of declared entry points.
 	///
-	/// \details Eight. Every switch over `agent_entry_point` in this slice
-	/// omits a `default` label, so a ninth entry point fails the build until
+	/// \details Nine. Every switch over `agent_entry_point` in this slice
+	/// omits a `default` label, so a tenth entry point fails the build until
 	/// somebody says what it acts on and what it is called; this constant fails
-	/// the build until somebody says it is a ninth.
-	inline constexpr std::size_t agent_entry_point_count = 8U;
+	/// the build until somebody says it is a tenth.
+	inline constexpr std::size_t agent_entry_point_count = 9U;
 
 	static_assert(
-		static_cast<std::size_t>(agent_entry_point::ask_about_conversation) + 1U
+		static_cast<std::size_t>(agent_entry_point::ask_about_check) + 1U
 			== agent_entry_point_count,
 		"agent_entry_point_count must cover every declared entry point");
 

@@ -66,6 +66,22 @@ namespace {
 		};
 	}
 
+	/// RFC-BPR-0119 ([[BPR-2080]]). A check question's checks ride only
+	/// beside it, within their bounds.
+	void test_check_failure_rides_only_beside_a_question()
+	{
+		const auto material  = core::bound_check_failures({ { .Name = "build", .Conclusion = "Failed", .Summary = "exit 2" } }, std::string(40U, 'b'));
+		auto       request   = minimal_request();
+		request.CheckFailure = material;
+		expect(!core::build_agent_supplement(request), "checks with no question are refused whole");
+		request.Message  = core::agent_chat_message{ .Session = request.Session.Id, .Text = "Why did this fail?" };
+		request.Subject  = core::supplement_subject{ .Subject = core::agent_question_subject::check };
+		const auto built = core::build_agent_supplement(request);
+		expect(built && built->CheckFailure == material && built->Subject && built->Subject->Subject == core::agent_question_subject::check, "beside a question they are carried unchanged");
+		request.CheckFailure->Checks.front().Summary = "unquoted";
+		expect(!core::build_agent_supplement(request), "an unquoted summary is refused whole");
+	}
+
 	/// [[BPR-2248]]. Selected commits ride only beside a question, within
 	/// their bounds.
 	void test_selected_commits_ride_only_beside_a_question()
@@ -234,8 +250,8 @@ namespace {
 
 	void test_no_field_can_hold_presentation_or_credential_authority()
 	{
-		using supplement                                                                                 = core::agent_context_supplement;
-		const auto whole                                                                                 = supplement{ };
+		using supplement                                                                                               = core::agent_context_supplement;
+		const auto whole                                                                                               = supplement{ };
 		const auto& [version,
 					 applicationSession,
 					 run,
@@ -253,7 +269,7 @@ namespace {
 					 brief,
 					 conversation,
 					 skills,
-					 tourPrompt, replay, subject, lookingAt, returning, explain, suggestChange, commits] = whole;
+					 tourPrompt, replay, subject, lookingAt, returning, explain, suggestChange, commits, checkFailure] = whole;
 		// RFC-BPR-0116 to 0118. Each assistance action's material, up front:
 		// text the review already holds, no argv, environment or token.
 		static_assert(std::is_same_v<decltype(returning), const std::optional<core::supplement_returning>>);
@@ -266,6 +282,12 @@ namespace {
 		[[maybe_unused]] const auto& [commitsList, commitsChanges, commitsShown, commitsOmitted]  = core::supplement_commits{ };
 		[[maybe_unused]] const auto& [commitOid, commitHeadline, commitMessage, commitMergesBase] = core::selected_commit{ };
 		static_assert(std::is_same_v<decltype(commitMessage), const std::string>);
+		// RFC-BPR-0119 ([[BPR-2080]], AC03). A check question's checks: what
+		// the window read of them as text; no log, argv, environment or token.
+		static_assert(std::is_same_v<decltype(checkFailure), const std::optional<core::supplement_check_failure>>);
+		[[maybe_unused]] const auto& [checkList, checkOmitted, checkHead]                                                           = core::supplement_check_failure{ };
+		[[maybe_unused]] const auto& [checkName, checkProducer, checkConclusion, checkSummary, checkCut, checkDetails, checkCommit] = core::check_failure{ };
+		static_assert(std::is_same_v<decltype(checkSummary), const std::string> && std::is_same_v<decltype(checkDetails), const std::string>);
 		// [[BPR-2002]]. A question's subject and where the reviewer is
 		// looking: paths, lines and the lines' text; no argv, environment or
 		// token.
@@ -914,6 +936,7 @@ auto main() -> int
 {
 	test_replay_bounds_and_omissions();
 	test_selected_commits_ride_only_beside_a_question();
+	test_check_failure_rides_only_beside_a_question();
 	test_a_minimal_supplement_preserves_absence();
 	test_every_required_local_and_semantic_field_travels_exactly();
 	test_absent_and_present_empty_source_text_are_different();

@@ -133,6 +133,7 @@ namespace bpr::qt {
 		case tour_stop:          return QObject::tr("Tour stop chips");
 		case whole_tour:         return QObject::tr("Whole tour chips");
 		case commits_menu:       return QObject::tr("Commits selection menu");
+		case check_chips:        return QObject::tr("Check chips");
 		}
 		return { };
 	}

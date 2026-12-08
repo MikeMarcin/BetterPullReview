@@ -145,7 +145,7 @@ namespace {
 		expect(menu.Sections.size() == 3U && menu.Sections[0].Scope == prompt_scope::pull_request && menu.Sections[1].Scope == prompt_scope::file && menu.Sections[2].Scope == prompt_scope::thread,
 			   "the pull request's, then the file's, then the thread's (Q2)");
 		expect(labels(menu.Sections[0])
-				   == std::vector<std::string>{ "What changed since my review", "Was this addressed?", "Review this pull request", "What could this change break?" },
+				   == std::vector<std::string>{ "What changed since my review", "Why did a check fail?", "Was this addressed?", "Review this pull request", "What could this change break?" },
 			   "the pull request: action rows first");
 		expect(labels(menu.Sections[1]) == std::vector<std::string>{ "Explain this file", "Was this addressed?", "Review src/render/renderer.cpp" }, "the file");
 		expect(labels(menu.Sections[2])

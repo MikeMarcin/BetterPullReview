@@ -249,6 +249,14 @@ FIXTURES = {
         "identity": Identity("bpr-fixtures", "flag-move", 41),
         "mirrors": None,
     },
+    # RFC-BPR-0119 ([[BPR-2080]]). returning-review-v1 with failed check runs
+    # carrying provider text, written by scripts/build_check_failure_fixture.py.
+    "check-failure-v1": {
+        "host": HOSTS["github-com"],
+        "identity": Identity("bpr-fixtures", "nested-folders", 21),
+        "mirrors": None,
+        "response_fields": {"ListReviews": "synthetic", "ListReviewThreads": "synthetic-commits", "ListChecks": "with-provider-text"},
+    },
     # RFC-BPR-0116. conventional-comments-v1 read by a returning reviewer,
     # written by scripts/build_returning_review_fixture.py.
     "returning-review-v1": {
@@ -1383,13 +1391,19 @@ class GitHubContractFixtureSecurityTests(unittest.TestCase):
                         # [[BPR-2244]] its committer's date, and only the date.
                         else RECORDED_RESPONSE_FIELDS[operation] | {"parents", "committer", "date"}
                         if shape == "with-parents"
+                        # RFC-BPR-0119. A check run's app, details address and
+                        # output, the provider text a check question carries.
+                        else EXPECTED_RESPONSE_FIELDS[operation] | {"app", "slug", "details_url", "output", "title", "summary"}
+                        if shape == "with-provider-text"
                         else RECORDED_RESPONSE_FIELDS[operation]
                     )
                     if fixture_name in {"source-pr-search-v1", "source-pr-search-large-v1", "source-pr-search-later-v1", "source-pr-search-large-later-v1"} and operation == "ListPullRequestFiles":
                         expected = expected | {"previous_filename"}
                     self.assertEqual(json_fields(response), expected)
+                    # RFC-BPR-0119. A check run's details address is provider
+                    # data the product shows and a check question carries.
                     self.assertEqual(
-                        artifact_field_violations(response, frozenset()),
+                        artifact_field_violations(response, frozenset({"details_url"}) if shape == "with-provider-text" else frozenset()),
                         [],
                     )
 

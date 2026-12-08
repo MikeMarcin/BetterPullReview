@@ -141,6 +141,10 @@ namespace bpr::app::detail {
 		/// read by a reviewer who reviewed its first head and commented in its
 		/// line-12 thread there. See `scripts/build_returning_review_fixture.py`.
 		returning_review_v1,
+		/// RFC-BPR-0119 ([[BPR-2080]]). returning-review-v1 whose head has
+		/// failed, timed-out, passed and skipped check runs carrying provider
+		/// text. See `scripts/build_check_failure_fixture.py`.
+		check_failure_v1,
 		/// [[BPR-1560]]. The recorded base is ahead of the merge base: the
 		/// base branch moved on, reverting nothing of the pull request's but
 		/// landing its `b.txt` change separately. GitHub's Files changed is
@@ -1880,6 +1884,8 @@ namespace bpr::app::detail {
 		std::optional<application::agent_chat_turn_request> LastTurn;
 		/// [[BPR-1773]]. The conversation the last launch carried, if any.
 		std::optional<core::supplement_conversation> LastConversation;
+		/// RFC-BPR-0119. The check material the last check question carried.
+		std::optional<core::supplement_check_failure> LastCheckFailure;
 	};
 
 	struct agent_finding_composition_evidence

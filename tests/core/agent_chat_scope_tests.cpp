@@ -200,14 +200,20 @@ namespace {
 			false,
 			"ask_about_conversation",
 		},
+		// RFC-BPR-0119 ([[BPR-2080]]).
+		entry_point_row{
+			core::agent_entry_point::ask_about_check,
+			false,
+			"ask_about_check",
+		},
 	};
 
 	static_assert(
 		entryPoints.size() == core::agent_entry_point_count,
-		"every declared entry point needs a row here; a ninth entry point "
+		"every declared entry point needs a row here; a tenth entry point "
 		"without one fails this count rather than going untested");
 
-	/// \brief Each of the eight is legal only with the intent naming it.
+	/// \brief Each of the nine is legal only with the intent naming it.
 	void test_every_entry_point_is_legal_only_with_its_own_intent()
 	{
 		for (const auto& row : entryPoints) {
@@ -281,11 +287,12 @@ namespace {
 				"is refused exactly as an absent one is");
 		}
 		expect(
-			refused == 1U && permitted == 7U,
-			"one of the eight acts on the reviewer's selection; four take "
+			refused == 1U && permitted == 8U,
+			"one of the nine acts on the reviewer's selection; four take "
 			"their subject from the session's binding, two, since "
-			"RFC-BPR-0116, from the conversation the reviewer chose, and "
-			"one, since RFC-BPR-0117, from the file open in Review");
+			"RFC-BPR-0116, from the conversation the reviewer chose, "
+			"one, since RFC-BPR-0117, from the file open in Review, and "
+			"one, since RFC-BPR-0119, from the check the reviewer asked about");
 	}
 
 	/// \brief An entry point nobody declared is refused before anything else.

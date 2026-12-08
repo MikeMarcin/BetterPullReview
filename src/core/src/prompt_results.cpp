@@ -270,7 +270,8 @@ namespace bpr::core {
 		case writing_hook::feedback:
 		case writing_hook::suggested_comment:
 		case writing_hook::review_update_from_target:
-		case writing_hook::reconcile_move:            return prompt_result::answer;
+		case writing_hook::reconcile_move:
+		case writing_hook::review_check_failure:      return prompt_result::answer;
 		case writing_hook::writing_style:
 		case writing_hook::comment_labels:            return std::nullopt;
 		}

@@ -1318,6 +1318,8 @@ namespace bpr::app {
 			paths.push_back(file.Path);
 		}
 		tab->set_inline_code_file(QString::fromStdString(core::markdown_inline_code_selector(paths)));
+		// RFC-BPR-0119 (AC05). The check chip follows the result set.
+		present_asked_check();
 	}
 
 	/// [[BPR-1773]]. Ask agent on a review thread: the Agent tab opens
@@ -1361,6 +1363,7 @@ namespace bpr::app {
 		if (input.Comments.empty()) {
 			return;
 		}
+		AskedCheck.reset();
 		AskedConversation = asked_conversation{ .Identity = aIdentity, .PullRequest = WindowRead->accepted_snapshot()->PullRequest.Number.value() };
 		const auto path   = QString::fromStdString(input.Path);
 		auto       where  = path;
@@ -1389,6 +1392,7 @@ namespace bpr::app {
 		if (Closing || Window == nullptr || !WindowRead->accepted_snapshot()) {
 			return;
 		}
+		AskedCheck.reset();
 		AskedConversation = asked_conversation{ .Identity = "note:" + std::to_string(aNote.Id.value()), .PullRequest = WindowRead->accepted_snapshot()->PullRequest.Number.value(), .Note = aNote.Id };
 		auto where        = QStringLiteral("this pull request");
 		if (aNote.FilePath) {
@@ -1412,7 +1416,8 @@ namespace bpr::app {
 		if (Closing || Window == nullptr || !WindowRead->accepted_snapshot() || aDraft.shared()) {
 			return;
 		}
-		const auto path   = SelectedDiffPublication ? SelectedDiffPublication->Request.File.PresentationPath : std::string{ };
+		const auto path = SelectedDiffPublication ? SelectedDiffPublication->Request.File.PresentationPath : std::string{ };
+		AskedCheck.reset();
 		AskedConversation = asked_conversation{
 			.Identity    = "draft:" + std::to_string(aDraft.Id.value()),
 			.PullRequest = WindowRead->accepted_snapshot()->PullRequest.Number.value(),
@@ -1609,6 +1614,8 @@ namespace bpr::app {
 	void github_application::implementation::dismiss_asked_conversation()
 	{
 		AskedConversation.reset();
+		// RFC-BPR-0119. The check chip is the same chip.
+		AskedCheck.reset();
 		if (!Closing && Window != nullptr) {
 			Window->agent_tab()->set_conversation_chip(std::nullopt);
 		}
@@ -2138,6 +2145,8 @@ namespace bpr::app {
 		bind_follow_up();
 		// [[BPR-2248]]. The Commits tab's agent prompts.
 		bind_commit_asks();
+		// RFC-BPR-0119 ([[BPR-2080]]). Ask why it failed on a failed check.
+		bind_check_asks();
 		// RFC-BPR-0118 ([[BPR-2078]]). Suggest the change on a draft comment.
 		bind_suggest_change();
 		// A comment GitHub cannot attach: Ask the agent to place it.

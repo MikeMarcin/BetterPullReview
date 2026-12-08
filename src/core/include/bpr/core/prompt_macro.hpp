@@ -59,8 +59,11 @@ namespace bpr::core {
 		/// [[BPR-2248]]. The commits selected in the Commits tab: a prompt
 		/// placed on the Commits selection menu asks about them.
 		selected_commits,
+		/// RFC-BPR-0119 ([[BPR-2080]]). The check attached to the Agent tab
+		/// by Ask why it failed: a prompt placed on its chips asks about it.
+		check,
 	};
-	inline constexpr std::size_t prompt_subject_count = 8U;
+	inline constexpr std::size_t prompt_subject_count = 9U;
 	[[nodiscard]] auto           stable_name(prompt_subject aSubject) noexcept -> std::string_view;
 
 	/// \brief How a macro was asked before RFC-BPR-0129 (the editor's Ask
@@ -115,8 +118,12 @@ namespace bpr::core {
 		/// [[BPR-2248]]. The Commits tab's menu over the selected commits: a
 		/// menu of its own, not one of the Ask menus, never chips.
 		commits_menu,
+		/// RFC-BPR-0119 ([[BPR-2080]]). The Agent tab's suggested chips while
+		/// a check is attached: chips of their own, about the check, never a
+		/// menu.
+		check_chips,
 	};
-	inline constexpr std::size_t prompt_surface_count = 9U;
+	inline constexpr std::size_t prompt_surface_count = 10U;
 
 	/// \brief [[BPR-2179]]. Every surface's placements, in order, by prompt
 	/// identity; one prompt is on one surface at most once.
@@ -152,8 +159,11 @@ namespace bpr::core {
 		was_addressed,
 		/// Explain this file (RFC-BPR-0117).
 		explain_file,
+		/// Why did a check fail? (RFC-BPR-0119), about the head's failed
+		/// checks.
+		check_failure,
 	};
-	inline constexpr std::size_t prompt_action_count = 4U;
+	inline constexpr std::size_t prompt_action_count = 5U;
 	[[nodiscard]] auto           stable_name(prompt_action aAction) noexcept -> std::string_view;
 
 	/// \brief RFC-BPR-0128. The scope a subject is asked at itself: a
@@ -607,6 +617,10 @@ namespace bpr::core {
 		/// [[BPR-2248]]. The commits selected in the Commits tab, full IDs
 		/// oldest first; empty where none are.
 		std::vector<std::string> Commits;
+		/// RFC-BPR-0119. The check attached to the Agent tab, by the name its
+		/// chip shows; none while no check is attached. While one is, the
+		/// Agent tab offers only prompts about it.
+		std::optional<std::string> Check;
 
 		auto operator<=>(const prompt_facts&) const = default;
 	};
@@ -675,6 +689,8 @@ namespace bpr::core {
 		/// [[BPR-2227]] (AC14). Its Result is offered in a flow's control
 		/// (Rewrite text, in Enhance), never in a chat.
 		in_flow,
+		/// RFC-BPR-0119. Its About needs a check attached.
+		needs_check,
 	};
 	[[nodiscard]] auto stable_name(prompt_unmet aUnmet) noexcept -> std::string_view;
 

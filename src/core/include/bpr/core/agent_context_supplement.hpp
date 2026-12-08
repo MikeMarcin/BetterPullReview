@@ -4,6 +4,7 @@
 #include "bpr/core/agent_chat_scope.hpp"
 #include "bpr/core/agent_question.hpp"
 #include "bpr/core/agent_session.hpp"
+#include "bpr/core/check_failure.hpp"
 #include "bpr/core/defect_workflow.hpp"
 #include "bpr/core/diff_semantics.hpp"
 #include "bpr/core/explain_file.hpp"
@@ -566,6 +567,10 @@ namespace bpr::core {
 		/// [[BPR-2248]]. The Commits selection's material up front, only
 		/// beside a question; outside its bounds the request is refused whole.
 		std::optional<supplement_commits> Commits;
+		/// RFC-BPR-0119 ([[BPR-2080]]). The checks a check question asks
+		/// about, up front, only beside a question; outside its bounds the
+		/// request is refused whole.
+		std::optional<supplement_check_failure> CheckFailure;
 
 		auto operator<=>(const agent_supplement_request&) const = default;
 	};
@@ -636,6 +641,9 @@ namespace bpr::core {
 		/// [[BPR-2248]]. Carried through unchanged; absent for every launch
 		/// that does not ask about selected commits.
 		std::optional<supplement_commits> Commits;
+		/// RFC-BPR-0119. Carried through unchanged; absent for every launch
+		/// that is not a check question.
+		std::optional<supplement_check_failure> CheckFailure;
 
 		auto operator<=>(const agent_context_supplement&) const = default;
 	};

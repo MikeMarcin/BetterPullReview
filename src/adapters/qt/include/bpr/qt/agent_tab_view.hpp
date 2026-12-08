@@ -238,6 +238,10 @@ namespace bpr::qt {
 		/// RFC-BPR-0116 ([[BPR-2074]]). I commented in it and commits followed:
 		/// its prompts lead with Was this addressed?
 		bool Addressed = false;
+		/// RFC-BPR-0119 ([[BPR-2080]]). The chip names a check, not a
+		/// conversation: the next questions have the check as their
+		/// subject and its own suggested prompts.
+		bool Check = false;
 
 		auto operator==(const agent_conversation_chip&) const -> bool = default;
 	};
@@ -681,6 +685,11 @@ namespace bpr::qt {
 		/// `aPath` as a turn here, as a suggestion is sent, without showing the
 		/// tab. Answers the refusal's words when nothing was sent, else empty.
 		auto ask_explain_file(const QString& aPath) -> QString;
+		/// \brief RFC-BPR-0119 ([[BPR-2080]]). Asks Why did a check fail? of
+		/// the pull request as a turn here, its subject the failed checks
+		/// the host carries, as a suggestion is sent. Answers the refusal's
+		/// words when nothing was sent, else empty.
+		auto ask_check_failure(const QString& aQuestion) -> QString;
 		/// \brief RFC-BPR-0117. Each Explain this file turn as it starts, runs
 		/// and ends, or a refusal of one, for the card at the file's header.
 		void set_explain_observer(std::function<void(const explain_file_progress&)> aObserver) { ExplainObserver = std::move(aObserver); }
@@ -1558,6 +1567,7 @@ namespace bpr::qt {
 		/// RFC-BPR-0117. The file Explain this file is being sent for, the
 		/// one a sent question was for, and who is told of its turns.
 		QString                                           SendingExplain;
+		bool                                              SendingCheck = false;
 		QString                                           PendingExplain;
 		std::function<void(const explain_file_progress&)> ExplainObserver;
 		/// RFC-BPR-0118. The file Suggest the change is being sent for, the

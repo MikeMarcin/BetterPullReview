@@ -1792,18 +1792,32 @@ namespace bpr::adapters::github::detail {
 					json_object(aDocument),
 					{ "check_runs", "total_count" })
 				|| !exact_integer(json_member(json_object(aDocument), "total_count"))
-				|| !bounded_object_array(
-					json_member(json_object(aDocument), "check_runs"),
-					{
-						"conclusion",
-						"head_sha",
-						"name",
-						"node_id",
-						"status",
-					})) {
+				|| !json_is_array(json_member(json_object(aDocument), "check_runs"))
+				|| json_array(json_member(json_object(aDocument), "check_runs")).size() > maximum_fixture_page_records) {
 				return false;
 			}
 			const auto runs = json_array(json_member(json_object(aDocument), "check_runs"));
+			// RFC-BPR-0119 ([[BPR-2080]]). A run carries its five identity
+			// members and, as GitHub's does, may carry the app that reported
+			// it, its details address and its output: the provider text the
+			// Overview shows and a check question quotes. Nothing else.
+			const auto shaped = std::ranges::all_of(runs, [](const fixture_json_value& aItem) {
+				if (!json_is_object(aItem)) {
+					return false;
+				}
+				const auto object = json_object(aItem);
+				if (!has_required_fixture_keys(object, { "conclusion", "head_sha", "name", "node_id", "status" })) {
+					return false;
+				}
+				constexpr auto allowed = std::array<std::string_view, 8U>{ "app", "conclusion", "details_url", "head_sha", "name", "node_id", "output", "status" };
+				return std::ranges::all_of(sorted_keys(object), [&allowed](const std::string& aKey) { return std::ranges::find(allowed, aKey) != allowed.end(); })
+					&& (!object.contains("app") || (json_is_object(json_member(object, "app")) && has_exact_keys(json_object(json_member(object, "app")), { "slug" })))
+					&& (!object.contains("details_url") || json_is_string(json_member(object, "details_url")))
+					&& (!object.contains("output") || (json_is_object(json_member(object, "output")) && has_exact_keys(json_object(json_member(object, "output")), { "summary", "title" })));
+			});
+			if (!shaped) {
+				return false;
+			}
 			if (
 				json_uint(json_member(json_object(aDocument), "total_count"))
 				!= static_cast<std::uint64_t>(runs.size())) {

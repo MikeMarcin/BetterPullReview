@@ -952,6 +952,44 @@ namespace {
 				   "- **Unchanged** `src/ui/widgets/button.cpp:5` nitpick: name the magic number.\n\n"
 				   "_Fixture agent: a canned answer, nothing was spent._";
 		}
+		// RFC-BPR-0119 ([[BPR-2080]]). Why a check failed. The fixture agent
+		// "reads" a log only where its own access would reach one: a check
+		// whose details address is on github.com. Another check's log it
+		// cannot read, and it says so and answers from the summary (AC04).
+		if (holds(aRequest, "check.scope")) {
+			const auto value = [&aRequest](const std::size_t aFrom, const std::string& aField) {
+				const auto found = aRequest.find(aField, aFrom);
+				if (found == std::string::npos) {
+					return std::string{ };
+				}
+				auto start = found + aField.size();
+				start += aRequest.compare(start, 2U, "\\t") == 0 ? 2U : 1U;
+				const auto end = aRequest.find_first_of("\\\n\"", start);
+				return aRequest.substr(start, end - start);
+			};
+			auto answer = std::string{ };
+			for (auto index = 0; index < 8; ++index) {
+				const auto prefix = "check." + std::to_string(index);
+				const auto found  = aRequest.find(prefix + ".name");
+				if (found == std::string::npos) {
+					break;
+				}
+				const auto name     = value(found, prefix + ".name");
+				const auto details  = value(found, prefix + ".details_url");
+				const auto readable = holds(details, "github.com/");
+				answer.append("## ").append(name).append("\n\n");
+				if (readable) {
+					answer += "**What failed.** I read the job's log with my own GitHub access: `renderer_tests` fails on a zero-height resize.\n\n"
+							  "**Likely cause: this change.** The new clamp at `src/engine/renderer.cpp:12` clamps the width only; the test at `tests/engine/renderer_tests.cpp:6` resizes to a zero height, which still reaches `Target.resize` unclamped.\n\n"
+							  "**Not determined.** Whether the other platforms fail the same way: their jobs did not report.\n\n";
+				} else {
+					answer += "**I could not read this check's log.** My access does not reach its details page, so this answer is from the provider's summary and the change alone.\n\n"
+							  "**What failed,** by the summary: a lint step on the shaders.\n\n"
+							  "**Likely unrelated.** This pull request adds `src/engine/shaders/post/tonemap.frag:1-5`, but the summary names no file, and the same step can fail on a stale base. A rerun against the current base would settle it.\n\n";
+				}
+			}
+			return "# Why the check failed\n\n" + answer + "_Fixture agent: a canned answer, nothing was spent, and no log was downloaded by BetterPullReview._";
+		}
 		// [[BPR-2248]]. Explain these commits: a section a commit, by the
 		// headlines the request carries, a merge of the base named and not
 		// explained, and one commit whose change does more than its message.

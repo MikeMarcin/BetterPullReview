@@ -1235,6 +1235,9 @@ namespace bpr::app {
 			ask_what_changed();
 			break;
 		case core::prompt_action::explain_file: ask_explain_file(aEntry.Input.File); break;
+		// RFC-BPR-0119 as amended by RFC-BPR-0128: every failed check of the
+		// head, as the Overview lists them.
+		case core::prompt_action::check_failure: ask_why_checks_failed(macro->Body.Name); break;
 		case core::prompt_action::was_addressed:
 			if (aEntry.Input.Threads.size() != 1U || aEntry.Input.Scope != "thread") {
 				ask_were_addressed(aEntry.Input.Threads);

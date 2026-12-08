@@ -1155,6 +1155,15 @@ namespace bpr::app {
 		void               queue_commit_ask(const core::commit_ask_row& aRow);
 		void               ask_about_commits(const core::prompt_offer& aOffer);
 		void               refuse_commit_ask(const std::string& aLabel, const std::string& aWhy);
+		/// RFC-BPR-0119 ([[BPR-2080]]). Ask why it failed: the Overview's
+		/// press attaching a check, its chip following the result set, the
+		/// pull request's quick ask about every failed check, and the
+		/// material a check question carries. `window_check_asks.cpp`.
+		void               bind_check_asks();
+		void               ask_agent_about_check(const std::string& aIdentity);
+		void               present_asked_check();
+		void               ask_why_checks_failed(const std::string& aLabel);
+		[[nodiscard]] auto compose_check(application::agent_context_observation& aObservation) -> bool;
 		/// [[BPR-2247]], [[BPR-2248]]. One changed file of a read change, as
 		/// the agent reads it. `window_returning_review.cpp`.
 		[[nodiscard]] auto compare_change_file(const application::returning_change_file& aFile) -> core::returning_change_file;
@@ -3119,6 +3128,19 @@ namespace bpr::app {
 			bool Replies = false;
 		};
 		std::optional<asked_conversation> AskedConversation;
+		/// RFC-BPR-0119 ([[BPR-2080]]). The check the Agent tab's chip
+		/// names: the result as it was read when Ask why it failed was
+		/// pressed, which a later read of the pull request does not change.
+		struct asked_check
+		{
+			std::string               Identity;
+			std::uint64_t             PullRequest = 0U;
+			core::check_failure_input Input;
+		};
+		std::optional<asked_check> AskedCheck;
+		/// The pull request's failed checks, read at Why did a check fail?'s
+		/// release and carried by the turn its send starts.
+		std::optional<core::supplement_check_failure> CheckAskMaterial;
 		/// [[BPR-1773]]. Where each sent question's answer would be drafted,
 		/// by the key its turn holds, as core placed it when it was sent.
 		struct agent_answer_draft
@@ -3638,6 +3660,8 @@ namespace bpr::app {
 		/// so by the time a turn has run the host is holding a different one.
 		std::optional<application::agent_chat_turn_request> LastChatTurn;
 		std::optional<core::supplement_conversation>        LastAgentConversation;
+		/// RFC-BPR-0119. The check material the last check question carried.
+		std::optional<core::supplement_check_failure> LastCheckFailure;
 #endif
 	};
 

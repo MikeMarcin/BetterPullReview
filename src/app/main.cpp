@@ -13328,6 +13328,21 @@ auto main(int argc, char** argv) -> int
 					.ExpectedConversationRows = 6,
 					.ExpectedThreadId         = std::nullopt,
 				};
+			} else if (*fixture == "check-failure-v1") {
+				// RFC-BPR-0119 ([[BPR-2080]]). returning-review-v1 with failed
+				// checks; see `scripts/build_check_failure_fixture.py`.
+				selectedFixture        = bpr::app::detail::github_public_path_fixture::check_failure_v1;
+				fixtureName            = "check-failure-v1";
+				expectedActiveHostText = "github.com";
+				fixtureExpectations    = {
+					.Owner                    = "bpr-fixtures",
+					.Repository               = "nested-folders",
+					.Number                   = 21,
+					.ExpectedTitle            = "Move renderer, shaders and widgets into nested folders",
+					.ExpectedAccountText      = "jiayin (@jiayin)",
+					.ExpectedConversationRows = 6,
+					.ExpectedThreadId         = std::nullopt,
+				};
 			} else if (*fixture == "overview-labels-v1" || *fixture == "insights-budget-v1") {
 				// [[BPR-1089]]. The nested-folders pull request with many
 				// labelled conversations; see `scripts/build_overview_labels_fixture.py`.

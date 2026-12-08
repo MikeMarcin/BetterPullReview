@@ -59,6 +59,7 @@ namespace bpr::core {
 			case prompt_action::what_changed:
 			case prompt_action::explain_file:  return prompt_result::report;
 			case prompt_action::was_addressed: return prompt_result::thread_claims;
+			case prompt_action::check_failure: return prompt_result::answer;
 			}
 			return std::nullopt;
 		}
@@ -86,6 +87,14 @@ namespace bpr::core {
 		constexpr auto everywhere       = prompt_scopes{ .Thread = true, .File = true, .PullRequest = true };
 
 		auto is(const prompt_fact aFact) -> prompt_condition { return { .Fact = aFact }; }
+
+		/// RFC-BPR-0119. Greyed while no check on the head has failed.
+		auto failing_checks(prompt_builtin aBuiltin) -> prompt_builtin
+		{
+			aBuiltin.Macro.Body.Conditions = { is(prompt_fact::checks_failing) };
+			aBuiltin.Macro.Body.WhenUnmet  = prompt_when_unmet::disable;
+			return aBuiltin;
+		}
 		auto is_not(const prompt_fact aFact) -> prompt_condition { return { .Fact = aFact, .Negated = true }; }
 		auto lines(const prompt_lines_value aValue) -> prompt_condition { return { .Fact = prompt_fact::selected_lines, .Lines = aValue }; }
 	} // namespace
@@ -187,6 +196,14 @@ namespace bpr::core {
 			// chips are as before.
 			action("agent-tab.what-changed", prompt_place::agent_tab, "What changed since my review", pull_request, prompt_action::what_changed, at_pull_request),
 			action("agent-tab.explain-file", prompt_place::agent_tab, "Explain this file", open_file, prompt_action::explain_file, at_file),
+			// RFC-BPR-0119 ([[BPR-2080]]), as RFC-BPR-0128 amended it: Why did
+			// a check fail? on the pull request, greyed while no check on the
+			// head has failed. It asks about the head's failed checks.
+			failing_checks(action("agent-tab.check-failure", prompt_place::agent_tab, "Why did a check fail?", pull_request, prompt_action::check_failure, at_pull_request)),
+			// RFC-BPR-0119, as RFC-BPR-0125 amended it: the check's own
+			// suggestions while Ask why it failed has attached it.
+			plain("check.why-failed", prompt_place::agent_tab, "Why did this fail?", check),
+			plain("check.change-caused", prompt_place::agent_tab, "Did this change cause it?", check),
 			// [[BPR-2248]]. The Commits tab's selection: what the selected
 			// commits change and why, read against their messages, and a
 			// review of their changes alone. The commits' own changes and

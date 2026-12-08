@@ -1076,7 +1076,21 @@ namespace bpr::qt {
 		CheckOpen = new quiet_push_button{ QStringLiteral("Open check details"), CheckDetails };
 		CheckOpen->setObjectName(QStringLiteral("overviewOpenCheck"));
 		CheckOpen->setAccessibleName(QStringLiteral("Open check details"));
-		checks.Details->addWidget(CheckOpen, 0, Qt::AlignLeft);
+		// RFC-BPR-0119 ([[BPR-2080]]). Beside Open check details, on a
+		// failed check only: the agent is asked, BetterPullReview fetches
+		// nothing.
+		CheckAsk = new quiet_push_button{ QStringLiteral("Ask why it failed"), CheckDetails };
+		CheckAsk->setObjectName(QStringLiteral("overviewAskCheck"));
+		CheckAsk->setAccessibleName(QStringLiteral("Ask the agent why this check failed"));
+		CheckAsk->setToolTip(QStringLiteral("Opens the Agent tab with this check attached. Nothing is sent until you ask; BetterPullReview downloads no log."));
+		CheckAsk->hide();
+		auto* const checkActions = new QHBoxLayout;
+		checkActions->setContentsMargins(0, 0, 0, 0);
+		checkActions->setSpacing(6);
+		checkActions->addWidget(CheckOpen);
+		checkActions->addWidget(CheckAsk);
+		checkActions->addStretch(1);
+		checks.Details->addLayout(checkActions);
 
 		// People: faces with their standing and one line, opening to the
 		// roster with each person's request, review and code-owner marking.
@@ -1149,6 +1163,16 @@ namespace bpr::qt {
 			const auto row      = std::ranges::find(Projection->CheckRows, identity, &application::overview_check_row::Identity);
 			if (row != Projection->CheckRows.end() && row->LinkAvailable) {
 				CheckLinkDispatch(row->Identity, row->DetailsUrl);
+			}
+		});
+		connect(CheckAsk, &QPushButton::clicked, this, [this] {
+			if (!Projection || !CheckList->currentItem() || !CheckAskDispatch) {
+				return;
+			}
+			const auto identity = CheckList->currentItem()->data(0, Qt::UserRole).toString().toStdString();
+			const auto row      = std::ranges::find(Projection->CheckRows, identity, &application::overview_check_row::Identity);
+			if (row != Projection->CheckRows.end() && row->Askable) {
+				CheckAskDispatch(row->Identity);
 			}
 		});
 		sideColumn->addStretch(1);

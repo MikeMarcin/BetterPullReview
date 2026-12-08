@@ -169,6 +169,9 @@ namespace bpr::application {
 	/// `resources/review-preparation/reconcile-move.md`. Editable in Settings ›
 	/// Prompts as `core::writing_hook::reconcile_move` (RFC-BPR-0125).
 	inline constexpr std::string_view reconcile_move_version = "reconcile-move-v1";
+	/// \brief RFC-BPR-0119 ([[BPR-2080]]). Version of Why a check failed's
+	/// shipped prompt, `resources/review-preparation/review-check-failure.md`.
+	inline constexpr std::string_view review_check_failure_hook_version = "review-check-failure-v1";
 	[[nodiscard]] auto                default_reconcile_prompt() -> std::string_view;
 	/// \brief The profile's override of Ask <agent> to reconcile's prompt, or
 	/// the shipped one.

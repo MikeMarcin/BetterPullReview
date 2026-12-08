@@ -15,6 +15,7 @@ namespace bpr::core {
 			"tour-stop",
 			"whole-tour",
 			"commits-menu",
+			"check-chips",
 		};
 
 		[[nodiscard]] auto list(prompt_surfaces& aSurfaces, const prompt_surface aSurface) -> std::vector<std::string>&
@@ -46,7 +47,9 @@ namespace bpr::core {
 			if (aVariable == prompt_variable::commits) {
 				return aSurface == prompt_surface::commits_menu;
 			}
-			return !(fileOrLines && (aSurface == prompt_surface::pull_request_menu || aSurface == prompt_surface::pull_request_chips || aSurface == prompt_surface::commits_menu));
+			return !(fileOrLines
+					 && (aSurface == prompt_surface::pull_request_menu || aSurface == prompt_surface::pull_request_chips || aSurface == prompt_surface::commits_menu
+						 || aSurface == prompt_surface::check_chips));
 		}
 
 		[[nodiscard]] auto is_tour_surface(const prompt_surface aSurface) noexcept -> bool
@@ -109,6 +112,11 @@ namespace bpr::core {
 				list(surfaces, prompt_surface::commits_menu).push_back(macro.Id);
 				continue;
 			}
+			// RFC-BPR-0119. A prompt about a check is on the check's chips.
+			if (macro.Body.Subject == prompt_subject::check) {
+				list(surfaces, prompt_surface::check_chips).push_back(macro.Id);
+				continue;
+			}
 			switch (macro.Place) {
 			case prompt_place::agent_tab:
 				list(surfaces, macro.Body.Subject == prompt_subject::pull_request ? prompt_surface::pull_request_chips : prompt_surface::file_chips).push_back(macro.Id);
@@ -133,6 +141,7 @@ namespace bpr::core {
 		case placement_refusal::action_too_narrow:      return "This action asks about more than this menu's scope holds.";
 		case placement_refusal::action_not_commits:     return "This prompt runs an action of its own, which can't ask about selected commits.";
 		case placement_refusal::commits_only:           return "It asks about selected commits, which only the Commits selection menu holds.";
+		case placement_refusal::check_only:             return "It asks about a check, which only the check's suggestions hold.";
 		case placement_refusal::result_not_for_surface: return "Its Result can't open here. Choose another Result to place it here.";
 		}
 		return "";
@@ -156,6 +165,10 @@ namespace bpr::core {
 		}
 		if (aSurface != prompt_surface::commits_menu && aMacro.Body.Subject == prompt_subject::selected_commits) {
 			return placement_refusal::commits_only;
+		}
+		// RFC-BPR-0119. A prompt about a check is a chip of the check's.
+		if (aSurface != prompt_surface::check_chips && aMacro.Body.Subject == prompt_subject::check) {
+			return placement_refusal::check_only;
 		}
 		if (aMacro.Action != prompt_action::none && !is_menu(aSurface)) {
 			return placement_refusal::action_not_chip;
@@ -295,6 +308,16 @@ namespace bpr::core {
 			// a review stays a review.
 			placed.Place         = prompt_place::agent_tab;
 			placed.Body.Subject  = prompt_subject::selected_commits;
+			placed.Body.QuickAsk = false;
+			placed.Body.Scopes   = { };
+			placed.Body.Result   = coerced_prompt_result(placed.Place, placed.Body.Subject, placed.Body.Result);
+			return placed;
+		}
+		if (aSurface == prompt_surface::check_chips) {
+			// RFC-BPR-0119. A chip of the Agent tab while a check is
+			// attached, about the check.
+			placed.Place         = prompt_place::agent_tab;
+			placed.Body.Subject  = prompt_subject::check;
 			placed.Body.QuickAsk = false;
 			placed.Body.Scopes   = { };
 			placed.Body.Result   = coerced_prompt_result(placed.Place, placed.Body.Subject, placed.Body.Result);
