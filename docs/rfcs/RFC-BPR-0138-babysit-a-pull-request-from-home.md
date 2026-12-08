@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0138"
 title: "Babysit a pull request from Home: BPR watches it and tells me when it is my move"
-status: "Proposed"
+status: "In Progress"
 metadata: {"origin":"imported 2026-12-07 from the babysit-pr-v1 pack, where it was RFC-DRAFT-0001","inspected_revision":"9054d41629d9adf489dcc04a8e2904d8cebe9ce7","milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"baseline":"1469e64e152b56018158513599ce24921b7406b2"}
 depends_on: ["RFC-BPR-0010", "RFC-BPR-0068", "RFC-BPR-0069", "RFC-BPR-0098"]
 ---
@@ -204,7 +204,7 @@ confirmed: P01 to P05 in the [decision record](assets/babysit-pr-v1/DECISIONS.md
 
 ## Proposed delivery
 
-[State and the decision](../issues/30-in-progress/BPR-2551-babysitting-state-and-the-quiet-or-raise-decision.md),
+[State and the decision](../issues/60-done/BPR-2551-babysitting-state-and-the-quiet-or-raise-decision.md),
 [the babysat read and raises](../issues/10-backlog/BPR-2552-the-babysat-read-its-cadence-and-raises.md),
 [Home](../issues/10-backlog/BPR-2553-home-starts-shows-and-stops-babysitting.md)
 and [closeout](../issues/10-backlog/BPR-2554-close-rfc-0138.md)
