@@ -187,7 +187,8 @@ body ceiling and 50,000-value aggregate bound; only the complete merged result
 can establish capabilities. Cancellation, invalid metadata, errors, and rate
 exhaustion stop further parts. A later GHES response omitting the whole rate
 tuple does not discard an earlier observation. This adds connection round trips;
-[[BPR-0604]] defers evaluation of schema-based alternatives.
+[[BPR-0604]] measured the schema-based alternatives (one root projection at
+1.57 MB, or GitHub's published SDL) and kept this plan.
 
 The capability wire path uses Glaze throughout: a typed outgoing query record,
 a private dynamic introspection tree, and complete-document parsing for error
