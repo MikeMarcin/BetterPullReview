@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1448"
 title: "Run the hash evaluation on the Windows station"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0080"]
 depends_on: ["BPR-1446"]
 priority: "P2"

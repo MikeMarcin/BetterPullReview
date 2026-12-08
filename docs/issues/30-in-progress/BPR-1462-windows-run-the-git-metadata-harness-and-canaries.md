@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1462"
 title: "Windows: extend the Git metadata canary course to K"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0083"]
 depends_on: ["BPR-1455", "BPR-1456", "BPR-1457", "BPR-1458"]
 priority: "P2"

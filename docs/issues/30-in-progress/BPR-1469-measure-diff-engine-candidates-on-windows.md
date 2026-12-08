@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1469"
 title: "Qualify the adopted diff stack on Windows"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0082"]
 depends_on: ["BPR-1467", "BPR-1485", "BPR-1481", "BPR-1480"]
 priority: "P2"
