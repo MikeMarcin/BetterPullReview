@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0115"
 title: "The agent changes a local PR draft's worktree: fixes and history operations"
-status: "Proposed"
+status: "In Progress"
 metadata: {"origin":"imported 2026-11-10 from the local-draft-authoring-v1 pack, where it was RFC-DRAFT-0003","inspected_revision":"5380330fb1e1f15f5a3da476e0e8260ba4a730a3","milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"baseline":"b0d54697a6db6b17b459a751515de60aff14d65d"}
 depends_on: ["RFC-BPR-0096", "RFC-BPR-0103", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0108", "RFC-BPR-0110", "RFC-BPR-0113", "RFC-BPR-0114"]
 ---

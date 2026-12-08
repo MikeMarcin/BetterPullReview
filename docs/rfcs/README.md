@@ -798,7 +798,7 @@ Mandate `v0-5-0-prerelease-targets-r1` (owner, 2026-11-10) implements the pack i
 |---|---|---|---|
 | [RFC-BPR-0113](RFC-BPR-0113-edit-and-save-files-in-a-local-pr-draft.md) | Edit and save files in a local PR draft | Proposed | RFC-BPR-0108 |
 | [RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md) | Commit and push a local PR draft through the author's own Git | Proposed | RFC-BPR-0108, RFC-BPR-0111 |
-| [RFC-BPR-0115](RFC-BPR-0115-agent-changes-in-a-local-pr-draft-worktree.md) | The agent changes a local PR draft's worktree: fixes and history operations | Proposed | RFC-BPR-0096, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0108, RFC-BPR-0110, RFC-BPR-0113, RFC-BPR-0114 |
+| [RFC-BPR-0115](RFC-BPR-0115-agent-changes-in-a-local-pr-draft-worktree.md) | The agent changes a local PR draft's worktree: fixes and history operations | In Progress | RFC-BPR-0096, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0108, RFC-BPR-0110, RFC-BPR-0113, RFC-BPR-0114 |
 
 Imported 2026-11-10 at the owner's request. BPR-2062 (RFC-BPR-0113) and BPR-2065 and BPR-2182 (RFC-BPR-0114) are Done; the pack's other cards wait in Backlog. [Import](assets/local-draft-authoring-v1.LIVE_IMPORT.md); [authored plan](plans/local-draft-authoring-v1/milestone-plan.json). RFC-BPR-0114 reopens PUBLISH-01 of RFC-BPR-0111; the [proposed amendments](assets/local-draft-authoring-v1/AMENDMENTS.md) to RFC-BPR-0104, 0108 and 0111 are applied by the owning milestones, not at import.
 
