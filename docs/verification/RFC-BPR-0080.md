@@ -6,9 +6,8 @@ RFC_BASE_SHA: `5620a9f15a391dde7750112294f7562f2f64a32f`. The harness is
 `tests/hash_evaluation` at the revision each raw file names; how to run it is
 in [Build and Test](../development/build-and-test-reference.md#hash-evaluation).
 Linux x64 ran on 2026-12-07 ([[BPR-1449]]; see
-[Linux x64](#linux-x64-bpr-1449-2026-12-07)). The full Windows station
-evaluation ([[BPR-1448]]) has not run. Nothing below claims a full result for
-it.
+[Linux x64](#linux-x64-bpr-1449-2026-12-07)) and Windows x64 on 2026-12-08
+([[BPR-1448]]; see [Windows x64](#windows-x64-bpr-1448-2026-12-08)).
 
 ## Owner answers
 
@@ -33,7 +32,7 @@ candidates meet their adopt rules on macOS; adoption is [[BPR-1450]] and
 | sha1collisiondetection | SHA-1 Git identities and verification of fetched bytes | **Eligible pending Q1** | Gate: zero mismatches. Detection: both public pairs detected while plain SHA-1 collides; the repository sweep detected nothing. W1 to W3: 2.55x to 2.96x the current core SHA-1 (rule: at least 1.0x; run 1: 2.06x to 3.03x), and 1.53x to 1.90x the control arm. The digest-using rows and the four refusal points belong to adoption. A Q1 Accept is necessary but not sufficient: the AC03 finding below also needs an amendment or a Git-framed collision vector (the owner accepted that amendment on 2026-10-13). |
 | HACL* `Hacl_Hash_SHA2` | Core SHA-256 | **Eligible pending Q2** | Gate: zero mismatches, including `main`'s whole history as SHA-256. W1 to W3: 1.18x to 1.48x the core SHA-256 (rule: at least 0.9x; run 1: 1.32x to 1.71x). The block-level wrapper allocates nothing. |
 | CommonCrypto behind a host port | Bulk SHA-256 the host already holds, on macOS | **Throughput condition passes; site decision pending [[BPR-1447]]** | Inputs of 1 MiB or more: 7.11x to 8.54x core (rule: at least 3x on a SHA-extension target; run 1: 7.35x to 9.56x). The site condition (10 ms less window-thread hashing at 10k, or none on the window thread) can be measured only with the port built. |
-| CNG `BCrypt*` behind the port | The same, on Windows | **Unmeasured** | Station missing ([[BPR-1448]]). |
+| CNG `BCrypt*` | The same, on Windows | **Passes; in core since [[BPR-1617]]** | Measured on the Windows x64 station (no SHA extensions; see [Windows x64](#windows-x64-bpr-1448-2026-12-08)): gate zero mismatches; inputs of 1 MiB or more 2.01x to 2.08x the portable core path, HACL* (rule: at least 0.9x on a target without them). The site moves the body hashing off the window thread: 23 to 26 ms less at 10k. |
 | System libcrypto behind the port | The same, on Linux | **Eligible pending Q3** | Measured on the Linux x64 station (no SHA extensions; see [Linux x64](#linux-x64-bpr-1449-2026-12-07)): gate zero mismatches; inputs of 1 MiB or more 1.74x to 2.21x core SHA-256 (rule: at least 0.9x on a target without them; run 2: 2.02x to 2.07x). The site already moves the body hashing off the window thread. |
 | `QCryptographicHash` | Identity and bulk roles | **Rejected, as before** | SHA-256 at 0.52x to 0.71x core over both runs, as the RFC's grounding table found (247 against 433 MB/s). Its SHA-1 is 2.64x to 4.84x core, also as the grounding found, but detects nothing. Its existing non-identity uses are unchanged. |
 | First-party SHA-1 hashing whole blocks | The RFC's control arm | **Measured, not adopted** | 1.45x to 1.95x core SHA-1 over both runs, below sha1dc on every workload. [[BPR-1452]] takes it up only on a Q1 Reject. |
@@ -44,7 +43,7 @@ candidates meet their adopt rules on macOS; adoption is [[BPR-1450]] and
 |---|---|
 | macOS arm64 | Apple M4 Pro, 14 logical CPUs, `hw.optional.arm.FEAT_SHA1`, `FEAT_SHA256`, `FEAT_SHA512` and `FEAT_SHA3` all 1; macOS 26.6.2 (25G83); Apple clang 21.0.0 (clang-2100.1.1.101); CMake `Release` (`-O3 -DNDEBUG`), tests on, pinned Qt 6.11.2; Git 2.50.1 (Apple Git-155). Measured. |
 | macOS x86_64 slice | Correctness only, as the RFC asks: the harness built for `x86_64` (`core-only` preset, `Release`, no Qt arm) and run under Rosetta 2 on the same Mac. Known answers, chunking, the seeded differential, the collision inputs and Git identities in both formats: zero mismatches; collision results identical ([raw](RFC-BPR-0080/macos-x86_64-rosetta-correctness.json)). |
-| Windows x64 | Not run: [[BPR-1448]]. |
+| Windows x64 | Intel i9-10900KF (Comet Lake), 20 logical CPUs, CPUID without SHA extensions (AVX2, AVX, SSSE3, BMI1/2 present); Windows 11 Home 10.0.26300; MSVC 19.51.36260, Windows SDK 10.0.26100.0, CMake 4.4.2 with the Visual Studio 18 generator, `Release` (`/O2 /Ob2 /DNDEBUG`), tests on, pinned Qt 6.12.1; Git for Windows 2.55.0; Python 3.14.6. Measured at `0d6938d27` and `1c707b0cd` ([[BPR-1448]]). The same PC as the Linux station, measured natively. |
 | Linux x64 | Intel i9-10900KF (Comet Lake), 20 logical CPUs, `/proc/cpuinfo` without `sha_ni` (AVX2, AVX, SSSE3, BMI1/2 present); Ubuntu 26.04 LTS under WSL2 (kernel 6.18.33.2-microsoft-standard-WSL2) on the Windows 11 station; GCC 15.2.0; CMake `Release` (`-O3 -DNDEBUG`), tests on, pinned Qt 6.12.1; system OpenSSL 3.5.5; Git 2.53.0. Measured at `0ab3df682` ([[BPR-1449]]). |
 
 **The machine was not idle.** Other agents were building on the same Mac
@@ -294,10 +293,9 @@ named above are not this site and were not run.
   update must recheck it.
 - **Host port ([[BPR-1447]]).** Built and adopted on macOS for the feedback
   body digests; see "Host port" above.
-- **Stations ([[BPR-1448]], [[BPR-1449]]).** Run the same driver, add the CNG
-  or libcrypto arm, and re-apply every rule with their rows. The Linux station
-  is expected to lack SHA-NI, so its rows are the fallback-path test of the
-  0.9x condition.
+- **Stations ([[BPR-1448]], [[BPR-1449]]).** Both ran (Windows 2026-12-08,
+  Linux 2026-12-07; sections above). CNG passes and is in core; the Linux
+  libcrypto backend waits on Q3.
 - **Every adoption.** The RFC's packaging (provenance, licence,
   `dependencies.json`, notices, SPDX, corresponding source) and the
   `architecture_boundaries` allow-list change happen only with the owner's
@@ -432,6 +430,123 @@ port's core backend (the Linux backend today), medians in ms:
   ([[BPR-1449]] AC3).
 - `QCryptographicHash`: SHA-256 0.66x to 0.82x core; rejected, as before.
 
+## Windows x64 (BPR-1448, 2026-12-08)
+
+[[BPR-1448]] ran the same driver natively on the Windows station, with a CNG
+arm added to the harness (`BCryptCreateHash` on `BCRYPT_SHA1_ALG_HANDLE` and
+`BCRYPT_SHA256_ALG_HANDLE`, one hash object per message, linked only by
+`bench_hash_evaluation`), a `cpu` command that reads the SHA-extension and SIMD
+flags from CPUID, and a `--configuration` option for a multi-configuration
+tree (`4cab70bd3`). The station and build are in
+[Stations and builds](#stations-and-builds). The tree was `windows-dev`
+configured with `-DBPR_HASH_EVALUATION=ON` and built as
+`windows-qualification-release` (Release, tests on).
+
+By then core had adopted both candidates and the native backend: on Windows
+`core` SHA-1 is sha1collisiondetection ([[BPR-1450]]) and `core` SHA-256 is
+CNG, with HACL* as its fallback ([[BPR-1617]]). The first-party SHA-1 and
+SHA-256 the original rules compare against are deleted, so the Windows rows
+confirm the adopted code and decide nothing new for sha1dc or HACL*.
+
+**Correctness** ([raw](RFC-BPR-0080/windows-x64-correctness.json) at
+`0d6938d27`, [SHA-256 sweep](RFC-BPR-0080/windows-x64-sweep256.json) at
+`1c707b0cd`; zero mismatches in every row). SHA-1 arms: core, first-party
+block, sha1dc, CNG, Qt. SHA-256 arms: core, HACL*, CNG, Qt.
+
+| Row | Cases per arm | Mismatches |
+|---|---|---|
+| Known answers (CAVP short, long, Monte, FIPS examples) | 233 per algorithm | 0 |
+| Chunking | 335 per algorithm, plus 133 core against CNG | 0 |
+| Seeded differential (seed 20261013, up to 256 MiB) | 4,608 per algorithm, plus 2,304 core against CNG | 0 |
+| Git blob identities, trees and commits (`hash-object`, `write-tree`, `mktree`, `commit-tree`; Git for Windows 2.55.0) | 55 files (308.6 MB) and 78 objects per format | 0; `mktree` equals `write-tree` in both formats |
+| This repository, SHA-1 (every object of the station's clone) | 189,989 objects, 5.53 GB (66,432 blobs, 108,158 trees, 15,371 commits, 28 tags) | 0; sha1dc detections 0 |
+| This repository, SHA-256 (history converted by `fast-export`/`fast-import`) | 187,539 objects, 5.58 GB (66,307 blobs, 106,456 trees, 14,776 commits) | 0 |
+
+The SHA-256 sweep needed two driver fixes on Windows. The station's checkout
+is detached and had no `main` for `fast-export` to read, so it ran with a
+temporary `main` at `4cb059386`, removed afterwards. Then Git for Windows
+refused to import the history at a path with a `*` in its name, and the driver
+hung holding the exporter's pipe; `1c707b0cd` imports into the bare converted
+repository with `core.protectNTFS` off and closes its pipe ends.
+
+`ctest -C Release -R '^hash_evaluation_'`: known answers, chunking and
+collisions pass. The collision inputs give the macOS and Linux results:
+SHAttered and SHA-mbles collide under plain SHA-1, sha1dc detects all four
+files and the core refuses them; as Git blobs neither pair collides; the
+reduced-round vector needs reduced-round detection.
+
+**Throughput.** Two runs at `0d6938d27`
+([run 1](RFC-BPR-0080/windows-x64-throughput-run1.json),
+[run 2](RFC-BPR-0080/windows-x64-throughput-run2.json)), each the median of 7
+after a warm-up, arms interleaved, in **wall-clock** time: the harness has no
+per-thread CPU clock on Windows (`cpu_clock: wall`). They ran from an
+Interactive Limited scheduled task with no other build on the station; the
+spreads are mostly under 10%. CPUID: no SHA extensions (`sha_ni` false); AVX2,
+AVX, SSSE3, BMI1 and BMI2 present. Ratios to core:
+
+| Arm | Rule | Run 2, medians | Run 2, per-run | Run 1, medians | Run 1, per-run |
+|---|---|---|---|---|---|
+| sha1dc against core SHA-1 (the same library since BPR-1450) | — | 0.98x to 1.02x | 0.98x to 1.02x | 1.00x to 1.04x | 0.99x to 1.05x |
+| First-party block SHA-1 (control) | — | 1.02x to 1.11x | 1.02x to 1.10x | 1.04x to 1.11x | 1.03x to 1.12x |
+| HACL* against core SHA-256 (CNG on Windows) | — | 0.48x to 0.67x | 0.49x to 0.67x | 0.48x to 0.65x | 0.48x to 0.66x |
+| CNG SHA-256 against core (the same backend) | — | 0.99x to 1.03x | 1.00x to 1.05x | 0.98x to 1.03x | 0.99x to 1.03x |
+| CNG SHA-256 against HACL*, 1 MiB or more | at least 0.9x without SHA extensions | 2.01x to 2.07x | 2.03x to 2.09x | 2.01x to 2.08x | 2.02x to 2.06x |
+| CNG SHA-256 against HACL*, W2 bodies | — | 1.55x | 1.55x | 1.60x | 1.57x |
+| CNG SHA-1, all workloads | — | 1.41x to 1.74x | 1.41x to 1.74x | 1.41x to 1.76x | 1.41x to 1.75x |
+| `QCryptographicHash` SHA-256 | — | 0.42x to 0.57x | 0.43x to 0.57x | 0.42x to 0.57x | 0.41x to 0.57x |
+
+Run 2 in full, median MB/s over wall-clock time, ratio to core, and the run
+spread:
+
+| SHA-1 workload | core (sha1dc) | first-party block | sha1dc | CNG | QCryptographicHash |
+|---|---|---|---|---|---|
+| W1: 64 MiB, one update | 484 (1.00x; 7%) | 512 (1.06x; 8%) | 485 (1.00x; 2%) | 839 (1.73x; 4%) | 784 (1.62x; 12%) |
+| W2: 20,015 bodies of 400 B | 401 (1.00x; 20%, 20.0 ms) | 444 (1.11x; 84%, 18.0 ms) | 408 (1.02x; 21%, 19.6 ms) | 566 (1.41x; 5%, 14.1 ms) | 639 (1.59x; 5%, 12.5 ms) |
+| W3: 1 MiB | 483 (1.00x; 31%) | 493 (1.02x; 41%) | 479 (0.99x; 76%) | 838 (1.74x; 63%) | 783 (1.62x; 74%) |
+| W3: 16 MiB | 482 (1.00x; 6%) | 504 (1.04x; 6%) | 474 (0.98x; 6%) | 825 (1.71x; 15%) | 764 (1.58x; 8%) |
+| W3: 256 MiB | 475 (1.00x; 7%) | 503 (1.06x; 5%) | 479 (1.01x; 8%) | 823 (1.73x; 6%) | 771 (1.62x; 8%) |
+
+| SHA-256 workload | core (CNG) | HACL* | CNG | QCryptographicHash |
+|---|---|---|---|---|
+| W1: 64 MiB, one update | 557 (1.00x; 10%) | 273 (0.49x; 6%) | 549 (0.99x; 5%) | 236 (0.42x; 8%) |
+| W2: 20,015 bodies of 400 B | 364 (1.00x; 14%, 22.0 ms) | 242 (0.67x; 5%, 33.0 ms) | 376 (1.03x; 6%, 21.3 ms) | 206 (0.57x; 38%, 38.9 ms) |
+| W3: 1 MiB | 566 (1.00x; 9%) | 272 (0.48x; 7%) | 558 (0.99x; 24%) | 239 (0.42x; 15%) |
+| W3: 16 MiB | 552 (1.00x; 8%) | 269 (0.49x; 7%) | 558 (1.01x; 22%) | 237 (0.43x; 7%) |
+| W3: 256 MiB | 543 (1.00x; 9%) | 268 (0.49x; 3%) | 547 (1.01x; 5%) | 234 (0.43x; 3%) |
+
+**Window thread.** `application_feedback_counter_costs` in the same tree, the
+port's core backend (CNG on Windows), medians in ms:
+
+| Phase | Workload | Run 2 | Run 1 | Core hashed on the window thread |
+|---|---|---|---|---|
+| `observe_cold`, no digests | 1k | 9.21 | 9.15 | 2,015 bodies, 805 KB |
+| `observe_cold_supplied`, digests from the port | 1k | 6.73 | 6.67 | none |
+| `observe_cold`, no digests | 10k | 93.5 | 91.4 | 20,015 bodies, 8.04 MB |
+| `observe_cold_supplied` | 10k | 67.7 | 68.7 | none |
+| `digest_bodies`, core backend, off the window thread | 10k | 42.3, 41.6 | 40.2, 40.4 | |
+
+**Decisions on Windows.**
+
+- sha1collisiondetection: gate passes, every collision input detected on raw
+  streams, the sweep detected nothing; it is the core SHA-1. Under MSVC the
+  first-party whole-block SHA-1 (the control arm) is 1.02x to 1.11x sha1dc,
+  where on macOS and Linux sha1dc was the faster. The rule compared sha1dc
+  with the deleted first-party core SHA-1, which on macOS ran 1.45x to 1.95x
+  slower than the control arm; that SHA-1 cannot be measured here, so the
+  1.0x rule is not re-decided on Windows. The adoption rests on detection,
+  which the control arm lacks, and on the macOS rule result.
+- HACL*: gate passes. On Windows it is only the fallback behind CNG; its
+  0.9x rule was against the deleted first-party SHA-256 and is not
+  re-decided.
+- CNG behind core ([[BPR-1617]]; the RFC placed it behind the host port, the
+  owner's r4 amendment moved it into core): **passes.** The gate passes, and
+  inputs of 1 MiB or more hash 2.01x to 2.08x faster than the portable core
+  path (HACL*) on a target without SHA extensions (rule: at least 0.9x). The
+  site half passes: the port moves the 10k body hashing off the window
+  thread, and `observe_cold_supplied` is 23 to 26 ms below `observe_cold` at
+  10k (rule: 10 ms).
+- `QCryptographicHash`: SHA-256 0.42x to 0.57x core; rejected, as before.
+
 ## Raw results
 
 Each file is the driver's complete output: the machine, the build, every line
@@ -447,6 +562,9 @@ content from outside the repository and its seeded inputs is recorded.
 | [macos-x86_64-rosetta-correctness.json](RFC-BPR-0080/macos-x86_64-rosetta-correctness.json) | `d9bfa436b` harness | known answers, chunking, collisions, differential, Git |
 | [linux-x64-correctness.json](RFC-BPR-0080/linux-x64-correctness.json) | `0ab3df682` | known answers, chunking, collisions, differential, Git, both repository sweeps |
 | [linux-x64-throughput-run1.json](RFC-BPR-0080/linux-x64-throughput-run1.json), [linux-x64-throughput-run2.json](RFC-BPR-0080/linux-x64-throughput-run2.json) | `0ab3df682` | W1 to W3, window-thread row |
+| [windows-x64-correctness.json](RFC-BPR-0080/windows-x64-correctness.json) | `0d6938d27` | known answers, chunking, collisions, differential, Git, the SHA-1 repository sweep (its SHA-256 sweep failed for want of `main`) |
+| [windows-x64-sweep256.json](RFC-BPR-0080/windows-x64-sweep256.json) | `1c707b0cd` | the SHA-256 repository sweep (`main` at `4cb059386`) |
+| [windows-x64-throughput-run1.json](RFC-BPR-0080/windows-x64-throughput-run1.json), [windows-x64-throughput-run2.json](RFC-BPR-0080/windows-x64-throughput-run2.json) | `0d6938d27` | W1 to W3, window-thread row |
 
 `dirty` is true in the throughput and x86_64 files because documentation was being
 edited in the working tree; the harness sources were the committed ones.

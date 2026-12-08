@@ -1504,7 +1504,8 @@ sha1collisiondetection ([[BPR-1450]]) and HACL* SHA-2 ([[BPR-1451]]) targets,
 comparing them with the core hashes, the platform hashes and
 `QCryptographicHash`. The platform hash is CommonCrypto on macOS and, on
 Linux, the system libcrypto's EVP digests ([[BPR-1449]]; configure needs its
-development files, `libssl-dev` on Ubuntu). The product links none of the harness; with the option off,
+development files, `libssl-dev` on Ubuntu) and, on Windows, CNG's `BCrypt*`
+hashes ([[BPR-1448]]). The product links none of the harness; with the option off,
 nothing is acquired. Measure in an optimized tree of its own, one row at a time,
 on a machine that is otherwise idle:
 
@@ -1520,7 +1521,9 @@ The driver runs the known answers, chunking, seeded differential inputs up to
 256 MiB, Git identities in both object formats, this repository's object store
 and its `main` history converted to SHA-256, the collision inputs, the W1 to W3
 throughput workloads and the window-thread baseline, and writes one JSON
-document. `--phases` selects some of them. The
+document. `--phases` selects some of them. In a multi-configuration tree
+(the Visual Studio generator on Windows), `--configuration Release` names the
+configuration the harness was built in and the one `ctest -C` runs. The
 [report](../verification/RFC-BPR-0080.md) records each station's results.
 
 ## C++ parser evaluation

@@ -85,8 +85,11 @@ station, host window-thread and release closeout gaps remain open.
 - [[BPR-1452]] (done as inapplicable, 2026-10-18): Q1 Accept selected
   BPR-1450, so the conditional first-party fallback does not run. No fallback
   implementation, correctness or throughput result is claimed.
-- Open: the Windows and Linux stations ([[BPR-1448]], [[BPR-1449]]), Q3 if the
-  Linux backend passes, and closeout ([[BPR-1453]]).
+- [[BPR-1448]] (done 2026-12-08): the Windows station ran; CNG passes the 0.9x
+  rule against the portable path (2.01x to 2.08x) and is in core since
+  [[BPR-1617]].
+- Open: Q3, on which the Linux station card [[BPR-1449]] is parked (its
+  libcrypto backend passed), and closeout ([[BPR-1453]]).
 
 ## Problem and grounded current behavior
 

@@ -38,3 +38,12 @@ RFC base: `5620a9f15a391dde7750112294f7562f2f64a32f`.
 
 Verdict: **STILL-VALID**. Waits on the Windows and Linux hash station runs, BPR-1448 and BPR-1449 (Ready).
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Station judgement 2026-12-08
+
+Not closable yet. [[BPR-1448]] finished the Windows evaluation on 2026-12-08
+(CNG passes and is already in core through [[BPR-1617]]), so every station
+half has run. [[BPR-1449]] stays Parked on the owner's RFC-BPR-0080 Q3 (link
+the system libcrypto directly on Linux), and AC1 needs Q3's answer recorded
+verbatim with its date. This card stays in Backlog until Q3 is answered and
+[[BPR-1449]] finishes.

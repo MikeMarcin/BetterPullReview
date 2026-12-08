@@ -1,0 +1,94 @@
+{
+ "schema": "bpr.hash-evaluation.v1",
+ "rfc": "RFC-BPR-0080",
+ "card": "BPR-1448",
+ "revision": "1c707b0cd78a4ddc9e91de4e05f1d5e53f7aa0e8",
+ "dirty": false,
+ "seed": 20261013,
+ "machine": {
+  "platform": "Windows-11-10.0.26300-SP0",
+  "machine": "AMD64",
+  "python": "3.14.6",
+  "git": "git version 2.55.0.windows.3",
+  "load_average": "",
+  "cpu": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "os": "Windows 11 10.0.26300",
+  "logical_cpus": "20",
+  "sha_extensions": {
+   "sha_ni": false
+  },
+  "simd": {
+   "avx2": true,
+   "avx": true,
+   "ssse3": true,
+   "bmi1": true,
+   "bmi2": true
+  }
+ },
+ "build": {
+  "build_type": "",
+  "cxx_compiler": "",
+  "cxx_compiler_version": "",
+  "cxx_flags": "/DWIN32 /D_WINDOWS /EHsc",
+  "cxx_flags_release": "/O2 /Ob2 /DNDEBUG",
+  "c_flags_release": "/O2 /Ob2 /DNDEBUG",
+  "osx_architectures": "",
+  "configuration": "Release"
+ },
+ "phases": {
+  "sweep256": {
+   "source_head": "4cb05938677813e750875757a13de18948312912",
+   "converted_head": "aa6ba7bc512188add560f02d418c5440c4da83a51a7850505402402e1daab416",
+   "fast_export_exit": 0,
+   "fast_import_exit": 0,
+   "sweep_exit": 0,
+   "seconds": 338.8,
+   "lines": [
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "objects": 187539,
+     "bytes": 5577810845,
+     "blobs": 66307,
+     "trees": 106456,
+     "commits": 14776,
+     "tags": 0,
+     "detections": 0
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "core",
+     "cases": 187539,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "hacl",
+     "cases": 187539,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "cng",
+     "cases": 187539,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "arm": "qt",
+     "cases": 187539,
+     "mismatches": 0,
+     "first_mismatch": ""
+    }
+   ]
+  }
+ },
+ "failures": []
+}

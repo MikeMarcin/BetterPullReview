@@ -1,0 +1,624 @@
+{
+ "schema": "bpr.hash-evaluation.v1",
+ "rfc": "RFC-BPR-0080",
+ "card": "BPR-1448",
+ "revision": "0d6938d272c1c92153fe797001b03e14be021c27",
+ "dirty": false,
+ "seed": 20261013,
+ "machine": {
+  "platform": "Windows-11-10.0.26300-SP0",
+  "machine": "AMD64",
+  "python": "3.14.6",
+  "git": "git version 2.55.0.windows.3",
+  "load_average": "",
+  "cpu": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "os": "Windows 11 10.0.26300",
+  "logical_cpus": "20",
+  "sha_extensions": {
+   "sha_ni": false
+  },
+  "simd": {
+   "avx2": true,
+   "avx": true,
+   "ssse3": true,
+   "bmi1": true,
+   "bmi2": true
+  }
+ },
+ "build": {
+  "build_type": "",
+  "cxx_compiler": "",
+  "cxx_compiler_version": "",
+  "cxx_flags": "/DWIN32 /D_WINDOWS /EHsc",
+  "cxx_flags_release": "/O2 /Ob2 /DNDEBUG",
+  "c_flags_release": "/O2 /Ob2 /DNDEBUG",
+  "osx_architectures": "",
+  "configuration": "Release"
+ },
+ "phases": {
+  "correctness": {
+   "kat": {
+    "exit": 0,
+    "seconds": 0.7,
+    "lines": [
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "core",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "first-party-block",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "sha1dc",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "cng",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha1",
+      "arm": "qt",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "core",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "hacl",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "cng",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "kat",
+      "group": "sha256",
+      "arm": "qt",
+      "cases": 233,
+      "mismatches": 0,
+      "first_mismatch": ""
+     }
+    ]
+   },
+   "chunking": {
+    "exit": 0,
+    "seconds": 0.1,
+    "lines": [
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "baseline-vs-platform",
+      "cases": 133,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "core",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "first-party-block",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "sha1dc",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "cng",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha1",
+      "arm": "qt",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "baseline-vs-platform",
+      "cases": 133,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "core",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "hacl",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "cng",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "chunking",
+      "group": "sha256",
+      "arm": "qt",
+      "cases": 335,
+      "mismatches": 0,
+      "first_mismatch": ""
+     }
+    ]
+   },
+   "collision": {
+    "exit": 0,
+    "seconds": 0.0,
+    "lines": [
+     {
+      "command": "collision",
+      "input": "SHAttered",
+      "bytes": [
+       422435,
+       422435
+      ],
+      "contents_differ": true,
+      "plain_sha1": [
+       "38762cf7f55934b34d179ae6a4c80cadccbb7f0a",
+       "38762cf7f55934b34d179ae6a4c80cadccbb7f0a"
+      ],
+      "plain_collides": true,
+      "sha1dc_detected": [
+       true,
+       true
+      ],
+      "sha1dc_digest_equals_plain": true,
+      "blob_ids": [
+       "ba9aaa145ccd24ef760cf31c74d8f7ca1a2e47b0",
+       "b621eeccd5c7edac9b7dcba35a8d5afd075e24f2"
+      ],
+      "blob_sha1dc_detected": [
+       false,
+       false
+      ],
+      "core_refused": [
+       true,
+       true
+      ]
+     },
+     {
+      "command": "collision",
+      "input": "SHA-mbles",
+      "bytes": [
+       640,
+       640
+      ],
+      "contents_differ": true,
+      "plain_sha1": [
+       "8ac60ba76f1999a1ab70223f225aefdc78d4ddc0",
+       "8ac60ba76f1999a1ab70223f225aefdc78d4ddc0"
+      ],
+      "plain_collides": true,
+      "sha1dc_detected": [
+       true,
+       true
+      ],
+      "sha1dc_digest_equals_plain": true,
+      "blob_ids": [
+       "5a7c30e97646c66422abe0a9793a5fcb9f1cf8d6",
+       "fe39178400a7ebeedca8ccfd0f3a64ceecdb9cda"
+      ],
+      "blob_sha1dc_detected": [
+       false,
+       false
+      ],
+      "core_refused": [
+       true,
+       true
+      ]
+     },
+     {
+      "command": "collision",
+      "input": "sha1_reducedsha_coll.bin",
+      "bytes": 128,
+      "sha1dc_detected": false,
+      "sha1dc_reduced_round_detected": true
+     },
+     {
+      "command": "collision",
+      "satisfied": true
+     }
+    ]
+   },
+   "differential": {
+    "exit": 0,
+    "seconds": 72.2,
+    "lines": [
+     {
+      "command": "differential",
+      "group": "sha1",
+      "seed": 20261013,
+      "inputs": 2304,
+      "bytes": 1420217882
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "baseline-vs-platform",
+      "cases": 2304,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "core",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "first-party-block",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "sha1dc",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "cng",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha1",
+      "arm": "qt",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "seed": 20261013,
+      "inputs": 2304,
+      "bytes": 1416089461
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "baseline-vs-platform",
+      "cases": 2304,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "core",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "hacl",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "cng",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     },
+     {
+      "command": "differential",
+      "group": "sha256",
+      "arm": "qt",
+      "cases": 4608,
+      "mismatches": 0,
+      "first_mismatch": ""
+     }
+    ]
+   }
+  },
+  "git": {
+   "files": 55,
+   "bytes": 308630319,
+   "formats": {
+    "sha1": {
+     "hash_object_count": 55,
+     "arms": [
+      "cng",
+      "core",
+      "first-party-block",
+      "qt",
+      "sha1dc"
+     ],
+     "blob_mismatches": {},
+     "write_tree": "27b320d900e5a0bbe2019eede60fc3179093f6b2",
+     "mktree_equals_write_tree": true,
+     "commits": [
+      "99ebc4e6a8b13215c4930393031482a50bd6de63",
+      "3c78cdaf3d3108ac38bb4f139203735c047ed480"
+     ],
+     "sweep_exit": 0,
+     "sweep": [
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "objects": 78,
+       "bytes": 308633913,
+       "blobs": 55,
+       "trees": 21,
+       "commits": 2,
+       "tags": 0,
+       "detections": 0
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "core",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "first-party-block",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "sha1dc",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "cng",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha1",
+       "arm": "qt",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      }
+     ]
+    },
+    "sha256": {
+     "hash_object_count": 55,
+     "arms": [
+      "cng",
+      "core",
+      "hacl",
+      "qt"
+     ],
+     "blob_mismatches": {},
+     "write_tree": "04e5f18ec88bb9ede5bbca45c113abc35bf00acbf7315051bd63fd6a088f5405",
+     "mktree_equals_write_tree": true,
+     "commits": [
+      "6e162cd25b61a27b0115a609d0802bcc6e49ca34c6819f4d7f62e99299004969",
+      "abd9896fdf48c22e164d5c2f0402adc3f8abb16b9c59ffe63af306f6fded6211"
+     ],
+     "sweep_exit": 0,
+     "sweep": [
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "objects": 78,
+       "bytes": 308634885,
+       "blobs": 55,
+       "trees": 21,
+       "commits": 2,
+       "tags": 0,
+       "detections": 0
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "core",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "hacl",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "cng",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      },
+      {
+       "command": "sweep",
+       "group": "sha256",
+       "arm": "qt",
+       "cases": 78,
+       "mismatches": 0,
+       "first_mismatch": ""
+      }
+     ]
+    }
+   }
+  },
+  "sweep": {
+   "repository_head": "0d6938d272c1c92153fe797001b03e14be021c27",
+   "object_format": "sha1",
+   "cat_file_exit": 0,
+   "sweep_exit": 0,
+   "seconds": 72.6,
+   "lines": [
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "objects": 189989,
+     "bytes": 5534077855,
+     "blobs": 66432,
+     "trees": 108158,
+     "commits": 15371,
+     "tags": 28,
+     "detections": 0
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "core",
+     "cases": 189989,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "first-party-block",
+     "cases": 189989,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "sha1dc",
+     "cases": 189989,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "cng",
+     "cases": 189989,
+     "mismatches": 0,
+     "first_mismatch": ""
+    },
+    {
+     "command": "sweep",
+     "group": "sha1",
+     "arm": "qt",
+     "cases": 189989,
+     "mismatches": 0,
+     "first_mismatch": ""
+    }
+   ]
+  },
+  "sweep256": {
+   "source_head": "",
+   "converted_head": "",
+   "fast_export_exit": 128,
+   "fast_import_exit": 0,
+   "sweep_exit": 1,
+   "seconds": 0.2,
+   "lines": [
+    {
+     "command": "sweep",
+     "group": "sha256",
+     "objects": 0,
+     "bytes": 0,
+     "blobs": 0,
+     "trees": 0,
+     "commits": 0,
+     "tags": 0,
+     "detections": 0
+    }
+   ]
+  }
+ },
+ "failures": [
+  "sweep256"
+ ]
+}
