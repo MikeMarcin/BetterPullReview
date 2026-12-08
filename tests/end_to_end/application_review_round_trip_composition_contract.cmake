@@ -1285,6 +1285,14 @@ endfunction()
 #   4. Paste the printed values into the pins, and name the reviewed range in the
 #      commit.
 #
+# BPR-2227 reseal over 2be8e5af2..60e5b8deb (60e5b8deb is the only commit).
+# window_agent_chat, window_agent_setup, window_construction, window_tours,
+# the fixture access and main.cpp add the Agent tab's Feature block keep
+# dispatch, the asked Result's contract, Enhance's own Rewrite text prompts
+# and a tests-on look flag. No grant, target, provider, credential, transport,
+# GitHub write, mutation or publication path changes. The full-application
+# and production mutation-branch pins are unchanged.
+#
 # BPR-2317 reseal from 962ac0469 through 7685825ec. The final host-only
 # scheduling correction leaves the pinned app source identical to e2fc7a32e.
 # Reviewed 390866cd2, b0e454eb2, b29e44cc2 and e2fc7a32e.
@@ -4499,7 +4507,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# grant, transport, mutation or publication change; the other two digests
 	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "3333f077ff61bae603d06088ac074fe1a89070db6e428145119209aa875411b8"
+        "e66102db7cc7f34cc6314abcb1e8bb982afc1fbcc09134dee6eed7e3171f7f5e"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
