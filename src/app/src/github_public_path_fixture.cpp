@@ -2640,6 +2640,16 @@ namespace bpr::app::detail {
 			mutable std::mutex         Mutex;
 		};
 
+		/// [[BPR-2541]]. A Home row whose verdict came before commits
+		/// (`ViewerVerdictBefore`) and is the recorded pull request opens to
+		/// the recording's head, so discovery serves that head too: a later
+		/// discovery that named another head would be news that the code
+		/// moved, and undo a Seen said on the head the open read.
+		[[nodiscard]] auto recorded_verdict_row(const fixture_recording_state& aState, const github_personal_discovery_fixture::pull_request& aRow) -> bool
+		{
+			return !aRow.ViewerVerdictBefore.empty() && aRow.Number == aState.Descriptor.Number.value();
+		}
+
 		/// [[BPR-0990]]. One answer of the fixture server to a personal
 		/// discovery read: the search evaluated over the repository's open pull
 		/// requests, or one pull request's requested reviewers.
@@ -2667,7 +2677,7 @@ namespace bpr::app::detail {
 					response.Body   = R"({"message":"Not Found"})";
 					return response;
 				}
-				const auto head = found->WaitingDetails ? QString::fromUtf8(aState.Descriptor.HeadOneOid) : QString{ 40, QLatin1Char('a') };
+				const auto head = found->WaitingDetails || recorded_verdict_row(aState, *found) ? QString::fromUtf8(aState.Descriptor.HeadOneOid) : QString{ 40, QLatin1Char('a') };
 				if (aRequest.Operation == read_operation::list_reviews) {
 					auto reviews = QJsonArray{ };
 					if (found->ReviewedByViewer && found->ReviewedByViewer->load()) {
@@ -2835,6 +2845,7 @@ namespace bpr::app::detail {
 				const auto found   = std::ranges::find(fixture.OpenPullRequests, number, &github_personal_discovery_fixture::pull_request::Number);
 				const auto known   = ours && found != fixture.OpenPullRequests.end();
 				const auto waiting = known && found->WaitingDetails;
+				const auto headed  = waiting || (known && recorded_verdict_row(aState, *found));
 				const auto login   = known ? QString::fromStdString(found->Author) : QStringLiteral("octo-author");
 				const auto actorId = !known            ? QStringLiteral("U_fixture_author")
 					: found->Author == "octo-reviewer" ? QStringLiteral("U_fixture_viewer")
@@ -2843,20 +2854,20 @@ namespace bpr::app::detail {
 				const auto large = number == 4001U, small = number == 4002U;
 				auto       reviews = QJsonArray{ };
 				if (known && found->ReviewedByViewer && found->ReviewedByViewer->load()) {
-					reviews.append(QJsonObject{ { "databaseId", 71001 }, { "state", "APPROVED" }, { "submittedAt", "2026-10-14T16:20:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", "octo-reviewer" }, { "id", "U_fixture_viewer" } } }, { "commit", QJsonObject{ { "oid", head(waiting) } } }, { "comments", QJsonObject{ { "totalCount", 0 } } } });
+					reviews.append(QJsonObject{ { "databaseId", 71001 }, { "state", "APPROVED" }, { "submittedAt", "2026-10-14T16:20:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", "octo-reviewer" }, { "id", "U_fixture_viewer" } } }, { "commit", QJsonObject{ { "oid", head(headed) } } }, { "comments", QJsonObject{ { "totalCount", 0 } } } });
 				}
 				if (known && !found->ViewerVerdictBefore.empty()) {
 					reviews.append(QJsonObject{ { "databaseId", 74000 + static_cast<qint64>(number) }, { "state", QString::fromUtf8(found->ViewerVerdictBefore.data(), static_cast<qsizetype>(found->ViewerVerdictBefore.size())) }, { "submittedAt", "2026-11-02T10:00:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", "octo-reviewer" }, { "id", "U_fixture_viewer" } } }, { "commit", QJsonObject{ { "oid", QString{ 40, QLatin1Char('b') } } } }, { "comments", QJsonObject{ { "totalCount", 0 } } } });
 				}
 				// [[BPR-1866]]. The viewer's own reply, a month old.
 				if (const auto reply = known && found->ViewerReply ? found->ViewerReply->load() : 0; reply != 0) {
-					reviews.append(QJsonObject{ { "databaseId", 73000 + static_cast<qint64>(number) }, { "state", "COMMENTED" }, { "submittedAt", "2026-10-04T15:12:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", "octo-reviewer" }, { "id", "U_fixture_viewer" } } }, { "commit", QJsonObject{ { "oid", reply == 1 ? head(waiting) : QString{ 40, QLatin1Char('b') } } } }, { "comments", QJsonObject{ { "totalCount", 1 } } } });
+					reviews.append(QJsonObject{ { "databaseId", 73000 + static_cast<qint64>(number) }, { "state", "COMMENTED" }, { "submittedAt", "2026-10-04T15:12:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", "octo-reviewer" }, { "id", "U_fixture_viewer" } } }, { "commit", QJsonObject{ { "oid", reply == 1 ? head(headed) : QString{ 40, QLatin1Char('b') } } } }, { "comments", QJsonObject{ { "totalCount", 1 } } } });
 				}
 				// The inline comments the REST pull request counts, on a review of their own.
 				const auto inlineComments = large ? 5 : small ? 0
 															  : 2;
 				if (known && inlineComments != 0) {
-					reviews.append(QJsonObject{ { "databaseId", 72000 + static_cast<qint64>(number) }, { "state", "COMMENTED" }, { "submittedAt", "2026-10-13T09:05:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", "contributor-reviewer" }, { "id", "U_contributor_reviewer" } } }, { "commit", QJsonObject{ { "oid", head(waiting) } } }, { "comments", QJsonObject{ { "totalCount", inlineComments } } } });
+					reviews.append(QJsonObject{ { "databaseId", 72000 + static_cast<qint64>(number) }, { "state", "COMMENTED" }, { "submittedAt", "2026-10-13T09:05:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", "contributor-reviewer" }, { "id", "U_contributor_reviewer" } } }, { "commit", QJsonObject{ { "oid", head(headed) } } }, { "comments", QJsonObject{ { "totalCount", inlineComments } } } });
 				}
 				auto       requests        = QJsonArray{ };
 				const auto requestsPresent = !known || !found->ReviewerRequestsPresent || found->ReviewerRequestsPresent->load();
@@ -2891,7 +2902,7 @@ namespace bpr::app::detail {
 					reviews = QJsonArray{ };
 					for (std::size_t review = 0U; review < moved->Reviews.size(); ++review) {
 						const auto& [who, state] = moved->Reviews[review];
-						reviews.append(QJsonObject{ { "databaseId", 75000 + static_cast<qint64>(number) * 10 + static_cast<qint64>(review) }, { "state", utf8(state) }, { "submittedAt", "2026-11-09T10:00:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", utf8(who) }, { "id", QStringLiteral("U_") + utf8(who) } } }, { "commit", QJsonObject{ { "oid", head(waiting) } } }, { "comments", QJsonObject{ { "totalCount", 0 } } } });
+						reviews.append(QJsonObject{ { "databaseId", 75000 + static_cast<qint64>(number) * 10 + static_cast<qint64>(review) }, { "state", utf8(state) }, { "submittedAt", "2026-11-09T10:00:00Z" }, { "author", QJsonObject{ { "__typename", "User" }, { "login", utf8(who) }, { "id", QStringLiteral("U_") + utf8(who) } } }, { "commit", QJsonObject{ { "oid", head(headed) } } }, { "comments", QJsonObject{ { "totalCount", 0 } } } });
 					}
 					auto contexts = QJsonArray{ };
 					for (std::uint32_t check = 0U; check < moved->PassedChecks; ++check) {
@@ -2917,7 +2928,7 @@ namespace bpr::app::detail {
 														: 236 },
 					{ "deletions", large ? 318 : small ? 3
 													   : 41 },
-					{ "headRefOid", head(waiting) },
+					{ "headRefOid", head(headed) },
 					{ "baseRefOid", base },
 					{ "baseRefName", "main" },
 					{ "author", QJsonObject{ { "__typename", "User" }, { "login", login }, { "id", actorId } } },
@@ -2929,7 +2940,7 @@ namespace bpr::app::detail {
 					{ "mergeStateStatus", waiting ? "BLOCKED" : "UNKNOWN" },
 					{ "reviewDecision", waiting ? QJsonValue{ !found->RequiredReviewPresent || found->RequiredReviewPresent->load() ? "REVIEW_REQUIRED" : "APPROVED" } : QJsonValue{ QJsonValue::Null } },
 					{ "autoMergeRequest", QJsonValue::Null },
-					{ "commits", QJsonObject{ { "nodes", QJsonArray{ QJsonObject{ { "commit", QJsonObject{ { "oid", head(waiting) }, { "statusCheckRollup", rollup } } } } } } } },
+					{ "commits", QJsonObject{ { "nodes", QJsonArray{ QJsonObject{ { "commit", QJsonObject{ { "oid", head(headed) }, { "statusCheckRollup", rollup } } } } } } } },
 				};
 				if (moved != nullptr) {
 					pull.insert("mergeStateStatus", utf8(moved->MergeState));

@@ -34,6 +34,7 @@
 #include "bpr/qt/home_panel.hpp"
 #include "bpr/qt/home_refusal.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
+#include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -102,6 +103,20 @@ namespace {
 			}
 		}
 		return { };
+	}
+
+	/// What Home holds about one pull request, said when a wait expires.
+	[[nodiscard]] auto facts_of(qt::workbench_window& aWindow, const int aNumber) -> std::string
+	{
+		auto* const landing = aWindow.queue_landing();
+		for (auto row = 0; landing != nullptr && row < landing->rowCount(); ++row) {
+			const auto item = landing->item_at(landing->index(row, 0));
+			if (item && item->Ref.Number == aNumber) {
+				return "bucket " + std::to_string(static_cast<int>(item->Bucket)) + ", seen head \"" + item->Facts.SeenHead + "\", head \"" + item->Facts.Waiting.Head + "\", verdict "
+					+ std::to_string(static_cast<int>(item->Facts.MyReview.Verdict));
+			}
+		}
+		return "no item";
 	}
 
 	void double_click(const found_row& aRow)
@@ -304,7 +319,7 @@ try {
 		const auto  homeWhy = [&] { return row_of(*window, 17).Index.data(qt::home_row_role::why).toString(); };
 		auto* const cards   = window->conversation_panel()->cards();
 		const auto  unread  = [&] { return cards->unread_post_count(); };
-		const auto  counts  = [&] { return "Home: " + homeWhy().toStdString() + "; unread in Discuss: " + std::to_string(unread()); };
+		const auto  counts  = [&] { return "Home: " + homeWhy().toStdString() + "; unread in Discuss: " + std::to_string(unread()) + "; " + facts_of(*window, 17); };
 		if (seenCourse && !seenFails) {
 			wait_for([&] { return unread() > 0U; }, "Discuss has the author's comments new", 20'000, counts);
 			const auto fresh  = unread();
