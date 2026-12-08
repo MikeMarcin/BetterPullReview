@@ -4508,8 +4508,18 @@ function(bpr_verify_app_source_tree app_source_root)
 	# public-path fixture (tests-on only) serves the probe. Read-only: no
 	# grant, transport, mutation or publication change; the other two digests
 	# are unchanged.
+	# [[BPR-2080]] reseal over main at 0341470f4: window_check_asks.cpp (new,
+	# in both source lists) binds the overview's "Ask why it failed" control
+	# and the Agent tab's check quick ask to a fresh tool-free agent run
+	# (ask_about_check through launch_returning, hook review_check_failure)
+	# with the check's quoted provider text as the question's supplement;
+	# window_agent_chat.cpp, window_agent_setup.cpp, window_quick_ask.cpp and
+	# window_returning_review.cpp route it, and the public-path fixture
+	# (tests-on only) serves check-failure-v1. Read-only: no grant,
+	# transport, mutation or publication change; the other two digests are
+	# unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "e66102db7cc7f34cc6314abcb1e8bb982afc1fbcc09134dee6eed7e3171f7f5e"
+        "62fa529e374e2009800dbc456ab97c11ad123d722b8a57f48c57217644e26231"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
