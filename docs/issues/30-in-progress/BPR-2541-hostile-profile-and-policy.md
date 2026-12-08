@@ -76,3 +76,40 @@ Reproduce one: `python3 scripts/run_test_suite.py --preset dev --tests-regex
 '^application_<name>_public_path$' --jitter-seed 766395317 --output-dir
 <new directory>`. After these, rerun `--profile hostile` (the `_wide` rows
 are left out as `DISABLED`) for AC06, then BPR-2542.
+
+## Progress (2026-12-08, macOS dev tree, claimed)
+
+The card's 14 courses are fixed. Four of them were product races. Each race has a regression test:
+
+| Course | Diagnosis | Commit |
+|---|---|---|
+| `markdown_images` | **Product race.** Avatars asked before the window held a pull request were answered failed, and Qt kept them refused. They now wait for the window's facts. Regression: `application_markdown_image_host` (`avatar_waits_for_the_window_facts`). | `c566d7919` |
+| `conversation_read` | **Product race.** A reply typed before the saved replies were read was never saved. Regression: the course holds the review-submission lane while the reply is typed. | `8ad453112` |
+| `home_own_activity` | **Product race.** A refresh whose read state was not composed yet wrote 0 over Home's unread count. Regression: the course holds the review ledger across a refresh. | `3eff20e77` |
+| `follow_up`, `finding_edit` | **Product race.** A side-chat run retired while a history probe still held the agent host, so the retirement went unannounced and the next round never started. Regression: `application_agent_invocation_host` (`test_a_retirement_held_by_a_probe_is_told_when_the_probe_answers`). It fails with the re-announcement disabled. | `afd04b68a` |
+| the other nine | Course waits: `commit_filter`, `discuss_busy`, `profile_window_review_restoration`, `profile_multi_window`, `prompt_facts`, `file_open_while_loading(_failure)`, `update_lifetime_refusal` (its run budget scales), `remembered_connection` (hang bound 480 s). `public_path_poll.hpp` `wait_until` now scales its budget. | `bd8e0f18f` |
+
+The 14 rows pass under seed 766395317. The composition manifest digest was resealed over main at `e72ec4f30` (`2cf96b998`).
+
+Two full runs of `--profile hostile --contend 1 --jobs 4`, at time scale 3, have each found four more failures:
+
+- **Seed 3198691808: 271/275 pass.**
+  - `release_maintenance`: a course wait (`33549d19b`).
+  - `report_draft_reveal`: a timeout; its hang bound is now 480 s (`33549d19b`).
+  - `profile_data_reset`: "the agent session and its transcript are gone". It passes on a rerun with the same seed, so it is intermittent and not diagnosed.
+  - `review_seen`: still failing; see below.
+- **Seed 1818949721: 272/276 pass.** The failures are in the remaining-work table.
+
+AC06 is not met yet.
+
+## Remaining work (2026-12-08)
+
+| Course (`application_<name>_public_path`) | Seed | Failure | First read |
+|---|---|---|---|
+| `review_seen` (`home_oversized --seen`) | 3198691808 (3 of 3), 1818949721 | "Seen reads every comment, and Home has it in Following: Home: The code moved since my last review.; unread in Discuss: 0". It still fails with a 30 s ceiling. | Likely a product race. After a recorded Seen, the row stays in `changed_since_my_review`: `head_seen` is false, so `SeenHead` and `Waiting.Head` (or the verdict) differ once a later queue refresh lands. |
+| `remembered_connection` | 1818949721 | "explicit CLI replacement is durable" (wait expired after 180 s) | Not diagnosed |
+| `open_pull_request_activity` | 1818949721 | "the comment is still being written in the drawer" (wait expired after 180 s) | Not diagnosed |
+| `enhance_comment_note` | 1818949721 | "the Local comment's Enhance runs"; the agent text reads "No agent invocation" | Not diagnosed |
+| `profile_data_reset` | 3198691808 (1 of 2) | "the agent session and its transcript are gone" | Intermittent; not diagnosed |
+
+Each new seed finds new courses, so AC06 needs more rounds like this one before BPR-2542.
