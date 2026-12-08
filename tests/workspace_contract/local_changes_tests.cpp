@@ -813,6 +813,22 @@ auto main(int argc, char** argv) -> int
 	c.Host->open({ .Worktree = work.string(), .Branch = "fix/ports", .FallbackUrl = hosted.string(), .Target = "main", .Base = core::parse_git_commit_oid(base), .ConsentKey = "draft-1" });
 	c.drain();
 	expect(!c.view().Hosted.Observed && c.view().Push.State == core::local_push_state::unobserved && !c.view().Push.Offered, "opening reads no network: GitHub is not checked yet");
+	// Owner, 2026-12-08: "Even compare with GitHub is a manual step there I
+	// dunno why it doesn't just do it". A worktree in use for a pull request
+	// reads its branch on GitHub on opening, without a press.
+	c.Host->open({ .Worktree    = work.string(),
+				   .Branch      = "fix/ports",
+				   .FallbackUrl = hosted.string(),
+				   .Target      = "main",
+				   .Base        = core::parse_git_commit_oid(base),
+				   .PullRequest = 7U,
+				   .ConsentKey  = "draft-1" });
+	c.drain();
+	expect(c.view().Observed && c.view().Hosted.Observed && c.view().Hosted.Ahead == 1U && c.view().Push.State == core::local_push_state::ahead && c.view().Running == application::local_changes_operation::none,
+		   "a pull request's worktree is compared with GitHub on opening");
+	c.Host->open({ .Worktree = work.string(), .Branch = "fix/ports", .FallbackUrl = hosted.string(), .Target = "main", .Base = core::parse_git_commit_oid(base), .ConsentKey = "draft-1" });
+	c.drain();
+	expect(!c.view().Hosted.Observed, "a draft with no pull request still waits for Check Again");
 	c.Host->check_again();
 	c.drain();
 	status_and_comparisons(c);

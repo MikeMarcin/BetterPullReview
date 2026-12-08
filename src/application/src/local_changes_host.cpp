@@ -508,8 +508,17 @@ namespace bpr::application {
 		auto excluded   = std::move(self.Projection.Excluded);
 		self.Projection = local_changes_projection{ .Active = true, .Subject = std::move(aSubject), .AgentAvailable = static_cast<bool>(self.Runner), .Excluded = std::move(excluded) };
 		self.publish();
-		// Opening reads the worktree only; GitHub is read on Check Again or Push.
+		// The worktree is read first, so This update lists it without waiting
+		// on the network.
 		self.observe_again(false);
+		// Owner, 2026-12-08: "Even compare with GitHub is a manual step there
+		// I dunno why it doesn't just do it". A worktree in use for a pull
+		// request then reads its branch on GitHub (a read, `ls-remote`, that
+		// sends nothing) without a press. A draft with no pull request is
+		// still read from GitHub only on Check Again or Push.
+		if (self.Projection.Subject.PullRequest) {
+			self.observe_again(true);
+		}
 	}
 
 	void local_changes_host::close()

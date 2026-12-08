@@ -778,8 +778,10 @@ namespace bpr::qt {
 			if (pushHere && Checklist.PushOffered && PushDispatch) {
 				button(QObject::tr("Push"), QStringLiteral("localDraftWorkflowPush"), [this] { PushDispatch(); })->setToolTip(QObject::tr("Push your commits to the pull request's branch on GitHub."));
 			}
-			// Opening reads the worktree only: GitHub's branch is read when
-			// the author asks, by a button that says what it does.
+			// GitHub's branch is read when the author asks, by a button that
+			// says what it does; a pull request's worktree reads it on opening
+			// too (owner, 2026-12-08), so this shows only until that read
+			// answers or when it failed.
 			if (pushHere && Checklist.Push == core::local_push_state::unobserved && PushDispatch) {
 				button(QObject::tr("Compare with GitHub"), QStringLiteral("localDraftWorkflowComparePush"), [this] { PushDispatch(); })
 					->setToolTip(QObject::tr("Read the pull request's branch on GitHub and compare it with your worktree's. Nothing is sent."));

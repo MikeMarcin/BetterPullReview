@@ -270,6 +270,18 @@ Delivery: pulled forward from the local-draft-authoring plan into
 `v0-5-0-prerelease-targets-v1` on lane
 `claude/v0-5-0-prerelease-targets-52265d` (BPR-2065, BPR-2066, BPR-2067).
 
+### Owner amendment, 2026-12-08: a pull request's worktree compares itself
+
+The owner, of Author on their own pull request's worktree: "Even compare
+with GitHub is a manual step there I dunno why it doesn't just do it". The
+**Reads** bullet's "only when the author presses" no longer holds for a
+worktree in use for a pull request (a draft associated with one): opening it
+reads the worktree first, so This update lists it without waiting on the
+network, and then reads the pull request's branch on GitHub once
+(`ls-remote`, through the author's credentials) without a press. That read
+sends nothing; Push still runs only on the author's press. A local draft with
+no pull request yet is still read from GitHub only on Check Again or Push.
+
 ## Acceptance criteria
 
 - **AC01:** With selected uncommitted files, Commit… makes one commit on the draft's branch holding exactly those files' captured content, recorded with the author's Git identity and signing configuration and after the repository's commit hooks ran, and every other staged or unstaged change is as it was before.
