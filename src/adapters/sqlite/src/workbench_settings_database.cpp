@@ -79,7 +79,8 @@ namespace bpr::adapters::sqlite::detail {
 		/// reconcile prompt, fifty-two.
 		/// RFC-BPR-0119: version forty-one's Why a check failed prompt,
 		/// fifty-three.
-		constexpr std::size_t MaximumTableColumns = 53U;
+		/// RFC-BPR-0115: version forty-two's Self-review prompt, fifty-four.
+		constexpr std::size_t MaximumTableColumns = 54U;
 
 		/// \brief Writes the layout table's definition under one name.
 		///
@@ -256,7 +257,10 @@ namespace bpr::adapters::sqlite::detail {
 				  "writing_reconcile_move TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_reconcile_move AS BLOB)) <= 8192),"
 				  // RFC-BPR-0119 ([[BPR-2080]]). Schema version 41: Why a check
 				  // failed's prompt.
-				  "writing_check_failure TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_check_failure AS BLOB)) <= 8192)) STRICT";
+				  "writing_check_failure TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_check_failure AS BLOB)) <= 8192),"
+				  // RFC-BPR-0115 ([[BPR-2069]]). Schema version 42: Review my
+				  // change's Self-review prompt.
+				  "writing_local_self_review TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_local_self_review AS BLOB)) <= 8192)) STRICT";
 		}
 
 		static_assert(core::maximum_feedback_label_columns_text == 256U);
@@ -288,13 +292,14 @@ namespace bpr::adapters::sqlite::detail {
 				: aHook == static_cast<std::size_t>(core::writing_hook::review_update_from_target) ? 49
 				: aHook == static_cast<std::size_t>(core::writing_hook::reconcile_move)            ? 50
 				: aHook == static_cast<std::size_t>(core::writing_hook::review_check_failure)      ? 51
+				: aHook == static_cast<std::size_t>(core::writing_hook::local_self_review)         ? 52
 																								   : static_cast<int>(31 + aHook - static_cast<std::size_t>(core::writing_hook::enhance_stop));
 		}
 		/// \brief The retired column of the note's own Enhance prompt.
 		constexpr int retired_enhance_note_column = 33;
 		/// \brief [[BPR-2274]]. The retired columns of the tour's Problem and Solution prompts.
 		constexpr auto retired_brief_columns = std::array{ 15, 16 };
-		static_assert(core::writing_hook_count == core::review_preparation_hook_count + 17U, "a new hook needs its own column");
+		static_assert(core::writing_hook_count == core::review_preparation_hook_count + 18U, "a new hook needs its own column");
 		/// \brief Version twenty-seven folds the note's Enhance prompt into the
 		/// one Enhance writing prompt: a profile that changed only the note's
 		/// keeps that text for every surface, one that changed the comment's
@@ -494,6 +499,7 @@ namespace bpr::adapters::sqlite::detail {
 				: aVersion <= 38                       ? ",writing_update_from_target"
 				: aVersion <= 39                       ? ",writing_reconcile_move"
 				: aVersion <= 40                       ? ",writing_check_failure"
+				: aVersion <= 41                       ? ",writing_local_self_review"
 													   : "";
 			if (!cut.empty()) {
 				sql.resize(sql.find(cut));
@@ -524,7 +530,7 @@ namespace bpr::adapters::sqlite::detail {
 				+ (aVersion >= 6 ? ",drawer_controls" : "") + (aVersion >= 7 ? ",one_pane" : "")
 				+ (aVersion >= 11 ? ",writing_revision,writing_problem,writing_solution,writing_outline,writing_stop" : "")
 				+ (aVersion >= 12 ? ",feedback_marks" : "") + (aVersion >= 13 ? ",label_helper,overview_counts,label_columns" : "")
-				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "");
+				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "") + (aVersion >= 41 ? ",writing_check_failure" : "");
 			std::vector<std::string> statements;
 			if (aVersion >= 5) {
 				statements.emplace_back("ALTER TABLE workbench_preferences RENAME TO workbench_layout");
@@ -933,7 +939,9 @@ namespace bpr::adapters::sqlite::detail {
 			// thirty-nine is rebuilt too, keeping each window's side chat width.
 			// RFC-BPR-0119: version forty-one adds Why a check failed's
 			// prompt, so forty is rebuilt too.
-			if (*current < 0 || *current > 40) {
+			// RFC-BPR-0115: version forty-two adds the Self-review prompt, so
+			// forty-one is rebuilt too.
+			if (*current < 0 || *current > 41) {
 				rollback();
 				return std::unexpected(failure::schema_mismatch);
 			}
@@ -1286,8 +1294,8 @@ namespace bpr::adapters::sqlite::detail {
 			"label_helper, overview_counts, label_columns, claude_wrapper, writing_feedback, line_details, claude_model, center_ribbon_width, markdown_images, reading_width, finish_review,"
 			"writing_enhance_stop, writing_enhance_draft, writing_enhance_note, writing_suggestion_format, writing_local_description, writing_local_discussion, writing_local_commit_message,"
 			"writing_review_latest_upload, writing_review_proposed_fix, writing_review_explain_file, writing_review_suggest_change, writing_local_run_check, writing_style, writing_label_convention,"
-			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure) "
-			"VALUES(1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52) "
+			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review) "
+			"VALUES(1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53) "
 			"ON CONFLICT(singleton) DO UPDATE SET "
 			"files_state = excluded.files_state,"
 			"conversations_state = excluded.conversations_state,"
@@ -1315,7 +1323,7 @@ namespace bpr::adapters::sqlite::detail {
 			"writing_local_run_check = excluded.writing_local_run_check, writing_style = excluded.writing_style, writing_label_convention = excluded.writing_label_convention,"
 			"reading_threads = excluded.reading_threads, reading_discuss = excluded.reading_discuss, reading_reports = excluded.reading_reports,"
 			"others_drafts = excluded.others_drafts, writing_update_from_target = excluded.writing_update_from_target, writing_reconcile_move = excluded.writing_reconcile_move,"
-			"writing_check_failure = excluded.writing_check_failure");
+			"writing_check_failure = excluded.writing_check_failure, writing_local_self_review = excluded.writing_local_self_review");
 		if (!statement) {
 			return std::unexpected(statement.error());
 		}
@@ -1671,7 +1679,7 @@ namespace bpr::adapters::sqlite::detail {
 			"label_helper, overview_counts, label_columns, claude_wrapper, writing_feedback, line_details, claude_model, center_ribbon_width, markdown_images, reading_width, finish_review,"
 			"writing_enhance_stop, writing_enhance_draft, writing_enhance_note, writing_suggestion_format, writing_local_description, writing_local_discussion, writing_local_commit_message,"
 			"writing_review_latest_upload, writing_review_proposed_fix, writing_review_explain_file, writing_review_suggest_change, writing_local_run_check, writing_style, writing_label_convention,"
-			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure "
+			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review "
 			"FROM workbench_preferences WHERE singleton = 1");
 		if (!statement) {
 			return std::unexpected(statement.error());

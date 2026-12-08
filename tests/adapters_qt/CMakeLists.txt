@@ -3331,6 +3331,17 @@ set_tests_properties(qt_local_change_card PROPERTIES
     PASS_REGULAR_EXPRESSION "local-change-card:pass"
     TIMEOUT 120)
 
+# RFC-BPR-0115 ([[BPR-2069]]). Review my change and its finding cards.
+bpr_add_executable(test_better_pull_review_qt_local_finding_cards_tests local_finding_cards_tests.cpp)
+target_link_libraries(test_better_pull_review_qt_local_finding_cards_tests PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_better_pull_review_qt_local_finding_cards_tests)
+bpr_enable_warnings(test_better_pull_review_qt_local_finding_cards_tests)
+bpr_add_network_isolated_test(NAME qt_local_finding_cards COMMAND test_better_pull_review_qt_local_finding_cards_tests)
+set_tests_properties(qt_local_finding_cards PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "local-finding-cards:pass"
+    TIMEOUT 120)
+
 bpr_add_executable(test_tour_side_chat_width tour_side_chat_width_tests.cpp)
 target_link_libraries(test_tour_side_chat_width PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_tour_side_chat_width)

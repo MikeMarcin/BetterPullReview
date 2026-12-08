@@ -64,6 +64,9 @@ namespace bpr::core {
 	///
 	/// RFC-BPR-0119 ([[BPR-2080]]): `review_check_failure`, the system
 	/// prompt of a question about why a check failed.
+	///
+	/// RFC-BPR-0115 ([[BPR-2069]]): `local_self_review`, the Self-review
+	/// prompt Review my change briefs a local draft's read-only review with.
 	enum class writing_hook : std::uint8_t { outline,
 											 comment,
 											 feedback,
@@ -82,8 +85,9 @@ namespace bpr::core {
 											 comment_labels,
 											 review_update_from_target,
 											 reconcile_move,
-											 review_check_failure };
-	inline constexpr std::size_t writing_hook_count = 19;
+											 review_check_failure,
+											 local_self_review };
+	inline constexpr std::size_t writing_hook_count = 20;
 	/// \brief [[BPR-2051]] Whether the hook is one of the Enhance prompts.
 	[[nodiscard]] constexpr auto enhance_hook(const writing_hook aHook) noexcept -> bool { return aHook >= writing_hook::enhance_stop && aHook <= writing_hook::enhance_writing; }
 	/// \brief The review-preparation hooks, `outline` and `comment`. [[BPR-2274]]

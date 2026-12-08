@@ -346,6 +346,13 @@ namespace bpr::core {
 		std::string CheckBlocked;
 		/// The draft's latest candidate, for a report on an older one.
 		std::uint64_t CheckLatest = 0U;
+		/// RFC-BPR-0115 ([[BPR-2069]]). A local draft's answer that ended in a
+		/// complete `bpr-findings` block: the block's JSON, for its finding
+		/// cards (the reply shows the prose without it). Presented only.
+		std::string Findings;
+		/// RFC-BPR-0115 ([[BPR-2069]]). The run's details: the prompt the
+		/// question was briefed by. Presented only.
+		std::string Brief;
 		/// [[BPR-2154]], RFC-BPR-0126 AC05. What the author steered into this
 		/// turn, in order, shown as their own after the question from the
 		/// moment it went in, as the Agent tab shows it.

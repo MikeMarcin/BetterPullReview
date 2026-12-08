@@ -1,6 +1,7 @@
 #include "bpr/core/local_draft.hpp"
 
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/returning_review.hpp"
 #include "bpr/core/review_cycle_publication.hpp"
 #include "bpr/core/sha256.hpp"
 #include "bpr/core/utf8.hpp"
@@ -47,13 +48,37 @@ namespace bpr::core::detail {
 		std::vector<std::string> Qualifications;
 		std::int64_t             CapturedAt = 0;
 	};
+	/// RFC-BPR-0115 ([[BPR-2069]]). A Local comment's finding, Fix and Check
+	/// the fix. Each is written only when present, so an older comment's
+	/// record is unchanged.
+	struct wire_note_source
+	{
+		std::uint64_t Run     = 0;
+		std::uint32_t Ordinal = 0;
+	};
+	struct wire_note_fix
+	{
+		std::uint64_t Runs      = 0;
+		std::uint64_t Candidate = 0;
+	};
+	struct wire_note_check
+	{
+		std::uint64_t Candidate = 0;
+		std::string   Claim;
+	};
 	struct wire_note
 	{
-		std::uint64_t Id = 0;
-		std::string   Text;
-		std::string   Path;
-		std::uint64_t Candidate = 0;
-		std::string   Origin;
+		std::uint64_t                   Id = 0;
+		std::string                     Text;
+		std::string                     Path;
+		std::uint64_t                   Candidate = 0;
+		std::string                     Origin;
+		std::optional<std::uint32_t>    FirstLine;
+		std::optional<std::uint32_t>    LastLine;
+		std::optional<wire_note_source> Source;
+		std::optional<wire_note_fix>    Fix;
+		std::optional<wire_note_check>  Check;
+		std::optional<bool>             Resolved;
 	};
 	struct wire_hop
 	{
@@ -130,7 +155,27 @@ template <>
 struct glz::meta<bpr::core::detail::wire_note>
 {
 	using value_type            = bpr::core::detail::wire_note;
-	static constexpr auto value = object("id", &value_type::Id, "text", &value_type::Text, "path", &value_type::Path, "candidate", &value_type::Candidate, "origin", &value_type::Origin);
+	static constexpr auto value = object("id", &value_type::Id, "text", &value_type::Text, "path", &value_type::Path, "candidate", &value_type::Candidate, "origin", &value_type::Origin,
+										 "first_line", &value_type::FirstLine, "last_line", &value_type::LastLine, "source", &value_type::Source, "fix", &value_type::Fix, "check",
+										 &value_type::Check, "resolved", &value_type::Resolved);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_note_source>
+{
+	using value_type            = bpr::core::detail::wire_note_source;
+	static constexpr auto value = object("run", &value_type::Run, "ordinal", &value_type::Ordinal);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_note_fix>
+{
+	using value_type            = bpr::core::detail::wire_note_fix;
+	static constexpr auto value = object("runs", &value_type::Runs, "candidate", &value_type::Candidate);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_note_check>
+{
+	using value_type            = bpr::core::detail::wire_note_check;
+	static constexpr auto value = object("candidate", &value_type::Candidate, "claim", &value_type::Claim);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_hop>
@@ -275,7 +320,23 @@ namespace bpr::core {
 
 		[[nodiscard]] auto note_origin_name(const note_origin aOrigin) noexcept -> std::string_view
 		{
-			return aOrigin == note_origin::harness ? "harness" : "author";
+			return aOrigin == note_origin::harness ? "harness" : aOrigin == note_origin::agent ? "agent"
+																							   : "author";
+		}
+
+		constexpr auto all_claims = std::array{ addressed_claim::addressed, addressed_claim::partly, addressed_claim::not_addressed, addressed_claim::cannot_tell };
+
+		[[nodiscard]] auto find_note(local_draft& aDraft, const std::uint64_t aNote) noexcept -> local_draft_note*
+		{
+			const auto found = std::ranges::find(aDraft.Notes, aNote, &local_draft_note::Id);
+			return found == aDraft.Notes.end() ? nullptr : &*found;
+		}
+
+		/// RFC-BPR-0115. A Local comment's lines are on its candidate's new
+		/// side: none, or one-based first to last on a named path.
+		[[nodiscard]] auto valid_note_lines(const local_draft_note& aNote) noexcept -> bool
+		{
+			return aNote.FirstLine == 0U ? aNote.LastLine == 0U : !aNote.Path.empty() && aNote.LastLine >= aNote.FirstLine;
 		}
 	}
 
@@ -569,7 +630,8 @@ namespace bpr::core {
 		auto notes = std::set<std::uint64_t>{ };
 		for (const auto& note : aDraft.Notes) {
 			if (note.Id == 0U || note.Id >= aDraft.NextNote || !notes.insert(note.Id).second || note.Text.empty() || !plain_text(note.Text, maximum_local_draft_note_bytes, true)
-				|| (!note.Path.empty() && !valid_path(note.Path))) {
+				|| (!note.Path.empty() && !valid_path(note.Path)) || !valid_note_lines(note) || (note.Source && note.Source->Run == 0U) || (note.Fix && note.Fix->Runs == 0U)
+				|| (note.Fix && note.Fix->Candidate != 0U && !ordinals.contains(note.Fix->Candidate)) || (note.Check && !ordinals.contains(note.Check->Candidate))) {
 				return false;
 			}
 		}
@@ -715,6 +777,13 @@ namespace bpr::core {
 			return std::unexpected{ draft_refusal::unchanged };
 		}
 		auto draft = advanced(aDraft, aNow);
+		// RFC-BPR-0115 ([[BPR-2069]]). A Fix waiting for its result: this
+		// successor holds it.
+		for (auto& note : draft.Notes) {
+			if (note.Fix && note.Fix->Candidate == 0U) {
+				note.Fix->Candidate = aCandidate.Ordinal;
+			}
+		}
 		draft.Candidates.push_back(std::move(aCandidate));
 		if (!valid(draft)) {
 			return std::unexpected{ draft_refusal::invalid };
@@ -753,6 +822,115 @@ namespace bpr::core {
 		}
 		auto draft = advanced(aDraft, aNow);
 		std::erase_if(draft.Notes, [aNote](const local_draft_note& aEntry) { return aEntry.Id == aNote; });
+		return draft;
+	}
+
+	auto keep_local_comments(const local_draft& aDraft, const std::uint64_t aExpectedVersion, std::vector<local_comment_input> aInputs, const std::int64_t aNow)
+		-> std::expected<std::pair<local_draft, std::vector<std::uint64_t>>, draft_refusal>
+	{
+		if (stale(aDraft, aExpectedVersion)) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		const auto* latest = latest_candidate(aDraft);
+		if (latest == nullptr) {
+			return std::unexpected{ draft_refusal::invalid };
+		}
+		auto draft = advanced(aDraft, aNow);
+		auto made  = std::vector<std::uint64_t>{ };
+		for (auto& input : aInputs) {
+			if (input.Source.Run == 0U) {
+				return std::unexpected{ draft_refusal::invalid };
+			}
+			// A finding already kept, here or earlier in this press, is passed over.
+			if (kept_from(draft, input.Source) != nullptr) {
+				continue;
+			}
+			if (draft.Notes.size() >= maximum_local_draft_notes) {
+				return std::unexpected{ draft_refusal::notes_full };
+			}
+			if (input.Text.empty() || !plain_text(input.Text, maximum_local_draft_note_bytes, true)) {
+				return std::unexpected{ draft_refusal::note_too_long };
+			}
+			auto note = local_draft_note{ .Id        = draft.NextNote,
+										  .Text      = std::move(input.Text),
+										  .Path      = std::move(input.Path),
+										  .Candidate = latest->Ordinal,
+										  .Origin    = note_origin::agent,
+										  .FirstLine = input.FirstLine,
+										  .LastLine  = input.LastLine,
+										  .Source    = input.Source };
+			if ((!note.Path.empty() && !valid_path(note.Path)) || !valid_note_lines(note)) {
+				return std::unexpected{ draft_refusal::invalid };
+			}
+			made.push_back(note.Id);
+			draft.Notes.push_back(std::move(note));
+			++draft.NextNote;
+		}
+		return std::pair{ std::move(draft), std::move(made) };
+	}
+
+	auto unkeep_local_comments(const local_draft& aDraft, const std::uint64_t aExpectedVersion, const std::span<const local_note_source> aSources, const std::int64_t aNow)
+		-> std::expected<std::pair<local_draft, std::size_t>, draft_refusal>
+	{
+		if (stale(aDraft, aExpectedVersion)) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		auto       draft   = advanced(aDraft, aNow);
+		const auto removed = std::erase_if(draft.Notes, [aSources](const local_draft_note& aNote) {
+			return aNote.Origin == note_origin::agent && aNote.Source && std::ranges::find(aSources, *aNote.Source) != aSources.end();
+		});
+		return std::pair{ std::move(draft), static_cast<std::size_t>(removed) };
+	}
+
+	auto kept_from(const local_draft& aDraft, const local_note_source& aSource) noexcept -> const local_draft_note*
+	{
+		const auto found = std::ranges::find_if(aDraft.Notes, [&aSource](const local_draft_note& aNote) { return aNote.Source && *aNote.Source == aSource; });
+		return found == aDraft.Notes.end() ? nullptr : &*found;
+	}
+
+	auto record_note_fix(const local_draft& aDraft, const std::uint64_t aExpectedVersion, const std::uint64_t aNote, const std::int64_t aNow) -> std::expected<local_draft, draft_refusal>
+	{
+		if (stale(aDraft, aExpectedVersion)) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		auto  draft = advanced(aDraft, aNow);
+		auto* note  = find_note(draft, aNote);
+		if (note == nullptr) {
+			return std::unexpected{ draft_refusal::unknown_note };
+		}
+		note->Fix = local_note_fix{ .Runs = note->Fix ? note->Fix->Runs + 1U : 1U, .Candidate = 0U };
+		return draft;
+	}
+
+	auto record_note_check(const local_draft& aDraft, const std::uint64_t aExpectedVersion, const std::uint64_t aNote, const std::uint64_t aCandidate, const addressed_claim aClaim,
+						   const std::int64_t aNow) -> std::expected<local_draft, draft_refusal>
+	{
+		if (stale(aDraft, aExpectedVersion)) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		if (std::ranges::find(aDraft.Candidates, aCandidate, &local_draft_candidate::Ordinal) == aDraft.Candidates.end() || std::ranges::find(all_claims, aClaim) == all_claims.end()) {
+			return std::unexpected{ draft_refusal::invalid };
+		}
+		auto  draft = advanced(aDraft, aNow);
+		auto* note  = find_note(draft, aNote);
+		if (note == nullptr) {
+			return std::unexpected{ draft_refusal::unknown_note };
+		}
+		note->Check = local_note_check{ .Candidate = aCandidate, .Claim = aClaim };
+		return draft;
+	}
+
+	auto resolve_note(const local_draft& aDraft, const std::uint64_t aExpectedVersion, const std::uint64_t aNote, const bool aResolved, const std::int64_t aNow) -> std::expected<local_draft, draft_refusal>
+	{
+		if (stale(aDraft, aExpectedVersion)) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		auto  draft = advanced(aDraft, aNow);
+		auto* note  = find_note(draft, aNote);
+		if (note == nullptr) {
+			return std::unexpected{ draft_refusal::unknown_note };
+		}
+		note->Resolved = aResolved;
 		return draft;
 	}
 
@@ -943,7 +1121,25 @@ namespace bpr::core {
 			wire.Candidates.push_back(std::move(entry));
 		}
 		for (const auto& note : aDraft.Notes) {
-			wire.Notes.push_back({ .Id = note.Id, .Text = note.Text, .Path = note.Path, .Candidate = note.Candidate, .Origin = std::string{ note_origin_name(note.Origin) } });
+			auto entry = detail::wire_note{ .Id = note.Id, .Text = note.Text, .Path = note.Path, .Candidate = note.Candidate, .Origin = std::string{ note_origin_name(note.Origin) } };
+			// RFC-BPR-0115. Written only when present: an older comment's record is unchanged.
+			if (note.FirstLine != 0U) {
+				entry.FirstLine = note.FirstLine;
+				entry.LastLine  = note.LastLine;
+			}
+			if (note.Source) {
+				entry.Source = detail::wire_note_source{ .Run = note.Source->Run, .Ordinal = note.Source->Ordinal };
+			}
+			if (note.Fix) {
+				entry.Fix = detail::wire_note_fix{ .Runs = note.Fix->Runs, .Candidate = note.Fix->Candidate };
+			}
+			if (note.Check) {
+				entry.Check = detail::wire_note_check{ .Candidate = note.Check->Candidate, .Claim = std::string{ stable_name(note.Check->Claim) } };
+			}
+			if (note.Resolved) {
+				entry.Resolved = true;
+			}
+			wire.Notes.push_back(std::move(entry));
 		}
 		if (aDraft.Association) {
 			const auto& association = *aDraft.Association;
@@ -1040,11 +1236,36 @@ namespace bpr::core {
 			draft.Candidates.push_back(std::move(candidate));
 		}
 		for (const auto& note : wire.Notes) {
-			if (note.Origin != "author" && note.Origin != "harness") {
+			if (note.Origin != "author" && note.Origin != "harness" && note.Origin != "agent") {
 				return std::nullopt;
 			}
-			draft.Notes.push_back(
-				{ .Id = note.Id, .Text = note.Text, .Path = note.Path, .Candidate = note.Candidate, .Origin = note.Origin == "harness" ? note_origin::harness : note_origin::author });
+			auto entry = local_draft_note{ .Id        = note.Id,
+										   .Text      = note.Text,
+										   .Path      = note.Path,
+										   .Candidate = note.Candidate,
+										   .Origin    = note.Origin == "harness" ? note_origin::harness
+											   : note.Origin == "agent"          ? note_origin::agent
+																				 : note_origin::author,
+										   .FirstLine = note.FirstLine.value_or(0U),
+										   .LastLine  = note.LastLine.value_or(0U),
+										   .Resolved  = note.Resolved.value_or(false) };
+			if (note.FirstLine.has_value() != note.LastLine.has_value()) {
+				return std::nullopt;
+			}
+			if (note.Source) {
+				entry.Source = local_note_source{ .Run = note.Source->Run, .Ordinal = note.Source->Ordinal };
+			}
+			if (note.Fix) {
+				entry.Fix = local_note_fix{ .Runs = note.Fix->Runs, .Candidate = note.Fix->Candidate };
+			}
+			if (note.Check) {
+				const auto claim = std::ranges::find(all_claims, note.Check->Claim, [](const addressed_claim aClaim) { return stable_name(aClaim); });
+				if (claim == all_claims.end()) {
+					return std::nullopt;
+				}
+				entry.Check = local_note_check{ .Candidate = note.Check->Candidate, .Claim = *claim };
+			}
+			draft.Notes.push_back(std::move(entry));
 		}
 		if (wire.Association) {
 			const auto& association = *wire.Association;

@@ -96,6 +96,8 @@ namespace bpr::app {
 		case core::writing_hook::reconcile_move: return "reconcile-move";
 		// RFC-BPR-0119 ([[BPR-2080]]).
 		case core::writing_hook::review_check_failure: return "review-check-failure";
+		// RFC-BPR-0115 ([[BPR-2069]]).
+		case core::writing_hook::local_self_review: return "local-self-review";
 		}
 		return "outline";
 	}

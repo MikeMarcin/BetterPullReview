@@ -111,6 +111,10 @@ namespace bpr::core {
 			if (answered && aRun.Check) {
 				turn.Attachments.push_back({ .Key = "check", .Payload = chat_tour_check{ .Run = aRun.Id, .Check = *aRun.Check, .Blocked = aRun.CheckBlocked, .Latest = aRun.CheckLatest, .Scratch = aFacts.CheckScratch, .Builds = aFacts.CheckBuilds }, .Place = chat_attachment_place::after_reply });
 			}
+			// RFC-BPR-0115 ([[BPR-2069]]). A local draft's findings are cards under the reply.
+			if (answered && !aRun.Findings.empty()) {
+				turn.Attachments.push_back({ .Key = "findings", .Payload = chat_local_findings{ .Run = aRun.Id, .Payload = aRun.Findings }, .Place = chat_attachment_place::after_reply });
+			}
 			if (aWholeTour) {
 				hang_whole_tour_parts(aSession, aRun, aFacts, turn);
 			}

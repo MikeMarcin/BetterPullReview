@@ -452,7 +452,7 @@ namespace bpr::core {
 		const auto  linked      = aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::linked;
 		unpublished.Description = !body.empty() && (!linked || aDraft.Publication->Plan.Body != body);
 		unpublished.LocalComments
-			= static_cast<std::size_t>(std::ranges::count(aDraft.Notes, note_origin::author, &local_draft_note::Origin));
+			= static_cast<std::size_t>(std::ranges::count_if(aDraft.Notes, [](const local_draft_note& aNote) { return aNote.Origin != note_origin::harness; }));
 		return unpublished;
 	}
 

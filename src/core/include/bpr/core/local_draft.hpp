@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -388,21 +389,68 @@ namespace bpr::core {
 		auto                      operator<=>(const local_draft_worktree&) const = default;
 	};
 
+	/// \brief RFC-BPR-0116: what an answer about a fix claims. Declared in
+	/// `returning_review.hpp`.
+	enum class addressed_claim : std::uint8_t;
+
 	enum class note_origin : std::uint8_t {
 		author,
 		/// Context an authoring harness handed over with `bpr draft open`.
 		harness,
+		/// RFC-BPR-0115 ([[BPR-2069]]). A finding of the agent's the author
+		/// kept with Keep local.
+		agent,
 	};
 
+	/// \brief RFC-BPR-0115 ([[BPR-2069]]). The finding a Local comment was
+	/// kept from: the side chat's run (`tour_agent_run_id`) and the finding's
+	/// place among that reply's cards.
+	struct local_note_source
+	{
+		std::uint64_t Run                                         = 0;
+		std::uint32_t Ordinal                                     = 0;
+		auto          operator<=>(const local_note_source&) const = default;
+	};
+
+	/// \brief RFC-BPR-0115 ([[BPR-2069]]). The Fix runs this Local comment
+	/// started: how many, and the candidate that holds the last one's result,
+	/// zero until the author's refresh captures one.
+	struct local_note_fix
+	{
+		std::uint64_t Runs                                     = 1;
+		std::uint64_t Candidate                                = 0;
+		auto          operator<=>(const local_note_fix&) const = default;
+	};
+
+	/// \brief RFC-BPR-0115 ([[BPR-2069]]). The last Check the fix's answer:
+	/// the candidate it read and the claim it led with, the agent's claim.
+	struct local_note_check
+	{
+		std::uint64_t   Candidate = 0;
+		addressed_claim Claim{ };
+		auto            operator<=>(const local_note_check&) const = default;
+	};
+
+	/// \brief A Local comment of the draft (RFC-BPR-0127: the draft's notes
+	/// are called Local comments; the record is the same).
 	struct local_draft_note
 	{
 		std::uint64_t Id = 0;
 		std::string   Text;
 		/// The path it is about; empty for the whole change.
 		std::string   Path;
-		std::uint64_t Candidate                                  = 0;
-		note_origin   Origin                                     = note_origin::author;
-		auto          operator<=>(const local_draft_note&) const = default;
+		std::uint64_t Candidate = 0;
+		note_origin   Origin    = note_origin::author;
+		/// RFC-BPR-0115. One-based lines of `Candidate`'s version of `Path`;
+		/// zero for none.
+		std::uint32_t                    FirstLine = 0;
+		std::uint32_t                    LastLine  = 0;
+		std::optional<local_note_source> Source;
+		std::optional<local_note_fix>    Fix;
+		std::optional<local_note_check>  Check;
+		/// Only the author marks a Local comment resolved.
+		bool Resolved                                   = false;
+		auto operator<=>(const local_draft_note&) const = default;
 	};
 
 	/// \brief A pull request the draft was verified to have become.
@@ -504,6 +552,41 @@ namespace bpr::core {
 	[[nodiscard]] auto add_note(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::string aText, std::string aPath, note_origin aOrigin, std::int64_t aNow)
 		-> std::expected<local_draft, draft_refusal>;
 	[[nodiscard]] auto remove_note(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::uint64_t aNote, std::int64_t aNow) -> std::expected<local_draft, draft_refusal>;
+
+	// --- RFC-BPR-0115 ([[BPR-2069]]): Local comments from findings, Fix, Check the fix
+
+	/// \brief One finding kept as a Local comment.
+	struct local_comment_input
+	{
+		std::string       Text;
+		std::string       Path;
+		std::uint32_t     FirstLine = 0;
+		std::uint32_t     LastLine  = 0;
+		local_note_source Source;
+		auto              operator<=>(const local_comment_input&) const = default;
+	};
+	/// \brief Keep local, or Keep all local: each input becomes a Local
+	/// comment of agent origin on the latest candidate, in one write. A
+	/// finding already kept is passed over. Returns the draft and the new
+	/// comments' identities in input order; refuses the whole write when an
+	/// input is not a valid comment or the draft would hold too many.
+	[[nodiscard]] auto keep_local_comments(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::vector<local_comment_input> aInputs, std::int64_t aNow)
+		-> std::expected<std::pair<local_draft, std::vector<std::uint64_t>>, draft_refusal>;
+	/// \brief Keep all local's single Undo: removes the Local comments kept
+	/// from these findings, and nothing else. Returns how many it removed.
+	[[nodiscard]] auto unkeep_local_comments(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::span<const local_note_source> aSources, std::int64_t aNow)
+		-> std::expected<std::pair<local_draft, std::size_t>, draft_refusal>;
+	/// \brief The Local comment kept from this finding, if any.
+	[[nodiscard]] auto kept_from(const local_draft& aDraft, const local_note_source& aSource) noexcept -> const local_draft_note*;
+	/// \brief A Fix on this Local comment ran: its record counts the run and
+	/// waits for the candidate that holds the result (`add_candidate` names
+	/// it). The comment stays open.
+	[[nodiscard]] auto record_note_fix(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::uint64_t aNote, std::int64_t aNow) -> std::expected<local_draft, draft_refusal>;
+	/// \brief Check the fix's answer, kept as the agent's claim. Resolves nothing.
+	[[nodiscard]] auto record_note_check(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::uint64_t aNote, std::uint64_t aCandidate, addressed_claim aClaim, std::int64_t aNow)
+		-> std::expected<local_draft, draft_refusal>;
+	/// \brief The author marks a Local comment resolved, or open again.
+	[[nodiscard]] auto resolve_note(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::uint64_t aNote, bool aResolved, std::int64_t aNow) -> std::expected<local_draft, draft_refusal>;
 	[[nodiscard]] auto rename_draft(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::string aTitle, std::int64_t aNow) -> std::expected<local_draft, draft_refusal>;
 	/// \brief A target the author chose; later candidates compare against it.
 	[[nodiscard]] auto retarget_draft(const local_draft& aDraft, std::uint64_t aExpectedVersion, chosen_target aTarget, std::vector<local_remote_hop> aChain, std::int64_t aNow)

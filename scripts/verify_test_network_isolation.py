@@ -429,6 +429,11 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # agent. Registered only off Windows (`if(APPLE OR UNIX)`); [[BPR-2580]]
     # measures it contained on the Windows station.
     "application_check_failure_public_path": "unmeasured (registered on macOS)",
+    # RFC-BPR-0115 ([[BPR-2069]]). Review my change, Keep local, Fix and
+    # Check the fix on a local draft with the fixture agent and the build's
+    # Git, as its sibling application_local_draft_check_desktop_public_path;
+    # [[BPR-2580]] measures it on the Windows station.
+    "application_local_draft_self_review_desktop_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2290]] and [[BPR-2298]] rows main added at bafdd264f, measured
     # contained at 4d26a890d (Release; each passed directly): "QProcess:
     # CreateNamedPipe failed. (Access is denied.)" then "FAILED: start fixture

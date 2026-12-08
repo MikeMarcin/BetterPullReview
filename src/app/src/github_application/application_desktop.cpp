@@ -317,6 +317,8 @@ namespace bpr::app {
 					.Discussion         = std::string{ application::default_writing_hook(core::writing_hook::local_discussion) },
 					.DiscussionVersion  = std::string{ application::writing_hook_version_of(core::writing_hook::local_discussion) },
 					.CommitMessage      = std::string{ application::default_writing_hook(core::writing_hook::local_commit_message) },
+					.SelfReview         = std::string{ application::default_writing_hook(core::writing_hook::local_self_review) },
+					.SelfReviewVersion  = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
 				} };
 			});
 			return;

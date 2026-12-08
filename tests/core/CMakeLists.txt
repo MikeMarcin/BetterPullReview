@@ -2034,6 +2034,13 @@ bpr_enable_hardening(test_better_pull_review_local_draft_change_run_core_tests)
 bpr_enable_warnings(test_better_pull_review_local_draft_change_run_core_tests)
 bpr_add_network_isolated_test(NAME core_local_draft_change_run COMMAND test_better_pull_review_local_draft_change_run_core_tests)
 
+# RFC-BPR-0115 ([[BPR-2069]]). Self-review: Keep local, Fix's link, Check the fix.
+bpr_add_executable(test_better_pull_review_local_draft_self_review_core_tests local_draft_self_review_tests.cpp)
+target_link_libraries(test_better_pull_review_local_draft_self_review_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_local_draft_self_review_core_tests)
+bpr_enable_warnings(test_better_pull_review_local_draft_self_review_core_tests)
+bpr_add_network_isolated_test(NAME core_local_draft_self_review COMMAND test_better_pull_review_local_draft_self_review_core_tests)
+
 # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
 bpr_add_executable(test_better_pull_review_local_draft_publication_core_tests local_draft_publication_tests.cpp)
 target_link_libraries(test_better_pull_review_local_draft_publication_core_tests PRIVATE BetterPullReview::Core)

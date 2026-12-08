@@ -35,6 +35,7 @@ namespace bpr::application {
 		case core::writing_hook::review_update_from_target: return review_update_from_target_hook_version;
 		case core::writing_hook::reconcile_move:            return reconcile_move_version;
 		case core::writing_hook::review_check_failure:      return review_check_failure_hook_version;
+		case core::writing_hook::local_self_review:         return local_self_review_hook_version;
 		case core::writing_hook::comment_labels:            return comment_labels_hook_version;
 		case core::writing_hook::comment:                   return tour_stop_comment_hook_version;
 		case core::writing_hook::outline:                   return writing_hook_version;
@@ -69,6 +70,8 @@ namespace bpr::application {
 			"agent.reconcile-move",
 			// RFC-BPR-0119 (P02, owner 2026-11-12).
 			"review.check-failure",
+			// RFC-BPR-0115 ([[BPR-2069]]), owner note 6.
+			"local-draft.self-review",
 		};
 	}
 	auto writing_hook_purpose(const core::writing_hook aHook) noexcept -> std::string_view

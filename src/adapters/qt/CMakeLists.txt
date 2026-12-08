@@ -10,6 +10,7 @@ add_library(
         src/tour_side_chat.cpp
         src/local_check_card.cpp
         src/local_change_card.cpp
+        src/local_finding_cards.cpp
         src/waiting_panel.cpp
         src/scoped_prose_editor.cpp
         src/suggestion_editor.cpp

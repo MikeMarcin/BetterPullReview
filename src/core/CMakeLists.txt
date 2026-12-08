@@ -146,6 +146,7 @@ add_library(
         src/local_draft_tour.cpp
         src/local_draft_check.cpp
         src/local_draft_change_run.cpp
+        src/local_draft_self_review.cpp
         src/workflow_configuration.cpp
         src/workflow_action.cpp
         src/author_mode.cpp

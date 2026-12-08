@@ -506,6 +506,7 @@ namespace bpr::qt {
 		case core::writing_hook::review_update_from_target: return QObject::tr("Update from target");
 		case core::writing_hook::reconcile_move:            return QObject::tr("Reconcile after an update");
 		case core::writing_hook::review_check_failure:      return QObject::tr("Why a check failed");
+		case core::writing_hook::local_self_review:         return QObject::tr("Self-review");
 		case core::writing_hook::comment_labels:            return QObject::tr("Comment labels");
 		}
 		return text_of(aPurpose);

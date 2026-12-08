@@ -1,12 +1,15 @@
 #include "bpr/qt/local_draft_parts.hpp"
 
+#include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/terminal_text.hpp"
+#include "bpr/qt/agent_feature.hpp"
 
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
 #include "conversation_glyphs.hpp"
+#include "wrapping_row.hpp"
 
 #include <QAction>
 #include <QComboBox>
@@ -295,6 +298,26 @@ namespace bpr::qt {
 		Notes->setFrameShape(QFrame::NoFrame);
 		Notes->setContextMenuPolicy(Qt::CustomContextMenu);
 		noteColumn->addWidget(Notes, 1);
+		// RFC-BPR-0115 ([[BPR-2069]]). The selected comment's actions: Fix
+		// and Check the fix start agent runs and wear its accent; Resolve is
+		// the author's own and starts nothing.
+		// The row wraps at the narrowest drawer, Resolve keeping its right end.
+		auto* const noteActions = new detail::wrapping_row{ nullptr, 6, 4 };
+		noteActions->set_last_trails(true);
+		NoteFix = new QPushButton{ QStringLiteral("Fix"), NotesPage };
+		NoteFix->setObjectName(QStringLiteral("localDraftNoteFix"));
+		NoteFix->setAccessibleName(QStringLiteral("Fix the selected local comment"));
+		wear_agent_accent(*NoteFix, NoteFix->palette());
+		NoteCheck = new QPushButton{ QStringLiteral("Check the fix"), NotesPage };
+		NoteCheck->setObjectName(QStringLiteral("localDraftNoteCheck"));
+		NoteCheck->setAccessibleName(QStringLiteral("Check the fix of the selected local comment"));
+		wear_agent_accent(*NoteCheck, NoteCheck->palette());
+		NoteResolve = new QPushButton{ QStringLiteral("Resolve"), NotesPage };
+		NoteResolve->setObjectName(QStringLiteral("localDraftNoteResolve"));
+		noteActions->addWidget(NoteFix);
+		noteActions->addWidget(NoteCheck);
+		noteActions->addWidget(NoteResolve);
+		noteColumn->addLayout(noteActions);
 		NoteEditor = new QLineEdit{ NotesPage };
 		NoteEditor->setObjectName(QStringLiteral("localDraftNoteEditor"));
 		NoteEditor->setAccessibleName(QStringLiteral("New local comment"));
@@ -360,6 +383,32 @@ namespace bpr::qt {
 			}
 			Dispatch.AddNote(utf8(text), Projection.File ? Projection.File->Path : std::string{ });
 			NoteEditor->clear();
+		});
+		connect(Notes, &QListWidget::currentItemChanged, this, [this] { present_note_actions(); });
+		const auto selectedNote = [this]() -> std::uint64_t {
+			auto* const item = Notes->currentItem();
+			return item == nullptr ? 0U : item->data(note_role).toULongLong();
+		};
+		connect(NoteFix, &QPushButton::clicked, this, [this, selectedNote] {
+			if (const auto note = selectedNote(); note != 0U && Dispatch.FixNote) {
+				Dispatch.FixNote(note);
+			}
+		});
+		connect(NoteCheck, &QPushButton::clicked, this, [this, selectedNote] {
+			if (const auto note = selectedNote(); note != 0U && Dispatch.CheckFix) {
+				Dispatch.CheckFix(note);
+			}
+		});
+		connect(NoteResolve, &QPushButton::clicked, this, [this, selectedNote] {
+			const auto note = selectedNote();
+			if (note == 0U || !Dispatch.ResolveNote || !Projection.Draft) {
+				return;
+			}
+			const auto& notes = Projection.Draft->Notes;
+			const auto  found = std::ranges::find(notes, note, &core::local_draft_note::Id);
+			if (found != notes.end()) {
+				Dispatch.ResolveNote(note, !found->Resolved);
+			}
 		});
 		connect(Notes, &QWidget::customContextMenuRequested, this, [this](const QPoint& aAt) {
 			auto* const item = Notes->itemAt(aAt);
@@ -870,22 +919,82 @@ namespace bpr::qt {
 
 	void local_draft_parts::present_notes()
 	{
-		const auto& view = Projection;
-		Notes->clear();
+		const auto& view     = Projection;
+		const auto  selected = Notes->currentItem() == nullptr ? 0U : Notes->currentItem()->data(note_role).toULongLong();
+		{
+			const QSignalBlocker quiet{ Notes };
+			Notes->clear();
+		}
 		NoteEditor->setEnabled(view.Draft.has_value());
-		if (!view.Draft) {
-			return;
-		}
-		for (const auto& note : view.Draft->Notes) {
-			auto text = text_of(note.Text);
-			if (!note.Path.empty()) {
-				text = QStringLiteral("%1: %2").arg(text_of(note.Path), text);
+		if (view.Draft) {
+			for (const auto& note : view.Draft->Notes) {
+				auto text = text_of(note.Text);
+				if (!note.Path.empty()) {
+					auto where = text_of(note.Path);
+					if (note.FirstLine != 0U) {
+						where += note.LastLine > note.FirstLine ? QStringLiteral(":%1-%2").arg(note.FirstLine).arg(note.LastLine) : QStringLiteral(":%1").arg(note.FirstLine);
+					}
+					text = QStringLiteral("%1: %2").arg(where, text);
+				}
+				if (const auto state = core::local_comment_state_words(note); !state.empty()) {
+					text += QStringLiteral("\n%1").arg(text_of(state));
+				}
+				auto* const item = new QListWidgetItem{ conversation_icon(conversation_glyph::computer, Notes->palette()), text, Notes };
+				item->setData(note_role, QVariant::fromValue<qulonglong>(note.Id));
+				switch (note.Origin) {
+				case core::note_origin::harness: item->setToolTip(QStringLiteral("From the harness. Only on this computer.")); break;
+				case core::note_origin::agent:   item->setToolTip(QStringLiteral("Kept from the agent's review. Only on this computer.")); break;
+				case core::note_origin::author:  item->setToolTip(QStringLiteral("Your local comment. Only on this computer.")); break;
+				}
+				item->setData(Qt::AccessibleDescriptionRole, QStringLiteral("Local comment, only on this computer"));
+				if (note.Id == selected) {
+					const QSignalBlocker quiet{ Notes };
+					Notes->setCurrentItem(item);
+				}
 			}
-			auto* const item = new QListWidgetItem{ conversation_icon(conversation_glyph::computer, Notes->palette()), text, Notes };
-			item->setData(note_role, QVariant::fromValue<qulonglong>(note.Id));
-			item->setToolTip(note.Origin == core::note_origin::harness ? QStringLiteral("From the harness. Only on this computer.") : QStringLiteral("Your local comment. Only on this computer."));
-			item->setData(Qt::AccessibleDescriptionRole, QStringLiteral("Local comment, only on this computer"));
 		}
+		present_note_actions();
+	}
+
+	void local_draft_parts::set_note_agent_state(const bool aFix, const QString& aFixWhy, const bool aCheck, const QString& aCheckWhy)
+	{
+		NoteFixReady   = aFix;
+		NoteFixWhy     = aFixWhy;
+		NoteCheckReady = aCheck;
+		NoteCheckWhy   = aCheckWhy;
+		present_note_actions();
+	}
+
+	void local_draft_parts::present_note_actions()
+	{
+		auto* const item  = Notes->currentItem();
+		const auto  id    = item == nullptr ? 0U : item->data(note_role).toULongLong();
+		const auto* found = static_cast<const core::local_draft_note*>(nullptr);
+		if (Projection.Draft && id != 0U) {
+			const auto& notes = Projection.Draft->Notes;
+			if (const auto at = std::ranges::find(notes, id, &core::local_draft_note::Id); at != notes.end()) {
+				found = &*at;
+			}
+		}
+		const auto pick = QStringLiteral("Select a local comment first.");
+		NoteResolve->setEnabled(found != nullptr && static_cast<bool>(Dispatch.ResolveNote));
+		NoteResolve->setText(found != nullptr && found->Resolved ? QStringLiteral("Reopen") : QStringLiteral("Resolve"));
+		NoteResolve->setToolTip(found == nullptr ? pick : QStringLiteral("Only you resolve a local comment; the agent's check never does."));
+		const auto fallback = QStringLiteral("Choose an agent in the status bar first.");
+		NoteFix->setEnabled(found != nullptr && NoteFixReady && static_cast<bool>(Dispatch.FixNote));
+		NoteFix->setToolTip(found == nullptr    ? pick
+								: !NoteFixReady ? (NoteFixWhy.isEmpty() ? fallback : NoteFixWhy)
+												: QStringLiteral("Ask the agent to change the code for this comment; you Keep or Revert the result."));
+		auto checkWhy = QString{ };
+		if (found == nullptr) {
+			checkWhy = pick;
+		} else if (!NoteCheckReady) {
+			checkWhy = NoteCheckWhy.isEmpty() ? fallback : NoteCheckWhy;
+		} else if (const auto decided = core::decide_check_fix(*Projection.Draft, id, false); !decided) {
+			checkWhy = text_of(core::check_fix_block_words(decided.error()));
+		}
+		NoteCheck->setEnabled(checkWhy.isEmpty() && static_cast<bool>(Dispatch.CheckFix));
+		NoteCheck->setToolTip(checkWhy.isEmpty() ? QStringLiteral("Ask the agent whether the fix addressed this comment. Its answer is a claim; only you resolve.") : checkWhy);
 	}
 
 	void local_draft_parts::present_bar()
@@ -1129,6 +1238,9 @@ namespace bpr::qt {
 	auto local_draft_parts::working_disclosure() const noexcept -> disclosure_button* { return WorkingDisclosure; }
 	auto local_draft_parts::notes() const noexcept -> QListWidget* { return Notes; }
 	auto local_draft_parts::note_editor() const noexcept -> QLineEdit* { return NoteEditor; }
+	auto local_draft_parts::note_fix_button() const noexcept -> QPushButton* { return NoteFix; }
+	auto local_draft_parts::note_check_button() const noexcept -> QPushButton* { return NoteCheck; }
+	auto local_draft_parts::note_resolve_button() const noexcept -> QPushButton* { return NoteResolve; }
 	auto local_draft_parts::refresh_button() const noexcept -> QPushButton* { return Refresh; }
 	auto local_draft_parts::discard_button() const noexcept -> QPushButton* { return Discard; }
 	auto local_draft_parts::close_button() const noexcept -> QPushButton* { return Close; }

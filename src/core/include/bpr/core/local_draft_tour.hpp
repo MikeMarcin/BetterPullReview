@@ -230,7 +230,10 @@ namespace bpr::core {
 		/// before it while that ran, after this many of the agent's steps:
 		/// shown on that question's turn, never a question of its own.
 		std::optional<std::uint32_t> SteeredAfter;
-		auto                         operator<=>(const local_turn&) const = default;
+		/// RFC-BPR-0115 ([[BPR-2069]]). An author's turn's run details: the
+		/// prompt it was briefed by, its source and version. Empty for none.
+		std::string Brief;
+		auto        operator<=>(const local_turn&) const = default;
 	};
 
 	/// \brief One conversation: one candidate, one thread and one agent entry.

@@ -183,6 +183,18 @@ namespace bpr::core {
 		auto operator==(const chat_agent_report&) const -> bool = default;
 	};
 
+	/// \brief RFC-BPR-0115 ([[BPR-2069]]). A local draft's reply that ended
+	/// in a complete `bpr-findings` block: its finding cards, with Keep
+	/// local, Keep all local and Fix, under the reply.
+	struct chat_local_findings
+	{
+		tour_agent_run_id Run;
+		/// The block's JSON, as the answer gave it.
+		std::string Payload;
+
+		auto operator==(const chat_local_findings&) const -> bool = default;
+	};
+
 	/// \brief The Agent tab: Draft all over a turn's finding cards. What it
 	/// offers and what its last press did are the tab's, as its cards change.
 	struct chat_agent_draft_all
@@ -215,7 +227,8 @@ namespace bpr::core {
 	{
 		/// Its identity within its turn.
 		std::string Key;
-		std::variant<chat_follow_up_proposal, chat_tour_check, chat_tour_focus, chat_tour_revision, chat_tour_refused, chat_tour_unchanged, chat_tour_proposal, chat_agent_verdict, chat_agent_report, chat_agent_draft_all, chat_agent_findings, chat_finding_edit_proposal>
+		std::variant<chat_follow_up_proposal, chat_tour_check, chat_tour_focus, chat_tour_revision, chat_tour_refused, chat_tour_unchanged, chat_tour_proposal, chat_agent_verdict, chat_agent_report, chat_agent_draft_all, chat_agent_findings, chat_finding_edit_proposal,
+					 chat_local_findings>
 							  Payload;
 		chat_attachment_place Place = chat_attachment_place::after_ending;
 

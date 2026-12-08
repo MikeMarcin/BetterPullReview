@@ -120,6 +120,11 @@ namespace bpr::qt {
 			  "What the agent is told when you ask why a check failed.",
 			  "Sent with a question about a failed check. The check's name, producer, conclusion, summary and details address go with it as quoted data; no log is "
 			  "downloaded, nothing is rerun and nothing is posted." },
+			// RFC-BPR-0115 ([[BPR-2069]]), owner note 6: "self-review gets its
+			// own prompt in agent settings".
+			{ core::writing_hook::local_self_review, "Self-review", "Local drafts, Review my change",
+			  "What the agent is told when you ask it to review your own change before anyone else sees it.",
+			  "Sent with Review my change. The agent reads the candidate and changes nothing; each finding becomes a card you can keep as a local comment or fix." },
 		} };
 
 		[[nodiscard]] auto facts_of(const core::writing_hook aHook) -> const prompt_facts& { return facts[static_cast<std::size_t>(aHook)]; }
@@ -262,7 +267,8 @@ namespace bpr::qt {
 		// RFC-BPR-0110 The local-authoring prompts, above the Agent tab so the
 		// review skill stays last under its heading.
 		static_cast<void>(make_header(Hook, tr("Local drafts")));
-		for (const auto hook : { core::writing_hook::local_description, core::writing_hook::local_discussion, core::writing_hook::local_commit_message, core::writing_hook::local_run_check }) {
+		for (const auto hook : { core::writing_hook::local_description, core::writing_hook::local_discussion, core::writing_hook::local_commit_message, core::writing_hook::local_run_check,
+								 core::writing_hook::local_self_review }) {
 			auto* const item = new QListWidgetItem{ tr(facts_of(hook).Name), Hook };
 			item->setData(hook_role, static_cast<int>(hook));
 			item->setData(usage_role, tr(facts_of(hook).Where));
@@ -752,7 +758,7 @@ namespace bpr::qt {
 		const bool suggested = hook == core::writing_hook::suggested_comment;
 		// RFC-BPR-0110 The local-authoring prompts are tried in a local draft.
 		const bool local = hook == core::writing_hook::local_description || hook == core::writing_hook::local_discussion || hook == core::writing_hook::local_commit_message
-			|| hook == core::writing_hook::local_run_check;
+			|| hook == core::writing_hook::local_run_check || hook == core::writing_hook::local_self_review;
 		// RFC-BPR-0116. The returning questions are tried on a returning pull request.
 		const bool returning = returning_hook(hook);
 		// [[BPR-2264]] The Writing style rides on every request: any of them tries it.
@@ -769,6 +775,7 @@ namespace bpr::qt {
 								   : hook == core::writing_hook::review_suggest_change ? tr("Test uses a tour field. Press Suggest the change on a draft comment to try this prompt.")
 								   : hook == core::writing_hook::review_check_failure  ? tr("Test uses a tour field. Press Ask why it failed on a failed check in Overview to try this prompt.")
 								   : returning                                         ? tr("Test uses a tour field. Ask it on a pull request with commits since your review to try this prompt.")
+								   : hook == core::writing_hook::local_self_review     ? tr("Test uses a tour field. Press Review my change in a local draft to try this prompt.")
 								   : local                                             ? tr("Test uses a tour field. Ask in a local draft's conversation to try this prompt.")
 								   : hook == core::writing_hook::comment_labels        ? tr("Test uses a tour field. Ask the agent for a review to try these labels.")
 								   : style                                             ? tr("Test uses a tour field. Ask the agent anything to try this style.")

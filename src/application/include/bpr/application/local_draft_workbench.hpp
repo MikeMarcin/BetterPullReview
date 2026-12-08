@@ -179,6 +179,13 @@ namespace bpr::application {
 		std::string Version;
 		/// [[BPR-2140]]. Where the instructions go (the agent's switch).
 		core::agent_instruction_delivery Delivery = core::agent_instruction_delivery::system_prompt;
+		/// RFC-BPR-0115 ([[BPR-2069]]). The run's details the author's turn
+		/// keeps: Review my change names its Self-review prompt here.
+		std::string Brief;
+		/// RFC-BPR-0115 ([[BPR-2069]]). Check the fix's Local comment: the
+		/// answer's claim is recorded on it as the agent's claim. Zero for any
+		/// other question.
+		std::uint64_t CheckNote = 0;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a
@@ -536,8 +543,22 @@ namespace bpr::application {
 		/// \brief RFC-BPR-0115 ([[BPR-2068]]). A change run ended: its
 		/// question and the agent's answer become turns of the draft's
 		/// Changes session, which keeps the agent's handle to resume.
-		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost);
+		/// RFC-BPR-0115 ([[BPR-2069]]): a Fix on a Local comment
+		/// (`aFixedNote`) is recorded on it in the same write, so the next
+		/// candidate captured holds it.
+		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost,
+								 std::uint64_t aFixedNote = 0U);
 		void remove_note(std::uint64_t aNote);
+		/// \brief RFC-BPR-0115 ([[BPR-2069]]). Keep local or Keep all local:
+		/// the findings become Local comments of agent origin in one write.
+		/// Returns how many were made (a finding kept already is passed
+		/// over), or why the draft refused; nothing is written on a refusal.
+		[[nodiscard]] auto keep_local(std::vector<core::local_comment_input> aInputs) -> std::expected<std::size_t, core::draft_refusal>;
+		/// \brief Keep all local's Undo: removes the Local comments kept from
+		/// these findings. Returns how many.
+		[[nodiscard]] auto unkeep_local(std::vector<core::local_note_source> aSources) -> std::expected<std::size_t, core::draft_refusal>;
+		/// \brief Only the author resolves a Local comment, or opens it again.
+		void resolve_note(std::uint64_t aNote, bool aResolved);
 		void rename(std::string aTitle);
 		// RFC-BPR-0110: the description and the tour. Nothing here publishes.
 		void save_description(std::string aTitle, std::string aBody);

@@ -829,6 +829,37 @@ namespace {
 			}
 			return answer;
 		}
+		// RFC-BPR-0115 ([[BPR-2069]]). A local draft's Review my change: a
+		// short summary and three findings on the first lines of the first
+		// file the request carries, as a `bpr-findings` block, so a course
+		// and a look see finding cards with Keep local, Keep all local (3)
+		// and Fix. It reads nothing and changes nothing.
+		if (holds(aRequest, "Review my change before anyone else sees it.")) {
+			const auto heading = aRequest.find("### ");
+			const auto opened  = heading == std::string::npos ? std::string::npos : aRequest.find(" (", heading);
+			if (opened == std::string::npos) {
+				return "The fixture agent found no changed file to review.";
+			}
+			const auto path = aRequest.substr(heading + 4U, opened - heading - 4U);
+			return "Three things to change before anyone else sees this. Each is a card below; I could not verify how the callers use the count, so that is left out.\n\n"
+				   "```bpr-findings\n{\"findings\": [{\"path\": \""
+				+ path
+				+ "\", \"startLine\": 1, \"endLine\": 2, \"severity\": \"major\", \"category\": \"correctness\", \"confidence\": \"high\", "
+				  "\"claim\": \"The count is fixed, so every input reports the same number.\", \"evidence\": \"Line 3 returns a constant.\", "
+				  "\"suggestedComment\": \"Count the tokens instead of returning a constant.\"}, {\"path\": \""
+				+ path
+				+ "\", \"startLine\": 3, \"endLine\": 3, \"severity\": \"minor\", \"category\": \"maintainability\", \"confidence\": \"medium\", "
+				  "\"claim\": \"The magic number has no name.\", \"evidence\": \"Line 3 returns a bare literal.\", \"suggestedComment\": \"Name the number, or say where it comes from.\"}, "
+				  "{\"path\": \""
+				+ path
+				+ "\", \"startLine\": 1, \"endLine\": 1, \"severity\": \"minor\", \"category\": \"documentation\", \"confidence\": \"low\", "
+				  "\"claim\": \"The function does not say what it counts.\", \"evidence\": \"No comment names the unit.\", \"suggestedComment\": \"Say what is counted.\"}]}\n```";
+		}
+		// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim first, on its
+		// own, then the evidence; never that the comment is resolved.
+		if (holds(aRequest, "Check the fix: was this local comment addressed in this candidate?")) {
+			return "Addressed\n\nThe fixture agent read the candidate that holds the fix: the lines the comment names now do what it asked. This is my claim; you decide whether to resolve it.";
+		}
 		// [[BPR-2509]]. A local draft's Draft Tour: a new stop on the first
 		// lines of the first file the request carries, as a `bpr-proposals`
 		// block, so a course and a look see a proposal wait in the tour.

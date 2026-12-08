@@ -1390,6 +1390,9 @@ namespace bpr::app {
 				.Delivery           = delivery,
 				.Check              = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_run_check) },
 				.CheckVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_run_check) },
+				.SelfReview         = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_self_review) },
+				.SelfReviewVersion  = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
+				.SelfReviewBuiltIn  = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)].empty(),
 			};
 		});
 		// RFC-BPR-0120. A check's copies are scratch folders: counted,

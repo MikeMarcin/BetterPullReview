@@ -14,6 +14,7 @@
 #include "bpr/core/launch_profile.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_request.hpp"
+#include "bpr/core/prompt_results.hpp"
 
 #include <algorithm>
 #include <array>
@@ -681,6 +682,39 @@ namespace {
 		expect(application::effective_writing_hook(edited, hook) == prompt, "Reset restores the built-in");
 	}
 
+	/// RFC-BPR-0115 ([[BPR-2069]]) AC13. Review my change has its own
+	/// built-in prompt, `local-draft.self-review`, with its own default and
+	/// version; editing it changes no other prompt, and Reset restores it.
+	void test_self_review_has_its_own_prompt()
+	{
+		const auto hook   = core::writing_hook::local_self_review;
+		const auto prompt = std::string{ application::default_writing_hook(hook) };
+		expect(!prompt.empty() && application::writing_hook_purpose(hook) == "local-draft.self-review" && application::writing_hook_of_purpose("local-draft.self-review") == hook
+				   && application::writing_hook_version_of(hook) == "local-self-review-v1",
+			   "the Self-review has its own prompt, purpose and version");
+		expect(prompt.find("You change nothing") != std::string::npos && prompt.find("bpr-findings") != std::string::npos && prompt.find("could not verify") != std::string::npos,
+			   "it reviews read-only, verifies each finding, says what it could not verify and ends with the findings block");
+		expect(prompt != application::default_writing_hook(core::writing_hook::local_discussion), "it is not the discussion's prompt");
+		expect(core::result_of_hook(hook) == core::prompt_result::findings_report, "answered as findings");
+		auto edited                                      = core::writing_hook_settings{ };
+		edited.Overrides[static_cast<std::size_t>(hook)] = "TEAM_SELF_REVIEW";
+		expect(application::effective_writing_hook(edited, hook) == "TEAM_SELF_REVIEW", "the edit is the next Review my change's prompt");
+		for (auto index = std::size_t{ 0U }; index < core::writing_hook_count; ++index) {
+			if (static_cast<core::writing_hook>(index) != hook) {
+				expect(application::effective_writing_hook(edited, static_cast<core::writing_hook>(index)) == application::default_writing_hook(static_cast<core::writing_hook>(index)), "and no other prompt changes");
+			}
+		}
+		edited.Overrides[static_cast<std::size_t>(hook)].clear();
+		expect(application::effective_writing_hook(edited, hook) == prompt, "Reset restores the built-in");
+		// Edits to the Suggested comments and whole-change discussion prompts
+		// leave it alone. The review skill is not a writing hook: its own
+		// store never reaches this one.
+		auto others                                                                       = core::writing_hook_settings{ };
+		others.Overrides[static_cast<std::size_t>(core::writing_hook::suggested_comment)] = "TEAM_SUGGESTED";
+		others.Overrides[static_cast<std::size_t>(core::writing_hook::local_discussion)]  = "TEAM_DISCUSSION";
+		expect(application::effective_writing_hook(others, hook) == prompt, "edits to the other prompts leave the Self-review unchanged");
+	}
+
 	/// [[BPR-2140]]. The writing prompt splits into the instructions and the
 	/// material, and joined they are the prompt as before.
 	void test_the_writing_prompt_splits_into_instructions_and_material()
@@ -1174,6 +1208,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_selected_commits_ride_beside_the_question();
 	test_explain_this_file_is_one_fresh_tool_free_call();
 	test_suggest_the_change_is_one_fresh_tool_free_call();
+	test_self_review_has_its_own_prompt();
 	test_a_check_question_is_one_fresh_tool_free_call();
 	std::cout << "agent-launch-policy-tests:pass\n";
 	return EXIT_SUCCESS;

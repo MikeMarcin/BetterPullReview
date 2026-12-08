@@ -68,6 +68,11 @@ namespace bpr::qt {
 		std::function<void(const std::string&, std::vector<std::uint8_t>, std::vector<std::uint8_t>)> Save;
 		/// Create Draft PR…: opens the publishing steps.
 		std::function<void()> CreatePullRequest;
+		/// RFC-BPR-0115 ([[BPR-2069]]). Fix and Check the fix on a Local
+		/// comment, and the author's own Resolve or Reopen.
+		std::function<void(std::uint64_t)>       FixNote;
+		std::function<void(std::uint64_t)>       CheckFix;
+		std::function<void(std::uint64_t, bool)> ResolveNote;
 	};
 
 	/// \brief [[BPR-2196]]. What the window decided for Author, through the core.
@@ -219,6 +224,14 @@ namespace bpr::qt {
 		[[nodiscard]] auto working_disclosure() const noexcept -> disclosure_button*;
 		[[nodiscard]] auto notes() const noexcept -> QListWidget*;
 		[[nodiscard]] auto note_editor() const noexcept -> QLineEdit*;
+		/// \brief RFC-BPR-0115 ([[BPR-2069]]). The selected Local comment's
+		/// Fix, Check the fix and Resolve (or Reopen).
+		[[nodiscard]] auto note_fix_button() const noexcept -> QPushButton*;
+		[[nodiscard]] auto note_check_button() const noexcept -> QPushButton*;
+		[[nodiscard]] auto note_resolve_button() const noexcept -> QPushButton*;
+		/// \brief Whether a Fix (a change run) and a Check the fix (a
+		/// read-only question) may start now, and why not.
+		void               set_note_agent_state(bool aFix, const QString& aFixWhy, bool aCheck, const QString& aCheckWhy);
 		[[nodiscard]] auto refresh_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto discard_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto close_button() const noexcept -> QPushButton*;
@@ -248,6 +261,7 @@ namespace bpr::qt {
 		void present_recovery();
 		void present_working();
 		void present_notes();
+		void present_note_actions();
 		void present_bar();
 		void present_edit();
 		void present_handoff();
@@ -298,12 +312,19 @@ namespace bpr::qt {
 		QListWidget*                                                          Working           = nullptr;
 		QListWidget*                                                          Notes             = nullptr;
 		QLineEdit*                                                            NoteEditor        = nullptr;
-		QLabel*                                                               EditName          = nullptr;
-		QLabel*                                                               EditState         = nullptr;
-		QPushButton*                                                          Save              = nullptr;
-		suggestion_editor*                                                    Editor            = nullptr;
-		local_draft_publication_area*                                         PublicationArea   = nullptr;
-		local_draft_workflow_area*                                            WorkflowArea      = nullptr;
+		QPushButton*                                                          NoteFix           = nullptr;
+		QPushButton*                                                          NoteCheck         = nullptr;
+		QPushButton*                                                          NoteResolve       = nullptr;
+		bool                                                                  NoteFixReady      = false;
+		QString                                                               NoteFixWhy;
+		bool                                                                  NoteCheckReady = false;
+		QString                                                               NoteCheckWhy;
+		QLabel*                                                               EditName        = nullptr;
+		QLabel*                                                               EditState       = nullptr;
+		QPushButton*                                                          Save            = nullptr;
+		suggestion_editor*                                                    Editor          = nullptr;
+		local_draft_publication_area*                                         PublicationArea = nullptr;
+		local_draft_workflow_area*                                            WorkflowArea    = nullptr;
 		local_draft_page_links                                                Links;
 		local_draft_author_mode                                               AuthorMode;
 		std::function<void(const std::string&, std::uint32_t, std::uint32_t)> RevealInComparison;

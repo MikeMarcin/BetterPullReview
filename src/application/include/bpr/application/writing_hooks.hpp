@@ -172,6 +172,9 @@ namespace bpr::application {
 	/// \brief RFC-BPR-0119 ([[BPR-2080]]). Version of Why a check failed's
 	/// shipped prompt, `resources/review-preparation/review-check-failure.md`.
 	inline constexpr std::string_view review_check_failure_hook_version = "review-check-failure-v1";
+	/// \brief RFC-BPR-0115 ([[BPR-2069]]). Version of the Self-review
+	/// prompt Review my change sends, `resources/review-preparation/local-self-review.md`.
+	inline constexpr std::string_view local_self_review_hook_version = "local-self-review-v1";
 	[[nodiscard]] auto                default_reconcile_prompt() -> std::string_view;
 	/// \brief The profile's override of Ask <agent> to reconcile's prompt, or
 	/// the shipped one.

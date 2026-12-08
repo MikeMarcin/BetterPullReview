@@ -497,6 +497,20 @@ namespace bpr::qt {
 		// RFC-BPR-0115 ([[BPR-2068]]). Ask for a change…: the composer's words,
 		// as a change run in the draft's own worktree. It starts a run, so it
 		// wears the agent accent; the grant toggle beside it does not.
+		// RFC-BPR-0115 ([[BPR-2069]]). Review my change: a read-only review of
+		// the candidate under the Self-review prompt. It starts a run, so it
+		// wears the agent accent.
+		ReviewChange = new quiet_push_button{ QString::fromUtf8(core::self_review_words.data(), static_cast<qsizetype>(core::self_review_words.size())), this };
+		ReviewChange->setObjectName(QStringLiteral("tourChatReviewChange"));
+		ReviewChange->setFlat(true);
+		ReviewChange->setFocusPolicy(Qt::TabFocus);
+		ReviewChange->hide();
+		sessionRow->addWidget(ReviewChange);
+		connect(ReviewChange, &QPushButton::clicked, this, [this] {
+			if (Findings.Review && ReviewAvailable && !Running && HostIdle) {
+				Findings.Review();
+			}
+		});
 		AskChange = new quiet_push_button{ tr("Ask for a change…"), this };
 		AskChange->setObjectName(QStringLiteral("tourChatAskChange"));
 		AskChange->setFlat(true);
@@ -1295,6 +1309,39 @@ namespace bpr::qt {
 		EditsWorktree->setChecked(aGranted);
 		EditsWorktree->setToolTip(aGrantTip);
 		refresh_actions();
+		refresh_findings();
+	}
+
+	void tour_side_chat::set_finding_dispatch(finding_dispatch aDispatch)
+	{
+		Findings = std::move(aDispatch);
+		refresh_actions();
+	}
+
+	void tour_side_chat::set_review_state(const bool aAvailable, const QString& aWhy)
+	{
+		ReviewAvailable = aAvailable;
+		ReviewWhy       = aWhy;
+		refresh_actions();
+	}
+
+	void tour_side_chat::refresh_findings()
+	{
+		std::erase_if(FindingCards, [](const QPointer<local_finding_cards>& aCards) { return aCards.isNull(); });
+		for (const auto& cards : FindingCards) {
+			cards->refresh(ChangeAvailable && !Running && HostIdle, !ChangeAvailable ? ChangeWhy : tr("The agent is busy with this draft. Fix when it is done."));
+		}
+	}
+
+	auto tour_side_chat::finding_cards() const -> std::vector<local_finding_cards*>
+	{
+		auto cards = std::vector<local_finding_cards*>{ };
+		for (const auto& kept : FindingCards) {
+			if (!kept.isNull()) {
+				cards.push_back(kept.data());
+			}
+		}
+		return cards;
 	}
 
 	void tour_side_chat::present_changes(const application::local_change_projection& aProjection)
@@ -1368,6 +1415,16 @@ namespace bpr::qt {
 		if (changes) {
 			wear_agent_accent(*AskChange, palette());
 		}
+		// RFC-BPR-0115 ([[BPR-2069]]). Review my change, beside them.
+		const auto reviews = Findings.Review && thread && thread->Kind == core::tour_thread_kind::tour;
+		ReviewChange->setVisible(reviews);
+		ReviewChange->setEnabled(reviews && ReviewAvailable && !Running && HostIdle);
+		ReviewChange->setToolTip(!ReviewAvailable ? ReviewWhy
+												  : tr("The agent reviews this candidate as a reviewer would, under your Self-review prompt, and changes nothing. Each finding becomes a card you can keep or fix."));
+		if (reviews) {
+			wear_agent_accent(*ReviewChange, palette());
+		}
+		refresh_findings();
 		// Said only where a question can be asked: the line is about the
 		// next one.
 		const auto carries = active && Carried != tour_carried_answer::none;
@@ -1844,6 +1901,13 @@ namespace bpr::qt {
 				}
 			}
 		}
+		// RFC-BPR-0115 ([[BPR-2069]]). The run's details: the prompt it was
+		// briefed by, its source and version.
+		if (!run->Brief.empty()) {
+			auto* const brief = quiet(small(words(QString::fromStdString(run->Brief), &aBubble)));
+			brief->setObjectName(QStringLiteral("tourSideChatBrief"));
+			aAbove.addWidget(brief);
+		}
 		// [[BPR-2235]], as the Agent tab ([[BPR-2219]] AC-h): a turn sent from
 		// a prompt shows the agent glyph and the prompt's name; what was sent
 		// is behind Show prompt.
@@ -1943,6 +2007,38 @@ namespace bpr::qt {
 				};
 			};
 			return new local_check_card{ check->Check, QString::fromStdString(check->Blocked), check->Latest, { .Scratch = check->Scratch, .Builds = check->Builds }, { .Run = call(Checks.Run), .Discard = call(Checks.Discard), .Open = call(Checks.Open), .Again = call(Checks.Again), .Grants = Checks.Grants }, aHolder };
+		}
+		if (const auto* const found = std::get_if<core::chat_local_findings>(&aAttachment.Payload)) {
+			// RFC-BPR-0115 ([[BPR-2069]]). A local draft's findings, as cards
+			// with Keep local, Keep all local and Fix. A chat with no finding
+			// dispatch (a pull request's) shows the reply alone.
+			auto findings = decode_local_findings(found->Payload);
+			if (findings.empty() || !Findings.Keep) {
+				return nullptr;
+			}
+			const auto run    = found->Run;
+			auto       shared = std::make_shared<const std::vector<core::local_finding>>(std::move(findings));
+			auto*      cards  = new local_finding_cards{ *shared,
+														 { .Kept = [this, run](const std::uint32_t aCard) { return Findings.Kept && Findings.Kept(run, aCard); },
+														   .Keep = [this, run, shared](const std::vector<std::uint32_t>& aCards) -> std::expected<std::size_t, QString> {
+														 if (!Findings.Keep) {
+															 return std::unexpected{ tr("This draft is closed.") };
+														 }
+														 return Findings.Keep(run, *shared, aCards);
+													 },
+													 .Unkeep = [this, run](const std::vector<std::uint32_t>& aCards) { return Findings.Unkeep ? Findings.Unkeep(run, aCards) : std::size_t{ 0U }; },
+													 .Fix    = [this, shared](const std::uint32_t aCard) {
+															   if (Findings.Fix && aCard < shared->size()) {
+																   Findings.Fix((*shared)[aCard]);
+															   } },
+													 .Reveal = [this, shared](const std::uint32_t aCard) {
+															   if (Findings.Reveal && aCard < shared->size()) {
+																   Findings.Reveal((*shared)[aCard]);
+															   } } },
+												   aHolder };
+			FindingCards.emplace_back(cards);
+			cards->refresh(ChangeAvailable && !Running && HostIdle, ChangeWhy);
+			return cards;
 		}
 		if (const auto* const focus = std::get_if<core::chat_tour_focus>(&aAttachment.Payload)) {
 			return make_focus_line(*focus, aHolder);

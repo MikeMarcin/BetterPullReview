@@ -265,6 +265,9 @@ namespace bpr::core {
 		case writing_hook::review_proposed_fix:   return prompt_result::thread_claims;
 		case writing_hook::review_suggest_change: return prompt_result::line_suggestion;
 		case writing_hook::local_run_check:       return prompt_result::check_plan_report;
+		// RFC-BPR-0115 ([[BPR-2069]]). Review my change: prose, then the
+		// bpr-findings block its cards are made from.
+		case writing_hook::local_self_review: return prompt_result::findings_report;
 		// The comment workshop, the typed question's comment style, and the
 		// two update runs answer in words.
 		case writing_hook::feedback:

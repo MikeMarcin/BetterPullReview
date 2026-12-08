@@ -1,5 +1,7 @@
 #include "bpr/core/local_tour_view.hpp"
 
+#include "bpr/core/agent_answer_findings.hpp"
+
 #include "bpr/core/sha256.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 
@@ -222,6 +224,7 @@ namespace bpr::core {
 					.Question          = turn.Text,
 					.Thread            = local_tour_thread(conversation->Thread),
 				};
+				run.Brief = turn.Brief;
 				// [[BPR-2154]]. What was steered into it is the author's, on
 				// this turn, before the answer that read it.
 				auto next = index + 1U;
@@ -232,8 +235,17 @@ namespace bpr::core {
 					const auto& answer = conversation->Turns[next];
 					run.State          = tour_agent_run_state::answered;
 					run.Reply          = answer.Text;
-					run.Check          = answer.Check;
-					run.CheckLatest    = latest == nullptr ? 0U : latest->Ordinal;
+					// RFC-BPR-0115 ([[BPR-2069]]). A review's findings block is for
+					// its cards; the reply shows the prose without it, and a block
+					// that cannot be read whole shows as code.
+					if (const auto split = split_agent_answer(answer.Text); split.Block != agent_findings_block::absent) {
+						run.Reply = split.Prose;
+						if (split.Block == agent_findings_block::complete) {
+							run.Findings = split.Payload;
+						}
+					}
+					run.Check       = answer.Check;
+					run.CheckLatest = latest == nullptr ? 0U : latest->Ordinal;
 					if (const auto cost = cost_of(answer.CostMicros)) {
 						total += *cost;
 						known    = true;

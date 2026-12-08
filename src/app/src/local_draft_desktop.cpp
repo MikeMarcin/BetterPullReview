@@ -11,6 +11,7 @@
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft_publication.hpp"
+#include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_run_status.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -260,6 +261,9 @@ namespace bpr::app {
 			.OpenLocalFile     = [this](const std::string& aPath) { Changes->open_file(aPath); },
 			.Save              = [this](const std::string& aPath, std::vector<std::uint8_t> aRead, std::vector<std::uint8_t> aEdited) { Changes->save(aPath, std::move(aRead), std::move(aEdited)); },
 			.CreatePullRequest = [this] { open_publication(); },
+			.FixNote           = [this](const std::uint64_t aNote) { fix_note(aNote); },
+			.CheckFix          = [this](const std::uint64_t aNote) { check_fix(aNote); },
+			.ResolveNote       = [this](const std::uint64_t aNote, const bool aResolved) { Host->resolve_note(aNote, aResolved); },
 		});
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
@@ -564,6 +568,31 @@ namespace bpr::app {
 		} else {
 			chat->set_change_dispatch({ });
 		}
+		// RFC-BPR-0115 ([[BPR-2069]]). Review my change and its finding cards.
+		if (projection.AgentAvailable) {
+			chat->set_finding_dispatch({ .Review = [this] { review_change(); },
+										 .Kept   = [this](const core::tour_agent_run_id aRun, const std::uint32_t aOrdinal) {
+											 const auto& current = View->projection().Draft;
+											 return current && core::kept_from(*current, { .Run = aRun.value(), .Ordinal = aOrdinal }) != nullptr; },
+										 .Keep   = [this](const core::tour_agent_run_id aRun, const std::vector<core::local_finding>& aFindings, const std::vector<std::uint32_t>& aOrdinals) { return keep_findings(aRun, aFindings, aOrdinals); },
+										 .Unkeep = [this](const core::tour_agent_run_id aRun, const std::vector<std::uint32_t>& aOrdinals) -> std::size_t {
+											 auto sources = std::vector<core::local_note_source>{ };
+											 for (const auto ordinal : aOrdinals) {
+												 sources.push_back({ .Run = aRun.value(), .Ordinal = ordinal });
+											 }
+											 const auto removed = Host->unkeep_local(std::move(sources));
+											 return removed ? *removed : 0U; },
+										 .Fix    = [this](const core::local_finding& aFinding) { start_fix({ .Kind = core::change_run_kind::fix_finding, .Subject = core::fix_subject_of(aFinding), .Path = aFinding.Path, .FirstLine = aFinding.FirstLine, .LastLine = aFinding.LastLine }); },
+										 .Reveal = [this](const core::local_finding& aFinding) {
+											 if (!aFinding.Path.empty()) {
+												 View->reveal(aFinding.Path, aFinding.FirstLine, aFinding.LastLine);
+											 } } });
+		} else {
+			chat->set_finding_dispatch({ });
+		}
+		chat->set_review_state(projection.AgentAvailable && !projection.Asking,
+							   projection.Asking ? QStringLiteral("A question or a check is with the agent. Review your change when it ends.") : QString{ });
+		chat->refresh_findings();
 		present_change_state();
 	}
 
@@ -609,6 +638,17 @@ namespace bpr::app {
 		const auto name    = choice ? choice->Name : std::string{ "The agent" };
 		editor->side_chat()->set_change_state(granted, block == core::change_run_block::none, QString::fromStdString(core::change_run_block_words(block, facts.SourceBranch)),
 											  QString::fromStdString(core::worktree_grant_tooltip(name, granted)));
+		// RFC-BPR-0115 ([[BPR-2069]]). Fix on a Local comment or a finding is
+		// a change run; Check the fix is a read-only question.
+		const auto fix      = core::decide_change_run(core::change_run_kind::fix_note, facts);
+		const auto fixWhy   = fix == core::change_run_block::none ? QString{ } : QString::fromStdString(core::change_run_block_words(fix, facts.SourceBranch));
+		const auto asking   = View->projection().Asking;
+		const auto checking = choice.has_value() && View->projection().AgentAvailable && !asking;
+		View->set_note_agent_state(fix == core::change_run_block::none, fixWhy, checking,
+								   asking ? QStringLiteral("A question or a check is with the agent. Check the fix when it ends.") : QString{ });
+		for (auto* const cards : editor->side_chat()->finding_cards()) {
+			cards->refresh(fix == core::change_run_block::none, fixWhy);
+		}
 	}
 
 	void local_draft_desktop::ask_change(const QString& aWords)
@@ -617,10 +657,81 @@ namespace bpr::app {
 		if (!choice || !tour_shown()) {
 			return;
 		}
+		start_fix({ .Kind = core::change_run_kind::ask_for_change, .Words = aWords.toStdString() });
+	}
+
+	void local_draft_desktop::start_fix(application::local_change_ask aAsk)
+	{
+		const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+		if (!choice || !tour_shown()) {
+			return;
+		}
 		const auto        builds = core::grants_for(View->projection().Draft->Preparation.CheckGrants, choice->Identity).Builds;
 		const auto* const kept   = core::current_conversation(*View->projection().Draft, core::local_changes_thread, choice->Identity);
-		ChangeRuns->start({ .Kind = core::change_run_kind::ask_for_change, .Words = aWords.toStdString() },
-						  { .Agent = choice->Identity, .AgentName = choice->Name, .Profile = choice->Profile, .Delivery = choice->Delivery, .Builds = builds, .Handle = kept != nullptr ? kept->Handle : std::string{ } });
+		ChangeRuns->start(std::move(aAsk), { .Agent = choice->Identity, .AgentName = choice->Name, .Profile = choice->Profile, .Delivery = choice->Delivery, .Builds = builds, .Handle = kept != nullptr ? kept->Handle : std::string{ } });
+	}
+
+	void local_draft_desktop::fix_note(const std::uint64_t aNote)
+	{
+		if (!tour_shown()) {
+			return;
+		}
+		const auto& notes = View->projection().Draft->Notes;
+		const auto  found = std::ranges::find(notes, aNote, &core::local_draft_note::Id);
+		if (found == notes.end()) {
+			return;
+		}
+		start_fix({ .Kind = core::change_run_kind::fix_note, .Subject = found->Text, .Path = found->Path, .FirstLine = found->FirstLine, .LastLine = found->LastLine, .Note = aNote });
+	}
+
+	void local_draft_desktop::check_fix(const std::uint64_t aNote)
+	{
+		if (!tour_shown()) {
+			return;
+		}
+		const auto decided = core::decide_check_fix(*View->projection().Draft, aNote, Host->projection().Asking);
+		if (!decided) {
+			if (auto* const editor = Window.tour_editor(); editor != nullptr) {
+				editor->show_notice(QString::fromStdString(core::check_fix_block_words(decided.error())));
+			}
+			return;
+		}
+		auto question = application::local_draft_question{ .Text = decided->Text, .CheckNote = decided->Note };
+		if (!decided->Path.empty() && decided->FirstLine != 0U) {
+			question.Subject   = core::local_subject::lines;
+			question.LinesPath = decided->Path;
+			question.FirstLine = decided->FirstLine;
+			question.LastLine  = decided->LastLine;
+		}
+		ask_local(std::move(question));
+	}
+
+	void local_draft_desktop::review_change()
+	{
+		const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+		if (!choice || !tour_shown()) {
+			return;
+		}
+		ask_local({ .Text         = std::string{ core::self_review_question },
+					.Instructions = choice->SelfReview,
+					.Version      = choice->SelfReviewVersion,
+					.Brief        = core::self_review_details(choice->SelfReviewBuiltIn, choice->SelfReviewVersion) });
+	}
+
+	auto local_draft_desktop::keep_findings(const core::tour_agent_run_id aRun, const std::vector<core::local_finding>& aFindings, const std::vector<std::uint32_t>& aOrdinals)
+		-> std::expected<std::size_t, QString>
+	{
+		auto inputs = std::vector<core::local_comment_input>{ };
+		for (const auto ordinal : aOrdinals) {
+			if (ordinal < aFindings.size()) {
+				inputs.push_back(core::local_comment_of(aFindings[ordinal], { .Run = aRun.value(), .Ordinal = ordinal }));
+			}
+		}
+		auto kept = Host->keep_local(std::move(inputs));
+		if (!kept) {
+			return std::unexpected(QStringLiteral("The draft did not keep them (%1).").arg(QString::fromUtf8(core::name(kept.error()))));
+		}
+		return *kept;
 	}
 
 	void local_draft_desktop::publish(const application::local_change_projection& aProjection)
@@ -669,7 +780,9 @@ namespace bpr::app {
 	void local_draft_desktop::record(const application::local_change_turn& aTurn)
 	{
 		if (!Closing) {
-			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros);
+			// RFC-BPR-0115 ([[BPR-2069]]). A Fix on a Local comment is recorded
+			// on it with the turns: the next candidate captured holds its result.
+			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note);
 		}
 	}
 
@@ -931,13 +1044,17 @@ namespace bpr::app {
 			}
 			return;
 		}
-		const auto describing  = aQuestion.Subject == core::local_subject::title || aQuestion.Subject == core::local_subject::description;
-		aQuestion.Agent        = choice->Identity;
-		aQuestion.AgentName    = choice->Name;
-		aQuestion.Profile      = choice->Profile;
-		aQuestion.Instructions = describing ? choice->Description : choice->Discussion;
-		aQuestion.Version      = describing ? choice->DescriptionVersion : choice->DiscussionVersion;
-		aQuestion.Delivery     = choice->Delivery;
+		const auto describing = aQuestion.Subject == core::local_subject::title || aQuestion.Subject == core::local_subject::description;
+		aQuestion.Agent       = choice->Identity;
+		aQuestion.AgentName   = choice->Name;
+		aQuestion.Profile     = choice->Profile;
+		// Review my change brings its own prompt (the Self-review); every
+		// other question takes its purpose's.
+		if (aQuestion.Instructions.empty()) {
+			aQuestion.Instructions = describing ? choice->Description : choice->Discussion;
+			aQuestion.Version      = describing ? choice->DescriptionVersion : choice->DiscussionVersion;
+		}
+		aQuestion.Delivery = choice->Delivery;
 		Host->ask(std::move(aQuestion));
 	}
 

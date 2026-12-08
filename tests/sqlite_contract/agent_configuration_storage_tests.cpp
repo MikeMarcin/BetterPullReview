@@ -330,6 +330,22 @@ try {
 	expect(localDecoded && localDecoded->Prompts.size() == 2U && !localDecoded->Prompts[0].Problem && !localDecoded->Prompts[1].Problem,
 		   "this version recognizes both purposes on import");
 
+	// RFC-BPR-0115 ([[BPR-2069]]) AC13. The Self-review exports and imports
+	// as its own item: an edited one with its text, a shipped one with its
+	// version, each recognized on import.
+	store_hook(sender, core::writing_hook::local_self_review, "Look hardest at error paths.");
+	const auto selfSnapshot = senderStore->load();
+	const auto selfEdited   = std::vector<application::exported_prompt>{ { .Purpose = "local-draft.self-review" } };
+	const auto selfBytes    = application::export_agent_configuration(*selfSnapshot, { }, selfEdited, "Self", "BetterPullReview test");
+	expect(selfBytes && selfBytes->find("local-draft.self-review") != std::string::npos && selfBytes->find("Look hardest at error paths.") != std::string::npos
+			   && selfBytes->find("local.discussion") == std::string::npos,
+		   "the Self-review exports alone under its own purpose");
+	const auto selfDecoded = core::decode_agent_configuration(*selfBytes, application::local_prompts(*store->load()));
+	expect(selfDecoded && selfDecoded->Prompts.size() == 1U && !selfDecoded->Prompts[0].Problem, "and is recognized on import");
+	const auto selfShipped = application::export_agent_configuration(*selfSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "local-draft.self-review", .BuiltIn = true } }, "Self",
+																	 "BetterPullReview test");
+	expect(selfShipped && selfShipped->find("local-self-review-v1") != std::string::npos, "the shipped one goes with its version");
+
 	// [[BPR-2264]]. The Writing style Feature exports under its purpose ID
 	// with its text as written (here naming a skill), and an import applies
 	// it to the recipient's profile, where every request then sends it.

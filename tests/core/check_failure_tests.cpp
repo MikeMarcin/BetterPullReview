@@ -199,7 +199,8 @@ namespace {
 	/// AC06. Its own built-in prompt, a plain answer.
 	void it_has_its_own_prompt()
 	{
-		expect(core::writing_hook_count == 19U && static_cast<std::size_t>(core::writing_hook::review_check_failure) == 18U, "its own hook, the last");
+		// RFC-BPR-0115 ([[BPR-2069]]) added the Self-review after it.
+		expect(core::writing_hook_count == 20U && static_cast<std::size_t>(core::writing_hook::review_check_failure) == 18U, "its own hook");
 		expect(core::result_of_hook(core::writing_hook::review_check_failure) == core::prompt_result::answer, "answered as an answer");
 	}
 } // namespace

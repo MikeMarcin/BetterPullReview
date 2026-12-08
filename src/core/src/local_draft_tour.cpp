@@ -77,6 +77,8 @@ namespace bpr::core::preparation_wire {
 		/// [[BPR-2154]]. Steered into the question before it, after this
 		/// many of the agent's steps.
 		std::optional<std::uint32_t> Steered;
+		/// RFC-BPR-0115 ([[BPR-2069]]). The run's details: the prompt it was briefed by.
+		std::optional<std::string> Brief;
 	};
 	struct check_grants
 	{
@@ -162,7 +164,7 @@ struct glz::meta<pw::turn>
 {
 	using value_type            = pw::turn;
 	static constexpr auto value = object("author", &value_type::Author, "subject", &value_type::Subject, "text", &value_type::Text, "proposals", &value_type::Proposals, "cost", &value_type::Cost, "at", &value_type::At, "check",
-										 &value_type::Check, "steered", &value_type::Steered);
+										 &value_type::Check, "steered", &value_type::Steered, "brief", &value_type::Brief);
 };
 template <>
 struct glz::meta<pw::check_grants>
@@ -598,7 +600,7 @@ namespace bpr::core {
 			if (conversation.Id == 0U || conversation.Id >= aPreparation.NextConversation || !conversations.insert(conversation.Id).second || !thread_ok(conversation.Thread)
 				|| conversation.Turns.size() > maximum_local_turns || !line_ok(conversation.Agent, 256U) || !line_ok(conversation.AgentName, 256U)
 				|| !line_ok(conversation.Handle, 1024U)
-				|| !std::ranges::all_of(conversation.Turns, [](const local_turn& aTurn) { return text_ok(aTurn.Text, maximum_local_turn_bytes) && (!aTurn.Check || valid(*aTurn.Check)); })) {
+				|| !std::ranges::all_of(conversation.Turns, [](const local_turn& aTurn) { return text_ok(aTurn.Text, maximum_local_turn_bytes) && line_ok(aTurn.Brief, 256U) && (!aTurn.Check || valid(*aTurn.Check)); })) {
 				return false;
 			}
 		}
@@ -671,7 +673,8 @@ namespace bpr::core {
 					  .Cost      = turn.CostMicros,
 					  .At        = turn.At,
 					  .Check     = turn.Check ? std::optional{ encode_local_check(*turn.Check) } : std::nullopt,
-					  .Steered   = turn.SteeredAfter });
+					  .Steered   = turn.SteeredAfter,
+					  .Brief     = turn.Brief.empty() ? std::nullopt : std::optional{ turn.Brief } });
 			}
 			wire.Conversations.push_back(std::move(entry));
 		}
@@ -802,7 +805,7 @@ namespace bpr::core {
 					}
 				}
 				conversation.Turns.push_back(
-					{ .Author = turn.Author, .Subject = *subject, .Text = turn.Text, .Proposals = std::move(proposals), .CostMicros = turn.Cost, .At = turn.At, .Check = std::move(check), .SteeredAfter = turn.Steered });
+					{ .Author = turn.Author, .Subject = *subject, .Text = turn.Text, .Proposals = std::move(proposals), .CostMicros = turn.Cost, .At = turn.At, .Check = std::move(check), .SteeredAfter = turn.Steered, .Brief = turn.Brief.value_or(std::string{ }) });
 			}
 			preparation.Conversations.push_back(std::move(conversation));
 		}

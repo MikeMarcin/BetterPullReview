@@ -551,9 +551,15 @@ pull request's description in Author ([[BPR-2281]]), and **Change discussion**, 
 every other question in its Tour and Description areas. Both cite code as
 `path:first-last` in the candidate and keep moved behaviour described as kept.
 A third, **Commit message**, is sent when you ask the agent to fill in a
-commit; its answer fills the fields for you to edit and commits nothing. Each
-has **Reset to built-in**, and all three are in Export Profile Settings… and
-Import Profile Settings… ([Profiles](#profiles)).
+commit; its answer fills the fields for you to edit and commits nothing.
+**Self-review** (`local-draft.self-review`, RFC-BPR-0115) is sent only with
+**Review my change** in a local draft's whole-change conversation: the agent
+reviews the candidate read-only, verifies each finding against its lines,
+says what it could not verify and ends with findings you can keep as Local
+comments or Fix. The run's details name the prompt as built-in with its
+version or as your own. Editing it changes no other prompt. Each
+has **Reset to built-in**, and all of them are in Export Profile Settings… and
+Import Profile Settings… ([Profiles](#profiles)), each as its own item.
 
 See the [AI agent boundary](../architecture/ai-agent-boundary.md) for exactly
 what an agent receives and may do.

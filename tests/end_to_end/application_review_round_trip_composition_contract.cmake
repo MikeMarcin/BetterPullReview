@@ -4537,8 +4537,21 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (tests-on only) re-reads its Git fetch hold so a course can release it.
 	# No grant, provider, transport, mutation or publication change; the
 	# other two digests are unchanged.
+	# [[BPR-2069]] reseal over main at e9ba77d4f: local_draft_desktop.cpp/.hpp
+	# compose a local draft's Review my change (RFC-BPR-0115), a read-only
+	# question briefed
+	# by the Self-review prompt alone; its finding cards' Keep local and Keep
+	# all local, which write Local comments of agent origin to the draft and
+	# nothing else; Fix on a finding card and on a Local comment through the
+	# existing change runs, the comment's Fix recorded with the run's turns;
+	# Check the fix, a read-only question on the successor candidate whose
+	# claim is recorded on the comment; and Resolve. window_tours.cpp and
+	# application_desktop.cpp hand the agent choice the Self-review prompt
+	# (local-draft.self-review) and tour_assist.cpp names it. No new grant;
+	# no transport, mutation or publication change; the other two digests
+	# are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "7793275958794f7aa192fcc76f30cf456105305ce9879b4537cefa34a99d42df"
+        "18646ef4059e377ee000dded220983f62c138d0617a84730071ad0849044b43d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

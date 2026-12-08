@@ -10,6 +10,7 @@
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/workspace_source_port.hpp"
+#include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/local_tour_view.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 
@@ -21,6 +22,7 @@
 #include <QString>
 
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -130,6 +132,11 @@ namespace bpr::app {
 			/// RFC-BPR-0120: `local-draft.run-check`'s effective text and version.
 			std::string Check;
 			std::string CheckVersion;
+			/// RFC-BPR-0115 ([[BPR-2069]]): `local-draft.self-review`'s
+			/// effective text and version, and whether it is the built-in.
+			std::string SelfReview;
+			std::string SelfReviewVersion;
+			bool        SelfReviewBuiltIn = true;
 		};
 		using agent_chooser = std::function<std::optional<agent_choice>()>;
 		/// \brief Composes the agent runs; a null runner leaves authoring by hand only.
@@ -326,10 +333,18 @@ namespace bpr::app {
 		std::uint64_t                                         ChangeAsked = 0U;
 		void                                                  present_change_state();
 		void                                                  ask_change(const QString& aWords);
-		[[nodiscard]] auto                                    change_facts() const -> core::change_run_facts;
-		std::unique_ptr<worker_executor>                      CommitAgentLane;
-		void                                                  follow_author_state(const application::local_draft_workbench_projection& aProjection);
-		folder_chooser                                        Chooser;
+		// RFC-BPR-0115 ([[BPR-2069]]). Review my change, its finding cards,
+		// Fix on a note or finding, and Check the fix.
+		void review_change();
+		void start_fix(application::local_change_ask aAsk);
+		void fix_note(std::uint64_t aNote);
+		void check_fix(std::uint64_t aNote);
+		auto keep_findings(core::tour_agent_run_id aRun, const std::vector<core::local_finding>& aFindings, const std::vector<std::uint32_t>& aOrdinals)
+			-> std::expected<std::size_t, QString>;
+		[[nodiscard]] auto               change_facts() const -> core::change_run_facts;
+		std::unique_ptr<worker_executor> CommitAgentLane;
+		void                             follow_author_state(const application::local_draft_workbench_projection& aProjection);
+		folder_chooser                   Chooser;
 		/// [[BPR-2460]]. Author's worktree for a pull request read from GitHub:
 		/// reads on the workbench's effect lane, the author's Git on its own.
 		std::unique_ptr<application::author_worktree_host> Worktrees;

@@ -5,6 +5,7 @@
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/local_draft_publication.hpp"
+#include "bpr/core/returning_review.hpp"
 #include "bpr/core/utf8.hpp"
 
 #include <algorithm>
@@ -1404,7 +1405,7 @@ namespace bpr::application {
 			}
 			const auto now   = Now();
 			auto       asked = core::append_turn(*view.Draft, view.Draft->Version, aQuestion.Thread, aQuestion.Agent, aQuestion.AgentName,
-												 core::local_turn{ .Author = true, .Subject = aQuestion.Subject, .Text = aQuestion.Text }, now);
+												 core::local_turn{ .Author = true, .Subject = aQuestion.Subject, .Text = aQuestion.Text, .Brief = aQuestion.Brief }, now);
 			if (!asked) {
 				prepare(std::unexpected{ asked.error() });
 				return;
@@ -1445,6 +1446,16 @@ namespace bpr::application {
 			}
 			if (!action.empty()) {
 				reply->first = settle_agent_action(std::move(reply->first), action, true, parsed.Prose);
+			}
+			// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim the answer
+			// leads with is kept on the Local comment as the agent's claim. It
+			// resolves nothing; only the author does.
+			if (aQuestion.CheckNote != 0U) {
+				if (const auto claim = core::read_addressed_claim(parsed.Prose)) {
+					if (auto checked = core::record_note_check(reply->first, reply->first.Version, aQuestion.CheckNote, aOrdinal, *claim, now)) {
+						reply->first = std::move(*checked);
+					}
+				}
 			}
 			// [[BPR-2138]]. The discussion's session, kept to resume next turn.
 			if (core::session_mode_of(aPath) == core::agent_session_mode::resumed && !aAnswer.Handle.empty()) {
@@ -2122,7 +2133,7 @@ namespace bpr::application {
 	}
 
 	void local_draft_workbench::record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle,
-													const std::optional<std::uint64_t> aCost)
+													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote)
 	{
 		auto& self = *Implementation;
 		if (!self.Projection.Draft || aAgent.empty()) {
@@ -2147,11 +2158,17 @@ namespace bpr::application {
 			self.prepare(std::unexpected{ answered.error() });
 			return;
 		}
+		auto draft = std::move(answered->first);
+		if (aFixedNote != 0U) {
+			if (auto fixed = core::record_note_fix(draft, draft.Version, aFixedNote, now); fixed) {
+				draft = std::move(*fixed);
+			}
+		}
 		if (!aHandle.empty()) {
-			self.prepare(core::record_handle(answered->first, answered->first.Version, answered->second, std::move(aHandle), now));
+			self.prepare(core::record_handle(draft, draft.Version, answered->second, std::move(aHandle), now));
 			return;
 		}
-		self.prepare(std::move(answered->first));
+		self.prepare(std::move(draft));
 	}
 
 	void local_draft_workbench::remove_note(const std::uint64_t aNote)
@@ -2159,6 +2176,48 @@ namespace bpr::application {
 		auto& self = *Implementation;
 		if (self.Projection.Draft) {
 			self.write(core::remove_note(*self.Projection.Draft, self.Projection.Draft->Version, aNote, self.Now()));
+		}
+	}
+
+	auto local_draft_workbench::keep_local(std::vector<core::local_comment_input> aInputs) -> std::expected<std::size_t, core::draft_refusal>
+	{
+		auto& self = *Implementation;
+		if (!self.Projection.Draft) {
+			return std::unexpected{ core::draft_refusal::invalid };
+		}
+		auto kept = core::keep_local_comments(*self.Projection.Draft, self.Projection.Draft->Version, std::move(aInputs), self.Now());
+		if (!kept) {
+			return std::unexpected{ kept.error() };
+		}
+		const auto made = kept->second.size();
+		if (made != 0U) {
+			self.write(std::move(kept->first));
+		}
+		return made;
+	}
+
+	auto local_draft_workbench::unkeep_local(std::vector<core::local_note_source> aSources) -> std::expected<std::size_t, core::draft_refusal>
+	{
+		auto& self = *Implementation;
+		if (!self.Projection.Draft) {
+			return std::unexpected{ core::draft_refusal::invalid };
+		}
+		auto removed = core::unkeep_local_comments(*self.Projection.Draft, self.Projection.Draft->Version, aSources, self.Now());
+		if (!removed) {
+			return std::unexpected{ removed.error() };
+		}
+		const auto count = removed->second;
+		if (count != 0U) {
+			self.write(std::move(removed->first));
+		}
+		return count;
+	}
+
+	void local_draft_workbench::resolve_note(const std::uint64_t aNote, const bool aResolved)
+	{
+		auto& self = *Implementation;
+		if (self.Projection.Draft) {
+			self.write(core::resolve_note(*self.Projection.Draft, self.Projection.Draft->Version, aNote, aResolved, self.Now()));
 		}
 	}
 

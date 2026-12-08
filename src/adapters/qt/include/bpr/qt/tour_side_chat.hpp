@@ -21,6 +21,7 @@
 #include "bpr/qt/chat_notice_view.hpp"
 #include "bpr/qt/chat_transcript_view.hpp"
 #include "bpr/qt/local_change_card.hpp"
+#include "bpr/qt/local_finding_cards.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 
@@ -225,6 +226,27 @@ namespace bpr::qt {
 		[[nodiscard]] auto ask_change_button() const noexcept -> QPushButton* { return AskChange; }
 		[[nodiscard]] auto edits_worktree_toggle() const noexcept -> QCheckBox* { return EditsWorktree; }
 		[[nodiscard]] auto change_card() const noexcept -> local_change_card* { return ChangeCard; }
+		/// \brief RFC-BPR-0115 ([[BPR-2069]]). A local draft's self-review:
+		/// Review my change, and a reply's finding cards with Keep local, Keep
+		/// all local and Fix (Fix follows the change runs' availability).
+		/// Unset, a pull request's chat offers none of them.
+		struct finding_dispatch
+		{
+			std::function<void()>                                                                                                                                   Review;
+			std::function<bool(core::tour_agent_run_id, std::uint32_t)>                                                                                             Kept;
+			std::function<std::expected<std::size_t, QString>(core::tour_agent_run_id, const std::vector<core::local_finding>&, const std::vector<std::uint32_t>&)> Keep;
+			std::function<std::size_t(core::tour_agent_run_id, const std::vector<std::uint32_t>&)>                                                                  Unkeep;
+			std::function<void(const core::local_finding&)>                                                                                                         Fix;
+			std::function<void(const core::local_finding&)>                                                                                                         Reveal;
+		};
+		void set_finding_dispatch(finding_dispatch aDispatch);
+		/// \brief Whether Review my change can be asked now, and why not.
+		void set_review_state(bool aAvailable, const QString& aWhy);
+		/// \brief Reads each finding card's state again (after the draft changed).
+		void               refresh_findings();
+		[[nodiscard]] auto review_button() const noexcept -> QPushButton* { return ReviewChange; }
+		/// \brief The finding cards under the replies shown, oldest first.
+		[[nodiscard]] auto finding_cards() const -> std::vector<local_finding_cards*>;
 		/// \brief Show: brings the tour to the chat's part, and a stop's code
 		/// into the diff.
 		void set_reveal_dispatch(std::function<void(const core::tour_thread&)> aReveal) { RevealDispatch = std::move(aReveal); }
@@ -577,6 +599,11 @@ namespace bpr::qt {
 		local_change_card*                                                          ChangeCard      = nullptr;
 		bool                                                                        ChangeAvailable = false;
 		QString                                                                     ChangeWhy;
+		finding_dispatch                                                            Findings;
+		QPushButton*                                                                ReviewChange    = nullptr;
+		bool                                                                        ReviewAvailable = false;
+		QString                                                                     ReviewWhy;
+		std::vector<QPointer<local_finding_cards>>                                  FindingCards;
 		bool                                                                        ColumnOpen = false;
 		bool                                                                        InDrawer   = false;
 		core::tour_agent_session                                                    Session;
