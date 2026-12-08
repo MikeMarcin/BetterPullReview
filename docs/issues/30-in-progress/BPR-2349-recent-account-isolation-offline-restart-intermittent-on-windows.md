@@ -68,3 +68,7 @@ Remaining:
 - Run it once more in a full Release suite.
 - Run Debug repeats.
 The owner stopped the round before the rebuild.
+
+Debug at 8b8f4e596 (before the fix): 5 of 5 passed, 66.2-67.8 s
+(`C:\bpr-winev\evidence\dbgflaky\`). The race did not reproduce in those
+five runs.
