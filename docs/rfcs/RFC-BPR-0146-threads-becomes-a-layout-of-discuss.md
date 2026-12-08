@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0146"
 title: "Threads becomes a layout of Discuss: one page, one bar, two layouts"
-status: "Proposed"
+status: "In Progress"
 metadata: {"origin": {"date": "2026-12-07", "channel": "owner chat", "imported": "2026-12-08 from the discuss-absorbs-threads-v1 draft, where it was RFC-DRAFT-0031 r9"}, "authoring": "author-rfc; frontend-design:frontend-design loaded for the header mockup", "observed_at": "6aed7acd3", "baseline": "fbe8fae301394779ac5e6cf92645ca492f48cd00", "mockup": "docs/design/discuss-absorbs-threads-v1/index.html", "milestone_plan": {"id": "discuss-absorbs-threads-v1", "path": "docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"}, "amends": ["RFC-BPR-0028 Modalities and AC-03", "RFC-BPR-0052 document-tab paragraph and AC-06", "docs/ux/workbench-specification.md"], "owner_questions": "Q1, Q2, Q4, Q5, Q6, Q9 and Q10 answered by the owner; Q3, Q7 and Q8 left to the author and decided; none open"}
 depends_on: ["RFC-BPR-0028", "RFC-BPR-0052", "RFC-BPR-0085", "RFC-BPR-0127"]
 ---
