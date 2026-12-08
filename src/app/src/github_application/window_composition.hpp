@@ -481,6 +481,10 @@ namespace bpr::app {
 		void dispatch_workbench_intent(
 			core::workbench_interaction_intent aIntent);
 
+		/// \brief Opens a file the reviewer chose while no tab is active
+		/// in the first tab, as a click on a listed file does.
+		void open_first_tab(const core::file_identity& aFile);
+
 		void dispatch_workbench_change(
 			const core::navigate_diff_change_intent aIntent);
 

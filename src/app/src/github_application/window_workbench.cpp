@@ -133,16 +133,24 @@ namespace bpr::app {
 		if (fileGesture && TabHost && tab_modality(WorkbenchHost->state().Modality) && WorkbenchHost->selected()) {
 			TabHost->observe_file_choice(*WorkbenchHost->selected());
 		}
-		if (openFile && TabHost && !TabHost->state().Active) {
-			// The accepted epoch can have queued an observation behind this
-			// gesture. Adopt it before opening the first tab synchronously.
-			// [[BPR-2324]]. Tabs that come back now make this file active.
-			ReopenChoice = openFile;
-			observe_tab_changes();
-			ReopenChoice.reset();
-			if (!TabHost->state().Active) {
-				TabHost->apply(core::open_in_active_tab_intent{ .File = *openFile });
-			}
+		if (openFile) {
+			open_first_tab(*openFile);
+		}
+	}
+
+	void github_application::implementation::open_first_tab(const core::file_identity& aFile)
+	{
+		if (!TabHost || TabHost->state().Active) {
+			return;
+		}
+		// The accepted epoch can have queued an observation behind this
+		// gesture. Adopt it before opening the first tab synchronously.
+		// [[BPR-2324]]. Tabs that come back now make this file active.
+		ReopenChoice = aFile;
+		observe_tab_changes();
+		ReopenChoice.reset();
+		if (!TabHost->state().Active) {
+			TabHost->apply(core::open_in_active_tab_intent{ .File = aFile });
 		}
 	}
 

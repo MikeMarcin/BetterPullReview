@@ -4450,8 +4450,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the draft. main.cpp (tests-on looks only) adds
 	# BPR_ATTENDED_LOCAL_DRAFT_CHANGE_ON_DISK. No grant, provider, transport,
 	# mutation or publication change; the other two digests are unchanged.
+	# [[BPR-2533]] reseal over BPR-2063: a file chosen while only reported
+	# opens through the host's pending open ([[BPR-2191]]); when the
+	# workbench publishes that open as done, window_navigation.cpp's
+	# publish posts open_first_tab (window_workbench.cpp, declared in
+	# window_composition.hpp), the step a listed file's click already took,
+	# so the file holds its first tab across a head move. Tab state only: no
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "2aecee44ad102541f86c4c7c213ba41dd797e927f3ec36ffdf0e189ab6342fce"
+        "697c003ed991ae0340d52adc0ba91e87fc657b782b42caa358f8d4fcf58ecc18"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

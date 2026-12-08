@@ -1083,6 +1083,19 @@ namespace bpr::app {
 		if (aProjection.Selection) {
 			present_opened_file();
 		}
+		// [[BPR-2533]]. A file chosen while it was only reported opens once
+		// its review lists it ([[BPR-2191]]), and it takes the first tab as
+		// a click on a listed file does. Without that tab a head move,
+		// which clears the selection, left Review with no file.
+		if (aProjection.PendingOpen && aProjection.PendingOpen->Opened && !aProjection.PendingOpen->Path) {
+			DecisionLane.post([this, weak = std::weak_ptr<const int>{ WindowLifetime }] {
+				if (!weak.expired() && !Closing && WorkbenchHost != nullptr) {
+					if (const auto selected = WorkbenchHost->selected()) {
+						open_first_tab(*selected);
+					}
+				}
+			});
+		}
 		if (aProjection.Files || aProjection.FilesDelta || aProjection.Selection) {
 			schedule_preparation();
 		}

@@ -1954,6 +1954,10 @@ auto main(int argc, char** argv) -> int
 				const auto identity = app::detail::github_application_fixture_access::epoch_refresh_identity(*application);
 				aTerms.note("file-selected", identity.SelectedFile.has_value());
 				aTerms.note("tab-pending", identity.TabPending);
+				// Which open chose the file: a listed file's click, or a
+				// reported one's open once listed ([[BPR-2191]]).
+				aTerms.note("file-selections", window.statistics().FileSelections);
+				aTerms.note("pending-opens-opened", window.statistics().PendingOpensOpened);
 				return aTerms.require("tab-recorded", identity.ActiveTab.has_value() && identity.SelectedFile.has_value() && identity.ActiveTab->View.File == identity.SelectedFile)
 					&& aTerms.require("tab-settled", !identity.TabPending); }, extended_agent_budget)) {
 			return fail(*application, "continued-tab", chosenTab.render());
