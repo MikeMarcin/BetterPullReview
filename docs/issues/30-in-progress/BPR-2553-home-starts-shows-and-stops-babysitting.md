@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2553"
 title: "Home starts, shows and stops babysitting"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0138"]
 depends_on: ["BPR-2551", "BPR-2552"]
 metadata: {"criteria":["AC01","AC08","AC09","AC10"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0003-home-starts-shows-and-stops-babysitting.md"}

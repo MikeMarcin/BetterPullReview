@@ -205,7 +205,7 @@ confirmed: P01 to P05 in the [decision record](assets/babysit-pr-v1/DECISIONS.md
 ## Proposed delivery
 
 [State and the decision](../issues/60-done/BPR-2551-babysitting-state-and-the-quiet-or-raise-decision.md),
-[the babysat read and raises](../issues/30-in-progress/BPR-2552-the-babysat-read-its-cadence-and-raises.md),
-[Home](../issues/10-backlog/BPR-2553-home-starts-shows-and-stops-babysitting.md)
+[the babysat read and raises](../issues/60-done/BPR-2552-the-babysat-read-its-cadence-and-raises.md),
+[Home](../issues/30-in-progress/BPR-2553-home-starts-shows-and-stops-babysitting.md)
 and [closeout](../issues/10-backlog/BPR-2554-close-rfc-0138.md)
 form the first [milestone](plans/babysit-pr-v1/milestone-plan.json).
