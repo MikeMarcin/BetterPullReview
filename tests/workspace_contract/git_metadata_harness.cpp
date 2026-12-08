@@ -1490,18 +1490,23 @@ namespace {
 	};
 #else
 	/// [[BPR-1462]] The Windows stand-in for the include FIFO: records whether
-	/// anything connected to a named pipe while it watched. The first instance
-	/// exists before the constructor returns; each connection is recorded,
-	/// dropped and replaced by a new instance, so a reader never blocks.
+	/// anything connected to a named pipe while it watched. Several instances
+	/// listen at once and exist before the constructor returns, so a reader
+	/// that opens the path twice (Git checks access, then opens) always finds
+	/// one. A connected instance is replaced first and then closed without
+	/// writing, so the reader sees end of file and never blocks.
 	class pipe_watch
 	{
 	public:
 		explicit pipe_watch(std::wstring aName)
 			: Name{ std::move(aName) }
 			, Stop{ CreateEventW(nullptr, TRUE, FALSE, nullptr) }
-			, First{ listen() }
-			, Watcher{ [this] { watch(); } }
 		{
+			for (auto& slot : Slots) {
+				slot.Overlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+				listen(slot);
+			}
+			Watcher = std::thread{ [this] { watch(); } };
 		}
 		pipe_watch(const pipe_watch&)                    = delete;
 		pipe_watch(pipe_watch&&)                         = delete;
@@ -1518,60 +1523,65 @@ namespace {
 		{
 			SetEvent(Stop);
 			Watcher.join();
+			for (auto& slot : Slots) {
+				if (slot.Pipe != INVALID_HANDLE_VALUE) {
+					CancelIoEx(slot.Pipe, &slot.Overlapped);
+					auto moved = DWORD{ 0 };
+					static_cast<void>(GetOverlappedResult(slot.Pipe, &slot.Overlapped, &moved, TRUE));
+					CloseHandle(slot.Pipe);
+				}
+				CloseHandle(slot.Overlapped.hEvent);
+			}
 			CloseHandle(Stop);
 			return Opened.load();
 		}
 
 	private:
-		[[nodiscard]] auto listen() const -> HANDLE
+		struct slot
 		{
-			return CreateNamedPipeW(Name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-									PIPE_UNLIMITED_INSTANCES, 0, 0, 0, nullptr);
+			HANDLE     Pipe = INVALID_HANDLE_VALUE;
+			OVERLAPPED Overlapped{ };
+		};
+
+		/// A new instance in \p aSlot, waiting for a client; its event is set
+		/// when one connects.
+		void listen(slot& aSlot) const
+		{
+			ResetEvent(aSlot.Overlapped.hEvent);
+			aSlot.Pipe = CreateNamedPipeW(Name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+										  PIPE_UNLIMITED_INSTANCES, 0, 0, 0, nullptr);
+			if (aSlot.Pipe != INVALID_HANDLE_VALUE && ConnectNamedPipe(aSlot.Pipe, &aSlot.Overlapped) == FALSE && GetLastError() == ERROR_PIPE_CONNECTED) {
+				SetEvent(aSlot.Overlapped.hEvent);
+			}
 		}
 
 		void watch()
 		{
-			auto overlapped   = OVERLAPPED{ };
-			overlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-			for (auto pipe = First; pipe != INVALID_HANDLE_VALUE; pipe = listen()) {
-				ResetEvent(overlapped.hEvent);
-				auto connected = ConnectNamedPipe(pipe, &overlapped) != FALSE;
-				auto stopped   = false;
-				if (!connected) {
-					const auto failure = GetLastError();
-					if (failure == ERROR_PIPE_CONNECTED) {
-						connected = true;
-					} else if (failure == ERROR_IO_PENDING) {
-						const auto events = std::array<HANDLE, 2>{ overlapped.hEvent, Stop };
-						auto       moved  = DWORD{ 0 };
-						if (WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE) == WAIT_OBJECT_0) {
-							connected = GetOverlappedResult(pipe, &overlapped, &moved, FALSE) != FALSE;
-						} else {
-							CancelIoEx(pipe, &overlapped);
-							connected = GetOverlappedResult(pipe, &overlapped, &moved, TRUE) != FALSE;
-							stopped   = true;
-						}
-					} else {
-						stopped = true;
-					}
+			auto events = std::array<HANDLE, slot_count + 1U>{ };
+			for (;;) {
+				for (std::size_t index = 0; index < slot_count; ++index) {
+					events[index] = Slots[index].Overlapped.hEvent;
 				}
-				if (connected) {
-					Opened.store(true);
-					DisconnectNamedPipe(pipe);
+				events[slot_count] = Stop;
+				const auto which   = WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE);
+				if (which >= WAIT_OBJECT_0 + slot_count) {
+					return;
 				}
-				CloseHandle(pipe);
-				if (stopped) {
-					break;
-				}
+				auto&      slot      = Slots[which - WAIT_OBJECT_0];
+				const auto connected = slot.Pipe;
+				Opened.store(true);
+				listen(slot);
+				CloseHandle(connected);
 			}
-			CloseHandle(overlapped.hEvent);
 		}
 
-		std::wstring      Name;
-		HANDLE            Stop;
-		HANDLE            First;
-		std::atomic<bool> Opened{ false };
-		std::thread       Watcher;
+		static constexpr std::size_t slot_count = 4U;
+
+		std::wstring                 Name;
+		HANDLE                       Stop;
+		std::array<slot, slot_count> Slots{ };
+		std::atomic<bool>            Opened{ false };
+		std::thread                  Watcher;
 	};
 
 	/// A Git configuration value naming a Windows path: backslashes escaped.
