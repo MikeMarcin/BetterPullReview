@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The menu bar status item's template image is reproducible and a template.
 
-[[BPR-1250]]. The committed 18 x 18 and 36 x 36 images must be exactly what
+[[BPR-1250]], redrawn by [[BPR-1271]]. The committed 18 x 18 and 36 x 36 images must be exactly what
 ``scripts/dif_status_item_template.py`` makes from the accepted neutral master,
 and each must be black with alpha: AppKit reads a template image's alpha and
 nothing else, so any colour is a mistake the menu bar would hide.
@@ -54,6 +54,18 @@ class StatusItemTemplateTests(unittest.TestCase):
     def test_control_an_empty_image_is_refused(self) -> None:
         with self.assertRaisesRegex(template.TemplateError, "covers"):
             template.validate(18, _image(18, (0, 0, 0, 0)))
+
+    def test_control_a_head_without_its_five_features_is_refused(self) -> None:
+        side = 30
+        dark = [bytearray(side) for _ in range(side)]
+        for y, x in ((2, 2), (2, 27), (12, 5), (12, 24)):
+            dark[y][x] = 1
+        with self.assertRaisesRegex(template.TemplateError, "fewer than five"):
+            template._features(dark)
+        dark[3][2] = 1  # the fifth piece sits at the edge, not between the patches
+        dark[25][1] = 1
+        with self.assertRaisesRegex(template.TemplateError, "not the nose"):
+            template._features(dark)
 
     def test_control_a_changed_byte_is_not_the_recipe(self) -> None:
         committed = (template.OUTPUT_ROOT / template.OUTPUTS[18]).read_bytes()
