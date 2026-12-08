@@ -403,6 +403,11 @@ namespace bpr::application {
 					}
 				},
 				std::move(aIngress.Value));
+			// A terminal frees a request slot; a store that waited for one
+			// takes it, even while the host closes (shutdown_now).
+			if (StoreDeferred && Outstanding.size() < Limits.OutstandingRequests) {
+				submit_settings_store();
+			}
 		}
 
 		template <typename Action>
@@ -549,7 +554,9 @@ namespace bpr::application {
 				claimed.Rejection = retirement;
 				return claimed;
 			}
-			if (Closing) {
+			// The one store shutdown keeps is claimed as written. It publishes
+			// nothing: publication stops once the host is closing.
+			if (Closing && aDomain != appearance_request_domain::settings_store) {
 				claimed.Rejection = appearance_terminal_rejection::cancelled;
 			}
 			return claimed;
@@ -637,8 +644,20 @@ namespace bpr::application {
 		}
 
 		/// \brief Persists the durable appearance, coalescing with a pending write.
+		///
+		/// \details [[BPR-2228]]. A superseded store keeps its request slot until
+		/// its terminal comes back, so choices made faster than the effect lane
+		/// runs fill the slots. A store with no slot waits for one and then
+		/// writes the record as it is by then; the store it would supersede is
+		/// left to finish meanwhile. Retiring it and then finding no slot lost
+		/// every choice after the last write.
 		void submit_settings_store()
 		{
+			if (Outstanding.size() >= Limits.OutstandingRequests) {
+				StoreDeferred = true;
+				return;
+			}
+			StoreDeferred = false;
 			retire(appearance_request_domain::settings_store,
 				   appearance_terminal_rejection::superseded);
 			auto* const record = reserve(appearance_request_domain::settings_store);
@@ -957,16 +976,34 @@ namespace bpr::application {
 			if (Closing) {
 				return;
 			}
+			StoreDeferred = false;
 			retire_all(appearance_terminal_rejection::cancelled);
 		}
 
+		/// \brief Closes the host, letting the newest settings store write.
+		///
+		/// \details [[BPR-2228]]. A store still queued behind other work on the
+		/// effect lane (syntax classification shares it) holds the reviewer's
+		/// last choice. The profile drains that lane before it closes, so
+		/// cancelling the store here lost the choice and the next start read
+		/// an older record. Every store it superseded stays cancelled, and so
+		/// does every load and export.
 		void shutdown_now()
 		{
 			if (Closing) {
 				return;
 			}
 			Closing = true;
-			retire_all(appearance_terminal_rejection::cancelled);
+			for (auto& record : Outstanding) {
+				if (record.Domain == appearance_request_domain::settings_store
+					&& record.Retirement == appearance_terminal_rejection::none) {
+					continue;
+				}
+				if (record.Retirement == appearance_terminal_rejection::none) {
+					record.Retirement = appearance_terminal_rejection::cancelled;
+				}
+				record.Stop.request_stop();
+			}
 		}
 
 		// --- Terminals -------------------------------------------------------------
@@ -1142,12 +1179,15 @@ namespace bpr::application {
 		void publish_failure(const appearance_request_context& aContext,
 							 const appearance_host_failure     aFailure)
 		{
+			if (aFailure == appearance_host_failure::settings_unavailable) {
+				// A store that fails while the host closes is still not durable.
+				PersistenceUnavailable = true;
+			}
 			if (Closing) {
 				return;
 			}
 			if (aFailure == appearance_host_failure::settings_unavailable) {
-				PersistenceUnavailable = true;
-				const auto consumers   = Consumers;
+				const auto consumers = Consumers;
 				for (const auto& consumer : consumers) {
 					publish_persistence_failure(consumer, aContext, true);
 				}
@@ -1244,6 +1284,7 @@ namespace bpr::application {
 		std::size_t                   RejectedTerminals        = 0U;
 		appearance_terminal_rejection LastRejection            = appearance_terminal_rejection::none;
 		bool                          Closing                  = false;
+		bool                          StoreDeferred            = false;
 		bool                          PersistenceUnavailable   = false;
 		bool                          TurnActive               = false;
 		bool                          DeferredIngressScheduled = false;
@@ -1255,7 +1296,13 @@ namespace bpr::application {
 																					 decision_executor& aDecisionLane, core::application_session_id aSession, appearance_host_limits aLimits)
 		: Implementation{ std::make_unique<implementation>(std::move(aInitialSettings), aBuiltins, aSettings, aThemeDocuments, aEffects, aDecisionLane, aSession, aLimits) }
 	{ }
-	appearance_preferences_application_host::~appearance_preferences_application_host() { Implementation->shutdown_now(); }
+	appearance_preferences_application_host::~appearance_preferences_application_host()
+	{
+		// Destroyed, the host can no longer stand behind the store shutdown
+		// kept, so every outstanding effect is asked to stop.
+		Implementation->shutdown_now();
+		Implementation->retire_all(appearance_terminal_rejection::cancelled);
+	}
 	auto appearance_preferences_application_host::attach(std::shared_ptr<appearance_projection_port> aPort, bool aPublishInitial)
 		-> std::expected<appearance_consumer_id, appearance_attachment_failure>
 	{
@@ -1437,6 +1484,7 @@ namespace bpr::application {
 	auto appearance_preferences_application_host::is_quiescent() const noexcept -> bool
 	{
 		return Implementation->Closing && Implementation->Outstanding.empty()
+			&& !Implementation->StoreDeferred
 			&& Implementation->DeferredIngress.empty()
 			&& !Implementation->DeferredIngressScheduled
 			&& !Implementation->TurnActive;
@@ -1465,7 +1513,7 @@ namespace bpr::application {
 	auto appearance_preferences_application_host::durable() const noexcept -> bool
 	{
 		const auto& state = *Implementation;
-		return state.Outstanding.empty() && state.DeferredIngress.empty() && !state.DeferredIngressScheduled
+		return state.Outstanding.empty() && !state.StoreDeferred && state.DeferredIngress.empty() && !state.DeferredIngressScheduled
 			&& !state.TurnActive && !state.PersistenceUnavailable && !state.ProjectionDeliveryFailed;
 	}
 }

@@ -1357,6 +1357,75 @@ namespace {
 			   "a terminal after shutdown reports no failure");
 		expect(harnessed.Host.is_quiescent(), "the host reaches quiescence");
 	}
+
+	/// \brief [[BPR-2228]]. A setting chosen just before the profile closes is
+	/// kept: shutdown lets the newest queued store write, and only the stores
+	/// it superseded stay cancelled.
+	void test_shutdown_keeps_the_newest_queued_store()
+	{
+		auto harnessed       = harness{ };
+		auto narrow          = base_settings().Typography;
+		narrow.Code.TabWidth = 2U;
+		harnessed.Host.apply(narrow);
+		harnessed.settle();
+		expect(harnessed.Settings.Stored.has_value() && harnessed.Settings.Stored->Typography.Code.TabWidth == 2U, "the first width is written");
+
+		// Two more choices while the effect lane is busy elsewhere: neither
+		// store has started when the profile closes.
+		auto wide            = narrow;
+		wide.Code.TabWidth   = 8U;
+		auto chosen          = narrow;
+		chosen.Code.TabWidth = 4U;
+		harnessed.Host.apply(wide);
+		harnessed.Host.apply(chosen);
+		harnessed.Host.shutdown();
+		harnessed.settle();
+
+		expect(harnessed.Settings.Stores == 2U, "the superseded store does not write; the newest does");
+		expect(harnessed.Settings.Stored.has_value() && harnessed.Settings.Stored->Typography.Code.TabWidth == 4U,
+			   "the width chosen last is the durable one after shutdown");
+		expect(harnessed.Settings.StoreStopObserved.size() == 2U && !harnessed.Settings.StoreStopObserved.back(), "the newest store is not asked to stop");
+		expect(harnessed.Projections.Failed.empty(), "the kept store reports no failure");
+		expect(harnessed.Host.is_quiescent(), "the host reaches quiescence after its last write");
+	}
+
+	/// \brief [[BPR-2228]]. Choices made faster than the effect lane runs fill
+	/// every request slot with superseded stores; the choice that finds no
+	/// slot waits for one and is still the record written last.
+	void test_a_store_without_a_slot_waits_and_writes_the_last_choice()
+	{
+		auto       harnessed  = harness{ };
+		const auto limit      = application::appearance_host_limits{ }.OutstandingRequests;
+		auto       typography = base_settings().Typography;
+		// One choice more than there are slots, none of them run yet, the
+		// last the width the reviewer settles on.
+		for (std::size_t index = 0U; index <= limit; ++index) {
+			typography.Code.TabWidth        = index == limit ? 4U : (index % 2U == 0U ? 2U : 8U);
+			typography.Ui.LineHeightPercent = static_cast<std::uint32_t>(120U + index);
+			harnessed.Host.apply(typography);
+		}
+		expect(harnessed.Host.outstanding_requests() == limit, "the choices fill every request slot");
+		expect(harnessed.Projections.Failed.empty(), "a choice with no slot is not refused");
+		expect(harnessed.Host.settings().Typography == typography, "the session shows the last choice at once");
+		harnessed.settle();
+		expect(harnessed.Settings.Stored.has_value() && harnessed.Settings.Stored->Typography == typography,
+			   "the durable record is the last choice, not the last one that found a slot");
+		expect(harnessed.Projections.Failed.empty(), "no failure is reported");
+
+		// The same while the profile closes: a choice that waits for a slot
+		// is written before the host is quiescent.
+		auto closing = harness{ };
+		for (std::size_t index = 0U; index <= limit; ++index) {
+			typography.Code.TabWidth        = index == limit ? 8U : 2U;
+			typography.Ui.LineHeightPercent = static_cast<std::uint32_t>(140U + index);
+			closing.Host.apply(typography);
+		}
+		closing.Host.shutdown();
+		expect(!closing.Host.is_quiescent(), "a store waiting for a slot keeps the host from quiescence");
+		closing.settle();
+		expect(closing.Settings.Stored.has_value() && closing.Settings.Stored->Typography == typography, "the waiting store is written at shutdown");
+		expect(closing.Host.is_quiescent(), "the host reaches quiescence after the waiting store");
+	}
 } // namespace
 
 auto main() -> int
@@ -1389,6 +1458,8 @@ auto main() -> int
 	test_export_round_trip_refusal_and_cancellation();
 	test_resets_are_scoped_and_durable();
 	test_shutdown_withholds_publication_and_quiesces();
+	test_shutdown_keeps_the_newest_queued_store();
+	test_a_store_without_a_slot_waits_and_writes_the_last_choice();
 	std::cout << "appearance application host tests passed\n";
 	return EXIT_SUCCESS;
 }
