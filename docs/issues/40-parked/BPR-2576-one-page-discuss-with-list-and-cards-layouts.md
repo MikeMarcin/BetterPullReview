@@ -161,3 +161,63 @@ What changed in response:
   only that ⌘J be the toggle. The amendment is in the RFC under Keys and
   entries, in Q4, AC04 and AC13, in the milestone plan's exit, and in
   [[BPR-2579]]'s checklist.
+
+## Checkpoint, 2026-12-08 (second look)
+
+Candidate `b0b5cd130` ("BPR-2576: Command-J switches Discuss's layout;
+Command-3 only opens it"), built on `85305db50`. The two commits after it,
+`7ab5b468c` and `ef347303d`, only bring main's `NEXT_ID` and receipts to the
+lane (up to BPR-2587). That cleared verify_documentation's "rewinds
+historical high water" error. `frontend-design:frontend-design` was loaded
+before the tooltip work.
+
+Verification at the candidate (dev, Debug):
+
+- `ctest --preset dev -R` over `core_discuss_layout`,
+  `core_workbench_interaction`, `qt_workbench_window_scale_{100,125,200}`,
+  `qt_conversation_finder_scale_{100,125,200}`, `qt_github_conversation_panel`,
+  `qt_view_filter_memory_window`, `qt_composed_github_scale_100`,
+  `application_discuss_{busy,top}_public_path`,
+  `application_discuss_one_page_public_path_{scale_100,scale_200,macos_style}`,
+  `application_discuss_preferences_host`, `application_attended_recent_replay`,
+  `application_conversation_read_public_path`,
+  `application_local_comments_found_public_path`,
+  `application_profile_multi_window_public_path` and
+  `application_setup_destination_public_path`: 22 of 23 passed.
+  `qt_profiles_settings_panel` failed on "Pull Request carries the window
+  menu's own commands", which predates this card (see the first checkpoint).
+  Three tests relied on ⌘J or ⌘3 going back or switching, and failed until
+  their tests were changed: `qt_workbench_window_scale_100`,
+  `qt_view_filter_memory_window` and `application_attended_recent_replay`.
+  After the change they pass.
+- The large-review benchmark's leave step uses Esc now. Its translation unit
+  compiles. It was not run: timing is nongating in Debug.
+- clang-format 22 is clean on every touched file. `tidy.py
+  --warnings-as-errors` passes on `discuss_layout.cpp`,
+  `workbench_window_discuss_layout.cpp` and `discuss_layout_switch.cpp`.
+- `verify_documentation.py --root .` prints `DOCUMENTATION_OK`. This
+  worktree has no MASK-deployed `.agents/skills/implement-rfc`, so the gate
+  ran with the main checkout's copy on `PYTHONPATH`.
+
+Pending: the owner's second look (AC10, Stage 1).
+
+- Frozen build: `python3 scripts/freeze_attended_build.py freeze --name
+  bpr-2576-one-page-v002 --fixture bot-threads-v1 --open-file
+  src/adapters/qt/src/conversation_cards_view.cpp
+  --argument=--attended-read-state --ready ATTENDED_FILE_SHOWN --wait 300
+  --commit b0b5cd130 --not-head-because …`, rooted at
+  `/Users/jaeger/bpr-2576-one-page-v002.2gpm4iym`. Its `--check` passed: the
+  fixture agent only, and the file was shown.
+- Attended-review session `cd9ce5af6696999cc687ba0548ee11d7`, legacy and
+  served on loopback. State:
+  `/Users/jaeger/.attended-review-state/bpr-2576-one-page-v002-2026-12-08/attended-review`.
+  All five candidates are ready and protected, and the event cursor is 17.
+  - Accept or Reject: `bpr-2576-one-page-unified` (one ground, bar and
+    column in both layouts), `bpr-2576-cmd-j-toggles` (AC03, AC04 and AC13
+    as amended) and `bpr-2576-branched-under-row` (AC05 and AC12).
+  - Choices: `bpr-2576-list-width` (List full width, as the mockup draws
+    it, or in the shared column, as built) and
+    `bpr-2576-branch-presentation` (A, folded, as built; B, each branch
+    unfolded under its own row; C, one card with posts indented by depth).
+- The workbench spec and shortcut table are AC09, at closeout ([[BPR-2579]]).
+- The card moves made on this lane are not yet mirrored to `main`.
