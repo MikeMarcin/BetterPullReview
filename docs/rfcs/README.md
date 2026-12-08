@@ -920,3 +920,11 @@ Imported 2026-12-06 from the owner's draft after the CMake gates cost release ti
 | [RFC-BPR-0136](RFC-BPR-0136-hostile-macos-test-runs.md) | macOS test runs are deliberately hostile, so cross-platform defects fail on the Mac first | In Progress | RFC-BPR-0001 |
 
 Drafted 2026-12-06 from the owner's approval after 0.5.5 qualification (builds 145–148) caught on Ubuntu and Windows what macOS runs had passed: a fixture racing a background SQLite store, an editor losing typed text on a rebuild, layout budgets fit to macOS fonts, and fixed waits on a slow disk. Proposes seeded test-only jitter in the host's effect and completion lanes and SQLite writes, one shared state-wait helper with a mechanical check, a Qt rule and test pattern for preserving user-held state across rebuilds, wide-font layout rows, a slow-host time scale, and a `hostile` macOS profile each feature's public-path course runs before merge. Adopted 2026-12-07 when the owner decided all four open questions as recommended ("Accept all four"): the profile is a pre-merge requirement for every feature with a public-path course, the wide font stretches the platform font, the sleeps and local waits are ratcheted while the end-to-end courses migrate, and jitter stays off in plain dev runs. Cards [[BPR-2535]] to [[BPR-2542]].
+
+## Shared per-user CPM_SOURCE_CACHE across worktrees
+
+| RFC | Title | Status | Depends on |
+|---|---|---|---|
+| [RFC-BPR-0137](RFC-BPR-0137-shared-per-user-cpm-source-cache.md) | Shared per-user CPM_SOURCE_CACHE across BetterPullReview worktrees | Proposed | RFC-BPR-0001 |
+
+Imported 2026-12-07 from `AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfcs/RFC-DRAFT-0003-bpr-shared-cpm-source-cache.md` under settled decision D5 ("Implement both but 0003 needs to become a proper BetterPullReview RFC through its issue tracker."). Removes the hardcoded `${sourceDir}/build/.cpm-cache` from `CMakePresets.json`, resolves `CPM_SOURCE_CACHE` in `cmake/AitoCpm.cmake` via CLI cache variable > `ENV{CPM_SOURCE_CACHE}` > platform per-user `bpr-cpm-cache` root > `${CMAKE_BINARY_DIR}/_cpm-cache` fallback, audits all `cmake/Bpr*Provider.cmake` providers for lock-guarded shared cache access and build-dir-only staging, and documents sandbox allowlist and offline usage. Cards [[BPR-2544]] and [[BPR-2545]].

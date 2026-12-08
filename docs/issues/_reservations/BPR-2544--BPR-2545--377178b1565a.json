@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2544",
+    "BPR-2545"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "RFC-BPR-0137 shared per-user CPM_SOURCE_CACHE",
+  "created": "2026-12-08T00:23:17.483330+00:00",
+  "base": "cefcdf1bf6804a70c50fe1e6a57417afb4fb60d8"
+}
