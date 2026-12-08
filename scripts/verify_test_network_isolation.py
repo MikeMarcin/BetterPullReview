@@ -425,6 +425,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # [[BPR-2280]], [[BPR-2281]]. Draft Description with the fixture agent
     # and Save in Author. Registered only off Windows (`if(APPLE OR UNIX)`).
     "application_draft_description_public_path": "unmeasured (registered on macOS)",
+    # RFC-BPR-0119 ([[BPR-2080]]). Ask why a check failed with the fixture
+    # agent. Registered only off Windows (`if(APPLE OR UNIX)`); [[BPR-2580]]
+    # measures it contained on the Windows station.
+    "application_check_failure_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2290]] and [[BPR-2298]] rows main added at bafdd264f, measured
     # contained at 4d26a890d (Release; each passed directly): "QProcess:
     # CreateNamedPipe failed. (Access is denied.)" then "FAILED: start fixture

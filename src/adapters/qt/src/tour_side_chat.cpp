@@ -1005,8 +1005,8 @@ namespace bpr::qt {
 		if (!found) {
 			return;
 		}
-		const auto offer = *found;
-		const auto text  = QString::fromStdString(offer.Expansion.Text);
+		const auto& offer = *found;
+		const auto  text  = QString::fromStdString(offer.Expansion.Text);
 		follow_selection(offer);
 		const auto draft = Composer->toPlainText();
 		// A prompt the reviewer finishes ("Focus on …") is always put in the
