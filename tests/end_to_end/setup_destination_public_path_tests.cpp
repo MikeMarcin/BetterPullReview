@@ -13,6 +13,7 @@
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/discuss_layout_switch.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -46,6 +47,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -1190,11 +1192,17 @@ namespace {
 		const auto  box   = [&](const QWidget* aControl) { return QRect{ aControl->mapTo(band, QPoint{ 0, 0 }), aControl->size() }; };
 		// [[BPR-1337]]. The band is the page's top: one row, the counts and
 		// Clear at its right end, and the ordinary availability count said by
-		// the counts rather than on a line of its own.
-		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && box(panel->scope_whole_pull_request_button()).left() == 12
-								 && band->width() - box(clear).right() - 1 == 16 && box(panel->discuss_summary()).right() < box(clear).left(); },
-					   "Discuss's top is one band with the counts and Clear at its right end",
-					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " whole=" << box(panel->scope_whole_pull_request_button()).left()
+		// the counts rather than on a line of its own. [[BPR-2171]] puts its
+		// ends on the cards' column; RFC-BPR-0146 ([[BPR-2576]]) puts the
+		// List | Cards switch first, the scope after it.
+		auto* const layoutSwitch = window.discuss_layout_switch_in(core::discuss_layout::cards);
+		const auto  margins      = [&] { return band->layout()->contentsMargins(); };
+		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && layoutSwitch != nullptr && box(layoutSwitch).left() == margins().left()
+								 && box(panel->scope_whole_pull_request_button()).left() > box(layoutSwitch).right()
+								 && band->width() - box(clear).right() - 1 == margins().right() && box(panel->discuss_summary()).right() < box(clear).left(); },
+					   "Discuss's top is one band: the layout switch first, the counts and Clear at its right end",
+					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " margins=" << margins().left() << '/' << margins().right()
+									   << " switch=" << (layoutSwitch != nullptr ? box(layoutSwitch).left() : -1) << " whole=" << box(panel->scope_whole_pull_request_button()).left()
 									   << " clear=" << box(clear).left() << '-' << box(clear).right() << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
 		expect(!panel->availability_label()->isVisible() && panel->discuss_summary()->toolTip().contains(QStringLiteral("34 review threads available.")),
 			   "the availability count is the counts' tooltip");
