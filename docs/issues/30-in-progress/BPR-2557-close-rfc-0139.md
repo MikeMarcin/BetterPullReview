@@ -295,3 +295,16 @@ The line's menu is now Show in Home, Babysitting Options…, Babysitting Log,
 Stop Babysitting; an ended line offers only its log. Recorded as an owner
 amendment on RFC-BPR-0138 (the Home section); covered by
 `application_babysitting_public_path`.
+
+## Third look, 2026-12-09 (open)
+
+Attended review `e205c5c96d04ae4689a19fc96c439d52`, state
+`~/.mask/attended-review/bpr2557-line-v001`, served over Tailscale (URL kept in
+the session state only). Frozen tests-on build `bpr2557-line-v001` (fixture
+agent only) from `2d91d0293`, root `/Users/jaeger/bpr2557-line-v001.fhgn69gc`;
+Now images rendered offscreen from that build. One Accept/Reject question
+each: `answered-after`, `jump-to-row`, `stop-in-menu`. The AC12 build root
+`bpr2557-acts-v003` is removed.
+
+On acceptance: finish this card, close RFC-BPR-0139, mirror to main and
+remove `bpr2557-line-v001`. On a reject: fix from the note and look again.
