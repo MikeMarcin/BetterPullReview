@@ -152,6 +152,6 @@ suggestion, not confirmed: P10, P12 and P13 in the
 ## Proposed delivery
 
 [Classification and receipt origin](../issues/60-done/BPR-2558-uninteresting-updates-classification-and-receipt-origin.md),
-[the automatic Seen on Home and in the review](../issues/20-ready/BPR-2559-automatic-seen-on-home-and-in-the-review.md)
+[the automatic Seen on Home and in the review](../issues/30-in-progress/BPR-2559-automatic-seen-on-home-and-in-the-review.md)
 and [closeout](../issues/10-backlog/BPR-2560-close-rfc-0140.md) form the
 third [milestone](plans/babysit-pr-v1/milestone-plan.json).
