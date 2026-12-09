@@ -12,9 +12,9 @@
    COLOUR and TYPE: the app's own tokens and system face; the lit branch uses the app's selection blue
    LAYOUT: short lede, the window, then what to judge; window stacks fine down to 700px */
 *{box-sizing:border-box}
-:root{--win:#f3f4f6;--base:#fff;--ink:#1d1d1f;--ink2:#55585e;--faint:#8b8d93;--rule:#e2e3e6;--rule2:#cfd0d4;--new:#0a66d8;--tb:#ececee;--chip:#fff;--sel:#d6e4fb;--codebg:#f0f1f3;--page:#fbfbfc;--wash:rgba(238,165,32,.20);--pick:#b26a00;--lit:#2f7be0;--rail:#d5d7db;--railh:#a9adb4;
+:root{--win:#f3f4f6;--base:#fff;--ink:#1d1d1f;--ink2:#55585e;--faint:#8b8d93;--rule:#e2e3e6;--rule2:#cfd0d4;--new:#0a66d8;--tb:#ececee;--chip:#fff;--sel:#d6e4fb;--codebg:#f0f1f3;--page:#fbfbfc;--wash:rgba(238,165,32,.20);--pick:#b26a00;--lit:#2f7be0;--rail:#c3c6cc;--railh:#8f939b;
 --note:#17808f;--praise:#bf3a7c;--question:#7450c8;--issue:#c4302b;--nitpick:#6b7078;--suggestion:#2a7d56;--thought:#8a6d1d;--todo:#3d6fb0}
-html[data-theme=dark]{--win:#1f2023;--base:#2a2b2f;--ink:#e7e7ea;--ink2:#a8aab0;--faint:#787a80;--rule:#36373c;--rule2:#4a4b51;--new:#4a9bff;--tb:#2b2c30;--chip:#33343a;--sel:#2b4a78;--codebg:#232428;--page:#1c1d20;--wash:rgba(227,162,58,.22);--pick:#e3a23a;--lit:#5aa2ff;--rail:#3e4046;--railh:#62656d;
+html[data-theme=dark]{--win:#1f2023;--base:#2a2b2f;--ink:#e7e7ea;--ink2:#a8aab0;--faint:#787a80;--rule:#36373c;--rule2:#4a4b51;--new:#4a9bff;--tb:#2b2c30;--chip:#33343a;--sel:#2b4a78;--codebg:#232428;--page:#1c1d20;--wash:rgba(227,162,58,.22);--pick:#e3a23a;--lit:#5aa2ff;--rail:#56595f;--railh:#7d8088;
 --note:#4fb6c4;--praise:#ef7fb3;--question:#a78bfa;--issue:#f2726c;--nitpick:#9aa0a8;--suggestion:#5fc592;--thought:#d9b45a;--todo:#7fa8e6}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 -apple-system,"SF Pro Text","Segoe UI","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:1240px;margin:0 auto;padding:32px 24px 72px}
@@ -70,7 +70,7 @@ button{font:inherit;color:inherit}
 
 /* the tree */
 .tree{--pl:6px;position:relative;padding:4px 0 6px}
-.post{--pl:6px;position:relative;display:grid;padding-left:var(--pl)!important;grid-template-columns:var(--av) minmax(0,1fr);column-gap:8px;padding:var(--pt) 6px 3px 0;border-radius:6px;cursor:pointer}
+.post{--pl:6px;position:relative;display:grid;padding-left:var(--pl)!important;grid-template-columns:var(--av) minmax(0,1fr);column-gap:8px;padding:var(--pt) 6px 4px 0;border-radius:6px;cursor:pointer}
 .post:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 .post.sel.kb{box-shadow:inset 0 0 0 2px var(--lit)}
 .av{width:var(--av);height:var(--av);border-radius:50%;display:grid;place-items:center;font:700 calc(var(--av)*.42)/1 -apple-system,sans-serif;color:#fff;position:relative;z-index:1;box-shadow:0 0 0 2px var(--base)}
@@ -94,6 +94,13 @@ button{font:inherit;color:inherit}
 .child::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--rail)}
 .child:last-child::before{bottom:auto;height:calc(var(--pt) + var(--av)/2 + 1px)}
 .child::after{content:"";position:absolute;left:0;top:calc(var(--pt) + var(--av)/2 - 1px);width:calc(var(--ind) - var(--av)/2 + 1px);height:2px;background:var(--rail)}
+/* A single reply does not step in: it sits under the post it answers, on
+   the same line; the line coming into a post is still its parent's rail. */
+.kids.solo{margin-left:0}
+.solo>.child{padding-left:0}
+.solo>.child::before{left:calc(var(--pl) + var(--av)/2 - 1px)}
+.solo>.child::after{display:none}
+.solo>.rail{left:calc(var(--pl) + var(--av)/2 - 8px)}
 .rail{position:absolute;left:-7px;top:0;bottom:0;width:16px;cursor:pointer;z-index:2;background:none;border:0;padding:0}
 .kids:has(>.rail:hover)>.child::before,.kids:has(>.rail:hover)>.child::after,.post.haskids:has(+.kids>.rail:hover)::after{background:var(--railh)}
 /* the lit branch: from the first comment to the post under the pointer */
@@ -104,7 +111,7 @@ button{font:inherit;color:inherit}
 .more{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:1px 5px;border-radius:5px;color:var(--new);font-size:12px;white-space:nowrap;cursor:pointer}
 .more:hover{background:color-mix(in srgb,var(--new) 12%,transparent)}
 .more svg{width:12px;height:12px}
-.tree.dense{--av:18px;--ind:22px;--pt:3px;padding-left:0}
+.tree.dense{--av:18px;--ind:22px;--pt:4px;padding-left:0}
 .gut{position:absolute;left:-70px;top:3px;height:var(--av);display:flex;align-items:center;gap:4px}
 .gut .caret{width:16px;height:16px;border:0;background:none;padding:0;color:var(--faint);cursor:pointer;display:grid;place-items:center}
 .gut .caret svg{width:14px;height:14px;transition:transform .12s}
@@ -133,7 +140,7 @@ button{font:inherit;color:inherit}
 <body>
 <main>
 <h1>A branching conversation you can follow, in Tree and in Cards</h1>
-<p class="lede">The thread at line 667 of the bot-threads fixture: 26 posts, three branches off the first comment, one of which forks again. Every reply steps in one under the post it answers, on that post&rsquo;s rail, as Reddit draws it; a flat GitHub thread is one step deep. Point at any post and its branch lights up back to the first comment.</p>
+<p class="lede">The thread at line 667 of the bot-threads fixture: 26 posts, three branches off the first comment, one of which forks again. A lone reply stays under the post it answers; where a post has two or more replies they step in on its rail, as Reddit draws them, and the line into any reply folds the post it answers. Point at any post and its branch lights up back to the first comment.</p>
 <div class="desk">
  <span>Layout<span class="pick" id="pk-lay"><button data-v="tree" aria-pressed="true">Tree</button><button data-v="cards" aria-pressed="false">Cards</button></span></span>
  <span>Theme<span class="pick" id="pk-theme"><button data-v="light" aria-pressed="true">Light</button><button data-v="dark" aria-pressed="false">Dark</button></span></span>
@@ -162,7 +169,7 @@ button{font:inherit;color:inherit}
 <div class="judge">
  <div><b>Can you follow a branch?</b><p>Pick any reply in the middle and trace it back to the question it answers. The lit rail should make that one glance in both layouts.</p></div>
  <div><b>Tree, not List</b><p>Every post is a line, on the same rails as Cards. You see the whole shape without opening anything; opening a post grows only that post.</p></div>
- <div><b>A rail belongs to the post above it</b><p>As on Reddit: every reply steps in one, the rail runs down from the post it answers, and clicking that rail folds the post to one line saying how many replies it holds. Deep straight runs stair-step; judge whether that is acceptable here.</p></div>
+ <div><b>A rail belongs to the post above it</b><p>As on Reddit: the line coming into a reply is the rail of the post it answers, and clicking it folds that post to one line saying how many replies it holds. Only a post with two or more replies steps its replies in; a lone reply stays under its parent, as Mastodon draws it.</p></div>
  <div><b>Same tree, two densities</b><p>Switching layouts keeps the selected post and its lit branch. The rails, avatars and order are identical; only how much of each post shows changes.</p></div>
 </div>
 </main>
@@ -231,7 +238,7 @@ function nodeHTML(n,full){const k=n.key+":"+n.id,folded=st.folded.has(k)&&n.kids
  let html=postHTML(n,full,folded,show,litIdx>=0);
  if(!show)return html;
  const railFor=!full&&!n.p?`data-t="${n.key}" aria-label="Close this thread"`:`data-fold="${k}" aria-label="Fold ${n.who}'s replies"`;
- return html+`<div class="kids"><button class="rail" ${railFor}></button>${n.kids.map((c,i)=>{const cls=["child"];if(litIdx>=0&&i<=litIdx)cls.push("lit",i<litIdx?"passing":"ends");return `<div class="${cls.join(" ")}">${nodeHTML(c,full)}</div>`}).join("")}</div>`}
+ return html+`<div class="kids${n.kids.length===1?" solo":""}"><button class="rail" ${railFor}></button>${n.kids.map((c,i)=>{const cls=["child"];if(litIdx>=0&&i<=litIdx)cls.push("lit",i<litIdx?"passing":"ends");return `<div class="${cls.join(" ")}">${nodeHTML(c,full)}</div>`}).join("")}</div>`}
 function render(){
  lit=path(hov||(st.kb?st.sel:null));
  const full=st.lay==="cards",col=document.getElementById("col");
