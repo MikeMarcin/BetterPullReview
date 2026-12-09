@@ -3713,6 +3713,89 @@ namespace bpr::adapters::github::detail {
 		}
 	}
 
+	void github_provider::act_babysat(application::babysat_act_request aRequest, application::babysat_act_completion aCompletion)
+	{
+		using answer_kind  = application::babysat_act_answer_kind;
+		using transmission = github_mutation_transmission;
+		if (Implementation == nullptr || Implementation->State->ReadAuthority != github_provider_read_authority::authenticated) {
+			aCompletion({ .Kind = answer_kind::not_sent });
+			return;
+		}
+		const auto& session = aRequest.Session;
+		const auto  state   = Implementation->State;
+		const auto  profile = find_exact_profile(*state, session.ProfileAuthority);
+		const auto  slash   = aRequest.Ref.Repository.find('/');
+		if (profile == nullptr || slash == std::string::npos || aRequest.Ref.Number <= 0 || aRequest.Ref.Number > UINT32_MAX || aRequest.Ref.Host != profile->hostname()
+			|| aRequest.Ref.Account != session.Queue.Account) {
+			aCompletion({ .Kind = answer_kind::not_sent });
+			return;
+		}
+		const auto accountTransport = exact_account_transport(session.AccountTransport, session.ProfileAuthority,
+															  session.AuthenticationSession.value_or(session.Context.ApplicationSession),
+															  session.Context.IdentityGeneration, session.Context.Account);
+		if (accountTransport == nullptr || dynamic_cast<github_mutation_wire_transport*>(accountTransport->Transport.get()) == nullptr) {
+			aCompletion({ .Kind = answer_kind::not_sent });
+			return;
+		}
+		const auto& authority = accountTransport->CredentialContext.Authority;
+		auto        wire      = compile_babysat_act_request(
+			babysat_act_wire{
+				.Hostname = authority.Hostname,
+				.Account  = authority.Account,
+				.Owner    = aRequest.Ref.Repository.substr(0U, slash),
+				.Name     = aRequest.Ref.Repository.substr(slash + 1U),
+				.Number   = static_cast<std::uint32_t>(aRequest.Ref.Number),
+				.Act      = aRequest.Act,
+			},
+			profile->server_contract());
+		if (!wire) {
+			aCompletion({ .Kind = answer_kind::not_sent });
+			return;
+		}
+		const auto jobResult = make_job(state, provider_phase::discovery, aRequest.Context, application::github_provider_attempt{ 1U });
+		if (!jobResult.has_value()) {
+			aCompletion({ .Kind = answer_kind::not_sent });
+			return;
+		}
+		const auto& job        = *jobResult;
+		auto        completion = std::make_shared<application::babysat_act_completion>(std::move(aCompletion));
+		try {
+			state->Effects->post([state, job, accountTransport, request = github_mutation_wire_request{ .Context = accountTransport->CredentialContext, .Wire = std::move(*wire) }, completion]() mutable {
+				auto delivered = application::babysat_act_answer{ .Kind = answer_kind::not_sent };
+				try {
+					auto* const mutation = dynamic_cast<github_mutation_wire_transport*>(accountTransport->Transport.get());
+					if (mutation != nullptr && !job->Stop.stop_requested()) {
+						const auto performed = mutation->perform_review_mutation(request, job->Stop.get_token(), { });
+						if (const auto* success = std::get_if<github_mutation_wire_success>(&performed)) {
+							const auto status = static_cast<std::uint16_t>(std::clamp(success->Response.Status, 0, 599));
+							switch (classify_babysat_act_response(request.Wire.Operation, success->Response)) {
+							case babysat_act_reply::done:       delivered = { .Kind = answer_kind::done, .HttpStatus = status }; break;
+							case babysat_act_reply::head_moved: delivered = { .Kind = answer_kind::head_moved, .HttpStatus = status }; break;
+							case babysat_act_reply::refused:    delivered = { .Kind = answer_kind::refused, .HttpStatus = status }; break;
+							case babysat_act_reply::unknown:    delivered = { .Kind = answer_kind::lost, .HttpStatus = status }; break;
+							}
+						} else if (const auto* error = std::get_if<github_mutation_wire_error>(&performed)) {
+							// A complete 4xx answer refused it; otherwise whether
+							// it left decides between not sent and lost.
+							delivered = error->HttpStatus >= 400U && error->HttpStatus < 500U
+								? application::babysat_act_answer{ .Kind = answer_kind::refused, .HttpStatus = error->HttpStatus }
+								: application::babysat_act_answer{ .Kind = error->Transmission == transmission::definitely_not_sent ? answer_kind::not_sent : answer_kind::lost, .HttpStatus = error->HttpStatus };
+						} else if (const auto* cancelled = std::get_if<github_mutation_wire_cancelled>(&performed)) {
+							delivered = { .Kind = cancelled->Transmission == transmission::definitely_not_sent ? answer_kind::not_sent : answer_kind::lost };
+						}
+					}
+				} catch (...) {
+					delivered = { .Kind = answer_kind::lost };
+				}
+				static_cast<void>(finish_job(state, job));
+				(*completion)(delivered);
+			});
+		} catch (...) {
+			static_cast<void>(finish_job(state, job));
+			(*completion)({ .Kind = answer_kind::not_sent });
+		}
+	}
+
 	void github_provider::resolve(application::markdown_image_resolution_request                         aRequest,
 								  std::function<void(application::markdown_image_resolution_completion)> aCompletion)
 	{

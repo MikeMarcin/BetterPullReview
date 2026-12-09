@@ -549,8 +549,10 @@ namespace bpr::adapters::github::detail {
 				.Query                   = { },
 				.Headers                 = aRequest.Wire.Headers,
 				.Body                    = aRequest.Wire.Body,
-				.AdmittedContractStatus  = aRequest.Wire.Operation == review_mutation_operation::create_review_comment ? 422 : 0,
-				.SuccessfulStatus        = aExchange.SuccessfulStatus,
+				// RFC-BPR-0139. A merge of the base whose head moved is
+				// answered 422, read as the branch having moved.
+				.AdmittedContractStatus = aRequest.Wire.Operation == review_mutation_operation::create_review_comment || aRequest.Wire.Operation == review_mutation_operation::update_pull_request_branch ? 422 : 0,
+				.SuccessfulStatus       = aExchange.SuccessfulStatus,
 			};
 		}
 

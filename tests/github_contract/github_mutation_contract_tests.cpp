@@ -622,6 +622,11 @@ namespace {
 			return request_shape{ http_method::post, "/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801/events", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801/events", "" };
 		case operation::discard_pending_review:
 			return request_shape{ http_method::delete_, "/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/reviews/1801", "" };
+		// RFC-BPR-0139. Babysitting's two acts.
+		case operation::rerun_actions_job:
+			return request_shape{ http_method::post, "/repos/MikeMarcin/BPR-Test/actions/jobs/4242/rerun", "/api/v3/repos/MikeMarcin/BPR-Test/actions/jobs/4242/rerun", "" };
+		case operation::update_pull_request_branch:
+			return request_shape{ http_method::put, "/repos/MikeMarcin/BPR-Test/pulls/1/update-branch", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/update-branch", "" };
 		}
 		return std::nullopt;
 	}
@@ -688,6 +693,24 @@ namespace {
 		}
 		return result;
 	}
+	// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]).
+	[[nodiscard]] auto babysat_rerun() -> babysat_act_wire
+	{
+		return { .Hostname = application::github_canonical_hostname{ "github.com" },
+				 .Account  = core::github_account_id{ 42U },
+				 .Owner    = "MikeMarcin",
+				 .Name     = "BPR-Test",
+				 .Number   = 1U,
+				 .Act      = { .Kind = core::babysat_act_kind::rerun_check, .Head = std::string(40U, 'a'), .Check = "build-linux", .Rerun = "4242", .BaseHead = { } } };
+	}
+
+	[[nodiscard]] auto babysat_merge() -> babysat_act_wire
+	{
+		auto act = babysat_rerun();
+		act.Act  = { .Kind = core::babysat_act_kind::merge_base, .Head = std::string(40U, 'a'), .Check = { }, .Rerun = { }, .BaseHead = std::string(40U, 'b') };
+		return act;
+	}
+
 	[[nodiscard]] auto compile_exchange_fixtures(const application::github_server_contract aServer)
 	{
 		auto serverTarget           = target();
@@ -850,6 +873,8 @@ namespace {
 			compile_review_submission_request(pendingThread, aServer),
 			compile_review_submission_request(pendingSubmit, aServer),
 			compile_review_submission_request(pendingDiscard, aServer),
+			compile_babysat_act_request(babysat_rerun(), aServer),
+			compile_babysat_act_request(babysat_merge(), aServer),
 		};
 	}
 
@@ -920,6 +945,8 @@ namespace {
 			row{ operation::add_review_file_thread, http_method::post, true, 200, true },
 			row{ operation::submit_pending_review, http_method::post, false, 200, true },
 			row{ operation::discard_pending_review, http_method::delete_, false, 200, true },
+			row{ operation::rerun_actions_job, http_method::post, false, 201, false },
+			row{ operation::update_pull_request_branch, http_method::put, false, 202, false },
 		};
 
 		for (const auto& [op, method, graphql, status, witnessed] : rows) {
@@ -1451,6 +1478,42 @@ namespace {
 	/// [[BPR-2329]]. Auto-merge goes by one read and one of two writes, each
 	/// naming the pull request by its node and held to the designated pull
 	/// request; only an enable carries a method.
+	/// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). A rerun names one Actions
+	/// job and carries nothing; a merge of the base names the head it expects
+	/// and nothing else; each answer is read as done, refused, the branch
+	/// moved, or unknown.
+	void test_babysitting_acts_go_by_rest_exactly()
+	{
+		const auto rerun = compile_babysat_act_request(babysat_rerun(), application::github_server_contract::github_com_2022_11_28);
+		expect(rerun.has_value() && rerun->Body.empty() && validate_outbound_review_mutation_request(*rerun).has_value(), "a rerun carries no body and validates");
+		const auto merge = compile_babysat_act_request(babysat_merge(), application::github_server_contract::github_com_2022_11_28);
+		expect(merge.has_value() && merge->Body == "{\"expected_head_sha\":\"" + std::string(40U, 'a') + "\"}" && validate_outbound_review_mutation_request(*merge).has_value(),
+			   "a merge names only the head it expects, never a rebase");
+		auto tampered = *merge;
+		tampered.Body = "{\"expected_head_sha\":\"" + std::string(40U, 'a') + "\",\"update_method\":\"rebase\"}";
+		expect(!validate_outbound_review_mutation_request(tampered).has_value(), "a rebase cannot be sent");
+		auto bad      = babysat_rerun();
+		bad.Act.Rerun = "42/../../pulls";
+		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "a job is digits only");
+		bad       = babysat_merge();
+		bad.Owner = "../x";
+		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "a repository is a safe name");
+		bad              = babysat_merge();
+		bad.Act.BaseHead = { };
+		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "a merge names the base head it merges");
+
+		using reply       = babysat_act_reply;
+		const auto answer = [](const int aStatus, std::string aBody = { }) { return review_mutation_wire_response{ .Status = aStatus, .Headers = { }, .Body = std::move(aBody) }; };
+		expect(classify_babysat_act_response(review_mutation_operation::rerun_actions_job, answer(201)) == reply::done, "a rerun is answered 201");
+		expect(classify_babysat_act_response(review_mutation_operation::update_pull_request_branch, answer(202, R"({"message":"Updating pull request branch."})")) == reply::done,
+			   "a merge is answered 202 and runs on GitHub");
+		expect(classify_babysat_act_response(review_mutation_operation::update_pull_request_branch, answer(422, R"({"message":"expected head sha didn't match current head ref."})")) == reply::head_moved,
+			   "the branch moved: nothing was merged");
+		expect(classify_babysat_act_response(review_mutation_operation::rerun_actions_job, answer(403, R"({"message":"Must have admin rights to Repository."})")) == reply::refused, "refused");
+		expect(classify_babysat_act_response(review_mutation_operation::rerun_actions_job, answer(502)) == reply::unknown, "a server error says nothing certain");
+		expect(classify_babysat_act_response(review_mutation_operation::add_reaction, answer(200)) == reply::unknown, "only the two acts are read here");
+	}
+
 	void test_auto_merge_goes_by_graphql_exactly()
 	{
 		const auto enable = application::review_auto_merge_request{
@@ -3287,6 +3350,7 @@ auto main() -> int
 	test_reviewer_removal_goes_by_rest_exactly();
 	test_the_draft_state_goes_by_graphql_exactly();
 	test_auto_merge_goes_by_graphql_exactly();
+	test_babysitting_acts_go_by_rest_exactly();
 	test_recorded_reaction_and_resolution_answers();
 
 	test_a_reply_is_reconciled_through_its_thread();

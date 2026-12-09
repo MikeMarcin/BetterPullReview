@@ -271,6 +271,8 @@ namespace {
 		case review_mutation_operation::add_review_file_thread:             return "add_review_file_thread";
 		case review_mutation_operation::submit_pending_review:              return "submit_pending_review";
 		case review_mutation_operation::discard_pending_review:             return "discard_pending_review";
+		case review_mutation_operation::rerun_actions_job:                  return "rerun_actions_job";
+		case review_mutation_operation::update_pull_request_branch:         return "update_pull_request_branch";
 		}
 		return "unknown";
 	}

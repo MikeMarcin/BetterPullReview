@@ -11,6 +11,7 @@
 #include "bpr/application/review_publication_capability_cache.hpp"
 #include "bpr/application/review_submission_contract.hpp"
 #include "bpr/application/staged_review_contract.hpp"
+#include "bpr/core/babysitting.hpp"
 #include "bpr/core/review_file_comment.hpp"
 #include "bpr/core/review_submission_refusal.hpp"
 
@@ -166,6 +167,13 @@ namespace bpr::adapters::github::detail {
 		/// [[BPR-2457]]. REST: that pending review deleted, unpublished, when
 		/// the attempt cannot finish.
 		discard_pending_review,
+		/// RFC-BPR-0139 ([[BPR-2555]]). REST: one GitHub Actions job's failed
+		/// run rerun, `POST /actions/jobs/{job}/rerun`, sent by babysitting.
+		rerun_actions_job,
+		/// RFC-BPR-0139 ([[BPR-2556]]). REST: the base merged into the pull
+		/// request's branch, `PUT /pulls/{n}/update-branch` naming the head it
+		/// expects; never a rebase.
+		update_pull_request_branch,
 	};
 
 	/// \brief [[BPR-1018]]. What a transport demands of one operation's
@@ -264,6 +272,20 @@ namespace bpr::adapters::github::detail {
 		auto operator<=>(const review_submission_request&) const = default;
 	};
 
+	/// \brief RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). One babysitting act
+	/// on one pull request, bound to the host and account that may send it.
+	struct babysat_act_wire
+	{
+		application::github_canonical_hostname Hostname;
+		core::github_account_id                Account;
+		std::string                            Owner;
+		std::string                            Name;
+		std::uint32_t                          Number = 0U;
+		core::babysat_act                      Act;
+
+		auto operator<=>(const babysat_act_wire&) const = default;
+	};
+
 	struct review_mutation_wire_request
 	{
 		using semantic_type = std::variant<
@@ -278,7 +300,8 @@ namespace bpr::adapters::github::detail {
 			application::review_comment_edit_request,
 			application::review_reviewer_request,
 			application::review_draft_state_request,
-			application::review_auto_merge_request>;
+			application::review_auto_merge_request,
+			babysat_act_wire>;
 
 		semantic_type Semantic;
 
@@ -717,6 +740,20 @@ namespace bpr::adapters::github::detail {
 
 		auto operator<=>(const review_auto_merge_observation&) const = default;
 	};
+	/// \brief RFC-BPR-0139. Compiles a rerun of one Actions job's failed run, or
+	/// a merge of the base naming the expected head. Nothing else.
+	[[nodiscard]] auto compile_babysat_act_request(const babysat_act_wire& aAct, application::github_server_contract aServer) -> review_mutation_request_result;
+
+	/// \brief RFC-BPR-0139. What a complete answer to an act says.
+	enum class babysat_act_reply : std::uint8_t {
+		done,
+		head_moved,
+		refused,
+		/// Not an answer the act's contract knows: what happened is unknown.
+		unknown,
+	};
+	[[nodiscard]] auto classify_babysat_act_response(review_mutation_operation aOperation, const review_mutation_wire_response& aResponse) noexcept -> babysat_act_reply;
+
 	/// \brief [[BPR-2329]]. Compiles `EnableAutoMerge` (with its method) or
 	/// `DisableAutoMerge` for the designated pull request.
 	[[nodiscard]] auto compile_auto_merge_request(

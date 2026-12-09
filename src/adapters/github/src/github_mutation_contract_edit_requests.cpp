@@ -1224,6 +1224,93 @@ namespace bpr::adapters::github::detail {
 		}
 	}
 
+	namespace {
+		struct update_branch_json
+		{
+			std::string ExpectedHeadSha;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("expected_head_sha", &update_branch_json::ExpectedHeadSha);
+			};
+		};
+
+		[[nodiscard]] auto object_id(const std::string_view aValue) noexcept -> bool
+		{
+			return (aValue.size() == 40U || aValue.size() == 64U) && std::ranges::all_of(aValue, [](const char aCharacter) {
+					   return (aCharacter >= '0' && aCharacter <= '9') || (aCharacter >= 'a' && aCharacter <= 'f');
+				   });
+		}
+
+		[[nodiscard]] auto repository_name(const std::string_view aValue) noexcept -> bool
+		{
+			return !aValue.empty() && aValue.size() <= 100U && aValue != "." && aValue != ".."
+				&& std::ranges::all_of(aValue, [](const char aCharacter) {
+					   return (aCharacter >= '0' && aCharacter <= '9') || (aCharacter >= 'a' && aCharacter <= 'z') || (aCharacter >= 'A' && aCharacter <= 'Z')
+						   || aCharacter == '-' || aCharacter == '_' || aCharacter == '.';
+				   });
+		}
+	} // namespace
+
+	auto compile_babysat_act_request(const babysat_act_wire& aAct, const application::github_server_contract aServer) -> review_mutation_request_result
+	{
+		// RFC-BPR-0139. A job id is digits; a merge names both heads; the
+		// repository is a safe owner and name and the number positive.
+		const auto& act    = aAct.Act;
+		const auto  rerun  = act.Kind == core::babysat_act_kind::rerun_check;
+		const auto  digits = !act.Rerun.empty() && act.Rerun.size() <= 20U && act.Rerun.front() != '0'
+			&& std::ranges::all_of(act.Rerun, [](const char aCharacter) { return aCharacter >= '0' && aCharacter <= '9'; });
+		if (!valid_server(aServer) || aAct.Hostname.value().empty() || aAct.Account.value() == 0U || !repository_name(aAct.Owner) || !repository_name(aAct.Name) || aAct.Number == 0U
+			|| !object_id(act.Head) || (rerun ? (!digits || !act.BaseHead.empty() || act.Check.empty()) : (!act.Rerun.empty() || !act.Check.empty() || !object_id(act.BaseHead)))) {
+			return failed(review_mutation_contract_failure::invalid_request);
+		}
+		auto       headers    = common_headers();
+		const auto repository = std::string{ rest_prefix(aServer) } + "/repos/" + aAct.Owner + "/" + aAct.Name;
+		if (rerun) {
+			return review_mutation_wire_request{
+				.Semantic  = aAct,
+				.Server    = aServer,
+				.Operation = review_mutation_operation::rerun_actions_job,
+				.Method    = http_method::post,
+				.Path      = repository + "/actions/jobs/" + act.Rerun + "/rerun",
+				.Headers   = std::move(headers),
+				.Body      = { },
+			};
+		}
+		headers.push_back({ .Name = "Content-Type", .Value = "application/json" });
+		auto body = glz::write<review_json_options{ }>(update_branch_json{ .ExpectedHeadSha = act.Head });
+		if (!body.has_value() || body->empty()) {
+			return failed(review_mutation_contract_failure::invalid_request);
+		}
+		return review_mutation_wire_request{
+			.Semantic  = aAct,
+			.Server    = aServer,
+			.Operation = review_mutation_operation::update_pull_request_branch,
+			.Method    = http_method::put,
+			.Path      = repository + "/pulls/" + std::to_string(aAct.Number) + "/update-branch",
+			.Headers   = std::move(headers),
+			.Body      = std::move(*body),
+		};
+	}
+
+	auto classify_babysat_act_response(const review_mutation_operation aOperation, const review_mutation_wire_response& aResponse) noexcept -> babysat_act_reply
+	{
+		const auto exchange = review_mutation_exchange_for(aOperation);
+		if (!exchange || (aOperation != review_mutation_operation::rerun_actions_job && aOperation != review_mutation_operation::update_pull_request_branch)) {
+			return babysat_act_reply::unknown;
+		}
+		if (aResponse.Status == exchange->SuccessfulStatus) {
+			return babysat_act_reply::done;
+		}
+		// GitHub, measured on BPR-Test (2026-12-08): a merge naming a head
+		// the branch has moved from answers 422 "expected head sha didn't
+		// match current head ref."
+		if (aOperation == review_mutation_operation::update_pull_request_branch && aResponse.Status == 422
+			&& aResponse.Body.find("expected head sha") != std::string::npos) {
+			return babysat_act_reply::head_moved;
+		}
+		return aResponse.Status >= 400 && aResponse.Status < 500 ? babysat_act_reply::refused : babysat_act_reply::unknown;
+	}
+
 	auto compile_reviewer_request(
 		const application::review_reviewer_request& aRequest,
 		const application::github_server_contract   aServer)
@@ -1628,6 +1715,8 @@ namespace bpr::adapters::github::detail {
 						canonical = aRequest.Operation == review_mutation_operation::observe_pull_request_auto_merge
 							? compile_auto_merge_observation_request(aSemantic, aRequest.Server)
 							: compile_auto_merge_request(aSemantic, aRequest.Server);
+					} else if constexpr (std::same_as<semantic_type, babysat_act_wire>) {
+						canonical = compile_babysat_act_request(aSemantic, aRequest.Server);
 					} else if constexpr (std::same_as<semantic_type, application::review_comment_edit_request>) {
 						canonical = aRequest.Operation == review_mutation_operation::observe_comment_for_edit
 							? compile_comment_observation_request(aSemantic, aRequest.Server)

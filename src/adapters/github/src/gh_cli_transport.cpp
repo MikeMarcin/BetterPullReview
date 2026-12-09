@@ -2314,6 +2314,9 @@ namespace bpr::adapters::github::detail {
 				// [[BPR-1852]]. And a draft-state change.
 				return aSemantic.LiveBinding && targetMatches(aSemantic.LiveBinding->Target)
 					&& aSemantic.LiveBinding->ActingIdentity.Account == authority.Account && aSemantic.ActingIdentity == authority.Account;
+			} else if constexpr (std::same_as<semantic_type, babysat_act_wire>) {
+				// RFC-BPR-0139. A babysitting act, bound to its host and account.
+				return aSemantic.Hostname == authority.Hostname && aSemantic.Account == authority.Account;
 			} else {
 
 				return false;
@@ -2427,8 +2430,10 @@ namespace bpr::adapters::github::detail {
 		// sent like any other write. [[BPR-1809]]. So may a review request's
 		// removal, a REST state write (`DELETE requested_reviewers` with the
 		// login on standard input).
-		const auto restStateWrite = aRequest.Wire.Operation == review_mutation_operation::remove_requested_reviewers;
-		const auto sent           = writes || stateWrite || restStateWrite ? transmission::indeterminate : transmission::definitely_not_sent;
+		const auto restStateWrite = aRequest.Wire.Operation == review_mutation_operation::remove_requested_reviewers
+			// RFC-BPR-0139. Babysitting's acts, recorded before they are sent.
+			|| aRequest.Wire.Operation == review_mutation_operation::rerun_actions_job || aRequest.Wire.Operation == review_mutation_operation::update_pull_request_branch;
+		const auto sent = writes || stateWrite || restStateWrite ? transmission::indeterminate : transmission::definitely_not_sent;
 
 		invocation.Insights         = insights_channel();
 		invocation.InsightsResource = exchange->Graphql ? core::insights_resource::graphql : core::insights_resource::core;

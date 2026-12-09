@@ -173,7 +173,8 @@ namespace bpr::adapters::github::detail {
 								  public application::markdown_image_resolution_port,
 								  public application::markdown_image_fetch_port,
 								  public application::pull_request_activity_port,
-								  public application::babysat_read_port
+								  public application::babysat_read_port,
+								  public application::babysat_act_port
 	{
 	public:
 		class implementation;
@@ -241,6 +242,12 @@ namespace bpr::adapters::github::detail {
 		/// base head's checks is asked once more without them: they are then
 		/// unknown, never guessed.
 		void read_babysat(application::babysat_read_request aRequest, application::babysat_read_completion aCompletion) override;
+		/// \brief RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). One babysitting
+		/// act through the exact account transport's account checks: a rerun
+		/// of one Actions job, or the base merged in naming the expected head.
+		/// \details Sent once. An answer that is not complete is `lost`;
+		/// reading back is the host's.
+		void act_babysat(application::babysat_act_request aRequest, application::babysat_act_completion aCompletion) override;
 		/// \brief RFC-BPR-0084. Reads GitHub's rendering of the accepted bodies
 		/// through the request's exact account transport; authenticated only.
 		void resolve(application::markdown_image_resolution_request                         aRequest,
