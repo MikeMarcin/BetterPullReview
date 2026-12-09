@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0139"
 title: "Babysitting reruns a check that did not finish, and merges the base in when that is all that is left"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-12-07 from the babysit-pr-v1 pack, where it was RFC-DRAFT-0002","inspected_revision":"9054d41629d9adf489dcc04a8e2904d8cebe9ce7","milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"baseline":"1469e64e152b56018158513599ce24921b7406b2"}
 depends_on: ["RFC-BPR-0068", "RFC-BPR-0069", "RFC-BPR-0138"]
 ---
