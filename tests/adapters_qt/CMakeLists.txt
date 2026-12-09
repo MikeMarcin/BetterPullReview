@@ -1810,11 +1810,9 @@ foreach(bpr_workbench_window_scale IN ITEMS 100 125 200)
             # lets them finish; every other configuration keeps 300 s.
             TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
     )
-    # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%.
-    # DISABLED: classified layout defects, budgets sized to macOS text in the
-    # title row and review bar ([[BPR-2546]]), compact Home ([[BPR-2548]]),
-    # and Compose review's words and the drawer ([[BPR-2549]]); the last of
-    # them to land re-enables these rows.
+    # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%:
+    # the title row and review bar ([[BPR-2546]]), compact Home
+    # ([[BPR-2548]]), Compose review's words and the drawer ([[BPR-2549]]).
     bpr_add_network_isolated_test(
         NAME qt_workbench_window_scale_${bpr_workbench_window_scale}_wide
         COMMAND test_better_pull_review_qt_workbench_window_tests
@@ -1826,7 +1824,6 @@ foreach(bpr_workbench_window_scale IN ITEMS 100 125 200)
                 "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_workbench_window_scale_factor};BPR_EXPECTED_QT_SCALE=${bpr_workbench_window_scale_factor};BPR_TEST_FONT_STRETCH=125;BPR_QT_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/workbench-window-${bpr_workbench_window_scale}-wide.png"
             PASS_REGULAR_EXPRESSION "workbench-window-tests:pass"
             TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
-            DISABLED TRUE
     )
 endforeach()
 

@@ -3904,7 +3904,7 @@ namespace {
 			.FilesWidth         = 320U,
 			.ConversationsWidth = 300U,
 		};
-		window.resize(1'280, 720);
+		window.resize(font_width(1'280), 720);
 		window.show();
 		QApplication::processEvents();
 		window.publish(opened);
@@ -10942,7 +10942,7 @@ namespace {
 					   const std::uint32_t          aWidth) {
 					log.Width.push_back({ .Drawer = aDrawer, .Width = aWidth });
 				} });
-		window->resize(1'280, 820);
+		window->resize(font_width(1'280), 820);
 		window->show();
 		process_events();
 
@@ -11007,7 +11007,7 @@ namespace {
 		window.reset();
 
 		qt::workbench_window restarted;
-		restarted.resize(1'280, 820);
+		restarted.resize(font_width(1'280), 820);
 		restarted.show();
 		process_events();
 		expect(restarted.files_drawer()->width() != static_cast<int>(persistedWidth)
@@ -11606,7 +11606,7 @@ namespace {
 	void test_compose_review_says_approve_or_comment_with_no_review()
 	{
 		qt::workbench_window window;
-		window.resize(1'600, 900);
+		window.resize(font_width(1'600), 900);
 		window.show();
 		window.publish(both_files_enabled());
 		process_events();
@@ -11700,7 +11700,7 @@ namespace {
 			auto last   = 0;
 			auto seen   = std::array<bool, 3>{ };
 			auto steady = true;
-			for (auto width = 1'600; width >= floor; width -= 5) {
+			for (auto width = font_width(1'600); width >= floor; width -= 5) {
 				window.resize(width, 900);
 				process_events();
 				const auto now = form();
