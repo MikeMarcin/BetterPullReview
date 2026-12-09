@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0136"
 title: "macOS test runs are deliberately hostile, so cross-platform defects fail on the Mac first"
-status: "In Progress"
+status: "Auto-Verified"
 area: "BPR"
 depends_on: ["RFC-BPR-0001"]
 metadata: {"origin":"owner, 2026-12-06: \"Yes make the RFC\"","inspected_revision":"9e0f8c58d","open_questions":0,"decided":"owner, 2026-12-07: \"Accept all four\" (each open question as recommended)","baseline":"436a66cd931e6a47d74ffd540931e056ac7113b9","mandate":"owner, 2026-12-07: \"Accept all four\"; implement under the coordinator","adopted":"2026-12-07; cards BPR-2535 to BPR-2542"}
