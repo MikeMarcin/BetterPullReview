@@ -490,6 +490,12 @@ namespace bpr::core {
 	/// absent fact never matches a row that needs it: a pull request whose
 	/// conversations could not be read is Returned only on a change request,
 	/// and one whose reviews were not read is never Unassigned.
+	///
+	/// A pull request assigned to the viewer that they did not author (see
+	/// `queue_membership::responsible`) takes the same table, except while
+	/// the code moved since their own review or their review is asked for
+	/// again: then it has no next move and says that, still in My pull
+	/// requests.
 	[[nodiscard]] auto next_move_for(const queue_item& aItem) noexcept -> std::optional<authored_next_move>;
 
 	/// \brief [[RFC-BPR-0098]]. Whether Home's "Hide quiet" hides the row:
@@ -502,7 +508,9 @@ namespace bpr::core {
 	///
 	/// \details [[RFC-BPR-0098]]. An authored row is in Waiting on others
 	/// exactly when its next move is Waiting, and in My pull requests
-	/// otherwise. [[BPR-2326]]. A row another author still holds as a draft,
+	/// otherwise; so is a row the viewer is responsible for as its assignee
+	/// (owner, 2026-12-08), unless a review of theirs is asked for by name,
+	/// which keeps it in Needs me. [[BPR-2326]]. A row another author still holds as a draft,
 	/// read as one, is in Following rather than Needs me unless `aDrafts`
 	/// says Needs me; its bucket, reason and notification are unchanged, and
 	/// it is back in Needs me once a read says it is ready for review.

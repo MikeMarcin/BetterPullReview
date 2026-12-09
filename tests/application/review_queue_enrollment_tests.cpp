@@ -1544,6 +1544,14 @@ namespace {
 	{
 		void discover(application::personal_discovery_request aRequest, application::personal_discovery_completion_handler aCompletion) override
 		{
+			// The assigned search (owner, 2026-12-08) finds nothing unless a
+			// test asks to answer it: the courses written before it count and
+			// answer the other reads in order.
+			if (aRequest.Reason == application::personal_discovery_reason::assigned && !RecordAssigned) {
+				++AssignedAnswered;
+				aCompletion(application::personal_discovery_success{ .Request = std::move(aRequest) });
+				return;
+			}
 			Requests.push_back(aRequest);
 			Handlers.push_back(std::move(aCompletion));
 		}
@@ -1579,7 +1587,9 @@ namespace {
 		std::vector<application::personal_discovery_request>            Requests;
 		std::vector<application::personal_discovery_completion_handler> Handlers;
 		std::vector<core::request_id>                                   Cancelled;
-		std::size_t                                                     Answered = 0U;
+		std::size_t                                                     Answered         = 0U;
+		bool                                                            RecordAssigned   = false;
+		std::size_t                                                     AssignedAnswered = 0U;
 	};
 
 	struct manual_clock final : application::personal_discovery_clock_port
@@ -2453,6 +2463,58 @@ namespace {
 		fixture.Queue.shutdown();
 	}
 
+	/// The owner, 2026-12-08: "There are PRs that were uploaded by a bot but
+	/// assigned to me. They don't show up on home at all. Assigned to me
+	/// should either be its own section or included in my PRs". A third
+	/// search finds them; each is one row, in My pull requests unless a
+	/// review is also asked of me by name, and a complete answer that no
+	/// longer finds it withdraws the reason.
+	void test_discovery_finds_pull_requests_assigned_to_me()
+	{
+		auto  fixture           = discovery_fixture{ { { .Host = "github.com", .Account = "reviewer", .Repository = "octo/app" } } };
+		auto& provider          = fixture.Provider;
+		provider.RecordAssigned = true;
+		const auto answerEach   = [&](const std::initializer_list<application::personal_discovery_row> aRequested, const std::initializer_list<application::personal_discovery_row> aAssigned) {
+			while (provider.Answered < provider.Requests.size()) {
+				const auto reason = provider.next().Reason;
+				provider.answer(reason == application::personal_discovery_reason::requested      ? provider.rows(aRequested)
+									: reason == application::personal_discovery_reason::assigned ? provider.rows(aAssigned)
+									: reason == application::personal_discovery_reason::retained ? provider.rows({ metadata_row(provider.next().Number->value()) })
+																								 : provider.rows({ }));
+				fixture.settle();
+			}
+		};
+		fixture.Discovery.adopt(discovery_session());
+		answerEach({ row(5U) }, { row(5U), row(7U) });
+		const auto reasons = [&] {
+			auto result = std::vector<application::personal_discovery_reason>{ };
+			for (const auto& request : provider.Requests) {
+				result.push_back(request.Reason);
+			}
+			return result;
+		}();
+		expect(std::ranges::count(reasons, application::personal_discovery_reason::assigned) == 1 && std::ranges::count(reasons, application::personal_discovery_reason::authored) == 1
+				   && std::ranges::count(reasons, application::personal_discovery_reason::requested) == 1,
+			   "one refresh of one saved repository is three searches, one per reason");
+		const auto bot = fixture.item(7);
+		expect(bot && bot->Membership.Assigned && !bot->Membership.authored() && core::home_section_for(*bot) == core::home_queue_section::my_pull_requests,
+			   "a pull request someone else opened and GitHub assigns to me is in My pull requests");
+		const auto asked = fixture.item(5);
+		const auto items = fixture.Queue.queue();
+		expect(asked && asked->Membership.Requested && asked->Membership.Assigned && core::home_section_for(*asked) == core::home_queue_section::needs_you
+				   && std::ranges::count_if(items, [](const core::queue_item& aItem) { return aItem.Ref.Number == 5; }) == 1,
+			   "assigned and asked by name to review: one row, in Needs me");
+		const auto stored = std::ranges::find_if(fixture.Store.State.Enrollments, [](const application::enrollment_record& aRecord) { return aRecord.Ref.Number == 7; });
+		expect(stored != fixture.Store.State.Enrollments.end() && stored->Membership.Assigned, "the assignment reason is durable");
+
+		fixture.Discovery.refresh();
+		answerEach({ }, { });
+		expect(!fixture.item(7) && fixture.record(7) && !fixture.record(7)->Membership.Assigned && fixture.record(7)->Departed == application::enrollment_departure::undiscovered,
+			   "no longer assigned to me, it leaves Home");
+		fixture.Discovery.shutdown();
+		fixture.Queue.shutdown();
+	}
+
 	void test_one_scheduler_discovers_the_saved_repositories_of_its_account()
 	{
 		auto fixture = discovery_fixture{ };
@@ -2527,7 +2589,9 @@ namespace {
 		answer(provider.rows({ }), { .Requests = 1U, .RunMilliseconds = 200U });
 		const auto& events = fixture.Diagnostics.Events;
 		const auto  lines  = fixture.Diagnostics.lines();
-		expect(lines.size() == 10U, "one refresh of four reads is ten lines");
+		// Each saved repository's assigned search (owner, 2026-12-08) is
+		// answered empty by the fixture as soon as it is sent.
+		expect(lines.size() == 14U, "one refresh of six reads is fourteen lines");
 		expect(lines[0] == core::discovery_diagnosis{ .Scope = scope::refresh, .Refresh = 1U, .Repositories = 2U } && events[0].Outcome == application::diagnostic_outcome::started
 				   && events[0].Detail == application::diagnostic_detail::standard,
 			   "the refresh's start counts its saved repositories");
@@ -2538,19 +2602,22 @@ namespace {
 		expect(lines[3] == core::discovery_diagnosis{ .Scope = scope::read, .Refresh = 1U, .Read = 1U, .Reason = reason::requested, .Repositories = 1U, .Requests = 4U, .WaitMilliseconds = 3U, .RunMilliseconds = 900U, .CredentialMilliseconds = 60U, .WireMilliseconds = 700U, .Throttled = 1U, .ServerErrors = 1U, .Work = { .SearchCandidates = 39U, .RetainedReuse = 9U, .DirectMatches = 2U, .Rejected = 28U, .RosterRecoveries = 1U, .Completeness = core::discovery_completeness_reason::candidate_limit } }
 				   && events[3].Outcome == application::diagnostic_outcome::succeeded && events[3].Detail == application::diagnostic_detail::standard,
 			   "an answered read ends with its requests, lane wait and run time");
-		expect(lines[4].Read == 3U && lines[5].Read == 2U && events[5].Outcome == application::diagnostic_outcome::failed
-				   && events[5].GithubFailure == application::diagnostic_github_failure{ core::github_failure::permission },
+		expect(lines[4] == core::discovery_diagnosis{ .Scope = scope::read, .Refresh = 1U, .Read = 3U, .Reason = reason::assigned, .Repositories = 1U } && lines[5].Read == 3U
+				   && lines[10].Reason == reason::assigned && lines[11].Read == 6U,
+			   "each repository's assigned search is a read of its own");
+		expect(lines[6].Read == 4U && lines[7].Read == 2U && events[7].Outcome == application::diagnostic_outcome::failed
+				   && events[7].GithubFailure == application::diagnostic_github_failure{ core::github_failure::permission },
 			   "a failed read ends failed with its failure");
-		expect(events[5].PagedOperation == application::diagnostic_paged_operation::list_requested_reviewers && events[5].HttpStatus == 403U, "discovery preserves only the typed last operation and observed HTTP status");
-		expect(lines[6].Read == 4U && lines[7].Read == 3U && lines[8].Read == 4U, "the later reads start as earlier ones end");
-		expect(lines[9] == core::discovery_diagnosis{ .Scope = scope::refresh, .Refresh = 1U, .State = state::stale, .Repositories = 2U, .Reads = 4U, .Failed = 1U, .Requests = 7U, .WaitMilliseconds = 10U, .RunMilliseconds = 2'000U, .CredentialMilliseconds = 110U, .WireMilliseconds = 1'000U, .Forbidden = 1U, .Throttled = 1U, .ServerErrors = 1U, .Timeouts = 1U, .Work = { .SearchCandidates = 39U, .RetainedReuse = 9U, .DirectMatches = 2U, .Rejected = 28U, .RosterRecoveries = 1U, .Completeness = core::discovery_completeness_reason::candidate_limit } }
-				   && events[9].Outcome == application::diagnostic_outcome::failed,
+		expect(events[7].PagedOperation == application::diagnostic_paged_operation::list_requested_reviewers && events[7].HttpStatus == 403U, "discovery preserves only the typed last operation and observed HTTP status");
+		expect(lines[8].Read == 5U && lines[9].Read == 4U && lines[12].Read == 5U, "the later reads start as earlier ones end");
+		expect(lines[13] == core::discovery_diagnosis{ .Scope = scope::refresh, .Refresh = 1U, .State = state::stale, .Repositories = 2U, .Reads = 6U, .Failed = 1U, .Requests = 7U, .WaitMilliseconds = 10U, .RunMilliseconds = 2'000U, .CredentialMilliseconds = 110U, .WireMilliseconds = 1'000U, .Forbidden = 1U, .Throttled = 1U, .ServerErrors = 1U, .Timeouts = 1U, .Work = { .SearchCandidates = 39U, .RetainedReuse = 9U, .DirectMatches = 2U, .Rejected = 28U, .RosterRecoveries = 1U, .Completeness = core::discovery_completeness_reason::candidate_limit } }
+				   && events[13].Outcome == application::diagnostic_outcome::failed,
 			   "the refresh's end says how it ended, its reads, failures, requests, lane wait, duration, timing split and answer counts; ended stale, it failed ([[BPR-1874]])");
 		expect(fixture.Discovery.statistics().Requests == 7U, "the statistics count the requests the reads reported");
 
 		fixture.Discovery.refresh();
 		expect(fixture.Discovery.status().State == application::queue_discovery_state::refreshing, "a second refresh runs");
-		const auto second = fixture.Diagnostics.lines()[10];
+		const auto second = fixture.Diagnostics.lines()[14];
 		expect(second.Scope == scope::refresh && second.Refresh == 2U && second.PullRequests == 1U && second.State == state::none,
 			   "the next refresh is numbered after it and counts its retained pull request");
 		fixture.Discovery.adopt(discovery_session("someone-else"));
@@ -3057,6 +3124,9 @@ namespace {
 		expect(fixture.Discovery.statistics().Failed == 0U && fixture.Discovery.statistics().CancelledRequests == 0U, "nothing was failed or given up");
 
 		fixture.Discovery.yield(false);
+		// The fixture answers the assigned search (owner, 2026-12-08) as it
+		// is sent; its slot goes to the next search once that answer is taken.
+		fixture.settle();
 		expect(!fixture.Discovery.yielding() && provider.Requests.size() == 4U, "once the window's read ends discovery resumes, two at a time");
 		const auto& again = provider.Requests[2];
 		expect(again.Context.Repository == preempted.Context.Repository && again.Reason == preempted.Reason
@@ -3697,6 +3767,7 @@ auto main() -> int
 	test_ignore_is_durable_and_moves_only_the_section();
 	test_ignores_survive_restart_and_closed_ones_are_pruned();
 	test_one_scheduler_discovers_the_saved_repositories_of_its_account();
+	test_discovery_finds_pull_requests_assigned_to_me();
 	test_discovery_records_each_refresh_and_read();
 	test_discovery_records_the_decision_lane_wait();
 	test_discovery_searches_reuse_the_refresh_retained_reads();

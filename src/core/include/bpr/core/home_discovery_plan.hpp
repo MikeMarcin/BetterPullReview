@@ -17,6 +17,10 @@ namespace bpr::core {
 	enum class discovery_search_reason : std::uint8_t {
 		authored,
 		requested,
+		/// Owner, 2026-12-08. Assigned to the viewer and authored by someone
+		/// else (a bot, say): a pull request the viewer authored is the
+		/// authored search's, so the two never find the same one.
+		assigned,
 	};
 
 	/// \brief [[BPR-1680]]. What one refresh's retained read established about
@@ -57,8 +61,9 @@ namespace bpr::core {
 	inline constexpr std::size_t maximum_discovery_search_repositories = 10U;
 
 	/// \brief [[BPR-1680]]. The query a personal search sends, exactly:
-	/// `is:pr is:open author:LOGIN repo:OWNER/NAME ...` or with
-	/// `user-review-requested:@me`, in the repositories' order.
+	/// `is:pr is:open author:LOGIN repo:OWNER/NAME ...`, or with
+	/// `user-review-requested:@me` or (owner, 2026-12-08)
+	/// `assignee:LOGIN -author:LOGIN`, in the repositories' order.
 	[[nodiscard]] auto discovery_search_query(discovery_search_reason aReason, std::string_view aLogin, std::span<const repository_locator> aRepositories) -> std::string;
 
 	/// \brief [[BPR-1680]]. The saved repositories' personal searches for one
@@ -162,10 +167,11 @@ namespace bpr::core {
 	/// \brief [[BPR-1680]]. Whether a search row that reuses a retained read
 	/// stays in the search's answer.
 	///
-	/// \details An authored search matched the author itself, so its row
-	/// stays. A requested search keeps a row only when the pull request asks
-	/// the viewer by name, exactly as its own requested-reviewer read would
-	/// have decided: a team-only request is not the viewer's.
+	/// \details An authored search matched the author itself, and an
+	/// assigned search (owner, 2026-12-08) the assignee, so their rows stay.
+	/// A requested search keeps a row only when the pull request asks the
+	/// viewer by name, exactly as its own requested-reviewer read would have
+	/// decided: a team-only request is not the viewer's.
 	[[nodiscard]] auto keeps_reused_row(discovery_search_reason aReason, const discovery_retained_read& aRead) noexcept -> bool;
 } // namespace bpr::core
 

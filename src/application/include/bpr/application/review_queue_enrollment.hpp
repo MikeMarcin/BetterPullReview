@@ -149,7 +149,10 @@ namespace bpr::application {
 		bool                                       Requested = false;
 		bool                                       Complete  = false;
 		std::vector<queue_discovered_pull_request> PullRequests;
-		std::uint64_t                              FactRevision = 0;
+		/// The assigned search's answer (owner, 2026-12-08); never with
+		/// `Requested`. Neither is the authored search's.
+		bool          Assigned     = false;
+		std::uint64_t FactRevision = 0;
 
 		auto operator<=>(const queue_discovery_answer&) const = default;
 	};

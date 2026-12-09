@@ -191,8 +191,8 @@ try {
 	// Eleven pull requests are two batches of at most ten, as before; the
 	// searches are the refresh's own. Nothing else is read.
 	const auto counted = [&operations](const std::string_view aName) { return std::ranges::count_if(operations, [aName](const std::string& aOperation) { return aOperation.ends_with(aName); }); };
-	expect(counted("ListHomePullRequests") == 2 && counted("SearchPersonalPullRequests") == 2 && operations.size() == 4U,
-		   "a refresh is its two searches and two batched queries, no more: " + log);
+	expect(counted("ListHomePullRequests") == 2 && counted("SearchPersonalPullRequests") == 3 && operations.size() == 5U,
+		   "a refresh is its three searches and two batched queries, no more: " + log);
 
 	if (renderAt >= 0) {
 		window->grab().save(arguments.value(renderAt + 1) + QStringLiteral("/home-next-move.png"));

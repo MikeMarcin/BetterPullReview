@@ -5026,6 +5026,25 @@ namespace {
 			expect(result->RateLimits.Search.has_value() && result->RateLimits.Core.has_value(), "search and core rate observations stay separate");
 		}
 		{
+			// The owner, 2026-12-08: a pull request a bot opened and assigned
+			// to me. The search excludes my own; a row of mine an expansion
+			// still returns is the authored search's and costs nothing here.
+			auto transport   = discovery_fixture_transport{ };
+			transport.Search = [](const github_wire_request& aRequest) {
+				expect(aRequest.Wire.Path == "/search/issues"
+						   && aRequest.Wire.Query == "page=1&per_page=100&q=is%3Apr%20is%3Aopen%20assignee%3Aocto-reviewer%20-author%3Aocto-reviewer%20repo%3Aocto-org%2Freview-repository",
+					   "the assigned search is exact");
+				return discovery_search({ discovery_item(11U, "dependabot[bot]"), discovery_item(12U, "Octo-Reviewer") }, 2U);
+			};
+			transport.Reviewers = [](const std::uint32_t) { return requested_reviewers_response({ "alice" }, 0U); };
+			const auto result   = perform_personal_discovery_read(transport, profile(), discovery_request(reason::assigned), { });
+			expect(result.has_value() && result->Completeness == full::complete && result->Rows.size() == 1U && result->Rows[0].Number.value() == 11U
+					   && result->Rows[0].Author == "dependabot[bot]" && result->Rows[0].Detailed && result->Rows[0].ReviewersAwaited == 1U,
+				   "an assigned row is someone else's, read in detail as an authored one is");
+			expect(transport.count(read_operation::search_personal_pull_requests) == 1U && transport.count(read_operation::list_requested_reviewers) == 1U,
+				   "my own pull request in an assigned answer is not read again");
+		}
+		{
 			auto transport      = discovery_fixture_transport{ };
 			transport.Search    = [](const auto&) { return discovery_search({ discovery_item(5, "octo-reviewer") }, 1); };
 			transport.Reviewers = [](std::uint32_t) { return requested_reviewers_response({ }, 0); };

@@ -222,7 +222,8 @@ namespace bpr::app::detail {
 	/// its qualifier over this list, as GitHub would: `author:` matches the
 	/// author, `user-review-requested:@me` matches only a named direct user
 	/// request on a pull request someone
-	/// else authored. Everything else in the list is unrelated, and a read
+	/// else authored, and `assignee:LOGIN -author:LOGIN` a pull request
+	/// assigned to the login that someone else authored. Everything else in the list is unrelated, and a read
 	/// that fetched it would have to ask for it.
 	struct github_personal_discovery_fixture
 	{
@@ -270,6 +271,9 @@ namespace bpr::app::detail {
 			/// [[BPR-2049]]. The viewer's own review on an earlier commit, as
 			/// GitHub records it ("APPROVED", "DISMISSED"); empty for none.
 			std::string_view ViewerVerdictBefore;
+			/// Its assignees' logins (owner, 2026-12-08: a bot's pull request
+			/// assigned to the viewer).
+			std::vector<std::string> Assignees;
 		};
 		std::vector<pull_request> OpenPullRequests;
 		/// [[BPR-1681]]. While set, a personal search of any saved

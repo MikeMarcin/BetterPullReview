@@ -202,6 +202,7 @@ namespace {
 		expect(keeps_reused_row(discovery_search_reason::authored, read(app, 3U)), "an authored row stays: the search matched its author");
 		expect(keeps_reused_row(discovery_search_reason::requested, read(app, 7U, true, true, true)), "a requested row stays when the viewer is asked by name");
 		expect(!keeps_reused_row(discovery_search_reason::requested, read(app, 3U)), "and goes when only a team is asked, as its own read would decide");
+		expect(keeps_reused_row(discovery_search_reason::assigned, read(app, 3U)), "an assigned row stays: the search matched its assignee");
 	}
 	/// Option 3: one search for several saved repositories, split where the
 	/// query would grow too long, and asked again alone when it cannot speak
@@ -218,6 +219,11 @@ namespace {
 		expect(discovery_search_query(discovery_search_reason::requested, "octo-reviewer", std::vector{ app, tools })
 				   == "is:pr is:open user-review-requested:@me repo:octo/app repo:octo/tools",
 			   "several repositories are named in order, one qualifier each");
+		// The owner, 2026-12-08: a bot's pull request assigned to me. Its
+		// author is never me, so the authored search never finds it too.
+		expect(discovery_search_query(discovery_search_reason::assigned, "octo-reviewer", std::vector{ app, tools })
+				   == "is:pr is:open assignee:octo-reviewer -author:octo-reviewer repo:octo/app repo:octo/tools",
+			   "the assigned search names the assignee and excludes the viewer's own");
 
 		const auto five = std::vector{ app, tools, repository("octo", "docs"), repository("other-org", "service"), repository("octo", "web") };
 		const auto plan = plan_discovery_searches(discovery_search_reason::authored, "octo-reviewer", five);

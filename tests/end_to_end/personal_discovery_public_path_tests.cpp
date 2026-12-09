@@ -84,18 +84,22 @@ namespace {
 
 	/// The saved repository as the fixture server holds it: 2,400 open pull
 	/// requests nobody asked this viewer about, two the viewer authored (one
-	/// awaiting a user and a team), one that names the viewer as a reviewer
-	/// and one that asks only a team.
+	/// awaiting a user and a team, and also assigned to the viewer), one that
+	/// names the viewer as a reviewer, one that asks only a team, and one a
+	/// bot opened and assigned to the viewer (owner, 2026-12-08: "There are
+	/// PRs that were uploaded by a bot but assigned to me. They don't show up
+	/// on home at all.").
 	[[nodiscard]] auto repository_with_unrelated_pull_requests() -> app::detail::github_personal_discovery_fixture
 	{
 		auto fixture = app::detail::github_personal_discovery_fixture{ };
 		for (std::uint32_t number = 1'000U; number < 3'400U; ++number) {
 			fixture.OpenPullRequests.push_back({ .Number = number, .Author = "contributor-" + std::to_string(number % 37U), .RequestedUsers = { "someone-else" } });
 		}
-		fixture.OpenPullRequests.push_back({ .Number = 4'001U, .Author = viewer, .RequestedUsers = { "alice" }, .RequestedTeams = 1U });
+		fixture.OpenPullRequests.push_back({ .Number = 4'001U, .Author = viewer, .RequestedUsers = { "alice" }, .RequestedTeams = 1U, .Assignees = { viewer } });
 		fixture.OpenPullRequests.push_back({ .Number = 4'002U, .Author = "Octo-Reviewer" });
 		fixture.OpenPullRequests.push_back({ .Number = 4'003U, .Author = "contributor-a", .RequestedUsers = { viewer } });
 		fixture.OpenPullRequests.push_back({ .Number = 4'004U, .Author = "contributor-b", .RequestedTeams = 1U });
+		fixture.OpenPullRequests.push_back({ .Number = 4'007U, .Author = "dependabot[bot]", .Assignees = { viewer } });
 		return fixture;
 	}
 
@@ -788,7 +792,7 @@ try {
 
 	// Discovery needs no pull request: a repository saved from Home before
 	// anything is opened is searched at once. This one holds nothing for the
-	// viewer, so it costs the two searches and no detail read.
+	// viewer, so it costs the three searches and no detail read.
 	expect(windowA->home_repository_onboarding_button()->isVisible() && windowA->home_repository_onboarding_button()->isEnabled(), "Home offers its first-repository Add after sign-in with no PR");
 	windowA->home_repository_onboarding_button()->click();
 	wait_for_state(draftReady, "Home's button opens the page's new-repository card");
@@ -801,7 +805,7 @@ try {
 				   "Return saves; the durable save closes the card into the list and confirms on the page");
 	windowA->settings()->hide();
 	wait_for_state([&] { return discovery().Status.State == application::queue_discovery_state::current && discovery().Quiescent; }, "a saved repository is searched with no pull request opened", diagnose);
-	if (reads_since(evidence(), signedIn, cliCourse) != std::vector<std::string>{ "SearchPersonalPullRequests", "SearchPersonalPullRequests" }) {
+	if (reads_since(evidence(), signedIn, cliCourse) != std::vector<std::string>{ "SearchPersonalPullRequests", "SearchPersonalPullRequests", "SearchPersonalPullRequests" }) {
 		diagnose();
 		std::cerr << "first repository reads:";
 		for (const auto& read : reads_since(evidence(), signedIn)) {
@@ -809,11 +813,11 @@ try {
 		}
 		std::cerr << '\n';
 	}
-	expect(evidence().DiscoverySearches == 2U && evidence().DiscoveryDetailReads == 0U
-			   && reads_since(evidence(), signedIn, cliCourse) == std::vector<std::string>{ "SearchPersonalPullRequests", "SearchPersonalPullRequests" },
-		   "with no pull request opened, saving a repository reads exactly its two personal searches");
+	expect(evidence().DiscoverySearches == 3U && evidence().DiscoveryDetailReads == 0U
+			   && reads_since(evidence(), signedIn, cliCourse) == std::vector<std::string>{ "SearchPersonalPullRequests", "SearchPersonalPullRequests", "SearchPersonalPullRequests" },
+		   "with no pull request opened, saving a repository reads exactly its three personal searches");
 	if (cliCourse) {
-		expect(std::ranges::count(reads_since(evidence(), signedIn), "GetViewerIdentity") == 4,
+		expect(std::ranges::count(reads_since(evidence(), signedIn), "GetViewerIdentity") == 6,
 			   "the CLI lease checks the accepted viewer before and after each search");
 	}
 	expect(windowA->home_discovery_status()->text().endsWith(QStringLiteral(" in 1 saved repository.")), "Home says it searched the one saved repository");
@@ -823,7 +827,7 @@ try {
 	openAddition();
 	addDraft(QStringLiteral("https://github.com/octo-org/empty-repository/"));
 	wait_for_state([&] { return notice() == QStringLiteral("This repository is already added."); }, "canonical duplicate is shown through real store state");
-	expect(savedCount() == 1 && evidence().DiscoverySearches == 2U, "duplicate saves and searches nothing again");
+	expect(savedCount() == 1 && evidence().DiscoverySearches == 3U, "duplicate saves and searches nothing again");
 	cancelDraft();
 
 	// A pull request opened by link is recently viewed, and nothing else.
@@ -833,7 +837,7 @@ try {
 	expect(windowA->home_recent_list()->item(0)->data(qt::home_row_role::draft).toBool() && windowA->home_recent_list()->item(0)->data(Qt::AccessibleTextRole).toString().startsWith(QStringLiteral("Draft pull request;")), "recent-only accepted draft is annotated before it is enrolled");
 	auto* const follow = windowA->follow_pull_request_action();
 	auto* const save   = windowA->save_pull_request_repository_action();
-	expect(!queue_numbers(*windowA).contains(17) && save->isEnabled() && evidence().DiscoverySearches == 2U,
+	expect(!queue_numbers(*windowA).contains(17) && save->isEnabled() && evidence().DiscoverySearches == 3U,
 		   "opening a pull request by link enrolls nothing, saves nothing (Save Repository is still offered) and searches nothing");
 	expect(follow->isEnabled() && !follow->isChecked() && windowA->pull_request_menu()->actions().contains(follow) && windowA->pull_request_menu()->actions().contains(save),
 		   "the Pull Request menu offers Follow and Save Repository for it");
@@ -847,21 +851,21 @@ try {
 				   "saving the repository runs one discovery refresh", diagnose);
 	const auto served = evidence();
 	const auto reads  = reads_since(served, before, cliCourse);
-	if (served.DiscoverySearches != 4U || reads.size() != 6U) {
+	if (served.DiscoverySearches != 6U || reads.size() != 8U) {
 		std::cerr << "searches=" << served.DiscoverySearches << " details=" << served.DiscoveryDetailReads << " reads:";
 		for (const auto& read : reads) {
 			std::cerr << ' ' << read;
 		}
 		std::cerr << '\n';
 	}
-	expect(served.DiscoverySearches == 4U && reads.size() == 6U
-			   && std::ranges::count(reads, "SearchPersonalPullRequests") == 2
-			   && std::ranges::count(reads, "ListHomeReviewMembership") == 1 && std::ranges::count(reads, "GetPullRequest") == 3,
-		   "one refresh reads both searches, direct membership and three PR summaries, using the authored metadata for reviewers");
+	expect(served.DiscoverySearches == 6U && reads.size() == 8U
+			   && std::ranges::count(reads, "SearchPersonalPullRequests") == 3
+			   && std::ranges::count(reads, "ListHomeReviewMembership") == 1 && std::ranges::count(reads, "GetPullRequest") == 4,
+		   "one refresh reads its three searches, direct membership and four PR summaries, using the authored and assigned metadata for reviewers");
 	auto terms = served.DiscoverySearchTerms;
 	std::ranges::sort(terms);
 	terms.erase(std::ranges::unique(terms).begin(), terms.end());
-	expect(terms == std::vector<std::string>{ "author:octo-reviewer", "user-review-requested:@me" }, "the searches name the viewer and nothing broader");
+	expect(terms == std::vector<std::string>{ "assignee:octo-reviewer -author:octo-reviewer", "author:octo-reviewer", "user-review-requested:@me" }, "the searches name the viewer and nothing broader");
 	expect(discovery().Statistics.MaximumInFlight <= application::maximum_personal_discovery_in_flight && discovery().Statistics.Refreshes == 2U,
 		   "never more than two reads at once, one refresh per saved-repository change");
 	wait_for_state([&] { return contains(state_rows(*windowA, qt::home_group::needs_you), "octo-org/review-repository#4003"); }, "the pull request that asks the viewer is in Needs me");
@@ -871,6 +875,25 @@ try {
 		   "an authored pull request awaiting reviewers waits on others and does not need me");
 	const auto myRows = state_rows(*windowA, qt::home_group::my_pull_requests);
 	expect(contains(myRows, "octo-org/review-repository#4002") && !contains(needs, "octo-org/review-repository#4002"), "accepted authored discovery with unknown detail has its own Home section");
+	// The bot's pull request assigned to me is in My pull requests, once,
+	// and says it is assigned rather than mine; the one I authored and am
+	// assigned is found by the authored search alone.
+	wait_for_state([&] { return contains(state_rows(*windowA, qt::home_group::my_pull_requests), "octo-org/review-repository#4007"); }, "the bot's pull request assigned to me is in My pull requests", diagnose);
+	{
+		const auto bot = queue_item(*windowA, 4007);
+		expect(bot && bot->Membership.Assigned && !bot->Membership.authored() && bot->Membership.responsible() && bot->Facts.Author == "dependabot[bot]"
+				   && qt::home_why_sentence(*bot).startsWith(QStringLiteral("Assigned to me. ")) && !contains(needs, "octo-org/review-repository#4007"),
+			   "the assigned row carries its reason and never claims authorship");
+		const auto mine = queue_item(*windowA, 4001);
+		expect(mine && mine->Membership.Authored && !mine->Membership.Assigned, "a pull request I authored and am assigned is one authored row");
+		auto shown = 0;
+		auto own   = 0;
+		for (const auto group : { qt::home_group::needs_you, qt::home_group::my_pull_requests, qt::home_group::waiting_on_others, qt::home_group::following }) {
+			shown += contains(state_rows(*windowA, group), "octo-org/review-repository#4007") ? 1 : 0;
+			own += contains(state_rows(*windowA, group), "octo-org/review-repository#4001") ? 1 : 0;
+		}
+		expect(shown == 1 && own == 1, "each appears in exactly one active section");
+	}
 	const auto requested = queue_item(*windowA, 4003);
 	const auto authored  = queue_item(*windowA, 4001);
 	expect(requested && requested->Membership.Requested && requested->Bucket == core::attention_bucket::initial_review_requested
@@ -1096,7 +1119,7 @@ try {
 	expect(afterWindow.AccountReadOperations.size() == beforeWindow.AccountReadOperations.size() && afterWindow.VaultStoreAttempts == beforeWindow.VaultStoreAttempts
 			   && afterWindow.VaultRetrieveAttempts == beforeWindow.VaultRetrieveAttempts && afterWindow.VaultDeleteAttempts == beforeWindow.VaultDeleteAttempts,
 		   "presenting the session in the second window reads no account and touches no vault");
-	expect(evidence().DiscoverySearches == 4U && discovery().Statistics.Refreshes == 2U, "a second window adds no discovery request");
+	expect(evidence().DiscoverySearches == 6U && discovery().Statistics.Refreshes == 2U, "a second window adds no discovery request");
 	// [[BPR-1414]]. The real strip actions must survive the host round trip.
 	{
 		const auto allRows = queue_numbers(*windowA);
@@ -1169,14 +1192,14 @@ try {
 		std::cerr << ' ' << read;
 	}
 	std::cerr << '\n';
-	// The one retained batch covers four PRs. The recorded PR (#17) exceeds
+	// The one retained batch covers five PRs. The recorded PR (#17) exceeds
 	// one page in the batch and needs its own metadata, reviews and checks.
-	constexpr auto expectedRefreshReads = std::array<std::string_view, 6>{
-		"ListHomePullRequests", "GetPullRequest", "ListReviews", "ListChecks", "SearchPersonalPullRequests", "SearchPersonalPullRequests"
+	constexpr auto expectedRefreshReads = std::array<std::string_view, 7>{
+		"ListHomePullRequests", "GetPullRequest", "ListReviews", "ListChecks", "SearchPersonalPullRequests", "SearchPersonalPullRequests", "SearchPersonalPullRequests"
 	};
-	expect(refreshed.DiscoverySearches == 6U && std::ranges::is_permutation(refreshReads, expectedRefreshReads),
-		   "the refresh reads one retained batch, the paged-out PR's summaries and the two personal searches");
-	expect(discovery().Statistics.Reused == 2U, "the searches reuse the two matching retained rows");
+	expect(refreshed.DiscoverySearches == 9U && std::ranges::is_permutation(refreshReads, expectedRefreshReads),
+		   "the refresh reads one retained batch, the paged-out PR's summaries and the three personal searches");
+	expect(discovery().Statistics.Reused == 3U, "the searches reuse the three matching retained rows");
 	wait_for_state([&] { const auto item = queue_item(*windowA, 4001); return item && item->Bucket == core::attention_bucket::quiet
 		&& contains(state_rows(*windowA, qt::home_group::my_pull_requests), "octo-org/review-repository#4001"); }, "accepted authored refresh moves waiting-only into My pull requests", diagnose);
 	expect(windowA->selected_queue_item() && windowA->selected_queue_item()->Ref == authoredRef
@@ -1270,7 +1293,7 @@ try {
 	openAddition();
 	addDraft(QStringLiteral("octo-org/offline-repository"));
 	wait_for_state([&] { return notice().contains(QStringLiteral("could not be saved locally")); }, "real storage refusal is visible", diagnose);
-	expect(savedCount() == 2 && windowA->saved_repository_name()->text() == QStringLiteral("octo-org/offline-repository") && evidence().DiscoverySearches == 6U,
+	expect(savedCount() == 2 && windowA->saved_repository_name()->text() == QStringLiteral("octo-org/offline-repository") && evidence().DiscoverySearches == 9U,
 		   "storage refusal retains the draft, no record or discovery or review is created");
 	expect(sqlite3_exec(raw, "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK, "fixture releases durable queue lock");
 	blocker.reset();
@@ -1319,8 +1342,8 @@ try {
 		const auto refreshes = discovery_refreshes(root, cliCourse ? "first-session-cli" : "first-session");
 		expect(refreshes.size() >= 3U && std::ranges::all_of(refreshes, [](const core::discovery_diagnosis& aLine) { return aLine.Requests != 0U && aLine.Reads != 0U; }),
 			   "each refresh that ran is in the diagnostics file with its reads and requests");
-		expect(std::ranges::any_of(refreshes, [](const core::discovery_diagnosis& aLine) { return aLine.Work.DirectMatches == 1U && aLine.Work.SearchCandidates == 3U; })
-				   && std::ranges::any_of(refreshes, [](const core::discovery_diagnosis& aLine) { return aLine.Work.RetainedReuse == 3U && aLine.Work.Rejected == 0U; }),
+		expect(std::ranges::any_of(refreshes, [](const core::discovery_diagnosis& aLine) { return aLine.Work.DirectMatches == 1U && aLine.Work.SearchCandidates == 4U; })
+				   && std::ranges::any_of(refreshes, [](const core::discovery_diagnosis& aLine) { return aLine.Work.RetainedReuse == 4U && aLine.Work.Rejected == 0U; }),
 			   "actual provider-to-host-to-file diagnostics report direct search candidates and this refresh's retained reuse with no team-only search candidate");
 
 		const auto log = bpr::tests::read_diagnostic_logs(root);

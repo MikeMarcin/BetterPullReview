@@ -136,10 +136,14 @@ namespace bpr::core {
 		bool Reviewed  = false;
 		/// Accepted ownership of an enrolled row; never an enrollment reason.
 		bool OwnsPullRequest = false;
+		/// Discovery found it assigned to the viewer and authored by someone
+		/// else. The owner, 2026-12-08: "There are PRs that were uploaded by
+		/// a bot but assigned to me. They don't show up on home at all."
+		bool Assigned = false;
 
 		[[nodiscard]] auto enrolled() const noexcept -> bool
 		{
-			return Role != github_role::none || MatchedRule || Authored || Requested || Followed || Reviewed;
+			return Role != github_role::none || MatchedRule || Authored || Requested || Followed || Reviewed || Assigned;
 		}
 
 		/// \brief Accepted authorship for this exact queue row, independent of other enrollment reasons.
@@ -148,10 +152,24 @@ namespace bpr::core {
 			return Role == github_role::author || Authored || OwnsPullRequest;
 		}
 
+		/// \brief Whether the viewer answers for this pull request reaching
+		/// its merge: they authored it, or GitHub assigns it to them and does
+		/// not also ask them, by name, to review it.
+		///
+		/// \details An assignee is the person GitHub holds responsible for a
+		/// pull request, which for one a bot opened is the only person. A
+		/// direct review request is the more specific ask and keeps the row a
+		/// review until it is answered. Unlike authorship, assignment hides
+		/// none of the viewer's own reviews: an assignee may approve.
+		[[nodiscard]] auto responsible() const noexcept -> bool
+		{
+			return authored() || (Assigned && Role != github_role::requested_reviewer && !Requested);
+		}
+
 		/// \brief Whether a search of a saved repository put it here.
 		[[nodiscard]] auto discovered() const noexcept -> bool
 		{
-			return Authored || Requested;
+			return Authored || Requested || Assigned;
 		}
 
 		auto operator<=>(const queue_membership&) const = default;

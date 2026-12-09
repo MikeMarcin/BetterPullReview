@@ -178,17 +178,29 @@ namespace bpr::adapters::github::detail {
 			if (aTerms == "user-review-requested:@me") {
 				return true;
 			}
+			const auto safe_login = [](const std::string_view aLogin) {
+				return !aLogin.empty() && aLogin.size() <= 64U && aLogin.front() != '-'
+					&& std::ranges::all_of(aLogin, [](const unsigned char aCharacter) {
+						   return std::isalnum(aCharacter) != 0 || aCharacter == '-' || aCharacter == '_';
+					   });
+			};
 			auto login = aTerms;
 			if (login.starts_with("author:")) {
 				login.remove_prefix(std::string_view{ "author:" }.size());
-
-			} else {
+				return safe_login(login);
+			}
+			// Owner, 2026-12-08. `assignee:LOGIN -author:LOGIN`, one login
+			// twice: assigned to the viewer, authored by someone else.
+			if (!login.starts_with("assignee:")) {
 				return false;
 			}
-			return !login.empty() && login.size() <= 64U && login.front() != '-'
-				&& std::ranges::all_of(login, [](const unsigned char aCharacter) {
-					   return std::isalnum(aCharacter) != 0 || aCharacter == '-' || aCharacter == '_';
-				   });
+			login.remove_prefix(std::string_view{ "assignee:" }.size());
+			const auto space = login.find(' ');
+			if (space == std::string_view::npos) {
+				return false;
+			}
+			const auto assignee = login.substr(0U, space);
+			return safe_login(assignee) && login.substr(space) == " -author:" + std::string{ assignee };
 		}
 
 		[[nodiscard]] auto path_prefix(

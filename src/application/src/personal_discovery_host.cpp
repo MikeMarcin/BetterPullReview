@@ -110,6 +110,7 @@ namespace bpr::application {
 			case personal_discovery_reason::authored:  return core::discovery_diagnosis_reason::authored;
 			case personal_discovery_reason::requested: return core::discovery_diagnosis_reason::requested;
 			case personal_discovery_reason::retained:  return core::discovery_diagnosis_reason::retained;
+			case personal_discovery_reason::assigned:  return core::discovery_diagnosis_reason::assigned;
 			}
 			return core::discovery_diagnosis_reason::none;
 		}
@@ -795,6 +796,7 @@ namespace bpr::application {
 			}
 			const auto requested = core::plan_discovery_searches(core::discovery_search_reason::requested, Session->Viewer.Login, names, refused, Options.SearchRepositories);
 			const auto authored  = core::plan_discovery_searches(core::discovery_search_reason::authored, Session->Viewer.Login, names, refused, Options.SearchRepositories);
+			const auto assigned  = core::plan_discovery_searches(core::discovery_search_reason::assigned, Session->Viewer.Login, names, refused, Options.SearchRepositories);
 			const auto enqueue   = [&](const std::vector<core::repository_locator>& aSearch, const personal_discovery_reason aReason) {
 				auto repositories = std::vector<std::string>{ };
 				for (const auto& locator : aSearch) {
@@ -802,14 +804,17 @@ namespace bpr::application {
 				}
 				Queued.push_back(search_job(repositories, aReason));
 			};
-			// Both reasons of the same repositories go out together, as one
+			// Every reason of the same repositories goes out together, as one
 			// search per repository and reason always did.
-			for (std::size_t index = 0U; index < std::max(requested.size(), authored.size()); ++index) {
+			for (std::size_t index = 0U; index < std::max({ requested.size(), authored.size(), assigned.size() }); ++index) {
 				if (index < requested.size()) {
 					enqueue(requested[index], personal_discovery_reason::requested);
 				}
 				if (index < authored.size()) {
 					enqueue(authored[index], personal_discovery_reason::authored);
+				}
+				if (index < assigned.size()) {
+					enqueue(assigned[index], personal_discovery_reason::assigned);
 				}
 			}
 		}
@@ -856,7 +861,9 @@ namespace bpr::application {
 				return aRead.Repository == locator && aRead.Number == aRow.Number;
 			});
 			const auto known    = std::ranges::binary_search(aJob.Request.Known, personal_discovery_known{ .Repository = locator, .Number = aRow.Number });
-			const auto reason   = aJob.Request.Reason == personal_discovery_reason::requested ? core::discovery_search_reason::requested : core::discovery_search_reason::authored;
+			const auto reason   = aJob.Request.Reason == personal_discovery_reason::requested ? core::discovery_search_reason::requested
+				: aJob.Request.Reason == personal_discovery_reason::assigned                  ? core::discovery_search_reason::assigned
+																							  : core::discovery_search_reason::authored;
 			if (!known || retained == CycleRetainedRows.end() || read == CycleRetainedReads.end() || !core::keeps_reused_row(reason, *read)) {
 				return std::nullopt;
 			}
@@ -1221,6 +1228,7 @@ namespace bpr::application {
 					.Requested    = aJob.Request.Reason == personal_discovery_reason::requested,
 					.Complete     = aResult.Completeness == personal_discovery_completeness::complete && !MetadataFailed,
 					.PullRequests = std::move(rows[repository]),
+					.Assigned     = aJob.Request.Reason == personal_discovery_reason::assigned,
 				};
 				answer.FactRevision = aJob.Request.FactRevision;
 				Queue.apply(std::move(answer));

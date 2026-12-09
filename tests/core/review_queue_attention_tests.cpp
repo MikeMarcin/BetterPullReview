@@ -795,6 +795,72 @@ namespace {
 		expect(core::review_followup_for(authored) == core::review_followup::none, "and offers no follow-up");
 		expect(core::permits_notification({ }, core::attention_bucket::review_re_requested), "a re-request may notify");
 	}
+	/// The owner, 2026-12-08: "There are PRs that were uploaded by a bot but
+	/// assigned to me. They don't show up on home at all. Assigned to me
+	/// should either be its own section or included in my PRs". A pull
+	/// request GitHub assigns to me that someone else opened is mine to land:
+	/// it is in My pull requests with a next move, once, and a review asked
+	/// of me by name still comes first.
+	void test_assigned_to_me_is_my_pull_request()
+	{
+		const auto assigned = core::queue_membership{ .Assigned = true };
+		expect(assigned.enrolled() && assigned.discovered() && assigned.responsible() && !assigned.authored(),
+			   "an assignment discovery found enrolls the row and makes me answer for it without making me its author");
+
+		auto facts                 = core::queue_item_facts{ };
+		facts.Draft                = false;
+		facts.Waiting.Requests     = 0U;
+		facts.Waiting.ReviewsKnown = true;
+		const auto activity        = core::queue_activity_observation{ .Known = true, .Waiting = facts.Waiting, .Draft = false };
+		auto       bot             = core::queue_item{ .Ref = ref(7), .Membership = assigned, .Bucket = core::bucket_for(assigned, activity), .Facts = facts };
+		expect(bot.Bucket == core::attention_bucket::quiet, "nothing read asks anything of anyone");
+		expect(core::next_move_for(bot) == std::optional{ core::authored_next_move::unassigned }, "nobody is asked to review it: that is my move");
+		expect(core::home_section_for(bot) == core::home_queue_section::my_pull_requests, "a bot's pull request assigned to me is in My pull requests");
+
+		auto waiting                   = bot;
+		waiting.Facts.Waiting.Requests = 2U;
+		waiting.Bucket                 = core::bucket_for(assigned, { .ReviewersAwaited = 2U, .Known = true, .Waiting = waiting.Facts.Waiting, .Draft = false });
+		expect(waiting.Bucket == core::attention_bucket::authored_awaiting_reviewer_action && core::home_section_for(waiting) == core::home_queue_section::waiting_on_others,
+			   "waiting on reviewers it waits in Waiting on others, as one I authored does");
+
+		auto draft        = bot;
+		draft.Facts.Draft = true;
+		draft.Bucket      = core::bucket_for(assigned, { .Known = true, .Draft = true });
+		expect(!core::draft_waits_quietly(draft, core::home_draft_placement::following) && core::next_move_for(draft) == std::optional{ core::authored_next_move::draft }
+				   && core::home_section_for(draft) == core::home_queue_section::my_pull_requests,
+			   "an assigned draft is mine to finish, not another author's to wait on");
+
+		const auto alsoRequested = core::queue_membership{ .Requested = true, .Assigned = true };
+		auto       asked         = core::queue_item{ .Ref = ref(8), .Membership = alsoRequested, .Bucket = core::bucket_for(alsoRequested, activity), .Facts = facts };
+		expect(!alsoRequested.responsible() && asked.Bucket == core::attention_bucket::initial_review_requested && !core::next_move_for(asked)
+				   && core::home_section_for(asked) == core::home_queue_section::needs_you,
+			   "assigned and asked by name to review, the review request wins: one row, in Needs me");
+		const auto asRole = core::queue_membership{ .Role = core::github_role::requested_reviewer, .Assigned = true };
+		expect(!asRole.responsible(), "a requested-reviewer role is the same request");
+
+		const auto alsoAuthored = core::queue_membership{ .Authored = true, .Assigned = true };
+		auto       both         = core::queue_item{ .Ref = ref(9), .Membership = alsoAuthored, .Bucket = core::bucket_for(alsoAuthored, activity), .Facts = facts };
+		expect(alsoAuthored.responsible() && core::next_move_for(both) == std::optional{ core::authored_next_move::unassigned }
+				   && core::home_section_for(both) == core::home_queue_section::my_pull_requests,
+			   "authored and assigned, it is the one row of mine it always was");
+
+		const auto review = core::queue_my_review{ .Verdict = core::my_review_verdict::approved };
+		expect(core::my_review_shown(assigned, review) == review, "an assignee may approve: assignment hides none of my reviews");
+
+		const auto reviewer = core::queue_membership{ .Reviewed = true, .Assigned = true };
+		auto       moved    = core::queue_item{ .Ref = ref(10), .Membership = reviewer, .Bucket = core::bucket_for(reviewer, { .ReviewedByMe = true, .HeadMovedSinceMyReview = true, .Known = true }), .Facts = facts };
+		expect(moved.Bucket == core::attention_bucket::changed_since_my_review && !core::next_move_for(moved)
+				   && core::home_section_for(moved) == core::home_queue_section::my_pull_requests,
+			   "the code moved since my review: it says so, still in My pull requests");
+
+		auto mine       = bot;
+		mine.Ref        = ref(3);
+		mine.Membership = core::queue_membership{ .Authored = true };
+		auto rows       = std::vector{ bot, mine, asked };
+		std::ranges::sort(rows, core::queue_precedes);
+		expect(rows[0].Ref == asked.Ref && rows[1].Ref == mine.Ref && rows[2].Ref == bot.Ref,
+			   "Needs me first; then mine and assigned by next move, an equal move by identity");
+	}
 } // namespace
 
 auto main() -> int
@@ -829,6 +895,7 @@ auto main() -> int
 	test_seen_after_comments_or_change_request();
 	test_review_followup_words();
 	test_a_re_requested_review_needs_me();
+	test_assigned_to_me_is_my_pull_request();
 
 	std::cout << "review-queue-attention-tests:pass\n";
 	return EXIT_SUCCESS;

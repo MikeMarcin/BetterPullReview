@@ -4574,8 +4574,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# pull request's head in personal discovery. No grant, provider,
 	# transport, mutation or publication change; the other two digests are
 	# unchanged.
+	# Owner 2026-12-08 reseal over main at 395219902 ("There are PRs that
+	# were uploaded by a bot but assigned to me. They don't show up on home
+	# at all."): main.cpp's tests-on --attended-home-moves look also serves a
+	# bot's pull request assigned to the viewer, and the public-path fixture
+	# (tests-on only) answers the assigned personal search. No grant,
+	# provider, transport, mutation or publication change; the other two
+	# digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "5c5c4cc2666873a150b51f842070eb3e64ea73f3e15fc781e136e36f59535a05"
+        "c3461d68166182c91384708d03280bb38144698bd0705994625316fcebfa2231"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -151,6 +151,7 @@ namespace bpr::application {
 			// are added, never taken away, by an enrollment.
 			existing->Membership.Authored  = existing->Membership.Authored || aMembership.Authored;
 			existing->Membership.Requested = existing->Membership.Requested || aMembership.Requested;
+			existing->Membership.Assigned  = existing->Membership.Assigned || aMembership.Assigned;
 			existing->Membership.Followed  = existing->Membership.Followed || aMembership.Followed;
 			existing->Membership.Reviewed  = existing->Membership.Reviewed || aMembership.Reviewed;
 			existing->Departed             = enrollment_departure::none;
@@ -219,7 +220,8 @@ namespace bpr::application {
 			return core::pull_request_ref{ .Host = aAnswer.Session.Host, .Account = aAnswer.Session.Account, .Repository = aAnswer.Repository, .Number = aNumber };
 		};
 		const auto flagOf = [&aAnswer](core::queue_membership& aMembership) -> bool& {
-			return aAnswer.Requested ? aMembership.Requested : aMembership.Authored;
+			return aAnswer.Assigned ? aMembership.Assigned : aAnswer.Requested ? aMembership.Requested
+																			   : aMembership.Authored;
 		};
 		for (const auto& found : aAnswer.PullRequests) {
 			const auto ref    = refOf(found.Number);
@@ -1086,12 +1088,13 @@ namespace bpr::application {
 				if (std::ranges::find(aSaved, forgotten) != aSaved.end()) {
 					continue;
 				}
-				for (const auto requested : { false, true }) {
+				for (const auto [requested, assigned] : { std::pair{ false, false }, std::pair{ true, false }, std::pair{ false, true } }) {
 					auto withdrawn = Enrollments.observe_discovery(queue_discovery_answer{
 						.Session    = queue_session_id{ .Host = forgotten.Host, .Account = forgotten.Account },
 						.Repository = forgotten.Repository,
 						.Requested  = requested,
 						.Complete   = true,
+						.Assigned   = assigned,
 					});
 					changed.insert(changed.end(), withdrawn.begin(), withdrawn.end());
 				}

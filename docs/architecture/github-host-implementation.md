@@ -546,7 +546,18 @@ operations outside the recorded snapshot manifest:
   (`semantic_read_request::SearchRepositories` after the first), each two
   safe path components, none repeated in any case, the whole query at most 256
   bytes; each item is attributed to the named repository its `repository_url`
-  folds to, and an item of any other repository is refused.
+  folds to, and an item of any other repository is refused. A third search
+  (owner, 2026-12-08) is `assignee:LOGIN -author:LOGIN`: open pull requests
+  assigned to the viewer that someone else, such as a bot, authored. The
+  exclusion keeps the authored and assigned searches disjoint, so a pull
+  request the viewer both authored and is assigned is found once. Its rows take
+  the authored rows' detail reads. One search per reason costs one search
+  request more per refresh for each group of up to ten saved repositories.
+  GitHub's advanced issue search could fold it into the authored search as
+  `(author:LOGIN OR assignee:LOGIN)`, but it also turns several `repo:`
+  qualifiers into an AND (verified on github.com, 2026-12-08), so the shared
+  search would need `(repo:A OR repo:B)`, and GHES 3.18 support for it is not
+  established; a server that ignored the flag would refuse every search.
 - `ListRequestedReviewers`: `GET {rest}/repos/OWNER/NAME/pulls/N/requested_reviewers`
   for at most 30 rows of one answer, under the row's own repository. An
   authored row takes its awaited reviewer count from it; a requested row is

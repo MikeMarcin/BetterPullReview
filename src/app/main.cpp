@@ -14435,6 +14435,10 @@ auto main(int argc, char** argv) -> int
 				for (auto& row : bpr::app::detail::home_next_move_fixture_pull_requests("octo-reviewer")) {
 					fixtureOptions.PersonalDiscovery->OpenPullRequests.push_back(std::move(row));
 				}
+				// Owner, 2026-12-08: a bot's pull request assigned to me, in
+				// My pull requests beside my own.
+				fixtureOptions.PersonalDiscovery->OpenPullRequests.push_back(
+					{ .Number = 4040U, .Author = "dependabot[bot]", .Draft = std::make_shared<std::atomic<bool>>(false), .Assignees = { "octo-reviewer" } });
 			}
 			if (attendedHomeApprovals) {
 				fixtureOptions.PersonalDiscovery->OpenPullRequests.push_back(

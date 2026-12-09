@@ -223,6 +223,34 @@ namespace bpr::adapters::sqlite::detail {
 				") STRICT" }
 		};
 
+		/// \brief The enrollment table version 12 rebuilds (owner,
+		/// 2026-12-08): version nine's with the `assigned` discovery reason.
+		constexpr std::array SchemaVersion12{
+			std::string_view{
+				"CREATE TABLE enrollment("
+				"host TEXT NOT NULL,"
+				"account TEXT NOT NULL,"
+				"repository TEXT NOT NULL,"
+				"pull_request INTEGER NOT NULL,"
+				"role INTEGER NOT NULL CHECK(role BETWEEN 0 AND 4),"
+				"matched_rule INTEGER NOT NULL CHECK(matched_rule IN (0, 1)),"
+				"rule_kind INTEGER NOT NULL CHECK(rule_kind BETWEEN 0 AND 2),"
+				"rule_pattern TEXT NOT NULL,"
+				"rule_excluding INTEGER NOT NULL CHECK(rule_excluding IN (0, 1)),"
+				"departed INTEGER NOT NULL CHECK(departed BETWEEN 0 AND 5),"
+				"authored INTEGER NOT NULL CHECK(authored IN (0, 1)),"
+				"requested INTEGER NOT NULL CHECK(requested IN (0, 1)),"
+				"followed INTEGER NOT NULL CHECK(followed IN (0, 1)),"
+				"reviewed INTEGER NOT NULL CHECK(reviewed IN (0, 1)),"
+				"draft INTEGER CHECK(draft IN(0, 1)),"
+				"draft_account TEXT NOT NULL,"
+				"home_facts TEXT NOT NULL CHECK(length(CAST(home_facts AS BLOB)) <= 32768),"
+				"facts_account TEXT NOT NULL,"
+				"assigned INTEGER NOT NULL CHECK(assigned IN (0, 1)),"
+				"PRIMARY KEY(host, account, repository, pull_request)"
+				") STRICT" }
+		};
+
 		struct schema_table
 		{
 			std::string_view Name;
@@ -301,6 +329,16 @@ namespace bpr::adapters::sqlite::detail {
 
 		constexpr std::array SchemaVersion11Tables{
 			schema_table{ "enrollment", SchemaVersion9[0] },
+			schema_table{ "enrollment_meta", SchemaVersion1[0] },
+			schema_table{ "home_ignore", SchemaVersion11[0] },
+			schema_table{ "observer_rule", SchemaVersion2[0] },
+			schema_table{ "presentation_preferences", SchemaVersion7[1] },
+			schema_table{ "saved_repository", SchemaVersion4[0] },
+			schema_table{ "saved_server", SchemaVersion5[0] },
+		};
+
+		constexpr std::array SchemaVersion12Tables{
+			schema_table{ "enrollment", SchemaVersion12[0] },
 			schema_table{ "enrollment_meta", SchemaVersion1[0] },
 			schema_table{ "home_ignore", SchemaVersion11[0] },
 			schema_table{ "observer_rule", SchemaVersion2[0] },
@@ -548,8 +586,11 @@ namespace bpr::adapters::sqlite::detail {
 			if (*version == 10) {
 				return validate_exact_version(aDatabase, 10, SchemaVersion9Tables);
 			}
+			if (*version == 11) {
+				return validate_exact_version(aDatabase, 11, SchemaVersion11Tables);
+			}
 			if (*version == queue_enrollment_schema_version) {
-				return validate_exact_version(aDatabase, queue_enrollment_schema_version, SchemaVersion11Tables);
+				return validate_exact_version(aDatabase, queue_enrollment_schema_version, SchemaVersion12Tables);
 			}
 			return std::unexpected(failure::schema_mismatch);
 		}
@@ -701,6 +742,17 @@ namespace bpr::adapters::sqlite::detail {
 					return migrated;
 				}
 			}
+			// Owner, 2026-12-08. Nothing was found assigned before the
+			// assigned search existed.
+			if (*current < 12) {
+				const auto migration = std::array{ std::string{ "CREATE TABLE assigned_enrollment_migration AS SELECT * FROM enrollment" }, std::string{ "DROP TABLE enrollment" }, std::string{ SchemaVersion12[0] }, std::string{ "INSERT INTO enrollment SELECT *, 0 FROM assigned_enrollment_migration" }, std::string{ "DROP TABLE assigned_enrollment_migration" } };
+				for (const auto& sql : migration) {
+					if (const auto migrated = execute(aDatabase, sql, aStop); !migrated) {
+						rollback();
+						return migrated;
+					}
+				}
+			}
 			if (auto meta = execute(
 					aDatabase,
 					"UPDATE enrollment_meta SET schema_format = "
@@ -727,7 +779,7 @@ namespace bpr::adapters::sqlite::detail {
 		[[nodiscard]] auto validate(::sqlite3* aDatabase)
 			-> std::expected<void, failure>
 		{
-			return validate_exact_version(aDatabase, queue_enrollment_schema_version, SchemaVersion11Tables);
+			return validate_exact_version(aDatabase, queue_enrollment_schema_version, SchemaVersion12Tables);
 		}
 
 		[[nodiscard]] auto text_of(::sqlite3_stmt* aStatement, const int aColumn)
@@ -850,8 +902,8 @@ namespace bpr::adapters::sqlite::detail {
 			"INSERT INTO enrollment("
 			"host, account, repository, pull_request, role, matched_rule,"
 			"rule_kind, rule_pattern, rule_excluding, departed,"
-			"authored, requested, followed, reviewed, draft, draft_account, home_facts, facts_account) "
-			"SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19 "
+			"authored, requested, followed, reviewed, draft, draft_account, home_facts, facts_account, assigned) "
+			"SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20 "
 			"WHERE (SELECT COUNT(*) FROM (SELECT 1 FROM enrollment LIMIT ?11)) < ?11 "
 			"OR EXISTS(SELECT 1 FROM enrollment WHERE host = ?1 AND account = ?2 AND repository = ?3 AND pull_request = ?4) "
 			"ON CONFLICT(host, account, repository, pull_request) DO UPDATE SET "
@@ -860,7 +912,7 @@ namespace bpr::adapters::sqlite::detail {
 			"rule_excluding = excluded.rule_excluding,"
 			"departed = excluded.departed,"
 			"authored = excluded.authored, requested = excluded.requested,"
-			"followed = excluded.followed, reviewed = excluded.reviewed, draft = excluded.draft, draft_account = excluded.draft_account, home_facts = excluded.home_facts, facts_account = excluded.facts_account");
+			"followed = excluded.followed, reviewed = excluded.reviewed, draft = excluded.draft, draft_account = excluded.draft_account, home_facts = excluded.home_facts, facts_account = excluded.facts_account, assigned = excluded.assigned");
 		if (!statement) {
 			return std::unexpected(statement.error());
 		}
@@ -926,7 +978,8 @@ namespace bpr::adapters::sqlite::detail {
 			|| ::sqlite3_bind_int64(statement->Value, 12, aRecord.Membership.Authored ? 1 : 0) != SQLITE_OK
 			|| ::sqlite3_bind_int64(statement->Value, 13, aRecord.Membership.Requested ? 1 : 0) != SQLITE_OK
 			|| ::sqlite3_bind_int64(statement->Value, 14, aRecord.Membership.Followed ? 1 : 0) != SQLITE_OK
-			|| ::sqlite3_bind_int64(statement->Value, 15, aRecord.Membership.Reviewed ? 1 : 0) != SQLITE_OK) {
+			|| ::sqlite3_bind_int64(statement->Value, 15, aRecord.Membership.Reviewed ? 1 : 0) != SQLITE_OK
+			|| ::sqlite3_bind_int64(statement->Value, 20, aRecord.Membership.Assigned ? 1 : 0) != SQLITE_OK) {
 			return std::unexpected(failure::unavailable);
 		}
 		if (::sqlite3_step(statement->Value) != SQLITE_DONE) {
@@ -964,7 +1017,7 @@ namespace bpr::adapters::sqlite::detail {
 			Handle,
 			"SELECT host, account, repository, pull_request, role, matched_rule,"
 			"rule_kind, rule_pattern, rule_excluding, departed,"
-			"authored, requested, followed, reviewed, draft, draft_account, home_facts, facts_account FROM enrollment "
+			"authored, requested, followed, reviewed, draft, draft_account, home_facts, facts_account, assigned FROM enrollment "
 			"ORDER BY host, account, repository, pull_request");
 		if (!statement) {
 			return std::unexpected(statement.error());
@@ -1016,6 +1069,7 @@ namespace bpr::adapters::sqlite::detail {
 					.Requested = ::sqlite3_column_int64(statement->Value, 11) != 0,
 					.Followed  = ::sqlite3_column_int64(statement->Value, 12) != 0,
 					.Reviewed  = ::sqlite3_column_int64(statement->Value, 13) != 0,
+					.Assigned  = ::sqlite3_column_int64(statement->Value, 18) != 0,
 				},
 				.Departed     = static_cast<application::enrollment_departure>(::sqlite3_column_int64(statement->Value, 9)),
 				.Draft        = draftType == SQLITE_NULL ? std::nullopt : std::optional<bool>{ draftValue != 0 },

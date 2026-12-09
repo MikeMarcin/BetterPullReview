@@ -64,7 +64,7 @@ namespace bpr::qt {
 
 	auto reason_for(const core::queue_item& aItem) -> QString
 	{
-		auto reason = aItem.Facts.TooLarge || core::next_move_for(aItem) || core::review_waiting(aItem.Facts.Waiting) || core::merge_blocked(aItem.Facts.Waiting) ? home_why_sentence(aItem) : text(core::explanation(aItem.Bucket));
+		auto reason = aItem.Facts.TooLarge || aItem.Membership.Assigned || core::next_move_for(aItem) || core::review_waiting(aItem.Facts.Waiting) || core::merge_blocked(aItem.Facts.Waiting) ? home_why_sentence(aItem) : text(core::explanation(aItem.Bucket));
 		// The rule is named only when it is why the item is here at all. Saying
 		// "you watch src/parser" about a review someone asked for would bury
 		// the fact that they were asked.
@@ -135,6 +135,11 @@ namespace bpr::qt {
 	auto home_row_word(const core::queue_item& aItem) -> QString
 	{
 		if (const auto move = core::next_move_for(aItem); move) {
+			// Owner, 2026-12-08. "Unassigned" beside "Assigned to me" would
+			// contradict it: the move is that nobody is asked to review.
+			if (*move == core::authored_next_move::unassigned && !aItem.Membership.authored()) {
+				return QStringLiteral("No reviewer");
+			}
 			return home_move_word(*move);
 		}
 		return aItem.Bucket == core::attention_bucket::quiet && core::merge_blocked(aItem.Facts.Waiting) ? QStringLiteral("Blocked") : home_reason_word(aItem.Bucket);
@@ -210,7 +215,8 @@ namespace bpr::qt {
 		auto        clauses = QStringList{ };
 		// Who else someone else's pull request waits on is its author's
 		// business ([[RFC-BPR-0070]] waiting is authored); its blockers are not.
-		const auto authored = aItem.Membership.authored();
+		// Owner, 2026-12-08. Nor is it to the assignee answering for it.
+		const auto authored = aItem.Membership.responsible();
 		const auto named    = authored ? waiting.CodeOwners.size() + waiting.Reviewers.size() : 0U;
 		// [[BPR-1407]]. The owner: "just show waiting on # reviewers". People
 		// and teams, code owners among them, are counted; Overview names them.
@@ -346,80 +352,98 @@ namespace bpr::qt {
 		}
 	} // namespace
 
+	namespace {
+		/// The sentence of a row with no next move: what happened.
+		[[nodiscard]] auto activity_sentence(const core::queue_item& aItem) -> QString
+		{
+			const auto unseen  = static_cast<std::uint64_t>(aItem.Facts.UnseenComments);
+			auto       clauses = QStringList{ };
+			// [[BPR-1406]] [[BPR-1414]]. The author is not a clause here: every row
+			// names it in one place of its own, beside the number, whoever it is.
+			// A clause after a leading one continues its sentence.
+			const auto lead = [&clauses](QString aClause) {
+				if (!clauses.isEmpty()) {
+					aClause[0] = aClause[0].toLower();
+				}
+				clauses.push_back(aClause);
+			};
+			switch (aItem.Bucket) {
+			case core::attention_bucket::initial_review_requested:
+				lead(QStringLiteral("My review is requested"));
+				break;
+			// [[BPR-2466]]. In this sentence's voice; the verdict pill beside it
+			// still says what my earlier review was.
+			case core::attention_bucket::review_re_requested:
+				lead(QStringLiteral("My review was requested again"));
+				break;
+			case core::attention_bucket::changed_since_my_review:
+				lead(QStringLiteral("The code moved since my last review"));
+				break;
+			case core::attention_bucket::new_comments_or_author_replies:
+				lead(unseen > 0U ? new_comments(unseen) + QStringLiteral(" I have not read")
+								 : QStringLiteral("Something here is unread"));
+				break;
+			case core::attention_bucket::fixes_awaiting_verification:
+				lead(QStringLiteral("A defect I filed is marked fixed"));
+				clauses.push_back(QStringLiteral("I have not checked it"));
+				break;
+			case core::attention_bucket::authored_awaiting_reviewer_action:
+				lead(QStringLiteral("My pull request waits on reviewers"));
+				break;
+			case core::attention_bucket::observed_with_new_activity:
+				lead(QStringLiteral("New activity on a pull request I follow"));
+				break;
+			case core::attention_bucket::quiet:
+				if (!core::merge_blocked(aItem.Facts.Waiting)) {
+					lead(QStringLiteral("Nothing here is waiting on anyone"));
+				}
+				break;
+			case core::attention_bucket::detail_unknown:
+				lead(QStringLiteral("Nothing about it has been read yet"));
+				break;
+			}
+			// [[BPR-2048]]. Its own read was too large: what the row says beyond
+			// this is what was last read, and GitHub has the rest.
+			if (aItem.Facts.TooLarge) {
+				lead(QStringLiteral("Too large to load here; open it on GitHub"));
+			}
+			// [[BPR-1405]]. Who or what is awaited, said once and bounded; the
+			// whole roster is in Overview.
+			const auto waitingClauses = home_waiting_clauses(aItem);
+			if (!waitingClauses.isEmpty() && aItem.Bucket == core::attention_bucket::authored_awaiting_reviewer_action) {
+				clauses.removeAll(QStringLiteral("My pull request waits on reviewers"));
+			}
+			clauses.append(waitingClauses);
+			if (aItem.Bucket != core::attention_bucket::new_comments_or_author_replies && unseen > 0U) {
+				clauses.push_back(new_comments(unseen));
+			}
+			// As `reason_for`: the rule is named only when it is why the row is here.
+			if (aItem.Membership.MatchedRule && aItem.Membership.Role == core::github_role::none) {
+				clauses.push_back(QStringLiteral("I watch %1 %2")
+									  .arg(text(core::name(aItem.Membership.Rule.Kind)), text(aItem.Membership.Rule.Pattern)));
+			}
+			return clauses.join(QStringLiteral("; ")) + QLatin1Char{ '.' };
+		}
+
+		[[nodiscard]] auto why_sentence(const core::queue_item& aItem) -> QString
+		{
+			// [[RFC-BPR-0098]]. A pull request of mine says its next move; the
+			// section says it is mine.
+			if (const auto move = core::next_move_for(aItem); move) {
+				return aItem.Facts.TooLarge ? move_sentence(aItem, *move) + QStringLiteral(" Too large to load here; open it on GitHub.") : move_sentence(aItem, *move);
+			}
+			return activity_sentence(aItem);
+		}
+	} // namespace
+
 	auto home_why_sentence(const core::queue_item& aItem) -> QString
 	{
-		// [[RFC-BPR-0098]]. A pull request of mine says its next move; the
-		// section says it is mine.
-		if (const auto move = core::next_move_for(aItem); move) {
-			return aItem.Facts.TooLarge ? move_sentence(aItem, *move) + QStringLiteral(" Too large to load here; open it on GitHub.") : move_sentence(aItem, *move);
+		// Owner, 2026-12-08. One someone else opened is in My pull requests
+		// because GitHub assigns it to me, and says so first.
+		if (aItem.Membership.responsible() && !aItem.Membership.authored()) {
+			return QStringLiteral("Assigned to me. ") + why_sentence(aItem);
 		}
-		const auto unseen  = static_cast<std::uint64_t>(aItem.Facts.UnseenComments);
-		auto       clauses = QStringList{ };
-		// [[BPR-1406]] [[BPR-1414]]. The author is not a clause here: every row
-		// names it in one place of its own, beside the number, whoever it is.
-		// A clause after a leading one continues its sentence.
-		const auto lead = [&clauses](QString aClause) {
-			if (!clauses.isEmpty()) {
-				aClause[0] = aClause[0].toLower();
-			}
-			clauses.push_back(aClause);
-		};
-		switch (aItem.Bucket) {
-		case core::attention_bucket::initial_review_requested:
-			lead(QStringLiteral("My review is requested"));
-			break;
-		// [[BPR-2466]]. In this sentence's voice; the verdict pill beside it
-		// still says what my earlier review was.
-		case core::attention_bucket::review_re_requested:
-			lead(QStringLiteral("My review was requested again"));
-			break;
-		case core::attention_bucket::changed_since_my_review:
-			lead(QStringLiteral("The code moved since my last review"));
-			break;
-		case core::attention_bucket::new_comments_or_author_replies:
-			lead(unseen > 0U ? new_comments(unseen) + QStringLiteral(" I have not read")
-							 : QStringLiteral("Something here is unread"));
-			break;
-		case core::attention_bucket::fixes_awaiting_verification:
-			lead(QStringLiteral("A defect I filed is marked fixed"));
-			clauses.push_back(QStringLiteral("I have not checked it"));
-			break;
-		case core::attention_bucket::authored_awaiting_reviewer_action:
-			lead(QStringLiteral("My pull request waits on reviewers"));
-			break;
-		case core::attention_bucket::observed_with_new_activity:
-			lead(QStringLiteral("New activity on a pull request I follow"));
-			break;
-		case core::attention_bucket::quiet:
-			if (!core::merge_blocked(aItem.Facts.Waiting)) {
-				lead(QStringLiteral("Nothing here is waiting on anyone"));
-			}
-			break;
-		case core::attention_bucket::detail_unknown:
-			lead(QStringLiteral("Nothing about it has been read yet"));
-			break;
-		}
-		// [[BPR-2048]]. Its own read was too large: what the row says beyond
-		// this is what was last read, and GitHub has the rest.
-		if (aItem.Facts.TooLarge) {
-			lead(QStringLiteral("Too large to load here; open it on GitHub"));
-		}
-		// [[BPR-1405]]. Who or what is awaited, said once and bounded; the
-		// whole roster is in Overview.
-		const auto waitingClauses = home_waiting_clauses(aItem);
-		if (!waitingClauses.isEmpty() && aItem.Bucket == core::attention_bucket::authored_awaiting_reviewer_action) {
-			clauses.removeAll(QStringLiteral("My pull request waits on reviewers"));
-		}
-		clauses.append(waitingClauses);
-		if (aItem.Bucket != core::attention_bucket::new_comments_or_author_replies && unseen > 0U) {
-			clauses.push_back(new_comments(unseen));
-		}
-		// As `reason_for`: the rule is named only when it is why the row is here.
-		if (aItem.Membership.MatchedRule && aItem.Membership.Role == core::github_role::none) {
-			clauses.push_back(QStringLiteral("I watch %1 %2")
-								  .arg(text(core::name(aItem.Membership.Rule.Kind)), text(aItem.Membership.Rule.Pattern)));
-		}
-		return clauses.join(QStringLiteral("; ")) + QLatin1Char{ '.' };
+		return why_sentence(aItem);
 	}
 
 	auto home_state_summary(const home_group aGroup, const std::span<const core::queue_item> aRows) -> QString

@@ -2787,16 +2787,19 @@ namespace bpr::app::detail {
 			const auto terms     = std::string_view{ semantic.SearchTerms };
 			const auto separator = terms.find(':');
 			const auto qualifier = terms.substr(0U, separator);
-			const auto login     = qualifier == "user-review-requested" ? std::string{ "octo-reviewer" } : fold(std::string{ terms.substr(separator + 1U) });
-			auto       items     = QJsonArray{ };
-			auto       total     = 0;
-			const auto root      = QString::fromStdString(std::string{ aState.Profile.rest_root() });
-			const auto path      = QStringLiteral("/repos/%1/%2").arg(QString::fromUtf8(aState.Descriptor.Owner.data(), static_cast<qsizetype>(aState.Descriptor.Owner.size())), QString::fromUtf8(aState.Descriptor.Name.data(), static_cast<qsizetype>(aState.Descriptor.Name.size())));
+			// `assignee:LOGIN -author:LOGIN` names its login before the space.
+			const auto value = terms.substr(separator + 1U, qualifier == "assignee" ? terms.find(' ') - separator - 1U : std::string_view::npos);
+			const auto login = qualifier == "user-review-requested" ? std::string{ "octo-reviewer" } : fold(std::string{ value });
+			auto       items = QJsonArray{ };
+			auto       total = 0;
+			const auto root  = QString::fromStdString(std::string{ aState.Profile.rest_root() });
+			const auto path  = QStringLiteral("/repos/%1/%2").arg(QString::fromUtf8(aState.Descriptor.Owner.data(), static_cast<qsizetype>(aState.Descriptor.Owner.size())), QString::fromUtf8(aState.Descriptor.Name.data(), static_cast<qsizetype>(aState.Descriptor.Name.size())));
 			for (const auto& pullRequest : ours ? fixture.OpenPullRequests : std::vector<github_personal_discovery_fixture::pull_request>{ }) {
 				// An author is never asked to review their own pull request.
-				const auto matches = qualifier == "author"
-					? fold(pullRequest.Author) == login
-					: fold(pullRequest.Author) != login
+				const auto assignedTo = std::ranges::any_of(pullRequest.Assignees, [&](const std::string& aUser) { return fold(aUser) == login; });
+				const auto matches    = qualifier == "author" ? fold(pullRequest.Author) == login
+					: qualifier == "assignee"                 ? fold(pullRequest.Author) != login && assignedTo
+															  : fold(pullRequest.Author) != login
 						&& ((qualifier != "user-review-requested" && pullRequest.RequestedTeams != 0U) || std::ranges::any_of(pullRequest.RequestedUsers, [&](const std::string& aUser) { return fold(aUser) == login; }));
 				if (!matches) {
 					continue;
@@ -2805,8 +2808,13 @@ namespace bpr::app::detail {
 				if (items.size() >= 100) {
 					continue;
 				}
-				const auto number = QString::number(pullRequest.Number);
+				const auto number    = QString::number(pullRequest.Number);
+				auto       assignees = QJsonArray{ };
+				for (const auto& assignee : pullRequest.Assignees) {
+					assignees.append(QJsonObject{ { QStringLiteral("login"), QString::fromStdString(assignee) } });
+				}
 				items.append(QJsonObject{
+					{ QStringLiteral("assignees"), assignees },
 					{ QStringLiteral("number"), static_cast<qint64>(pullRequest.Number) },
 					{ QStringLiteral("title"), discovered_title(number) },
 					{ QStringLiteral("state"), QStringLiteral("open") },

@@ -24,6 +24,9 @@ namespace bpr::core {
 		authored,
 		/// Open pull requests that ask the viewer for a review.
 		requested,
+		/// Open pull requests assigned to the viewer that someone else
+		/// authored (owner, 2026-12-08).
+		assigned,
 	};
 
 	/// \brief [[BPR-1680]]. How a refresh ended; `none` while it runs and for

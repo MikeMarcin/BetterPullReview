@@ -10,7 +10,7 @@
 namespace bpr::core {
 	namespace {
 		constexpr std::array<std::string_view, 2>  scope_names{ "refresh", "read" };
-		constexpr std::array<std::string_view, 4>  reason_names{ "none", "retained", "authored", "requested" };
+		constexpr std::array<std::string_view, 5>  reason_names{ "none", "retained", "authored", "requested", "assigned" };
 		constexpr std::array<std::string_view, 8>  completeness_names{ "none", "complete", "search_incomplete", "search_limit", "candidate_limit", "roster_limit", "summary_limit", "multiple_limits" };
 		constexpr std::array<std::string_view, 6>  state_names{ "none", "current", "partial", "stale", "stopped", "cancelled" };
 		constexpr std::array<std::string_view, 12> rejection_names{ "none", "incomplete_answer", "unasked_row", "missing_row", "duplicate_row", "undetailed_row", "missing_head", "review_limit", "malformed_head", "unattributed_row", "mismatched_answer", "unexpected_cancel" };

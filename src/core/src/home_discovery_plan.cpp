@@ -42,7 +42,11 @@ namespace bpr::core {
 	auto discovery_search_query(const discovery_search_reason aReason, const std::string_view aLogin, const std::span<const repository_locator> aRepositories) -> std::string
 	{
 		auto query = std::string{ "is:pr is:open " };
-		query += aReason == discovery_search_reason::authored ? "author:" + std::string{ aLogin } : "user-review-requested:@me";
+		switch (aReason) {
+		case discovery_search_reason::authored:  query += "author:" + std::string{ aLogin }; break;
+		case discovery_search_reason::requested: query += "user-review-requested:@me"; break;
+		case discovery_search_reason::assigned:  query += "assignee:" + std::string{ aLogin } + " -author:" + std::string{ aLogin }; break;
+		}
 		for (const auto& repository : aRepositories) {
 			query += " repo:";
 			query += repository.Owner;
@@ -130,6 +134,6 @@ namespace bpr::core {
 
 	auto keeps_reused_row(const discovery_search_reason aReason, const discovery_retained_read& aRead) noexcept -> bool
 	{
-		return aReason == discovery_search_reason::authored || aRead.RequestsViewer;
+		return aReason != discovery_search_reason::requested || aRead.RequestsViewer;
 	}
 } // namespace bpr::core

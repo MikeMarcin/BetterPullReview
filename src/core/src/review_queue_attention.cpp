@@ -59,7 +59,7 @@ namespace bpr::core {
 
 	auto home_section_for(const queue_membership& aMembership, const attention_bucket aBucket) noexcept -> home_queue_section
 	{
-		if (aMembership.authored() && aBucket != attention_bucket::authored_awaiting_reviewer_action) {
+		if (aMembership.responsible() && aBucket != attention_bucket::authored_awaiting_reviewer_action) {
 			return home_queue_section::my_pull_requests;
 		}
 		switch (aBucket) {
@@ -134,7 +134,13 @@ namespace bpr::core {
 
 	auto next_move_for(const queue_item& aItem) noexcept -> std::optional<authored_next_move>
 	{
-		if (!aItem.Membership.authored()) {
+		if (!aItem.Membership.responsible()) {
+			return std::nullopt;
+		}
+		// An assignee who reviewed it hears, as any reviewer does, that the
+		// code moved or their review was asked for again; the row stays in
+		// My pull requests and says that instead of a next move.
+		if (!aItem.Membership.authored() && (aItem.Bucket == attention_bucket::changed_since_my_review || aItem.Bucket == attention_bucket::review_re_requested)) {
 			return std::nullopt;
 		}
 		if (aItem.Bucket == attention_bucket::detail_unknown) {
@@ -217,7 +223,7 @@ namespace bpr::core {
 	auto draft_waits_quietly(const queue_item& aItem, const home_draft_placement aDrafts) noexcept -> bool
 	{
 		// An unread draft status is not a draft.
-		return aDrafts == home_draft_placement::following && aItem.Facts.Draft == std::optional{ true } && !aItem.Membership.authored();
+		return aDrafts == home_draft_placement::following && aItem.Facts.Draft == std::optional{ true } && !aItem.Membership.responsible();
 	}
 
 	auto name(const attention_bucket aBucket) noexcept -> std::string_view
@@ -520,7 +526,7 @@ namespace bpr::core {
 		// on somebody else is not work this reviewer can do, so it must not
 		// displace work they can. [[BPR-1780]]. A draft waits on its author:
 		// nobody else is asked to act until it is marked ready.
-		if (aMembership.authored() && aActivity.Draft != std::optional{ true }
+		if (aMembership.responsible() && aActivity.Draft != std::optional{ true }
 			&& (aActivity.ReviewersAwaited > 0U || review_waiting(aActivity.Waiting))) {
 			return attention_bucket::authored_awaiting_reviewer_action;
 		}

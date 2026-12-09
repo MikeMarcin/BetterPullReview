@@ -972,6 +972,34 @@ namespace {
 			   "new commits change only that row");
 	}
 
+	/// The owner, 2026-12-08: "There are PRs that were uploaded by a bot but
+	/// assigned to me. They don't show up on home at all." A row GitHub
+	/// assigns to me says so before its move and never claims I opened it.
+	void test_an_assigned_row_says_it_is_assigned()
+	{
+		auto bot                       = item(41, core::attention_bucket::authored_awaiting_reviewer_action, { .Assigned = true });
+		bot.Facts.Author               = "dependabot[bot]";
+		bot.Facts.Waiting.Requests     = 2;
+		bot.Facts.Waiting.ReviewsKnown = true;
+		const auto waiting             = qt::home_why_sentence(bot);
+		expect(waiting == QStringLiteral("Assigned to me. Waiting on 2 reviewers.") && qt::home_row_word(bot) == QStringLiteral("Waiting"),
+			   "an assigned row waiting on reviewers says both: " + waiting.toStdString());
+		auto lone                   = bot;
+		lone.Bucket                 = core::attention_bucket::quiet;
+		lone.Facts.Draft            = false;
+		lone.Facts.Waiting.Requests = 0;
+		expect(qt::home_why_sentence(lone) == QStringLiteral("Assigned to me. No reviewer is requested.") && qt::home_row_word(lone) == QStringLiteral("No reviewer"),
+			   "with nobody asked to review it, the word does not contradict the assignment");
+		auto mine       = lone;
+		mine.Membership = { .Authored = true };
+		expect(qt::home_why_sentence(mine) == QStringLiteral("No reviewer is requested.") && qt::home_row_word(mine) == QStringLiteral("Unassigned"),
+			   "a pull request I opened keeps its own words");
+		auto asked       = lone;
+		asked.Membership = { .Requested = true, .Assigned = true };
+		asked.Bucket     = core::attention_bucket::initial_review_requested;
+		expect(qt::home_why_sentence(asked) == QStringLiteral("My review is requested.") && qt::home_row_word(asked) == QStringLiteral("Requested"),
+			   "asked by name to review it, it reads as the review it is");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -994,6 +1022,7 @@ auto main(int argc, char** argv) -> int
 	test_home_rows_say_why_in_projected_facts();
 	test_a_returned_row_offers_address_feedback();
 	test_waiting_blockers_and_quiet_filters();
+	test_an_assigned_row_says_it_is_assigned();
 	test_restored_partial_check_reason_is_last_known();
 	test_change_facts_text();
 	test_my_review_verdict_text();

@@ -1069,7 +1069,7 @@ namespace {
 		seed("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < " + std::to_string(application::maximum_queue_rules - 1) + ") INSERT INTO observer_rule SELECT x, 0, 'repo' || x, 0 FROM n");
 		seed("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < " + std::to_string(application::maximum_saved_repositories - 1) + ") INSERT INTO saved_repository SELECT 'github.com', 'reviewer', 'octo/repo' || x FROM n");
 		seed("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < " + std::to_string(application::maximum_saved_servers - 1) + ") INSERT INTO saved_server SELECT 'server' || x || '.example', 'reviewer' FROM n");
-		seed("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < " + std::to_string(application::maximum_queue_enrollments - 1) + ") INSERT INTO enrollment SELECT 'github.com', 'reviewer', 'octo/app', x, 1, 0, 0, '', 0, 0, 0, 0, 0, 0,NULL,'0','','0' FROM n");
+		seed("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < " + std::to_string(application::maximum_queue_enrollments - 1) + ") INSERT INTO enrollment SELECT 'github.com', 'reviewer', 'octo/app', x, 1, 0, 0, '', 0, 0, 0, 0, 0, 0,NULL,'0','','0',0 FROM n");
 		expect(port->apply_rule_change({ .Rule = { .Kind = core::observer_rule_kind::repository, .Pattern = "last-rule" } }, { }, { }).has_value(), "last rule slot is writable");
 		expect(port->apply_saved_repository_change({ .Repository = { "github.com", "reviewer", "octo/last" } }, { }).has_value(), "last repository slot is writable");
 		expect(port->apply_saved_server_change({ .Server = { "last.example", "reviewer" } }, { }).has_value(), "last server slot is writable");
@@ -1102,7 +1102,7 @@ namespace {
 		hostile("INSERT INTO observer_rule VALUES(20000,0,'overflow',0)", "DELETE FROM observer_rule WHERE ordinal=20000");
 		hostile("INSERT INTO saved_repository VALUES('github.com','reviewer','octo/overflow')", "DELETE FROM saved_repository WHERE repository='octo/overflow'");
 		hostile("INSERT INTO saved_server VALUES('overflow.example','reviewer')", "DELETE FROM saved_server WHERE hostname='overflow.example'");
-		hostile("INSERT INTO enrollment VALUES('github.com','reviewer','octo/app',20000,1,0,0,'',0,0,0,0,0,0,NULL,'0','','0')", "DELETE FROM enrollment WHERE pull_request=20000");
+		hostile("INSERT INTO enrollment VALUES('github.com','reviewer','octo/app',20000,1,0,0,'',0,0,0,0,0,0,NULL,'0','','0',0)", "DELETE FROM enrollment WHERE pull_request=20000");
 	}
 
 	void test_waiting_metadata_round_trip()
@@ -1174,7 +1174,7 @@ namespace {
 		record.Draft = false;
 		expect(store->store(record).has_value() && store->load_all() == std::vector{ record }, "ready remains observed false");
 		store = std::unexpected(failure::unavailable);
-		execute_raw_sql(path, "DROP TABLE home_ignore; ALTER TABLE enrollment DROP COLUMN home_facts; ALTER TABLE enrollment DROP COLUMN facts_account; ALTER TABLE enrollment DROP COLUMN draft; ALTER TABLE enrollment DROP COLUMN draft_account; UPDATE enrollment_meta SET schema_format=7; PRAGMA user_version=7;");
+		execute_raw_sql(path, "DROP TABLE home_ignore; ALTER TABLE enrollment DROP COLUMN assigned; ALTER TABLE enrollment DROP COLUMN home_facts; ALTER TABLE enrollment DROP COLUMN facts_account; ALTER TABLE enrollment DROP COLUMN draft; ALTER TABLE enrollment DROP COLUMN draft_account; UPDATE enrollment_meta SET schema_format=7; PRAGMA user_version=7;");
 		record.Draft.reset();
 		record.DraftAccount = { };
 		auto migrated       = queue_enrollment_database::open(path, { });
@@ -1194,7 +1194,7 @@ namespace {
 			auto store = queue_enrollment_database::open(path, { });
 			expect(opened_ok(store) && store->store(record).has_value(), "the version-nine fixture starts with a titled enrollment");
 		}
-		execute_raw_sql(path, "DROP TABLE home_ignore; UPDATE enrollment SET home_facts = '1;' || substr(home_facts, 3, length(home_facts) - 10); UPDATE enrollment_meta SET schema_format = 9 WHERE singleton = 1; PRAGMA user_version = 9;");
+		execute_raw_sql(path, "DROP TABLE home_ignore; ALTER TABLE enrollment DROP COLUMN assigned; UPDATE enrollment SET home_facts = '1;' || substr(home_facts, 3, length(home_facts) - 10); UPDATE enrollment_meta SET schema_format = 9 WHERE singleton = 1; PRAGMA user_version = 9;");
 		auto migrated = queue_enrollment_database::open(path, { });
 		expect(opened_ok(migrated) && migrated->load_all() == std::vector{ record }, "a version-nine file's first-encoding facts survive the upgrade with nothing invented");
 		expect(scalar_integer(migrated->handle(), "PRAGMA user_version") == queue_enrollment_schema_version, "the file is stamped current");
@@ -1249,11 +1249,35 @@ namespace {
 			expect(opened_ok(store) && store->store(application::enrollment_record{ .Ref = ref(17), .Membership = { .Followed = true } }).has_value(),
 				   "the version-ten fixture starts with an enrollment");
 		}
-		execute_raw_sql(olderPath, "DROP TABLE home_ignore; UPDATE enrollment_meta SET schema_format = 10 WHERE singleton = 1; PRAGMA user_version = 10;");
+		execute_raw_sql(olderPath, "DROP TABLE home_ignore; ALTER TABLE enrollment DROP COLUMN assigned; UPDATE enrollment_meta SET schema_format = 10 WHERE singleton = 1; PRAGMA user_version = 10;");
 		auto migrated = queue_enrollment_database::open(olderPath, { });
 		expect(opened_ok(migrated) && migrated->load_all().has_value() && migrated->load_all()->size() == 1U, "a version-ten file opens with its enrollment");
 		expect(scalar_integer(migrated->handle(), "PRAGMA user_version") == queue_enrollment_schema_version, "and is stamped current");
 		expect(migrated->load_home_ignores() == std::vector<core::pull_request_ref>{ }, "with nothing ignored");
+	}
+
+	// The owner, 2026-12-08: a pull request a bot opened and assigned to me.
+	// Version twelve keeps the assigned discovery reason; a version-eleven
+	// file gains it unset, since nothing was found assigned before.
+	void test_assigned_reason_round_trips_and_upgrades()
+	{
+		const scratch_directory directory;
+		const auto              path   = directory.file("queue.db");
+		auto                    record = application::enrollment_record{ .Ref = ref(17), .Membership = { .Assigned = true } };
+		{
+			auto store = queue_enrollment_database::open(path, { });
+			expect(opened_ok(store) && store->store(record).has_value() && store->load_all() == std::vector{ record }, "the assigned reason round-trips");
+			record.Membership.Assigned = false;
+			record.Membership.Followed = true;
+			expect(store->store(record).has_value() && store->load_all() == std::vector{ record }, "and is withdrawn by the same write");
+			record.Membership.Assigned = true;
+			expect(store->store(record).has_value(), "the version-eleven fixture starts with an assigned enrollment");
+		}
+		execute_raw_sql(path, "ALTER TABLE enrollment DROP COLUMN assigned; UPDATE enrollment_meta SET schema_format = 11 WHERE singleton = 1; PRAGMA user_version = 11;");
+		auto migrated              = queue_enrollment_database::open(path, { });
+		record.Membership.Assigned = false;
+		expect(opened_ok(migrated) && migrated->load_all() == std::vector{ record }, "a version-eleven file opens with its enrollment, nothing assigned");
+		expect(scalar_integer(migrated->handle(), "PRAGMA user_version") == queue_enrollment_schema_version, "and is stamped current");
 	}
 
 } // namespace
@@ -1270,6 +1294,7 @@ try {
 #endif
 	test_version_nine_facts_upgrade_and_change_facts_round_trip();
 	test_home_ignores_round_trip_and_upgrade();
+	test_assigned_reason_round_trips_and_upgrades();
 	test_a_newer_database_fails_closed();
 	test_a_foreign_version_one_database_is_not_migrated();
 	test_a_legal_version_one_database_migrates_to_current();

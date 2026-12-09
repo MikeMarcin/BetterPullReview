@@ -2228,6 +2228,13 @@ namespace {
 			expect(requested.has_value()
 					   && requested->Query == "page=1&per_page=100&q=is%3Apr%20is%3Aopen%20user-review-requested%3A%40me%20repo%3Aocto-org%2Freview-repository",
 				   "a requested search uses the documented direct-user qualifier");
+			// The owner, 2026-12-08: a bot's pull request assigned to me.
+			search.SearchTerms  = "assignee:octo-reviewer -author:octo-reviewer";
+			const auto assigned = compile_read_request(search);
+			expect(assigned.has_value()
+					   && assigned->Query == "page=1&per_page=100&q=is%3Apr%20is%3Aopen%20assignee%3Aocto-reviewer%20-author%3Aocto-reviewer%20repo%3Aocto-org%2Freview-repository"
+					   && validate_outbound_read_request(*assigned).has_value(),
+				   "an assigned search names the viewer as assignee and excludes the viewer's own");
 			auto       membership = semantic(read_operation::list_home_review_membership, server);
 			const auto projected  = compile_read_request(membership);
 			expect(projected && projected->Method == http_method::post && projected->Path.ends_with("/graphql")
@@ -2256,7 +2263,8 @@ namespace {
 		}
 		for (const auto* terms : { "", "is:open", "author:", "author:-octo", "author:octo reviewer", "author:octo repo:other/repo", "author:@me",
 								   "reviewed-by:octo", "user-review-requested:octo", "team-review-requested:org/team", "author:octo%20x", "author:octo\n",
-								   "review-requested:", "AUTHOR:octo" }) {
+								   "review-requested:", "AUTHOR:octo", "assignee:octo", "assignee:octo -author:other", "assignee:octo -author:octo repo:other/repo",
+								   "assignee:-octo -author:-octo", "assignee: -author:", "assignee:octo  -author:octo", "assignee:@me -author:@me", "assignee:octo -author:octo " }) {
 			auto search        = semantic(read_operation::search_personal_pull_requests);
 			search.SearchTerms = terms;
 			expect(!compile_read_request(search).has_value(), "any other search terms, qualifier or login shape is refused");

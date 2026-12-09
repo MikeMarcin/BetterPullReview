@@ -46,7 +46,8 @@ namespace bpr::adapters::github::detail {
 			const auto reason = aRequest.Reason == application::personal_discovery_reason::retained
 				? aRequest.Number && aRequest.Number->value() != 0U && aRequest.Number->value() <= core::maximum_pull_request_number
 				: (aRequest.Reason == application::personal_discovery_reason::authored
-				   || aRequest.Reason == application::personal_discovery_reason::requested)
+				   || aRequest.Reason == application::personal_discovery_reason::requested
+				   || aRequest.Reason == application::personal_discovery_reason::assigned)
 					&& !aRequest.Number;
 			// [[BPR-1680]]. A search names its context's repository first and
 			// any further ones in order, once each, inside the core's bound; a
@@ -1202,6 +1203,7 @@ namespace bpr::adapters::github::detail {
 				return read;
 			}
 			const auto requested     = aRequest.Reason == application::personal_discovery_reason::requested;
+			const auto assigned      = aRequest.Reason == application::personal_discovery_reason::assigned;
 			auto       limits        = aLimits;
 			limits.MaximumTotalPages = 1U;
 			// [[BPR-1680]]. The saved repositories this one search names.
@@ -1214,7 +1216,9 @@ namespace bpr::adapters::github::detail {
 				.Repository        = aRequest.Context.Repository.Name,
 				.PullRequestNumber = 0U,
 				.HeadOid           = { },
-				.SearchTerms       = requested ? std::string{ "user-review-requested:@me" } : "author:" + aRequest.Viewer.Login,
+				.SearchTerms       = requested ? std::string{ "user-review-requested:@me" }
+					: assigned                 ? "assignee:" + aRequest.Viewer.Login + " -author:" + aRequest.Viewer.Login
+											   : "author:" + aRequest.Viewer.Login,
 				.Page              = 1U,
 				.GraphqlPage       = std::nullopt,
 			};
@@ -1272,8 +1276,9 @@ namespace bpr::adapters::github::detail {
 					return search.terminal_failure(application::github_provider_failure::malformed_response);
 				}
 				// A search expansion may name another actor; only the viewer's
-				// own pull requests are authored ones.
-				if (!requested && !application::detail::ascii_equal_fold(row->Author, aRequest.Viewer.Login)) {
+				// own pull requests are authored ones, and none of them is an
+				// assigned one (the authored search has it).
+				if (!requested && application::detail::ascii_equal_fold(row->Author, aRequest.Viewer.Login) == assigned) {
 					continue;
 				}
 				result.Rows.push_back(std::move(*row));

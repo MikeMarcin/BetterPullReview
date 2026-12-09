@@ -24,6 +24,9 @@ namespace bpr::application {
 		requested,
 		/// Metadata and submitted reviews of one already enrolled pull request.
 		retained,
+		/// Open pull requests assigned to the viewer that someone else (a
+		/// bot, say) authored; the viewer's own are `authored`'s.
+		assigned,
 	};
 
 	/// \brief The largest page one discovery search reads: a longer answer is

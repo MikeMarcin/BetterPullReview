@@ -1236,7 +1236,13 @@ a narrow column, and RFC-BPR-0032 gives it one job per row.
   quiet and unknown. Unread activity still outranks waiting, so it moves an
   authored PR to My pull requests and retains its unread count. Other people's
   unknown rows sit in Following. Unknown detail is labeled and never treated as
-  Quiet. Group changes the panels around the rows; section order comes first
+  Quiet. A pull request GitHub assigns to me that someone else (a bot, say)
+  opened is mine to land and is placed as an authored one, its sentence
+  starting "Assigned to me." (owner, 2026-12-08: "There are PRs that were
+  uploaded by a bot but assigned to me. They don't show up on home at all.
+  Assigned to me should either be its own section or included in my PRs").
+  A review asked of me by name on it still puts it in Needs me, and it is one
+  row however many reasons bring it in. Group changes the panels around the rows; section order comes first
   and the chosen sort orders rows inside each section. Notifications and the
   repository drawer retain the same attention policy and counts.
 - **A row** leads with the PR title, a second line that says why and ends

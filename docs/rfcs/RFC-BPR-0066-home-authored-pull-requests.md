@@ -174,3 +174,32 @@ their own reason-word colours and marks, and membership, order, counts,
 summaries, collapse and Group behaviour are unchanged. AC01–AC05 and their
 evidence are unchanged; the owner's visual acceptance of the exact candidate
 belongs to BPR-1528.
+
+## Owner amendment: pull requests assigned to me — 2026-12-08
+
+The owner reported: "There are PRs that were uploaded by a bot but assigned
+to me. They don't show up on home at all. Assigned to me should either be its
+own section or included in my PRs". Discovery searched only `author:` and
+`user-review-requested:@me`, and dropped any authored row whose author was not
+the viewer, so a bot's pull request assigned to the viewer was never found.
+
+**Decision:** assigned pull requests join **My pull requests**; there is no
+separate section. GitHub's assignee is the person responsible for a pull
+request, which for a bot's is the only person, so the row asks the same
+question this RFC's section answers: what must I do to land it. It takes the
+authored next move (RFC-BPR-0098) and the authored Waiting on others rule; its
+sentence starts "Assigned to me." so authorship is never claimed. A sixth
+section would add a header, rail colour, collapse bit and saved view state for
+rows that behave exactly like My pull requests.
+
+Precedence keeps one active row per exact identity: authored, then a direct
+review request (Needs me, the more specific ask), then assignment. A pull
+request the viewer authored and is assigned is found only by the authored
+search. Unlike authorship, assignment hides none of the viewer's own reviews,
+because an assignee may approve; while the code has moved since their review,
+or their review is asked for again, the row says so instead of a next move,
+still in My pull requests. Discovery adds a third bounded search,
+`assignee:LOGIN -author:LOGIN`, for each group of saved repositories; the
+[GitHub host notes](../architecture/github-host-implementation.md#personal-discovery-reads)
+record why it is not folded into the authored search. AC01–AC05 and their
+evidence are unchanged.

@@ -31,7 +31,9 @@ namespace bpr::adapters::sqlite::detail {
 	/// and comment count. The tables are version nine's; the version says an
 	/// earlier build cannot read the newer facts and must refuse the file.
 	/// Eleven since [[BPR-1683]]: the pull requests ignored on Home.
-	inline constexpr std::int64_t queue_enrollment_schema_version = 11;
+	/// Twelve since the owner's 2026-12-08 request: the `assigned` discovery
+	/// reason on each enrollment.
+	inline constexpr std::int64_t queue_enrollment_schema_version = 12;
 
 	/// \brief Owns the durable queue enrollment database.
 	///
