@@ -1023,8 +1023,8 @@ foreach(bpr_settings_scale IN ITEMS 125 150 200)
             TIMEOUT 120
     )
     # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%.
-    # DISABLED: a classified layout defect, the Settings pages' minimums
-    # sized to macOS text; [[BPR-2547]] fixes it and re-enables these rows.
+    # [[BPR-2547]]: the Settings rows, cards and selectors wrap or stack at a
+    # wide font rather than widen the page past the minimum window.
     bpr_add_network_isolated_test(
         NAME qt_settings_window_scale_${bpr_settings_scale}_wide
         COMMAND test_better_pull_review_qt_settings_window_tests
@@ -1035,7 +1035,6 @@ foreach(bpr_settings_scale IN ITEMS 125 150 200)
             ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_settings_scale_whole}.${bpr_settings_scale_fraction};BPR_TEST_FONT_STRETCH=125"
             PASS_REGULAR_EXPRESSION "settings-window-tests:pass"
             TIMEOUT 120
-            DISABLED TRUE
     )
 endforeach()
 

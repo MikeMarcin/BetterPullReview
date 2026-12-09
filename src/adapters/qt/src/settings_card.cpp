@@ -5,7 +5,11 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QPalette>
+#include <QRect>
+#include <QSize>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace bpr::qt::detail {
 	namespace {
@@ -55,6 +59,19 @@ namespace bpr::qt::detail {
 		auto title = font();
 		title.setWeight(QFont::DemiBold);
 		setFont(title);
+		// RFC-BPR-0136 ([[BPR-2547]]). A long title wraps beside its header's
+		// buttons before it widens Settings; while it has room it is one line.
+		setWordWrap(true);
+	}
+
+	auto settings_card_title::sizeHint() const -> QSize
+	{
+		// A wrapping label otherwise asks for a narrower, taller box even
+		// where its line fits.
+		const auto margins = contentsMargins();
+		const auto inset   = (2 * std::max(indent(), 0)) + (2 * margin()) + margins.left() + margins.right();
+		const auto width   = fontMetrics().boundingRect(QRect{ 0, 0, QWIDGETSIZE_MAX, QWIDGETSIZE_MAX }, static_cast<int>(alignment()), text()).width() + inset;
+		return QSize{ width, heightForWidth(width) };
 	}
 
 	auto make_settings_hairline(QWidget* const aParent) -> QFrame*

@@ -19,8 +19,10 @@
 #include "bpr/qt/suggestion_editor.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/workbench_window.hpp"
+#include "name_controls_row.hpp"
 #include "settings_card.hpp"
 #include "workbench_window_support.hpp"
+#include "wrapping_row.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractListModel>
@@ -1197,26 +1199,55 @@ namespace bpr::qt {
 					rows->addWidget(one.Control);
 					continue;
 				}
-				auto* const line  = new QHBoxLayout{ };
 				auto* const label = new row_name_label{ one.Label, BehaviourEditor };
 				label->setObjectName(one.Name + QStringLiteral("Label"));
-				line->addWidget(label, 0, one.Top ? Qt::AlignTop : Qt::Alignment{ });
+				if (one.Top && one.Control != nullptr) {
+					// A tall control (the Overview chips): its name at its top.
+					auto* const line = new QHBoxLayout{ };
+					line->addWidget(label, 0, Qt::AlignTop);
+					one.Control->raise();
+					label->setBuddy(one.Control);
+					line->addWidget(one.Control, 0, Qt::AlignTop);
+					line->addStretch(1);
+					rows->addLayout(line);
+					continue;
+				}
+				// RFC-BPR-0136 ([[BPR-2547]]). A row keeps its words at any
+				// font: its name and its controls share one line while they
+				// fit there; then the controls wrap beside the name, and
+				// past that they go under it, so no row widens Settings past
+				// its minimum. At the platform's font every row is one line.
+				auto* const line = new QWidget{ BehaviourEditor };
+				line->setObjectName(one.Name + QStringLiteral("Line"));
+				auto* const lineLayout = new detail::name_controls_row{ line, 6, 4 };
+				lineLayout->addWidget(label);
+				auto* const controls       = new QWidget{ line };
+				auto* const controlsLayout = new detail::wrapping_row{ controls, 6, 4 };
+				lineLayout->addWidget(controls);
+				// The trailing preview or info glyph stays beside the last
+				// control, at its own spacing, when the controls wrap.
+				const auto addLast = [&one, controls, controlsLayout](QWidget* const aLast) {
+					if (one.Trailing == nullptr) {
+						controlsLayout->addWidget(aLast);
+						return;
+					}
+					auto* const tail       = new QWidget{ controls };
+					auto* const tailLayout = new QHBoxLayout{ tail };
+					tailLayout->setContentsMargins(0, 0, 0, 0);
+					// The controls' own spacing and the row's extra.
+					tailLayout->setSpacing(6 + one.TrailingSpacing);
+					tailLayout->addWidget(aLast);
+					tailLayout->addWidget(one.Trailing, 0, Qt::AlignVCenter);
+					controlsLayout->addWidget(tail);
+				};
 				if (one.Control != nullptr) {
 					// [[BPR-1597]]. A control made before its group's heading
 					// follows it in the page's child order, which is the
-					// order Settings search reads headings and rows in.
-					one.Control->raise();
-					if (one.Trailing != nullptr) {
-						one.Trailing->raise();
-					}
+					// order Settings search reads headings and rows in; the
+					// row's own widget, made after the heading, carries it.
 					label->setBuddy(one.Control);
-					line->addWidget(one.Control, 0, one.Top ? Qt::AlignTop : Qt::Alignment{ });
-					if (one.Trailing != nullptr) {
-						line->addSpacing(one.TrailingSpacing);
-						line->addWidget(one.Trailing, 0, Qt::AlignVCenter);
-					}
-					line->addStretch(1);
-					rows->addLayout(line);
+					addLast(one.Control);
+					rows->addWidget(line);
 					continue;
 				}
 				auto& buttons = BehaviourOptions[one.Index];
@@ -1224,8 +1255,9 @@ namespace bpr::qt {
 				// button under the editor one group.
 				auto* const group = new QButtonGroup{ BehaviourEditor };
 				group->setExclusive(true);
-				for (const auto& choice : one.Options) {
-					auto* const button = new quiet_tool_button{ BehaviourEditor };
+				for (std::size_t index = 0U; index < one.Options.size(); ++index) {
+					const auto& choice = one.Options[index];
+					auto* const button = new quiet_tool_button{ controls };
 					button->setObjectName(choice.Name);
 					button->setText(choice.Label);
 					button->setAccessibleName(one.Label + QStringLiteral(": ") + choice.Label);
@@ -1237,15 +1269,14 @@ namespace bpr::qt {
 							dispatch_behaviour_from_controls();
 						}
 					});
-					line->addWidget(button);
+					if (index + 1U == one.Options.size()) {
+						addLast(button);
+					} else {
+						controlsLayout->addWidget(button);
+					}
 					buttons.push_back(button);
 				}
-				if (one.Trailing != nullptr) {
-					line->addSpacing(one.TrailingSpacing);
-					line->addWidget(one.Trailing, 0, Qt::AlignVCenter);
-				}
-				line->addStretch(1);
-				rows->addLayout(line);
+				rows->addWidget(line);
 			}
 			return reset;
 		};
@@ -1357,19 +1388,22 @@ namespace bpr::qt {
 		// default. Request changes has its own box as well: each finish
 		// button is its own gesture. One line reads as a sentence, its boxes
 		// named as the buttons are.
-		auto* const finishRow    = new QWidget{ BehaviourEditor };
-		auto* const finishLayout = new QHBoxLayout{ finishRow };
-		finishLayout->setContentsMargins(0, 0, 0, 0);
-		finishLayout->setSpacing(4);
-		auto* const finishBoxes = new QHBoxLayout{ };
-		finishBoxes->setSpacing(16);
-		finishLayout->addLayout(finishBoxes);
+		auto* const finishRow = new QWidget{ BehaviourEditor };
+		// RFC-BPR-0136 ([[BPR-2547]]). The boxes wrap inside the card when a
+		// wide font leaves them no room on one line; the last keeps its info
+		// glyph beside it.
+		auto* const finishBoxes = new detail::wrapping_row{ finishRow, 16, 4 };
+		auto* const finishTail  = new QWidget{ finishRow };
+		auto* const finishLast  = new QHBoxLayout{ finishTail };
+		finishLast->setContentsMargins(0, 0, 0, 0);
+		finishLast->setSpacing(4);
 		{
 			const auto verdicts = std::array{ std::pair{ QStringLiteral("Comment"), QStringLiteral("finishReviewComment") },
 											  std::pair{ QStringLiteral("Approve"), QStringLiteral("finishReviewApprove") },
 											  std::pair{ QStringLiteral("Request changes"), QStringLiteral("finishReviewRequestChanges") } };
 			for (std::size_t index = 0U; index < verdicts.size(); ++index) {
-				auto* const box = new QCheckBox{ verdicts[index].first, finishRow };
+				const auto  last = index + 1U == verdicts.size();
+				auto* const box  = new QCheckBox{ verdicts[index].first, last ? finishTail : finishRow };
 				box->setObjectName(verdicts[index].second);
 				box->setAccessibleName(QStringLiteral("Close the review and go Home after %1").arg(verdicts[index].first));
 				box->setFocusPolicy(Qt::StrongFocus);
@@ -1378,13 +1412,18 @@ namespace bpr::qt {
 						dispatch_behaviour_from_controls();
 					}
 				});
-				finishBoxes->addWidget(box);
+				if (last) {
+					finishLast->addWidget(box);
+				} else {
+					finishBoxes->addWidget(box);
+				}
 				FinishReviewSwitches[index] = box;
 			}
 		}
-		auto* const finishInfo = new info_glyph{ QStringLiteral("Once GitHub confirms a review you finished with a ticked verdict, the review closes and Home shows. Unticked, you stay on the pull request. A review that isn't published stays open, with its summary and comments."), finishRow };
+		auto* const finishInfo = new info_glyph{ QStringLiteral("Once GitHub confirms a review you finished with a ticked verdict, the review closes and Home shows. Unticked, you stay on the pull request. A review that isn't published stays open, with its summary and comments."), finishTail };
 		finishInfo->setObjectName(QStringLiteral("finishReviewInfo"));
-		finishLayout->addWidget(finishInfo);
+		finishLast->addWidget(finishInfo);
+		finishBoxes->addWidget(finishTail);
 		for (auto* const box : FinishReviewSwitches) {
 			box->setAccessibleDescription(finishInfo->consequence());
 		}
