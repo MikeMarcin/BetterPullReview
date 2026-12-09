@@ -1141,6 +1141,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # [[BPR-2471]]. Build 144 Windows Debug passed directly and reported
     # "FAILED: private composed course root" in the AppContainer.
     "application_threads_im_in_public_path": "private-course-root-refused",
+    # RFC-BPR-0138 ([[BPR-2552]], [[BPR-2553]]). Registered on macOS by the
+    # babysitting milestone; the pins were missing until [[BPR-2557]].
+    "sqlite_babysitting_store": "unmeasured (registered on macOS)",
+    "application_babysitting_public_path": "unmeasured (registered on macOS)",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they

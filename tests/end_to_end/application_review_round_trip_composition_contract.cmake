@@ -4581,8 +4581,19 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (tests-on only) answers the assigned personal search. No grant,
 	# provider, transport, mutation or publication change; the other two
 	# digests are unchanged.
+	# RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]], [[BPR-2557]]) reseal.
+	# Reviewed on the cards: profile_runtime.hpp and
+	# profile_runtime_construction.cpp hand the babysitting host the GitHub
+	# provider as its act port (a job rerun and an update-branch merge naming
+	# the expected head, under the babysitting grant only, which the
+	# review-mutation host refuses) and the profile's local drafts with the
+	# author's Git as its unpushed-commits port (session_settings.cpp/.hpp);
+	# main.cpp's tests-on --attended-home-babysitting look seeds #4037 with
+	# both acts on and one rerun and one merge in its log, and opens on Home's
+	# top. No other grant, transport or publication change; the other two
+	# digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "c3461d68166182c91384708d03280bb38144698bd0705994625316fcebfa2231"
+        "00fe4625887923a106a9b29e5217e15e92b5e5b3ec1eece394566d76469ba61e"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
