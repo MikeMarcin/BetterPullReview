@@ -12,9 +12,9 @@
    COLOUR and TYPE: the app's own tokens and system face; the lit branch uses the app's selection blue
    LAYOUT: short lede, the window, then what to judge; window stacks fine down to 700px */
 *{box-sizing:border-box}
-:root{--win:#f3f4f6;--base:#fff;--ink:#1d1d1f;--ink2:#55585e;--faint:#8b8d93;--rule:#e2e3e6;--rule2:#cfd0d4;--new:#0a66d8;--tb:#ececee;--chip:#fff;--sel:#d6e4fb;--codebg:#f0f1f3;--page:#fbfbfc;--wash:rgba(238,165,32,.20);--pick:#b26a00;--lit:#2f7be0;--rail:#c3c6cc;--railh:#8f939b;
+:root{--win:#f3f4f6;--base:#fff;--ink:#1d1d1f;--ink2:#55585e;--faint:#8b8d93;--rule:#e2e3e6;--rule2:#cfd0d4;--new:#0a66d8;--tb:#ececee;--chip:#fff;--sel:#d6e4fb;--codebg:#f0f1f3;--page:#fbfbfc;--wash:rgba(238,165,32,.20);--pick:#b26a00;--lit:#2f7be0;--rail:#c3c6cc;--railh:#8f939b;--hover:#f6f6f6;--hover2:#ededed;--newbg:#e2edfa;
 --note:#17808f;--praise:#bf3a7c;--question:#7450c8;--issue:#c4302b;--nitpick:#6b7078;--suggestion:#2a7d56;--thought:#8a6d1d;--todo:#3d6fb0}
-html[data-theme=dark]{--win:#1f2023;--base:#2a2b2f;--ink:#e7e7ea;--ink2:#a8aab0;--faint:#787a80;--rule:#36373c;--rule2:#4a4b51;--new:#4a9bff;--tb:#2b2c30;--chip:#33343a;--sel:#2b4a78;--codebg:#232428;--page:#1c1d20;--wash:rgba(227,162,58,.22);--pick:#e3a23a;--lit:#5aa2ff;--rail:#56595f;--railh:#7d8088;
+html[data-theme=dark]{--win:#1f2023;--base:#2a2b2f;--ink:#e7e7ea;--ink2:#a8aab0;--faint:#787a80;--rule:#36373c;--rule2:#4a4b51;--new:#4a9bff;--tb:#2b2c30;--chip:#33343a;--sel:#2b4a78;--codebg:#232428;--page:#1c1d20;--wash:rgba(227,162,58,.22);--pick:#e3a23a;--lit:#5aa2ff;--rail:#56595f;--railh:#7d8088;--hover:#323336;--hover2:#393a3e;--newbg:#2e3848;
 --note:#4fb6c4;--praise:#ef7fb3;--question:#a78bfa;--issue:#f2726c;--nitpick:#9aa0a8;--suggestion:#5fc592;--thought:#d9b45a;--todo:#7fa8e6}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 -apple-system,"SF Pro Text","Segoe UI","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:1240px;margin:0 auto;padding:32px 24px 72px}
@@ -30,93 +30,123 @@ button{font:inherit;color:inherit}
 .pick button{border:0;background:none;padding:5px 12px;cursor:pointer;min-height:30px}
 .pick button[aria-pressed=true]{background:var(--ink);color:var(--page)}
 
-/* the window */
-.frame{font-size:13px;line-height:1.4;border:1px solid var(--rule2);border-radius:10px;overflow:hidden;background:var(--base);box-shadow:0 18px 50px rgba(0,0,0,.13)}
-.tb1{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--tb);border-bottom:1px solid var(--rule);font-size:12.5px}
+/* the window. Everything inside it is flat, so the Qt views can paint it as
+   drawn: solid fills, one-pixel rules, two-pixel strokes, circles and
+   quarter-circle elbows, every colour a fixed token. No gradient, blend or
+   motion, and no shadow but the one the desktop gives the window. */
+.frame{font-size:13px;line-height:18px;border:1px solid var(--rule2);border-radius:10px;overflow:hidden;background:var(--base);box-shadow:0 18px 50px rgba(0,0,0,.13)}
+.tb1{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--tb);border-bottom:1px solid var(--rule)}
 .lights{display:flex;gap:8px;margin-right:6px}.lights i{width:12px;height:12px;border-radius:50%;background:var(--rule2)}
-.ttl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ttl span{color:var(--ink2)}
-.strip{display:flex;height:22px;border:1px solid var(--rule2);border-radius:6px;background:var(--chip);overflow:hidden;flex:none}
-.strip span{padding:0 10px;line-height:20px}.strip i{font-style:normal;color:var(--faint);margin-left:4px}.strip .on{background:var(--sel)}
-.band{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--rule)}
-.search{flex:1 1 200px;max-width:440px;height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--rule2);border-radius:7px;background:var(--chip);color:var(--faint)}
-.chip{height:26px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border:1px solid var(--rule2);border-radius:13px;background:var(--chip);font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.ttl{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ttl span{font-weight:400;color:var(--ink2)}
+.strip{display:flex;height:24px;border:1px solid var(--rule2);border-radius:6px;background:var(--chip);overflow:hidden;flex:none;font-size:12px;color:var(--ink2)}
+.strip span{padding:0 10px;line-height:22px}.strip span+span{border-left:1px solid var(--rule)}.strip i{font-style:normal;color:var(--faint);margin-left:5px}.strip .on{background:var(--sel);color:var(--ink)}
+.band{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--rule)}
+.search{flex:1 1 200px;max-width:440px;height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--rule2);border-radius:6px;background:var(--chip);color:var(--faint)}
+.chip{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--rule2);border-radius:13px;background:var(--chip);font-size:12px;color:var(--ink2);white-space:nowrap}
 .chip b{font-weight:600;color:var(--faint)}
-.count{margin-left:auto;font-size:12px;color:var(--faint);white-space:nowrap}
-.lay{display:inline-flex;height:26px;border:1px solid var(--rule2);border-radius:7px;overflow:hidden;background:var(--chip)}
-.lay button{border:0;background:none;display:inline-flex;align-items:center;gap:5px;padding:0 10px;font-size:12.5px;cursor:pointer;color:var(--ink2)}
-.lay button[aria-pressed=true]{background:var(--sel);color:var(--ink);font-weight:600}
+.count{margin-left:auto;padding:0 4px;font-size:12px;color:var(--faint);white-space:nowrap}
+.lay{display:inline-flex;height:26px;border:1px solid var(--rule2);border-radius:6px;overflow:hidden;background:var(--chip)}
+.lay button{border:0;background:none;display:inline-flex;align-items:center;gap:5px;padding:0 10px;font-size:12px;font-weight:500;cursor:pointer;color:var(--ink2)}
+.lay button+button{border-left:1px solid var(--rule2)}
+.lay button[aria-pressed=true]{background:var(--sel);color:var(--ink)}
 .lay svg{width:14px;height:14px}
 .pane{height:720px;overflow:auto;overflow-anchor:none;background:var(--base);position:relative}
+.pane:focus-visible{outline-offset:-2px}
 .col{max-width:860px;margin:0 auto;padding:10px 18px 60px}
 .status{height:24px;display:flex;align-items:center;padding:0 12px;border-top:1px solid var(--rule);font-size:12px;color:var(--ink2);background:var(--tb)}
 
 /* file heading and thread heads */
-.file{display:flex;align-items:center;gap:6px;margin:14px 0 4px;font-weight:600;font-size:13px}
-.file span{color:var(--faint);font-weight:400}
+.file{display:flex;align-items:baseline;gap:6px;margin:14px 0 6px;font-weight:600}
+.file span{color:var(--faint);font-weight:400;font-size:12px}
 .thead{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer}
-.thead:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.thead:hover{background:var(--hover)}
 .thead .ln{font:600 12px "SF Mono",Menlo,monospace;color:var(--ink2);min-width:40px}
 .thead .tw{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .thead .meta{font-size:12px;color:var(--faint);white-space:nowrap}
-.caret{width:14px;height:14px;flex:none;color:var(--faint);transition:transform .12s}
+.caret{width:14px;height:14px;flex:none;color:var(--faint)}
 .open>.thead .caret{transform:rotate(90deg)}
 .thread{margin:2px 0}
-.thread.cardish{border:1px solid var(--rule);border-radius:8px;margin:10px 0;overflow:hidden}
-.cardhead{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--rule);font-size:12.5px}
-.cardhead b{font-family:"SF Mono",Menlo,monospace;font-weight:600}
-.cardhead .meta{margin-left:auto;color:var(--faint)}
-.code{font:12px/1.5 "SF Mono",Menlo,monospace;background:var(--codebg);padding:6px 12px;white-space:pre;overflow:hidden;color:var(--ink2);border-bottom:1px solid var(--rule)}
-.code em{font-style:normal;background:var(--wash);display:block;margin:0 -12px;padding:0 12px;color:var(--ink)}
+.thread.cardish{border:1px solid var(--rule);border-radius:8px;margin:8px 0 14px;overflow:hidden}
+/* a card's head reads file, counts, then the way out to Review */
+.cardhead{display:flex;align-items:center;gap:12px;height:32px;padding:0 12px;border-bottom:1px solid var(--rule);font-size:12px}
+.cardhead b{font:600 12px/18px "SF Mono",Menlo,Consolas,monospace}
+.cardhead .meta{order:1;margin-left:auto;color:var(--faint)}
+.cardhead>span:first-child{order:2;color:var(--new);cursor:pointer}
+.nw{color:var(--new)}
+.code{font:12px/18px "SF Mono",Menlo,Consolas,monospace;background:var(--codebg);padding:6px 12px;white-space:pre;overflow:hidden;color:var(--ink2);border-bottom:1px solid var(--rule)}
+.code em{font-style:normal;display:block;margin:0 -12px;padding:0 12px 0 10px;border-left:2px solid var(--pick);background:var(--wash);color:var(--ink)}
 
-/* the tree */
-.tree{--pl:6px;position:relative;padding:4px 0 6px}
-.post{--pl:6px;position:relative;display:grid;padding-left:var(--pl)!important;grid-template-columns:var(--av) minmax(0,1fr);column-gap:8px;padding:var(--pt) 6px 4px 0;border-radius:6px;cursor:pointer}
-.post:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
-.post.sel.kb{box-shadow:inset 0 0 0 2px var(--lit)}
-.av{width:var(--av);height:var(--av);border-radius:50%;display:grid;place-items:center;font:700 calc(var(--av)*.42)/1 -apple-system,sans-serif;color:#fff;position:relative;z-index:1}
-.line1{display:flex;align-items:baseline;gap:6px;min-width:0;min-height:var(--av);align-items:center}
+/* the tree. One row is an avatar, the line beside it and, when the post is
+   open, its words and actions under that line. Every height is a whole
+   number of pixels: 18px text lines, a 28px row in Tree. */
+.tree{--pl:6px;--pr:6px;position:relative;padding:4px 0 6px}
+.tree.dense{--av:18px;--ind:24px;--pt:5px;--pb:5px;--r:8px;--ini:8px;--cg:8px;margin:0 -6px}
+.tree.full{--av:26px;--ind:36px;--pt:8px;--pb:2px;--r:12px;--ini:11px;--cg:10px;padding:4px 6px 8px}
+.post{position:relative;display:grid;grid-template-columns:var(--av) minmax(0,1fr);column-gap:var(--cg);padding:var(--pt) var(--pr) var(--pb) var(--pl);border-radius:6px;cursor:pointer}
+.post:hover{background:var(--hover)}
+.post.sel.kb{outline:2px solid var(--lit);outline-offset:-2px}
+.av{width:var(--av);height:var(--av);border-radius:50%;display:grid;place-items:center;font:700 var(--ini)/1 -apple-system,sans-serif;letter-spacing:.2px;color:#fff;position:relative;z-index:1}
+.line1{display:flex;align-items:center;gap:6px;min-width:0;min-height:var(--av)}
 .who{font-weight:600;white-space:nowrap}
 .lab{font-weight:600;white-space:nowrap}
 .words{color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
-.when{font-size:11.5px;color:var(--faint);white-space:nowrap;margin-left:auto}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--new);flex:none}
+.words code,.body code{font-size:12px;line-height:1}
+.when{order:2;min-width:28px;text-align:right;font-size:12px;color:var(--faint);white-space:nowrap;margin-left:auto}
+/* a new post's dot stands before its time, in one column down the right
+   edge, so names keep their own column */
+.dot{order:1;flex:none;margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--new)}
+.dot~.when{margin-left:0}
 .body{grid-column:2;color:var(--ink);padding:2px 0 4px;max-width:70ch}
-.body code{background:var(--codebg);border-radius:3px;padding:0 3px}
-.acts{grid-column:2;display:flex;gap:14px;font-size:12px;color:var(--faint);padding:2px 0 6px}
+.body code{background:var(--codebg);border-radius:3px;padding:1px 4px}
+.acts{grid-column:2;display:flex;gap:16px;font-size:12px;color:var(--faint);padding:2px 0 4px}
 .acts span{cursor:pointer}.acts span:hover{color:var(--ink)}
 /* Rails, as Reddit draws them: a post with replies owns a rail that runs
    down from its avatar beside everything under it; each reply joins it by
    an elbow. Clicking the rail folds that post: its replies hide, the post
-   stays as one line saying how many. */
-.post.haskids::after{content:"";position:absolute;left:calc(var(--pl) + var(--av)/2 - 1px);top:calc(var(--pt) + var(--av)/2);bottom:0;width:2px;background:var(--rail)}
+   stays as one line saying how many.
+   The drawing is three pieces, all 2px wide and square-ended:
+   stem   under the avatar's centre, from 2px below the avatar to the foot
+          of the post;
+   rail   straight down beside every reply but the last;
+   elbow  down the rail to a quarter circle of radius --r (outer edge),
+          then across to 2px short of the reply's avatar, on its centre. */
+.post.haskids::after{content:"";position:absolute;left:calc(var(--pl) + var(--av)/2 - 1px);top:calc(var(--pt) + var(--av) + 2px);bottom:0;width:2px;background:var(--rail)}
 .kids{position:relative;margin-left:calc(var(--pl) + var(--av)/2 - 1px)}
 .child{position:relative;padding-left:calc(var(--ind) - var(--av)/2 - var(--pl) + 1px)}
-.child::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--rail)}
-.child:last-child::before{bottom:auto;height:calc(var(--pt) + var(--av)/2 + 1px)}
-.child::after{content:"";position:absolute;left:0;top:calc(var(--pt) + var(--av)/2 - 1px);width:calc(var(--ind) - var(--av)/2 + 1px);height:2px;background:var(--rail)}
+.child::before,.child::after{content:"";position:absolute;left:0;top:0;box-sizing:border-box;pointer-events:none}
+.child:not(:last-child)::before{bottom:0;width:2px;background:var(--rail)}
+.child::after{width:calc(var(--ind) - var(--av)/2 - 1px);height:calc(var(--pt) + var(--av)/2 + 1px);border:solid var(--rail);border-width:0 0 2px 2px;border-bottom-left-radius:var(--r)}
+/* the lit branch: from the first comment to the post under the pointer.
+   A 2px ring stands 2px off each avatar on the branch, and the lit stem,
+   rail and elbows run ring to ring, drawn over the grey ones. A reply the
+   branch only passes keeps its grey elbow. */
+.post.on .av{outline:2px solid var(--lit);outline-offset:2px}
+.post.litstem::after{background:var(--lit)}
+.child.lit.passing::before{background:var(--lit);z-index:1}
+.child.lit:has(>.post.on)::after{border-color:var(--lit);z-index:1}
+/* the rail under the pointer darkens whole, stem to last elbow, and shows
+   what a click does: a 12px bead with a minus, on the rail where the
+   replies begin */
 .rail{position:absolute;left:-7px;top:0;bottom:0;width:16px;cursor:pointer;z-index:2;background:none;border:0;padding:0}
-.kids:has(>.rail:hover)>.child::before,.kids:has(>.rail:hover)>.child::after,.post.haskids:has(+.kids>.rail:hover)::after{background:var(--railh)}
-/* the lit branch: from the first comment to the post under the pointer */
-.post.on .av{box-shadow:0 0 0 1.5px var(--base),0 0 0 3px var(--lit)}
-.post.litstem::after,.child.lit::after,.child.lit::before{background:var(--lit)}
-.child.lit.passing::before{bottom:0;height:auto}
-.child.lit.ends::before{bottom:auto;height:calc(var(--pt) + var(--av)/2 + 1px)}
-.more{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:1px 5px;border-radius:5px;color:var(--new);font-size:12px;white-space:nowrap;cursor:pointer}
-.more:hover{background:color-mix(in srgb,var(--new) 12%,transparent)}
+.kids:has(>.rail:is(:hover,:focus-visible))>.child::before,.post.haskids:has(+.kids>.rail:is(:hover,:focus-visible))::after{background:var(--railh)}
+.kids:has(>.rail:is(:hover,:focus-visible))>.child::after{border-color:var(--railh)}
+.knob{position:absolute;left:2px;top:calc(2px - var(--pb));width:12px;height:12px;border-radius:50%;visibility:hidden}
+.knob circle{fill:var(--ink2)}.knob path,.more path{stroke:var(--base);stroke-width:2}
+.rail:is(:hover,:focus-visible) .knob{visibility:visible}
+.rail:focus-visible{outline:0}.rail:focus-visible .knob{outline:2px solid var(--new);outline-offset:2px}
+/* a folded post says how many replies it holds, behind the same bead with a plus */
+.more{display:inline-flex;align-items:center;gap:5px;height:18px;border:0;background:none;padding:0 7px 0 3px;border-radius:9px;color:var(--new);font-size:12px;white-space:nowrap;cursor:pointer}
+.more:hover{background:var(--newbg)}
 .more svg{width:12px;height:12px}
-.tree.dense{--av:18px;--ind:24px;--pt:4px;padding-left:0}
 .gut{position:absolute;left:-70px;top:3px;height:var(--av);display:flex;align-items:center;gap:4px}
 .gut .caret{width:16px;height:16px;border:0;background:none;padding:0;color:var(--faint);cursor:pointer;display:grid;place-items:center}
-.gut .caret svg{width:14px;height:14px;transition:transform .12s}
+.gut .caret svg{width:14px;height:14px}
 .open .gut .caret svg{transform:rotate(90deg)}
 .gut .ln{font:600 12px "SF Mono",Menlo,monospace;color:var(--ink2);width:38px;text-align:right}
-.tally{font-size:11.5px;color:var(--faint);white-space:nowrap;border:0;background:none;padding:2px 4px;border-radius:5px;cursor:pointer;display:inline-flex;align-items:center;gap:2px}
-.tally:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink2)}
-.tally svg{width:12px;height:12px;transition:transform .12s}.open .tally svg{transform:rotate(90deg)}
-.line1 .ln{font:600 11.5px "SF Mono",Menlo,monospace;color:var(--ink2);background:var(--codebg);border-radius:4px;padding:1px 5px}
-.tree.dense .run>.post:first-child .who{font-weight:600}
-.tree.full{--av:26px;--ind:36px;--pt:6px}
-.tree.full .post{padding-bottom:2px}
+.tally{height:18px;font-size:12px;color:var(--faint);white-space:nowrap;border:0;background:none;padding:0 2px 0 6px;border-radius:5px;cursor:pointer;display:inline-flex;align-items:center;gap:2px}
+.tally:hover{background:var(--hover2);color:var(--ink2)}
+.tally svg{width:12px;height:12px}.open .tally svg{transform:rotate(90deg)}
+.line1 .ln{font:600 11px/16px "SF Mono",Menlo,monospace;color:var(--ink2);background:var(--codebg);border-radius:4px;padding:0 5px}
 .tree.full .line1{gap:8px}
 .tree.full .words{display:none}
 .tree.dense .body{padding-top:4px}
@@ -127,7 +157,6 @@ button{font:inherit;color:inherit}
 .judge p{margin:0;color:var(--ink2);font-size:14px}
 .small{font-size:12.5px;color:var(--faint)}
 @media(max-width:760px){.count{display:none}.strip{display:none}.pane{height:620px}}
-@media(prefers-reduced-motion:reduce){.caret{transition:none}}
 </style>
 </head>
 <body>
@@ -149,7 +178,7 @@ button{font:inherit;color:inherit}
   <span class="chip">Only new <b>7</b></span><span class="chip">Replies to you <b>3</b></span><span class="chip">Threads you're in <b>4</b></span><span class="chip">Hide resolved</span><span class="chip">Filters</span>
   <span class="count" id="count"></span>
   <span class="lay" id="lay">
-   <button data-v="tree" aria-pressed="true" title="Tree: one line per post (⌘J)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2v12M4 5h4M8 9h4M4 9h2M8 5v8M8 13h4"/></svg>Tree</button>
+   <button data-v="tree" aria-pressed="true" title="Tree: one line per post (⌘J)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" d="M4.5 2v6.5a3 3 0 0 0 3 3H13M4.5 3.5a3 3 0 0 0 3 3H13"/></svg>Tree</button>
    <button data-v="cards" aria-pressed="false" title="Cards: every post in full (⌘J)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/></svg>Cards</button>
   </span>
  </div>
@@ -221,11 +250,11 @@ function postHTML(n,full,folded,haskids,stem){const k=n.key+":"+n.id,on=lit.has(
  const par=n.p&&n.kids&&full?"":"";
  return `<div class="post${on?" on":""}${sel?" sel":""}${st.kb?" kb":""}${haskids?" haskids":""}${stem?" litstem":""}" data-k="${k}" role="treeitem" aria-selected="${sel}" aria-expanded="${open}">
 <span class="av" style="background:${COL[n.who]}">${INI(n.who)}</span>
-  <span class="line1">${!full&&!n.p?`<span class="ln">${threads.find(x=>x.key===n.key).line}</span>`:""}${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span>${folded&&n.p?`<button class="more" data-unfold="${k}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M5 8h6M8 5v6"/></svg>${size(n)-1} ${size(n)===2?"reply":"replies"}${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)>0?`, ${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)} new`:""}</button>`:""}${!full&&!n.p?toggle(n):""}<span class="when">${n.when}</span></span>
+  <span class="line1">${!full&&!n.p?`<span class="ln">${threads.find(x=>x.key===n.key).line}</span>`:""}${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span>${folded&&n.p?`<button class="more" data-unfold="${k}"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="currentColor"/><path d="M3 6h6M6 3v6"/></svg>${size(n)-1} ${size(n)===2?"reply":"replies"}${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)>0?`, ${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)} new`:""}</button>`:""}${!full&&!n.p?toggle(n):""}<span class="when">${n.when}</span></span>
   ${open?`<div class="body">${md(n.text)}</div><div class="acts"><span>Reply</span><span>Quote</span>${n.p?"":"<span>Resolve</span><span>Open in Review</span>"}</div>`:""}</div>`}
 function toggle(n){if(!n.kids.length)return"";const o=st.openThreads.has(n.key);return `<button class="tally" data-t="${n.key}" aria-expanded="${o}" aria-label="${o?"Close":"Open"} this thread">${tally(n)}<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}
 function gutter(n){const t=threads.find(x=>x.key===n.key),one=!n.kids.length;return `<span class="gut">${one?'<span class="caret"></span>':`<button class="caret" data-t="${n.key}" aria-label="${st.openThreads.has(n.key)?"Close":"Open"} this thread"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}<span class="ln">${t.line}</span></span>`}
-function tally(n){const s=size(n);if(s===1)return"";const f=n.key==="t667";return `${s} posts${f?` · ${UNREAD.size} new`:""}`}
+function tally(n){const s=size(n);if(s===1)return"";const f=n.key==="t667";return `${s} posts${f?` · <span class="nw">${UNREAD.size} new</span>`:""}`}
 // The replies a post's rail carries. Two or more replies are its leaves.
 // A lone reply and the straight run after it are leaves of the same rail,
 // in order, as a run of replies reads on Reddit; the run's last post
@@ -237,14 +266,14 @@ function nodeHTML(n,full){const k=n.key+":"+n.id,folded=st.folded.has(k)&&n.kids
  let html=postHTML(n,full,folded,show,litIdx>=0);
  if(!show)return html;
  const railFor=!full&&!n.p?`data-t="${n.key}" aria-label="Close this thread"`:`data-fold="${k}" aria-label="Fold ${n.who}'s replies"`;
- return html+`<div class="kids"><button class="rail" ${railFor}></button>${items.map((c,i)=>{const cls=["child"];if(litIdx>=0&&i<=litIdx)cls.push("lit",i<litIdx?"passing":"ends");const last=n.kids.length!==1||i===items.length-1;return `<div class="${cls.join(" ")}">${last?nodeHTML(c,full):postHTML(c,full,false,false,false)}</div>`}).join("")}</div>`}
+ return html+`<div class="kids"><button class="rail" ${railFor}><svg class="knob" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="6"/><path d="M3 6h6"/></svg></button>${items.map((c,i)=>{const cls=["child"];if(litIdx>=0&&i<=litIdx)cls.push("lit",i<litIdx?"passing":"ends");const last=n.kids.length!==1||i===items.length-1;return `<div class="${cls.join(" ")}">${last?nodeHTML(c,full):postHTML(c,full,false,false,false)}</div>`}).join("")}</div>`}
 function render(){
  lit=path(hov||(st.kb?st.sel:null));
  const full=st.lay==="cards",col=document.getElementById("col");
  let html="",file="";
  for(const t of threads){const root=t.map.get(1),open=full||st.openThreads.has(t.key);
   if(t.file!==file){file=t.file;html+=`<div class="file">${t.file} <span>src/adapters/qt/src</span></div>`}
-  if(full){html+=`<div class="thread cardish open" role="tree"><div class="cardhead"><span>Open in Review</span><b>${t.file}:${t.line}</b><span class="meta">${tally(root)}</span></div><div class="code">${t.code.map((l,i)=>i===t.code.length-1?`<em>${esc(l)}</em>`:esc(l)).join("\n")}</div><div class="tree full" style="padding:6px 12px 8px">${nodeHTML(root,true)}</div></div>`}
+  if(full){html+=`<div class="thread cardish open" role="tree"><div class="cardhead"><span>Open in Review</span><b>${t.file}:${t.line}</b><span class="meta">${tally(root)}</span></div><div class="code">${t.code.map((l,i)=>i===t.code.length-1?`<em>${esc(l)}</em>`:esc(l)).join("\n")}</div><div class="tree full">${nodeHTML(root,true)}</div></div>`}
   else{html+=`<div class="thread${open?" open":""}" role="tree"><div class="tree dense">${open?nodeHTML(root,false):postHTML(root,false,false,false,false)}</div></div>`}}
  col.innerHTML=html;
  document.querySelectorAll("#lay button,#pk-lay button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===st.lay));
