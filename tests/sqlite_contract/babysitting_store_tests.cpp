@@ -31,12 +31,13 @@ namespace {
 
 	auto state() -> core::babysitting_state
 	{
-		auto value              = core::babysitting_state{ };
-		value.Paused            = true;
-		value.Defaults          = { .RaiseReady = false, .RaiseStillWaiting = true, .WaitSeconds = 86'400 };
-		auto first              = core::babysat_pull_request{ };
-		first.Ref               = { .Host = "github.com", .Account = "me", .Repository = "octo/gears", .Number = 7 };
-		first.Options           = { .RaiseReady = true, .RaiseStillWaiting = false, .WaitSeconds = 3'600 };
+		auto value     = core::babysitting_state{ };
+		value.Paused   = true;
+		value.Defaults = { .RaiseReady = false, .RaiseStillWaiting = true, .WaitSeconds = 86'400 };
+		auto first     = core::babysat_pull_request{ };
+		first.Ref      = { .Host = "github.com", .Account = "me", .Repository = "octo/gears", .Number = 7 };
+		// RFC-BPR-0139 ([[BPR-2555]]): the acts turned on and the acts made round-trip.
+		first.Options           = { .RaiseReady = true, .RaiseStillWaiting = false, .WaitSeconds = 3'600, .Rerun = core::babysat_rerun::did_not_finish, .MergeBase = true };
 		first.StartedAt         = 1'800'000'000;
 		first.LastLookedAt      = 1'800'000'500;
 		first.Base              = "main";
@@ -55,6 +56,14 @@ namespace {
 		memory.LastReadAt       = 1'800'000'600;
 		memory.UnreadableSince  = std::nullopt;
 		memory.NotWatchedRaised = false;
+		memory.Acts             = { { .Kind = core::babysat_act_kind::rerun_check, .Head = memory.Head, .Subject = "build-linux", .Outcome = core::babysat_act_outcome::sent, .At = 1'800'000'610 },
+									{ .Kind    = core::babysat_act_kind::merge_base,
+									  .Head    = memory.Head,
+									  .Subject = "bbbbbbb1111111111111111111111111111111111",
+									  .Outcome = core::babysat_act_outcome::refused,
+									  .Why     = core::babysat_act_refusal::head_moved,
+									  .At      = 1'800'000'620 } };
+		memory.MergeBlocked     = true;
 		first.Log               = { { .At = 1'800'000'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::started, .Text = "Babysitting started" },
 									{ .At = 1'800'000'600, .Kind = core::babysat_log_kind::raise, .Reason = core::babysat_reason::failing, .Text = "Failing: build-linux" } };
 		auto ended              = core::babysat_pull_request{ };
@@ -88,7 +97,7 @@ try {
 	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a pull request whose memory holds a value this build does not know is left out");
 
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
-	tamper(root, "UPDATE babysitting SET version=2");
+	tamper(root, "UPDATE babysitting SET version=3");
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a newer build's store reads as none babysat");
 	expect(!adapters::sqlite::store_babysitting(root, value), "and is not overwritten");
 
