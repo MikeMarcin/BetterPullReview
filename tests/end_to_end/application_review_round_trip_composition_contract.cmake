@@ -4595,9 +4595,10 @@ function(bpr_verify_app_source_tree app_source_root)
 	# [[BPR-2557]] reseal: main.cpp's tests-on look renders Babysitting
 	# Options… and the log of #4037, which holds both acts. Tests-on only; no
 	# grant, provider, transport, mutation or publication change; the other
-	# two digests are unchanged.
+	# two digests are unchanged. Then the look's seeded log of #4037 is put
+	# in time order.
 	set(bpr_expected_production_app_manifest_digest
-        "f874e7a74131c1b0f908c18171505f6eb461652da3bbc9f750ac7530a4a84dbd"
+        "9e7a79491c99c1b0949f381f4540d8e15e3e765ff7bc72cd9a69b6cc7324c00b"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

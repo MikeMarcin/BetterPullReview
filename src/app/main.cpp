@@ -6301,6 +6301,9 @@ namespace {
 			auto&      pull     = *std::ranges::find(state.PullRequests, waiting, &babysat_pull_request::Ref);
 			const auto merged   = std::vector{ babysat_log_entry{ .At = now - 20 * hour + 90, .Kind = babysat_log_kind::quiet, .Reason = babysat_reason::merged_base, .Text = "Merged main in: head 9d4e1b2" } };
 			append_babysat_log(pull.Log, merged);
+			// The acts were seeded after the later notes; the log reads in
+			// time order, as the host writes it.
+			std::ranges::stable_sort(pull.Log, { }, &babysat_log_entry::At);
 			pull.Memory.Checks.clear();
 		}
 		auto merged   = aRefs.at(4030);
