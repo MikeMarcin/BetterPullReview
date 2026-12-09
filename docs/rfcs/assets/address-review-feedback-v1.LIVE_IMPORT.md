@@ -20,7 +20,7 @@ with their provisional IDs.
 | RFC-DRAFT-0002 | [RFC-BPR-0123](../RFC-BPR-0123-the-agent-evaluates-feedback-fixes-what-i-accept-and-drafts-the-replies.md) |
 | RFC-DRAFT-0003 | [RFC-BPR-0124](../RFC-BPR-0124-one-press-publishes-the-response-push-then-replies.md) |
 | DRAFT-0001 | [BPR-2105](../../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md) |
-| DRAFT-0002 | [BPR-2106](../../issues/20-ready/BPR-2106-feedback-items-placement-and-dispositions.md) |
+| DRAFT-0002 | [BPR-2106](../../issues/30-in-progress/BPR-2106-feedback-items-placement-and-dispositions.md) |
 | DRAFT-0003 | [BPR-2107](../../issues/10-backlog/BPR-2107-close-rfc-0122.md) (closeout) |
 | DRAFT-0004 | [BPR-2108](../../issues/10-backlog/BPR-2108-evaluate-feedback.md) |
 | DRAFT-0005 | [BPR-2109](../../issues/10-backlog/BPR-2109-fix-accepted-items-in-one-run.md) |
