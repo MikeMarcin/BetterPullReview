@@ -291,7 +291,7 @@ function keep(k,fn){const pane=document.getElementById("pane"),c=document.getEle
  const el2=k&&pane.querySelector(`[data-k="${k}"]`);if(!(el&&el2))return;
  c.style.minHeight=Math.max(h,parseFloat(c.style.minHeight)||0)+"px";
  let t=pane.scrollTop+el2.getBoundingClientRect().top-y;
- if(t<0){pad+=-t;setPad();t=0}
+ if(t<0)t=0; // no blank space: near the top the row moves up rather than the list walking down
  pane.scrollTop=t}
 const resetSpace=()=>{pad=0;setPad();document.getElementById("col").style.minHeight=""};
 document.getElementById("pane").addEventListener("scroll",e=>{const pane=e.currentTarget;if(pad>0&&pane.scrollTop>0){const use=Math.min(pad,pane.scrollTop);pad-=use;setPad();pane.scrollTop-=use}});
