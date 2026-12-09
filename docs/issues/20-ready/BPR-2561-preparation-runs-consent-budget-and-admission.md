@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2561"
 title: "Preparation runs: consent, budget and admission"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0141"]
 depends_on: ["BPR-2551", "BPR-2552", "BPR-2553"]
 metadata: {"criteria":["AC01","AC02","AC03","AC05","AC06","AC07","AC09","AC10"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0011-preparation-runs-consent-budget-and-admission.md"}
