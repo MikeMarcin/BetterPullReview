@@ -7,7 +7,9 @@
 #include <array>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace bpr::application {
@@ -237,7 +239,28 @@ namespace bpr::application {
 			core::workspace_attribute_rules                    Attributes;
 			std::uint64_t                                      Entries = 0;
 			std::uint64_t                                      Budget  = maximum_local_draft_scan_bytes;
+			/// [[BPR-2593]]. The index's entries by path and the index file's
+			/// own stat, when both were read: what Git vouches for.
+			std::map<std::string_view, const core::git_index_entry*> Staged;
+			std::optional<core::git_index>                           Index;
+			std::optional<core::git_index_stat>                      IndexFile;
 		};
+
+		/// [[BPR-2593]]. Git's index vouches the tracked file still holds
+		/// HEAD's blob: it need not be read.
+		[[nodiscard]] auto vouched(const scan_state& aState, const std::string& aPath, const workspace_entry_observation& aEntry, const core::git_tree_entry& aHead) -> bool
+		{
+			if (!aState.IndexFile || !aEntry.GitStat) {
+				return false;
+			}
+			const auto staged = aState.Staged.find(aPath);
+			if (staged == aState.Staged.end()) {
+				return false;
+			}
+			const auto& entry = *staged->second;
+			return entry.Mode == aHead.Mode && core::retag<core::git_entry_oid_kind>(entry.Object) == aHead.Object
+				&& core::git_index_vouches(entry, mode_of(aEntry), *aEntry.GitStat, *aState.IndexFile);
+		}
 
 		void scan_directory(workspace_root_session& aSession, local_draft_discovery& aDiscovery, scan_state& aState, const std::string& aDirectory, const std::stop_token aStop)
 		{
@@ -297,6 +320,9 @@ namespace bpr::application {
 						continue;
 					}
 					file.Qualification = core::working_qualification::filtered;
+				} else if (tracked != aState.Tracked.end() && vouched(aState, path, entry, *tracked->second)) {
+					++aDiscovery.Vouched;
+					continue;
 				} else {
 					file.Object = hash_file(aSession, path, entry, aDiscovery.Algorithm, aState.Budget, aStop);
 					if (!file.Object) {
@@ -331,14 +357,24 @@ namespace bpr::application {
 			if (const auto attributes = aSession.read_git(workspace_git_area::common, "info/attributes", maximum_ignore_bytes, aStop)) {
 				(void)state.Attributes.add_info(text_of(*attributes));
 			}
-			if (const auto index = aSession.read_git(workspace_git_area::worktree, "index", maximum_workspace_metadata_bytes, aStop)) {
-				if (const auto parsed = core::parse_git_index(*index, aDiscovery.Algorithm, maximum_index_entries)) {
+			if (const auto index = aSession.read_git_file(workspace_git_area::worktree, "index", maximum_workspace_metadata_bytes, aStop)) {
+				if (auto parsed = core::parse_git_index(index->Bytes, aDiscovery.Algorithm, maximum_index_entries)) {
 					for (const auto& entry : parsed->Entries) {
 						if (entry.SkipWorktree) {
 							state.Sparse.insert(entry.Path);
 						}
 					}
 					aDiscovery.Sparse = !state.Sparse.empty() || parsed->SparseDirectories;
+					// A split index's entries are partly elsewhere: none is trusted.
+					if (!parsed->SplitIndex && index->File.GitStat) {
+						state.Index     = std::move(*parsed);
+						state.IndexFile = index->File.GitStat;
+						for (const auto& entry : state.Index->Entries) {
+							if (entry.Stage == 0U) {
+								state.Staged.emplace(entry.Path, &entry);
+							}
+						}
+					}
 				}
 			}
 			scan_directory(aSession, aDiscovery, state, "", aStop);

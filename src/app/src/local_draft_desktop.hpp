@@ -92,7 +92,7 @@ namespace bpr::app {
 		void publish(const application::author_worktree_projection& aProjection) override;
 		/// \brief [[BPR-2460]]. A folder was accepted as the pull request's
 		/// worktree: the window shows its draft.
-		void adopted(const core::local_draft_id& aDraft) override;
+		void adopted(const core::local_draft_id& aDraft, std::optional<application::local_draft_discovery> aObserved) override;
 		/// \brief [[BPR-2460]]. The pull request the window shows when it is
 		/// the viewer's own, as its read says it (host, repository, number,
 		/// branches and head); none otherwise. Author's worktree row is

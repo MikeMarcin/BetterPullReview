@@ -169,6 +169,70 @@ namespace {
 		expect(parse_git_index(build_index(2, plain, "1xyz"), git_hash_algorithm::sha1, 10).error() == git_index_error::required_extension, "non-letter signature refused");
 	}
 
+	/// [[BPR-2593]]. The index's stat words are read in Git's order, and an
+	/// entry vouches for a working file only on an exact, non-racy match.
+	void vouches_by_unchanged_stat()
+	{
+		auto bytes = build_index(2, { { .Path = "a.txt" } });
+		for (std::uint32_t word = 0; word < 10U; ++word) {
+			if (word != 6U) {
+				const auto at  = 12U + (4U * word);
+				bytes[at + 3U] = static_cast<std::uint8_t>(word + 1U);
+			}
+		}
+		const auto parsed = parse_git_index(bytes, git_hash_algorithm::sha1, 10);
+		expect(parsed && parsed->Entries[0].Mode == 0100644U
+				   && parsed->Entries[0].Stat
+					   == git_index_stat{ .ChangedSeconds      = 1U,
+										  .ChangedNanoseconds  = 2U,
+										  .ModifiedSeconds     = 3U,
+										  .ModifiedNanoseconds = 4U,
+										  .Device              = 5U,
+										  .Inode               = 6U,
+										  .User                = 8U,
+										  .Group               = 9U,
+										  .Size                = 10U },
+			   "the stat words, in Git's order");
+
+		const auto recorded = git_index_stat{ .ChangedSeconds      = 100U,
+											  .ChangedNanoseconds  = 1U,
+											  .ModifiedSeconds     = 90U,
+											  .ModifiedNanoseconds = 2U,
+											  .Device              = 7U,
+											  .Inode               = 11U,
+											  .User                = 501U,
+											  .Group               = 20U,
+											  .Size                = 1024U };
+		const auto entry    = git_index_entry{ .Path = "a.txt", .Mode = 0100644U, .Object = blob(1), .Stat = recorded };
+		const auto written  = git_index_stat{ .ModifiedSeconds = 200U };
+		expect(git_index_vouches(entry, 0100644U, recorded, written), "an unchanged stat recorded before the index was written vouches");
+		auto device   = recorded;
+		device.Device = 8U;
+		expect(git_index_vouches(entry, 0100644U, device, written), "the device is not compared, as Git does not by default");
+		for (const auto field : { &git_index_stat::ChangedSeconds, &git_index_stat::ChangedNanoseconds, &git_index_stat::ModifiedSeconds, &git_index_stat::ModifiedNanoseconds,
+								  &git_index_stat::Inode, &git_index_stat::User, &git_index_stat::Group, &git_index_stat::Size }) {
+			auto observed = recorded;
+			++(observed.*field);
+			expect(!git_index_vouches(entry, 0100644U, observed, written), "any other field that moved vouches for nothing");
+		}
+		expect(!git_index_vouches(entry, 0100755U, recorded, written), "nor does a mode that changed");
+		expect(!git_index_vouches(entry, 0100644U, recorded, git_index_stat{ .ModifiedSeconds = 90U }), "racy: recorded in the index's own second");
+		expect(!git_index_vouches(entry, 0100644U, recorded, git_index_stat{ .ModifiedSeconds = 80U }), "racy: recorded after it");
+		expect(!git_index_vouches(entry, 0100644U, recorded, git_index_stat{ }), "an index of unknown time vouches for nothing");
+		expect(git_index_vouches(entry, 0100644U, recorded, git_index_stat{ .ModifiedSeconds = 91U }), "a second later it does");
+		auto smudged       = entry;
+		smudged.Stat.Size  = 0U;
+		auto emptyObserved = recorded;
+		emptyObserved.Size = 0U;
+		expect(!git_index_vouches(smudged, 0100644U, emptyObserved, written), "a recorded size of zero (empty, or smudged racy) vouches for nothing");
+		for (const auto& unsure : { git_index_entry{ .Path = "a.txt", .Mode = 0100644U, .Object = blob(1), .Stat = recorded, .Stage = 2U },
+									git_index_entry{ .Path = "a.txt", .Mode = 0100644U, .Object = blob(1), .Stat = recorded, .SkipWorktree = true },
+									git_index_entry{ .Path = "a.txt", .Mode = 0100644U, .Object = blob(1), .Stat = recorded, .IntentToAdd = true },
+									git_index_entry{ .Path = "a", .Mode = 0160000U, .Object = blob(1), .Stat = recorded } }) {
+			expect(!git_index_vouches(unsure, unsure.Mode, recorded, written), "a conflict, sparse, intent-to-add or submodule entry vouches for nothing");
+		}
+	}
+
 	/// [[BPR-1457]]. The round trips the fuzz target asserts, on fixed inputs.
 	void round_trips_written_metadata()
 	{
@@ -430,6 +494,7 @@ namespace {
 int main()
 {
 	parses_index_versions();
+	vouches_by_unchanged_stat();
 	parses_git_config_syntax();
 	round_trips_written_metadata();
 	reads_repository_formats();

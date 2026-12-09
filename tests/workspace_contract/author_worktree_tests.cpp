@@ -8,6 +8,8 @@
 #include "bpr/adapters/workspace/clone_folder_scan.hpp"
 #include "bpr/adapters/workspace/local_workspace_source.hpp"
 #include "bpr/application/author_worktree.hpp"
+#include "bpr/application/local_draft_workbench.hpp"
+#include "counting_workspace_source.hpp"
 #include "workspace_fixture.hpp"
 
 #include <algorithm>
@@ -16,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -344,11 +347,82 @@ namespace {
 			Last = aProjection;
 			Activities.push_back(aProjection.Activity);
 		}
-		void                                    adopted(const core::local_draft_id& aDraft) override { Adopted.push_back(aDraft); }
-		application::author_worktree_projection Last;
-		std::vector<core::worktree_activity>    Activities;
-		std::vector<core::local_draft_id>       Adopted;
+		void adopted(const core::local_draft_id& aDraft, std::optional<application::local_draft_discovery> aObserved) override
+		{
+			Adopted.push_back(aDraft);
+			Observed.push_back(std::move(aObserved));
+		}
+		application::author_worktree_projection                        Last;
+		std::vector<core::worktree_activity>                           Activities;
+		std::vector<core::local_draft_id>                              Adopted;
+		std::vector<std::optional<application::local_draft_discovery>> Observed;
 	};
+
+	class workbench_recorder final : public application::local_draft_workbench_port
+	{
+	public:
+		void                                          publish(const application::local_draft_workbench_projection& aProjection) override { Last = aProjection; }
+		void                                          publish(const application::local_draft_home_projection&) override { }
+		application::local_draft_workbench_projection Last;
+	};
+
+	/// [[BPR-2593]]. Opening the draft a found worktree was accepted for
+	/// takes what accepting it read: the worktree is not read again. The
+	/// controls: a resume with nothing handed on, and one handed what was
+	/// read for another target, each read it.
+	void test_opening_the_adopted_draft(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const core::local_draft_id& aDraft,
+										const application::local_draft_discovery& aObserved)
+	{
+		auto effects   = queue{ };
+		auto decisions = queue{ };
+		auto port      = workbench_recorder{ };
+		auto counting  = tests::workspace_contract::counting_workspace_source{ *aFixture.Source };
+		auto reader    = [&aFixture, aGit](std::stop_token) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
+			auto made = adapters::git::make_installed_git_local_draft_reader(
+				{ .GitExecutable = aGit, .IsolationRoot = std::filesystem::canonical(aFixture.Root / "host-reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+			if (!made) {
+				return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
+			}
+			return std::move(*made);
+		};
+		auto       workbench = application::local_draft_workbench{ [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); }, counting, reader, effects, decisions, port, { }, [] { return std::int64_t{ 3'000 }; } };
+		const auto drain     = [&] {
+			while (!effects.Tasks.empty() || !decisions.Tasks.empty()) {
+				for (auto* const lane : { &effects, &decisions }) {
+					while (!lane->Tasks.empty()) {
+						auto task = std::move(lane->Tasks.front());
+						lane->Tasks.pop_front();
+						task();
+					}
+				}
+			}
+		};
+
+		workbench.resume(aDraft, aObserved);
+		drain();
+		expect(port.Last.Draft && port.Last.Draft->Id == aDraft && port.Last.Head == aObserved.Head && port.Last.Target && port.Last.Target->Target == aObserved.Target->Target && !port.Last.WorktreeMissing,
+			   "the adopted draft opens on what accepting its worktree read");
+		expect(counting.Reads.Opens == 0U && counting.Reads.Lists == 0U && counting.Reads.Files.empty(), "and the worktree is not read again: opened " + std::to_string(counting.Reads.Opens));
+		const auto shared = port.Last;
+
+		workbench.resume(aDraft);
+		drain();
+		expect(port.Last.Draft && port.Last.Head == aObserved.Head && counting.Reads.Opens > 0U && counting.Reads.Lists > 0U, "control: a resume with nothing handed on reads the worktree");
+		expect(port.Last.Target == shared.Target && port.Last.TargetTip == shared.TargetTip && port.Last.Comparison == shared.Comparison && port.Last.Working == shared.Working
+				   && port.Last.Chain == shared.Chain && port.Last.Match == shared.Match && port.Last.Branch == shared.Branch && port.Last.Source == shared.Source,
+			   "and shows exactly what the handed-on read showed");
+
+		counting.Reads = { };
+		auto elsewhere = aObserved;
+		elsewhere.Target->Target.Branch += "-elsewhere";
+		workbench.resume(aDraft, elsewhere);
+		drain();
+		expect(port.Last.Draft && port.Last.Target && port.Last.Target->Target == aObserved.Target->Target && counting.Reads.Opens > 0U && counting.Reads.Lists > 0U,
+			   "control: what was read for another target is not taken; the worktree is read for the draft's own");
+		workbench.shutdown();
+		drain();
+		std::cout << "adopted-draft-opens-once:pass\n";
+	}
 
 	void test_the_host(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit)
 	{
@@ -546,6 +620,11 @@ namespace {
 		drain();
 		expect(port.Last.Outcome && port.Last.Outcome->accepted() && port.Adopted.size() == 1U, "the found worktree is used: " + std::string{ core::stable_name(port.Last.Outcome->Refusal) });
 		const auto draft = port.Adopted.front();
+		const auto made  = aFixture.Store->find(draft);
+		expect(port.Observed.size() == 1U && port.Observed.front() && made && application::worktree_of(*port.Observed.front()) == made->Worktree
+				   && port.Observed.front()->Target && port.Observed.front()->Target->Target == made->Target.Target,
+			   "what reading the worktree observed is handed on with its draft, of the draft's worktree and target");
+		test_opening_the_adopted_draft(aFixture, aProfile, aGit, draft, *port.Observed.front());
 
 		// Remembered: checked before it is offered again.
 		host.set_associated({ application::associated_worktree{ .Draft = draft, .Location = worktree.string(), .Branch = "agent/fourth" } });

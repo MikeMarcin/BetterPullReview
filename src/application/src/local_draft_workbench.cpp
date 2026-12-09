@@ -574,7 +574,7 @@ namespace bpr::application {
 				});
 		}
 
-		void resume(core::local_draft_id aId)
+		void resume(core::local_draft_id aId, std::optional<local_draft_discovery> aObserved)
 		{
 			++Generation;
 			Projection       = { };
@@ -582,7 +582,7 @@ namespace bpr::application {
 			Discovery.reset();
 			publish();
 			run(
-				[id = std::move(aId)](implementation& aSelf, const std::stop_token aStop) -> local_draft_open_result {
+				[id = std::move(aId), observed = std::move(aObserved)](implementation& aSelf, const std::stop_token aStop) mutable -> local_draft_open_result {
 					auto  result = local_draft_open_result{ .Outcome = local_draft_open_outcome::resumed };
 					auto* stored = aSelf.store();
 					if (stored == nullptr) {
@@ -597,7 +597,17 @@ namespace bpr::application {
 						return result;
 					}
 					result.Draft = *draft;
-					auto reader  = aSelf.git(aStop);
+					// [[BPR-2593]]. The worktree was just read for this draft
+					// (accepting it as a pull request's): not read again. Its
+					// comparison is for the draft's target, which it keeps as
+					// reading it again with that target would.
+					if (observed && worktree_of(*observed) == draft->Worktree && observed->Target && observed->Target->Target == draft->Target.Target) {
+						result.Discovery        = std::move(*observed);
+						result.Discovery.Target = draft->Target;
+						result.Discovery.Selection.reset();
+						return result;
+					}
+					auto reader = aSelf.git(aStop);
 					if (!reader) {
 						result.Discovery.Git = reader.error();
 						return result;
@@ -1161,7 +1171,7 @@ namespace bpr::application {
 						aSelf.publish();
 						return;
 					}
-					aSelf.resume(id);
+					aSelf.resume(id, std::nullopt);
 				});
 		}
 
@@ -2081,9 +2091,9 @@ namespace bpr::application {
 		Implementation->open_location(std::move(aLocation), std::move(aContext));
 	}
 
-	void local_draft_workbench::resume(core::local_draft_id aId)
+	void local_draft_workbench::resume(core::local_draft_id aId, std::optional<local_draft_discovery> aObserved)
 	{
-		Implementation->resume(std::move(aId));
+		Implementation->resume(std::move(aId), std::move(aObserved));
 	}
 
 	void local_draft_workbench::choose_target(core::local_draft_target aTarget)

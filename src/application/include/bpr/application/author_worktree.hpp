@@ -63,9 +63,12 @@ namespace bpr::application {
 	/// \param aAuthorGit [[BPR-2510]]. The author's own Git, which reads the
 	/// branch's upstream so a branch tracking the head under another name is
 	/// the pull request's; null reads none.
+	/// \param aObserved [[BPR-2593]]. Receives what reading the folder
+	/// observed when it is accepted, so opening its draft need not read the
+	/// worktree again; null keeps none.
 	[[nodiscard]] auto adopt_pull_request_worktree(local_draft_store& aStore, workspace_source_port& aSource, local_draft_git_port& aGit, std::string_view aLocation,
 												   const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, std::int64_t aNow, std::stop_token aStop,
-												   author_git_port* aAuthorGit = nullptr) -> author_worktree_outcome;
+												   author_git_port* aAuthorGit = nullptr, std::optional<local_draft_discovery>* aObserved = nullptr) -> author_worktree_outcome;
 
 	/// \brief [[BPR-2510]]. Lists a clone's worktrees and branches with the
 	/// author's own Git (read-only: `worktree list --porcelain` and
@@ -194,7 +197,9 @@ namespace bpr::application {
 		virtual ~author_worktree_port()                                     = default;
 		virtual void publish(const author_worktree_projection& aProjection) = 0;
 		/// \brief A folder was accepted: this draft is the pull request's worktree.
-		virtual void adopted(const core::local_draft_id& aDraft) = 0;
+		/// \param aObserved [[BPR-2593]]. What accepting it read of the
+		/// worktree, for opening the draft without reading it again.
+		virtual void adopted(const core::local_draft_id& aDraft, std::optional<local_draft_discovery> aObserved) = 0;
 	};
 
 	/// \brief Makes the isolated Git reader on the effect lane, at first use.

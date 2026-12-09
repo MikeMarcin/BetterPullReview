@@ -523,7 +523,10 @@ namespace bpr::application {
 		/// \brief Prepare pull request: opens the chosen worktree.
 		void open_location(std::string aLocation, std::optional<std::string> aContext = std::nullopt);
 		/// \brief Resumes a draft from In preparation or a pull request's mark.
-		void resume(core::local_draft_id aId);
+		/// \param aObserved [[BPR-2593]]. What was just read of the draft's
+		/// worktree, used instead of reading it again when it is of the
+		/// draft's worktree and target.
+		void resume(core::local_draft_id aId, std::optional<local_draft_discovery> aObserved = std::nullopt);
 		/// \brief The author's choice of target.
 		void choose_target(core::local_draft_target aTarget);
 		/// \brief Includes or leaves out one working file in the next capture.

@@ -1339,15 +1339,16 @@ namespace bpr::app {
 		}
 	}
 
-	void local_draft_desktop::adopted(const core::local_draft_id& aDraft)
+	void local_draft_desktop::adopted(const core::local_draft_id& aDraft, std::optional<application::local_draft_discovery> aObserved)
 	{
 		if (Closing) {
 			return;
 		}
 		// The worktree's draft, associated with the pull request: the window
-		// shows it, in Author, as it shows any draft that became one.
+		// shows it, in Author, as it shows any draft that became one, from
+		// what accepting it read ([[BPR-2593]]).
 		BringForward = true;
-		Host->resume(aDraft);
+		Host->resume(aDraft, std::move(aObserved));
 		Host->refresh_home();
 	}
 

@@ -320,6 +320,13 @@ That reader is the publication catalog's isolated store run read-only
 (`merge-base --all`, `ls-tree`, `cat-file`) with the worktree's objects and
 its remote chain's as alternates; refs, configuration, the index and working
 files are read as data through the read-only workspace port, never by Git.
+[[BPR-2593]] (owner, 2026-12-09: trust Git's index stat data): a tracked file
+whose index entry is HEAD's blob and whose recorded stat (times, inode, owner,
+size; Git for Windows' creation time as `ctime`) equals what the port observes
+is not read; the core's `git_index_vouches` decides, refusing a conflict,
+sparse, intent-to-add or zero-size entry, a split index, and any entry modified
+in or after the second the index file was written (racy). Accepting a found
+worktree hands what it read to the draft's open, so it is scanned once.
 RFC-BPR-0109's evidence record was cut from 0.5.0 (owner, 2026-11-12) and the
 RFC is Rejected (owner, 2026-11-15); it is not in the product. The store's version 1 migration rewrites any draft
 written while it could hold evidence without it and deletes objects that only
