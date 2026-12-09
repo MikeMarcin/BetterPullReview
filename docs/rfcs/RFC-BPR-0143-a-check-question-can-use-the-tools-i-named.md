@@ -125,6 +125,6 @@ P19 is settled: the owner accepted it on 2026-12-07, asked as its own question (
 
 ## Proposed delivery
 
-[Check tools and the question that uses them](../issues/20-ready/BPR-2565-check-tools-and-the-check-question-that-uses-them.md)
+[Check tools and the question that uses them](../issues/30-in-progress/BPR-2565-check-tools-and-the-check-question-that-uses-them.md)
 and [closeout](../issues/10-backlog/BPR-2566-close-rfc-0143.md) form a
 [milestone](plans/babysit-pr-v1/milestone-plan.json) of their own, ahead of prepared answers.
