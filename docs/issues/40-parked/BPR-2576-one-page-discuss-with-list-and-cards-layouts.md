@@ -298,3 +298,68 @@ Pending: the owner's look at the tree (AC05, AC12, AC15; Stage 1).
   - `bpr-2576-keys`: the arrows, Space and ⌘J.
 - The workbench spec and shortcut table are AC09, at closeout ([[BPR-2579]]).
 - The card moves made on this lane are not yet mirrored to `main`.
+
+## The owner's look at the tree, 2026-12-08 (session `253bf9c1…`)
+
+The owner answered all five questions on build `555bc2516`. The review host
+then exited. The answers were read through event 86; nothing has been acted
+on yet.
+
+- `bpr-2576-no-walk`: accepted.
+- `bpr-2576-cards-tree`: accepted, with a note: clicking the rail to a
+  folded post's replies should also expand them. The owner attached a
+  screenshot of the "N replies" stub.
+- `bpr-2576-tree-reads`: rejected.
+  - "Everything is cut short, its all collapsed."
+  - Both layouts need Expand all and Collapse all, and should start
+    expanded.
+  - "There's no reason for the cards view to only show one thread open at a
+    time either."
+- `bpr-2576-tree-folds`: rejected.
+  - File headings are hard to tell apart from replies: you cannot see where
+    a file begins and ends.
+  - "There's absolutely no indication this thread has children until I hit
+    the right arrow on it."
+- `bpr-2576-keys`: rejected.
+  - In Cards, the arrow keys only move between threads; you cannot move
+    within an expanded thread.
+  - Next file and Previous file should not leave Discuss. "It's very useful
+    when I'm showing only things in this file."
+
+Next round: amend the RFC for the changes these answers ask for, build them,
+and ask again in a new session.
+
+## The owner's look at the tree, 2026-12-09 (session `253bf9c1…`)
+
+Handed back at event 85. Each verdict is bound to the candidate frozen from
+`555bc2516180` (revision `bpr-2576-tree-v003@555bc2516180`). Protection was
+released with `resume-development --all` at event 86, the session's host was
+stopped with `stop`, and the frozen roots `bpr-2576-tree-v003.wf2_jo27` and
+`bpr-2576-one-page-v001.sjrto4im` were removed with the freeze tool's
+`remove`. The owner's screenshots stay in the session state.
+
+- `bpr-2576-cards-tree`: Accept. "I think clicking rail to replies should
+  also expand them." (The rail and elbow that lead to a "⊕ N replies" stub
+  unfold it too.)
+- `bpr-2576-no-walk`: Accept.
+- `bpr-2576-tree-reads`: Reject. "I can't tell what the heck is going on in
+  tree view, everything is cut short, its all collapsed. I think both modes
+  need expand all collapse all button and need to start expanded. There's no
+  reason for the cards view to only show one thread open at a time either."
+  The screenshot shows names and labels elided to "tbutl…" and "questi…",
+  and every thread closed.
+- `bpr-2576-tree-folds`: Reject. "It's not easy to see files and where they
+  begin and end. They look more like replies than a separate heading.
+  There's absolutely no indication this thread has children until I hit the
+  right arrow on it."
+- `bpr-2576-keys`: Reject. "Arrow keys in cards view seem to only navigate
+  between threads. I dont think I can navigate within an expanded thread at
+  all. Next file and previous file shouldn't take me out of discuss. It's
+  very useful when I'm showing only things in this file."
+- Handed back with a general note: "the top bar on each mode needs to be
+  further unified, I think it should be mostly the same maybe even entirely
+  the same." The screenshot shows Discuss's bar as a second band under the
+  Review-style toolbar.
+
+The decisions taken in response are the RFC's owner amendment of
+2026-12-09.
