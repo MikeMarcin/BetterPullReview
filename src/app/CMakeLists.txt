@@ -143,6 +143,7 @@ if(BPR_BUILD_QT)
             src/github_application/application_desktop.cpp
             src/github_application/application_startup.cpp
             src/github_application/application_windows.cpp
+            src/github_application/babysat_update_reader.cpp
             src/github_application/blob_sources.cpp
             src/github_application/cli_accounts.cpp
             src/github_application/defect_identity.cpp
@@ -562,6 +563,8 @@ if(BPR_BUILD_QT)
 		src/app/src/github_application/application_startup.cpp
 		src/app/src/github_application/application_startup.hpp
 		src/app/src/github_application/application_windows.cpp
+		src/app/src/github_application/babysat_update_reader.cpp
+		src/app/src/github_application/babysat_update_reader.hpp
 		src/app/src/github_application/blob_sources.cpp
 		src/app/src/github_application/blob_sources.hpp
 		src/app/src/github_application/cli_accounts.cpp

@@ -1274,6 +1274,13 @@ namespace bpr::core {
 			event.Reason = babysat_reason::update_interesting;
 			event.Names.push_back(std::to_string(update.Interesting) + " of " + std::to_string(update.Changed));
 		}
+		if (update.Classified) {
+			for (const auto& file : aClassification.Files) {
+				if (file.Changed && file.Uninteresting) {
+					update.Uninteresting.push_back({ .Path = file.Path, .Reason = *file.Uninteresting });
+				}
+			}
+		}
 		auto text = babysat_text(event, pullRequest->Base);
 		if (update.Seen) {
 			text += "; marked seen for you";
@@ -1283,6 +1290,31 @@ namespace bpr::core {
 		const auto seen            = update.Seen;
 		pullRequest->Memory.Update = std::move(update);
 		return { .State = std::move(aState), .MarkSeen = seen };
+	}
+
+	auto babysat_carry_reason(const babysitting_state& aState, const pull_request_ref& aRef, const std::string_view aHead, const std::string_view aPath)
+		-> std::optional<uninteresting_reason>
+	{
+		const auto pullRequest = std::ranges::find(aState.PullRequests, aRef, &babysat_pull_request::Ref);
+		if (pullRequest == aState.PullRequests.end() || pullRequest->EndedAt || !pullRequest->Memory.Update) {
+			return std::nullopt;
+		}
+		const auto& update = *pullRequest->Memory.Update;
+		if (update.Head != aHead || update.ShownAsNew || !update.Classified) {
+			return std::nullopt;
+		}
+		const auto file = std::ranges::find(update.Uninteresting, aPath, &babysat_uninteresting_file::Path);
+		return file == update.Uninteresting.end() ? std::nullopt : std::optional{ file->Reason };
+	}
+
+	auto note_babysat_returning(babysitting_state aState, const pull_request_ref& aRef, std::string aHead, std::string aBase) -> babysitting_state
+	{
+		auto* pullRequest = find_active(aState, aRef);
+		if (pullRequest != nullptr && pullRequest->Role == babysat_role::reviewed && !aHead.empty() && !aBase.empty()) {
+			pullRequest->ReturningHead = std::move(aHead);
+			pullRequest->ReturningBase = std::move(aBase);
+		}
+		return aState;
 	}
 
 	auto babysat_updates_due(const babysitting_state& aState) -> std::vector<pull_request_ref>

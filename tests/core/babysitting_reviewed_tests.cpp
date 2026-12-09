@@ -88,6 +88,12 @@ namespace {
 		const auto on       = core::babysit_on_review(off, ref(), start);
 		expect(core::babysat(on, ref()) && on.PullRequests.front().Role == core::babysat_role::reviewed, "with it on, submitting a review babysits the pull request");
 		expect(core::babysit_on_review(on, ref(), start + 10) == on, "a second review changes nothing");
+		const auto noted = core::note_babysat_returning(on, ref(), "bbbbbbb2222222222222222222222222222222222", "aaaaaaa1111111111111111111111111111111111");
+		expect(noted.PullRequests.front().ReturningHead == "bbbbbbb2222222222222222222222222222222222" && noted.PullRequests.front().ReturningBase == "aaaaaaa1111111111111111111111111111111111",
+			   "the head I reviewed and its merge base are my returning point");
+		expect(core::note_babysat_returning(noted, ref(), "ccccccc3333333333333333333333333333333333", "") == noted, "a returning point with no merge base is not recorded");
+		auto authoredState = core::start_babysitting({ }, ref(), true, true, { }, start).State;
+		expect(core::note_babysat_returning(authoredState, ref(), "b", "a") == authoredState, "one I authored keeps no returning point");
 	}
 
 	/// Its only raise is Not watched, and it acts on nothing.
@@ -120,7 +126,11 @@ namespace {
 	{
 		auto item           = reviewed_row();
 		item.Facts.SeenHead = "";
-		const auto step     = core::decide_babysat_update(babysat_reviewed(), item, classification(11U, 0U), { .Returning = std::string{ reviewedHead }, .Commits = 3U, .OnlyMergedBase = true }, start);
+		auto decided        = classification(11U, 0U);
+		decided.Files       = { { .Path = "a.cpp", .Changed = true, .Uninteresting = core::uninteresting_reason::same_shown_change },
+								{ .Path = "b.cpp", .Changed = false, .Uninteresting = core::uninteresting_reason::same_shown_change },
+								{ .Path = "gen.pb.cc", .Changed = true, .Uninteresting = core::uninteresting_reason::generated } };
+		const auto step     = core::decide_babysat_update(babysat_reviewed(), item, decided, { .Returning = std::string{ reviewedHead }, .Commits = 3U, .OnlyMergedBase = true }, start);
 		expect(step.MarkSeen, "the new head is marked Seen for me");
 		const auto& babysat = step.State.PullRequests.front();
 		expect(babysat.Memory.Update && babysat.Memory.Update->Seen && babysat.Memory.Update->Head == updated, "the update is remembered with its automatic Seen");
@@ -135,11 +145,18 @@ namespace {
 		const auto shown        = core::babysat_item(seenItem, step.State);
 		expect(shown.Facts.UpdateNote == "Up to date: 3 new commits only merged main. Marked seen for you.", "Home's row carries the sentence");
 
+		// AC07. Each changed file not new to me keeps its receipt at the new
+		// head, with why; an unchanged file needs no carry.
+		expect(core::babysat_carry_reason(step.State, ref(), updated, "a.cpp") == core::uninteresting_reason::same_shown_change
+				   && core::babysat_carry_reason(step.State, ref(), updated, "gen.pb.cc") == core::uninteresting_reason::generated
+				   && !core::babysat_carry_reason(step.State, ref(), updated, "b.cpp") && !core::babysat_carry_reason(step.State, ref(), reviewedHead, "a.cpp"),
+			   "the update's uninteresting files are carried at its head only");
 		const auto undone = core::show_babysat_update_as_new(step.State, ref(), start + 5);
 		expect(undone.RestoreSeen == std::optional<std::string>{ "" }, "Show as new restores the Seen named before");
 		const auto& after = undone.State.PullRequests.front();
 		expect(!core::babysat_update_shown_as_seen(after, updated) && core::babysat_update_note(after, updated).empty(), "and the row says nothing more about the update");
 		expect(after.Log.back().Reason == core::babysat_reason::update_shown_as_new, "Show as new is logged");
+		expect(!core::babysat_carry_reason(undone.State, ref(), updated, "a.cpp"), "after Show as new nothing is carried");
 		expect(!core::show_babysat_update_as_new(undone.State, ref(), start + 6).RestoreSeen, "a second Show as new does nothing");
 
 		const auto plain = core::decide_babysat_update(babysat_reviewed(), item, classification(2U, 0U), { .Returning = std::string{ reviewedHead }, .Commits = 2U, .OnlyMergedBase = false }, start);

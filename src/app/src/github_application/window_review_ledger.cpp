@@ -1,3 +1,4 @@
+#include "github_application/queue_notifications.hpp"
 #include "github_application/window_composition.hpp"
 
 #include "bpr/adapters/sqlite/review_ledger_store.hpp"
@@ -776,6 +777,37 @@ namespace bpr::app {
 		refresh_agent_private_context_choices();
 	}
 
+	auto github_application::implementation::babysat_carry_reason(const application::workbench_selected_diff_publication& aPublication) const -> std::optional<core::uninteresting_reason>
+	{
+		// A commit filter's diff is another comparison: its receipt is its own.
+		if (Profile->Babysitting == nullptr || aPublication.Key.Filter || !LastAcceptedHandoff || !WindowRead || !WindowRead->accepted_snapshot()) {
+			return std::nullopt;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		if (snapshot.Snapshot != LastAcceptedHandoff->Snapshot) {
+			return std::nullopt;
+		}
+		const auto observed = queue_observation_for(*LastAcceptedHandoff, snapshot);
+		return core::babysat_carry_reason(Profile->Babysitting->state(), observed.Ref, core::canonical_hex(LastAcceptedHandoff->Head).view(), aPublication.Request.File.CurrentPath.generic_string());
+	}
+
+	void github_application::implementation::note_babysat_returning(const bool aReviewed, const std::string& aSeenHead)
+	{
+		if (Closing || Profile->Babysitting == nullptr || !LastAcceptedHandoff || !WindowRead || !WindowRead->accepted_snapshot()) {
+			return;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		const auto  head     = std::string{ core::canonical_hex(LastAcceptedHandoff->Head).view() };
+		if (snapshot.Snapshot != LastAcceptedHandoff->Snapshot || (!aReviewed && aSeenHead != head)) {
+			return;
+		}
+		const auto observed = queue_observation_for(*LastAcceptedHandoff, snapshot);
+		if (aReviewed && (!snapshot.PullRequest.Author || snapshot.PullRequest.Author->Actor != snapshot.Viewer.Actor)) {
+			Profile->Babysitting->reviewed(observed.Ref, observed.Title);
+		}
+		Profile->Babysitting->returning(observed.Ref, head, std::string{ core::canonical_hex(LastAcceptedHandoff->Base).view() });
+	}
+
 	void github_application::implementation::finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome)
 	{
 
@@ -1266,8 +1298,9 @@ namespace bpr::app {
 		// draft is presented against it then.
 		ReviewLedgerHost->observe_material(
 			core::file_material_observation{
-				.File     = receipt_file(*SelectedDiffPublication),
-				.Material = material,
+				.File          = receipt_file(*SelectedDiffPublication),
+				.Material      = material,
+				.Uninteresting = babysat_carry_reason(*SelectedDiffPublication),
 			},
 			ledger_answer([this, presented = *SelectedDiffPublication](const std::expected<core::file_receipt, application::ledger_store_failure>& aReceipt) {
 				if (aReceipt) {

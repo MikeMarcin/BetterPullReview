@@ -1484,6 +1484,18 @@ namespace bpr::qt {
 					? QStringLiteral("Include this file from Private progress before accepting it.")
 					: disabled);
 		}
+		// RFC-BPR-0140 AC07. Offered only on a file babysitting carried.
+		if (ReceiptShowAsNew != nullptr) {
+			const auto carried = Receipt.has_value() && Receipt->Receipt.Origin.has_value() && !LedgerUnavailable;
+			ReceiptShowAsNew->setVisible(carried);
+			ReceiptShowAsNewSeparator->setVisible(carried);
+			ReceiptShowAsNew->setEnabled(carried);
+			const auto why = carried ? QStringLiteral("Babysitting kept your progress on this file: %1. Show it as new: unseen and not accepted.")
+										   .arg(QString::fromUtf8(core::words(*Receipt->Receipt.Origin)))
+									 : QStringLiteral("Only a file babysitting kept as not new to you can be shown as new.");
+			ReceiptShowAsNew->setToolTip(why);
+			ReceiptShowAsNew->setStatusTip(why);
+		}
 		update_accept_file_shortcut();
 		if (AcceptFileButton != nullptr) {
 			AcceptFileButton->setAccessibleName(ReceiptActions[2]->isChecked()
@@ -1518,6 +1530,10 @@ namespace bpr::qt {
 				}
 				state = facts.size() == 1 ? QStringLiteral("This file is %1.").arg(facts.front())
 										  : QStringLiteral("This file is %1 and %2.").arg(facts.mid(0, facts.size() - 1).join(QStringLiteral(", ")), facts.back());
+				// RFC-BPR-0140 AC07. Where that progress came from.
+				if (receipt.Origin) {
+					state += QStringLiteral(" Carried by babysitting: %1.").arg(QString::fromUtf8(core::words(*receipt.Origin)));
+				}
 			}
 			// What a click offers: the actions the core enabled, by their current
 			// names; with none enabled, the four the menu holds.

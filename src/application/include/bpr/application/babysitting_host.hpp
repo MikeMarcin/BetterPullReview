@@ -240,6 +240,10 @@ namespace bpr::application {
 		/// \brief RFC-BPR-0140 ([[BPR-2559]]). I submitted a review on the pull
 		/// request: with the setting on, it is babysat as reviewed.
 		void reviewed(const core::pull_request_ref& aRef, std::string aTitle = { });
+		/// \brief RFC-BPR-0140. My returning point on a reviewed babysat pull
+		/// request: I reviewed `aHead`, or it was marked Seen, shown against
+		/// the merge base `aBase`.
+		void returning(const core::pull_request_ref& aRef, std::string aHead, std::string aBase);
 		/// \brief The setting that babysits every pull request I review.
 		void               set_babysit_reviewed(bool aOn);
 		[[nodiscard]] auto babysit_reviewed() const noexcept -> bool;

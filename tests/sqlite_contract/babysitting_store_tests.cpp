@@ -88,7 +88,11 @@ namespace {
 													   .OnlyMergedBase = true,
 													   .Seen           = true,
 													   .PriorSeen      = "",
-													   .ShownAsNew     = false };
+													   .ShownAsNew     = false,
+													   .Uninteresting  = { { .Path = "lib/a.cpp", .Reason = core::uninteresting_reason::same_shown_change },
+																		   { .Path = "lib/gen.pb.cc", .Reason = core::uninteresting_reason::generated } } };
+		reviewed.ReturningHead = "bbbbbbb2222222222222222222222222222222222";
+		reviewed.ReturningBase = "aaaaaaa1111111111111111111111111111111111";
 		value.BabysitReviewed  = true;
 		value.PullRequests     = { first, reviewed, ended };
 		return value;
@@ -113,9 +117,9 @@ try {
 
 	auto legacy = value;
 	expect(adapters::sqlite::store_babysitting(root, legacy), "the reviewed state is written");
-	tamper(root, "DROP TABLE babysat_role; DROP TABLE babysat_update; DROP TABLE babysitting_setting");
+	tamper(root, "DROP TABLE babysat_role; DROP TABLE babysat_update; DROP TABLE babysat_returning; DROP TABLE babysitting_setting");
 	const auto older = adapters::sqlite::load_babysitting(root);
-	expect(older.PullRequests.size() == 3U && older.PullRequests[1].Role == core::babysat_role::authored && !older.PullRequests[1].Memory.Update && !older.BabysitReviewed,
+	expect(older.PullRequests.size() == 3U && older.PullRequests[1].Role == core::babysat_role::authored && !older.PullRequests[1].Memory.Update && older.PullRequests[1].ReturningHead.empty() && !older.BabysitReviewed,
 		   "a store written before RFC-BPR-0140 opens: every pull request authored, no update, the setting off");
 	expect(adapters::sqlite::store_babysitting(root, fewer), "it is written again");
 	tamper(root, "UPDATE babysat_role SET role=9");

@@ -2922,6 +2922,8 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/application_startup.cpp"
         "src/github_application/application_startup.hpp"
         "src/github_application/application_windows.cpp"
+        "src/github_application/babysat_update_reader.cpp"
+        "src/github_application/babysat_update_reader.hpp"
         "src/github_application/blob_sources.cpp"
         "src/github_application/blob_sources.hpp"
         "src/github_application/cli_accounts.cpp"
@@ -3111,6 +3113,8 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/application_startup.cpp"
         "src/github_application/application_startup.hpp"
         "src/github_application/application_windows.cpp"
+        "src/github_application/babysat_update_reader.cpp"
+        "src/github_application/babysat_update_reader.hpp"
         "src/github_application/blob_sources.cpp"
         "src/github_application/blob_sources.hpp"
         "src/github_application/cli_accounts.cpp"
@@ -4617,8 +4621,18 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (window_navigation.cpp). Local state only: no grant, provider,
 	# transport, mutation or publication change; the other two digests are
 	# unchanged. Merged over main at c3bc81396 (its fixture_course_modality.cpp).
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal: babysat_update_reader.cpp/.hpp, a
+	# profile-owned GitHub read host under the accepted session handing its
+	# handoff (smart Git bound as a window's) to a profile-owned epoch host
+	# on the profile's actors and catalogs, so it reads the review window's
+	# clone; profile_runtime*.cpp make it and shut it down before the epoch
+	# actors; window_construction.cpp and window_review_ledger.cpp babysit a
+	# reviewed pull request when its review is published, record the
+	# returning point on a review or a Seen, and pass babysitting's reason
+	# on a file's material observation. Reads only: no grant, mutation or
+	# publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "e72f7c0f2ddbab734b3e111b66473953cbc340386998c4e79160de89d73998e1"
+        "7440816fa78605844bd96496857990d37a7f048ab0f7c01eec6eb0076b7370b2"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

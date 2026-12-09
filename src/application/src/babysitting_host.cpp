@@ -754,6 +754,19 @@ namespace bpr::application {
 		static_cast<void>(start(aRef, false, true, std::move(aTitle), true));
 	}
 
+	void babysitting_host::returning(const core::pull_request_ref& aRef, std::string aHead, std::string aBase)
+	{
+		auto& impl = *Impl;
+		if (impl.Closing) {
+			return;
+		}
+		auto next = core::note_babysat_returning(impl.State, aRef, std::move(aHead), std::move(aBase));
+		if (next != impl.State) {
+			impl.State = std::move(next);
+			impl.changed();
+		}
+	}
+
 	void babysitting_host::set_babysit_reviewed(const bool aOn)
 	{
 		auto& impl = *Impl;

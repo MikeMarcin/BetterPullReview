@@ -4743,6 +4743,18 @@ foreach(course IN ITEMS latest addressed gone mark)
     set_tests_properties(application_returning_review_${course}_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120 PASS_REGULAR_EXPRESSION "returning-review-${course}:pass")
 endforeach()
+# RFC-BPR-0140 ([[BPR-2559]]). A babysat reviewed pull request's update, read
+# in the background into the review window's clone, on returning-review-v1.
+bpr_add_executable(test_babysat_update_public_path babysat_update_public_path.cpp)
+target_link_libraries(test_babysat_update_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_babysat_update_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_babysat_update_public_path)
+bpr_enable_warnings(test_babysat_update_public_path)
+bpr_add_network_isolated_test(NAME application_babysat_update_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_babysat_update_public_path)
+set_tests_properties(application_babysat_update_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120 PASS_REGULAR_EXPRESSION "babysat-update:pass")
 # RFC-BPR-0117 ([[BPR-2076]]). Explain this file, on nested-folders-v1 with
 # the scoped writing stub as the installed Claude.
 bpr_add_executable(test_explain_file_public_path explain_file_public_path.cpp)

@@ -22,6 +22,7 @@
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_queue.hpp"
 #include "bpr/core/document_tabs.hpp"
+#include "bpr/core/epoch_model.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -274,6 +275,9 @@ namespace bpr::app::detail {
 			/// Its assignees' logins (owner, 2026-12-08: a bot's pull request
 			/// assigned to the viewer).
 			std::vector<std::string> Assignees;
+			/// RFC-BPR-0140. The head the babysat read serves; forty `a`s when
+			/// empty.
+			std::string BabysatHead;
 		};
 		std::vector<pull_request> OpenPullRequests;
 		/// [[BPR-1681]]. While set, a personal search of any saved
@@ -2323,6 +2327,20 @@ namespace bpr::app::detail {
 		[[nodiscard]] static auto babysitting_timer(github_application& aApplication) noexcept -> QTimer*;
 		[[nodiscard]] static auto babysitting_tray(github_application& aApplication) noexcept -> QSystemTrayIcon*;
 		[[nodiscard]] static auto babysat_notifications(const github_application& aApplication) -> std::vector<std::pair<std::string, std::string>>;
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). The authority the window's epoch
+		/// host accepted, and the one the babysat update reader's accepted:
+		/// each one's cache scope names the clone it reads, under the
+		/// profile's one Git cache.
+		[[nodiscard]] static auto window_epoch_authority(const github_application& aApplication) -> std::optional<core::pull_request_authority>;
+		[[nodiscard]] static auto babysat_update_authority(const github_application& aApplication) -> std::optional<core::pull_request_authority>;
+		/// \brief The merge base the window's accepted revision is shown
+		/// against, and Home's queue as the profile's queue host keeps it.
+		[[nodiscard]] static auto window_accepted_base(const github_application& aApplication) -> std::string;
+		[[nodiscard]] static auto window_accepted_head(const github_application& aApplication) -> std::string;
+		[[nodiscard]] static auto babysat_update_stopped(const github_application& aApplication) -> std::string;
+		[[nodiscard]] static auto queue_items(const github_application& aApplication) -> std::vector<core::queue_item>;
+		/// \brief The open pull request as Home and babysitting name it.
+		[[nodiscard]] static auto open_pull_request_ref(const github_application& aApplication) -> std::optional<core::pull_request_ref>;
 		/// \brief [[BPR-1867]]. Whether the window still owes a reread.
 		[[nodiscard]] static auto reread_owed(const github_application& aApplication) noexcept -> bool;
 		[[nodiscard]] static auto held_syntax_blob_reads(const github_application& aApplication) -> std::size_t;

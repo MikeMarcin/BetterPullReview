@@ -1697,6 +1697,14 @@ namespace bpr::app {
 		void publish(
 			const application::review_mutation_terminal& aTerminal) override;
 		void finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome);
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). The open pull request's
+		/// accepted head, shown against its merge base, is my returning point:
+		/// I reviewed it (`aReviewed`, which with the setting on babysits it)
+		/// or marked `aSeenHead` Seen.
+		void note_babysat_returning(bool aReviewed, const std::string& aSeenHead = { });
+		/// \brief RFC-BPR-0140 AC07. Why babysitting decided the shown file is
+		/// not new to me at the accepted head; none otherwise.
+		[[nodiscard]] auto babysat_carry_reason(const application::workbench_selected_diff_publication& aPublication) const -> std::optional<core::uninteresting_reason>;
 
 		/// \brief Retires the ledger and what reads it.
 		/// \details [[BPR-2269]]. \p aKeepPrivateReview keeps the private
@@ -3666,6 +3674,7 @@ namespace bpr::app {
 		decltype(github_profile_runtime::CapturedNotificationDisplays)&     CapturedNotificationDisplays     = Profile->CapturedNotificationDisplays;
 		// RFC-BPR-0138 ([[BPR-2552]]). Babysitting, for courses.
 		decltype(github_profile_runtime::Babysitting)&                  Babysitting                  = Profile->Babysitting;
+		decltype(github_profile_runtime::BabysatUpdates)&               BabysatUpdates               = Profile->BabysatUpdates;
 		decltype(github_profile_runtime::BabysittingTimer)&             BabysittingTimer             = Profile->BabysittingTimer;
 		decltype(github_profile_runtime::BabysittingSink)&              BabysittingSink              = Profile->BabysittingSink;
 		decltype(github_profile_runtime::CapturedBabysatNotifications)& CapturedBabysatNotifications = Profile->CapturedBabysatNotifications;

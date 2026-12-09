@@ -405,6 +405,28 @@ namespace bpr::qt {
 					  QStringLiteral("E&xclude"),
 					  QStringLiteral("toggleSelectedFileExclusionAction"),
 					  QStringLiteral("Change private exclusion for the selected file."));
+		// RFC-BPR-0140 AC07. A file babysitting carried to new material says
+		// so in the progress it shows; Show as new takes babysitting's word
+		// back.
+		ReceiptShowAsNewSeparator = ReviewControlsMenu->addSeparator();
+		ReceiptShowAsNew          = new QAction{ QStringLiteral("Show as &new"), this };
+		ReceiptShowAsNew->setObjectName(QStringLiteral("showSelectedFileAsNewAction"));
+		ReceiptShowAsNew->setVisible(false);
+		ReceiptShowAsNewSeparator->setVisible(false);
+		addAction(ReceiptShowAsNew);
+		ReviewControlsMenu->addAction(ReceiptShowAsNew);
+		connect(ReceiptShowAsNew, &QAction::triggered, this, [this] {
+			update_receipt_actions();
+			if (!ReceiptDispatch || !Receipt.has_value() || !Receipt->Receipt.Origin || LedgerUnavailable) {
+				return;
+			}
+			const auto command = core::file_receipt_command{ .File = Receipt->Receipt.File, .Material = Receipt->Receipt.Material, .Kind = core::file_receipt_command_kind::show_as_new };
+			if (const auto outcome = core::apply(Receipt->Receipt, command); outcome.Rejection != core::file_receipt_rejection::none || !outcome.Changed) {
+				return;
+			}
+			++Statistics.ReceiptGestures;
+			ReceiptDispatch(command);
+		});
 
 		ReviewControlsButton = new menu_tool_button{ this };
 		ReviewControlsButton->setObjectName(QStringLiteral("workbenchReviewControlsButton"));

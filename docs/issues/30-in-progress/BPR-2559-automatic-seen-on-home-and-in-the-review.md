@@ -42,15 +42,35 @@ the queue host's `unsee`; Qt offers Babysit on a reviewed row, says the
 update on the row, offers Show as New on a row babysitting marked seen, and
 Settings has "Babysit every pull request I review".
 
-Still to do: the background read that turns a due update into a
-`core::update_observation` (both ends' merge bases and heads, through the
-profile's smart-Git authority into the Git cache) and calls `decide_update`,
-then records the automatic Seen with `queue_seen_intent` and no comment
-read, and writes the receipts with `carry_babysat` through
-`commit_receipts` (AC06, AC07); calling `reviewed` when a review is
-submitted (AC01); the origin and Show as new on a carried file in the
-review's progress; the Qt course through the composed window; the AC09
-look.
+Second slice (2026-12-09):
+
+- AC01 hook. A published review (the review submission's publication
+  observer, the same moment its reread takes the row out of Needs me)
+  calls `babysitting_host::reviewed` and records my returning point
+  (`returning`: the accepted head and its merge base). A Seen I press
+  records it too.
+- The background reader (`babysat_update_reader`, profile-owned). It is a
+  `github_window_read_host` under the profile's accepted session, whose
+  handoff binds smart Git exactly as a window's does, handed to an
+  `epoch_application_host` on the profile's epoch actors and catalogs (as
+  the review agent runtime's). The catalog gives the repository one cache
+  scope and the Git cache keeps one clone per scope
+  (`<data>/repositories/v1/<scope>.git`), so the reader fetches into the
+  review window's clone. `application_babysat_update_public_path`
+  compares the two scopes and checks the directory. The reader reads both
+  ends (returning head against its merge base, new head against its merge
+  base) through `resolve_returning_change` and classifies off the
+  decision lane. An all-uninteresting update applies `queue_seen_intent`
+  alone, with no comment read.
+- AC07. The update keeps each changed uninteresting file and its reason.
+  The window passes that reason on the file's material observation, so
+  the ledger host carries the receipt with `carry_babysat` durably. The
+  review's Private progress shows "Carried by babysitting: <why>." and
+  offers Show as new on a carried file.
+
+Not supplied by the reader yet: generated and excluded files (always
+interesting, the safe direction), and my diff options (exact
+whitespace). Still to do: the AC09 look, then the closeout in BPR-2560.
 
 ## Draft boundary
 

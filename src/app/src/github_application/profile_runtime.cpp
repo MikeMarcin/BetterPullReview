@@ -319,6 +319,72 @@ namespace bpr::app {
 				aObserver.PresentBabysitting(projection);
 			}
 		});
+		read_babysat_updates();
+	}
+
+	void github_profile_runtime::read_babysat_updates()
+	{
+		if (Closing || Babysitting == nullptr || QueueHost == nullptr || Host == nullptr || Provider == nullptr || !EpochActors || !EpochCatalogs || !EpochEntropy || !EpochClock
+			|| (BabysatUpdates != nullptr && BabysatUpdates->busy())) {
+			return;
+		}
+		const auto& state = Babysitting->state();
+		for (const auto& ref : Babysitting->updates_due()) {
+			const auto pullRequest = std::ranges::find(state.PullRequests, ref, &core::babysat_pull_request::Ref);
+			if (pullRequest == state.PullRequests.end() || BabysatUpdatesTried.contains({ ref, pullRequest->Memory.Head })) {
+				continue;
+			}
+			if (BabysatUpdates == nullptr) {
+				// Above every window's session and every agent runtime's.
+				BabysatUpdates = babysat_update_reader::make(babysat_update_reader_ports{
+					.Host            = *Host,
+					.Reads           = *Provider,
+					.DecisionLane    = DecisionLane,
+					.Actors          = *EpochActors,
+					.Catalogs        = *EpochCatalogs,
+					.Entropy         = *EpochEntropy,
+					.Clock           = *EpochClock,
+					.EpochEffects    = EpochEffects,
+					.ClassifyEffects = WorkbenchEffects,
+					.Log             = DiagnosticLog,
+					.Profile         = Config.Profile,
+					.Session         = core::application_session_id{ std::uint64_t{ 1U } << 41U },
+				});
+				if (BabysatUpdates == nullptr) {
+					return;
+				}
+			}
+			auto target = babysat_update_target{ .Ref = ref, .ReturningHead = pullRequest->ReturningHead, .ReturningBase = pullRequest->ReturningBase, .Head = pullRequest->Memory.Head };
+			// A read not started (no session yet) is asked again on the next
+			// change; one started is not sent again for the same head.
+			if (BabysatUpdates->read(std::move(target), [this](std::optional<babysat_update_reading> aReading) { settle_babysat_update(std::move(aReading)); })) {
+				BabysatUpdatesTried.insert({ ref, pullRequest->Memory.Head });
+				return;
+			}
+		}
+	}
+
+	void github_profile_runtime::settle_babysat_update(std::optional<babysat_update_reading> aReading)
+	{
+		if (Closing || Babysitting == nullptr || QueueHost == nullptr) {
+			return;
+		}
+		if (aReading) {
+			// The update decided is the head the reader read. With no row on
+			// Home there is no Seen to say; the files are still decided, so
+			// the review carries their progress.
+			const auto queue        = QueueHost->queue();
+			const auto item         = std::ranges::find(queue, aReading->Ref, &core::queue_item::Ref);
+			auto       read         = item != queue.end() ? *item : core::queue_item{ .Ref = aReading->Ref };
+			read.Facts.Waiting.Head = aReading->Head;
+			if (Babysitting->decide_update(read, aReading->Classification, aReading->Facts) && item != queue.end()) {
+				// RFC-BPR-0140 AC06. The row's Seen alone: no comment is read.
+				QueueHost->apply(application::queue_seen_intent{ .Ref = aReading->Ref, .Head = aReading->Head });
+				Babysitting->returning(aReading->Ref, aReading->Head, aReading->Base);
+			}
+		}
+		// The next one, off this answer.
+		DecisionLane.post([this] { read_babysat_updates(); });
 	}
 
 	void github_profile_runtime::activate_babysitting()

@@ -70,6 +70,9 @@ namespace bpr::app {
 		if (Activity) {
 			Activity->shutdown();
 		}
+		if (BabysatUpdates) {
+			BabysatUpdates->shutdown();
+		}
 		if (Babysitting) {
 			Babysitting->shutdown();
 		}
@@ -114,6 +117,10 @@ namespace bpr::app {
 			return;
 		}
 #endif
+		// RFC-BPR-0140. And so is the babysat update reader's epoch host.
+		if (BabysatUpdates && !BabysatUpdates->is_quiescent()) {
+			return;
+		}
 		if (EpochActorsClosed) {
 			return;
 		}
@@ -145,7 +152,7 @@ namespace bpr::app {
 			|| (DevicePersistence && !DevicePersistence->is_quiescent()) || (QueueHost && !QueueHost->is_quiescent()) || (Discovery && !Discovery->is_quiescent())
 			|| (AppearancePreferences && !AppearancePreferences->is_quiescent()) || (WorkbenchPreferences && !WorkbenchPreferences->is_quiescent())
 			|| (ViewFilterMemory && !ViewFilterMemory->quiescent()) || (DiscussPreferences && !DiscussPreferences->quiescent())
-			|| (EpochActors && !EpochActors->is_quiescent()) || AgentWorkspaceRecoveryPending.load(std::memory_order_acquire)
+			|| (EpochActors && !EpochActors->is_quiescent()) || (BabysatUpdates && !BabysatUpdates->is_quiescent()) || AgentWorkspaceRecoveryPending.load(std::memory_order_acquire)
 			|| (Images && !Images->quiescent())) {
 			return;
 		}

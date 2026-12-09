@@ -313,7 +313,13 @@ namespace bpr::app {
 				settle_review_comments(aKey, aPublication, aRequest);
 			},
 			[this](const std::vector<core::review_submission_comment>& aCarried, const core::git_commit_oid& aHead) { discard_review_comments(aCarried, aHead); });
-		ReviewSubmission->set_publication_observer([this] { reread_after_publication(); });
+		ReviewSubmission->set_publication_observer([this] {
+			// RFC-BPR-0140 ([[BPR-2559]]). The review I submitted is the moment
+			// the setting babysits the pull request: the same reread then
+			// takes the row out of Needs me.
+			note_babysat_returning(true);
+			reread_after_publication();
+		});
 		ReviewSubmission->set_unplaceable_refusal_observer([this](const application::review_submission_request& aRefused) { demote_off_hunk_fact(aRefused); });
 		// [[BPR-2457]]. Whether this host takes a file comment in a review,
 		// from GitHub's answer to one that carried it.
@@ -673,6 +679,8 @@ namespace bpr::app {
 					}
 					return;
 				}
+				// RFC-BPR-0140. A Seen I press is my returning point.
+				note_babysat_returning(false, aIntent.Head);
 				// [[BPR-2476]]. A kept Seen also reads the comments it was
 				// pressed over, so Home counts none of them as new.
 				auto pressed = aIntent;

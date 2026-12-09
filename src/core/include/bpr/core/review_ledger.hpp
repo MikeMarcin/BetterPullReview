@@ -196,6 +196,10 @@ namespace bpr::core {
 	{
 		file_identity    File;
 		file_material_id Material;
+		/// RFC-BPR-0140 AC07. Babysitting decided the file is not new to me at
+		/// this material: a receipt of earlier material is carried with this
+		/// origin (`carry_babysat`). None for every other observation.
+		std::optional<uninteresting_reason> Uninteresting;
 
 		auto operator<=>(const file_material_observation&) const = default;
 	};

@@ -29,6 +29,7 @@
 	#include "github_application/blob_sources.hpp"
 	#include "github_application/device_authorization_composition.hpp"
 	#include "github_application/profile_hosts.hpp"
+	#include "github_application/queue_notifications.hpp"
 	#include "github_application/review_mutation_selection.hpp"
 	#include "github_application/window_composition.hpp"
 	#include "github_application/window_review_lanes.hpp"
@@ -180,6 +181,51 @@ namespace bpr::app {
 	auto detail::github_application_fixture_access::babysat_notifications(const github_application& aApplication) -> std::vector<std::pair<std::string, std::string>>
 	{
 		return aApplication.Implementation ? aApplication.Implementation->CapturedBabysatNotifications : std::vector<std::pair<std::string, std::string>>{ };
+	}
+
+	auto detail::github_application_fixture_access::window_epoch_authority(const github_application& aApplication) -> std::optional<core::pull_request_authority>
+	{
+		return aApplication.Implementation && aApplication.Implementation->EpochHost ? aApplication.Implementation->EpochHost->state().Authority : std::nullopt;
+	}
+
+	auto detail::github_application_fixture_access::babysat_update_authority(const github_application& aApplication) -> std::optional<core::pull_request_authority>
+	{
+		return aApplication.Implementation && aApplication.Implementation->BabysatUpdates ? aApplication.Implementation->BabysatUpdates->accepted_authority() : std::nullopt;
+	}
+
+	auto detail::github_application_fixture_access::window_accepted_base(const github_application& aApplication) -> std::string
+	{
+		if (!aApplication.Implementation || !aApplication.Implementation->EpochHost || !aApplication.Implementation->EpochHost->state().AcceptedRevision) {
+			return { };
+		}
+		return std::string{ core::canonical_hex(aApplication.Implementation->EpochHost->state().AcceptedRevision->Base).view() };
+	}
+
+	auto detail::github_application_fixture_access::window_accepted_head(const github_application& aApplication) -> std::string
+	{
+		if (!aApplication.Implementation || !aApplication.Implementation->EpochHost || !aApplication.Implementation->EpochHost->state().AcceptedRevision) {
+			return { };
+		}
+		return std::string{ core::canonical_hex(aApplication.Implementation->EpochHost->state().AcceptedRevision->Head).view() };
+	}
+
+	auto detail::github_application_fixture_access::babysat_update_stopped(const github_application& aApplication) -> std::string
+	{
+		return aApplication.Implementation && aApplication.Implementation->BabysatUpdates ? aApplication.Implementation->BabysatUpdates->stopped() : std::string{ "no reader" };
+	}
+
+	auto detail::github_application_fixture_access::queue_items(const github_application& aApplication) -> std::vector<core::queue_item>
+	{
+		return aApplication.Implementation && aApplication.Implementation->QueueHost ? aApplication.Implementation->QueueHost->queue() : std::vector<core::queue_item>{ };
+	}
+
+	auto detail::github_application_fixture_access::open_pull_request_ref(const github_application& aApplication) -> std::optional<core::pull_request_ref>
+	{
+		const auto& implementation = aApplication.Implementation;
+		if (!implementation || !implementation->LastAcceptedHandoff || !implementation->WindowRead || !implementation->WindowRead->accepted_snapshot()) {
+			return std::nullopt;
+		}
+		return queue_observation_for(*implementation->LastAcceptedHandoff, *implementation->WindowRead->accepted_snapshot()).Ref;
 	}
 
 	void detail::github_application_fixture_access::force_returning_review_head(github_application& aApplication, std::string aHead)

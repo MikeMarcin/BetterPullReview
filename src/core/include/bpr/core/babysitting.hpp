@@ -22,6 +22,7 @@
 /// Every type here is the persisted shape: the SQLite adapter stores it as
 /// it is. Enumerations are stored by value and only ever appended to.
 
+#include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_queue.hpp"
 #include "bpr/core/review_queue_attention.hpp"
 
@@ -435,6 +436,17 @@ namespace bpr::core {
 
 	/// \brief RFC-BPR-0140 ([[BPR-2559]]). What babysitting decided about the
 	/// last update to a pull request I reviewed.
+	/// \brief RFC-BPR-0140 AC07. One changed file of an update that is not
+	/// new to me, and why: its receipt is carried to the new head with that
+	/// origin when the review next shows it.
+	struct babysat_uninteresting_file
+	{
+		std::string          Path;
+		uninteresting_reason Reason = uninteresting_reason::same_shown_change;
+
+		auto operator<=>(const babysat_uninteresting_file&) const = default;
+	};
+
 	struct babysat_update
 	{
 		/// The new head the update was decided for.
@@ -455,6 +467,8 @@ namespace bpr::core {
 		std::string PriorSeen;
 		/// I said Show as new.
 		bool ShownAsNew = false;
+		/// The changed files that are not new to me, sorted by path.
+		std::vector<babysat_uninteresting_file> Uninteresting;
 
 		auto operator<=>(const babysat_update&) const = default;
 	};
@@ -578,6 +592,12 @@ namespace bpr::core {
 		/// the Babysitting section and the notification's title; empty when
 		/// not known. The babysat read asks for no title.
 		std::string Title;
+		/// RFC-BPR-0140 ([[BPR-2559]]). On a reviewed pull request, my
+		/// returning point: the head I last reviewed or marked Seen, and the
+		/// merge base it was shown against. Empty when not known; an update
+		/// then cannot be told.
+		std::string ReturningHead;
+		std::string ReturningBase;
 
 		auto operator<=>(const babysat_pull_request&) const = default;
 	};
@@ -751,6 +771,18 @@ namespace bpr::core {
 	/// entry. Nothing for one not babysat as reviewed, or paused.
 	[[nodiscard]] auto decide_babysat_update(babysitting_state aState, const queue_item& aItem, const update_classification& aClassification, const babysat_update_facts& aFacts,
 											 std::int64_t aNow) -> babysat_update_step;
+
+	/// \brief RFC-BPR-0140. Records my returning point on a reviewed babysat
+	/// pull request: `aHead` shown against the merge base `aBase`, as I
+	/// reviewed it, marked it Seen or had it marked Seen for me.
+	[[nodiscard]] auto note_babysat_returning(babysitting_state aState, const pull_request_ref& aRef, std::string aHead, std::string aBase) -> babysitting_state;
+
+	/// \brief RFC-BPR-0140 AC07. Why `aPath` is not new to me at `aHead`, as
+	/// babysitting decided the update to `aHead`: the review carries the
+	/// file's receipt with that origin. None when the update is another
+	/// head's, I said Show as new, or the file is new to me.
+	[[nodiscard]] auto babysat_carry_reason(const babysitting_state& aState, const pull_request_ref& aRef, std::string_view aHead, std::string_view aPath)
+		-> std::optional<uninteresting_reason>;
 
 	/// \brief Reviewed babysat pull requests whose last read head has no
 	/// decided update yet: the host reads their update next. Sorted.

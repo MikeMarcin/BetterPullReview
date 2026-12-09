@@ -3006,7 +3006,7 @@ namespace bpr::app::detail {
 					continue;
 				}
 				const auto facts = found->NextMove.value_or(github_personal_discovery_fixture::next_move_facts{ .Decision = "REVIEW_REQUIRED", .MergeState = "BLOCKED" });
-				const auto head  = QString{ 40, QLatin1Char('a') };
+				const auto head  = found->BabysatHead.empty() ? QString{ 40, QLatin1Char('a') } : QString::fromStdString(found->BabysatHead);
 				const auto check = [&semantic](const QString& aName, const QString& aStatus, const QJsonValue& aConclusion) {
 					auto context = QJsonObject{ { "__typename", "CheckRun" }, { "name", aName }, { "status", aStatus }, { "conclusion", aConclusion } };
 					if (!semantic.BabysatPlain) {

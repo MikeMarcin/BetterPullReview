@@ -4254,17 +4254,21 @@ namespace bpr::qt {
 		conversations_read_dispatch                                                          ConversationsReadDispatch;
 		QAction*                                                                             MarkAllCommentsRead = nullptr;
 		std::array<QAction*, 4>                                                              ReceiptActions{ };
-		std::array<drawer_entry, 3>                                                          Drawers{ };
-		files_tree_view*                                                                     FilesTree                = nullptr;
-		QComboBox*                                                                           FilesOrderSelector       = nullptr;
-		QLineEdit*                                                                           FilesFilter              = nullptr;
-		filter_empty_notice*                                                                 FilesFilterNotice        = nullptr;
-		repositories_tree_view*                                                              RepositoriesTree         = nullptr;
-		QLineEdit*                                                                           RepositoriesFilter       = nullptr;
-		filter_empty_notice*                                                                 RepositoriesFilterNotice = nullptr;
-		std::vector<server_card*>                                                            ServerCards;
-		QVBoxLayout*                                                                         ServerCardColumn = nullptr;
-		QWidget*                                                                             RulesEditor      = nullptr;
+		/// RFC-BPR-0140 AC07. Show as new on a file babysitting carried; shown
+		/// only then, below the four.
+		QAction*                    ReceiptShowAsNew          = nullptr;
+		QAction*                    ReceiptShowAsNewSeparator = nullptr;
+		std::array<drawer_entry, 3> Drawers{ };
+		files_tree_view*            FilesTree                = nullptr;
+		QComboBox*                  FilesOrderSelector       = nullptr;
+		QLineEdit*                  FilesFilter              = nullptr;
+		filter_empty_notice*        FilesFilterNotice        = nullptr;
+		repositories_tree_view*     RepositoriesTree         = nullptr;
+		QLineEdit*                  RepositoriesFilter       = nullptr;
+		filter_empty_notice*        RepositoriesFilterNotice = nullptr;
+		std::vector<server_card*>   ServerCards;
+		QVBoxLayout*                ServerCardColumn = nullptr;
+		QWidget*                    RulesEditor      = nullptr;
 		/// Set when a pull request was chosen from the repositories tree, so
 		/// it opens on its overview when it arrives.
 		bool OpenOnOverview = false;

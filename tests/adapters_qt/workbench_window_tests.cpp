@@ -1163,12 +1163,14 @@ namespace {
 				   && reviewButton->toolTip().contains(reviewButton->shortcut().toString(QKeySequence::NativeText))
 				   && reviewButton->toolTip().contains(QStringLiteral("Seen, Read, Accept or Exclude")),
 			   "private progress is one keyboard-accessible icon popup whose tooltip names its key and its four actions");
-		expect(reviewMenu->actions()
-				   == QList<QAction*>{ window.seen_action(),
-									   window.read_action(),
-									   window.accept_action(),
-									   window.exclude_action() },
-			   "the popup reuses the four existing receipt actions without duplicating policy");
+		expect(reviewMenu->actions().mid(0, 4)
+					   == QList<QAction*>{ window.seen_action(),
+										   window.read_action(),
+										   window.accept_action(),
+										   window.exclude_action() }
+				   && reviewMenu->actions().size() == 6 && reviewMenu->actions()[4]->isSeparator() && !reviewMenu->actions()[4]->isVisible()
+				   && reviewMenu->actions()[5]->objectName() == QStringLiteral("showSelectedFileAsNewAction") && !reviewMenu->actions()[5]->isVisible(),
+			   "the popup reuses the four existing receipt actions without duplicating policy; Show as new waits hidden for a carried file");
 		const auto secondaryIcons = std::array{
 			files->icon().pixmap(QSize{ 24, 24 }).toImage(),
 			conversations->icon().pixmap(QSize{ 24, 24 }).toImage(),
@@ -9128,6 +9130,26 @@ namespace {
 				   && window.status_text().contains(
 					   QStringLiteral("Private progress: seen, accepted")),
 			   "accepted receipt projection decides checked state, inverse gesture, and status");
+
+		// RFC-BPR-0140 AC07. A receipt babysitting carried says why, and only
+		// it offers Show as new, which emits the semantic command.
+		auto* const showAsNew = window.findChild<QAction*>(QStringLiteral("showSelectedFileAsNewAction"));
+		expect(showAsNew != nullptr && !showAsNew->isVisible(), "Show as new is not offered on my own progress");
+		auto carried   = advanced;
+		carried.Origin = core::uninteresting_reason::same_shown_change;
+		window.publish(application::project_file_receipt_actions(carried));
+		process_events();
+		expect(showAsNew->isVisible() && showAsNew->isEnabled() && showAsNew->toolTip().contains(QStringLiteral("same change as you saw")),
+			   "a carried receipt offers Show as new and says why it was kept");
+		expect(window.findChild<QToolButton*>(QStringLiteral("workbenchReviewControlsButton"))->toolTip().contains(QStringLiteral("Carried by babysitting: same change as you saw.")),
+			   "the progress button says the progress was carried by babysitting");
+		log.Receipt.clear();
+		showAsNew->trigger();
+		expect(log.Receipt == std::vector{ core::file_receipt_command{ .File = carried.File, .Material = carried.Material, .Kind = core::file_receipt_command_kind::show_as_new } },
+			   "Show as new emits the exact file, material and command");
+		window.publish(application::project_file_receipt_actions(advanced));
+		process_events();
+		expect(!showAsNew->isVisible(), "and is gone once the progress is mine");
 
 		window.clear_review_ledger();
 		process_events();

@@ -80,6 +80,7 @@
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/system_tray_notification_sink.hpp"
 #include "gh_cli_transport.hpp"
+#include "github_application/babysat_update_reader.hpp"
 #include "github_application/device_authorization_composition.hpp"
 #include "github_application/github_presentation_projections.hpp"
 #include "github_application/observed_completion_lane.hpp"
@@ -300,6 +301,11 @@ namespace bpr::app {
 		void activate_babysitting();
 		/// \brief [[BPR-2553]]. Hands every window the babysitting it shows.
 		void present_babysitting();
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). Reads the next due update of a
+		/// babysat reviewed pull request, one at a time, and records what
+		/// it decided: an automatic Seen marks no comment read.
+		void read_babysat_updates();
+		void settle_babysat_update(std::optional<babysat_update_reading> aReading);
 		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The Settings defaults new
 		/// babysitting takes, on Home & queue.
 		void attach_babysitting_settings(qt::settings_window& aSettings);
@@ -796,6 +802,13 @@ namespace bpr::app {
 		std::unique_ptr<babysat_local_drafts>                        BabysittingLocal;
 		std::unique_ptr<application::babysitting_host>               Babysitting;
 		QPointer<qt::babysitting_options_form>                       BabysittingDefaults;
+		/// RFC-BPR-0140 ([[BPR-2559]]). Reads a babysat reviewed pull
+		/// request's update with no window open, into the clone the review
+		/// window uses. Made on the first due update; after the babysitting
+		/// host, so it goes first. The heads it tried, so a failed read is
+		/// not sent again until the head moves.
+		std::unique_ptr<babysat_update_reader>                   BabysatUpdates;
+		std::set<std::pair<core::pull_request_ref, std::string>> BabysatUpdatesTried;
 #if defined(BPR_AGENT_INTEGRATIONS)
 		/// [[BPR-2181]], RFC-BPR-0126 AC01. The review agent runtimes the
 		/// queue host starts the Agent tab's turns on: one per review session,
