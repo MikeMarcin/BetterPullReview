@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2106"
 title: "Feedback items, their placement and dispositions"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0122"]
 depends_on: ["BPR-2105"]
 metadata: {"criteria":["AC04","AC05","AC06","AC07"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0002-feedback-items-placement-and-dispositions.md"}
