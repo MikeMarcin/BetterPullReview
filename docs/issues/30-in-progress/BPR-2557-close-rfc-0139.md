@@ -368,7 +368,7 @@ that the loading look lies over it meanwhile, and that the look leaves only
 after the account is in. With `BPR_BABYSITTING_STARTUP_RENDER=DIR` it saves
 the waiting and loaded pages.
 
-## Startup look, 2026-12-09 (open)
+## Startup look, 2026-12-09 (decided)
 
 Attended review `1b445231839a6a83e1017d0217d0b31f`, state
 `~/.mask/attended-review/bpr2557-startup-v001` (URL kept in the session state
@@ -381,3 +381,18 @@ relaunches), with the waiting and loaded pages from
 
 On acceptance: finish this card, close RFC-BPR-0139, mirror to main, stop the
 host and remove `bpr2557-startup-v001`.
+
+Handed back at sequence 5 (2026-12-09T15:39Z): `startup` **Accept**
+(`4bc85368`), no note. Host stopped; root `bpr2557-startup-v001` removed.
+
+## Closeout, 2026-12-09
+
+All twelve criteria pass, and every owner look on this card is accepted:
+AC12 (`ac1e7658…`), the third look (`e205c5c9…`) and the startup look
+(`1b445231…`). Nothing above under "Pending" is still open: the design pass,
+AC11 and the superseded roots were all settled later in this card. No frozen
+root, review host or wizard host is left. BPR-Test keeps main at `7a0056dd2`
+by the owner's decision. Evidence reused unchanged: the dev build, the 22
+focused tests and `application_babysitting_startup` at `c16b684c4`, and the
+documentation gate; only card text changed since. RFC-BPR-0139 is proposed
+Auto-Verified on this lane for the integrator to confirm on main.
