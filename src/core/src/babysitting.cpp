@@ -29,6 +29,8 @@ namespace bpr::core {
 		{
 			switch (aReason) {
 			case babysat_reason::failing:
+			case babysat_reason::failed_again:
+			case babysat_reason::merge_limit:
 			case babysat_reason::did_not_finish:
 			case babysat_reason::failing_last_in_way:
 			case babysat_reason::conflicts:
@@ -44,7 +46,8 @@ namespace bpr::core {
 		[[nodiscard]] auto check_reason(const babysat_reason aReason) noexcept -> bool
 		{
 			return aReason == babysat_reason::failing || aReason == babysat_reason::did_not_finish || aReason == babysat_reason::failing_last_in_way
-				|| aReason == babysat_reason::failing_also_on_base || aReason == babysat_reason::optional_check_failed;
+				|| aReason == babysat_reason::failing_also_on_base || aReason == babysat_reason::optional_check_failed || aReason == babysat_reason::rerunning
+				|| aReason == babysat_reason::failed_again;
 		}
 
 		[[nodiscard]] auto find_check(const std::vector<babysat_check>& aChecks, const std::string& aName) noexcept -> const babysat_check*
@@ -98,24 +101,142 @@ namespace bpr::core {
 			return aSummary.Approved && !aSummary.Awaiting && aSummary.RequiredFailing.empty() && aSummary.RequiredUnfinished == 0U;
 		}
 
-		/// The conditions of the table that the read holds, sorted.
-		[[nodiscard]] auto conditions_of(const babysat_read& aRead, const read_summary& aSummary, const babysat_options& aOptions) -> std::vector<babysat_condition>
+		/// RFC-BPR-0139. Whether Rerun checks asks for a check with this
+		/// conclusion to be rerun.
+		[[nodiscard]] auto rerun_wanted(const babysat_rerun aRerun, const babysat_check_conclusion aConclusion) noexcept -> bool
 		{
-			auto conditions = std::vector<babysat_condition>{ };
-			auto add        = [&conditions](const babysat_reason aReason, std::string aSubject = { }) {
+			switch (aRerun) {
+			case babysat_rerun::never:          return false;
+			case babysat_rerun::did_not_finish: return aConclusion == babysat_check_conclusion::did_not_finish;
+			case babysat_rerun::any_failed:     return babysat_check_failed(aConclusion);
+			}
+			return false;
+		}
+
+		[[nodiscard]] auto find_rerun(const babysat_memory& aMemory, const std::string& aHead, const std::string& aCheck) noexcept -> const babysat_act_record*
+		{
+			const auto found = std::ranges::find_if(aMemory.Acts, [&](const babysat_act_record& aRecord) {
+				return aRecord.Kind == babysat_act_kind::rerun_check && aRecord.Head == aHead && aRecord.Subject == aCheck;
+			});
+			return found == aMemory.Acts.end() ? nullptr : &*found;
+		}
+
+		[[nodiscard]] auto find_merge(const babysat_memory& aMemory, const std::string& aBaseHead) noexcept -> const babysat_act_record*
+		{
+			const auto found = std::ranges::find_if(aMemory.Acts, [&](const babysat_act_record& aRecord) {
+				return aRecord.Kind == babysat_act_kind::merge_base && aRecord.Subject == aBaseHead;
+			});
+			return found == aMemory.Acts.end() ? nullptr : &*found;
+		}
+
+		[[nodiscard]] auto was_sent(const babysat_act_record& aRecord) noexcept -> bool
+		{
+			return aRecord.Outcome == babysat_act_outcome::sent || aRecord.Outcome == babysat_act_outcome::lost;
+		}
+
+		/// Merges of the base sent within the window before `aNow`.
+		[[nodiscard]] auto recent_merges(const babysat_memory& aMemory, const std::int64_t aNow) noexcept -> std::size_t
+		{
+			return static_cast<std::size_t>(std::ranges::count_if(aMemory.Acts, [aNow](const babysat_act_record& aRecord) {
+				return aRecord.Kind == babysat_act_kind::merge_base && was_sent(aRecord) && aNow - aRecord.At < babysat_merge_window_seconds;
+			}));
+		}
+
+		/// A rerun is remembered for its head, a merge of the base for a day and
+		/// while its base head is current.
+		void prune_acts(babysat_memory& aMemory, const babysat_read& aRead, const std::int64_t aNow)
+		{
+			std::erase_if(aMemory.Acts, [&](const babysat_act_record& aRecord) {
+				if (aRecord.Kind == babysat_act_kind::rerun_check) {
+					return aRecord.Head != aRead.Head;
+				}
+				return aRecord.Subject != aRead.BaseHead && aNow - aRecord.At >= babysat_merge_window_seconds;
+			});
+		}
+
+		/// What the read's checks and merge state hold, with RFC-BPR-0139's
+		/// acts: the conditions, why an act was not taken where it says so,
+		/// and the acts due.
+		struct read_conditions
+		{
+			std::vector<babysat_condition> Conditions;
+			/// The reason a raise carries for a subject (a check, or the base).
+			std::vector<std::pair<std::string, babysat_act_refusal>> Whys;
+			std::vector<babysat_act>                                 Acts;
+			bool                                                     MergeLimit = false;
+
+			[[nodiscard]] auto why(const std::string& aSubject) const noexcept -> babysat_act_refusal
+			{
+				const auto found = std::ranges::find(Whys, aSubject, &std::pair<std::string, babysat_act_refusal>::first);
+				return found == Whys.end() ? babysat_act_refusal::none : found->second;
+			}
+		};
+
+		/// RFC-BPR-0139. Whether merging the base in may be taken by itself on
+		/// this read, apart from the once-per-base-head and daily limits: not a
+		/// draft, approved or no review required, and every required check of
+		/// the head passed. `none` when it may; otherwise why not.
+		[[nodiscard]] auto merge_refusal(const babysat_read& aRead, const read_summary& aSummary) noexcept -> std::optional<babysat_act_refusal>
+		{
+			const auto reviewed = aRead.Decision == std::optional{ queue_review_decision::approved } || aRead.Decision == std::optional{ queue_review_decision::none };
+			if (aRead.Draft || !reviewed || !aSummary.RequiredFailing.empty() || !aSummary.AlsoOnBase.empty() || aSummary.RequiredUnfinished != 0U || aRead.BaseHead.empty()) {
+				return babysat_act_refusal::changed;
+			}
+			if (!aRead.DismissesApprovals.has_value()) {
+				return babysat_act_refusal::rule_unreadable;
+			}
+			if (*aRead.DismissesApprovals) {
+				return babysat_act_refusal::dismisses_approvals;
+			}
+			return std::nullopt;
+		}
+
+		/// The conditions of the table that the read holds, sorted.
+		[[nodiscard]] auto conditions_of(const babysat_read& aRead, const read_summary& aSummary, const babysat_options& aOptions, const babysat_memory& aMemory,
+										 const std::int64_t aNow) -> read_conditions
+		{
+			auto  result     = read_conditions{ };
+			auto& conditions = result.Conditions;
+			auto  add        = [&conditions](const babysat_reason aReason, std::string aSubject = { }) {
 				conditions.push_back({ .Reason = aReason, .Subject = std::move(aSubject) });
 			};
 			for (const auto& check : aRead.Checks) {
+				const auto* rerun = counts_as_required(check) && !also_on_base(check) ? find_rerun(aMemory, aRead.Head, check.Name) : nullptr;
+				if (rerun != nullptr && was_sent(*rerun) && unfinished(check.Conclusion)) {
+					// RFC-BPR-0139: while the rerun runs the failure is not
+					// raised, and the row says which check is being rerun.
+					add(babysat_reason::rerunning, check.Name);
+					continue;
+				}
 				if (!babysat_check_failed(check.Conclusion)) {
 					continue;
 				}
 				if (!counts_as_required(check)) {
 					add(babysat_reason::optional_check_failed, check.Name);
 				} else if (also_on_base(check)) {
+					// A check also failing on the base is never rerun.
 					const auto lastInWay = otherwise_clear(aSummary) && !aSummary.Conflicts && !aSummary.Behind && aRead.Merge != queue_merge_state::unknown;
 					add(lastInWay ? babysat_reason::failing_last_in_way : babysat_reason::failing_also_on_base, check.Name);
+				} else if (rerun != nullptr && was_sent(*rerun)) {
+					add(babysat_reason::failed_again, check.Name);
 				} else {
-					add(check.Conclusion == babysat_check_conclusion::failed ? babysat_reason::failing : babysat_reason::did_not_finish, check.Name);
+					const auto failing = check.Conclusion == babysat_check_conclusion::failed ? babysat_reason::failing : babysat_reason::did_not_finish;
+					if (rerun != nullptr) {
+						// Declined or refused on this head: raised, with why.
+						result.Whys.emplace_back(check.Name, rerun->Why);
+						add(failing, check.Name);
+					} else if (!rerun_wanted(aOptions.Rerun, check.Conclusion)) {
+						add(failing, check.Name);
+					} else if (check.Rerun.empty()) {
+						result.Whys.emplace_back(check.Name, babysat_act_refusal::no_rerun_offered);
+						add(failing, check.Name);
+					} else if (aRead.MayRerun != std::optional{ true }) {
+						result.Whys.emplace_back(check.Name, babysat_act_refusal::not_permitted);
+						add(failing, check.Name);
+					} else {
+						add(babysat_reason::rerunning, check.Name);
+						result.Acts.push_back({ .Kind = babysat_act_kind::rerun_check, .Head = aRead.Head, .Check = check.Name, .Rerun = check.Rerun });
+					}
 				}
 			}
 			if (aSummary.Unfinished > 0U) {
@@ -128,7 +249,29 @@ namespace bpr::core {
 				add(babysat_reason::conflicts);
 			}
 			if (aSummary.Behind) {
-				add(otherwise_clear(aSummary) && aSummary.AlsoOnBase.empty() ? babysat_reason::must_merge_base : babysat_reason::behind);
+				const auto  mustMerge = otherwise_clear(aSummary) && aSummary.AlsoOnBase.empty();
+				const auto  refusal   = aOptions.MergeBase ? merge_refusal(aRead, aSummary) : std::optional{ babysat_act_refusal::no_grant };
+				const auto* merged    = aRead.BaseHead.empty() ? nullptr : find_merge(aMemory, aRead.BaseHead);
+				if (!refusal && merged != nullptr && was_sent(*merged) && merged->Head == aRead.Head) {
+					// Sent for this base head and the branch has not moved yet.
+					add(babysat_reason::merging_base);
+				} else if (!refusal && merged == nullptr && !aMemory.MergeBlocked && recent_merges(aMemory, aNow) < maximum_babysat_merges) {
+					add(babysat_reason::merging_base);
+					result.Acts.push_back({ .Kind = babysat_act_kind::merge_base, .Head = aRead.Head, .BaseHead = aRead.BaseHead });
+				} else if (!refusal && merged == nullptr) {
+					// RFC-BPR-0139: past the limit it raises Blocked and stops
+					// acting until I look.
+					result.MergeLimit = true;
+					add(babysat_reason::merge_limit);
+				} else if (mustMerge || !refusal) {
+					const auto why = refusal.value_or(merged != nullptr ? (was_sent(*merged) ? babysat_act_refusal::already : merged->Why) : babysat_act_refusal::none);
+					if (why != babysat_act_refusal::no_grant && why != babysat_act_refusal::changed) {
+						result.Whys.emplace_back(std::string{ }, why);
+					}
+					add(babysat_reason::must_merge_base);
+				} else {
+					add(babysat_reason::behind);
+				}
 			}
 			const auto ready = otherwise_clear(aSummary) && aSummary.AlsoOnBase.empty() && aSummary.Mergeable;
 			if (ready && aRead.AutoMerge) {
@@ -137,10 +280,10 @@ namespace bpr::core {
 				add(babysat_reason::ready);
 			}
 			std::ranges::sort(conditions);
-			return conditions;
+			return result;
 		}
 
-		[[nodiscard]] auto event_for(const babysat_condition& aCondition, const babysat_read& aRead, const read_summary& aSummary) -> babysat_event
+		[[nodiscard]] auto event_for(const babysat_condition& aCondition, const babysat_read& aRead, const read_summary& aSummary, const read_conditions& aConditions) -> babysat_event
 		{
 			auto event = babysat_event{ .Decision = raise_reason(aCondition.Reason) ? babysat_decision::raise : babysat_decision::quiet, .Reason = aCondition.Reason };
 			if (!aCondition.Subject.empty()) {
@@ -149,8 +292,13 @@ namespace bpr::core {
 			if (aCondition.Reason == babysat_reason::checks_running) {
 				event.Count = aSummary.Unfinished;
 			} else if (aCondition.Reason == babysat_reason::behind || aCondition.Reason == babysat_reason::must_merge_base
-					   || aCondition.Reason == babysat_reason::conflicts) {
+					   || aCondition.Reason == babysat_reason::conflicts || aCondition.Reason == babysat_reason::merging_base
+					   || aCondition.Reason == babysat_reason::merge_limit) {
 				event.Names.push_back(aRead.Base);
+			}
+			// RFC-BPR-0139: a raise an act would have prevented says why it was not.
+			if (aCondition.Reason == babysat_reason::failing || aCondition.Reason == babysat_reason::did_not_finish || aCondition.Reason == babysat_reason::must_merge_base) {
+				event.Count = static_cast<std::uint64_t>(aConditions.why(aCondition.Subject));
 			}
 			return event;
 		}
@@ -160,9 +308,14 @@ namespace bpr::core {
 		/// the same head is withdrawn, and a failed check that passes on a
 		/// second run says so.
 		void decide_conditions(babysat_memory& aMemory, const babysat_read& aRead, const read_summary& aSummary, const babysat_options& aOptions, const bool aSameHead,
-							   std::vector<babysat_event>& aEvents)
+							   const std::int64_t aNow, std::vector<babysat_event>& aEvents, std::vector<babysat_act>& aActs)
 		{
-			auto current = conditions_of(aRead, aSummary, aOptions);
+			auto read    = conditions_of(aRead, aSummary, aOptions, aMemory, aNow);
+			auto current = read.Conditions;
+			aActs        = std::move(read.Acts);
+			if (read.MergeLimit) {
+				aMemory.MergeBlocked = true;
+			}
 			// What was remembered about checks starts again for a new head.
 			auto remembered = aMemory.Conditions;
 			if (!aSameHead) {
@@ -187,8 +340,10 @@ namespace bpr::core {
 				}
 			}
 			for (const auto& condition : current) {
-				if (!contains(remembered, condition)) {
-					aEvents.push_back(event_for(condition, aRead, aSummary));
+				// An act's own condition is logged when the act is sent, with
+				// what is done and why (`begin_babysat_act`).
+				if (!contains(remembered, condition) && condition.Reason != babysat_reason::rerunning && condition.Reason != babysat_reason::merging_base) {
+					aEvents.push_back(event_for(condition, aRead, aSummary, read));
 				}
 			}
 			current.insert(current.end(), carried.begin(), carried.end());
@@ -346,6 +501,17 @@ namespace bpr::core {
 			return std::to_string(aCount) + " " + std::string(aCount == 1U ? aOne : aMany);
 		}
 
+		/// RFC-BPR-0139. "; not rerun: the account may not rerun checks here",
+		/// or nothing when no act was refused.
+		[[nodiscard]] auto not_acted(const std::uint64_t aWhy, const std::string_view aVerb) -> std::string
+		{
+			const auto why = static_cast<babysat_act_refusal>(aWhy);
+			if (aWhy == 0U || aWhy > static_cast<std::uint64_t>(babysat_act_refusal::no_grant)) {
+				return { };
+			}
+			return "; not " + std::string(aVerb) + ": " + std::string(explanation(why));
+		}
+
 		[[nodiscard]] auto failure_text(const std::uint64_t aFailure) -> std::string_view
 		{
 			return aFailure == static_cast<std::uint64_t>(babysat_read_failure::rate_limited) ? "the rate limit is spent" : "GitHub could not be reached";
@@ -410,6 +576,17 @@ namespace bpr::core {
 		case babysat_reason::merged:                 return "merged";
 		case babysat_reason::closed:                 return "closed";
 		case babysat_reason::lost_access:            return "lost_access";
+		case babysat_reason::rerunning:              return "rerunning";
+		case babysat_reason::failed_again:           return "failed_again";
+		case babysat_reason::not_rerun:              return "not_rerun";
+		case babysat_reason::merging_base:           return "merging_base";
+		case babysat_reason::merged_base:            return "merged_base";
+		case babysat_reason::not_merged_base:        return "not_merged_base";
+		case babysat_reason::merge_limit:            return "merge_limit";
+		case babysat_reason::rerun_on:               return "rerun_on";
+		case babysat_reason::merge_base_on:          return "merge_base_on";
+		case babysat_reason::acts_off:               return "acts_off";
+		case babysat_reason::act_unknown:            return "act_unknown";
 		}
 		return "unknown";
 	}
@@ -439,7 +616,9 @@ namespace bpr::core {
 		const auto summary = summarize(read);
 		if (!report) {
 			events.push_back({ .Decision = babysat_decision::quiet, .Reason = babysat_reason::first_read, .Names = { read.Head.substr(0U, 7U) }, .Count = read.Checks.size() });
-			memory.Conditions = conditions_of(read, summary, aOptions);
+			// The baseline raises nothing and takes no act: what already holds
+			// when I press Babysit is not news.
+			memory.Conditions = conditions_of(read, summary, aOptions, memory, aObservation.At).Conditions;
 			memory.RoundLastAt.reset();
 			memory.RoundRaised = false;
 			for (const auto& activity : read.Activity) {
@@ -453,15 +632,28 @@ namespace bpr::core {
 			}
 			const auto sameHead = memory.Head == read.Head;
 			if (!sameHead) {
-				events.push_back({ .Decision = babysat_decision::quiet, .Reason = babysat_reason::new_head, .Names = { read.Head.substr(0U, 7U) } });
+				// RFC-BPR-0139: a new head after a merge of the base is that
+				// merge's commit, and the log names it.
+				const auto merged = std::ranges::find_if(memory.Acts, [&memory](const babysat_act_record& aRecord) {
+					return aRecord.Kind == babysat_act_kind::merge_base && was_sent(aRecord) && aRecord.Head == memory.Head;
+				});
+				if (merged != memory.Acts.end()) {
+					events.push_back({ .Decision = babysat_decision::quiet, .Reason = babysat_reason::merged_base, .Names = { read.Head.substr(0U, 7U), read.Base } });
+				} else {
+					events.push_back({ .Decision = babysat_decision::quiet, .Reason = babysat_reason::new_head, .Names = { read.Head.substr(0U, 7U) } });
+				}
 			}
-			decide_conditions(memory, read, summary, aOptions, sameHead, events);
+			prune_acts(memory, read, aObservation.At);
+			decide_conditions(memory, read, summary, aOptions, sameHead, aObservation.At, events, step.Acts);
 			decide_activity(memory, read, summary, events);
 		}
 		decide_wait(memory, read, aOptions, aObservation.At, report, events);
-		memory.Baseline     = true;
-		memory.Head         = read.Head;
-		memory.Checks       = read.Checks;
+		memory.Baseline = true;
+		memory.Head     = read.Head;
+		memory.Checks   = read.Checks;
+		for (auto& check : memory.Checks) {
+			check.Rerun.clear();
+		}
 		memory.SeenActivity = remembered_activity(read);
 		memory.LastReadAt   = aObservation.At;
 		return step;
@@ -502,11 +694,11 @@ namespace bpr::core {
 		case babysat_reason::read_again:             return "Read again";
 		case babysat_reason::unwatched:              return "Not watched for " + duration_text(aEvent.Count);
 		case babysat_reason::waiting:                return "Waiting on " + names + " for " + duration_text(aEvent.Count);
-		case babysat_reason::failing:                return "Failing: " + names;
-		case babysat_reason::did_not_finish:         return "Failing: " + names + " did not finish";
+		case babysat_reason::failing:                return "Failing: " + names + not_acted(aEvent.Count, "rerun");
+		case babysat_reason::did_not_finish:         return "Failing: " + names + " did not finish" + not_acted(aEvent.Count, "rerun");
 		case babysat_reason::failing_last_in_way:    return "Failing: " + names + ", also failing on " + base + ", is the last thing in the way";
 		case babysat_reason::conflicts:              return "Blocked: conflicts with " + base;
-		case babysat_reason::must_merge_base:        return "Blocked: " + base + " must be merged in";
+		case babysat_reason::must_merge_base:        return "Blocked: " + base + " must be merged in" + not_acted(aEvent.Count, "merged in");
 		case babysat_reason::returned:               return "Returned: " + plural(aEvent.Count, "comment", "comments") + " from " + names;
 		case babysat_reason::ready:                  return "Ready to merge";
 		case babysat_reason::still_waiting:          return "Still waiting on " + names + " after " + duration_text(aEvent.Count);
@@ -514,6 +706,19 @@ namespace bpr::core {
 		case babysat_reason::merged:                 return "Merged; babysitting ended";
 		case babysat_reason::closed:                 return "Closed; babysitting ended";
 		case babysat_reason::lost_access:            return "No longer readable; babysitting ended";
+		case babysat_reason::rerunning:              return "Rerunning " + names + (aEvent.Count == 0U ? ": it did not finish" : ": it failed");
+		case babysat_reason::failed_again:           return "Failing: " + names + " failed again after a rerun";
+		case babysat_reason::not_rerun:              return names + " not rerun: " + std::string(explanation(static_cast<babysat_act_refusal>(aEvent.Count)));
+		case babysat_reason::merging_base:           return "Merging " + base + " in: being behind was the last thing in the way";
+		case babysat_reason::merged_base:            return "Merged " + base + " in: head " + (aEvent.Names.empty() ? std::string{ } : aEvent.Names.front());
+		case babysat_reason::not_merged_base:        return base + " not merged in: " + std::string(explanation(static_cast<babysat_act_refusal>(aEvent.Count)));
+		case babysat_reason::merge_limit:
+			return "Blocked: " + base + " was merged in " + std::to_string(maximum_babysat_merges) + " times in 24 hours; not merging it again until you look";
+		case babysat_reason::rerun_on:
+			return std::string{ "Rerun checks: " } + std::string(label(static_cast<babysat_rerun>(aEvent.Count))) + ". " + babysat_grant_words(static_cast<babysat_rerun>(aEvent.Count));
+		case babysat_reason::merge_base_on: return "Merge the base in: on. " + babysat_merge_grant_words(aBase);
+		case babysat_reason::acts_off:      return names + " turned off" + (aEvent.Count == 0U ? std::string{ } : std::string{ ": the account changed" });
+		case babysat_reason::act_unknown:   return "GitHub's answer was lost: " + names + " is not sent again";
 		}
 		return { };
 	}
@@ -567,6 +772,10 @@ namespace bpr::core {
 		}
 		std::erase_if(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef; });
 		auto started = babysat_pull_request{ .Ref = aRef, .Options = aOptions, .StartedAt = aNow, .LastLookedAt = aNow };
+		// RFC-BPR-0139 AC01: both acts are off for a newly babysat pull request,
+		// whatever the defaults say; turning one on is the grant.
+		started.Options.Rerun     = babysat_rerun::never;
+		started.Options.MergeBase = false;
 		log_lifecycle(started, babysat_reason::started, aNow);
 		const auto at = std::ranges::lower_bound(aState.PullRequests, aRef, { }, &babysat_pull_request::Ref);
 		aState.PullRequests.insert(at, std::move(started));
@@ -601,6 +810,8 @@ namespace bpr::core {
 		for (auto& pullRequest : aState.PullRequests) {
 			if (pullRequest.Ref == aRef) {
 				pullRequest.LastLookedAt = std::max(pullRequest.LastLookedAt.value_or(aNow), aNow);
+				// RFC-BPR-0139: merging the base in stopped at its limit until I looked.
+				pullRequest.Memory.MergeBlocked = false;
 			}
 		}
 		return aState;
@@ -610,7 +821,7 @@ namespace bpr::core {
 	{
 		auto* pullRequest = aState.Paused ? nullptr : find_active(aState, aRef);
 		if (pullRequest == nullptr) {
-			return { .State = std::move(aState), .Events = { } };
+			return { .State = std::move(aState), .Events = { }, .Acts = { } };
 		}
 		auto step = decide_babysat(pullRequest->Memory, aObservation, pullRequest->Options);
 		if (aObservation.Read && !aObservation.Read->Base.empty()) {
@@ -627,7 +838,7 @@ namespace bpr::core {
 			pullRequest->End     = step.End;
 			pullRequest->EndedAt = aObservation.At;
 		}
-		return { .State = std::move(aState), .Events = std::move(step.Events) };
+		return { .State = std::move(aState), .Events = std::move(step.Events), .Acts = step.End ? std::vector<babysat_act>{ } : std::move(step.Acts) };
 	}
 
 	auto prune_babysitting(babysitting_state aState, const std::int64_t aNow) -> babysitting_state
@@ -714,5 +925,261 @@ namespace bpr::core {
 	auto babysat_optional_failures(const std::span<const babysat_check> aChecks) noexcept -> std::size_t
 	{
 		return static_cast<std::size_t>(std::ranges::count_if(aChecks, [](const babysat_check& aCheck) { return !counts_as_required(aCheck) && babysat_check_failed(aCheck.Conclusion); }));
+	}
+} // namespace bpr::core
+
+namespace bpr::core {
+	namespace {
+		[[nodiscard]] auto active(babysitting_state& aState, const pull_request_ref& aRef) noexcept -> babysat_pull_request*
+		{
+			const auto found = std::ranges::find_if(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef && !aPullRequest.EndedAt; });
+			return found == aState.PullRequests.end() ? nullptr : &*found;
+		}
+
+		void log_event(babysat_pull_request& aPullRequest, const babysat_event& aEvent, const std::int64_t aAt)
+		{
+			const auto kind  = aEvent.Decision == babysat_decision::raise ? babysat_log_kind::raise
+				: aEvent.Reason == babysat_reason::rerun_on || aEvent.Reason == babysat_reason::merge_base_on || aEvent.Reason == babysat_reason::acts_off
+				? babysat_log_kind::lifecycle
+				: babysat_log_kind::quiet;
+			const auto entry = babysat_log_entry{ .At = aAt, .Kind = kind, .Reason = aEvent.Reason, .Text = babysat_text(aEvent, aPullRequest.Base) };
+			append_babysat_log(aPullRequest.Log, std::span{ &entry, 1U });
+		}
+
+		[[nodiscard]] auto act_subject(const babysat_act& aAct) -> const std::string&
+		{
+			return aAct.Kind == babysat_act_kind::rerun_check ? aAct.Check : aAct.BaseHead;
+		}
+
+		[[nodiscard]] auto find_record(babysat_memory& aMemory, const babysat_act& aAct) noexcept -> babysat_act_record*
+		{
+			const auto found = std::ranges::find_if(aMemory.Acts, [&aAct](const babysat_act_record& aRecord) {
+				return aRecord.Kind == aAct.Kind && aRecord.Subject == act_subject(aAct) && (aAct.Kind == babysat_act_kind::merge_base || aRecord.Head == aAct.Head);
+			});
+			return found == aMemory.Acts.end() ? nullptr : &*found;
+		}
+	} // namespace
+
+	auto label(const babysat_rerun aRerun) noexcept -> std::string_view
+	{
+		switch (aRerun) {
+		case babysat_rerun::never:          return "Never";
+		case babysat_rerun::did_not_finish: return "Checks that did not finish";
+		case babysat_rerun::any_failed:     return "Any failed check, once";
+		}
+		return "Never";
+	}
+
+	auto name(const babysat_act_kind aKind) noexcept -> std::string_view
+	{
+		return aKind == babysat_act_kind::rerun_check ? "rerun_check" : "merge_base";
+	}
+
+	auto name(const babysat_act_refusal aRefusal) noexcept -> std::string_view
+	{
+		switch (aRefusal) {
+		case babysat_act_refusal::none:                return "none";
+		case babysat_act_refusal::no_rerun_offered:    return "no_rerun_offered";
+		case babysat_act_refusal::not_permitted:       return "not_permitted";
+		case babysat_act_refusal::rule_unreadable:     return "rule_unreadable";
+		case babysat_act_refusal::dismisses_approvals: return "dismisses_approvals";
+		case babysat_act_refusal::local_commits:       return "local_commits";
+		case babysat_act_refusal::changed:             return "changed";
+		case babysat_act_refusal::refused:             return "refused";
+		case babysat_act_refusal::head_moved:          return "head_moved";
+		case babysat_act_refusal::unavailable:         return "unavailable";
+		case babysat_act_refusal::already:             return "already";
+		case babysat_act_refusal::no_grant:            return "no_grant";
+		}
+		return "unknown";
+	}
+
+	auto explanation(const babysat_act_refusal aRefusal) noexcept -> std::string_view
+	{
+		switch (aRefusal) {
+		case babysat_act_refusal::none:                return "";
+		case babysat_act_refusal::no_rerun_offered:    return "GitHub offers no rerun for it";
+		case babysat_act_refusal::not_permitted:       return "the account may not rerun checks here";
+		case babysat_act_refusal::rule_unreadable:     return "whether approvals are dismissed on push cannot be read";
+		case babysat_act_refusal::dismisses_approvals: return "approvals are dismissed on push";
+		case babysat_act_refusal::local_commits:       return "a local draft has commits that are not pushed";
+		case babysat_act_refusal::changed:             return "it changed just before";
+		case babysat_act_refusal::refused:             return "GitHub refused it";
+		case babysat_act_refusal::head_moved:          return "the branch moved";
+		case babysat_act_refusal::unavailable:         return "GitHub could not be reached";
+		case babysat_act_refusal::already:             return "it was done once already";
+		case babysat_act_refusal::no_grant:            return "babysitting is not allowed to";
+		}
+		return "";
+	}
+
+	auto babysat_grant_words(const babysat_rerun aRerun) -> std::string
+	{
+		switch (aRerun) {
+		case babysat_rerun::never: return { };
+		case babysat_rerun::did_not_finish:
+			return "BPR may rerun a required check that timed out, was cancelled or did not start on this pull request, once per check per commit.";
+		case babysat_rerun::any_failed: return "BPR may rerun a failed required check on this pull request, once per check per commit.";
+		}
+		return { };
+	}
+
+	auto babysat_merge_grant_words(const std::string_view aBase) -> std::string
+	{
+		const auto base = aBase.empty() ? std::string{ "the base branch" } : std::string(aBase);
+		return "BPR may merge " + base + " into this pull request's branch when being behind is the last thing in the way: never a rebase, at most once per commit of " + base
+			+ " and " + std::to_string(maximum_babysat_merges) + " times in 24 hours.";
+	}
+
+	auto set_babysat_options(babysitting_state aState, const pull_request_ref& aRef, const babysat_options& aOptions, const std::int64_t aNow) -> babysitting_state
+	{
+		auto* pullRequest = active(aState, aRef);
+		if (pullRequest == nullptr || pullRequest->Options == aOptions) {
+			return aState;
+		}
+		const auto before    = pullRequest->Options;
+		pullRequest->Options = aOptions;
+		if (before.Rerun != aOptions.Rerun) {
+			log_event(*pullRequest,
+					  aOptions.Rerun == babysat_rerun::never ? babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::acts_off, .Names = { "Rerun checks" } }
+															 : babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::rerun_on, .Count = static_cast<std::uint64_t>(aOptions.Rerun) },
+					  aNow);
+		}
+		if (before.MergeBase != aOptions.MergeBase) {
+			log_event(*pullRequest,
+					  aOptions.MergeBase ? babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::merge_base_on }
+										 : babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::acts_off, .Names = { "Merge the base in" } },
+					  aNow);
+		}
+		return aState;
+	}
+
+	auto end_babysat_grants(babysitting_state aState, const std::string_view aHost, const std::string_view aAccount, const std::int64_t aNow) -> babysitting_state
+	{
+		for (auto& pullRequest : aState.PullRequests) {
+			if (pullRequest.EndedAt || (pullRequest.Ref.Host == aHost && pullRequest.Ref.Account == aAccount)) {
+				continue;
+			}
+			auto names = std::vector<std::string>{ };
+			if (pullRequest.Options.Rerun != babysat_rerun::never) {
+				names.emplace_back("Rerun checks");
+			}
+			if (pullRequest.Options.MergeBase) {
+				names.emplace_back("Merge the base in");
+			}
+			if (names.empty()) {
+				continue;
+			}
+			pullRequest.Options.Rerun     = babysat_rerun::never;
+			pullRequest.Options.MergeBase = false;
+			log_event(pullRequest, { .Decision = babysat_decision::quiet, .Reason = babysat_reason::acts_off, .Names = std::move(names), .Count = 1U }, aNow);
+		}
+		return aState;
+	}
+
+	auto babysat_act_granted(const babysitting_state& aState, const pull_request_ref& aRef, const babysat_act_kind aKind) noexcept -> bool
+	{
+		const auto found = std::ranges::find_if(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef && !aPullRequest.EndedAt; });
+		if (aState.Paused || found == aState.PullRequests.end()) {
+			return false;
+		}
+		return aKind == babysat_act_kind::rerun_check ? found->Options.Rerun != babysat_rerun::never : found->Options.MergeBase;
+	}
+
+	auto confirm_babysat_act(const babysitting_state& aState, const pull_request_ref& aRef, const babysat_act& aAct, const babysat_read& aRead, const babysat_local_commits aLocal,
+							 const std::int64_t aNow) -> babysat_act_refusal
+	{
+		if (!babysat_act_granted(aState, aRef, aAct.Kind)) {
+			return babysat_act_refusal::no_grant;
+		}
+		const auto& pullRequest = *std::ranges::find_if(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef && !aPullRequest.EndedAt; });
+		const auto& memory      = pullRequest.Memory;
+		if (aRead.State != babysat_pull_request_state::open || aRead.Head != aAct.Head) {
+			return babysat_act_refusal::changed;
+		}
+		const auto summary = summarize(aRead);
+		if (aAct.Kind == babysat_act_kind::rerun_check) {
+			const auto check = std::ranges::find(aRead.Checks, aAct.Check, &babysat_check::Name);
+			if (check == aRead.Checks.end() || !counts_as_required(*check) || also_on_base(*check) || !rerun_wanted(pullRequest.Options.Rerun, check->Conclusion)) {
+				return babysat_act_refusal::changed;
+			}
+			if (find_rerun(memory, aRead.Head, aAct.Check) != nullptr) {
+				return babysat_act_refusal::already;
+			}
+			if (check->Rerun.empty()) {
+				return babysat_act_refusal::no_rerun_offered;
+			}
+			if (aRead.MayRerun != std::optional{ true }) {
+				return babysat_act_refusal::not_permitted;
+			}
+			return check->Rerun == aAct.Rerun ? babysat_act_refusal::none : babysat_act_refusal::changed;
+		}
+		if (!summary.Behind || aRead.BaseHead != aAct.BaseHead) {
+			return babysat_act_refusal::changed;
+		}
+		if (const auto refusal = merge_refusal(aRead, summary)) {
+			return *refusal;
+		}
+		if (find_merge(memory, aRead.BaseHead) != nullptr || memory.MergeBlocked || recent_merges(memory, aNow) >= maximum_babysat_merges) {
+			return babysat_act_refusal::already;
+		}
+		if (aLocal == babysat_local_commits::unpushed || aLocal == babysat_local_commits::unknown) {
+			return babysat_act_refusal::local_commits;
+		}
+		return babysat_act_refusal::none;
+	}
+
+	auto begin_babysat_act(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, const std::int64_t aNow) -> babysat_applied
+	{
+		auto* pullRequest = active(aState, aRef);
+		if (pullRequest == nullptr) {
+			return { .State = std::move(aState), .Events = { }, .Acts = { } };
+		}
+		auto& memory = pullRequest->Memory;
+		memory.Acts.push_back({ .Kind = aAct.Kind, .Head = aAct.Head, .Subject = act_subject(aAct), .Outcome = babysat_act_outcome::sent, .At = aNow });
+		auto event = babysat_event{ .Decision = babysat_decision::quiet, .Reason = aAct.Kind == babysat_act_kind::rerun_check ? babysat_reason::rerunning : babysat_reason::merging_base };
+		if (aAct.Kind == babysat_act_kind::rerun_check) {
+			event.Names.push_back(aAct.Check);
+			const auto check = std::ranges::find(memory.Checks, aAct.Check, &babysat_check::Name);
+			event.Count      = check != memory.Checks.end() && check->Conclusion == babysat_check_conclusion::failed ? 1U : 0U;
+		}
+		log_event(*pullRequest, event, aNow);
+		return { .State = std::move(aState), .Events = { std::move(event) }, .Acts = { } };
+	}
+
+	auto settle_babysat_act(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, const babysat_act_outcome aOutcome, const babysat_act_refusal aWhy,
+							const std::int64_t aNow) -> babysat_applied
+	{
+		auto* pullRequest = active(aState, aRef);
+		if (pullRequest == nullptr) {
+			return { .State = std::move(aState), .Events = { }, .Acts = { } };
+		}
+		auto& memory = pullRequest->Memory;
+		auto* record = find_record(memory, aAct);
+		if (record == nullptr) {
+			memory.Acts.push_back({ .Kind = aAct.Kind, .Head = aAct.Head, .Subject = act_subject(aAct), .Outcome = aOutcome, .Why = aWhy, .At = aNow });
+			record = &memory.Acts.back();
+		}
+		record->Outcome   = aOutcome;
+		record->Why       = aWhy;
+		auto       events = std::vector<babysat_event>{ };
+		const auto what   = aAct.Kind == babysat_act_kind::rerun_check ? "rerunning " + aAct.Check : "merging " + (pullRequest->Base.empty() ? std::string{ "the base" } : pullRequest->Base) + " in";
+		if (aOutcome == babysat_act_outcome::lost) {
+			events.push_back({ .Decision = babysat_decision::quiet, .Reason = babysat_reason::act_unknown, .Names = { what } });
+		} else if (aOutcome == babysat_act_outcome::declined || aOutcome == babysat_act_outcome::refused) {
+			// The act's own condition stops holding, so the read after raises
+			// what it would have prevented, saying why.
+			const auto reason = aAct.Kind == babysat_act_kind::rerun_check ? babysat_reason::rerunning : babysat_reason::merging_base;
+			std::erase_if(memory.Conditions, [&](const babysat_condition& aCondition) {
+				return aCondition.Reason == reason && (aAct.Kind == babysat_act_kind::merge_base || aCondition.Subject == aAct.Check);
+			});
+			events.push_back(aAct.Kind == babysat_act_kind::rerun_check
+								 ? babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::not_rerun, .Names = { aAct.Check }, .Count = static_cast<std::uint64_t>(aWhy) }
+								 : babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::not_merged_base, .Count = static_cast<std::uint64_t>(aWhy) });
+		}
+		for (const auto& event : events) {
+			log_event(*pullRequest, event, aNow);
+		}
+		return { .State = std::move(aState), .Events = std::move(events), .Acts = { } };
 	}
 } // namespace bpr::core

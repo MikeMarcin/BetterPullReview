@@ -60,6 +60,10 @@ namespace bpr::core {
 	/// \brief Babysat reads stop while the account's remaining rate limit is
 	/// under this.
 	inline constexpr std::uint32_t babysat_rate_floor = 500U;
+	/// \brief RFC-BPR-0139 ([[BPR-2556]]). Merge the base in is sent at most
+	/// this many times in `babysat_merge_window_seconds` for one pull request.
+	inline constexpr std::size_t  maximum_babysat_merges       = 6U;
+	inline constexpr std::int64_t babysat_merge_window_seconds = 24 * 60 * 60;
 
 	/// \brief How one check of the head concluded, as the babysat read says.
 	enum class babysat_check_conclusion : std::uint8_t {
@@ -92,6 +96,10 @@ namespace bpr::core {
 		/// The same-named check on the base branch's head; none when it was not
 		/// read or is not there.
 		std::optional<babysat_check_conclusion> OnBase;
+		/// RFC-BPR-0139 ([[BPR-2555]]). The provider's own rerun of this
+		/// check's failed jobs, as the host names it (a GitHub Actions job);
+		/// empty when the host offers none for it. Read, never remembered.
+		std::string Rerun;
 
 		auto operator<=>(const babysat_check&) const = default;
 	};
@@ -156,6 +164,17 @@ namespace bpr::core {
 		std::optional<std::uint32_t> AwaitingReply;
 		/// Logins of the requested reviewers who have not reviewed since.
 		std::vector<std::string> AwaitedReviewers;
+		/// RFC-BPR-0139 ([[BPR-2555]]). The account may rerun checks in the
+		/// repository (it may write there); none when not read.
+		std::optional<bool> MayRerun;
+		/// RFC-BPR-0139 ([[BPR-2556]]). The pull request is a draft.
+		bool Draft = false;
+		/// The base branch's head commit; empty when not read.
+		std::string BaseHead;
+		/// The repository's rules dismiss approvals when new commits are
+		/// pushed to the base branch's pull requests; none when the account
+		/// cannot read that rule.
+		std::optional<bool> DismissesApprovals;
 
 		auto operator<=>(const babysat_read&) const = default;
 	};
@@ -182,13 +201,30 @@ namespace bpr::core {
 		auto operator<=>(const babysat_observation&) const = default;
 	};
 
+	/// \brief RFC-BPR-0139 ([[BPR-2555]]). Rerun checks: which failed
+	/// required checks babysitting reruns by itself. Stored by value.
+	enum class babysat_rerun : std::uint8_t {
+		never,
+		/// A required check that timed out, was cancelled or did not start.
+		did_not_finish,
+		/// A required check with any failing conclusion, once.
+		any_failed,
+	};
+
 	/// \brief What the owner chose for one babysat pull request
 	/// (Babysitting options…); new ones take the profile's defaults.
+	///
+	/// \details RFC-BPR-0139. `Rerun` and `MergeBase` are the acts. Turning
+	/// one on is the gesture that gives the babysitting grant for that pull
+	/// request, the account babysitting it and that act; both are off for a
+	/// newly babysat pull request whatever the defaults say.
 	struct babysat_options
 	{
-		bool         RaiseReady        = true;
-		bool         RaiseStillWaiting = true;
-		std::int64_t WaitSeconds       = babysat_default_wait_seconds;
+		bool          RaiseReady        = true;
+		bool          RaiseStillWaiting = true;
+		std::int64_t  WaitSeconds       = babysat_default_wait_seconds;
+		babysat_rerun Rerun             = babysat_rerun::never;
+		bool          MergeBase         = false;
 
 		auto operator<=>(const babysat_options&) const = default;
 	};
@@ -237,6 +273,28 @@ namespace bpr::core {
 		merged,
 		closed,
 		lost_access,
+		/// RFC-BPR-0139 ([[BPR-2555]]). Quiet: a required check is being rerun.
+		rerunning,
+		/// Raise: a check failed again after its rerun.
+		failed_again,
+		/// Quiet: a check was not rerun, and why (`Count` is a
+		/// `babysat_act_refusal`).
+		not_rerun,
+		/// [[BPR-2556]]. Quiet: the base is being merged in.
+		merging_base,
+		/// Quiet: the base was merged in, and the merge commit.
+		merged_base,
+		/// Quiet: the base was not merged in, and why (`Count`).
+		not_merged_base,
+		/// Raise: the base was merged in `maximum_babysat_merges` times in a
+		/// day; babysitting stops merging it until I look.
+		merge_limit,
+		/// Lifecycle: an act was turned on or off, or ended with the grant.
+		rerun_on,
+		merge_base_on,
+		acts_off,
+		/// Quiet: an act was sent and GitHub's answer was lost.
+		act_unknown,
 	};
 
 	/// \brief Returns the stable name for the supplied value.
@@ -263,6 +321,95 @@ namespace bpr::core {
 		std::uint64_t Count = 0U;
 
 		auto operator<=>(const babysat_event&) const = default;
+	};
+
+	/// \brief RFC-BPR-0139. The two acts: writes babysitting makes without a
+	/// press at the time. Stored by value.
+	enum class babysat_act_kind : std::uint8_t {
+		rerun_check,
+		merge_base,
+	};
+
+	/// \brief One act the core decided is due: a rerun of one check's failed
+	/// jobs on `Head`, or a merge of the base head `BaseHead` into the branch
+	/// whose head is `Head`.
+	struct babysat_act
+	{
+		babysat_act_kind Kind = babysat_act_kind::rerun_check;
+		/// The head the act names; the provider refuses it when the branch moved.
+		std::string Head;
+		/// The check's name and the provider's rerun of it.
+		std::string Check;
+		std::string Rerun;
+		/// The base head merged in.
+		std::string BaseHead;
+
+		auto operator<=>(const babysat_act&) const = default;
+	};
+
+	/// \brief Why an act was not sent, or was refused. Stored by value:
+	/// append only.
+	enum class babysat_act_refusal : std::uint8_t {
+		none,
+		/// The host offers no rerun for the check (a status, another producer).
+		no_rerun_offered,
+		/// The account may not rerun checks in the repository.
+		not_permitted,
+		/// The rule to dismiss approvals on push could not be read.
+		rule_unreadable,
+		/// The repository dismisses approvals when commits are pushed.
+		dismisses_approvals,
+		/// An associated local draft has commits not on the hosted branch, or
+		/// that could not be told.
+		local_commits,
+		/// What held is gone on the read just before: the head moved, the check
+		/// passed or is running, the base no longer needs merging, a condition
+		/// no longer holds.
+		changed,
+		/// GitHub refused it.
+		refused,
+		/// GitHub refused it because the branch moved.
+		head_moved,
+		/// It could not be sent.
+		unavailable,
+		/// It was sent before for this check on this head, or this base head.
+		already,
+		/// Babysitting was paused, stopped or ended, the act turned off or the
+		/// account changed.
+		no_grant,
+	};
+
+	/// \brief Rerun checks' choice as Babysitting options… names it.
+	[[nodiscard]] auto label(babysat_rerun aRerun) noexcept -> std::string_view;
+	[[nodiscard]] auto name(babysat_act_kind aKind) noexcept -> std::string_view;
+	[[nodiscard]] auto name(babysat_act_refusal aRefusal) noexcept -> std::string_view;
+	/// \brief The words of a refusal: "the account may not rerun checks here".
+	[[nodiscard]] auto explanation(babysat_act_refusal aRefusal) noexcept -> std::string_view;
+
+	/// \brief What became of one act once sent, or decided not to be.
+	enum class babysat_act_outcome : std::uint8_t {
+		/// Sent and GitHub answered that it is done or under way.
+		sent,
+		/// Not sent: the read just before said not to.
+		declined,
+		/// Sent and GitHub refused it.
+		refused,
+		/// Sent and the answer was lost: whatever GitHub did, it is never sent again.
+		lost,
+	};
+
+	/// \brief An act babysitting made, kept so it is never made twice: a
+	/// rerun of `Subject` on `Head`, or a merge of the base head `Subject`.
+	struct babysat_act_record
+	{
+		babysat_act_kind    Kind = babysat_act_kind::rerun_check;
+		std::string         Head;
+		std::string         Subject;
+		babysat_act_outcome Outcome = babysat_act_outcome::sent;
+		babysat_act_refusal Why     = babysat_act_refusal::none;
+		std::int64_t        At      = 0;
+
+		auto operator<=>(const babysat_act_record&) const = default;
 	};
 
 	/// \brief A condition that held at the last read, so it is not reported
@@ -300,6 +447,11 @@ namespace bpr::core {
 		/// The first failed read since the last accepted one.
 		std::optional<std::int64_t> UnreadableSince;
 		bool                        NotWatchedRaised = false;
+		/// RFC-BPR-0139. Every rerun on the current head and every merge of
+		/// the base in the last day, sent or not: none is made twice.
+		std::vector<babysat_act_record> Acts;
+		/// Merge the base in reached its limit and stops until I look.
+		bool MergeBlocked = false;
 
 		auto operator<=>(const babysat_memory&) const = default;
 	};
@@ -317,15 +469,18 @@ namespace bpr::core {
 		babysat_memory             Memory;
 		std::vector<babysat_event> Events;
 		std::optional<babysat_end> End;
+		/// RFC-BPR-0139. Acts due: each is confirmed on a read made just
+		/// before it is sent (`confirm_babysat_act`).
+		std::vector<babysat_act> Acts;
 
 		auto operator<=>(const babysat_step&) const = default;
 	};
 
-	/// \brief RFC-BPR-0138's quiet-or-raise table.
+	/// \brief RFC-BPR-0138's quiet-or-raise table, and RFC-BPR-0139's acts.
 	///
 	/// \details Deterministic: the same memory, observation and options give
 	/// the same step. `aObservation.At` is the only time read, and only for
-	/// rounds, the wait and the unreadable stretch.
+	/// rounds, the wait, the unreadable stretch and the limit on merges.
 	[[nodiscard]] auto decide_babysat(const babysat_memory& aMemory, const babysat_observation& aObservation, const babysat_options& aOptions) -> babysat_step;
 
 	/// \brief What a log entry records.
@@ -441,12 +596,64 @@ namespace bpr::core {
 	{
 		babysitting_state          State;
 		std::vector<babysat_event> Events;
+		/// RFC-BPR-0139. Acts due, to be confirmed on a fresh read.
+		std::vector<babysat_act> Acts;
 	};
 
 	/// \brief Decides one observation for a babysat pull request and records
 	/// it: memory, log entries and the end. Nothing for one that is not
 	/// babysat, and nothing while babysitting is paused.
 	[[nodiscard]] auto apply_babysat_observation(babysitting_state aState, const pull_request_ref& aRef, const babysat_observation& aObservation) -> babysat_applied;
+
+	// --- RFC-BPR-0139: the acts -------------------------------------------------
+
+	/// \brief The grant's words, where the act is turned on: "BPR may rerun a
+	/// failed check on this pull request, once per check per commit."
+	[[nodiscard]] auto babysat_grant_words(babysat_rerun aRerun) -> std::string;
+	[[nodiscard]] auto babysat_merge_grant_words(std::string_view aBase) -> std::string;
+
+	/// \brief Babysitting options… for one babysat pull request: records the
+	/// options and logs each act turned on, with its grant's words, or off.
+	/// Nothing for one that is not babysat.
+	[[nodiscard]] auto set_babysat_options(babysitting_state aState, const pull_request_ref& aRef, const babysat_options& aOptions, std::int64_t aNow) -> babysitting_state;
+
+	/// \brief The grant ends with the account: both acts are turned off for
+	/// every babysat pull request of another account than `aAccount`, with a
+	/// log entry.
+	[[nodiscard]] auto end_babysat_grants(babysitting_state aState, std::string_view aHost, std::string_view aAccount, std::int64_t aNow) -> babysitting_state;
+
+	/// \brief Whether one act's grant stands: babysitting is on and not
+	/// paused for the pull request and the act is turned on.
+	[[nodiscard]] auto babysat_act_granted(const babysitting_state& aState, const pull_request_ref& aRef, babysat_act_kind aKind) noexcept -> bool;
+
+	/// \brief Whether an associated local draft has commits that are not on
+	/// the hosted branch.
+	enum class babysat_local_commits : std::uint8_t {
+		/// No local draft is associated with the pull request.
+		none,
+		/// Every commit of the associated drafts is on the hosted branch.
+		pushed,
+		unpushed,
+		/// It could not be told.
+		unknown,
+	};
+
+	/// \brief Decides, on the read made immediately before, whether a due
+	/// act may be sent: every precondition must still hold. `none` sends.
+	[[nodiscard]] auto confirm_babysat_act(const babysitting_state& aState, const pull_request_ref& aRef, const babysat_act& aAct, const babysat_read& aRead,
+										   babysat_local_commits aLocal, std::int64_t aNow) -> babysat_act_refusal;
+
+	/// \brief The act is about to be sent: it is recorded, so it is never
+	/// sent twice whatever GitHub answers, and logged with what is done and
+	/// why.
+	[[nodiscard]] auto begin_babysat_act(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, std::int64_t aNow) -> babysat_applied;
+
+	/// \brief What became of an act: the read just before declined it, or
+	/// GitHub answered, refused it or the answer was lost. A declined or
+	/// refused rerun raises the failure it would have prevented, with why; a
+	/// declined or refused merge raises Blocked with why.
+	[[nodiscard]] auto settle_babysat_act(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, babysat_act_outcome aOutcome,
+										  babysat_act_refusal aWhy, std::int64_t aNow) -> babysat_applied;
 
 	/// \brief Drops ended babysitting whose log is past retention.
 	[[nodiscard]] auto prune_babysitting(babysitting_state aState, std::int64_t aNow) -> babysitting_state;
