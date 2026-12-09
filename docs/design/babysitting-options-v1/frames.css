@@ -1,0 +1,163 @@
+/* Babysitting Options design round (BPR-2557). Static frames, invented content.
+   Tokens are the accepted Home mock's (docs/design/local-draft-pr-window-v1/home-entry.html):
+   no new hue. Controls are drawn the way the macOS style draws Qt's own. */
+*{box-sizing:border-box}
+html{background:#f0f}            /* key colour: render.py crops to the stage */
+html[data-theme=light]{
+  --canvas:#c9ccd2;--docink:#1b1c20;--docink2:#3f434b;
+  --win:#f6f7f9;--panel:#fff;--band:#e6e9ed;--rule:#d9dee4;--rule2:#c3cad2;
+  --ink:#1f2328;--ink2:#57606a;--ink3:#7d8590;--sel:#0969da;--signal:#0969da;
+  --ctl:#fff;--ctlshadow:0 0 0 .5px rgba(0,0,0,.16),0 .5px 1.5px rgba(0,0,0,.2);
+  --field:#fff;--fieldedge:rgba(0,0,0,.26);--stepink:#3d444d;
+  --winedge:rgba(0,0,0,.24);--drop:0 22px 60px rgba(0,0,0,.30),0 2px 8px rgba(0,0,0,.14);
+  --note:#8a5a00;--noteink:#fff;--scrim:rgba(20,24,30,.24);
+  --returned:#9a6100;--failing:#cf222e;--waiting:#0969da;
+  --bandneeds:#efe4cf;--bandmine:#ecdcf0;color-scheme:light}
+html[data-theme=dark]{
+  --canvas:#0c0d10;--docink:#e6edf3;--docink2:#b4bcc5;
+  --win:#252a31;--panel:#1d2127;--band:#30363f;--rule:#363d47;--rule2:#48515d;
+  --ink:#e6edf3;--ink2:#a3acb6;--ink3:#7e8893;--sel:#1f6fd0;--signal:#7fb0e8;
+  --ctl:#4a515b;--ctlshadow:0 0 0 .5px rgba(0,0,0,.55),inset 0 .5px 0 rgba(255,255,255,.14);
+  --field:#1a1e23;--fieldedge:rgba(255,255,255,.24);--stepink:#d7dde4;
+  --winedge:rgba(255,255,255,.18);--drop:0 22px 60px rgba(0,0,0,.6),0 2px 8px rgba(0,0,0,.4);
+  --note:#e3b357;--noteink:#16181c;--scrim:rgba(0,0,0,.42);
+  --returned:#e0a23c;--failing:#f47067;--waiting:#6d9bff;
+  --bandneeds:#4a4233;--bandmine:#463a4d;color-scheme:dark}
+
+body{margin:0;-webkit-font-smoothing:antialiased;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
+  font:13px/18px var(--font);color:var(--ink);cursor:default}
+.stage{display:block;width:max-content;padding:44px 48px 52px;background:var(--canvas)}
+.stage.tight{padding:26px 30px 30px}
+
+/* ---------- the sheet: QDialog::open() on macOS, so no title bar ---------- */
+.sheet{position:relative;border-radius:10px;background:var(--win);
+  box-shadow:0 0 0 .5px var(--winedge),var(--drop);padding:18px 20px 18px}
+.head{display:flex;align-items:baseline;gap:6px;white-space:nowrap;margin:0 0 12px}
+.head b{font-weight:600}
+.head .n{color:var(--ink3);font-variant-numeric:tabular-nums}
+.head .t{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+
+.row{position:relative;display:flex;align-items:center;gap:7px;min-height:22px}
+.row + .row{margin-top:3px}
+.row .sp{flex:1}
+.lbl{white-space:nowrap}
+.after{margin-left:1px;white-space:nowrap}
+hr{border:0;height:1px;background:var(--rule);margin:13px 0 11px}
+.h{font-weight:600;margin:0 0 6px}
+
+/* controls */
+.cb{flex:none;width:14px;height:14px;border-radius:3.5px;background:var(--field);
+  box-shadow:inset 0 0 0 .5px var(--fieldedge),inset 0 1px 1.5px rgba(0,0,0,.10)}
+.cb.on{background:var(--sel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.3l2.1 2.2L8 2.8' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/10px no-repeat;
+  box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14)}
+.pop{flex:none;display:inline-flex;align-items:center;justify-content:space-between;gap:10px;
+  height:22px;min-width:204px;padding:0 3px 0 9px;border-radius:5.5px;background:var(--ctl);
+  box-shadow:var(--ctlshadow);white-space:nowrap}
+.pop i{flex:none;width:16px;height:16px;border-radius:4px;
+  background:var(--sel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'%3E%3Cpath d='M1.6 4.6 4 2.2l2.4 2.4M1.6 7.4 4 9.8l2.4-2.4' fill='none' stroke='white' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/8px 12px no-repeat}
+.spin{flex:none;display:inline-flex;align-items:center;gap:3px}
+.spin .f{height:22px;min-width:60px;padding:0 7px;border-radius:4px;background:var(--field);
+  box-shadow:inset 0 0 0 .5px var(--fieldedge),inset 0 1px 1.5px rgba(0,0,0,.07);line-height:22px;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.spin .s{position:relative;width:13px;height:22px;border-radius:6.5px;background:var(--ctl);box-shadow:var(--ctlshadow)}
+.spin .s::before,.spin .s::after{content:"";position:absolute;left:3.5px;width:6px;height:6px;
+  border:solid var(--stepink);border-width:1.4px 0 0 1.4px}
+.spin .s::before{top:5.5px;transform:scale(.72) rotate(45deg)}
+.spin .s::after{bottom:5.5px;transform:scale(.72) rotate(225deg)}
+.btns{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;height:22px;min-width:78px;
+  padding:0 14px;border-radius:5.5px;background:var(--ctl);box-shadow:var(--ctlshadow);white-space:nowrap}
+.btn.pri{background:var(--sel);color:#fff;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12),0 .5px 1px rgba(0,0,0,.22)}
+
+/* what is always told: a statement, in the secondary ink */
+.always{margin:6px 0 0 21px;color:var(--ink2);font-size:11.5px;line-height:15px}
+
+/* a grant: the core's words in the primary ink, edged by the palette's Highlight
+   (the edge Home's Active review card wears). Shown only while its act is on. */
+.grant{margin:4px 0 3px 21px;padding:0 0 0 9px;box-shadow:inset 2px 0 0 var(--signal);
+  font-size:12px;line-height:16px;color:var(--ink)}
+.row + .grant + .row,.grant + .row{margin-top:8px}
+
+/* ---------- A: Form ---------- */
+.a .acts .row + .row{margin-top:6px}
+
+/* ---------- B: Panels, in the form of Home's sections ---------- */
+.sheet.b{padding:14px 14px 16px}
+.panel{border-radius:7px;background:var(--panel);box-shadow:0 0 0 1px var(--rule2)}
+.panel + .panel{margin-top:11px}
+.band{display:flex;align-items:baseline;gap:6px;height:28px;line-height:27px;padding:0 12px;white-space:nowrap;
+  background:var(--band);border-bottom:1px solid var(--rule2);border-radius:7px 7px 0 0}
+.band b{font-weight:600}
+.band .n{color:var(--ink2);font-variant-numeric:tabular-nums}
+.band .t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pbody{padding:7px 12px 8px}
+.foot{margin:0;padding:6px 12px 7px;border-top:1px solid var(--rule);color:var(--ink2);font-size:11.5px;line-height:15px}
+.act{padding:7px 12px 8px}
+.act + .act{border-top:1px solid var(--rule)}
+.b .grant{margin:5px 0 1px 0}
+.b .btns{margin-top:14px;padding-right:1px}
+
+/* ---------- C: Statement: the choices on the left, what they amount to on the right ---------- */
+.cols{display:grid;grid-template-columns:316px 1fr;column-gap:18px;align-items:start}
+.c .sub{margin:3px 0 0 21px}
+.read{border-radius:7px;background:var(--panel);box-shadow:0 0 0 1px var(--rule2);padding:10px 13px 12px;min-height:230px}
+.read .rh{font-weight:600;font-size:12px;line-height:16px;margin:0 0 3px}
+.read p{margin:0;font-size:12px;line-height:16px}
+.read p.told{color:var(--ink2);margin-bottom:11px}
+.read .grant{margin:0 0 7px 0}
+.read .none{color:var(--ink2)}
+
+/* ---------- keyboard order: numbered stops and their names ---------- */
+.keyfig{display:flex;gap:34px;align-items:flex-start}
+.key{position:absolute;z-index:3;left:-8px;top:-12px;width:17px;height:17px;border-radius:50%;
+  background:var(--note);color:var(--noteink);font:700 10.5px/17px var(--font);text-align:center;
+  box-shadow:0 0 0 1.5px var(--win)}
+.cbw .key{left:-20px;top:-2px}
+.spin .key{left:auto;right:-21px;top:2px}
+.pop,.spin,.btn{position:relative}
+.cbw{position:relative;flex:none;display:inline-flex}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--sel) 46%,transparent),inset 0 0 0 .5px rgba(0,0,0,.14) !important}
+table.names{border-collapse:collapse;font:12px/16px var(--font);color:var(--docink);width:470px}
+table.names caption{caption-side:top;text-align:left;font-weight:600;font-size:13px;padding:0 0 8px}
+table.names th{font-weight:600;text-align:left;padding:0 10px 5px 0;border-bottom:1px solid color-mix(in srgb,var(--docink) 30%,transparent);white-space:nowrap}
+table.names td{padding:5px 10px 5px 0;vertical-align:top;border-bottom:1px solid color-mix(in srgb,var(--docink) 14%,transparent)}
+table.names td:first-child{width:24px}
+table.names td .key{position:static;display:inline-block;box-shadow:none}
+table.names td.q{color:var(--docink2)}
+.keynote{font:12px/17px var(--font);color:var(--docink2);width:470px;margin:10px 0 0}
+
+/* ---------- fit: one 1920 x 1080 display at 100, 150 and 200 % ---------- */
+body.fit{overflow:hidden}
+.screen{position:relative;overflow:hidden;background:var(--win)}
+.tb{display:flex;align-items:center;gap:10px;height:34px;padding:0 14px;border-bottom:1px solid var(--rule)}
+.tb .seg{display:inline-flex;height:22px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--rule2);margin-left:auto}
+.tb .seg span{padding:0 11px;line-height:22px;color:var(--ink2)}
+.tb .seg span.on{background:var(--sel);color:#fff;border-radius:6px}
+.home{padding:14px 24px}
+.hp{border-radius:7px;background:var(--panel);box-shadow:0 0 0 1px var(--rule2);overflow:hidden;margin-bottom:14px}
+.hp .band .cnt{color:var(--ink2)}
+.hp .band .pz{margin-left:auto;align-self:center;height:18px;line-height:17px;padding:0 8px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--rule2);background:var(--panel)}
+.hl{display:grid;grid-template-columns:10px 3fr 64px 2fr 40px 30px;column-gap:10px;padding:2px 12px;white-space:nowrap}
+.hl:first-of-type{padding-top:7px}.hl:last-of-type{padding-bottom:7px}
+.hl > *{overflow:hidden;text-overflow:ellipsis}
+.hl .d{width:8px;height:8px;border-radius:50%;align-self:center}
+.hl .nm .n{color:var(--ink3);margin-right:6px}
+.hl .mv{font-weight:600}
+.hl .wh{color:var(--ink3);text-align:right}
+.hl.old .mv,.hl.old .nt{color:var(--ink3)}
+.bar{height:38px;border-top:1px solid var(--rule);display:flex;align-items:center;padding:0 14px}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--rule)}
+.scrim{position:absolute;inset:0;background:var(--scrim)}
+.screen .sheet{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.cap{position:absolute;left:0;right:0;bottom:0;height:24px;line-height:24px;padding:0 12px;
+  background:var(--note);color:var(--noteink);font:600 12px/24px var(--font);white-space:nowrap}
+
+/* ---------- wording: today beside proposed ---------- */
+.word{display:grid;grid-template-columns:auto;row-gap:16px}
+.word .side{display:grid;grid-template-columns:74px 1fr;column-gap:14px;align-items:start}
+.word .tag{font:600 12px/22px var(--font);color:var(--docink)}
+.word .piece{border-radius:8px;background:var(--win);box-shadow:0 0 0 .5px var(--winedge);padding:12px 16px 13px;width:468px}
+.word .piece hr{margin:10px 0 9px}
+.old-note{color:#777;font-size:13px;line-height:17px;margin:0}
+html[data-theme=dark] .old-note{color:#8a8f96}
