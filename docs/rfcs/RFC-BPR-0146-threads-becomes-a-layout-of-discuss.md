@@ -679,5 +679,5 @@ has one milestone per stage, each ending in an owner look:
    then [closeout](../issues/10-backlog/BPR-2579-close-rfc-0146.md)
 
 The owner amendments of 2026-12-09 added [One Discuss bar in Tree and
-Cards](../issues/40-parked/BPR-2598-one-discuss-bar-in-tree-and-cards.md),
+Cards](../issues/60-done/BPR-2598-one-discuss-bar-in-tree-and-cards.md),
 first filed from a misreading as one bar in Overview and Author.
