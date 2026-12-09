@@ -127,7 +127,11 @@ namespace bpr::application {
 		/// pull request's other paths (its tour's carry, Address feedback, the
 		/// worktree it is checked out in) find its draft here.
 		core::draft_unpublished Unpublished;
-		auto                    operator<=>(const local_draft_mark&) const = default;
+		/// [[BPR-2591]]. On GitHub by association alone (the pull request was
+		/// opened into the draft's worktree, not created from it): its tour
+		/// goes onto the pull request only through Publish….
+		bool AssociatedOnly                             = false;
+		auto operator<=>(const local_draft_mark&) const = default;
 	};
 	struct local_draft_home_projection
 	{
@@ -649,6 +653,13 @@ namespace bpr::application {
 		/// lines. `aDone` is told on the decision lane; nothing when the
 		/// draft cannot be read.
 		void carry_tour(core::local_draft_id aDraft, core::review_tour aTarget, std::function<void(core::local_tour_carry)> aDone);
+		/// \brief [[BPR-2591]]. Publish… for the open draft's tour, onto the
+		/// pull request it is associated with: the stops' files are read as
+		/// they are at `aTarget`'s head, from the worktree's own commits (never
+		/// its working files), and the core decides which stops are on pushed
+		/// code (`core::plan_local_tour_publication`). `aDone` is told on the
+		/// decision lane; nothing when no draft is open.
+		void plan_tour_publication(core::review_tour aTarget, std::function<void(core::local_tour_publication_plan)> aDone);
 		void rebind();
 		/// \brief Removes the open draft's private preparation. The caller
 		/// has asked first. The worktree, its branches and any pull request

@@ -5607,6 +5607,24 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-publication-desktop"
         PASS_REGULAR_EXPRESSION "local-draft-publication-desktop-public-path:pass"
         TIMEOUT 180)
+    # [[BPR-2591]]. A pull request opened into its worktree publishes its
+    # tour's stops on pushed code; the rest stay local, after a warning that
+    # offers the push. The author's push runs, so not on Windows, where the
+    # author-Git runner is not qualified.
+    if(NOT WIN32)
+        bpr_add_executable(test_local_tour_publish_desktop_public_path local_tour_publish_desktop_public_path.cpp)
+        target_link_libraries(test_local_tour_publish_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+        target_include_directories(test_local_tour_publish_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+        target_compile_features(test_local_tour_publish_desktop_public_path PRIVATE cxx_std_23)
+        bpr_enable_hardening(test_local_tour_publish_desktop_public_path)
+        bpr_enable_warnings(test_local_tour_publish_desktop_public_path)
+        bpr_add_network_isolated_test(NAME application_local_tour_publish_desktop_public_path
+            COMMAND test_local_tour_publish_desktop_public_path --git "$<TARGET_FILE:Git::Git>")
+        set_tests_properties(application_local_tour_publish_desktop_public_path PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-tour-publish-desktop"
+            PASS_REGULAR_EXPRESSION "local-tour-publish-desktop-public-path:pass"
+            TIMEOUT 180)
+    endif()
     # RFC-BPR-0112 ([[BPR-2032]], [[BPR-2033]], [[BPR-2034]]): the synthetic
     # organization companion, run as the author's terminal would.
     if(NOT WIN32)

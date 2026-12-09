@@ -123,6 +123,63 @@ namespace bpr::core {
 	/// for `tour_refusal::none`.
 	[[nodiscard]] auto local_tour_carry_refusal_words(tour_refusal aRefusal) -> std::string;
 
+	/// \brief [[BPR-2591]]. Why a stop stays in the local tour when the tour
+	/// is published to the pull request it is associated with.
+	enum class local_stop_unpushed : std::uint8_t {
+		/// Its lines are in files with uncommitted changes.
+		uncommitted,
+		/// Its lines are not at the pull request's head: in commits not pushed.
+		not_pushed,
+		/// The pull request's head is not among this worktree's commits, so no
+		/// stop could be matched to it.
+		head_unavailable,
+	};
+	[[nodiscard]] auto name(local_stop_unpushed aReason) noexcept -> std::string_view;
+
+	struct local_tour_kept_stop
+	{
+		std::uint64_t       Stop = 0U;
+		std::string         Title;
+		local_stop_unpushed Reason                                                = local_stop_unpushed::not_pushed;
+		auto                operator==(const local_tour_kept_stop&) const -> bool = default;
+	};
+
+	/// \brief What keeps Publish… from carrying the tour at all.
+	enum class local_tour_publish_block : std::uint8_t {
+		none,
+		/// The local tour has no stops.
+		no_stops,
+		/// The pull request's tour is not the viewer's to write.
+		read_only,
+		/// The pull request's tour is already on GitHub: it is changed there.
+		published,
+	};
+
+	/// \brief [[BPR-2591]], owner decision 2026-12-09 (attended session
+	/// e64a709fb9ded6f26b7834b09b1452bb): "publish the stops on pushed code
+	/// and keep the rest local, listed as not published"; "Warn first and
+	/// offer to push."
+	/// \details For a local draft associated with a pull request opened into
+	/// its worktree. `Tour` is the pull request's private tour draft
+	/// (`aTarget`) holding, in route order, only the stops whose lines are
+	/// exactly at the pull request's head; each keeps its acceptance there
+	/// when the author had accepted it. Every other stop is `Kept`, with why,
+	/// and stays in the local draft unchanged. `Replaced` counts the stops
+	/// the pull request's unpublished tour held before.
+	struct local_tour_publication_plan
+	{
+		local_tour_publish_block          Block = local_tour_publish_block::none;
+		review_tour                       Tour;
+		std::vector<std::uint64_t>        Publishing;
+		std::vector<local_tour_kept_stop> Kept;
+		std::size_t                       Replaced                                                     = 0U;
+		auto                              operator==(const local_tour_publication_plan&) const -> bool = default;
+	};
+	/// \param aAtHead The stops' files as they are at the pull request's head
+	/// (`aResult.Files`), read from the worktree's commits.
+	/// \param aHeadRead Whether the head's commit could be read at all.
+	[[nodiscard]] auto plan_local_tour_publication(const local_draft& aDraft, const local_publication_result& aAtHead, bool aHeadRead, const review_tour& aTarget) -> local_tour_publication_plan;
+
 	/// \brief The local edits a panel command stands for, in order.
 	[[nodiscard]] auto translate_local_tour_command(const local_draft& aDraft, const tour_command& aCommand) -> std::vector<local_tour_edit>;
 }

@@ -577,6 +577,12 @@ namespace bpr::app {
 		/// tour draft has been offered its local draft's tour.
 		std::optional<core::tour_owner> TourCarryAsked;
 		void                            carry_local_tour(const application::tour_presentation& aProjection);
+		/// [[BPR-2591]]. Publish… on the tour of a draft on GitHub: the pull
+		/// request's private tour draft, when the window holds `aDraft`'s pull
+		/// request; and the stops on pushed code written onto it, the window
+		/// then on the pull request's tour with its publication open.
+		[[nodiscard]] auto local_tour_target(const core::local_draft& aDraft) const -> std::optional<core::review_tour>;
+		void               publish_local_tour(core::review_tour aTour, std::vector<core::local_tour_kept_stop> aKept);
 		/// RFC-BPR-0108. Prepare pull request… and the local draft page.
 		std::unique_ptr<local_draft_desktop> DraftDesktop;
 		/// [[BPR-2281]]. Draft Description beside the description in Author:

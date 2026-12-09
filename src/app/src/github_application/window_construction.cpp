@@ -211,6 +211,18 @@ namespace bpr::app {
 									  .Number     = core::pull_request_number{ static_cast<std::uint32_t>(aNumber) },
 									  .Account    = (*session)->Viewer.Account });
 		});
+		// [[BPR-2591]]. Publish… on the tour of a draft whose pull request
+		// this window holds; Push First's push reads the pull request again.
+		DraftDesktop->set_pull_request_tour({
+			.Target = [this](const core::local_draft& aDraft) { return local_tour_target(aDraft); },
+			.Apply  = [this](core::review_tour aTour, std::vector<core::local_tour_kept_stop> aKept) { publish_local_tour(std::move(aTour), std::move(aKept)); },
+			.Refresh =
+				[this] {
+					if (!Closing && Window != nullptr && Window->github_refresh_action()->isEnabled()) {
+						Window->github_refresh_action()->trigger();
+					}
+				},
+		});
 		DraftDesktop->set_publishing([this]() -> std::optional<application::github_publication_account> {
 			if (Closing || !Host) {
 				return std::nullopt;

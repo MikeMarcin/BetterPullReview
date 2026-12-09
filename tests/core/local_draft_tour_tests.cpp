@@ -446,11 +446,79 @@ namespace {
 		}
 		expect(core::local_tour_carry_refusal_words(core::tour_refusal::invalid_source).find("a stop's lines could not be placed") != std::string::npos, "invalid_source names the stop's lines");
 	}
+
+	/// [[BPR-2591]], the owner's 2026-12-09 decision: a draft associated with
+	/// a pull request opened into its worktree publishes the stops on pushed
+	/// code; the rest stay local, each with why.
+	void test_publish_pushed_stops()
+	{
+		auto draft        = make_draft();
+		draft             = ok(core::add_local_stop(draft, draft.Version, "Cancel", "Stops.", file(first_text), core::diff_side::right, 2U, 4U, 101), "a stop on pushed lines");
+		draft             = ok(core::add_local_stop(draft, draft.Version, "Fields", "Ints.", file(first_text), core::diff_side::right, 5U, 5U, 102), "a stop on lines not at the head");
+		draft             = ok(core::add_local_stop(draft, draft.Version, "Again", "Cancel twice.", file(first_text), core::diff_side::right, 2U, 2U, 103), "a second stop on pushed lines");
+		draft             = ok(core::accept_local_stop(draft, draft.Version, draft.Preparation.Tour.Stops[0].Id, 104), "the first is accepted");
+		const auto ids    = std::vector{ draft.Preparation.Tour.Stops[0].Id, draft.Preparation.Tour.Stops[1].Id, draft.Preparation.Tour.Stops[2].Id };
+		const auto owner  = core::tour_owner{ core::bpr_profile_id{ 1U }, core::git_host_id{ 1U }, core::host_authority_fingerprint{ std::array<std::uint8_t, 32>{ 3U } }, core::github_account_id{ 7U },
+											  core::repository_id{ 1U }, core::pull_request_id{ 42U } };
+		auto       target = core::review_tour{ .Id = core::tour_draft_id{ 1U }, .Owner = owner, .Base = commit('c'), .Head = commit('e') };
+		const auto atHead = core::local_publication_result{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 42U, .Head = commit('e'), .Base = commit('c'), .Files = { file("int a;\nvoid cancel() {\n  stop();\n}\nint z;\n") } };
+
+		// The latest candidate includes the stops' file from the worktree: a
+		// stop not at the head is on uncommitted changes.
+		const auto plan = core::plan_local_tour_publication(draft, atHead, true, target);
+		expect(plan.Block == core::local_tour_publish_block::none && plan.Publishing == std::vector{ ids[0], ids[2] }, "the stops at the head are published, in route order");
+		expect(plan.Kept == std::vector<core::local_tour_kept_stop>{ { .Stop = ids[1], .Title = "Fields", .Reason = core::local_stop_unpushed::uncommitted } },
+			   "the stop on uncommitted lines stays local, named, with why");
+		expect(plan.Tour.Stops.size() == 2U && plan.Tour.Stops[0].Id == core::tour_stop_id{ 1U } && plan.Tour.Stops[1].Id == core::tour_stop_id{ 2U } && plan.Tour.LastStopId == 2U
+				   && plan.Tour.Stops[0].Title == "Cancel" && plan.Tour.Stops[1].Title == "Again",
+			   "the pull request's tour holds only the published stops, numbered from one");
+		expect(plan.Tour.Stops[0].Destination && plan.Tour.Stops[0].Destination->Commit == commit('e') && plan.Tour.Stops[0].Destination->FirstLine == 1U
+				   && plan.Tour.Stops[0].Destination->LastLine == 3U,
+			   "each anchors at the pull request's head");
+		expect(core::decide_tour_stop_acceptance(plan.Tour, plan.Tour.Stops[0]).State == core::tour_acceptance_state::accepted
+				   && core::decide_tour_stop_acceptance(plan.Tour, plan.Tour.Stops[1]).State != core::tour_acceptance_state::accepted,
+			   "an accepted stop stays accepted there; an unaccepted one still needs accepting");
+		expect(plan.Replaced == 0U, "nothing was in the pull request's tour");
+		expect(core::plan_local_tour_publication(draft, atHead, true, target) == plan, "equal inputs, equal plan");
+		{
+			const auto applied = core::apply(target, { .Draft = target.Id, .Owner = target.Owner, .ExpectedRevision = target.Revision, .Kind = core::tour_command_kind::restore, .Restore = plan.Tour });
+			expect(applied.Refusal == core::tour_refusal::none && applied.Accepted.Stops.size() == 2U, "the plan's tour restores onto the pull request's tour draft");
+		}
+
+		// Committed but not pushed: the same stop is said to be on commits not pushed.
+		auto       committed = ok(core::add_candidate(draft, draft.Version, candidate('d', '3', false), 105), "a committed candidate");
+		const auto later     = core::plan_local_tour_publication(committed, atHead, true, target);
+		expect(later.Kept.size() == 1U && later.Kept[0].Reason == core::local_stop_unpushed::not_pushed, "a stop whose lines are only in local commits is on code not pushed");
+
+		// The head's commit is not in the worktree: nothing can be matched.
+		const auto unread = core::plan_local_tour_publication(draft, atHead, false, target);
+		expect(unread.Publishing.empty() && unread.Tour.Stops.empty() && unread.Kept.size() == 3U
+				   && std::ranges::all_of(unread.Kept, [](const core::local_tour_kept_stop& aKept) { return aKept.Reason == core::local_stop_unpushed::head_unavailable; }),
+			   "an unread head publishes nothing and says so of every stop");
+
+		// What the pull request's tour already holds is counted; a published
+		// or another's tour is not written.
+		auto held  = target;
+		held.Stops = { core::tour_stop{ .Id = core::tour_stop_id{ 1U }, .Title = "Old" } };
+		expect(core::plan_local_tour_publication(draft, atHead, true, held).Replaced == 1U, "the stops replaced are counted");
+		auto published   = target;
+		published.Remote = core::tour_remote_binding{ .DatabaseId = 9U };
+		expect(core::plan_local_tour_publication(draft, atHead, true, published).Block == core::local_tour_publish_block::published, "a published tour is changed on the pull request");
+		auto theirs     = target;
+		theirs.ReadOnly = true;
+		expect(core::plan_local_tour_publication(draft, atHead, true, theirs).Block == core::local_tour_publish_block::read_only, "another's tour is not written");
+		auto empty = make_draft();
+		expect(core::plan_local_tour_publication(empty, atHead, true, target).Block == core::local_tour_publish_block::no_stops, "an empty local tour has nothing to publish");
+		expect(core::name(core::local_stop_unpushed::uncommitted) == "uncommitted" && core::name(core::local_stop_unpushed::not_pushed) == "not_pushed"
+				   && core::name(core::local_stop_unpushed::head_unavailable) == "head_unavailable",
+			   "each reason has a stable name");
+	}
 }
 
 auto main() -> int
 {
 	test_carry_refusal_words();
+	test_publish_pushed_stops();
 	test_signed_out_authoring();
 	test_correspondence();
 	test_refresh_keeps_only_exact();

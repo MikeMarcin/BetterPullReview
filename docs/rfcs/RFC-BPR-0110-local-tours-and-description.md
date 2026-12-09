@@ -174,6 +174,8 @@ takes their behaviour from this pack's RFCs. These rules come from the
   scrolling route and the pinned agent bar. Its head states the local tour
   (its stops and how many are still to accept) and carries no Publish
   action; creating the draft pull request belongs to the workbench header.
+  Amended 2026-12-09 (see above): a draft already on GitHub, shown with its
+  pull request, offers Publish… for the stops on pushed code.
 - **Stops (X05).** [RFC-BPR-0106](RFC-BPR-0106-a-tour-stop-shows-its-code-and-is-accepted-like-a-file.md) governs them: arriving at a stop reveals its lines
   in the candidate's Changes view; a stop at rest offers Edit and its chat;
   the author accepts a stop, with the green or yellow ring. On an accepted
@@ -216,6 +218,46 @@ takes their behaviour from this pack's RFCs. These rules come from the
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: owner answer Q8: "private deliberation (notes, …)" reads local comments; record and storage unchanged. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
 
+### Owner amendment (2026-12-09): a draft on GitHub publishes its tour
+
+Since [[BPR-2460]] and [[BPR-2507]] a pull request opened into its local
+worktree shows in Author as its associated local draft, whose tour had no
+Publish (X04), while Create Draft PR… is not offered because the pull request
+exists, so the tour could not be published ([[BPR-2591]]; the owner,
+2026-12-08: "I don't even see how to publish a tour anymore"). The owner
+decided in attended session `e64a709fb9ded6f26b7834b09b1452bb`, 2026-12-09:
+publish the stops on pushed code and keep the rest local, listed as not
+published; "Warn first and offer to push."
+
+X04 is amended. A local draft that is already on GitHub (associated with, or
+linked to, a pull request), shown while the window holds that pull request
+and its private tour draft, offers **Publish…** on its tour's head. Every
+other local tour still has no Publish, and an unpublished draft's tour still
+reaches its pull request through Create Draft PR…. Publish…:
+
+- decides in the core (`plan_local_tour_publication`) which stops are on
+  pushed code: a stop is when its lines correspond exactly in the pull
+  request's head commit, read from the worktree's own commits, never its
+  working files. Each other stop stays in the local draft unchanged, with
+  why: uncommitted changes, commits not pushed, or a head the worktree does
+  not have;
+- when any stop would stay local, warns first, naming those stops and why,
+  and offers Push First when a push would bring some of them (the author's
+  own push, after which the pull request is read again), Publish N Stops,
+  and Cancel. Nothing is asked when every stop is on pushed code;
+- writes the published stops onto the pull request's private tour draft (in
+  route order, renumbered, accepted where the author had accepted them) and
+  shows that tour with Publish… opened, as RFC-BPR-0099 publishes any pull
+  request's tour; the stops kept local are listed there as not published;
+- refuses, with words, a pull request tour already on GitHub (changed from
+  the pull request's own tour) or one that is not the viewer's.
+
+A draft associated with a pull request opened into its worktree is no longer
+carried onto the pull request's empty tour without asking; its tour goes
+there only through Publish…. A draft BetterPullReview published keeps that
+carry. AC08 is amended below; it read: "A local tour shows the three bands
+with no Publish action; …".
+
 ## Acceptance criteria
 
 - **AC01:** A signed-out author writes and resumes a description and ordered code tour against an uncommitted local candidate without a fabricated PR/account/commit identity.
@@ -225,7 +267,7 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 - **AC05:** Description and tour can be edited together deliberately but never overwrite one another implicitly; the prepared-tour publication projection preserves the accepted full PR description.
 - **AC06:** Against an exact simulated publication result, matching stops acquire the actual PR anchors while mismatched stops and unresolved URLs remain local and visibly incomplete; existing PR-owned tour workflows retain their behavior.
 - **AC07:** Withdrawn by the owner's 2026-11-12 amendment: with RFC-BPR-0109 deferred there is no evidence record for a conversation to propose into.
-- **AC08:** A local tour shows the three bands with no Publish action; arriving at a stop reveals its candidate lines; a stop is accepted with Accept, Save or its own proposal Accept; after an accepted refresh only stops whose correspondence is not exact are Changed since accepted, each with its reason; and its chats show the session line, cost, reference links and running block as a pull request's tour chats do.
+- **AC08:** A local tour shows the three bands with no Publish action, except a draft already on GitHub shown with its pull request, whose Publish… publishes the stops on pushed code and keeps the rest local after a warning that offers the push; arriving at a stop reveals its candidate lines; a stop is accepted with Accept, Save or its own proposal Accept; after an accepted refresh only stops whose correspondence is not exact are Changed since accepted, each with its reason; and its chats show the session line, cost, reference links and running block as a pull request's tour chats do. (Amended 2026-12-09; see above.)
 - **AC09:** For a pull request associated with a local draft, "Update PR description after publishing" starts off and cannot change the body without the composed preview, while a pull request with no local draft keeps the existing default. (Amended 2026-11-12; see above.)
 
 ## Implementation record
@@ -314,7 +356,12 @@ Description and Tour areas. They are deleted. What replaced them:
   identities are (`local_presentation`); where the panel would show a commit,
   it shows "candidate N".
 - **Local-only differences through the same panel.** No Publish in the head
-  and no publication page for a local tour (X04). A stop's ring comes from
+  and no publication page for a local tour (X04), except a draft on GitHub
+  shown with its pull request: its Publish… asks the window
+  (`tour_local_words::Publish`), which plans with
+  `core::plan_local_tour_publication`, warns through
+  `qt::make_local_tour_publish_box` and writes the pull request's tour draft
+  (2026-12-09 amendment). A stop's ring comes from
   `decide_local_stop`, with the draft's own reason word ("Changed since
   accepted: changed.", X05). Typing saves a stop's text without accepting it
   (`edit_local_stop`); Save accepts; Mark not accepted withdraws

@@ -343,35 +343,96 @@ namespace bpr::core {
 		return "The local draft's tour could not start this pull request's tour: " + std::string{ why } + ". The local draft keeps its tour.";
 	}
 
+	namespace {
+		/// The local stops as the pull request's tour stops, in route order,
+		/// renumbered from one. With `aAnchoredOnly`, a stop with no exact
+		/// lines at the head is left out rather than carried without lines.
+		void carry_stops(review_tour& aTour, const local_draft& aDraft, const local_publication_result& aResult, const local_publication_mapping& aMapping, const bool aAnchoredOnly)
+		{
+			const auto& local = aDraft.Preparation.Tour;
+			aTour.Stops.clear();
+			auto files = std::vector<std::string>{ };
+			for (const auto& file : aResult.Files) {
+				files.push_back(file.Path);
+			}
+			for (std::size_t index = 0U; index < local.Stops.size() && aTour.Stops.size() < maximum_tour_stops; ++index) {
+				const auto& from    = local.Stops[index];
+				const auto& mapping = aMapping.Stops[index];
+				if (aAnchoredOnly && !mapping.Anchor) {
+					continue;
+				}
+				auto stop = tour_stop{ .Id = tour_stop_id{ aTour.Stops.size() + 1U }, .Title = from.Title, .Body = from.Text, .Preparation = tour_preparation::editing };
+				if (mapping.Anchor) {
+					// A stop at a destination with no local source range, as an
+					// agent's proposed stop is: `exact_original` would claim an
+					// `Original` range it does not have, which `apply` refuses.
+					stop.Destination    = mapping.Anchor;
+					stop.Mapping        = tour_mapping::unavailable;
+					stop.ReaffirmedHead = mapping.Anchor->Commit;
+					if (decide_local_stop(from).State == tour_acceptance_state::accepted) {
+						stop.Acceptance = accept_tour_stop(aTour, stop, files);
+					}
+				}
+				aTour.Stops.push_back(std::move(stop));
+			}
+			aTour.LastStopId = aTour.Stops.size();
+		}
+	}
+
 	auto carry_local_tour_to_pull_request(const local_draft& aDraft, const local_publication_result& aResult, const review_tour& aTarget) -> local_tour_carry
 	{
-		auto        carry = local_tour_carry{ .Tour = aTarget, .Mapping = map_local_publication(aDraft, aResult) };
-		auto&       tour  = carry.Tour;
-		const auto& local = aDraft.Preparation.Tour;
-		tour.Stops.clear();
-		auto files = std::vector<std::string>{ };
-		for (const auto& file : aResult.Files) {
-			files.push_back(file.Path);
-		}
-		for (std::size_t index = 0U; index < local.Stops.size() && index < maximum_tour_stops; ++index) {
-			const auto& from    = local.Stops[index];
-			const auto& mapping = carry.Mapping.Stops[index];
-			auto        stop    = tour_stop{ .Id = tour_stop_id{ index + 1U }, .Title = from.Title, .Body = from.Text, .Preparation = tour_preparation::editing };
-			if (mapping.Anchor) {
-				// A stop at a destination with no local source range, as an
-				// agent's proposed stop is: `exact_original` would claim an
-				// `Original` range it does not have, which `apply` refuses.
-				stop.Destination    = mapping.Anchor;
-				stop.Mapping        = tour_mapping::unavailable;
-				stop.ReaffirmedHead = mapping.Anchor->Commit;
-				if (decide_local_stop(from).State == tour_acceptance_state::accepted) {
-					stop.Acceptance = accept_tour_stop(tour, stop, files);
-				}
-			}
-			tour.Stops.push_back(std::move(stop));
-		}
-		tour.LastStopId = tour.Stops.size();
+		auto carry = local_tour_carry{ .Tour = aTarget, .Mapping = map_local_publication(aDraft, aResult) };
+		carry_stops(carry.Tour, aDraft, aResult, carry.Mapping, false);
 		return carry;
+	}
+
+	auto name(const local_stop_unpushed aReason) noexcept -> std::string_view
+	{
+		switch (aReason) {
+		case local_stop_unpushed::uncommitted:      return "uncommitted";
+		case local_stop_unpushed::not_pushed:       return "not_pushed";
+		case local_stop_unpushed::head_unavailable: return "head_unavailable";
+		}
+		return "not_pushed";
+	}
+
+	auto plan_local_tour_publication(const local_draft& aDraft, const local_publication_result& aAtHead, const bool aHeadRead, const review_tour& aTarget) -> local_tour_publication_plan
+	{
+		auto plan = local_tour_publication_plan{ .Tour = aTarget, .Replaced = aTarget.Stops.size() };
+		if (aTarget.ReadOnly) {
+			plan.Block = local_tour_publish_block::read_only;
+			return plan;
+		}
+		if (aTarget.Remote) {
+			plan.Block = local_tour_publish_block::published;
+			return plan;
+		}
+		const auto& stops = aDraft.Preparation.Tour.Stops;
+		if (stops.empty()) {
+			plan.Block = local_tour_publish_block::no_stops;
+			return plan;
+		}
+		auto result = aAtHead;
+		if (!aHeadRead) {
+			result.Files.clear();
+		}
+		const auto  mapping  = map_local_publication(aDraft, result);
+		const auto* latest   = latest_candidate(aDraft);
+		const auto  included = [latest](const std::string& aPath) { return latest != nullptr && std::ranges::find(latest->Included, aPath) != latest->Included.end(); };
+		for (std::size_t index = 0U; index < stops.size(); ++index) {
+			const auto& stop = stops[index];
+			if (mapping.Stops[index].Anchor && plan.Publishing.size() < maximum_tour_stops) {
+				plan.Publishing.push_back(stop.Id);
+				continue;
+			}
+			// A stop past the tour's bound is kept as if its code were not pushed.
+			const auto reason = !aHeadRead   ? local_stop_unpushed::head_unavailable
+				: included(stop.Source.Path) ? local_stop_unpushed::uncommitted
+											 : local_stop_unpushed::not_pushed;
+			plan.Kept.push_back({ .Stop = stop.Id, .Title = stop.Title, .Reason = reason });
+		}
+		carry_stops(plan.Tour, aDraft, result, mapping, true);
+		return plan;
 	}
 
 	auto translate_local_tour_command(const local_draft& aDraft, const tour_command& aCommand) -> std::vector<local_tour_edit>

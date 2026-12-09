@@ -106,6 +106,13 @@ namespace bpr::qt {
 	{
 		std::function<QString(core::tour_stop_id)> Reason;
 		std::function<QString(core::tour_stop_id)> Source;
+		/// [[BPR-2591]]. A draft associated with the pull request open behind
+		/// it: the head offers Publish…, which asks this instead of opening
+		/// the panel's own publication. Unset, a local tour has no Publish
+		/// (RFC-BPR-0110 X04).
+		std::function<void()> Publish;
+		/// Publish…'s tooltip while it is offered.
+		QString PublishTip;
 	};
 
 	/// \brief Native Markdown interaction and inert projections for private tour preparation.
