@@ -6,6 +6,7 @@ status: "In Progress"
 rfcs: ["RFC-BPR-0141"]
 depends_on: ["BPR-2551", "BPR-2552", "BPR-2553"]
 metadata: {"criteria":["AC01","AC02","AC03","AC05","AC06","AC07","AC09","AC10"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0011-preparation-runs-consent-budget-and-admission.md"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"568653370","evidence":{"kind":"command","detail":"application_babysitting_public_path: the profile's first Babysit shows the statement once in the core's words (the agent, the four questions and the budget, or why nothing runs), a newly babysat pull request has Agent preparation on, Babysitting Options... shows it with the same words and OK turns it off and on, and the Settings default turns it off for new ones. qt_babysitting_preparation_widgets: with no agent the options say why nothing runs, even with the option off. core_babysitting_preparation and application_babysitting_preparation_host: with the option off, or no agent, prepare is refused and the port is never called."}},{"criterion":"AC02","outcome":"pending","revision":"568653370","evidence":{"kind":"command","detail":"Partial. Each launch names the pressed control's entry point (ask_about_check, analyze_latest_upload, evaluate_proposed_fix; Evaluate feedback has none until BPR-2108) and the run's record names babysitting (babysat_preparation_run, its log entry, and insights_agent_event::Prepared, which keeps it out of the runs-I-started census). Same brief, built-in prompt, read-only grants and quoted data need a production preparation port that launches a real run; none exists until the kinds' briefs (BPR-2562, BPR-2563)."}},{"criterion":"AC03","outcome":"pass","revision":"568653370","evidence":{"kind":"command","detail":"application_babysitting_preparation_host: a fixture answer instructing a GitHub write, a worktree change, a Seen, a receipt, a disposition, a draft reply and each act changes nothing: no provider request, act, store change beyond the run's own record, or notification. The host has no path from answer text to an effect; the answer reaches only its observer. Read-only grants of a real run belong to AC02."}},{"criterion":"AC05","outcome":"pass","revision":"568653370","evidence":{"kind":"command","detail":"core_babysitting_preparation with supplied times: the same kind, subject and head is asked about once; a seventh for one pull request and a twenty-first for the profile within 24 hours are refused and admitted again once the window passes. application_babysitting_preparation_host: two never run at once (FIFO queue), a run waits behind a run I started, and reaching a limit is one quiet log note, not a notification."}},{"criterion":"AC06","outcome":"pass","revision":"568653370","evidence":{"kind":"command","detail":"Established: only Claude Code reports cost (total_cost_usd in its result frame); Codex, Antigravity and the plain-text harness do not. core_babysitting_preparation: with an agent that reports cost, nothing starts once $5.00 is reached in 24 hours; with one that does not, only the counts apply. qt_babysitting_preparation_widgets: the options say the cost is not known and the counts still apply."}},{"criterion":"AC07","outcome":"pass","revision":"568653370","evidence":{"kind":"command","detail":"application_babysitting_preparation_host: a run past 5 minutes on the host's own timer is stopped through the port and its late answer dropped; a failed, stopped or usage-limited run is not retried for that subject; none notifies, so the raise goes without an answer."}},{"criterion":"AC09","outcome":"pass","revision":"568653370","evidence":{"kind":"command","detail":"qt_babysitting_preparation_widgets and application_babysitting_public_path: the prepared mark names babysitting, the commit and the time, says when the head has moved since, and one press of Discard dispatches the run. application_babysitting_preparation_host: discard keeps the run's record; stopping, Pause and the option turned off cancel a run in flight through the port. Where each answer waits (and so where the mark is shown) is BPR-2562's and BPR-2563's."}},{"criterion":"AC10","outcome":"pass","revision":"568653370","evidence":{"kind":"command","detail":"application_babysitting_public_path and qt_babysitting_preparation_widgets: a raise's log entry names the answers prepared for it, and the run list gives each run's kind and subject, agent, duration, reported cost (Not reported where none) and result, newest first."}}]
 ---
 
 # Preparation runs: consent, budget and admission
@@ -19,6 +20,35 @@ Preparation on from the moment Babysit is turned on, where an agent is set up; t
 ## Intended verification
 
 Core tests for the budget and the once-per-subject rule with supplied times. Host tests with the fixture agent, including one scripted to fail, one to exceed 5 minutes and one to report a usage limit, and a fixture answer that instructs each forbidden effect (AC03).
+
+## Checkpoint, 2026-12-09
+
+Candidate `568653370` on `worktree-agent-ae7aa4feb9fcacfa4` (rebased on
+`d48a821e0`). Delivered: the core admission, budget and once-per-subject
+memory (`babysitting_preparation`), persistence (`babysitting.sqlite3`
+version 3), the host's preparation port, timer, queue and cancellation, the
+Insights census of runs I started, and the Qt surfaces (Agent preparation
+in Babysitting Options... and Settings, the first-Babysit statement, the
+budget in Settings, the log's run list, the prepared mark). The frontend
+design skill was loaded before the Qt work.
+
+Verified: `core_babysitting`, `core_babysitting_acts`,
+`core_babysitting_preparation`, `application_babysitting_host`,
+`application_babysitting_preparation_host`, `sqlite_babysitting_store`,
+`qt_babysitting_preparation_widgets`,
+`application_babysitting_public_path`, `core_insights_agents`,
+`application_insights_host`, `sqlite_insights_agents_storage`,
+`application_review_round_trip_composition_contract` (resealed),
+`architecture_boundaries`, `coding-format-check` and
+`scripts/verify_test_waits.py`.
+
+Open: AC02 needs a production preparation port that launches a real run
+with each kind's brief, built-in prompt and read-only grants; the kinds'
+briefs are BPR-2562's and BPR-2563's. Both depend on this card, so either
+the port and AC02's evidence move to them, or they start against this
+candidate. Babysitting reads only pull requests of mine (RFC-BPR-0138), so
+What changed and Was this addressed have no subject to run on until
+BPR-2562 widens it.
 
 ## Draft boundary
 
