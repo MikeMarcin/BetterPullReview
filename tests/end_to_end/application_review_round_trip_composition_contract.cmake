@@ -4581,8 +4581,20 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (tests-on only) answers the assigned personal search. No grant,
 	# provider, transport, mutation or publication change; the other two
 	# digests are unchanged.
+	# [[BPR-2591]] reseal over main at 971cbfa8d (owner decision 2026-12-09:
+	# publish the stops on pushed code, keep the rest local, "Warn first and
+	# offer to push"). local_draft_desktop.cpp/.hpp offer Publish… on a local
+	# tour whose draft is on GitHub while the window holds its pull request,
+	# ask the workbench for the core's plan, warn when a stop stays local and
+	# run Author's own push for Push First; window_tours.cpp,
+	# window_construction.cpp and window_composition.hpp hand the desktop the
+	# pull request's private tour draft, restore the plan's stops onto it,
+	# open its Publish… and skip the unasked carry for an associated-only
+	# draft. The tour is published only through the existing RFC-BPR-0099
+	# path; no grant, provider, transport or mutation change; the other two
+	# digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "c3461d68166182c91384708d03280bb38144698bd0705994625316fcebfa2231"
+        "3d8fb1ca5024512ee62001e0cfa4d3a8c88726ff6ca6c1252b4386222493cd90"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
