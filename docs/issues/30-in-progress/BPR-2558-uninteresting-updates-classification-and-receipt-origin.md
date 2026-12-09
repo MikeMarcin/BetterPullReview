@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2558"
 title: "Uninteresting updates: classification and receipt origin"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0140"]
 depends_on: ["BPR-2551"]
 metadata: {"criteria":["AC02","AC03","AC04","AC05"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0008-uninteresting-updates-classification-and-receipt-origin.md"}
