@@ -162,6 +162,7 @@ add_library(
         src/conversation_finder.cpp
         src/comment_state_toggle.cpp
         src/conversation_glyphs.cpp
+        src/discuss_tree_paint.cpp
         src/discuss_header.cpp
         src/painted_glyph_icon.cpp
         src/progress_mark.cpp

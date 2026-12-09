@@ -17,14 +17,14 @@
 /// search for a look that Esc on the empty search ends, going back where it
 /// was pressed without changing what is remembered.
 ///
-/// In List one thread at a time opens under its row (the owner, 2026-12-08:
-/// "One at a time"), and the row acted on never moves (the owner: "make sure
-/// that if i expand one thread and it collapses another that my screen
-/// doesn't go wild"). Where the list cannot scroll far enough, the height it
-/// could not scroll is empty space above its first row, which only shrinks
-/// (the owner, Q10: "temporary extra empty space for the scroll that
-/// ratchets down"); at its end, space under the last row keeps the row from
-/// being pulled down, and goes once it is out of sight.
+/// In Tree (the List of before) one post at a time opens under its line,
+/// and the row acted on does not move where the list can scroll (the owner:
+/// "make sure that if i expand one thread and it collapses another that my
+/// screen doesn't go wild"). Where it cannot, no blank space is made above
+/// the first row: the row moves up by what closed above it (the owner,
+/// 2026-12-08, withdrawing Q10: going back and forth near the top walked the
+/// whole list down the window). At the list's end, space under the last row
+/// keeps the row from being pulled down, and goes once it is out of sight.
 ///
 /// Pure: equal inputs give equal answers. Lengths are the list's logical
 /// pixels; a scroll value is the first row's distance above the list's top.
@@ -106,10 +106,12 @@ namespace bpr::core {
 	/// \brief Decides what a gesture does to Discuss's layout.
 	[[nodiscard]] auto decide_discuss_layout(const discuss_layout_facts& aFacts, discuss_gesture aGesture) noexcept -> discuss_layout_step;
 
-	/// \brief List's two spaces: above its first row and under its last.
+	/// \brief The space List keeps under its last row.
+	/// \details Owner amendment, 2026-12-08: there is no space above the
+	/// first row; where the list cannot scroll far enough, the row acted on
+	/// moves up instead.
 	struct discuss_list_space
 	{
-		std::int32_t Top    = 0;
 		std::int32_t Bottom = 0;
 
 		auto operator<=>(const discuss_list_space&) const = default;
@@ -124,26 +126,25 @@ namespace bpr::core {
 		auto operator<=>(const discuss_list_scroll&) const = default;
 	};
 
-	/// \brief A thread opened or closed in List: where it scrolls so the row
-	/// acted on stays where it is on screen.
+	/// \brief A post opened or closed in Tree: where it scrolls so the row
+	/// acted on stays where it is on screen, or, where the list cannot
+	/// scroll that far, moves up by what it could not scroll.
 	/// \param aValue The scroll value before.
 	/// \param aShift How far the row moved down in the list's content: the
-	///        negative height of a thread that closed above it, zero for one
+	///        negative height of a post that closed above it, zero for one
 	///        below it.
-	/// \param aSpace The spaces before.
 	/// \param aContent The rows' height after, without the spaces.
 	/// \param aViewport The list's visible height.
-	[[nodiscard]] auto keep_list_row(std::int32_t aValue, std::int32_t aShift, discuss_list_space aSpace, std::int32_t aContent, std::int32_t aViewport) noexcept
+	[[nodiscard]] auto keep_list_row(std::int32_t aValue, std::int32_t aShift, std::int32_t aContent, std::int32_t aViewport) noexcept
 		-> discuss_list_scroll;
 
-	/// \brief The scroll values List allows: from the space above its first
-	/// row to its end with the space under its last row.
+	/// \brief The scroll values List allows: from its first row to its end
+	/// with the space under its last row.
 	[[nodiscard]] auto discuss_list_range(discuss_list_space aSpace, std::int32_t aContent, std::int32_t aViewport) noexcept
 		-> std::pair<std::int32_t, std::int32_t>;
 
-	/// \brief The reviewer scrolled List to \p aValue: the space above is
-	/// used up first and never comes back, and the space under the last row
-	/// goes once it is out of sight.
+	/// \brief The reviewer scrolled List to \p aValue: the space under the
+	/// last row goes once it is out of sight.
 	[[nodiscard]] auto spend_list_space(std::int32_t aValue, discuss_list_space aSpace, std::int32_t aContent, std::int32_t aViewport) noexcept
 		-> discuss_list_space;
 }

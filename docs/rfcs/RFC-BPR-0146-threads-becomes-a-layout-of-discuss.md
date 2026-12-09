@@ -2,7 +2,7 @@
 id: "RFC-BPR-0146"
 title: "Threads becomes a layout of Discuss: one page, one bar, two layouts"
 status: "In Progress"
-metadata: {"origin": {"date": "2026-12-07", "channel": "owner chat", "imported": "2026-12-08 from the discuss-absorbs-threads-v1 draft, where it was RFC-DRAFT-0031 r9"}, "authoring": "author-rfc; frontend-design:frontend-design loaded for the header mockup", "observed_at": "6aed7acd3", "baseline": "fbe8fae301394779ac5e6cf92645ca492f48cd00", "mockup": "docs/design/discuss-absorbs-threads-v1/index.html", "milestone_plan": {"id": "discuss-absorbs-threads-v1", "path": "docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"}, "amends": ["RFC-BPR-0028 Modalities and AC-03", "RFC-BPR-0052 document-tab paragraph and AC-06", "docs/ux/workbench-specification.md"], "owner_questions": "Q1, Q2, Q4, Q5, Q6, Q9 and Q10 answered by the owner; Q3, Q7 and Q8 left to the author and decided; none open"}
+metadata: {"origin": {"date": "2026-12-07", "channel": "owner chat", "imported": "2026-12-08 from the discuss-absorbs-threads-v1 draft, where it was RFC-DRAFT-0031 r9"}, "authoring": "author-rfc; frontend-design:frontend-design loaded for the header mockup", "observed_at": "6aed7acd3", "baseline": "fbe8fae301394779ac5e6cf92645ca492f48cd00", "mockup": "docs/design/discuss-absorbs-threads-v1/index.html", "tree_mockup": "docs/design/discuss-tree-rails-v1/index.html (accepted by the owner 2026-12-08)", "milestone_plan": {"id": "discuss-absorbs-threads-v1", "path": "docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"}, "amends": ["RFC-BPR-0028 Modalities and AC-03", "RFC-BPR-0052 document-tab paragraph and AC-06", "docs/ux/workbench-specification.md"], "owner_questions": "Q1, Q2, Q4, Q5, Q6, Q9 and Q10 answered by the owner; Q3, Q7 and Q8 left to the author and decided; none open"}
 depends_on: ["RFC-BPR-0028", "RFC-BPR-0052", "RFC-BPR-0085", "RFC-BPR-0127"]
 ---
 
@@ -85,9 +85,11 @@ remembered filters, four of them marked as one view's alone, and
 The Threads modality is removed. **Discuss** is the one page for the whole
 pull request's conversation, and it has two layouts:
 
-- **List**: the rows of today's Threads page, unchanged in what a row
-  draws.
-- **Cards**: today's Discuss, unchanged in what a card draws and does.
+- **Tree** (named List before the owner amendment of 2026-12-08): every
+  conversation as a tree on rails, one line per post, grouped by file.
+- **Cards**: today's Discuss, whose open card draws its thread as the same
+  tree, each post in full (owner amendment, 2026-12-08; before it, a card
+  was unchanged in what it draws).
 
 Both layouts sit under one bar and show the same conversations: one filter
 state, one search, one selection. The strip reads Overview ⌘1, Review ⌘2,
@@ -96,6 +98,60 @@ Discuss ⌘3, and Author ⌘4 where offered.
 Both existing widgets stay (`conversation_finder` and
 `conversation_cards_view`). The page, the bar, the filter state and the
 modality are what merge.
+
+### The tree
+
+Owner amendment, 2026-12-08. The owner accepted the mockup
+[discuss-tree-rails-v1](../design/discuss-tree-rails-v1/index.html)
+(commits `3077225bc`..`48e1431f4`), verbatim: "Okay good i accept this lets
+build it". The mockup is the visual specification of both layouts; this
+section says what it decides.
+
+- **List becomes Tree.** The switch reads Tree | Cards. A thread's first
+  comment is its line: its line number, author, label, first words, "N posts
+  · N new" with a caret, the new post's dot and the post's age. A closed
+  thread is that line alone; the counts open it, and every post then has its
+  own line under it.
+- **Rails.** A post's replies hang as leaves off its rail, which runs down
+  its avatar's column; each leaf joins it by a rounded elbow. A straight run
+  of single replies hangs as leaves off the rail of the post it started from,
+  one step in rather than one per reply; the run's last post carries its own
+  forks (the mockup's `leavesOf`). The core shapes the lines
+  (`core::shape_discuss_tree`); Qt draws and hit-tests them.
+- **The same tree in both layouts.** Cards' open card draws its thread with
+  the same rails, larger, each post in full; a closed card is unchanged.
+- **One click opens a post** under its line, its words and Reply, Quote,
+  Resolve and Open in Review; a second click closes it, and one post is open
+  at a time. A double click or Return opens it in Review. Reply and Quote
+  write the reply in Cards, at the foot of its thread, Quote with the post
+  quoted.
+- **No selection fill.** The line under the pointer has a quiet ground; the
+  selected line has none, and the keys show where they are by a 2px ring
+  only while they move.
+- **The branch lit.** Hovering a post rings its avatar and every avatar back
+  to the first comment, and lights the rails between them as one line; a
+  sibling the branch only passes keeps its grey elbow.
+- **Folding by rail.** A press on a rail folds the post it comes from: the
+  post stays, and one elbow down from its rail a bead with a plus says "N
+  replies, N new"; a press there unfolds them. Hovering a rail darkens it and
+  shows a bead with a minus by its post. In Tree the first comment's rail
+  closes the thread instead; in Cards it folds the replies.
+- **Keys.** ↑ and ↓ move by line, ← goes to the post answered (on the first
+  comment it closes the thread), → opens the thread or goes to the first
+  reply, Space opens or closes the post under its line, Return opens it in
+  Review, ⇧↩ opens it under its line.
+- **Accessibility.** Each line's name says its level, whether its thread is
+  open, a post's reply count and whether it is folded or expanded; a fold
+  stub says how many replies it holds.
+- **The layout key stays ⌘J.** The owner offered to change it (2026-12-08:
+  "also if there's a better hotkey than cmd+j for switching between tree and
+  cards you can change it"). Kept, for three reasons: ⌘1 to ⌘4 are the
+  modalities, which is where Finder and Mail put their view switches, so
+  that convention is taken; ⌘J is already the owner's habit and already
+  doubles as "open Tree with the search focused" from Overview and Review,
+  which a split pair would make two keys to learn; and Xcode's ⌘J (Move
+  focus) is a navigation key in the same spirit. No other binding in the
+  shortcut table uses ⌘J.
 
 ### The bar
 
@@ -178,6 +234,11 @@ stays listed.
 
 ### Selection, and reading one thread in List
 
+Superseded in part by The tree (owner amendment, 2026-12-08): a thread no
+longer opens a card under its row; its posts open on their own lines, and a
+post opens under its line. What follows on the row's controls, Return and
+switching layout still holds.
+
 The owner, 2026-12-08, on the row's button that switched the whole page to
 Cards, verbatim:
 
@@ -209,6 +270,13 @@ Cards, verbatim:
 - In Cards, Open in Review is unchanged.
 
 ### The row pressed does not move
+
+Amended 2026-12-08 with the tree: Q10's space above the first row is
+withdrawn. Opening or closing a post, a thread or a fold leaves the line acted
+on where it was when the list can scroll; when it cannot, the list moves up
+and no blank space is made above the first line. Space under the last line is
+kept while the line acted on needs it, as before. The rest of this section is
+the text it amends.
 
 The owner, 2026-12-08, verbatim:
 
@@ -251,7 +319,7 @@ bring it back.
 | ⌘J while Discuss shows | Switches layout, as the List \| Cards switch does: the selection kept in view, the keyboard in the list, and the layout remembered. |
 | ⌘J elsewhere | Overview or Review: List with the search focused, for a look that does not change the remembered layout. Esc on an empty search returns to the modality it was pressed in. ⌘J again is the switch, to Cards, and remembers it. |
 | ⌥⌘3, Show in Discuss | From Review: opens Discuss on that thread in the remembered layout. My draft still opens in the composer. |
-| Space, ⇧↩ or the row's arrow, in List | Opens or closes that thread under its row. |
+| Space or ⇧↩, in Tree | Opens or closes the post under its line (owner amendment, 2026-12-08: a post, not a thread, opens there). |
 | ⌘4 | Author, where offered. It was ⌘5. |
 | ⌥⌘4, Show in Threads | Removed, with its menu items. |
 
@@ -370,7 +438,9 @@ that, with what was decided.
   verbatim: "Can't we just create temporary extra empty space for the scroll
   that ratchets down?" So both hold, as The row pressed does not move
   describes. The drafts before r9 proposed that the thread above stay open
-  there; that is withdrawn.
+  there; that is withdrawn. **Withdrawn 2026-12-08** with the tree, whose
+  mockup the owner accepted: no space is made above the first line, and
+  where the list cannot scroll it moves up.
 
 ## Acceptance criteria
 
@@ -382,16 +452,16 @@ that, with what was decided.
   bot runs Cards folds and says it folds.
 - **AC03:** Switching layout keeps the selected conversation and post, in
   view, and the keyboard in the list.
-- **AC04:** ⌘J from Overview and Review opens List with the search
+- **AC04:** ⌘J from Overview and Review opens Tree with the search
   focused, and Esc on an empty search returns to the modality it came from,
   the remembered layout unchanged; ⌘J while Discuss shows switches between
-  List and Cards as AC03 and AC13 say (owner amendment, 2026-12-08).
-- **AC05:** In List, Return opens the thread in Review; Space, Shift+Return
-  and the row's arrow open that thread under its row with the layout still
-  List and every other thread still a row, closing any thread that was open,
-  and Reply and Resolve work there;
-  no control on a row changes the layout; ⌥⌘4 and Show in Threads are gone
-  and each key in the shortcut table is bound once.
+  Tree and Cards as AC03 and AC13 say (owner amendment, 2026-12-08).
+- **AC05:** In Tree, Return opens the post in Review; one click, Space and
+  Shift+Return open that post under its line with the layout still Tree,
+  closing any post that was open, and Resolve and Open in Review work there,
+  Reply and Quote writing in Cards (owner amendment, 2026-12-08); no control
+  on a line changes the layout but Reply and Quote; ⌥⌘4 and Show in Threads
+  are gone and each key in the shortcut table is bound once.
 - **AC06:** A profile with remembered Discuss and Threads filters opens with
   the choice described under What is carried over from an older profile, and
   a window already open keeps its own.
@@ -411,15 +481,18 @@ that, with what was decided.
   filters on the bar of every open window, in that order, and survives a
   relaunch; a filter that is on and not quick shows as a pill whose × turns
   it off; with no quick filter the bar is Find, Filters and the pills.
-- **AC12:** For a pointer press and for Space, with another thread open
-  above and room to scroll, above and no room to scroll, below, and at the
-  end of the list: the row acted on is at the same place on screen after as
-  before, to within one pixel, nothing but the list has scrolled, and at
-  most one thread is open. Where there was no room to scroll, scrolling the
-  list down then shrinks the space above the first row by what was scrolled
-  with no row moving until it is gone, and scrolling back up does not bring
-  it back.
-- **AC13:** ⌘J while Discuss shows switches between List and Cards and
+- **AC12:** Rewritten by the owner amendment of 2026-12-08. Opening posts
+  never walks the list: alternating between opening two posts near the top
+  of the list any number of times leaves the first line where it was and
+  makes no blank space above it; with the list scrolled, the line clicked is
+  at the same place on screen after as before, to within one pixel, and at
+  most one post is open.
+- **AC15:** Tree and Cards' open card draw a thread as the accepted mockup
+  `docs/design/discuss-tree-rails-v1` does: rails with rounded elbows, a run
+  hung as leaves of its fork's rail, the branch under the pointer lit to the
+  first comment, a rail folding its post with a "N replies" stub and a bead,
+  no selection fill (owner amendment, 2026-12-08).
+- **AC13:** ⌘J while Discuss shows switches between Tree and Cards and
   is remembered as the layout, and ⌘3 opens Discuss in the remembered layout
   and does not switch it (owner amendment, 2026-12-08; it was ⌘3 that
   switched); ⌘4 enters Author where it is offered and does nothing where it

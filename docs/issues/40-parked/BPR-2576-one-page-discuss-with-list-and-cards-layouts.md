@@ -5,7 +5,7 @@ title: "One page: Discuss with List and Cards layouts"
 status: "Parked"
 rfcs: ["RFC-BPR-0146"]
 depends_on: []
-metadata: {"criteria":["AC01","AC03","AC04","AC05","AC10","AC12","AC13","AC14"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0001"}
+metadata: {"criteria":["AC01","AC03","AC04","AC05","AC10","AC12","AC13","AC14","AC15"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0001"}
 parked_on: "human-review"
 ---
 
@@ -13,7 +13,7 @@ parked_on: "human-review"
 
 ## Scope and acceptance
 
-Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md), criteria `AC01`, `AC03`, `AC04`, `AC05`, `AC10`, `AC12`, `AC13`, `AC14`.
+Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md), criteria `AC01`, `AC03`, `AC04`, `AC05`, `AC10`, `AC12`, `AC13`, `AC14`, `AC15`.
 
 Stage 1 of the RFC. The Threads modality is removed and Discuss gets two
 layouts, **List** (today's Threads rows) and **Cards** (today's Discuss), with
@@ -33,11 +33,18 @@ merged bar is [[BPR-2577]].
   Threads item are removed.
 - Entries land as the RFC's Keys and entries table says: Discuss's in Cards,
   Threads' (the draft roster's rows, Show All/Draft/Local of mine) in List.
-- In List a thread opens under its row by its arrow, Space or Shift+Return,
-  one at a time, with Reply and Resolve; Return opens it in Review (a comment
-  not on a file opens under its row). The row's Discuss pill and Open in
-  Discuss are removed. The row acted on does not move (AC12), with the
-  ratcheting space above the first row.
+- Owner amendment, 2026-12-08 (RFC-BPR-0146, The tree; the accepted mockup
+  `docs/design/discuss-tree-rails-v1`): List becomes **Tree**, a thread drawn
+  on rails with one line per post, its first comment the thread's line, and
+  Cards' open card draws the same tree. One click opens a post under its
+  line with Reply, Quote, Resolve and Open in Review; there is no selection
+  fill; a rail folds its post, leaving a "N replies" stub; hovering lights the
+  branch. The core shapes the tree (`core::shape_discuss_tree`), Qt paints
+  and hit-tests it. ⌘J stays the layout key (reasons in the RFC).
+- Return opens a post in Review (a comment not on a file opens under its
+  line). The row's Discuss pill and Open in Discuss are removed. Opening
+  posts never walks the list (AC12 as rewritten): Q10's space above the
+  first line is withdrawn.
 - Core: `workbench_modality` and `author_mode` lose `threads`;
   `workbench_thread_destination` loses `threads` and a route to Discuss
   carries the layout. A stored or restored Threads modality opens Discuss in

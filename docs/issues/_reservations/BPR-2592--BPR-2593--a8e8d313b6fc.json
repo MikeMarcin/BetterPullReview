@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2592",
+    "BPR-2593"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Author worktree flow; hash scan follow-up",
+  "created": "2026-12-08T23:02:32.287267+00:00",
+  "base": "5d6912f8e52e354079373102ca1931ad3aba4223"
+}

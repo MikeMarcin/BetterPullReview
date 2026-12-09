@@ -10,9 +10,12 @@
 #include <QAccessible>
 #include <QAccessibleAnnouncementEvent>
 #include <QApplication>
+#include <QPlainTextEdit>
 #include <QStackedWidget>
+#include <QTextCursor>
 #include <QWidget>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -20,9 +23,9 @@
 /// \file
 /// \brief RFC-BPR-0146 ([[BPR-2576]]). Discuss's two layouts, List and Cards:
 /// the core decides what Command-3, Command-J (the switch while Discuss
-/// shows), the List | Cards switch and an entry do
-/// (`core::decide_discuss_layout`); the window shows it, keeps the selection
-/// and lends the one open card to List, under its row.
+/// shows), the Tree | Cards switch and an entry do
+/// (`core::decide_discuss_layout`); the window shows it and keeps the
+/// selection. An open post's Reply and Quote in Tree are written in Cards.
 namespace bpr::qt {
 	auto workbench_window::discuss_layout_shown() const noexcept -> core::discuss_layout
 	{
@@ -129,7 +132,10 @@ namespace bpr::qt {
 		ListFocusSearch = false;
 		apply_modality_surface();
 		if (aLayout == core::discuss_layout::cards) {
+			// Tree's cursor is Cards' open card, at the cursor's post.
 			if (!thread.empty() && cards->open_thread_id() != thread) {
+				cards->reveal_folded(thread);
+				cards->open_thread_at(thread, post.empty() ? thread : post);
 				if (const auto index = ConversationPanel->model()->index_for_id(post.empty() ? thread : post); index.isValid()) {
 					ConversationPanel->choose(index);
 				}
@@ -139,7 +145,7 @@ namespace bpr::qt {
 			}
 			cards->setFocus(Qt::OtherFocusReason);
 		}
-		QAccessibleAnnouncementEvent event{ this, aLayout == core::discuss_layout::list ? tr("Discuss shows the List.") : tr("Discuss shows the Cards.") };
+		QAccessibleAnnouncementEvent event{ this, aLayout == core::discuss_layout::list ? tr("Discuss shows the Tree.") : tr("Discuss shows the Cards.") };
 		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
 		QAccessible::updateAccessibility(&event);
 	}
@@ -222,49 +228,56 @@ namespace bpr::qt {
 		}
 	}
 
-	void workbench_window::apply_discuss_list_card()
+	void workbench_window::act_on_tree_post(const finder_location& aLocation, const finder_post_action aAction)
 	{
 		if (ConversationPanel == nullptr || ConversationPanel->cards() == nullptr || Finder == nullptr) {
 			return;
 		}
-		auto* const cards  = ConversationPanel->cards();
-		const auto  listed = discuss_list_shown();
-		if (listed && !cards->lent()) {
-			cards->lend_open_card(Finder->expansion_host(), [this] { present_list_expansion(); });
-		} else if (!listed && cards->lent()) {
-			cards->lend_open_card(nullptr, { });
-			Finder->present_expansion({ }, nullptr);
-		}
-		if (listed) {
-			present_list_expansion();
-		}
-	}
-
-	void workbench_window::present_list_expansion()
-	{
-		if (ConversationPanel == nullptr || ConversationPanel->cards() == nullptr || Finder == nullptr || !ConversationPanel->cards()->lent()) {
+		auto* const cards = ConversationPanel->cards();
+		if (aAction == finder_post_action::resolve) {
+			// As the card's own Resolve: what the window knows travels with
+			// the gesture, and the composition decides.
+			if (!ThreadResolutionDispatch) {
+				return;
+			}
+			auto resolved = false;
+			if (const auto index = ConversationPanel->model()->index_for_id(aLocation.Thread); index.isValid()) {
+				resolved = index.data(github_conversation_model::resolved_role).toBool();
+			}
+			ThreadResolutionDispatch(thread_resolution_gesture{
+				.Identity   = aLocation.Thread,
+				.Resolve    = !resolved,
+				.Resolved   = resolved,
+				.Capability = !resolved ? Capabilities.ResolveThread : Capabilities.UnresolveThread,
+			});
 			return;
 		}
-		auto* const cards  = ConversationPanel->cards();
-		auto* const card   = cards->open_card();
-		const auto  thread = card != nullptr ? cards->open_thread_id() : std::string{ };
-		if (thread != Finder->expanded_thread()) {
-			Finder->present_expansion(thread, card);
-		} else {
-			Finder->refresh_expansion(card);
-		}
-	}
-
-	void workbench_window::read_thread_here(const std::string& aThread, const std::string& aPost, const bool aOpen)
-	{
-		if (ConversationPanel == nullptr || ConversationPanel->cards() == nullptr || Finder == nullptr) {
+		if (aAction != finder_post_action::reply && aAction != finder_post_action::quote) {
 			return;
 		}
-		if (!aOpen) {
-			ConversationPanel->cards()->close_thread();
-			present_list_expansion();
-			return;
+		// A reply is written in Cards, at the foot of its thread, through the
+		// one Reply path; Quote starts it with the post's words quoted. The
+		// layout shown changes for the writing; the remembered one does not.
+		auto quoted = QString{ };
+		if (aAction == finder_post_action::quote) {
+			const auto& nodes = cards->retained();
+			if (const auto found = std::ranges::find(nodes, aLocation.Post, &application::github_conversation_projection::Id); found != nodes.end()) {
+				const auto& body = found->ReviewerProse.has_value() ? *found->ReviewerProse : found->Body;
+				for (const auto& line : QString::fromStdString(body).split(QLatin1Char{ '\n' })) {
+					quoted += QStringLiteral("> ") + line + QLatin1Char{ '\n' };
+				}
+				quoted += QLatin1Char{ '\n' };
+			}
 		}
-		static_cast<void>(move_thread(aPost.empty() ? aThread : aPost, core::workbench_thread_origin::list, core::workbench_thread_destination::discuss, core::discuss_layout::list));
+		cards->open_thread_at(aLocation.Thread, aLocation.Post);
+		show_discuss_layout(core::discuss_layout::cards);
+		if (!dispatch_conversation_reply(core::conversation_reply_action::open, aLocation.Thread)) {
+			reply_to_thread(aLocation.Thread, true);
+		}
+		if (auto* const editor = cards->reply_editor(); editor != nullptr && !quoted.isEmpty()) {
+			editor->setPlainText(quoted);
+			editor->moveCursor(QTextCursor::End);
+			editor->setFocus(Qt::OtherFocusReason);
+		}
 	}
 } // namespace bpr::qt

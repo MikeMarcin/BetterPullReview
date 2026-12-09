@@ -5,6 +5,7 @@
 
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/conversation_reactions.hpp"
+#include "bpr/core/discuss_tree.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/enhance_control.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -261,16 +263,33 @@ namespace bpr::qt {
 		/// \brief [[BPR-1810]]. A chevron pressed on the stop's plate: true
 		/// for Next.
 		std::function<void(bool)> TourStepRequested;
+		/// \brief RFC-BPR-0146 ([[BPR-2576]]). The post's line of its
+		/// thread's tree, and the rail under the pointer; none outside
+		/// Discuss's Cards, where the post keeps its label rail.
+		void               set_tree_line(const std::optional<core::discuss_tree_line>& aLine, std::optional<std::size_t> aHoveredRail);
+		[[nodiscard]] auto tree_line() const noexcept -> const std::optional<core::discuss_tree_line>&;
+		/// \brief The rail a click at \p aPoint folds, by post index.
+		[[nodiscard]] auto tree_rail_at(QPoint aPoint) const -> std::optional<std::size_t>;
+		/// \brief Where the rail of post \p aRail crosses this post.
+		[[nodiscard]] auto tree_rail_rect(std::size_t aRail) const -> QRect;
+		[[nodiscard]] auto avatar_rect() const -> QRect;
+		/// \brief A rail pressed: the post whose rail it is.
+		std::function<void(std::size_t)> RailPressed;
+		/// \brief The pointer over a post (and a rail), or gone.
+		std::function<void(std::optional<std::size_t>, std::optional<std::size_t>)> TreeHover;
 
 	protected:
 		void paintEvent(QPaintEvent* aEvent) override;
 		void resizeEvent(QResizeEvent* aEvent) override;
+		void mousePressEvent(QMouseEvent* aEvent) override;
+		void mouseMoveEvent(QMouseEvent* aEvent) override;
 		void enterEvent(QEnterEvent* aEvent) override;
 		void leaveEvent(QEvent* aEvent) override;
 		auto event(QEvent* aEvent) -> bool override;
 
 	private:
 		[[nodiscard]] auto name_height() const -> int;
+		[[nodiscard]] auto text_x() const -> int;
 		/// \brief [[BPR-1806]]. The tour stop plate's height and its gaps at
 		/// a text width; zero for any other post or while editing.
 		[[nodiscard]] auto plate_height(int aWidth) const -> int;
@@ -297,6 +316,9 @@ namespace bpr::qt {
 		bool       Editable   = false;
 		/// [[BPR-1806]].
 		tour_stop_plate* TourPlate = nullptr;
+		/// RFC-BPR-0146.
+		std::optional<core::discuss_tree_line> Tree;
+		std::optional<std::size_t>             HoveredRail;
 	};
 
 	/// \brief A button drawn as the prototype draws it: a filled signal pill
@@ -453,6 +475,15 @@ namespace bpr::qt {
 		/// \brief Where Tab from the notes enters the thread: its first post's
 		/// text. Null with no post.
 		[[nodiscard]] auto reading_entry() const -> QWidget*;
+		/// \brief RFC-BPR-0146 ([[BPR-2576]]). Folds or unfolds post \p aPost
+		/// of the thread's tree by its rail, in Discuss's Cards.
+		void               toggle_tree_fold(std::size_t aPost);
+		[[nodiscard]] auto tree_folded(std::size_t aPost) const -> bool;
+		/// \brief The "N replies" a fold of \p aPost leaves; null for a post
+		/// without replies or outside the tree.
+		[[nodiscard]] auto tree_stub(std::size_t aPost) const -> QAbstractButton*;
+		/// \brief The pointer over post \p aPost, on rail \p aRail, or gone.
+		void hover_tree(std::optional<std::size_t> aPost, std::optional<std::size_t> aRail);
 		/// \brief The vertical centre of the notch, from the card's top.
 		void               set_notch(int aY);
 		[[nodiscard]] auto notch() const noexcept -> int;
@@ -516,6 +547,8 @@ namespace bpr::qt {
 
 	private:
 		void build(const thread_card& aCard);
+		void build_tree(const thread_card& aCard, QVBoxLayout& aColumn);
+		void refresh_tree(bool aRelayout);
 		void build_composer(const thread_card& aCard, QVBoxLayout& aFoot);
 		void refresh_reply_controls();
 		/// [[BPR-1345]] v002. One row: the privacy note, Delete and the two
@@ -613,6 +646,12 @@ namespace bpr::qt {
 		/// What a reply here is attached to on GitHub ([[BPR-1084]]).
 		core::suggestion_placement_observation Placement;
 		std::vector<thread_post_view*>         Posts;
+		/// RFC-BPR-0146. The thread as a tree; empty outside the tree.
+		std::vector<core::discuss_tree_post> TreePosts;
+		std::set<std::size_t>                TreeFolded;
+		std::vector<QAbstractButton*>        TreeStubs;
+		std::optional<std::size_t>           TreeLit;
+		std::optional<std::size_t>           TreeRail;
 		/// [[BPR-1775]]. The comment editor and the post it is in.
 		QWidget*             EditPanel = nullptr;
 		std::string          EditPost;

@@ -63,38 +63,42 @@ namespace {
 		expect(decide_discuss_layout(finding, discuss_gesture::choose).Finding, "Command-3 during the look changes nothing");
 	}
 
-	/// AC12. The row acted on stays where it is.
+	/// AC12, as amended 2026-12-08. The row acted on stays where it is
+	/// where the list can scroll; where it cannot, it moves up and no blank
+	/// space is made above the first row.
 	void test_the_row_stays()
 	{
 		constexpr auto viewport = 500;
-		// Room to scroll: a 200-high thread closes above; the list scrolls by it.
-		auto above = keep_list_row(600, -200, { }, 2'000, viewport);
-		expect(above == discuss_list_scroll{ .Value = 400 }, "a thread closing above scrolls the list by its height");
-		// No room: only 120 scrolled, so 80 becomes space above the first row.
-		auto top = keep_list_row(120, -200, { }, 2'000, viewport);
-		expect(top == discuss_list_scroll{ .Value = -80, .Space = { .Top = 80 } }, "what cannot be scrolled is space above the first row");
-		expect(discuss_list_range(top.Space, 2'000, viewport) == std::pair{ -80, 1'500 }, "the list can scroll into that space");
-		// A list that fits its page keeps the space: nothing scrolls.
-		auto fits = keep_list_row(0, -200, { }, 300, viewport);
-		expect(fits.Space.Top == 200 && discuss_list_range(fits.Space, 300, viewport) == std::pair{ -200, -200 }, "a list that fits keeps the space and does not scroll");
-		expect(spend_list_space(-200, fits.Space, 300, viewport).Top == 200, "so the space stays");
+		// Room to scroll: a 200-high post closes above; the list scrolls by it.
+		const auto above = keep_list_row(600, -200, 2'000, viewport);
+		expect(above == discuss_list_scroll{ .Value = 400 }, "a post closing above scrolls the list by its height");
+		// No room: only 120 scrolled, so the row moves up by the other 80.
+		const auto top = keep_list_row(120, -200, 2'000, viewport);
+		expect(top == discuss_list_scroll{ .Value = 0 }, "what cannot be scrolled moves the row up: no space above the first row");
+		expect(discuss_list_range(top.Space, 2'000, viewport) == std::pair{ 0, 1'500 }, "the list never scrolls above its first row");
+		// A list that fits its page does not scroll at all.
+		const auto fits = keep_list_row(0, -200, 300, viewport);
+		expect(fits.Value == 0 && discuss_list_range(fits.Space, 300, viewport).first == 0, "a list that fits makes no space above and does not scroll");
 		// Below: nothing moves; at the end, space under the last row holds it.
-		expect(keep_list_row(600, 0, { }, 2'000, viewport) == discuss_list_scroll{ .Value = 600 }, "a thread closing below changes nothing above it");
-		auto end = keep_list_row(1'400, 0, { }, 1'600, viewport);
+		expect(keep_list_row(600, 0, 2'000, viewport) == discuss_list_scroll{ .Value = 600 }, "a post closing below changes nothing above it");
+		const auto end = keep_list_row(1'400, 0, 1'600, viewport);
 		expect(end == discuss_list_scroll{ .Value = 1'400, .Space = { .Bottom = 300 } }, "at the end the list keeps space under its last row");
 		expect(spend_list_space(1'000, end.Space, 1'600, viewport).Bottom == 0, "that space goes once out of sight");
 		expect(spend_list_space(1'300, end.Space, 1'600, viewport).Bottom == 300, "and stays while in sight");
 	}
 
-	/// AC12. The space above only shrinks.
-	void test_the_space_ratchets_down()
+	/// The owner, 2026-12-08: going back and forth between two posts near
+	/// the top walked the whole list down. Alternating any number of times
+	/// never lets the scroll value go below the first row.
+	void test_no_walk()
 	{
-		const auto space = discuss_list_space{ .Top = 80 };
-		const auto down  = spend_list_space(-20, space, 2'000, 500);
-		expect(down.Top == 20, "scrolling 60 down takes 60 off the space");
-		expect(discuss_list_range(down, 2'000, 500).first == -20, "and scrolling back up stops short of it: it never comes back");
-		expect(spend_list_space(300, down, 2'000, 500).Top == 0, "scrolling past it uses it all");
-		expect(keep_list_row(-20, 0, down, 2'000, 500).Space.Top == 20, "a thread opening below leaves the space as it is");
+		auto value = 0;
+		for (auto round = 0; round < 50; ++round) {
+			const auto kept = keep_list_row(value, round % 2 == 0 ? -120 : 0, 900, 500);
+			expect(kept.Value >= 0, "the list never stands below its top");
+			value = kept.Value;
+		}
+		expect(value == 0, "and after fifty presses near the top nothing has walked");
 	}
 }
 
@@ -103,7 +107,7 @@ auto main() -> int
 	test_layout_gestures();
 	test_find_and_toggle();
 	test_the_row_stays();
-	test_the_space_ratchets_down();
+	test_no_walk();
 	if (failures != 0) {
 		return EXIT_FAILURE;
 	}

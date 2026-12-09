@@ -978,8 +978,8 @@ namespace bpr::qt {
 														const core::discuss_layout aLayout) -> bool
 	{
 		choose_home(false);
-		// RFC-BPR-0146 ([[BPR-2576]]). In List the thread opens under its
-		// row, the keyboard left on the list.
+		// RFC-BPR-0146 ([[BPR-2576]]). In Tree the thread opens on its post's
+		// line, the keyboard left on the list.
 		const auto list = aLayout == core::discuss_layout::list && Finder != nullptr;
 		if (list && discuss_list_shown()) {
 			ListFocusSearch = false;
@@ -1009,18 +1009,14 @@ namespace bpr::qt {
 				return false;
 			}
 			auto listCleared = false;
-			if (!Finder->cursor_key().starts_with("row:" + aThread + "/")) {
+			if (Finder->cursor_key() != "row:" + aThread + "/" + post) {
 				static_cast<void>(Finder->reveal(aThread, post, &listCleared));
 			}
 			if (listCleared) {
-				statusBar()->showMessage(tr("To show this thread, the List cleared its search and filters."));
+				statusBar()->showMessage(tr("To show this thread, Tree cleared its search and filters."));
 			}
-			apply_discuss_list_card();
 		}
 		cards->open_thread_at(aThread, post);
-		if (list) {
-			present_list_expansion();
-		}
 		if (const auto index = ConversationPanel->model()->index_for_id(post); index.isValid()) {
 			ConversationPanel->choose(index);
 		}

@@ -319,7 +319,10 @@ namespace bpr::qt {
 		QString     Body;
 		/// The post's depth beneath the root, one for the first reply.
 		std::size_t Depth = 0U;
-		bool        Mine  = false;
+		/// RFC-BPR-0146 ([[BPR-2576]]). The post it answers, by identity;
+		/// empty for the first post and for a post that answers it.
+		std::string ParentId;
+		bool        Mine = false;
 		/// RFC-BPR-0127. My Local reply inside the thread, after its
 		/// published posts: only on this computer.
 		bool Local = false;
@@ -1218,18 +1221,6 @@ namespace bpr::qt {
 		[[nodiscard]] auto reply_label_controls() const -> feedback_label_controls*;
 		/// \brief The open thread's card, while one is open.
 		[[nodiscard]] auto open_card() const -> QWidget*;
-		/// \brief RFC-BPR-0146 ([[BPR-2576]]). Lends the open card to
-		/// Discuss's List, which shows it under the thread's row; null takes
-		/// it back.
-		///
-		/// \details The thread open in List is the open card in Cards, and
-		/// the other way round: one card, with its posts, Reply, Resolve and
-		/// Open in Review, wired as it always is. While lent the card is a
-		/// child of \p aHost, which places and sizes it; this view keeps it
-		/// up to date even while hidden and tells \p aChanged whenever the
-		/// card is made again, goes, or changes height.
-		void               lend_open_card(QWidget* aHost, std::function<void()> aChanged);
-		[[nodiscard]] auto lent() const noexcept -> bool;
 		/// \brief Brings the open card whole into view beside the code, as a
 		/// draft being written is brought: at once, and again once the code
 		/// has moved to its line and the drawer has settled, until it rests
@@ -1665,12 +1656,8 @@ namespace bpr::qt {
 		mutable std::unordered_map<std::string, preview_entry> Previews;
 		[[nodiscard]] auto                                     preview_for(const thread_card& aCard) const -> const detail::note_preview&;
 		/// [[BPR-2273]]. The height a comment field grows to before it scrolls.
-		[[nodiscard]] auto field_share() const -> int;
-		open_thread_card*  OpenCard = nullptr;
-		/// RFC-BPR-0146. Where the open card is lent, and who is told.
-		QPointer<QWidget>             LendHost;
-		std::function<void()>         LendChanged;
-		void                          tell_lender() const;
+		[[nodiscard]] auto            field_share() const -> int;
+		open_thread_card*             OpenCard = nullptr;
 		std::vector<QAbstractButton*> Chips;
 		std::size_t                   ChipsShown = 0U;
 		QWidget*                      BandAbove  = nullptr;

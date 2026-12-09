@@ -133,7 +133,8 @@ try {
 	// The branched thread the owner opened in the first look: line 667.
 	const auto branched = [&]() -> std::string {
 		for (const auto& conversation : finder->conversations()) {
-			if (conversation.Line == 667U && conversation.Rows.size() > 1U && !conversation.Draft) {
+			if (conversation.Line == 667U && !conversation.Draft
+				&& std::ranges::any_of(conversation.Posts, [](const qt::finder_post& aPost) { return aPost.Parent.has_value() && *aPost.Parent != 0U; })) {
 				return conversation.Id;
 			}
 		}
@@ -259,57 +260,52 @@ try {
 		finder->list()->setFocus(Qt::OtherFocusReason);
 		render(name("list"));
 		same_frame(frame_of(core::discuss_layout::list), cardsFrame, QStringLiteral("%1 1440").arg(QString::fromLatin1(theme)));
-		// The arrow that opens a thread stands clear of its line number,
+		// The counts that open a thread stand clear of its line number,
 		// however long the number is.
 		auto numbered = 0;
 		for (const auto& key : finder->shown_keys()) {
-			const auto arrow  = finder->disclosure_rect(key);
+			const auto counts = finder->disclosure_rect(key);
 			const auto number = finder->line_number_rect(key);
-			if (!arrow.isEmpty() && !number.isEmpty()) {
+			if (!counts.isEmpty() && !number.isEmpty()) {
 				++numbered;
-				expect(arrow.right() < number.left(), "a row's arrow is clear of its line number");
+				expect(number.right() < counts.left(), "a line's counts are clear of its line number");
 			}
 		}
-		expect(numbered > 5, "the list shows threads with line numbers");
-		// List with the branched thread open under its row: the thread is
-		// read once, in its card. Its branches' rows fold into its first
-		// row while it is open, and come back when it closes.
+		expect(numbered > 5, "the tree shows threads with line numbers");
+		// RFC-BPR-0146, owner amendment 2026-12-08. Tree with the branched
+		// thread open: every post on its own line under its first comment,
+		// which does not move.
 		const auto thread = branched();
 		expect(!thread.empty(), "bot-threads-v1 has a branched thread at line 667");
 		const auto rows = [&] {
 			return std::ranges::count_if(finder->shown_keys(), [&thread](const std::string& aKey) { return aKey.starts_with("row:" + thread + "/"); });
 		};
-		const auto key      = rowKey(thread);
-		const auto branches = rows();
-		expect(!key.empty() && branches > 1, "its rows are listed, one a branch");
-		const auto before = finder->row_rect(key).top();
-		finder->toggle_expansion(key);
-		wait_for_state([&] { return finder->expanded_thread() == thread && finder->expansion() != nullptr; }, "the thread opens under its row");
+		const auto key = rowKey(thread);
+		expect(!key.empty() && rows() == 1, "closed, the thread is its first comment's line");
+		const auto post = key.substr(key.rfind('/') + 1U);
+		expect(finder->reveal(thread, post), "the cursor goes to the thread");
 		settle();
-		expect(rows() == 1, "open under its row, a branched thread is its first row and its card, drawn once");
-		expect(finder->row_rect(key).top() == before, "the row pressed does not move");
-		{
-			const auto row           = finder->row_rect(key);
-			const auto card          = finder->expansion()->geometry();
-			const auto [left, width] = finder->column();
-			expect(card.top() > row.bottom() && card.top() - row.bottom() <= 12 && card.left() == left && card.width() == width,
-				   "the card is under its row, in the page's column");
-		}
+		const auto before = finder->row_rect(key).top();
+		finder->toggle_thread(thread);
+		settle();
+		const auto posts = std::ranges::find(finder->conversations(), thread, &qt::finder_conversation::Id)->Posts.size();
+		expect(finder->thread_open(thread) && rows() == static_cast<std::ptrdiff_t>(posts), "open, each post has its line");
+		expect(finder->row_rect(key).top() == before, "the line pressed does not move");
 		render(name("list-open"));
-		// Cards on the same thread: the selection is shared.
+		// Cards on the same thread: the selection is shared, and its open
+		// card draws the same tree.
 		show(core::discuss_layout::cards);
 		wait_for_state([&] { return cards->open_thread_id() == thread; }, "Cards shows the same thread open");
 		settle();
 		expect(cards->open_card() != nullptr && cards->open_card()->parentWidget() == cards->viewport() && cards->open_card()->geometry().top() >= 0
 				   && cards->open_card()->geometry().top() < cards->viewport()->height() / 3,
-			   "and from its top, as List showed it under its row");
+			   "and from its top");
 		render(name("cards-open"));
 		show(core::discuss_layout::list);
-		wait_for_state([&] { return finder->expanded_thread() == thread && rows() == 1; }, "back in List the thread is still open under its row");
-		finder->toggle_expansion(key);
-		wait_for_state([&] { return finder->expanded_thread().empty(); }, "the thread closes");
+		wait_for_state([&] { return finder->thread_open(thread) && rows() == static_cast<std::ptrdiff_t>(posts); }, "back in Tree the thread is still open");
+		finder->toggle_thread(thread);
 		settle();
-		expect(rows() == branches, "closed, its branches' rows are listed again");
+		expect(rows() == 1, "closed, it is one line again");
 		// The page's frame at the design's other two widths.
 		for (const auto& [w, h] : { std::pair{ 1100, 800 }, std::pair{ 820, 700 } }) {
 			window.resize(w, h);

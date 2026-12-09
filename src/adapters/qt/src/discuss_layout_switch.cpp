@@ -41,7 +41,7 @@ namespace bpr::qt {
 			row->addWidget(segment);
 			return segment;
 		};
-		List  = make(QStringLiteral("List"), discuss_tool_shape::segment_first, conversation_glyph::layout_list, core::discuss_layout::list, QStringLiteral("Every thread as one row"));
+		List  = make(QStringLiteral("Tree"), discuss_tool_shape::segment_first, conversation_glyph::layout_list, core::discuss_layout::list, QStringLiteral("Every thread as a tree, one line per post"));
 		Cards = make(QStringLiteral("Cards"), discuss_tool_shape::segment_last, conversation_glyph::layout_cards, core::discuss_layout::cards,
 					 QStringLiteral("Every thread as a card with its posts"));
 		Cards->setChecked(true);

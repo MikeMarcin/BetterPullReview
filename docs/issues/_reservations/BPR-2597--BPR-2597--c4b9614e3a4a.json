@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2597"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Discuss and tour tab rewrap at zoom",
+  "created": "2026-12-09T04:47:08.694718+00:00",
+  "base": "3c87cccbd18b1f059b9bedf74584e86797026595"
+}

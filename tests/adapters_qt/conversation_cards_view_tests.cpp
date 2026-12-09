@@ -523,8 +523,8 @@ namespace {
 		QApplication::processEvents();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		expect(heldCard && heldCard == view.open_card() && heldBody && heldBody->mapTo(view.viewport(), QPoint{ }) == before
-				   && heldCard->findChild<QWidget*>(QStringLiteral("threadNewRule")) != nullptr,
-			   "moving the New divider preserves the current reader and its viewport position");
+				   && heldCard->findChild<QWidget*>(QStringLiteral("threadNewRule")) == nullptr,
+			   "a new read state keeps the current reader and its viewport position; Discuss's tree marks new posts by their dots, with no New divider (RFC-BPR-0146)");
 		view.set_read_state({ });
 		QApplication::processEvents();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -4371,6 +4371,54 @@ namespace {
 			}
 		}
 	}
+	// RFC-BPR-0146 ([[BPR-2576]]), owner amendment 2026-12-08. Discuss's
+	// open card draws its thread as the tree Tree draws: the first comment's
+	// rail beside its replies, a press on it folding them into "N replies",
+	// a press there unfolding them.
+	void test_the_open_card_draws_the_tree()
+	{
+		qt::conversation_cards_view view;
+		view.resize(720, 1400);
+		view.show();
+		view.adopt(branching_fixture());
+		view.set_feed(true);
+		view.set_scope(qt::cards_scope::whole_pull_request);
+		QApplication::processEvents();
+		const auto found = std::ranges::find_if(view.cards(), [](const qt::thread_card& aCard) { return aCard.Posts.size() > 10U; });
+		expect(found != view.cards().end(), "the branching thread is listed");
+		const auto id    = found->Id;
+		const auto count = static_cast<qsizetype>(found->Posts.size());
+		view.open_thread(id);
+		QApplication::processEvents();
+		auto* const card  = view.open_card();
+		const auto  posts = card->findChildren<QWidget*>(QStringLiteral("threadPost"));
+		const auto  stubs = card->findChildren<QAbstractButton*>(QStringLiteral("threadTreeFoldStub"));
+		expect(posts.size() == count && stubs.size() >= 2 && std::ranges::none_of(stubs, &QWidget::isVisible),
+			   "every post is drawn, with a fold stub ready for each post with replies");
+		expect(card->findChild<QWidget*>(QStringLiteral("threadNewRule")) == nullptr, "no rule divides the tree's posts");
+		// The first comment's rail runs down beside its first reply.
+		const auto image = card->grab().toImage();
+		const auto scale = image.devicePixelRatio();
+		const auto pixel = [&](const int aX, const int aY) { return image.pixelColor(static_cast<int>(aX * scale), static_cast<int>(aY * scale)); };
+		const auto first = posts[1]->geometry();
+		const auto rail  = first.left() + 12 + 13;
+		expect(pixel(rail, first.top() + 2) != pixel(first.left() + 4, first.top() + 2), "the first comment's rail is drawn beside its first reply");
+		// A press on it folds every reply into one "N replies".
+		auto press = QMouseEvent{ QEvent::MouseButtonPress, QPointF(25.0, 3.0), posts[1]->mapToGlobal(QPointF(25.0, 3.0)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
+		QApplication::sendEvent(posts[1], &press);
+		QApplication::processEvents();
+		const auto shown = std::ranges::count_if(posts, &QWidget::isVisible);
+		const auto stub  = std::ranges::find_if(stubs, &QWidget::isVisible);
+		expect(shown == 1 && posts[0]->isVisible() && stub != stubs.end() && std::ranges::count_if(stubs, &QWidget::isVisible) == 1,
+			   "a press on the first comment's rail folds its replies: it stays, with one stub");
+		expect((*stub)->text() == QStringLiteral("%1 replies").arg(posts.size() - 1) && (*stub)->accessibleName().startsWith(QStringLiteral("Folded: ")),
+			   "the stub says how many replies it holds");
+		(*stub)->click();
+		QApplication::processEvents();
+		expect(std::ranges::all_of(posts, &QWidget::isVisible) && std::ranges::none_of(stubs, &QWidget::isVisible), "a press on the stub unfolds them");
+		view.hide();
+	}
+
 } // namespace
 
 namespace {
@@ -5536,6 +5584,7 @@ auto main(int argc, char** argv) -> int
 	test_discuss_new_counts_share_one_column();
 	test_reactions_show_and_toggle_by_mouse_and_keyboard();
 	test_resolve_conversation_beside_reply();
+	test_the_open_card_draws_the_tree();
 	test_reactions_render_in_light_and_dark({ });
 	test_my_posts_are_named_by_my_login({ });
 	test_line_numbers_read_on_the_open_card({ });

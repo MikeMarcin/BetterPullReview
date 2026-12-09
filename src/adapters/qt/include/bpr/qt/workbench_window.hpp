@@ -3026,14 +3026,8 @@ namespace bpr::qt {
 		void show_discuss_layout(core::discuss_layout aLayout);
 		/// RFC-BPR-0146. Remembers \p aLayout with Discuss's filters.
 		void remember_discuss_layout(core::discuss_layout aLayout);
-		/// RFC-BPR-0146. Lends the open card to List while it shows, and
-		/// takes it back for Cards.
-		void apply_discuss_list_card();
-		/// RFC-BPR-0146. Tells List which thread is open under its row.
-		void present_list_expansion();
-		/// RFC-BPR-0146. Space, Shift+Return or a row's arrow in List: opens
-		/// the thread under its row, or closes it.
-		void read_thread_here(const std::string& aThread, const std::string& aPost, bool aOpen);
+		/// RFC-BPR-0146. An open post's Reply, Quote or Resolve in Tree.
+		void act_on_tree_post(const finder_location& aLocation, finder_post_action aAction);
 		void apply_line_numbers();
 		void dispatch_one_pane_toggle();
 		void apply_one_pane();

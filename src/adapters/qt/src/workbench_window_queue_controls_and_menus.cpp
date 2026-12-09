@@ -1674,7 +1674,7 @@ namespace bpr::qt {
 		ShowThreadsAction->setShortcutContext(Qt::WindowShortcut);
 		ShowThreadsAction->setEnabled(false);
 		{
-			const auto tip = QStringLiteral("Find a thread in Discuss's List; in Discuss, switch between List and Cards (%1)").arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
+			const auto tip = QStringLiteral("Find a thread in Discuss's Tree; in Discuss, switch between Tree and Cards (%1)").arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
 			ShowThreadsAction->setToolTip(tip);
 			ShowThreadsAction->setStatusTip(tip);
 		}

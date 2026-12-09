@@ -641,10 +641,9 @@ namespace bpr::qt {
 		if (enteringDiscuss && CompositionPage == nullptr && DiscussReturnFocus) {
 			DiscussReturnFocus->setFocus(Qt::OtherFocusReason);
 		}
-		// [[BPR-1293]]. Entering List: the search has focus and the cursor
+		// [[BPR-1293]]. Entering Tree: the search has focus and the cursor
 		// starts on the conversation open in Review. RFC-BPR-0146: a switch
 		// from Cards leaves the keyboard on the list.
-		apply_discuss_list_card();
 		if (enteringThreads && Finder != nullptr) {
 			present_finder_reading();
 			Finder->enter(std::exchange(ListFocusSearch, true));

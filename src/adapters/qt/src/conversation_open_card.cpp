@@ -15,6 +15,7 @@
 #include "composer_code_layout.hpp"
 #include "conversation_glyphs.hpp"
 #include "conversation_reactions.hpp"
+#include "discuss_tree_paint.hpp"
 #include "fenced_code_highlighter.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
@@ -31,6 +32,8 @@
 #include "bpr/qt/suggestion_mark.hpp"
 #include "bpr/qt/thread_pick_gestures.hpp"
 
+#include <QAccessible>
+#include <QAccessibleAnnouncementEvent>
 #include <QAction>
 #include <QApplication>
 #include <QFontDatabase>
@@ -77,7 +80,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <map>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -258,6 +263,92 @@ namespace bpr::qt {
 			std::optional<conversation_glyph> Glyph;
 			QColor                            Ink;
 			bool                              Whole = false;
+		};
+
+		/// \brief RFC-BPR-0146 ([[BPR-2576]]). Where a folded post's
+		/// replies were: one elbow down from its rail, a bead with a plus and
+		/// "N replies, N new". A press unfolds them.
+		class tree_fold_stub final : public QAbstractButton
+		{
+		public:
+			tree_fold_stub(const note_colours& aColours, QWidget* const aParent)
+				: QAbstractButton{ aParent }
+				, Colours{ aColours }
+			{
+				setObjectName(QStringLiteral("threadTreeFoldStub"));
+				setCursor(Qt::PointingHandCursor);
+				setFocusPolicy(Qt::StrongFocus);
+				setAttribute(Qt::WA_Hover, true);
+				setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+				hide();
+			}
+
+			void set_line(const core::discuss_tree_line& aLine, const std::optional<std::size_t> aHoveredRail)
+			{
+				Line             = aLine;
+				HoveredRail      = aHoveredRail;
+				const auto words = words_of();
+				setText(words);
+				setAccessibleName(QStringLiteral("Folded: %1. Press to unfold.").arg(words));
+				update();
+			}
+
+			[[nodiscard]] auto pill_rect() const -> QRect
+			{
+				const auto bead = bead_rect();
+				return QRect{ bead.left() - 3, (height() - 20) / 2, 3 + bead.width() + 5 + QFontMetrics{ font() }.horizontalAdvance(words_of()) + 7, 20 };
+			}
+
+			[[nodiscard]] auto sizeHint() const -> QSize override
+			{
+				return QSize{ 200, 30 };
+			}
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				painter.setRenderHint(QPainter::Antialiasing, true);
+				const auto tree = discuss_tree_colours_of(Colours);
+				paint_discuss_tree_line(painter, Line, gut_left, 0, height(), discuss_tree_full, tree, HoveredRail);
+				const auto pill = pill_rect();
+				if (underMouse() || hasFocus()) {
+					painter.setPen(hasFocus() ? QPen{ tree.Lit, 2.0 } : Qt::NoPen);
+					painter.setBrush(tree.PillHover);
+					painter.drawRoundedRect(QRectF{ pill }.adjusted(1.0, 1.0, -1.0, -1.0), 9.0, 9.0);
+				}
+				const auto bead = bead_rect();
+				paint_discuss_tree_bead(painter, bead, true, tree.New, Colours.Panel);
+				painter.setPen(tree.New);
+				painter.setFont(font());
+				painter.drawText(QRect{ bead.right() + 1 + 5, pill.top(), pill.right() - bead.right(), pill.height() }, Qt::AlignLeft | Qt::AlignVCenter, words_of());
+			}
+
+			auto hitButton(const QPoint& aPoint) const -> bool override
+			{
+				return pill_rect().contains(aPoint);
+			}
+
+		private:
+			[[nodiscard]] auto bead_rect() const -> QRect
+			{
+				const auto owner = discuss_tree_centre(gut_left, Line.Column == 0U ? 0U : Line.Column - 1U, discuss_tree_full);
+				const auto left  = owner + discuss_tree_full.Indent - discuss_tree_full.Avatar / 2;
+				return QRect{ left, (height() - 12) / 2, 12, 12 };
+			}
+
+			[[nodiscard]] auto words_of() const -> QString
+			{
+				auto words = Line.Hidden == 1U ? QStringLiteral("1 reply") : QStringLiteral("%1 replies").arg(Line.Hidden);
+				if (Line.HiddenUnread > 0U) {
+					words += QStringLiteral(", %1 new").arg(Line.HiddenUnread);
+				}
+				return words;
+			}
+
+			note_colours               Colours;
+			core::discuss_tree_line    Line;
+			std::optional<std::size_t> HoveredRail;
 		};
 
 		/// \brief The "New" rule between a read post and the first new one.
@@ -2428,7 +2519,7 @@ namespace bpr::qt {
 	void thread_post_view::place_children()
 	{
 		const auto name  = name_height();
-		const auto width = std::max(1, this->width() - text_left - text_right);
+		const auto width = std::max(1, this->width() - text_x() - text_right);
 		const auto size  = SourceButton->sizeHint();
 		const auto top   = post_padding + (name - size.height()) / 2;
 		CopyButton->setGeometry(this->width() - text_right + 4 - size.width(), top, size.width(), size.height());
@@ -2439,17 +2530,17 @@ namespace bpr::qt {
 		// place and the reactions wait under it.
 		if (EditPanel != nullptr) {
 			const auto panel = EditPanel->hasHeightForWidth() ? EditPanel->heightForWidth(width) : EditPanel->sizeHint().height();
-			EditPanel->setGeometry(text_left - 4, post_padding + name + 1, width + 8, panel);
+			EditPanel->setGeometry(text_x() - 4, post_padding + name + 1, width + 8, panel);
 			return;
 		}
 		const auto plate = plate_height(width);
 		if (TourPlate != nullptr) {
-			TourPlate->setGeometry(text_left, post_padding + name + 3, width, plate - 2 - plate_below);
+			TourPlate->setGeometry(text_x(), post_padding + name + 3, width, plate - 2 - plate_below);
 		}
 		const auto body = Reader->heightForWidth(width);
-		Reader->setGeometry(text_left, post_padding + name + 1 + plate, width, body);
+		Reader->setGeometry(text_x(), post_padding + name + 1 + plate, width, body);
 		const auto chips = Reactions->chips().empty() ? 0 : Reactions->heightForWidth(width);
-		Reactions->setGeometry(text_left, post_padding + name + 1 + plate + body + reaction_gap, width, chips);
+		Reactions->setGeometry(text_x(), post_padding + name + 1 + plate + body + reaction_gap, width, chips);
 	}
 
 	void thread_post_view::set_editable(const bool aEditable)
@@ -2511,6 +2602,101 @@ namespace bpr::qt {
 		EditButton->set_revealed(revealed);
 	}
 
+	auto thread_post_view::text_x() const -> int
+	{
+		return Tree.has_value() ? avatar_rect().right() + 1 + discuss_tree_full.Gap : text_left;
+	}
+
+	auto thread_post_view::avatar_rect() const -> QRect
+	{
+		if (Tree.has_value()) {
+			return QRect{ gut_left + static_cast<int>(Tree->Column) * discuss_tree_full.Indent, discuss_tree_full.Top, discuss_tree_full.Avatar, discuss_tree_full.Avatar };
+		}
+		return QRect{ gut_left, post_padding + 1, avatar_size, avatar_size };
+	}
+
+	void thread_post_view::set_tree_line(const std::optional<core::discuss_tree_line>& aLine, const std::optional<std::size_t> aHoveredRail)
+	{
+		const auto moved = Tree.has_value() != aLine.has_value() || (Tree.has_value() && Tree->Column != aLine->Column);
+		if (Tree == aLine && HoveredRail == aHoveredRail) {
+			return;
+		}
+		Tree        = aLine;
+		HoveredRail = aHoveredRail;
+		setMouseTracking(Tree.has_value());
+		if (moved) {
+			place_children();
+			updateGeometry();
+		}
+		update();
+	}
+
+	auto thread_post_view::tree_line() const noexcept -> const std::optional<core::discuss_tree_line>&
+	{
+		return Tree;
+	}
+
+	auto thread_post_view::tree_rail_at(const QPoint aPoint) const -> std::optional<std::size_t>
+	{
+		if (!Tree.has_value()) {
+			return std::nullopt;
+		}
+		// The rails crossing the post, and its own under its avatar.
+		for (const auto& cell : Tree->Cells) {
+			const auto hit = discuss_tree_rail_hit(discuss_tree_centre(gut_left, cell.Column, discuss_tree_full), 0, height());
+			if (!cell.Stub && hit.contains(aPoint)) {
+				return cell.Rail;
+			}
+		}
+		if (Tree->Folds || Tree->Folded) {
+			const auto own = discuss_tree_rail_hit(discuss_tree_centre(gut_left, Tree->Column, discuss_tree_full), avatar_rect().bottom() + 1, height());
+			if (own.contains(aPoint)) {
+				return Tree->Post;
+			}
+		}
+		return std::nullopt;
+	}
+
+	auto thread_post_view::tree_rail_rect(const std::size_t aRail) const -> QRect
+	{
+		if (!Tree.has_value()) {
+			return { };
+		}
+		for (const auto& cell : Tree->Cells) {
+			if (cell.Rail == aRail && !cell.Stub) {
+				return discuss_tree_rail_hit(discuss_tree_centre(gut_left, cell.Column, discuss_tree_full), 0, height());
+			}
+		}
+		if (aRail == Tree->Post && (Tree->Folds || Tree->Folded)) {
+			return discuss_tree_rail_hit(discuss_tree_centre(gut_left, Tree->Column, discuss_tree_full), avatar_rect().bottom() + 1, height());
+		}
+		return { };
+	}
+
+	void thread_post_view::mousePressEvent(QMouseEvent* const aEvent)
+	{
+		if (const auto rail = tree_rail_at(aEvent->position().toPoint()); rail.has_value() && aEvent->button() == Qt::LeftButton) {
+			if (const auto pressed = RailPressed; pressed) {
+				pressed(*rail);
+			}
+			aEvent->accept();
+			return;
+		}
+		QWidget::mousePressEvent(aEvent);
+	}
+
+	void thread_post_view::mouseMoveEvent(QMouseEvent* const aEvent)
+	{
+		if (Tree.has_value()) {
+			const auto rail = tree_rail_at(aEvent->position().toPoint());
+			setCursor(rail.has_value() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+			if (const auto hovered = TreeHover; hovered) {
+				hovered(Tree->Post, rail);
+			}
+		}
+		QWidget::mouseMoveEvent(aEvent);
+	}
+
 	void thread_post_view::enterEvent(QEnterEvent* const aEvent)
 	{
 		QWidget::enterEvent(aEvent);
@@ -2523,6 +2709,9 @@ namespace bpr::qt {
 		QWidget::leaveEvent(aEvent);
 		Hovered = false;
 		refresh_tools();
+		if (const auto hovered = TreeHover; hovered && Tree.has_value()) {
+			hovered(std::nullopt, std::nullopt);
+		}
 	}
 
 	auto thread_post_view::hasHeightForWidth() const -> bool
@@ -2532,12 +2721,12 @@ namespace bpr::qt {
 
 	auto thread_post_view::heightForWidth(const int aWidth) const -> int
 	{
-		const auto width = std::max(1, aWidth - text_left - text_right);
+		const auto width = std::max(1, aWidth - text_x() - text_right);
 		const auto chips = Reactions->chips().empty() ? 0 : Reactions->heightForWidth(width);
 		const auto body  = EditPanel != nullptr ? (EditPanel->hasHeightForWidth() ? EditPanel->heightForWidth(width) : EditPanel->sizeHint().height())
 												: plate_height(width) + Reader->heightForWidth(width) + (chips > 0 ? reaction_gap + chips : 0);
 		const auto text  = name_height() + 1 + body;
-		const auto gut   = Post.Label ? avatar_size + mark_gap + mark_size + 1 : avatar_size + 1;
+		const auto gut   = Post.Label && !Tree.has_value() ? avatar_size + mark_gap + mark_size + 1 : avatar_rect().height() + 1;
 
 		return post_padding + std::max(text, gut) + post_padding;
 	}
@@ -2589,7 +2778,7 @@ namespace bpr::qt {
 
 	auto thread_post_view::mark_rect() const -> QRect
 	{
-		if (!Post.Label) {
+		if (!Post.Label || Tree.has_value()) {
 			return { };
 		}
 		// [[BPR-1086]]. A labelled tour stop's mark sits beside its
@@ -2627,7 +2816,7 @@ namespace bpr::qt {
 		const auto tools = (EditButton->isVisibleTo(this) ? EditButton->x() : ReactButton->isVisibleTo(this) ? ReactButton->x()
 																											 : SourceButton->x())
 			- 4;
-		return QRect{ text_left, post_padding, std::max(0, tools - text_left), std::max(19, QFontMetrics{ semibold(font()) }.height()) };
+		return QRect{ text_x(), post_padding, std::max(0, tools - text_x()), std::max(19, QFontMetrics{ semibold(font()) }.height()) };
 	}
 
 	void thread_post_view::resizeEvent(QResizeEvent* const aEvent)
@@ -2660,18 +2849,32 @@ namespace bpr::qt {
 			painter.drawRoundedRect(QRectF{ rect() }.adjusted(1.5, 1.5, -1.5, -1.5), 4.0, 4.0);
 			painter.fillRect(QRect{ 0, 0, 3, height() }, colours.Route);
 		}
-		if (RuleAbove) {
+		if (RuleAbove && !Tree.has_value()) {
 			// Owner look v002 ([[BPR-2158]]): "these lines between comments
 			// are slightly too subtle, compare it to slack's". The stronger
 			// rule, whole, as Slack's are.
 			painter.setPen(QPen{ colours.Rule2, 1.0 });
 			painter.drawLine(QPointF{ 0.0, 0.5 }, QPointF{ static_cast<qreal>(width()), 0.5 });
 		}
-		const auto rail = rail_rect();
-		paint_feedback_rail(painter, rail.right(), rail.top(), rail.bottom(),
-							Post.Label ? Style.Marks.Tints[static_cast<std::size_t>(*Post.Label)] : colours.Rule2, Post.Emphasis);
-		paint_avatar(painter, QRectF{ static_cast<qreal>(gut_left), static_cast<qreal>(post_padding + 1), static_cast<qreal>(avatar_size), static_cast<qreal>(avatar_size) },
-					 Post.Author, Post.Mine, colours, font());
+		if (Tree.has_value()) {
+			// RFC-BPR-0146 ([[BPR-2576]]). The thread's tree: the rails this
+			// post hangs from and its own, the branch under the pointer lit.
+			const auto tree = discuss_tree_colours_of(colours);
+			paint_discuss_tree_line(painter, *Tree, gut_left, 0, height(), discuss_tree_full, tree, HoveredRail);
+			if (Tree->Ring) {
+				paint_discuss_tree_ring(painter, avatar_rect(), discuss_tree_full, tree);
+			}
+			if (HoveredRail.has_value() && *HoveredRail == Tree->Post && Tree->Folds) {
+				// The bead by the post's foot, inside it: what a click does.
+				const auto centre = discuss_tree_centre(gut_left, Tree->Column, discuss_tree_full);
+				paint_discuss_tree_bead(painter, discuss_tree_bead_rect(centre, std::max(avatar_rect().bottom() + 3, height() - 14), discuss_tree_full), false, tree.Bead, tree.BeadMark);
+			}
+		} else {
+			const auto rail = rail_rect();
+			paint_feedback_rail(painter, rail.right(), rail.top(), rail.bottom(),
+								Post.Label ? Style.Marks.Tints[static_cast<std::size_t>(*Post.Label)] : colours.Rule2, Post.Emphasis);
+		}
+		paint_avatar(painter, QRectF{ avatar_rect() }, Post.Author, Post.Mine, colours, Tree.has_value() ? semibold(font()) : font());
 		if (Post.Label) {
 			paint_feedback_mark(painter, QRectF{ mark_rect() }, *Post.Label, Post.Emphasis, mark_colours(Style, *Post.Label));
 		}
@@ -2687,7 +2890,15 @@ namespace bpr::qt {
 		painter.setPen(colours.Ink);
 		painter.drawText(QRect{ x, post_padding, std::max(0, tools - x), name }, Qt::AlignLeft | Qt::AlignVCenter, who);
 		x += QFontMetrics{ bold }.horizontalAdvance(who) + 7;
-		if (!Post.ReplyingTo.isEmpty() && x < tools) {
+		// RFC-BPR-0146. In the tree the label is a word after the name, in
+		// its tint, and the answered post is where the branch leads.
+		if (Tree.has_value() && Post.Label.has_value() && x < tools) {
+			const auto label = QFontMetrics{ bold }.elidedText(feedback_label_text(*Post.Label), Qt::ElideRight, tools - x);
+			painter.setPen(Style.Marks.Tints[static_cast<std::size_t>(*Post.Label)]);
+			painter.drawText(QRect{ x, post_padding, std::max(0, tools - x), name }, Qt::AlignLeft | Qt::AlignVCenter, label);
+			x += QFontMetrics{ bold }.horizontalAdvance(label) + 7;
+		}
+		if (!Tree.has_value() && !Post.ReplyingTo.isEmpty() && x < tools) {
 			const auto small = scaled(font(), 0.92);
 			const auto words = QFontMetrics{ small }.elidedText(QStringLiteral("↩ %1").arg(Post.ReplyingTo), Qt::ElideRight, tools - x);
 			painter.setFont(small);
@@ -2723,12 +2934,16 @@ namespace bpr::qt {
 			const auto        mark  = mark_rect();
 			// [[BPR-1083]] v004: the name sits right below the mark it names,
 			// also when the rail is hovered.
-			if (mark.contains(point) || rail_rect().adjusted(-3.0, 0.0, 3.0, 0.0).contains(QPointF{ point })) {
+			if (Tree.has_value() && tree_rail_at(point).has_value()) {
+				show_anchored_tooltip(*this, QRect{ point, QSize{ 1, 1 } }, QStringLiteral("Fold"));
+				return true;
+			}
+			if (mark.contains(point) || (!Tree.has_value() && rail_rect().adjusted(-3.0, 0.0, 3.0, 0.0).contains(QPointF{ point }))) {
 				show_anchored_tooltip(*this, mark.isEmpty() ? rail_rect().toAlignedRect() : mark, Post.Name);
 				return true;
 			}
-			if (QRect{ gut_left, post_padding, avatar_size, avatar_size }.contains(point)) {
-				show_anchored_tooltip(*this, QRect{ gut_left, post_padding, avatar_size, avatar_size }, shown_author(Post.Author));
+			if (avatar_rect().contains(point)) {
+				show_anchored_tooltip(*this, avatar_rect(), shown_author(Post.Author));
 				return true;
 			}
 			// Owner look v002 ([[BPR-2158]]). "Local reply" says what it
@@ -2939,6 +3154,123 @@ namespace bpr::qt {
 		setAttribute(Qt::WA_StyledBackground, false);
 		setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 		build(aCard);
+	}
+
+	void open_thread_card::build_tree(const thread_card& aCard, QVBoxLayout& aColumn)
+	{
+		// The posts in the tree's reading order, each folded post's stub
+		// right under it, where its replies were.
+		TreePosts.clear();
+		auto byId = std::map<std::string, std::size_t>{ };
+		for (std::size_t index = 0U; index < aCard.Posts.size(); ++index) {
+			byId.emplace(aCard.Posts[index].Id, index);
+		}
+		for (std::size_t index = 0U; index < aCard.Posts.size(); ++index) {
+			const auto parent = byId.find(aCard.Posts[index].ParentId);
+			TreePosts.push_back(core::discuss_tree_post{
+				.Parent = index == 0U ? std::nullopt : std::optional{ parent != byId.end() && parent->second < index ? parent->second : std::size_t{ 0U } },
+				.Unread = aCard.Posts[index].Unread,
+			});
+		}
+		if (Posts.size() != TreePosts.size() || Posts.empty()) {
+			TreePosts.clear();
+			return;
+		}
+		auto at = aColumn.indexOf(Posts.front());
+		TreeStubs.assign(Posts.size(), nullptr);
+		for (const auto& line : core::shape_discuss_tree(TreePosts, core::discuss_tree_options{ })) {
+			if (line.Kind != core::discuss_tree_line_kind::post || line.Post >= Posts.size()) {
+				continue;
+			}
+			auto* const view = Posts[line.Post];
+			if (aColumn.indexOf(view) != at) {
+				aColumn.removeWidget(view);
+				aColumn.insertWidget(at, view);
+			}
+			++at;
+			if (!core::discuss_tree_replies(TreePosts, line.Post).empty()) {
+				auto* const stub = new tree_fold_stub{ Style.Colours, this };
+				stub->setProperty("postIdentity", QString::fromStdString(aCard.Posts[line.Post].Id));
+				connect(stub, &QAbstractButton::clicked, this, [this, post = line.Post] { toggle_tree_fold(post); });
+				aColumn.insertWidget(at, stub);
+				++at;
+				TreeStubs[line.Post] = stub;
+			}
+		}
+		refresh_tree(false);
+	}
+
+	void open_thread_card::refresh_tree(const bool aRelayout)
+	{
+		if (TreePosts.empty()) {
+			return;
+		}
+		auto options     = core::discuss_tree_options{ .Folded = TreeFolded };
+		options.Lit      = TreeRail.has_value() ? std::nullopt : TreeLit;
+		const auto all   = core::shape_discuss_tree(TreePosts, options);
+		auto       posts = std::vector<std::optional<core::discuss_tree_line>>(Posts.size());
+		auto       stubs = std::vector<std::optional<core::discuss_tree_line>>(Posts.size());
+		for (const auto& line : all) {
+			if (line.Post < Posts.size()) {
+				(line.Kind == core::discuss_tree_line_kind::post ? posts : stubs)[line.Post] = line;
+			}
+		}
+		for (std::size_t index = 0U; index < Posts.size(); ++index) {
+			if (posts[index].has_value()) {
+				Posts[index]->set_tree_line(posts[index], TreeRail);
+			}
+			Posts[index]->setVisible(posts[index].has_value());
+			if (auto* const stub = static_cast<tree_fold_stub*>(TreeStubs[index]); stub != nullptr) {
+				if (stubs[index].has_value()) {
+					stub->set_line(*stubs[index], TreeRail);
+				}
+				stub->setVisible(stubs[index].has_value());
+			}
+		}
+		if (aRelayout) {
+			layout()->invalidate();
+			layout()->activate();
+			updateGeometry();
+			if (HeightChanged) {
+				HeightChanged();
+			}
+		}
+	}
+
+	void open_thread_card::toggle_tree_fold(const std::size_t aPost)
+	{
+		if (aPost >= TreePosts.size() || core::discuss_tree_replies(TreePosts, aPost).empty()) {
+			return;
+		}
+		if (!TreeFolded.erase(aPost)) {
+			TreeFolded.insert(aPost);
+		}
+		TreeRail.reset();
+		refresh_tree(true);
+		const auto                   hidden = core::discuss_tree_descendants(TreePosts, aPost).first;
+		QAccessibleAnnouncementEvent event{ this, TreeFolded.contains(aPost) ? QStringLiteral("Folded, %1 replies.").arg(hidden) : QStringLiteral("Unfolded.") };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+	}
+
+	auto open_thread_card::tree_folded(const std::size_t aPost) const -> bool
+	{
+		return TreeFolded.contains(aPost);
+	}
+
+	auto open_thread_card::tree_stub(const std::size_t aPost) const -> QAbstractButton*
+	{
+		return aPost < TreeStubs.size() ? TreeStubs[aPost] : nullptr;
+	}
+
+	void open_thread_card::hover_tree(const std::optional<std::size_t> aPost, const std::optional<std::size_t> aRail)
+	{
+		if (TreeLit == aPost && TreeRail == aRail) {
+			return;
+		}
+		TreeLit  = aPost;
+		TreeRail = aRail;
+		refresh_tree(false);
 	}
 
 	void open_thread_card::build(const thread_card& aCard)
@@ -3196,9 +3528,12 @@ namespace bpr::qt {
 		// new one; a thread whose first post is new says so in its header.
 		auto seenNew = false;
 		auto first   = true;
+		// RFC-BPR-0146 ([[BPR-2576]]). Discuss's Cards draws a thread as its
+		// tree: no rules between posts, the new ones marked by their dots.
+		const auto tree = Style.Feed && !aCard.Draft && !aCard.Local;
 		for (const auto& post : aCard.Posts) {
-			auto ruleAbove = !first;
-			if (post.Unread && !seenNew && !aCard.Draft) {
+			auto ruleAbove = !first && !tree;
+			if (post.Unread && !seenNew && !aCard.Draft && !tree) {
 				seenNew = true;
 				if (!first) {
 					NewRule = new new_rule{ Style.Colours.New, this };
@@ -3348,6 +3683,10 @@ namespace bpr::qt {
 			};
 			Posts.push_back(view);
 			column->addWidget(view);
+			if (tree) {
+				view->RailPressed = [this](const std::size_t aRail) { toggle_tree_fold(aRail); };
+				view->TreeHover   = [this](const std::optional<std::size_t> aPost, const std::optional<std::size_t> aRail) { hover_tree(aPost, aRail); };
+			}
 			// RFC-BPR-0127 ([[BPR-2158]]). My Local reply inside a published
 			// thread: Make draft moves it to my draft reply here, its words
 			// can be copied, or it is deleted once the window has asked.
@@ -3387,6 +3726,9 @@ namespace bpr::qt {
 				column->addLayout(localRow);
 			}
 			first = false;
+		}
+		if (tree) {
+			build_tree(aCard, *column);
 		}
 
 		Foot                = new QWidget{ this };
@@ -5085,14 +5427,19 @@ namespace bpr::qt {
 		const auto  firstNew = std::ranges::find_if(aCard.Posts, &card_post::Unread);
 		const auto  boundary = firstNew == aCard.Posts.end() ? aCard.Posts.size() : static_cast<std::size_t>(firstNew - aCard.Posts.begin());
 		for (std::size_t index = 0U; index < Posts.size(); ++index) {
-			const auto rule = index > 0U && index == boundary;
+			// RFC-BPR-0146. The tree marks new posts by their dots alone.
+			const auto rule = TreePosts.empty() && index > 0U && index == boundary;
 			if (rule) {
 				NewRule = new new_rule{ Style.Colours.New, this };
 				column->insertWidget(column->indexOf(Posts[index]), NewRule);
 				NewRule->show();
 			}
-			Posts[index]->present_read_state(aCard.Posts[index].Unread, index > 0U && !rule);
+			Posts[index]->present_read_state(aCard.Posts[index].Unread, TreePosts.empty() && index > 0U && !rule);
+			if (index < TreePosts.size()) {
+				TreePosts[index].Unread = aCard.Posts[index].Unread;
+			}
 		}
+		refresh_tree(false);
 		column->invalidate();
 		column->activate();
 		updateGeometry();

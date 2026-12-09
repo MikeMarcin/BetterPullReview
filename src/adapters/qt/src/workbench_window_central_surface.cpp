@@ -1434,9 +1434,9 @@ namespace bpr::qt {
 			static_cast<void>(open_thread_from_threads(aLocation.Thread, aLocation.Post, aDestination));
 		});
 		Finder->set_leave_dispatch([this] { leave_threads(); });
-		// RFC-BPR-0146 ([[BPR-2576]]). Space, Shift+Return or a row's arrow
-		// opens the thread under its row: the card Discuss holds open, lent.
-		Finder->set_expand_dispatch([this](const finder_location& aLocation, const bool aOpen) { read_thread_here(aLocation.Thread, aLocation.Post, aOpen); });
+		// RFC-BPR-0146 ([[BPR-2576]]). An open post's Reply, Quote and
+		// Resolve in Tree.
+		Finder->set_post_action_dispatch([this](const finder_location& aLocation, const finder_post_action aAction) { act_on_tree_post(aLocation, aAction); });
 		// The List | Cards switch, first in each layout's bar.
 		ListLayoutSwitch = new discuss_layout_switch{ QStringLiteral("threadFinderLayout"), Finder };
 		ListLayoutSwitch->set_layout(core::discuss_layout::list);

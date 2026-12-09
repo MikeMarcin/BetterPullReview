@@ -46,29 +46,27 @@ namespace bpr::core {
 		return { .Layout = aFacts.Showing };
 	}
 
-	auto keep_list_row(const std::int32_t aValue, const std::int32_t aShift, const discuss_list_space aSpace, const std::int32_t aContent, const std::int32_t aViewport) noexcept
+	auto keep_list_row(const std::int32_t aValue, const std::int32_t aShift, const std::int32_t aContent, const std::int32_t aViewport) noexcept
 		-> discuss_list_scroll
 	{
-		const auto value = aValue + aShift;
-		// Nothing left to scroll above: the list makes the room itself.
-		const auto top = std::max(aSpace.Top, -value);
+		// Nothing left to scroll above: the row moves up rather than the
+		// list making blank room above its first row (owner, 2026-12-08).
+		const auto value = std::max(0, aValue + aShift);
 		// Nothing left to scroll below: the end of the list stays put.
 		const auto bottom = std::max(0, value + aViewport - aContent);
-		return { .Value = value, .Space = { .Top = top, .Bottom = bottom } };
+		return { .Value = value, .Space = { .Bottom = bottom } };
 	}
 
 	auto discuss_list_range(const discuss_list_space aSpace, const std::int32_t aContent, const std::int32_t aViewport) noexcept
 		-> std::pair<std::int32_t, std::int32_t>
 	{
-		const auto minimum = -aSpace.Top;
-		return { minimum, std::max(minimum, aContent + aSpace.Bottom - aViewport) };
+		return { 0, std::max(0, aContent + aSpace.Bottom - aViewport) };
 	}
 
 	auto spend_list_space(const std::int32_t aValue, const discuss_list_space aSpace, const std::int32_t aContent, const std::int32_t aViewport) noexcept
 		-> discuss_list_space
 	{
 		return {
-			.Top    = std::min(aSpace.Top, std::max(0, -aValue)),
 			.Bottom = aValue + aViewport <= aContent ? 0 : aSpace.Bottom,
 		};
 	}

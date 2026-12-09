@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2590",
+    "BPR-2591"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Tour way out and publish; publish from worktree draft",
+  "created": "2026-12-08T22:46:18.102935+00:00",
+  "base": "2b9ab627d0350c3544e3f8e3c2d87641463a9be2"
+}

@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2589"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Report page wraps at every text zoom",
+  "created": "2026-12-08T21:47:16.259104+00:00",
+  "base": "3b98f90606c48652b5718380e1591d6ef021dc08"
+}
