@@ -4581,6 +4581,18 @@ function(bpr_verify_app_source_tree app_source_root)
 	# (tests-on only) answers the assigned personal search. No grant,
 	# provider, transport, mutation or publication change; the other two
 	# digests are unchanged.
+	# [[BPR-2591]] reseal over main at 971cbfa8d (owner decision 2026-12-09:
+	# publish the stops on pushed code, keep the rest local, "Warn first and
+	# offer to push"). local_draft_desktop.cpp/.hpp offer Publish… on a local
+	# tour whose draft is on GitHub while the window holds its pull request,
+	# ask the workbench for the core's plan, warn when a stop stays local and
+	# run Author's own push for Push First; window_tours.cpp,
+	# window_construction.cpp and window_composition.hpp hand the desktop the
+	# pull request's private tour draft, restore the plan's stops onto it,
+	# open its Publish… and skip the unasked carry for an associated-only
+	# draft. The tour is published only through the existing RFC-BPR-0099
+	# path; no grant, provider, transport or mutation change; the other two
+	# digests are unchanged.
 	# RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]], [[BPR-2557]]) reseal.
 	# Reviewed on the cards: profile_runtime.hpp and
 	# profile_runtime_construction.cpp hand the babysitting host the GitHub
@@ -4598,8 +4610,9 @@ function(bpr_verify_app_source_tree app_source_root)
 	# two digests are unchanged. Then the look's seeded log of #4037 is put
 	# in time order, and its render also captures the Babysitting line's menu
 	# and a row shown in Home from it (tests-on only).
+	# Merged over main: both reseals above.
 	set(bpr_expected_production_app_manifest_digest
-        "49b4966490ebf09f7761a145faecbdc243cf0ee8666621ebb98d11c6c3aa8a04"
+        "f5c60f50268caf8d615aadfe42ce3c80544067628a9b4831f7d2cb20197f7fe5"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

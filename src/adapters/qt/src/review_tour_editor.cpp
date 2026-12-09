@@ -5329,10 +5329,11 @@ namespace bpr::qt {
 		auto        foot = 0;
 		if (Mode == tour_editor_mode::document) {
 			const auto room = RouteScroll->viewport()->width();
-			// The column grows with the text zoom, so a line keeps its words.
-			const auto widest = static_cast<int>(std::lround(document_max_width * text_zoom_factor(*this)));
-			side              = std::max(room > 520 ? document_margin : 10, (room - widest) / 2);
-			foot              = document_margin;
+			// [[BPR-2597]]. The column is the interface's pixels at every
+			// text zoom, as a report's is ([[BPR-2589]]): zoomed, the larger
+			// type wraps to more lines in the same column.
+			side = std::max(room > 520 ? document_margin : 10, (room - document_max_width) / 2);
+			foot = document_margin;
 		}
 		if (const auto margins = body->contentsMargins(); margins.left() != side || margins.right() != side || margins.bottom() != foot) {
 			body->setContentsMargins(side, 0, side, foot);
@@ -5701,10 +5702,17 @@ namespace bpr::qt {
 		auto head = core::decide_tour_head(Shown.Loading ? nullptr : Shown.Draft.get(), HeadProgress);
 		// RFC-BPR-0110 X04: a local tour's head states its stops and how many
 		// are still to accept, with no Publish; creating the pull request
-		// belongs to the window's Create Draft PR….
+		// belongs to the window's Create Draft PR…. [[BPR-2591]]: a draft
+		// associated with the pull request open behind it offers Publish…
+		// while it has a stop; the window decides what it publishes.
+		const auto localPublish = LocalWords && LocalWords->Publish;
 		if (LocalWords) {
 			head.Actions.clear();
 			head.PublishDisabled = false;
+			if (localPublish && head.State != core::tour_head_state::none) {
+				head.Actions         = { core::tour_head_action::publish };
+				head.PublishDisabled = head.Stops == 0U;
+			}
 		}
 		const auto changed = head != DecidedHead;
 		DecidedHead        = head;
@@ -5717,6 +5725,9 @@ namespace bpr::qt {
 		EditTour->setVisible(!writer() && WritingOffered && Shown.Draft && !Shown.Loading && !Shown.Draft->ReadOnly);
 		if (head != Head->shown()) {
 			Head->present(head);
+		}
+		if (auto* const publish = Head->button(core::tour_head_action::publish); publish != nullptr && localPublish && !head.PublishDisabled && !LocalWords->PublishTip.isEmpty()) {
+			publish->setToolTip(LocalWords->PublishTip);
 		}
 		refresh_document_head();
 		if (changed && HeadObserver) {
@@ -5736,6 +5747,11 @@ namespace bpr::qt {
 		switch (aAction) {
 		case core::tour_head_action::publish:
 		case core::tour_head_action::update:
+			// [[BPR-2591]]. A local tour's Publish… is the window's to decide.
+			if (aAction == core::tour_head_action::publish && LocalWords && LocalWords->Publish) {
+				LocalWords->Publish();
+				return;
+			}
 			// RFC-BPR-0133. The tour's tab, with what GitHub will show open
 			// and its preview already computed.
 			if (PublicationDispatch) {

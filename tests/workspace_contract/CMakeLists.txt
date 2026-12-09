@@ -95,6 +95,15 @@ if(TARGET Git::Git)
     bpr_enable_warnings(test_local_draft)
     bpr_add_network_isolated_test(NAME local_draft WINDOWS_UNCONTAINED COMMAND test_local_draft ${bpr_workspace_git_arguments})
     set_tests_properties(local_draft PROPERTIES TIMEOUT 300)
+    # [[BPR-2593]]. Opening a large found worktree, before and after Git's
+    # index vouches for unchanged files; numbers only, run by hand.
+    bpr_add_executable(bench_local_draft_open local_draft_open_bench.cpp)
+    target_link_libraries(bench_local_draft_open PRIVATE BetterPullReview::AdapterWorkspace BetterPullReview::AdapterSQLite BetterPullReview::AdapterGit BetterPullReview::Application)
+    bpr_enable_hardening(bench_local_draft_open)
+    if(WIN32)
+        target_link_libraries(bench_local_draft_open PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(bench_local_draft_open)
     # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
     bpr_add_executable(test_local_draft_publication local_draft_publication_tests.cpp)
     target_link_libraries(test_local_draft_publication PRIVATE BetterPullReview::AdapterWorkspace BetterPullReview::AdapterSQLite BetterPullReview::AdapterGit BetterPullReview::Application)

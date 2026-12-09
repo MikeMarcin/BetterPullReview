@@ -1,6 +1,7 @@
 #ifndef BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_WORKSPACE_SOURCE_PORT_HPP
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_WORKSPACE_SOURCE_PORT_HPP
 
+#include "bpr/core/review_cycle_git.hpp"
 #include "bpr/core/review_cycle_workspace.hpp"
 
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 /// \file
@@ -70,9 +72,21 @@ namespace bpr::application {
 		core::workspace_object_identity Identity;
 		std::uint64_t                   Size = 0;
 		std::optional<bool>             Executable;
-		std::int64_t                    Modified                                              = 0;
-		std::int64_t                    Changed                                               = 0;
-		auto                            operator<=>(const workspace_entry_observation&) const = default;
+		std::int64_t                    Modified = 0;
+		std::int64_t                    Changed  = 0;
+		/// [[BPR-2593]]. The stat fields as Git on this platform records them
+		/// in its index, so an entry's recorded stat can be compared with
+		/// them; none where the source does not observe them.
+		std::optional<core::git_index_stat> GitStat;
+		auto                                operator<=>(const workspace_entry_observation&) const = default;
+	};
+
+	/// \brief One Git metadata file read whole, with the file as observed on
+	/// the descriptor it was read from.
+	struct workspace_git_file
+	{
+		std::vector<std::uint8_t>   Bytes;
+		workspace_entry_observation File;
 	};
 
 	/// \brief What reading one regular file observed around the read.
@@ -121,6 +135,18 @@ namespace bpr::application {
 		/// \brief Reads one Git metadata file whole. Refused for plain roots.
 		virtual auto read_git(workspace_git_area aArea, std::string_view aPath, std::uint64_t aMaximumBytes, std::stop_token aStop)
 			-> std::expected<std::vector<std::uint8_t>, workspace_failure> = 0;
+		/// \brief [[BPR-2593]]. `read_git`, with the file's own observation.
+		/// A source that does not observe it leaves `File` empty, and no
+		/// index stat is trusted.
+		virtual auto read_git_file(const workspace_git_area aArea, const std::string_view aPath, const std::uint64_t aMaximumBytes, const std::stop_token aStop)
+			-> std::expected<workspace_git_file, workspace_failure>
+		{
+			auto bytes = read_git(aArea, aPath, aMaximumBytes, aStop);
+			if (!bytes) {
+				return std::unexpected{ bytes.error() };
+			}
+			return workspace_git_file{ .Bytes = std::move(*bytes), .File = { } };
+		}
 	};
 
 	/// \brief Opens deliberately chosen roots.

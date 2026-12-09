@@ -136,13 +136,19 @@ namespace bpr::application {
 
 	auto adopt_pull_request_worktree(local_draft_store& aStore, workspace_source_port& aSource, local_draft_git_port& aGit, const std::string_view aLocation,
 									 const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, const std::int64_t aNow, const std::stop_token aStop,
-									 author_git_port* const aAuthorGit) -> author_worktree_outcome
+									 author_git_port* const aAuthorGit, std::optional<local_draft_discovery>* const aObserved) -> author_worktree_outcome
 	{
 		auto outcome      = author_worktree_outcome{ };
 		outcome.Location  = std::string{ aLocation };
 		const auto refuse = [&outcome](const core::worktree_refusal aRefusal) {
 			outcome.Refusal = aRefusal;
 			return outcome;
+		};
+		// [[BPR-2593]]. Handed on, so opening the draft does not scan the worktree again.
+		const auto keep = [aObserved](local_draft_discovery& aDiscovery) {
+			if (aObserved != nullptr) {
+				*aObserved = std::move(aDiscovery);
+			}
 		};
 		if (!core::valid(aPullRequest)) {
 			return refuse(core::worktree_refusal::pull_request_unknown);
@@ -201,6 +207,7 @@ namespace bpr::application {
 			const auto& existing = (*drafts)[*resolution.Resume];
 			if (associated_with(existing, aPullRequest)) {
 				outcome.Draft = existing.Id;
+				keep(discovery);
 				return outcome;
 			}
 			auto draft = existing;
@@ -216,6 +223,7 @@ namespace bpr::application {
 				return refuse(core::worktree_refusal::store);
 			}
 			outcome.Draft = associated->Id;
+			keep(discovery);
 			return outcome;
 		}
 		if (aStop.stop_requested()) {
@@ -240,6 +248,7 @@ namespace bpr::application {
 			return refuse(core::worktree_refusal::store);
 		}
 		outcome.Draft = associated->Id;
+		keep(discovery);
 		return outcome;
 	}
 
@@ -464,8 +473,9 @@ namespace bpr::application {
 		}
 
 		/// Effect lane: reads the folder with this profile's store and reader.
+		/// What it observed of an accepted folder is handed on with it.
 		[[nodiscard]] auto adopt(const std::string& aLocation, const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, const std::int64_t aNow,
-								 const std::stop_token aStop) -> author_worktree_outcome
+								 const std::stop_token aStop) -> std::pair<author_worktree_outcome, std::optional<local_draft_discovery>>
 		{
 			const auto lock = std::scoped_lock{ EffectMutex };
 			auto       none = author_worktree_outcome{ };
@@ -480,13 +490,15 @@ namespace bpr::application {
 			}
 			if (!Store || Services.Source == nullptr) {
 				none.Refusal = core::worktree_refusal::store;
-				return none;
+				return { std::move(none), std::nullopt };
 			}
 			if (!Reader) {
 				none.Refusal = core::worktree_refusal::git_unavailable;
-				return none;
+				return { std::move(none), std::nullopt };
 			}
-			return adopt_pull_request_worktree(*Store, *Services.Source, *Reader, aLocation, aPullRequest, std::move(aNewId), aNow, aStop, Services.AuthorGit);
+			auto observed = std::optional<local_draft_discovery>{ };
+			auto outcome  = adopt_pull_request_worktree(*Store, *Services.Source, *Reader, aLocation, aPullRequest, std::move(aNewId), aNow, aStop, Services.AuthorGit, &observed);
+			return { std::move(outcome), std::move(observed) };
 		}
 
 		/// [[BPR-2510]]. Looks for the shown pull request's worktree: the
@@ -555,7 +567,7 @@ namespace bpr::application {
 				});
 		}
 
-		void finished(const std::uint64_t aGeneration, author_worktree_outcome aOutcome)
+		void finished(const std::uint64_t aGeneration, author_worktree_outcome aOutcome, std::optional<local_draft_discovery> aObserved = std::nullopt)
 		{
 			if (aGeneration != Generation) {
 				return;
@@ -569,7 +581,7 @@ namespace bpr::application {
 			}
 			publish();
 			if (draft) {
-				Port.adopted(*draft);
+				Port.adopted(*draft, std::move(aObserved));
 			}
 		}
 
@@ -582,9 +594,9 @@ namespace bpr::application {
 				[location = std::move(aLocation), pullRequest = *Projection.PullRequest, fresh = std::move(id), now](implementation& aSelf, const std::stop_token aStop) mutable {
 					return aSelf.adopt(location, pullRequest, std::move(fresh), now, aStop);
 				},
-				[generation = Generation, aCreated](implementation& aSelf, author_worktree_outcome aOutcome) {
-					aOutcome.Created = aCreated;
-					aSelf.finished(generation, std::move(aOutcome));
+				[generation = Generation, aCreated](implementation& aSelf, std::pair<author_worktree_outcome, std::optional<local_draft_discovery>> aAdopted) {
+					aAdopted.first.Created = aCreated;
+					aSelf.finished(generation, std::move(aAdopted.first), std::move(aAdopted.second));
 				});
 		}
 	};

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -296,6 +297,26 @@ namespace bpr::adapters::workspace {
 			return static_cast<std::int64_t>(aValue.QuadPart);
 		}
 
+		/// [[BPR-2593]]. The stat Git for Windows records in its index: its
+		/// `ctime` is the creation time, and it records no inode, owner or
+		/// device. A size past 32 bits is not compared.
+		auto git_stat(const bool aDirectory, const LARGE_INTEGER aCreated, const LARGE_INTEGER aWritten, const LARGE_INTEGER aSize) -> std::optional<core::git_index_stat>
+		{
+			constexpr auto unix_epoch = std::int64_t{ 116'444'736'000'000'000 };
+			constexpr auto per_second = std::int64_t{ 10'000'000 };
+			if (aDirectory || aSize.QuadPart < 0 || static_cast<std::uint64_t>(aSize.QuadPart) > std::numeric_limits<std::uint32_t>::max() || aCreated.QuadPart < unix_epoch
+				|| aWritten.QuadPart < unix_epoch) {
+				return std::nullopt;
+			}
+			const auto created = aCreated.QuadPart - unix_epoch;
+			const auto written = aWritten.QuadPart - unix_epoch;
+			return core::git_index_stat{ .ChangedSeconds      = static_cast<std::uint32_t>(created / per_second),
+										 .ChangedNanoseconds  = static_cast<std::uint32_t>((created % per_second) * 100),
+										 .ModifiedSeconds     = static_cast<std::uint32_t>(written / per_second),
+										 .ModifiedNanoseconds = static_cast<std::uint32_t>((written % per_second) * 100),
+										 .Size                = static_cast<std::uint32_t>(aSize.QuadPart) };
+		}
+
 		auto identity_from(const std::uint64_t aVolume, const FILE_ID_128& aId) -> core::workspace_object_identity
 		{
 			auto high = std::uint64_t{ 0 };
@@ -354,6 +375,7 @@ namespace bpr::adapters::workspace {
 					.Size     = directory ? 0U : static_cast<std::uint64_t>(standard.EndOfFile.QuadPart),
 					.Modified = stamp(basic.LastWriteTime),
 					.Changed  = stamp(basic.ChangeTime),
+					.GitStat  = git_stat(directory, basic.CreationTime, basic.LastWriteTime, standard.EndOfFile),
 				},
 				.Reparse = reparse,
 			};
@@ -795,6 +817,16 @@ namespace bpr::adapters::workspace {
 			auto read_git(const workspace_git_area aArea, const std::string_view aPath, const std::uint64_t aMaximumBytes, std::stop_token aStop)
 				-> result<std::vector<std::uint8_t>> override
 			{
+				auto read = read_git_file(aArea, aPath, aMaximumBytes, std::move(aStop));
+				if (!read) {
+					return fail(read.error());
+				}
+				return std::move(read->Bytes);
+			}
+
+			auto read_git_file(const workspace_git_area aArea, const std::string_view aPath, const std::uint64_t aMaximumBytes, std::stop_token aStop)
+				-> result<application::workspace_git_file> override
+			{
 				if (!Root.GitWorktree.valid()) {
 					return fail(workspace_failure::unsupported);
 				}
@@ -827,7 +859,11 @@ namespace bpr::adapters::workspace {
 				if (known->Entry.Size > aMaximumBytes) {
 					return fail(workspace_failure::too_large);
 				}
-				return read_whole(opened->get(), aMaximumBytes, aStop);
+				auto bytes = read_whole(opened->get(), aMaximumBytes, aStop);
+				if (!bytes) {
+					return fail(bytes.error());
+				}
+				return application::workspace_git_file{ .Bytes = std::move(*bytes), .File = known->Entry };
 			}
 
 		private:
@@ -858,6 +894,7 @@ namespace bpr::adapters::workspace {
 					.Size     = directory ? 0U : static_cast<std::uint64_t>(aInfo.EndOfFile.QuadPart),
 					.Modified = stamp(aInfo.LastWriteTime),
 					.Changed  = stamp(aInfo.ChangeTime),
+					.GitStat  = git_stat(directory, aInfo.CreationTime, aInfo.LastWriteTime, aInfo.EndOfFile),
 				};
 			}
 
@@ -1021,20 +1058,35 @@ namespace bpr::adapters::workspace {
 				kind = workspace_entry_kind::symlink;
 			}
 	#if defined(__APPLE__)
-			const auto modified = stamp(aStat.st_mtimespec);
-			const auto changed  = stamp(aStat.st_ctimespec);
+			const auto& modifiedTime = aStat.st_mtimespec;
+			const auto& changedTime  = aStat.st_ctimespec;
 	#else
-			const auto modified = stamp(aStat.st_mtim);
-			const auto changed  = stamp(aStat.st_ctim);
+			const auto& modifiedTime = aStat.st_mtim;
+			const auto& changedTime  = aStat.st_ctim;
 	#endif
+			// [[BPR-2593]]. As Git's `fill_stat_data` records them: each
+			// field truncated to 32 bits. A size past that is not compared.
+			auto gitStat = std::optional<core::git_index_stat>{ };
+			if (kind != workspace_entry_kind::directory && static_cast<std::uint64_t>(aStat.st_size) <= std::numeric_limits<std::uint32_t>::max()) {
+				gitStat = core::git_index_stat{ .ChangedSeconds      = static_cast<std::uint32_t>(changedTime.tv_sec),
+												.ChangedNanoseconds  = static_cast<std::uint32_t>(changedTime.tv_nsec),
+												.ModifiedSeconds     = static_cast<std::uint32_t>(modifiedTime.tv_sec),
+												.ModifiedNanoseconds = static_cast<std::uint32_t>(modifiedTime.tv_nsec),
+												.Device              = static_cast<std::uint32_t>(aStat.st_dev),
+												.Inode               = static_cast<std::uint32_t>(aStat.st_ino),
+												.User                = static_cast<std::uint32_t>(aStat.st_uid),
+												.Group               = static_cast<std::uint32_t>(aStat.st_gid),
+												.Size                = static_cast<std::uint32_t>(aStat.st_size) };
+			}
 			return {
 				.Name       = std::move(aName),
 				.Kind       = kind,
 				.Identity   = { .Volume = static_cast<std::uint64_t>(aStat.st_dev), .ObjectLow = static_cast<std::uint64_t>(aStat.st_ino) },
 				.Size       = kind == workspace_entry_kind::directory ? 0U : static_cast<std::uint64_t>(aStat.st_size),
 				.Executable = kind == workspace_entry_kind::file ? std::optional{ (static_cast<unsigned>(aStat.st_mode) & static_cast<unsigned>(S_IXUSR)) != 0U } : std::nullopt,
-				.Modified   = modified,
-				.Changed    = changed,
+				.Modified   = stamp(modifiedTime),
+				.Changed    = stamp(changedTime),
+				.GitStat    = gitStat,
 			};
 		}
 
@@ -1384,6 +1436,16 @@ namespace bpr::adapters::workspace {
 			auto read_git(const workspace_git_area aArea, const std::string_view aPath, const std::uint64_t aMaximumBytes, std::stop_token aStop)
 				-> result<std::vector<std::uint8_t>> override
 			{
+				auto read = read_git_file(aArea, aPath, aMaximumBytes, std::move(aStop));
+				if (!read) {
+					return fail(read.error());
+				}
+				return std::move(read->Bytes);
+			}
+
+			auto read_git_file(const workspace_git_area aArea, const std::string_view aPath, const std::uint64_t aMaximumBytes, std::stop_token aStop)
+				-> result<application::workspace_git_file> override
+			{
 				if (!Root.GitWorktree.valid()) {
 					return fail(workspace_failure::unsupported);
 				}
@@ -1421,7 +1483,7 @@ namespace bpr::adapters::workspace {
 				if (const auto read = read_descriptor(file.get(), aMaximumBytes, sink, aStop); !read) {
 					return fail(read.error() == workspace_failure::changed ? workspace_failure::too_large : read.error());
 				}
-				return bytes;
+				return application::workspace_git_file{ .Bytes = std::move(bytes), .File = observe(*known, parts->back()) };
 			}
 
 		private:

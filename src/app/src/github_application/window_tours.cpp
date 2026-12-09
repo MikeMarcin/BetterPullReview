@@ -8,11 +8,13 @@
 #include "bpr/application/skill_guidance.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/insights_agents.hpp"
+#include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_tour_publish_question.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/writing_hooks_panel.hpp"
@@ -32,6 +34,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <iterator>
 #include <mutex>
@@ -627,6 +630,10 @@ namespace bpr::app {
 #endif
 																	   finish_pending_tour_start(projected);
 																	   carry_local_tour(projected);
+																	   // [[BPR-2591]]. A local tour's Publish… follows this tour.
+																	   if (DraftDesktop) {
+																		   DraftDesktop->pull_request_tour_changed();
+																	   }
 																	   if (TourPublication) {
 																		   TourPublication->observe(projected);
 																	   }
@@ -3676,6 +3683,14 @@ namespace bpr::app {
 		if (mark == marks.end()) {
 			return;
 		}
+		// [[BPR-2591]], owner decision 2026-12-09. A draft associated with a
+		// pull request opened into its worktree puts its tour on the pull
+		// request only through Publish…, which takes the stops on pushed code
+		// and keeps the rest local: nothing is carried here unasked.
+		if (mark->AssociatedOnly) {
+			TourCarryAsked = TourOwner;
+			return;
+		}
 		TourCarryAsked   = TourOwner;
 		const auto weak  = std::weak_ptr<const int>{ WindowLifetime };
 		const auto owner = *TourOwner;
@@ -3701,6 +3716,74 @@ namespace bpr::app {
 				Window->tour_editor()->show_notice(QString::fromStdString(words));
 			}
 		});
+	}
+
+	auto github_application::implementation::local_tour_target(const core::local_draft& aDraft) const -> std::optional<core::review_tour>
+	{
+		// [[BPR-2591]]. The window holds the draft's own pull request, and its
+		// private tour draft is loaded.
+		if (Closing || !TourHost || !TourOwner || !WindowRead->accepted_snapshot() || !current(DraftWindow)) {
+			return std::nullopt;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		auto        owner    = std::string{ };
+		auto        name     = std::string{ };
+		if (aDraft.Association) {
+			owner = aDraft.Association->Owner;
+			name  = aDraft.Association->Name;
+		} else if (aDraft.Publication && aDraft.Publication->Journal.Link) {
+			owner = aDraft.Target.Target.Repository.Owner;
+			name  = aDraft.Target.Target.Repository.Name;
+		}
+		const auto same = [](const std::string& aLeft, const std::string& aRight) {
+			return aLeft.size() == aRight.size() && std::ranges::equal(aLeft, aRight, [](const char aA, const char aB) { return std::tolower(static_cast<unsigned char>(aA)) == std::tolower(static_cast<unsigned char>(aB)); });
+		};
+		if (!same(owner, snapshot.Repository.Owner) || !same(name, snapshot.Repository.Name) || core::draft_pull_request_number(aDraft) != snapshot.PullRequest.Number.value()) {
+			return std::nullopt;
+		}
+		const auto shown = TourHost->presentation();
+		if (shown.Loading || !shown.Draft) {
+			return std::nullopt;
+		}
+		return *shown.Draft;
+	}
+
+	void github_application::implementation::publish_local_tour(core::review_tour aTour, std::vector<core::local_tour_kept_stop> aKept)
+	{
+		if (Closing || Window == nullptr || !TourHost) {
+			return;
+		}
+		auto* const editor = Window->tour_editor();
+		const auto  shown  = TourHost->presentation();
+		// The pull request's tour as the plan read it, or the plan is stale.
+		auto refusal = core::tour_refusal::conflict;
+		if (shown.Draft && shown.Draft->Id == aTour.Id && shown.Draft->Owner == aTour.Owner && shown.Draft->Head == aTour.Head) {
+			const auto applied = TourHost->execute({ .Command = { .Draft = shown.Draft->Id, .Owner = shown.Draft->Owner, .ExpectedRevision = shown.Draft->Revision, .Kind = core::tour_command_kind::restore, .Restore = std::move(aTour) } });
+			const auto taken   = applied.Status == application::tour_service_status::accepted || applied.Status == application::tour_service_status::unchanged;
+			refusal            = taken ? core::tour_refusal::none : applied.Refusal != core::tour_refusal::none ? applied.Refusal
+																												: core::tour_refusal::conflict;
+		}
+		if (refusal != core::tour_refusal::none) {
+			editor->show_notice(QString::fromStdString(core::local_tour_carry_refusal_words(refusal)));
+			return;
+		}
+		// The pull request's tour, with Publish… opened on it: what GitHub
+		// will get, and the stops left in the local tour named.
+		const auto kept = qt::local_tour_kept_notice(aKept);
+		const auto show = [this, weak = std::weak_ptr<const int>{ WindowLifetime }, kept] {
+			if (weak.expired() || Closing || Window == nullptr) {
+				return;
+			}
+			Window->leave_local_draft();
+			Window->open_tour_tab(core::tour_entry_point::prepare);
+			Window->tour_editor()->trigger_head(core::tour_head_action::publish);
+			if (!kept.isEmpty()) {
+				Window->tour_editor()->show_notice(kept);
+			}
+		};
+		if (Window->may_leave(show)) {
+			show();
+		}
 	}
 
 	auto github_application::implementation::local_tour_shown() const -> bool

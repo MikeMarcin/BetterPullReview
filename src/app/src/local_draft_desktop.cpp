@@ -384,7 +384,8 @@ namespace bpr::app {
 			return;
 		}
 		const auto& projection = View->projection();
-		auto        asking     = std::optional<core::local_tour_asking>{ };
+		PublishOffered         = publish_offered();
+		auto asking            = std::optional<core::local_tour_asking>{ };
 		if (projection.Asking) {
 			asking = core::local_tour_asking{ .Thread = projection.AskingThread, .Text = projection.AskingText, .Steered = projection.AskingSteered };
 		}
@@ -416,6 +417,10 @@ namespace bpr::app {
 					const auto& source = found->Source;
 					return QStringLiteral("%1 · lines %2–%3 · candidate %4").arg(QString::fromStdString(source.Path)).arg(source.FirstLine).arg(source.LastLine).arg(source.Candidate);
 				},
+			// [[BPR-2591]]. A draft on GitHub whose pull request the window holds.
+			.Publish    = PublishOffered ? std::function<void()>{ [this] { publish_tour(); } } : std::function<void()>{ },
+			.PublishTip = PublishOffered ? QStringLiteral("Put the stops on code you pushed on pull request #%1’s tour, ready to publish there.").arg(core::draft_pull_request_number(*projection.Draft))
+										 : QString{ },
 		});
 		editor->present(shown);
 		editor->present_tour_session(view.Session, view.Proposal);
@@ -1214,6 +1219,123 @@ namespace bpr::app {
 		OpenPullRequest = std::move(aOpener);
 	}
 
+	void local_draft_desktop::set_pull_request_tour(pull_request_tour aTour)
+	{
+		PullRequestTour = std::move(aTour);
+		pull_request_tour_changed();
+	}
+
+	void local_draft_desktop::set_publish_question(publish_question aQuestion)
+	{
+		PublishQuestion = std::move(aQuestion);
+	}
+
+	auto local_draft_desktop::publish_offered() const -> bool
+	{
+		// [[BPR-2591]]. Only a draft already on GitHub, and only while the
+		// window holds that pull request's tour: Publish… writes there.
+		if (!tour_shown() || !PullRequestTour.Target || !PullRequestTour.Apply) {
+			return false;
+		}
+		const auto& draft = *View->projection().Draft;
+		return core::draft_on_github(draft) && PullRequestTour.Target(draft).has_value();
+	}
+
+	void local_draft_desktop::pull_request_tour_changed()
+	{
+		if (!Closing && tour_shown() && publish_offered() != PublishOffered) {
+			present_tour();
+		}
+	}
+
+	void local_draft_desktop::publish_tour()
+	{
+		auto* const editor = Window.tour_editor();
+		if (Closing || !tour_shown() || editor == nullptr) {
+			return;
+		}
+		const auto& draft  = *View->projection().Draft;
+		const auto  number = core::draft_pull_request_number(draft);
+		auto        target = PullRequestTour.Target ? PullRequestTour.Target(draft) : std::nullopt;
+		if (!target) {
+			editor->show_notice(QStringLiteral("Open pull request #%1 to publish its tour.").arg(number));
+			return;
+		}
+		Host->plan_tour_publication(std::move(*target), [this, number](core::local_tour_publication_plan aPlan) { decide_tour_publication(number, std::move(aPlan)); });
+	}
+
+	void local_draft_desktop::decide_tour_publication(const std::uint64_t aNumber, core::local_tour_publication_plan aPlan)
+	{
+		auto* const editor = Window.tour_editor();
+		if (Closing || !tour_shown() || editor == nullptr) {
+			return;
+		}
+		if (aPlan.Block != core::local_tour_publish_block::none) {
+			editor->show_notice(qt::local_tour_publish_block_text(aPlan.Block, aNumber));
+			return;
+		}
+		// The owner, 2026-12-09: "Warn first and offer to push."
+		if (!aPlan.Kept.empty()) {
+			const auto question = qt::local_tour_publish_question{
+				.Number      = aNumber,
+				.Publishing  = aPlan.Publishing.size(),
+				.Kept        = aPlan.Kept,
+				.PushOffered = Changes && Changes->projection().Active && Changes->projection().Push.Offered && Changes->projection().Excluded.empty(),
+				.Replaced    = aPlan.Replaced,
+			};
+			const auto answer = PublishQuestion ? PublishQuestion(question) : qt::ask_local_tour_publication(&Window, question);
+			if (Closing || !tour_shown()) {
+				return;
+			}
+			if (answer == qt::local_tour_publish_answer::push_first && qt::local_tour_push_first_offered(question)) {
+				TourPush        = true;
+				TourPushRunning = false;
+				TourPushNumber  = aNumber;
+				editor->show_notice(QStringLiteral("Pushing to pull request #%1…").arg(aNumber));
+				Changes->push();
+				return;
+			}
+			if (answer != qt::local_tour_publish_answer::publish || aPlan.Publishing.empty()) {
+				return;
+			}
+		}
+		PullRequestTour.Apply(std::move(aPlan.Tour), std::move(aPlan.Kept));
+	}
+
+	void local_draft_desktop::follow_tour_push(const application::local_changes_projection& aProjection)
+	{
+		if (!TourPush) {
+			return;
+		}
+		if (aProjection.Running == application::local_changes_operation::pushing) {
+			TourPushRunning = true;
+			return;
+		}
+		if (!TourPushRunning) {
+			// The one-time question comes first and the push waits for its
+			// answer; declined, the author runs the push by hand.
+			if (aProjection.Declined) {
+				TourPush = false;
+			}
+			return;
+		}
+		TourPush          = false;
+		TourPushRunning   = false;
+		auto* const shown = tour_shown() ? Window.tour_editor() : nullptr;
+		if (aProjection.Failure && aProjection.Failure->Operation == application::local_changes_operation::pushing) {
+			if (shown != nullptr) {
+				shown->show_notice(QStringLiteral("The push stopped, so nothing was published: %1").arg(QString::fromStdString(aProjection.Failure->Message)));
+			}
+			return;
+		}
+		if (shown != nullptr) {
+			shown->show_notice(QStringLiteral("Pushed. Reading pull request #%1 again; then Publish… takes the stops on what you pushed.").arg(TourPushNumber));
+		}
+		if (PullRequestTour.Refresh) {
+			PullRequestTour.Refresh();
+		}
+	}
+
 	void local_draft_desktop::open_publication()
 	{
 		if (!tour_shown()) {
@@ -1270,6 +1392,7 @@ namespace bpr::app {
 	{
 		if (!Closing && View != nullptr) {
 			Window.present_local_changes(aProjection);
+			follow_tour_push(aProjection);
 			// RFC-BPR-0113 AC04. A save is a worktree change: the draft reads
 			// the worktree again with the saved file selected, so Refresh
 			// offers a successor holding the saved bytes.
@@ -1339,15 +1462,16 @@ namespace bpr::app {
 		}
 	}
 
-	void local_draft_desktop::adopted(const core::local_draft_id& aDraft)
+	void local_draft_desktop::adopted(const core::local_draft_id& aDraft, std::optional<application::local_draft_discovery> aObserved)
 	{
 		if (Closing) {
 			return;
 		}
 		// The worktree's draft, associated with the pull request: the window
-		// shows it, in Author, as it shows any draft that became one.
+		// shows it, in Author, as it shows any draft that became one, from
+		// what accepting it read ([[BPR-2593]]).
 		BringForward = true;
-		Host->resume(aDraft);
+		Host->resume(aDraft, std::move(aObserved));
 		Host->refresh_home();
 	}
 

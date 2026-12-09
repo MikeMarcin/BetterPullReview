@@ -1,6 +1,7 @@
 #include "../support/qt_prompt_sources.hpp"
 #include "../support/resize_cursor_hold_check.hpp"
 #include "../support/review_tour_fixture.hpp"
+#include "../support/wait_for_state.hpp"
 #include "diff_publication_fixture.hpp"
 #include "product_diff.hpp"
 
@@ -23714,6 +23715,194 @@ namespace {
 		window.hide();
 	}
 
+	/// \brief One long paragraph a reading surface shows, as laid out now.
+	struct zoomed_reading
+	{
+		int   Lines  = 0;
+		qreal Widest = 0.0;
+		int   Room   = 0;
+		int   Pans   = 0;
+		qreal Points = 0.0;
+	};
+
+	/// \details The first visible reader under `aRoot` whose page holds a
+	/// paragraph opening with `aOpening`; nothing when none does yet.
+	[[nodiscard]] auto reading_of(const QWidget* aRoot, const QString& aOpening) -> zoomed_reading
+	{
+		auto result = zoomed_reading{ };
+		if (aRoot == nullptr) {
+			return result;
+		}
+		for (auto* const child : aRoot->findChildren<QWidget*>()) {
+			auto* const reader = dynamic_cast<qt::markdown_body_view*>(child);
+			auto* const page   = reader != nullptr ? reader->rendered_view() : nullptr;
+			if (page == nullptr || !page->isVisibleTo(aRoot)) {
+				continue;
+			}
+			for (auto block = page->document()->begin(); block.isValid(); block = block.next()) {
+				if (!block.text().startsWith(aOpening) || block.layout() == nullptr || block.layout()->lineCount() == 0) {
+					continue;
+				}
+				result.Lines = block.layout()->lineCount();
+				for (auto line = 0; line < result.Lines; ++line) {
+					result.Widest = std::max(result.Widest, block.layout()->lineAt(line).naturalTextWidth());
+				}
+				result.Room   = page->viewport()->width();
+				result.Pans   = page->horizontalScrollBar()->maximum();
+				result.Points = page->font().pointSizeF();
+				return result;
+			}
+		}
+		return result;
+	}
+
+	/// [[BPR-2597]], after [[BPR-2589]]. Discuss's card column and the tour's
+	/// tab grew with the text zoom, so in a pane wider than their reading
+	/// width every line kept its words at every zoom: the page only got
+	/// larger or smaller. Each column is now its width in the interface's
+	/// pixels at every zoom: zoomed in, a long paragraph takes more lines in
+	/// the same column, zoomed out fewer, no line runs past it and nothing
+	/// pans sideways; Actual Size wraps as before. Held in a pane wider than
+	/// the reading width and one narrower.
+	void test_discuss_and_tour_rewrap_at_text_zoom()
+	{
+		const auto opening = QStringLiteral("Every reader of this paragraph");
+		const auto prose   = opening + QLatin1Char{ ' ' } + QStringLiteral("sees the words wrap where the column ends, and the column ends where the reading width says. ").repeated(6);
+		const auto cap     = static_cast<int>(*core::reading_width_limit(core::default_reading_width));
+		for (const auto paneWidth : { 3'000, 900 }) {
+			const auto pane    = std::string{ " in a " } + std::to_string(paneWidth) + " pixel window";
+			auto       fixture = thread_moves_fixture{ paneWidth };
+			auto&      window  = *fixture.Window;
+			window.resize(paneWidth, 900);
+			window.publish(application::workbench_projection{ .Behaviour = application::review_behaviour_settings{ } });
+			auto ui = core::ui_font_settings{ };
+			window.adopt_text_zoom(ui);
+			// A thread whose one comment is a long paragraph, open in Discuss.
+			auto thread                 = application::github_conversation_projection{ };
+			thread.Id                   = "review-thread:long";
+			thread.Kind                 = application::github_conversation_kind::review_thread;
+			thread.Path                 = "src/file.cpp";
+			thread.Line                 = 12U;
+			thread.DiffSide             = application::github_conversation_diff_side::right;
+			thread.AnchorAvailability   = application::github_conversation_anchor_availability::current;
+			auto comment                = thread;
+			comment.Id                  = "review-comment:long-1";
+			comment.ParentId            = thread.Id;
+			comment.Kind                = application::github_conversation_kind::review_comment;
+			comment.AuthorLogin         = "tbutler";
+			comment.Body                = prose.toStdString();
+			auto pull                   = application::github_pull_request_projection{ };
+			pull.ReviewThreadCount      = 1U;
+			pull.ReviewThreadsAvailable = true;
+			pull.Conversations          = { thread, comment };
+			window.publish(application::github_presentation_update{ .PullRequest = pull });
+			window.choose_modality(qt::review_modality::discuss);
+			process_events();
+			auto* const cards = window.conversation_panel()->cards();
+			cards->open_thread(thread.Id);
+			process_events();
+			tests::wait_for_state([&] { return reading_of(cards->open_card(), opening).Lines > 0; }, "Discuss shows the long comment open" + pane);
+			const auto discussActual = reading_of(cards->open_card(), opening);
+			const auto columnActual  = cards->column();
+			std::cout << "BPR-2597 Discuss" << pane << ": 100% " << discussActual.Lines << " lines, column " << columnActual.second << "\n";
+			expect(cards->column_width() == std::optional{ cap }, "Discuss's column is the reading width at Actual Size" + pane);
+			expect(paneWidth < 1'800 || columnActual.second == cap, "a wide window's Discuss column is the reading width" + pane);
+			if (paneWidth >= 1'800) {
+				// Negative control: the page has room for the old column, the
+				// reading width times 150%, so a column that grew would show.
+				expect(std::lround(cap * 1.5) < cards->viewport()->width() - 2 * 8, "negative control: a grown column would fit the page" + pane);
+			}
+			const auto points      = discussActual.Points;
+			const auto zoomDiscuss = [&](const std::uint32_t aPercent, const std::string& aName) {
+				const auto at  = aName + pane;
+				ui.ZoomPercent = aPercent;
+				window.adopt_text_zoom(ui);
+				tests::wait_for_state([&] { return std::abs(reading_of(cards->open_card(), opening).Points - points * aPercent / 100.0) < 0.05; }, "Discuss's comment follows the zoom to " + at);
+				process_events();
+				const auto zoomed = reading_of(cards->open_card(), opening);
+				std::cout << "BPR-2597 Discuss" << pane << ": " << aName << " " << zoomed.Lines << " lines, column " << cards->column().second << ", widest " << zoomed.Widest << " of " << zoomed.Room << "\n";
+				expect(cards->column_width() == std::optional{ cap }, "Discuss's column keeps the reading width at " + at + ": " + std::to_string(cards->column_width().value_or(-1)));
+				expect(cards->column() == columnActual, "Discuss's column keeps its place and width at " + at);
+				expect(cards->open_card()->width() <= columnActual.second, "the open card stays inside the column at " + at);
+				expect(zoomed.Widest <= zoomed.Room && zoomed.Pans == 0, "no line runs past the card and nothing pans sideways at " + at);
+				return zoomed;
+			};
+			const auto discussLarger = zoomDiscuss(150U, "150%");
+			expect(discussLarger.Lines > discussActual.Lines, "Discuss zoomed in takes more lines" + pane + ": " + std::to_string(discussLarger.Lines) + " against " + std::to_string(discussActual.Lines));
+			save_render(window, QStringLiteral("discuss-rewrap-%1-150").arg(paneWidth));
+			const auto discussSmaller = zoomDiscuss(67U, "67%");
+			expect(discussSmaller.Lines < discussActual.Lines, "Discuss zoomed out takes fewer lines" + pane + ": " + std::to_string(discussSmaller.Lines) + " against " + std::to_string(discussActual.Lines));
+			const auto discussAgain = zoomDiscuss(core::actual_text_zoom_percent, "Actual Size");
+			expect(discussAgain.Lines == discussActual.Lines, "Discuss at Actual Size wraps as it did" + pane);
+
+			// The tour's tab: one stop whose explanation is the same paragraph.
+			auto tourDraft               = tests::review_tour_fixture();
+			tourDraft.Stops.front().Body = prose.toStdString();
+			auto tour                    = application::tour_presentation{ };
+			tour.Draft                   = std::make_shared<const core::review_tour>(tests::accept_tour_fixture(std::move(tourDraft)));
+			auto* const editor           = window.tour_editor();
+			editor->present(tour);
+			author_with_tour_tab(window);
+			window.open_tour_tab();
+			editor->show_stops();
+			process_events();
+			expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document, "the tour is in its tab" + pane);
+			auto* const document   = editor->route_scroll()->widget();
+			auto* const room       = editor->route_scroll()->viewport();
+			const auto  tourColumn = [document, room] {
+				const auto margins = document->layout()->contentsMargins();
+				return room->width() - margins.left() - margins.right();
+			};
+			tests::wait_for_state([&] { return reading_of(document, opening).Lines > 0; }, "the tour's tab shows the stop's explanation" + pane);
+			// The tab fits its margins on a resize or a font change, not when
+			// a scroll bar left over from loading goes: a step out and back
+			// fits them to the room the page has now.
+			const auto loadedPoints = reading_of(document, opening).Points;
+			for (const auto percent : { 110U, core::actual_text_zoom_percent }) {
+				ui.ZoomPercent = percent;
+				window.adopt_text_zoom(ui);
+				tests::wait_for_state([&] { return std::abs(reading_of(document, opening).Points - loadedPoints * percent / 100.0) < 0.05; }, "the tour's tab settles at " + std::to_string(percent) + "%" + pane);
+				process_events();
+			}
+			const auto tourActual = reading_of(document, opening);
+			const auto tourWidth  = tourColumn();
+			const auto tourPoints = tourActual.Points;
+			std::cout << "BPR-2597 tour" << pane << ": 100% " << tourActual.Lines << " lines, column " << tourWidth << " of " << room->width() << "\n";
+			// The margins are fitted to the room the scroll bar leaves, so the
+			// column may be up to a scroll bar wider than 860.
+			expect(paneWidth < 1'800 || (tourWidth >= 860 && tourWidth <= 900), "a wide tab's column is the document's reading width" + pane + ": " + std::to_string(tourWidth));
+			if (paneWidth >= 1'800) {
+				expect(std::lround(860 * 1.5) < room->width() - 2 * 24, "negative control: a grown tour column would fit the tab" + pane);
+			}
+			const auto zoomTour = [&](const std::uint32_t aPercent, const std::string& aName) {
+				const auto at  = aName + pane;
+				ui.ZoomPercent = aPercent;
+				window.adopt_text_zoom(ui);
+				tests::wait_for_state([&] { return std::abs(reading_of(document, opening).Points - tourPoints * aPercent / 100.0) < 0.05; }, "the tour's explanation follows the zoom to " + at);
+				process_events();
+				const auto zoomed = reading_of(document, opening);
+				std::cout << "BPR-2597 tour" << pane << ": " << aName << " " << zoomed.Lines << " lines, column " << tourColumn() << ", widest " << zoomed.Widest << " of " << zoomed.Room << "\n";
+				// Wide, the column is the reading width at every zoom. Narrow,
+				// it is the tab's room, which only a scroll bar coming or going
+				// (fewer or more lines than the tab holds) moves.
+				const auto kept = paneWidth >= 1'800 ? tourColumn() == tourWidth : std::abs(tourColumn() - tourWidth) <= 20 && tourColumn() < room->width();
+				expect(kept, "the tour's column keeps its width at " + at + ": " + std::to_string(tourColumn()) + " not " + std::to_string(tourWidth));
+				expect(zoomed.Widest <= zoomed.Room && zoomed.Pans == 0, "no line of the stop runs past it and nothing pans sideways at " + at);
+				return zoomed;
+			};
+			const auto tourLarger = zoomTour(150U, "150%");
+			expect(tourLarger.Lines > tourActual.Lines, "the tour zoomed in takes more lines" + pane + ": " + std::to_string(tourLarger.Lines) + " against " + std::to_string(tourActual.Lines));
+			save_render(window, QStringLiteral("tour-rewrap-%1-150").arg(paneWidth));
+			const auto tourSmaller = zoomTour(67U, "67%");
+			expect(tourSmaller.Lines < tourActual.Lines, "the tour zoomed out takes fewer lines" + pane + ": " + std::to_string(tourSmaller.Lines) + " against " + std::to_string(tourActual.Lines));
+			const auto tourAgain = zoomTour(core::actual_text_zoom_percent, "Actual Size");
+			expect(tourAgain.Lines == tourActual.Lines, "the tour at Actual Size wraps as it did" + pane);
+			window.publish(application::document_tabs_projection{ });
+			process_events();
+			window.hide();
+		}
+	}
+
 	/// [[BPR-1781]]. Overview's drawer has the conversation tabs: the pull
 	/// request's conversation in Comments, the pull request's notes, the
 	/// Agent and the Tour. Comments, Notes and Agent are the very panels
@@ -27616,6 +27805,9 @@ auto main(int argc, char** argv) -> int
 		runCase("test_thread_moves_between_review_and_discuss", &test_thread_moves_between_review_and_discuss);
 		runCase("test_thread_move_frames", &test_thread_move_frames);
 		runCase("test_reading_width_is_never_the_code", &test_reading_width_is_never_the_code);
+		// [[BPR-2597]]. Discuss's column and the tour's tab rewrap at every
+		// text zoom.
+		runCase("test_discuss_and_tour_rewrap_at_text_zoom", &test_discuss_and_tour_rewrap_at_text_zoom);
 		if (!listCases) {
 			std::cout << "thread-moves:pass\n";
 		}

@@ -6,16 +6,20 @@
 #include "bpr/adapters/sqlite/storage_root.hpp"
 #include "bpr/adapters/workspace/local_workspace_source.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
+#include "counting_workspace_source.hpp"
 #include "workspace_fixture.hpp"
 
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 /// \file
@@ -406,6 +410,90 @@ namespace {
 		expect(found && *found == draft, "the draft is otherwise the same");
 	}
 
+	/// Sets every working file's modification time to `aWhen`, `.git` aside.
+	void stamp_worktree(const std::filesystem::path& aCheckout, const std::filesystem::file_time_type aWhen)
+	{
+		for (auto entry = std::filesystem::recursive_directory_iterator{ aCheckout }; entry != std::filesystem::recursive_directory_iterator{ }; ++entry) {
+			if (entry->path().filename() == ".git") {
+				entry.disable_recursion_pending();
+			} else if (entry->is_regular_file()) {
+				std::filesystem::last_write_time(entry->path(), aWhen);
+			}
+		}
+	}
+
+	/// [[BPR-2593]]. Opening a worktree reads no file Git's index vouches
+	/// for (the owner accepted trusting its stat data on 2026-12-09), and
+	/// lists exactly what reading every file lists. The controls: an edit,
+	/// an edit that kept size and modification time in a replaced file, an
+	/// entry Git recorded at or after its index's second (racy), and a staged
+	/// edit (the index is not HEAD) are each read; a source that does not
+	/// observe Git's stat reads every file.
+	void test_index_vouches(fixture& aFixture)
+	{
+		const auto     primary = make_primary(aFixture, "vouched");
+		constexpr auto bulk    = 300;
+		for (auto index = 0; index < bulk; ++index) {
+			write_file(primary / "bulk" / ("file-" + std::to_string(index) + ".txt"), std::string(1024U, static_cast<char>('a' + (index % 26))));
+		}
+		aFixture.Git(primary, { "add", "-A" });
+		aFixture.Git(primary, { "commit", "--quiet", "-m", "bulk" });
+		// Written an hour ago and refreshed now: no entry is racy.
+		const auto past = std::chrono::floor<std::chrono::seconds>(std::filesystem::file_time_type::clock::now() - std::chrono::hours{ 1 });
+		stamp_worktree(primary, past);
+		aFixture.Git(primary, { "update-index", "-q", "--refresh" });
+		const auto tracked = static_cast<std::uint64_t>(bulk) + 3U;
+		const auto before  = state_of(aFixture, primary);
+
+		const auto discover = [&](const bool aBlind) {
+			auto counting   = tests::workspace_contract::counting_workspace_source{ *aFixture.Source, aBlind };
+			auto discovered = application::discover_local_draft(counting, *aFixture.Reader, primary.string(), std::nullopt, { });
+			expect(discovered.has_value() && discovered->Head && !discovered->ScanIncomplete, "the worktree is read");
+			std::ranges::sort(counting.Reads.Files);
+			return std::pair{ std::move(*discovered), std::move(counting.Reads) };
+		};
+		const auto edits = [](const application::local_draft_discovery& aDiscovery) {
+			auto listed = std::vector<std::string>{ };
+			for (const auto& file : aDiscovery.Working) {
+				listed.push_back(file.Path + (file.Edit == core::working_edit::modified ? ":modified" : ":other"));
+			}
+			return listed;
+		};
+
+		const auto [clean, cleanReads] = discover(false);
+		expect(clean.Working.empty() && clean.Vouched == tracked && cleanReads.Files.empty() && cleanReads.Bytes == 0U,
+			   "a clean worktree is opened without reading one of its files: vouched " + std::to_string(clean.Vouched) + ", read " + std::to_string(cleanReads.Files.size()));
+		const auto [blind, blindReads] = discover(true);
+		expect(blind.Working.empty() && blind.Vouched == 0U && blindReads.Files.size() == tracked, "control: without Git's stat every tracked file is read, and nothing more is listed");
+		expect(state_of(aFixture, primary) == before, "reading the index changed nothing in the checkout");
+
+		const auto file = [&](const int aIndex) { return "bulk/file-" + std::to_string(aIndex) + ".txt"; };
+		// A staged edit: the index vouches for its own blob, which is not HEAD's.
+		write_file(primary / file(3), std::string(1024U, 'Z'));
+		std::filesystem::last_write_time(primary / file(3), past);
+		aFixture.Git(primary, { "add", file(3) });
+		// Racy: recorded in the index's second or after it, the stat proves nothing.
+		std::filesystem::last_write_time(primary / file(2), std::filesystem::file_time_type::clock::now() + std::chrono::hours{ 1 });
+		aFixture.Git(primary, { "update-index", "-q", "--refresh" });
+		// An edit.
+		write_file(primary / file(0), std::string(1025U, 'Y'));
+		// An edit of the same size, its modification time put back, saved by
+		// replacing the file as editors do: another inode.
+		write_file(primary / "bulk/replacing.tmp", std::string(1024U, 'X'));
+		std::filesystem::last_write_time(primary / "bulk/replacing.tmp", past);
+		std::filesystem::rename(primary / "bulk/replacing.tmp", primary / file(1));
+
+		const auto [edited, editedReads] = discover(false);
+		const auto expected              = std::vector<std::string>{ file(0) + ":modified", file(1) + ":modified", file(3) + ":modified" };
+		expect(edits(edited) == expected, "the edit, the same-size replacement and the staged edit are listed, the racy entry is not");
+		expect(editedReads.Files == std::vector<std::string>{ file(0), file(1), file(2), file(3) } && edited.Vouched == tracked - 4U,
+			   "exactly those four files are read; the index vouches for the rest: read " + std::to_string(editedReads.Files.size()));
+		const auto [editedBlind, editedBlindReads] = discover(true);
+		expect(edits(editedBlind) == expected && editedBlind.Working == edited.Working && editedBlindReads.Files.size() == tracked,
+			   "control: reading every file lists exactly the same edits");
+		std::cout << "index-vouches:pass\n";
+	}
+
 	void test_store_bounds(fixture& aFixture)
 	{
 		// AC07: a full store refuses a new draft with its reason and evicts nothing.
@@ -459,6 +547,7 @@ auto main(int argc, char** argv) -> int
 	test_isolated_clones(fixture);
 	test_ambiguity_and_missing_base(fixture);
 	test_store_drops_evidence(fixture);
+	test_index_vouches(fixture);
 	test_store_bounds(fixture);
 	std::cout << "local-draft:pass\n";
 	return EXIT_SUCCESS;

@@ -148,7 +148,16 @@ namespace bpr::core {
 			if (limit - offset < stat_bytes + hashLength + 2U) {
 				return std::unexpected(git_index_error::truncated);
 			}
-			auto entry = git_index_entry{ .Mode = big_endian_32(aBytes, offset + 24U) };
+			auto entry = git_index_entry{ .Mode = big_endian_32(aBytes, offset + 24U),
+										  .Stat = { .ChangedSeconds      = big_endian_32(aBytes, offset),
+													.ChangedNanoseconds  = big_endian_32(aBytes, offset + 4U),
+													.ModifiedSeconds     = big_endian_32(aBytes, offset + 8U),
+													.ModifiedNanoseconds = big_endian_32(aBytes, offset + 12U),
+													.Device              = big_endian_32(aBytes, offset + 16U),
+													.Inode               = big_endian_32(aBytes, offset + 20U),
+													.User                = big_endian_32(aBytes, offset + 28U),
+													.Group               = big_endian_32(aBytes, offset + 32U),
+													.Size                = big_endian_32(aBytes, offset + 36U) } };
 			auto oid   = std::array<std::uint8_t, 32>{ };
 			std::ranges::copy(aBytes.subspan(offset + stat_bytes, hashLength), oid.begin());
 			entry.Object     = git_blob_oid{ aAlgorithm, oid };
@@ -221,6 +230,20 @@ namespace bpr::core {
 			offset += 8U + size;
 		}
 		return index;
+	}
+
+	auto git_index_vouches(const git_index_entry& aEntry, const std::uint32_t aObservedMode, const git_index_stat& aObserved, const git_index_stat& aIndexFile) noexcept -> bool
+	{
+		if (aEntry.Stage != 0U || aEntry.IntentToAdd || aEntry.SkipWorktree || aEntry.Mode != aObservedMode || aEntry.Mode == 0160000U) {
+			return false;
+		}
+		const auto& recorded = aEntry.Stat;
+		if (recorded.Size == 0U || aIndexFile.ModifiedSeconds == 0U || recorded.ModifiedSeconds >= aIndexFile.ModifiedSeconds) {
+			return false;
+		}
+		return recorded.ModifiedSeconds == aObserved.ModifiedSeconds && recorded.ModifiedNanoseconds == aObserved.ModifiedNanoseconds
+			&& recorded.ChangedSeconds == aObserved.ChangedSeconds && recorded.ChangedNanoseconds == aObserved.ChangedNanoseconds && recorded.Inode == aObserved.Inode
+			&& recorded.User == aObserved.User && recorded.Group == aObserved.Group && recorded.Size == aObserved.Size;
 	}
 
 	namespace {

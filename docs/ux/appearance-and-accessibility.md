@@ -231,13 +231,13 @@ conversation does not lose the code's width.
   (fenced blocks, inline code, a report's code boxes, a stop's lines)
   scales with them from Code size. The drawer's tabs, headers, chips and
   tools stand outside and keep the interface's size, so a 280 pixel drawer
-  stays sound; the tour's route in the drawer is the drawer's. Discuss's
-  column and the reading width of the tour's tab grow with the zoom, so a
-  line keeps its words. A report's reading width does not: it is the
-  interface's pixels at every zoom, so zoomed type wraps again in the same
-  column, more lines zoomed in and fewer zoomed out (owner, 2026-12-08:
-  "Review report line wrapping seems broken for text zoom. Or rather it
-  doesn't seem to adjust at all for it.").
+  stays sound; the tour's route in the drawer is the drawer's. No reading
+  width grows with the zoom: a report's page, Discuss's card column and the
+  tour's tab are each their width in the interface's pixels at every zoom,
+  so zoomed type wraps again in the same column, more lines zoomed in and
+  fewer zoomed out (owner, 2026-12-08, of reports: "Review report line
+  wrapping seems broken for text zoom. Or rather it doesn't seem to adjust
+  at all for it."; Discuss and the tour's tab followed in [[BPR-2597]]).
 - **Which zoom a command steps.** View > Zoom In, Zoom Out and Actual Size
   (and ⌘= / ⌘+, ⌘−, ⌘0) step the zoom of the part that holds the keyboard:
   the right drawer, the side chat about an item, a report, the tour's tab or

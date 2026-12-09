@@ -12,6 +12,7 @@
 #include "bpr/application/workspace_source_port.hpp"
 #include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/local_tour_view.hpp"
+#include "bpr/qt/local_tour_publish_question.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 
 #include "bpr/qt/local_draft_parts.hpp"
@@ -92,7 +93,7 @@ namespace bpr::app {
 		void publish(const application::author_worktree_projection& aProjection) override;
 		/// \brief [[BPR-2460]]. A folder was accepted as the pull request's
 		/// worktree: the window shows its draft.
-		void adopted(const core::local_draft_id& aDraft) override;
+		void adopted(const core::local_draft_id& aDraft, std::optional<application::local_draft_discovery> aObserved) override;
 		/// \brief [[BPR-2460]]. The pull request the window shows when it is
 		/// the viewer's own, as its read says it (host, repository, number,
 		/// branches and head); none otherwise. Author's worktree row is
@@ -248,7 +249,30 @@ namespace bpr::app {
 		/// \brief RFC-BPR-0111 as drawn: when the shown draft's pull request is
 		/// created (or linked), the window becomes that pull request.
 		using pull_request_opener = std::function<void(const std::string& aHost, const std::string& aOwner, const std::string& aName, std::uint64_t aNumber)>;
-		void               set_pull_request_opener(pull_request_opener aOpener);
+		void set_pull_request_opener(pull_request_opener aOpener);
+		/// \brief [[BPR-2591]], owner decision 2026-12-09. Publish… on the
+		/// tour of a draft on GitHub, while the window holds its pull request:
+		/// the stops on pushed code go onto the pull request's tour, the rest
+		/// stay local, listed as not published; when any would stay, the
+		/// author is warned first and offered the push.
+		struct pull_request_tour
+		{
+			/// The pull request's private tour draft for `aDraft`, when the
+			/// window holds that pull request and its tour; none otherwise.
+			std::function<std::optional<core::review_tour>(const core::local_draft& aDraft)> Target;
+			/// Writes `aTour` onto the pull request's tour draft and shows it
+			/// with its publication open, saying which stops stayed local.
+			std::function<void(core::review_tour aTour, std::vector<core::local_tour_kept_stop> aKept)> Apply;
+			/// Reads the pull request again (after Push First's push).
+			std::function<void()> Refresh;
+		};
+		void set_pull_request_tour(pull_request_tour aTour);
+		/// \brief The pull request's tour may have changed: Publish… is
+		/// offered again or withdrawn.
+		void pull_request_tour_changed();
+		/// \brief Replaces the warning before publishing, for a course.
+		using publish_question = std::function<qt::local_tour_publish_answer(const qt::local_tour_publish_question&)>;
+		void               set_publish_question(publish_question aQuestion);
 		void               shutdown();
 		[[nodiscard]] auto is_quiescent() const noexcept -> bool;
 
@@ -280,6 +304,18 @@ namespace bpr::app {
 		void                      advance_draft(core::draft_tour_event aEvent, std::size_t aProposed = 0U, std::string_view aFailure = { });
 		bool                      TourEditInFlight = false;
 		pull_request_opener       OpenPullRequest;
+		/// [[BPR-2591]]. Publish… for a draft on GitHub.
+		pull_request_tour PullRequestTour;
+		publish_question  PublishQuestion;
+		bool              PublishOffered = false;
+		/// Push First's push: started, and seen running.
+		bool               TourPush        = false;
+		bool               TourPushRunning = false;
+		std::uint64_t      TourPushNumber  = 0U;
+		[[nodiscard]] auto publish_offered() const -> bool;
+		void               publish_tour();
+		void               decide_tour_publication(std::uint64_t aNumber, core::local_tour_publication_plan aPlan);
+		void               follow_tour_push(const application::local_changes_projection& aProjection);
 		/// Whether each draft seen was linked when last published.
 		std::map<std::string, bool> LinkedSeen;
 		void                        queue_tour_edit(std::string aKey, std::function<void()> aApply);

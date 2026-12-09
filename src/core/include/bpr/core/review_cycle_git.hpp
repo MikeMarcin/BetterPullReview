@@ -39,6 +39,23 @@ namespace bpr::core {
 		required_extension,
 	};
 
+	/// \brief The stat fields Git records for an index entry, each as Git
+	/// records it: truncated to 32 bits, times as seconds and nanoseconds
+	/// since the Unix epoch.
+	struct git_index_stat
+	{
+		std::uint32_t ChangedSeconds                           = 0;
+		std::uint32_t ChangedNanoseconds                       = 0;
+		std::uint32_t ModifiedSeconds                          = 0;
+		std::uint32_t ModifiedNanoseconds                      = 0;
+		std::uint32_t Device                                   = 0;
+		std::uint32_t Inode                                    = 0;
+		std::uint32_t User                                     = 0;
+		std::uint32_t Group                                    = 0;
+		std::uint32_t Size                                     = 0;
+		auto          operator<=>(const git_index_stat&) const = default;
+	};
+
 	/// \brief One staged entry. The object identity is tagged with the
 	/// repository's hash algorithm and is not a hash of working-tree bytes.
 	struct git_index_entry
@@ -46,6 +63,8 @@ namespace bpr::core {
 		std::string   Path;
 		std::uint32_t Mode = 0;
 		git_blob_oid  Object;
+		/// The working file's stat when Git last found it holding `Object`.
+		git_index_stat Stat;
 		/// Zero for a merged entry; 1-3 for the sides of a conflict.
 		std::uint8_t Stage = 0;
 		/// Sparse checkout: the working tree is not expected to hold it.
@@ -75,6 +94,21 @@ namespace bpr::core {
 	/// under `index.skipHash`, is accepted. Optional extensions are skipped.
 	[[nodiscard]] auto parse_git_index(std::span<const std::uint8_t> aBytes, git_hash_algorithm aAlgorithm, std::uint64_t aMaximumEntries)
 		-> std::expected<git_index, git_index_error>;
+
+	/// \brief [[BPR-2593]]. Whether Git's index vouches that a working file
+	/// still holds the entry's blob, so it need not be read. The owner
+	/// accepted this trust on 2026-12-09: Git itself reads no file whose stat
+	/// is unchanged.
+	/// \details True only for a merged entry that is neither intent-to-add
+	/// nor skip-worktree, whose mode is `aObservedMode`, and whose recorded
+	/// times, inode, owner and size all equal `aObserved` (the device, which
+	/// Git does not compare by default, is not compared). A recorded size of
+	/// zero vouches for nothing: Git records one for an empty file and for an
+	/// entry it smudged as racy. Nor does an entry modified in or after the
+	/// second the index was written (`aIndexFile`, the index file's own
+	/// stat): an edit within that second may have kept the recorded stat.
+	[[nodiscard]] auto git_index_vouches(const git_index_entry& aEntry, std::uint32_t aObservedMode, const git_index_stat& aObserved, const git_index_stat& aIndexFile) noexcept
+		-> bool;
 
 	/// \brief Why a repository's metadata is not read.
 	enum class git_repository_refusal : std::uint8_t {

@@ -1799,10 +1799,11 @@ namespace bpr::qt {
 			Finder->set_reading_limit(limit(core::reading_surface::threads));
 		}
 		if (ConversationPanel != nullptr && ConversationPanel->cards() != nullptr) {
-			// The column grows with the text zoom, so a line keeps its words.
+			// [[BPR-2597]]. The column is the interface's pixels at every
+			// text zoom, as a report's is ([[BPR-2589]]): zoomed, the cards'
+			// larger type wraps to more lines in the same column.
 			const auto discuss = limit(core::reading_surface::discuss);
-			const auto zoom    = static_cast<qreal>(text_zoom_percent(*this)) / 100.0;
-			ConversationPanel->cards()->set_column_width(discuss.has_value() ? std::optional{ static_cast<int>(std::lround(*discuss * zoom)) } : std::nullopt);
+			ConversationPanel->cards()->set_column_width(discuss.has_value() ? std::optional{ static_cast<int>(*discuss) } : std::nullopt);
 		}
 		if (ReportView != nullptr) {
 			ReportView->set_reading_limit(limit(core::reading_surface::reports));

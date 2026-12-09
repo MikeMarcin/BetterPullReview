@@ -85,6 +85,9 @@ namespace bpr::application {
 		bool LineEndings = false;
 		/// Tracked files a `filter` attribute transforms, not compared.
 		std::uint64_t FilteredUncompared = 0;
+		/// [[BPR-2593]]. Tracked files Git's index vouches still hold HEAD's
+		/// blob, by their unchanged stat: not read.
+		std::uint64_t Vouched = 0;
 
 		[[nodiscard]] auto repository() const -> local_draft_repository;
 		[[nodiscard]] auto ready() const noexcept -> bool

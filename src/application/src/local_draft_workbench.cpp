@@ -449,14 +449,15 @@ namespace bpr::application {
 										standings.push_back(core::tour_standing(**loaded));
 									}
 								}
-								home.Marks.push_back({ .Id          = draft.Id,
-													   .Host        = association.Host,
-													   .Owner       = association.Owner,
-													   .Name        = association.Name,
-													   .Number      = association.Number,
-													   .Location    = draft.Worktree.Location,
-													   .Branch      = draft.Branch,
-													   .Unpublished = core::decide_draft_unpublished(draft, standings) });
+								home.Marks.push_back({ .Id             = draft.Id,
+													   .Host           = association.Host,
+													   .Owner          = association.Owner,
+													   .Name           = association.Name,
+													   .Number         = association.Number,
+													   .Location       = draft.Worktree.Location,
+													   .Branch         = draft.Branch,
+													   .Unpublished    = core::decide_draft_unpublished(draft, standings),
+													   .AssociatedOnly = core::draft_associated_only(draft) });
 							}
 						}
 					}
@@ -574,7 +575,7 @@ namespace bpr::application {
 				});
 		}
 
-		void resume(core::local_draft_id aId)
+		void resume(core::local_draft_id aId, std::optional<local_draft_discovery> aObserved)
 		{
 			++Generation;
 			Projection       = { };
@@ -582,7 +583,7 @@ namespace bpr::application {
 			Discovery.reset();
 			publish();
 			run(
-				[id = std::move(aId)](implementation& aSelf, const std::stop_token aStop) -> local_draft_open_result {
+				[id = std::move(aId), observed = std::move(aObserved)](implementation& aSelf, const std::stop_token aStop) mutable -> local_draft_open_result {
 					auto  result = local_draft_open_result{ .Outcome = local_draft_open_outcome::resumed };
 					auto* stored = aSelf.store();
 					if (stored == nullptr) {
@@ -597,7 +598,17 @@ namespace bpr::application {
 						return result;
 					}
 					result.Draft = *draft;
-					auto reader  = aSelf.git(aStop);
+					// [[BPR-2593]]. The worktree was just read for this draft
+					// (accepting it as a pull request's): not read again. Its
+					// comparison is for the draft's target, which it keeps as
+					// reading it again with that target would.
+					if (observed && worktree_of(*observed) == draft->Worktree && observed->Target && observed->Target->Target == draft->Target.Target) {
+						result.Discovery        = std::move(*observed);
+						result.Discovery.Target = draft->Target;
+						result.Discovery.Selection.reset();
+						return result;
+					}
+					auto reader = aSelf.git(aStop);
 					if (!reader) {
 						result.Discovery.Git = reader.error();
 						return result;
@@ -1161,7 +1172,7 @@ namespace bpr::application {
 						aSelf.publish();
 						return;
 					}
-					aSelf.resume(id);
+					aSelf.resume(id, std::nullopt);
 				});
 		}
 
@@ -2081,9 +2092,9 @@ namespace bpr::application {
 		Implementation->open_location(std::move(aLocation), std::move(aContext));
 	}
 
-	void local_draft_workbench::resume(core::local_draft_id aId)
+	void local_draft_workbench::resume(core::local_draft_id aId, std::optional<local_draft_discovery> aObserved)
 	{
-		Implementation->resume(std::move(aId));
+		Implementation->resume(std::move(aId), std::move(aObserved));
 	}
 
 	void local_draft_workbench::choose_target(core::local_draft_target aTarget)
@@ -2603,6 +2614,60 @@ namespace bpr::application {
 				aSelf.publish();
 				if (aCarry && done) {
 					done(std::move(*aCarry));
+				}
+			});
+	}
+
+	void local_draft_workbench::plan_tour_publication(core::review_tour aTarget, std::function<void(core::local_tour_publication_plan)> aDone)
+	{
+		auto& self = *Implementation;
+		if (!self.Projection.Draft || !self.Discovery) {
+			return;
+		}
+		// Taken on the decision lane: the open draft and its worktree's
+		// repository as they are now.
+		auto shown  = *self.Projection.Draft;
+		auto source = self.Discovery->repository();
+		self.run(
+			[draft = std::move(shown), repository = std::move(source), target = std::move(aTarget)](implementation& aSelf, std::stop_token aStop) -> std::optional<core::local_tour_publication_plan> {
+				auto atHead = core::local_publication_result{ .Number = draft.Association ? draft.Association->Number : 0U, .Head = target.Head, .Base = target.Base };
+				if (draft.Association) {
+					atHead.Host  = draft.Association->Host;
+					atHead.Owner = draft.Association->Owner;
+					atHead.Name  = draft.Association->Name;
+				}
+				// The head's own tree, from the worktree's commits: what is
+				// pushed, never the working files.
+				auto read    = false;
+				auto reader  = aSelf.git(aStop);
+				auto listing = reader ? (*reader)->list_tree_of(repository, target.Head, aStop) : std::unexpected{ reader.error() };
+				if (listing) {
+					read = true;
+					for (const auto& stop : draft.Preparation.Tour.Stops) {
+						const auto& path = stop.Source.Path;
+						if (std::ranges::find(atHead.Files, path, &core::local_file_reading::Path) != atHead.Files.end()) {
+							continue;
+						}
+						auto       reading = core::local_file_reading{ .Path = path, .Deleted = true };
+						const auto entry   = std::ranges::find(listing->Entries, path, &core::git_tree_entry::Path);
+						if (entry != listing->Entries.end()) {
+							reading.Deleted = false;
+							if (auto bytes = (*reader)->read_blob(repository, entry->Object, core::maximum_local_draft_file_bytes, aStop)) {
+								auto text = std::string{ bytes->begin(), bytes->end() };
+								if (text.find('\0') == std::string::npos && core::utf8::valid(text)) {
+									reading.Text = std::move(text);
+								}
+							}
+						}
+						atHead.Files.push_back(std::move(reading));
+					}
+				}
+				return core::plan_local_tour_publication(draft, atHead, read, target);
+			},
+			[done = std::move(aDone)](implementation& aSelf, std::optional<core::local_tour_publication_plan> aPlan) {
+				aSelf.publish();
+				if (aPlan && done) {
+					done(std::move(*aPlan));
 				}
 			});
 	}

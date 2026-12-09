@@ -957,8 +957,16 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
   tour has no Publish (RFC-BPR-0110 X04): an unpublished draft's tour is
   carried onto the pull request Create Draft PR… makes and published there.
   A draft associated with a pull request opened from GitHub into its
-  worktree ([[BPR-2460]], [[BPR-2507]]) shows its own tour in Author too, and
-  has no way to publish it yet; that gap is open.
+  worktree ([[BPR-2460]], [[BPR-2507]]) shows its own tour in Author too; its
+  head offers Publish… while the window holds that pull request
+  ([[BPR-2591]], owner decision 2026-12-09). The stops whose lines are in the
+  pull request's head commit go onto the pull request's tour; the rest stay in
+  the local tour. When any would stay, a warning comes first: "1 of 3 stops
+  is on code pull request #42 doesn't have yet", each kept stop named with
+  why (uncommitted changes, commits not pushed), and Push First (when a push
+  would bring some), Publish N Stops and Cancel. After publishing, the window
+  shows the pull request's tour with Publish… open and says "Not published,
+  kept in your local tour: …".
 
 Comments, Notes and Agent are not copies. The window owns one conversation
 panel, one notes panel and one agent page, and moves each between Review's tray

@@ -3617,3 +3617,12 @@ bpr_enable_hardening(test_better_pull_review_qt_insights_agents_section_tests)
 bpr_enable_warnings(test_better_pull_review_qt_insights_agents_section_tests)
 bpr_add_network_isolated_test(NAME qt_insights_agents_section COMMAND test_better_pull_review_qt_insights_agents_section_tests)
 set_tests_properties(qt_insights_agents_section PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "insights-agents-section:pass")
+
+# [[BPR-2591]]. A pull request opened into its local worktree publishes its
+# tour: the local head's Publish… and the warning before it.
+bpr_add_executable(test_local_tour_publish local_tour_publish_tests.cpp)
+target_link_libraries(test_local_tour_publish PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_local_tour_publish)
+bpr_enable_warnings(test_local_tour_publish)
+bpr_add_network_isolated_test(NAME qt_local_tour_publish COMMAND test_local_tour_publish)
+set_tests_properties(qt_local_tour_publish PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "local-tour-publish:pass" TIMEOUT 30)
