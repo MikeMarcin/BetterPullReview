@@ -4611,8 +4611,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# in time order, and its render also captures the Babysitting line's menu
 	# and a row shown in Home from it (tests-on only).
 	# Merged over main: both reseals above.
+	# [[BPR-2582]] reseal: window_tours.cpp's tour-place deferral also waits
+	# while the epoch has not yet adopted the accepted pull request's head,
+	# so a stop pressed in that gap no longer opens on the earlier head. No
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "22304393ae4f5eafe59ba39d32def6ec4bcaa50dee8767c5352a5b781be11f4c"
+        "d165d2f83363b7ed41845ba1b7d890ba13b7244310ce1ff9154205420bbd74f4"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
