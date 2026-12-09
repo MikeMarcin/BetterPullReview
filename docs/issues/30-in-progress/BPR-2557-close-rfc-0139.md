@@ -43,7 +43,7 @@ RFC base: `1469e64e152b56018158513599ce24921b7406b2`.
 | **AC08:** After a lost answer for either act, GitHub is read before anything is sent, and neither act is sent twice. | `application_babysitting_host` `test_a_lost_answer_is_read_back_and_never_resent` (a read follows the lost answer and nothing is sent again) and the record written before the send (`RecordedFirst`); `sqlite_babysitting_store` keeps the acts across a relaunch; `core_babysitting_acts` lost answers for both acts. | Pass ([[BPR-2555]]) | `907b008b8` |
 | **AC09:** Every act appears in the activity log with what was done and why, and as one Standard diagnostic event with no names, branches or logins. | `core_babysitting_acts`: every act logged with what and why; the host records one Standard diagnostic per act (`github.babysitting_rerun`, `github.babysitting_merge_base`) carrying operation, outcome and HTTP status only; `application_operation_diagnostics`, `application_logging*` pass with the two names added. | Pass ([[BPR-2555]]) | `907b008b8` |
 | **AC10:** No code path of babysitting can send any operation in the never list; the review-mutation host refuses one presented under a babysitting grant. | `application_review_mutation_application_host`: a babysitting grant for either act is refused by the review-mutation host before any effect; `github_mutation_contract` `test_babysitting_acts_go_by_rest_exactly`: babysitting compiles only the job rerun and the update-branch merge naming the expected head, a body adding a rebase fails outbound validation. | Pass ([[BPR-2555]]) | `937cf6de7` |
-| **AC11:** On `MikeMarcin/BPR-Test`, a babysat pull request with a check that timed out is rerun once, and an approved, green pull request behind its base is updated by a merge, each observed on GitHub through an independent read. | Live on BPR-Test, parked: Actions are disabled there and main does not require branches to be up to date (read 2026-12-08), so nothing can be rerun and no pull request is ever behind; the settings are not changed by an agent. Wizard `bpr2557-ac11-preconditions` (state `~/.mask/wizard/bpr2557-ac11-v001`) asks the owner. The wire itself was measured: `PUT update-branch` answered 202 and merged the base, a stale head 422 (BPR-Test #203, closed, branches deleted). | Pending (owner) | Not run |
+| **AC11:** On `MikeMarcin/BPR-Test`, a babysat pull request with a check that timed out is rerun once, and an approved, green pull request behind its base is updated by a merge, each observed on GitHub through an independent read. | live `babysit_acts_live_course.py` with `live_second_account_course --course babysit-acts` (code of `7e0023788`) on BPR-Test #205, 2026-12-09, signed in as the author, both acts turned on in Babysitting Options…: the required `bpr-required-check` Actions job timed out (`cancelled`, run 148080255152); babysitting logged "Rerunning bpr-required-check: it did not finish" and GitHub shows exactly one second run (148081052677, started 113 s later), which timed out too and was raised "failed again after a rerun"; two later reads made no third run. Then green and approved by MikeMarcinTest with main moved one commit ahead: babysitting logged "Merging main in: being behind was the last thing in the way" and "Merged main in: head ba0c187"; GitHub reads head `ba0c1877c` as a merge commit with parents `47955b167` (the old head) and `7a0056dd2` (main), and two later reads made no second update. Independent reads by the driver through `gh api`; settings and cleanup below. | Pass | `7e0023788` |
 | **AC12:** On a frozen build, the owner accepts Babysitting options…, the grant's words and a log holding one rerun and one merge of the base. | Attended review on frozen tests-on build `bpr2557-acts-v001` (fixture agent only) from `25bc7dbc5`: Babysitting Options…, the grant's words, and a log holding one rerun and one merge of the base, one question each. | Pending (owner) | `5fcd2e2ff` |
 
 ## AC12 first look, 2026-12-08 (handed back)
@@ -175,3 +175,69 @@ BPR-2556 are done; this card is claimed and waits on the owner only.
 - Frozen root `/Users/jaeger/bpr2557-acts-v001.sg_7x19f` is superseded; remove
   it with `scripts/freeze_attended_build.py remove` once the coordinator no
   longer needs it.
+
+## AC11 live run, 2026-12-09
+
+The owner allowed it in chat (2026-12-09): "you can do an action but turn
+it back off after you're done testing", and chose "I turn both on" in wizard
+`bpr2557-ac11-preconditions` (state `~/.mask/wizard/bpr2557-ac11-v001`,
+paused at revision 2, host stopped). A one-time exception to the rule against
+changing BPR-Test's settings, for this run only.
+
+Recorded before (fresh `gh api` reads as the owner, who holds admin):
+Actions permissions `{"enabled": false, "sha_pinning_required": false}`;
+workflow permissions `{"can_approve_pull_request_reviews": false,
+"default_workflow_permissions": "read"}`; main's protection with
+`required_status_checks` `{"strict": false, "contexts":
+["bpr-required-check"], "checks": [{"app_id": null, ...}]}`, no review
+rules, `enforce_admins` off, force pushes and deletions off; no rulesets;
+`allow_update_branch: false`; main at `e2a44aa8f` (its initial commit).
+
+Turned on for the run, and nothing else: Actions (`enabled: true,
+allowed_actions: all`) and main's `strict: true`.
+
+Restored at the end of the run, and read again: Actions permissions,
+workflow permissions, main's protection, rulesets and merge settings each
+equal the record. Pull requests #204 (a first run whose workflow file did not
+parse; stopped and restored the same way) and #205 are closed, their
+branches deleted, and every workflow run deleted (0 runs).
+
+Not restored: main. The merge leg needed main to move, and it is one commit
+ahead, at `7a0056dd2`, adding only
+`babysit-acts-live-20261208-214736/base.txt`. Putting main back on
+`e2a44aa8f` needs a force update, which main's protection refuses for every
+account (`allow_force_pushes: false`, "Cannot force-push to this branch");
+changing that would be a third setting, which the owner did not allow. On the
+way, a success `bpr-required-check` status was posted on `e2a44aa8f` (the
+first refusal named the missing check); it stays. Left for the owner:
+allow a force update once to put main back, or keep the commit.
+
+## Design round, 2026-12-09 (decided)
+
+Session `35c8634830ab8e6a6f2c456bb05fc420`, state
+`~/.mask/attended-review/bpr2557-options-design-v001`, handed back
+2026-12-09T06:06Z; design files `docs/design/babysitting-options-v1/`
+(`2151b2e13`).
+
+- `options-layout`: **A, "Form"**: one column, a rule between being told and
+  the acts, each grant under its control.
+- `wording-acts-heading`: **Accept**: "Allow on GitHub without asking".
+- `wording-after-waiting`: **Accept**: "after [N days]" on the checkbox's
+  line; "1 days" fixed to "1 day".
+- `wording-always-told`: **Reject**: "Always told doesnt read right. Maybe
+  something like: Always tell me when there's a failed required check, a
+  conflict, a change requested, or a pull request that cannot be read." That
+  sentence is used as written. The list lives only in this dialog, not in the
+  core; Settings' own lead is unchanged.
+
+Built in `6fe7ea6c8` (`frontend-design` loaded first). Asked in chat while it
+was built, "why have the space between answered and after": "after" now
+stands a word space from the checkbox's words. Checked by
+`application_babysitting_public_path`: the window's title and that it is a
+window of its own, not a sheet; the heading; the always-told sentence; the
+acts group's name; "after" as the spin box's buddy; "1 day" and "3 days";
+each act's grant as its accessible description; keyboard order Ready, Still
+waiting, Waiting time, Rerun checks, Merge the base in; grants in the text
+ink. Offscreen renders of the look at `QT_SCALE_FACTOR` 1, 1.5 and 2 give
+480 × 382, 720 × 573 and 960 × 764 pixels for #4037 with both acts on,
+within a 1920 × 1080 display at 200 %.
