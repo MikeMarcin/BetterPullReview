@@ -5329,10 +5329,11 @@ namespace bpr::qt {
 		auto        foot = 0;
 		if (Mode == tour_editor_mode::document) {
 			const auto room = RouteScroll->viewport()->width();
-			// The column grows with the text zoom, so a line keeps its words.
-			const auto widest = static_cast<int>(std::lround(document_max_width * text_zoom_factor(*this)));
-			side              = std::max(room > 520 ? document_margin : 10, (room - widest) / 2);
-			foot              = document_margin;
+			// [[BPR-2597]]. The column is the interface's pixels at every
+			// text zoom, as a report's is ([[BPR-2589]]): zoomed, the larger
+			// type wraps to more lines in the same column.
+			side = std::max(room > 520 ? document_margin : 10, (room - document_max_width) / 2);
+			foot = document_margin;
 		}
 		if (const auto margins = body->contentsMargins(); margins.left() != side || margins.right() != side || margins.bottom() != foot) {
 			body->setContentsMargins(side, 0, side, foot);
