@@ -138,6 +138,9 @@ button{font:inherit;color:inherit}
 .more{display:inline-flex;align-items:center;gap:5px;height:18px;border:0;background:none;padding:0 7px 0 3px;border-radius:9px;color:var(--new);font-size:12px;white-space:nowrap;cursor:pointer}
 .more:hover{background:var(--newbg)}
 .more svg{width:12px;height:12px}
+/* the stub row lines its bead up with where a reply's avatar would sit */
+.stub{padding-top:var(--pt);padding-bottom:4px}
+.stub .more{height:var(--av);padding-left:calc((var(--av) - 12px)/2)}
 .gut{position:absolute;left:-70px;top:3px;height:var(--av);display:flex;align-items:center;gap:4px}
 .gut .caret{width:16px;height:16px;border:0;background:none;padding:0;color:var(--faint);cursor:pointer;display:grid;place-items:center}
 .gut .caret svg{width:14px;height:14px}
@@ -250,7 +253,7 @@ function postHTML(n,full,folded,haskids,stem){const k=n.key+":"+n.id,on=lit.has(
  const par=n.p&&n.kids&&full?"":"";
  return `<div class="post${on?" on":""}${sel?" sel":""}${st.kb?" kb":""}${haskids?" haskids":""}${stem?" litstem":""}" data-k="${k}" role="treeitem" aria-selected="${sel}" aria-expanded="${open}">
 <span class="av" style="background:${COL[n.who]}">${INI(n.who)}</span>
-  <span class="line1">${!full&&!n.p?`<span class="ln">${threads.find(x=>x.key===n.key).line}</span>`:""}${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span>${folded?`<button class="more" data-unfold="${k}"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="currentColor"/><path d="M3 6h6M6 3v6"/></svg>${size(n)-1} ${size(n)===2?"reply":"replies"}${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)>0?`, ${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)} new`:""}</button>`:""}${!full&&!n.p?toggle(n):""}<span class="when">${n.when}</span></span>
+  <span class="line1">${!full&&!n.p?`<span class="ln">${threads.find(x=>x.key===n.key).line}</span>`:""}${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span>${!full&&!n.p?toggle(n):""}<span class="when">${n.when}</span></span>
   ${open?`<div class="body">${md(n.text)}</div><div class="acts"><span>Reply</span><span>Quote</span>${n.p?"":"<span>Resolve</span><span>Open in Review</span>"}</div>`:""}</div>`}
 function toggle(n){if(!n.kids.length)return"";const o=st.openThreads.has(n.key);return `<button class="tally" data-t="${n.key}" aria-expanded="${o}" aria-label="${o?"Close":"Open"} this thread">${tally(n)}<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}
 function gutter(n){const t=threads.find(x=>x.key===n.key),one=!n.kids.length;return `<span class="gut">${one?'<span class="caret"></span>':`<button class="caret" data-t="${n.key}" aria-label="${st.openThreads.has(n.key)?"Close":"Open"} this thread"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}<span class="ln">${t.line}</span></span>`}
@@ -260,9 +263,13 @@ function tally(n){const s=size(n);if(s===1)return"";const f=n.key==="t667";retur
 // in order, as a run of replies reads on Reddit; the run's last post
 // carries its own forks.
 function leavesOf(n){if(n.kids.length!==1)return n.kids;const out=[];let c=n.kids[0];for(;;){out.push(c);if(c.kids.length!==1)return out;c=c.kids[0]}}
+function moreHTML(n){const k=n.key+":"+n.id;return `<button class="more" data-unfold="${k}"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="currentColor"/><path d="M3 6h6M6 3v6"/></svg>${size(n)-1} ${size(n)===2?"reply":"replies"}${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)>0?`, ${unreadIn(n)-(UNREAD.has(n.id)&&n.key==="t667"?1:0)} new`:""}</button>`}
 function nodeHTML(n,full){const k=n.key+":"+n.id,folded=st.folded.has(k)&&n.kids.length>0,show=n.kids.length>0&&!folded;
  const items=show?leavesOf(n):[];
  let litIdx=-1;items.forEach((c,i)=>{if(lit.has(c.key+":"+c.id))litIdx=i});
+ // A folded post keeps its rail stub, as Reddit does: one elbow down to
+ // "⊕ N replies" where the replies were.
+ if(folded)return postHTML(n,full,true,true,false)+`<div class="kids"><div class="child stub">${moreHTML(n)}</div></div>`;
  let html=postHTML(n,full,folded,show,litIdx>=0);
  if(!show)return html;
  const railFor=!full&&!n.p?`data-t="${n.key}" aria-label="Close this thread"`:`data-fold="${k}" aria-label="Fold ${n.who}'s replies"`;
