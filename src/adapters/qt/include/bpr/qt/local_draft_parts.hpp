@@ -69,7 +69,8 @@ namespace bpr::qt {
 		/// Create Draft PR…: opens the publishing steps.
 		std::function<void()> CreatePullRequest;
 		/// RFC-BPR-0115 ([[BPR-2069]]). Fix and Check the fix on a Local
-		/// comment, and the author's own Resolve or Reopen.
+		/// comment, and the author's own Resolve or Reopen. Without FixNote
+		/// or CheckFix its button is absent ([[BPR-2588]]).
 		std::function<void(std::uint64_t)>       FixNote;
 		std::function<void(std::uint64_t)>       CheckFix;
 		std::function<void(std::uint64_t, bool)> ResolveNote;

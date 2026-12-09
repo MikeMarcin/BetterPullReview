@@ -244,6 +244,10 @@ namespace bpr::qt {
 		std::uint64_t TimerWakeups{ 0 };
 		std::uint64_t Paints{ 0 };
 		std::uint64_t PlaybackStarts{ 0 };
+		/// One bit per clip index, set when playback of that clip starts.
+		/// A one-shot clip lasts about a second; this keeps the fact that it
+		/// started for evidence that cannot sample every frame ([[BPR-2581]]).
+		std::uint16_t StartedClips{ 0 };
 		int           CompletedCalmLoops{ 0 };
 		bool          Greeted{ false };
 	};
@@ -263,6 +267,11 @@ namespace bpr::qt {
 		auto current_frame() const -> dif_frame { return Frame; }
 		auto cache_identity() const -> const dif_cache* { return Cache.get(); }
 		auto statistics() const -> dif_widget_statistics;
+		/// \brief Whether playback of \p aClip has started since construction.
+		auto started(dif_clip_id aClip) const -> bool
+		{
+			return (Statistics.StartedClips & (1U << dif_index(aClip))) != 0U;
+		}
 		auto play(std::size_t aClip) -> bool;
 		void shutdown();
 
@@ -285,6 +294,7 @@ namespace bpr::qt {
 		bool                             Home{ false };
 		dif_widget_statistics            Statistics;
 		void                             resume_home();
+		void                             record_start(std::size_t aClip);
 	};
 }
 

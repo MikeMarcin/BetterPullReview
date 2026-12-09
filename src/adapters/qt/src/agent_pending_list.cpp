@@ -4,6 +4,7 @@
 #include "bpr/qt/quiet_push_button.hpp"
 #include "conversation_glyphs.hpp"
 #include "held_editor.hpp"
+#include "name_controls_row.hpp"
 
 #include <QApplication>
 #include <QDrag>
@@ -319,20 +320,29 @@ namespace bpr::qt {
 		// The panel's head: what waits, how many, the queue's state, and
 		// Pause or Resume.
 		{
+			// [[BPR-2599]]. Pause or Resume stands at the head's right while
+			// it fits beside the title, and under it, still at the right,
+			// when a wide font leaves the drawer too narrow for both.
 			auto* const head  = new QWidget{ this };
-			auto* const heads = new QHBoxLayout{ head };
+			auto* const heads = new detail::name_controls_row{ head, 6, 2 };
 			heads->setContentsMargins(2, 0, 0, 2);
-			auto* const title = new QLabel{ tr("Waiting"), head };
+			heads->set_controls_whole(true);
+			heads->set_controls_trailing(true);
+			auto* const name  = new QWidget{ head };
+			auto* const names = new QHBoxLayout{ name };
+			names->setContentsMargins(0, 0, 0, 0);
+			auto* const title = new QLabel{ tr("Waiting"), name };
 			title->setObjectName(QStringLiteral("agentQueueTitle"));
 			auto titleFont = title->font();
 			titleFont.setWeight(QFont::DemiBold);
 			title->setFont(titleFont);
-			heads->addWidget(title);
+			names->addWidget(title);
 			const auto  waiting = std::ranges::count_if(aRows, [](const agent_pending_row& aRow) { return !aRow.Sending; });
-			auto* const count   = new QLabel{ QString::number(waiting), head };
+			auto* const count   = new QLabel{ QString::number(waiting), name };
 			count->setForegroundRole(QPalette::PlaceholderText);
-			heads->addWidget(count);
-			heads->addStretch(1);
+			names->addWidget(count);
+			names->addStretch(1);
+			heads->addWidget(name);
 			auto* const toggle = button(head, aPaused ? tr("Resume queue") : tr("Pause queue"), QStringLiteral("agentQueuePauseResume"), aPaused ? tr("Resume queue") : tr("Pause queue"));
 			connect(toggle, &QPushButton::clicked, this, [this, aPaused] {
 				const auto act = aPaused ? Dispatch.Resume : Dispatch.Pause;

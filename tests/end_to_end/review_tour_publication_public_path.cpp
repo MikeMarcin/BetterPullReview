@@ -270,13 +270,50 @@ auto main(int argc, char** argv) -> int
 				// file; pressed while the refresh is still settling, it opens
 				// once the window is on the pushed head.
 				editor.trigger(qt::tour_editor_action::navigate_stop);
-				wait([&] {
+				const auto file = [](const std::optional<core::file_identity>& aFile) -> std::string {
+					for (const char* known : { "review.cpp", "secondary.cpp" }) {
+						if (aFile == core::file_identity_of(known)) {
+							return known;
+						}
+					}
+					return aFile ? "other" : "none";
+				};
+				const auto head = [](const std::optional<core::comparison_pair>& aPair) {
+					return aPair ? std::string{ core::canonical_hex(aPair->Right.Commit).view() } : std::string{ "none" };
+				};
+				// [[BPR-2582]]. The file's tab the press first brought in front.
+				auto opened = std::string{ "none" };
+				try {
+					wait([&] {
+						const auto comparison = access::epoch_refresh_identity(*application);
+						if (const auto& tab = comparison.ActiveTab; tab && !tab->Tour) {
+							if (opened == "none") {
+								opened = file(tab->View.File) + "@" + head(tab->View.Comparison);
+							}
+							// Never first at the earlier head and then moved: a
+							// place pressed before the window adopts the push
+							// waits for it.
+							if (tab->View.Comparison.Right.Commit != pushedHead) {
+								throw std::runtime_error{ "the stop opens its file at the earlier head" };
+							}
+						}
+						return comparison.PublishedFile == core::file_identity_of(aPath)
+							&& comparison.PublishedComparison && comparison.PublishedComparison->Right.Commit == pushedHead
+							&& comparison.PublicationDisplayed && !window.comparison_surface()->geometry_pending();
+					},
+						 "the stop opens its file at the pushed head");
+				} catch (...) {
+					// [[BPR-2582]]. A miss names the file and head the stop
+					// opened, and what the window was still waiting on.
 					const auto comparison = access::epoch_refresh_identity(*application);
-					return comparison.PublishedFile == core::file_identity_of(aPath)
-						&& comparison.PublishedComparison && comparison.PublishedComparison->Right.Commit == pushedHead
-						&& comparison.PublicationDisplayed && !window.comparison_surface()->geometry_pending();
-				},
-					 "the stop opens its file at the pushed head");
+					std::cerr << "tour-push-opened: want=" << aPath << "@" << core::canonical_hex(pushedHead).view() << " first-opened=" << opened
+							  << " active-tab=" << (comparison.ActiveTab ? (comparison.ActiveTab->Tour ? std::string{ "tour" } : file(comparison.ActiveTab->View.File) + "@" + head(comparison.ActiveTab->View.Comparison)) : std::string{ "none" })
+							  << " published=" << file(comparison.PublishedFile) << "@" << head(comparison.PublishedComparison) << " displayed=" << comparison.PublicationDisplayed
+							  << " geometry-pending=" << window.comparison_surface()->geometry_pending() << " selected=" << file(comparison.SelectedFile)
+							  << " accepted-head=" << head(comparison.AcceptedComparison) << " comparison-pending=" << comparison.ComparisonPending
+							  << " tab-pending=" << comparison.TabPending << " tab-load=" << comparison.TabLoad << '\n';
+					throw;
+				}
 			};
 			show(2U, "secondary.cpp");
 			show(0U, "review.cpp");

@@ -25,6 +25,7 @@
 #include "bpr/qt/usage_ring.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "github_presentation_text.hpp"
+#include "wrapping_row.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -1052,8 +1053,12 @@ namespace bpr::qt {
 				[this, selector] { dispatch_queue_preferences(selector); });
 		}
 
-		auto* const controls = new QHBoxLayout{ };
-		QueueRuleSelector    = new QComboBox{ surface };
+		// RFC-BPR-0136 ([[BPR-2547]]). The rule controls wrap on Home & queue
+		// when a wide font leaves them no room on one line, the pattern
+		// narrowing first and then taking a line of its own.
+		auto* const controls = new detail::wrapping_row{ nullptr, 6, 4 };
+		controls->set_expanders_yield(true);
+		QueueRuleSelector = new QComboBox{ surface };
 		QueueRuleSelector->setObjectName(QStringLiteral("observerRuleSelector"));
 		QueueRuleSelector->setAccessibleName(QStringLiteral("Saved observer rules"));
 		QueueRuleSelector->setAccessibleDescription(QStringLiteral(
@@ -1080,7 +1085,7 @@ namespace bpr::qt {
 		QueueRulePattern->setPlaceholderText(QStringLiteral("owner/name, login, or path"));
 		QueueRulePattern->setMaxLength(
 			static_cast<int>(core::maximum_observer_rule_pattern_bytes));
-		controls->addWidget(QueueRulePattern, 1);
+		controls->addWidget(QueueRulePattern);
 		QueueRuleExcluding = new QCheckBox{ tr("Exclude"), surface };
 		QueueRuleExcluding->setObjectName(QStringLiteral("observerRuleExcluding"));
 		QueueRuleExcluding->setAccessibleName(QStringLiteral("Exclude matching rule"));
@@ -1256,10 +1261,13 @@ namespace bpr::qt {
 
 	void workbench_window::build_queue_settings(QWidget* const aReviews, QVBoxLayout* const aColumn)
 	{
-		auto* const group   = new QGroupBox{ QStringLiteral("Queue defaults"), aReviews };
-		auto* const form    = new QFormLayout{ group };
-		const auto  sources = std::array{ QueueRoleFilter, QueueObserverFilter, QueueBucketFilter, QueueRepositoryFilter, QueueQuietFilter, QueueSort };
-		const auto  labels  = std::array{ QStringLiteral("Role"), QStringLiteral("Observer reason"), QStringLiteral("Attention"), QStringLiteral("Repository"), QStringLiteral("Quiet reviews"), QStringLiteral("Sort") };
+		auto* const group = new QGroupBox{ QStringLiteral("Queue defaults"), aReviews };
+		auto* const form  = new QFormLayout{ group };
+		// RFC-BPR-0136 ([[BPR-2547]]). A selector that has no room beside its
+		// name at a wide font goes under it rather than widen Settings.
+		form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+		const auto sources = std::array{ QueueRoleFilter, QueueObserverFilter, QueueBucketFilter, QueueRepositoryFilter, QueueQuietFilter, QueueSort };
+		const auto labels  = std::array{ QStringLiteral("Role"), QStringLiteral("Observer reason"), QStringLiteral("Attention"), QStringLiteral("Repository"), QStringLiteral("Quiet reviews"), QStringLiteral("Sort") };
 		// [[BPR-0783]]. The six controls themselves, in place of the selectors that
 		// mirrored them. A mirror had to be kept in step by hand, which is a second
 		// carrier for one choice; these are the same widgets Home used, with their

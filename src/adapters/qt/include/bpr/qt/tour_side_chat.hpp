@@ -229,7 +229,8 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0115 ([[BPR-2069]]). A local draft's self-review:
 		/// Review my change, and a reply's finding cards with Keep local, Keep
 		/// all local and Fix (Fix follows the change runs' availability).
-		/// Unset, a pull request's chat offers none of them.
+		/// Unset, a pull request's chat offers none of them; without Fix, a
+		/// card made then has no Fix ([[BPR-2588]]).
 		struct finding_dispatch
 		{
 			std::function<void()>                                                                                                                                   Review;

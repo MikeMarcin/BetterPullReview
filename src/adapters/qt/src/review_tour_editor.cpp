@@ -19,6 +19,7 @@
 #include "bpr/qt/tour_publication_surfaces.hpp"
 
 #include "conversation_glyphs.hpp"
+#include "name_controls_row.hpp"
 #include "waiting_panel.hpp"
 #include "wrapped_text_field.hpp"
 #include "wrapping_row.hpp"
@@ -1751,10 +1752,15 @@ namespace bpr::qt {
 			// in author mode". The tab's way out, named, on its own title
 			// row: the strip's small cross and Command-W were the only ones.
 			// The draft is kept as it is whenever the tab closes.
-			DocTitleRow          = new QHBoxLayout{ };
-			auto* const titleRow = DocTitleRow;
-			titleRow->setSpacing(12);
-			titleRow->addWidget(DocTitle, 1);
+			// [[BPR-2546]]. The actions keep their words: beside the title
+			// while both fit, the title wrapping to give way; under it when
+			// the tab is too narrow for the title's longest word beside them.
+			auto* const titleRow = new detail::name_controls_row{ nullptr, 12, 6 };
+			titleRow->set_controls_whole(true);
+			titleRow->addWidget(DocTitle);
+			DocTitleRow = new QHBoxLayout{ };
+			DocTitleRow->setContentsMargins(0, 0, 0, 0);
+			DocTitleRow->setSpacing(12);
 			DocClose = new quiet_push_button{ tr("Close tour"), DocHeader };
 			DocClose->setObjectName(QStringLiteral("tourDocumentClose"));
 			DocClose->setToolTip(tr("Close the tour's tab and go back to the code. The tour is kept; Prepare review tour opens it again."));
@@ -1764,7 +1770,8 @@ namespace bpr::qt {
 					CloseDispatch();
 				}
 			});
-			titleRow->addWidget(DocClose, 0, Qt::AlignTop);
+			DocTitleRow->addWidget(DocClose, 0, Qt::AlignTop);
+			titleRow->add_controls_layout(DocTitleRow);
 			column->addLayout(titleRow);
 			auto* const stateRow = new QHBoxLayout{ };
 			stateRow->setSpacing(6);

@@ -6,6 +6,7 @@
 
 #include "list_row_handles.hpp"
 #include "pull_request_overview_support.hpp"
+#include "wrapping_row.hpp"
 
 #include "bpr/qt/agent_run_settings_picker.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
@@ -445,12 +446,15 @@ namespace bpr::qt {
 		limitSays->setBuddy(ScratchLimit);
 		scratchRow->addWidget(ScratchLimit);
 		column->addLayout(scratchRow);
-		auto* const keepRow = new QHBoxLayout{ };
-		ScratchKeepOn       = new QCheckBox{ tr("Remove scratch folders unused for"), this };
+		// RFC-BPR-0136 ([[BPR-2547]]). A box and its days share a line while
+		// they fit; at a wide font the days go under the box, still at the
+		// row's right end, rather than widen Settings.
+		auto* const keepRow = new detail::wrapping_row{ nullptr, 6, 4 };
+		keepRow->set_last_trails(true);
+		ScratchKeepOn = new QCheckBox{ tr("Remove scratch folders unused for"), this };
 		ScratchKeepOn->setObjectName(QStringLiteral("settingsScratchKeepOn"));
 		ScratchKeepOn->setToolTip(tr("Checked when BetterPullReview starts. Off, a folder stays until you clear it."));
 		keepRow->addWidget(ScratchKeepOn);
-		keepRow->addStretch(1);
 		ScratchKeepDays = new QSpinBox{ this };
 		ScratchKeepDays->setObjectName(QStringLiteral("settingsScratchKeepDays"));
 		ScratchKeepDays->setRange(1, static_cast<int>(core::maximum_agent_scratch_keep_days));
@@ -496,12 +500,12 @@ namespace bpr::qt {
 		capSays->setBuddy(WorkspaceCap);
 		capRow->addWidget(WorkspaceCap);
 		column->addLayout(capRow);
-		auto* const workspaceKeepRow = new QHBoxLayout{ };
-		WorkspaceKeepOn              = new QCheckBox{ tr("Remove agent workspaces unused for"), this };
+		auto* const workspaceKeepRow = new detail::wrapping_row{ nullptr, 6, 4 };
+		workspaceKeepRow->set_last_trails(true);
+		WorkspaceKeepOn = new QCheckBox{ tr("Remove agent workspaces unused for"), this };
 		WorkspaceKeepOn->setObjectName(QStringLiteral("settingsWorkspaceKeepOn"));
 		WorkspaceKeepOn->setToolTip(tr("Checked when BetterPullReview starts and once a day. A workspace whose conversation was replaced goes too. Off, only the limit removes them."));
 		workspaceKeepRow->addWidget(WorkspaceKeepOn);
-		workspaceKeepRow->addStretch(1);
 		WorkspaceKeepDays = new QSpinBox{ this };
 		WorkspaceKeepDays->setObjectName(QStringLiteral("settingsWorkspaceKeepDays"));
 		WorkspaceKeepDays->setRange(1, static_cast<int>(core::maximum_agent_workspace_keep_days));
@@ -533,6 +537,8 @@ namespace bpr::qt {
 		// afresh; Reset agents… asks first, then clears every agent setting.
 		auto* const resetRow  = new QHBoxLayout{ };
 		auto* const resetSays = new QLabel{ tr("Remove every agent and set up again"), this };
+		// It wraps before it widens Settings (RFC-BPR-0136, [[BPR-2547]]).
+		resetSays->setWordWrap(true);
 		resetRow->addWidget(resetSays, 1);
 		auto* const reset = new quiet_push_button{ tr("Reset agents…"), this };
 		reset->setObjectName(QStringLiteral("settingsResetAgents"));

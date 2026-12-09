@@ -20,6 +20,7 @@ add_library(
         src/author_worktree_dialog.cpp
         src/local_tour_publish_question.cpp
         src/wrapping_row.cpp
+        src/name_controls_row.cpp
         src/popup_palette.cpp
         src/line_bounded_label.cpp
         src/report_tally_view.cpp

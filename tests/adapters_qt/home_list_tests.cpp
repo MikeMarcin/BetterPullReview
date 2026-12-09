@@ -2222,7 +2222,15 @@ namespace {
 				}
 				expect(chip.width() >= QFontMetrics{ side }.horizontalAdvance(words) + 12, "the chip is complete, never elided" + where);
 				const auto reason = delegate->reason_rect(option, index);
-				expect(!reason.isEmpty() && !chip.intersects(reason) && !chip.intersects(delegate->facts_rect(option, index)), "the chip leaves the reason word and the facts their own place" + where);
+				// [[BPR-2599]]. The facts are two lines, the size beside the
+				// title and the history beside the second line's words; a
+				// chip with a line of its own may run under the figures'
+				// column between them, as a wide font's chip does at 360.
+				const auto facts     = delegate->facts_rect(option, index);
+				const auto factsLine = QFontMetrics{ side }.height();
+				const auto sizeLine  = QRect{ facts.left(), facts.top(), facts.width(), factsLine };
+				const auto history   = QRect{ facts.left(), facts.bottom() + 1 - factsLine, facts.width(), factsLine };
+				expect(!reason.isEmpty() && !chip.intersects(reason) && !chip.intersects(sizeLine) && !chip.intersects(history), "the chip leaves the reason word and the facts their own place" + where);
 				expect(!chip.intersects(delegate->draft_rect(option, index)) && chip.top() > row.top() + qt::home_row_delegate::vertical_padding, "the chip leads the second line, under the title" + where);
 				const auto lines = delegate->line_texts(option, index).join(QString{ });
 				expect(lines.contains(index.data(qt::home_row_role::title).toString().split(QLatin1Char{ ' ' }).front()) && lines.contains(QStringLiteral("octo/app")) && !lines.contains(words),

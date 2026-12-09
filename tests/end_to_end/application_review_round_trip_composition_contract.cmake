@@ -4631,8 +4631,14 @@ function(bpr_verify_app_source_tree app_source_root)
 	# returning point on a review or a Seen, and pass babysitting's reason
 	# on a file's material observation. Reads only: no grant, mutation or
 	# publication change; the other two digests are unchanged.
+	# [[BPR-2582]] reseal: window_tours.cpp's tour-place deferral also waits
+	# while the epoch has not yet adopted the accepted pull request's head,
+	# so a stop pressed in that gap no longer opens on the earlier head. No
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
+	# Merged over main at 7bd6d1e17: both reseals above.
 	set(bpr_expected_production_app_manifest_digest
-        "7440816fa78605844bd96496857990d37a7f048ab0f7c01eec6eb0076b7370b2"
+        "c2217fdb5e9fbc6b6aae59c11b2dda4a86e05dc03e50d222db5aa47cec95cd2e"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

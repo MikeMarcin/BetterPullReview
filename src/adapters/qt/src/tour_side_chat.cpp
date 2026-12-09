@@ -2027,10 +2027,12 @@ namespace bpr::qt {
 														 return Findings.Keep(run, *shared, aCards);
 													 },
 													 .Unkeep = [this, run](const std::vector<std::uint32_t>& aCards) { return Findings.Unkeep ? Findings.Unkeep(run, aCards) : std::size_t{ 0U }; },
-													 .Fix    = [this, shared](const std::uint32_t aCard) {
-															   if (Findings.Fix && aCard < shared->size()) {
-																   Findings.Fix((*shared)[aCard]);
-															   } },
+													 // [[BPR-2588]]. No Fix where the composition offers none.
+													 .Fix    = !Findings.Fix ? std::function<void(std::uint32_t)>{ }
+																			 : [this, shared](const std::uint32_t aCard) {
+																				if (Findings.Fix && aCard < shared->size()) {
+																					Findings.Fix((*shared)[aCard]);
+																				} },
 													 .Reveal = [this, shared](const std::uint32_t aCard) {
 															   if (Findings.Reveal && aCard < shared->size()) {
 																   Findings.Reveal((*shared)[aCard]);
