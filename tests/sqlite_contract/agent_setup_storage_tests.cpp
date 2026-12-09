@@ -758,6 +758,33 @@ try {
 		listed.Agents[1].Skills = core::skill_delivery::native;
 		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and set back to native");
 	}
+	// RFC-BPR-0143 ([[BPR-2565]]) AC01. Each agent's Check tools: none for
+	// an agent carried over from before the setting (no such table), the
+	// names read back after a restart, and a row left for an earlier agent
+	// in a reused slot, or one the agent may not hold, applies to none.
+	{
+		sqlite3* database = nullptr;
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "DROP TABLE agent_entry_check_tools", nullptr, nullptr, nullptr) == SQLITE_OK, "a profile from before Check tools");
+		sqlite3_close_v2(database);
+		store              = adapters::sqlite::make_agent_setup_store(scratch.path());
+		const auto carried = store->load();
+		expect(carried && carried->Agents.size() == 2U && std::ranges::all_of(carried->Agents, [](const core::agent_entry& aEntry) { return aEntry.CheckTools.empty(); }), "agents carried over have no Check tools");
+		listed.Agents[0].CheckTools = { "teamcity/get_build_log", "jenkins" };
+		expect(store->store(listed), "a Claude agent's names are stored");
+		store = adapters::sqlite::make_agent_setup_store(scratch.path());
+		expect(store->load() == listed && store->load()->Agents[0].CheckTools == listed.Agents[0].CheckTools, "and read back after a restart");
+		auto codex                 = listed;
+		codex.Agents[1].CheckTools = { "teamcity" };
+		expect(!store->store(codex) && store->load() == listed, "a Codex agent's names are refused at save, and nothing changes");
+		expect(sqlite3_open_v2(path.string().c_str(), &database, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "the file opens directly");
+		expect(sqlite3_exec(database, "UPDATE agent_entry_check_tools SET identity='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' WHERE id=1", nullptr, nullptr, nullptr) == SQLITE_OK, "a row left for an earlier agent");
+		sqlite3_close_v2(database);
+		const auto reused = adapters::sqlite::make_agent_setup_store(scratch.path())->load();
+		expect(reused && reused->Agents.size() == 2U && reused->Agents[0].CheckTools.empty(), "it applies to no agent, and the list is read");
+		listed.Agents[0].CheckTools.clear();
+		expect(store->store(listed) && adapters::sqlite::make_agent_setup_store(scratch.path())->load() == listed, "and cleared");
+	}
 	// RFC-BPR-0134 ([[BPR-2481]]), AC12. Each agent's launch profile, where
 	// it differs from its Standard, is one row. A profile written before the
 	// table reads back every agent on its Standard with its Instructions and

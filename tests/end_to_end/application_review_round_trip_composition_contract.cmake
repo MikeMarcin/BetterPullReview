@@ -4632,8 +4632,14 @@ function(bpr_verify_app_source_tree app_source_root)
 	# babysitting which agent is set up and whether it reports cost. No agent
 	# run is launched from here, and no grant, provider, transport, mutation
 	# or publication change; the other two digests are unchanged.
+	# [[BPR-2565]] reseal: window_agent_chat.cpp hands the agent entry's
+	# Check tools (names only) to the invocation request, which core gives
+	# only to a check question's first answer on Claude; the fixture access
+	# gains set_agent_check_tools and agent_check_tools (tests-on only). No
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "f609f41ee0c958da46d664f5fbac953815a7d675d74cdcb45e68535cf2d56080"
+        "d1c6689063a21630910971a82c9d9dbf77d5b9d4a313858771b6bffe694c0753"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

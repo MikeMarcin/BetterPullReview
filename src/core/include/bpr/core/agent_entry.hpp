@@ -79,6 +79,13 @@ namespace bpr::core {
 		/// agent and a carried-over Antigravity CLI entry; own configuration
 		/// for a carried-over Claude Code or Codex entry.
 		agent_web_search WebSearch = agent_web_search::off;
+		/// RFC-BPR-0143 ([[BPR-2565]]). Check tools: names of servers, or of
+		/// one tool of a server, from the agent's own MCP configuration, as
+		/// the reviewer wrote them (`server`, `server/tool`). Empty for a new
+		/// agent and one carried over; only a protocol that can limit a
+		/// launch to them takes any (`check_tools_supported`). Names only:
+		/// never a server's definition, address or credential.
+		std::vector<std::string> CheckTools;
 		/// [[BPR-2140]], RFC-BPR-0107. Where a built-in prompt's
 		/// instructions go; the message is the fallback for a wrapper that
 		/// drops the system prompt.
@@ -154,6 +161,10 @@ namespace bpr::core {
 		/// (`application::inspect_entry_launches` names which). It cannot be
 		/// saved.
 		launch_breaks_checks,
+		/// RFC-BPR-0143 ([[BPR-2565]]). A Check tools name that cannot be
+		/// read, given twice or past the bound, or names on an agent whose
+		/// protocol cannot limit a launch to them (`inspect_check_tools`).
+		invalid_check_tools,
 	};
 	[[nodiscard]] auto stable_name(agent_entry_refusal aRefusal) noexcept -> std::string_view;
 	/// \brief One line for the reviewer.

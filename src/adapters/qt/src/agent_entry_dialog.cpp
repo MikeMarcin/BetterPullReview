@@ -2,6 +2,7 @@
 #include "bpr/qt/launch_remedy_words.hpp"
 
 #include "bpr/core/antigravity_review_scope.hpp"
+#include "bpr/core/check_tools.hpp"
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 
@@ -846,6 +847,30 @@ namespace bpr::qt {
 			add_row(*rows, tools.Frame, QStringLiteral("agentEntryWebSearchRow"), tr("Web search"),
 					tr("Off: no web search or page fetch. Search only: web search is on while page fetch stays off (Antigravity CLI requires a search qualification record). Agent's own: the agent's own settings decide. Read-only, Enhance and one-off runs keep web search off under every setting."),
 					WebSearch);
+			// RFC-BPR-0143 ([[BPR-2565]]). Names from the agent's own MCP
+			// configuration, and only names; the line under them says what
+			// naming one means, or why this agent has no such setting.
+			CheckTools = new QLineEdit{ page };
+			CheckTools->setObjectName(QStringLiteral("agentEntryCheckTools"));
+			CheckTools->setPlaceholderText(tr("None, such as teamcity/get_build_log"));
+			CheckTools->setMinimumWidth(260);
+			CheckTools->setClearButtonEnabled(true);
+			auto named = QStringList{ };
+			for (const auto& name : aEntry.CheckTools) {
+				named << text_of(name);
+			}
+			CheckTools->setText(named.join(QStringLiteral(", ")));
+			add_row(*rows, tools.Frame, QStringLiteral("agentEntryCheckToolsRow"), tr("Check tools"),
+					tr("Servers, or one tool of a server as server/tool, from the agent's own MCP configuration. Ask why it failed runs with exactly these and nothing else, so it can read the build a check's details address names. Empty: the question has no tools. "
+					   "BetterPullReview keeps only the names and never reads a server's definition, address or credentials. MCP servers above is separate: it never adds to these, and these never turn MCP on for a conversation."),
+					CheckTools);
+			CheckToolsMeaning = meaning_label(QString{ }, QStringLiteral("agentEntryCheckToolsMeaning"), tools.Frame);
+			rows->addWidget(CheckToolsMeaning);
+			connect(CheckTools, &QLineEdit::textChanged, this, [this] {
+				if (!Loading) {
+					settle();
+				}
+			});
 			tools.Body->addLayout(rows);
 			middle->addWidget(tools.Frame);
 		}
@@ -1163,6 +1188,12 @@ namespace bpr::qt {
 			Loading = loading;
 		}
 		WebSearch->setEnabled(WebSearch->count() > 1);
+		// RFC-BPR-0143 AC01. Absent, with the reason, where the protocol
+		// cannot limit a launch to named tools.
+		const auto checkTools = core::check_tools_supported(protocol);
+		CheckTools->setVisible(checkTools);
+		CheckToolsMeaning->setText(checkTools ? tr("Naming a tool says it is safe for a check question to use, also one babysitting asks while you're away. BetterPullReview can't tell a tool that reads a build log from one that starts or cancels a build: name single tools to leave out the ones that write.")
+											  : text_of(core::check_tools_unsupported_reason(protocol)));
 		Instructions->setEnabled(capabilities.SystemPrompt);
 		// [[BPR-2305]]. Codex names the two places by its own words.
 		const auto codex = protocol == core::agent_protocol::codex_jsonl_exec || protocol == core::agent_protocol::codex_app_server;
@@ -1242,8 +1273,10 @@ namespace bpr::qt {
 		result.BuildsAndTests = Builds->isChecked();
 		result.McpServers     = static_cast<core::agent_mcp_servers>(McpServers->value());
 		result.WebSearch      = static_cast<core::agent_web_search>(WebSearch->value());
-		result.Instructions   = static_cast<core::agent_instruction_delivery>(Instructions->currentData().toInt());
-		result.Skills         = static_cast<core::skill_delivery>(Skills->currentData().toInt());
+		// RFC-BPR-0143. Names only, and none where the protocol takes none.
+		result.CheckTools   = core::check_tools_supported(result.Protocol) ? core::split_check_tools_text(CheckTools->text().toStdString()) : std::vector<std::string>{ };
+		result.Instructions = static_cast<core::agent_instruction_delivery>(Instructions->currentData().toInt());
+		result.Skills       = static_cast<core::skill_delivery>(Skills->currentData().toInt());
 		// A popular agent keeps its sign-in check and strict run checks.
 		result.StrictRunChecks = StrictChecks == nullptr || StrictChecks->isChecked();
 		// [[BPR-2307]]. Only a custom agent that speaks a Codex protocol.

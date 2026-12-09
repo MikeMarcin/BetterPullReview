@@ -1743,6 +1743,41 @@ namespace {
 		static_cast<void>(aWidget.grab().save(folder + QStringLiteral("/") + aName + QStringLiteral(".png")));
 	}
 
+	/// RFC-BPR-0143 ([[BPR-2565]]) AC01. Check tools in Launch Options under
+	/// The agent's own tools: empty for a new agent, with its warning; the
+	/// names kept as typed; an unreadable one not kept; absent, with the
+	/// reason, on an agent whose protocol cannot limit a launch to them.
+	void test_check_tools_setting()
+	{
+		auto              claude = qt::agent_entry_dialog{ core::preset_agent_entry(core::setup_agent::claude_code, core::codex_protocol_choice::app_server, { }) };
+		const auto        ok     = [](qt::agent_entry_dialog& aDialog) { return aDialog.buttons()->button(QDialogButtonBox::Ok)->isEnabled(); };
+		const auto* const card   = claude.findChild<QWidget*>(QStringLiteral("agentEntryToolsCard"));
+		expect(card != nullptr && claude.check_tools() != nullptr && card->isAncestorOf(claude.check_tools()) && card->isAncestorOf(claude.mcp_servers()), "Check tools is in The agent's own tools, beside MCP servers");
+		const auto* const launch = claude.findChild<QWidget*>(QStringLiteral("agentEntryLaunchPage"));
+		expect(launch != nullptr && launch->isAncestorOf(claude.check_tools()), "on Launch Options");
+		claude.launch_tab()->click();
+		expect(claude.check_tools()->isVisibleTo(&claude) && claude.check_tools()->text().isEmpty() && claude.entry().CheckTools.empty(), "a new agent's list is empty");
+		const auto warning = claude.check_tools_meaning()->text();
+		expect(claude.check_tools_meaning()->isVisibleTo(&claude) && warning.contains(QStringLiteral("babysitting")) && warning.contains(QStringLiteral("starts or cancels a build"))
+				   && warning.contains(QStringLiteral("name single tools")),
+			   "its warning says naming a tool is a statement it is safe, and how to leave out the ones that write");
+		render_as_shown(claude, QStringLiteral("check-tools-empty"));
+		claude.check_tools()->setText(QStringLiteral("teamcity/get_build_log, jenkins"));
+		expect(claude.entry().CheckTools == std::vector<std::string>{ "teamcity/get_build_log", "jenkins" } && ok(claude), "the names are kept as typed");
+		render_as_shown(claude, QStringLiteral("check-tools-named"));
+		claude.check_tools()->setText(QStringLiteral("https://ci.example/teamcity"));
+		expect(!ok(claude) && claude.problem()->isVisibleTo(&claude) && claude.problem()->text().contains(QStringLiteral("Check tools")), "an address is not a name, and is not kept");
+		claude.check_tools()->clear();
+		expect(ok(claude) && claude.entry().CheckTools.empty(), "cleared, the list is empty again");
+
+		auto codex = qt::agent_entry_dialog{ core::preset_agent_entry(core::setup_agent::codex, core::codex_protocol_choice::app_server, { }) };
+		codex.launch_tab()->click();
+		expect(!codex.check_tools()->isVisibleTo(&codex) && codex.check_tools_meaning()->isVisibleTo(&codex) && codex.check_tools_meaning()->text().contains(QStringLiteral("Codex can't")),
+			   "absent on Codex, with the reason");
+		expect(codex.entry().CheckTools.empty(), "and Codex keeps no names");
+		render_as_shown(codex, QStringLiteral("check-tools-codex"));
+	}
+
 	/// RFC-BPR-0134 ([[BPR-2483]], [[BPR-2484]]). Edit agent's two tabs:
 	/// what the agent is on Agent, how it is started on Launch Options, with
 	/// the live argument list, its verdict and Test this agent.
@@ -1971,6 +2006,7 @@ auto main(int argc, char** argv) -> int
 	test_settings_unreadable();
 	test_program_from_an_app_bundle();
 	test_launch_options_tab();
+	test_check_tools_setting();
 	std::cout << "agent-setup-view-tests:pass\n";
 	return EXIT_SUCCESS;
 }

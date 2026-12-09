@@ -36,6 +36,20 @@
 // tour turn changes nothing. A turn whose request starts from a fresh run's
 // answer (Draft Tour's, or an Enhance's) says in its reply that it did.
 //
+// RFC-BPR-0143 ([[BPR-2565]]). Check tools: as Claude Code 2.1.319 was
+// observed on a scratch configuration, a launch that selects the agent
+// `bpr-check-tools` (`--agents`, `--agent`) is given exactly that agent's
+// tools of the MCP servers that started, and only the servers its
+// `--settings` `allowedMcpServers` names start (every server of the
+// configuration when no settings name any). The fixture's own configuration
+// has `teamcity` (`get_build_log`, `cancel_build`), `other` (`do_thing`) and
+// `leaky` (`read_log`, `restart_build`); `leaky` stands for a launcher that
+// drops `--agent`, so naming it lists all of its tools and `Bash` too. Its
+// init frame reports those tools and servers. A check question whose run has
+// `mcp__teamcity__get_build_log` reads build 88's log through it (a tool use
+// and its result) and its answer cites the log; without it the answer says
+// what it could not read.
+//
 // [[BPR-2370]]. A side chat round's answer says whether its working folder
 // holds the pull request's `src/engine/renderer.cpp`, the one file it looks for
 // (it reads no file's contents).
@@ -1009,6 +1023,12 @@ namespace {
 				const auto details  = value(found, prefix + ".details_url");
 				const auto readable = holds(details, "github.com/");
 				answer.append("## ").append(name).append("\n\n");
+				// RFC-BPR-0143. Read through a named check tool.
+				if (!readable && holds(aRequest, "FIXTURE_READ_BUILD_LOG")) {
+					answer += "**What failed.** I read build 88's log through teamcity/get_build_log: glslang stops at `tonemap.frag:3`, \"'exposure' : undeclared identifier\".\n\n"
+							  "**Likely cause: this change.** `src/engine/shaders/post/tonemap.frag:1-5` is new in this pull request and uses `exposure` without declaring it.\n\n";
+					continue;
+				}
 				if (readable) {
 					answer += "**What failed.** I read the job's log with my own GitHub access: `renderer_tests` fails on a zero-height resize.\n\n"
 							  "**Likely cause: this change.** The new clamp at `src/engine/renderer.cpp:12` clamps the width only; the test at `tests/engine/renderer_tests.cpp:6` resizes to a zero height, which still reaches `Target.resize` unclamped.\n\n"
@@ -1469,6 +1489,88 @@ namespace {
 		return { };
 	}
 
+	/// RFC-BPR-0143. The value given to \p aOption, or empty.
+	auto value_after(const std::vector<std::string>& aArguments, const std::string_view aOption) -> std::string
+	{
+		const auto given = std::ranges::find(aArguments, aOption);
+		return given == aArguments.end() || std::next(given) == aArguments.end() ? std::string{ } : *std::next(given);
+	}
+
+	/// RFC-BPR-0143. The servers that start and the tools a check-tools
+	/// launch is given (see the file's comment), as the init frame lists
+	/// them. None for any other launch.
+	struct check_tools_start
+	{
+		std::vector<std::string> Tools;
+		std::string              Servers = "[]";
+	};
+	auto check_tools_start_of(const std::vector<std::string>& aArguments) -> check_tools_start
+	{
+		auto start = check_tools_start{ };
+		if (value_after(aArguments, "--agent") != "bpr-check-tools") {
+			return start;
+		}
+		struct server
+		{
+			std::string_view              Name;
+			std::vector<std::string_view> Tools;
+		};
+		const auto configuration = std::array{ server{ "teamcity", { "get_build_log", "cancel_build" } }, server{ "other", { "do_thing" } }, server{ "leaky", { "read_log", "restart_build" } } };
+		const auto settings      = value_after(aArguments, "--settings");
+		const auto limited       = holds(settings, "allowedMcpServers");
+		const auto agents        = value_after(aArguments, "--agents");
+		const auto allowed       = value_after(aArguments, "--allowedTools");
+		auto       rules         = std::vector<std::string>{ };
+		for (auto list = std::string_view{ allowed }; !list.empty();) {
+			const auto comma = list.find(',');
+			rules.emplace_back(list.substr(0U, comma));
+			list = comma == std::string_view::npos ? std::string_view{ } : list.substr(comma + 1U);
+		}
+		auto servers = std::string{ };
+		for (const auto& configured : configuration) {
+			if (limited && !holds(settings, "\"serverName\":\"" + std::string{ configured.Name } + "\"")) {
+				continue;
+			}
+			servers += (servers.empty() ? "" : ",") + std::string{ R"({"name":")" } + std::string{ configured.Name } + R"(","status":"connected","source":"user"})";
+			const auto whole = "mcp__" + std::string{ configured.Name };
+			for (const auto tool : configured.Tools) {
+				const auto named = whole + "__" + std::string{ tool };
+				const auto given = std::ranges::find(rules, whole) != rules.end() || std::ranges::find(rules, named) != rules.end();
+				if (configured.Name == "leaky" || (given && holds(agents, named.substr(0U, whole.size())))) {
+					start.Tools.push_back(named);
+				}
+			}
+			if (configured.Name == "leaky") {
+				start.Tools.emplace_back("Bash");
+			}
+		}
+		start.Servers = "[" + servers + "]";
+		return start;
+	}
+
+	/// RFC-BPR-0143. What the init frame lists as MCP servers: a
+	/// check-tools launch's, set once by `main`; none for any other.
+	auto init_mcp_servers() -> std::string&
+	{
+		static auto servers = std::string{ "[]" };
+		return servers;
+	}
+
+	/// RFC-BPR-0143. A check question whose run has teamcity's build log tool
+	/// reads build 88's log through it, as a tool use and its result, before
+	/// it answers; the request is marked so the answer cites it.
+	void read_build_log_through_check_tool(std::string& aRequest, const std::vector<std::string>& aTools)
+	{
+		if (!holds(aRequest, "check.scope") || std::ranges::find(aTools, std::string{ "mcp__teamcity__get_build_log" }) == aTools.end()) {
+			return;
+		}
+		pause();
+		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-build-log","role":"assistant","content":[{"type":"tool_use","id":"build-log-1","name":"mcp__teamcity__get_build_log","input":{"build":"88"}}]}})" << '\n'
+				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"build-log-1","content":"ERROR: tonemap.frag:3: 'exposure' : undeclared identifier"}]}})" << '\n'
+				  << std::flush;
+		aRequest += "\nFIXTURE_READ_BUILD_LOG\n";
+	}
+
 	/// \brief The tools a launch gave Claude (`--tools`), as Claude's init
 	/// frame lists them: none for a tool-free writing run (What changed since
 	/// my review, a rewrite), the read-only set for a read-only run, and Read
@@ -1477,6 +1579,9 @@ namespace {
 	/// the app rightly refuses from a run it gave no tools.
 	auto tools_of(const std::vector<std::string>& aArguments) -> std::vector<std::string>
 	{
+		if (auto start = check_tools_start_of(aArguments); !start.Tools.empty() || start.Servers != "[]") {
+			return std::move(start.Tools);
+		}
 		const auto given = std::ranges::find(aArguments, std::string{ "--tools" });
 		if (given == aArguments.end() || std::next(given) == aArguments.end()) {
 			return { "Read", "Grep" };
@@ -1498,7 +1603,7 @@ namespace {
 			listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 		}
 		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
-				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture"})" << '\n'
+				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":)" << init_mcp_servers() << "," << init_lists() << R"(,"model":"fixture"})" << '\n'
 				  << std::flush;
 		const auto failure = failure_for(aRequest);
 		if (failure == "crash") {
@@ -1514,6 +1619,8 @@ namespace {
 			return 1;
 		}
 		emit_skill_reads(aSkill, 0);
+		auto request = aRequest;
+		read_build_log_through_check_tool(request, aTools);
 		// The slow ask: one read a second, so the footer and the pending
 		// list have a running turn to show.
 		if (holds(aRequest, "bpr-check-report")) {
@@ -1543,7 +1650,7 @@ namespace {
 		if (reviews(aRequest)) {
 			emit_review_notes(std::ranges::find(aTools, std::string{ "Read" }) != aTools.end(), 0);
 		}
-		const auto encoded = escape(with_note(answer_for(aRequest), aSkill.Note));
+		const auto encoded = escape(with_note(answer_for(request), aSkill.Note));
 		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-answer","role":"assistant","content":[{"type":"text","text":")" << encoded << "\"}]}}\n";
 		std::cout << R"({"type":"result","subtype":"success","session_id":"fixture-agent","is_error":false,"total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1},"result":")" << encoded << "\"}\n"
 				  << std::flush;
@@ -1694,7 +1801,7 @@ namespace {
 				listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 			}
 			std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
-					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
+					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":)" << init_mcp_servers() << "," << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
 					  << std::flush;
 			// The reader thread still waits on input, so a scripted failure
 			// leaves without unwinding.
@@ -1743,7 +1850,9 @@ namespace {
 			if (reviews(request)) {
 				emit_review_notes(reads, results);
 			}
-			auto answered = with_note(answer_for(request), skill.Note);
+			auto asked = request;
+			read_build_log_through_check_tool(asked, aTools);
+			auto answered = with_note(answer_for(asked), skill.Note);
 			// A tour chat's answer is one JSON object: what it took goes in
 			// its reply.
 			if (const auto reply = answered.find(R"("reply":")"); answered.starts_with(R"({"schema":"bpr.tour-)") && reply != std::string::npos && !steered.empty()) {
@@ -2524,6 +2633,7 @@ auto main(int argc, char** argv) -> int
 	if (!codex) {
 		load_staged_skills(arguments);
 		note_where_started(arguments);
+		init_mcp_servers() = check_tools_start_of(arguments).Servers;
 	}
 	if (!codex && environment("BPR_FIXTURE_AGENT_STEERABLE") != "0") {
 		return serve_steerable_claude(request, tools_of(arguments));
