@@ -4,6 +4,8 @@
 #include <string_view>
 #include <utility>
 
+#include "bpr/application/diagnostic_log_port.hpp"
+
 namespace bpr::application {
 	namespace {
 		/// Read identities apart from every other read's.
@@ -62,6 +64,22 @@ namespace bpr::application {
 
 	struct babysitting_host::implementation : std::enable_shared_from_this<implementation>
 	{
+		/// RFC-BPR-0139. One act on its way: the read just before it, the local
+		/// draft's commits, the write that records it, and GitHub's answer.
+		struct act_flight
+		{
+			core::pull_request_ref Ref;
+			core::babysat_act      Act;
+			std::uint64_t          Identity = 0U;
+		};
+
+		struct held_grant
+		{
+			core::pull_request_ref Ref;
+			core::babysat_act_kind Act = core::babysat_act_kind::rerun_check;
+			babysitting_grant      Grant;
+		};
+
 		babysat_read_port&                        Provider;
 		babysitting_store_port&                   Store;
 		effect_executor&                          Effects;
@@ -90,10 +108,14 @@ namespace bpr::application {
 		std::size_t                           Writes       = 0U;
 		bool                                  WritePending = false;
 		bool                                  Closing      = false;
+		babysat_act_port*                     Acts         = nullptr;
+		babysat_local_port*                   Local        = nullptr;
+		std::vector<held_grant>               Grants;
+		std::optional<act_flight>             Acting;
 
 		implementation(babysat_read_port& aProvider, babysitting_store_port& aStore, effect_executor& aEffects, decision_executor& aDecisions,
 					   babysitting_timer_port& aTimer, babysitting_sink_port& aSink, babysitting_clock aClock, core::babysitting_state aLoaded,
-					   std::shared_ptr<diagnostic_log_port> aLog)
+					   std::shared_ptr<diagnostic_log_port> aLog, babysat_act_port* aActs, babysat_local_port* aLocal)
 			: Provider{ aProvider }
 			, Store{ aStore }
 			, Effects{ aEffects }
@@ -103,6 +125,8 @@ namespace bpr::application {
 			, Clock{ std::move(aClock) }
 			, Log{ std::move(aLog) }
 			, State{ std::move(aLoaded) }
+			, Acts{ aActs }
+			, Local{ aLocal }
 		{ }
 
 		[[nodiscard]] auto now() const -> std::int64_t
@@ -269,6 +293,323 @@ namespace bpr::application {
 			keep_cycling(std::min(core::babysat_active_cycle_seconds << shift, maximum_babysat_backoff_seconds));
 		}
 
+		/// Posts the notifications a ref's events call for.
+		void tell(const core::pull_request_ref& aRef, const std::vector<core::babysat_event>& aEvents)
+		{
+			const auto pullRequest = std::ranges::find(State.PullRequests, aRef, &core::babysat_pull_request::Ref);
+			const auto base        = pullRequest != State.PullRequests.end() ? pullRequest->Base : std::string{ };
+			for (const auto& event : aEvents) {
+				if (event.Decision == core::babysat_decision::raise) {
+					++Statistics.Raised;
+				}
+				if (!babysat_notifies(event)) {
+					continue;
+				}
+				try {
+					const auto title = pullRequest != State.PullRequests.end() ? pullRequest->Title : std::string{ };
+					if (Sink.post(babysat_notification_title(aRef, title), babysat_notification_body(aRef, event, base))) {
+						++Statistics.Posted;
+						LastPosted = aRef;
+					}
+				} catch (...) { }
+			}
+		}
+
+		// --- RFC-BPR-0139: grants ------------------------------------------------
+
+		[[nodiscard]] auto act_on(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) const -> bool
+		{
+			const auto found = std::ranges::find_if(State.PullRequests, [&aRef](const core::babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef && !aPullRequest.EndedAt; });
+			return found != State.PullRequests.end() && (aAct == core::babysat_act_kind::rerun_check ? found->Options.Rerun != core::babysat_rerun::never : found->Options.MergeBase);
+		}
+
+		[[nodiscard]] auto held(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) const -> babysitting_grant
+		{
+			const auto found = std::ranges::find_if(Grants, [&](const held_grant& aHeld) { return aHeld.Ref == aRef && aHeld.Act == aAct; });
+			return found == Grants.end() ? babysitting_grant{ } : found->Grant;
+		}
+
+		/// A grant ends when its act is turned off, babysitting stops or
+		/// ends, or the account changes; one is held for every act turned on
+		/// for the adopted account's pull requests.
+		void sync_grants()
+		{
+			std::erase_if(Grants, [this](const held_grant& aHeld) {
+				if (Closing || !act_on(aHeld.Ref, aHeld.Act) || !mine(aHeld.Ref)) {
+					revoke_babysitting_grant(aHeld.Grant);
+					return true;
+				}
+				return false;
+			});
+			if (Closing) {
+				return;
+			}
+			for (const auto& pullRequest : State.PullRequests) {
+				for (const auto act : { core::babysat_act_kind::rerun_check, core::babysat_act_kind::merge_base }) {
+					if (!pullRequest.EndedAt && mine(pullRequest.Ref) && act_on(pullRequest.Ref, act) && held(pullRequest.Ref, act) == nullptr) {
+						Grants.push_back({ .Ref = pullRequest.Ref, .Act = act, .Grant = issue_babysitting_grant(pullRequest.Ref, act) });
+					}
+				}
+			}
+		}
+
+		// --- RFC-BPR-0139: acts -------------------------------------------------
+
+		[[nodiscard]] auto may_act(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) const -> bool
+		{
+			return !Closing && Acts != nullptr && Account.has_value() && mine(aRef) && core::babysat_act_granted(State, aRef, aAct) && babysitting_grant_permits(held(aRef, aAct), aRef, aAct);
+		}
+
+		void diagnose(const core::babysat_act& aAct, const diagnostic_outcome aOutcome, const std::uint16_t aStatus)
+		{
+			if (!Log) {
+				return;
+			}
+			static_cast<void>(Log->record(diagnostic_event{
+				.Operation  = aAct.Kind == core::babysat_act_kind::rerun_check ? diagnostic_operation::babysitting_rerun : diagnostic_operation::babysitting_merge_base,
+				.Outcome    = aOutcome,
+				.HttpStatus = aStatus,
+			}));
+		}
+
+		/// An act is due: GitHub is read immediately before it is sent.
+		void begin_act(const core::pull_request_ref& aRef, const core::babysat_act& aAct)
+		{
+			if (Acting || !may_act(aRef, aAct.Kind) || (FloorUntil && now() < *FloorUntil) || (HoldUntil && now() < *HoldUntil)) {
+				return;
+			}
+			const auto identity = NextRequest++;
+			Acting              = act_flight{ .Ref = aRef, .Act = aAct, .Identity = identity };
+			const auto& session = *Account;
+			auto        request = babysat_read_request{
+				.Session = session,
+				.Context = core::github_session_request_context{
+					.Request            = core::request_id{ identity },
+					.ApplicationSession = session.Context.ApplicationSession,
+					.Profile            = session.Context.Profile,
+					.IdentityGeneration = session.Context.IdentityGeneration,
+				},
+				.PullRequests = { aRef },
+			};
+			auto weak = weak_from_this();
+			try {
+				Provider.read_babysat(std::move(request), [weak, identity, decisions = &Decisions](babysat_read_answer aAnswer) {
+					if (!weak.lock()) {
+						return;
+					}
+					decisions->post([weak, identity, answer = std::move(aAnswer)]() mutable {
+						if (const auto live = weak.lock()) {
+							live->read_before_act(identity, std::move(answer));
+						}
+					});
+				});
+			} catch (...) {
+				Acting.reset();
+			}
+		}
+
+		void read_before_act(const std::uint64_t aIdentity, babysat_read_answer aAnswer)
+		{
+			if (!Acting || Acting->Identity != aIdentity) {
+				++Statistics.Stale;
+				return;
+			}
+			Statistics.Requests += aAnswer.Requests;
+			const auto found = std::ranges::find(aAnswer.Results, Acting->Ref, &babysat_read_result::Ref);
+			if (aAnswer.Failure || found == aAnswer.Results.end() || !found->Read) {
+				// Nothing was decided: the act is due again on a later read.
+				Acting.reset();
+				return;
+			}
+			auto read = *found->Read;
+			if (Acting->Act.Kind == core::babysat_act_kind::merge_base) {
+				if (Local == nullptr) {
+					decide_act(aIdentity, std::move(read), core::babysat_local_commits::unknown);
+					return;
+				}
+				auto weak = weak_from_this();
+				try {
+					Local->local_commits(Acting->Ref, read.Head, [weak, aIdentity, read, decisions = &Decisions](const core::babysat_local_commits aLocal) {
+						if (!weak.lock()) {
+							return;
+						}
+						decisions->post([weak, aIdentity, read, aLocal]() mutable {
+							if (const auto live = weak.lock()) {
+								live->decide_act(aIdentity, std::move(read), aLocal);
+							}
+						});
+					});
+				} catch (...) {
+					decide_act(aIdentity, std::move(read), core::babysat_local_commits::unknown);
+				}
+				return;
+			}
+			decide_act(aIdentity, std::move(read), core::babysat_local_commits::none);
+		}
+
+		void decide_act(const std::uint64_t aIdentity, core::babysat_read aRead, const core::babysat_local_commits aLocal)
+		{
+			if (!Acting || Acting->Identity != aIdentity) {
+				++Statistics.Stale;
+				return;
+			}
+			const auto flight  = *Acting;
+			const auto time    = now();
+			auto       refusal = core::confirm_babysat_act(State, flight.Ref, flight.Act, aRead, aLocal, time);
+			if (refusal == core::babysat_act_refusal::none && !may_act(flight.Ref, flight.Act.Kind)) {
+				refusal = core::babysat_act_refusal::no_grant;
+			}
+			if (refusal == core::babysat_act_refusal::no_grant) {
+				// Paused, stopped, turned off or another account: nothing is
+				// recorded, and nothing is sent.
+				Acting.reset();
+				return;
+			}
+			if (refusal != core::babysat_act_refusal::none) {
+				++Statistics.ActsDeclined;
+				auto declined = core::settle_babysat_act(std::move(State), flight.Ref, flight.Act, core::babysat_act_outcome::declined, refusal, time);
+				State         = std::move(declined.State);
+				// The read just before is an observation: what the act would
+				// have prevented is raised now, saying why.
+				auto applied = core::apply_babysat_observation(std::move(State), flight.Ref, core::babysat_observation{ .At = time, .Read = std::move(aRead) });
+				State        = std::move(applied.State);
+				tell(flight.Ref, applied.Events);
+				diagnose(flight.Act, diagnostic_outcome::cancelled, 0U);
+				Acting.reset();
+				changed();
+				return;
+			}
+			// Recorded and written before it is sent: whatever GitHub answers,
+			// it is never sent twice.
+			auto begun = core::begin_babysat_act(std::move(State), flight.Ref, flight.Act, time);
+			State      = std::move(begun.State);
+			if (Observer) {
+				try {
+					Observer();
+				} catch (...) { }
+			}
+			auto weak = weak_from_this();
+			try {
+				++Writes;
+				Effects.post([weak, snapshot = State, aIdentity, store = &Store, decisions = &Decisions] {
+					auto stored = false;
+					try {
+						stored = store->store(snapshot);
+					} catch (...) { }
+					decisions->post([weak, aIdentity, stored] {
+						if (const auto live = weak.lock()) {
+							--live->Writes;
+							live->send_act(aIdentity, stored);
+						}
+					});
+				});
+			} catch (...) {
+				--Writes;
+				send_act(aIdentity, false);
+			}
+		}
+
+		void send_act(const std::uint64_t aIdentity, const bool aRecorded)
+		{
+			if (WritePending && Writes == 0U && !Closing) {
+				post_write();
+			}
+			if (!Acting || Acting->Identity != aIdentity) {
+				return;
+			}
+			const auto flight = *Acting;
+			if (!aRecorded || !may_act(flight.Ref, flight.Act.Kind)) {
+				// Paused, stopped or turned off while it was being recorded, or
+				// the record could not be written: it is not sent.
+				Acting.reset();
+				++Statistics.ActsDeclined;
+				auto declined = core::settle_babysat_act(std::move(State), flight.Ref, flight.Act, core::babysat_act_outcome::declined,
+														 aRecorded ? core::babysat_act_refusal::no_grant : core::babysat_act_refusal::unavailable, now());
+				State         = std::move(declined.State);
+				diagnose(flight.Act, diagnostic_outcome::cancelled, 0U);
+				changed();
+				return;
+			}
+			auto weak = weak_from_this();
+			try {
+				const auto& session = *Account;
+				Acts->act_babysat(babysat_act_request{
+									  .Session = session,
+									  .Context = core::github_session_request_context{
+										  .Request            = core::request_id{ aIdentity },
+										  .ApplicationSession = session.Context.ApplicationSession,
+										  .Profile            = session.Context.Profile,
+										  .IdentityGeneration = session.Context.IdentityGeneration,
+									  },
+									  .Ref = flight.Ref,
+									  .Act = flight.Act,
+								  },
+								  [weak, aIdentity, decisions = &Decisions](const babysat_act_answer aAnswer) {
+									  if (!weak.lock()) {
+										  return;
+									  }
+									  decisions->post([weak, aIdentity, aAnswer] {
+										  if (const auto live = weak.lock()) {
+											  live->finish_act(aIdentity, aAnswer);
+										  }
+									  });
+								  });
+				++Statistics.ActsSent;
+			} catch (...) {
+				finish_act(aIdentity, { .Kind = babysat_act_answer_kind::not_sent });
+			}
+		}
+
+		void finish_act(const std::uint64_t aIdentity, const babysat_act_answer aAnswer)
+		{
+			if (!Acting || Acting->Identity != aIdentity) {
+				++Statistics.Stale;
+				return;
+			}
+			const auto flight = *Acting;
+			Acting.reset();
+			auto outcome = core::babysat_act_outcome::sent;
+			auto why     = core::babysat_act_refusal::none;
+			auto result  = diagnostic_outcome::succeeded;
+			switch (aAnswer.Kind) {
+			case babysat_act_answer_kind::done: break;
+			case babysat_act_answer_kind::refused:
+				outcome = core::babysat_act_outcome::refused;
+				why     = core::babysat_act_refusal::refused;
+				result  = diagnostic_outcome::failed;
+				break;
+			case babysat_act_answer_kind::head_moved:
+				outcome = core::babysat_act_outcome::refused;
+				why     = core::babysat_act_refusal::head_moved;
+				result  = diagnostic_outcome::failed;
+				break;
+			case babysat_act_answer_kind::not_sent:
+				outcome = core::babysat_act_outcome::refused;
+				why     = core::babysat_act_refusal::unavailable;
+				result  = diagnostic_outcome::cancelled;
+				break;
+			case babysat_act_answer_kind::lost:
+				outcome = core::babysat_act_outcome::lost;
+				why     = core::babysat_act_refusal::unavailable;
+				result  = diagnostic_outcome::failed;
+				break;
+			}
+			auto settled = core::settle_babysat_act(std::move(State), flight.Ref, flight.Act, outcome, why, now());
+			State        = std::move(settled.State);
+			diagnose(flight.Act, result, aAnswer.HttpStatus);
+			changed();
+			if (outcome != core::babysat_act_outcome::sent) {
+				// RFC-BPR-0139: after a refusal or a lost answer GitHub is read
+				// before anything is sent; the read raises what is in the way.
+				if (InFlight) {
+					ReadAgain = true;
+				} else {
+					disarm();
+					read();
+				}
+			}
+		}
+
 		void complete(const std::uint64_t aIdentity, babysat_read_answer aAnswer)
 		{
 			if (InFlight != aIdentity) {
@@ -295,6 +636,7 @@ namespace bpr::application {
 				++Statistics.Failed;
 			}
 			auto reads = std::vector<core::babysat_read>{ };
+			auto due   = std::vector<std::pair<core::pull_request_ref, core::babysat_act>>{ };
 			for (const auto& ref : targets()) {
 				if (!std::ranges::binary_search(Asked, ref)) {
 					// Babysat while the read ran: the next read is its first.
@@ -310,28 +652,19 @@ namespace bpr::application {
 				if (observation.Read) {
 					reads.push_back(*observation.Read);
 				}
-				auto applied           = core::apply_babysat_observation(std::move(State), ref, observation);
-				State                  = std::move(applied.State);
-				const auto pullRequest = std::ranges::find(State.PullRequests, ref, &core::babysat_pull_request::Ref);
-				const auto base        = pullRequest != State.PullRequests.end() ? pullRequest->Base : std::string{ };
-				for (const auto& event : applied.Events) {
-					if (event.Decision == core::babysat_decision::raise) {
-						++Statistics.Raised;
-					}
-					if (!babysat_notifies(event)) {
-						continue;
-					}
-					try {
-						const auto title = pullRequest != State.PullRequests.end() ? pullRequest->Title : std::string{ };
-						if (Sink.post(babysat_notification_title(ref, title), babysat_notification_body(ref, event, base))) {
-							++Statistics.Posted;
-							LastPosted = ref;
-						}
-					} catch (...) { }
+				auto applied = core::apply_babysat_observation(std::move(State), ref, observation);
+				State        = std::move(applied.State);
+				tell(ref, applied.Events);
+				for (auto& act : applied.Acts) {
+					due.emplace_back(ref, std::move(act));
 				}
 			}
 			State = core::prune_babysitting(std::move(State), time);
+			sync_grants();
 			changed();
+			if (!due.empty()) {
+				begin_act(due.front().first, due.front().second);
+			}
 			if (aAnswer.Failure && !limited) {
 				fail_later();
 				return;
@@ -353,8 +686,10 @@ namespace bpr::application {
 									   babysitting_sink_port&               aSink,
 									   babysitting_clock                    aClock,
 									   core::babysitting_state              aLoaded,
-									   std::shared_ptr<diagnostic_log_port> aLog)
-		: Impl{ std::make_shared<implementation>(aProvider, aStore, aEffects, aDecisions, aTimer, aSink, std::move(aClock), std::move(aLoaded), std::move(aLog)) }
+									   std::shared_ptr<diagnostic_log_port> aLog,
+									   babysat_act_port*                    aActs,
+									   babysat_local_port*                  aLocal)
+		: Impl{ std::make_shared<implementation>(aProvider, aStore, aEffects, aDecisions, aTimer, aSink, std::move(aClock), std::move(aLoaded), std::move(aLog), aActs, aLocal) }
 	{ }
 
 	babysitting_host::~babysitting_host()
@@ -368,7 +703,15 @@ namespace bpr::application {
 		if (impl.Closing || impl.Account == aSession) {
 			return;
 		}
+		// RFC-BPR-0139: the babysitting grant ends when the profile's account
+		// changes; signing out alone ends nothing.
+		if (aSession && impl.Account && (aSession->Queue.Host != impl.Account->Queue.Host || aSession->Queue.Account != impl.Account->Queue.Account)) {
+			impl.State = core::end_babysat_grants(std::move(impl.State), aSession->Queue.Host, aSession->Queue.Account, impl.now());
+			impl.changed();
+		}
 		impl.Account = std::move(aSession);
+		impl.Acting.reset();
+		impl.sync_grants();
 		impl.InFlight.reset();
 		impl.FloorUntil.reset();
 		impl.HoldUntil.reset();
@@ -407,6 +750,7 @@ namespace bpr::application {
 			return;
 		}
 		impl.State = core::stop_babysitting(std::move(impl.State), aRef, impl.now());
+		impl.sync_grants();
 		impl.changed();
 		if (!impl.may_read()) {
 			impl.disarm();
@@ -444,13 +788,19 @@ namespace bpr::application {
 
 	void babysitting_host::set_options(const core::pull_request_ref& aRef, const core::babysat_options& aOptions)
 	{
-		auto&      impl  = *Impl;
-		const auto found = std::ranges::find(impl.State.PullRequests, aRef, &core::babysat_pull_request::Ref);
-		if (impl.Closing || found == impl.State.PullRequests.end() || found->EndedAt || found->Options == aOptions) {
+		auto& impl = *Impl;
+		auto  next = core::set_babysat_options(impl.State, aRef, aOptions, impl.now());
+		if (impl.Closing || next == impl.State) {
 			return;
 		}
-		found->Options = aOptions;
+		impl.State = std::move(next);
+		impl.sync_grants();
 		impl.changed();
+	}
+
+	auto babysitting_host::grant(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) const -> babysitting_grant
+	{
+		return Impl->held(aRef, aAct);
 	}
 
 	void babysitting_host::set_defaults(const core::babysat_options& aOptions)
@@ -475,6 +825,7 @@ namespace bpr::application {
 			return;
 		}
 		impl.State = std::move(aState);
+		impl.sync_grants();
 		impl.changed();
 		if (impl.InFlight) {
 			impl.ReadAgain = true;
@@ -533,6 +884,8 @@ namespace bpr::application {
 			impl.disarm();
 		} catch (...) { }
 		impl.Closing = true;
+		impl.Acting.reset();
+		impl.sync_grants();
 		// The effect lane runs its writes in order before it closes.
 		if (impl.WritePending) {
 			impl.post_write();
@@ -556,7 +909,7 @@ namespace bpr::application {
 
 	auto babysitting_host::quiescent() const noexcept -> bool
 	{
-		return !Impl->InFlight && Impl->Writes == 0U && !Impl->WritePending;
+		return !Impl->InFlight && !Impl->Acting && Impl->Writes == 0U && !Impl->WritePending;
 	}
 
 	auto babysitting_host::scheduled() const noexcept -> std::optional<std::uint32_t>

@@ -62,19 +62,25 @@ namespace {
 		const auto extended          = compile_read_request(semantic);
 		expect(extended.has_value(), "the babysat read compiles");
 		expect(extended->Method == http_method::post && extended->Path == "/graphql", "one GraphQL request");
-		expect(extended->Body.find("b0:repository(owner:$o0,name:$n0){pullRequest(number:7)") != std::string::npos
-				   && extended->Body.find("b1:repository(owner:$o1,name:$n1){pullRequest(number:12)") != std::string::npos,
+		expect(extended->Body.find("b0:repository(owner:$o0,name:$n0){viewerPermission pullRequest(number:7)") != std::string::npos
+				   && extended->Body.find("b1:repository(owner:$o1,name:$n1){viewerPermission pullRequest(number:12)") != std::string::npos,
 			   "one alias per pull request, across repositories");
 		expect(extended->Body.find("isRequired(pullRequestNumber:7)") != std::string::npos && extended->Body.find("isRequired(pullRequestNumber:12)") != std::string::npos,
 			   "whether each check is required, for that pull request");
-		expect(extended->Body.find("baseRef{target") != std::string::npos, "and the base branch head's checks");
+		expect(extended->Body.find("baseRef{refUpdateRule{pattern} branchProtectionRule{dismissesStaleReviews}") != std::string::npos && extended->Body.find("target{oid") != std::string::npos,
+			   "and the base branch head's checks, its oid and whether a push dismisses approvals");
+		// RFC-BPR-0139 ([[BPR-2555]]).
+		expect(extended->Body.find("viewerPermission pullRequest") != std::string::npos && extended->Body.find("databaseId checkSuite{app{slug}}") != std::string::npos
+				   && extended->Body.find("isDraft") != std::string::npos,
+			   "whether the account may rerun, and a check run's job and producer");
 		expect(extended->Body.find("\"o0\":\"octo\"") != std::string::npos && extended->Body.find("\"n1\":\"widgets\"") != std::string::npos, "the repositories are variables");
 		expect(extended->Body.find("body") == std::string::npos && extended->Body.find("title") == std::string::npos, "no body or title is asked for");
 		expect(validate_outbound_read_request(*extended).has_value(), "and validates");
 
 		semantic.BabysatPlain = true;
 		const auto plain      = compile_read_request(semantic);
-		expect(plain.has_value() && plain->Body.find("isRequired") == std::string::npos && plain->Body.find("baseRef{") == std::string::npos,
+		expect(plain.has_value() && plain->Body.find("isRequired") == std::string::npos && plain->Body.find("baseRef{") == std::string::npos
+				   && plain->Body.find("viewerPermission") == std::string::npos && plain->Body.find("databaseId") == std::string::npos,
 			   "the plain read leaves out what an older server refuses");
 
 		auto unsorted                = semantic;
@@ -127,8 +133,35 @@ namespace {
 		expect(mine != pull.Activity.end() && mine->Mine && mine->Kind == core::babysat_activity_kind::conversation_comment, "my own reply, whatever its case");
 		const auto changes = std::ranges::find(pull.Activity, std::string{ "PRR_1" }, &core::babysat_activity::Id);
 		expect(changes != pull.Activity.end() && changes->Kind == core::babysat_activity_kind::changes_requested && changes->Login == "alice", "a review that requests changes");
+		// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]).
+		expect(linux->Rerun == "4242" && mac->Rerun.empty() && legacy->Rerun.empty(), "a GitHub Actions run names its job; another producer's run and a status offer no rerun");
+		expect(pull.MayRerun == std::optional{ true } && !pull.Draft, "a write permission may rerun");
+		expect(pull.BaseHead == "bbbbbbb1111111111111111111111111111111111" && pull.DismissesApprovals == std::optional{ false }, "the base head, and a ruleset that keeps approvals");
 		const auto& second = read.Answer.Results[1];
 		expect(second.Ref == ref(40, "octo/private") && !second.Read && second.Failure == core::babysat_read_failure::no_access, "a null alias could not be read by this account");
+	}
+
+	/// RFC-BPR-0139 ([[BPR-2556]]). Whether a push dismisses approvals, as
+	/// each account sees the base's rules.
+	void test_dismissal_as_the_account_reads_it()
+	{
+		const auto base    = fixture("extended.json");
+		const auto rules   = std::string{ R"("refUpdateRule":null,"branchProtectionRule":null,"rules":{"nodes":[{"type":"PULL_REQUEST","parameters":{"dismissStaleReviewsOnPush":false}}]})" };
+		const auto variant = [&](const std::string& aReplacement, const std::string& aPermission = "WRITE") {
+			auto body = base;
+			body.replace(body.find(rules), rules.size(), aReplacement);
+			body.replace(body.find("\"WRITE\""), 7U, "\"" + aPermission + "\"");
+			const auto answer = read_babysat_response(ok(body), { ref(12), ref(40, "octo/private") }, "me").Answer;
+			expect(!answer.Results.empty() && answer.Results.front().Read.has_value(), "the variant is read");
+			return *answer.Results.front().Read;
+		};
+		expect(variant(R"("rules":{"nodes":[{"type":"PULL_REQUEST","parameters":{"dismissStaleReviewsOnPush":true}}]})").DismissesApprovals == std::optional{ true }, "a ruleset that dismisses");
+		expect(!variant(R"("rules":{"nodes":[]},"refUpdateRule":{"pattern":"main"})").DismissesApprovals.has_value(),
+			   "a classic rule applies and its setting is hidden from this account: unreadable");
+		expect(variant(R"("rules":{"nodes":[]},"refUpdateRule":{"pattern":"main"},"branchProtectionRule":{"dismissesStaleReviews":true})").DismissesApprovals == std::optional{ true },
+			   "an administrator reads the classic rule's setting");
+		expect(variant(R"("rules":{"nodes":[]})").DismissesApprovals == std::optional{ false }, "no rule applies: nothing dismisses");
+		expect(variant(rules, "READ").MayRerun == std::optional{ false }, "a read permission may not rerun");
 	}
 
 	void test_plain_and_refused_answers()
@@ -138,7 +171,9 @@ namespace {
 		const auto plain = read_babysat_response(ok(fixture("plain.json")), { ref(12) }, "me");
 		expect(!plain.Answer.Failure && plain.Answer.Results.size() == 1U && plain.Answer.Results.front().Read, "the plain answer is read");
 		const auto& pull = *plain.Answer.Results.front().Read;
-		expect(std::ranges::all_of(pull.Checks, [](const core::babysat_check& aCheck) { return !aCheck.Required && !aCheck.OnBase; }), "without the fields, requirement and base are unknown, never guessed");
+		expect(std::ranges::all_of(pull.Checks, [](const core::babysat_check& aCheck) { return !aCheck.Required && !aCheck.OnBase && aCheck.Rerun.empty(); }),
+			   "without the fields, requirement and base are unknown, never guessed");
+		expect(!pull.MayRerun && !pull.DismissesApprovals && pull.BaseHead.empty(), "and no act is offered");
 		expect(pull.Checks.size() == 2U && pull.Checks[1].Conclusion == babysat_check_conclusion::pending, "a queued check is pending");
 		expect(pull.AutoMerge && pull.Merge == core::queue_merge_state::unstable && pull.Decision == core::queue_review_decision::none, "auto-merge on, unstable, no decision");
 		const auto merged = read_babysat_response(ok(fixture("merged.json")), { ref(12) }, "me");
@@ -169,6 +204,7 @@ auto main() -> int
 {
 	test_request();
 	test_extended_answer();
+	test_dismissal_as_the_account_reads_it();
 	test_plain_and_refused_answers();
 	test_failures();
 	return EXIT_SUCCESS;

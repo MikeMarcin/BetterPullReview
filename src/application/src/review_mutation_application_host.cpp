@@ -96,7 +96,9 @@ namespace bpr::application {
 	auto review_mutation_execution_authority::bind(
 		const review_mutation_execution_scope& aScope) noexcept -> bool
 	{
-		if (Revoked.load(std::memory_order_acquire)
+		// RFC-BPR-0139 AC10. A babysitting grant permits its one act through
+		// the babysitting host and nothing here: it never binds.
+		if (Kind == kind::babysitting || Revoked.load(std::memory_order_acquire)
 			|| aScope.ApplicationSession.value() == 0U
 			|| aScope.WorkbenchGeneration.value() == 0U
 			// [[BPR-1826]]. A closed or merged pull request's binding binds
@@ -567,6 +569,36 @@ namespace bpr::application {
 			std::memory_order_acq_rel,
 			std::memory_order_acquire);
 	}
+	review_mutation_execution_authority::review_mutation_execution_authority(core::pull_request_ref aRef, const core::babysat_act_kind aAct) noexcept
+		: BabysatRef{ std::move(aRef) }
+		, BabysatAct{ aAct }
+		, Kind{ kind::babysitting }
+	{
+	}
+
+	auto review_mutation_execution_authority::permits_babysitting(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) const noexcept -> bool
+	{
+		std::scoped_lock lock{ Mutex };
+		return Kind == kind::babysitting && !Revoked.load(std::memory_order_acquire) && BabysatRef == std::optional{ aRef } && BabysatAct == aAct;
+	}
+
+	auto issue_babysitting_grant(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) -> babysitting_grant
+	{
+		return std::shared_ptr<review_mutation_execution_authority>{ new review_mutation_execution_authority{ aRef, aAct } };
+	}
+
+	auto babysitting_grant_permits(const babysitting_grant& aGrant, const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) noexcept -> bool
+	{
+		return aGrant != nullptr && aGrant->permits_babysitting(aRef, aAct);
+	}
+
+	void revoke_babysitting_grant(const babysitting_grant& aGrant) noexcept
+	{
+		if (aGrant != nullptr) {
+			aGrant->revoke();
+		}
+	}
+
 	void review_mutation_execution_authority::revoke() noexcept
 	{
 		std::scoped_lock lock{ Mutex };

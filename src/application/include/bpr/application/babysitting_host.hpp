@@ -5,6 +5,7 @@
 #include "bpr/application/personal_discovery_host.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/pull_request_activity_host.hpp"
+#include "bpr/application/review_mutation_application_host.hpp"
 #include "bpr/core/babysitting.hpp"
 
 #include <compare>
@@ -82,6 +83,65 @@ namespace bpr::application {
 		virtual void read_babysat(babysat_read_request aRequest, babysat_read_completion aCompletion) = 0;
 	};
 
+	/// \brief RFC-BPR-0139 ([[BPR-2555]]). One act, sent under the account
+	/// session babysitting reads with.
+	struct babysat_act_request
+	{
+		personal_discovery_session           Session;
+		core::github_session_request_context Context;
+		core::pull_request_ref               Ref;
+		/// A rerun of one check's failed jobs, or a merge of the base naming
+		/// the head it expects. Nothing else can be asked here.
+		core::babysat_act Act;
+
+		auto operator<=>(const babysat_act_request&) const = default;
+	};
+
+	/// \brief What GitHub answered.
+	enum class babysat_act_answer_kind : std::uint8_t {
+		/// Done, or under way (a 201, 202 or 204).
+		done,
+		/// Refused with a complete answer: nothing was done.
+		refused,
+		/// Refused because the branch moved: nothing was done.
+		head_moved,
+		/// Never sent: no transport, no account, or a request this port does not make.
+		not_sent,
+		/// Sent, and no complete answer came back.
+		lost,
+	};
+
+	struct babysat_act_answer
+	{
+		babysat_act_answer_kind Kind       = babysat_act_answer_kind::not_sent;
+		std::uint16_t           HttpStatus = 0U;
+
+		auto operator<=>(const babysat_act_answer&) const = default;
+	};
+
+	using babysat_act_completion = std::function<void(babysat_act_answer)>;
+
+	/// \brief The provider's two acts. It sends each request once and never
+	/// again on its own; reading before and after is the host's.
+	/// \details A submission that returns normally invokes its completion
+	/// exactly once, possibly before returning, on any thread.
+	class babysat_act_port
+	{
+	public:
+		virtual ~babysat_act_port()                                                                = default;
+		virtual void act_babysat(babysat_act_request aRequest, babysat_act_completion aCompletion) = 0;
+	};
+
+	/// \brief Whether a local draft associated with a pull request has
+	/// commits that are not on its hosted branch, whose head is `aHostedHead`.
+	/// Asked before Merge the base in is sent.
+	class babysat_local_port
+	{
+	public:
+		virtual ~babysat_local_port()                                                                                                                                = default;
+		virtual void local_commits(const core::pull_request_ref& aRef, const std::string& aHostedHead, std::function<void(core::babysat_local_commits)> aCompletion) = 0;
+	};
+
 	/// \brief The profile's babysitting store.
 	class babysitting_store_port
 	{
@@ -124,6 +184,9 @@ namespace bpr::application {
 		std::uint64_t Raised  = 0U;
 		std::uint64_t Posted  = 0U;
 		std::uint64_t Stale   = 0U;
+		/// RFC-BPR-0139. Acts sent, and acts the read just before declined.
+		std::uint64_t ActsSent     = 0U;
+		std::uint64_t ActsDeclined = 0U;
 
 		auto operator<=>(const babysitting_statistics&) const = default;
 	};
@@ -142,7 +205,9 @@ namespace bpr::application {
 						 babysitting_sink_port&               aSink,
 						 babysitting_clock                    aClock,
 						 core::babysitting_state              aLoaded,
-						 std::shared_ptr<diagnostic_log_port> aLog = { });
+						 std::shared_ptr<diagnostic_log_port> aLog   = { },
+						 babysat_act_port*                    aActs  = nullptr,
+						 babysat_local_port*                  aLocal = nullptr);
 		~babysitting_host();
 
 		babysitting_host(const babysitting_host&)                    = delete;
@@ -166,8 +231,13 @@ namespace bpr::application {
 		void pause(bool aPaused);
 		/// \brief I opened the pull request or its log.
 		void look(const core::pull_request_ref& aRef, std::string aTitle = { });
-		/// \brief Babysitting options… for one babysat pull request.
+		/// \brief Babysitting options… for one babysat pull request. Turning an
+		/// act on is the gesture that gives its babysitting grant; turning it
+		/// off ends it.
 		void set_options(const core::pull_request_ref& aRef, const core::babysat_options& aOptions);
+		/// \brief RFC-BPR-0139. The grant one act of one pull request holds
+		/// now; none when it holds none.
+		[[nodiscard]] auto grant(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) const -> babysitting_grant;
 		/// \brief The Settings defaults new babysitting takes.
 		void               set_defaults(const core::babysat_options& aOptions);
 		[[nodiscard]] auto defaults() const noexcept -> const core::babysat_options&;

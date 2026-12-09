@@ -4,6 +4,10 @@
 // told once, titled by its number and title, with metadata only and
 // opening their pull request, catch-up after the application was not running,
 // the end on a merge and a session that changed while a read ran.
+// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]): an act is read for just before
+// it is sent, recorded before it is sent and sent once; a lost answer is read
+// back and never resent; none is sent paused, stopped, turned off or under
+// another account; and its grant ends with it.
 #include "bpr/application/babysitting_host.hpp"
 
 #include <algorithm>
@@ -146,6 +150,41 @@ namespace {
 		return result;
 	}
 
+	/// Records each act and answers it with the next scripted answer; holds
+	/// the completion when the script is empty.
+	class fixture_acts final : public application::babysat_act_port
+	{
+	public:
+		explicit fixture_acts(const memory_store& aStore)
+			: Store{ aStore }
+		{ }
+		void act_babysat(application::babysat_act_request aRequest, application::babysat_act_completion aCompletion) override
+		{
+			// Recorded before it is sent: the store already holds it.
+			RecordedFirst.push_back(Store.Stored && !Store.Stored->PullRequests.empty() && !Store.Stored->PullRequests.front().Memory.Acts.empty());
+			Requests.push_back(std::move(aRequest));
+			if (Script.empty()) {
+				Held = std::move(aCompletion);
+				return;
+			}
+			const auto answer = Script.front();
+			Script.pop_front();
+			aCompletion(answer);
+		}
+		const memory_store&                           Store;
+		std::vector<application::babysat_act_request> Requests;
+		std::vector<bool>                             RecordedFirst;
+		std::deque<application::babysat_act_answer>   Script;
+		application::babysat_act_completion           Held;
+	};
+
+	class fixture_local final : public application::babysat_local_port
+	{
+	public:
+		void                        local_commits(const core::pull_request_ref&, const std::string&, std::function<void(core::babysat_local_commits)> aCompletion) override { aCompletion(Answer); }
+		core::babysat_local_commits Answer = core::babysat_local_commits::none;
+	};
+
 	struct rig
 	{
 		fixture_provider                             Provider;
@@ -153,12 +192,14 @@ namespace {
 		manual_executor                              Lane;
 		one_timer                                    Timer;
 		posted                                       Sink;
+		fixture_acts                                 Acts{ Store };
+		fixture_local                                Local;
 		std::int64_t                                 Now = start;
 		std::optional<application::babysitting_host> Host;
 
 		explicit rig(core::babysitting_state aLoaded = { })
 		{
-			Host.emplace(Provider, Store, Lane, Lane, Timer, Sink, [this] { return Now; }, std::move(aLoaded));
+			Host.emplace(Provider, Store, Lane, Lane, Timer, Sink, [this] { return Now; }, std::move(aLoaded), nullptr, &Acts, &Local);
 		}
 
 		void tick(const std::int64_t aSeconds)
@@ -354,6 +395,194 @@ namespace {
 		expect(test.Provider.Requests.size() == 2U, "signed out, nothing is read");
 		expect(core::babysat(test.Host->state(), ref(1)), "and babysitting is kept");
 	}
+
+	// --- RFC-BPR-0139 -------------------------------------------------------
+
+	auto failing_read() -> core::babysat_read
+	{
+		auto read                 = quiet_read(babysat_check_conclusion::failed);
+		read.Checks.front().Rerun = "4242";
+		read.MayRerun             = true;
+		read.BaseHead             = "bbbbbbb1111111111111111111111111111111111";
+		read.DismissesApprovals   = false;
+		return read;
+	}
+
+	auto behind_read(std::string aBaseHead = "bbbbbbb1111111111111111111111111111111111") -> core::babysat_read
+	{
+		auto read               = quiet_read();
+		read.Merge              = core::queue_merge_state::behind;
+		read.Decision           = core::queue_review_decision::approved;
+		read.BaseHead           = std::move(aBaseHead);
+		read.MayRerun           = true;
+		read.DismissesApprovals = false;
+		return read;
+	}
+
+	auto acts_of(const application::babysitting_host& aHost) -> const std::vector<core::babysat_act_record>&
+	{
+		return aHost.state().PullRequests.front().Memory.Acts;
+	}
+
+	/// Babysitting ref(1) with its baseline read taken.
+	auto babysitting(rig& aTest, const core::babysat_options& aOptions) -> void
+	{
+		aTest.Host->adopt(session());
+		aTest.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
+		static_cast<void>(aTest.Host->start(ref(1), true, true, "Fix the cache key"));
+		aTest.Lane.drain();
+		aTest.Host->set_options(ref(1), aOptions);
+		aTest.Lane.drain();
+	}
+
+	void test_a_rerun_is_read_for_recorded_and_sent_once()
+	{
+		auto test    = rig{ };
+		auto options = core::babysat_options{ };
+		expect(test.Host->grant(ref(1), core::babysat_act_kind::rerun_check) == nullptr, "nothing babysat, no grant");
+		options.Rerun = core::babysat_rerun::any_failed;
+		babysitting(test, options);
+		const auto grant = test.Host->grant(ref(1), core::babysat_act_kind::rerun_check);
+		expect(application::babysitting_grant_permits(grant, ref(1), core::babysat_act_kind::rerun_check), "turning Rerun checks on gives its grant");
+		expect(!application::babysitting_grant_permits(grant, ref(1), core::babysat_act_kind::merge_base), "for that act only");
+		expect(test.Host->grant(ref(1), core::babysat_act_kind::merge_base) == nullptr, "Merge the base in, off, holds none");
+
+		// The cycle's read finds build-linux failed; the read just before the
+		// rerun confirms it.
+		test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+		test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+		test.Acts.Script.push_back({ .Kind = application::babysat_act_answer_kind::done, .HttpStatus = 201U });
+		test.tick(60);
+		expect(test.Provider.Requests.size() == 3U, "GitHub is read immediately before the act");
+		expect(test.Acts.Requests.size() == 1U && test.Acts.Requests.front().Act.Kind == core::babysat_act_kind::rerun_check && test.Acts.Requests.front().Act.Rerun == "4242",
+			   "one rerun of that check's failed jobs is sent");
+		expect(test.Acts.RecordedFirst == std::vector{ true }, "recorded and written before it is sent");
+		expect(acts_of(*test.Host).size() == 1U && acts_of(*test.Host).front().Outcome == core::babysat_act_outcome::sent, "the act is remembered as sent");
+		expect(test.Host->statistics().ActsSent == 1U && test.Sink.Posts.empty(), "and nothing is raised while it reruns");
+
+		// The rerun fails again: never rerun a second time, raised.
+		test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+		test.tick(60);
+		expect(test.Acts.Requests.size() == 1U, "once per check per commit");
+		expect(test.Host->quiescent(), "nothing left in flight");
+
+		// Turning it off ends the grant for every holder.
+		options.Rerun = core::babysat_rerun::never;
+		test.Host->set_options(ref(1), options);
+		expect(!application::babysitting_grant_permits(grant, ref(1), core::babysat_act_kind::rerun_check), "turning it off ends the grant");
+	}
+
+	void test_a_lost_answer_is_read_back_and_never_resent()
+	{
+		auto test         = rig{ };
+		auto options      = core::babysat_options{ };
+		options.MergeBase = true;
+		babysitting(test, options);
+		test.Provider.Script.push_back(answer({ { ref(1), behind_read() } }));
+		test.Provider.Script.push_back(answer({ { ref(1), behind_read() } }));
+		test.Provider.Script.push_back(answer({ { ref(1), behind_read() } }));
+		test.Acts.Script.push_back({ .Kind = application::babysat_act_answer_kind::lost });
+		test.tick(60);
+		expect(test.Acts.Requests.size() == 1U && test.Acts.Requests.front().Act.Kind == core::babysat_act_kind::merge_base
+				   && test.Acts.Requests.front().Act.Head == quiet_read().Head && test.Acts.Requests.front().Act.BaseHead == behind_read().BaseHead,
+			   "one merge of the base naming the head it expects");
+		expect(test.Provider.Requests.size() == 4U, "a lost answer is followed by a read-back");
+		expect(acts_of(*test.Host).front().Outcome == core::babysat_act_outcome::lost, "remembered as unknown");
+		test.Provider.Script.push_back(answer({ { ref(1), behind_read() } }));
+		test.tick(60);
+		expect(test.Acts.Requests.size() == 1U, "and never sent again");
+	}
+
+	void test_no_act_when_paused_stopped_or_under_another_account()
+	{
+		{
+			auto test     = rig{ };
+			auto options  = core::babysat_options{ };
+			options.Rerun = core::babysat_rerun::any_failed;
+			babysitting(test, options);
+			test.Host->pause(true);
+			test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+			test.tick(300);
+			expect(test.Acts.Requests.empty(), "paused, nothing is sent");
+		}
+		{
+			// Paused between the read before and the send: nothing is sent.
+			auto test     = rig{ };
+			auto options  = core::babysat_options{ };
+			options.Rerun = core::babysat_rerun::any_failed;
+			babysitting(test, options);
+			test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+			test.tick(60);
+			expect(static_cast<bool>(test.Provider.Held), "the read before the act is in flight");
+			test.Host->pause(true);
+			std::exchange(test.Provider.Held, { })(answer({ { ref(1), failing_read() } }));
+			test.Lane.drain();
+			expect(test.Acts.Requests.empty(), "paused while it was read for, nothing is sent");
+		}
+		{
+			auto test     = rig{ };
+			auto options  = core::babysat_options{ };
+			options.Rerun = core::babysat_rerun::any_failed;
+			babysitting(test, options);
+			const auto grant = test.Host->grant(ref(1), core::babysat_act_kind::rerun_check);
+			test.Host->stop(ref(1));
+			expect(!application::babysitting_grant_permits(grant, ref(1), core::babysat_act_kind::rerun_check), "stopping ends the grant");
+		}
+		{
+			auto test     = rig{ };
+			auto options  = core::babysat_options{ };
+			options.Rerun = core::babysat_rerun::any_failed;
+			babysitting(test, options);
+			const auto grant    = test.Host->grant(ref(1), core::babysat_act_kind::rerun_check);
+			auto       other    = session(4U);
+			other.Queue.Account = "someone-else";
+			test.Host->adopt(other);
+			test.Lane.drain();
+			expect(!application::babysitting_grant_permits(grant, ref(1), core::babysat_act_kind::rerun_check), "another account ends the grant");
+			expect(test.Host->state().PullRequests.front().Options.Rerun == core::babysat_rerun::never, "and turns the act off");
+			test.Host->adopt(session(5U));
+			test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+			test.tick(300);
+			expect(test.Acts.Requests.empty(), "signed back in, it stays off until turned on again");
+		}
+	}
+
+	void test_merges_are_limited_per_base_head_and_per_day()
+	{
+		auto test         = rig{ };
+		auto options      = core::babysat_options{ };
+		options.MergeBase = true;
+		babysitting(test, options);
+		auto       base    = 0;
+		const auto head_of = [](const int aN) { return std::string(40U, static_cast<char>('a' + (aN % 6))) + std::to_string(aN); };
+		for (; base < 8; ++base) {
+			auto read = behind_read(head_of(base));
+			read.Head = "c" + std::to_string(base);
+			test.Provider.Script.push_back(answer({ { ref(1), read } }));
+			test.Provider.Script.push_back(answer({ { ref(1), read } }));
+			test.Acts.Script.push_back({ .Kind = application::babysat_act_answer_kind::done, .HttpStatus = 202U });
+			test.tick(300);
+			// The same base head again: not merged twice.
+			test.Provider.Script.push_back(answer({ { ref(1), read } }));
+			test.tick(300);
+		}
+		expect(test.Acts.Requests.size() == core::maximum_babysat_merges, "at most 6 merges in 24 hours");
+		expect(std::ranges::any_of(test.Sink.Posts, [](const auto& aPost) { return aPost.second.find("6 times in 24 hours") != std::string::npos; }), "the limit is raised");
+	}
+
+	void test_a_declined_act_raises_why()
+	{
+		auto test         = rig{ };
+		auto options      = core::babysat_options{ };
+		options.MergeBase = true;
+		babysitting(test, options);
+		test.Local.Answer = core::babysat_local_commits::unpushed;
+		test.Provider.Script.push_back(answer({ { ref(1), behind_read() } }));
+		test.Provider.Script.push_back(answer({ { ref(1), behind_read() } }));
+		test.tick(60);
+		expect(test.Acts.Requests.empty() && test.Host->statistics().ActsDeclined == 1U, "a local draft's unpushed commits decline the merge");
+		expect(std::ranges::any_of(test.Sink.Posts, [](const auto& aPost) { return aPost.second.find("not pushed") != std::string::npos; }), "and what it would have prevented is raised, saying why");
+	}
 } // namespace
 
 auto main() -> int
@@ -365,5 +594,10 @@ auto main() -> int
 	test_merge_ends_once_and_the_log_is_kept();
 	test_lost_access_and_a_failed_read();
 	test_a_read_from_an_earlier_session_is_refused();
+	test_a_rerun_is_read_for_recorded_and_sent_once();
+	test_a_lost_answer_is_read_back_and_never_resent();
+	test_no_act_when_paused_stopped_or_under_another_account();
+	test_merges_are_limited_per_base_head_and_per_day();
+	test_a_declined_act_raises_why();
 	return EXIT_SUCCESS;
 }

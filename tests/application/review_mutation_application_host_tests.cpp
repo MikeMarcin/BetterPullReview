@@ -1695,6 +1695,15 @@ namespace {
 		refused(application::review_mutation_failure::unavailable, "another session's grant permits nothing");
 		static_cast<void>(host.change_auto_merge(request, application::make_review_mutation_testing_grant(core::application_session_id{ 3U }, core::request_generation{ 8U }, live_target(), acting_identity(), publication_request())));
 		refused(application::review_mutation_failure::unavailable, "a one-shot grant issued for a publication permits no auto-merge change");
+		// RFC-BPR-0139 AC10. A babysitting grant permits its one act through
+		// the babysitting host, and nothing here.
+		const auto babysat = core::pull_request_ref{ .Host = "github.com", .Account = "octocat", .Repository = "octo-org/review-repository", .Number = 17 };
+		for (const auto act : { core::babysat_act_kind::rerun_check, core::babysat_act_kind::merge_base }) {
+			const auto grant = application::issue_babysitting_grant(babysat, act);
+			expect(application::babysitting_grant_permits(grant, babysat, act), "the babysitting grant permits its act");
+			static_cast<void>(host.change_auto_merge(request, grant));
+			refused(application::review_mutation_failure::unavailable, "a babysitting grant permits no review mutation");
+		}
 		expect(observed->AutoMerged.empty() && host.statistics().AutoMergeChanges == 0U, "no refusal reached the provider");
 
 		const auto context = host.change_auto_merge(request);

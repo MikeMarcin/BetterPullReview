@@ -534,7 +534,7 @@ namespace bpr::adapters::github::detail {
 		/// asks: its state, head, base, merge state, review decision and
 		/// auto-merge, and the identity, author and time of its latest reviews,
 		/// comments and conversations' last comments, never their text.
-		constexpr std::string_view babysat_pull_request_fragment = "fragment BabysatPullRequest on PullRequest{number state headRefOid baseRefName mergeStateStatus reviewDecision autoMergeRequest{enabledAt}"
+		constexpr std::string_view babysat_pull_request_fragment = "fragment BabysatPullRequest on PullRequest{number state isDraft headRefOid baseRefName mergeStateStatus reviewDecision autoMergeRequest{enabledAt}"
 																   " reviews(last:50){nodes{id state submittedAt author{__typename login}}}"
 																   " comments(last:50){nodes{id createdAt author{__typename login}}}"
 																   " reviewThreads(last:50){nodes{isResolved comments(last:5){nodes{id createdAt author{__typename login}}}}}"
@@ -571,12 +571,27 @@ namespace bpr::adapters::github::detail {
 				if (!aRequest.BabysatPlain) {
 					required.append(" isRequired(pullRequestNumber:").append(literal).append(")");
 				}
-				selection.append(" b").append(at).append(":repository(owner:$o").append(at).append(",name:$n").append(at);
-				selection.append("){pullRequest(number:").append(literal).append("){...BabysatPullRequest");
+				selection.append(" b").append(at).append(":repository(owner:$o").append(at).append(",name:$n").append(at).append("){");
+				// RFC-BPR-0139 ([[BPR-2555]]). Whether the account may rerun a
+				// check here: a write permission or more.
+				if (!aRequest.BabysatPlain) {
+					selection += "viewerPermission ";
+				}
+				selection.append("pullRequest(number:").append(literal).append("){...BabysatPullRequest");
 				selection.append(" commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion");
+				// RFC-BPR-0139. A GitHub Actions run's job is what a rerun names.
+				if (!aRequest.BabysatPlain) {
+					selection += " databaseId checkSuite{app{slug}}";
+				}
 				selection.append(required).append("} ... on StatusContext{context state").append(required).append("}}}}}}}");
 				if (!aRequest.BabysatPlain) {
-					selection += " baseRef{target{... on Commit{statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}";
+					// RFC-BPR-0139. The base head a merge names, and whether a push
+					// dismisses approvals: a classic rule's setting (read only by
+					// an administrator), whether one applies at all, and the
+					// rulesets' setting.
+					selection += " baseRef{refUpdateRule{pattern} branchProtectionRule{dismissesStaleReviews}"
+								 " rules(first:20){nodes{type parameters{... on PullRequestParameters{dismissStaleReviewsOnPush}}}}"
+								 " target{oid ... on Commit{statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}";
 				}
 				selection += "}}";
 			}

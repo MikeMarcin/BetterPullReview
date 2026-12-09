@@ -2,6 +2,7 @@
 #define BPR_SRC_APPLICATION_SRC_REVIEW_MUTATION_EXECUTION_AUTHORITY_HPP
 
 #include "bpr/application/review_mutation_application_host.hpp"
+#include "bpr/core/babysitting.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -226,6 +227,10 @@ namespace bpr::application {
 			testing_reusable,
 			attended_one_shot,
 			user_one_shot,
+			/// RFC-BPR-0139 ([[BPR-2555]]). Given by turning one act on for one
+			/// babysat pull request; binds to no review-mutation scope, so the
+			/// review-mutation host refuses every operation presented under it.
+			babysitting,
 		};
 
 		explicit review_mutation_execution_authority(
@@ -303,9 +308,16 @@ namespace bpr::application {
 		[[nodiscard]] auto permits_auto_merge(
 			const review_mutation_thread_scope&          aScope,
 			const review_auto_merge_publication_request& aRequest) noexcept -> bool;
-		void revoke() noexcept;
+		// RFC-BPR-0139 ([[BPR-2555]]). The babysitting grant: bound to one pull
+		// request (its host and acting account included) and one act.
+		review_mutation_execution_authority(core::pull_request_ref aRef, core::babysat_act_kind aAct) noexcept;
+		[[nodiscard]] auto permits_babysitting(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) const noexcept -> bool;
+		void               revoke() noexcept;
 
 		friend class review_mutation_application_host;
+		friend auto issue_babysitting_grant(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) -> std::shared_ptr<review_mutation_execution_authority>;
+		friend auto babysitting_grant_permits(const std::shared_ptr<review_mutation_execution_authority>& aGrant, const core::pull_request_ref& aRef, core::babysat_act_kind aAct) noexcept -> bool;
+		friend void revoke_babysitting_grant(const std::shared_ptr<review_mutation_execution_authority>& aGrant) noexcept;
 		friend class detail::designated_review_authority_bootstrap;
 		friend class detail::review_mutation_user_authority_issuer;
 #if defined(BPR_APPLICATION_TESTING) || defined(BPR_BUILD_TESTING)
@@ -330,6 +342,8 @@ namespace bpr::application {
 		std::optional<review_reviewer_publication_request>          ReviewerRequest;
 		std::optional<review_draft_state_publication_request>       DraftStateRequest;
 		std::optional<review_auto_merge_publication_request>        AutoMergeRequest;
+		std::optional<core::pull_request_ref>                       BabysatRef;
+		core::babysat_act_kind                                      BabysatAct = core::babysat_act_kind::rerun_check;
 		mutable std::mutex                                          Mutex;
 		review_mutation_execution_scope                             Scope;
 		review_mutation_target_binding                              Target;

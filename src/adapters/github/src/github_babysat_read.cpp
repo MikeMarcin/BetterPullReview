@@ -25,20 +25,40 @@ namespace bpr::adapters::github::detail {
 			};
 		};
 
+		struct app_json
+		{
+			std::optional<std::string> Slug;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("slug", &app_json::Slug);
+			};
+		};
+
+		struct check_suite_json
+		{
+			std::optional<app_json> App;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("app", &check_suite_json::App);
+			};
+		};
+
 		struct context_json
 		{
-			std::string                Typename;
-			std::optional<std::string> Name;
-			std::optional<std::string> Status;
-			std::optional<std::string> Conclusion;
-			std::optional<std::string> Context;
-			std::optional<std::string> State;
-			std::optional<bool>        IsRequired;
+			std::string                     Typename;
+			std::optional<std::string>      Name;
+			std::optional<std::string>      Status;
+			std::optional<std::string>      Conclusion;
+			std::optional<std::string>      Context;
+			std::optional<std::string>      State;
+			std::optional<bool>             IsRequired;
+			std::optional<std::uint64_t>    DatabaseId;
+			std::optional<check_suite_json> CheckSuite;
 			struct glaze
 			{
 				static constexpr auto value = glz::object("__typename", &context_json::Typename, "name", &context_json::Name, "status", &context_json::Status,
 														  "conclusion", &context_json::Conclusion, "context", &context_json::Context, "state", &context_json::State,
-														  "isRequired", &context_json::IsRequired);
+														  "isRequired", &context_json::IsRequired, "databaseId", &context_json::DatabaseId, "checkSuite", &context_json::CheckSuite);
 			};
 		};
 
@@ -63,6 +83,7 @@ namespace bpr::adapters::github::detail {
 		struct commit_json
 		{
 			std::optional<std::string> Oid;
+			// (RFC-BPR-0139) the base head's oid is read through the same shape.
 			std::optional<std::string> CommittedDate;
 			std::optional<rollup_json> StatusCheckRollup;
 			struct glaze
@@ -89,12 +110,54 @@ namespace bpr::adapters::github::detail {
 			};
 		};
 
-		struct base_ref_json
+		struct protection_json
 		{
-			std::optional<commit_json> Target;
+			std::optional<bool>        DismissesStaleReviews;
+			std::optional<std::string> Pattern;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("target", &base_ref_json::Target);
+				static constexpr auto value = glz::object("dismissesStaleReviews", &protection_json::DismissesStaleReviews, "pattern", &protection_json::Pattern);
+			};
+		};
+
+		struct rule_parameters_json
+		{
+			std::optional<bool> DismissStaleReviewsOnPush;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("dismissStaleReviewsOnPush", &rule_parameters_json::DismissStaleReviewsOnPush);
+			};
+		};
+
+		struct rule_json
+		{
+			std::optional<std::string>          Type;
+			std::optional<rule_parameters_json> Parameters;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("type", &rule_json::Type, "parameters", &rule_json::Parameters);
+			};
+		};
+
+		struct rules_json
+		{
+			std::vector<rule_json> Nodes;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("nodes", &rules_json::Nodes);
+			};
+		};
+
+		struct base_ref_json
+		{
+			std::optional<commit_json>     Target;
+			std::optional<protection_json> RefUpdateRule;
+			std::optional<protection_json> BranchProtectionRule;
+			std::optional<rules_json>      Rules;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("target", &base_ref_json::Target, "refUpdateRule", &base_ref_json::RefUpdateRule,
+														  "branchProtectionRule", &base_ref_json::BranchProtectionRule, "rules", &base_ref_json::Rules);
 			};
 		};
 
@@ -182,6 +245,7 @@ namespace bpr::adapters::github::detail {
 		{
 			std::uint32_t                  Number = 0U;
 			std::string                    State;
+			bool                           IsDraft = false;
 			std::string                    HeadRefOid;
 			std::string                    BaseRefName;
 			std::optional<std::string>     MergeStateStatus;
@@ -195,7 +259,8 @@ namespace bpr::adapters::github::detail {
 			review_requests_json           ReviewRequests;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("number", &pull_request_json::Number, "state", &pull_request_json::State, "headRefOid", &pull_request_json::HeadRefOid,
+				static constexpr auto value = glz::object("number", &pull_request_json::Number, "state", &pull_request_json::State, "isDraft", &pull_request_json::IsDraft,
+														  "headRefOid", &pull_request_json::HeadRefOid,
 														  "baseRefName", &pull_request_json::BaseRefName, "mergeStateStatus", &pull_request_json::MergeStateStatus,
 														  "reviewDecision", &pull_request_json::ReviewDecision, "autoMergeRequest", &pull_request_json::AutoMergeRequest,
 														  "commits", &pull_request_json::Commits, "baseRef", &pull_request_json::BaseRef, "reviews", &pull_request_json::Reviews,
@@ -206,10 +271,11 @@ namespace bpr::adapters::github::detail {
 
 		struct repository_json
 		{
+			std::optional<std::string>       ViewerPermission;
 			std::optional<pull_request_json> PullRequest;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("pullRequest", &repository_json::PullRequest);
+				static constexpr auto value = glz::object("viewerPermission", &repository_json::ViewerPermission, "pullRequest", &repository_json::PullRequest);
 			};
 		};
 
@@ -360,7 +426,47 @@ namespace bpr::adapters::github::detail {
 			};
 		}
 
-		[[nodiscard]] auto read_of(const pull_request_json& aPull, const std::string_view aViewer) -> core::babysat_read
+		/// RFC-BPR-0139 ([[BPR-2555]]). A GitHub Actions run's job id, which a
+		/// rerun names; none for any other producer or a status.
+		[[nodiscard]] auto rerun_of(const context_json& aContext) -> std::string
+		{
+			const auto actions = aContext.CheckSuite && aContext.CheckSuite->App && aContext.CheckSuite->App->Slug == std::optional<std::string>{ "github-actions" };
+			return aContext.Typename == "CheckRun" && actions && aContext.DatabaseId && *aContext.DatabaseId != 0U ? std::to_string(*aContext.DatabaseId) : std::string{ };
+		}
+
+		/// RFC-BPR-0139 ([[BPR-2556]]). Whether a push to the branch dismisses
+		/// approvals on the base: a ruleset that says so, or a classic rule
+		/// that says so; unreadable when a classic rule applies and the
+		/// account cannot read its setting; no when no rule applies.
+		[[nodiscard]] auto dismisses_of(const base_ref_json& aBase) -> std::optional<bool>
+		{
+			auto rules = false;
+			if (aBase.Rules) {
+				rules = std::ranges::any_of(aBase.Rules->Nodes, [](const rule_json& aRule) {
+					return aRule.Parameters && aRule.Parameters->DismissStaleReviewsOnPush == std::optional{ true };
+				});
+			}
+			if (rules) {
+				return true;
+			}
+			if (aBase.BranchProtectionRule) {
+				return aBase.BranchProtectionRule->DismissesStaleReviews.has_value() ? std::optional{ *aBase.BranchProtectionRule->DismissesStaleReviews } : std::nullopt;
+			}
+			if (aBase.RefUpdateRule) {
+				return std::nullopt;
+			}
+			return aBase.Rules ? std::optional{ false } : std::nullopt;
+		}
+
+		[[nodiscard]] auto may_rerun_of(const std::optional<std::string>& aPermission) -> std::optional<bool>
+		{
+			if (!aPermission) {
+				return std::nullopt;
+			}
+			return *aPermission == "WRITE" || *aPermission == "MAINTAIN" || *aPermission == "ADMIN";
+		}
+
+		[[nodiscard]] auto read_of(const pull_request_json& aPull, const std::optional<std::string>& aPermission, const std::string_view aViewer) -> core::babysat_read
 		{
 			auto read      = core::babysat_read{ };
 			read.State     = aPull.State == "MERGED" ? core::babysat_pull_request_state::merged
@@ -371,6 +477,14 @@ namespace bpr::adapters::github::detail {
 			read.Merge     = merge_of(aPull.MergeStateStatus);
 			read.Decision  = decision_of(aPull.ReviewDecision);
 			read.AutoMerge = aPull.AutoMergeRequest.has_value();
+			read.Draft     = aPull.IsDraft;
+			read.MayRerun  = may_rerun_of(aPermission);
+			if (aPull.BaseRef) {
+				read.DismissesApprovals = dismisses_of(*aPull.BaseRef);
+				if (aPull.BaseRef->Target && aPull.BaseRef->Target->Oid) {
+					read.BaseHead = *aPull.BaseRef->Target->Oid;
+				}
+			}
 			// The base branch head's checks, by name; none when not read.
 			auto onBase = std::map<std::string, conclusion>{ };
 			if (aPull.BaseRef && aPull.BaseRef->Target && aPull.BaseRef->Target->StatusCheckRollup) {
@@ -398,6 +512,7 @@ namespace bpr::adapters::github::detail {
 							.Required   = context.IsRequired,
 							.Conclusion = *value,
 							.OnBase     = base == onBase.end() ? std::nullopt : std::optional<conclusion>{ base->second },
+							.Rerun      = rerun_of(context),
 						});
 					}
 				}
@@ -496,7 +611,7 @@ namespace bpr::adapters::github::detail {
 				entry.Failure = core::babysat_read_failure::unreachable;
 			} else if (alias->second && alias->second->PullRequest && alias->second->PullRequest->Number == static_cast<std::uint32_t>(ref.Number)
 					   && !alias->second->PullRequest->HeadRefOid.empty()) {
-				entry.Read = read_of(*alias->second->PullRequest, aViewer);
+				entry.Read = read_of(*alias->second->PullRequest, alias->second->ViewerPermission, aViewer);
 			}
 			answer.Results.push_back(std::move(entry));
 		}

@@ -5,6 +5,7 @@
 #include "bpr/application/port.hpp"
 #include "bpr/application/review_mutation_coordinator.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
+#include "bpr/core/babysitting.hpp"
 #include "bpr/core/filtered_comment.hpp"
 #include "bpr/core/review_publication_policy.hpp"
 
@@ -373,6 +374,17 @@ namespace bpr::application {
 	class review_mutation_execution_authority;
 	using review_mutation_execution_grant
 		= std::shared_ptr<review_mutation_execution_authority>;
+
+	/// \brief RFC-BPR-0139 ([[BPR-2555]]). The babysitting grant, beside the
+	/// one-shot grant: given by turning one act on in Babysitting options…,
+	/// bound to that pull request, the account babysitting it and that act.
+	/// \details It permits that act through the babysitting host and nothing
+	/// else: presented to this host for any operation, it is refused before
+	/// any effect. Revoking it ends it for every holder.
+	using babysitting_grant = review_mutation_execution_grant;
+	[[nodiscard]] auto issue_babysitting_grant(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) -> babysitting_grant;
+	[[nodiscard]] auto babysitting_grant_permits(const babysitting_grant& aGrant, const core::pull_request_ref& aRef, core::babysat_act_kind aAct) noexcept -> bool;
+	void               revoke_babysitting_grant(const babysitting_grant& aGrant) noexcept;
 
 #if defined(BPR_APPLICATION_TESTING) || defined(BPR_BUILD_TESTING)
 	/// \brief Mints the bounded execution authority used only by fixture builds.
