@@ -14,10 +14,13 @@
 #include <vector>
 
 class QCheckBox;
+class QAction;
 class QComboBox;
 class QEvent;
 class QGridLayout;
 class QLabel;
+class QMenu;
+class QPoint;
 class QTableWidget;
 class QSpinBox;
 class QToolButton;
@@ -95,6 +98,15 @@ namespace bpr::qt {
 		[[nodiscard]] auto pause_button() const noexcept -> quiet_tool_button*;
 		void               set_open_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		void               set_log_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		void               set_options_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		/// \brief The owner, 2026-12-08 ([[BPR-2557]]): "Babysitting options
+		/// should be available on the context menu of the row in the
+		/// babysitting section." A line's context menu (right click or the
+		/// menu key on its title or Log) holds Babysitting Options… and
+		/// Babysitting Log for that line; Options is off for an ended line.
+		[[nodiscard]] auto line_menu() const noexcept -> QMenu*;
+		/// \brief Shows the line's menu at `aGlobal`; false for no such line.
+		auto show_line_menu(std::size_t aLine, const QPoint& aGlobal) -> bool;
 
 		[[nodiscard]] auto lines() const noexcept -> const std::vector<home_babysat_line>&;
 		[[nodiscard]] auto status_label() const noexcept -> QLabel*;
@@ -131,6 +143,11 @@ namespace bpr::qt {
 		QGridLayout*                                       Grid = nullptr;
 		std::function<void(const core::pull_request_ref&)> OpenDispatch;
 		std::function<void(const core::pull_request_ref&)> LogDispatch;
+		std::function<void(const core::pull_request_ref&)> OptionsDispatch;
+		QMenu*                                             LineMenu    = nullptr;
+		QAction*                                           LineOptions = nullptr;
+		QAction*                                           LineLog     = nullptr;
+		std::optional<core::pull_request_ref>              MenuRef;
 	};
 
 	/// \brief The Babysitting section's collapsed summary: "3 babysat; 1 new

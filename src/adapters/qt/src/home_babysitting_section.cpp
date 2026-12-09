@@ -17,6 +17,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
+#include <QMenu>
 #include <QPalette>
 #include <QPushButton>
 #include <QSpinBox>
@@ -159,6 +160,22 @@ namespace bpr::qt {
 			}
 		});
 		column->addWidget(Status);
+		LineMenu = new QMenu{ this };
+		LineMenu->setObjectName(QStringLiteral("homeBabysatLineMenu"));
+		LineOptions = LineMenu->addAction(QStringLiteral("Babysitting Options\u2026"));
+		LineOptions->setObjectName(QStringLiteral("homeBabysatLineOptions"));
+		LineLog = LineMenu->addAction(QStringLiteral("Babysitting Log"));
+		LineLog->setObjectName(QStringLiteral("homeBabysatLineLog"));
+		connect(LineOptions, &QAction::triggered, this, [this] {
+			if (MenuRef && OptionsDispatch) {
+				OptionsDispatch(*MenuRef);
+			}
+		});
+		connect(LineLog, &QAction::triggered, this, [this] {
+			if (MenuRef && LogDispatch) {
+				LogDispatch(*MenuRef);
+			}
+		});
 		Grid = new QGridLayout{ };
 		Grid->setContentsMargins(line_inset, 0, line_inset - 6, 0);
 		Grid->setHorizontalSpacing(10);
@@ -229,6 +246,28 @@ namespace bpr::qt {
 	void home_babysitting_section::set_log_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
 	{
 		LogDispatch = std::move(aDispatch);
+	}
+
+	void home_babysitting_section::set_options_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		OptionsDispatch = std::move(aDispatch);
+	}
+
+	auto home_babysitting_section::line_menu() const noexcept -> QMenu*
+	{
+		return LineMenu;
+	}
+
+	auto home_babysitting_section::show_line_menu(const std::size_t aLine, const QPoint& aGlobal) -> bool
+	{
+		if (aLine >= Lines.size()) {
+			return false;
+		}
+		MenuRef = Lines[aLine].Ref;
+		LineOptions->setEnabled(!Lines[aLine].Ended && static_cast<bool>(OptionsDispatch));
+		LineLog->setEnabled(static_cast<bool>(LogDispatch));
+		LineMenu->popup(aGlobal);
+		return true;
 	}
 
 	auto home_babysitting_section::lines() const noexcept -> const std::vector<home_babysat_line>&
@@ -355,6 +394,16 @@ namespace bpr::qt {
 					LogDispatch(ref);
 				}
 			});
+
+			// The line's menu, from anywhere on the line.
+			const auto lineIndex = Widgets.size();
+			for (QWidget* const widget : { static_cast<QWidget*>(widgets.Dot), static_cast<QWidget*>(widgets.Open), static_cast<QWidget*>(widgets.Move),
+										   static_cast<QWidget*>(widgets.Note), static_cast<QWidget*>(widgets.When), static_cast<QWidget*>(widgets.Log) }) {
+				widget->setContextMenuPolicy(Qt::CustomContextMenu);
+				connect(widget, &QWidget::customContextMenuRequested, this, [this, widget, lineIndex](const QPoint& aAt) {
+					static_cast<void>(show_line_menu(lineIndex, widget->mapToGlobal(aAt)));
+				});
+			}
 
 			Grid->addWidget(widgets.Dot, row, 0);
 			Grid->addWidget(widgets.Open, row, 1);

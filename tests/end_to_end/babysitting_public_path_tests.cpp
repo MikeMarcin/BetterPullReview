@@ -37,6 +37,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
+#include <QPoint>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
@@ -283,6 +284,27 @@ try {
 		expect(looked.focusWidget() != table && qobject_cast<QPushButton*>(looked.focusWidget()) != nullptr,
 			   "the log opens with the keyboard on Close, so no cell wears a focus frame");
 		looked.close();
+	}
+	// The owner, 2026-12-08 ([[BPR-2557]]): "Babysitting options should be
+	// available on the context menu of the row in the babysitting section."
+	{
+		auto* const lineTitle = section->open_label(0U);
+		expect(lineTitle->contextMenuPolicy() == Qt::CustomContextMenu && section->log_button(0U)->contextMenuPolicy() == Qt::CustomContextMenu,
+			   "the line's title and Log both open its menu");
+		lineTitle->customContextMenuRequested(QPoint{ 4, 4 });
+		auto* const menu = section->line_menu();
+		wait_for_state([&] { return menu->isVisible(); }, "the line's menu opens");
+		auto* const lineOptions = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineOptions"));
+		expect(menu->actions().size() == 2 && lineOptions != nullptr && lineOptions->text() == QStringLiteral("Babysitting Options\u2026") && lineOptions->isEnabled()
+				   && menu->actions().at(1)->text() == QStringLiteral("Babysitting Log"),
+			   "the line's menu holds Babysitting Options… and Babysitting Log");
+		menu->hide();
+		lineOptions->trigger();
+		auto* const fromLine = window->babysitting_options();
+		wait_for_state([&] { return fromLine->isVisible(); }, "Babysitting Options opens from the line's menu");
+		expect(fromLine->ref() == std::optional{ ref }, "for that line's pull request");
+		fromLine->reject();
+		wait_for_state([&] { return !fromLine->isVisible(); }, "and closes on Cancel");
 	}
 	// Babysitting Options… changes what is raised for this pull request.
 	select(babysat_number);

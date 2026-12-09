@@ -110,6 +110,18 @@ namespace bpr::qt {
 		}
 	}
 
+	void workbench_window::open_babysitting_options(const core::pull_request_ref& aRef)
+	{
+		const auto& pullRequests = Babysitting.State.PullRequests;
+		const auto  found        = std::ranges::find(pullRequests, aRef, &core::babysat_pull_request::Ref);
+		if (found == pullRequests.end() || BabysittingOptions == nullptr) {
+			return;
+		}
+		const auto item  = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
+		const auto title = item && !item->Facts.Title.empty() ? item->Facts.Title : found->Title;
+		BabysittingOptions->present(aRef, QStringLiteral("#%1 %2").arg(aRef.Number).arg(text(title)), found->Options, QString::fromStdString(found->Base));
+	}
+
 	void workbench_window::build_babysitting_section()
 	{
 		if (HomeList == nullptr || BabysittingSection != nullptr) {
@@ -126,6 +138,7 @@ namespace bpr::qt {
 			}
 		});
 		BabysittingSection->set_log_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_log(aRef); });
+		BabysittingSection->set_options_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_options(aRef); });
 		// The owner, 2026-12-08: Pause is the section's, not a row's.
 		BabysittingSection->set_pause_dispatch([this](const bool aPause) {
 			if (BabysittingDispatch) {
@@ -341,10 +354,8 @@ namespace bpr::qt {
 		HomeBabysittingOptions->setVisible(false);
 		HomeBabysittingOptions->setStatusTip(QStringLiteral("Choose whether Ready and Still waiting are told for this pull request, and how long reviewers may take."));
 		connect(HomeBabysittingOptions, &QAction::triggered, this, [this, babysatTarget] {
-			const auto item  = babysatTarget();
-			const auto found = item ? std::ranges::find(Babysitting.State.PullRequests, item->Ref, &core::babysat_pull_request::Ref) : Babysitting.State.PullRequests.end();
-			if (BabysittingOptions != nullptr && found != Babysitting.State.PullRequests.end()) {
-				BabysittingOptions->present(item->Ref, QStringLiteral("#%1 %2").arg(item->Ref.Number).arg(text(item->Facts.Title)), found->Options, QString::fromStdString(found->Base));
+			if (const auto item = babysatTarget()) {
+				open_babysitting_options(item->Ref);
 			}
 		});
 		HomeBabysittingLog = new QAction{ QStringLiteral("Babysitting Log"), this };

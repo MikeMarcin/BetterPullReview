@@ -6450,6 +6450,17 @@ namespace {
 					return;
 				}
 				host->restore(attended_babysitting_state(refs, host->defaults()));
+				// The owner, 2026-12-08 ([[BPR-2557]]): "I don't like that
+				// babysitting is scrolled off the top by default." Reading the
+				// refs above selected every row in turn, and each selection
+				// scrolled its row into view; the look opens on Home's top, the
+				// Babysitting section first, with no row chosen.
+				for (const auto group : { bpr::qt::home_group::my_pull_requests, bpr::qt::home_group::waiting_on_others }) {
+					if (auto* const view = window.home_list()->state_view(group); view != nullptr && view->selectionModel() != nullptr) {
+						view->selectionModel()->clear();
+					}
+				}
+				window.home_list()->verticalScrollBar()->setValue(0);
 				// Offscreen captures of this candidate for the review page, only
 				// when asked: Home once the first read landed, then a log.
 				if (const auto render = qEnvironmentVariable("BPR_ATTENDED_HOME_RENDER"); !render.isEmpty()) {
@@ -6458,8 +6469,8 @@ namespace {
 							return;
 						}
 						window.resize(1280, 860);
-						window.home_list()->verticalScrollBar()->setValue(0);
 						QCoreApplication::processEvents();
+						QTextStream{ stdout } << "ATTENDED_HOME_SCROLL:" << window.home_list()->verticalScrollBar()->value() << '\n';
 						static_cast<void>(window.grab().save(render + QStringLiteral("/babysitting-home.png"), "PNG"));
 						window.open_babysitting_log(ref);
 						QCoreApplication::processEvents();

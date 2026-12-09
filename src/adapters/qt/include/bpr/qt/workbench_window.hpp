@@ -1090,6 +1090,8 @@ namespace bpr::qt {
 		/// \brief Opens a babysat pull request's activity log, which counts as
 		/// looking at it.
 		void open_babysitting_log(const core::pull_request_ref& aRef);
+		/// \brief Opens Babysitting Options… for a babysat pull request.
+		void open_babysitting_options(const core::pull_request_ref& aRef);
 		/// \brief [[BPR-0990]]. Where Home's refresh glyph and Home's
 		/// activation go: the profile's discovery, never a provider.
 		void set_queue_discovery_dispatch(workbench_queue_discovery_dispatch aDispatch);
