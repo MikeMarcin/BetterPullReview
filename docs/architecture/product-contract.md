@@ -464,6 +464,16 @@ next card ([[BPR-2106]]).
 ## Explicit non-goals
 
 - Creating, changing PR metadata other than the explicitly previewed description body, review requests chosen in People and the author's draft state, merging, closing, or rebasing pull requests.
+  Updating a babysat pull request's branch with a merge of its base, under the
+  conditions and limits of [RFC-BPR-0139](../rfcs/RFC-BPR-0139-babysitting-reruns-a-check-and-merges-the-base-in.md),
+  is the one exception; merging, closing and rebasing remain non-goals. It
+  happens without a press only where the owner turned Merge the base in on
+  for that pull request (owner, 2026-12-07). A GitHub write otherwise is an
+  explicit gesture under a one-shot user grant bound to the accepted pull
+  request and the acting account; babysitting's acts use a second kind, the
+  babysitting grant, given by turning one act on and bound to one pull
+  request, one account and that act. The review-mutation host refuses every
+  operation presented under it.
 - Replacing GitHub notifications for all repository activity.
 - Running builds, tests, repository scripts, hooks, filters, or arbitrary code.
 - Maintaining a hosted BetterPullReview account or synchronization service.

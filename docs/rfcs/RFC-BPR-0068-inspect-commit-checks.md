@@ -62,6 +62,12 @@ destination leaves the result readable and the unavailable action explained.
 Provider text is untrusted content; reuse the existing safe text/Markdown
 presentation and resource restrictions. Downloading logs, embedding external
 websites, rerunning jobs and executing repository code are outside this pack.
+That stands for every check surface this RFC defines. Apart from it,
+babysitting may ask the provider to rerun a required check's failed jobs,
+once per check per commit, where the owner turned Rerun checks on for that
+pull request ([RFC-BPR-0139](RFC-BPR-0139-babysitting-reruns-a-check-and-merges-the-base-in.md),
+amendment A2 of the babysit-pr-v1 pack). BPR still downloads no log, embeds
+no website and executes no repository code.
 
 ### Check outcome is separate from merge requirements
 
