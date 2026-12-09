@@ -229,16 +229,71 @@ Decided, and drawn in the tree mockup
   threads; otherwise the list brings that file's heading to its top, and in
   Tree the keys go to it. The bar's File N of M counts those files while
   Discuss shows. Review's file is not changed (`core::step_discuss_file`).
-- **One bar.** The bar under the title row has one layout in every mode:
-  Updates, Comparing and Ask on the left; File N of M with its arrows; the
-  mode's slot; then the mode's view control and Comment… at the right end.
-  In Review the slot holds Changes N of M and Seen, Read and Accept, and the
-  view control is the pane picker. In Discuss the slot holds Find a thread,
-  the filters and the counts, and the view control is Tree | Cards with
-  Expand all and Collapse all. Discuss has no band of its own. Overview and
-  Author keep their row as it is here and are made the same by
-  [[BPR-2598]]; this RFC's Stage 2 (the quick filters and the Filters menu)
-  fills Discuss's slot.
+- **One bar.** Discuss's bar is one bar in both layouts; see the second
+  owner amendment of 2026-12-09 below. (This bullet first read the owner's
+  "top bar on each mode" as the window's bar under the title row across all
+  four modes; the owner corrected that the same day.)
+
+### Owner amendment, 2026-12-09 (second): Discuss's one bar, ⌘F, Space
+
+The owner looked at the next build (`4d140851f`, session `cf2526fc…`),
+accepted the reads, the headings, the file steps and the rail that unfolds,
+and rejected two looks, verbatim:
+
+> not really no, arrow keys and space bar dont act in a normal sensible way
+> on cards view, for example I would expect space twice to toggle open and
+> close but it doesnt always do so. Works better in tree view. cmd+j shows up
+> as the hotkey for find here, but its the toggle. Looks like cmd+f is free
+> here can probably use that.
+
+> Functions properly for threads view. Should use the consistent expand
+> collapse all style from overview. Missing from cards view.
+
+On the bar, after handing back "the top bar on each mode needs to be further
+unified, I think it should be mostly the same maybe even entirely the same",
+the owner corrected the reading that took it for every mode's bar: "no you
+got it wrong and mixed up" / "the top bar im talking about is the one for
+cards and tree under discuss".
+
+What the two layouts' bars differed in, from the renders of `4d140851f` at
+1440, 1100 and 820 wide, and what each becomes:
+
+| Tree's bar had | Cards' bar had | Now, in both |
+|---|---|---|
+| Find a thread, first | nothing | Find a thread, first |
+| nothing | Only this file and its file | Only this file and its file |
+| Only new, Hide resolved | Only new, Hide resolved | the same chips |
+| Hide bots, an icon alone, that leaves out threads only bots wrote | Fold bots, with its word, that folds runs of bot comments | Hide bots, with its word: Tree leaves those threads out, Cards folds the runs, as its tooltip says |
+| nothing | Threads you're in, Replies to you | both chips |
+| Label and Show ("All 28") menus | nothing | both menus, after Replies to you |
+| nothing | the counts and Clear filters | the counts and Clear filters, which clears Find, Label and Show too |
+| Expand all and Collapse all as words | nothing | Overview's two double-chevron icons, Collapse all then Expand all, one control shared with Overview's folders |
+| its own Tree \| Cards switch | its own Tree \| Cards switch | one switch at the right end |
+| one row at 820 | two rows at 820 | one bar, so one height at every width |
+
+Decided:
+
+- **It is one widget.** Discuss's bar is the band Cards showed, and the
+  window moves that very widget to the top of the layout shown; Tree's own
+  bar is never shown. ⌘J changes nothing on the bar: the same controls in the
+  same order and places, the same styling and states. Its order is one rule
+  (`core::discuss_bar_items`). Overview, Review and Author keep their bars;
+  nothing here changes them.
+- **One filter state.** Each control filters both layouts: the chips Cards
+  had narrow Tree's list to the threads they leave, and Find, Label and Show
+  narrow Cards' list to the threads Tree finds.
+- **One expansion.** Collapse all and Expand all act on the layout shown,
+  and the other follows (`core::discuss_expansion` is shared). Each is
+  enabled when it would change something.
+- **⌘F finds, ⌘J toggles.** While Discuss shows, ⌘F takes the keyboard to
+  Find a thread on the bar, in either layout, and its hint shows ⌘F. ⌘F is
+  Home's filter on Home and the file's Find elsewhere; one action holds the
+  key at a time (`core::decide_find_key`). ⌘J's tooltip, menu item and
+  shortcut entry say it switches between Tree and Cards.
+- **Cards' keys are Tree's.** Space opens or closes the current thread's
+  card, every time, from wherever the keyboard is in Cards outside a field
+  being typed in or a button, which Space presses; ↑ ↓ ← → move as Tree's do, across every open card. One
+  rule decides both (`core::step_discuss_cursor`, its `toggle` key).
 
 ### The bar
 
@@ -404,9 +459,11 @@ bring it back.
 |---|---|
 | ⌘3, the Discuss segment | Opens Discuss in the layout this window used last. A fresh profile opens Cards (the owner, 2026-12-08: "I think cards is the better default I find myself using discuss more than threads today"). While Discuss shows it does nothing. |
 | ⌘J while Discuss shows | Switches layout, as the List \| Cards switch does: the selection kept in view, the keyboard in the list, and the layout remembered. |
+| ⌘F while Discuss shows | Find a thread on Discuss's bar, in either layout (owner amendment, 2026-12-09). |
 | ⌘J elsewhere | Overview or Review: List with the search focused, for a look that does not change the remembered layout. Esc on an empty search returns to the modality it was pressed in. ⌘J again is the switch, to Cards, and remembers it. |
 | ⌥⌘3, Show in Discuss | From Review: opens Discuss on that thread in the remembered layout. My draft still opens in the composer. |
 | Space or ⇧↩, in Tree | Opens or closes the post under its line (owner amendment, 2026-12-08: a post, not a thread, opens there). |
+| Space, in Cards | Closes the current thread's card if it is open and opens it if not, every time (owner amendment, 2026-12-09). |
 | ⌘4 | Author, where offered. It was ⌘5. |
 | ⌥⌘4, Show in Threads | Removed, with its menu items. |
 
@@ -601,10 +658,13 @@ that, with what was decided.
   closed card as one line; Next file and Previous file in Discuss stay in
   Discuss and go to the next or previous file it lists, the file chosen
   following while Only this file is on (owner amendment, 2026-12-09).
-- **AC19:** The bar under the title row has the same row, left group, File
-  slot and right end in Review and Discuss, with Discuss's controls in the
-  mode slot and no second band; Overview and Author follow in [[BPR-2598]]
-  (owner amendment, 2026-12-09).
+- **AC19:** Discuss's bar is the same widget in Tree and in Cards: the same
+  controls in the same order and places, the same styling and states, so ⌘J
+  changes nothing on it; each filter on it filters both layouts; Collapse all
+  and Expand all are Overview's icons and act on both; ⌘F in Discuss focuses
+  Find a thread and is held by one action alone; Space in Cards opens and
+  closes the current card every time. Other modes' bars are unchanged
+  (second owner amendment, 2026-12-09; [[BPR-2598]]).
 
 ## Delivery
 
@@ -618,5 +678,6 @@ has one milestone per stage, each ending in an owner look:
 3. [Every filter in both layouts](../issues/10-backlog/BPR-2578-every-filter-in-both-layouts.md),
    then [closeout](../issues/10-backlog/BPR-2579-close-rfc-0146.md)
 
-The owner amendment of 2026-12-09 added [One bar in Overview and
-Author](../issues/10-backlog/BPR-2598-one-bar-in-overview-and-author.md).
+The owner amendments of 2026-12-09 added [One Discuss bar in Tree and
+Cards](../issues/40-parked/BPR-2598-one-discuss-bar-in-tree-and-cards.md),
+first filed from a misreading as one bar in Overview and Author.

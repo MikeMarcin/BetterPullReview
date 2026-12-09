@@ -1,45 +1,55 @@
 ---
 schema: "implement-rfc.card.v1"
 id: "BPR-2598"
-title: "One bar in Overview and Author"
-status: "Backlog"
+title: "One Discuss bar in Tree and Cards"
+status: "Parked"
 rfcs: ["RFC-BPR-0146"]
-depends_on: ["BPR-2576"]
+depends_on: []
 metadata: {"criteria":["AC19","AC10"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2598--BPR-2598--625eed5b162b.json"}
+parked_on: "human-review"
 ---
 
-# One bar in Overview and Author
+# One Discuss bar in Tree and Cards
 
 ## Scope and acceptance
 
 Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md),
-owner amendment of 2026-12-09 ("One bar"), criterion `AC19`.
+second owner amendment of 2026-12-09 ("Discuss's one bar, ⌘F, Space"),
+criterion `AC19`.
 
 The owner, handing back the tree look on 2026-12-09: "the top bar on each
 mode needs to be further unified, I think it should be mostly the same maybe
-even entirely the same."
+even entirely the same." Then, correcting a reading that took it for every
+mode's bar: "no you got it wrong and mixed up" / "the top bar im talking
+about is the one for cards and tree under discuss". The user, the same day:
+"BPR-2598 was meant to be about the discuss bars."
 
-[[BPR-2576]] makes the bar under the title row the same in Review and
-Discuss: the same row, the same left and right ends, and the mode's own
-controls in the one mode slot, with no second band in Discuss. This card
-does the same for the other two modes:
+Filed first as "One bar in Overview and Author" from that misreading; it
+never touched Overview's or Author's bar and now holds the owner's meaning.
 
-- **Overview.** Decide what its mode slot holds. Today it shows Review's
-  Changes and Seen, Read and Accept, which act on a file Overview does not
-  show. Proposed: the slot holds Overview's own quick controls (the counts'
-  chips) or stands empty, and Changes and the progress track hide.
-- **Author.** Author already hides the reviewer's controls. Decide what its
-  slot holds (the local draft's file and change positions, its Edit view),
-  so the row keeps the one layout.
-- A parity test over all four modes: the same row, the same left group
-  (Updates, Comparing, Ask), File N of M in the same place, the view control
-  and Comment… at the right end, and no second band.
+- Discuss's bar is one widget, moved to the layout shown: the same controls
+  in the same order and places, the same styling and states in Tree and in
+  Cards, so ⌘J changes nothing on it. Order: `core::discuss_bar_items`.
+- Every way the two bars differed (the RFC's table) is gone: Find a thread,
+  Only this file, the chips, Hide bots, Threads you're in, Replies to you,
+  Label, Show, the counts, Clear filters, Collapse all and Expand all, and
+  one Tree | Cards switch, in both.
+- Each filter on it filters both layouts; Collapse all and Expand all are
+  Overview's double-chevron icons, one shared control (`expansion_buttons`).
+- Overview's, Review's and Author's bars are unchanged.
 
-Load `frontend-design:frontend-design` first. The card ends in an owner look
-on a frozen tests-on build, one Accept or Reject question.
+Delivered with [[BPR-2576]]'s round of 2026-12-09; the card ends in the owner
+look "Discuss's bar is the same in Tree and Cards", with Tree's and Cards'
+renders of the bar stacked.
 
 ## Intended verification
 
-A Qt test through the composed window that walks the four modes and compares
-the bar's row, its left group, its File slot and its right end, and refuses
-a second band; renders of each mode for the look.
+`discuss_one_page_public_path` compares the bar in both layouts, in four
+themes and three widths: the same widget, the same shown controls in the
+same order and places, one size; `setup_destination_public_path_tests`
+checks Find a thread first and the switch at the right end.
+
+## Progress
+
+- 2026-12-09: rescoped to Discuss's bar at the user's word and delivered in
+  [[BPR-2576]]'s round; parked on the owner's look.

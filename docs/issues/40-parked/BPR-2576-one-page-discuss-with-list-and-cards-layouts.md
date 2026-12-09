@@ -403,3 +403,73 @@ Reject question each: `bpr-2576-v4-reads` (folds in the label icons),
 `-expand-all` (Tree), `-headings`, `-cards-keys`, `-file-nav`,
 `-rail-unfold`. Cards' several open threads and the one bar are not asked:
 they are not built.
+
+## The owner's look at v004, 2026-12-09 (session `cf2526fc…`)
+
+The owner answered all six questions on `4d140851f`:
+
+- `bpr-2576-v4-reads`, `-headings`, `-file-nav`, `-rail-unfold`: accepted.
+- `bpr-2576-v4-cards-keys`: rejected. "not really no, arrow keys and space
+  bar dont act in a normal sensible way on cards view, for example I would
+  expect space twice to toggle open and close but it doesnt always do so.
+  Works better in tree view. cmd+j shows up as the hotkey for find here, but
+  its the toggle. Looks like cmd+f is free here can probably use that."
+- `bpr-2576-v4-expand-all`: rejected. "Functions properly for threads view.
+  Should use the consistent expand collapse all style from overview. Missing
+  from cards view."
+
+Handed back with the bar note, then corrected: "no you got it wrong and
+mixed up" / "the top bar im talking about is the one for cards and tree
+under discuss". The user: "BPR-2598 was meant to be about the discuss bars."
+
+Released: the review host (pids 46763 and 46782) was stopped and the root
+`/Users/jaeger/bpr-2576-tree-v004.kh4clftt` removed with the freeze tool.
+
+## Checkpoint, 2026-12-09 (the second owner amendment)
+
+The RFC's second owner amendment of 2026-12-09 records the decisions taken
+on these answers.
+
+- **Space and the arrows in Cards.** Space used to open the card and never
+  close it, and it never reached the view when the keyboard was inside a
+  card. It now uses `core::step_discuss_cursor`'s `toggle` key, and the
+  cards forward Space, ← and → to the view.
+- **Several cards open.** The view keeps a built card for every open thread
+  (`Built`); `OpenCard` is the current one. Cards starts expanded, and the
+  expansion is the same `core::discuss_expansion` that Tree uses.
+- **One shared control.** Collapse all and Expand all come from
+  `expansion_buttons`, which Overview's folders use too.
+- **⌘F and ⌘J.** ⌘F finds through `discussFindAction`, which holds the key
+  only while Discuss shows (`core::decide_find_key`). ⌘J's words now say it
+  switches layouts.
+- **One bar.** Discuss's bar is a single widget that moves to whichever
+  layout shows, and filters on it apply to both layouts. This is
+  [[BPR-2598]], rescoped.
+
+The amendment changed what some tests can expect, so they were updated:
+
+- `workbench_window_tests`. Tree now starts expanded. This round fixes
+  checks still written for a collapsed start (the shown rows, the counts'
+  press and the row menu's Open Thread), which `4d140851f` left in place.
+  The Cards filters that hide a thread now hide it in Tree too, so the test
+  clears them on the bar before using Tree's row menu.
+- `view_filter_memory_window_tests`. Tree's chips are the bar's now, so a
+  press on them in Tree is Discuss's choice and is remembered as Tree's
+  too.
+- `github_conversation_panel_tests`. Down walks posts and stops at the
+  last thread, as Tree's cursor does, so the four threads are walked down
+  and back up, with every thread collapsed.
+- `discuss_one_page_public_path`.
+  - The bar is compared as one widget: the same shown controls, in the
+    same order and places, at 1440, 1100 and 820 in four themes.
+  - Cards opens with several threads open.
+  - Expand all and Collapse all act on both layouts.
+  - Space twice closes and reopens a card.
+  - Down goes into the next open card, and Up comes back.
+  - ⌘F is held by one action, focuses Find in both layouts and shows ⌘F.
+  - ⌘J's tooltip says it switches.
+  - Find narrows Cards, and Clear filters clears it.
+
+`qt_profiles_settings_panel` fails before and after this round: the
+window's Pull Request menu has Address Feedback (`e29365457`, BPR-2105)
+and the desktop menu bar does not.
