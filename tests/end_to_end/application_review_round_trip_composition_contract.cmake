@@ -4616,9 +4616,9 @@ function(bpr_verify_app_source_tree app_source_root)
 	# as new dispatch, which undoes babysitting's local Seen in Home's queue
 	# (window_navigation.cpp). Local state only: no grant, provider,
 	# transport, mutation or publication change; the other two digests are
-	# unchanged.
+	# unchanged. Merged over main at c3bc81396 (its fixture_course_modality.cpp).
 	set(bpr_expected_production_app_manifest_digest
-        "bcbef7101818befa24921a1ca1dc3f99b495024dd7ed32dea210d8cb9c4aeee0"
+        "e72f7c0f2ddbab734b3e111b66473953cbc340386998c4e79160de89d73998e1"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
