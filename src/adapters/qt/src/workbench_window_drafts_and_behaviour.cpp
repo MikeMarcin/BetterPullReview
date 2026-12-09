@@ -6,6 +6,7 @@
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/discuss_quick_filters_editor.hpp"
 #include "bpr/qt/feedback_label_controls.hpp"
 #include "bpr/qt/feedback_label_settings.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -1709,6 +1710,42 @@ namespace bpr::qt {
 			[](application::review_behaviour_settings& aNext) {
 				aNext.MarkdownImages = application::review_behaviour_settings{ }.MarkdownImages;
 			});
+		// RFC-BPR-0146 ([[BPR-2577]]). The owner, 2026-12-07: "let you select
+		// quick filters which also show up in the one row bar, maybe as a
+		// settings option". Built as the Overview chips list is.
+		auto* const quickColumn = new QWidget{ CommentsEditor };
+		auto* const quickLayout = new QVBoxLayout{ quickColumn };
+		quickLayout->setContentsMargins(0, 0, 0, 0);
+		quickLayout->setSpacing(6);
+		auto* const quickLine = new QHBoxLayout{ };
+		quickLine->setSpacing(4);
+		QuickFiltersEditor = new discuss_quick_filters_editor{ quickColumn };
+		QuickFiltersEditor->set_dispatch([this](const core::discuss_quick_filters&) {
+			if (!ApplyingBehaviour) {
+				dispatch_behaviour_from_controls();
+			}
+		});
+		quickLine->addWidget(QuickFiltersEditor, 1);
+		auto* const quickInfo = new info_glyph{ QStringLiteral("Ticked filters stand on Discuss's bar in every window, in this order. The rest are in its Filters menu, and one that is on shows as a pill."), quickColumn };
+		quickInfo->setObjectName(QStringLiteral("quickFiltersInfo"));
+		quickLine->addWidget(quickInfo, 0, Qt::AlignTop);
+		quickLayout->addLayout(quickLine);
+		QuickFiltersRecovery = new QLabel{ quickColumn };
+		QuickFiltersRecovery->setObjectName(QStringLiteral("quickFiltersRecovery"));
+		QuickFiltersRecovery->setWordWrap(true);
+		QuickFiltersRecovery->setMaximumWidth(420);
+		QuickFiltersRecovery->hide();
+		quickLayout->addWidget(QuickFiltersRecovery);
+		addGroup(
+			commentsColumn,
+			QStringLiteral("Discuss"),
+			QStringLiteral("resetDiscussBehaviour"),
+			{
+				row{ .Index = 0U, .Label = QStringLiteral("Quick filters"), .Name = QStringLiteral("quickFilters"), .Options = { }, .Control = quickColumn, .Top = true },
+			},
+			[](application::review_behaviour_settings& aNext) {
+				aNext.QuickFilters = core::default_discuss_quick_filters();
+			});
 		aReviewColumn->addWidget(BehaviourEditor);
 		aCommentsColumn->addWidget(CommentsEditor);
 		apply_behaviour_controls();
@@ -1927,6 +1964,14 @@ namespace bpr::qt {
 		}
 		if (LabelColumnsEditor != nullptr) {
 			LabelColumnsEditor->set_columns(Behaviour.LabelColumns);
+		}
+		if (QuickFiltersEditor != nullptr) {
+			QuickFiltersEditor->set_quick_filters(Behaviour.QuickFilters);
+		}
+		if (QuickFiltersRecovery != nullptr) {
+			const auto& recovery = Behaviour.QuickFiltersRecovery;
+			QuickFiltersRecovery->setVisible(recovery.has_value());
+			QuickFiltersRecovery->setText(recovery.has_value() ? discuss_quick_filters_recovery_text(recovery->Unknown, recovery->Repeated) : QString{ });
 		}
 		if (LabelColumnsRecovery != nullptr) {
 			const auto& recovery = Behaviour.LabelColumnsRecovery;

@@ -10,6 +10,7 @@
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/discuss_layout_switch.hpp"
+#include "bpr/qt/discuss_quick_filters_editor.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/expansion_buttons.hpp"
@@ -1479,6 +1480,40 @@ namespace bpr::qt {
 			sync_discuss_filters();
 			update_discuss_expansion();
 		});
+		// RFC-BPR-0146 ([[BPR-2577]]). The bar's Filters menu holds Tree's
+		// Label and Show; a pill's × turns one off; a pin asks the profile.
+		ConversationPanel->set_discuss_extra_menus([this](const core::discuss_filter aFilter, QMenu& aMenu) {
+			if (aFilter == core::discuss_filter::label) {
+				Finder->fill_label_menu(aMenu);
+			} else if (aFilter == core::discuss_filter::show) {
+				Finder->fill_state_menu(aMenu);
+			}
+		});
+		ConversationPanel->set_discuss_extra_clear([this](const core::discuss_filter aFilter) {
+			auto cleared = Finder->filters();
+			if (aFilter == core::discuss_filter::label) {
+				cleared.Label.reset();
+			} else if (aFilter == core::discuss_filter::show) {
+				cleared.State = finder_state::all;
+			}
+			Finder->set_filters(std::move(cleared));
+		});
+		ConversationPanel->set_quick_filters(Behaviour.QuickFilters);
+		ConversationPanel->set_quick_filters_dispatch([this](const core::discuss_quick_filters& aQuick) {
+			if (!BehaviourDispatch) {
+				return;
+			}
+			auto next         = behaviour_from_controls();
+			next.QuickFilters = aQuick;
+			if (QuickFiltersEditor != nullptr) {
+				const auto applying = std::exchange(ApplyingBehaviour, true);
+				QuickFiltersEditor->set_quick_filters(aQuick);
+				ApplyingBehaviour = applying;
+			}
+			AskedBehaviour = next;
+			BehaviourDispatch(next);
+		});
+		ConversationPanel->set_edit_quick_filters([this] { edit_quick_filters(); });
 		ConversationPanel->set_discuss_clear_extras([this] {
 			auto cleared   = Finder->filters();
 			cleared.Search = QString{ };
@@ -1527,17 +1562,9 @@ namespace bpr::qt {
 		ConversationPanel->set_replies_to_me_observer([this] { present_replies_to_me(); });
 		// [[BPR-1844]]. A reviewer's own filter choice: this window's, and
 		// remembered for the next pull request any window opens.
-		ConversationPanel->set_filter_choice_dispatch([this](const core::filter_view aView, const core::view_filter_choice aChoice) {
-			choose_view_filter(aView, aChoice);
-			// Owner amendment, 2026-12-09: Tree and Cards share Discuss's one
-			// bar, so a choice on it is Tree's too.
-			if (aView == core::filter_view::discuss) {
-				// Tree's Hide bots is the bar's: Cards folds, Tree hides.
-				choose_view_filter(core::filter_view::threads,
-								   core::view_filter_choice{ .OnlyNew = aChoice.OnlyNew, .HideResolved = aChoice.HideResolved, .HideBots = aChoice.FoldBots });
-			}
-		});
-		Finder->set_filter_choice_dispatch([this](const core::view_filter_choice aChoice) { choose_view_filter(core::filter_view::threads, aChoice); });
+		// [[BPR-2577]]: Tree and Cards share Discuss's one bar, so a choice on
+		// it is the one Discuss choice; Tree's own chips are never shown.
+		ConversationPanel->set_filter_choice_dispatch([this](const core::filter_view aView, const core::view_filter_choice aChoice) { choose_view_filter(aView, aChoice); });
 		const auto makeCompositionPage = [this](QWidget* aEditor, const QString& aName, const QString& aBack, QWidget* aExcerpt) {
 			// [[BPR-1212]]. A composition page is a column of Discuss, beside
 			// the conversations, not a page of its own.

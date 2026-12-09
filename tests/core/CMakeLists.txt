@@ -2257,6 +2257,14 @@ bpr_enable_warnings(test_discuss_layout)
 bpr_add_network_isolated_test(NAME core_discuss_layout COMMAND test_discuss_layout)
 set_tests_properties(core_discuss_layout PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_LAYOUT_OK")
 
+# RFC-BPR-0146 ([[BPR-2577]]). Discuss's one bar: quick filters, pills, rows.
+bpr_add_executable(test_discuss_bar discuss_bar_tests.cpp)
+target_link_libraries(test_discuss_bar PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_discuss_bar)
+bpr_enable_warnings(test_discuss_bar)
+bpr_add_network_isolated_test(NAME core_discuss_bar COMMAND test_discuss_bar)
+set_tests_properties(core_discuss_bar PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_BAR_OK")
+
 bpr_add_executable(test_discuss_tree discuss_tree_tests.cpp)
 target_link_libraries(test_discuss_tree PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_discuss_tree)

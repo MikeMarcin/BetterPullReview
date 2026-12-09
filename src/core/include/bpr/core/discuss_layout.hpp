@@ -199,31 +199,6 @@ namespace bpr::core {
 	[[nodiscard]] auto spend_list_space(std::int32_t aValue, discuss_list_space aSpace, std::int32_t aContent, std::int32_t aViewport) noexcept
 		-> discuss_list_space;
 
-	/// \brief Owner amendment, 2026-12-09 ("the top bar im talking about is
-	/// the one for cards and tree under discuss"). Discuss's one bar, the
-	/// same in Tree and in Cards: its controls, in reading order. The
-	/// listing's pill stands only while an Overview count's listing is on.
-	enum class discuss_bar_item : std::uint8_t {
-		find,
-		only_this_file,
-		only_new,
-		hide_resolved,
-		hide_bots,
-		threads_you_are_in,
-		replies_to_you,
-		label,
-		show,
-		listing,
-		counts,
-		clear_filters,
-		collapse_all,
-		expand_all,
-		layout,
-	};
-
-	/// \brief The bar's items, left to right, whichever layout shows.
-	[[nodiscard]] auto discuss_bar_items() -> std::vector<discuss_bar_item>;
-
 	/// \brief Which page Command-F finds in: Home's filter, Discuss's Find a
 	/// thread, or the file's Find in Review. The owner, 2026-12-09: "cmd+j
 	/// shows up as the hotkey for find here, but its the toggle. Looks like

@@ -109,6 +109,11 @@ namespace bpr::qt {
 		/// \brief A toggle's tooltip: \p aTip followed by whether it is on or
 		/// off, kept current however its state changes.
 		void set_toggle_tip(const QString& aTip);
+		/// \brief [[BPR-2577]]. A toggle's accessible name: \p aName followed by
+		/// whether it is on or off, kept current. Empty leaves the name alone.
+		void set_toggle_name(const QString& aName);
+		/// \brief The number drawn after the words.
+		[[nodiscard]] auto count() const -> const QString& { return Count; }
 
 		[[nodiscard]] auto sizeHint() const -> QSize override;
 		[[nodiscard]] auto minimumSizeHint() const -> QSize override;
@@ -134,6 +139,7 @@ namespace bpr::qt {
 		bool                              CountIsNew = false;
 		QColor                            NewInk;
 		QString                           ToggleTip;
+		QString                           ToggleName;
 	};
 
 	/// \brief [[BPR-1337]]. One part of the counts line: a number and its word.
@@ -211,6 +217,19 @@ namespace bpr::qt {
 		/// \brief Puts \p aWidget among the flowing items before the one at
 		/// \p aIndex, or last of them.
 		void insert_widget(int aIndex, QWidget* aWidget);
+		/// \brief RFC-BPR-0146 ([[BPR-2577]]). Makes \p aWidget the bar's first
+		/// item, Find a thread. While it shows, the bar is one row when Find at
+		/// its least width, the flowing items and the trailing ones fit side by
+		/// side (`core::discuss_bar_rows`), and two otherwise: Find, the trailing
+		/// item and the corner above; the flowing items below, wrapping only
+		/// when they must. Nothing shrinks or loses its words to stay on one row.
+		void set_lead(QWidget* aWidget);
+		/// \brief Puts the flowing items named in \p aOrder first, in that
+		/// order; the others keep theirs after them.
+		void set_order(const std::vector<QWidget*>& aOrder);
+		/// \brief How many rows the bar took when last laid out: 1 or 2 with
+		/// a lead (the second may wrap further), else the rows it wrapped to.
+		[[nodiscard]] auto rows() const noexcept -> int { return Rows; }
 
 		void               addItem(QLayoutItem* aItem) override;
 		[[nodiscard]] auto count() const -> int override;
@@ -226,10 +245,14 @@ namespace bpr::qt {
 	private:
 		/// \brief Places the items when \p aApply, and returns the height they take.
 		auto arrange(const QRect& aRect, bool aApply) const -> int;
+		/// \brief The same, with a lead shown: one row or two.
+		auto arrange_led(const QRect& aRect, bool aApply) const -> int;
 
 		QList<QLayoutItem*> Items;
 		QLayoutItem*        Trailing = nullptr;
 		QLayoutItem*        Corner   = nullptr;
+		QLayoutItem*        Lead     = nullptr;
+		mutable int         Rows     = 1;
 	};
 } // namespace bpr::qt
 

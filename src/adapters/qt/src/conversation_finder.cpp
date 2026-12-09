@@ -2391,11 +2391,18 @@ namespace bpr::qt {
 
 	void conversation_finder::open_state_menu()
 	{
-		refresh();
 		auto* const menu = new QMenu{ this };
 		menu->setObjectName(QStringLiteral("threadFinderStateMenu"));
 		menu->setAttribute(Qt::WA_DeleteOnClose, true);
-		StateMenu         = menu;
+		StateMenu = menu;
+		fill_state_menu(*menu);
+		menu->popup(DraftsChip->mapToGlobal(QPoint{ 0, DraftsChip->height() + 6 }));
+	}
+
+	void conversation_finder::fill_state_menu(QMenu& aMenu)
+	{
+		refresh();
+		auto* const menu  = &aMenu;
 		auto* const group = new QActionGroup{ menu };
 		group->setExclusive(true);
 		// [[BPR-2092]]'s amber: Draft carries it while a draft of mine is
@@ -2431,7 +2438,6 @@ namespace bpr::qt {
 				set_filters(std::move(next));
 			});
 		}
-		menu->popup(DraftsChip->mapToGlobal(QPoint{ 0, DraftsChip->height() + 6 }));
 	}
 
 	auto conversation_finder::state_menu() const noexcept -> QMenu*
@@ -2444,6 +2450,13 @@ namespace bpr::qt {
 		auto* const menu = new QMenu{ this };
 		menu->setObjectName(QStringLiteral("threadFinderLabelMenu"));
 		menu->setAttribute(Qt::WA_DeleteOnClose, true);
+		fill_label_menu(*menu);
+		menu->popup(LabelChip->mapToGlobal(QPoint{ 0, LabelChip->height() + 6 }));
+	}
+
+	void conversation_finder::fill_label_menu(QMenu& aMenu)
+	{
+		auto* const menu  = &aMenu;
 		auto* const group = new QActionGroup{ menu };
 		group->setExclusive(true);
 		const auto  dpr = devicePixelRatioF();
@@ -2478,7 +2491,6 @@ namespace bpr::qt {
 				set_filters(std::move(next));
 			});
 		}
-		menu->popup(LabelChip->mapToGlobal(QPoint{ 0, LabelChip->height() + 6 }));
 	}
 
 	void conversation_finder::pick(const std::size_t aItem, const core::workbench_thread_destination aDestination)

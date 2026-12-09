@@ -8,6 +8,7 @@
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/discuss_quick_filters_editor.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/feedback_label_settings.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -199,6 +200,9 @@ namespace bpr::qt {
 																								  .Approve        = finishChoice(FinishReviewSwitches[1]),
 																								  .RequestChanges = finishChoice(FinishReviewSwitches[2]),
 																							  },
+			// [[BPR-2577]]. The list, or what was last asked: a pin in the
+			// Filters menu asks without the list.
+			.QuickFilters = QuickFiltersEditor != nullptr ? QuickFiltersEditor->quick_filters() : AskedBehaviour.value_or(Behaviour).QuickFilters,
 		};
 	}
 
@@ -245,9 +249,9 @@ namespace bpr::qt {
 		ConversationPanel->open_with_filters(ViewFilters.Discuss, ViewFilters.ReviewComments);
 		if (Finder != nullptr) {
 			auto filters         = Finder->filters();
-			filters.OnlyNew      = ViewFilters.Threads.OnlyNew;
-			filters.HideResolved = ViewFilters.Threads.HideResolved;
-			filters.HideBots     = ViewFilters.Threads.HideBots;
+			filters.OnlyNew      = ViewFilters.Discuss.OnlyNew;
+			filters.HideResolved = ViewFilters.Discuss.HideResolved;
+			filters.HideBots     = ViewFilters.Discuss.HideBots;
 			Finder->set_filters(std::move(filters));
 		}
 	}

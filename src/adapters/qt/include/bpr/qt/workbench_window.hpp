@@ -182,6 +182,7 @@ namespace bpr::qt {
 	class identity_avatar_pictures;
 	class feedback_mark_preview;
 	class feedback_label_columns_editor;
+	class discuss_quick_filters_editor;
 	class dif_cue_router;
 	class dif_widget;
 	class home_list;
@@ -1250,6 +1251,12 @@ namespace bpr::qt {
 		[[nodiscard]] auto workshop_guidance_link() const noexcept -> QToolButton*;
 		/// \brief [[BPR-1088]]. Comment labels › Overview chips.
 		[[nodiscard]] auto label_columns_editor() const noexcept -> feedback_label_columns_editor*;
+		/// \brief [[BPR-2577]]. Settings › Comments › Discuss › Quick filters,
+		/// and what it says when the stored list had to be repaired.
+		[[nodiscard]] auto quick_filters_editor() const noexcept -> discuss_quick_filters_editor* { return QuickFiltersEditor; }
+		[[nodiscard]] auto quick_filters_recovery() const noexcept -> QLabel* { return QuickFiltersRecovery; }
+		/// \brief [[BPR-2577]]. Edit Quick Filters…: Settings at the list.
+		void edit_quick_filters();
 		/// \brief [[BPR-1088]]. What the Overview chips row says when the stored
 		/// list named labels it left out; hidden otherwise.
 		[[nodiscard]] auto label_columns_recovery() const noexcept -> QLabel*;
@@ -4545,6 +4552,8 @@ namespace bpr::qt {
 		void                           finish_review_at_home(QString aSaid);
 		QSpinBox*                      CenterRibbonWidth    = nullptr;
 		feedback_label_columns_editor* LabelColumnsEditor   = nullptr;
+		discuss_quick_filters_editor*  QuickFiltersEditor   = nullptr;
+		QLabel*                        QuickFiltersRecovery = nullptr;
 		QLabel*                        LabelColumnsRecovery = nullptr;
 		QToolButton*                   MarkColoursLink      = nullptr;
 		QToolButton*                   WorkshopGuidanceLink = nullptr;

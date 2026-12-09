@@ -85,6 +85,11 @@ namespace bpr::qt {
 		layout_list,
 		/// RFC-BPR-0146. Discuss's Cards layout: two cards, one over the other.
 		layout_cards,
+		/// [[BPR-2577]]. The Filters menu: three lines, each shorter, as a
+		/// list narrows.
+		filters,
+		/// [[BPR-2577]]. Keep a filter on the bar: a pushpin.
+		pin,
 	};
 
 	/// \brief Strokes one glyph into \p aBox in \p aInk.

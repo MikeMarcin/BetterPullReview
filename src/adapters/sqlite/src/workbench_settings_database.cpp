@@ -80,7 +80,9 @@ namespace bpr::adapters::sqlite::detail {
 		/// RFC-BPR-0119: version forty-one's Why a check failed prompt,
 		/// fifty-three.
 		/// RFC-BPR-0115: version forty-two's Self-review prompt, fifty-four.
-		constexpr std::size_t MaximumTableColumns = 54U;
+		/// RFC-BPR-0146 ([[BPR-2577]]): version forty-three's Discuss quick
+		/// filters, fifty-five.
+		constexpr std::size_t MaximumTableColumns = 55U;
 
 		/// \brief Writes the layout table's definition under one name.
 		///
@@ -260,10 +262,17 @@ namespace bpr::adapters::sqlite::detail {
 				  "writing_check_failure TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_check_failure AS BLOB)) <= 8192),"
 				  // RFC-BPR-0115 ([[BPR-2069]]). Schema version 42: Review my
 				  // change's Self-review prompt.
-				  "writing_local_self_review TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_local_self_review AS BLOB)) <= 8192)) STRICT";
+				  "writing_local_self_review TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_local_self_review AS BLOB)) <= 8192),"
+				  // RFC-BPR-0146 ([[BPR-2577]]). Schema version 43: Discuss's
+				  // quick filters, stable IDs and commas read by
+				  // `core::read_discuss_quick_filters`; the bound is
+				  // `core::maximum_discuss_quick_filters_text`. The default is a
+				  // fresh profile's four, so a migrated row has them.
+				  "quick_filters TEXT NOT NULL DEFAULT 'only-new,replies-to-you,threads-you-are-in,hide-resolved' CHECK(length(CAST(quick_filters AS BLOB)) <= 256)) STRICT";
 		}
 
 		static_assert(core::maximum_feedback_label_columns_text == 256U);
+		static_assert(core::maximum_discuss_quick_filters_text == 256U);
 		static_assert(core::maximum_writing_instruction_bytes == 8192U);
 		/// \brief The zero-based result column of one hook's override in the
 		/// profile row's SELECT; its INSERT parameter is one more. The four
@@ -500,6 +509,7 @@ namespace bpr::adapters::sqlite::detail {
 				: aVersion <= 39                       ? ",writing_reconcile_move"
 				: aVersion <= 40                       ? ",writing_check_failure"
 				: aVersion <= 41                       ? ",writing_local_self_review"
+				: aVersion <= 42                       ? ",quick_filters"
 													   : "";
 			if (!cut.empty()) {
 				sql.resize(sql.find(cut));
@@ -530,7 +540,7 @@ namespace bpr::adapters::sqlite::detail {
 				+ (aVersion >= 6 ? ",drawer_controls" : "") + (aVersion >= 7 ? ",one_pane" : "")
 				+ (aVersion >= 11 ? ",writing_revision,writing_problem,writing_solution,writing_outline,writing_stop" : "")
 				+ (aVersion >= 12 ? ",feedback_marks" : "") + (aVersion >= 13 ? ",label_helper,overview_counts,label_columns" : "")
-				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "") + (aVersion >= 41 ? ",writing_check_failure" : "");
+				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "") + (aVersion >= 41 ? ",writing_check_failure" : "") + (aVersion >= 42 ? ",writing_local_self_review" : "");
 			std::vector<std::string> statements;
 			if (aVersion >= 5) {
 				statements.emplace_back("ALTER TABLE workbench_preferences RENAME TO workbench_layout");
@@ -683,7 +693,7 @@ namespace bpr::adapters::sqlite::detail {
 					// [[BPR-1088]]. Text within its bound. Which IDs it names is
 					// the reader's to judge, so an unknown or repeated label
 					// is explained at load rather than refusing the store.
-					if (columnName == "label_columns") {
+					if (columnName == "label_columns" || columnName == "quick_filters") {
 						const auto size = sqlite3_column_bytes(rows->Value, column);
 						if (sqlite3_column_type(rows->Value, column) != SQLITE_TEXT || size < 0
 							|| static_cast<std::size_t>(size) > core::maximum_feedback_label_columns_text) {
@@ -941,7 +951,9 @@ namespace bpr::adapters::sqlite::detail {
 			// prompt, so forty is rebuilt too.
 			// RFC-BPR-0115: version forty-two adds the Self-review prompt, so
 			// forty-one is rebuilt too.
-			if (*current < 0 || *current > 41) {
+			// RFC-BPR-0146 ([[BPR-2577]]): version forty-three adds Discuss's
+			// quick filters, so forty-two is rebuilt too.
+			if (*current < 0 || *current > 42) {
 				rollback();
 				return std::unexpected(failure::schema_mismatch);
 			}
@@ -1294,8 +1306,8 @@ namespace bpr::adapters::sqlite::detail {
 			"label_helper, overview_counts, label_columns, claude_wrapper, writing_feedback, line_details, claude_model, center_ribbon_width, markdown_images, reading_width, finish_review,"
 			"writing_enhance_stop, writing_enhance_draft, writing_enhance_note, writing_suggestion_format, writing_local_description, writing_local_discussion, writing_local_commit_message,"
 			"writing_review_latest_upload, writing_review_proposed_fix, writing_review_explain_file, writing_review_suggest_change, writing_local_run_check, writing_style, writing_label_convention,"
-			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review) "
-			"VALUES(1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53) "
+			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review, quick_filters) "
+			"VALUES(1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54) "
 			"ON CONFLICT(singleton) DO UPDATE SET "
 			"files_state = excluded.files_state,"
 			"conversations_state = excluded.conversations_state,"
@@ -1323,7 +1335,7 @@ namespace bpr::adapters::sqlite::detail {
 			"writing_local_run_check = excluded.writing_local_run_check, writing_style = excluded.writing_style, writing_label_convention = excluded.writing_label_convention,"
 			"reading_threads = excluded.reading_threads, reading_discuss = excluded.reading_discuss, reading_reports = excluded.reading_reports,"
 			"others_drafts = excluded.others_drafts, writing_update_from_target = excluded.writing_update_from_target, writing_reconcile_move = excluded.writing_reconcile_move,"
-			"writing_check_failure = excluded.writing_check_failure, writing_local_self_review = excluded.writing_local_self_review");
+			"writing_check_failure = excluded.writing_check_failure, writing_local_self_review = excluded.writing_local_self_review, quick_filters = excluded.quick_filters");
 		if (!statement) {
 			return std::unexpected(statement.error());
 		}
@@ -1348,6 +1360,7 @@ namespace bpr::adapters::sqlite::detail {
 		// [[BPR-1088]]. `valid` above admitted the columns, so the text names
 		// each catalog label at most once.
 		const auto labelColumns = core::feedback_label_columns_text(aSettings.Behaviour.LabelColumns);
+		const auto quickFilters = core::discuss_quick_filters_text(aSettings.Behaviour.QuickFilters);
 		if (sqlite3_bind_text(statement->Value, 23, labelColumns.data(), static_cast<int>(labelColumns.size()), SQLITE_TRANSIENT) != SQLITE_OK
 			|| sqlite3_bind_text(statement->Value, 24, aSettings.ClaudeWrapper.data(), static_cast<int>(aSettings.ClaudeWrapper.size()), SQLITE_TRANSIENT) != SQLITE_OK
 			|| sqlite3_bind_text(statement->Value, 27, aSettings.ClaudeModel.data(), static_cast<int>(aSettings.ClaudeModel.size()), SQLITE_TRANSIENT) != SQLITE_OK
@@ -1362,6 +1375,7 @@ namespace bpr::adapters::sqlite::detail {
 			|| ::sqlite3_bind_int64(statement->Value, 47, core::stored_reading_override(aSettings.Behaviour.ReadingOverrides[1])) != SQLITE_OK
 			|| ::sqlite3_bind_int64(statement->Value, 48, core::stored_reading_override(aSettings.Behaviour.ReadingOverrides[2])) != SQLITE_OK
 			|| ::sqlite3_bind_int64(statement->Value, 49, static_cast<std::int64_t>(aSettings.Behaviour.OthersDrafts)) != SQLITE_OK
+			|| ::sqlite3_bind_text(statement->Value, 54, quickFilters.data(), static_cast<int>(quickFilters.size()), SQLITE_TRANSIENT) != SQLITE_OK
 			|| ::sqlite3_bind_int64(statement->Value, 31, finish_review_bits(aSettings.Behaviour.FinishReview)) != SQLITE_OK
 			|| ::sqlite3_bind_int64(statement->Value, 14, static_cast<std::int64_t>(aSettings.OnePane)) != SQLITE_OK
 			|| ::sqlite3_bind_int64(
@@ -1679,7 +1693,7 @@ namespace bpr::adapters::sqlite::detail {
 			"label_helper, overview_counts, label_columns, claude_wrapper, writing_feedback, line_details, claude_model, center_ribbon_width, markdown_images, reading_width, finish_review,"
 			"writing_enhance_stop, writing_enhance_draft, writing_enhance_note, writing_suggestion_format, writing_local_description, writing_local_discussion, writing_local_commit_message,"
 			"writing_review_latest_upload, writing_review_proposed_fix, writing_review_explain_file, writing_review_suggest_change, writing_local_run_check, writing_style, writing_label_convention,"
-			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review "
+			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review, quick_filters "
 			"FROM workbench_preferences WHERE singleton = 1");
 		if (!statement) {
 			return std::unexpected(statement.error());
@@ -1794,6 +1808,17 @@ namespace bpr::adapters::sqlite::detail {
 		if (columns.Unknown != 0U || columns.Repeated != 0U) {
 			recovery = application::review_label_columns_recovery{ .Unknown = columns.Unknown, .Repeated = columns.Repeated };
 		}
+		// [[BPR-2577]]. Discuss's quick filters, read as the label columns are.
+		const auto  quickBytes = sqlite3_column_bytes(statement->Value, 53);
+		const auto* quickText  = reinterpret_cast<const char*>(sqlite3_column_text(statement->Value, 53));
+		if (sqlite3_column_type(statement->Value, 53) != SQLITE_TEXT || (quickText == nullptr && quickBytes != 0) || quickBytes < 0) {
+			return std::unexpected(failure::integrity_failure);
+		}
+		const auto quick         = core::read_discuss_quick_filters({ quickText == nullptr ? "" : quickText, static_cast<std::size_t>(quickBytes) });
+		auto       quickRecovery = std::optional<application::review_label_columns_recovery>{ };
+		if (quick.Unknown != 0U || quick.Repeated != 0U) {
+			quickRecovery = application::review_label_columns_recovery{ .Unknown = quick.Unknown, .Repeated = quick.Repeated };
+		}
 
 		core::writing_hook_settings hooks;
 		hooks.Revision = static_cast<std::uint64_t>(sqlite3_column_int64(statement->Value, 14));
@@ -1860,6 +1885,8 @@ namespace bpr::adapters::sqlite::detail {
 				.ReadingWidth         = *readingWidth,
 				.ReadingOverrides     = readingOverrides,
 				.FinishReview         = *finishReview,
+				.QuickFilters         = quick.Quick,
+				.QuickFiltersRecovery = quickRecovery,
 			},
 			.WritingHooks  = std::move(hooks),
 			.ClaudeWrapper = std::move(wrapper),
