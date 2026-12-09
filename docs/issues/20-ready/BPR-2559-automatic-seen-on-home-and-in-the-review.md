@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2559"
 title: "The automatic Seen on Home and in the review"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0140"]
 depends_on: ["BPR-2552", "BPR-2553", "BPR-2558"]
 metadata: {"criteria":["AC01","AC06","AC07","AC08","AC09"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0009-automatic-seen-on-home-and-in-the-review.md"}
