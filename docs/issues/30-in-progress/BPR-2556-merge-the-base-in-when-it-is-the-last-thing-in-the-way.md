@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2556"
 title: "Merge the base in when it is the last thing in the way"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0139"]
 depends_on: ["BPR-2555"]
 metadata: {"criteria":["AC05","AC06","AC07"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0006-merge-the-base-in-when-it-is-the-last-thing-in-the-way.md"}
