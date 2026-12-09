@@ -2202,6 +2202,15 @@ bpr_enable_warnings(test_better_pull_review_address_feedback_core_tests)
 bpr_add_network_isolated_test(NAME core_address_feedback COMMAND test_better_pull_review_address_feedback_core_tests)
 set_tests_properties(core_address_feedback PROPERTIES PASS_REGULAR_EXPRESSION "address-feedback-tests:pass")
 
+# RFC-BPR-0122 ([[BPR-2106]]). Feedback items: selection, identity across
+# refreshes, placement on the candidate and private dispositions.
+bpr_add_executable(test_better_pull_review_feedback_items_core_tests feedback_items_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_items_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_items_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_items_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_items COMMAND test_better_pull_review_feedback_items_core_tests)
+set_tests_properties(core_feedback_items PROPERTIES PASS_REGULAR_EXPRESSION "feedback-items-tests:pass")
+
 # RFC-BPR-0138 ([[BPR-2551]]). Babysitting's state and its quiet-or-raise
 # decision, row by row of the table, with no clock, request or Qt.
 bpr_add_executable(test_better_pull_review_babysitting_core_tests babysitting_tests.cpp)

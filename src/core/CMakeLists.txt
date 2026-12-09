@@ -158,6 +158,7 @@ add_library(
         src/author_mode.cpp
         src/author_worktree.cpp
         src/address_feedback.cpp
+        src/feedback_items.cpp
         src/babysitting.cpp
         src/babysitting_preparation.cpp
         src/local_tour_view.cpp
