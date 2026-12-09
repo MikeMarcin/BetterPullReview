@@ -1113,7 +1113,7 @@ namespace bpr::app {
 			QCoreApplication::processEvents();
 			note("repeat-after " + context());
 			probe.Evidence.ReviewerNotRepeated = asked == 1U && implementation->ReviewerRequestsAsked == asked && implementation->Fixture->review_mutation_evidence().ReviewerWrites == 1U
-				&& picker->status()->text() == QStringLiteral("octo-maintainer already has a review request.");
+				&& picker->status()->text() == QStringLiteral("octo-maintainer is already requested to review. Nothing was sent.");
 			if (!probe.Evidence.ReviewerNotRepeated) {
 				return fail("request-repeated");
 			}
@@ -1141,12 +1141,27 @@ namespace bpr::app {
 			if (picker->listed_logins() != QStringList{ "fixture-other-reviewer" }) {
 				return fail("refusal-reviewer-not-listed");
 			}
+			const auto asked  = implementation->ReviewerRequestsAsked;
+			const auto writes = implementation->Fixture->review_mutation_evidence().ReviewerWrites;
 			for (const auto key : { Qt::Key_Down, Qt::Key_Return }) {
 				auto down = QKeyEvent{ QEvent::KeyPress, key, Qt::NoModifier };
 				QCoreApplication::sendEvent(picker->search_field(), &down);
 			}
-			probe.Evidence.ReviewerRolledBack = reviewerRow("fixture-other-reviewer") == std::optional{ true };
-			probe.Phase                       = state_type::phase::awaiting_reviewer_refused;
+			// [[BPR-2601]]. They reviewed already: choosing them asks nothing
+			// and offers Request re-review beside the picker's line.
+			auto* const rerequest                   = picker->rerequest_button();
+			probe.Evidence.ReviewerRerequestOffered = implementation->ReviewerRequestsAsked == asked && implementation->Fixture->review_mutation_evidence().ReviewerWrites == writes
+				&& implementation->ReviewerPicker.RerequestOffer == std::optional<std::string>{ "fixture-other-reviewer" } && rerequest->isVisible()
+				&& rerequest->accessibleName() == QStringLiteral("Request a re-review from fixture-other-reviewer")
+				&& picker->status()->text() == QStringLiteral("fixture-other-reviewer already reviewed this pull request. Nothing was sent.");
+			note("rerequest offered=" + std::to_string(probe.Evidence.ReviewerRerequestOffered ? 1 : 0) + " status=" + picker->status()->text().toStdString());
+			if (!probe.Evidence.ReviewerRerequestOffered) {
+				return fail("rerequest-not-offered");
+			}
+			rerequest->click();
+			probe.Evidence.ReviewerRerequestAsked = implementation->ReviewerRequestsAsked == asked + 1U && !implementation->ReviewerPicker.RerequestOffer;
+			probe.Evidence.ReviewerRolledBack     = reviewerRow("fixture-other-reviewer") == std::optional{ true };
+			probe.Phase                           = state_type::phase::awaiting_reviewer_refused;
 			return result::pending;
 		}
 		case state_type::phase::awaiting_reviewer_refused: {

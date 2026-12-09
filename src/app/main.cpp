@@ -5180,6 +5180,8 @@ namespace {
 						   << "REVIEWER_REMOVAL_EVIDENCE:" << evidence.ReviewerRemoveOffered << evidence.ReviewerRemovingAtOnce << evidence.ReviewerRemovedOnce
 						   << evidence.ReviewerRemovalNotRepeated << '\n';
 				}
+				// [[BPR-2601]]. A reviewer chosen is offered a re-request first.
+				stream << "REVIEWER_REREQUEST_EVIDENCE:" << evidence.ReviewerRerequestOffered << evidence.ReviewerRerequestAsked << '\n';
 			}
 		}
 		if (aRun.ThreadedReplyProbe && aRun.ThreadedReplyEvidence.DraftOffered) {

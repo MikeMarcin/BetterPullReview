@@ -1288,6 +1288,11 @@ namespace bpr::app::detail {
 		bool ReviewerRemovingAtOnce     = false;
 		bool ReviewerRemovedOnce        = false;
 		bool ReviewerRemovalNotRepeated = false;
+		/// [[BPR-2601]]. Choosing someone who reviewed already asked nothing
+		/// and offered Request re-review, which the picker says beside its
+		/// line; pressing it asked GitHub exactly once.
+		bool ReviewerRerequestOffered = false;
+		bool ReviewerRerequestAsked   = false;
 		/// [[BPR-1852]]. With the draft state served: the title row's chip,
 		/// Overview's chip and banner and Ready for review offered to the
 		/// author of a draft; the chips gone at once on Ready for review, and

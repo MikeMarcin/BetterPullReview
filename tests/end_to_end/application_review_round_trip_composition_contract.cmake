@@ -2875,7 +2875,7 @@ function(bpr_verify_full_application_digest source_variable)
 	# reviewer probe's course presses Remove (tests-on only). The production
 	# compose_review_mutation branch is unchanged.
 	set(bpr_expected_full_application_digest
-        "a7128a7e71ad7d0a61f4dba9b51dadb034c384dd1deca93ae6da861926710272"
+        "79e53494c533696eb43a9c4f22fcae45bddff0a48dbba1553da3b8d24cf14d6b"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4639,7 +4639,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d1c6689063a21630910971a82c9d9dbf77d5b9d4a313858771b6bffe694c0753"
+        "01c768b974619e7e56eaafeddfa80d59b1fd6e8391f26bfa94e7b36f5b407182"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -321,10 +321,14 @@ GitHub's newer text. Blank text is refused; deleting a comment is not offered.
 
 People in Overview's Status drawer has Request review in a signed-in session
 whose connection can request reviewers ([[BPR-1804]]). It opens a people
-search: GitHub's suggested reviewers first, then everyone GitHub lets be asked
-on the repository, narrowed as the query is typed. Each person shows whether a
-request is open, a review is in (choosing them asks again), or neither; the
-author is never listed. Choosing a person asks GitHub once, and the picker
+search: the people already on the review first (a request open or a review
+in, [[BPR-2601]]), then GitHub's suggested reviewers, then everyone GitHub lets
+be asked on the repository, narrowed as the query is typed. Each person shows
+whether they are requested, have reviewed, or neither; the author is never
+listed. Choosing someone already requested says so and sends nothing.
+Choosing someone who has reviewed says so, sends nothing, and offers Request
+re-review beside the picker's line; only that button asks them again.
+Choosing anyone else asks GitHub once, and the picker
 says what GitHub answered, including when GitHub did not add someone who
 cannot review the repository. People then shows the request through the
 ordinary read. Up and Down move through the people from the search field,

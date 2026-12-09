@@ -978,6 +978,11 @@ namespace bpr::app {
 			++ReviewerChoices;
 			transition = core::choose_reviewer(ReviewerPicker, aGesture.Text);
 			break;
+		case qt::reviewer_picker_gesture::kind::rerequest:
+			// [[BPR-2601]]. Only the re-request the picker offered asks again.
+			++ReviewerChoices;
+			transition = core::rerequest_reviewer(ReviewerPicker, aGesture.Text);
+			break;
 		case qt::reviewer_picker_gesture::kind::remove:
 			// [[BPR-1809]]. From People's roster or the picker; the core
 			// decides on the requests People shows.

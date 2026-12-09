@@ -14,6 +14,9 @@ cmake_minimum_required(VERSION 4.4.2)
 # a keyboard-reachable button named for the person: pressing it marks the row
 # removing at once and writes the removal exactly once, GitHub's answer takes
 # the row away, and removing them again sends nothing.
+# [[BPR-2601]]. Choosing the suggestion, who has reviewed already, asks
+# nothing and offers Request re-review beside the picker's line; pressing it
+# asks GitHub once (the refused request above).
 
 foreach(required IN ITEMS BPR_APPLICATION BPR_RUN_BUDGET_MS)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
@@ -63,6 +66,7 @@ foreach(fixture_spec IN ITEMS "github-com|github.com" "ghes-3.18|ghes-3.18")
         "refreshInFlight=0 shownAtOnce=1 confirmed=1 rolledBack=1 "
         REVIEWER_REMOVAL_OK
         REVIEWER_REMOVAL_EVIDENCE:1111
+        REVIEWER_REREQUEST_EVIDENCE:11
     )
         string(FIND "${probe_output}" "${marker}" found)
         if(found EQUAL -1)
