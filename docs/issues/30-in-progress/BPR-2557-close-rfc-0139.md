@@ -44,7 +44,7 @@ RFC base: `1469e64e152b56018158513599ce24921b7406b2`.
 | **AC09:** Every act appears in the activity log with what was done and why, and as one Standard diagnostic event with no names, branches or logins. | `core_babysitting_acts`: every act logged with what and why; the host records one Standard diagnostic per act (`github.babysitting_rerun`, `github.babysitting_merge_base`) carrying operation, outcome and HTTP status only; `application_operation_diagnostics`, `application_logging*` pass with the two names added. | Pass ([[BPR-2555]]) | `907b008b8` |
 | **AC10:** No code path of babysitting can send any operation in the never list; the review-mutation host refuses one presented under a babysitting grant. | `application_review_mutation_application_host`: a babysitting grant for either act is refused by the review-mutation host before any effect; `github_mutation_contract` `test_babysitting_acts_go_by_rest_exactly`: babysitting compiles only the job rerun and the update-branch merge naming the expected head, a body adding a rebase fails outbound validation. | Pass ([[BPR-2555]]) | `937cf6de7` |
 | **AC11:** On `MikeMarcin/BPR-Test`, a babysat pull request with a check that timed out is rerun once, and an approved, green pull request behind its base is updated by a merge, each observed on GitHub through an independent read. | live `babysit_acts_live_course.py` with `live_second_account_course --course babysit-acts` (code of `7e0023788`) on BPR-Test #205, 2026-12-09, signed in as the author, both acts turned on in Babysitting Options…: the required `bpr-required-check` Actions job timed out (`cancelled`, run 148080255152); babysitting logged "Rerunning bpr-required-check: it did not finish" and GitHub shows exactly one second run (148081052677, started 113 s later), which timed out too and was raised "failed again after a rerun"; two later reads made no third run. Then green and approved by MikeMarcinTest with main moved one commit ahead: babysitting logged "Merging main in: being behind was the last thing in the way" and "Merged main in: head ba0c187"; GitHub reads head `ba0c1877c` as a merge commit with parents `47955b167` (the old head) and `7a0056dd2` (main), and two later reads made no second update. Independent reads by the driver through `gh api`; settings and cleanup below. | Pass | `7e0023788` |
-| **AC12:** On a frozen build, the owner accepts Babysitting options…, the grant's words and a log holding one rerun and one merge of the base. | Second look: attended review `ac1e765886be08835e12ab5cd135b284` on frozen tests-on build `bpr2557-acts-v003` (fixture agent only) from `0b3ab6c98`, design A built: Babysitting Options…, the grant's words and the log of #4037 with one rerun and one merge, one question each, with Now images rendered from that build. The first look (`5c8afb5e…`) rejected the grant's words with notes on Home's scroll, the line menu and the window. | Pending (owner) | `6fe7ea6c8`, `0b3ab6c98` |
+| **AC12:** On a frozen build, the owner accepts Babysitting options…, the grant's words and a log holding one rerun and one merge of the base. | Attended review `ac1e765886be08835e12ab5cd135b284` on frozen tests-on build `bpr2557-acts-v003` (fixture agent only) from `0b3ab6c98`, design A built, Now images from that build: Babysitting Options… (`7e516a10`), the grant's words (`50834a7f`) and the log of #4037 with one rerun and one merge (`f398ba46`), each accepted 2026-12-09. The first look (`5c8afb5e…`) had rejected the grant's words with notes on Home's scroll, the line menu and the window. | Pass | `6fe7ea6c8`, `0b3ab6c98` |
 
 ## AC12 first look, 2026-12-08 (handed back)
 
@@ -242,7 +242,7 @@ ink. Offscreen renders of the look at `QT_SCALE_FACTOR` 1, 1.5 and 2 give
 480 × 382, 720 × 573 and 960 × 764 pixels for #4037 with both acts on,
 within a 1920 × 1080 display at 200 %.
 
-## AC12 second look, 2026-12-09 (open)
+## AC12 second look, 2026-12-09 (decided)
 
 Session `ac1e765886be08835e12ab5cd135b284`, state
 `~/.mask/attended-review/bpr2557-ac12-v002`, ready at sequence 6, host pid
@@ -256,3 +256,42 @@ images rendered offscreen from that executable with
 look's seeded log of #4037 was put in time order (`0b3ab6c98`). Frozen
 roots `bpr2557-acts-v001` and `bpr2557-acts-v002` (superseded before any
 look) are removed.
+
+Handed back at sequence 30 (2026-12-09T07:23Z); host stopped.
+
+- `acts-grant-words`: **Accept** (`50834a7f`).
+- `acts-log`: **Accept** (`f398ba46`).
+- `acts-options`: **Accept** (`7e516a10`), with a note and a picture:
+  "Answered after looks wrong otherwise its good, seems like a mistake trying
+  to line that up instead of just not having a label and having "answered
+  after" be part of the text then positioning the picker but maybe you have a
+  reason for doing it this way." There was no reason: the separate "after"
+  was a label so that it could name the picker for the keyboard, and the
+  picker keeps its own accessible name ("Waiting time") without it. The
+  checkbox now reads "Tell me when reviewers have not answered after" with
+  the picker following it, and no label of its own.
+
+AC12 is accepted. The note's fix and two owner requirements from chat go to
+a third short look.
+
+## BPR-Test main, owner's decision, 2026-12-09
+
+The owner, in chat: keep the extra main commit `7a0056dd2`. Main stays one
+commit ahead of `e2a44aa8f`. `babysit_acts_live_course.py` no longer tries to
+put main back by force; it records where main was and is, compares only the
+settings, and its notes say each run leaves one commit on main.
+
+## Owner requirements, 2026-12-09 (chat)
+
+1. "From a babysit entry I must be able to jump to that pull request's row
+   in Home." Both ways are built: **Show in Home** on the line's menu, which
+   the keyboard reaches (the menu key on the line's title or Log), and a
+   **double click** on the line outside its title, which already opens the
+   pull request on one click, and outside Log. Either selects the row in its
+   move section, expands it and scrolls it clear of the sticky header.
+2. The line's menu also gets **Stop Babysitting**.
+
+The line's menu is now Show in Home, Babysitting Options…, Babysitting Log,
+Stop Babysitting; an ended line offers only its log. Recorded as an owner
+amendment on RFC-BPR-0138 (the Home section); covered by
+`application_babysitting_public_path`.

@@ -27,9 +27,14 @@ action but turn it back off after you're done testing"). The course:
    the pull request until its head is a merge of that main commit, and a later
    read made no second update.
 7. Always, even after a failure: closes the pull request, deletes its branch
-   and its workflow runs, puts main back on the commit it was on, restores
-   both settings, reads everything again into DIR/after.json and compares it
-   with DIR/before.json.
+   and its workflow runs, restores both settings, reads everything again into
+   DIR/after.json and compares the settings with DIR/before.json.
+
+Main stays one commit ahead after the merge leg. Its protection refuses a
+force update for every account (`allow_force_pushes: false`), so main cannot
+be put back without a third setting, which the owner did not allow; on
+2026-12-09 the owner kept the first run's commit (`7a0056dd2`, [[BPR-2557]]).
+Each run adds one commit, PREFIX/base.txt, and records where main was and is.
 
 It reads `X-RateLimit-Remaining` from every response and stops below
 `--minimum-rate` (default 500). Nothing outside MikeMarcin/BPR-Test is
@@ -245,7 +250,6 @@ def main() -> int:
             ("close", lambda: number is not None and api("PATCH", f"{R}/pulls/{number}", {"state": "closed"})),
             ("runs", lambda: [api("DELETE", f"{R}/actions/runs/{run['id']}", expect=(204,)) for run in api("GET", f"{R}/actions/runs?per_page=100")[1]["workflow_runs"] if run["head_branch"] == branch]),
             ("branch", lambda: api("DELETE", f"{R}/git/refs/heads/{branch}", expect=(204, 422))),
-            ("main", lambda: api("PATCH", f"{R}/git/refs/heads/main", {"sha": before["main"], "force": True})),
             ("strict", lambda: api("PATCH", f"{R}/branches/main/protection/required_status_checks", {"strict": before["protection"]["required_status_checks"]["strict"]})),
             ("actions", lambda: api("PUT", f"{R}/actions/permissions", {"enabled": before["perm"]["enabled"]}, expect=(204,))),
         ):
@@ -259,10 +263,11 @@ def main() -> int:
         MINIMUM[0] = 0
         after = settings()
         (root / "after.json").write_text(json.dumps(after, indent=1, sort_keys=True) + "\n")
-        evidence["restored"] = after == before
+        evidence["main"] = {"before": before["main"], "after": after["main"]}
+        evidence["restored"] = {k: v for k, v in after.items() if k != "main"} == {k: v for k, v in before.items() if k != "main"}
         evidence["rate_remaining"] = dict(REMAINING)
         (root / "evidence.json").write_text(json.dumps(evidence, indent=1) + "\n")
-        print(f"restored exactly: {after == before}", flush=True)
+        print(f"settings restored exactly: {evidence['restored']}; main {before['main'][:9]} -> {after['main'][:9]} (kept)", flush=True)
     return 0 if "error" not in evidence and evidence.get("restored") and evidence.get("course_exit") == 0 else 1
 
 
