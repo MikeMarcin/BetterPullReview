@@ -916,6 +916,7 @@ namespace {
 		expect(widget.current_frame().Clip == 2, "Home widget starts greet automatically");
 		widget.set_home(true);
 		expect(widget.statistics().PlaybackStarts == 1, "idempotent Home update does not restart");
+		expect(widget.started(dif_clip_id::greet) && !widget.started(dif_clip_id::calm_idle), "Home records its greeting start");
 		widget.set_eligibility({ true, false, true, false, false });
 		expect(widget.current_frame().Clip == 0 && !widget.findChild<QTimer*>()->isActive(), "reduced Home rests");
 		widget.set_eligibility({ true, true, true, false, false });
@@ -1034,7 +1035,17 @@ namespace {
 		first.show();
 		second.show();
 		QApplication::processEvents();
+		expect(!first.play(dif_clip_id::compare_glance)
+				   && !first.started(dif_clip_id::compare_glance),
+			   "a refused cue records no start");
 		first.set_eligibility({ true, true, true, false, false });
+		expect(first.play(dif_clip_id::compare_glance)
+				   && first.started(dif_clip_id::compare_glance)
+				   && !first.started(dif_clip_id::consider),
+			   "[[BPR-2581]] a started one-shot is recorded when it starts");
+		first.reset_contextual();
+		expect(first.started(dif_clip_id::compare_glance),
+			   "the start record outlives the one-shot it names");
 		expect(first.play(1), "eligible animation starts");
 		auto* timer = first.findChild<QTimer*>();
 		expect(timer && first.findChildren<QTimer*>().size() == 1 && timer->isSingleShot() && timer->isActive(), "exactly one single-shot timer");

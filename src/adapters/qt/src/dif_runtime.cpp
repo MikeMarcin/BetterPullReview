@@ -636,8 +636,9 @@ namespace bpr::qt {
 	}
 	void dif_widget::resume_home()
 	{
+		const auto homeClip = dif_index(Sequencer.greeted() ? dif_clip_id::calm_idle : dif_clip_id::greet);
 		if (Home && eligible() && !Timer.isActive() && Sequencer.home(Clock.elapsed())) {
-			++Statistics.PlaybackStarts;
+			record_start(homeClip);
 			tick();
 		}
 	}
@@ -663,9 +664,14 @@ namespace bpr::qt {
 			cancel();
 			return false;
 		}
-		++Statistics.PlaybackStarts;
+		record_start(aClip);
 		tick();
 		return true;
+	}
+	void dif_widget::record_start(const std::size_t aClip)
+	{
+		++Statistics.PlaybackStarts;
+		Statistics.StartedClips = static_cast<std::uint16_t>(Statistics.StartedClips | (1U << aClip));
 	}
 	void dif_widget::tick()
 	{
