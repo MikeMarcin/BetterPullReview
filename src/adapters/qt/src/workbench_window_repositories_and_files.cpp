@@ -968,7 +968,7 @@ namespace bpr::qt {
 		// A PR-wide selection reads discussion. Only Open in code may move
 		// the retained comparison; an off-file row must not reveal a same-number line.
 		if (ComparisonSurface == nullptr
-			|| (Modality != nullptr && (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads))) {
+			|| (Modality != nullptr && Modality->current() == review_modality::discuss)) {
 			return;
 		}
 		auto root = aIndex;
@@ -1382,8 +1382,22 @@ namespace bpr::qt {
 		if (AuthorShown && aModality != review_modality::author) {
 			remember_author_mode();
 		}
-		// A local draft has Overview, Review and Author; Discuss and Threads
-		// wait until a pull request exists.
+		// RFC-BPR-0146 ([[BPR-2576]]). Discuss shows the layout its entry
+		// asked for: Cards unless it names List; a Discuss already shown
+		// keeps its own. Leaving Discuss ends a look that ⌘J began.
+		if (aModality == review_modality::discuss) {
+			if (const auto layout = std::exchange(EnteringLayout, std::nullopt); layout.has_value()) {
+				DiscussShowing = *layout;
+			} else if (!discuss_surface_shown()) {
+				DiscussShowing = core::discuss_layout::cards;
+				Finding        = false;
+			}
+		} else {
+			EnteringLayout.reset();
+			Finding = false;
+		}
+		// A local draft has Overview, Review and Author; Discuss waits until
+		// a pull request exists.
 		if (LocalDraftShown && !showing_home()) {
 			const auto chosen = aModality == review_modality::overview || aModality == review_modality::author ? aModality : review_modality::review;
 			if (Modality != nullptr) {
@@ -1411,7 +1425,7 @@ namespace bpr::qt {
 			const auto open = ConversationPanel->cards()->open_thread_id();
 			if (!open.empty() && !open.starts_with("draft") && !open.starts_with("local:")) {
 				const auto post = ConversationPanel->cards()->picked_post();
-				if (open_conversation_in_discuss(open, post, core::workbench_discuss_filters{ })) {
+				if (open_conversation_in_discuss(open, post, core::workbench_discuss_filters{ }, DiscussShowing)) {
 					return;
 				}
 			}
@@ -1468,11 +1482,6 @@ namespace bpr::qt {
 		const auto entryPath = firstReview && notStarted ? OverviewPage->entry_path() : std::nullopt;
 		if (aModality == review_modality::review && !reviewKey.isEmpty()) {
 			ReviewEnteredFor = reviewKey;
-		}
-		// [[BPR-1293]]. Threads goes back where it was entered from.
-		if (Modality != nullptr && aModality == review_modality::threads && Modality->current() != review_modality::threads) {
-			ThreadsReturn      = Modality->current();
-			ThreadsReturnFocus = Finder != nullptr && Finder->isAncestorOf(QApplication::focusWidget()) ? nullptr : QApplication::focusWidget();
 		}
 		if (Modality != nullptr) {
 			// [[BPR-1740]]. A reply refused in one modality says nothing
@@ -1532,8 +1541,6 @@ namespace bpr::qt {
 					return core::workbench_modality::review;
 				case review_modality::discuss:
 					return core::workbench_modality::discuss;
-				case review_modality::threads:
-					return core::workbench_modality::threads;
 				case review_modality::author:
 					// Author's drawers follow Review's rules; it opens both.
 					return core::workbench_modality::review;

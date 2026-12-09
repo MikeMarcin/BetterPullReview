@@ -14,14 +14,19 @@
 #include "conversation_glyphs.hpp"
 #include "conversation_open_card.hpp"
 #include "conversation_preview.hpp"
+#include "discuss_header.hpp"
+#include "discuss_tree_paint.hpp"
+#include "markdown_document.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractListModel>
+#include <QAbstractTextDocumentLayout>
 #include <QAccessible>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QDateTime>
 #include <QEvent>
 #include <QFocusEvent>
 #include <QFontDatabase>
@@ -33,6 +38,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QLocale>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPaintEvent>
@@ -42,17 +48,21 @@
 #include <QPen>
 #include <QPixmap>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
+#include <QTextDocument>
 #include <QTextLayout>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <string_view>
@@ -61,32 +71,37 @@
 
 namespace bpr::qt {
 	namespace {
-		/// The prototype's measures (`docs/design/BPR-1290-inline-drawer-v2`).
-		constexpr int row_height     = 30;
-		constexpr int group_gap      = 6;
-		constexpr int list_left      = 6;
-		constexpr int list_right     = 8;
-		constexpr int line_width     = 46;
-		constexpr int line_gap       = 10;
-		constexpr int level_width    = 18;
-		constexpr int mark_size      = 16;
-		constexpr int mark_gap       = 9;
-		constexpr int people_gap     = 14;
-		constexpr int bead_size      = 16;
-		constexpr int bead_gap       = 3;
-		constexpr int state_width    = 30;
-		constexpr int row_padding    = 12;
-		constexpr int search_maximum = 520;
-		constexpr int chip_height    = 30;
-		constexpr int preview_width  = 340;
-		/// [[BPR-1356]]. The row's Discuss button: its height, the room either
-		/// side of its word, and the gap that keeps the words off it.
-		constexpr int         discuss_height  = 20;
-		constexpr int         discuss_padding = 9;
-		constexpr int         discuss_gap     = 8;
-		constexpr std::size_t maximum_beads   = 9U;
-		constexpr std::size_t preview_lines   = 4U;
-		constexpr auto        draft_identity  = std::string_view{ "draft:unpublished" };
+		/// A file's heading row and the room above it.
+		constexpr int row_padding = 12;
+		constexpr int row_height  = 30;
+		/// Owner amendment, 2026-12-09: a file's heading is a band, with
+		/// space above it to part it from the file before.
+		constexpr int header_height = discuss_page::file_band_gap + discuss_page::file_band_height;
+		/// RFC-BPR-0146 ([[BPR-2576]]). Tree's measures, as the accepted
+		/// mockup draws them (`docs/design/discuss-tree-rails-v1`): a 28px
+		/// line (5 + 18 + 5), 6px either side of a post, the words 8px after
+		/// the avatar and 6px between the things on a line.
+		constexpr int tree_row       = 28;
+		constexpr int tree_pad       = 6;
+		constexpr int tree_item_gap  = 6;
+		constexpr int tree_lead      = 8;
+		constexpr int more_row       = 27;
+		constexpr int body_top       = 4;
+		constexpr int body_bottom    = 4;
+		constexpr int actions_height = 24;
+		constexpr int action_gap     = 16;
+		constexpr int time_width     = 28;
+		constexpr int dot_size       = 8;
+		constexpr int tag_height     = 16;
+		constexpr int tag_padding    = 5;
+		constexpr int tally_height   = 18;
+		constexpr int caret_size     = 12;
+		constexpr int bead_size      = 12;
+		/// The open post's words are at most this many characters wide.
+		constexpr int  body_characters = 70;
+		constexpr int  search_maximum  = 520;
+		constexpr int  chip_height     = discuss_page::control_height;
+		constexpr auto draft_identity  = std::string_view{ "draft:unpublished" };
 
 		/// [[BPR-2092]]. A draft row's words; RFC-BPR-0127, a Local one's.
 		[[nodiscard]] auto finder_draft_tag_text(const bool aReply, const bool aLocal = false) -> QString
@@ -103,6 +118,15 @@ namespace bpr::qt {
 		}
 		constexpr auto file_key_prefix = std::string_view{ "file:" };
 		constexpr auto row_key_prefix  = std::string_view{ "row:" };
+		constexpr auto more_key_prefix = std::string_view{ "more:" };
+
+		/// A size in pixels, whatever the font was set in.
+		[[nodiscard]] auto pixel_sized(QFont aFont, const int aPixels, const QFont::Weight aWeight) -> QFont
+		{
+			aFont.setPixelSize(aPixels);
+			aFont.setWeight(aWeight);
+			return aFont;
+		}
 
 		[[nodiscard]] auto blend(const QColor& aFrom, const QColor& aTo, const qreal aAmount) -> QColor
 		{
@@ -221,31 +245,6 @@ namespace bpr::qt {
 			return aWords.size() <= aCharacters ? aWords : aWords.left(aCharacters - 1).trimmed() + QChar{ 0x2026 };
 		}
 
-		/// The reading order of a conversation: each branch whole, in the
-		/// order it started, as the drawer reads it.
-		[[nodiscard]] auto reading_order(const std::vector<finder_post>& aPosts) -> std::vector<std::size_t>
-		{
-			auto children = std::vector<std::vector<std::size_t>>(aPosts.size());
-			for (std::size_t index = 1U; index < aPosts.size(); ++index) {
-				const auto parent = aPosts[index].Parent.value_or(0U);
-				children[parent < index ? parent : 0U].push_back(index);
-			}
-			auto order = std::vector<std::size_t>{ };
-			auto stack = std::vector<std::size_t>{ };
-			if (!aPosts.empty()) {
-				stack.push_back(0U);
-			}
-			while (!stack.empty()) {
-				const auto next = stack.back();
-				stack.pop_back();
-				order.push_back(next);
-				for (auto child = children[next].rbegin(); child != children[next].rend(); ++child) {
-					stack.push_back(*child);
-				}
-			}
-			return order;
-		}
-
 		/// [[BPR-2300]]. A row's excerpt as runs, the search's first match
 		/// marked across them.
 		[[nodiscard]] auto runs_of(const detail::note_preview& aExcerpt, const QString& aSearch) -> std::vector<detail::preview_run>
@@ -308,72 +307,39 @@ namespace bpr::qt {
 		}
 	} // namespace
 
-	auto finder_rows_of(const std::vector<finder_post>& aPosts) -> std::vector<finder_row>
+	auto finder_tree_posts(const std::vector<finder_post>& aPosts) -> std::vector<core::discuss_tree_post>
 	{
-		auto rows = std::vector<finder_row>{ };
-		if (aPosts.empty()) {
-			return rows;
+		auto posts = std::vector<core::discuss_tree_post>{ };
+		posts.reserve(aPosts.size());
+		for (const auto& post : aPosts) {
+			posts.push_back(core::discuss_tree_post{ .Parent = post.Parent, .Unread = post.Unread });
 		}
-		// Every post but the first answers an earlier post; one that names
-		// none, or a later one, answers the first. So the shape is a tree.
-		auto children = std::vector<std::vector<std::size_t>>(aPosts.size());
-		for (std::size_t index = 1U; index < aPosts.size(); ++index) {
-			const auto parent = aPosts[index].Parent.value_or(0U);
-			children[parent < index ? parent : 0U].push_back(index);
+		return posts;
+	}
+
+	auto finder_age_text(const QString& aAt, const std::int64_t aNow) -> QString
+	{
+		const auto time = QDateTime::fromString(aAt, Qt::ISODate);
+		if (!time.isValid()) {
+			return { };
 		}
-		const auto answered = [&children](const std::size_t aPost) { return !children[aPost].empty(); };
-		struct pending
-		{
-			std::size_t                   Start = 0U;
-			std::size_t                   Level = 0U;
-			std::vector<finder_connector> Connectors;
-		};
-		// Depth first with an explicit stack, so a hostile depth costs memory,
-		// never the call stack; each row is followed by the rows under it.
-		auto stack = std::vector<pending>{ pending{ } };
-		while (!stack.empty()) {
-			auto next = std::move(stack.back());
-			stack.pop_back();
-			auto row       = finder_row{ };
-			row.Level      = next.Level;
-			row.Connectors = next.Connectors;
-			row.Posts.push_back(next.Start);
-			auto current = next.Start;
-			auto forks   = std::vector<std::size_t>{ };
-			for (;;) {
-				forks.clear();
-				for (const auto child : children[current]) {
-					if (answered(child)) {
-						forks.push_back(child);
-					} else {
-						row.Posts.push_back(child);
-					}
-				}
-				if (forks.size() == 1U) {
-					row.Posts.push_back(forks.front());
-					current = forks.front();
-					continue;
-				}
-				break;
-			}
-			row.Forks = forks.size() > 1U;
-			std::ranges::sort(row.Posts);
-			rows.push_back(std::move(row));
-			if (forks.size() > 1U) {
-				auto inherited = next.Connectors;
-				for (auto& connector : inherited) {
-					connector = connector == finder_connector::tee ? finder_connector::pipe
-						: connector == finder_connector::end       ? finder_connector::blank
-																   : connector;
-				}
-				for (auto fork = forks.size(); fork-- > 0U;) {
-					auto connectors = inherited;
-					connectors.push_back(fork + 1U < forks.size() ? finder_connector::tee : finder_connector::end);
-					stack.push_back({ .Start = forks[fork], .Level = next.Level + 1U, .Connectors = std::move(connectors) });
-				}
-			}
+		const auto seconds = std::max<std::int64_t>(0, aNow - time.toSecsSinceEpoch());
+		const auto minutes = seconds / 60;
+		if (minutes < 60) {
+			return QStringLiteral("%1m").arg(std::max<std::int64_t>(1, minutes));
 		}
-		return rows;
+		if (minutes < 24 * 60) {
+			return QStringLiteral("%1h").arg(minutes / 60);
+		}
+		const auto days = minutes / (24 * 60);
+		if (days < 14) {
+			return QStringLiteral("%1d").arg(days);
+		}
+		if (days < 9 * 7) {
+			return QStringLiteral("%1w").arg(days / 7);
+		}
+		const auto local = time.toLocalTime();
+		return QLocale{ }.toString(local, QStringLiteral("d MMM"));
 	}
 
 	auto finder_conversations_of(const std::vector<application::github_conversation_projection>& aForest,
@@ -430,6 +396,7 @@ namespace bpr::qt {
 					}
 				}
 				shown.Unread = state != nullptr && std::ranges::find(state->UnreadPosts, post.Id) != state->UnreadPosts.end();
+				shown.At     = QString::fromStdString(post.CreatedAt);
 				indexOf.emplace(post.Id, conversation.Posts.size());
 				conversation.Posts.push_back(std::move(shown));
 			}
@@ -439,7 +406,6 @@ namespace bpr::qt {
 			// The first post has no parent; every other post answers one.
 			conversation.Posts.front().Parent.reset();
 			conversation.Unread = static_cast<std::size_t>(std::ranges::count_if(conversation.Posts, &finder_post::Unread));
-			conversation.Rows   = finder_rows_of(conversation.Posts);
 			result.push_back(std::move(conversation));
 		}
 		// [[BPR-1779]]. What is not on a file reads as the conversation does:
@@ -511,39 +477,44 @@ namespace bpr::qt {
 		return aPost.Body.contains(aSearch, Qt::CaseInsensitive) || aPost.Author.contains(aSearch, Qt::CaseInsensitive);
 	}
 
-	/// \brief One item the list can show: a file's header or a conversation's row.
+	/// \brief One item the list can show: a file's header, a post's line, or a
+	/// folded post's "N replies".
 	struct conversation_finder::item
 	{
 		bool                Header = false;
 		QString             Path;
 		core::file_identity File{ };
 		std::size_t         Conversation = 0U;
-		std::size_t         Row          = 0U;
+		std::size_t         Post         = 0U;
+		bool                More         = false;
 		std::string         Key;
 	};
 
-	struct conversation_finder::bead
-	{
-		std::size_t Post = 0U;
-	};
-
+	/// \brief Where a line's parts are, in the list's viewport.
 	struct conversation_finder::row_geometry
 	{
-		QRect              Box;
-		QRect              Line;
-		QRect              Connectors;
-		QRect              Mark;
-		QRect              Words;
-		QRect              Fold;
-		std::vector<QRect> Beads;
-		QRect              State;
-		/// [[BPR-1356]]. The Discuss button, while it shows.
-		QRect Discuss;
-		/// [[BPR-1582]]. The Review button, left of the Discuss button.
-		QRect Review;
-		/// [[BPR-2092]]. A draft's "Draft" pill, and "Not in review" beside it.
+		/// The post's box: its hover fill and keyboard ring.
+		QRect Box;
+		/// Where column 0's avatar starts.
+		int   Left = 0;
+		QRect Avatar;
 		QRect Tag;
+		QRect Name;
+		QRect Label;
+		QRect Words;
+		/// "N posts · N new" and its caret.
+		QRect Disclosure;
+		QRect Dot;
+		QRect Time;
+		/// [[BPR-2092]]. A draft's "Draft" pill, and "Not in review" beside it.
+		QRect DraftTag;
 		QRect NotInReview;
+		/// The open post's words and its actions.
+		QRect                Body;
+		std::array<QRect, 4> Actions{ };
+		/// A folded post's "N replies": the button and its bead.
+		QRect More;
+		QRect Bead;
 	};
 
 	/// \brief The shown subsequence of the finder's items, applied by
@@ -644,14 +615,24 @@ namespace bpr::qt {
 			}
 			const auto* const view    = qobject_cast<const QAbstractItemView*>(aOption.widget);
 			const auto        focused = view != nullptr && view->hasFocus() && view->currentIndex() == aIndex;
-			Owner.paint_item(*aPainter, Model.Shown[row], aOption.rect, Owner.HoveredItem == Model.Shown[row], focused);
+			const auto        item    = Model.Shown[row];
+			Owner.paint_item(*aPainter, item, aOption.rect, Owner.HoveredItem == item, focused);
 		}
 
 		[[nodiscard]] auto sizeHint(const QStyleOptionViewItem& aOption, const QModelIndex& aIndex) const -> QSize override
 		{
-			const auto row    = static_cast<std::size_t>(aIndex.row());
-			const auto header = row < Model.Shown.size() && Owner.Items[Model.Shown[row]]->Header && row > 0U;
-			return QSize{ aOption.rect.width(), header ? row_height + group_gap : row_height };
+			const auto row = static_cast<std::size_t>(aIndex.row());
+			if (row >= Model.Shown.size()) {
+				return QSize{ aOption.rect.width(), row_height };
+			}
+			const auto item = Model.Shown[row];
+			if (Owner.Items[item]->Header) {
+				// Owner amendment, 2026-12-09: the band, and space above it
+				// to part it from the file before.
+				return QSize{ aOption.rect.width(), row > 0U ? header_height : discuss_page::file_band_height + 4 };
+			}
+			// RFC-BPR-0146. A post open under its line holds its words.
+			return QSize{ aOption.rect.width(), Owner.item_height(item, Owner.viewport_width(aOption.rect.width())) };
 		}
 
 	private:
@@ -659,8 +640,8 @@ namespace bpr::qt {
 		finder_model&        Model;
 	};
 
-	/// \brief The list: rows, a header that stays at the top while its file's
-	/// rows scroll under it, pointer picks and the finder's keys.
+	/// \brief The list: lines, a header that stays at the top while its file's
+	/// lines scroll under it, pointer gestures and the finder's keys.
 	class finder_list final : public QListView
 	{
 	public:
@@ -669,7 +650,7 @@ namespace bpr::qt {
 			, Owner{ aOwner }
 		{
 			setObjectName(QStringLiteral("threadFinderList"));
-			setAccessibleName(QStringLiteral("Threads in the pull request, by file"));
+			setAccessibleName(QStringLiteral("Conversations in the pull request, as trees, by file"));
 			setFrameShape(QFrame::NoFrame);
 			setSelectionMode(QAbstractItemView::SingleSelection);
 			setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -689,6 +670,12 @@ namespace bpr::qt {
 		void paintEvent(QPaintEvent* aEvent) override
 		{
 			QListView::paintEvent(aEvent);
+			{
+				// RFC-BPR-0146. The bead on the hovered rail stands over the
+				// lines it joins.
+				auto painter = QPainter{ viewport() };
+				Owner.paint_overlay(painter);
+			}
 			StickyPath.clear();
 			StickyRect     = { };
 			const auto top = indexAt(QPoint{ 1, 1 });
@@ -703,23 +690,24 @@ namespace bpr::qt {
 			if (header < 0) {
 				return;
 			}
-			const auto own = visualRect(model()->index(header, 0));
-			if (own.bottom() - row_height + 1 >= 0) {
+			constexpr auto band = discuss_page::file_band_height;
+			const auto     own  = visualRect(model()->index(header, 0));
+			if (own.bottom() - band + 1 >= 0) {
 				return;
 			}
 			auto y = 0;
 			for (auto next = top.row() + 1; next < static_cast<int>(shown.size()); ++next) {
 				if (Owner.Items[shown[static_cast<std::size_t>(next)]]->Header) {
-					const auto box = visualRect(model()->index(next, 0)).bottom() - row_height + 1;
-					if (box < row_height) {
-						y = box - row_height;
+					const auto box = visualRect(model()->index(next, 0)).bottom() - band + 1;
+					if (box < band) {
+						y = box - band;
 					}
 					break;
 				}
 			}
 			const auto& path    = Owner.Items[shown[static_cast<std::size_t>(header)]]->Path;
 			auto        painter = QPainter{ viewport() };
-			StickyRect          = QRect{ 0, y, viewport()->width(), row_height };
+			StickyRect          = QRect{ 0, y, viewport()->width(), band };
 			StickyPath          = path;
 			painter.fillRect(StickyRect, palette().color(QPalette::Active, QPalette::Base));
 			Owner.paint_header(painter, path, StickyRect, false, false);
@@ -742,38 +730,50 @@ namespace bpr::qt {
 				return;
 			}
 			const auto item = Owner.Model->Shown[static_cast<std::size_t>(index.row())];
+			const auto key  = Owner.Items[item]->Key;
+			// RFC-BPR-0146 AC12. A press never scrolls the list.
+			setAutoScroll(false);
 			setCurrentIndex(index);
+			setAutoScroll(true);
+			Owner.KeyboardRing = false;
 			if (Owner.Items[item]->Header) {
 				Owner.toggle_fold(Owner.Items[item]->Path);
 				return;
 			}
+			// A rail folds the post it comes from, before anything on the
+			// line it runs beside.
+			if (const auto rail = Owner.rail_at(point); rail.has_value()) {
+				Owner.toggle_rail(rail->first, rail->second, Owner.post_key(rail->first, rail->second));
+				return;
+			}
 			const auto geometry = Owner.geometry_of(item, visualRect(index));
-			// [[BPR-1356]] [[BPR-1582]]. The two buttons open at once.
-			if (geometry.Review.contains(point)) {
-				Owner.pick(item, std::nullopt, core::workbench_thread_destination::review);
+			if (Owner.Items[item]->More) {
+				if (geometry.More.contains(point)) {
+					Owner.toggle_rail(Owner.Items[item]->Conversation, Owner.Items[item]->Post, Owner.post_key(Owner.Items[item]->Conversation, Owner.Items[item]->Post));
+				}
 				return;
 			}
-			if (geometry.Discuss.contains(point)) {
-				Owner.pick(item, std::nullopt, core::workbench_thread_destination::discuss);
+			if (geometry.Disclosure.contains(point)) {
+				Owner.toggle_thread_at(Owner.Items[item]->Conversation, key);
 				return;
 			}
-			if (geometry.Fold.contains(point)) {
-				Owner.Unfolded.insert(Owner.item_key(item));
-				viewport()->update();
+			for (std::size_t at = 0U; at < geometry.Actions.size(); ++at) {
+				if (geometry.Actions[at].contains(point)) {
+					Owner.act(item, static_cast<finder_post_action>(at));
+					return;
+				}
+			}
+			if (geometry.Body.contains(point)) {
+				// The open words are for reading; a press in them changes nothing.
 				return;
 			}
-			// [[BPR-1582]]. A click selects, as everywhere else: the row, and
-			// the post when it is on a bead. A double click opens.
-			if (const auto bead = bead_at(item, geometry, point); bead.has_value()) {
-				Owner.Bead = static_cast<int>(*bead);
-			} else {
-				Owner.Bead = -1;
-			}
-			viewport()->update();
+			// RFC-BPR-0146 (owner, 2026-12-08). One click opens or closes the
+			// post under its line.
+			Owner.toggle_post_at(item);
 		}
 
-		/// [[BPR-1582]]. A double click opens the row, at the post under the
-		/// pointer when it is on a bead: in Review, or with Shift in Discuss.
+		/// [[BPR-1582]]. A double click opens the post in Review; a comment
+		/// not on a file has no place there.
 		void mouseDoubleClickEvent(QMouseEvent* aEvent) override
 		{
 			if (aEvent->button() != Qt::LeftButton) {
@@ -782,103 +782,82 @@ namespace bpr::qt {
 			}
 			const auto point = aEvent->position().toPoint();
 			const auto index = indexAt(point);
-			if (!index.isValid() || (!StickyPath.isEmpty() && StickyRect.contains(point))) {
+			if (!index.isValid() || (!StickyPath.isEmpty() && StickyRect.contains(point)) || Owner.rail_at(point).has_value()) {
 				return;
 			}
 			const auto item = Owner.Model->Shown[static_cast<std::size_t>(index.row())];
-			if (Owner.Items[item]->Header) {
+			if (Owner.Items[item]->Header || Owner.Items[item]->More) {
 				return;
 			}
 			const auto geometry = Owner.geometry_of(item, visualRect(index));
-			if (geometry.Review.contains(point) || geometry.Discuss.contains(point) || geometry.Fold.contains(point)) {
+			if (geometry.Disclosure.contains(point) || geometry.Body.contains(point)
+				|| std::ranges::any_of(geometry.Actions, [point](const QRect& aAction) { return aAction.contains(point); })) {
 				return;
 			}
-			Owner.pick(item, bead_at(item, geometry, point), thread_pick_destination(aEvent->modifiers()));
-		}
-
-		[[nodiscard]] auto bead_at(const std::size_t aItem, const conversation_finder::row_geometry& aGeometry, const QPoint aPoint) const -> std::optional<std::size_t>
-		{
-			const auto beads = Owner.beads_of(aItem);
-			for (std::size_t bead = 0U; bead < aGeometry.Beads.size() && bead < beads.size(); ++bead) {
-				if (aGeometry.Beads[bead].adjusted(-1, -1, 1, 1).contains(aPoint)) {
-					return bead;
-				}
+			if (!Owner.Conversations[Owner.Items[item]->Conversation].Path.isEmpty()) {
+				Owner.pick(item, core::workbench_thread_destination::review);
 			}
-			return std::nullopt;
 		}
 
 		void mouseMoveEvent(QMouseEvent* aEvent) override
 		{
 			QListView::mouseMoveEvent(aEvent);
-			const auto point   = aEvent->position().toPoint();
-			const auto index   = indexAt(point);
-			auto       item    = std::optional<std::size_t>{ };
-			auto       bead    = std::optional<std::size_t>{ };
-			auto       discuss = false;
-			auto       review  = false;
+			const auto point = aEvent->position().toPoint();
+			const auto index = indexAt(point);
+			auto       item  = std::optional<std::size_t>{ };
+			auto       rail  = std::optional<std::pair<std::size_t, std::size_t>>{ };
+			auto       over  = false;
+			auto       more  = false;
+			auto       act   = std::optional<finder_post_action>{ };
 			if (index.isValid() && !(StickyRect.contains(point) && !StickyPath.isEmpty())) {
-				item = Owner.Model->Shown[static_cast<std::size_t>(index.row())];
-				if (!Owner.Items[*item]->Header) {
-					// The button shows on the row under the pointer, so its
-					// place is the hovered row's.
-					const auto hovered  = std::exchange(Owner.HoveredItem, item);
-					const auto rect     = visualRect(index);
-					const auto geometry = Owner.geometry_of(*item, rect);
-					Owner.HoveredItem   = hovered;
-					discuss             = geometry.Discuss.contains(point);
-					review              = geometry.Review.contains(point);
-					for (std::size_t at = 0U; at < geometry.Beads.size(); ++at) {
-						if (geometry.Beads[at].adjusted(-1, -1, 1, 1).contains(point)) {
-							bead             = at;
-							const auto beads = Owner.beads_of(*item);
-							if (at < beads.size()) {
-								Owner.show_preview(*item, beads[at].Post, geometry.Beads[at]);
+				rail = Owner.rail_at(point);
+				if (!rail.has_value()) {
+					item = Owner.Model->Shown[static_cast<std::size_t>(index.row())];
+					if (!Owner.Items[*item]->Header) {
+						const auto geometry = Owner.geometry_of(*item, visualRect(index));
+						over                = geometry.Disclosure.contains(point);
+						more                = geometry.More.contains(point);
+						for (std::size_t at = 0U; at < geometry.Actions.size(); ++at) {
+							if (geometry.Actions[at].contains(point)) {
+								act = static_cast<finder_post_action>(at);
 							}
-							break;
 						}
 					}
 				}
 			}
-			if (!bead.has_value() && Owner.Bead < 0) {
-				Owner.hide_preview();
-			}
-			if (item != Owner.HoveredItem || bead != Owner.HoveredBead || discuss != Owner.HoveredDiscuss || review != Owner.HoveredReview) {
-				Owner.HoveredItem    = item;
-				Owner.HoveredBead    = bead;
-				Owner.HoveredDiscuss = discuss;
-				Owner.HoveredReview  = review;
+			if (over != Owner.HoveredDisclosure || more != Owner.HoveredMore || act != Owner.HoveredAction) {
+				Owner.HoveredDisclosure = over;
+				Owner.HoveredMore       = more;
+				Owner.HoveredAction     = act;
 				viewport()->update();
 			}
-			viewport()->setCursor(item.has_value() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+			Owner.set_hover(item, rail);
+			viewport()->setCursor(rail.has_value() || (item.has_value() && !Owner.Items[*item]->Header && (!Owner.Items[*item]->More || more)) ? Qt::PointingHandCursor
+																																			   : Qt::ArrowCursor);
 		}
 
 		void leaveEvent(QEvent* aEvent) override
 		{
 			QListView::leaveEvent(aEvent);
-			Owner.HoveredItem.reset();
-			Owner.HoveredBead.reset();
-			Owner.HoveredDiscuss = false;
-			Owner.HoveredReview  = false;
-			if (Owner.Bead < 0) {
-				Owner.hide_preview();
-			}
+			Owner.HoveredDisclosure = false;
+			Owner.HoveredMore       = false;
+			Owner.HoveredAction.reset();
+			Owner.set_hover(std::nullopt, std::nullopt);
 			viewport()->update();
 		}
 
-		/// [[BPR-1356]]. The row menu: a right click opens it on the row
-		/// under the pointer, the menu key on the cursor's row.
+		/// [[BPR-1356]]. The row menu: a right click opens it on the line
+		/// under the pointer, the menu key on the cursor's line.
 		void contextMenuEvent(QContextMenuEvent* aEvent) override
 		{
 			if (aEvent->reason() != QContextMenuEvent::Mouse) {
 				if (const auto at = Owner.item_index(Owner.Cursor); at.has_value()) {
 					const auto rect = visualRect(model()->index(static_cast<int>(*at), 0));
-					Owner.popup_menu(Owner.Model->Shown[*at], std::nullopt, viewport()->mapToGlobal(QPoint{ rect.left() + 48, rect.bottom() }));
+					Owner.popup_menu(Owner.Model->Shown[*at], viewport()->mapToGlobal(QPoint{ rect.left() + 48, rect.bottom() }));
 				}
 				aEvent->accept();
 				return;
 			}
-			// A scroll area hears its viewport's menu event in the viewport's
-			// coordinates.
 			const auto point = aEvent->pos();
 			const auto index = indexAt(point);
 			if (!index.isValid() || (!StickyPath.isEmpty() && StickyRect.contains(point))) {
@@ -886,20 +865,12 @@ namespace bpr::qt {
 				return;
 			}
 			const auto item = Owner.Model->Shown[static_cast<std::size_t>(index.row())];
-			if (Owner.Items[item]->Header) {
+			if (Owner.Items[item]->Header || Owner.Items[item]->More) {
 				aEvent->ignore();
 				return;
 			}
 			setCurrentIndex(index);
-			auto       bead     = std::optional<std::size_t>{ };
-			const auto geometry = Owner.geometry_of(item, visualRect(index));
-			for (std::size_t at = 0U; at < geometry.Beads.size(); ++at) {
-				if (geometry.Beads[at].adjusted(-1, -1, 1, 1).contains(point)) {
-					bead = at;
-					break;
-				}
-			}
-			Owner.popup_menu(item, bead, aEvent->globalPos());
+			Owner.popup_menu(item, aEvent->globalPos());
 			aEvent->accept();
 		}
 
@@ -927,7 +898,90 @@ namespace bpr::qt {
 		void scrollContentsBy(const int aDx, const int aDy) override
 		{
 			QListView::scrollContentsBy(aDx, aDy);
-			Owner.hide_preview();
+		}
+
+		void resizeEvent(QResizeEvent* aEvent) override
+		{
+			QListView::resizeEvent(aEvent);
+			// An open post wraps its words to the new width.
+			if (aEvent->size().width() != aEvent->oldSize().width() && !Owner.OpenPost.empty()) {
+				scheduleDelayedItemsLayout();
+			}
+		}
+
+	public:
+		/// RFC-BPR-0146. The rows' height, without the space under them.
+		[[nodiscard]] auto content_height() const -> int
+		{
+			return contentsSize().height();
+		}
+
+		/// RFC-BPR-0146. Where a row starts in the content.
+		[[nodiscard]] auto content_top(const QModelIndex& aIndex) const -> int
+		{
+			return rectForIndex(aIndex).top();
+		}
+
+		/// RFC-BPR-0146. The scroll range with the space under the last row
+		/// that keeps the row acted on in place.
+		void apply_space()
+		{
+			const auto [low, high] = core::discuss_list_range(Owner.Space, content_height(), viewport()->height());
+			verticalScrollBar()->setRange(low, high);
+		}
+
+		/// RFC-BPR-0146 AC12, as amended 2026-12-08. Lays the rows out again
+		/// after a post opened or closed, scrolling by what moved above
+		/// \p aKey's row so it keeps its place on screen where the list can
+		/// scroll; where it cannot, the row moves up and no space is made
+		/// above the first row. \p aChange, when given, runs between the two
+		/// measurements, so rows it shows or hides are counted.
+		void relayout_keeping(const std::string& aKey, const std::function<void()>& aChange = { })
+		{
+			const auto before = Owner.item_index(aKey);
+			const auto top    = before.has_value() ? content_top(model()->index(static_cast<int>(*before), 0)) : 0;
+			const auto value  = verticalScrollBar()->value();
+			Anchoring         = true;
+			if (aChange) {
+				aChange();
+			}
+			doItemsLayout();
+			Anchoring        = false;
+			const auto after = Owner.item_index(aKey);
+			const auto shift = before.has_value() && after.has_value() ? content_top(model()->index(static_cast<int>(*after), 0)) - top : 0;
+			const auto kept  = core::keep_list_row(value, shift, content_height(), viewport()->height());
+			Owner.Space      = kept.Space;
+			const QSignalBlocker blocker{ verticalScrollBar() };
+			apply_space();
+			verticalScrollBar()->setValue(kept.Value);
+			QListView::scrollContentsBy(0, 0);
+			viewport()->update();
+		}
+
+		bool Anchoring = false;
+
+	protected:
+		void updateGeometries() override
+		{
+			// The base clamps the value into its own range, which has no
+			// room under the last row: the value is kept across it, and only
+			// the space's range bounds it.
+			const auto value = verticalScrollBar()->value();
+			{
+				const QSignalBlocker blocker{ verticalScrollBar() };
+				QListView::updateGeometries();
+				if (Anchoring) {
+					// The value holds while the rows move; the range is set after.
+					verticalScrollBar()->setRange(0, std::max(value, verticalScrollBar()->maximum()) + content_height());
+					verticalScrollBar()->setValue(value);
+					return;
+				}
+				apply_space();
+				verticalScrollBar()->setValue(value);
+			}
+			if (verticalScrollBar()->value() != value) {
+				viewport()->update();
+			}
 		}
 
 	private:
@@ -1122,11 +1176,14 @@ namespace bpr::qt {
 			row->addWidget(Clear);
 			Key = new QLabel{ this };
 			Key->setObjectName(QStringLiteral("threadFinderKey"));
-			Key->setToolTip(QStringLiteral("Goes to Threads, and back"));
+			Key->setToolTip(QStringLiteral("Find a thread (%1)").arg(QKeySequence{ QKeySequence::Find }.toString(QKeySequence::NativeText)));
 			row->addWidget(Key);
-			setFixedHeight(32);
+			// As tall as the chips beside it, so List's bar is as tall as Cards'.
+			setFixedHeight(discuss_page::control_height);
 			setMaximumWidth(search_maximum);
-			setMinimumWidth(160);
+			// Owner amendment, 2026-12-09: on Discuss's one bar it narrows
+			// for Only this file's picker before anything wraps.
+			setMinimumWidth(120);
 			QObject::connect(Field, &QLineEdit::textChanged, Clear, [this](const QString& aText) { Clear->setVisible(!aText.isEmpty()); });
 			QObject::connect(Clear, &QToolButton::clicked, Field, [this] {
 				Field->clear();
@@ -1183,126 +1240,27 @@ namespace bpr::qt {
 		note_colours Colours;
 	};
 
-	/// \brief One post's preview, beside its bead: the prototype's card.
-	class finder_preview final : public QWidget
-	{
-	public:
-		explicit finder_preview(QWidget* aParent)
-			: QWidget{ aParent, Qt::ToolTip | Qt::FramelessWindowHint }
-		{
-			setObjectName(QStringLiteral("threadFinderPreview"));
-			setAttribute(Qt::WA_ShowWithoutActivating, true);
-			setAttribute(Qt::WA_TransparentForMouseEvents, true);
-			setAttribute(Qt::WA_TranslucentBackground, true);
-		}
-
-		void present(const finder_post& aPost, const QString& aAnswers, const note_colours& aColours, const feedback_mark_theme& aTheme)
-		{
-			Post    = aPost;
-			Answers = aAnswers;
-			Colours = aColours;
-			Theme   = aTheme;
-			setAccessibleName(QStringLiteral("%1: %2").arg(who(Post), first_words(Post.Body.simplified(), 200)));
-			Lines.clear();
-			auto layout = QTextLayout{ Post.Body.simplified(), font() };
-			layout.beginLayout();
-			const auto width = preview_width - 22;
-			for (;;) {
-				auto line = layout.createLine();
-				if (!line.isValid()) {
-					break;
-				}
-				line.setLineWidth(width);
-				Lines.push_back(Post.Body.simplified().mid(line.textStart(), line.textLength()).trimmed());
-				if (Lines.size() == preview_lines) {
-					const auto rest = Post.Body.simplified().mid(line.textStart());
-					Lines.back()    = QFontMetrics{ font() }.elidedText(rest, Qt::ElideRight, width);
-					break;
-				}
-			}
-			layout.endLayout();
-			const auto spacing = QFontMetrics{ font() }.lineSpacing();
-			setFixedSize(preview_width, 9 + 20 + (Answers.isEmpty() ? 0 : 18) + 4 + static_cast<int>(Lines.size()) * spacing + 10);
-			update();
-		}
-
-		[[nodiscard]] auto post() const noexcept -> const finder_post&
-		{
-			return Post;
-		}
-
-	protected:
-		void paintEvent(QPaintEvent* /*aEvent*/) override
-		{
-			auto painter = QPainter{ this };
-			painter.setRenderHint(QPainter::Antialiasing, true);
-			const auto box = QRectF{ rect() }.adjusted(0.5, 0.5, -0.5, -0.5);
-			painter.setPen(QPen{ Colours.Rule, 1.0 });
-			painter.setBrush(Colours.Panel);
-			painter.drawRoundedRect(box, 9.0, 9.0);
-			auto y = 9;
-			paint_avatar(painter, QRectF{ 11.0, static_cast<qreal>(y + 1), 18.0, 18.0 }, Post.Author, Post.Mine, Colours, font());
-			const auto bold = weighted(font(), QFont::DemiBold);
-			painter.setFont(bold);
-			painter.setPen(Colours.Ink);
-			const auto name = who(Post);
-			painter.drawText(QRect{ 36, y, preview_width - 72, 20 }, Qt::AlignLeft | Qt::AlignVCenter, name);
-			if (Post.Unread) {
-				const auto x = 36 + QFontMetrics{ bold }.horizontalAdvance(name) + 7;
-				painter.setPen(Qt::NoPen);
-				painter.setBrush(Colours.New);
-				painter.drawEllipse(QRectF{ static_cast<qreal>(x), y + 6.5, 7.0, 7.0 });
-			}
-			if (Post.Label.has_value()) {
-				paint_feedback_mark(painter, QRectF{ preview_width - 11.0 - 16.0, y + 2.0, 16.0, 16.0 }, *Post.Label, Post.Emphasis,
-									feedback_mark_colours_for(Theme, *Post.Label, palette()));
-			}
-			y += 20;
-			painter.setFont(font());
-			if (!Answers.isEmpty()) {
-				y += 2;
-				painter.setFont(sized(font(), 0.9));
-				painter.setPen(Colours.Faint);
-				painter.drawText(QRect{ 11, y, preview_width - 22, 16 }, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("↩ answers %1").arg(Answers));
-				y += 16;
-				painter.setFont(font());
-			}
-			y += 4;
-			painter.setPen(Colours.Ink);
-			const auto spacing = QFontMetrics{ font() }.lineSpacing();
-			for (const auto& line : Lines) {
-				painter.drawText(QRect{ 11, y, preview_width - 22, spacing }, Qt::AlignLeft | Qt::AlignVCenter, line);
-				y += spacing;
-			}
-		}
-
-	private:
-		finder_post          Post;
-		QString              Answers;
-		note_colours         Colours;
-		feedback_mark_theme  Theme;
-		std::vector<QString> Lines;
-	};
-
 	conversation_finder::conversation_finder(QWidget* const aParent)
 		: QWidget{ aParent }
 	{
 		setObjectName(QStringLiteral("threadFinder"));
-		setAccessibleName(QStringLiteral("Threads"));
-		setAccessibleDescription(QStringLiteral("Every thread in the pull request that is on a file, grouped by file. A click selects a thread; "
-												"a double click or Return reads it in Review, and Shift with either reads it in Discuss."));
+		setAccessibleName(QStringLiteral("Tree"));
+		setAccessibleDescription(QStringLiteral("Every conversation in the pull request as a tree, one line per post, grouped by file. A click opens a post "
+												"under its line; a double click or Return reads it in Review."));
 		setAutoFillBackground(true);
-		setBackgroundRole(QPalette::Base);
+		setBackgroundRole(discuss_page::ground);
 		MarkTheme = default_feedback_mark_theme(palette());
 
 		auto* const column = new QVBoxLayout{ this };
 		column->setContentsMargins(0, 0, 0, 0);
 		column->setSpacing(0);
-		Bar = new QWidget{ this };
+		// RFC-BPR-0146 ([[BPR-2576]]). The page's bar: Cards' band, on the
+		// frame both layouts share (`discuss_page`).
+		Bar = new discuss_band{ this };
 		Bar->setObjectName(QStringLiteral("threadFinderBar"));
 		auto* const bar = new QHBoxLayout{ Bar };
-		bar->setContentsMargins(14, 10, 16, 10);
-		bar->setSpacing(6);
+		bar->setContentsMargins(discuss_page::bar_side, discuss_page::bar_edge, discuss_page::bar_side, discuss_page::bar_edge);
+		bar->setSpacing(discuss_page::bar_spacing);
 		auto* const searchBox = new finder_search_box{ Bar };
 		Search                = searchBox->Field;
 		bar->addWidget(searchBox, 1);
@@ -1340,10 +1298,22 @@ namespace bpr::qt {
 		List->setModel(Model);
 		List->setItemDelegate(new finder_delegate{ *this, *Model, List });
 		List->viewport()->setAutoFillBackground(true);
-		List->viewport()->setBackgroundRole(QPalette::Base);
+		List->viewport()->setBackgroundRole(discuss_page::ground);
 		Pages->addWidget(List);
-		List->setAccessibleDescription(QStringLiteral("Return or a double click opens a thread in Review; Shift and Return, or Shift and a double click, "
-													  "open it in Discuss; the menu key lists both and Mark as read"));
+		List->setAccessibleDescription(QStringLiteral("Up and Down move between posts, Left goes to the post answered and Right to the first reply; "
+													  "Space opens a post under its line; Return or a double click opens it in Review"));
+		// RFC-BPR-0146 AC12. The space under the last row goes once it is
+		// out of sight.
+		connect(List->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](const int aValue) {
+			if (List->Anchoring) {
+				return;
+			}
+			const auto spent = core::spend_list_space(aValue, Space, List->content_height(), List->viewport()->height());
+			if (spent != Space) {
+				Space = spent;
+				List->apply_space();
+			}
+		});
 		// The button's name, directly below it; a file's header names its path.
 		anchor_tooltips(*List->viewport(), [this](const QPoint aPosition) -> std::optional<anchored_tooltip_target> {
 			const auto index = List->indexAt(aPosition);
@@ -1355,19 +1325,29 @@ namespace bpr::qt {
 			if (Items[item]->Header) {
 				return anchored_tooltip_target{ .Anchor = rect, .Text = Items[item]->Path };
 			}
-			const auto geometry = geometry_of(item, rect);
-			if (geometry.Review.contains(aPosition)) {
+			if (const auto rail = rail_at(aPosition); rail.has_value()) {
+				const auto& conversation = Conversations[rail->first];
+				const auto  who          = shown_author(conversation.Posts[rail->second].Author);
+				// The rail to a stub unfolds what it holds.
+				const auto stub = rail->second == 0U ? !core::discuss_thread_open(Expansion, conversation.Id) : FoldedPosts.contains(post_key(rail->first, rail->second));
 				return anchored_tooltip_target{
-					.Anchor = geometry.Review,
-					.Text   = QStringLiteral("Open in Review (%1)").arg(QKeySequence{ Qt::Key_Return }.toString(QKeySequence::NativeText)),
+					.Anchor = QRect{ aPosition.x() - 8, aPosition.y() - 8, 16, 16 },
+					.Text   = rail->second == 0U ? (stub ? QStringLiteral("Open this thread") : QStringLiteral("Close this thread"))
+												 : (stub ? QStringLiteral("Show %1's replies").arg(who) : QStringLiteral("Fold %1's replies").arg(who)),
 				};
 			}
-			if (!geometry.Discuss.contains(aPosition)) {
+			const auto geometry = geometry_of(item, rect);
+			if (!Items[item]->More && Conversations[Items[item]->Conversation].Posts[Items[item]->Post].Label.has_value() && geometry.Label.contains(aPosition)) {
+				// The label's mark says its word.
+				return anchored_tooltip_target{ .Anchor = geometry.Label, .Text = feedback_label_text(*Conversations[Items[item]->Conversation].Posts[Items[item]->Post].Label) };
+			}
+			if (!geometry.Disclosure.contains(aPosition)) {
 				return std::nullopt;
 			}
+			const auto open = core::discuss_thread_open(Expansion, Conversations[Items[item]->Conversation].Id);
 			return anchored_tooltip_target{
-				.Anchor = geometry.Discuss,
-				.Text   = QStringLiteral("Open in Discuss (%1)").arg(QKeySequence{ Qt::SHIFT | Qt::Key_Return }.toString(QKeySequence::NativeText)),
+				.Anchor = geometry.Disclosure,
+				.Text   = open ? QStringLiteral("Close this thread") : QStringLiteral("Open this thread: every post on its line"),
 			};
 		});
 		const auto makeEmpty = [this](const QString& aName, const QString& aText, const QString& aButton) {
@@ -1399,8 +1379,6 @@ namespace bpr::qt {
 		NoneOnFile = makeEmpty(QStringLiteral("threadFinderNoneOnFile"),
 							   QStringLiteral("No thread in this pull request is on a file. Discuss reads its comments and review summaries."), { });
 		column->addWidget(Pages, 1);
-		Preview = new finder_preview{ this };
-		Preview->hide();
 
 		Search->installEventFilter(this);
 		QObject::connect(Search, &QLineEdit::textChanged, this, [this](const QString& aText) {
@@ -1438,8 +1416,9 @@ namespace bpr::qt {
 			const auto key = aCurrent.isValid() ? item_key(Model->Shown[static_cast<std::size_t>(aCurrent.row())]) : std::string{ };
 			if (key != Cursor) {
 				Cursor = key;
-				Bead   = -1;
-				hide_preview();
+				if (KeyboardRing) {
+					reshape_all();
+				}
 			}
 		});
 		refresh_colours();
@@ -1455,7 +1434,7 @@ namespace bpr::qt {
 		}
 		Forest = aForest;
 		Dirty  = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1474,9 +1453,10 @@ namespace bpr::qt {
 		Reading = { };
 		Filters = { };
 		Folded.clear();
-		Unfolded.clear();
+		Expansion = { };
+		FoldedPosts.clear();
+		OpenPost.clear();
 		Cursor.clear();
-		Bead = -1;
 		{
 			const QSignalBlocker blocker{ Search };
 			Search->clear();
@@ -1493,7 +1473,7 @@ namespace bpr::qt {
 		ReadState      = std::move(aState);
 		ReadStateKnown = true;
 		Dirty          = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1514,7 +1494,7 @@ namespace bpr::qt {
 			found->UnreadPosts = std::move(aUnreadPosts);
 		}
 		Dirty = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1550,7 +1530,7 @@ namespace bpr::qt {
 		}
 		Viewer = aLogin;
 		Dirty  = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1630,7 +1610,7 @@ namespace bpr::qt {
 		}
 		SavedDrafts = std::move(aDrafts);
 		Dirty       = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		} else {
 			refresh_bar();
@@ -1655,7 +1635,7 @@ namespace bpr::qt {
 		}
 		LocalComments = std::move(aComments);
 		Dirty         = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		} else {
 			refresh_bar();
@@ -1726,7 +1706,7 @@ namespace bpr::qt {
 		}
 		Draft = std::move(aDraft);
 		Dirty = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1740,7 +1720,7 @@ namespace bpr::qt {
 		List->viewport()->update();
 	}
 
-	void conversation_finder::enter()
+	void conversation_finder::enter(const bool aFocusSearch)
 	{
 		refresh();
 		// Start on the conversation being read, so Return goes back to it.
@@ -1750,20 +1730,31 @@ namespace bpr::qt {
 				Cursor = key;
 			}
 		}
+		// Owner amendment, 2026-12-09: Find sits on Discuss's one bar in
+		// Cards, so the list is rebuilt while hidden and can come back on a
+		// file's heading; Tree is entered on the first line under it.
+		auto from = std::size_t{ 0U };
+		if (const auto at = item_index(Cursor); at.has_value() && Items[Model->Shown[*at]]->Header) {
+			from = *at;
+			Cursor.clear();
+		}
 		if (!item_index(Cursor).has_value()) {
 			Cursor.clear();
-			for (const auto shown : Model->Shown) {
-				if (!Items[shown]->Header) {
-					Cursor = Items[shown]->Key;
+			for (auto row = from; row < Model->Shown.size(); ++row) {
+				if (!Items[Model->Shown[row]]->Header) {
+					Cursor = Items[Model->Shown[row]]->Key;
 					break;
 				}
 			}
 		}
-		Bead = -1;
 		if (const auto at = item_index(Cursor); at.has_value()) {
 			const auto index = Model->index(static_cast<int>(*at));
 			List->setCurrentIndex(index);
 			List->scrollTo(index, QAbstractItemView::PositionAtCenter);
+		}
+		if (!aFocusSearch) {
+			List->setFocus(Qt::OtherFocusReason);
+			return;
 		}
 		Search->setFocus(Qt::OtherFocusReason);
 		Search->selectAll();
@@ -1772,54 +1763,46 @@ namespace bpr::qt {
 	auto conversation_finder::reveal(const std::string& aThread, const std::string& aPost, bool* const aCleared) -> bool
 	{
 		refresh();
-		auto target = std::optional<std::size_t>{ };
-		auto post   = std::optional<std::size_t>{ };
-		for (std::size_t at = 0U; at < Items.size(); ++at) {
-			const auto& entry = *Items[at];
-			if (entry.Header || Conversations[entry.Conversation].Id != aThread) {
-				continue;
-			}
-			const auto& conversation = Conversations[entry.Conversation];
-			const auto& row          = conversation.Rows[entry.Row];
-			if (!target.has_value()) {
-				target = at;
-			}
-			const auto named = std::ranges::find(row.Posts, aPost, [&conversation](const std::size_t aIndex) { return conversation.Posts[aIndex].Id; });
-			if (!aPost.empty() && named != row.Posts.end()) {
-				target = at;
-				post   = *named;
-				break;
+		const auto found = std::ranges::find(Conversations, aThread, &finder_conversation::Id);
+		if (found == Conversations.end()) {
+			return false;
+		}
+		const auto conversation = static_cast<std::size_t>(found - Conversations.begin());
+		const auto named        = std::ranges::find(found->Posts, aPost, &finder_post::Id);
+		const auto post         = aPost.empty() || named == found->Posts.end() ? std::size_t{ 0U } : static_cast<std::size_t>(named - found->Posts.begin());
+		// RFC-BPR-0146. A reply shows in its open thread, every fold above it
+		// undone.
+		if (post != 0U) {
+			Expansion = core::turn_discuss_thread(std::move(Expansion), aThread, true);
+			for (const auto above : core::discuss_tree_branch(finder_tree_posts(found->Posts), post)) {
+				if (above != post) {
+					FoldedPosts.erase(post_key(conversation, above));
+				}
 			}
 		}
+		reshape(conversation);
+		const auto target = item_of(conversation, post, false);
 		if (!target.has_value()) {
 			return false;
 		}
 		auto cleared = false;
+		show_items(shown_items());
 		if (std::ranges::find(Model->Shown, *target) == Model->Shown.end()) {
-			// The row is hidden: the search, a filter or its folded file.
+			// The line is hidden: the search, a filter or its folded file.
 			cleared = true;
 			Folded.erase(Items[*target]->Path);
-			Unfolded.insert(Items[*target]->Key);
 			set_filters({ });
 		}
 		if (aCleared != nullptr) {
 			*aCleared = cleared;
 		}
-		Cursor = Items[*target]->Key;
-		Unfolded.insert(Cursor);
+		Cursor        = Items[*target]->Key;
 		const auto at = item_index(Cursor);
 		if (!at.has_value()) {
 			return false;
 		}
 		const auto index = Model->index(static_cast<int>(*at));
 		List->setCurrentIndex(index);
-		Bead = -1;
-		if (post.has_value()) {
-			const auto beads = beads_of(*target);
-			if (const auto bead = std::ranges::find(beads, *post, &bead::Post); bead != beads.end()) {
-				Bead = static_cast<int>(bead - beads.begin());
-			}
-		}
 		List->scrollTo(index, QAbstractItemView::PositionAtCenter);
 		List->setFocus(Qt::OtherFocusReason);
 		List->viewport()->update();
@@ -1892,65 +1875,17 @@ namespace bpr::qt {
 	auto conversation_finder::cursor_post() const -> std::string
 	{
 		const auto at = item_index(Cursor);
-		if (!at.has_value() || Bead < 0) {
+		if (!at.has_value()) {
 			return { };
 		}
-		const auto item  = Model->Shown[*at];
-		const auto beads = beads_of(item);
-		if (static_cast<std::size_t>(Bead) >= beads.size()) {
-			return { };
-		}
-		return Conversations[Items[item]->Conversation].Posts[beads[static_cast<std::size_t>(Bead)].Post].Id;
-	}
-
-	auto conversation_finder::shown_beads(const std::string& aRowKey) const -> std::vector<std::string>
-	{
-		auto       posts = std::vector<std::string>{ };
-		const auto at    = item_index(aRowKey);
-		if (!at.has_value() || Items[Model->Shown[*at]]->Header) {
-			return posts;
-		}
-		const auto  item         = Model->Shown[*at];
-		const auto& conversation = Conversations[Items[item]->Conversation];
-		for (const auto& shown : beads_of(item)) {
-			posts.push_back(conversation.Posts[shown.Post].Id);
-		}
-		return posts;
-	}
-
-	auto conversation_finder::folded_posts(const std::string& aRowKey) const -> std::size_t
-	{
-		const auto at = item_index(aRowKey);
-		if (!at.has_value() || Items[Model->Shown[*at]]->Header) {
-			return 0U;
-		}
-		const auto  item = Model->Shown[*at];
-		const auto& row  = Conversations[Items[item]->Conversation].Rows[Items[item]->Row];
-		return row.Posts.size() - beads_of(item).size();
+		const auto& entry = *Items[Model->Shown[*at]];
+		return entry.Header ? std::string{ } : Conversations[entry.Conversation].Posts[entry.Post].Id;
 	}
 
 	auto conversation_finder::row_rect(const std::string& aRowKey) const -> QRect
 	{
 		const auto at = item_index(aRowKey);
 		return at.has_value() ? List->visualRect(Model->index(static_cast<int>(*at))) : QRect{ };
-	}
-
-	auto conversation_finder::bead_rect(const std::string& aRowKey, const std::string& aPost) const -> QRect
-	{
-		const auto at = item_index(aRowKey);
-		if (!at.has_value()) {
-			return { };
-		}
-		const auto  item     = Model->Shown[*at];
-		const auto  geometry = geometry_of(item, List->visualRect(Model->index(static_cast<int>(*at))));
-		const auto  beads    = beads_of(item);
-		const auto& posts    = Conversations[Items[item]->Conversation].Posts;
-		for (std::size_t bead = 0U; bead < beads.size() && bead < geometry.Beads.size(); ++bead) {
-			if (posts[beads[bead].Post].Id == aPost) {
-				return geometry.Beads[bead];
-			}
-		}
-		return { };
 	}
 
 	auto conversation_finder::label_counts() const -> std::map<core::feedback_label, std::size_t>
@@ -1981,34 +1916,20 @@ namespace bpr::qt {
 		return *made->second;
 	}
 
-	auto conversation_finder::shown_post(const std::size_t aItem) const -> const finder_post&
-	{
-		// The words come from the row's first post, or the post the search
-		// found on it.
-		const auto& entry        = *Items[aItem];
-		const auto& conversation = Conversations[entry.Conversation];
-		const auto& row          = conversation.Rows[entry.Row];
-		const auto  search       = Filters.Search.trimmed();
-		if (!search.isEmpty()) {
-			for (const auto post : row.Posts) {
-				if (finder_post_found(conversation.Posts[post], search)) {
-					return conversation.Posts[post];
-				}
-			}
-		}
-		return conversation.Posts[row.Posts.front()];
-	}
-
 	auto conversation_finder::row_words(const std::string& aRowKey) const -> finder_row_words
 	{
 		const auto at = item_index(aRowKey);
 		if (!at.has_value() || Items[Model->Shown[*at]]->Header) {
 			return { };
 		}
-		const auto item     = Model->Shown[*at];
-		const auto geometry = geometry_of(item, List->visualRect(Model->index(static_cast<int>(*at))));
-		const auto line     = row_line_of(excerpt_of(shown_post(item)), Filters.Search.trimmed(), font(), code_font_like(CodeFont, font(), 0.9), geometry.Words.width());
-		auto       words    = finder_row_words{ .Tokens = line.Tokens };
+		const auto  item     = Model->Shown[*at];
+		const auto  geometry = geometry_of(item, List->visualRect(Model->index(static_cast<int>(*at))));
+		const auto& entry    = *Items[item];
+		if (entry.More) {
+			return { };
+		}
+		const auto line  = row_line_of(excerpt_of(Conversations[entry.Conversation].Posts[entry.Post]), Filters.Search.trimmed(), font(), code_font_like(CodeFont, font(), 0.9), geometry.Words.width());
+		auto       words = finder_row_words{ .Tokens = line.Tokens };
 		for (const auto& run : line.Runs) {
 			words.Text += run.Text;
 			if (run.Code) {
@@ -2052,11 +1973,6 @@ namespace bpr::qt {
 	auto conversation_finder::list() const noexcept -> QListView*
 	{
 		return List;
-	}
-
-	auto conversation_finder::preview() const noexcept -> QWidget*
-	{
-		return Preview->isVisible() ? Preview : nullptr;
 	}
 
 	auto conversation_finder::locate(const std::string& aIdentity) -> std::optional<finder_location>
@@ -2108,7 +2024,6 @@ namespace bpr::qt {
 	void conversation_finder::hideEvent(QHideEvent* const aEvent)
 	{
 		QWidget::hideEvent(aEvent);
-		hide_preview();
 	}
 
 	auto conversation_finder::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
@@ -2131,6 +2046,7 @@ namespace bpr::qt {
 	{
 		Dirty = false;
 		++Rebuilds;
+		Now           = QDateTime::currentSecsSinceEpoch();
 		Conversations = finder_conversations_of(Forest, ReadState, ReadStateKnown, Viewer);
 		// [[BPR-1841]]. The core's projected resolution over the read's.
 		for (auto& conversation : Conversations) {
@@ -2155,7 +2071,6 @@ namespace bpr::qt {
 			auto post      = make_post(draft.Id, Viewer, saved.Body.toStdString(), Viewer);
 			post.Mine      = true;
 			draft.Posts    = { std::move(post) };
-			draft.Rows     = finder_rows_of(draft.Posts);
 			Conversations.push_back(std::move(draft));
 			savedOpen = savedOpen || (Draft.has_value() && Draft->Id == saved.Id);
 		}
@@ -2172,7 +2087,6 @@ namespace bpr::qt {
 			auto post   = make_post(local.Id, Viewer, comment.Body.toStdString(), Viewer);
 			post.Mine   = true;
 			local.Posts = { std::move(post) };
-			local.Rows  = finder_rows_of(local.Posts);
 			Conversations.push_back(std::move(local));
 		}
 		if (!SavedDrafts.empty() || !LocalComments.empty()) {
@@ -2197,7 +2111,6 @@ namespace bpr::qt {
 				auto       post   = make_post(std::string{ draft_identity }, author, Draft->Body.toStdString(), author);
 				post.Mine         = true;
 				draft.Posts       = { std::move(post) };
-				draft.Rows        = finder_rows_of(draft.Posts);
 				Conversations.push_back(std::move(draft));
 				std::ranges::stable_sort(Conversations, [](const finder_conversation& aLeft, const finder_conversation& aRight) {
 					const auto left  = aLeft.Path.toStdString();
@@ -2219,15 +2132,29 @@ namespace bpr::qt {
 				header->Key    = std::string{ file_key_prefix } + path.toStdString();
 				Items.push_back(std::move(header));
 			}
-			for (std::size_t row = 0U; row < shown.Rows.size(); ++row) {
+			// RFC-BPR-0146. Every line the thread could show, in reading
+			// order, each post's "N replies" right after it: a fold or a
+			// closed thread only leaves some out.
+			const auto posts = finder_tree_posts(shown.Posts);
+			for (const auto& line : core::shape_discuss_tree(posts, { })) {
 				auto entry          = std::make_unique<item>();
 				entry->Path         = path;
 				entry->Conversation = conversation;
-				entry->Row          = row;
-				entry->Key          = std::string{ row_key_prefix } + shown.Id + "/" + shown.Posts[shown.Rows[row].Posts.front()].Id;
+				entry->Post         = line.Post;
+				entry->Key          = post_key(conversation, line.Post);
 				Items.push_back(std::move(entry));
+				if (!core::discuss_tree_replies(posts, line.Post).empty()) {
+					auto more          = std::make_unique<item>();
+					more->Path         = path;
+					more->Conversation = conversation;
+					more->Post         = line.Post;
+					more->More         = true;
+					more->Key          = std::string{ more_key_prefix } + shown.Id + "/" + shown.Posts[line.Post].Id;
+					Items.push_back(std::move(more));
+				}
 			}
 		}
+		reshape_all();
 		{
 			// A new forest keeps the cursor by its key.
 			const QSignalBlocker blocker{ List->selectionModel() };
@@ -2238,41 +2165,100 @@ namespace bpr::qt {
 
 	auto conversation_finder::label_members() const -> const std::set<std::string>*
 	{
-		if (!Filters.Label.has_value()) {
+		return label_members(Filters);
+	}
+
+	auto conversation_finder::label_members(const finder_filters& aFilters) const -> const std::set<std::string>*
+	{
+		if (!aFilters.Label.has_value()) {
 			return nullptr;
 		}
 		static const auto none  = std::set<std::string>{ };
-		const auto        found = LabelMembers.find(*Filters.Label);
+		const auto        found = LabelMembers.find(*aFilters.Label);
 		return found == LabelMembers.end() ? &none : &found->second;
 	}
 
 	auto conversation_finder::matches(const finder_conversation& aConversation) const -> bool
 	{
-		if (Filters.State == finder_state::draft || Filters.State == finder_state::local) {
+		return matches(aConversation, Filters);
+	}
+
+	auto conversation_finder::found_threads() const -> std::optional<std::set<std::string>>
+	{
+		if (Filters.Search.trimmed().isEmpty() && !Filters.Label.has_value() && Filters.State == finder_state::all) {
+			return std::nullopt;
+		}
+		// Find, Label and Show alone: the bar's other filters are Cards' own.
+		auto found = finder_filters{ .Search = Filters.Search, .Label = Filters.Label, .State = Filters.State };
+		auto ids   = std::set<std::string>{ };
+		for (const auto& conversation : Conversations) {
+			if (!matches(conversation, found)) {
+				continue;
+			}
+			if (conversation.Id.starts_with(finder_local_prefix)) {
+				ids.insert(conversation_cards_view::local_comment_identity(std::stoull(conversation.Id.substr(finder_local_prefix.size()))));
+			} else if (conversation.Id.starts_with(finder_saved_draft_prefix)) {
+				ids.insert(conversation_cards_view::kept_reply_identity(core::review_draft_id{ conversation.DraftId }));
+				ids.insert(std::string{ conversation_cards_view::draft_identity() });
+			} else {
+				ids.insert(conversation.Id);
+			}
+		}
+		return ids;
+	}
+
+	void conversation_finder::set_filters_observer(std::function<void()> aObserver)
+	{
+		FiltersObserver = std::move(aObserver);
+	}
+
+	auto conversation_finder::shown_anywhere() const -> bool
+	{
+		// Owner amendment, 2026-12-09: Find, Label and Show sit on Discuss's
+		// one bar in Cards too, and say what Tree would list.
+		return isVisible() || (search_box() != nullptr && search_box()->isVisible());
+	}
+
+	auto conversation_finder::search_box() const -> QWidget*
+	{
+		return Search != nullptr ? Search->parentWidget() : nullptr;
+	}
+
+	auto conversation_finder::matches(const finder_conversation& aConversation, const finder_filters& aFilters) const -> bool
+	{
+		// RFC-BPR-0146. Only this file and Threads you're in or Replies to
+		// you, as Cards decides them.
+		if (aFilters.File.has_value() && aConversation.Path != *aFilters.File) {
+			return false;
+		}
+		if (aFilters.Within.has_value() && !aConversation.Draft && !aFilters.Within->contains(aConversation.Id)) {
+			return false;
+		}
+		if (aFilters.State == finder_state::draft || aFilters.State == finder_state::local) {
 			// [[BPR-2092]]. Draft shows every draft of mine and nothing else,
 			// and RFC-BPR-0127's Local every Local comment, so no other
 			// filter can hide one.
-			if (!aConversation.Draft || aConversation.Local != (Filters.State == finder_state::local)) {
+			if (!aConversation.Draft || aConversation.Local != (aFilters.State == finder_state::local)) {
 				return false;
 			}
 		} else {
-			if (Filters.State == finder_state::published && aConversation.Draft) {
+			if (aFilters.State == finder_state::published && aConversation.Draft) {
 				return false;
 			}
-			if (Filters.OnlyNew && aConversation.Unread == 0U) {
+			if (aFilters.OnlyNew && aConversation.Unread == 0U) {
 				return false;
 			}
-			if (Filters.HideResolved && aConversation.Resolved) {
+			if (aFilters.HideResolved && aConversation.Resolved) {
 				return false;
 			}
-			if (Filters.HideBots && aConversation.BotsAlone) {
+			if (aFilters.HideBots && aConversation.BotsAlone) {
 				return false;
 			}
-			if (const auto* const members = label_members(); members != nullptr && !members->contains(aConversation.Id)) {
+			if (const auto* const members = label_members(aFilters); members != nullptr && !members->contains(aConversation.Id)) {
 				return false;
 			}
 		}
-		const auto search = Filters.Search.trimmed();
+		const auto search = aFilters.Search.trimmed();
 		if (search.isEmpty()) {
 			return true;
 		}
@@ -2281,7 +2267,7 @@ namespace bpr::qt {
 			|| (aConversation.Line != 0U && QString::number(aConversation.Line) == search);
 	}
 
-	void conversation_finder::apply_filters(const bool /*aKeepCursor*/)
+	auto conversation_finder::shown_items() const -> std::vector<std::size_t>
 	{
 		auto       shown     = std::vector<std::size_t>{ };
 		const auto searching = !Filters.Search.trimmed().isEmpty();
@@ -2305,29 +2291,47 @@ namespace bpr::qt {
 				shown.push_back(*header);
 				groupShown = true;
 			}
+			// RFC-BPR-0146. A closed thread is its first line; a folded post's
+			// replies are its "N replies".
+			const auto& lines = entry.More ? MoreLines[entry.Conversation] : PostLines[entry.Conversation];
+			if (!lines.contains(entry.Post)) {
+				continue;
+			}
 			if (searching || !Folded.contains(entry.Path)) {
 				shown.push_back(at);
 			}
 		}
-		{
-			// Removing rows moves the list's current row to a neighbour; the
-			// cursor is only ever where the reviewer put it, so it stays on
-			// its row or, when its row is filtered out, is on none (as the
-			// prototype's is).
-			const QSignalBlocker blocker{ List->selectionModel() };
-			Model->apply(shown, false);
-			if (const auto at = item_index(Cursor); at.has_value()) {
-				List->selectionModel()->setCurrentIndex(Model->index(static_cast<int>(*at)), QItemSelectionModel::ClearAndSelect);
-			} else {
-				Cursor.clear();
-				Bead = -1;
-				List->selectionModel()->clear();
-			}
+		return shown;
+	}
+
+	void conversation_finder::show_items(const std::vector<std::size_t>& aShown)
+	{
+		// Removing rows moves the list's current row to a neighbour; the
+		// cursor is only ever where the reviewer put it, so it stays on
+		// its row or, when its row is filtered out, is on none (as the
+		// prototype's is).
+		const QSignalBlocker blocker{ List->selectionModel() };
+		Model->apply(aShown, false);
+		if (const auto at = item_index(Cursor); at.has_value()) {
+			List->selectionModel()->setCurrentIndex(Model->index(static_cast<int>(*at)), QItemSelectionModel::ClearAndSelect);
+		} else {
+			Cursor.clear();
+			List->selectionModel()->clear();
 		}
+	}
+
+	void conversation_finder::apply_filters(const bool /*aKeepCursor*/)
+	{
+		reset_space();
+		const auto shown = shown_items();
+		show_items(shown);
 		Pages->setCurrentWidget(Conversations.empty() ? NoneOnFile : shown.empty() ? Empty
 																				   : static_cast<QWidget*>(List));
 		refresh_bar();
 		List->viewport()->update();
+		if (FiltersObserver) {
+			FiltersObserver();
+		}
 	}
 
 	void conversation_finder::refresh_bar()
@@ -2376,7 +2380,9 @@ namespace bpr::qt {
 			}
 		}
 		if (auto* const box = Search != nullptr ? dynamic_cast<finder_search_box*>(Search->parentWidget()) : nullptr; box != nullptr) {
-			box->set_colours(colours, QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText));
+			// Owner, 2026-12-09: "cmd+j shows up as the hotkey for find here,
+			// but its the toggle. Looks like cmd+f is free here".
+			box->set_colours(colours, QKeySequence{ QKeySequence::Find }.toString(QKeySequence::NativeText));
 		}
 		if (List != nullptr) {
 			List->viewport()->update();
@@ -2475,86 +2481,75 @@ namespace bpr::qt {
 		menu->popup(LabelChip->mapToGlobal(QPoint{ 0, LabelChip->height() + 6 }));
 	}
 
-	void conversation_finder::pick(const std::size_t aItem, const std::optional<std::size_t> aBead, const core::workbench_thread_destination aDestination)
+	void conversation_finder::pick(const std::size_t aItem, const core::workbench_thread_destination aDestination)
 	{
 		if (aItem >= Items.size() || Items[aItem]->Header) {
 			return;
 		}
 		const auto& conversation = Conversations[Items[aItem]->Conversation];
-		const auto& row          = conversation.Rows[Items[aItem]->Row];
-		auto        post         = row.Posts.front();
-		if (aBead.has_value()) {
-			const auto beads = beads_of(aItem);
-			if (*aBead < beads.size()) {
-				post = beads[*aBead].Post;
-			}
-		}
-		hide_preview();
 		if (PickDispatch && (aDestination != core::workbench_thread_destination::review || !conversation.Path.isEmpty())) {
 			// A copy: the dispatch leaves this page, which may rebuild it.
-			const auto location = finder_location{ .Thread = conversation.Id, .Post = conversation.Posts[post].Id, .Path = conversation.Path };
+			const auto location = finder_location{ .Thread = conversation.Id, .Post = conversation.Posts[Items[aItem]->Post].Id, .Path = conversation.Path };
 			PickDispatch(location, aDestination);
 		}
 	}
 
-	auto conversation_finder::discuss_shown(const std::size_t aItem) const -> bool
-	{
-		if (aItem >= Items.size() || Items[aItem]->Header || Conversations[Items[aItem]->Conversation].Draft) {
-			return false;
-		}
-		return HoveredItem == aItem || (!Cursor.empty() && Items[aItem]->Key == Cursor);
-	}
-
-	auto conversation_finder::review_shown(const std::size_t aItem) const -> bool
-	{
-		if (aItem >= Items.size() || Items[aItem]->Header || Conversations[Items[aItem]->Conversation].Path.isEmpty()) {
-			return false;
-		}
-		return HoveredItem == aItem || (!Cursor.empty() && Items[aItem]->Key == Cursor);
-	}
-
-	void conversation_finder::popup_menu(const std::size_t aItem, const std::optional<std::size_t> aBead, const QPoint aGlobal)
+	void conversation_finder::popup_menu(const std::size_t aItem, const QPoint aGlobal)
 	{
 		if (aItem >= Items.size() || Items[aItem]->Header) {
 			return;
 		}
-		hide_preview();
 		hide_anchored_tooltip();
 		MenuRow          = Items[aItem]->Key;
-		MenuBead         = aBead;
 		AuthorReadAction = nullptr;
 		if (RowMenu != nullptr) {
 			RowMenu->close();
 		}
 		// [[BPR-1356]]. Made for this opening and gone when it closes; the
 		// items are the shared row menu's ([[BPR-1590]]).
-		const auto  rowMenu = make_thread_row_menu(this, QStringLiteral("threadFinderRowMenu"), QStringLiteral("Thread row"), QStringLiteral("Read this thread beside its code"),
-												   QStringLiteral("Read this thread with the rest of the pull request's conversation"), false);
+		const auto  rowMenu = make_thread_row_menu(this, QStringLiteral("threadFinderRowMenu"), QStringLiteral("Post line"), QStringLiteral("Read this post beside its code"),
+												   QStringLiteral("Show every post of this thread on its line"));
 		auto* const menu    = rowMenu.Menu;
 		OpenReview          = rowMenu.OpenReview;
-		OpenDiscuss         = rowMenu.OpenDiscuss;
+		ReadHere            = rowMenu.OpenDiscuss;
 		OpenReview->setObjectName(QStringLiteral("threadFinderOpenInReviewAction"));
-		OpenDiscuss->setObjectName(QStringLiteral("threadFinderOpenInDiscussAction"));
+		// RFC-BPR-0146 ([[BPR-2576]]). Open Thread shows every post of the
+		// thread on its line; nothing on a line changes the layout.
+		ReadHere->setObjectName(QStringLiteral("threadFinderReadHereAction"));
+		// Shift+Return opens a post, not the thread: the item has no key.
+		ReadHere->setShortcut({ });
+		ReadHere->setText(core::discuss_thread_open(Expansion, Conversations[Items[aItem]->Conversation].Id) ? QStringLiteral("Close Thread") : QStringLiteral("Open Thread"));
+		ReadHere->setStatusTip(QStringLiteral("Show or hide every post of this thread, each on its line"));
 		const auto onFile = !Conversations[Items[aItem]->Conversation].Path.isEmpty();
 		OpenReview->setEnabled(onFile);
 		if (!onFile) {
-			OpenReview->setToolTip(QStringLiteral("This comment is not on a file; open it in Discuss"));
+			OpenReview->setToolTip(QStringLiteral("This comment is not on a file; read it here"));
 		}
-		menu->setDefaultAction(onFile ? OpenReview : OpenDiscuss);
-		// My draft is written beside its line; Discuss does not list it.
-		if (Conversations[Items[aItem]->Conversation].Draft) {
-			OpenDiscuss->setEnabled(false);
-			OpenDiscuss->setToolTip(Conversations[Items[aItem]->Conversation].Local ? QStringLiteral("Your local comment is beside its line, in Review")
-																					: QStringLiteral("Your draft is written beside its line, in Review"));
+		menu->setDefaultAction(onFile ? OpenReview : ReadHere);
+		// A thread of one post has no other post to show: the item opens the
+		// post under its line.
+		const auto single = Conversations[Items[aItem]->Conversation].Posts.size() < 2U;
+		if (single) {
+			ReadHere->setText(OpenPost == MenuRow ? QStringLiteral("Close Post") : QStringLiteral("Open Post"));
+			ReadHere->setStatusTip(QStringLiteral("Show or hide this post's words under its line"));
 		}
 		const auto menuPick = [this](const core::workbench_thread_destination aDestination) {
 			const auto row = std::ranges::find(Items, MenuRow, [](const std::unique_ptr<item>& aEntry) { return aEntry->Key; });
 			if (!MenuRow.empty() && row != Items.end()) {
-				pick(static_cast<std::size_t>(row - Items.begin()), MenuBead, aDestination);
+				pick(static_cast<std::size_t>(row - Items.begin()), aDestination);
 			}
 		};
 		QObject::connect(OpenReview, &QAction::triggered, this, [menuPick] { menuPick(core::workbench_thread_destination::review); });
-		QObject::connect(OpenDiscuss, &QAction::triggered, this, [menuPick] { menuPick(core::workbench_thread_destination::discuss); });
+		QObject::connect(ReadHere, &QAction::triggered, this, [this] {
+			const auto row = std::ranges::find(Items, MenuRow, [](const std::unique_ptr<item>& aEntry) { return aEntry->Key; });
+			if (!MenuRow.empty() && row != Items.end()) {
+				if (Conversations[(*row)->Conversation].Posts.size() < 2U) {
+					toggle_post_at(static_cast<std::size_t>(row - Items.begin()));
+				} else {
+					toggle_thread_at((*row)->Conversation, MenuRow);
+				}
+			}
+		});
 		// RFC-BPR-0127 ([[BPR-2159]]). On my own rows, the move to the
 		// other unsent state: Make Draft on a Local comment, Keep Local on a
 		// saved draft. A published thread offers neither.
@@ -2595,14 +2590,9 @@ namespace bpr::qt {
 					ReadDispatch(thread, read);
 				}
 			});
-			// [[BPR-1699]]. Mark All from the author of the post under the
-			// pointer, or of the thread's first post, as read.
-			auto posted = std::size_t{ 0U };
-			if (aBead.has_value()) {
-				if (const auto beads = beads_of(aItem); *aBead < beads.size()) {
-					posted = beads[*aBead].Post;
-				}
-			}
+			// [[BPR-1699]]. Mark All from the author of the post the menu was
+			// opened on as read.
+			const auto        posted = Items[aItem]->Post;
 			const auto* const author = posted < conversation.Posts.size() ? &conversation.Posts[posted] : nullptr;
 			if (author != nullptr && !author->Mine && !author->Author.isEmpty()) {
 				const auto login  = author->Author;
@@ -2638,17 +2628,8 @@ namespace bpr::qt {
 		if (!at.has_value()) {
 			return;
 		}
-		auto       bead     = std::optional<std::size_t>{ };
-		const auto item     = Model->Shown[*at];
-		const auto geometry = geometry_of(item, List->visualRect(Model->index(static_cast<int>(*at))));
-		for (std::size_t index = 0U; index < geometry.Beads.size(); ++index) {
-			if (geometry.Beads[index].adjusted(-1, -1, 1, 1).contains(aPosition)) {
-				bead = index;
-				break;
-			}
-		}
 		List->setCurrentIndex(Model->index(static_cast<int>(*at)));
-		popup_menu(item, bead, List->viewport()->mapToGlobal(aPosition));
+		popup_menu(Model->Shown[*at], List->viewport()->mapToGlobal(aPosition));
 	}
 
 	auto conversation_finder::row_menu() const noexcept -> QMenu*
@@ -2661,9 +2642,9 @@ namespace bpr::qt {
 		return OpenReview;
 	}
 
-	auto conversation_finder::open_in_discuss_action() const noexcept -> QAction*
+	auto conversation_finder::read_here_action() const noexcept -> QAction*
 	{
-		return OpenDiscuss;
+		return ReadHere;
 	}
 
 	auto conversation_finder::read_action() const noexcept -> QAction*
@@ -2712,39 +2693,620 @@ namespace bpr::qt {
 		return ReadingLimit;
 	}
 
-	auto conversation_finder::review_button_rect(const std::string& aRowKey) const -> QRect
+	auto conversation_finder::disclosure_rect(const std::string& aRowKey) const -> QRect
 	{
 		const auto at = item_index(aRowKey);
-		if (!at.has_value()) {
-			return { };
-		}
-		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Review;
+		return at.has_value() ? geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Disclosure : QRect{ };
 	}
 
 	auto conversation_finder::trailing_rect(const std::string& aRowKey) const -> QRect
 	{
+		// The thread's counts, the new post's dot and the time, at the line's
+		// right end.
 		const auto at = item_index(aRowKey);
 		if (!at.has_value()) {
 			return { };
 		}
 		const auto geometry = geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at))));
-		auto       left     = geometry.State.left();
-		if (!geometry.Fold.isEmpty()) {
-			left = std::min(left, geometry.Fold.left());
-		}
-		for (const auto& bead : geometry.Beads) {
-			left = std::min(left, bead.left());
-		}
-		return QRect{ QPoint{ left, geometry.State.top() }, QPoint{ geometry.Box.right(), geometry.State.bottom() } };
+		return geometry.Disclosure.united(geometry.Dot).united(geometry.Time);
 	}
 
-	auto conversation_finder::discuss_button_rect(const std::string& aRowKey) const -> QRect
+	auto conversation_finder::avatar_rect(const std::string& aRowKey) const -> QRect
+	{
+		const auto at = item_index(aRowKey);
+		return at.has_value() ? geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Avatar : QRect{ };
+	}
+
+	auto conversation_finder::rail_rect(const std::string& aRowKey) const -> QRect
+	{
+		// The rail of the post on this line runs beside the line under it.
+		const auto at = item_index(aRowKey);
+		if (!at.has_value() || at.value() + 1U >= Model->Shown.size()) {
+			return { };
+		}
+		const auto  item = Model->Shown[*at];
+		const auto* line = line_of(item);
+		if (line == nullptr || Items[item]->More || !line->Folds) {
+			return { };
+		}
+		const auto next     = Model->Shown[*at + 1U];
+		const auto rect     = List->visualRect(Model->index(static_cast<int>(*at + 1U)));
+		const auto geometry = geometry_of(next, rect);
+		return discuss_tree_rail_hit(discuss_tree_centre(geometry.Left, line->Column, discuss_tree_dense), rect.top(), rect.bottom() + 1);
+	}
+
+	auto conversation_finder::folded_replies_rect(const std::string& aMoreKey) const -> QRect
+	{
+		const auto at = item_index(aMoreKey);
+		return at.has_value() ? geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).More : QRect{ };
+	}
+
+	auto conversation_finder::action_rect(const std::string& aRowKey, const finder_post_action aAction) const -> QRect
+	{
+		const auto at = item_index(aRowKey);
+		return at.has_value() ? geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Actions[static_cast<std::size_t>(aAction)] : QRect{ };
+	}
+
+	auto conversation_finder::lit_rows() const -> std::vector<std::string>
+	{
+		auto rows = std::vector<std::string>{ };
+		for (std::size_t conversation = 0U; conversation < Shapes.size(); ++conversation) {
+			for (const auto& line : Shapes[conversation]) {
+				if (line.Ring && line.Kind == core::discuss_tree_line_kind::post) {
+					rows.push_back(post_key(conversation, line.Post));
+				}
+			}
+		}
+		return rows;
+	}
+
+	auto conversation_finder::hovered_rail() const -> std::string
+	{
+		return HoveredRail.has_value() ? post_key(HoveredRail->first, HoveredRail->second) : std::string{ };
+	}
+
+	auto conversation_finder::column() const -> std::pair<int, int>
+	{
+		return column_of(List->viewport()->rect());
+	}
+
+	auto conversation_finder::bar() const noexcept -> QWidget*
+	{
+		return Bar;
+	}
+
+	auto conversation_finder::line_number_rect(const std::string& aRowKey) const -> QRect
+	{
+		const auto at = item_index(aRowKey);
+		return at.has_value() ? geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Tag : QRect{ };
+	}
+
+	void conversation_finder::set_post_action_dispatch(finder_post_action_dispatch aDispatch)
+	{
+		PostActionDispatch = std::move(aDispatch);
+	}
+
+	void conversation_finder::add_bar_widget(QWidget* const aWidget)
+	{
+		// After the stretch: the bar's right end, where Cards' bar has it.
+		aWidget->setParent(Bar);
+		static_cast<QBoxLayout*>(Bar->layout())->addWidget(aWidget);
+	}
+
+	void conversation_finder::toggle_thread(const std::string& aThread)
+	{
+		refresh();
+		const auto found = std::ranges::find(Conversations, aThread, &finder_conversation::Id);
+		if (found != Conversations.end()) {
+			const auto conversation = static_cast<std::size_t>(found - Conversations.begin());
+			toggle_thread_at(conversation, post_key(conversation, 0U));
+		}
+	}
+
+	auto conversation_finder::thread_open(const std::string& aThread) const -> bool
+	{
+		return core::discuss_thread_open(Expansion, aThread);
+	}
+
+	void conversation_finder::toggle_post(const std::string& aRowKey)
+	{
+		if (const auto at = item_index(aRowKey); at.has_value()) {
+			toggle_post_at(Model->Shown[*at]);
+		}
+	}
+
+	auto conversation_finder::opened_post() const -> std::string
+	{
+		return OpenPost;
+	}
+
+	void conversation_finder::toggle_fold_post(const std::string& aRowKey)
+	{
+		if (const auto at = item_index(aRowKey); at.has_value() && !Items[Model->Shown[*at]]->Header) {
+			const auto& entry = *Items[Model->Shown[*at]];
+			toggle_rail(entry.Conversation, entry.Post, post_key(entry.Conversation, entry.Post));
+		}
+	}
+
+	auto conversation_finder::post_folded(const std::string& aRowKey) const -> bool
+	{
+		return FoldedPosts.contains(aRowKey);
+	}
+
+	auto conversation_finder::list_space() const noexcept -> core::discuss_list_space
+	{
+		return Space;
+	}
+
+	auto conversation_finder::post_key(const std::size_t aConversation, const std::size_t aPost) const -> std::string
+	{
+		const auto& conversation = Conversations[aConversation];
+		return std::string{ row_key_prefix } + conversation.Id + "/" + conversation.Posts[aPost].Id;
+	}
+
+	auto conversation_finder::item_of(const std::size_t aConversation, const std::size_t aPost, const bool aMore) const -> std::optional<std::size_t>
+	{
+		for (std::size_t at = 0U; at < Items.size(); ++at) {
+			const auto& entry = *Items[at];
+			if (!entry.Header && entry.Conversation == aConversation && entry.Post == aPost && entry.More == aMore) {
+				return at;
+			}
+		}
+		return std::nullopt;
+	}
+
+	void conversation_finder::reshape(const std::size_t aConversation)
+	{
+		if (aConversation >= Conversations.size()) {
+			return;
+		}
+		Shapes.resize(Conversations.size());
+		PostLines.resize(Conversations.size());
+		MoreLines.resize(Conversations.size());
+		const auto& conversation = Conversations[aConversation];
+		// RFC-BPR-0146. In Tree the first comment never folds: its rail
+		// closes the thread.
+		auto options = core::discuss_tree_options{ .Open = core::discuss_thread_open(Expansion, conversation.Id), .RootFolds = false };
+		for (std::size_t post = 1U; post < conversation.Posts.size(); ++post) {
+			if (FoldedPosts.contains(post_key(aConversation, post))) {
+				options.Folded.insert(post);
+			}
+		}
+		if (const auto lit = lit_post(); lit.has_value() && lit->first == aConversation) {
+			options.Lit = lit->second;
+		}
+		Shapes[aConversation] = core::shape_discuss_tree(finder_tree_posts(conversation.Posts), options);
+		auto& posts           = PostLines[aConversation];
+		auto& more            = MoreLines[aConversation];
+		posts.clear();
+		more.clear();
+		for (std::size_t at = 0U; at < Shapes[aConversation].size(); ++at) {
+			const auto& line                                                            = Shapes[aConversation][at];
+			(line.Kind == core::discuss_tree_line_kind::post ? posts : more)[line.Post] = at;
+		}
+	}
+
+	void conversation_finder::reshape_all()
+	{
+		Shapes.assign(Conversations.size(), { });
+		PostLines.assign(Conversations.size(), { });
+		MoreLines.assign(Conversations.size(), { });
+		for (std::size_t conversation = 0U; conversation < Conversations.size(); ++conversation) {
+			reshape(conversation);
+		}
+	}
+
+	auto conversation_finder::line_of(const std::size_t aItem) const -> const core::discuss_tree_line*
+	{
+		if (aItem >= Items.size() || Items[aItem]->Header || Items[aItem]->Conversation >= Shapes.size()) {
+			return nullptr;
+		}
+		const auto& entry = *Items[aItem];
+		const auto& lines = entry.More ? MoreLines[entry.Conversation] : PostLines[entry.Conversation];
+		const auto  found = lines.find(entry.Post);
+		return found == lines.end() ? nullptr : &Shapes[entry.Conversation][found->second];
+	}
+
+	auto conversation_finder::lit_post() const -> std::optional<std::pair<std::size_t, std::size_t>>
+	{
+		// The branch under the pointer; while the keys move, the cursor's.
+		if (HoveredItem.has_value() && !HoveredRail.has_value() && *HoveredItem < Items.size()) {
+			const auto& entry = *Items[*HoveredItem];
+			if (!entry.Header && !entry.More) {
+				return std::pair{ entry.Conversation, entry.Post };
+			}
+		}
+		if (KeyboardRing) {
+			for (const auto& entry : Items) {
+				if (entry->Key == Cursor && !entry->Header && !entry->More) {
+					return std::pair{ entry->Conversation, entry->Post };
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
+	void conversation_finder::set_hover(const std::optional<std::size_t> aItem, const std::optional<std::pair<std::size_t, std::size_t>> aRail)
+	{
+		if (aItem == HoveredItem && aRail == HoveredRail) {
+			return;
+		}
+		const auto before = lit_post();
+		HoveredItem       = aItem;
+		HoveredRail       = aRail;
+		const auto after  = lit_post();
+		if (before != after) {
+			if (before.has_value()) {
+				reshape(before->first);
+			}
+			if (after.has_value() && (!before.has_value() || after->first != before->first)) {
+				reshape(after->first);
+			}
+		}
+		List->viewport()->update();
+	}
+
+	void conversation_finder::toggle_thread_at(const std::size_t aConversation, const std::string& aKeep)
+	{
+		if (aConversation >= Conversations.size() || Conversations[aConversation].Posts.size() < 2U) {
+			return;
+		}
+		const auto id = Conversations[aConversation].Id;
+		List->relayout_keeping(aKeep, [this, aConversation, &id] {
+			const auto open = !core::discuss_thread_open(Expansion, id);
+			Expansion       = core::turn_discuss_thread(std::move(Expansion), id, open);
+			reshape(aConversation);
+			show_items(shown_items());
+		});
+		if (!item_index(Cursor).has_value() && item_index(aKeep).has_value()) {
+			Cursor = aKeep;
+			const QSignalBlocker blocker{ List->selectionModel() };
+			List->selectionModel()->setCurrentIndex(Model->index(static_cast<int>(*item_index(aKeep))), QItemSelectionModel::ClearAndSelect);
+		}
+		QAccessibleAnnouncementEvent event{ List, core::discuss_thread_open(Expansion, id) ? QStringLiteral("Thread open.") : QStringLiteral("Thread closed.") };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+		if (ExpansionObserver) {
+			ExpansionObserver();
+		}
+	}
+
+	void conversation_finder::expand_all(const bool aOpen)
+	{
+		refresh();
+		// The line kept in place: the keys' line, or the first in view; a
+		// reply that closes keeps its thread's first line instead.
+		auto keep = Cursor;
+		if (keep.empty()) {
+			if (const auto first = List->indexAt(QPoint{ 1, 1 }); first.isValid()) {
+				keep = Items[Model->Shown[static_cast<std::size_t>(first.row())]]->Key;
+			}
+		}
+		if (const auto at = item_index(keep); at.has_value() && !aOpen) {
+			const auto& entry = *Items[Model->Shown[*at]];
+			if (!entry.Header && (entry.Post != 0U || entry.More)) {
+				keep = post_key(entry.Conversation, 0U);
+				if (Cursor.starts_with(row_key_prefix) || Cursor.starts_with(more_key_prefix)) {
+					Cursor = keep;
+				}
+			}
+		}
+		List->relayout_keeping(keep, [this, aOpen] {
+			Expansion = core::expand_all_discuss(aOpen);
+			reshape_all();
+			show_items(shown_items());
+		});
+		QAccessibleAnnouncementEvent event{ List, aOpen ? QStringLiteral("Every thread open.") : QStringLiteral("Every thread closed.") };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+		if (ExpansionObserver) {
+			ExpansionObserver();
+		}
+	}
+
+	auto conversation_finder::expansion_offer() const -> core::discuss_expansion_offer
+	{
+		auto threads = std::set<std::string>{ };
+		auto last    = std::optional<std::size_t>{ };
+		for (const auto item : Model->Shown) {
+			const auto& entry = *Items[item];
+			if (entry.Header || entry.Conversation == last) {
+				continue;
+			}
+			last = entry.Conversation;
+			if (Conversations[entry.Conversation].Posts.size() > 1U) {
+				threads.insert(Conversations[entry.Conversation].Id);
+			}
+		}
+		return core::offer_discuss_expansion(Expansion, threads);
+	}
+
+	void conversation_finder::set_expansion_observer(std::function<void()> aObserver)
+	{
+		ExpansionObserver = std::move(aObserver);
+	}
+
+	auto conversation_finder::expansion() const noexcept -> const core::discuss_expansion&
+	{
+		return Expansion;
+	}
+
+	void conversation_finder::set_expansion(core::discuss_expansion aExpansion)
+	{
+		if (Expansion == aExpansion) {
+			return;
+		}
+		refresh();
+		auto keep = Cursor;
+		if (keep.empty()) {
+			if (const auto first = List->indexAt(QPoint{ 1, 1 }); first.isValid()) {
+				keep = Items[Model->Shown[static_cast<std::size_t>(first.row())]]->Key;
+			}
+		}
+		List->relayout_keeping(keep, [this, &aExpansion] {
+			Expansion = std::move(aExpansion);
+			reshape_all();
+			show_items(shown_items());
+		});
+		if (!item_index(Cursor).has_value()) {
+			Cursor.clear();
+		}
+	}
+
+	void conversation_finder::host_bar(QWidget* const aBar)
+	{
+		auto* const column = static_cast<QBoxLayout*>(layout());
+		if (aBar != nullptr && aBar->parentWidget() != this) {
+			column->insertWidget(0, aBar);
+			aBar->show();
+		}
+		Bar->setVisible(aBar == nullptr);
+	}
+
+	auto conversation_finder::name_rect(const std::string& aRowKey) const -> QRect
 	{
 		const auto at = item_index(aRowKey);
 		if (!at.has_value()) {
 			return { };
 		}
-		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Discuss;
+		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Name;
+	}
+
+	auto conversation_finder::label_rect(const std::string& aRowKey) const -> QRect
+	{
+		const auto at = item_index(aRowKey);
+		if (!at.has_value()) {
+			return { };
+		}
+		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Label;
+	}
+
+	auto conversation_finder::shown_name(const std::string& aRowKey) const -> QString
+	{
+		const auto at = item_index(aRowKey);
+		if (!at.has_value() || Items[Model->Shown[*at]]->Header || Items[Model->Shown[*at]]->More) {
+			return { };
+		}
+		const auto& entry    = *Items[Model->Shown[*at]];
+		const auto  geometry = geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at))));
+		return QFontMetrics{ weighted(font(), QFont::DemiBold) }.elidedText(who(Conversations[entry.Conversation].Posts[entry.Post]), Qt::ElideRight, geometry.Name.width());
+	}
+
+	auto conversation_finder::listed_files() const -> std::vector<QString>
+	{
+		auto files = std::vector<QString>{ };
+		for (const auto item : Model->Shown) {
+			if (Items[item]->Header) {
+				files.push_back(Items[item]->Path);
+			}
+		}
+		return files;
+	}
+
+	auto conversation_finder::show_file(const QString& aPath) -> bool
+	{
+		const auto key = std::string{ file_key_prefix } + aPath.toStdString();
+		const auto at  = item_index(key);
+		if (!at.has_value()) {
+			return false;
+		}
+		Cursor           = key;
+		const auto index = Model->index(static_cast<int>(*at));
+		{
+			const QSignalBlocker blocker{ List->selectionModel() };
+			List->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+		}
+		List->scrollTo(index, QAbstractItemView::PositionAtTop);
+		KeyboardRing = true;
+		List->viewport()->update();
+		return true;
+	}
+
+	auto conversation_finder::current_file() const -> std::optional<QString>
+	{
+		auto at = item_index(Cursor);
+		if (!at.has_value()) {
+			if (const auto first = List->indexAt(QPoint{ 1, 1 }); first.isValid()) {
+				at = static_cast<std::size_t>(first.row());
+			}
+		}
+		if (!at.has_value() || *at >= Model->Shown.size()) {
+			return std::nullopt;
+		}
+		return Items[Model->Shown[*at]]->Path;
+	}
+
+	void conversation_finder::toggle_rail(const std::size_t aConversation, const std::size_t aPost, const std::string& aKeep)
+	{
+		if (aConversation >= Conversations.size() || aPost >= Conversations[aConversation].Posts.size()) {
+			return;
+		}
+		if (aPost == 0U) {
+			// The first comment never folds in Tree: its rail closes the thread.
+			toggle_thread_at(aConversation, aKeep);
+			return;
+		}
+		const auto key = post_key(aConversation, aPost);
+		List->relayout_keeping(aKeep, [this, aConversation, &key] {
+			if (!FoldedPosts.erase(key)) {
+				FoldedPosts.insert(key);
+			}
+			reshape(aConversation);
+			show_items(shown_items());
+		});
+		if (!item_index(Cursor).has_value() && item_index(key).has_value()) {
+			Cursor = key;
+			const QSignalBlocker blocker{ List->selectionModel() };
+			List->selectionModel()->setCurrentIndex(Model->index(static_cast<int>(*item_index(key))), QItemSelectionModel::ClearAndSelect);
+		}
+		const auto                   hidden = core::discuss_tree_descendants(finder_tree_posts(Conversations[aConversation].Posts), aPost).first;
+		QAccessibleAnnouncementEvent event{ List, FoldedPosts.contains(key) ? QStringLiteral("Folded, %1 replies.").arg(hidden) : QStringLiteral("Unfolded.") };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+	}
+
+	void conversation_finder::toggle_post_at(const std::size_t aItem)
+	{
+		if (aItem >= Items.size() || Items[aItem]->Header) {
+			return;
+		}
+		const auto& entry = *Items[aItem];
+		if (entry.More) {
+			toggle_rail(entry.Conversation, entry.Post, post_key(entry.Conversation, entry.Post));
+			return;
+		}
+		const auto key = entry.Key;
+		Cursor         = key;
+		// RFC-BPR-0146. One post open at a time; the row clicked keeps its
+		// place where the list can scroll (`core::keep_list_row`).
+		List->relayout_keeping(key, [this, &key] {
+			OpenPost = OpenPost == key ? std::string{ } : key;
+			Body.reset();
+		});
+		QAccessibleAnnouncementEvent event{ List, OpenPost == key ? QStringLiteral("Open.") : QStringLiteral("Closed.") };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+	}
+
+	void conversation_finder::act(const std::size_t aItem, const finder_post_action aAction)
+	{
+		if (aItem >= Items.size() || Items[aItem]->Header || Items[aItem]->More) {
+			return;
+		}
+		if (aAction == finder_post_action::open_in_review) {
+			pick(aItem, core::workbench_thread_destination::review);
+			return;
+		}
+		const auto& conversation = Conversations[Items[aItem]->Conversation];
+		if (PostActionDispatch) {
+			// A copy: the dispatch may change the page.
+			const auto location = finder_location{ .Thread = conversation.Id, .Post = conversation.Posts[Items[aItem]->Post].Id, .Path = conversation.Path };
+			PostActionDispatch(location, aAction);
+		}
+	}
+
+	void conversation_finder::move_cursor(const std::size_t aShown)
+	{
+		if (aShown >= Model->Shown.size()) {
+			return;
+		}
+		KeyboardRing     = true;
+		const auto index = Model->index(static_cast<int>(aShown));
+		List->setFocus(Qt::OtherFocusReason);
+		List->setCurrentIndex(index);
+		List->scrollTo(index, QAbstractItemView::EnsureVisible);
+		reshape_all();
+		List->viewport()->update();
+	}
+
+	auto conversation_finder::rail_at(const QPoint aPoint) const -> std::optional<std::pair<std::size_t, std::size_t>>
+	{
+		const auto index = List->indexAt(aPoint);
+		if (!index.isValid()) {
+			return std::nullopt;
+		}
+		const auto  item = Model->Shown[static_cast<std::size_t>(index.row())];
+		const auto* line = line_of(item);
+		if (line == nullptr) {
+			return std::nullopt;
+		}
+		const auto left = column_of(List->visualRect(index)).first;
+		for (const auto& cell : line->Cells) {
+			// Owner, 2026-12-09: "I think clicking rail to replies should
+			// also expand them." The rail to a stub unfolds it.
+			const auto hit = discuss_tree_rail_hit(discuss_tree_centre(left, cell.Column, discuss_tree_dense), 0, 1);
+			if (aPoint.x() >= hit.left() && aPoint.x() <= hit.right()) {
+				return std::pair{ Items[item]->Conversation, cell.Rail };
+			}
+		}
+		return std::nullopt;
+	}
+
+	auto conversation_finder::viewport_width(const int aFallback) const -> int
+	{
+		return List != nullptr ? List->viewport()->width() : aFallback;
+	}
+
+	auto conversation_finder::column_of(const QRect& aRect) const -> std::pair<int, int>
+	{
+		// RFC-BPR-0146 ([[BPR-2576]]). The column Cards reads its threads in:
+		// the page up to the reading width, centred.
+		const auto limit         = ReadingLimit.has_value() ? std::optional{ static_cast<int>(*ReadingLimit) } : std::nullopt;
+		const auto [left, width] = discuss_page::column(List->width() - 2 * List->frameWidth(), aRect.width(), limit);
+		return { aRect.left() + left, std::max(0, width) };
+	}
+
+	auto conversation_finder::body_of(const std::size_t aItem, const int aWidth) const -> QTextDocument*
+	{
+		if (aItem >= Items.size() || Items[aItem]->Header || Items[aItem]->More || Items[aItem]->Key != OpenPost) {
+			return nullptr;
+		}
+		if (Body == nullptr || BodyKey != OpenPost || BodyWidth != aWidth) {
+			const auto& post = Conversations[Items[aItem]->Conversation].Posts[Items[aItem]->Post];
+			// The post's words are GitHub's: read over a document that loads
+			// nothing they name.
+			Body = std::make_unique<detail::markdown_document>();
+			Body->setDefaultFont(font());
+			Body->setDocumentMargin(0.0);
+			Body->setMarkdown(post.Words, QTextDocument::MarkdownDialectGitHub);
+			Body->setTextWidth(std::max(1, aWidth));
+			BodyKey   = OpenPost;
+			BodyWidth = aWidth;
+		}
+		return Body.get();
+	}
+
+	auto conversation_finder::item_height(const std::size_t aItem, const int aWidth) const -> int
+	{
+		if (aItem >= Items.size()) {
+			return tree_row;
+		}
+		const auto& entry = *Items[aItem];
+		if (entry.Header) {
+			return header_height;
+		}
+		if (entry.More) {
+			return more_row;
+		}
+		auto height = (entry.Post == 0U ? tree_lead : 0) + tree_row;
+		if (entry.Key == OpenPost) {
+			const auto geometry = geometry_of(aItem, QRect{ 0, 0, aWidth, height });
+			if (auto* const body = body_of(aItem, geometry.Body.width()); body != nullptr) {
+				height += body_top + static_cast<int>(std::ceil(body->size().height())) + body_bottom + actions_height;
+			}
+		}
+		return height;
+	}
+
+	void conversation_finder::reset_space()
+	{
+		// RFC-BPR-0146. Whatever rebuilds the list for another reason drops
+		// the space under the last row.
+		if (Space == core::discuss_list_space{ }) {
+			return;
+		}
+		Space = { };
+		List->apply_space();
 	}
 
 	void conversation_finder::toggle_fold(const QString& aPath)
@@ -2759,59 +3321,6 @@ namespace bpr::qt {
 		}
 	}
 
-	void conversation_finder::move_bead(const int aStep)
-	{
-		const auto at = item_index(Cursor);
-		if (!at.has_value()) {
-			return;
-		}
-		const auto item  = Model->Shown[*at];
-		const auto beads = beads_of(item);
-		Bead             = std::clamp(Bead + aStep, -1, static_cast<int>(beads.size()) - 1);
-		if (Bead < 0) {
-			hide_preview();
-		} else {
-			const auto geometry = geometry_of(item, List->visualRect(Model->index(static_cast<int>(*at))));
-			if (static_cast<std::size_t>(Bead) < geometry.Beads.size()) {
-				show_preview(item, beads[static_cast<std::size_t>(Bead)].Post, geometry.Beads[static_cast<std::size_t>(Bead)]);
-			}
-		}
-		List->viewport()->update();
-	}
-
-	void conversation_finder::show_preview(const std::size_t aItem, const std::size_t aPost, const QRect& aBead)
-	{
-		const auto& conversation = Conversations[Items[aItem]->Conversation];
-		const auto& post         = conversation.Posts[aPost];
-		auto        answers      = QString{ };
-		if (conversation.Rows.size() > 1U && post.Parent.has_value()) {
-			const auto order = reading_order(conversation.Posts);
-			const auto at    = std::ranges::find(order, aPost);
-			if (at != order.begin() && at != order.end() && *(at - 1) != *post.Parent) {
-				answers = who(conversation.Posts[*post.Parent]);
-			}
-		}
-		Preview->present(post, answers, note_colours_of(palette(), New, Route), MarkTheme);
-		auto       global = List->viewport()->mapToGlobal(QPoint{ aBead.left() - 12, aBead.bottom() + 8 });
-		const auto screen = List->screen() != nullptr ? List->screen()->availableGeometry() : QRect{ };
-		if (screen.isValid()) {
-			global.setX(std::clamp(global.x(), screen.left() + 8, std::max(screen.left() + 8, screen.right() - Preview->width() - 8)));
-			if (global.y() + Preview->height() > screen.bottom() - 8) {
-				global.setY(List->viewport()->mapToGlobal(QPoint{ 0, aBead.top() - 8 - Preview->height() }).y());
-			}
-		}
-		Preview->move(global);
-		Preview->show();
-		Preview->raise();
-	}
-
-	void conversation_finder::hide_preview()
-	{
-		if (Preview != nullptr && Preview->isVisible()) {
-			Preview->hide();
-		}
-	}
-
 	auto conversation_finder::handle_key(QKeyEvent& aEvent, const bool aInSearch) -> bool
 	{
 		const auto plain = !(aEvent.modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier));
@@ -2822,7 +3331,6 @@ namespace bpr::qt {
 				Search->clear();
 				Search->setFocus(Qt::OtherFocusReason);
 			} else if (LeaveDispatch) {
-				hide_preview();
 				LeaveDispatch();
 			}
 			return true;
@@ -2835,8 +3343,8 @@ namespace bpr::qt {
 			auto       next = aInSearch ? (down ? 0 : -1) : (at.has_value() ? static_cast<int>(*at) : -1) + (down ? 1 : -1);
 			if (next < 0) {
 				Cursor.clear();
-				Bead = -1;
-				hide_preview();
+				KeyboardRing = false;
+				reshape_all();
 				List->selectionModel()->clearCurrentIndex();
 				Search->setFocus(Qt::OtherFocusReason);
 				return true;
@@ -2844,11 +3352,7 @@ namespace bpr::qt {
 			if (Model->Shown.empty()) {
 				return true;
 			}
-			next             = std::min(next, static_cast<int>(Model->Shown.size()) - 1);
-			const auto index = Model->index(next);
-			List->setFocus(Qt::OtherFocusReason);
-			List->setCurrentIndex(index);
-			List->scrollTo(index, QAbstractItemView::EnsureVisible);
+			move_cursor(static_cast<std::size_t>(std::min(next, static_cast<int>(Model->Shown.size()) - 1)));
 			return true;
 		}
 		case Qt::Key_Left:
@@ -2856,15 +3360,52 @@ namespace bpr::qt {
 			if (aInSearch || !at.has_value() || !plain) {
 				return false;
 			}
-			const auto item = Model->Shown[*at];
-			if (Items[item]->Header) {
-				const auto fold = aEvent.key() == Qt::Key_Left;
-				if (fold != Folded.contains(Items[item]->Path)) {
-					toggle_fold(Items[item]->Path);
+			const auto  item  = Model->Shown[*at];
+			const auto& entry = *Items[item];
+			const auto  right = aEvent.key() == Qt::Key_Right;
+			if (entry.Header) {
+				if (right == Folded.contains(entry.Path)) {
+					toggle_fold(entry.Path);
 				}
 				return true;
 			}
-			move_bead(aEvent.key() == Qt::Key_Right ? 1 : -1);
+			const auto& conversation = Conversations[entry.Conversation];
+			const auto  posts        = finder_tree_posts(conversation.Posts);
+			if (entry.More) {
+				// A folded post's "N replies": Right unfolds, Left goes to it.
+				if (right) {
+					toggle_rail(entry.Conversation, entry.Post, post_key(entry.Conversation, entry.Post));
+				} else if (const auto owner = item_index(post_key(entry.Conversation, entry.Post)); owner.has_value()) {
+					move_cursor(*owner);
+				}
+				return true;
+			}
+			if (!right) {
+				// The post it answers; on the first comment, close the thread.
+				if (const auto parent = core::discuss_tree_parent(posts, entry.Post); parent.has_value()) {
+					if (const auto target = item_index(post_key(entry.Conversation, *parent)); target.has_value()) {
+						move_cursor(*target);
+					}
+				} else if (core::discuss_thread_open(Expansion, conversation.Id)) {
+					toggle_thread_at(entry.Conversation, entry.Key);
+				}
+				return true;
+			}
+			const auto replies = core::discuss_tree_replies(posts, entry.Post);
+			if (replies.empty()) {
+				return true;
+			}
+			if (entry.Post == 0U && !core::discuss_thread_open(Expansion, conversation.Id)) {
+				toggle_thread_at(entry.Conversation, entry.Key);
+				return true;
+			}
+			if (FoldedPosts.contains(entry.Key)) {
+				toggle_rail(entry.Conversation, entry.Post, entry.Key);
+				return true;
+			}
+			if (const auto target = item_index(post_key(entry.Conversation, replies.front())); target.has_value()) {
+				move_cursor(*target);
+			}
 			return true;
 		}
 		case Qt::Key_Return:
@@ -2886,9 +3427,29 @@ namespace bpr::qt {
 				toggle_fold(Items[item]->Path);
 				return true;
 			}
-			// [[BPR-1356]]. Shift+Return opens the thread in Discuss.
-			const auto destination = thread_open_key(aEvent).value_or(core::workbench_thread_destination::review);
-			pick(item, Bead >= 0 && !aInSearch ? std::optional<std::size_t>{ static_cast<std::size_t>(Bead) } : std::nullopt, destination);
+			// RFC-BPR-0146 ([[BPR-2576]]). Shift+Return, and Return on a
+			// comment on no file, open the post under its line; Return opens
+			// it beside its line in Review.
+			if (Items[item]->More || aEvent.modifiers().testFlag(Qt::ShiftModifier) || Conversations[Items[item]->Conversation].Path.isEmpty()) {
+				toggle_post_at(item);
+				return true;
+			}
+			pick(item, core::workbench_thread_destination::review);
+			return true;
+		}
+		case Qt::Key_Space: {
+			// RFC-BPR-0146. Space opens or closes the cursor's post under its
+			// line; in the search it is a space.
+			if (aInSearch || !plain || aEvent.modifiers().testFlag(Qt::ShiftModifier) || !at.has_value()) {
+				return false;
+			}
+			const auto item = Model->Shown[*at];
+			if (Items[item]->Header) {
+				toggle_fold(Items[item]->Path);
+				return true;
+			}
+			KeyboardRing = true;
+			toggle_post_at(item);
 			return true;
 		}
 		case Qt::Key_Menu:
@@ -2898,13 +3459,12 @@ namespace bpr::qt {
 			if (aInSearch || (aEvent.key() == Qt::Key_F10 && aEvent.modifiers() != Qt::ShiftModifier)) {
 				return false;
 			}
-			if (!at.has_value() || Items[Model->Shown[*at]]->Header) {
+			if (!at.has_value() || Items[Model->Shown[*at]]->Header || Items[Model->Shown[*at]]->More) {
 				return true;
 			}
 			const auto item = Model->Shown[*at];
 			const auto rect = List->visualRect(Model->index(static_cast<int>(*at)));
-			popup_menu(item, Bead >= 0 ? std::optional<std::size_t>{ static_cast<std::size_t>(Bead) } : std::nullopt,
-					   List->viewport()->mapToGlobal(QPoint{ rect.left() + list_left + line_width, rect.bottom() }));
+			popup_menu(item, List->viewport()->mapToGlobal(QPoint{ geometry_of(item, rect).Avatar.right(), rect.bottom() }));
 			return true;
 		}
 		default:
@@ -2947,142 +3507,124 @@ namespace bpr::qt {
 		return found == Conversations.end() ? std::nullopt : std::optional{ static_cast<std::size_t>(found - Conversations.begin()) };
 	}
 
-	auto conversation_finder::path_posts() const -> std::set<std::size_t>
+	auto conversation_finder::geometry_of(const std::size_t aItem, const QRect& aRect) const -> row_geometry
 	{
-		// The posts from the first comment to the picked one, in the open
-		// conversation.
-		auto       path = std::set<std::size_t>{ };
-		const auto open = open_conversation();
-		if (!open.has_value() || Reading.Post.empty()) {
-			return path;
-		}
-		const auto& posts  = Conversations[*open].Posts;
-		const auto  picked = std::ranges::find(posts, Reading.Post, &finder_post::Id);
-		if (picked == posts.end()) {
-			return path;
-		}
-		auto at = static_cast<std::size_t>(picked - posts.begin());
-		for (;;) {
-			path.insert(at);
-			if (at == 0U) {
-				break;
-			}
-			const auto parent = posts[at].Parent.value_or(0U);
-			at                = parent < at ? parent : 0U;
-		}
-		return path;
-	}
-
-	auto conversation_finder::beads_of(const std::size_t aItem) const -> std::vector<bead>
-	{
-		auto beads = std::vector<bead>{ };
+		auto geometry            = row_geometry{ };
+		const auto [left, width] = column_of(aRect);
+		geometry.Left            = left;
 		if (aItem >= Items.size() || Items[aItem]->Header) {
-			return beads;
+			geometry.Box = QRect{ left, aRect.bottom() - discuss_page::file_band_height + 1, width, discuss_page::file_band_height };
+			return geometry;
 		}
-		const auto& conversation = Conversations[Items[aItem]->Conversation];
-		const auto& row          = conversation.Rows[Items[aItem]->Row];
-		auto        keep         = std::vector<char>(row.Posts.size(), 1);
-		if (row.Posts.size() > maximum_beads && !Unfolded.contains(Items[aItem]->Key)) {
-			// Fold the oldest read posts; new ones, the path to the picked
-			// one, the search's and the label's never fold.
-			const auto open   = open_conversation();
-			const auto path   = open.has_value() && *open == Items[aItem]->Conversation ? path_posts() : std::set<std::size_t>{ };
-			const auto search = Filters.Search.trimmed();
-			auto       kept   = std::size_t{ 0U };
-			for (std::size_t at = 0U; at < row.Posts.size(); ++at) {
-				const auto& post = conversation.Posts[row.Posts[at]];
-				keep[at]         = post.Unread || path.contains(row.Posts[at]) || finder_post_found(post, search)
-						|| (Filters.Label.has_value() && post.Label == Filters.Label)
-					? 1
-					: 0;
-				kept += keep[at] != 0 ? 1U : 0U;
+		const auto& entry        = *Items[aItem];
+		const auto& conversation = Conversations[entry.Conversation];
+		const auto& post         = conversation.Posts[entry.Post];
+		const auto* line         = line_of(aItem);
+		const auto  column       = line != nullptr ? line->Column : std::size_t{ 0U };
+		const auto  small        = sized(font(), 12.0 / 13.0);
+		const auto  smallMetrics = QFontMetrics{ small };
+		if (entry.More) {
+			// "N replies" one elbow down from the folded post's rail, its
+			// bead 2px past the elbow's end.
+			const auto owner = discuss_tree_centre(left, column == 0U ? 0U : column - 1U, discuss_tree_dense);
+			const auto bead  = owner + discuss_tree_dense.Indent - discuss_tree_dense.Avatar / 2;
+			const auto top   = aRect.top() + discuss_tree_dense.Top;
+			geometry.Bead    = QRect{ bead, top + (discuss_tree_dense.Line - bead_size) / 2, bead_size, bead_size };
+			const auto words = line != nullptr ? (line->Hidden == 1U ? QStringLiteral("1 reply") : QStringLiteral("%1 replies").arg(line->Hidden)) : QString{ };
+			const auto fresh = line != nullptr && line->HiddenUnread > 0U ? QStringLiteral(", %1 new").arg(line->HiddenUnread) : QString{ };
+			geometry.More    = QRect{ bead - 3, top, 3 + bead_size + 5 + smallMetrics.horizontalAdvance(words + fresh) + 7, tally_height };
+			geometry.Box     = geometry.More;
+			return geometry;
+		}
+		const auto lead       = entry.Post == 0U ? tree_lead : 0;
+		const auto top        = aRect.top() + lead;
+		const auto avatarLeft = left + static_cast<int>(column) * discuss_tree_dense.Indent;
+		const auto right      = left + width;
+		geometry.Box          = QRect{ avatarLeft - tree_pad, top, right + tree_pad - (avatarLeft - tree_pad), aRect.bottom() + 1 - top };
+		geometry.Avatar       = QRect{ avatarLeft, top + discuss_tree_dense.Top, discuss_tree_dense.Avatar, discuss_tree_dense.Avatar };
+		const auto lineTop    = geometry.Avatar.top();
+		const auto lineHeight = discuss_tree_dense.Line;
+		// From the right: the time, the new post's dot, the thread's counts.
+		auto       end  = right;
+		const auto when = finder_age_text(post.At, Now);
+		if (!when.isEmpty()) {
+			const auto timeWidth = std::max(time_width, smallMetrics.horizontalAdvance(when));
+			geometry.Time        = QRect{ end - timeWidth, lineTop, timeWidth, lineHeight };
+			end                  = geometry.Time.left() - tree_item_gap;
+		}
+		if (post.Unread) {
+			geometry.Dot = QRect{ end - dot_size, lineTop + (lineHeight - dot_size) / 2, dot_size, dot_size };
+			end          = geometry.Dot.left() - tree_item_gap;
+		}
+		if (entry.Post == 0U && conversation.Posts.size() > 1U) {
+			const auto counts     = conversation.Unread > 0U ? QStringLiteral("%1 posts · %2 new").arg(conversation.Posts.size()).arg(conversation.Unread)
+															 : QStringLiteral("%1 posts").arg(conversation.Posts.size());
+			const auto tallyWidth = 6 + smallMetrics.horizontalAdvance(counts) + 2 + caret_size + 2;
+			geometry.Disclosure   = QRect{ end - tallyWidth, lineTop, tallyWidth, tally_height };
+			end                   = geometry.Disclosure.left() - tree_item_gap;
+		}
+		if (entry.Post == 0U && conversation.Draft) {
+			// [[BPR-2092]]. My draft says so in words, and, amber, when the
+			// review does not carry it.
+			const auto tagMetrics = QFontMetrics{ weighted(small, QFont::DemiBold) };
+			if (conversation.DraftId != 0U && !conversation.InReview && !conversation.Reply) {
+				const auto amberWidth = tagMetrics.horizontalAdvance(finder_not_in_review_text()) + 18;
+				geometry.NotInReview  = QRect{ end - amberWidth, lineTop, amberWidth, lineHeight };
+				end                   = geometry.NotInReview.left() - tree_item_gap;
 			}
-			auto room = maximum_beads > kept ? maximum_beads - kept : 0U;
-			for (auto at = row.Posts.size(); at-- > 0U && room > 0U;) {
-				if (keep[at] == 0) {
-					keep[at] = 1;
-					--room;
+			const auto tagWidth = tagMetrics.horizontalAdvance(finder_draft_tag_text(conversation.Reply, conversation.Local)) + 18;
+			geometry.DraftTag   = QRect{ end - tagWidth, lineTop, tagWidth, lineHeight };
+			end                 = geometry.DraftTag.left() - tree_item_gap;
+		}
+		// From the left: the line number, the name, the label, the words.
+		auto x = geometry.Avatar.right() + 1 + discuss_tree_dense.Gap;
+		if (entry.Post == 0U && conversation.Line != 0U) {
+			auto tag = code_font_like(CodeFont, font(), 11.0 / 13.0);
+			tag.setWeight(QFont::DemiBold);
+			const auto tagWidth = QFontMetrics{ tag }.horizontalAdvance(QString::number(conversation.Line)) + 2 * tag_padding;
+			geometry.Tag        = QRect{ x, lineTop + (lineHeight - tag_height) / 2, tagWidth, tag_height };
+			x                   = geometry.Tag.right() + 1 + tree_item_gap;
+		}
+		// Owner amendment, 2026-12-09 ("everything is cut short"): the name
+		// keeps its whole width, measured to the pixel above, and the label
+		// is its Conventional Comments mark ("we can use the conventional
+		// comment icons instead to shorten that part"). Only the words give
+		// way; the name is cut last, when nothing else fits.
+		const auto markSide  = static_cast<int>(feedback_mark_size);
+		const auto markRoom  = post.Label.has_value() ? markSide + tree_item_gap : 0;
+		const auto nameWidth = static_cast<int>(std::ceil(QFontMetricsF{ weighted(font(), QFont::DemiBold) }.horizontalAdvance(who(post)))) + 1;
+		geometry.Name        = QRect{ x, lineTop, std::max(0, std::min(nameWidth, end - x - markRoom)), lineHeight };
+		x                    = geometry.Name.right() + 1 + tree_item_gap;
+		if (post.Label.has_value() && x + markSide <= end) {
+			geometry.Label = QRect{ x, lineTop + (lineHeight - markSide) / 2, markSide, markSide };
+			x              = geometry.Label.right() + 1 + tree_item_gap;
+		}
+		geometry.Words = QRect{ x, lineTop, std::max(0, end - x), lineHeight };
+		if (entry.Key == OpenPost) {
+			// RFC-BPR-0146. The open post's words under its line, at most 70
+			// characters wide, then what can be done with it.
+			const auto  bodyLeft  = geometry.Avatar.right() + 1 + discuss_tree_dense.Gap;
+			const auto  measure   = QFontMetrics{ font() }.averageCharWidth() * body_characters;
+			const auto  bodyWidth = std::max(1, std::min(right - bodyLeft, measure));
+			const auto* body      = body_of(aItem, bodyWidth);
+			const auto  height    = body != nullptr ? static_cast<int>(std::ceil(body->size().height())) : 0;
+			geometry.Words        = QRect{ };
+			geometry.Body         = QRect{ bodyLeft, lineTop + lineHeight + body_top, bodyWidth, height };
+			auto       actionX    = bodyLeft;
+			const auto actionTop  = geometry.Body.bottom() + 1 + body_bottom + 2;
+			const auto offer      = [&](const finder_post_action aAction, const QString& aWords) {
+				geometry.Actions[static_cast<std::size_t>(aAction)] = QRect{ actionX, actionTop, smallMetrics.horizontalAdvance(aWords), lineHeight };
+				actionX += smallMetrics.horizontalAdvance(aWords) + action_gap;
+			};
+			if (!conversation.Draft) {
+				offer(finder_post_action::reply, QStringLiteral("Reply"));
+				offer(finder_post_action::quote, QStringLiteral("Quote"));
+				if (entry.Post == 0U && !conversation.Path.isEmpty()) {
+					offer(finder_post_action::resolve, conversation.Resolved ? QStringLiteral("Unresolve") : QStringLiteral("Resolve"));
+					offer(finder_post_action::open_in_review, QStringLiteral("Open in Review"));
 				}
 			}
 		}
-		for (std::size_t at = 0U; at < row.Posts.size(); ++at) {
-			if (keep[at] != 0) {
-				beads.push_back({ .Post = row.Posts[at] });
-			}
-		}
-		return beads;
-	}
-
-	auto conversation_finder::geometry_of(const std::size_t aItem, const QRect& aRect) const -> row_geometry
-	{
-		auto geometry = row_geometry{ };
-		// [[BPR-1584]]. The rows fill the page up to the reading width; the
-		// people, counts and state stay at their right end.
-		const auto page  = std::max(0, aRect.width() - list_left - list_right);
-		const auto width = ReadingLimit.has_value() ? std::min(page, static_cast<int>(*ReadingLimit)) : page;
-		geometry.Box     = QRect{ aRect.left() + list_left, aRect.bottom() - row_height + 1, std::max(0, width), row_height };
-		if (aItem >= Items.size() || Items[aItem]->Header) {
-			return geometry;
-		}
-		const auto& box          = geometry.Box;
-		const auto& conversation = Conversations[Items[aItem]->Conversation];
-		const auto& row          = conversation.Rows[Items[aItem]->Row];
-		geometry.Line            = QRect{ box.left(), box.top(), line_width, row_height };
-		geometry.Connectors      = QRect{ geometry.Line.right() + 1, box.top(), static_cast<int>(row.Level) * level_width, row_height };
-		geometry.Mark            = QRect{ geometry.Connectors.right() + 1, box.top() + (row_height - mark_size) / 2, mark_size, mark_size };
-		const auto right         = box.right() - row_padding;
-		geometry.State           = QRect{ right - state_width + 1, box.top(), state_width, row_height };
-		const auto beads         = beads_of(aItem);
-		auto       x             = geometry.State.left();
-		const auto top           = box.top() + (row_height - bead_size) / 2;
-		geometry.Beads.resize(beads.size());
-		for (auto at = beads.size(); at-- > 0U;) {
-			x -= bead_size;
-			geometry.Beads[at] = QRect{ x, top, bead_size, bead_size };
-			x -= bead_gap;
-		}
-		if (const auto folded = row.Posts.size() - beads.size(); folded > 0U) {
-			const auto text = QStringLiteral("+%1").arg(folded);
-			const auto bold = weighted(sized(font(), 0.75), QFont::Bold);
-			const auto pill = std::max(bead_size, QFontMetrics{ bold }.horizontalAdvance(text) + 10);
-			x -= pill;
-			geometry.Fold = QRect{ x, top, pill, bead_size };
-			x -= bead_gap;
-		}
-		const auto wordsLeft  = geometry.Mark.right() + 1 + mark_gap;
-		auto       wordsRight = x + bead_gap - people_gap;
-		const auto label      = weighted(sized(font(), 0.82), QFont::DemiBold);
-		const auto pillTop    = box.top() + (row_height - discuss_height) / 2;
-		if (conversation.Draft && Items[aItem]->Row == 0U) {
-			// [[BPR-2092]]. My draft says so in words, and, amber, when the
-			// review does not carry it; the people stay where they are.
-			const auto tagMetrics = QFontMetrics{ label };
-			if (conversation.DraftId != 0U && !conversation.InReview && !conversation.Reply) {
-				const auto amberWidth = tagMetrics.horizontalAdvance(finder_not_in_review_text()) + 2 * discuss_padding;
-				geometry.NotInReview  = QRect{ wordsRight - amberWidth, pillTop, amberWidth, discuss_height };
-				wordsRight            = geometry.NotInReview.left() - bead_gap * 2;
-			}
-			const auto tagWidth = tagMetrics.horizontalAdvance(finder_draft_tag_text(conversation.Reply, conversation.Local)) + 2 * discuss_padding;
-			geometry.Tag        = QRect{ wordsRight - tagWidth, pillTop, tagWidth, discuss_height };
-			wordsRight          = geometry.Tag.left() - discuss_gap;
-		}
-		if (discuss_shown(aItem)) {
-			// [[BPR-1356]]. The button takes the end of the words, so the
-			// people never move when it shows.
-			const auto pillWidth = QFontMetrics{ label }.horizontalAdvance(QStringLiteral("Discuss")) + 2 * discuss_padding;
-			geometry.Discuss     = QRect{ wordsRight - pillWidth, pillTop, pillWidth, discuss_height };
-			wordsRight           = geometry.Discuss.left() - discuss_gap / 2;
-		}
-		if (review_shown(aItem)) {
-			// [[BPR-1582]]. Review first, then Discuss: one pair, as the menu
-			// orders them.
-			const auto pillWidth = QFontMetrics{ label }.horizontalAdvance(QStringLiteral("Review")) + 2 * discuss_padding;
-			geometry.Review      = QRect{ wordsRight - pillWidth, pillTop, pillWidth, discuss_height };
-			wordsRight           = geometry.Review.left() - discuss_gap;
-		} else if (!geometry.Discuss.isEmpty()) {
-			wordsRight = geometry.Discuss.left() - discuss_gap;
-		}
-		geometry.Words = QRect{ wordsLeft, box.top(), std::max(0, wordsRight - wordsLeft), row_height };
 		return geometry;
 	}
 
@@ -3114,16 +3656,35 @@ namespace bpr::qt {
 			return text;
 		}
 		const auto& conversation = Conversations[entry.Conversation];
-		const auto& row          = conversation.Rows[entry.Row];
-		const auto& first        = conversation.Posts[row.Posts.front()];
-		auto        text         = entry.Row == 0U ? (conversation.Line != 0U ? QStringLiteral("Line %1").arg(conversation.Line) : QStringLiteral("File"))
-												   : QStringLiteral("Branch");
-		text += QStringLiteral(": %1, ").arg(who(first));
-		if (first.Label.has_value()) {
-			text += feedback_label_text(*first.Label) + QStringLiteral(", ");
+		const auto& post         = conversation.Posts[entry.Post];
+		const auto* line         = line_of(aItem);
+		const auto  posts        = finder_tree_posts(conversation.Posts);
+		if (entry.More) {
+			const auto [hidden, fresh] = core::discuss_tree_descendants(posts, entry.Post);
+			const auto count           = hidden == 1U ? QStringLiteral("one reply") : QStringLiteral("%1 replies").arg(hidden);
+			auto       text            = entry.Post == 0U ? QStringLiteral("Thread closed: %1").arg(count) : QStringLiteral("%1's replies, folded: %2").arg(who(post), count);
+			if (fresh > 0U) {
+				text += QStringLiteral(", %1 new").arg(fresh);
+			}
+			return text + (entry.Post == 0U ? QStringLiteral(". Space opens it") : QStringLiteral(". Space unfolds them"));
 		}
-		text += first_words(excerpt_of(first).Text, 80);
-		if (entry.Row == 0U) {
+		auto text = QString{ };
+		if (entry.Post == 0U) {
+			text = conversation.Line != 0U ? QStringLiteral("Line %1: ").arg(conversation.Line) : QString{ };
+		}
+		text += who(post);
+		if (post.Label.has_value()) {
+			text += QStringLiteral(", ") + feedback_label_text(*post.Label);
+		}
+		text += QStringLiteral(", ") + first_words(excerpt_of(post).Text, 80);
+		if (const auto parent = core::discuss_tree_parent(posts, entry.Post); parent.has_value() && *parent != 0U) {
+			text += QStringLiteral(", answering %1").arg(who(conversation.Posts[*parent]));
+		}
+		if (post.Unread) {
+			text += QStringLiteral(", new");
+		}
+		const auto replies = core::discuss_tree_descendants(posts, entry.Post).first;
+		if (entry.Post == 0U) {
 			text += conversation.Posts.size() == 1U ? QStringLiteral(", one post") : QStringLiteral(", %1 posts").arg(conversation.Posts.size());
 			if (conversation.Local) {
 				text += conversation.Reply ? QStringLiteral(", your local reply, only on this computer") : QStringLiteral(", your local comment, only on this computer");
@@ -3139,64 +3700,59 @@ namespace bpr::qt {
 			if (conversation.Resolved) {
 				text += QStringLiteral(", resolved");
 			}
-		} else {
-			text += QStringLiteral(", %1 posts").arg(row.Posts.size());
+			if (conversation.Posts.size() > 1U) {
+				text += core::discuss_thread_open(Expansion, conversation.Id) ? QStringLiteral(", thread open") : QStringLiteral(", thread closed");
+			}
+		} else if (replies > 0U) {
+			text += replies == 1U ? QStringLiteral(", one reply") : QStringLiteral(", %1 replies").arg(replies);
+			text += FoldedPosts.contains(entry.Key) ? QStringLiteral(", folded") : QStringLiteral(", expanded");
+		}
+		if (line != nullptr) {
+			text += QStringLiteral(", level %1").arg(line->Column + 1U);
+		}
+		if (entry.Key == OpenPost) {
+			text += QStringLiteral(", open");
 		}
 		return text;
 	}
 
 	void conversation_finder::paint_header(QPainter& aPainter, const QString& aPath, const QRect& aRect, const bool aHovered, const bool aFocused) const
 	{
-		const auto colours = note_colours_of(palette(), New, Route);
-		const auto page    = std::max(0, aRect.width() - list_left - list_right);
-		const auto width   = ReadingLimit.has_value() ? std::min(page, static_cast<int>(*ReadingLimit)) : page;
-		const auto box     = QRect{ aRect.left() + list_left, aRect.bottom() - row_height + 1, width, row_height };
+		const auto colours       = note_colours_of(palette(), New, Route);
+		const auto [left, width] = column_of(aRect);
+		const auto box           = QRect{ left, aRect.bottom() - discuss_page::file_band_height + 1, width, discuss_page::file_band_height };
 		aPainter.save();
 		aPainter.setRenderHint(QPainter::Antialiasing, true);
-		if (aFocused) {
-			aPainter.setPen(QPen{ colours.Signal, 2.0 });
-			aPainter.setBrush(Qt::NoBrush);
-			aPainter.drawRoundedRect(QRectF{ box }.adjusted(1.0, 1.0, -1.0, -1.0), 6.0, 6.0);
-		}
 		const auto folded = Folded.contains(aPath) && Filters.Search.trimmed().isEmpty();
-		auto       x      = box.left() + 8;
-		const auto mid    = box.top() + row_height / 2;
-		aPainter.save();
-		aPainter.translate(x + 7.0, mid);
-		aPainter.rotate(folded ? -90.0 : 0.0);
-		paint_conversation_glyph(aPainter, QRectF{ -7.0, -7.0, 14.0, 14.0 }, conversation_glyph::down, colours.Faint);
-		aPainter.restore();
-		x += 14 + 7;
-		const auto bold = weighted(font(), QFont::DemiBold);
-		const auto name = aPath.isEmpty() ? QStringLiteral("Not on a file") : base_name(aPath);
-		aPainter.setFont(bold);
-		aPainter.setPen(colours.Ink);
-		const auto nameWidth = std::min(QFontMetrics{ bold }.horizontalAdvance(name), std::max(0, box.right() - row_padding - 30 - x));
-		aPainter.drawText(QRect{ x, box.top(), nameWidth + 1, row_height }, Qt::AlignLeft | Qt::AlignVCenter,
-						  QFontMetrics{ bold }.elidedText(name, Qt::ElideRight, nameWidth + 1));
-		if (aHovered) {
-			aPainter.setPen(QPen{ colours.Rule2, 1.0 });
-			aPainter.drawLine(QPointF{ static_cast<qreal>(x), mid + QFontMetrics{ bold }.ascent() / 2.0 + 3.0 },
-							  QPointF{ static_cast<qreal>(x + nameWidth), mid + QFontMetrics{ bold }.ascent() / 2.0 + 3.0 });
-		}
-		x += nameWidth + 7;
-		const auto here  = !aPath.isEmpty() && Reading.File.has_value() && *Reading.File == core::file_identity_of(aPath.toStdString());
-		auto       fresh = std::size_t{ 0U };
+		const auto mid    = box.top() + discuss_page::file_band_height / 2;
+		const auto here   = !aPath.isEmpty() && Reading.File.has_value() && *Reading.File == core::file_identity_of(aPath.toStdString());
+		auto       fresh  = std::size_t{ 0U };
 		for (const auto& conversation : Conversations) {
 			if (conversation.Path == aPath && conversation.Unread > 0U) {
 				fresh += conversation.Unread;
 			}
 		}
+		auto threads = std::size_t{ 0U };
+		for (const auto& conversation : Conversations) {
+			threads += conversation.Path == aPath ? 1U : 0U;
+		}
 		const auto dotsRight = box.right() - row_padding;
-		const auto dirRight  = dotsRight - (fresh ? 7 + 12 : 0) - (here ? 7 + 7 : 0);
-		const auto small     = sized(font(), 0.88);
-		aPainter.setFont(small);
-		aPainter.setPen(colours.Faint);
-		const auto folder = aPath.isEmpty() ? QStringLiteral("%1 new").arg(fresh) : folder_of(aPath);
-		if (dirRight > x) {
-			aPainter.drawText(QRect{ x, box.top(), dirRight - x, row_height }, Qt::AlignLeft | Qt::AlignVCenter,
-							  QFontMetrics{ small }.elidedText(folder, Qt::ElideLeft, dirRight - x));
-			x = std::min(dirRight, x + QFontMetrics{ small }.horizontalAdvance(folder)) + 7;
+		// The file's band, as Cards heads a file's threads: its name and
+		// folder after the fold's chevron, how many threads at its end.
+		const auto count = aPath.isEmpty() ? (threads == 1U ? QStringLiteral("1 comment") : QStringLiteral("%1 comments").arg(threads))
+										   : (threads == 1U ? QStringLiteral("1 thread") : QStringLiteral("%1 threads").arg(threads));
+		const auto x     = discuss_page::paint_file_band(aPainter, QRect{ box.left(), box.top(), box.width(), box.height() }, aPath.isEmpty() ? QStringLiteral("Not on a file") : base_name(aPath),
+														 aPath.isEmpty() ? QString{ } : folder_of(aPath), count, colours, font(), aHovered, fresh ? 7 + 12 + row_padding : 0, 8 + 14 + 7);
+		// The fold's chevron, on the band, before the name.
+		aPainter.save();
+		aPainter.translate(box.left() + 8 + 7.0, mid);
+		aPainter.rotate(folded ? -90.0 : 0.0);
+		paint_conversation_glyph(aPainter, QRectF{ -7.0, -7.0, 14.0, 14.0 }, conversation_glyph::down, colours.Faint);
+		aPainter.restore();
+		if (aFocused) {
+			aPainter.setPen(QPen{ colours.Signal, 2.0 });
+			aPainter.setBrush(Qt::NoBrush);
+			aPainter.drawRoundedRect(QRectF{ box }.adjusted(1.0, 1.0, -1.0, -1.0), 6.0, 6.0);
 		}
 		aPainter.setPen(Qt::NoPen);
 		if (here) {
@@ -3220,124 +3776,93 @@ namespace bpr::qt {
 			paint_header(aPainter, entry.Path, aRect, aHovered, aFocused);
 			return;
 		}
+		const auto* line = line_of(aItem);
+		if (line == nullptr) {
+			return;
+		}
 		const auto  colours      = note_colours_of(palette(), New, Route);
+		const auto  tree         = discuss_tree_colours_of(colours);
 		const auto& conversation = Conversations[entry.Conversation];
-		const auto& row          = conversation.Rows[entry.Row];
+		const auto& post         = conversation.Posts[entry.Post];
 		const auto  geometry     = geometry_of(aItem, aRect);
-		const auto  open         = open_conversation();
-		const auto  isOpen       = open.has_value() && *open == entry.Conversation;
-		const auto  current      = isOpen && entry.Row == 0U;
-		const auto  path         = isOpen ? path_posts() : std::set<std::size_t>{ };
-		const auto  onPath       = entry.Row != 0U && path.contains(row.Posts.front());
-		const auto  search       = Filters.Search.trimmed();
+		const auto  small        = sized(font(), 12.0 / 13.0);
+		const auto  railHovered  = HoveredRail.has_value() && HoveredRail->first == entry.Conversation ? std::optional{ HoveredRail->second } : std::nullopt;
 		aPainter.save();
 		aPainter.setRenderHint(QPainter::Antialiasing, true);
-		const auto box = QRectF{ geometry.Box };
-		// The row's ground: where you are, under the pointer, or plain.
-		auto ground = colours.Panel;
-		if (current) {
-			ground = blend(colours.Panel, colours.Route, colours.Dark ? 0.22 : 0.13);
-		} else if (aHovered) {
-			ground = colours.Hover;
-		}
-		if (ground != colours.Panel) {
-			aPainter.setPen(Qt::NoPen);
-			aPainter.setBrush(ground);
-			aPainter.drawRoundedRect(box, 7.0, 7.0);
-		}
-		if (current) {
-			auto bar = QPainterPath{ };
-			bar.addRoundedRect(QRectF{ box.left(), box.top() + 5.0, 3.0, box.height() - 10.0 }, 1.5, 1.5);
-			aPainter.fillPath(bar, colours.Route);
-		}
-		if (aFocused) {
-			aPainter.setPen(QPen{ colours.Signal, 2.0 });
-			aPainter.setBrush(Qt::NoBrush);
-			aPainter.drawRoundedRect(box.adjusted(1.0, 1.0, -1.0, -1.0), 6.0, 6.0);
-		}
-		// The line.
-		if (entry.Row == 0U && conversation.Line != 0U) {
-			auto lineFont = code_font_like(CodeFont, font(), 0.92);
-			lineFont.setWeight(current ? QFont::Bold : QFont::Normal);
-			aPainter.setFont(lineFont);
-			aPainter.setPen(current ? colours.Ink : colours.Faint);
-			aPainter.drawText(geometry.Line.adjusted(0, 0, -line_gap, 0), Qt::AlignRight | Qt::AlignVCenter, QString::number(conversation.Line));
-		}
-		// The outline to a branch.
-		const auto mid = geometry.Box.top() + row_height / 2.0;
-		for (std::size_t level = 0U; level < row.Connectors.size(); ++level) {
-			const auto connector = row.Connectors[level];
-			const auto x         = geometry.Connectors.left() + static_cast<qreal>(level * level_width) + 8.75;
-			const auto last      = level + 1U == row.Connectors.size();
-			const auto ink       = last && onPath ? colours.Route : colours.Rule2;
-			aPainter.setPen(QPen{ ink, 1.5 });
-			const auto top    = geometry.Box.top() - 1.0;
-			const auto bottom = geometry.Box.bottom() + 2.0;
-			switch (connector) {
-			case finder_connector::blank:
-				break;
-			case finder_connector::pipe:
-				aPainter.drawLine(QPointF{ x, top }, QPointF{ x, bottom });
-				break;
-			case finder_connector::tee:
-				aPainter.setPen(QPen{ colours.Rule2, 1.5 });
-				aPainter.drawLine(QPointF{ x, top }, QPointF{ x, bottom });
-				aPainter.setPen(QPen{ ink, 1.5 });
-				aPainter.drawLine(QPointF{ x, mid }, QPointF{ x + level_width - 10.0, mid });
-				break;
-			case finder_connector::end:
-				aPainter.drawLine(QPointF{ x, top }, QPointF{ x, mid });
-				aPainter.drawLine(QPointF{ x, mid }, QPointF{ x + level_width - 10.0, mid });
-				break;
+		if (entry.More) {
+			// RFC-BPR-0146. A folded post's "N replies", where its replies
+			// were, behind a bead with a plus.
+			paint_discuss_tree_line(aPainter, *line, geometry.Left, aRect.top(), aRect.bottom() + 1, discuss_tree_dense, tree, railHovered);
+			if (aHovered && HoveredMore) {
+				aPainter.setPen(Qt::NoPen);
+				aPainter.setBrush(tree.PillHover);
+				aPainter.drawRoundedRect(QRectF{ geometry.More }, geometry.More.height() / 2.0, geometry.More.height() / 2.0);
 			}
+			paint_discuss_tree_bead(aPainter, geometry.Bead, true, tree.New, colours.Panel);
+			const auto words = line->Hidden == 1U ? QStringLiteral("1 reply") : QStringLiteral("%1 replies").arg(line->Hidden);
+			const auto fresh = line->HiddenUnread > 0U ? QStringLiteral(", %1 new").arg(line->HiddenUnread) : QString{ };
+			aPainter.setFont(small);
+			aPainter.setPen(tree.New);
+			aPainter.drawText(QRect{ geometry.Bead.right() + 1 + 5, geometry.More.top(), geometry.More.right() - geometry.Bead.right(), geometry.More.height() }, Qt::AlignLeft | Qt::AlignVCenter,
+							  words + fresh);
+			if (aFocused && KeyboardRing) {
+				aPainter.setPen(QPen{ tree.Lit, 2.0 });
+				aPainter.setBrush(Qt::NoBrush);
+				aPainter.drawRoundedRect(QRectF{ geometry.More }.adjusted(1.0, 1.0, -1.0, -1.0), 8.0, 8.0);
+			}
+			aPainter.restore();
+			return;
 		}
-		if (row.Forks) {
-			// The stem from this row's mark to the branches under it.
-			const auto x = geometry.Mark.left() + 8.75;
-			aPainter.setPen(QPen{ colours.Rule2, 1.5 });
-			aPainter.drawLine(QPointF{ x, geometry.Mark.bottom() + 2.0 }, QPointF{ x, geometry.Box.bottom() + 2.0 });
+		// The ground: the line under the pointer, never the selection
+		// (owner, 2026-12-08: the selection fill made reading harder).
+		if (aHovered && !HoveredRail.has_value()) {
+			aPainter.setPen(Qt::NoPen);
+			aPainter.setBrush(tree.Hover);
+			aPainter.drawRoundedRect(QRectF{ geometry.Box }, 6.0, 6.0);
 		}
-		const auto& words = shown_post(aItem);
-		const auto  faded = conversation.Resolved && !aHovered ? 0.5 : conversation.Resolved ? 0.85
-																							 : 1.0;
+		const auto lead = entry.Post == 0U ? tree_lead : 0;
+		paint_discuss_tree_line(aPainter, *line, geometry.Left, aRect.top() + lead, aRect.bottom() + 1, discuss_tree_dense, tree, railHovered);
+		if (line->Ring) {
+			paint_discuss_tree_ring(aPainter, geometry.Avatar, discuss_tree_dense, tree);
+		}
+		const auto faded = conversation.Resolved && !aHovered ? 0.5 : conversation.Resolved ? 0.85
+																							: 1.0;
 		aPainter.setOpacity(faded);
-		const auto mark = QRectF{ geometry.Mark };
-		if (conversation.Draft) {
-			auto dashed = QPen{ colours.Faint, 1.5 };
-			dashed.setStyle(Qt::DashLine);
-			aPainter.setPen(dashed);
-			aPainter.setBrush(Qt::NoBrush);
-			aPainter.drawRoundedRect(mark.adjusted(1.0, 1.0, -1.0, -1.0), 3.0, 3.0);
-			// RFC-BPR-0127. Local wears the computer, a draft the pencil;
-			// nothing wears a lock.
-			paint_conversation_glyph(aPainter, mark.adjusted(3.5, 3.5, -3.5, -3.5), conversation.Local ? conversation_glyph::computer : conversation_glyph::edit, colours.Faint);
-		} else if (words.Label.has_value()) {
-			paint_feedback_mark(aPainter, mark, *words.Label, words.Emphasis, feedback_mark_colours_for(MarkTheme, *words.Label, palette()));
-		} else {
-			aPainter.setPen(QPen{ colours.Faint, 1.5 });
-			aPainter.setBrush(blend(colours.Panel, colours.Faint, 0.18));
-			aPainter.drawRoundedRect(mark.adjusted(2.75, 2.75, -2.75, -2.75), 3.0, 3.0);
+		paint_avatar(aPainter, QRectF{ geometry.Avatar }, post.Author, post.Mine, colours, weighted(pixel_sized(font(), 8, QFont::Bold), QFont::Bold));
+		if (!geometry.Tag.isEmpty()) {
+			auto tag = code_font_like(CodeFont, font(), 11.0 / 13.0);
+			tag.setWeight(QFont::DemiBold);
+			aPainter.setPen(Qt::NoPen);
+			aPainter.setBrush(tree.CodeGround);
+			aPainter.drawRoundedRect(QRectF{ geometry.Tag }, 4.0, 4.0);
+			aPainter.setFont(tag);
+			aPainter.setPen(colours.Ink2);
+			aPainter.drawText(geometry.Tag, Qt::AlignCenter, QString::number(conversation.Line));
 		}
-		// [[BPR-2300]]. The words: the post's excerpt as Discuss reads it, on
-		// one line, cut at a word, code in the code font on its own ground,
-		// the search's match washed, then the quiet tokens.
-		{
+		const auto strong = weighted(font(), QFont::DemiBold);
+		aPainter.setFont(strong);
+		aPainter.setPen(colours.Ink);
+		aPainter.drawText(geometry.Name, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics{ strong }.elidedText(who(post), Qt::ElideRight, geometry.Name.width()));
+		if (post.Label.has_value() && !geometry.Label.isEmpty()) {
+			// The label's own mark, in its tint, as every surface draws it.
+			paint_feedback_mark(aPainter, QRectF{ geometry.Label }, *post.Label, post.Emphasis, feedback_mark_colours_for(MarkTheme, *post.Label, palette()));
+		}
+		// [[BPR-2300]]. The first words, as Discuss reads them, on one line;
+		// code in the code font on its own ground, the search's match washed.
+		if (!geometry.Words.isEmpty()) {
 			auto       x        = geometry.Words.left();
-			const auto right    = geometry.Words.right();
-			const auto ink      = entry.Row == 0U ? colours.Ink : colours.Ink2;
 			const auto codeFont = code_font_like(CodeFont, font(), 0.9);
-			const auto strong   = weighted(font(), QFont::DemiBold);
-			const auto line     = row_line_of(excerpt_of(words), search, font(), codeFont, geometry.Words.width());
-			for (const auto& run : line.Runs) {
+			const auto words    = row_line_of(excerpt_of(post), Filters.Search.trimmed(), font(), codeFont, geometry.Words.width());
+			for (const auto& run : words.Runs) {
 				const auto& runFont = run.Code ? codeFont : run.Strong ? strong
 																	   : font();
 				const auto  metrics = QFontMetrics{ runFont };
 				const auto  advance = metrics.horizontalAdvance(run.Text);
-				const auto  rect    = QRect{ x, geometry.Words.top(), advance + 1, row_height };
-				const auto  inner   = QRectF{ rect }.adjusted(0.0, (row_height - metrics.height()) / 2.0, 0.0, -(row_height - metrics.height()) / 2.0);
+				const auto  rect    = QRect{ x, geometry.Words.top(), advance + 1, geometry.Words.height() };
+				const auto  inner   = QRectF{ rect }.adjusted(0.0, (rect.height() - metrics.height()) / 2.0, 0.0, -(rect.height() - metrics.height()) / 2.0);
 				if (run.Code) {
 					aPainter.setPen(Qt::NoPen);
-					aPainter.setBrush(blend(colours.Panel, colours.Ink, colours.Dark ? 0.1 : 0.07));
+					aPainter.setBrush(tree.CodeGround);
 					aPainter.drawRoundedRect(inner.adjusted(-1.5, -0.5, 1.5, 0.5), 3.0, 3.0);
 				}
 				if (run.Match) {
@@ -3346,141 +3871,140 @@ namespace bpr::qt {
 					aPainter.drawRoundedRect(inner, 2.0, 2.0);
 				}
 				aPainter.setFont(runFont);
-				aPainter.setPen(ink);
+				aPainter.setPen(colours.Ink2);
 				aPainter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter, run.Text);
 				x += advance;
 			}
-			if (!line.Tokens.isEmpty()) {
-				const auto left = line.Runs.empty() ? geometry.Words.left() : x + detail::preview_token_lead;
+			if (!words.Tokens.isEmpty()) {
+				const auto tokens = words.Runs.empty() ? geometry.Words.left() : x + detail::preview_token_lead;
 				aPainter.save();
-				aPainter.setClipRect(QRect{ QPoint{ left, geometry.Words.top() }, QPoint{ right, geometry.Words.bottom() } }, Qt::IntersectClip);
-				detail::paint_preview_tokens(aPainter, line.Tokens, font(), left, geometry.Words.top() + row_height / 2, colours.Rule, colours.Faint);
+				aPainter.setClipRect(QRect{ QPoint{ tokens, geometry.Words.top() }, QPoint{ geometry.Words.right(), geometry.Words.bottom() } }, Qt::IntersectClip);
+				detail::paint_preview_tokens(aPainter, words.Tokens, font(), tokens, geometry.Words.center().y(), colours.Rule, colours.Faint);
 				aPainter.restore();
 			}
 		}
-		// The people, one bead per post in posting order.
-		const auto beads       = beads_of(aItem);
-		const auto labelFilter = Filters.Label.has_value();
-		const auto picked      = isOpen ? Reading.Post : std::string{ };
-		const auto keyboard    = aFocused && Bead >= 0 ? std::optional<std::size_t>{ static_cast<std::size_t>(Bead) } : std::nullopt;
-		if (!geometry.Fold.isEmpty()) {
-			const auto pill = QRectF{ geometry.Fold }.adjusted(0.5, 0.5, -0.5, -0.5);
-			aPainter.setPen(QPen{ colours.Rule, 1.0 });
-			aPainter.setBrush(blend(colours.Panel, colours.Ink, 0.04));
-			aPainter.drawRoundedRect(pill, 8.0, 8.0);
-			aPainter.setFont(weighted(sized(font(), 0.75), QFont::Bold));
-			aPainter.setPen(colours.Faint);
-			aPainter.drawText(geometry.Fold, Qt::AlignCenter, QStringLiteral("+%1").arg(row.Posts.size() - beads.size()));
-		}
-		for (std::size_t at = 0U; at < beads.size() && at < geometry.Beads.size(); ++at) {
-			const auto& post    = conversation.Posts[beads[at].Post];
-			const auto  rect    = QRectF{ geometry.Beads[at] };
-			const auto  found   = finder_post_found(post, search);
-			const auto  labeled = labelFilter && post.Label == Filters.Label;
-			auto        ring    = std::optional<std::pair<QColor, std::pair<qreal, qreal>>>{ };
-			if ((keyboard == at) || (aHovered && HoveredBead == at)) {
-				ring = std::pair{ colours.Ink2, std::pair{ 2.0, 1.5 } };
-			}
-			if (path.contains(beads[at].Post)) {
-				ring = std::pair{ colours.RouteLine, std::pair{ 1.5, 1.5 } };
-			}
-			if (!picked.empty() && post.Id == picked) {
-				ring = std::pair{ colours.Route, std::pair{ 2.0, 2.0 } };
-			}
-			if (found) {
-				ring = std::pair{ colours.Ink, std::pair{ 2.0, 1.5 } };
-			}
-			if (labeled) {
-				ring = std::pair{ MarkTheme.Tints[static_cast<std::size_t>(*post.Label)], std::pair{ 2.0, 1.5 } };
-			}
-			aPainter.setOpacity(faded * (labelFilter && !labeled && !found ? 0.35 : 1.0));
-			if (ring.has_value()) {
-				const auto [gap, thickness] = ring->second;
-				aPainter.setPen(Qt::NoPen);
-				aPainter.setBrush(ring->first);
-				aPainter.drawEllipse(rect.adjusted(-gap - thickness, -gap - thickness, gap + thickness, gap + thickness));
-				aPainter.setBrush(ground);
-				aPainter.drawEllipse(rect.adjusted(-gap, -gap, gap, gap));
-			} else if (post.Mine) {
-				aPainter.setPen(QPen{ colours.Faint, 1.0 });
-				aPainter.setBrush(Qt::NoBrush);
-				aPainter.drawEllipse(rect.adjusted(-2.0, -2.0, 2.0, 2.0));
-			}
-			paint_avatar(aPainter, rect, post.Author, false, colours, font());
-			if (post.Unread) {
-				const auto dot = QRectF{ rect.right() - 3.0, rect.top() - 2.0, 6.0, 6.0 };
-				aPainter.setPen(QPen{ ground, 1.5 });
-				aPainter.setBrush(colours.New);
-				aPainter.drawEllipse(dot);
-			}
-		}
 		aPainter.setOpacity(1.0);
-		// The state: my draft's lock, the new count, or resolved's tick.
-		if (entry.Row == 0U) {
-			const auto state = geometry.State;
-			if (conversation.Draft && conversation.DraftId == 0U && !conversation.Local) {
-				paint_conversation_glyph(aPainter, QRectF{ state.right() - 14.0, mid - 7.0, 14.0, 14.0 }, conversation_glyph::edit, colours.Faint);
-			} else if (conversation.Draft) {
-				// [[BPR-2092]]. A saved draft's words say what it is.
-			} else if (conversation.Unread > 0U) {
-				const auto text  = QString::number(conversation.Unread);
-				const auto bold  = weighted(sized(font(), 0.8), QFont::Bold);
-				const auto width = std::max(16, QFontMetrics{ bold }.horizontalAdvance(text) + 10);
-				const auto pill  = QRectF{ static_cast<qreal>(state.right() - width + 1), mid - 8.0, static_cast<qreal>(width), 16.0 };
+		// The thread's counts and its caret: one button that opens it.
+		if (!geometry.Disclosure.isEmpty()) {
+			const auto open = core::discuss_thread_open(Expansion, conversation.Id);
+			if (aHovered && HoveredDisclosure) {
 				aPainter.setPen(Qt::NoPen);
-				aPainter.setBrush(colours.New);
-				aPainter.drawRoundedRect(pill, 8.0, 8.0);
-				aPainter.setFont(bold);
-				aPainter.setPen(colours.OnNew);
-				aPainter.drawText(pill, Qt::AlignCenter, text);
-			} else if (conversation.Resolved) {
-				paint_conversation_glyph(aPainter, QRectF{ state.right() - 14.0, mid - 7.0, 14.0, 14.0 }, conversation_glyph::resolved, colours.Ok);
+				aPainter.setBrush(tree.CountHover);
+				aPainter.drawRoundedRect(QRectF{ geometry.Disclosure }, 5.0, 5.0);
 			}
-		}
-		// [[BPR-1356]] [[BPR-1582]]. The Review and Discuss buttons: quiet
-		// pills on the row under the pointer and on the cursor's row, inked
-		// when the pointer is on one.
-		const auto paintPill = [&](const QRect& aPill, const bool aOn, const QString& aWord) {
-			if (aPill.isEmpty()) {
-				return;
-			}
-			const auto pill  = QRectF{ aPill }.adjusted(0.5, 0.5, -0.5, -0.5);
-			const auto small = weighted(sized(font(), 0.82), QFont::DemiBold);
-			aPainter.setOpacity(1.0);
-			aPainter.setPen(QPen{ aOn ? colours.Signal : colours.Rule2, 1.0 });
-			aPainter.setBrush(aOn ? blend(ground, colours.Signal, colours.Dark ? 0.24 : 0.12) : blend(ground, colours.Panel, 0.65));
-			aPainter.drawRoundedRect(pill, pill.height() / 2.0, pill.height() / 2.0);
+			const auto metrics = QFontMetrics{ small };
+			auto       x       = geometry.Disclosure.left() + 6;
+			const auto posts   = QStringLiteral("%1 posts").arg(conversation.Posts.size());
 			aPainter.setFont(small);
-			aPainter.setPen(aOn ? colours.Ink : colours.Ink2);
-			aPainter.drawText(aPill, Qt::AlignCenter, aWord);
-		};
+			aPainter.setPen(aHovered && HoveredDisclosure ? colours.Ink2 : colours.Faint);
+			aPainter.drawText(QRect{ x, geometry.Disclosure.top(), metrics.horizontalAdvance(posts) + 1, geometry.Disclosure.height() }, Qt::AlignLeft | Qt::AlignVCenter, posts);
+			x += metrics.horizontalAdvance(posts);
+			if (conversation.Unread > 0U) {
+				const auto dot   = QStringLiteral(" · ");
+				const auto fresh = QStringLiteral("%1 new").arg(conversation.Unread);
+				aPainter.drawText(QRect{ x, geometry.Disclosure.top(), metrics.horizontalAdvance(dot) + 1, geometry.Disclosure.height() }, Qt::AlignLeft | Qt::AlignVCenter, dot);
+				x += metrics.horizontalAdvance(dot);
+				aPainter.setPen(tree.New);
+				aPainter.drawText(QRect{ x, geometry.Disclosure.top(), metrics.horizontalAdvance(fresh) + 1, geometry.Disclosure.height() }, Qt::AlignLeft | Qt::AlignVCenter, fresh);
+				x += metrics.horizontalAdvance(fresh);
+			}
+			// The caret: a filled triangle pointing right, down while open.
+			const auto centre = QPointF{ x + 2.0 + caret_size / 2.0, geometry.Disclosure.center().y() + 0.5 };
+			auto       caret  = QPainterPath{ };
+			if (open) {
+				caret.moveTo(centre + QPointF{ -3.0, -1.5 });
+				caret.lineTo(centre + QPointF{ 3.0, -1.5 });
+				caret.lineTo(centre + QPointF{ 0.0, 2.5 });
+			} else {
+				caret.moveTo(centre + QPointF{ -1.5, -3.0 });
+				caret.lineTo(centre + QPointF{ 2.5, 0.0 });
+				caret.lineTo(centre + QPointF{ -1.5, 3.0 });
+			}
+			caret.closeSubpath();
+			aPainter.fillPath(caret, aHovered && HoveredDisclosure ? colours.Ink2 : colours.Faint);
+		}
+		if (!geometry.Dot.isEmpty()) {
+			aPainter.setPen(Qt::NoPen);
+			aPainter.setBrush(tree.New);
+			aPainter.drawEllipse(QRectF{ geometry.Dot });
+		}
+		if (!geometry.Time.isEmpty()) {
+			aPainter.setFont(small);
+			aPainter.setPen(colours.Faint);
+			aPainter.drawText(geometry.Time, Qt::AlignRight | Qt::AlignVCenter, finder_age_text(post.At, Now));
+		}
 		// [[BPR-2092]]. Draft: a dashed outline, as the draft's own mark is
-		// drawn; Not in review: the theme's attention amber, outlined and
-		// washed, so it reads at a glance without a new colour.
-		if (!geometry.Tag.isEmpty()) {
-			const auto pill  = QRectF{ geometry.Tag }.adjusted(0.5, 0.5, -0.5, -0.5);
-			const auto small = weighted(sized(font(), 0.82), QFont::DemiBold);
-			auto       edge  = QPen{ colours.Faint, 1.0 };
+		// drawn; Not in review: the theme's attention amber.
+		if (!geometry.DraftTag.isEmpty()) {
+			const auto pill = QRectF{ geometry.DraftTag }.adjusted(0.5, 0.5, -0.5, -0.5);
+			auto       edge = QPen{ colours.Faint, 1.0 };
 			edge.setStyle(Qt::DashLine);
-			aPainter.setOpacity(1.0);
 			aPainter.setPen(edge);
 			aPainter.setBrush(Qt::NoBrush);
 			aPainter.drawRoundedRect(pill, pill.height() / 2.0, pill.height() / 2.0);
-			aPainter.setFont(small);
+			aPainter.setFont(weighted(small, QFont::DemiBold));
 			aPainter.setPen(colours.Ink2);
-			aPainter.drawText(geometry.Tag, Qt::AlignCenter, finder_draft_tag_text(conversation.Reply, conversation.Local));
+			aPainter.drawText(geometry.DraftTag, Qt::AlignCenter, finder_draft_tag_text(conversation.Reply, conversation.Local));
 			if (!geometry.NotInReview.isEmpty()) {
 				const auto amber    = Attention.value_or(default_feedback_state_colours(palette()).Open);
 				const auto amberBox = QRectF{ geometry.NotInReview }.adjusted(0.5, 0.5, -0.5, -0.5);
 				aPainter.setPen(QPen{ amber, 1.0 });
-				aPainter.setBrush(blend(ground, amber, colours.Dark ? 0.22 : 0.12));
+				aPainter.setBrush(blend(colours.Panel, amber, colours.Dark ? 0.22 : 0.12));
 				aPainter.drawRoundedRect(amberBox, amberBox.height() / 2.0, amberBox.height() / 2.0);
 				aPainter.setPen(colours.Dark ? amber.lighter(125) : amber.darker(135));
 				aPainter.drawText(geometry.NotInReview, Qt::AlignCenter, finder_not_in_review_text());
 			}
 		}
-		paintPill(geometry.Review, HoveredItem == aItem && HoveredReview, QStringLiteral("Review"));
-		paintPill(geometry.Discuss, HoveredItem == aItem && HoveredDiscuss, QStringLiteral("Discuss"));
+		// The open post's words, then Reply, Quote and the thread's actions.
+		if (!geometry.Body.isEmpty()) {
+			if (auto* const body = body_of(aItem, geometry.Body.width()); body != nullptr) {
+				aPainter.save();
+				aPainter.translate(geometry.Body.topLeft());
+				auto context = QAbstractTextDocumentLayout::PaintContext{ };
+				context.palette.setColor(QPalette::Text, colours.Ink);
+				context.clip = QRectF{ 0.0, 0.0, static_cast<qreal>(geometry.Body.width()), static_cast<qreal>(geometry.Body.height()) };
+				body->documentLayout()->draw(&aPainter, context);
+				aPainter.restore();
+			}
+			static const auto names = std::array{ QStringLiteral("Reply"), QStringLiteral("Quote"), QString{ }, QStringLiteral("Open in Review") };
+			aPainter.setFont(small);
+			for (std::size_t at = 0U; at < geometry.Actions.size(); ++at) {
+				if (geometry.Actions[at].isEmpty()) {
+					continue;
+				}
+				const auto hovered = aHovered && HoveredAction == static_cast<finder_post_action>(at);
+				aPainter.setPen(hovered ? colours.Ink : colours.Faint);
+				const auto words = at == static_cast<std::size_t>(finder_post_action::resolve) ? (conversation.Resolved ? QStringLiteral("Unresolve") : QStringLiteral("Resolve")) : names[at];
+				aPainter.drawText(geometry.Actions[at], Qt::AlignLeft | Qt::AlignVCenter, words);
+			}
+		}
+		// Where the keys are: a 2px ring inside the post, only while they move.
+		if (aFocused && KeyboardRing) {
+			aPainter.setPen(QPen{ tree.Lit, 2.0 });
+			aPainter.setBrush(Qt::NoBrush);
+			aPainter.drawRoundedRect(QRectF{ geometry.Box }.adjusted(1.0, 1.0, -1.0, -1.0), 5.0, 5.0);
+		}
 		aPainter.restore();
+	}
+
+	void conversation_finder::paint_overlay(QPainter& aPainter) const
+	{
+		// RFC-BPR-0146. The rail under the pointer shows what a click does: a
+		// bead with a minus by the foot of the post it comes from.
+		if (!HoveredRail.has_value()) {
+			return;
+		}
+		const auto at = item_index(post_key(HoveredRail->first, HoveredRail->second));
+		if (!at.has_value()) {
+			return;
+		}
+		const auto* line = line_of(Model->Shown[*at]);
+		if (line == nullptr) {
+			return;
+		}
+		const auto rect    = List->visualRect(Model->index(static_cast<int>(*at)));
+		const auto colours = discuss_tree_colours_of(note_colours_of(palette(), New, Route));
+		const auto centre  = discuss_tree_centre(column_of(rect).first, line->Column, discuss_tree_dense);
+		paint_discuss_tree_bead(aPainter, discuss_tree_bead_rect(centre, rect.bottom() + 1, discuss_tree_dense), false, colours.Bead, colours.BeadMark);
 	}
 } // namespace bpr::qt

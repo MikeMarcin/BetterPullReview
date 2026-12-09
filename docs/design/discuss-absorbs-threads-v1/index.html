@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Discuss with Threads inside it: the merged header</title>
+<style>
+:root{--win:#f3f4f6;--base:#fff;--ink:#1d1d1f;--ink2:#55585e;--faint:#8b8d93;--rule:#e2e3e6;--rule2:#cfd0d4;--new:#0a66d8;--onnew:#fff;--ok:#1a7f37;--tb:#ececee;--chip:#fff;--sel:#d6e4fb;--codebg:#e9eaed;--page:#fbfbfc;
+--pick:#b26a00;--wash:rgba(238,165,32,.20);--on:#dbe8fb;--onedge:#6f9fe0;
+--note:#17808f;--praise:#bf3a7c;--question:#7450c8;--issue:#c4302b;--nitpick:#6b7078;--suggestion:#2a7d56}
+html[data-theme=dark]{--win:#1f2023;--base:#2a2b2f;--ink:#e7e7ea;--ink2:#a8aab0;--faint:#787a80;--rule:#36373c;--rule2:#4a4b51;--new:#4a9bff;--onnew:#0d1117;--ok:#3fb950;--tb:#2b2c30;--chip:#33343a;--sel:#2b4a78;--codebg:#34353b;--page:#1c1d20;
+--pick:#e3a23a;--wash:rgba(227,162,58,.22);--on:#27406a;--onedge:#4a7fc8;
+--note:#4fb6c4;--praise:#ef7fb3;--question:#a78bfa;--issue:#f2726c;--nitpick:#9aa0a8;--suggestion:#5fc592}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 -apple-system,"SF Pro Text","Segoe UI","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1500px;margin:0 auto;padding:36px 28px 80px}
+h1{font-size:27px;line-height:1.2;margin:0 0 6px;letter-spacing:-.3px}
+h2{font-size:18px;margin:40px 0 8px;padding-top:18px;border-top:1px solid var(--rule)}
+p,li{max-width:74ch}
+.lede{color:var(--ink2);margin:0 0 22px}
+kbd{font:12px "SF Mono",Menlo,Consolas,monospace;border:1px solid var(--rule2);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--base)}
+code{font:12.5px "SF Mono",Menlo,Consolas,monospace;background:var(--codebg);border-radius:3px;padding:1px 4px}
+table{border-collapse:collapse;font-size:13.5px;margin:10px 0;max-width:1000px}
+th,td{text-align:left;vertical-align:top;padding:6px 18px 6px 0;border-bottom:1px solid var(--rule)}
+th{font-weight:600;color:var(--ink2)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--new);outline-offset:1px}
+
+/* the page's own controls, not part of the design under review */
+.desk{display:flex;flex-wrap:wrap;gap:22px;align-items:center;margin:0 0 14px;font-size:13px;color:var(--ink2)}
+.pick{display:inline-flex;border:1px solid var(--rule2);border-radius:7px;overflow:hidden;background:var(--base);margin-left:8px}
+.pick button{border:0;background:none;padding:4px 12px;cursor:pointer}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--page)}
+.stage{overflow-x:auto;padding-bottom:6px}
+
+/* the window */
+.frame{font-size:13px;line-height:1.38;border:1px solid var(--rule2);border-radius:10px;overflow:hidden;background:var(--win);container-type:inline-size;transition:none;box-shadow:0 18px 50px rgba(0,0,0,.13)}
+.tb1{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--tb);border-bottom:1px solid var(--rule);font-size:12.5px}
+.lights{display:flex;gap:8px;margin-right:8px}.lights i{width:12px;height:12px;border-radius:50%;background:var(--rule2)}
+.ttl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ttl span{color:var(--ink2)}
+.strip{display:flex;height:22px;border:1px solid var(--rule2);border-radius:6px;background:var(--chip);overflow:hidden;flex:none}
+.strip span{padding:0 11px;line-height:20px}.strip i{font-style:normal;color:var(--faint);margin-left:4px}.strip .on{background:var(--sel)}
+.status{height:24px;display:flex;align-items:center;padding:0 12px;border-top:1px solid var(--rule);font-size:12px;color:var(--ink2);background:var(--tb)}
+
+/* the band under review */
+.band{background:var(--base);border-bottom:1px solid var(--rule);padding:9px 14px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;row-gap:8px}
+.grp{display:flex;align-items:center;gap:6px}
+.sepr{width:1px;height:18px;background:var(--rule2);margin:0 4px}
+.grow{flex:1 1 0;min-width:0}
+.lead{font-size:12px;color:var(--faint);margin-right:1px}
+.search{flex:1 1 170px;min-width:150px;max-width:520px;height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--rule2);border-radius:7px;background:var(--chip)}
+.search:focus-within{border-color:var(--new);box-shadow:0 0 0 2px color-mix(in srgb,var(--new) 25%,transparent)}
+.band svg,.fold svg{width:14px;height:14px;flex:none}
+.search>svg{color:var(--faint)}
+.pill button{display:inline-flex}.pill button svg{width:10px;height:10px}
+.search input{flex:1;min-width:0;border:0;background:none;outline:0;font:inherit;color:inherit}
+.search kbd{font-size:10.5px;color:var(--faint)}
+.chip{height:26px;min-width:30px;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;border:1px solid var(--rule2);border-radius:13px;background:var(--chip);font-size:12.5px;cursor:pointer;white-space:nowrap;color:var(--ink2)}
+.chip svg{width:14px;height:14px;flex:none;opacity:.7}
+.chip .n{font-variant-numeric:tabular-nums;color:var(--faint)}
+.chip .n.new{color:var(--new);font-weight:600}
+.chip[aria-pressed=true],.chip.set{background:var(--on);border-color:var(--onedge);color:var(--ink)}
+.chip[aria-pressed=true] svg,.chip.set svg{opacity:1}
+.chip .car{width:8px;height:8px;opacity:.6}
+.chip.bare{border-color:transparent;background:none;padding:0 6px}
+.pill{height:24px;display:inline-flex;align-items:center;gap:5px;padding:0 4px 0 9px;border-radius:12px;background:var(--on);font-size:12px}
+.pill button{border:0;background:none;cursor:pointer;padding:0 4px;color:var(--ink2)}
+.counts{display:flex;gap:12px;font-size:12.5px;color:var(--ink2);white-space:nowrap}.counts b{color:var(--ink);font-weight:600}.counts .new b{color:var(--new)}
+.lay{margin-left:auto;display:inline-flex;height:26px;border:1px solid var(--rule2);border-radius:7px;overflow:hidden;background:var(--chip);flex:none}
+.lay button{border:0;background:none;display:inline-flex;align-items:center;gap:5px;padding:0 10px;font-size:12.5px;cursor:pointer;color:var(--ink2)}
+.lay button svg{width:14px;height:14px}
+.lay button[aria-pressed=true]{background:var(--sel);color:var(--ink);font-weight:600}
+.w{display:inline}
+@container (max-width:1500px){.counts .long{display:none}}
+@container (max-width:1180px){.optA .w{display:none}}
+@container (max-width:900px){.row:not(.optD) .lay .w{display:none}.row:not(.optD) .counts{display:none}.optA .chip:not(.set) .mw{display:none}}
+
+.row.one{flex-wrap:nowrap}.row.one>:not(.search):not(.grow){flex-shrink:0}
+/* the Settings list for quick filters */
+.sett{max-width:640px;border:1px solid var(--rule2);border-radius:10px;background:var(--base);padding:6px 8px;font-size:13px}
+.srow{display:flex;align-items:center;gap:10px;height:30px;padding:0 6px}
+.srow label{display:flex;align-items:center;gap:8px;width:190px;flex:none}
+.srow svg{width:14px;height:14px;color:var(--ink2)}
+.srow .hint{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--faint);font-size:12px}
+.srow button{width:24px;height:22px;border:1px solid var(--rule2);border-radius:5px;background:var(--chip);cursor:pointer;padding:0}
+.sett .rule{height:1px;background:var(--rule);margin:5px 4px}
+/* menu */
+#menu{position:absolute;z-index:9;min-width:220px;padding:5px;border-radius:8px;background:var(--base);border:1px solid var(--rule2);box-shadow:0 10px 30px rgba(0,0,0,.22);font-size:13px}
+#menu[hidden]{display:none}
+#menu .cap{padding:6px 8px 2px;font-size:11.5px;color:var(--faint)}
+#menu button{display:flex;width:100%;align-items:center;gap:6px;height:25px;padding:0 8px;border:0;border-radius:5px;background:none;cursor:pointer;text-align:left}
+#menu button:hover,#menu button:focus-visible{background:var(--sel);outline:0}
+#menu .tick{width:14px}#menu .n{margin-left:auto;color:var(--faint);font-size:12px}
+#menu .mrow{display:flex;align-items:center}#menu .mrow>button:first-child{flex:1;min-width:0}#menu .mrow .cap{flex:1}
+#menu .pin{width:26px;flex:none;justify-content:center;padding:0;color:var(--faint);opacity:.45}
+#menu .pin[aria-pressed=true]{color:var(--new);opacity:1}#menu .pin svg{width:13px;height:13px}
+#menu .rule{height:1px;background:var(--rule);margin:5px 4px}
+
+/* the two layouts */
+.view{height:520px;overflow:auto;overflow-anchor:none;background:var(--base)}
+.col{max-width:900px;margin:0 auto;padding:6px 0 30px}
+.list .col{max-width:none}
+.fh{display:flex;align-items:baseline;gap:8px;padding:12px 16px 4px;font-weight:600}.fh small{font-weight:400;color:var(--faint)}
+.r{display:flex;align-items:center;gap:9px;height:30px;padding:0 16px;border-left:3px solid transparent;cursor:default}
+.r:hover{background:color-mix(in srgb,var(--sel) 35%,transparent)}
+.r.sel{background:var(--wash);border-left-color:var(--pick)}
+.r.dim .tx{color:var(--faint)}
+.ln{width:44px;text-align:right;color:var(--faint);font-variant-numeric:tabular-nums;flex:none}
+.mk{width:16px;height:16px;border-radius:4px;border:1.3px solid currentColor;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex:none}
+.mk.none{border-color:transparent}
+.tx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw{width:16px;height:20px;border:0;background:none;padding:0;margin:0 -5px 0 -8px;cursor:pointer;color:var(--faint);display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:4px}
+.tw svg{width:10px;height:10px;transition:transform .12s}.tw[aria-expanded=true] svg{transform:rotate(90deg)}.tw:hover{color:var(--ink)}
+.tw.none{visibility:hidden}
+@media (prefers-reduced-motion:reduce){.tw svg{transition:none}}
+.r.exp{background:var(--wash);border-left-color:var(--pick)}
+.open{border-left:3px solid var(--pick);background:color-mix(in srgb,var(--wash) 45%,transparent);padding:2px 16px 12px 60px;border-bottom:1px solid var(--rule)}
+.open .inner{max-width:820px}
+.open .post{margin-left:0}.open .reply{margin-left:26px}
+.go{display:none;gap:5px}.r:hover .go,.r.sel .go{display:flex}
+.go button{height:20px;border:1px solid var(--rule2);border-radius:10px;background:var(--chip);padding:0 9px;font-size:11.5px;cursor:pointer}
+.av{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:#fff;font-size:8px;font-weight:700;flex:none}
+.av.bot{border-radius:4px;background:var(--rule2)!important;color:var(--ink2)}
+.av.fresh{box-shadow:0 0 0 1.5px var(--base),0 0 0 3px var(--new)}
+.faces{display:inline-flex;gap:3px;flex:none}
+.end{width:74px;display:flex;justify-content:flex-end;gap:8px;flex:none;font-size:12px}
+.end .nw{color:var(--new);font-weight:600}.end .ok{color:var(--ok)}
+.tag{border:1px solid var(--rule2);border-radius:4px;padding:0 5px;font-size:11px;color:var(--ink2)}
+.card{margin:0 16px;padding:9px 12px 9px 11px;border-left:3px solid transparent;border-bottom:1px solid var(--rule);cursor:default}
+.card.sel{background:var(--wash);border-left-color:var(--pick)}
+.card .hd{display:flex;align-items:center;gap:8px}.card .hd b{font-weight:600}.card .hd .sp{flex:1}
+.card .pv{color:var(--ink2);margin:3px 0 0 26px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card.dim{opacity:.6}
+.post{display:flex;gap:8px;margin:9px 0 0 26px}.post p{margin:0;max-width:none}.post .who{font-weight:600}.post .nw{color:var(--new);font-size:12px;margin-left:6px}
+.reply{margin:10px 0 2px 52px;display:flex;gap:8px}.reply span{flex:1;height:28px;border:1px solid var(--rule2);border-radius:7px;padding:4px 9px;color:var(--faint);background:var(--chip)}
+.reply button,.fold button{height:28px;border:1px solid var(--rule2);border-radius:7px;background:var(--chip);padding:0 11px;cursor:pointer}
+.fold{margin:0 16px;padding:7px 12px 7px 40px;border-bottom:1px solid var(--rule);color:var(--ink2);display:flex;align-items:center;gap:10px}
+.fold button{height:22px;font-size:12px}
+.empty{padding:70px 20px;text-align:center;color:var(--ink2)}.empty button{margin-top:10px;height:28px;border:1px solid var(--rule2);border-radius:7px;background:var(--chip);padding:0 12px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>Discuss with Threads inside it</h1>
+<p class="lede">One page for the whole pull request's conversation: a List layout (one row a thread, as the Threads page has today) and a Cards layout (today's Discuss), under one bar. The frame below works: the filters filter and the layouts share the selection. Arrangement D is the owner's direction of 2026-12-07: every filter in one Filters menu, the ones you pin kept on the bar as quick filters, and two rows when the window is too narrow for one. A, B and C are the first round, kept for comparison. The pull request and its people are made up.</p>
+
+<div class="desk">
+  <label>Header<span class="pick" id="pOpt"></span></label>
+  <label>Window<span class="pick" id="pW"></span></label>
+  <label>Theme<span class="pick" id="pT"></span></label>
+  <span>In the frame: <kbd>J</kbd> find (the product's ⌘J), <kbd>L</kbd> switch layout (⌘3 while in Discuss), <kbd>↑</kbd><kbd>↓</kbd>, <kbd>↩</kbd> Review, <kbd>Space</kbd> or <kbd>⇧↩</kbd> read here, <kbd>Esc</kbd></span>
+</div>
+
+<div class="stage"><div class="frame" id="frame">
+  <div class="tb1"><span class="lights"><i></i><i></i><i></i></span>
+    <span class="ttl">#2571 One page for Discuss and Threads <span>· merge-threads-into-discuss</span></span>
+    <span class="strip"><span>Overview<i>⌘1</i></span><span>Review<i>⌘2</i></span><span class="on">Discuss<i>⌘3</i></span><span>Author<i>⌘4</i></span></span>
+  </div>
+  <div class="band" id="band"></div>
+  <div class="view" id="view" tabindex="0" aria-label="Threads in the pull request"></div>
+  <div class="status" id="status" role="status">Discuss opens in the layout this window used last.</div>
+</div></div>
+<div id="menu" hidden></div>
+
+<div id="settWrap">
+<h2>Settings › Reviews &amp; queue › Quick filters</h2>
+<p>Tick a filter to keep it on Discuss's bar; the ticked ones are listed first, in the bar's order. This is the list the menu's Edit Quick Filters… opens, built like the Overview chips list. The pin beside a filter in the menu ticks the same box. In the product a ticked row is dragged to reorder (⌥↑ and ⌥↓ too); here the arrows move it.</p>
+<div class="sett" id="sett"></div>
+</div>
+
+<h2>The arrangements</h2>
+<table>
+<tr><th></th><th>What it is</th><th>Costs</th></tr>
+<tr><td><b>D. Quick filters and one Filters menu</b> (the owner's direction)</td><td>Find, then the filters you pinned, then Filters. The menu holds every filter with its count and a pin; a pinned filter stays on the bar with its words. A filter that is on but not pinned shows as a pill with its own ×, so nothing that is filtering is ever out of sight. When the row does not fit, the bar becomes two rows: Find, the counts and the layout switch above; the quick filters, Filters and the pills below.</td><td>One more thing to learn (the pin). A fresh profile needs a sensible set: Only new, Replies to you, Threads you're in and Hide resolved.</td></tr>
+<tr><td><b>A. One row, three groups</b></td><td>Search, then what waits on me (Only new, Replies to you, Threads you're in, each with its count), then what to leave out (resolved, bots), then what to narrow to (label, state, file). The layout switch and the counts trail. Below 1180 points the first group's words drop and the glyph and count stay, as the title row's segments drop their keys; below 900 the three menus keep their glyphs and show a word only while one is chosen.</td><td>Five glyph-only chips at narrow widths; every one needs its tooltip. With nothing chosen it is one row down to 820 points; with a label, a state and a file all chosen it takes a second row below about 1400.</td></tr>
+<tr><td><b>B. A quiet bar and one Filters menu</b></td><td>Search, Only new and Hide resolved stay on the bar. Everything else is in Filters, and a chosen one shows as a pill with its own ×, the way an Overview count's listing does today.</td><td>Replies to you and Threads you're in are two presses away, and their counts are not seen until the menu opens.</td></tr>
+<tr><td><b>C. Two rows</b></td><td>Search, counts and the layout switch on the first row; every filter with its words on the second.</td><td>34 points of height on every size of window, and a second row that is mostly off.</td></tr>
+</table>
+
+<h2>What is the same in all of them</h2>
+<ul>
+<li><b>One filter state for both layouts.</b> Switch layout and the same threads are listed, with the same one selected and in view.</li>
+<li><b>Hide bots</b> removes a bot-only thread's row in the list. In the cards, a run of them folds to one row that says how many and opens on a press, since the cards are read in order and a gap should show.</li>
+<li><b>Find</b> opens the list with the search focused from anywhere, and Esc on an empty search goes back to where it was pressed, layout included.</li>
+<li><b>A row opens where it is.</b> The arrow at the start of a row, Space or Shift+Return opens that one thread under its row, with its posts, Reply and Resolve; the rest of the list stays rows. One is open at a time, and opening one never moves the row you pressed: when a thread above it closes, the list scrolls by exactly what closed so the row stays under the pointer. Where the list has nothing left to scroll (near its top, or a list that fits the page), the missing height becomes empty space above the first row; scrolling down uses that space up first, and it never comes back. Return on a row still opens the thread in Review, and a comment that is not on a file opens here instead. There is no button on the row that changes the whole layout: List | Cards is the only thing that does.</li>
+<li><b>Drafts and local comments</b> are rows in the list and one-line notes in the cards; pressing one goes to where it is written.</li>
+</ul>
+
+<h2>What is on the bar, and where it was</h2>
+<table>
+<tr><th>Control</th><th>Threads today</th><th>Discuss today</th></tr>
+<tr><td>Find a thread</td><td>yes</td><td>no</td></tr>
+<tr><td>Only new, Hide resolved</td><td>yes</td><td>yes, remembered separately</td></tr>
+<tr><td>Replies to you, Threads you're in</td><td>no</td><td>yes</td></tr>
+<tr><td>Bots</td><td>Hide bot threads</td><td>Fold bots</td></tr>
+<tr><td>Label</td><td>yes</td><td>no</td></tr>
+<tr><td>Show: All, Published, Draft, Local</td><td>yes</td><td>no (drafts are not listed)</td></tr>
+<tr><td>Only this file</td><td>no (search by file name)</td><td>yes</td></tr>
+<tr><td>Counts line</td><td>no</td><td>yes</td></tr>
+</table>
+</main>
+
+<script>
+const P={you:['Y','#5b6472'],jiayin:['JL','#b0487a'],tbutler:['TB','#2f7d6b'],okafor:['OK','#7a5bc4'],'lint[bot]':['L',''],'ci-report[bot]':['CI','']};
+const F1='src/core/src/conversation_timeline.cpp',F2='src/adapters/qt/src/discuss_header.cpp',F3='tests/qt/conversation_finder_test.cpp',F4='docs/ux/workbench-specification.md',NF='';
+const p=(who,text,fresh)=>({who,text,fresh:!!fresh});
+const T=[
+{id:1,file:F1,line:88,label:'nitpick',resolved:1,posts:[p('okafor','UnreadOnly and UnresolvedOnly read as the opposites of the chips\' names. Could the fields say what the chips say?'),p('you','Renamed in 4c1e2d.')]},
+{id:2,file:F1,line:212,label:'issue',posts:[p('jiayin','A kept thread still folds when Mine is on and the thread is resolved. The comment above says it never does.'),p('you','It folds only when nothing in it is unread. Is that not what the comment means?'),p('jiayin','No: Mine lists what I asked for. It should not fold at all.',1)]},
+{id:3,file:F1,line:340,label:'question',posts:[p('tbutler','Why does FoldBots end a run at a kept comment rather than skip over it?'),p('okafor','Skipping would reorder the timeline around the kept one.',1)]},
+{id:4,file:F2,line:170,label:'suggestion',posts:[p('you','Say on or off in the accessible name too, not only in the tooltip.'),p('tbutler','VoiceOver already reads the checked state. Would this say it twice?',1)]},
+{id:5,file:F2,line:402,label:'',posts:[p('lint[bot]','clang-tidy: readability-magic-numbers (6, 9, 16).')]},
+{id:6,file:F2,line:455,label:'',state:'draft',posts:[p('you','The trailing item should start its own row below 760 points.')]},
+{id:7,file:F3,line:61,label:'praise',posts:[p('jiayin','The 20,000-post chain is exactly the case I was worried about.')]},
+{id:8,file:F3,line:130,label:'issue',outdated:1,posts:[p('okafor','This asserts how many rows there are but not which; a wrong filter passes.'),p('you','Added the identities.'),p('okafor','One more: the draft row.'),p('you','Done in 9be01f.')]},
+{id:9,file:F3,line:204,label:'',posts:[p('lint[bot]','clang-tidy: bugprone-unchecked-optional-access.'),p('jiayin','This one is real, the optional is read before the check.',1)]},
+{id:10,file:F4,line:144,label:'',state:'local',posts:[p('you','Check the shortcut table no longer lists ⌥⌘4 after this.')]},
+{id:11,file:NF,kind:'Review, changes requested',label:'',posts:[p('jiayin','Two things block this: the fold rule under Threads you\'re in, and the test that cannot fail.',1)]},
+{id:12,file:NF,kind:'Pull request comment',label:'',posts:[p('ci-report[bot]','Build 4312 passed on macOS, Windows and Ubuntu. Coverage 84.1% (+0.3).')]},
+{id:13,file:NF,kind:'Pull request comment',label:'',waits:1,posts:[p('tbutler','@you could you confirm the remembered filters migrate? I only tested a fresh profile.',1)]},
+];
+T.forEach(t=>{t.state=t.state||'published';const pub=t.state==='published';
+  t.fresh=t.posts.filter(x=>x.fresh).length;t.bot=t.posts.every(x=>x.who.endsWith('[bot]'));
+  t.mine=pub&&t.posts.some(x=>x.who==='you');
+  const last=t.posts[t.posts.length-1];t.waits=t.waits||(t.mine&&!t.resolved&&last.who!=='you'&&last.fresh)?1:0;});
+const LABELS=['issue','question','suggestion','nitpick','praise'],STATES=[['all','All'],['published','Published'],['draft','Draft'],['local','Local']];
+const S={exp:null,pad:0,padTop:0,opt:'D',pins:['onlyNew','replies','mine','hideResolved'],two:false,menuKey:null,w:1440,layout:'cards',sel:2,q:'',onlyNew:0,hideResolved:0,hideBots:0,replies:0,mine:0,label:null,st:'all',file:null,back:null,openFolds:{}};
+const $=id=>document.getElementById(id),esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const I={search:'<circle cx="6" cy="6" r="4"/><path d="M9.2 9.2 13 13"/>',new:'<circle cx="7" cy="7" r="5"/><circle cx="7" cy="7" r="1.8" fill="currentColor"/>',res:'<circle cx="7" cy="7" r="5"/><path d="M3.5 10.5 10.5 3.5"/>',bot:'<rect x="2.5" y="4" width="9" height="7.5" rx="2"/><path d="M7 4V2M5.2 7.3v1M8.8 7.3v1"/>',reply:'<path d="M5.5 3.5 2.5 6.5l3 3M2.5 6.5H8a3.5 3.5 0 0 1 3.5 3.5v1"/>',you:'<circle cx="7" cy="5" r="2.4"/><path d="M2.5 12.2c.6-2.3 2.4-3.4 4.5-3.4s3.9 1.1 4.5 3.4"/>',tag:'<path d="M2.5 2.5h4.6l4.6 4.6-4.6 4.6-4.6-4.6z"/><circle cx="5" cy="5" r=".8" fill="currentColor"/>',state:'<path d="M2.5 3h9v6.5h-5l-2.6 2.2V9.5H2.5z"/>',file:'<path d="M3.5 1.8h4.4l2.6 2.6v7.8h-7z"/><path d="M7.9 1.8v2.6h2.6"/>',list:'<path d="M2 3.5h10M2 7h10M2 10.5h10"/>',cards:'<rect x="2" y="2.2" width="10" height="4" rx="1"/><rect x="2" y="8" width="10" height="4" rx="1"/>',filter:'<path d="M2 3h10L8.3 7.4v3.8l-2.6-1V7.4z"/>',x:'<path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/>',pin:'<path d="M5 2h4l-.6 3.6 2.1 2.1H3.5l2.1-2.1z"/><path d="M7 7.7V12"/>'};
+const ico=n=>`<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const car='<svg class="car" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.5 3 4 5.5 6.5 3"/></svg>';
+const base=n=>n.split('/').pop();
+const FL={onlyNew:['new','Only new','Only threads with new replies'],replies:['reply','Replies to you','Only unresolved threads with a new reply to you that you have not answered'],mine:['you',"Threads you're in",'Only threads you have commented in, outdated and resolved ones included'],hideResolved:['res','Hide resolved','Hide resolved threads'],hideBots:['bot','Hide bots','Hide bot threads with no human comment'],label:['tag','Label','Only threads with one label'],st:['state','Show','Show All, Published, Draft or Local'],file:['file','File',"Only one file's threads"]};
+const ORDER=Object.keys(FL),TOG=['onlyNew','replies','mine','hideResolved','hideBots'];
+const isOn=k=>k==='label'?!!S.label:k==='st'?S.st!=='all':k==='file'?S.file!==null:!!S[k];
+const valText=k=>k==='label'?S.label:k==='st'?STATES.find(x=>x[0]===S.st)[1]:k==='file'?(S.file?base(S.file):'Not on a file'):FL[k][1];
+
+function pass(t,skip){const q=S.q.trim().toLowerCase();
+  if(q&&!(t.file+' '+t.line+' '+t.label+' '+t.posts.map(x=>x.who+' '+x.text).join(' ')).toLowerCase().includes(q))return false;
+  if(S.onlyNew&&skip!=='onlyNew'&&!t.fresh)return false;
+  if(S.hideResolved&&t.resolved)return false;
+  if(S.replies&&skip!=='replies'&&!t.waits)return false;
+  if(S.mine&&skip!=='mine'&&!t.mine)return false;
+  if(S.label&&t.label!==S.label)return false;
+  if(S.st!=='all'&&t.state!==S.st)return false;
+  if(S.file!==null&&t.file!==S.file)return false;
+  return true;}
+const shown=()=>T.filter(t=>pass(t)&&!(S.hideBots&&t.bot&&S.layout==='list'));
+const any=()=>S.q||S.onlyNew||S.hideResolved||S.hideBots||S.replies||S.mine||S.label||S.st!=='all'||S.file!==null;
+function clearAll(){Object.assign(S,{pad:0,padTop:0,q:'',onlyNew:0,hideResolved:0,hideBots:0,replies:0,mine:0,label:null,st:'all',file:null});draw();}
+const say=s=>$('status').textContent=s;
+
+/* bar pieces */
+const tog=(key,icon,words,count,tip,fresh)=>`<button class="chip" data-tog="${key}" aria-pressed="${!!S[key]}" title="${tip}: ${S[key]?'on':'off'}" aria-label="${tip}">${ico(icon)}${words?`<span class="w">${words}</span>`:''}${count!==''?`<span class="n${fresh&&count?' new':''}">${count}</span>`:''}</button>`;
+const men=(key,icon,words,set,tip)=>`<button class="chip${set?' set':''}" data-menu="${key}" aria-haspopup="menu" title="${tip}" aria-label="${tip}">${ico(icon)}<span class="mw">${words}</span>${car}</button>`;
+const C=()=>({fresh:T.filter(t=>pass(t,'onlyNew')&&t.fresh).length,waits:T.filter(t=>pass(t,'replies')&&t.waits).length,mine:T.filter(t=>pass(t,'mine')&&t.mine).length,bots:T.filter(t=>t.bot).length,res:T.filter(t=>t.resolved).length});
+const search=()=>`<label class="search">${ico('search')}<input id="q" value="${esc(S.q)}" placeholder="Find a thread" aria-label="Find a thread: words, a person, a file or a line"><kbd>⌘J</kbd></label>`;
+const lay=()=>`<span class="lay" role="group" aria-label="Layout"><button data-lay="list" aria-pressed="${S.layout==='list'}" title="List: one row a thread, to find one and go to it">${ico('list')}<span class="w">List</span></button><button data-lay="cards" aria-pressed="${S.layout==='cards'}" title="Cards: read and reply here">${ico('cards')}<span class="w">Cards</span></button></span>`;
+function counts(){const s=shown().filter(t=>t.state==='published');return `<span class="counts"><span><b>${s.length}</b> of ${T.filter(t=>t.state==='published').length} threads</span><span class="long"><b>${s.filter(t=>!t.resolved).length}</b> unresolved</span><span class="new long"><b>${s.filter(t=>t.fresh).length}</b> new</span></span>`;}
+const clr=()=>any()?`<button class="chip bare" data-clear title="Clear filters" aria-label="Clear filters">${ico('x')}</button>`:'';
+const lab=()=>men('label','tag',S.label||'Label',!!S.label,'Only threads with a label');
+const sta=()=>men('st','state',S.st==='all'?'Show':STATES.find(s=>s[0]===S.st)[1],S.st!=='all','Show All, Published, Draft or Local');
+const fil=()=>men('file','file',S.file===null?'File':(S.file?base(S.file):'Not on a file'),S.file!==null,'Only one file\'s threads');
+
+function quick(k,c){if(k==='label')return lab();if(k==='st')return sta();if(k==='file')return fil();
+  return tog(k,FL[k][0],FL[k][1],{onlyNew:c.fresh,replies:c.waits,mine:c.mine,hideResolved:c.res,hideBots:c.bots}[k],FL[k][2],k==='onlyNew'||k==='replies');}
+function barD(c){const chips=S.pins.map(k=>quick(k,c)).join(''),off=ORDER.filter(k=>!S.pins.includes(k)&&isOn(k));
+  const pills=off.map(k=>`<span class="pill">${esc(valText(k))}<button data-off="${k}" aria-label="Remove ${esc(valText(k))}">${ico('x')}</button></span>`).join('');
+  const fm=`<button class="chip${off.length?' set':''}" data-menu="all" aria-haspopup="menu" title="Every filter, and which ones stay on the bar">${ico('filter')}<span>Filters</span>${off.length?`<span class="n">${off.length}</span>`:''}${car}</button>`;
+  if(!S.two)return `<div class="row one optD">${search()}<span class="sepr"></span>${chips}${fm}${pills}${clr()}<span class="grow"></span>${counts()}${lay()}</div>`;
+  return `<div class="row optD">${search()}<span class="grow"></span>${counts()}${lay()}</div><div class="row optD">${chips}${fm}${pills}${clr()}</div>`;}
+function bar(){const c=C();
+  if(S.opt==='D')return barD(c);
+  if(S.opt==='A')return `<div class="row optA">${search()}<span class="sepr"></span>
+    <span class="grp">${tog('onlyNew','new','Only new',c.fresh,'Only threads with new replies',1)}${tog('replies','reply','Replies to you',c.waits,'Only unresolved threads with a new reply to you that you have not answered',1)}${tog('mine','you','You\'re in',c.mine,'Only threads you have commented in, outdated and resolved ones included')}</span><span class="sepr"></span>
+    <span class="grp"><span class="lead w">Hide</span>${tog('hideResolved','res','',c.res,'Hide resolved threads')}${tog('hideBots','bot','',c.bots,'Hide bot threads with no human comment')}</span><span class="sepr"></span>
+    <span class="grp">${lab()}${sta()}${fil()}${clr()}</span><span class="grow"></span>${counts()}${lay()}</div>`;
+  if(S.opt==='B'){const pills=[];
+    if(S.replies)pills.push(['replies','Replies to you']);if(S.mine)pills.push(['mine','Threads you\'re in']);if(S.hideBots)pills.push(['hideBots','Bots hidden']);
+    if(S.label)pills.push(['label',S.label]);if(S.st!=='all')pills.push(['st',STATES.find(s=>s[0]===S.st)[1]]);if(S.file!==null)pills.push(['file',S.file?base(S.file):'Not on a file']);
+    return `<div class="row">${search()}${tog('onlyNew','new','Only new',c.fresh,'Only threads with new replies',1)}${tog('hideResolved','res','Hide resolved','','Hide resolved threads')}
+    <button class="chip${pills.length?' set':''}" data-menu="all" aria-haspopup="menu" title="More filters">${ico('filter')}<span>Filters</span>${pills.length?`<span class="n">${pills.length}</span>`:''}${car}</button>
+    ${pills.map(x=>`<span class="pill">${esc(x[1])}<button data-off="${x[0]}" aria-label="Remove ${esc(x[1])}">${ico('x')}</button></span>`).join('')}<span class="grow"></span>${counts()}${lay()}</div>`;}
+  return `<div class="row">${search()}<span class="grow"></span>${counts()}${lay()}</div>
+    <div class="row">${tog('onlyNew','new','Only new',c.fresh,'Only threads with new replies',1)}${tog('replies','reply','Replies to you',c.waits,'Only unresolved threads with a new reply to you that you have not answered',1)}${tog('mine','you','Threads you\'re in',c.mine,'Only threads you have commented in')}<span class="sepr"></span>${tog('hideResolved','res','Hide resolved','','Hide resolved threads')}${tog('hideBots','bot','Hide bots','','Hide bot threads with no human comment')}<span class="sepr"></span>${lab()}${sta()}${fil()}${clr()}</div>`;}
+
+/* the two layouts */
+const av=(who,fresh)=>`<span class="av${who.endsWith('[bot]')?' bot':''}${fresh?' fresh':''}" style="background:${P[who][1]}" title="${who}">${P[who][0]}</span>`;
+const mark=l=>l?`<span class="mk" style="color:var(--${l})" title="${l}">${l[0].toUpperCase()}</span>`:'<span class="mk none"></span>';
+const stateTag=t=>t.state==='draft'?'<span class="tag">Draft</span>':t.state==='local'?'<span class="tag">Local</span>':'';
+const endOf=t=>`<span class="end">${t.outdated?'<span class="tag">Outdated</span>':''}${stateTag(t)}${t.fresh?`<span class="nw">${t.fresh} new</span>`:''}${t.resolved?'<span class="ok">✓</span>':''}</span>`;
+const groups=list=>{const g=[];list.forEach(t=>{let e=g.find(x=>x.file===t.file);if(!e)g.push(e={file:t.file,items:[]});e.items.push(t);});return g;};
+const fh=g=>`<div class="fh">${g.file?esc(base(g.file)):'Not on a file'}<small>${g.file?esc(g.file.slice(0,g.file.lastIndexOf('/'))):'pull request comments and review summaries'}</small></div>`;
+const twist='<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2 7 5 3.5 8"/></svg>';
+function drawList(list){return `<div class="col" style="padding-top:${6+S.padTop}px;padding-bottom:${30+S.pad}px">`+groups(list).map(g=>fh(g)+g.items.map(t=>{const can=t.state==='published',ex=can&&S.exp===t.id;
+  return `<div class="r${t.id===S.sel?' sel':''}${ex?' exp':''}${t.resolved&&!ex?' dim':''}" data-id="${t.id}">${can?`<button class="tw" data-exp="${t.id}" aria-expanded="${ex}" title="${ex?'Close this thread (Space)':'Read this thread here (Space)'}" aria-label="${ex?'Close this thread':'Read this thread here'}">${twist}</button>`:'<span class="tw none"></span>'}<span class="ln">${t.line||''}</span>${mark(t.label)}<span class="tx">${t.kind?`<b>${t.kind}.</b> `:''}${esc(t.posts[0].text)}</span>${t.file?'<span class="go"><button data-go="review">Review</button></span>':''}<span class="faces">${t.posts.map(x=>av(x.who,x.fresh)).join('')}</span>${endOf(t)}</div>`+(ex?`<div class="open" data-id="${t.id}"><div class="inner">${body(t,true)}</div></div>`:'');}).join('')).join('')+'</div>';}
+function drawCards(list){let h='<div class="col">';groups(list).forEach(g=>{h+=fh(g);let run=[];
+  const flush=()=>{if(!run.length)return;const key=run.map(t=>t.id).join('-');
+    if(S.openFolds[key])h+=run.map(card).join('');else h+=`<div class="fold">${ico('bot')}<span>${run.length===1?'One bot comment':run.length+' bot comments'}, no person in ${run.length===1?'it':'them'}</span><button data-fold="${key}">Show</button></div>`;run=[];};
+  g.items.forEach(t=>{if(S.hideBots&&t.bot)run.push(t);else{flush();h+=card(t);}});flush();});return h+'</div>';}
+const body=(t,all)=>t.posts.map((x,i)=>`<div class="post">${i||all?av(x.who):'<span style="width:0"></span>'}<p>${i||all?`<span class="who">${x.who}</span>${x.fresh?'<span class="nw">new</span>':''}<br>`:''}${esc(x.text)}</p></div>`).join('')+`<div class="reply"><span>Reply…</span>${t.file?'<button data-go="review">Open in Review</button>':''}<button>Resolve</button></div>`;
+function card(t){const open=t.id===S.sel&&t.state==='published',a=t.posts[0];
+  return `<div class="card${t.id===S.sel?' sel':''}${t.resolved&&!open?' dim':''}" data-id="${t.id}"><div class="hd">${av(a.who)}<b>${a.who}</b>${t.line?`<span class="ln" style="width:auto">line ${t.line}</span>`:''}${mark(t.label)}${t.kind?`<span class="tag">${t.kind}</span>`:''}<span class="sp"></span>${t.posts.length>1&&!open?`<span style="color:var(--faint);font-size:12px">${t.posts.length-1} ${t.posts.length===2?'reply':'replies'}</span>`:''}${endOf(t)}</div>`+
+  (open?body(t):`<div class="pv">${esc(a.text)}</div>`)+'</div>';}
+function draw(keep){const row=id=>$('view').querySelector(`.r[data-id="${id}"]`),k0=keep!=null?row(keep):null,y0=k0?k0.getBoundingClientRect().top:null;const list=shown();if(!list.some(t=>t.id===S.sel)&&list.length)S.sel=list[0].id;
+  S.two=false;$('band').innerHTML=bar();
+  if(S.opt==='D'){const r=$('band').firstElementChild;if(r.scrollWidth>r.clientWidth+1){S.two=true;$('band').innerHTML=bar();}}
+  const v=$('view');v.className='view '+S.layout;
+  v.innerHTML=list.length?(S.layout==='list'?drawList(list):drawCards(list)):'<div class="empty">No thread matches.<br><button data-clear>Show all threads</button></div>';
+  /* The row acted on stays where it is on screen, whatever opened or closed above it. */
+  const k1=y0!==null?row(keep):null;
+  if(k1){v.scrollTop+=k1.getBoundingClientRect().top-y0;
+    /* At the end of the list there may be nothing left to scroll: keep blank space under the last row rather than move the row. */
+    const short=k1.getBoundingClientRect().top-y0;
+    if(short>0.5){S.pad+=short;v.firstElementChild.style.paddingBottom=(30+S.pad)+'px';v.scrollTop+=short;}
+    /* At the top there may be nothing left to scroll either: put the missing height above the first row as
+       empty space. It only ever shrinks: scrolling down uses it up first, and it never comes back. */
+    else if(short<-0.5){S.padTop-=short;v.firstElementChild.style.paddingTop=(6+S.padTop)+'px';}}
+  else{const s=v.querySelector('.sel');if(s)s.scrollIntoView({block:'nearest'});}
+  picks();sett();}
+function sett(){$('settWrap').hidden=S.opt!=='D';
+  const row=k=>{const on=S.pins.includes(k);return `<div class="srow"><label><input type="checkbox" data-chk="${k}"${on?' checked':''}>${ico(FL[k][0])}${FL[k][1]}</label><span class="hint">${FL[k][2]}</span>${on?`<button data-mv="${k},-1" aria-label="Move ${FL[k][1]} earlier">↑</button><button data-mv="${k},1" aria-label="Move ${FL[k][1]} later">↓</button>`:''}</div>`;};
+  $('sett').innerHTML=S.pins.map(row).join('')+'<div class="rule"></div>'+ORDER.filter(k=>!S.pins.includes(k)).map(row).join('');}
+function pin(k){const i=S.pins.indexOf(k);if(i<0)S.pins.push(k);else S.pins.splice(i,1);}
+function again(i){draw();const b=document.querySelector('[data-menu=all]');if(b){openMenu(b);const bs=$('menu').querySelectorAll('button');(bs[i]||bs[0]).focus();}}
+function setLayout(l,why){if(S.layout===l)return;S.pad=S.padTop=0;S.layout=l;draw();say(why||(l==='list'?'List: the same threads, one row each. Return opens the selected one in Review; Space reads it here.':'Cards: the same threads and the same selection, open to read and reply.'));}
+function find(){if(S.back===null)S.back=S.layout;S.layout='list';draw();$('q').focus();$('q').select();say('Find a thread. Esc on an empty search goes back to where you were.');}
+function expand(id,on){const t=T.find(x=>x.id===id);if(!t)return;S.sel=id;
+  if(t.state!=='published'){draw();say('Your '+t.state+' comment is written beside its line; Return opens it in Review.');return;}
+  S.exp=(on===undefined?S.exp!==id:on)?id:null;draw(id);
+  say(S.exp?(S.padTop>0.5?'Open here; the thread above closed. The list had nothing left to scroll, so the space above the first row holds this row still. It goes as you scroll.':'Open here, in the list. The other threads stay rows. Space or the arrow closes it.'):'Closed.');}
+function act(kind){const t=T.find(x=>x.id===S.sel);if(!t)return;
+  if(kind==='here'||!t.file){if(S.layout==='list')expand(t.id,true);if(!t.file&&kind!=='here')say('This comment is not on a file, so Review has no place for it. It opens here.');return;}
+  say(`Opens in Review: ${base(t.file)} at line ${t.line}, with the ${t.state==='published'?'thread':t.state+' comment'} open beside its code.`);}
+
+/* events */
+document.addEventListener('click',e=>{const b=e.target.closest('button,[data-id]');const m=$('menu');
+  if(!e.target.closest('#menu')&&!e.target.closest('[data-menu]')){m.hidden=true;S.menuKey=null;}if(!b)return;
+  const at=[...m.querySelectorAll('button')].indexOf(b);
+  if(b.dataset.tog){S.pad=S.padTop=0;S[b.dataset.tog]=S[b.dataset.tog]?0:1;draw();document.querySelector(`[data-tog=${b.dataset.tog}]`)?.focus();}
+  else if(b.dataset.lay){S.back=null;setLayout(b.dataset.lay);}
+  else if('clear' in b.dataset)clearAll();
+  else if(b.dataset.off){const k=b.dataset.off;S[k]=k==='st'?'all':(k==='label'||k==='file')?null:0;draw();}
+  else if(b.dataset.menu)openMenu(b);
+  else if(b.dataset.exp){expand(+b.dataset.exp);$('view').focus({preventScroll:true});}
+  else if(b.dataset.fold){S.openFolds[b.dataset.fold]=1;draw();}
+  else if(b.dataset.go){S.sel=+b.closest('[data-id]').dataset.id;draw();act(b.dataset.go);}
+  else if(b.dataset.id){S.sel=+b.dataset.id;draw();$('view').focus();}
+  else if(b.dataset.pin){pin(b.dataset.pin);again(at);say(S.pins.includes(b.dataset.pin)?FL[b.dataset.pin][1]+' stays on the bar.':FL[b.dataset.pin][1]+' is off the bar; it is still in Filters.');}
+  else if(b.dataset.mv){const[k,d]=b.dataset.mv.split(','),i=S.pins.indexOf(k),j=i+ +d;if(j>=0&&j<S.pins.length){S.pins.splice(i,1);S.pins.splice(j,0,k);draw();}}
+  else if('edit' in b.dataset){m.hidden=true;S.menuKey=null;$('settWrap').scrollIntoView({block:'center'});say('Edit Quick Filters… opens Settings at this list.');}
+  else if(b.dataset.set){const[k,v]=JSON.parse(b.dataset.set);S[k]=TOG.includes(k)?(S[k]?0:1):v;if(S.menuKey==='all')again(at);else{m.hidden=true;draw();}}});
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.chk;if(k){pin(k);draw();}});
+$('view').addEventListener('scroll',()=>{const v=$('view');
+  if(S.padTop>0&&v.scrollTop>0){const d=Math.min(S.padTop,v.scrollTop);S.padTop-=d;if(v.firstElementChild)v.firstElementChild.style.paddingTop=(6+S.padTop)+'px';v.scrollTop-=d;}
+  if(S.pad&&v.scrollTop+v.clientHeight<v.scrollHeight-S.pad-1){S.pad=0;if(v.firstElementChild)v.firstElementChild.style.paddingBottom='30px';}});
+document.addEventListener('dblclick',e=>{const r=e.target.closest('.r');if(r){S.sel=+r.dataset.id;act(e.shiftKey?'here':'review');}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.pad=S.padTop=0;S.q=e.target.value;const pos=e.target.selectionStart;draw();const q=$('q');q.focus();q.setSelectionRange(pos,pos);}});
+document.addEventListener('keydown',e=>{const typing=e.target.id==='q';
+  if(e.key==='Escape'){if(!$('menu').hidden){$('menu').hidden=true;const k=S.menuKey;S.menuKey=null;document.querySelector(`[data-menu=${k}]`)?.focus();return;}
+    if(typing&&S.q){S.q='';draw();$('q').focus();return;}
+    if(S.back!==null){const b=S.back;S.back=null;S.layout=b;draw();say('Back where you were.');}$('view').focus();return;}
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(!typing&&(e.key==='j'||e.key==='J')){e.preventDefault();find();return;}
+  if(!typing&&(e.key==='l'||e.key==='L')){S.back=null;setLayout(S.layout==='list'?'cards':'list');return;}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(!typing&&!e.target.closest('#view'))return;const l=shown(),i=l.findIndex(t=>t.id===S.sel),n=l[i+(e.key==='ArrowDown'?1:-1)];if(n){S.sel=n.id;const f=typing;draw();if(f)$('q').focus();}e.preventDefault();return;}
+  if(e.key==='Enter'&&(typing||e.target.closest('#view'))&&S.layout==='list'){act(e.shiftKey?'here':'review');e.preventDefault();return;}
+  if(e.key===' '&&!typing&&e.target.id==='view'&&S.layout==='list'){expand(S.sel);e.preventDefault();}});
+function openMenu(b){const k=b.dataset.menu,m=$('menu'),c=C();let h='';S.menuKey=k;
+  const D=S.opt==='D',pinB=x=>D?`<button class="pin" data-pin="${x}" aria-pressed="${S.pins.includes(x)}" title="${S.pins.includes(x)?'On the bar. Press to take it off':'Keep on the bar'}" aria-label="Keep ${FL[x][1]} on the bar">${ico('pin')}</button>`:'';
+  const mr=(x,inner)=>`<div class="mrow">${inner}${pinB(x)}</div>`,cap=(x,t)=>`<div class="mrow"><span class="cap">${t}</span>${pinB(x)}</div>`;
+  const it=(key,val,text,n,on)=>`<button role="menuitemcheckbox" aria-checked="${!!on}" data-set='${JSON.stringify([key,val])}'><span class="tick">${on?'✓':''}</span>${esc(text)}<span class="n">${n??''}</span></button>`;
+  const labels=()=>it('label',null,'Any label','',!S.label)+LABELS.map(l=>it('label',l,l,T.filter(t=>t.label===l).length,S.label===l)).join('');
+  const states=()=>STATES.map(s=>it('st',s[0],s[1],s[0]==='all'?T.length:T.filter(t=>t.state===s[0]).length,S.st===s[0])).join('');
+  const files=()=>it('file',null,'Every file','',S.file===null)+[F1,F2,F3,F4,NF].map(f=>it('file',f,f?base(f):'Not on a file',T.filter(t=>t.file===f).length,S.file===f)).join('');
+  if(k==='label')h=labels();else if(k==='st')h=states();else if(k==='file')h=files();
+  else h='<div class="cap">Waiting on me</div>'+(D?mr('onlyNew',it('onlyNew',1,'Only new',c.fresh,S.onlyNew)):'')+mr('replies',it('replies',1,'Replies to you',c.waits,S.replies))+mr('mine',it('mine',1,'Threads you\'re in',c.mine,S.mine))
+    +'<div class="cap">Leave out</div>'+(D?mr('hideResolved',it('hideResolved',1,'Resolved threads',c.res,S.hideResolved)):'')+mr('hideBots',it('hideBots',1,'Bot threads with no human comment',c.bots,S.hideBots))
+    +cap('label','Label')+labels()+cap('st','Show')+states()+cap('file','File')+files()
+    +(D?'<div class="rule"></div><button data-clear><span class="tick"></span>Clear filters</button><button data-edit><span class="tick"></span>Edit Quick Filters…</button>':'');
+  m.innerHTML=h;m.hidden=false;const r=b.getBoundingClientRect();m.style.left=Math.min(r.left+scrollX,innerWidth-250+scrollX)+'px';m.style.top=(r.bottom+scrollY+4)+'px';m.querySelector('button').focus();}
+
+function picks(){const mk=(id,items,cur,fn)=>{$(id).innerHTML=items.map(x=>`<button aria-pressed="${x[0]===cur}" data-v="${x[0]}">${x[1]}</button>`).join('');$(id).onclick=e=>{const b=e.target.closest('button');if(b)fn(b.dataset.v);};};
+  mk('pOpt',[['D','D. Quick filters'],['A','A. One row'],['B','B. Filters menu'],['C','C. Two rows']],S.opt,v=>{S.opt=v;draw();});
+  mk('pW',[[1440,'1440'],[1100,'1100'],[820,'820']],S.w,v=>{S.w=+v;$('frame').style.width=v+'px';draw();});
+  mk('pT',[['light','Light'],['dark','Dark']],document.documentElement.dataset.theme,v=>{document.documentElement.dataset.theme=v;draw();});}
+if(matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.dataset.theme='dark';
+$('frame').style.width=S.w+'px';draw();
+</script>
+</body>
+</html>

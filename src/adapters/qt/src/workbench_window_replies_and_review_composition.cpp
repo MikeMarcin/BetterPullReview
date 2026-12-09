@@ -6,6 +6,7 @@
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/discuss_layout_switch.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -545,8 +546,11 @@ namespace bpr::qt {
 			&& (OverviewPage->presented() || HasGithubPullRequest || HasCachedOverview || (SessionPanel != nullptr && SessionPanel->status() == core::github_status::loading_pull_request));
 		// [[BPR-1212]]. A composer is Discuss's: it shows there, beside the
 		// conversations, whatever surface opened it.
-		const auto discuss         = (Modality != nullptr && Modality->current() == review_modality::discuss) || CompositionPage != nullptr;
-		const auto threads         = Modality != nullptr && Modality->current() == review_modality::threads;
+		const auto discuss = (Modality != nullptr && Modality->current() == review_modality::discuss) || CompositionPage != nullptr;
+		// RFC-BPR-0146 ([[BPR-2576]]). Discuss's List is Threads' old page;
+		// the panel stays Discuss's, so the open card is the same in both.
+		const auto threads = Modality != nullptr && Modality->current() == review_modality::discuss && DiscussShowing == core::discuss_layout::list
+			&& CompositionPage == nullptr;
 		const auto enteringDiscuss = discuss && ConversationPanel != nullptr && ConversationPanel->parentWidget() != DiscussPage;
 		// [[BPR-1781]]. Overview shows when nothing above covers it; then its
 		// drawer borrows the conversation tabs.
@@ -626,6 +630,14 @@ namespace bpr::qt {
 			page = LocalEditHolder;
 		}
 		CentreStack->setCurrentWidget(page);
+		// RFC-BPR-0146 (owner amendment, 2026-12-09). Discuss's one bar goes
+		// to the layout shown before any focus is given: moving it takes the
+		// keyboard off the field it holds.
+		if (DiscussLayoutSwitch != nullptr) {
+			DiscussLayoutSwitch->set_layout(DiscussShowing);
+		}
+		place_discuss_bar();
+		update_discuss_expansion();
 		apply_drawer_layout();
 		update_review_readiness();
 		// [[BPR-1089]]. Back on the Overview after a count opened Discuss, the
@@ -637,12 +649,15 @@ namespace bpr::qt {
 		if (enteringDiscuss && CompositionPage == nullptr && DiscussReturnFocus) {
 			DiscussReturnFocus->setFocus(Qt::OtherFocusReason);
 		}
-		// [[BPR-1293]]. Entering Threads: the search has focus and the
-		// cursor starts on the conversation open in Review.
+		// [[BPR-1293]]. Entering Tree: the search has focus and the cursor
+		// starts on the conversation open in Review. RFC-BPR-0146: a switch
+		// from Cards leaves the keyboard on the list.
 		if (enteringThreads && Finder != nullptr) {
 			present_finder_reading();
-			Finder->enter();
+			Finder->enter(std::exchange(ListFocusSearch, true));
+			update_discuss_expansion();
 		}
+		place_find_key(showing_home());
 		apply_comments_drawer_content();
 		if (ShowThreadsAction != nullptr) {
 			ShowThreadsAction->setEnabled(HasGithubPullRequest);
@@ -1569,20 +1584,8 @@ namespace bpr::qt {
 						static_cast<void>(move_thread(*identity, core::workbench_thread_origin::review, core::workbench_thread_destination::discuss));
 					}
 				});
-				// [[BPR-1586]]. And its row in Threads.
-				auto* const threads = menu->addAction(tr("Show in Threads"));
-				threads->setObjectName(QStringLiteral("codeContextMenuShowInThreads"));
-				threads->setToolTip(tr("Show this line's thread in Threads"));
-				if (ShowInThreadsAction != nullptr) {
-					threads->setShortcut(ShowInThreadsAction->shortcut());
-					threads->setShortcutContext(Qt::WidgetShortcut);
-					threads->setShortcutVisibleInContextMenu(true);
-				}
-				connect(threads, &QAction::triggered, this, [this, side, line] {
-					if (const auto identity = thread_card_on_line(side, line); identity.has_value()) {
-						static_cast<void>(move_thread(*identity, core::workbench_thread_origin::review, core::workbench_thread_destination::threads));
-					}
-				});
+				// RFC-BPR-0146 ([[BPR-2576]]) removed Show in Threads
+				// ([[BPR-1586]]): Show in Discuss opens the remembered layout.
 			}
 		}
 		// Add comment and Suggest change start a new comment, never a reply.

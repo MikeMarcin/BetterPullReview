@@ -11,6 +11,7 @@
 #include "../support/wait_for_state.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
+#include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -97,7 +98,8 @@ try {
 
 	const auto& lines = cards->timeline_lines();
 	// The column: centred, the Reading width's default wide ([[BPR-2299]];
-	// it had been 820 of its own), the band's chips on its edges.
+	// it had been 820 of its own). RFC-BPR-0146: the band over it is the
+	// page's bar and spans the page.
 	const auto [left, width] = cards->column();
 	const auto readingWidth  = static_cast<int>(*core::reading_width_limit(core::default_reading_width));
 	std::cout << "DISCUSS_COLUMN " << left << "+" << width << " of " << cards->viewport()->width() << '\n';
@@ -158,7 +160,7 @@ try {
 	// Fold bots: off by default, beside Hide resolved; on, each run of bot
 	// comments is one row, and the counts do not change.
 	auto* const bots = panel->fold_bots_button();
-	expect(bots != nullptr && bots->isVisible() && !bots->isChecked() && bots->text() == QStringLiteral("Fold bots"), "Fold bots is a quick filter, off");
+	expect(bots != nullptr && bots->isVisible() && !bots->isChecked() && bots->text() == QStringLiteral("Hide bots"), "Hide bots is a quick filter, off");
 	expect(std::ranges::none_of(lines, [](const qt::timeline_line& aLine) { return aLine.Kind == qt::timeline_line::kind::bots; }), "nothing folds as a bot until asked");
 	bots->click();
 	settle();
@@ -221,7 +223,13 @@ try {
 		const auto edge       = cards->viewport()->mapTo(&window, QPoint{ 0, 0 }).x() + fileColumn.first;
 		std::cout << "ONLY_THIS_FILE " << w << "x" << h << " column=" << fileColumn.first << "+" << fileColumn.second << " whole=" << wholeColumn.first << "+" << wholeColumn.second << " toggle=" << fileAt << " was=" << wholeAt << " edge=" << edge << '\n';
 		expect(fileColumn == wholeColumn && fileColumn.second == readingWidth, "Only this file keeps the centred column");
-		expect(fileAt == wholeAt && std::abs(fileAt - edge) <= 2, "the band keeps the column's edges and its toggle does not move");
+		// RFC-BPR-0146 ([[BPR-2576]]). The band is the page's bar, which List
+		// shares: it spans the page, so its toggle stands 14 from the page's
+		// edge at every size instead of on the column's.
+		// Owner amendment, 2026-12-09: it is Tree's bar too, Find a thread
+		// first, so Find stands there and the toggle after it.
+		const auto findAt = window.finder()->search_box()->mapTo(&window, QPoint{ 0, 0 }).x();
+		expect(fileAt == wholeAt && findAt == panel->mapTo(&window, QPoint{ 0, 0 }).x() + 14 && findAt < fileAt && edge > 0, "the band keeps the page's edges and its toggle does not move");
 		render(QStringLiteral("discuss-only-this-file-%1x%2").arg(w).arg(h), w, h);
 		onlyFile->click();
 		settle();

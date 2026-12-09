@@ -81,6 +81,10 @@ namespace bpr::qt {
 		warning,
 		/// [[BPR-2471]]. Threads you're in: a person, head and shoulders.
 		you,
+		/// RFC-BPR-0146. Discuss's List layout: three rows.
+		layout_list,
+		/// RFC-BPR-0146. Discuss's Cards layout: two cards, one over the other.
+		layout_cards,
 	};
 
 	/// \brief Strokes one glyph into \p aBox in \p aInk.

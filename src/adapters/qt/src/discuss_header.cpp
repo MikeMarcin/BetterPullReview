@@ -21,7 +21,7 @@
 namespace bpr::qt {
 	namespace {
 		/// The height and corner of Threads' chips ([[BPR-1293]]).
-		constexpr int   tool_height     = 30;
+		constexpr int   tool_height     = discuss_page::control_height;
 		constexpr qreal tool_radius     = 7.0;
 		constexpr int   glyph_side      = 16;
 		constexpr int   tool_padding    = 9;
@@ -29,6 +29,10 @@ namespace bpr::qt {
 		constexpr int   inner_gap       = 5;
 		constexpr int   bare_side       = 22;
 		constexpr int   part_gap        = 14;
+		/// A file's heading: the gap after its name and after its folder, and
+		/// how much smaller the folder is set.
+		constexpr int   file_heading_gap          = 7;
+		constexpr qreal file_heading_folder_scale = 0.88;
 		/// A drawer toggle's corner: a chip's, at the drawer's smaller size.
 		constexpr qreal drawer_toggle_radius = 6.0;
 		/// What an off drawer toggle's glyph reads at on the drawer. Above the
@@ -380,7 +384,16 @@ namespace bpr::qt {
 
 	auto discuss_counts::minimumSizeHint() const -> QSize
 	{
-		return sizeHint();
+		// RFC-BPR-0146 (owner amendment, 2026-12-09). On Discuss's one bar,
+		// short of room, the counts keep their first part; the tooltip says
+		// them all.
+		if (Parts.empty()) {
+			return sizeHint();
+		}
+		const auto first = QFontMetrics{ weighted(font(), QFont::DemiBold) }.horizontalAdvance(Parts.front().Number)
+			+ QFontMetrics{ font() }.horizontalAdvance(QLatin1Char{ ' ' } + Parts.front().Words);
+		const auto margins = contentsMargins();
+		return QSize{ first + margins.left() + margins.right() + 1, sizeHint().height() };
 	}
 
 	void discuss_counts::paintEvent(QPaintEvent* /*aEvent*/)
@@ -393,7 +406,13 @@ namespace bpr::qt {
 		const auto line    = area.top() + (area.height() + metrics.ascent() - metrics.descent()) / 2;
 		auto       x       = area.left();
 		for (auto index = std::size_t{ 0U }; index < Parts.size(); ++index) {
-			const auto& part = Parts[index];
+			const auto& part   = Parts[index];
+			const auto  spaced = QLatin1Char{ ' ' } + part.Words;
+			const auto  wide   = metrics.horizontalAdvance(part.Number) + QFontMetrics{ font() }.horizontalAdvance(spaced);
+			// A part that does not fit whole is left to the tooltip.
+			if (index > 0U && x + part_gap + wide > area.right() + 1) {
+				break;
+			}
 			x += index == 0U ? 0 : part_gap;
 			painter.setFont(number);
 			painter.setPen(colours.Ink);
@@ -401,7 +420,6 @@ namespace bpr::qt {
 			x += metrics.horizontalAdvance(part.Number);
 			painter.setFont(font());
 			painter.setPen(colours.Ink2);
-			const auto spaced = QLatin1Char{ ' ' } + part.Words;
 			painter.drawText(QPoint{ x, line }, spaced);
 			x += QFontMetrics{ font() }.horizontalAdvance(spaced);
 		}
@@ -421,6 +439,92 @@ namespace bpr::qt {
 		painter.setPen(QPen{ signal_edge(colours), 1.0 });
 		painter.setBrush(signal_soft(colours));
 		painter.drawRoundedRect(QRectF{ rect() }.adjusted(0.5, 0.5, -0.5, -0.5), tool_radius, tool_radius);
+	}
+
+	auto discuss_page::paint_file_band(QPainter& aPainter, const QRect& aBand, const QString& aName, const QString& aFolder, const QString& aCount, const note_colours& aColours,
+									   const QFont& aFont, const bool aHovered, const int aTrail, const int aLead) -> int
+	{
+		aPainter.save();
+		// The ground: the column's panel drawn toward the ink, quietly, so a
+		// band never reads as a post's hover.
+		auto wash = aColours.Ink;
+		wash.setAlphaF(aColours.Dark ? 0.06F : 0.035F);
+		aPainter.setPen(Qt::NoPen);
+		aPainter.setBrush(wash);
+		aPainter.drawRect(aBand);
+		aPainter.setPen(QPen{ aColours.Rule2, 1.0 });
+		aPainter.drawLine(QPointF{ static_cast<qreal>(aBand.left()), aBand.top() + 0.5 }, QPointF{ static_cast<qreal>(aBand.right() + 1), aBand.top() + 0.5 });
+		auto right = aBand.right() - 10 - aTrail;
+		if (!aCount.isEmpty()) {
+			auto small = aFont;
+			if (small.pointSizeF() > 0.0) {
+				small.setPointSizeF(small.pointSizeF() * file_heading_folder_scale);
+			}
+			const auto width = QFontMetrics{ small }.horizontalAdvance(aCount);
+			aPainter.setFont(small);
+			aPainter.setPen(aColours.Faint);
+			aPainter.drawText(QRect{ right - width, aBand.top() + 1, width + 1, aBand.height() - 1 }, Qt::AlignRight | Qt::AlignVCenter, aCount);
+			right -= width + 12;
+		}
+		auto name = weighted(aFont, QFont::DemiBold);
+		if (name.pointSizeF() > 0.0) {
+			name.setPointSizeF(name.pointSizeF() * 1.08);
+		} else if (name.pixelSize() > 0) {
+			name.setPixelSize(static_cast<int>(std::lround(name.pixelSize() * 1.08)));
+		}
+		const auto x = paint_file_heading(aPainter, QRect{ aBand.left() + aLead, aBand.top() + 1, std::max(0, right - aBand.left() - aLead), aBand.height() - 1 }, aName, aFolder, aColours,
+										  name, aHovered);
+		aPainter.restore();
+		return x;
+	}
+
+	auto discuss_page::column(const int aWhole, const int aViewport, const std::optional<int> aLimit) noexcept -> std::pair<int, int>
+	{
+		const auto whole = std::max(120, aViewport) - 2 * column_margin;
+		if (!aLimit.has_value() || *aLimit >= whole) {
+			return { column_margin, whole };
+		}
+		const auto width = std::max(120, *aLimit);
+		const auto area  = std::max(120, aWhole) - 2 * column_margin;
+		const auto left  = std::min(column_margin + (area - width) / 2, column_margin + whole - width);
+		return { std::max(column_margin, left), width };
+	}
+
+	auto discuss_page::paint_file_heading(QPainter& aPainter, const QRect& aBox, const QString& aName, const QString& aFolder, const note_colours& aColours, const QFont& aFont,
+										  const bool aHovered) -> int
+	{
+		const auto bold        = weighted(aFont, QFont::DemiBold);
+		const auto boldMetrics = QFontMetrics{ bold };
+		const auto shown       = boldMetrics.elidedText(aName, Qt::ElideMiddle, std::max(0, aBox.width()));
+		const auto nameWidth   = boldMetrics.horizontalAdvance(shown);
+		aPainter.save();
+		aPainter.setFont(bold);
+		aPainter.setPen(aColours.Ink);
+		aPainter.drawText(QRect{ aBox.left(), aBox.top(), nameWidth + 1, aBox.height() }, Qt::AlignLeft | Qt::AlignVCenter, shown);
+		if (aHovered) {
+			// Under the pointer the name is underlined: a press folds its file.
+			const auto line = aBox.center().y() + boldMetrics.ascent() / 2.0 + 3.0;
+			aPainter.setPen(QPen{ aColours.Rule2, 1.0 });
+			aPainter.drawLine(QPointF{ static_cast<qreal>(aBox.left()), line }, QPointF{ static_cast<qreal>(aBox.left() + nameWidth), line });
+		}
+		auto x = aBox.left() + nameWidth + file_heading_gap;
+		if (!aFolder.isEmpty() && x + 24 < aBox.right()) {
+			auto small = aFont;
+			if (small.pointSizeF() > 0.0) {
+				small.setPointSizeF(small.pointSizeF() * file_heading_folder_scale);
+			} else {
+				small.setPixelSize(std::max(1, static_cast<int>(std::lround(small.pixelSize() * file_heading_folder_scale))));
+			}
+			const auto smallMetrics = QFontMetrics{ small };
+			const auto room         = aBox.right() + 1 - x;
+			const auto folder       = smallMetrics.elidedText(aFolder, Qt::ElideLeft, room);
+			aPainter.setFont(small);
+			aPainter.setPen(aColours.Faint);
+			aPainter.drawText(QRect{ x, aBox.top(), room, aBox.height() }, Qt::AlignLeft | Qt::AlignVCenter, folder);
+			x += smallMetrics.horizontalAdvance(folder) + file_heading_gap;
+		}
+		aPainter.restore();
+		return x;
 	}
 
 	discuss_band::discuss_band(QWidget* const aParent)
@@ -456,14 +560,37 @@ namespace bpr::qt {
 		invalidate();
 	}
 
+	void discuss_flow_layout::set_corner(QWidget* const aWidget)
+	{
+		addChildWidget(aWidget);
+		Corner = new QWidgetItem{ aWidget };
+		Items.push_back(Corner);
+		invalidate();
+	}
+
+	void discuss_flow_layout::insert_widget(const int aIndex, QWidget* const aWidget)
+	{
+		addChildWidget(aWidget);
+		auto flowing = Items.size();
+		for (auto* const kept : { Trailing, Corner }) {
+			if (kept != nullptr) {
+				flowing = std::min(flowing, Items.indexOf(kept));
+			}
+		}
+		Items.insert(std::clamp<qsizetype>(aIndex, 0, flowing), new QWidgetItem{ aWidget });
+		invalidate();
+	}
+
 	void discuss_flow_layout::addItem(QLayoutItem* const aItem)
 	{
-		// The trailing item stays last.
-		if (Trailing != nullptr) {
-			Items.insert(Items.size() - 1, aItem);
-		} else {
-			Items.push_back(aItem);
+		// The trailing item stays last of what flows; the corner after it.
+		auto at = Items.size();
+		for (auto* const kept : { Trailing, Corner }) {
+			if (kept != nullptr) {
+				at = std::min(at, Items.indexOf(kept));
+			}
 		}
+		Items.insert(at, aItem);
 	}
 
 	auto discuss_flow_layout::count() const -> int
@@ -484,6 +611,9 @@ namespace bpr::qt {
 		auto* const item = Items.takeAt(aIndex);
 		if (item == Trailing) {
 			Trailing = nullptr;
+		}
+		if (item == Corner) {
+			Corner = nullptr;
 		}
 		return item;
 	}
@@ -552,39 +682,68 @@ namespace bpr::qt {
 			QSize        Size;
 			int          X;
 		};
-		auto rows = std::vector<std::vector<placed>>{ { } };
-		auto x    = area.left();
+		// RFC-BPR-0146. The corner item takes the right end of the first row;
+		// the others flow in what is left of that row and in whole rows after.
+		const auto cornered   = Corner != nullptr && !Corner->isEmpty();
+		const auto cornerSize = cornered ? Corner->sizeHint() : QSize{ };
+		const auto firstRight = area.right() - (cornered ? cornerSize.width() + gap : 0);
+		auto       rows       = std::vector<std::vector<placed>>{ { } };
+		auto       x          = area.left();
 		for (auto* const item : Items) {
-			if (item->isEmpty()) {
+			if (item->isEmpty() || item == Corner) {
 				continue;
 			}
+			auto       edge  = rows.size() == 1U ? firstRight : area.right();
 			auto       size  = item->sizeHint();
 			const auto lower = item->minimumSize().width();
-			size.setWidth(std::max(lower, std::min(size.width(), area.width())));
+			size.setWidth(std::max(lower, std::min(size.width(), std::max(lower, edge + 1 - area.left()))));
 			const auto start = rows.back().empty() ? area.left() : x + gap;
 			// [[BPR-1089]]. A drill-down pill shrinks rather than push the
-			// counts and Clear off the band's row: the item before the
-			// trailing one gives up width down to its minimum.
-			if (item == Trailing && !rows.back().empty() && start + size.width() > area.right() + 1) {
-				auto&      last   = rows.back().back();
-				const auto excess = start + size.width() - (area.right() + 1);
-				const auto spare  = last.Size.width() - last.Item->minimumSize().width();
+			// counts and Clear off the band's row: the items before the
+			// trailing one give up width down to their minimum, the last
+			// first. RFC-BPR-0146 (owner amendment, 2026-12-09): on Discuss's
+			// one bar Find a thread narrows too, for Only this file's picker.
+			if (item == Trailing && !rows.back().empty() && start + size.width() > edge + 1) {
+				// The counts first give up what they can say in a tooltip.
+				size.setWidth(std::max(lower, edge + 1 - start));
+			}
+			if (item == Trailing && !rows.back().empty() && start + size.width() > edge + 1) {
+				auto&      row    = rows.back();
+				const auto excess = start + size.width() - (edge + 1);
+				auto       spare  = 0;
+				for (const auto& earlier : row) {
+					spare += std::max(0, earlier.Size.width() - earlier.Item->minimumSize().width());
+				}
 				if (spare >= excess) {
-					last.Size.setWidth(last.Size.width() - excess);
+					auto left = excess;
+					for (auto at = row.size(); at-- > 0U && left > 0;) {
+						auto&      earlier = row[at];
+						const auto given   = std::min(left, std::max(0, earlier.Size.width() - earlier.Item->minimumSize().width()));
+						earlier.Size.setWidth(earlier.Size.width() - given);
+						left -= given;
+						// Everything after it moves left by what it gave.
+						for (auto later = at + 1U; later < row.size(); ++later) {
+							row[later].X -= given;
+						}
+					}
 					x -= excess;
 				}
 			}
 			const auto shrunkStart = rows.back().empty() ? area.left() : x + gap;
-			if (!rows.back().empty() && shrunkStart + size.width() > area.right() + 1) {
+			if (!rows.back().empty() && shrunkStart + size.width() > edge + 1) {
 				rows.emplace_back();
-				x = area.left();
+				x    = area.left();
+				edge = area.right();
 			}
 			auto at = rows.back().empty() ? area.left() : x + gap;
 			if (item == Trailing) {
-				at = std::max(at, area.right() + 1 - size.width());
+				at = std::max(at, edge + 1 - size.width());
 			}
 			rows.back().push_back(placed{ item, size, at });
 			x = at + size.width();
+		}
+		if (cornered) {
+			rows.front().push_back(placed{ Corner, cornerSize, area.right() + 1 - cornerSize.width() });
 		}
 		auto y     = area.top();
 		auto total = 0;

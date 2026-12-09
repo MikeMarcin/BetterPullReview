@@ -21,6 +21,10 @@ refuses a `__typename` there.
 - `PRRT_bt_ghost1`: a coverage note answered by a deleted account (GitHub's
   null author, shown as ghost). Kept: a deleted account is not a bot.
 
+BPR-2576 adds two comments on the pull request itself, on no file: one by
+jiayin and one by `fixture-lint`, so the List shows rows for a comment not on
+a file, a person's and a bot's.
+
 Every thread conversations-v1 already had is a person's. The pull request has
 twenty-six threads, three of them the bots' alone. The pack, the files and
 every other response are conversations-v1's, so the window serves the same
@@ -101,6 +105,11 @@ THREADS = (
     },
 )
 
+PULL_REQUEST_COMMENTS = (
+    ("IC_bt_1", JIAYIN, "Before this lands: does Discuss keep its place when the panel narrows? The PR description says yes; the notes don't."),
+    ("IC_bt_2", LINT, "fixture-lint summary: 2 warnings in 2 files, 1 resolved. See the threads on the files."),
+)
+
 
 def write(path: Path, document: object) -> None:
     path.write_text(json.dumps(document, indent="\t", sort_keys=True) + "\n", encoding="utf-8", newline="")
@@ -171,6 +180,13 @@ def main() -> int:
     threads["totalCount"] = len(nodes)
     threads["pageInfo"] = {"endCursor": cursor(nodes[-1]["id"]), "hasNextPage": False}
     write(threads_path, document)
+    comments_path = target / "responses/issue_comments.json"
+    comments = json.loads(comments_path.read_text(encoding="utf-8"))
+    if comments:
+        raise ValueError("conversations-v1 already has comments on the pull request")
+    comments.extend({"body": body, "node_id": identity, "user": {"login": author["login"], "node_id": author["id"]}}
+                    for identity, author, body in PULL_REQUEST_COMMENTS)
+    write(comments_path, comments)
 
     read = json.loads((root / READ_SOURCE).read_text(encoding="utf-8"))
     for entry in THREADS:
@@ -181,6 +197,7 @@ def main() -> int:
 
     alone = sum(1 for node in nodes if bots_alone(node))
     print(f"BOT_THREADS_FIXTURE_OK:{len(nodes)}:{alone}")
+    print(f"BOT_THREADS_PULL_REQUEST_COMMENTS:{len(comments)}")
     return 0
 
 

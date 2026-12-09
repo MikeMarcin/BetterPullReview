@@ -21,8 +21,8 @@ namespace bpr::qt {
 		return thread_pick_destination(aEvent.modifiers());
 	}
 
-	auto make_thread_row_menu(QWidget* const aParent, const QString& aObjectName, const QString& aAccessibleName, const QString& aReviewTip, const QString& aDiscussTip,
-							  const bool aShowThreads) -> thread_row_menu
+	auto make_thread_row_menu(QWidget* const aParent, const QString& aObjectName, const QString& aAccessibleName, const QString& aReviewTip, const QString& aDiscussTip)
+		-> thread_row_menu
 	{
 		// [[BPR-1356]]. Made for this opening and gone when it closes, as the
 		// code's menu is: the row reads Return and Shift+Return itself, so the
@@ -44,10 +44,6 @@ namespace bpr::qt {
 		result.OpenReview  = makeItem(QStringLiteral("Open in Review"), aObjectName + QStringLiteral("OpenInReview"), shortcut_command::thread_open_review, aReviewTip);
 		result.OpenDiscuss = makeItem(QStringLiteral("Open in Discuss"), aObjectName + QStringLiteral("OpenInDiscuss"), shortcut_command::thread_open_discuss, aDiscussTip);
 		result.Menu->setDefaultAction(result.OpenReview);
-		if (aShowThreads) {
-			result.ShowThreads = makeItem(QStringLiteral("Show in Threads"), aObjectName + QStringLiteral("ShowInThreads"), shortcut_command::show_in_threads,
-										  QStringLiteral("Its row in Threads, among the pull request's threads"));
-		}
 		return result;
 	}
 

@@ -28,6 +28,7 @@
 #include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/discuss_layout_switch.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -2253,7 +2254,7 @@ namespace {
 	}
 
 	/// [[BPR-2196]]. Author is the owner's mode: offered for their own pull
-	/// request alone, on Ctrl+5, and a draft of theirs opens in it.
+	/// request alone, on Ctrl+4, and a draft of theirs opens in it.
 	void test_author_is_the_owners_mode()
 	{
 		intent_log           log;
@@ -2280,19 +2281,19 @@ namespace {
 		auto* const modality     = window.modality();
 		auto* const authorAction = modality->action(qt::review_modality::author);
 
-		// Anyone else's pull request: four modes, and Ctrl+5 does nothing.
+		// Anyone else's pull request: three modes, and Ctrl+4 does nothing.
 		window.set_pull_request_author_case(std::nullopt);
 		window.choose_modality(qt::review_modality::review);
 		process_events();
-		// Ctrl+5 is the action's own key: a disabled action takes no key.
+		// Ctrl+4 is the action's own key: a disabled action takes no key.
 		authorAction->trigger();
 		process_events();
-		expect(authorAction->shortcut() == QKeySequence{ QStringLiteral("Ctrl+5") } && !modality->button(qt::review_modality::author)->isVisibleTo(modality) && !authorAction->isEnabled() && window.current_modality() == qt::review_modality::review,
-			   "not owned: Author is absent and Ctrl+5 leaves the window where it was");
+		expect(authorAction->shortcut() == QKeySequence{ QStringLiteral("Ctrl+4") } && !modality->button(qt::review_modality::author)->isVisibleTo(modality) && !authorAction->isEnabled() && window.current_modality() == qt::review_modality::review,
+			   "not owned: Author is absent and Ctrl+4 leaves the window where it was");
 		window.choose_modality(qt::review_modality::author);
 		expect(window.current_modality() == qt::review_modality::review, "not owned: Author cannot be chosen");
-		for (const auto which : { qt::review_modality::overview, qt::review_modality::review, qt::review_modality::discuss, qt::review_modality::threads }) {
-			expect(modality->button(which)->isVisibleTo(modality), "the other four stay");
+		for (const auto which : { qt::review_modality::overview, qt::review_modality::review, qt::review_modality::discuss }) {
+			expect(modality->button(which)->isVisibleTo(modality), "the other three stay");
 		}
 
 		// My open pull request: Author is offered, the window stays where it opened.
@@ -2302,7 +2303,7 @@ namespace {
 			   "owned and open: Author is there, and the pull request stays where it opened");
 		authorAction->trigger();
 		process_events();
-		expect(window.current_modality() == qt::review_modality::author && authorAction->isChecked(), "Ctrl+5 chooses Author");
+		expect(window.current_modality() == qt::review_modality::author && authorAction->isChecked(), "Ctrl+4 chooses Author");
 		const auto expanded = [&log](const core::workbench_drawer aDrawer) {
 			return std::ranges::any_of(log.Workbench, [aDrawer](const core::workbench_interaction_intent& aIntent) {
 				const auto* const set = std::get_if<core::set_workbench_drawer_intent>(&aIntent);
@@ -2428,18 +2429,18 @@ namespace {
 		expect(modality != nullptr
 				   && window.current_modality() == qt::review_modality::review,
 			   "the strip opens on Review, the modality with both drawers open");
-		// [[BPR-2196]]. Author, fifth, is absent until the window shows
-		// something the viewer owns; the four keep Ctrl+1 to Ctrl+4.
+		// [[BPR-2196]]. Author, last, is absent until the window shows
+		// something the viewer owns; the others keep Ctrl+1 to Ctrl+3, and
+		// Author has Ctrl+4 (RFC-BPR-0146 removed Threads).
 		expect(!modality->button(qt::review_modality::author)->isVisibleTo(window.modality()) && !modality->action(qt::review_modality::author)->isEnabled()
-				   && modality->action(qt::review_modality::author)->shortcut() == QKeySequence{ QStringLiteral("Ctrl+5") },
-			   "Author is absent on a pull request the viewer does not own, and its key is Ctrl+5");
+				   && modality->action(qt::review_modality::author)->shortcut() == QKeySequence{ QStringLiteral("Ctrl+4") },
+			   "Author is absent on a pull request the viewer does not own, and its key is Ctrl+4");
 		for (std::size_t index = 0U; index + 1U < qt::review_modality_count; ++index) {
 			const auto  which  = static_cast<qt::review_modality>(index);
 			auto* const action = modality->action(which);
 			auto* const button = modality->button(which);
-			// [[BPR-1295]]. Set per modality, not by position. [[BPR-1293]]:
-			// Threads takes Ctrl+4, after Discuss on Ctrl+3.
-			const auto key = std::array{ QStringLiteral("Ctrl+1"), QStringLiteral("Ctrl+2"), QStringLiteral("Ctrl+3"), QStringLiteral("Ctrl+4") }[index];
+			// [[BPR-1295]]. Set per modality, not by position.
+			const auto key = std::array{ QStringLiteral("Ctrl+1"), QStringLiteral("Ctrl+2"), QStringLiteral("Ctrl+3") }[index];
 			expect(action != nullptr && action->isCheckable()
 					   && action->shortcut() == QKeySequence{ key }
 					   && action->shortcutContext() == Qt::WindowShortcut
@@ -2450,7 +2451,7 @@ namespace {
 					   && window.focus_order().contains(button),
 				   "each modality is a checkable, shortcut-bearing, focusable stop");
 		}
-		expect(qt::review_modality_count == 5U && modality->action(qt::review_modality::review)->isChecked()
+		expect(qt::review_modality_count == 4U && modality->action(qt::review_modality::review)->isChecked()
 				   && !modality->action(qt::review_modality::overview)->isChecked()
 				   && modality->button(qt::review_modality::review)->isChecked()
 				   && !modality->button(qt::review_modality::discuss)->isChecked(),
@@ -2517,22 +2518,15 @@ namespace {
 					 { { core::workbench_drawer::files, core::workbench_drawer_state::collapsed },
 					   { core::workbench_drawer::conversations, core::workbench_drawer_state::expanded } },
 					 "Discuss collapses files and gives the conversation the room with two exact intents");
-		// [[BPR-1293]]. Threads has no preset: it sends its modality and
-		// no drawer at all.
-		expectChosen(qt::review_modality::threads, core::workbench_modality::threads, { },
-					 "Threads is chosen from the strip with no drawer intent");
-		expect(modality->button(qt::review_modality::threads)->text().startsWith(QStringLiteral("Threads"))
-				   && modality->button(qt::review_modality::threads)->toolTip()
-					   == QStringLiteral("Find a thread in the pull request (%1, %2)")
-							  .arg(QKeySequence{ QStringLiteral("Ctrl+4") }.toString(QKeySequence::NativeText), QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText))
-				   && modality->button(qt::review_modality::threads)->accessibleName() == QStringLiteral("Threads modality")
-				   && modality->action(qt::review_modality::threads)->objectName() == QStringLiteral("reviewModalityThreadsAction")
-				   && modality->button(qt::review_modality::threads)->objectName() == QStringLiteral("reviewModalityThreadsButton")
+		// RFC-BPR-0146 ([[BPR-2576]]). Threads is a layout of Discuss: the
+		// strip has no Threads segment, and Discuss's names both keys.
+		expect(window.findChild<QAction*>(QStringLiteral("reviewModalityThreadsAction")) == nullptr
+				   && window.findChild<QAbstractButton*>(QStringLiteral("reviewModalityThreadsButton")) == nullptr
 				   && modality->button(qt::review_modality::discuss)->toolTip()
-					   == QStringLiteral("Collapse the files drawer and give the thread the room (%1).")
-							  .arg(QKeySequence{ QStringLiteral("Ctrl+3") }.toString(QKeySequence::NativeText))
+					   == QStringLiteral("Read and answer the pull request's threads, as a List or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
+							  .arg(QKeySequence{ QStringLiteral("Ctrl+3") }.toString(QKeySequence::NativeText), QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText))
 				   && modality->button(qt::review_modality::discuss)->objectName() == QStringLiteral("reviewModalityDiscussButton"),
-			   "Threads' segment names both its keys; Discuss's tooltip names its key and its names are unchanged");
+			   "the strip offers no Threads; Discuss's tooltip names its keys and its names are unchanged");
 		// [[BPR-1324]]. Every segment's tooltip names its key, so the hint
 		// survives the compact form, which drops the key beside the name.
 		for (std::size_t index = 0U; index < qt::review_modality_count; ++index) {
@@ -2542,11 +2536,11 @@ namespace {
 					   && modality->button(which)->accessibleDescription() == modality->button(which)->toolTip(),
 				   "each modality segment's tooltip names its key");
 		}
-		// The strip is in its keys' order: Discuss third, Threads fourth.
+		// The strip is in its keys' order: Discuss third, Author fourth.
 		const auto place = [modality](const qt::review_modality aWhich) { return modality->layout()->indexOf(modality->button(aWhich)); };
 		expect(place(qt::review_modality::overview) == 0 && place(qt::review_modality::review) == 1 && place(qt::review_modality::discuss) == 2
-				   && place(qt::review_modality::threads) == 3,
-			   "the strip reads Overview, Review, Discuss, Threads");
+				   && place(qt::review_modality::author) == 3,
+			   "the strip reads Overview, Review, Discuss, Author");
 		// Every other way in enters rather than chooses.
 		log.Workbench.clear();
 		window.choose_modality(qt::review_modality::review);
@@ -7443,7 +7437,7 @@ namespace {
 
 		// Nothing folds or opens on its own.
 		for (const auto modality : { qt::review_modality::overview,
-									 qt::review_modality::discuss, qt::review_modality::threads, qt::review_modality::review }) {
+									 qt::review_modality::discuss, qt::review_modality::review }) {
 			window.choose_modality(modality);
 			process_events();
 			expect(window.updates_line_open() && inWindow(bar) == barRect,
@@ -7965,10 +7959,8 @@ namespace {
 			expect(draftMenu != nullptr && draftMenu->objectName() == QStringLiteral("draftContextMenu"), "my draft's note has its menu");
 			auto* const show = draftMenu->findChild<QAction*>(QStringLiteral("draftShowInDiscussAction"));
 			expect(show != nullptr && show->isEnabled() && show->text() == QStringLiteral("Show in Discuss"), "it offers Show in Discuss");
-			// [[BPR-1586]]. And Show in Threads (driven in the thread-moves
-			// course, whose window has a pull request and so a Threads page).
-			auto* const threads = draftMenu->findChild<QAction*>(QStringLiteral("draftShowInThreadsAction"));
-			expect(threads != nullptr && threads->isEnabled() && threads->text() == QStringLiteral("Show in Threads"), "it offers Show in Threads");
+			// RFC-BPR-0146 ([[BPR-2576]]). Show in Threads is gone.
+			expect(draftMenu->findChild<QAction*>(QStringLiteral("draftShowInThreadsAction")) == nullptr, "it offers no Show in Threads");
 			show->trigger();
 			delete draftMenu;
 			window.activateWindow();
@@ -11342,7 +11334,6 @@ namespace {
 			std::pair{ qt::review_modality::overview, "Overview" },
 			std::pair{ qt::review_modality::review, "Review" },
 			std::pair{ qt::review_modality::discuss, "Discuss" },
-			std::pair{ qt::review_modality::threads, "Threads" },
 		};
 		for (const auto& [modality, name] : surfaces) {
 			window.choose_modality(modality);
@@ -19672,7 +19663,7 @@ namespace {
 		expect(window.overview_page()->new_threads() == 3U, "the Status drawer counts the three threads with new posts");
 		window.overview_page()->new_threads_button()->click();
 		process_events();
-		expect(window.current_modality() == qt::review_modality::threads && window.finder()->filters().OnlyNew, "Go to them opens Threads with Only new on");
+		expect(window.current_modality() == qt::review_modality::discuss && window.discuss_list_shown() && window.finder()->filters().OnlyNew, "Go to them opens Discuss's List with Only new on");
 		{
 			auto filters    = window.finder()->filters();
 			filters.OnlyNew = false;
@@ -21812,10 +21803,10 @@ namespace {
 		process_events();
 		expect(!action->isEnabled() && action->toolTip() == QStringLiteral("In Discuss the thread is the page"),
 			   "Discuss disables it and says why");
-		window.choose_modality(qt::review_modality::threads);
-		process_events();
-		expect(!action->isEnabled() && action->toolTip() == QStringLiteral("In Threads the finder is the page"),
-			   "Threads disables it too and says why");
+		// Discuss's List disables it too; with no pull request here neither
+		// Command-J nor the switch reaches the List (Command-3 no longer
+		// switches, owner amendment 2026-12-08), so
+		// test_threads_finds_and_picks_into_review checks it there.
 		window.choose_modality(qt::review_modality::discuss);
 		process_events();
 		const auto before = toggles;
@@ -21863,7 +21854,8 @@ namespace {
 		}
 		expect(seen.contains(QStringLiteral("Ctrl+B")) && seen.contains(QStringLiteral("Ctrl+1")) && seen.contains(QStringLiteral("Ctrl+2"))
 				   && seen.at(QStringLiteral("Ctrl+3")) == QStringLiteral("reviewModalityDiscussAction")
-				   && seen.at(QStringLiteral("Ctrl+4")) == QStringLiteral("reviewModalityThreadsAction")
+				   && (!seen.contains(QStringLiteral("Ctrl+4")) || seen.at(QStringLiteral("Ctrl+4")) == QStringLiteral("reviewModalityAuthorAction"))
+				   && !seen.contains(QStringLiteral("Ctrl+5")) && !seen.contains(QStringLiteral("Ctrl+Alt+4"))
 				   && seen.at(QStringLiteral("Ctrl+J")) == QStringLiteral("showWorkbenchThreadsAction")
 				   && seen.at(QStringLiteral("Alt+Down")) == QStringLiteral("nextWorkbenchChangeAction")
 				   && seen.at(QStringLiteral("Alt+Up")) == QStringLiteral("previousWorkbenchChangeAction")
@@ -21873,15 +21865,17 @@ namespace {
 				   && seen.at(QStringLiteral("Alt+PgDown")) == QStringLiteral("nextWorkbenchChangeAction")
 				   && seen.at(QStringLiteral("Alt+PgUp")) == QStringLiteral("previousWorkbenchChangeAction")
 				   && seen.at(QStringLiteral("Ctrl+Shift+O")) == QStringLiteral("openOnGithubAction"),
-			   "Ctrl+B hides the drawers, Ctrl+1 to 4 choose Overview, Review, Discuss and Threads, and Ctrl+J goes to Threads");
+			   "Ctrl+B hides the drawers, Ctrl+1 to 4 choose Overview, Review, Discuss and Author, and Ctrl+J goes to Discuss's List");
 		window.hide();
 	}
 
-	/// [[BPR-1293]]. Threads through the real core: Command-J, Ctrl+4,
-	/// and the strip go there from Overview, Review
-	/// and Discuss with the search focused; the drawers are hidden there and no
-	/// drawer state changes on the way in or out; Command-B is disabled; Esc on
-	/// an empty search and Command-J go back where it was entered from; and a
+	/// [[BPR-1293]]. Discuss's List (Threads until RFC-BPR-0146) through the
+	/// real core: Command-J goes there from Overview, Review and Discuss's
+	/// Cards with the search focused; the drawers are hidden there and Review
+	/// comes back as it was; Command-B is disabled; Esc on an empty search
+	/// goes back where it was entered from; in Discuss Command-J switches
+	/// List and Cards and Command-3 does not (owner amendment, 2026-12-08);
+	/// and a
 	/// pick enters Review on the conversation's file, opens Comments if it is
 	/// closed and opens the thread in place at the picked post once the file's
 	/// comparison shows it.
@@ -21976,7 +21970,7 @@ namespace {
 		expect(window.conversations_drawer_toggle_action()->text() == QStringLiteral("&Comments drawer")
 				   && window.conversations_drawer_toggle_action()->iconText() == QStringLiteral("Comments drawer")
 				   && comments->accessibleName() == QStringLiteral("Comments drawer"),
-			   "the drawer's toggle and panel are named Comments; only the modality is Threads");
+			   "the drawer's toggle and panel are named Comments");
 
 		// From Review with its drawers hidden by the command: entering and
 		// leaving changes no drawer state, and Review comes back as it was.
@@ -21986,59 +21980,110 @@ namespace {
 		expect(!files->isVisible() && !comments->isVisible() && hide->isChecked(), "the fixture hides Review's drawers with Command-B");
 		intents.clear();
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-		expect(window.current_modality() == qt::review_modality::threads && finder->isVisible()
+		expect(window.current_modality() == qt::review_modality::discuss && window.discuss_list_shown() && finder->isVisible()
 				   && window.findChild<QWidget*>(QStringLiteral("workbenchThreadsPage"))->isAncestorOf(finder)
-				   && finder->search_field()->hasFocus(),
-			   "Command-J goes to Threads, the finder filling the centre with its search focused");
-		expect(drawers() == hidden && !files->isVisible() && !comments->isVisible() && !window.repositories_drawer()->isVisible()
-				   && std::ranges::none_of(intents, [](const core::workbench_interaction_intent& aIntent) { return std::holds_alternative<core::set_workbench_drawer_intent>(aIntent); }),
-			   "the drawers are hidden there, and entering sends no drawer intent and changes no drawer");
-		expect(!hide->isEnabled() && hide->toolTip() == QStringLiteral("In Threads the finder is the page"), "Command-B is disabled there and says why");
+				   && finder->search_field()->hasFocus() && window.discuss_layout_shown() == core::discuss_layout::list
+				   && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "Command-J goes to Discuss's List, the finder filling the centre with its search focused, and the remembered layout is unchanged");
+		expect(!files->isVisible() && !comments->isVisible() && !window.repositories_drawer()->isVisible(), "the drawers are hidden there");
+		expect(!hide->isEnabled() && hide->toolTip() == QStringLiteral("In Discuss the thread is the page"), "Command-B is disabled there and says why");
 		const auto before = intents.size();
+		const auto inList = drawers();
 		deliver_key(window, Qt::Key_B, Qt::ControlModifier);
-		expect(intents.size() == before && drawers() == hidden, "Command-B does nothing in Threads");
+		expect(intents.size() == before && drawers() == inList, "Command-B does nothing in the List");
 		const auto rows = finder->shown_keys();
-		expect(rows == std::vector<std::string>{ "file:src/file.cpp", "row:review-thread:late/review-comment:late-1", "file:src/other.cpp", "row:review-thread:off/review-comment:off-1", "file:", "row:issue-comment:c1/issue-comment:c1" },
+		// Owner amendment, 2026-12-09: Tree starts with every thread open.
+		expect(rows
+				   == std::vector<std::string>{ "file:src/file.cpp", "row:review-thread:late/review-comment:late-1", "row:review-thread:late/review-comment:late-2", "file:src/other.cpp",
+												"row:review-thread:off/review-comment:off-1", "row:review-thread:off/review-comment:off-2", "row:review-thread:off/review-comment:off-3", "file:",
+												"row:issue-comment:c1/issue-comment:c1" },
 			   "threads are grouped by file, followed by the pull request comment under Not on a file");
 		save_render(window, QStringLiteral("conversations-page"));
-		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		const auto leave = [&finder] {
+			auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
+			QApplication::sendEvent(finder->search_field(), &escape);
+			process_events();
+		};
+		leave();
 		expect(window.current_modality() == qt::review_modality::review && drawers() == hidden && hide->isChecked()
 				   && window.comparison_surface()->right_pane()->hasFocus(),
-			   "Command-J again returns to Review as it was, drawers hidden, keyboard in the code");
+			   "Esc on the empty search returns to Review as it was, drawers hidden, keyboard in the code");
 		deliver_key(window, Qt::Key_B, Qt::ControlModifier);
 		expect(files->isVisible() && comments->isVisible(), "and Command-B still shows the set it hid");
-		// With Review's drawers open, Threads hides them without
-		// closing them, and Review shows them again.
+		// With Review's drawers open, the List hides them, and Review shows
+		// them again.
 		const auto open = drawers();
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-		expect(window.current_modality() == qt::review_modality::threads && !files->isVisible() && !comments->isVisible() && drawers() == open
+		expect(window.discuss_list_shown() && !files->isVisible() && !comments->isVisible()
 				   && window.central_splitter()->sizes().at(0) == 0 && window.central_splitter()->sizes().at(1) == 0,
-			   "open drawers are hidden while Threads shows, their states unchanged, and the finder takes the width");
-		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+			   "open drawers are hidden while the List shows, and the finder takes the width");
+		leave();
 		expect(window.current_modality() == qt::review_modality::review && files->isVisible() && comments->isVisible() && drawers() == open,
 			   "back in Review they show again");
 
-		// From Overview and from Discuss; Esc on an empty search goes back.
-		for (const auto from : { qt::review_modality::overview, qt::review_modality::discuss }) {
+		// RFC-BPR-0146 AC04. From Overview; Esc on an empty search goes
+		// back to the modality.
+		for (const auto from : { qt::review_modality::overview }) {
 			window.choose_modality(from);
 			process_events();
-			const auto there = drawers();
 			deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-			expect(window.current_modality() == qt::review_modality::threads && finder->search_field()->hasFocus() && drawers() == there,
-				   "Command-J enters Threads from Overview and Discuss, changing no drawer");
+			expect(window.discuss_list_shown() && finder->search_field()->hasFocus(), "Command-J enters the List from Overview");
 			finder->search_field()->setText(QStringLiteral("other"));
 			auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
 			QApplication::sendEvent(finder->search_field(), &escape);
 			process_events();
-			expect(window.current_modality() == qt::review_modality::threads && finder->search_field()->text().isEmpty(), "Esc clears the search first");
+			expect(window.discuss_list_shown() && finder->search_field()->text().isEmpty(), "Esc clears the search first");
 			QApplication::sendEvent(finder->search_field(), &escape);
 			process_events();
-			expect(window.current_modality() == from && drawers() == there, "Esc on an empty search returns to the modality it came from");
+			expect(window.current_modality() == from && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+				   "Esc on an empty search returns to the modality and layout it came from, the remembered layout unchanged");
 		}
-		// Ctrl+4 and the strip choose it too.
-		window.modality()->action(qt::review_modality::threads)->trigger();
+		// RFC-BPR-0146 AC13, as amended 2026-12-08 (the owner: "get rid of
+		// cmd3 as toggle and just have cmdj toggle"). Ctrl+J while Discuss
+		// shows switches layout and remembers it, the keyboard on the list;
+		// Ctrl+3 there changes nothing.
+		window.choose_modality(qt::review_modality::discuss);
 		process_events();
-		expect(window.current_modality() == qt::review_modality::threads, "Ctrl+4 and the strip's segment choose Threads");
+		window.modality()->action(qt::review_modality::discuss)->trigger();
+		process_events();
+		expect(window.current_modality() == qt::review_modality::discuss && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "Ctrl+3 in Discuss's Cards changes nothing");
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		expect(window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::list && finder->list()->hasFocus(),
+			   "Ctrl+J in Discuss's Cards switches to the List, remembered, the keyboard on the list");
+		window.modality()->action(qt::review_modality::discuss)->trigger();
+		process_events();
+		expect(window.discuss_list_shown(), "Ctrl+3 in the List changes nothing either");
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		window.modality()->action(qt::review_modality::discuss)->trigger();
+		process_events();
+		expect(window.discuss_list_shown(), "Ctrl+3 from Review opens the remembered List");
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		expect(window.current_modality() == qt::review_modality::discuss && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "and Ctrl+J again switches back to the Cards, remembered");
+		// A look begun by Ctrl+J from Review: Ctrl+J again is still the
+		// switch, to the Cards, and the look is over.
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		expect(window.discuss_list_shown() && finder->search_field()->hasFocus() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "Ctrl+J from Review opens the List with its search, remembering nothing");
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		expect(window.current_modality() == qt::review_modality::discuss && !window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards,
+			   "and Ctrl+J there switches to the Cards rather than going back to Review");
+		expect(window.discuss_layout_switch_in(core::discuss_layout::cards) != nullptr && window.discuss_layout_switch_in(core::discuss_layout::cards)->isVisible()
+				   && window.discuss_layout_switch_in(core::discuss_layout::cards)->cards_button()->isChecked(),
+			   "the Cards' bar shows its List | Cards switch on Cards");
+		window.discuss_layout_switch_in(core::discuss_layout::cards)->list_button()->click();
+		process_events();
+		expect(window.discuss_list_shown() && window.discuss_layout_switch_in(core::discuss_layout::list)->isVisible()
+				   && window.discuss_layout_switch_in(core::discuss_layout::list)->list_button()->isChecked()
+				   && window.view_filters().Discuss.Layout == core::discuss_layout::list,
+			   "its List segment switches to the List, whose bar shows the switch on List");
+		window.discuss_layout_switch_in(core::discuss_layout::list)->cards_button()->click();
+		process_events();
+		expect(!window.discuss_list_shown() && window.view_filters().Discuss.Layout == core::discuss_layout::cards, "and the List's Cards segment switches back");
 		window.choose_modality(qt::review_modality::review);
 		process_events();
 
@@ -22054,17 +22099,24 @@ namespace {
 		process_events();
 		expect(state.ConversationsDrawer == core::workbench_drawer_state::collapsed, "the fixture closes Comments in Review");
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-		const auto offRow = std::string{ "row:review-thread:off/review-comment:off-1" };
-		const auto second = finder->bead_rect(offRow, "review-comment:off-2");
-		expect(!second.isEmpty(), "the second post's bead is shown");
+		const auto offRow    = std::string{ "row:review-thread:off/review-comment:off-1" };
+		const auto offSecond = std::string{ "row:review-thread:off/review-comment:off-2" };
+		// Tree starts with every thread open (owner amendment, 2026-12-09).
+		if (!finder->thread_open("review-thread:off")) {
+			finder->toggle_thread("review-thread:off");
+			process_events();
+		}
+		const auto secondLine = finder->row_rect(offSecond);
+		const auto second     = QRect{ secondLine.left() + 220, secondLine.top() + 4, 20, 12 };
+		expect(!secondLine.isEmpty(), "the open thread's second post has its line");
 		intents.clear();
-		// [[BPR-1582]]. A click selects the post and opens nothing; the
-		// double click is the pick.
+		// RFC-BPR-0146. A click opens the post under its line and nothing
+		// else; the double click is the pick.
 		auto press = QMouseEvent{ QEvent::MouseButtonPress, QPointF{ second.center() }, finder->list()->viewport()->mapToGlobal(QPointF{ second.center() }), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
 		QApplication::sendEvent(finder->list()->viewport(), &press);
 		process_events();
-		expect(window.current_modality() == qt::review_modality::threads && intents.empty() && finder->cursor_key() == offRow && finder->cursor_post() == "review-comment:off-2",
-			   "a click on a bead selects its row and post and opens nothing");
+		expect(window.discuss_list_shown() && intents.empty() && finder->cursor_key() == offSecond && finder->opened_post() == offSecond,
+			   "a click opens the post under its line and nothing else");
 		auto twice = QMouseEvent{ QEvent::MouseButtonDblClick, QPointF{ second.center() }, finder->list()->viewport()->mapToGlobal(QPointF{ second.center() }), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
 		QApplication::sendEvent(finder->list()->viewport(), &twice);
 		process_events();
@@ -22265,7 +22317,7 @@ namespace {
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
 		auto* const finder = window.finder();
 		const auto  deep   = std::string{ "row:review-thread:deep/review-comment:deep-1" };
-		expect(window.current_modality() == qt::review_modality::threads && std::ranges::count(finder->shown_keys(), deep) == 1, "Threads lists the deep thread");
+		expect(window.discuss_list_shown() && std::ranges::count(finder->shown_keys(), deep) == 1, "Threads lists the deep thread");
 		// Every click and key goes to the window as the platform delivers it,
 		// so Qt's own hit-testing finds the row and its button.
 		const auto press = [&window, finder](const QPoint aAt) {
@@ -22285,9 +22337,9 @@ namespace {
 			process_events();
 		};
 		const auto row = finder->row_rect(deep);
-		press(QPoint{ row.left() + 12, row.center().y() });
-		const auto review = finder->review_button_rect(deep);
-		expect(finder->cursor_key() == deep && !review.isEmpty(), "a click puts the cursor on the row, which shows its Review button");
+		press(QPoint{ row.left() + 220, row.top() + 10 });
+		const auto review = finder->action_rect(deep, qt::finder_post_action::open_in_review);
+		expect(finder->cursor_key() == deep && !review.isEmpty(), "a click opens the post, which offers Open in Review");
 		press(review.center());
 		expect(window.current_modality() == qt::review_modality::review, "Review opens the row in Review");
 		answer(big, bigDiff);
@@ -22757,12 +22809,16 @@ namespace {
 			}
 			save_render(window, QStringLiteral("long-thread-replying") + suffix);
 			if (aOutdated) {
-				// [[BPR-1745]]. Discuss and Threads answer it the same
+				// [[BPR-1745]]. Discuss's Cards and List answer it the same
 				// way: by the thread, with no refusal, the composer opened.
 				deliver_key(window, Qt::Key_Escape, Qt::NoModifier);
-				for (const auto modality : { qt::review_modality::discuss, qt::review_modality::threads }) {
-					window.choose_modality(modality);
+				for (const auto list : { false, true }) {
+					window.choose_modality(qt::review_modality::discuss);
 					process_events();
+					if (list) {
+						window.show_threads_action()->trigger();
+						process_events();
+					}
 					threadReplies.clear();
 					cards->open_thread("review-thread:long");
 					process_events();
@@ -22771,7 +22827,7 @@ namespace {
 					field->click();
 					process_events();
 					expect(replies.empty() && threadReplies == std::vector<std::string>{ "review-thread:long" } && !noticeShown(),
-						   stage(modality == qt::review_modality::discuss ? "Discuss answers the outdated thread by the thread" : "Threads answers the outdated thread by the thread"));
+						   stage(!list ? "Discuss's Cards answer the outdated thread by the thread" : "Discuss's List answers the outdated thread by the thread"));
 					deliver_key(window, Qt::Key_Escape, Qt::NoModifier);
 				}
 				window.hide();
@@ -22801,13 +22857,14 @@ namespace {
 		course(true);
 	}
 
-	/// [[BPR-1356]]. Threads opens a thread in Discuss as well as in Review,
-	/// through the real core: Shift+Return, the row's Discuss button and the
-	/// row menu's Open in Discuss (right click, the menu key or Shift+F10)
-	/// open Discuss with the thread's card open at the picked post, selected,
-	/// in view and focused, and Review's file unchanged. Discuss's filters
-	/// that would hide the card are turned off, exactly those, and the
-	/// notice says which. A click and Return still open Review.
+	/// RFC-BPR-0146 ([[BPR-2576]]) AC05. In Discuss's List a thread is read
+	/// under its row, through the real core: Shift+Return, the row's arrow,
+	/// Space and the row menu's Read Here (right click, the menu key or
+	/// Shift+F10) open the thread's card under its row at the picked post,
+	/// selected, the layout still List, at most one thread open, and
+	/// Review's file unchanged. Discuss's filters that would hide the card
+	/// are turned off, exactly those, and the notice says which. A click and
+	/// Return still open Review.
 	void test_threads_opens_a_thread_in_discuss()
 	{
 		auto  state   = core::workbench_interaction_state{ };
@@ -22879,73 +22936,51 @@ namespace {
 		window.set_conversation_endpoint_placement(false, true);
 		window.choose_modality(qt::review_modality::review, core::workbench_modality_entry::choose);
 		process_events();
-		auto* const finder     = window.finder();
-		auto* const cards      = window.conversation_panel()->cards();
-		auto* const panel      = window.conversation_panel();
-		const auto  lateRow    = std::string{ "row:review-thread:late/review-comment:late-1" };
-		const auto  offRow     = std::string{ "row:review-thread:off/review-comment:off-1" };
-		const auto  selectedId = [&window] { return window.conversation_model()->id_for_index(window.conversation_view()->currentIndex()); };
-		const auto  inView     = [cards] {
-			auto* const card = cards->open_card();
-			return card != nullptr && card->isVisible() && cards->viewport()->rect().intersects(QRect{ card->mapTo(cards->viewport(), QPoint{ 0, 0 }), card->size() });
-		};
-		const auto selectsFile = [&intents] {
+		auto* const finder      = window.finder();
+		auto* const cards       = window.conversation_panel()->cards();
+		auto* const panel       = window.conversation_panel();
+		const auto  lateRow     = std::string{ "row:review-thread:late/review-comment:late-1" };
+		const auto  offRow      = std::string{ "row:review-thread:off/review-comment:off-1" };
+		const auto  selectsFile = [&intents] {
 			return std::ranges::any_of(intents, [](const core::workbench_interaction_intent& aIntent) { return std::holds_alternative<core::select_workbench_file_intent>(aIntent); });
 		};
 
-		// Shift+Return on the cursor's row: Discuss, the card open at the
-		// row's first post, selected, in view and focused; Review's file
-		// stays as it was.
+		// RFC-BPR-0146, owner amendment 2026-12-08. Shift+Return on the
+		// cursor's line opens its post under it; the layout stays Tree and
+		// Review's file stays as it was.
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-		expect(window.current_modality() == qt::review_modality::threads && finder->cursor_key() == lateRow, "Threads starts on the first row");
+		expect(window.discuss_list_shown() && finder->cursor_key() == lateRow, "Tree starts on the first line");
 		intents.clear();
 		auto shiftReturn = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier };
 		QApplication::sendEvent(finder->search_field(), &shiftReturn);
 		process_events();
-		expect(window.current_modality() == qt::review_modality::discuss, "Shift+Return opens the thread in Discuss");
-		expect(cards->open_thread_id() == "review-thread:late" && cards->picked_post() == "review-comment:late-1" && selectedId() == "review-comment:late-1",
-			   "its card opens at the row's first post, washed, and the selection names that post");
-		expect(inView() && cards->hasFocus(), "the card is in view and the notes have the keyboard");
+		expect(finder->opened_post() == lateRow && window.discuss_layout_shown() == core::discuss_layout::list, "Shift+Return opens the post under its line, the layout still Tree");
 		expect(!selectsFile() && state.Navigation->File == file, "Review's file is unchanged");
-		save_render(window, QStringLiteral("threads-open-in-discuss"));
-		// The row's Discuss button: on the row under the pointer and the
-		// cursor's row, never on a file's header, clear of the people, its
-		// name anchored right below it.
-		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-		expect(window.current_modality() == qt::review_modality::threads && finder->cursor_key() == lateRow, "Threads starts on the thread just opened");
+		expect(!finder->action_rect(lateRow, qt::finder_post_action::reply).isEmpty(), "Reply is offered there");
+		save_render(window, QStringLiteral("list-read-here"));
+		// The thread's counts: on every thread of more than one post, never
+		// on a file's header; a press opens the thread, its line staying.
 		auto* const viewport = finder->list()->viewport();
-		expect(!finder->discuss_button_rect(lateRow).isEmpty() && finder->discuss_button_rect(offRow).isEmpty()
-				   && finder->discuss_button_rect("file:src/file.cpp").isEmpty(),
-			   "the cursor's row shows its Discuss button; another row and a file's header do not");
-		const auto offBox = finder->row_rect(offRow);
-		auto       move   = QMouseEvent{ QEvent::MouseMove, QPointF{ QPoint{ offBox.left() + 90, offBox.center().y() } }, viewport->mapToGlobal(QPointF{ QPoint{ offBox.left() + 90, offBox.center().y() } }), Qt::NoButton, Qt::NoButton, Qt::NoModifier };
-		QApplication::sendEvent(viewport, &move);
-		process_events();
-		const auto button = finder->discuss_button_rect(offRow);
-		const auto beads  = finder->shown_beads(offRow);
-		expect(!button.isEmpty() && offBox.contains(button) && std::ranges::all_of(beads, [&](const std::string& aPost) { return finder->bead_rect(offRow, aPost).left() > button.right(); }),
-			   "hovering a row shows its button inside the row, left of the people");
-		qt::hide_anchored_tooltip();
-		QHelpEvent help{ QEvent::ToolTip, button.center(), viewport->mapToGlobal(button.center()) };
-		QApplication::sendEvent(viewport, &help);
-		const auto* const tip   = qobject_cast<const QLabel*>(qt::anchored_tooltip());
-		const auto        frame = QRect{ viewport->mapToGlobal(button.topLeft()), button.size() };
-		expect(tip != nullptr && tip->text() == QStringLiteral("Open in Discuss (%1)").arg(QKeySequence{ Qt::SHIFT | Qt::Key_Return }.toString(QKeySequence::NativeText))
-				   && (tip->geometry().top() == frame.bottom() + 1 + qt::anchored_tooltip_gap || tip->geometry().bottom() + 1 + qt::anchored_tooltip_gap == frame.top()),
-			   "the button's tooltip names it and its key, anchored next to it");
-		qt::hide_anchored_tooltip();
-		save_render(window, QStringLiteral("threads-discuss-button"));
+		expect(!finder->disclosure_rect(offRow).isEmpty() && finder->disclosure_rect("file:src/file.cpp").isEmpty(), "a thread's line has its counts; a file's header does not");
+		const auto arrow = finder->disclosure_rect(offRow);
+		expect(finder->row_rect(offRow).contains(arrow), "the counts sit inside their line");
+		const auto offTop = finder->row_rect(offRow).top();
 		intents.clear();
-		auto press = QMouseEvent{ QEvent::MouseButtonPress, QPointF{ button.center() }, viewport->mapToGlobal(QPointF{ button.center() }), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
+		auto press = QMouseEvent{ QEvent::MouseButtonPress, QPointF{ arrow.center() }, viewport->mapToGlobal(QPointF{ arrow.center() }), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
 		QApplication::sendEvent(viewport, &press);
 		process_events();
-		expect(window.current_modality() == qt::review_modality::discuss && cards->open_thread_id() == "review-thread:off" && cards->picked_post() == "review-comment:off-1"
-				   && selectedId() == "review-comment:off-1" && inView() && cards->hasFocus() && !selectsFile(),
-			   "the button opens that thread in Discuss, at its first post, in view and focused");
+		// Tree starts with every thread open (owner amendment, 2026-12-09).
+		expect(!finder->thread_open("review-thread:off") && !selectsFile(), "the counts close that open thread");
+		expect(std::abs(finder->row_rect(offRow).top() - offTop) <= 1, "the line pressed stays where it was on screen");
+		QApplication::sendEvent(viewport, &press);
+		process_events();
+		expect(window.discuss_list_shown() && finder->thread_open("review-thread:off"), "a second press opens it, Tree still shown");
 
 		// Discuss's filters that would hide a thread: File scope on another
 		// file, Only new on a thread with nothing new, Hide resolved on a
 		// resolved one. Exactly those are turned off, and the notice says so.
+		window.switch_discuss_layout(core::discuss_layout::cards);
+		process_events();
 		window.present_read_state({ qt::thread_read_state{ .Thread = "review-thread:late", .UnreadPosts = { "review-comment:late-2" } } });
 		panel->scope_this_file_button()->click();
 		auto* const fileChoice = panel->findChild<QComboBox*>(QStringLiteral("conversationFileScope"));
@@ -22955,48 +22990,51 @@ namespace {
 		process_events();
 		expect(std::ranges::none_of(cards->cards(), [](const qt::thread_card& aCard) { return aCard.Id == "review-thread:off"; }) || cards->open_thread_id() == "review-thread:off",
 			   "the fixture's filters leave the resolved thread on the other file out of Discuss");
+		// Owner amendment, 2026-12-09: the filters are Discuss's one bar's,
+		// so Tree hides the same thread, and Clear filters shows it again.
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-		// The row menu, by a right click on the row.
+		expect(window.discuss_list_shown() && finder->row_rect(offRow).isEmpty(), "Tree lists with the same filters and leaves that thread out too");
+		auto* const clear = window.discuss_bar()->findChild<QAbstractButton*>(QStringLiteral("conversationClearFilters"));
+		expect(clear != nullptr && clear->isVisible() && finder->isAncestorOf(clear), "Tree shows Discuss's one bar, with its Clear filters");
+		clear->click();
+		process_events();
+		expect(!finder->row_rect(offRow).isEmpty(), "Clear filters on the bar shows it in Tree again");
+		// The row menu, by a right click on the row. Tree starts with every
+		// thread open (owner amendment, 2026-12-09); closed, the menu opens it.
+		for (const auto* const thread : { "review-thread:off", "review-thread:late" }) {
+			if (finder->thread_open(thread)) {
+				finder->toggle_thread(thread);
+				process_events();
+			}
+		}
 		const auto offAgain = finder->row_rect(offRow);
 		auto       menuAt   = QContextMenuEvent{ QContextMenuEvent::Mouse, QPoint{ offAgain.left() + 90, offAgain.center().y() }, viewport->mapToGlobal(QPoint{ offAgain.left() + 90, offAgain.center().y() }) };
 		QApplication::sendEvent(viewport, &menuAt);
 		process_events();
-		auto* menu    = finder->row_menu();
-		auto* review  = finder->open_in_review_action();
-		auto* discuss = finder->open_in_discuss_action();
+		auto* menu   = finder->row_menu();
+		auto* review = finder->open_in_review_action();
+		auto* here   = finder->read_here_action();
 		// [[BPR-1582]]. Then a separator and Mark as Read or Mark as Unread;
 		// [[BPR-1699]] then Mark All from the thread's author as Read.
 		expect(menu != nullptr && menu->isVisible() && menu->objectName() == QStringLiteral("threadFinderRowMenu") && menu->actions().size() == 5
-				   && menu->actions().mid(0, 2) == QList<QAction*>{ review, discuss } && menu->actions()[2]->isSeparator() && menu->actions()[3] == finder->read_action()
+				   && menu->actions().mid(0, 2) == QList<QAction*>{ review, here } && menu->actions()[2]->isSeparator() && menu->actions()[3] == finder->read_action()
 				   && menu->actions()[4] == finder->author_read_action() && finder->author_read_action()->text().startsWith(QStringLiteral("Mark All from ")),
-			   "a right click opens the row menu: Open in Review, then Open in Discuss, then the read commands");
-		expect(review->text() == QStringLiteral("Open in Review") && discuss->text() == QStringLiteral("Open in Discuss") && menu->defaultAction() == review
-				   && review->shortcut() == QKeySequence{ Qt::Key_Return } && discuss->shortcut() == QKeySequence{ Qt::SHIFT | Qt::Key_Return }
-				   && review->isShortcutVisibleInContextMenu() && discuss->isShortcutVisibleInContextMenu()
-				   && review->shortcutContext() == Qt::WidgetShortcut && discuss->shortcutContext() == Qt::WidgetShortcut && discuss->isEnabled(),
-			   "Open in Review is the default, drawn bold; each shows its key and is bound to the menu alone");
+			   "a right click opens the line menu: Open in Review, then Open Thread, then the read commands");
+		expect(review->text() == QStringLiteral("Open in Review") && here->text() == QStringLiteral("Open Thread") && menu->defaultAction() == review
+				   && review->shortcut() == QKeySequence{ Qt::Key_Return } && here->shortcut().isEmpty() && review->isShortcutVisibleInContextMenu()
+				   && review->shortcutContext() == Qt::WidgetShortcut && here->isEnabled(),
+			   "Open in Review is the default, drawn bold, showing its key and bound to the menu alone; Open Thread follows");
 		save_menu_render(*menu, QStringLiteral("threads-row-menu"));
 		// As a press on an item does: the menu closes, then its item acts.
 		menu->hide();
-		discuss->trigger();
+		here->trigger();
 		window.activateWindow();
 		process_events();
 		expect(finder->row_menu() == nullptr, "the menu and its items go once it closes");
-		expect(window.current_modality() == qt::review_modality::discuss && cards->open_thread_id() == "review-thread:off" && inView() && cards->hasFocus(),
-			   "Open in Discuss opens the thread there, in view and focused");
-		expect(panel->scope_whole_pull_request_button()->isChecked() && !panel->filter_unread_button()->isChecked() && !panel->filter_unresolved_button()->isChecked(),
-			   "the whole pull request shows, and Only new and Hide resolved are off");
-		expect(panel->notice_label()->isVisible() && panel->notice_label()->text() == QStringLiteral("To show this thread, Discuss turned off File scope, Only new and Hide resolved."),
-			   "the notice says which filters were turned off");
-		save_render(window, QStringLiteral("threads-discuss-filters-cleared"));
-		// The reviewer takes the filters back; the notice goes.
-		panel->filter_unresolved_button()->setChecked(true);
-		process_events();
-		expect(!panel->notice_label()->isVisible(), "changing a filter by hand clears the notice");
-		// A filter that would not hide the thread stays: Hide resolved and an
-		// unresolved thread, through the menu key on the cursor's row.
-		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		expect(finder->thread_open("review-thread:off") && window.discuss_list_shown(), "Open Thread shows every post of the thread on its line, in Tree");
+		// Through the menu key on the cursor's line.
 		auto down = QKeyEvent{ QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier };
+		finder->search_field()->setFocus(Qt::OtherFocusReason);
 		QApplication::sendEvent(finder->search_field(), &down);
 		process_events();
 		while (finder->cursor_key() != lateRow) {
@@ -23009,14 +23047,16 @@ namespace {
 		menu = finder->row_menu();
 		expect(menu != nullptr && menu->isVisible(), "the menu key opens the cursor's row menu");
 		menu->hide();
-		finder->open_in_discuss_action()->trigger();
+		finder->read_here_action()->trigger();
 		window.activateWindow();
 		process_events();
-		expect(window.current_modality() == qt::review_modality::discuss && cards->open_thread_id() == "review-thread:late" && panel->filter_unresolved_button()->isChecked()
-				   && !panel->notice_label()->isVisible(),
-			   "Hide resolved stays on for an unresolved thread, and nothing is said");
+		expect(finder->thread_open("review-thread:late"), "the menu key's Open Thread opens the cursor's thread");
+		// No control on a row changes the layout.
+		expect(window.discuss_list_shown(), "every gesture on a row left the layout List");
+		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
 		// Shift+F10 opens the same menu; Open in Review is Review's pick.
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
+		finder->search_field()->setFocus(Qt::OtherFocusReason);
 		QApplication::sendEvent(finder->search_field(), &down);
 		process_events();
 		while (finder->cursor_key() != lateRow) {
@@ -23049,7 +23089,7 @@ namespace {
 				expect(!taken || action->shortcutContext() == Qt::WidgetShortcut, "no window-wide command takes the finder's keys");
 			}
 		}
-		expect(finder->row_menu() == nullptr && window.findChildren<QAction*>(QStringLiteral("threadFinderOpenInDiscussAction")).isEmpty(),
+		expect(finder->row_menu() == nullptr && window.findChildren<QAction*>(QStringLiteral("threadFinderReadHereAction")).isEmpty(),
 			   "the menu's items exist only while it is open, so no window holds their keys");
 		window.hide();
 	}
@@ -23205,7 +23245,7 @@ namespace {
 		process_events();
 		window.overview_page()->new_threads_button()->click();
 		process_events();
-		expect(window.current_modality() == qt::review_modality::threads && window.finder()->filters().OnlyNew, "the status action opens only new threads");
+		expect(window.discuss_list_shown() && window.finder()->filters().OnlyNew, "the status action opens only new threads");
 		auto* const finder = window.finder();
 		const auto  row    = finder->row_rect("row:review-thread:late/review-comment:late-1");
 		expect(!row.isEmpty(), "the unread long thread has a visible row");
@@ -23423,114 +23463,41 @@ namespace {
 		process_events();
 		expect(window.current_modality() == qt::review_modality::discuss && fixture.Intents.size() == intents, "⌥⌘2 on it leaves Discuss and asks the core for nothing");
 
-		// [[BPR-1586]]. Show in Threads beside Show in Discuss: the thread's
-		// row is the cursor's, at the post named, with the keyboard on the
-		// list; ⌥⌘4 does the same for the selection.
+		// RFC-BPR-0146 ([[BPR-2576]]). Show in Threads and ⌥⌘4 are gone;
+		// Show in Discuss opens the remembered layout, and in the List the
+		// thread opens under its row.
 		{
-			auto* const finder    = window.finder();
-			const auto  lateRow   = std::string{ "row:review-thread:late/review-comment:late-1" };
-			const auto  inThreads = [&](const std::string& aRow, const std::string& aPost) {
-				return window.current_modality() == qt::review_modality::threads && finder->cursor_key() == aRow && finder->cursor_post() == aPost && finder->list()->hasFocus();
-			};
-			const auto backToReview = [&] {
-				window.choose_modality(qt::review_modality::review);
-				process_events();
-			};
-			backToReview();
+			auto* const finder  = window.finder();
+			const auto  lateRow = std::string{ "row:review-thread:late/review-comment:late-1" };
+			window.choose_modality(qt::review_modality::review);
+			process_events();
 			cards->open_thread_at("review-thread:late", "review-comment:late-2");
 			process_events();
-			expect(window.show_thread_in_threads_action()->isEnabled(), "in Review, Show Thread in Threads is offered");
 			menu = cards->thread_menu("review-thread:late");
-			show = menuItem(menu, "threadShowInThreadsAction");
-			expect(show->text() == QStringLiteral("Show in Threads"), "the thread menu names Show in Threads beside Show in Discuss");
-			show->trigger();
+			expect(menu->findChild<QAction*>(QStringLiteral("threadShowInThreadsAction")) == nullptr && window.findChild<QAction*>(QStringLiteral("showThreadInThreadsAction")) == nullptr,
+				   "the thread menu and the window offer no Show in Threads");
 			delete menu;
-			window.activateWindow();
-			process_events();
-			expect(inThreads(lateRow, "review-comment:late-2"), "the thread menu's Show in Threads puts the cursor on its row at the picked post, focused");
-			save_render(window, QStringLiteral("thread-moves-show-in-threads"));
-			backToReview();
-			cards->open_thread_at("review-thread:late", "review-comment:late-1");
-			process_events();
-			auto* const replyReader = [cards]() -> qt::markdown_body_view* {
-				for (auto* const widget : cards->open_card()->findChildren<QWidget*>()) {
-					if (auto* const reader = dynamic_cast<qt::markdown_body_view*>(widget); reader != nullptr && reader->original_body() == "a reply that names the cause") {
-						return reader;
-					}
-				}
-				return nullptr;
-			}();
-			expect(replyReader != nullptr, "the reply's reader is shown");
-			auto replyContext = QContextMenuEvent{ QContextMenuEvent::Mouse, QPoint{ 5, 5 }, replyReader->rendered_view()->viewport()->mapToGlobal(QPoint{ 5, 5 }) };
-			QApplication::sendEvent(replyReader->rendered_view()->viewport(), &replyContext);
-			process_events();
-			menu = replyReader->findChild<QMenu*>(QStringLiteral("markdownReaderContextMenu"));
-			show = menuItem(menu, "postShowInThreads");
-			menu->hide();
-			show->trigger();
-			window.activateWindow();
-			process_events();
-			expect(inThreads(lateRow, "review-comment:late-2"), "a reply's own menu shows its row in Threads at that reply");
-			backToReview();
-			cards->close_thread();
-			static_cast<void>(window.comparison_surface()->reveal_conversation_line(core::diff_side::right, 21U));
-			process_events();
-			const auto  lineRow  = window.comparison_surface()->line_rect(core::diff_side::right, 21U);
-			auto* const lineMenu = window.code_context_menu(code, code->viewport()->mapFrom(window.comparison_surface(), lineRow.center()));
-			show                 = menuItem(lineMenu, "codeContextMenuShowInThreads");
-			expect(show->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Alt+4") } && show->isShortcutVisibleInContextMenu(), "the code's item shows ⌥⌘4");
-			show->trigger();
-			delete lineMenu;
-			window.activateWindow();
-			process_events();
-			expect(inThreads(lateRow, "review-comment:late-1"), "the line's Show in Threads puts the cursor on its row, at its first post");
-			backToReview();
-			cards->close_thread();
-			expect(window.comparison_surface()->select_conversation_line(core::diff_side::right, 21U), "line 22 is selected");
-			code->setFocus(Qt::OtherFocusReason);
-			process_events();
+			const auto before = fixture.Intents.size();
 			deliver_key(window, Qt::Key_4, Qt::ControlModifier | Qt::AltModifier);
 			process_events();
-			expect(inThreads(lateRow, "review-comment:late-1"), "⌥⌘4 with the keyboard on a line shows its row in Threads");
-			// My draft's note: its own row in Threads.
-			backToReview();
-			window.comparison_surface()->set_selection_sink([&window](const std::optional<core::semantic_selection>& aSelection) {
-				if (aSelection) {
-					window.review_editor()->present(core::review_comment_draft{ .Id = core::review_draft_id{ 7U }, .Anchor = aSelection->PreferredLine, .Body = "a draft beside line 10" });
-				}
-			});
-			expect(window.comparison_surface()->select_conversation_line(core::diff_side::right, 9U), "line 10 is selected and has my draft");
+			expect(window.current_modality() == qt::review_modality::review && fixture.Intents.size() == before, "⌥⌘4 does nothing");
+			window.switch_discuss_layout(core::discuss_layout::list);
 			process_events();
-			auto* const draftMenu = cards->thread_menu(qt::conversation_cards_view::draft_identity());
-			show                  = menuItem(draftMenu, "draftShowInThreadsAction");
-			show->trigger();
-			delete draftMenu;
-			window.activateWindow();
+			window.choose_modality(qt::review_modality::review);
 			process_events();
-			expect(window.current_modality() == qt::review_modality::threads && finder->cursor_key().starts_with("row:draft:unpublished/") && finder->list()->hasFocus(),
-				   "Show in Threads on my draft puts the cursor on my draft's row");
-			window.comparison_surface()->set_selection_sink({ });
-			// A filter that hides the row is cleared, and said.
-			backToReview();
-			finder->set_filters(qt::finder_filters{ .Search = QStringLiteral("nothing matches this") });
-			cards->open_thread_at("review-thread:late", "review-comment:late-1");
+			cards->open_thread_at("review-thread:late", "review-comment:late-2");
 			process_events();
-			expect(window.move_thread("review-comment:late-1", core::workbench_thread_origin::review, core::workbench_thread_destination::threads)
-					   && inThreads(lateRow, "review-comment:late-1") && finder->search_field()->text().isEmpty()
-					   && window.statusBar()->currentMessage().contains(QStringLiteral("cleared")),
-				   "a search hiding the row is cleared, the row shown and the status bar says so");
-			// [[BPR-1601]]. A comment not on a file has a row in Threads.
-			backToReview();
-			expect(window.move_thread("issue-comment:pr-1", core::workbench_thread_origin::review, core::workbench_thread_destination::threads)
-					   && inThreads("row:issue-comment:pr-1/issue-comment:pr-1", "issue-comment:pr-1"),
-				   "a pull request comment moves to its Not on a file row in Threads, selected and focused");
-			backToReview();
-			expect(!window.move_thread("review-thread:missing", core::workbench_thread_origin::review, core::workbench_thread_destination::threads)
-					   && window.current_modality() == qt::review_modality::review,
-				   "negative control: an unknown thread moves nothing");
-			window.choose_modality(qt::review_modality::discuss);
+			deliver_key(window, Qt::Key_3, Qt::ControlModifier | Qt::AltModifier);
 			process_events();
-			expect(!window.show_thread_in_threads_action()->isEnabled(), "in Discuss Show Thread in Threads is not offered");
+			expect(window.discuss_list_shown() && finder->cursor_key() == "row:review-thread:late/review-comment:late-2" && finder->thread_open("review-thread:late")
+					   && cards->open_thread_id() == "review-thread:late",
+				   "⌥⌘3 with Tree remembered opens the thread in Tree, on the post's line");
+			save_render(window, QStringLiteral("thread-moves-show-in-list"));
+			window.switch_discuss_layout(core::discuss_layout::cards);
+			process_events();
+			expect(window.current_modality() == qt::review_modality::discuss && !window.discuss_list_shown() && cards->open_thread_id() == "review-thread:late"
+					   && cards->open_card() != nullptr && cards->viewport()->isAncestorOf(cards->open_card()) && cards->hasFocus(),
+				   "AC03: switching to the Cards keeps the thread open, and the keyboard in the list");
 		}
 
 		// Negative controls: a move names no thread the window has; and while
@@ -23544,8 +23511,7 @@ namespace {
 		process_events();
 		auto* const typing = qobject_cast<QPlainTextEdit*>(QApplication::focusWidget());
 		expect(cards->open_card() != nullptr && typing != nullptr && cards->open_card()->isAncestorOf(typing), "a reply is being typed");
-		expect(!window.show_thread_in_discuss_action()->isEnabled() && !window.show_thread_in_threads_action()->isEnabled(),
-			   "negative control: Show Thread in Discuss and in Threads step aside while the keyboard types");
+		expect(!window.show_thread_in_discuss_action()->isEnabled(), "negative control: Show Thread in Discuss steps aside while the keyboard types");
 		cards->close_thread();
 		window.hide();
 	}
@@ -24283,7 +24249,7 @@ namespace {
 			   "opening the line moves the bar nowhere; the timeline is one 34-pixel row above the panes");
 
 		for (const auto modality : { qt::review_modality::overview,
-									 qt::review_modality::review, qt::review_modality::discuss, qt::review_modality::threads }) {
+									 qt::review_modality::review, qt::review_modality::discuss }) {
 			window.choose_modality(modality);
 			process_events();
 			const auto row = QRect{ epochs->mapTo(&window, QPoint{ 0, 0 }), epochs->size() };
@@ -24331,7 +24297,7 @@ namespace {
 			.LoadingOverview = application::github_loading_overview_projection{
 				.Title = "Loading readiness", .Body = "", .AuthorLogin = "octocat", .BaseRef = "main", .HeadRef = "topic", .ReportedFiles = 1U, .ReportedCommits = 1U } });
 		for (const auto modality : { qt::review_modality::overview,
-									 qt::review_modality::review, qt::review_modality::discuss, qt::review_modality::threads }) {
+									 qt::review_modality::review, qt::review_modality::discuss }) {
 			window.choose_modality(modality);
 			window.resize(window.minimumWidth(), 820);
 			fold_updates_line(window);
@@ -26497,7 +26463,7 @@ namespace {
 		process_events();
 		expect(inCorner(), "the accepted placement repairs the negative control with the same widget");
 		for (const auto mode : { qt::review_modality::overview,
-								 qt::review_modality::review, qt::review_modality::discuss, qt::review_modality::threads }) {
+								 qt::review_modality::review, qt::review_modality::discuss }) {
 			window.choose_modality(mode);
 			process_events();
 			expect(inCorner(), "each ordinary review surface uses the corner");

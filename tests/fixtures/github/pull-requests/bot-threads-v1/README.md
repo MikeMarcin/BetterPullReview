@@ -15,6 +15,10 @@ App's account:
 - `PRRT_bt_ghost1`, a bot's note answered by a deleted account (a null
   author, which GitHub shows as ghost).
 
+[[BPR-2576]] adds two comments on the pull request itself, on no file: one by
+`jiayin` and one by `fixture-lint`, so Discuss's List has a person's and a
+bot's row for a comment not on a file.
+
 Threads' Hide bot threads hides the first three and keeps the other two, and
 every one of conversations-v1's twenty-one threads. The pull request has
 twenty-six threads.

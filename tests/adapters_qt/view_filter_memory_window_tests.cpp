@@ -59,11 +59,22 @@ namespace {
 		process_events();
 	}
 
-	[[nodiscard]] auto threads_chip(qt::workbench_window& aWindow, const char* const aName) -> QAbstractButton*
+	/// RFC-BPR-0146. Discuss's List (Threads' page until then), by ⌘J: from
+	/// elsewhere a look that leaves the remembered layout alone, in Discuss's
+	/// Cards the switch (amended 2026-12-08).
+	void show_list(qt::workbench_window& aWindow)
 	{
-		auto* const chip = aWindow.finder()->findChild<QAbstractButton*>(QString::fromLatin1(aName));
-		expect(chip != nullptr, "the Threads page has its filter chip");
-		return chip;
+		if (!aWindow.discuss_list_shown()) {
+			// From Cards Command-J would switch and remember the layout;
+			// from Review it is a look that remembers nothing.
+			if (aWindow.current_modality() == qt::review_modality::discuss) {
+				aWindow.choose_modality(qt::review_modality::review);
+				QApplication::processEvents();
+			}
+			aWindow.show_threads_action()->trigger();
+			QApplication::processEvents();
+		}
+		expect(aWindow.discuss_list_shown(), "Discuss's List shows");
 	}
 
 	[[nodiscard]] auto shows(const qt::github_conversation_panel& aPanel, const core::view_filter_choice aChoice) -> bool
@@ -107,27 +118,31 @@ namespace {
 		process_events();
 		expect(shows(*a, none), "the first window's Discuss is still its own");
 
-		// Threads in the first window.
-		first.choose_modality(qt::review_modality::threads);
+		// Tree in the first window. RFC-BPR-0146, owner amendment of
+		// 2026-12-09: Tree and Cards share Discuss's one bar, so Tree lists
+		// with its chips and a press on them in Tree is remembered for both.
+		show_list(first);
 		process_events();
-		threads_chip(first, "threadFinderHideResolved")->click();
+		expect(!first.finder()->filters().HideResolved, "the first window's Tree lists with its own Discuss filters");
+		a->filter_unresolved_button()->click();
 		process_events();
-		expect(memory.Defaults.Threads == hide && first.finder()->filters().HideResolved, "a press on Threads is remembered");
-		second.choose_modality(qt::review_modality::threads);
+		expect(memory.Defaults.Threads == hide && memory.Defaults.Discuss == hide && first.finder()->filters().HideResolved && shows(*a, hide),
+			   "a press on the bar in Tree is remembered, and Tree lists with it");
+		show_list(second);
 		process_events();
-		expect(!second.finder()->filters().HideResolved, "the second window's Threads is still its own");
+		expect(second.finder()->filters().HideResolved && shows(*b, hide), "the second window's Tree lists with its own bar");
 
 		// A window's own change, not the reviewer's, is not remembered.
-		const auto told    = memory.Told;
-		auto       filters = second.finder()->filters();
-		filters.OnlyNew    = true;
-		second.finder()->set_filters(std::move(filters));
+		const auto told = memory.Told;
+		b->filter_unread_button()->setChecked(true);
 		process_events();
 		expect(second.finder()->filters().OnlyNew && memory.Told == told && !memory.Defaults.Threads->OnlyNew, "a filter the window sets changes the window and leaves the memory");
+		b->filter_unread_button()->setChecked(false);
+		process_events();
 
 		// The second window opens another pull request: every view takes the memory.
 		open_pull_request(second);
-		second.choose_modality(qt::review_modality::threads);
+		show_list(second);
 		process_events();
 		expect(second.finder()->filters().HideResolved && !second.finder()->filters().OnlyNew, "Threads opens with the last Threads choice, made in the other window");
 		second.choose_modality(qt::review_modality::discuss);
@@ -141,7 +156,8 @@ namespace {
 		// And the first window, never reopened, kept what it had.
 		first.choose_modality(qt::review_modality::discuss);
 		process_events();
-		expect(shows(*a, none), "the first window was never pushed the memory");
+		// Its Discuss has what was pressed on its own bar, in Tree.
+		expect(shows(*a, hide) && first.view_filters().ReviewComments == onlyNew, "the first window was never pushed the memory");
 	}
 
 	void test_the_first_filter_preference_seeds_review_comments_and_a_settings_choice_is_remembered()
@@ -256,23 +272,25 @@ namespace {
 		qt::workbench_window window;
 		memory.attach(window);
 		open_pull_request(window);
-		window.choose_modality(qt::review_modality::threads);
+		show_list(window);
 		process_events();
-		auto* const chip = threads_chip(window, "threadFinderHideBots");
-		expect(!chip->isChecked() && !window.finder()->filters().HideBots, "a fresh profile shows bot threads");
+		// RFC-BPR-0146, owner amendment of 2026-12-09: Tree's Hide bots is
+		// Discuss's one bar's.
+		auto* const chip = window.conversation_panel()->fold_bots_button();
+		expect(window.discuss_bar()->isAncestorOf(chip) && !chip->isChecked() && !window.finder()->filters().HideBots, "a fresh profile shows bot threads");
 		chip->click();
 		process_events();
 		expect(memory.Defaults.Threads == core::view_filter_choice{ .HideBots = true } && window.view_filters().Threads.HideBots, "a press is remembered as Threads' choice");
-		expect(!memory.Defaults.Discuss && !memory.Defaults.ReviewComments, "and as no other view's");
+		expect(memory.Defaults.Discuss == core::view_filter_choice{ .FoldBots = true } && !memory.Defaults.ReviewComments, "and as Discuss's, whose bar it is, and no other view's");
 		open_pull_request(window);
-		window.choose_modality(qt::review_modality::threads);
+		show_list(window);
 		process_events();
 		expect(chip->isChecked() && window.finder()->filters().HideBots, "the next pull request opens with it on");
 		chip->click();
 		process_events();
 		expect(memory.Defaults.Threads == core::view_filter_choice{ }, "turned off, it is remembered off");
 		open_pull_request(window);
-		window.choose_modality(qt::review_modality::threads);
+		show_list(window);
 		process_events();
 		expect(!chip->isChecked() && !window.finder()->filters().HideBots, "and the next pull request opens with it off");
 	}

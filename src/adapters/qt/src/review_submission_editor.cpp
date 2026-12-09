@@ -743,7 +743,7 @@ namespace bpr::qt {
 			void open_menu(const QPoint& aGlobal)
 			{
 				const auto row = make_thread_row_menu(this, QStringLiteral("wholeReviewPendingMenu"), QStringLiteral("Pending comment"), QStringLiteral("Open this comment beside its code"),
-													  QStringLiteral("Open this comment in Discuss, in its composer"), true);
+													  QStringLiteral("Open this comment in Discuss, in its composer"));
 				const auto go  = [this](const core::workbench_thread_destination aDestination) {
 					if (Open) {
 						Open(aDestination);
@@ -751,7 +751,6 @@ namespace bpr::qt {
 				};
 				QObject::connect(row.OpenReview, &QAction::triggered, this, [go] { go(core::workbench_thread_destination::review); });
 				QObject::connect(row.OpenDiscuss, &QAction::triggered, this, [go] { go(core::workbench_thread_destination::discuss); });
-				QObject::connect(row.ShowThreads, &QAction::triggered, this, [go] { go(core::workbench_thread_destination::threads); });
 				if (ExtendMenu) {
 					row.Menu->addSeparator();
 					ExtendMenu(*row.Menu);

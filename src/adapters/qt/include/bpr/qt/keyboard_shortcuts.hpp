@@ -85,6 +85,8 @@ namespace bpr::qt {
 		label_key,
 		thread_open_review,
 		thread_open_discuss,
+		/// RFC-BPR-0146. Space in Discuss's List: the thread under its row.
+		thread_read_here,
 		/// [[BPR-1719]]. Finish your review's pending comments: select
 		/// more with Shift and an arrow, select them all, copy the selected.
 		extend_pending_comments,
@@ -92,6 +94,9 @@ namespace bpr::qt {
 		copy_pending_comments,
 
 		find,
+		/// RFC-BPR-0146, owner, 2026-12-09: "Looks like cmd+f is free here".
+		/// Find a thread on Discuss's bar, while Discuss shows.
+		discuss_find,
 		find_next,
 		find_previous,
 		find_in_files,
@@ -129,13 +134,12 @@ namespace bpr::qt {
 		overview,
 		review,
 		discuss,
-		threads,
 		/// [[BPR-2196]]. Author, the author's mode; present only for the owner.
+		/// RFC-BPR-0146: on Command-4, Threads being a layout of Discuss.
 		author,
 		find_thread,
 		show_in_discuss,
 		show_in_review,
-		show_in_threads,
 
 		whole_pr,
 		previous_upload,

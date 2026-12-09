@@ -755,10 +755,11 @@ namespace bpr::qt {
 		if (std::ranges::find(conversations, aThread, &finder_conversation::Id) == conversations.end()) {
 			return false;
 		}
-		return move_thread(aPost.empty() ? aThread : aPost, core::workbench_thread_origin::threads, aDestination);
+		return move_thread(aPost.empty() ? aThread : aPost, core::workbench_thread_origin::list, aDestination, core::discuss_layout::list);
 	}
 
-	auto workbench_window::move_thread(const std::string& aIdentity, const core::workbench_thread_origin aOrigin, const core::workbench_thread_destination aDestination) -> bool
+	auto workbench_window::move_thread(const std::string& aIdentity, const core::workbench_thread_origin aOrigin, const core::workbench_thread_destination aDestination,
+									   const core::discuss_layout aLayout) -> bool
 	{
 		if (Finder == nullptr || ConversationPanel == nullptr || ConversationPanel->cards() == nullptr || aIdentity.empty()) {
 			return false;
@@ -818,6 +819,7 @@ namespace bpr::qt {
 		const auto route = core::route_workbench_thread(core::open_workbench_thread_intent{
 			.Destination = aDestination,
 			.Origin      = aOrigin,
+			.Layout      = aLayout,
 			.Draft       = draft || thread == "draft:unpublished",
 			.OnFile      = onFile,
 			.Placed      = placed,
@@ -831,12 +833,8 @@ namespace bpr::qt {
 			},
 		});
 		if (!route.Available) {
-			say(aDestination == core::workbench_thread_destination::threads ? tr("This comment is not on a file, so Threads has no row for it. Discuss shows it.")
-																			: tr("This comment is not on a file, so Review has no place for it. Discuss shows it."));
+			say(tr("This comment is not on a file, so Review has no place for it. Discuss shows it."));
 			return false;
-		}
-		if (route.Modality == core::workbench_modality::threads) {
-			return show_thread_in_threads(draft ? std::string{ "draft:unpublished" } : thread, draft ? std::string{ } : post);
 		}
 		if (route.Composer) {
 			const auto shown = show_draft_in_discuss(aIdentity);
@@ -846,9 +844,9 @@ namespace bpr::qt {
 			return shown;
 		}
 		if (route.Modality == core::workbench_modality::discuss) {
-			return open_conversation_in_discuss(thread, post, route.Clear);
+			return open_conversation_in_discuss(thread, post, route.Clear, route.Layout);
 		}
-		const auto opened = open_conversation_in_review(thread, post, aOrigin != core::workbench_thread_origin::threads);
+		const auto opened = open_conversation_in_review(thread, post, aOrigin != core::workbench_thread_origin::list);
 		if (opened && route.Reason == core::workbench_thread_route_reason::draft_opens_in_review) {
 			say(tr("Your draft is written beside its line, so it opens in Review."));
 		} else if (opened && route.Reason == core::workbench_thread_route_reason::opens_without_a_line) {
@@ -903,7 +901,6 @@ namespace bpr::qt {
 		if (ConversationPanel == nullptr || ConversationPanel->cards() == nullptr || Modality == nullptr) {
 			return false;
 		}
-		// [[BPR-1586]]. Threads, like Discuss, is shown from Review.
 		const auto toDiscuss = aDestination != core::workbench_thread_destination::review;
 		const auto here      = Modality->current();
 		if ((toDiscuss && here != review_modality::review) || (!toDiscuss && here != review_modality::discuss) || CompositionPage != nullptr) {
@@ -936,7 +933,8 @@ namespace bpr::qt {
 			return false;
 		}
 		const auto origin = toDiscuss ? core::workbench_thread_origin::review : core::workbench_thread_origin::discuss;
-		return move_thread(target->Post.empty() ? target->Thread : target->Post, origin, aDestination);
+		// RFC-BPR-0146. Show in Discuss opens the remembered layout.
+		return move_thread(target->Post.empty() ? target->Thread : target->Post, origin, aDestination, ViewFilters.Discuss.Layout);
 	}
 
 	auto workbench_window::show_thread_in_discuss_action() const noexcept -> QAction*
@@ -949,25 +947,19 @@ namespace bpr::qt {
 		return ShowInReviewAction;
 	}
 
-	auto workbench_window::show_thread_in_threads_action() const noexcept -> QAction*
-	{
-		return ShowInThreadsAction;
-	}
-
 	auto workbench_window::show_thread_in_threads(const std::string& aThread, const std::string& aPost) -> bool
 	{
 		if (Finder == nullptr || Modality == nullptr) {
 			return false;
 		}
-		choose_home(false);
-		choose_modality(review_modality::threads);
+		enter_discuss_list(core::discuss_gesture::list_entry);
 		auto cleared = false;
 		if (!Finder->reveal(aThread, aPost, &cleared)) {
-			statusBar()->showMessage(tr("Threads has no row for this thread."));
+			statusBar()->showMessage(tr("Discuss's List has no row for this thread."));
 			return false;
 		}
 		if (cleared) {
-			statusBar()->showMessage(tr("To show this thread, Threads cleared its search and filters."));
+			statusBar()->showMessage(tr("To show this thread, the List cleared its search and filters."));
 		}
 		return true;
 	}
@@ -984,14 +976,19 @@ namespace bpr::qt {
 		if (ShowInReviewAction != nullptr) {
 			ShowInReviewAction->setEnabled(reading && here == review_modality::discuss);
 		}
-		if (ShowInThreadsAction != nullptr) {
-			ShowInThreadsAction->setEnabled(reading && here == review_modality::review);
-		}
 	}
 
-	auto workbench_window::open_conversation_in_discuss(const std::string& aThread, const std::string& aPost, const core::workbench_discuss_filters& aClear) -> bool
+	auto workbench_window::open_conversation_in_discuss(const std::string& aThread, const std::string& aPost, const core::workbench_discuss_filters& aClear,
+														const core::discuss_layout aLayout) -> bool
 	{
 		choose_home(false);
+		// RFC-BPR-0146 ([[BPR-2576]]). In Tree the thread opens on its post's
+		// line, the keyboard left on the list.
+		const auto list = aLayout == core::discuss_layout::list && Finder != nullptr;
+		if (list && discuss_list_shown()) {
+			ListFocusSearch = false;
+		}
+		EnteringLayout = aLayout;
 		choose_modality(review_modality::discuss);
 		ConversationPanel->clear_discuss_filters(aClear.OtherFile, aClear.OnlyNew, aClear.HideResolved, aClear.Listing, aClear.RepliesToMe, aClear.Mine);
 		auto* const cards = ConversationPanel->cards();
@@ -1009,12 +1006,28 @@ namespace bpr::qt {
 			const auto  card = std::ranges::find(all, aThread, &thread_card::Id);
 			post             = card != all.end() && !card->Posts.empty() ? card->Posts.front().Id : aThread;
 		}
+		if (list) {
+			// A row pressed in view keeps its place; one shown by Show in
+			// Discuss is brought into view.
+			if (!Finder->locate(aThread).has_value()) {
+				return false;
+			}
+			auto listCleared = false;
+			if (Finder->cursor_key() != "row:" + aThread + "/" + post) {
+				static_cast<void>(Finder->reveal(aThread, post, &listCleared));
+			}
+			if (listCleared) {
+				statusBar()->showMessage(tr("To show this thread, Tree cleared its search and filters."));
+			}
+		}
 		cards->open_thread_at(aThread, post);
 		if (const auto index = ConversationPanel->model()->index_for_id(post); index.isValid()) {
 			ConversationPanel->choose(index);
 		}
 		cards->mark_arrival();
-		cards->setFocus(Qt::OtherFocusReason);
+		if (!list) {
+			cards->setFocus(Qt::OtherFocusReason);
+		}
 		if (aClear.any()) {
 			auto cleared = QStringList{ };
 			if (aClear.OtherFile) {
@@ -1039,6 +1052,9 @@ namespace bpr::qt {
 			const auto names = cleared.isEmpty() ? last : tr("%1 and %2").arg(cleared.join(QStringLiteral(", ")), last);
 			const auto text  = tr("To show this thread, Discuss turned off %1.").arg(names);
 			ConversationPanel->present_notice(text);
+			if (list) {
+				statusBar()->showMessage(text);
+			}
 			ThreadsRevealNotice = true;
 			QAccessibleAnnouncementEvent event{ ConversationPanel, text };
 			event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
@@ -1093,32 +1109,6 @@ namespace bpr::qt {
 		// Another file's comparison arrived first: the reviewer went on.
 		if (context.has_value() && context->Key.File != PendingPick->File && digest.has_value() && digest != PendingPick->Before) {
 			PendingPick.reset();
-		}
-	}
-
-	void workbench_window::toggle_threads()
-	{
-		if (Modality == nullptr || !HasGithubPullRequest) {
-			return;
-		}
-		if (Modality->current() == review_modality::threads && CompositionPage == nullptr && !showing_home()) {
-			leave_threads();
-			return;
-		}
-		choose_home(false);
-		choose_modality(review_modality::threads);
-	}
-
-	void workbench_window::leave_threads()
-	{
-		if (Modality == nullptr || Modality->current() != review_modality::threads) {
-			return;
-		}
-		const auto back  = ThreadsReturn.value_or(review_modality::review);
-		const auto focus = ThreadsReturnFocus;
-		choose_modality(back == review_modality::threads ? review_modality::review : back);
-		if (focus && focus->isVisible()) {
-			focus->setFocus(Qt::OtherFocusReason);
 		}
 	}
 

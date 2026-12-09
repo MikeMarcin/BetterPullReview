@@ -5,6 +5,7 @@
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/draft_state_chip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/expansion_buttons.hpp"
 #include "bpr/qt/generated_files_view.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
@@ -513,21 +514,19 @@ namespace bpr::qt {
 		headingRow->setSpacing(2);
 		headingRow->addWidget(FilesHeading);
 		headingRow->addStretch(1);
-		const auto folderButton = [main](const QString& aName, const QString& aObjectName) {
-			auto* const button = new quiet_tool_button{ main };
-			button->setObjectName(aObjectName);
-			button->setAccessibleName(aName);
-			button->setToolTip(aName);
-			button->setAutoRaise(true);
-			button->setFocusPolicy(Qt::StrongFocus);
-			button->setIconSize(QSize{ 16, 16 });
-			button->hide();
-			return button;
-		};
-		CollapseFolders = folderButton(QStringLiteral("Collapse all folders"), QStringLiteral("overviewCollapseFolders"));
-		ExpandFolders   = folderButton(QStringLiteral("Expand all folders"), QStringLiteral("overviewExpandFolders"));
-		connect(CollapseFolders, &QToolButton::clicked, this, [this] { collapse_all_folders(); });
-		connect(ExpandFolders, &QToolButton::clicked, this, [this] { expand_all_folders(); });
+		// RFC-BPR-0146: the one control Discuss folds its threads with too.
+		FolderButtons = new expansion_buttons{ QStringLiteral("Collapse all folders"), QStringLiteral("Expand all folders"), QStringLiteral("overviewCollapseFolders"),
+											   QStringLiteral("overviewExpandFolders"), main };
+		FolderButtons->hide();
+		CollapseFolders = FolderButtons->collapse_button();
+		ExpandFolders   = FolderButtons->expand_button();
+		FolderButtons->set_dispatch([this](const bool aOpen) {
+			if (aOpen) {
+				expand_all_folders();
+			} else {
+				collapse_all_folders();
+			}
+		});
 		// [[BPR-1089]]. Open or All, the ? chip and the Label key (owner,
 		// BPR-1079 Overview states), with their names in tooltips.
 		// [[BPR-1577]]. Each half is drawn by the page: the chosen one a quiet
@@ -570,7 +569,18 @@ namespace bpr::qt {
 		Uncertain->hide();
 		anchor_tooltips(*Uncertain);
 		connect(Uncertain, &QToolButton::clicked, this, [this] { drill(application::overview_feedback_row_kind::pull_request, { }, { .Kind = core::feedback_count_kind::uncertain }); });
-		LabelKey = folderButton(QStringLiteral("Label key"), QStringLiteral("overviewLabelKey"));
+		{
+			// The label key is a quiet glyph beside the heading, as the
+			// folders' control is.
+			auto* const button = new quiet_tool_button{ main };
+			button->setObjectName(QStringLiteral("overviewLabelKey"));
+			button->setAccessibleName(QStringLiteral("Label key"));
+			button->setAutoRaise(true);
+			button->setFocusPolicy(Qt::StrongFocus);
+			button->setIconSize(QSize{ 16, 16 });
+			button->hide();
+			LabelKey = button;
+		}
 		LabelKey->setToolTip(QStringLiteral("Label key (%1)").arg(shortcut_key(shortcut_command::label_key).toString(QKeySequence::NativeText)));
 		LabelKey->setAccessibleDescription(QStringLiteral("Lists every label mark with its name, and the state marks"));
 		anchor_tooltips(*LabelKey);
@@ -589,8 +599,7 @@ namespace bpr::qt {
 		headingRow->addWidget(Uncertain);
 		headingRow->addWidget(LabelKey);
 		headingRow->addSpacing(6);
-		headingRow->addWidget(CollapseFolders);
-		headingRow->addWidget(ExpandFolders);
+		headingRow->addWidget(FolderButtons);
 		filesColumn->addLayout(headingRow);
 		// RFC-BPR-0089. What the commit filter shows, and Clear all filters.
 		CommitChip = new commit_filter_chip{ false, main };
@@ -600,7 +609,6 @@ namespace bpr::qt {
 			}
 		});
 		filesColumn->addWidget(CommitChip);
-		refresh_folder_icons();
 
 		Model = new overview_file_model{ this };
 		Files = new QTreeView{ main };

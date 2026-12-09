@@ -1023,7 +1023,7 @@ namespace bpr::qt {
 		// and Repositories collapsed, Comments open), which keeps the room it
 		// had. Discuss is never inferred either; a window already in it stays.
 		// [[BPR-1293]]. Nor is Threads, which is never stored.
-		if (Modality->current() != review_modality::discuss && Modality->current() != review_modality::threads) {
+		if (Modality->current() != review_modality::discuss) {
 			Modality->adopt(review_modality::review);
 		}
 		apply_modality_surface();
@@ -1315,6 +1315,12 @@ namespace bpr::qt {
 				static_cast<void>(ComparisonSurface->navigate_change(direction, core::change_navigation_policy::stop));
 			}
 			focus_review_navigation(id);
+			return;
+		}
+		// Owner amendment, 2026-12-09: "Next file and previous file shouldn't
+		// take me out of discuss." While Discuss shows, they step its files.
+		if ((id == core::workbench_command_id::next_file || id == core::workbench_command_id::previous_file) && discuss_surface_shown()) {
+			step_discuss_file(id == core::workbench_command_id::next_file);
 			return;
 		}
 		if (const auto offered = command(id); !offered || !offered->Enabled) {
@@ -1666,21 +1672,40 @@ namespace bpr::qt {
 		connect(ToggleDrawersAction, &QAction::triggered, this, [this] {
 			dispatch_drawers_toggle();
 		});
-		// [[BPR-1293]]. Command-J (Ctrl+J), unbound before: straight to
-		// Threads from Overview, Review or Discuss, and back from it.
-		ShowThreadsAction = new QAction{ QStringLiteral("&Threads"), this };
+		// [[BPR-1293]]. Command-J (Ctrl+J), unbound before: from Overview or
+		// Review straight to Discuss's List (RFC-BPR-0146; Threads before)
+		// with its search focused; in Discuss, the List | Cards switch (owner
+		// amendment, 2026-12-08).
+		ShowThreadsAction = new QAction{ QStringLiteral("Switch Discuss La&yout"), this };
 		ShowThreadsAction->setObjectName(QStringLiteral("showWorkbenchThreadsAction"));
 		ShowThreadsAction->setShortcuts(shortcut_keys(shortcut_command::find_thread));
 		ShowThreadsAction->setShortcutContext(Qt::WindowShortcut);
 		ShowThreadsAction->setEnabled(false);
 		{
-			const auto tip = QStringLiteral("Find a thread in the pull request (%1)").arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
+			// Owner, 2026-12-09: "cmd+j ... its the toggle". Finding is
+			// Command-F, on Discuss's bar.
+			const auto tip = QStringLiteral("Switch Discuss between Tree and Cards (%1). From Overview or Review it opens Discuss's Tree.")
+								 .arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
 			ShowThreadsAction->setToolTip(tip);
 			ShowThreadsAction->setStatusTip(tip);
 		}
 		addAction(ShowThreadsAction);
 		ViewMenu->addAction(ShowThreadsAction);
 		connect(ShowThreadsAction, &QAction::triggered, this, [this] { toggle_threads(); });
+		// Owner, 2026-12-09: "Looks like cmd+f is free here can probably use
+		// that." Command-F in Discuss takes the keyboard to Find a thread on
+		// its one bar, in either layout; it holds the key only while Discuss
+		// shows (`place_find_key`).
+		DiscussFindAction = new QAction{ tr("Find a Thread"), this };
+		DiscussFindAction->setObjectName(QStringLiteral("discussFindAction"));
+		DiscussFindAction->setShortcutContext(Qt::WindowShortcut);
+		addAction(DiscussFindAction);
+		connect(DiscussFindAction, &QAction::triggered, this, [this] {
+			if (Finder != nullptr && discuss_surface_shown() && Finder->search_field()->isVisible()) {
+				Finder->search_field()->setFocus(Qt::ShortcutFocusReason);
+				Finder->search_field()->selectAll();
+			}
+		});
 		// [[BPR-1581]]. The selected thread in the other view: Option-Command-3
 		// beside Command-3 for Discuss, Option-Command-2 beside Command-2 for
 		// Review. Ctrl+Alt is AltGr on Windows, which types a character with
@@ -1703,17 +1728,8 @@ namespace bpr::qt {
 		}
 		connect(ShowInDiscussAction, &QAction::triggered, this, [this] { static_cast<void>(show_selected_thread(core::workbench_thread_destination::discuss)); });
 		connect(ShowInReviewAction, &QAction::triggered, this, [this] { static_cast<void>(show_selected_thread(core::workbench_thread_destination::review)); });
-		// [[BPR-1586]]. Option-Command-4 beside Command-4 for Threads.
-		ShowInThreadsAction = new QAction{ QStringLiteral("Show Thread in Threads"), this };
-		ShowInThreadsAction->setObjectName(QStringLiteral("showThreadInThreadsAction"));
-		ShowInThreadsAction->setShortcuts(shortcut_keys(shortcut_command::show_in_threads));
-		ShowInThreadsAction->setShortcutContext(Qt::WindowShortcut);
-		ShowInThreadsAction->setToolTip(QStringLiteral("Show the selected thread's row in Threads (%1)").arg(ShowInThreadsAction->shortcut().toString(QKeySequence::NativeText)));
-		ShowInThreadsAction->setStatusTip(ShowInThreadsAction->toolTip());
-		ShowInThreadsAction->setEnabled(false);
-		addAction(ShowInThreadsAction);
-		ViewMenu->addAction(ShowInThreadsAction);
-		connect(ShowInThreadsAction, &QAction::triggered, this, [this] { static_cast<void>(show_selected_thread(core::workbench_thread_destination::threads)); });
+		// RFC-BPR-0146 ([[BPR-2576]]) removed Show Thread in Threads
+		// (Option-Command-4, [[BPR-1586]]).
 		EditorKeyYield = new editor_key_yield{ this, ToggleDrawersAction, editor_native_keys() };
 		connect(qApp, &QApplication::focusChanged, this, [this](QWidget* const aOld, QWidget* const aNow) {
 			update_header_source_action();

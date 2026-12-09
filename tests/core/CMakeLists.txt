@@ -2247,3 +2247,18 @@ bpr_enable_hardening(test_better_pull_review_prompt_results_core_tests)
 bpr_enable_warnings(test_better_pull_review_prompt_results_core_tests)
 bpr_add_network_isolated_test(NAME core_prompt_results COMMAND test_better_pull_review_prompt_results_core_tests)
 set_tests_properties(core_prompt_results PROPERTIES PASS_REGULAR_EXPRESSION "prompt-results-tests:pass")
+
+# RFC-BPR-0146 ([[BPR-2576]]). Discuss's layouts and List's row anchor.
+bpr_add_executable(test_discuss_layout discuss_layout_tests.cpp)
+target_link_libraries(test_discuss_layout PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_discuss_layout)
+bpr_enable_warnings(test_discuss_layout)
+bpr_add_network_isolated_test(NAME core_discuss_layout COMMAND test_discuss_layout)
+set_tests_properties(core_discuss_layout PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_LAYOUT_OK")
+
+bpr_add_executable(test_discuss_tree discuss_tree_tests.cpp)
+target_link_libraries(test_discuss_tree PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_discuss_tree)
+bpr_enable_warnings(test_discuss_tree)
+bpr_add_network_isolated_test(NAME core_discuss_tree COMMAND test_discuss_tree)
+set_tests_properties(core_discuss_tree PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_TREE_OK")

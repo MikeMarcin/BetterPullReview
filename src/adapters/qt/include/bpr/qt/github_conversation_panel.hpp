@@ -16,6 +16,7 @@
 #include <string>
 
 #include <QPixmap>
+#include <QPointer>
 #include <QWidget>
 
 #include <cstdint>
@@ -32,6 +33,7 @@ class QPushButton;
 class QStackedWidget;
 class QToolButton;
 class QTreeView;
+class QVBoxLayout;
 
 namespace bpr::qt {
 	class discuss_flow_layout;
@@ -224,6 +226,15 @@ namespace bpr::qt {
 		[[nodiscard]] auto notice_action() const noexcept -> QToolButton*;
 		/// \brief Discuss's scope, file and filter row.
 		[[nodiscard]] auto discuss_controls() const noexcept -> QWidget*;
+		/// \brief Owner amendment, 2026-12-09 ("Next file and previous file
+		/// shouldn't take me out of discuss"). With Only this file on, the
+		/// chosen file follows; otherwise the next file's heading comes to
+		/// the top. False at the end of the list.
+		auto step_discuss_file(bool aForward) -> bool;
+		/// \brief The files Discuss steps through, and where it stands: the
+		/// chosen file with Only this file on, else the heading at the top.
+		[[nodiscard]] auto discuss_files() const -> std::vector<QString>;
+		[[nodiscard]] auto discuss_file_at() const -> std::optional<std::size_t>;
 		/// \brief [[BPR-1089]]. Lists exactly these conversations, the ones an
 		/// Overview count counted, under a caption that says which count. The
 		/// whole pull request is in scope and the other filters are off, so
@@ -270,6 +281,32 @@ namespace bpr::qt {
 		/// Replies to you and [[BPR-2471]] Threads you're in off; each only
 		/// when asked.
 		void clear_discuss_filters(bool aScope, bool aOnlyNew, bool aHideResolved, bool aListing, bool aRepliesToMe = false, bool aMine = false);
+		/// \brief RFC-BPR-0146. Puts \p aWidget at the right end of Discuss's
+		/// bar, where List's bar has it: the window's List | Cards switch.
+		void add_discuss_control(QWidget* aWidget);
+		/// \brief RFC-BPR-0146, owner amendment of 2026-12-09: "the top bar im
+		/// talking about is the one for cards and tree under discuss". The
+		/// band is Discuss's one bar in both layouts: Tree's Find a thread
+		/// first, its Label and Show after Replies to you. They show only on
+		/// Discuss's page.
+		void set_discuss_bar_extras(QWidget* aFind, QWidget* aLabel, QWidget* aShow);
+		/// \brief The band back in its place at the top of the threads, after
+		/// Tree has shown it.
+		void restore_discuss_bar();
+		/// \brief What Tree hides that Cards hides: Only new, Hide resolved
+		/// and Hide bots as the band has them, Only this file's file, and the
+		/// threads Threads you're in, Replies to you and a count's listing
+		/// leave.
+		[[nodiscard]] auto discuss_file_path() const -> std::optional<QString>;
+		[[nodiscard]] auto discuss_within() const -> std::optional<std::set<std::string>>;
+		/// \brief What Tree's Find, Label and Show leave, for Cards.
+		void set_found(std::optional<std::set<std::string>> aFound);
+		/// \brief Told after each change of the band's filters, the window's
+		/// or the reviewer's.
+		void set_discuss_filter_observer(std::function<void()> aObserver);
+		/// \brief What Clear filters clears beyond the band's own toggles:
+		/// Find, Label and Show.
+		void set_discuss_clear_extras(std::function<void()> aClear);
 		/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip before
 		/// Replies to you: only the threads I posted in, resolved, outdated
 		/// and answered ones included, so it combines with Hide resolved.
@@ -360,9 +397,17 @@ namespace bpr::qt {
 		/// [[BPR-2471]]. Threads you're in, Discuss's.
 		QToolButton*          FilterMine = nullptr;
 		std::function<void()> RepliesObserver;
-		/// [[BPR-2171]]. Lines the band's chips up with the list's column.
-		void    align_band();
-		QLabel* DiscussSummary = nullptr;
+		/// RFC-BPR-0146. Puts the band on the page's bar frame in Discuss
+		/// (`discuss_page`), and on its own margins elsewhere.
+		void align_band();
+		/// RFC-BPR-0146. The window's List | Cards switch, at the bar's right end.
+		QPointer<QWidget>                    LayoutControl;
+		std::vector<QPointer<QWidget>>       BarExtras;
+		QVBoxLayout*                         DiscussColumn = nullptr;
+		std::optional<std::set<std::string>> Found;
+		std::function<void()>                DiscussFilterObserver;
+		std::function<void()>                DiscussClearExtras;
+		QLabel*                              DiscussSummary = nullptr;
 		/// [[BPR-1089]]. The drill-down's caption and its clear button.
 		QWidget*                             ListingRow     = nullptr;
 		QLabel*                              ListingMark    = nullptr;

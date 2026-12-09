@@ -1,0 +1,12 @@
+{
+  "mapping": {
+    "DRAFT-0001": "BPR-2576",
+    "DRAFT-0002": "BPR-2577",
+    "DRAFT-0003": "BPR-2578",
+    "DRAFT-0004": "BPR-2579",
+    "RFC-DRAFT-0031": "RFC-BPR-0146"
+  },
+  "plan_path": "docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json",
+  "schema": "implement-rfc.plan-source.v1",
+  "source_sha256": "720f7f020531060a8c98f0b7717bd0a5c62ff9b46ed9caf87c6cbd254793d271"
+}

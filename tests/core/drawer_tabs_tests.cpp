@@ -29,7 +29,7 @@ namespace {
 
 	using list = std::vector<drawer_tab>;
 
-	constexpr auto modes     = std::array{ author_mode::overview, author_mode::review, author_mode::discuss, author_mode::threads, author_mode::author };
+	constexpr auto modes     = std::array{ author_mode::overview, author_mode::review, author_mode::discuss, author_mode::author };
 	constexpr auto documents = std::array{ drawer_document::file, drawer_document::report, drawer_document::tour };
 	constexpr auto tours     = std::array{ tour_drawer_content::nothing, tour_drawer_content::invitation, tour_drawer_content::follower, tour_drawer_content::chats };
 
@@ -47,7 +47,7 @@ namespace {
 		}
 		// Overview, Discuss and Threads show no document tab: whatever tab
 		// is active behind them, the drawer is the mode's own.
-		for (const auto mode : { author_mode::overview, author_mode::discuss, author_mode::threads }) {
+		for (const auto mode : { author_mode::overview, author_mode::discuss }) {
 			for (const auto document : documents) {
 				for (const auto tour : tours) {
 					expect(decide_drawer_context({ .Mode = mode, .InFront = document, .Tour = tour }) == drawer_context::code, std::string{ stable_name(mode) } + " shows no document tab: the code's context");
@@ -77,7 +77,7 @@ namespace {
 			   "with no tour and no author there is no Tour tab");
 		expect(tabs_of(decide_drawer_tabs({ .Mode = author_mode::author, .InFront = drawer_document::file, .Tour = tour_drawer_content::invitation })) == (list{ drawer_tab::workflow, drawer_tab::tour, drawer_tab::agent }),
 			   "beside a file Author keeps Workflow, Tour and Agent");
-		for (const auto mode : { author_mode::overview, author_mode::discuss, author_mode::threads }) {
+		for (const auto mode : { author_mode::overview, author_mode::discuss }) {
 			expect(tabs_of(decide_drawer_tabs({ .Mode = mode, .InFront = drawer_document::report, .Tour = tour_drawer_content::follower })) == (list{ drawer_tab::comments, drawer_tab::tour, drawer_tab::agent }),
 				   std::string{ stable_name(mode) } + " keeps the tray's own tabs behind its page, whatever tab is active");
 		}
@@ -164,7 +164,7 @@ namespace {
 		expect(decide_comments_drawer_content(drawer_context::report) == comments_drawer_content::report_chats, "the report's context: the report's chats, no file's comments");
 		expect(decide_comments_drawer_content(drawer_context::code) == comments_drawer_content::notes, "the code's context: the comments its mode shows");
 		expect(decide_comments_drawer_content(drawer_context::tour) == comments_drawer_content::notes, "the tour's context has no Comments tab; nothing of a report's is in it");
-		for (const auto mode : { author_mode::overview, author_mode::discuss, author_mode::threads }) {
+		for (const auto mode : { author_mode::overview, author_mode::discuss }) {
 			expect(decide_comments_drawer_content(decide_drawer_context({ .Mode = mode, .InFront = drawer_document::report })) == comments_drawer_content::notes, "another mode keeps its comments whatever tab is active");
 		}
 		expect(decide_comments_drawer_content(decide_drawer_context({ .Mode = author_mode::author, .InFront = drawer_document::report })) == comments_drawer_content::report_chats,
