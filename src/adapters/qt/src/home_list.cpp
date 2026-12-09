@@ -1109,12 +1109,13 @@ namespace bpr::qt {
 		BabysittingFocus = std::move(aFocusChain);
 	}
 
-	void home_list::set_babysitting(const int aCount, const QString& aSummary, const bool aShown)
+	void home_list::set_babysitting(const int aCount, const QString& aSummary, const bool aShown, const bool aEarly)
 	{
 		BabysittingPanel->set_count(aCount);
 		BabysittingPanel->set_summary(aSummary);
 		BabysittingShown = aShown;
-		BabysittingPanel->setVisible(BabysittingShown && QueueReady && QueueAccount);
+		BabysittingEarly = aEarly;
+		BabysittingPanel->setVisible(BabysittingShown && ((QueueReady && QueueAccount) || BabysittingEarly));
 	}
 
 	auto home_list::babysitting_panel() const noexcept -> home_panel*
@@ -1399,7 +1400,7 @@ namespace bpr::qt {
 		const auto recentShown = Filter.Active ? static_cast<int>(std::ranges::count_if(RecentRank, [](const int aRank) { return aRank >= 0; })) : RecentCount;
 		RecentPanel->set_count(recentShown);
 		RecentPanel->setVisible(RecentView != nullptr && recentShown > 0);
-		BabysittingPanel->setVisible(BabysittingShown && shown);
+		BabysittingPanel->setVisible(BabysittingShown && (shown || BabysittingEarly));
 		const auto ignoredRows = IgnoredModel->rowCount();
 		IgnoredPanel->set_count(ignoredRows);
 		IgnoredPanel->set_summary(QStringLiteral("%1 ignored").arg(ignoredRows));

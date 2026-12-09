@@ -5294,6 +5294,19 @@ set_tests_properties(application_babysitting_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
     PASS_REGULAR_EXPRESSION "babysitting-public-path:pass")
 
+# [[BPR-2557]]. The owner, 2026-12-09: the Babysitting section shows at once
+# on startup from the stored babysat set, before any GitHub read ends.
+bpr_add_executable(test_babysitting_startup babysitting_startup_tests.cpp)
+target_link_libraries(test_babysitting_startup PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+target_compile_definitions(test_babysitting_startup PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_babysitting_startup PRIVATE cxx_std_23)
+bpr_enable_hardening(test_babysitting_startup)
+bpr_enable_warnings(test_babysitting_startup)
+bpr_add_network_isolated_test(NAME application_babysitting_startup WINDOWS_UNCONTAINED COMMAND test_babysitting_startup)
+set_tests_properties(application_babysitting_startup PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "babysitting-startup:pass")
+
 # [[BPR-2048]] [[BPR-2049]]. One pull request too large to read fails no
 # refresh and opens to a card naming what was too large; a reviewed row back
 # for new commits keeps its verdict chip and offers no Seen or Approve again

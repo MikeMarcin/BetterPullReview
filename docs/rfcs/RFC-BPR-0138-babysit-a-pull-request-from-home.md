@@ -216,6 +216,12 @@ and short commit ids; never source or comment text. The log holds the last
 - **Babysitting options…** in the row menu holds what I chose for this pull
   request: whether Ready and Still waiting are raised, and the waiting time
   (3 days by default). Defaults for new ones are in Settings, Home & queue.
+- **At startup** the section is on Home at once, from the stored babysat
+  set, while the account is still being checked with GitHub. Its lines wait
+  under the application's loading look until the account and their facts
+  arrive, then fill in. (Owner amendment, 2026-12-09, in chat: "why can't it
+  show immediately and if its missing some data show a placeholder loading
+  thing like we do elsewhere in the app". [[BPR-2557]].)
 - No Babysat filter and no count in the My pull requests header: the
   section is exactly the babysat pull requests and its header counts them, so
   a filter would repeat it.

@@ -4332,8 +4332,10 @@ namespace bpr::qt {
 		QAction*                                                                                    HomeBabysittingOptions = nullptr;
 		QAction*                                                                                    HomeBabysittingLog     = nullptr;
 		home_babysitting_section*                                                                   BabysittingSection     = nullptr;
-		babysitting_log_dialog*                                                                     BabysittingLog         = nullptr;
-		babysitting_options_dialog*                                                                 BabysittingOptions     = nullptr;
+		/// [[BPR-2557]]. The section's wait, in the application's one loading look.
+		pending_veil*               BabysittingVeil    = nullptr;
+		babysitting_log_dialog*     BabysittingLog     = nullptr;
+		babysitting_options_dialog* BabysittingOptions = nullptr;
 		/// Home's queue as the profile projected it, before babysitting's better facts.
 		std::vector<core::queue_item> QueueSourceItems;
 		void                          build_babysitting_section();

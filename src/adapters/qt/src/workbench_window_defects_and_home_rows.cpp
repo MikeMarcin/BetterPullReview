@@ -407,20 +407,24 @@ namespace bpr::qt {
 		// account (Add account) it has Home to itself; signed out, Recently
 		// viewed (a public preview's reading) stays beneath it.
 		const auto setup = account_setup_shown();
+		// [[BPR-2557]]. While a chosen account is checked, the stored babysat
+		// set is on Home already: the surface holds its section.
+		const auto babysitting = !HomeAccount && home_account().Presence == core::home_account_presence::connecting && !Babysitting.State.PullRequests.empty();
 		if (QueueSurface != nullptr) {
-			QueueSurface->setVisible(HomeAccount ? !setup : !RecentReviews.Entries.empty());
+			QueueSurface->setVisible(HomeAccount ? !setup : (!RecentReviews.Entries.empty() || babysitting));
 		}
 		// Without an account the surface is shown only for Recently viewed, and
 		// then the queue's status is hidden itself; otherwise it follows the
 		// surface, as it always has. [[BPR-0783]]: the six typed controls are
 		// Settings' now, so Home has none of its own to hide here.
-		const auto controls = HomeAccount || RecentReviews.Entries.empty();
+		const auto controls = HomeAccount || (RecentReviews.Entries.empty() && !babysitting);
 		if (QueueStatus != nullptr) {
 			QueueStatus->setVisible(controls && QueueStatusNotable);
 		}
 		if (HomeList != nullptr) {
 			HomeList->set_queue_status(QueueReady, HomeAccount);
 		}
+		update_babysitting_section();
 		// [[BPR-1865]]. The filter stands while Home has rows to filter.
 		if (HomeFilter != nullptr) {
 			const auto rows = HomeAccount || !RecentReviews.Entries.empty();

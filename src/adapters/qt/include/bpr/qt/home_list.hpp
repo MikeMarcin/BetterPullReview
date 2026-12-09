@@ -295,7 +295,10 @@ namespace bpr::qt {
 		void adopt_babysitting(QWidget& aSection, QWidget* aHeaderAction, std::function<std::vector<QWidget*>()> aFocusChain);
 		/// \brief Its count of babysat pull requests and collapsed summary; the
 		/// panel shows while it has a line or babysitting is paused.
-		void               set_babysitting(int aCount, const QString& aSummary, bool aShown);
+		/// \param aEarly [[BPR-2557]]. Shown before the queue is: while the
+		/// window's account is still being checked, the stored babysat set is
+		/// on Home at once (the owner, 2026-12-09).
+		void               set_babysitting(int aCount, const QString& aSummary, bool aShown, bool aEarly = false);
 		[[nodiscard]] auto babysitting_panel() const noexcept -> home_panel*;
 		/// \brief RFC-BPR-0108 (X02) as amended 2026-12-07 ([[BPR-2550]]).
 		/// Marks the rows of these pull requests ("owner/name#123") Unpublished,
@@ -590,6 +593,7 @@ namespace bpr::qt {
 		/// RFC-BPR-0138 ([[BPR-2553]]).
 		home_panel*                            BabysittingPanel = nullptr;
 		bool                                   BabysittingShown = false;
+		bool                                   BabysittingEarly = false;
 		std::function<std::vector<QWidget*>()> BabysittingFocus;
 		home_recent_view*                      RecentView   = nullptr;
 		home_row_action*                       RecentAction = nullptr;

@@ -8,6 +8,7 @@
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
+#include "bpr/qt/pending_veil.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -60,7 +61,9 @@ namespace bpr::qt {
 			}
 		}
 		update_babysitting_actions();
-		update_babysitting_section();
+		// [[BPR-2557]]. The surface too: before the account's check ends it
+		// is shown for the babysat set alone.
+		update_home_surface();
 	}
 
 	auto workbench_window::babysat_queue_items() const -> std::vector<core::queue_item>
@@ -169,6 +172,13 @@ namespace bpr::qt {
 			update_babysitting_actions();
 		});
 		HomeList->adopt_babysitting(*BabysittingSection, BabysittingSection->pause_button(), [this] { return BabysittingSection->focus_chain(); });
+		// [[BPR-2557]]. The owner, 2026-12-09: "if its missing some data show a
+		// placeholder loading thing like we do elsewhere in the app". The lines
+		// stored from the last run stay readable under it, as Home's rows do.
+		BabysittingVeil = new pending_veil{ *BabysittingSection, pending_shape::rows, QStringLiteral("Babysitting") };
+		BabysittingVeil->setObjectName(QStringLiteral("babysittingPendingVeil"));
+		BabysittingVeil->set_placeholder_count(2);
+		BabysittingVeil->set_announces(false);
 		BabysittingLog     = new babysitting_log_dialog{ this };
 		BabysittingOptions = new babysitting_options_dialog{ this };
 		connect(BabysittingOptions, &QDialog::accepted, this, [this] {
@@ -262,8 +272,28 @@ namespace bpr::qt {
 			status           = QStringLiteral("GitHub's rate limit is low, so babysitting reads again at %1.").arg(QLocale{ }.toString(reset.time(), QLocale::ShortFormat));
 		}
 		BabysittingSection->set_status(status);
-		const auto count = static_cast<int>(core::babysat_count(state));
-		HomeList->set_babysitting(count, home_babysitting_summary(state), !BabysittingSection->lines().empty() || state.Paused);
+		// [[BPR-2557]]. The owner, 2026-12-09: "why can't it show immediately".
+		// The babysat set is the profile's own, stored and read before the
+		// window was built; only Home's queue waits for the account's check
+		// with GitHub. While that check runs the section is on Home already,
+		// its stored lines under the loading look, and they fill in as reads
+		// arrive: a line whose pull request Home has not listed yet says it
+		// is still being read on the look's plate.
+		const auto connecting = home_account().Presence == core::home_account_presence::connecting;
+		const auto count      = static_cast<int>(core::babysat_count(state));
+		const auto any        = !BabysittingSection->lines().empty();
+		HomeList->set_babysitting(count, home_babysitting_summary(state), any || state.Paused, connecting && any);
+		if (BabysittingVeil != nullptr) {
+			const auto reading = static_cast<int>(std::ranges::count_if(active, [](const auto& aLine) { return !aLine.first.has_value(); }));
+			if (connecting && any) {
+				BabysittingVeil->present(core::pending_activity::loading, true, false, { .Loading = QStringLiteral("Loading babysitting\u2026"), .Done = QStringLiteral("Babysitting loaded.") });
+			} else if (reading > 0 && HomeAccount) {
+				BabysittingVeil->present(core::pending_activity::loading, true, true,
+										 { .Coming = reading == 1 ? QStringLiteral("Reading 1 babysat pull request\u2026") : QStringLiteral("Reading %1 babysat pull requests\u2026").arg(reading) });
+			} else {
+				BabysittingVeil->present_ready();
+			}
+		}
 	}
 
 	auto workbench_window::babysitting() const noexcept -> const application::babysitting_projection&

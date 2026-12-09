@@ -1145,6 +1145,7 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # babysitting milestone; the pins were missing until [[BPR-2557]].
     "sqlite_babysitting_store": "unmeasured (registered on macOS)",
     "application_babysitting_public_path": "unmeasured (registered on macOS)",
+    "application_babysitting_startup": "unmeasured (registered on macOS)",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they

@@ -296,7 +296,7 @@ Stop Babysitting; an ended line offers only its log. Recorded as an owner
 amendment on RFC-BPR-0138 (the Home section); covered by
 `application_babysitting_public_path`.
 
-## Third look, 2026-12-09 (open)
+## Third look, 2026-12-09 (decided)
 
 Attended review `e205c5c96d04ae4689a19fc96c439d52`, state
 `~/.mask/attended-review/bpr2557-line-v001`, served over Tailscale (URL kept in
@@ -308,3 +308,62 @@ each: `answered-after`, `jump-to-row`, `stop-in-menu`. The AC12 build root
 
 On acceptance: finish this card, close RFC-BPR-0139, mirror to main and
 remove `bpr2557-line-v001`. On a reject: fix from the note and look again.
+
+Handed back at sequence 13 (2026-12-09T08:26Z); host stopped.
+`answered-after` **Accept** (`14bb1339`), `jump-to-row` **Accept**
+(`2abb2673`), `stop-in-menu` **Accept** (`8e84f6e0`), no notes.
+
+## Babysitting at startup, owner 2026-12-09 (chat)
+
+"why does the babysitting section take a long while to load in on home when
+the app starts? why can't it show immediately and if its missing some data
+show a placeholder loading thing like we do elsewhere in the app"
+
+**Measured cause.** `application_babysitting_startup` babysits #17, quits and
+restarts the composed application on the same profile. Every account read
+costs 330 ms, as `gh`'s round trip does on the owner's Mac. Before the fix:
+
+| Moment | ms after restart |
+|---|---|
+| Window shown | 260 |
+| Babysitting state on the window (SQLite store, loaded before the window) | 260 |
+| Section line built, with its move from the restored queue | 260 |
+| Account session ready (the account's check with GitHub) | 6,719 |
+| Section on Home | 6,719 |
+| My pull requests on Home | 6,719 |
+| First discovery answer | 10,731 |
+
+With no hold, the section came at 1,123 ms against 931 ms for the window.
+The coordinator's suspicion is half right. The babysitting host's first
+publish or read is not the gate: the store is read at profile construction,
+and the window gets the projection and builds its lines before it is shown.
+The gate is Home's own: `home_list` showed the panel only while
+`QueueReady && QueueAccount`, and the queue surface was hidden until the
+account's check ended. Until then Home showed only "Connecting to GitHub…",
+and the section appeared only when that check ended.
+
+**Fix.** While a chosen account is being checked (the core's
+`home_account_presence::connecting`), the queue surface holds the Babysitting
+section, built from the stored set, under the application's one loading look
+(`pending_veil`, "Loading babysitting…", stored lines kept readable under its
+light veil and top rule). Once the account is in, a line whose pull request Home
+does not list yet shows the look's partial plate, "Reading 1 babysat pull
+request…". The look leaves as the facts arrive. Recorded as an owner
+amendment on RFC-BPR-0138.
+
+After the fix, the same course and holds:
+
+| Moment | ms after restart |
+|---|---|
+| Window shown; state and line built | 264 |
+| **Section on Home**, stored line readable | **283** (was 6,719) |
+| Section under the loading look (its light veil and top rule, past the reveal) | 691 |
+| Account session ready; My pull requests on Home | 6,729 |
+| Section loaded (look gone, line's facts in) | 6,729 |
+| First discovery answer | 10,739 |
+
+`application_babysitting_startup` asserts the section is on Home before the
+account's check, the first babysat read and the first discovery answer end,
+that the loading look lies over it meanwhile, and that the look leaves only
+after the account is in. With `BPR_BABYSITTING_STARTUP_RENDER=DIR` it saves
+the waiting and loaded pages.
