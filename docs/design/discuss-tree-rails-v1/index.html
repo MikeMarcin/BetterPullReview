@@ -70,7 +70,7 @@ button{font:inherit;color:inherit}
 
 /* the tree */
 .tree{position:relative;padding:4px 0 6px}
-.post{position:relative;display:grid;grid-template-columns:var(--av) minmax(0,1fr);column-gap:8px;padding:3px 6px 3px 0;border-radius:6px;cursor:pointer}
+.post{--pl:6px;position:relative;display:grid;padding-left:var(--pl)!important;grid-template-columns:var(--av) minmax(0,1fr);column-gap:8px;padding:3px 6px 3px 0;border-radius:6px;cursor:pointer}
 .post:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 .post.sel{background:var(--wash)}
 .av{width:var(--av);height:var(--av);border-radius:50%;display:grid;place-items:center;font:700 calc(var(--av)*.42)/1 -apple-system,sans-serif;color:#fff;position:relative;z-index:1;box-shadow:0 0 0 2px var(--base)}
@@ -86,9 +86,9 @@ button{font:inherit;color:inherit}
 .acts span{cursor:pointer}.acts span:hover{color:var(--ink)}
 /* a straight run of replies: the stem under each avatar to the next */
 .run{position:relative}
-.run>.post:not(:last-child)::after,.run>.post.hasfork::after{content:"";position:absolute;left:calc(var(--av)/2 - 1px);top:calc(var(--av)/2 + 3px);bottom:-3px;width:2px;background:var(--rail)}
+.run>.post:not(:last-child)::after,.run>.post.hasfork::after{content:"";position:absolute;left:calc(var(--pl) + var(--av)/2 - 1px);top:calc(var(--av)/2 + 3px);bottom:-3px;width:2px;background:var(--rail)}
 /* a fork: each branch hangs on its own rail */
-.fork{position:relative;margin-left:calc(var(--av)/2 - 1px);padding-left:0}
+.fork{position:relative;margin-left:calc(6px + var(--av)/2 - 1px);padding-left:0}
 .branch{position:relative;padding-left:calc(var(--ind) - var(--av)/2 + 1px)}
 .branch::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--rail)}
 .branch+.branch{margin-top:6px}.branch+.branch::before{top:-6px}
@@ -98,7 +98,7 @@ button{font:inherit;color:inherit}
 .railhit:hover~.run .post{opacity:.85}
 .branch:has(>.railhit:hover)::before{background:var(--railh)}
 /* the lit branch: from the first comment to the post you follow */
-.lit>.post.on .av{box-shadow:0 0 0 2px var(--base),0 0 0 4px var(--lit)}
+.lit>.post.on .av{box-shadow:0 0 0 1.5px var(--base),0 0 0 3px var(--lit)}
 .run.lit>.post.on:not(:last-of-type)::after,.run.lit>.post.on.hasfork::after{background:var(--lit)}
 .branch.lit::before,.branch.lit::after{background:var(--lit)}
 .branch.lit.passing::before{bottom:0;height:auto}
@@ -107,13 +107,16 @@ button{font:inherit;color:inherit}
 .folded .stack{display:flex}.folded .stack i{width:16px;height:16px;border-radius:50%;margin-left:-4px;box-shadow:0 0 0 2px var(--base)}
 .folded .stack i:first-child{margin-left:0}
 .fold{grid-column:2;font-size:12px;color:var(--faint)}
-.tree.dense{--av:18px;--ind:22px;padding-left:72px}
+.tree.dense{--av:18px;--ind:22px;padding-left:0}
 .gut{position:absolute;left:-70px;top:3px;height:var(--av);display:flex;align-items:center;gap:4px}
 .gut .caret{width:16px;height:16px;border:0;background:none;padding:0;color:var(--faint);cursor:pointer;display:grid;place-items:center}
 .gut .caret svg{width:14px;height:14px;transition:transform .12s}
 .open .gut .caret svg{transform:rotate(90deg)}
 .gut .ln{font:600 12px "SF Mono",Menlo,monospace;color:var(--ink2);width:38px;text-align:right}
-.tally{font-size:11.5px;color:var(--faint);white-space:nowrap}
+.tally{font-size:11.5px;color:var(--faint);white-space:nowrap;border:0;background:none;padding:2px 4px;border-radius:5px;cursor:pointer;display:inline-flex;align-items:center;gap:2px}
+.tally:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink2)}
+.tally svg{width:12px;height:12px;transition:transform .12s}.open .tally svg{transform:rotate(90deg)}
+.line1 .ln{font:600 11.5px "SF Mono",Menlo,monospace;color:var(--ink2);background:var(--codebg);border-radius:4px;padding:1px 5px}
 .tree.dense .run>.post:first-child .who{font-weight:600}
 .tree.full{--av:26px;--ind:30px}
 .tree.full .post{padding:6px 8px 2px 0}
@@ -220,9 +223,10 @@ function postHTML(n,full,hasfork){const k=n.key+":"+n.id,on=lit.has(k),sel=st.se
  const un=n.key==="t667"&&UNREAD.has(n.id)?`<span class="dot" title="New"></span>`:"";
  const par=n.p&&n.kids&&full?"":"";
  return `<div class="post${on?" on":""}${sel?" sel":""}${hasfork?" hasfork":""}" data-k="${k}" role="treeitem" aria-selected="${sel}" aria-expanded="${open}">
-  ${!full&&!n.p?gutter(n):""}<span class="av" style="background:${COL[n.who]}">${INI(n.who)}</span>
-  <span class="line1">${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span>${!full&&!n.p?`<span class="tally">${tally(n)}</span>`:""}<span class="when">${n.when}</span></span>
+<span class="av" style="background:${COL[n.who]}">${INI(n.who)}</span>
+  <span class="line1">${!full&&!n.p?`<span class="ln">${threads.find(x=>x.key===n.key).line}</span>`:""}${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span>${!full&&!n.p?toggle(n):""}<span class="when">${n.when}</span></span>
   ${open?`<div class="body">${md(n.text)}</div><div class="acts"><span>Reply</span><span>Quote</span>${n.p?"":"<span>Resolve</span><span>Open in Review</span>"}</div>`:""}</div>`}
+function toggle(n){if(!n.kids.length)return"";const o=st.openThreads.has(n.key);return `<button class="tally" data-t="${n.key}" aria-expanded="${o}" aria-label="${o?"Close":"Open"} this thread">${tally(n)}<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}
 function gutter(n){const t=threads.find(x=>x.key===n.key),one=!n.kids.length;return `<span class="gut">${one?'<span class="caret"></span>':`<button class="caret" data-t="${n.key}" aria-label="${st.openThreads.has(n.key)?"Close":"Open"} this thread"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}<span class="ln">${t.line}</span></span>`}
 function tally(n){const s=size(n);if(s===1)return"";const f=n.key==="t667";return `${s} posts${f?` · ${UNREAD.size} new`:""}`}
 // a run: this post, then its only reply, and so on, until a fork or the end
@@ -254,7 +258,7 @@ function keep(k,fn){const pane=document.getElementById("pane"),el=k&&pane.queryS
 const col=document.getElementById("col");
 col.addEventListener("click",e=>{const f=e.target.closest("[data-fold]");if(f){const k=f.dataset.fold;keep(null,()=>{st.folded.has(k)?st.folded.delete(k):st.folded.add(k)});return}
  const u=e.target.closest("[data-unfold]");if(u){st.folded.delete(u.dataset.unfold);render();return}
- const h=e.target.closest("button.caret[data-t]");if(h){const t=h.dataset.t;st.openThreads.has(t)?st.openThreads.delete(t):st.openThreads.add(t);render();return}
+ const h=e.target.closest("button.tally[data-t]");if(h){const t=h.dataset.t;st.openThreads.has(t)?st.openThreads.delete(t):st.openThreads.add(t);render();return}
  const p=e.target.closest(".post[data-k]");if(p){const k=p.dataset.k;if(st.lay==="tree"&&st.sel===k){keep(k,()=>{st.open=st.open===k?null:k})}else{st.sel=k;render()}document.getElementById("pane").focus({preventScroll:true})}});
 col.addEventListener("mouseover",e=>{const p=e.target.closest(".post[data-k]");const k=p?p.dataset.k:null;if(k!==hov){hov=k;render()}});
 col.addEventListener("mouseleave",()=>{hov=null;render()});
