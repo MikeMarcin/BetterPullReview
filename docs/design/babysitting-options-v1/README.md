@@ -4,7 +4,7 @@ Design pass for the window [RFC-BPR-0139](../../rfcs/RFC-BPR-0139-babysitting-re
 AC12 asks the owner to accept, after its first look was rejected: "This window
 is ugly. it needs some frontend design and maybe a look from a fable deep
 worker to do the ux." The brief is in
-[BPR-2557](../../issues/30-in-progress/BPR-2557-close-rfc-0139.md).
+[BPR-2557](../../issues/60-done/BPR-2557-close-rfc-0139.md).
 
 `frontend-design:frontend-design` was loaded first. The frames in `html/` are
 drawings with invented pull requests, built by `build_frames.py` and rendered
