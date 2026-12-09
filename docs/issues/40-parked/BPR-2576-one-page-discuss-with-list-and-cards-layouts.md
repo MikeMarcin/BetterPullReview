@@ -473,3 +473,22 @@ The amendment changed what some tests can expect, so they were updated:
 `qt_profiles_settings_panel` fails before and after this round: the
 window's Pull Request menu has Address Feedback (`e29365457`, BPR-2105)
 and the desktop menu bar does not.
+
+### The look at this round (session `888cd756…`)
+
+- **Build.** Frozen tests-on build `/Users/jaeger/bpr-2576-one-bar-v005.sf75t0wj`
+  from `d8b164b48`: fixture `bot-threads-v1`, opening
+  `src/adapters/qt/src/conversation_cards_view.cpp`, with the fixture agent
+  only. Its launcher's `--check` passed.
+- **Session.** `888cd7566fc29f49c8716df4db2a95de`, state
+  `/Users/jaeger/.attended-review-state/bpr-2576-one-bar-v005-2026-12-09/attended-review`,
+  served over Tailscale. Status: open, cursor 10.
+- **Questions.** Five candidates are ready and protected, with one Accept or
+  Reject question each:
+  - `bpr-2576-v5-one-bar`: Discuss's bar is the same in Tree and Cards.
+    [[BPR-2598]] waits on this one.
+  - `-cards-keys`: Cards' keys behave like Tree's, and Space toggles.
+  - `-find-keys`: ⌘F finds a thread and ⌘J switches layouts.
+  - `-expand-all`: expand and collapse all use Overview's control in both
+    layouts.
+  - `-cards-open`: Cards lets several threads be open and starts expanded.
