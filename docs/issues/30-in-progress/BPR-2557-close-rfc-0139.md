@@ -367,3 +367,17 @@ account's check, the first babysat read and the first discovery answer end,
 that the loading look lies over it meanwhile, and that the look leaves only
 after the account is in. With `BPR_BABYSITTING_STARTUP_RENDER=DIR` it saves
 the waiting and loaded pages.
+
+## Startup look, 2026-12-09 (open)
+
+Attended review `1b445231839a6a83e1017d0217d0b31f`, state
+`~/.mask/attended-review/bpr2557-startup-v001` (URL kept in the session state
+only). One Accept/Reject question, `startup`, on a frozen **live** build
+`bpr2557-startup-v001` from `c16b684c4` (its own profile home in the root;
+the owner signs in there, babysits a BPR-Test pull request, quits and
+relaunches), with the waiting and loaded pages from
+`application_babysitting_startup` at the same commit. No agent runs. The
+`bpr2557-line-v001` root is removed.
+
+On acceptance: finish this card, close RFC-BPR-0139, mirror to main, stop the
+host and remove `bpr2557-startup-v001`.
