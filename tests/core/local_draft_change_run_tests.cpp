@@ -12,6 +12,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -72,6 +73,26 @@ namespace {
 		auto working                 = history;
 		working.CandidateUncommitted = true;
 		expect(core::decide_change_run(core::change_run_kind::squash, working) == core::change_run_block::candidate_uncommitted, "a candidate with working files");
+		for (const auto& [kind, shown] : { std::pair{ core::change_run_kind::fix_note, facts }, std::pair{ core::change_run_kind::squash, history } }) {
+			expect(core::change_run_offered(core::decide_change_run(kind, shown)), "every other block leaves the controls shown");
+		}
+		expect(core::change_run_offered(core::decide_change_run(core::change_run_kind::fix_note, other)), "a blocked run's controls stay shown, saying why");
+
+		// [[BPR-2588]]. Where the author's Git is not qualified (Windows), no
+		// change run is offered, whatever else holds; the refusal says why.
+		for (const auto kind : { core::change_run_kind::fix_note, core::change_run_kind::fix_finding, core::change_run_kind::ask_for_change, core::change_run_kind::merge_target,
+								 core::change_run_kind::squash, core::change_run_kind::rebase }) {
+			for (auto unqualified : { facts, history, review, running }) {
+				unqualified.AuthorGit = false;
+				const auto block      = core::decide_change_run(kind, unqualified);
+				expect(block == core::change_run_block::author_git_unqualified, "the platform's reason comes first");
+				expect(!core::change_run_offered(block), "and the control is not offered");
+			}
+		}
+		expect(core::stable_name(core::change_run_block::author_git_unqualified) == "author_git_unqualified", "its stable name");
+		expect(core::change_run_block_words(core::change_run_block::author_git_unqualified)
+				   == "An agent cannot change this worktree here: BPR runs your Git only on macOS and Linux.",
+			   "the refusal says plainly why, verbatim");
 	}
 
 	void grant_is_worded()
