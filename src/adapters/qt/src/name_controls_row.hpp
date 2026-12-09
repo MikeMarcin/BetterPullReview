@@ -40,6 +40,10 @@ namespace bpr::qt::detail {
 		/// while they fit whole, and at their own width, from the start,
 		/// under it.
 		void set_controls_whole(bool aWhole);
+		/// \brief [[BPR-2599]]. Controls that stand at the row's trailing
+		/// edge, beside the name or under it, as a head's action does after
+		/// a stretch; the name keeps the leading edge.
+		void set_controls_trailing(bool aTrailing);
 		/// \brief Whether the name stands above the controls at `aWidth`.
 		[[nodiscard]] auto stacked_at(int aWidth) const -> bool;
 		void               addItem(QLayoutItem* aItem) override;
@@ -64,7 +68,8 @@ namespace bpr::qt::detail {
 		QLayoutItem* Controls = nullptr;
 		int          HorizontalSpacing;
 		int          VerticalSpacing;
-		bool         ControlsWhole = false;
+		bool         ControlsWhole    = false;
+		bool         ControlsTrailing = false;
 	};
 } // namespace bpr::qt::detail
 

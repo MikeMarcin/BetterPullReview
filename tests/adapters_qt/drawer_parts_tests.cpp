@@ -1,3 +1,4 @@
+#include "../support/test_font_stretch.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/qt/appearance_profile.hpp"
@@ -170,10 +171,12 @@ namespace {
 	{
 		sample parts;
 		build(parts, QColor{ 0x2F, 0x6F, 0xD6 });
-		parts.Host.resize(375, 400);
+		// [[BPR-2599]]. 375 holds the tabs and tools in the platform's font;
+		// a wider font needs as much more.
+		parts.Host.resize(tests::stretched_width(375), 400);
 		parts.Host.show();
 		settle();
-		expect(!parts.Header->wrapped(), "at 375 pixels the tools share the tab row");
+		expect(!parts.Header->wrapped(), "at 375 pixels (widened with the font) the tools share the tab row");
 		parts.Host.resize(150, 400);
 		settle();
 		expect(parts.Header->wrapped(), "narrow, the tools move to their own row");
@@ -249,7 +252,12 @@ namespace {
 		aFixture.Split      = new qt::overview_status_splitter{ &aFixture.Window };
 		auto* const main    = new QLabel{ QStringLiteral("Overview"), aFixture.Split };
 		auto* const content = new QScrollArea{ };
-		content->setWidget(new QLabel{ QStringLiteral("Merge, participants and checks") });
+		// [[BPR-2599]]. The content wraps, as Status's does: a line that
+		// cannot wrap raises the drawer's floor past 260 at a wide font,
+		// which is the floor's own rule, not what these checks are about.
+		auto* const words = new QLabel{ QStringLiteral("Merge, participants and checks") };
+		words->setWordWrap(true);
+		content->setWidget(words);
 		aFixture.Drawer = new qt::overview_status_drawer{ content, aFixture.Split };
 		aFixture.Split->addWidget(main);
 		aFixture.Split->addWidget(aFixture.Drawer);

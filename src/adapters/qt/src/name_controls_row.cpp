@@ -52,6 +52,12 @@ namespace bpr::qt::detail {
 		invalidate();
 	}
 
+	void name_controls_row::set_controls_trailing(const bool aTrailing)
+	{
+		ControlsTrailing = aTrailing;
+		invalidate();
+	}
+
 	auto name_controls_row::controls_least() const -> int
 	{
 		return ControlsWhole ? std::max(Controls->sizeHint().width(), Controls->minimumSize().width()) : Controls->minimumSize().width();
@@ -159,7 +165,8 @@ namespace bpr::qt::detail {
 			const auto below         = height_at(*Controls, controlsWidth);
 			if (aPlace) {
 				Name->setGeometry(QRect{ area.x(), area.y(), nameWidth, nameHeight });
-				Controls->setGeometry(QRect{ area.x(), area.y() + nameHeight + VerticalSpacing, controlsWidth, below });
+				const auto left = ControlsTrailing ? area.x() + std::max(0, width - controlsWidth) : area.x();
+				Controls->setGeometry(QRect{ left, area.y() + nameHeight + VerticalSpacing, controlsWidth, below });
 			}
 			return nameHeight + VerticalSpacing + below + edges;
 		}
@@ -174,7 +181,8 @@ namespace bpr::qt::detail {
 		const auto height     = std::max(nameHeight, controlsHigh);
 		if (aPlace) {
 			Name->setGeometry(QRect{ area.x(), area.y(), nameWidth, nameHeight });
-			Controls->setGeometry(QRect{ area.x() + nameWidth + HorizontalSpacing, area.y(), controlsWidth, controlsHigh });
+			const auto left = ControlsTrailing ? area.x() + width - controlsWidth : area.x() + nameWidth + HorizontalSpacing;
+			Controls->setGeometry(QRect{ left, area.y(), controlsWidth, controlsHigh });
 		}
 		return height + edges;
 	}
