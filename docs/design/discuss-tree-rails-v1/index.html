@@ -107,7 +107,14 @@ button{font:inherit;color:inherit}
 .folded .stack{display:flex}.folded .stack i{width:16px;height:16px;border-radius:50%;margin-left:-4px;box-shadow:0 0 0 2px var(--base)}
 .folded .stack i:first-child{margin-left:0}
 .fold{grid-column:2;font-size:12px;color:var(--faint)}
-.tree.dense{--av:18px;--ind:22px}
+.tree.dense{--av:18px;--ind:22px;padding-left:72px}
+.gut{position:absolute;left:-70px;top:3px;height:var(--av);display:flex;align-items:center;gap:4px}
+.gut .caret{width:16px;height:16px;border:0;background:none;padding:0;color:var(--faint);cursor:pointer;display:grid;place-items:center}
+.gut .caret svg{width:14px;height:14px;transition:transform .12s}
+.open .gut .caret svg{transform:rotate(90deg)}
+.gut .ln{font:600 12px "SF Mono",Menlo,monospace;color:var(--ink2);width:38px;text-align:right}
+.tally{font-size:11.5px;color:var(--faint);white-space:nowrap}
+.tree.dense .run>.post:first-child .who{font-weight:600}
 .tree.full{--av:26px;--ind:30px}
 .tree.full .post{padding:6px 8px 2px 0}
 .tree.full .line1{gap:8px}
@@ -197,8 +204,10 @@ const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&q
 const md=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>");
 function build(rows,key){const m=new Map();rows.forEach(r=>m.set(r[0],{id:r[0],p:r[1],who:r[2],lab:r[3],text:r[4],when:r[5],kids:[],key}));
  for(const n of m.values())if(n.p)m.get(n.p).kids.push(n);return m}
-const threads=[{key:"t667",line:667,map:build(P,"t667"),code:["    }","    if (std::ranges::any_of(card.Posts, [&aId](const card_post& aPost) { return aPost.Id == aId; })) {","        Current = card.Id;"]},
- {key:"t656",line:656,map:build(FLAT,"t656"),code:["    endResetModel();","    emit selectionChanged(Current);"]}];
+const NIT=[[1,0,"reviewer-four","nitpick","Announcement events need Qt 6.8; guard it or bump the floor.","5h"]];
+const threads=[{key:"t667",file:"conversation_cards_view.cpp",line:667,map:build(P,"t667"),code:["    }","    if (std::ranges::any_of(card.Posts, [&aId](const card_post& aPost) { return aPost.Id == aId; })) {","        Current = card.Id;"]},
+ {key:"t656",file:"conversation_cards_view.cpp",line:656,map:build(FLAT,"t656"),code:["    endResetModel();","    emit selectionChanged(Current);"]},
+ {key:"t142",file:"workbench_window_discuss_layout.cpp",line:142,map:build(NIT,"t142"),code:["    QAccessibleAnnouncementEvent event(this, text);","    QAccessible::updateAccessibility(&event);"]}];
 let st={lay:"tree",sel:"t667:21",open:null,folded:new Set(),openThreads:new Set(["t667"])};
 const node=k=>{const [t,i]=k.split(":");return threads.find(x=>x.key===t).map.get(+i)};
 function path(k){const out=new Set();if(!k)return out;let n=node(k);const t=k.split(":")[0];while(n){out.add(t+":"+n.id);n=n.p?threads.find(x=>x.key===t).map.get(n.p):null}return out}
@@ -211,9 +220,11 @@ function postHTML(n,full,hasfork){const k=n.key+":"+n.id,on=lit.has(k),sel=st.se
  const un=n.key==="t667"&&UNREAD.has(n.id)?`<span class="dot" title="New"></span>`:"";
  const par=n.p&&n.kids&&full?"":"";
  return `<div class="post${on?" on":""}${sel?" sel":""}${hasfork?" hasfork":""}" data-k="${k}" role="treeitem" aria-selected="${sel}" aria-expanded="${open}">
-  <span class="av" style="background:${COL[n.who]}">${INI(n.who)}</span>
-  <span class="line1">${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span><span class="when">${n.when}</span></span>
+  ${!full&&!n.p?gutter(n):""}<span class="av" style="background:${COL[n.who]}">${INI(n.who)}</span>
+  <span class="line1">${un}<span class="who">${n.who}</span>${lab}<span class="words">${open?"":md(n.text)}</span>${!full&&!n.p?`<span class="tally">${tally(n)}</span>`:""}<span class="when">${n.when}</span></span>
   ${open?`<div class="body">${md(n.text)}</div><div class="acts"><span>Reply</span><span>Quote</span>${n.p?"":"<span>Resolve</span><span>Open in Review</span>"}</div>`:""}</div>`}
+function gutter(n){const t=threads.find(x=>x.key===n.key),one=!n.kids.length;return `<span class="gut">${one?'<span class="caret"></span>':`<button class="caret" data-t="${n.key}" aria-label="${st.openThreads.has(n.key)?"Close":"Open"} this thread"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}<span class="ln">${t.line}</span></span>`}
+function tally(n){const s=size(n);if(s===1)return"";const f=n.key==="t667";return `${s} posts${f?` · ${UNREAD.size} new`:""}`}
 // a run: this post, then its only reply, and so on, until a fork or the end
 function runHTML(n,full){let html="",cur=n,anyLit=false;
  for(;;){const fork=cur.kids.length>1;html+=postHTML(cur,full,fork);if(lit.has(cur.key+":"+cur.id))anyLit=true;
@@ -228,14 +239,11 @@ function forkHTML(n,full){const kids=n.kids;let litIdx=-1;kids.forEach((c,i)=>{i
 function render(){
  lit=path(hov||st.sel);
  const full=st.lay==="cards",col=document.getElementById("col");
- let html=`<div class="file">conversation_cards_view.cpp <span>src/adapters/qt/src</span></div>`;
+ let html="",file="";
  for(const t of threads){const root=t.map.get(1),open=full||st.openThreads.has(t.key);
-  const head=full?`<div class="cardhead"><span>Open in Review</span><b>conversation_cards_view.cpp:${t.line}</b><span class="meta">${size(root)} posts${t.key==="t667"?` · ${UNREAD.size} new`:""}</span></div><div class="code">${t.code.map((l,i)=>i===t.code.length-1?`<em>${esc(l)}</em>`:esc(l)).join("\n")}</div>`
-   :`<div class="thead" data-t="${t.key}"><svg class="caret" viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg><span class="ln">${t.line}</span><span class="tw">${md(root.text)}</span><span class="meta">${size(root)} posts${t.key==="t667"?` · ${UNREAD.size} new · 3 branches`:""}</span></div>`;
-  html+=`<div class="thread${full?" cardish":""}${open?" open":""}" role="tree">${head}${open?`<div class="tree ${full?"full":"dense"}" style="${full?"padding:6px 12px 8px":"padding-left:30px"}">${runHTML(root,full)}</div>`:""}</div>`}
- html+=`<div class="file">workbench_window_discuss_layout.cpp <span>src/adapters/qt/src</span></div>`;
- html+=(full?`<div class="thread cardish"><div class="cardhead"><span>Open in Review</span><b>workbench_window_discuss_layout.cpp:142</b><span class="meta">1 post</span></div><div class="tree full" style="padding:6px 12px 8px"><div class="run"><div class="post"><span class="av" style="background:${COL["reviewer-four"]}">RF</span><span class="line1"><span class="who">reviewer-four</span><span class="lab" style="color:var(--nitpick)">nitpick</span><span class="when">5h</span></span><div class="body">Announcement events need Qt 6.8; guard it or bump the floor.</div></div></div></div></div>`
-  :`<div class="thead"><svg class="caret" viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg><span class="ln">142</span><span class="tw"><b style="color:var(--nitpick)">nitpick</b> Announcement events need Qt 6.8; guard it or bump the floor.</span><span class="meta">1 post</span></div>`);
+  if(t.file!==file){file=t.file;html+=`<div class="file">${t.file} <span>src/adapters/qt/src</span></div>`}
+  if(full){html+=`<div class="thread cardish open" role="tree"><div class="cardhead"><span>Open in Review</span><b>${t.file}:${t.line}</b><span class="meta">${tally(root)}</span></div><div class="code">${t.code.map((l,i)=>i===t.code.length-1?`<em>${esc(l)}</em>`:esc(l)).join("\n")}</div><div class="tree full" style="padding:6px 12px 8px">${runHTML(root,true)}</div></div>`}
+  else{html+=`<div class="thread${open?" open":""}" role="tree"><div class="tree dense">${open?runHTML(root,false):`<div class="run">${postHTML(root,false,false)}</div>`}</div></div>`}}
  col.innerHTML=html;
  document.querySelectorAll("#lay button,#pk-lay button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===st.lay));
  document.getElementById("count").textContent="3 threads · 30 posts";
@@ -246,7 +254,7 @@ function keep(k,fn){const pane=document.getElementById("pane"),el=k&&pane.queryS
 const col=document.getElementById("col");
 col.addEventListener("click",e=>{const f=e.target.closest("[data-fold]");if(f){const k=f.dataset.fold;keep(null,()=>{st.folded.has(k)?st.folded.delete(k):st.folded.add(k)});return}
  const u=e.target.closest("[data-unfold]");if(u){st.folded.delete(u.dataset.unfold);render();return}
- const h=e.target.closest(".thead[data-t]");if(h){const t=h.dataset.t;st.openThreads.has(t)?st.openThreads.delete(t):st.openThreads.add(t);render();return}
+ const h=e.target.closest("button.caret[data-t]");if(h){const t=h.dataset.t;st.openThreads.has(t)?st.openThreads.delete(t):st.openThreads.add(t);render();return}
  const p=e.target.closest(".post[data-k]");if(p){const k=p.dataset.k;if(st.lay==="tree"&&st.sel===k){keep(k,()=>{st.open=st.open===k?null:k})}else{st.sel=k;render()}document.getElementById("pane").focus({preventScroll:true})}});
 col.addEventListener("mouseover",e=>{const p=e.target.closest(".post[data-k]");const k=p?p.dataset.k:null;if(k!==hov){hov=k;render()}});
 col.addEventListener("mouseleave",()=>{hov=null;render()});
