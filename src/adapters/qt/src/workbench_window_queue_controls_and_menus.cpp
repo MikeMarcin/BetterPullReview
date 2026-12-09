@@ -1157,8 +1157,11 @@ namespace bpr::qt {
 		ComposeReviewWords = compose_words::none;
 		present_compose_entry();
 		remeasure();
+		// [[BPR-2548]]. Only a bar the window shows raises the floor: Home has
+		// none, so in a wide font it keeps the platform floor and its compact
+		// layouts, and opening a pull request widens the window to the bar.
 		const auto inset = ReviewBar->isVisible() ? std::max(0, width() - ReviewBar->width()) : 0;
-		const auto floor = std::max(platform_floor_width, ReviewBar->sizeHint().width() + inset);
+		const auto floor = ReviewBar->isVisibleTo(this) ? std::max(platform_floor_width, ReviewBar->sizeHint().width() + inset) : platform_floor_width;
 		if (minimumWidth() != floor) {
 			setMinimumWidth(floor);
 		}
