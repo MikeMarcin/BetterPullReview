@@ -962,10 +962,14 @@ namespace bpr::app {
 				}
 			});
 			BabysittingStore = std::make_unique<babysitting_store>(applicationDataRoot);
+			// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). The provider sends the
+			// two acts; the profile's local drafts say whether a merge of the
+			// base would strand unpushed commits.
+			BabysittingLocal = std::make_unique<babysat_local_drafts>(applicationDataRoot, InstalledGit, WorkbenchEffects);
 			Babysitting      = std::make_unique<application::babysitting_host>(
 				*Provider, *BabysittingStore, WorkbenchEffects, DecisionLane, *BabysittingTimer, *BabysittingSink,
 				[] { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); },
-				BabysittingStore->load(), DiagnosticLog);
+				BabysittingStore->load(), DiagnosticLog, Provider.get(), BabysittingLocal.get());
 			BabysittingSink->set_activation([this] { activate_babysitting(); });
 			Babysitting->set_observer([this] { present_babysitting(); });
 		}

@@ -14,6 +14,7 @@
 #include <vector>
 
 class QCheckBox;
+class QComboBox;
 class QEvent;
 class QGridLayout;
 class QLabel;
@@ -196,14 +197,30 @@ namespace bpr::qt {
 	public:
 		explicit babysitting_options_dialog(QWidget* aParent = nullptr);
 
-		void               present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions);
+		/// \brief RFC-BPR-0139. `aBase` names the branch Merge the base in merges.
+		void               present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase = { });
 		[[nodiscard]] auto ref() const noexcept -> const std::optional<core::pull_request_ref>&;
 		[[nodiscard]] auto form() const noexcept -> babysitting_options_form*;
+		/// \brief The form's options with the two acts (RFC-BPR-0139), which
+		/// are this pull request's alone and never a default.
+		[[nodiscard]] auto options() const -> core::babysat_options;
+		[[nodiscard]] auto rerun() const noexcept -> QComboBox*;
+		[[nodiscard]] auto merge_base() const noexcept -> QCheckBox*;
+		/// \brief What turning each act on allows, in the core's words; hidden while it is off.
+		[[nodiscard]] auto rerun_grant() const noexcept -> QLabel*;
+		[[nodiscard]] auto merge_grant() const noexcept -> QLabel*;
 
 	private:
+		void show_grants();
+
 		std::optional<core::pull_request_ref> Ref;
-		QLabel*                               Heading = nullptr;
-		babysitting_options_form*             Form    = nullptr;
+		QString                               Base;
+		QLabel*                               Heading    = nullptr;
+		babysitting_options_form*             Form       = nullptr;
+		QComboBox*                            Rerun      = nullptr;
+		QLabel*                               RerunGrant = nullptr;
+		QCheckBox*                            MergeBase  = nullptr;
+		QLabel*                               MergeGrant = nullptr;
 	};
 } // namespace bpr::qt
 

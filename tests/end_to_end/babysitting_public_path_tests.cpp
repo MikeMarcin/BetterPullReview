@@ -28,6 +28,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QHeaderView>
@@ -291,8 +292,32 @@ try {
 	auto* const dialog = window->babysitting_options();
 	wait_for_state([&] { return dialog->isVisible(); }, "Babysitting Options opens");
 	dialog->form()->raise_ready()->setChecked(false);
+	// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). Both acts are off until
+	// turned on here, and each says what turning it on allows.
+	expect(dialog->rerun()->currentText() == QStringLiteral("Never") && !dialog->merge_base()->isChecked() && dialog->rerun_grant()->isHidden() && dialog->merge_grant()->isHidden(),
+		   "both acts start off, saying nothing");
+	expect(host->grant(ref, core::babysat_act_kind::rerun_check) == nullptr, "and no grant is held");
+	dialog->rerun()->setCurrentIndex(dialog->rerun()->findText(QStringLiteral("Checks that did not finish")));
+	dialog->merge_base()->setChecked(true);
+	expect(!dialog->rerun_grant()->isHidden() && dialog->rerun_grant()->text().startsWith(QStringLiteral("BPR may rerun a required check that timed out"))
+			   && !dialog->merge_grant()->isHidden() && dialog->merge_grant()->text().contains(QStringLiteral("never a rebase")),
+		   "turning each on shows its grant: " + dialog->merge_grant()->text().toStdString());
 	dialog->accept();
-	expect(!std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options.RaiseReady, "its options are the pull request's");
+	{
+		const auto& chosen = std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options;
+		expect(!chosen.RaiseReady && chosen.Rerun == core::babysat_rerun::did_not_finish && chosen.MergeBase, "its options are the pull request's, the acts with them");
+		expect(application::babysitting_grant_permits(host->grant(ref, core::babysat_act_kind::rerun_check), ref, core::babysat_act_kind::rerun_check)
+				   && application::babysitting_grant_permits(host->grant(ref, core::babysat_act_kind::merge_base), ref, core::babysat_act_kind::merge_base),
+			   "OK gives each act turned on its grant");
+		const auto& kept = std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Log;
+		expect(std::ranges::any_of(kept, [](const core::babysat_log_entry& aEntry) { return aEntry.Text.starts_with("Rerun checks: Checks that did not finish."); }), "the log keeps what was allowed, and when");
+	}
+	optionsAction->trigger();
+	wait_for_state([&] { return dialog->isVisible(); }, "Babysitting Options opens again");
+	dialog->rerun()->setCurrentIndex(0);
+	dialog->merge_base()->setChecked(false);
+	dialog->accept();
+	expect(host->grant(ref, core::babysat_act_kind::rerun_check) == nullptr && host->grant(ref, core::babysat_act_kind::merge_base) == nullptr, "turning them off ends both grants");
 	// The Settings defaults are what new babysitting takes.
 	window->open_repository_addition();
 	auto* const defaults = static_cast<qt::babysitting_options_form*>(window->settings()->findChild<QWidget*>(QStringLiteral("babysittingDefaultsForm")));

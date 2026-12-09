@@ -140,7 +140,7 @@ namespace bpr::qt {
 		connect(BabysittingOptions, &QDialog::accepted, this, [this] {
 			if (BabysittingDispatch && BabysittingOptions->ref()) {
 				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
-					.Gesture = application::babysitting_gesture::options, .Ref = *BabysittingOptions->ref(), .Options = BabysittingOptions->form()->options() }));
+					.Gesture = application::babysitting_gesture::options, .Ref = *BabysittingOptions->ref(), .Options = BabysittingOptions->options() }));
 			}
 		});
 		update_babysitting_section();
@@ -344,7 +344,7 @@ namespace bpr::qt {
 			const auto item  = babysatTarget();
 			const auto found = item ? std::ranges::find(Babysitting.State.PullRequests, item->Ref, &core::babysat_pull_request::Ref) : Babysitting.State.PullRequests.end();
 			if (BabysittingOptions != nullptr && found != Babysitting.State.PullRequests.end()) {
-				BabysittingOptions->present(item->Ref, QStringLiteral("#%1 %2").arg(item->Ref.Number).arg(text(item->Facts.Title)), found->Options);
+				BabysittingOptions->present(item->Ref, QStringLiteral("#%1 %2").arg(item->Ref.Number).arg(text(item->Facts.Title)), found->Options, QString::fromStdString(found->Base));
 			}
 		});
 		HomeBabysittingLog = new QAction{ QStringLiteral("Babysitting Log"), this };

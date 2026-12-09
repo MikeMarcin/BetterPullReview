@@ -793,6 +793,7 @@ namespace bpr::app {
 		std::unique_ptr<babysitting_store>                           BabysittingStore;
 		std::unique_ptr<qt::pull_request_activity_notification_sink> BabysittingSink;
 		std::unique_ptr<qt::pull_request_activity_timer>             BabysittingTimer;
+		std::unique_ptr<babysat_local_drafts>                        BabysittingLocal;
 		std::unique_ptr<application::babysitting_host>               Babysitting;
 		QPointer<qt::babysitting_options_form>                       BabysittingDefaults;
 #if defined(BPR_AGENT_INTEGRATIONS)

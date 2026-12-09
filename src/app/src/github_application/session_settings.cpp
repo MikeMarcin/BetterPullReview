@@ -1,7 +1,9 @@
 #include "github_application/session_settings.hpp"
 
+#include "bpr/adapters/git/installed_author_git.hpp"
 #include "bpr/adapters/sqlite/babysitting_store.hpp"
 #include "bpr/adapters/sqlite/discuss_preferences_store.hpp"
+#include "bpr/adapters/sqlite/local_draft_store.hpp"
 #include "bpr/adapters/sqlite/pull_request_activity_store.hpp"
 #include "bpr/adapters/sqlite/view_filter_memory_store.hpp"
 
@@ -21,6 +23,34 @@ namespace bpr::app {
 	auto babysitting_store::load() const -> core::babysitting_state { return adapters::sqlite::load_babysitting(Root); }
 
 	auto babysitting_store::store(const core::babysitting_state& aState) -> bool { return adapters::sqlite::store_babysitting(Root, aState); }
+
+	babysat_local_drafts::babysat_local_drafts(std::filesystem::path aRoot, std::filesystem::path aGit, application::effect_executor& aEffects)
+		: Root{ std::move(aRoot) }
+		, Effects{ aEffects }
+	{
+#if defined(Q_OS_UNIX)
+		// The author-Git runner is qualified on macOS and Linux; elsewhere an
+		// associated draft's commits are unknown and nothing is merged in.
+		if (!aGit.empty()) {
+			Git = std::shared_ptr<application::author_git_port>{ adapters::git::make_installed_author_git(std::move(aGit)) };
+		}
+#else
+		static_cast<void>(aGit);
+#endif
+	}
+
+	void babysat_local_drafts::local_commits(const core::pull_request_ref& aRef, const std::string& aHostedHead, std::function<void(core::babysat_local_commits)> aCompletion)
+	{
+		Effects.post([root = Root, git = Git, ref = aRef, hosted = aHostedHead, completion = std::move(aCompletion)] {
+			auto answer = core::babysat_local_commits::unknown;
+			try {
+				if (auto store = adapters::sqlite::open_local_draft_store(root)) {
+					answer = application::babysat_local_commits_of(*store, git.get(), ref, hosted, { });
+				}
+			} catch (...) { }
+			completion(answer);
+		});
+	}
 
 	discuss_preferences_store::discuss_preferences_store(std::filesystem::path aRoot)
 		: Root{ std::move(aRoot) }

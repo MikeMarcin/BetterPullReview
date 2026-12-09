@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -141,6 +142,17 @@ namespace bpr::application {
 		virtual ~babysat_local_port()                                                                                                                                = default;
 		virtual void local_commits(const core::pull_request_ref& aRef, const std::string& aHostedHead, std::function<void(core::babysat_local_commits)> aCompletion) = 0;
 	};
+
+	class local_draft_store;
+	class author_git_port;
+	/// \brief RFC-BPR-0139 ([[BPR-2556]]). Whether a local draft associated
+	/// with `aRef` has commits its hosted head `aHostedHead` lacks, read with
+	/// the author's own Git (status, then counting): `none` when no draft is
+	/// associated, `pushed` when every associated draft's branch is at or
+	/// behind the hosted head, `unpushed` when one is ahead, `unknown` when
+	/// any of it cannot be read. Blocks; run it on an effect lane.
+	[[nodiscard]] auto babysat_local_commits_of(local_draft_store& aStore, author_git_port* aGit, const core::pull_request_ref& aRef, const std::string& aHostedHead, std::stop_token aStop)
+		-> core::babysat_local_commits;
 
 	/// \brief The profile's babysitting store.
 	class babysitting_store_port

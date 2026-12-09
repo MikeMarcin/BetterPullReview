@@ -4,7 +4,9 @@
 #include <string_view>
 #include <utility>
 
+#include "bpr/application/author_git_port.hpp"
 #include "bpr/application/diagnostic_log_port.hpp"
+#include "bpr/application/local_draft_store.hpp"
 
 namespace bpr::application {
 	namespace {
@@ -915,5 +917,56 @@ namespace bpr::application {
 	auto babysitting_host::scheduled() const noexcept -> std::optional<std::uint32_t>
 	{
 		return Impl->Scheduled;
+	}
+
+	auto babysat_local_commits_of(local_draft_store& aStore, author_git_port* const aGit, const core::pull_request_ref& aRef, const std::string& aHostedHead, const std::stop_token aStop)
+		-> core::babysat_local_commits
+	{
+		const auto lower = [](std::string aText) {
+			std::ranges::transform(aText, aText.begin(), [](const unsigned char aCharacter) { return static_cast<char>(std::tolower(aCharacter)); });
+			return aText;
+		};
+		try {
+			const auto drafts = aStore.list();
+			if (!drafts) {
+				return core::babysat_local_commits::unknown;
+			}
+			const auto hosted = core::parse_git_commit_oid(aHostedHead);
+			auto       result = core::babysat_local_commits::none;
+			for (const auto& draft : *drafts) {
+				const auto& association = draft.Association;
+				if (!association || association->Number != static_cast<std::uint64_t>(aRef.Number) || lower(association->Host) != lower(aRef.Host)
+					|| lower(association->Owner + "/" + association->Name) != lower(aRef.Repository)) {
+					continue;
+				}
+				if (aGit == nullptr || !hosted || aStop.stop_requested()) {
+					return core::babysat_local_commits::unknown;
+				}
+				const auto status = aGit->status(draft.Worktree.Location, aStop);
+				if (!status || !status->Head) {
+					return core::babysat_local_commits::unknown;
+				}
+				result = core::babysat_local_commits::pushed;
+				if (*status->Head == *hosted) {
+					continue;
+				}
+				// The hosted head must be known here to count against it;
+				// otherwise what the branch holds beyond it cannot be told.
+				const auto known = aGit->has_commit(draft.Worktree.Location, *hosted, aStop);
+				if (!known || !*known) {
+					return core::babysat_local_commits::unknown;
+				}
+				const auto ahead = aGit->count_commits(draft.Worktree.Location, *status->Head, *hosted, aStop);
+				if (!ahead) {
+					return core::babysat_local_commits::unknown;
+				}
+				if (*ahead > 0U) {
+					return core::babysat_local_commits::unpushed;
+				}
+			}
+			return result;
+		} catch (...) {
+			return core::babysat_local_commits::unknown;
+		}
 	}
 } // namespace bpr::application

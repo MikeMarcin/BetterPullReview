@@ -2,6 +2,7 @@
 #define BPR_APP_GITHUB_APPLICATION_SESSION_SETTINGS_HPP
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 #include "bpr/application/appearance_runtime_ports.hpp"
+#include "bpr/application/author_git_port.hpp"
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/application/discuss_preferences_host.hpp"
 #include "bpr/application/pull_request_activity_host.hpp"
@@ -12,6 +13,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -45,6 +47,21 @@ namespace bpr::app {
 
 	private:
 		std::filesystem::path Root;
+	};
+
+	/// \brief RFC-BPR-0139 ([[BPR-2556]]). Whether a local draft associated with
+	/// a babysat pull request has unpushed commits, asked on an effect lane of
+	/// the profile's local drafts and the author's own Git.
+	class babysat_local_drafts final : public application::babysat_local_port
+	{
+	public:
+		babysat_local_drafts(std::filesystem::path aRoot, std::filesystem::path aGit, application::effect_executor& aEffects);
+		void local_commits(const core::pull_request_ref& aRef, const std::string& aHostedHead, std::function<void(core::babysat_local_commits)> aCompletion) override;
+
+	private:
+		std::filesystem::path                         Root;
+		std::shared_ptr<application::author_git_port> Git;
+		application::effect_executor&                 Effects;
 	};
 
 	/// \brief [[BPR-2171]]. `discuss.sqlite3`: bot marks and the column.

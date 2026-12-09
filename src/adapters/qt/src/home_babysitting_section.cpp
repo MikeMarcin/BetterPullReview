@@ -7,6 +7,7 @@
 #include "bpr/qt/quiet_tool_button.hpp"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QEvent>
@@ -550,6 +551,36 @@ namespace bpr::qt {
 		column->addWidget(always);
 		Form = new babysitting_options_form{ this };
 		column->addWidget(Form);
+		// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). The two acts, off until
+		// turned on here; each says what turning it on allows.
+		auto* const acts = new QFormLayout{ };
+		acts->setContentsMargins(0, 8, 0, 0);
+		Rerun = new QComboBox{ this };
+		Rerun->setObjectName(QStringLiteral("babysittingRerun"));
+		Rerun->setAccessibleName(QStringLiteral("Rerun checks"));
+		for (const auto value : { core::babysat_rerun::never, core::babysat_rerun::did_not_finish, core::babysat_rerun::any_failed }) {
+			const auto words = core::label(value);
+			Rerun->addItem(QString::fromUtf8(words.data(), static_cast<qsizetype>(words.size())), static_cast<int>(value));
+		}
+		acts->addRow(QStringLiteral("Rerun checks"), Rerun);
+		RerunGrant = new QLabel{ this };
+		RerunGrant->setObjectName(QStringLiteral("babysittingRerunGrant"));
+		RerunGrant->setWordWrap(true);
+		RerunGrant->setTextFormat(Qt::PlainText);
+		RerunGrant->setForegroundRole(QPalette::PlaceholderText);
+		acts->addRow(RerunGrant);
+		MergeBase = new QCheckBox{ QStringLiteral("Merge the base in"), this };
+		MergeBase->setObjectName(QStringLiteral("babysittingMergeBase"));
+		acts->addRow(MergeBase);
+		MergeGrant = new QLabel{ this };
+		MergeGrant->setObjectName(QStringLiteral("babysittingMergeGrant"));
+		MergeGrant->setWordWrap(true);
+		MergeGrant->setTextFormat(Qt::PlainText);
+		MergeGrant->setForegroundRole(QPalette::PlaceholderText);
+		acts->addRow(MergeGrant);
+		column->addLayout(acts);
+		connect(Rerun, &QComboBox::currentIndexChanged, this, [this] { show_grants(); });
+		connect(MergeBase, &QCheckBox::toggled, this, [this] { show_grants(); });
 		auto* const buttons = new QDialogButtonBox{ QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this };
 		buttons->button(QDialogButtonBox::Ok)->setObjectName(QStringLiteral("babysittingOptionsOk"));
 		connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -557,12 +588,53 @@ namespace bpr::qt {
 		column->addWidget(buttons);
 	}
 
-	void babysitting_options_dialog::present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions)
+	void babysitting_options_dialog::present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase)
 	{
-		Ref = aRef;
+		Ref  = aRef;
+		Base = aBase;
 		Heading->setText(aHeading);
 		Form->set_options(aOptions);
+		Rerun->setCurrentIndex(std::max(0, Rerun->findData(static_cast<int>(aOptions.Rerun))));
+		MergeBase->setChecked(aOptions.MergeBase);
+		show_grants();
 		open();
+	}
+
+	void babysitting_options_dialog::show_grants()
+	{
+		const auto rerun = static_cast<core::babysat_rerun>(Rerun->currentData().toInt());
+		RerunGrant->setText(QString::fromStdString(core::babysat_grant_words(rerun)));
+		RerunGrant->setVisible(rerun != core::babysat_rerun::never);
+		MergeGrant->setText(QString::fromStdString(core::babysat_merge_grant_words(Base.isEmpty() ? std::string{ "the base" } : Base.toStdString())));
+		MergeGrant->setVisible(MergeBase->isChecked());
+	}
+
+	auto babysitting_options_dialog::options() const -> core::babysat_options
+	{
+		auto value      = Form->options();
+		value.Rerun     = static_cast<core::babysat_rerun>(Rerun->currentData().toInt());
+		value.MergeBase = MergeBase->isChecked();
+		return value;
+	}
+
+	auto babysitting_options_dialog::rerun() const noexcept -> QComboBox*
+	{
+		return Rerun;
+	}
+
+	auto babysitting_options_dialog::merge_base() const noexcept -> QCheckBox*
+	{
+		return MergeBase;
+	}
+
+	auto babysitting_options_dialog::rerun_grant() const noexcept -> QLabel*
+	{
+		return RerunGrant;
+	}
+
+	auto babysitting_options_dialog::merge_grant() const noexcept -> QLabel*
+	{
+		return MergeGrant;
 	}
 
 	auto babysitting_options_dialog::ref() const noexcept -> const std::optional<core::pull_request_ref>&

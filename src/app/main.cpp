@@ -6283,6 +6283,26 @@ namespace {
 		add(aRefs.at(4037), "Resize without dropping the retained frame", now - 3 * day,
 			{ quiet(now - 3 * day, "First read: head 77d2b10, 5 checks"), quiet(now - 2 * day, "Required checks passed"), quiet(now - 26 * hour, "alice approved"),
 			  quiet(now - 40 * 60, "Waiting on cy for 3 d 0 h") });
+		// RFC-BPR-0139 ([[BPR-2557]] AC12). Both acts turned on for the waiting
+		// pull request, a day ago, and the log holding one rerun and one merge
+		// of the base, each in the core's own words.
+		{
+			const auto& waiting = aRefs.at(4037);
+			auto        acts    = std::ranges::find(state.PullRequests, waiting, &babysat_pull_request::Ref)->Options;
+			acts.Rerun          = babysat_rerun::did_not_finish;
+			acts.MergeBase      = true;
+			state               = set_babysat_options(std::move(state), waiting, acts, now - 30 * hour);
+			auto& memory        = std::ranges::find(state.PullRequests, waiting, &babysat_pull_request::Ref)->Memory;
+			memory.Checks       = { babysat_check{ .Name = "build-linux", .Required = true, .Conclusion = babysat_check_conclusion::did_not_finish, .OnBase = std::nullopt, .Rerun = { } } };
+			state               = begin_babysat_act(std::move(state), waiting, babysat_act{ .Kind = babysat_act_kind::rerun_check, .Head = std::string(40U, 'a'), .Check = "build-linux", .Rerun = "4242", .BaseHead = { } }, now - 28 * hour)
+									  .State;
+			state               = begin_babysat_act(std::move(state), waiting, babysat_act{ .Kind = babysat_act_kind::merge_base, .Head = std::string(40U, 'a'), .Check = { }, .Rerun = { }, .BaseHead = std::string(40U, 'b') }, now - 20 * hour)
+									  .State;
+			auto&      pull     = *std::ranges::find(state.PullRequests, waiting, &babysat_pull_request::Ref);
+			const auto merged   = std::vector{ babysat_log_entry{ .At = now - 20 * hour + 90, .Kind = babysat_log_kind::quiet, .Reason = babysat_reason::merged_base, .Text = "Merged main in: head 9d4e1b2" } };
+			append_babysat_log(pull.Log, merged);
+			pull.Memory.Checks.clear();
+		}
 		auto merged   = aRefs.at(4030);
 		merged.Number = 4029;
 		auto& ended   = add(merged, "Drop the legacy swapchain path", now - 6 * day,
