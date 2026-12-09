@@ -39,6 +39,7 @@
 #include <QMenu>
 #include <QPoint>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
 #include <QTableWidget>
@@ -324,6 +325,43 @@ try {
 	expect(!dialog->rerun_grant()->isHidden() && dialog->rerun_grant()->text().startsWith(QStringLiteral("BPR may rerun a required check that timed out"))
 			   && !dialog->merge_grant()->isHidden() && dialog->merge_grant()->text().contains(QStringLiteral("never a rebase")),
 		   "turning each on shows its grant: " + dialog->merge_grant()->text().toStdString());
+	// Design round A ([[BPR-2557]], owner 2026-12-09).
+	{
+		auto* const form = dialog->form();
+		expect(dialog->windowTitle() == QStringLiteral("Babysitting Options") && dialog->windowModality() == Qt::ApplicationModal && !dialog->windowFlags().testFlag(Qt::Sheet),
+			   "a window of its own, with its title showing");
+		expect(dialog->heading()->accessibleName().startsWith(QStringLiteral("Babysitting #17")), "the heading says what the sheet is: " + dialog->heading()->accessibleName().toStdString());
+		auto* const always = dialog->findChild<QLabel*>(QStringLiteral("babysittingAlwaysTold"));
+		expect(always != nullptr
+				   && always->text() == QStringLiteral("Always tell me when there's a failed required check, a conflict, a change requested, or a pull request that cannot be read."),
+			   "what is always told, in the owner's words");
+		auto* const heading = dialog->findChild<QLabel*>(QStringLiteral("babysittingActsHeading"));
+		expect(heading != nullptr && heading->text() == QStringLiteral("Allow on GitHub without asking")
+				   && dialog->findChild<QWidget*>(QStringLiteral("babysittingActs"))->accessibleName() == heading->text(),
+			   "the acts stand under Allow on GitHub without asking, a group of that name");
+		auto* const after = dialog->findChild<QLabel*>(QStringLiteral("babysittingWaitAfter"));
+		expect(after != nullptr && after->text() == QStringLiteral("after") && after->buddy() == form->wait_days() && form->wait_days()->accessibleName() == QStringLiteral("Waiting time"),
+			   "the waiting time reads after, on its choice's line");
+		const auto days = form->wait_days()->value();
+		form->wait_days()->setValue(1);
+		expect(form->wait_days()->text() == QStringLiteral("1 day"), "one day, never 1 days: " + form->wait_days()->text().toStdString());
+		form->wait_days()->setValue(3);
+		expect(form->wait_days()->text() == QStringLiteral("3 days"), "three days");
+		form->wait_days()->setValue(days);
+		expect(dialog->rerun()->accessibleDescription() == dialog->rerun_grant()->text() && dialog->merge_base()->accessibleDescription() == dialog->merge_grant()->text(),
+			   "each act on says its grant to a screen reader");
+		// Keyboard order: Ready, Still waiting, Waiting time, Rerun checks,
+		// Merge the base in.
+		const auto order = std::vector<QWidget*>{ form->raise_ready(), form->raise_still_waiting(), form->wait_days(), dialog->rerun(), dialog->merge_base() };
+		for (std::size_t i = 0; i + 1 < order.size(); ++i) {
+			auto* next = order[i]->nextInFocusChain();
+			while (next != nullptr && next != order[i + 1] && (next->focusPolicy() == Qt::NoFocus || order[i]->isAncestorOf(next))) {
+				next = next->nextInFocusChain();
+			}
+			expect(next == order[i + 1], "keyboard order step " + std::to_string(i + 1));
+		}
+		expect(dialog->rerun_grant()->foregroundRole() == QPalette::WindowText && dialog->merge_grant()->foregroundRole() == QPalette::WindowText, "a grant is drawn in the text's own ink");
+	}
 	dialog->accept();
 	{
 		const auto& chosen = std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options;

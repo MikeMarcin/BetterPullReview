@@ -218,6 +218,8 @@ namespace bpr::qt {
 		void               present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase = { });
 		[[nodiscard]] auto ref() const noexcept -> const std::optional<core::pull_request_ref>&;
 		[[nodiscard]] auto form() const noexcept -> babysitting_options_form*;
+		/// \brief "Babysitting #4037 Resize …" on one line, the title elided.
+		[[nodiscard]] auto heading() const noexcept -> QLabel*;
 		/// \brief The form's options with the two acts (RFC-BPR-0139), which
 		/// are this pull request's alone and never a default.
 		[[nodiscard]] auto options() const -> core::babysat_options;

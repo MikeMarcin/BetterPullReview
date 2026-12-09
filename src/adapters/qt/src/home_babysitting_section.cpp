@@ -12,12 +12,15 @@
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QFont>
-#include <QFormLayout>
+#include <QFontMetrics>
+#include <QFrame>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
+#include <QPainter>
 #include <QPalette>
 #include <QPushButton>
 #include <QSpinBox>
@@ -522,8 +525,11 @@ namespace bpr::qt {
 		: QWidget{ aParent }
 	{
 		setObjectName(QStringLiteral("babysittingOptionsForm"));
-		auto* const form = new QFormLayout{ this };
-		form->setContentsMargins(0, 0, 0, 0);
+		// Design round A ([[BPR-2557]], owner 2026-12-09): the waiting time
+		// stands on the line of the choice it belongs to, "after 3 days".
+		auto* const column = new QVBoxLayout{ this };
+		column->setContentsMargins(0, 0, 0, 0);
+		column->setSpacing(6);
 		RaiseReady = new QCheckBox{ QStringLiteral("Tell me when it is ready to merge"), this };
 		RaiseReady->setObjectName(QStringLiteral("babysittingRaiseReady"));
 		RaiseReady->setToolTip(QStringLiteral("Approved, required checks passed and mergeable. Never told while auto-merge is on."));
@@ -532,11 +538,26 @@ namespace bpr::qt {
 		WaitDays = new QSpinBox{ this };
 		WaitDays->setObjectName(QStringLiteral("babysittingWaitDays"));
 		WaitDays->setRange(1, 30);
-		WaitDays->setSuffix(QStringLiteral(" days"));
 		WaitDays->setAccessibleName(QStringLiteral("Waiting time"));
-		form->addRow(RaiseReady);
-		form->addRow(RaiseStillWaiting);
-		form->addRow(QStringLiteral("After waiting"), WaitDays);
+		auto* const after = new QLabel{ QStringLiteral("after"), this };
+		after->setObjectName(QStringLiteral("babysittingWaitAfter"));
+		after->setBuddy(WaitDays);
+		column->addWidget(RaiseReady);
+		auto* const waiting = new QHBoxLayout{ };
+		// "after" is the sentence's next word: a word space from the
+		// checkbox's words, not a column of its own.
+		waiting->setSpacing(0);
+		waiting->addWidget(RaiseStillWaiting);
+		waiting->addSpacing(QFontMetrics{ font() }.horizontalAdvance(QLatin1Char{ ' ' }));
+		waiting->addWidget(after);
+		waiting->addSpacing(6);
+		waiting->addWidget(WaitDays);
+		waiting->addStretch(1);
+		column->addLayout(waiting);
+		// "1 day", never "1 days".
+		const auto unit = [this] { WaitDays->setSuffix(WaitDays->value() == 1 ? QStringLiteral(" day") : QStringLiteral(" days")); };
+		connect(WaitDays, &QSpinBox::valueChanged, this, unit);
+		unit();
 		const auto changed = [this] {
 			WaitDays->setEnabled(RaiseStillWaiting->isChecked());
 			if (!Setting && Observer) {
@@ -584,69 +605,198 @@ namespace bpr::qt {
 		return WaitDays;
 	}
 
+	namespace {
+		/// The sheet's content width; its height follows the layout, so a
+		/// grant that appears never squeezes or scrolls anything.
+		constexpr auto options_content_width = 440;
+		/// A grant's words stand in from the control that gives them, past
+		/// the checkbox's own mark.
+		constexpr auto grant_indent = 22;
+		constexpr auto grant_edge   = 3;
+
+		/// A grant: what turning an act on allows, in the core's words. It is
+		/// what the owner consents to, so it is drawn in the text's own ink
+		/// with the Highlight at its leading edge (the edge Home's Active
+		/// review card wears), never as a muted caption.
+		class grant_label final : public QLabel
+		{
+		public:
+			explicit grant_label(QWidget* aParent)
+				: QLabel{ aParent }
+			{
+				setWordWrap(true);
+				setTextFormat(Qt::PlainText);
+				setForegroundRole(QPalette::WindowText);
+				setContentsMargins(grant_edge + 9, 1, 0, 1);
+			}
+
+		protected:
+			void paintEvent(QPaintEvent* aEvent) override
+			{
+				QLabel::paintEvent(aEvent);
+				auto       painter = QPainter{ this };
+				const auto edge    = layoutDirection() == Qt::RightToLeft ? QRect{ width() - grant_edge, 0, grant_edge, height() } : QRect{ 0, 0, grant_edge, height() };
+				painter.fillRect(edge, palette().color(QPalette::Highlight));
+			}
+		};
+
+		[[nodiscard]] auto indented(QWidget& aChild) -> QHBoxLayout*
+		{
+			auto* const row = new QHBoxLayout{ };
+			row->setContentsMargins(grant_indent, 0, 0, 0);
+			row->addWidget(&aChild);
+			return row;
+		}
+	} // namespace
+
+	/// Design round, candidate A "Form" ([[BPR-2557]]; owner 2026-12-09): one
+	/// column, a rule between being told and the acts, the acts under "Allow
+	/// on GitHub without asking", each grant under the control that gives it.
 	babysitting_options_dialog::babysitting_options_dialog(QWidget* const aParent)
 		: QDialog{ aParent }
 	{
 		setObjectName(QStringLiteral("babysittingOptionsDialog"));
 		setWindowTitle(QStringLiteral("Babysitting Options"));
 		auto* const column = new QVBoxLayout{ this };
-		Heading            = new QLabel{ this };
-		Heading->setWordWrap(true);
+		column->setContentsMargins(20, 18, 20, 16);
+		column->setSpacing(10);
+		column->setSizeConstraint(QLayout::SetFixedSize);
+		auto* const content = new QWidget{ this };
+		content->setFixedWidth(options_content_width);
+		auto* const stack = new QVBoxLayout{ content };
+		stack->setContentsMargins(0, 0, 0, 0);
+		stack->setSpacing(8);
+		column->addWidget(content);
+
+		// "Babysitting #4037 Resize …": the sheet says what it is even where
+		// it has no title bar. One line; the whole title in its tooltip.
+		auto strong = font();
+		strong.setWeight(QFont::DemiBold);
+		auto* const headingRow = new QHBoxLayout{ };
+		headingRow->setSpacing(8);
+		auto* const lead = new QLabel{ QStringLiteral("Babysitting"), content };
+		lead->setFont(strong);
+		auto* const number = new QLabel{ content };
+		number->setObjectName(QStringLiteral("babysittingOptionsNumber"));
+		number->setForegroundRole(QPalette::PlaceholderText);
+		Heading = new QLabel{ content };
+		Heading->setObjectName(QStringLiteral("babysittingOptionsHeading"));
 		Heading->setTextFormat(Qt::PlainText);
-		column->addWidget(Heading);
-		auto* const always = new QLabel{ QStringLiteral("A failed required check, a conflict, a review that asks for changes and a pull request that cannot be read are always told."), this };
+		Heading->setWordWrap(false);
+		Heading->setFont(strong);
+		headingRow->addWidget(lead);
+		headingRow->addWidget(number);
+		headingRow->addWidget(Heading, 1);
+		stack->addLayout(headingRow);
+		stack->addSpacing(4);
+
+		Form = new babysitting_options_form{ content };
+		stack->addWidget(Form);
+		// The owner, rejecting "… are always told" on 2026-12-09: "Maybe
+		// something like: Always tell me when there's a failed required check,
+		// a conflict, a change requested, or a pull request that cannot be
+		// read."
+		auto* const always = new QLabel{ QStringLiteral("Always tell me when there's a failed required check, a conflict, a change requested, or a pull request that cannot be read."), content };
+		always->setObjectName(QStringLiteral("babysittingAlwaysTold"));
 		always->setWordWrap(true);
+		always->setTextFormat(Qt::PlainText);
 		always->setForegroundRole(QPalette::PlaceholderText);
-		column->addWidget(always);
-		Form = new babysitting_options_form{ this };
-		column->addWidget(Form);
+		stack->addLayout(indented(*always));
+
+		stack->addSpacing(4);
+		auto* const rule = new QFrame{ content };
+		rule->setFrameShape(QFrame::HLine);
+		rule->setFrameShadow(QFrame::Sunken);
+		stack->addWidget(rule);
+		stack->addSpacing(4);
+
 		// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). The two acts, off until
 		// turned on here; each says what turning it on allows.
-		auto* const acts = new QFormLayout{ };
-		acts->setContentsMargins(0, 8, 0, 0);
-		Rerun = new QComboBox{ this };
+		auto* const acts = new QWidget{ content };
+		acts->setObjectName(QStringLiteral("babysittingActs"));
+		const auto actsTitle = QStringLiteral("Allow on GitHub without asking");
+		acts->setAccessibleName(actsTitle);
+		auto* const actsColumn = new QVBoxLayout{ acts };
+		actsColumn->setContentsMargins(0, 0, 0, 0);
+		actsColumn->setSpacing(6);
+		auto* const actsHeading = new QLabel{ actsTitle, acts };
+		actsHeading->setObjectName(QStringLiteral("babysittingActsHeading"));
+		actsHeading->setFont(strong);
+		actsColumn->addWidget(actsHeading);
+
+		Rerun = new QComboBox{ acts };
 		Rerun->setObjectName(QStringLiteral("babysittingRerun"));
 		Rerun->setAccessibleName(QStringLiteral("Rerun checks"));
+		Rerun->setSizeAdjustPolicy(QComboBox::AdjustToContents);
 		for (const auto value : { core::babysat_rerun::never, core::babysat_rerun::did_not_finish, core::babysat_rerun::any_failed }) {
 			const auto words = core::label(value);
 			Rerun->addItem(QString::fromUtf8(words.data(), static_cast<qsizetype>(words.size())), static_cast<int>(value));
 		}
-		acts->addRow(QStringLiteral("Rerun checks"), Rerun);
-		RerunGrant = new QLabel{ this };
+		auto* const rerunLabel = new QLabel{ QStringLiteral("Rerun checks"), acts };
+		rerunLabel->setBuddy(Rerun);
+		auto* const rerunRow = new QHBoxLayout{ };
+		rerunRow->setSpacing(8);
+		rerunRow->addWidget(rerunLabel);
+		rerunRow->addWidget(Rerun);
+		rerunRow->addStretch(1);
+		actsColumn->addLayout(rerunRow);
+		RerunGrant = new grant_label{ acts };
 		RerunGrant->setObjectName(QStringLiteral("babysittingRerunGrant"));
-		RerunGrant->setWordWrap(true);
-		RerunGrant->setTextFormat(Qt::PlainText);
-		RerunGrant->setForegroundRole(QPalette::PlaceholderText);
-		acts->addRow(RerunGrant);
-		MergeBase = new QCheckBox{ QStringLiteral("Merge the base in"), this };
+		actsColumn->addLayout(indented(*RerunGrant));
+		actsColumn->addSpacing(2);
+
+		MergeBase = new QCheckBox{ QStringLiteral("Merge the base in"), acts };
 		MergeBase->setObjectName(QStringLiteral("babysittingMergeBase"));
-		acts->addRow(MergeBase);
-		MergeGrant = new QLabel{ this };
+		actsColumn->addWidget(MergeBase);
+		MergeGrant = new grant_label{ acts };
 		MergeGrant->setObjectName(QStringLiteral("babysittingMergeGrant"));
-		MergeGrant->setWordWrap(true);
-		MergeGrant->setTextFormat(Qt::PlainText);
-		MergeGrant->setForegroundRole(QPalette::PlaceholderText);
-		acts->addRow(MergeGrant);
-		column->addLayout(acts);
+		actsColumn->addLayout(indented(*MergeGrant));
+		stack->addWidget(acts);
+
 		connect(Rerun, &QComboBox::currentIndexChanged, this, [this] { show_grants(); });
 		connect(MergeBase, &QCheckBox::toggled, this, [this] { show_grants(); });
 		auto* const buttons = new QDialogButtonBox{ QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this };
 		buttons->button(QDialogButtonBox::Ok)->setObjectName(QStringLiteral("babysittingOptionsOk"));
+		buttons->button(QDialogButtonBox::Ok)->setDefault(true);
 		connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 		connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+		column->addSpacing(6);
 		column->addWidget(buttons);
+		// Ready, Still waiting, Waiting time, Rerun checks, Merge the base in,
+		// then the buttons.
+		setTabOrder(Form->raise_ready(), Form->raise_still_waiting());
+		setTabOrder(Form->raise_still_waiting(), Form->wait_days());
+		setTabOrder(Form->wait_days(), Rerun);
+		setTabOrder(Rerun, MergeBase);
 	}
 
 	void babysitting_options_dialog::present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase)
 	{
 		Ref  = aRef;
 		Base = aBase;
-		Heading->setText(aHeading);
+		// `aHeading` is "#4037 Resize …": the number in the muted ink, the
+		// title elided to the one line that is left.
+		const auto  space    = aHeading.indexOf(QLatin1Char{ ' ' });
+		const auto  numbered = aHeading.startsWith(QLatin1Char{ '#' }) && space > 0;
+		auto* const number   = findChild<QLabel*>(QStringLiteral("babysittingOptionsNumber"));
+		number->setText(numbered ? aHeading.left(space) : QString{ });
+		number->setVisible(numbered);
+		const auto title = numbered ? aHeading.mid(space + 1) : aHeading;
+		const auto room  = options_content_width - QFontMetrics{ font() }.horizontalAdvance(QStringLiteral("Babysitting  ") + number->text()) - 40;
+		Heading->setText(QFontMetrics{ Heading->font() }.elidedText(title, Qt::ElideRight, std::max(room, 40)));
+		Heading->setToolTip(aHeading);
+		Heading->setAccessibleName(QStringLiteral("Babysitting ") + aHeading);
 		Form->set_options(aOptions);
 		Rerun->setCurrentIndex(std::max(0, Rerun->findData(static_cast<int>(aOptions.Rerun))));
 		MergeBase->setChecked(aOptions.MergeBase);
 		show_grants();
-		open();
+		// A window of its own, so its title shows; QDialog::open() makes a
+		// sheet on macOS, which has none.
+		setWindowModality(Qt::ApplicationModal);
+		show();
+		raise();
+		activateWindow();
+		Form->raise_ready()->setFocus(Qt::OtherFocusReason);
 	}
 
 	void babysitting_options_dialog::show_grants()
@@ -656,6 +806,15 @@ namespace bpr::qt {
 		RerunGrant->setVisible(rerun != core::babysat_rerun::never);
 		MergeGrant->setText(QString::fromStdString(core::babysat_merge_grant_words(Base.isEmpty() ? std::string{ "the base" } : Base.toStdString())));
 		MergeGrant->setVisible(MergeBase->isChecked());
+		// A screen reader hears what was just allowed without leaving the
+		// control.
+		Rerun->setAccessibleDescription(RerunGrant->isVisibleTo(this) ? RerunGrant->text() : QString{ });
+		MergeBase->setAccessibleDescription(MergeGrant->isVisibleTo(this) ? MergeGrant->text() : QString{ });
+	}
+
+	auto babysitting_options_dialog::heading() const noexcept -> QLabel*
+	{
+		return Heading;
 	}
 
 	auto babysitting_options_dialog::options() const -> core::babysat_options

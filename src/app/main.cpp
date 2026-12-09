@@ -6464,7 +6464,7 @@ namespace {
 				// Offscreen captures of this candidate for the review page, only
 				// when asked: Home once the first read landed, then a log.
 				if (const auto render = qEnvironmentVariable("BPR_ATTENDED_HOME_RENDER"); !render.isEmpty()) {
-					QTimer::singleShot(4000, &window, [&window, render, ref = refs.at(4033), alive] {
+					QTimer::singleShot(4000, &window, [&window, render, ref = refs.at(4037), alive] {
 						if (alive.expired()) {
 							return;
 						}

@@ -4592,8 +4592,12 @@ function(bpr_verify_app_source_tree app_source_root)
 	# both acts on and one rerun and one merge in its log, and opens on Home's
 	# top. No other grant, transport or publication change; the other two
 	# digests are unchanged.
+	# [[BPR-2557]] reseal: main.cpp's tests-on look renders Babysitting
+	# Options… and the log of #4037, which holds both acts. Tests-on only; no
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "00fe4625887923a106a9b29e5217e15e92b5e5b3ec1eece394566d76469ba61e"
+        "f874e7a74131c1b0f908c18171505f6eb461652da3bbc9f750ac7530a4a84dbd"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
