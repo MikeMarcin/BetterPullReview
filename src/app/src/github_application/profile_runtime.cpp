@@ -12,6 +12,7 @@
 #include "bpr/core/pull_request_activity.hpp"
 #include "bpr/core/review_queue_attention.hpp"
 
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QGroupBox>
 #include <QLabel>
@@ -166,6 +167,17 @@ namespace bpr::app {
 			}
 		});
 		column->addWidget(BabysittingDefaults);
+		// RFC-BPR-0140 ([[BPR-2559]]). Off by default.
+		auto* const reviewed = new QCheckBox{ QStringLiteral("Babysit every pull request I review"), group };
+		reviewed->setObjectName(QStringLiteral("babysitReviewedCheckBox"));
+		reviewed->setToolTip(QStringLiteral("From the moment you submit a review. When its head moves, a change that holds nothing new to you is marked seen for you. Nothing changes on GitHub."));
+		reviewed->setChecked(Babysitting->babysit_reviewed());
+		QObject::connect(reviewed, &QCheckBox::toggled, group, [this](const bool aOn) {
+			if (!Closing && Babysitting != nullptr) {
+				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::babysit_reviewed, .Reviewed = aOn }));
+			}
+		});
+		column->addWidget(reviewed);
 		aSettings.adopt_panel(qt::settings_page::home_and_queue, group);
 	}
 

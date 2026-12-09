@@ -1576,6 +1576,17 @@ DefectThreadNames.reset();
 			if (weak.expired() || Closing || Profile->Babysitting == nullptr) {
 				return core::babysit_refusal::not_open;
 			}
+			// RFC-BPR-0140 ([[BPR-2559]]). Show as new undoes the Seen
+			// babysitting recorded in Home's queue, and only that one.
+			if (aIntent.Gesture == application::babysitting_gesture::show_as_new) {
+				const auto& pullRequests = Profile->Babysitting->state().PullRequests;
+				const auto  found        = std::ranges::find(pullRequests, aIntent.Ref, &core::babysat_pull_request::Ref);
+				const auto  head         = found != pullRequests.end() && found->Memory.Update ? found->Memory.Update->Head : std::string{ };
+				if (const auto restore = Profile->Babysitting->show_as_new(aIntent.Ref); restore && QueueHost != nullptr) {
+					QueueHost->unsee(aIntent.Ref, head, *restore);
+				}
+				return std::nullopt;
+			}
 			return Profile->Babysitting->apply(aIntent);
 		});
 		if (Profile->Babysitting != nullptr) {

@@ -1562,6 +1562,27 @@ namespace bpr::application {
 			publish();
 		}
 
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). Show as new undoes an automatic
+		/// Seen, and the store keeps it.
+		void unsee(const core::pull_request_ref& aRef, const std::string& aHead, const std::string& aPrior)
+		{
+			const auto position = ActivityIndex.find(aRef);
+			if (Closing || !Restored || position == ActivityIndex.end() || aHead.empty()) {
+				return;
+			}
+			auto& report = Activity[position->second];
+			if (report.Facts.SeenHead != aHead) {
+				return;
+			}
+			auto prior            = Enrollments;
+			report.Facts.SeenHead = aPrior;
+			if (!Enrollments.observe_facts(aRef, report.Facts, Scheduler.session().ViewerAccount)) {
+				publish();
+				return;
+			}
+			persist_record(aRef, std::move(prior), true, [](const bool) { });
+		}
+
 		/// \brief [[BPR-1683]]. Prunes ignores whose pull request the queue
 		/// now holds closed or off Home.
 		///
@@ -2294,6 +2315,11 @@ namespace bpr::application {
 	void review_queue_application_host::apply(queue_seen_intent aIntent, queue_seen_answer aAnswered)
 	{
 		Implementation->apply(aIntent, aAnswered);
+	}
+
+	void review_queue_application_host::unsee(const core::pull_request_ref& aRef, const std::string& aHead, const std::string& aPrior)
+	{
+		Implementation->unsee(aRef, aHead, aPrior);
 	}
 
 	auto review_queue_application_host::ignored() const noexcept -> const core::home_ignore_list&

@@ -72,7 +72,25 @@ namespace {
 		ended.EndedAt           = 1'799'500'000;
 		ended.End               = core::babysat_end::merged;
 		ended.Log               = { { .At = 1'799'500'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::merged, .Text = "Merged; babysitting ended" } };
-		value.PullRequests      = { first, ended };
+		// RFC-BPR-0140 ([[BPR-2559]]): a reviewed pull request, its last update
+		// and the setting round-trip.
+		auto reviewed          = core::babysat_pull_request{ };
+		reviewed.Ref           = { .Host = "github.com", .Account = "me", .Repository = "octo/gears", .Number = 9 };
+		reviewed.Role          = core::babysat_role::reviewed;
+		reviewed.StartedAt     = 1'800'000'000;
+		reviewed.Base          = "main";
+		reviewed.Memory.Update = core::babysat_update{ .Head           = "ccccccc3333333333333333333333333333333333",
+													   .Returning      = "bbbbbbb2222222222222222222222222222222222",
+													   .Classified     = true,
+													   .Changed        = 11U,
+													   .Interesting    = 0U,
+													   .Commits        = 3U,
+													   .OnlyMergedBase = true,
+													   .Seen           = true,
+													   .PriorSeen      = "",
+													   .ShownAsNew     = false };
+		value.BabysitReviewed  = true;
+		value.PullRequests     = { first, reviewed, ended };
 		return value;
 	}
 } // namespace
@@ -93,8 +111,20 @@ try {
 	fewer.Paused = false;
 	expect(adapters::sqlite::store_babysitting(root, fewer) && adapters::sqlite::load_babysitting(root) == fewer, "a write replaces the whole state");
 
+	auto legacy = value;
+	expect(adapters::sqlite::store_babysitting(root, legacy), "the reviewed state is written");
+	tamper(root, "DROP TABLE babysat_role; DROP TABLE babysat_update; DROP TABLE babysitting_setting");
+	const auto older = adapters::sqlite::load_babysitting(root);
+	expect(older.PullRequests.size() == 3U && older.PullRequests[1].Role == core::babysat_role::authored && !older.PullRequests[1].Memory.Update && !older.BabysitReviewed,
+		   "a store written before RFC-BPR-0140 opens: every pull request authored, no update, the setting off");
+	expect(adapters::sqlite::store_babysitting(root, fewer), "it is written again");
+	tamper(root, "UPDATE babysat_role SET role=9");
+	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a role this build does not know is left out");
+	expect(adapters::sqlite::store_babysitting(root, fewer), "and again");
+
 	tamper(root, "UPDATE babysat_check SET conclusion=99 WHERE name='lint'");
-	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a pull request whose memory holds a value this build does not know is left out");
+	const auto tampered = adapters::sqlite::load_babysitting(root);
+	expect(tampered.PullRequests.size() == 1U && tampered.PullRequests.front().Ref.Number == 9, "a pull request whose memory holds a value this build does not know is left out");
 
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
 	tamper(root, "UPDATE babysitting SET version=3");

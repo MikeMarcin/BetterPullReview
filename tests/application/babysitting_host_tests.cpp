@@ -583,6 +583,44 @@ namespace {
 		expect(test.Acts.Requests.empty() && test.Host->statistics().ActsDeclined == 1U, "a local draft's unpushed commits decline the merge");
 		expect(std::ranges::any_of(test.Sink.Posts, [](const auto& aPost) { return aPost.second.find("not pushed") != std::string::npos; }), "and what it would have prevented is raised, saying why");
 	}
+	/// RFC-BPR-0140 ([[BPR-2559]]). A reviewed pull request: the setting
+	/// babysits it on my review, its new head is due an update, the decided
+	/// update asks for a Seen and is written, and Show as new names the Seen
+	/// to restore. Nothing is sent to GitHub but the read.
+	void test_a_reviewed_pull_request_decides_its_update()
+	{
+		auto test = rig{ };
+		test.Host->adopt(session());
+		test.Host->reviewed(ref(3), "Tidy the parser");
+		test.Lane.drain();
+		expect(!core::babysat(test.Host->state(), ref(3)), "with the setting off, my review babysits nothing");
+		test.Host->set_babysit_reviewed(true);
+		test.Lane.drain();
+		expect(test.Store.Stored && test.Store.Stored->BabysitReviewed, "the setting is written");
+		test.Provider.Script.push_back(answer({ { ref(3), quiet_read() } }));
+		test.Host->reviewed(ref(3), "Tidy the parser");
+		test.Lane.drain();
+		expect(core::babysat(test.Host->state(), ref(3)) && test.Host->state().PullRequests.front().Role == core::babysat_role::reviewed, "with it on, my review babysits it as reviewed");
+		expect(test.Host->updates_due() == std::vector{ ref(3) }, "the head read is due its update");
+
+		auto item                      = core::queue_item{ };
+		item.Ref                       = ref(3);
+		item.Bucket                    = core::attention_bucket::changed_since_my_review;
+		item.Facts.MyReview.Verdict    = core::my_review_verdict::approved;
+		item.Facts.MyReview.NewCommits = true;
+		item.Facts.Waiting.Head        = quiet_read().Head;
+		auto uninteresting             = core::update_classification{ };
+		uninteresting.Changed          = 2U;
+		const auto writes              = test.Store.Writes;
+		expect(test.Host->decide_update(item, uninteresting, { .Returning = "bbbbbbb", .Commits = 1U, .OnlyMergedBase = true }), "every file uninteresting: the head is to be marked Seen");
+		test.Lane.drain();
+		expect(test.Store.Writes > writes && test.Store.Stored->PullRequests.front().Memory.Update.has_value(), "the update is written");
+		expect(test.Host->updates_due().empty(), "and is no longer due");
+		expect(test.Host->show_as_new(ref(3)) == std::optional<std::string>{ "" }, "Show as new names the Seen to restore");
+		expect(!test.Host->show_as_new(ref(3)), "once");
+		expect(test.Acts.Requests.empty(), "nothing is sent to GitHub");
+		expect(test.Sink.Posts.empty(), "and nothing is told");
+	}
 } // namespace
 
 auto main() -> int
@@ -599,5 +637,6 @@ auto main() -> int
 	test_no_act_when_paused_stopped_or_under_another_account();
 	test_merges_are_limited_per_base_head_and_per_day();
 	test_a_declined_act_raises_why();
+	test_a_reviewed_pull_request_decides_its_update();
 	return EXIT_SUCCESS;
 }

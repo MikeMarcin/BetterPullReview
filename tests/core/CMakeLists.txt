@@ -2206,6 +2206,14 @@ bpr_add_network_isolated_test(NAME core_babysitting COMMAND test_better_pull_rev
 set_tests_properties(core_babysitting PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-tests:pass")
 
 # RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]): the acts decided by the core.
+# RFC-BPR-0140 ([[BPR-2559]]). Babysitting a pull request I reviewed.
+bpr_add_executable(test_better_pull_review_babysitting_reviewed_core_tests babysitting_reviewed_tests.cpp)
+target_link_libraries(test_better_pull_review_babysitting_reviewed_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysitting_reviewed_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysitting_reviewed_core_tests)
+bpr_add_network_isolated_test(NAME core_babysitting_reviewed COMMAND test_better_pull_review_babysitting_reviewed_core_tests)
+set_tests_properties(core_babysitting_reviewed PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-reviewed-tests:pass")
+
 bpr_add_executable(test_better_pull_review_babysitting_acts_core_tests babysitting_acts_tests.cpp)
 target_link_libraries(test_better_pull_review_babysitting_acts_core_tests PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_better_pull_review_babysitting_acts_core_tests)

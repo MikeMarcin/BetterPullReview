@@ -1082,6 +1082,7 @@ namespace bpr::qt {
 		/// Options… and Babysitting Log…, on a babysat row.
 		[[nodiscard]] auto home_babysitting_options_action() const noexcept -> QAction*;
 		[[nodiscard]] auto home_babysitting_log_action() const noexcept -> QAction*;
+		[[nodiscard]] auto home_show_as_new_action() const noexcept -> QAction*;
 		/// \brief RFC-BPR-0138 as amended 2026-12-08. Home's Babysitting
 		/// section, its log and Babysitting Options.
 		[[nodiscard]] auto babysitting_section() const noexcept -> home_babysitting_section*;
@@ -4331,7 +4332,9 @@ namespace bpr::qt {
 		QAction*                                                                                    BabysitPullRequest     = nullptr;
 		QAction*                                                                                    HomeBabysittingOptions = nullptr;
 		QAction*                                                                                    HomeBabysittingLog     = nullptr;
-		home_babysitting_section*                                                                   BabysittingSection     = nullptr;
+		/// RFC-BPR-0140 ([[BPR-2559]]). Show as New on a row babysitting marked seen.
+		QAction*                  HomeShowAsNew      = nullptr;
+		home_babysitting_section* BabysittingSection = nullptr;
 		/// [[BPR-2557]]. The section's wait, in the application's one loading look.
 		pending_veil*               BabysittingVeil    = nullptr;
 		babysitting_log_dialog*     BabysittingLog     = nullptr;

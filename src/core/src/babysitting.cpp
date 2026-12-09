@@ -1,5 +1,7 @@
 #include "bpr/core/babysitting.hpp"
 
+#include "bpr/core/uninteresting_updates.hpp"
+
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -587,6 +589,10 @@ namespace bpr::core {
 		case babysat_reason::merge_base_on:          return "merge_base_on";
 		case babysat_reason::acts_off:               return "acts_off";
 		case babysat_reason::act_unknown:            return "act_unknown";
+		case babysat_reason::update_uninteresting:   return "update_uninteresting";
+		case babysat_reason::update_interesting:     return "update_interesting";
+		case babysat_reason::update_unclassified:    return "update_unclassified";
+		case babysat_reason::update_shown_as_new:    return "update_shown_as_new";
 		}
 		return "unknown";
 	}
@@ -719,6 +725,14 @@ namespace bpr::core {
 		case babysat_reason::merge_base_on: return "Merge the base in: on. " + babysat_merge_grant_words(aBase);
 		case babysat_reason::acts_off:      return names + " turned off" + (aEvent.Count == 0U ? std::string{ } : std::string{ ": the account changed" });
 		case babysat_reason::act_unknown:   return "GitHub's answer was lost: " + names + " is not sent again";
+		// RFC-BPR-0140. `Names` is the new head, then "4 of 11" when some files are new.
+		case babysat_reason::update_uninteresting:
+			return "New head " + (aEvent.Names.empty() ? std::string{ } : aEvent.Names.front()) + ": nothing new to you in " + plural(aEvent.Count, "changed file", "changed files");
+		case babysat_reason::update_interesting:
+			return "New head " + (aEvent.Names.empty() ? std::string{ } : aEvent.Names.front()) + ": " + (aEvent.Names.size() > 1U ? aEvent.Names[1] : std::string{ }) + " changed files are new to you";
+		case babysat_reason::update_unclassified:
+			return "New head " + (aEvent.Names.empty() ? std::string{ } : aEvent.Names.front()) + ": what is new could not be told, so every changed file is new to you";
+		case babysat_reason::update_shown_as_new: return "Shown as new";
 		}
 		return { };
 	}
@@ -747,7 +761,7 @@ namespace bpr::core {
 	auto explanation(const babysit_refusal aRefusal) noexcept -> std::string_view
 	{
 		switch (aRefusal) {
-		case babysit_refusal::not_authored:    return "Only pull requests you authored can be babysat.";
+		case babysit_refusal::not_authored:    return "Only pull requests you authored or reviewed can be babysat.";
 		case babysit_refusal::not_open:        return "Only open pull requests can be babysat.";
 		case babysit_refusal::limit_reached:   return "8 pull requests are babysat already. Stop babysitting one to babysit this one.";
 		case babysit_refusal::already_babysat: return "This pull request is babysat already.";
@@ -755,10 +769,11 @@ namespace bpr::core {
 		return { };
 	}
 
-	auto start_babysitting(babysitting_state aState, const pull_request_ref& aRef, const bool aAuthored, const bool aOpen, const babysat_options& aOptions, const std::int64_t aNow) -> babysit_start
+	auto start_babysitting(babysitting_state aState, const pull_request_ref& aRef, const bool aAuthored, const bool aOpen, const babysat_options& aOptions, const std::int64_t aNow,
+						   const bool aReviewed) -> babysit_start
 	{
 		auto refusal = std::optional<babysit_refusal>{ };
-		if (!aAuthored) {
+		if (!aAuthored && !aReviewed) {
 			refusal = babysit_refusal::not_authored;
 		} else if (!aOpen) {
 			refusal = babysit_refusal::not_open;
@@ -771,7 +786,7 @@ namespace bpr::core {
 			return { .State = std::move(aState), .Refusal = refusal };
 		}
 		std::erase_if(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef; });
-		auto started = babysat_pull_request{ .Ref = aRef, .Options = aOptions, .StartedAt = aNow, .LastLookedAt = aNow };
+		auto started = babysat_pull_request{ .Ref = aRef, .Role = aAuthored ? babysat_role::authored : babysat_role::reviewed, .Options = aOptions, .StartedAt = aNow, .LastLookedAt = aNow };
 		// RFC-BPR-0139 AC01: both acts are off for a newly babysat pull request,
 		// whatever the defaults say; turning one on is the grant.
 		started.Options.Rerun     = babysat_rerun::never;
@@ -824,6 +839,16 @@ namespace bpr::core {
 			return { .State = std::move(aState), .Events = { }, .Acts = { } };
 		}
 		auto step = decide_babysat(pullRequest->Memory, aObservation, pullRequest->Options);
+		if (pullRequest->Role == babysat_role::reviewed) {
+			// RFC-BPR-0140. Babysitting a pull request I reviewed raises only
+			// Not watched and acts on nothing: what it is for is the update.
+			for (auto& event : step.Events) {
+				if (event.Decision == babysat_decision::raise && event.Reason != babysat_reason::not_watched) {
+					event.Decision = babysat_decision::quiet;
+				}
+			}
+			step.Acts.clear();
+		}
 		if (aObservation.Read && !aObservation.Read->Base.empty()) {
 			pullRequest->Base = aObservation.Read->Base;
 		}
@@ -881,7 +906,12 @@ namespace bpr::core {
 	auto babysat_item(queue_item aItem, const babysitting_state& aState) -> queue_item
 	{
 		const auto found = std::ranges::find(aState.PullRequests, aItem.Ref, &babysat_pull_request::Ref);
-		if (found != aState.PullRequests.end() && !found->EndedAt && found->Memory.Baseline) {
+		if (found == aState.PullRequests.end() || found->EndedAt) {
+			return aItem;
+		}
+		if (found->Role == babysat_role::reviewed) {
+			aItem.Facts.UpdateNote = babysat_update_note(*found, aItem.Facts.Waiting.Head);
+		} else if (found->Memory.Baseline) {
 			aItem.Facts.Waiting = babysat_waiting_facts(std::move(aItem.Facts.Waiting), found->Memory.Checks);
 		}
 		return aItem;
@@ -1181,5 +1211,131 @@ namespace bpr::core {
 			log_event(*pullRequest, event, aNow);
 		}
 		return { .State = std::move(aState), .Events = std::move(events), .Acts = { } };
+	}
+} // namespace bpr::core
+
+// RFC-BPR-0140 ([[BPR-2559]]). Babysitting a pull request I reviewed.
+namespace bpr::core {
+	namespace {
+		[[nodiscard]] auto short_head(const std::string_view aHead) -> std::string
+		{
+			return std::string{ aHead.substr(0U, 7U) };
+		}
+
+		[[nodiscard]] auto counted_commits(const std::uint32_t aCommits) -> std::string
+		{
+			return aCommits == 1U ? std::string{ "1 new commit" } : std::to_string(aCommits) + " new commits";
+		}
+	} // namespace
+
+	auto babysit_offered(const queue_item& aItem) noexcept -> bool
+	{
+		return aItem.Membership.authored() || aItem.Facts.MyReview.Verdict != my_review_verdict::none;
+	}
+
+	auto babysit_on_review(babysitting_state aState, const pull_request_ref& aRef, const std::int64_t aNow) -> babysitting_state
+	{
+		if (!aState.BabysitReviewed || babysat(aState, aRef)) {
+			return aState;
+		}
+		const auto defaults = aState.Defaults;
+		auto       started  = start_babysitting(std::move(aState), aRef, false, true, defaults, aNow, true);
+		return std::move(started.State);
+	}
+
+	auto decide_babysat_update(babysitting_state aState, const queue_item& aItem, const update_classification& aClassification, const babysat_update_facts& aFacts, const std::int64_t aNow)
+		-> babysat_update_step
+	{
+		auto*       pullRequest = aState.Paused ? nullptr : find_active(aState, aItem.Ref);
+		const auto& head        = aItem.Facts.Waiting.Head;
+		if (pullRequest == nullptr || pullRequest->Role != babysat_role::reviewed || head.empty()) {
+			return { .State = std::move(aState), .MarkSeen = false };
+		}
+		auto update = babysat_update{
+			.Head           = head,
+			.Returning      = aFacts.Returning,
+			.Classified     = aClassification.Verdict == update_verdict::computed,
+			.Changed        = static_cast<std::uint32_t>(aClassification.Changed),
+			.Interesting    = static_cast<std::uint32_t>(aClassification.Interesting),
+			.Commits        = aFacts.Commits,
+			.OnlyMergedBase = aFacts.OnlyMergedBase,
+			.Seen           = false,
+			.PriorSeen      = aItem.Facts.SeenHead,
+			.ShownAsNew     = false,
+		};
+		// AC08. A dismissed approval or a new request keeps the row where it
+		// is: Approve again, or my review, is mine to give.
+		update.Seen = aClassification.uninteresting() && review_followup_for(aItem) == review_followup::seen && aItem.Facts.SeenHead != head;
+		auto event  = babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::update_unclassified, .Names = { short_head(head) } };
+		if (update.Classified && update.Interesting == 0U) {
+			event.Reason = babysat_reason::update_uninteresting;
+			event.Count  = update.Changed;
+		} else if (update.Classified) {
+			event.Reason = babysat_reason::update_interesting;
+			event.Names.push_back(std::to_string(update.Interesting) + " of " + std::to_string(update.Changed));
+		}
+		auto text = babysat_text(event, pullRequest->Base);
+		if (update.Seen) {
+			text += "; marked seen for you";
+		}
+		const auto entry = babysat_log_entry{ .At = aNow, .Kind = babysat_log_kind::quiet, .Reason = event.Reason, .Text = std::move(text) };
+		append_babysat_log(pullRequest->Log, std::span{ &entry, 1U });
+		const auto seen            = update.Seen;
+		pullRequest->Memory.Update = std::move(update);
+		return { .State = std::move(aState), .MarkSeen = seen };
+	}
+
+	auto babysat_updates_due(const babysitting_state& aState) -> std::vector<pull_request_ref>
+	{
+		auto due = std::vector<pull_request_ref>{ };
+		if (aState.Paused) {
+			return due;
+		}
+		for (const auto& pullRequest : aState.PullRequests) {
+			const auto& memory = pullRequest.Memory;
+			if (pullRequest.Role == babysat_role::reviewed && !pullRequest.EndedAt && memory.Baseline && !memory.Head.empty() && (!memory.Update || memory.Update->Head != memory.Head)) {
+				due.push_back(pullRequest.Ref);
+			}
+		}
+		return due;
+	}
+
+	auto show_babysat_update_as_new(babysitting_state aState, const pull_request_ref& aRef, const std::int64_t aNow) -> babysat_shown_as_new
+	{
+		auto* pullRequest = find_active(aState, aRef);
+		if (pullRequest == nullptr || !pullRequest->Memory.Update || pullRequest->Memory.Update->ShownAsNew) {
+			return { .State = std::move(aState), .RestoreSeen = std::nullopt };
+		}
+		auto& update      = *pullRequest->Memory.Update;
+		update.ShownAsNew = true;
+		auto restore      = update.Seen ? std::optional{ update.PriorSeen } : std::nullopt;
+		log_lifecycle(*pullRequest, babysat_reason::update_shown_as_new, aNow);
+		return { .State = std::move(aState), .RestoreSeen = std::move(restore) };
+	}
+
+	auto babysat_update_shown_as_seen(const babysat_pull_request& aPullRequest, const std::string_view aHead) noexcept -> bool
+	{
+		const auto& update = aPullRequest.Memory.Update;
+		return update && !update->ShownAsNew && update->Seen && !aHead.empty() && update->Head == aHead;
+	}
+
+	auto babysat_update_note(const babysat_pull_request& aPullRequest, const std::string_view aHead) -> std::string
+	{
+		const auto& update = aPullRequest.Memory.Update;
+		if (aPullRequest.Role != babysat_role::reviewed || !update || update->ShownAsNew || !update->Classified || aHead.empty() || update->Head != aHead) {
+			return { };
+		}
+		if (update->Interesting > 0U) {
+			return std::to_string(update->Interesting) + " of " + std::to_string(update->Changed) + " changed files are new to you.";
+		}
+		const auto base   = aPullRequest.Base.empty() ? std::string{ "the base" } : aPullRequest.Base;
+		const auto merged = update->OnlyMergedBase && update->Commits > 0U;
+		const auto what   = merged ? counted_commits(update->Commits) + " only merged " + base : std::string{ "nothing in the new commits is new to you" };
+		if (update->Seen) {
+			return "Up to date: " + what + ". Marked seen for you.";
+		}
+		// AC08. Still mine to answer; the sentence still says the update was
+		// not.
+		return merged ? "The " + what + "." : std::string{ "Nothing in the new commits is new to you." };
 	}
 } // namespace bpr::core

@@ -383,6 +383,10 @@ namespace bpr::core {
 		/// approval standing: commits up to it are not news to them. Local
 		/// only; nothing is written to GitHub. Empty when never said.
 		std::string SeenHead;
+		/// RFC-BPR-0140 ([[BPR-2559]]). What babysitting says about the update
+		/// to a reviewed pull request, for the row's sentence; empty for none.
+		/// Given by `babysat_item`, never stored.
+		std::string UpdateNote;
 
 		auto operator<=>(const queue_item_facts&) const = default;
 	};

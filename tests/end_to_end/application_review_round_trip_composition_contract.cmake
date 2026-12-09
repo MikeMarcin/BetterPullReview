@@ -4611,8 +4611,14 @@ function(bpr_verify_app_source_tree app_source_root)
 	# in time order, and its render also captures the Babysitting line's menu
 	# and a row shown in Home from it (tests-on only).
 	# Merged over main: both reseals above.
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal: Settings' "Babysit every pull
+	# request I review" checkbox (profile_runtime.cpp) and the window's Show
+	# as new dispatch, which undoes babysitting's local Seen in Home's queue
+	# (window_navigation.cpp). Local state only: no grant, provider,
+	# transport, mutation or publication change; the other two digests are
+	# unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "f5c60f50268caf8d615aadfe42ce3c80544067628a9b4831f7d2cb20197f7fe5"
+        "bcbef7101818befa24921a1ca1dc3f99b495024dd7ed32dea210d8cb9c4aeee0"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

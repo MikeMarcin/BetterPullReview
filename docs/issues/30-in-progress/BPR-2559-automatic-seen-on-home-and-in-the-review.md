@@ -20,6 +20,38 @@ Babysit on a reviewed pull request and the setting that babysits every pull requ
 
 Host tests for the background read and its bounds. Qt tests through the composed window for the row and the review's progress. The owner's look (AC09) is an attended review on a frozen tests-on build whose fixture serves a reviewed, babysat pull request with an update that merges the base and changes one file.
 
+## Progress
+
+Established: the row's Seen and the comments' read marks are separate
+state. `queue_seen_intent` sets only `queue_item_facts::SeenHead`; the
+window's Seen dispatch reads the comments afterwards
+(`read_conversations_seen`, [[BPR-2476]]). An automatic Seen applies the
+intent alone and reads no comment.
+
+Done on the lane (first slice): core `babysat_role` (authored, reviewed),
+`babysit_offered`, `babysit_on_review` and the setting
+`babysitting_state::BabysitReviewed` (off); a reviewed pull request raises
+only Not watched and acts on nothing; `babysat_updates_due`,
+`decide_babysat_update` (Seen only when every changed file is uninteresting
+and Seen is mine to say, never on a dismissed approval or a new request),
+`show_babysat_update_as_new`, `babysat_update_note` (the row's sentences)
+with one log entry each; the SQLite babysitting store keeps the role, the
+update and the setting in their own tables; the host's `reviewed`,
+`set_babysit_reviewed`, `updates_due`, `decide_update` and `show_as_new`;
+the queue host's `unsee`; Qt offers Babysit on a reviewed row, says the
+update on the row, offers Show as New on a row babysitting marked seen, and
+Settings has "Babysit every pull request I review".
+
+Still to do: the background read that turns a due update into a
+`core::update_observation` (both ends' merge bases and heads, through the
+profile's smart-Git authority into the Git cache) and calls `decide_update`,
+then records the automatic Seen with `queue_seen_intent` and no comment
+read, and writes the receipts with `carry_babysat` through
+`commit_receipts` (AC06, AC07); calling `reviewed` when a review is
+submitted (AC01); the origin and Show as new on a carried file in the
+review's progress; the Qt course through the composed window; the AC09
+look.
+
 ## Draft boundary
 
 This is proposed work, not a live claim or acceptance record. No baseline,

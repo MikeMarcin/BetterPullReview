@@ -722,13 +722,13 @@ namespace bpr::application {
 		impl.read();
 	}
 
-	auto babysitting_host::start(const core::pull_request_ref& aRef, const bool aAuthored, const bool aOpen, std::string aTitle) -> std::optional<core::babysit_refusal>
+	auto babysitting_host::start(const core::pull_request_ref& aRef, const bool aAuthored, const bool aOpen, std::string aTitle, const bool aReviewed) -> std::optional<core::babysit_refusal>
 	{
 		auto& impl = *Impl;
 		if (impl.Closing) {
 			return core::babysit_refusal::not_open;
 		}
-		auto started = core::start_babysitting(impl.State, aRef, aAuthored, aOpen, impl.State.Defaults, impl.now());
+		auto started = core::start_babysitting(impl.State, aRef, aAuthored, aOpen, impl.State.Defaults, impl.now(), aReviewed);
 		if (started.Refusal) {
 			return started.Refusal;
 		}
@@ -743,6 +743,67 @@ namespace bpr::application {
 			impl.read();
 		}
 		return std::nullopt;
+	}
+
+	void babysitting_host::reviewed(const core::pull_request_ref& aRef, std::string aTitle)
+	{
+		auto& impl = *Impl;
+		if (impl.Closing || !impl.State.BabysitReviewed || core::babysat(impl.State, aRef)) {
+			return;
+		}
+		static_cast<void>(start(aRef, false, true, std::move(aTitle), true));
+	}
+
+	void babysitting_host::set_babysit_reviewed(const bool aOn)
+	{
+		auto& impl = *Impl;
+		if (impl.Closing || impl.State.BabysitReviewed == aOn) {
+			return;
+		}
+		impl.State.BabysitReviewed = aOn;
+		impl.changed();
+	}
+
+	auto babysitting_host::babysit_reviewed() const noexcept -> bool
+	{
+		return Impl->State.BabysitReviewed;
+	}
+
+	auto babysitting_host::updates_due() const -> std::vector<core::pull_request_ref>
+	{
+		auto due = core::babysat_updates_due(Impl->State);
+		std::erase_if(due, [this](const core::pull_request_ref& aRef) { return !Impl->mine(aRef); });
+		return due;
+	}
+
+	auto babysitting_host::decide_update(const core::queue_item& aItem, const core::update_classification& aClassification, const core::babysat_update_facts& aFacts) -> bool
+	{
+		auto& impl = *Impl;
+		if (impl.Closing) {
+			return false;
+		}
+		auto step = core::decide_babysat_update(impl.State, aItem, aClassification, aFacts, impl.now());
+		if (step.State == impl.State) {
+			return false;
+		}
+		impl.State = std::move(step.State);
+		impl.changed();
+		return step.MarkSeen;
+	}
+
+	auto babysitting_host::show_as_new(const core::pull_request_ref& aRef) -> std::optional<std::string>
+	{
+		auto& impl = *Impl;
+		if (impl.Closing) {
+			return std::nullopt;
+		}
+		auto shown = core::show_babysat_update_as_new(impl.State, aRef, impl.now());
+		if (shown.State == impl.State) {
+			return std::nullopt;
+		}
+		impl.State = std::move(shown.State);
+		impl.changed();
+		return std::move(shown.RestoreSeen);
 	}
 
 	void babysitting_host::stop(const core::pull_request_ref& aRef)
@@ -846,13 +907,17 @@ namespace bpr::application {
 	auto babysitting_host::apply(const babysitting_intent& aIntent) -> std::optional<core::babysit_refusal>
 	{
 		switch (aIntent.Gesture) {
-		case babysitting_gesture::start:    return start(aIntent.Ref, aIntent.Authored, aIntent.Open, aIntent.Title);
+		case babysitting_gesture::start:    return start(aIntent.Ref, aIntent.Authored, aIntent.Open, aIntent.Title, aIntent.Reviewed);
 		case babysitting_gesture::stop:     stop(aIntent.Ref); break;
 		case babysitting_gesture::pause:    pause(true); break;
 		case babysitting_gesture::resume:   pause(false); break;
 		case babysitting_gesture::look:     look(aIntent.Ref, aIntent.Title); break;
 		case babysitting_gesture::options:  set_options(aIntent.Ref, aIntent.Options); break;
 		case babysitting_gesture::defaults: set_defaults(aIntent.Options); break;
+		// The composition restores the Seen `show_as_new` names; here it is
+		// only recorded.
+		case babysitting_gesture::show_as_new:      static_cast<void>(show_as_new(aIntent.Ref)); break;
+		case babysitting_gesture::babysit_reviewed: set_babysit_reviewed(aIntent.Reviewed); break;
 		}
 		return std::nullopt;
 	}

@@ -7,6 +7,7 @@
 #include "bpr/application/pull_request_activity_host.hpp"
 #include "bpr/application/review_mutation_application_host.hpp"
 #include "bpr/core/babysitting.hpp"
+#include "bpr/core/uninteresting_updates.hpp"
 
 #include <compare>
 #include <cstdint>
@@ -235,7 +236,24 @@ namespace bpr::application {
 		/// account's batched read is sent now, or as soon as the one in flight
 		/// answers, unless the rate floor, a rate limit's wait or Pause holds
 		/// reads back. The owner, 2026-12-08: "Read it immediately."
-		[[nodiscard]] auto start(const core::pull_request_ref& aRef, bool aAuthored, bool aOpen, std::string aTitle = { }) -> std::optional<core::babysit_refusal>;
+		[[nodiscard]] auto start(const core::pull_request_ref& aRef, bool aAuthored, bool aOpen, std::string aTitle = { }, bool aReviewed = false) -> std::optional<core::babysit_refusal>;
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). I submitted a review on the pull
+		/// request: with the setting on, it is babysat as reviewed.
+		void reviewed(const core::pull_request_ref& aRef, std::string aTitle = { });
+		/// \brief The setting that babysits every pull request I review.
+		void               set_babysit_reviewed(bool aOn);
+		[[nodiscard]] auto babysit_reviewed() const noexcept -> bool;
+		/// \brief Reviewed pull requests whose new head has no decided update.
+		[[nodiscard]] auto updates_due() const -> std::vector<core::pull_request_ref>;
+		/// \brief Records one classified update of a reviewed babysat pull
+		/// request whose row is `aItem`. True when the row's head is to be
+		/// marked Seen for me now; the caller records that Seen and reads no
+		/// comment.
+		[[nodiscard]] auto decide_update(const core::queue_item& aItem, const core::update_classification& aClassification, const core::babysat_update_facts& aFacts) -> bool;
+		/// \brief Show as new on a reviewed row: the head Seen named before the
+		/// automatic Seen, which the caller restores; none when nothing was
+		/// marked Seen for me.
+		[[nodiscard]] auto show_as_new(const core::pull_request_ref& aRef) -> std::optional<std::string>;
 		/// \brief Stop babysitting.
 		void stop(const core::pull_request_ref& aRef);
 		/// \brief Pause babysitting, or resume it: while paused no babysat read

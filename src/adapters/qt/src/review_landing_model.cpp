@@ -422,7 +422,16 @@ namespace bpr::qt {
 				clauses.push_back(QStringLiteral("I watch %1 %2")
 									  .arg(text(core::name(aItem.Membership.Rule.Kind)), text(aItem.Membership.Rule.Pattern)));
 			}
-			return clauses.join(QStringLiteral("; ")) + QLatin1Char{ '.' };
+			auto sentence = clauses.join(QStringLiteral("; ")) + QLatin1Char{ '.' };
+			// RFC-BPR-0140 ([[BPR-2559]]). What babysitting found in the update
+			// to a pull request I reviewed, after why the row is here; on a row
+			// it marked seen, in place of "nothing is waiting".
+			if (!aItem.Facts.UpdateNote.empty()) {
+				const auto note = text(aItem.Facts.UpdateNote);
+				return aItem.Bucket == core::attention_bucket::quiet && clauses.size() == 1 && clauses.front() == QStringLiteral("Nothing here is waiting on anyone") ? note
+																																									  : sentence + QLatin1Char{ ' ' } + note;
+			}
+			return sentence;
 		}
 
 		[[nodiscard]] auto why_sentence(const core::queue_item& aItem) -> QString

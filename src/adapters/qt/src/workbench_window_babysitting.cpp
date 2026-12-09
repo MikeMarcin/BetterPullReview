@@ -81,6 +81,11 @@ namespace bpr::qt {
 		return HomeBabysittingLog;
 	}
 
+	auto workbench_window::home_show_as_new_action() const noexcept -> QAction*
+	{
+		return HomeShowAsNew;
+	}
+
 	auto workbench_window::babysitting_section() const noexcept -> home_babysitting_section*
 	{
 		return BabysittingSection;
@@ -323,6 +328,7 @@ namespace bpr::qt {
 			.Ref      = aItem.Ref,
 			.Authored = aItem.Membership.authored(),
 			.Open     = true,
+			.Reviewed = aItem.Facts.MyReview.Verdict != core::my_review_verdict::none,
 			.Title    = aItem.Facts.Title,
 		});
 		if (refusal) {
@@ -342,8 +348,9 @@ namespace bpr::qt {
 			if (aAction == nullptr) {
 				return;
 			}
-			const auto on      = aItem && core::babysat(Babysitting.State, aItem->Ref);
-			const auto offered = aItem && aItem->Membership.authored();
+			const auto on = aItem && core::babysat(Babysitting.State, aItem->Ref);
+			// RFC-BPR-0140: a pull request I reviewed too.
+			const auto offered = aItem && core::babysit_offered(*aItem);
 			aAction->setText(on ? QStringLiteral("Stop Babysitting") : QStringLiteral("Babysit"));
 			const auto tip = on ? QStringLiteral("Stop watching this pull request closely; its log is kept for 14 days. Nothing changes on GitHub.")
 								: QStringLiteral("Watch this pull request closely and tell me only when it is my move. Nothing changes on GitHub and no agent starts.");
@@ -362,6 +369,13 @@ namespace bpr::qt {
 					action->setVisible(on);
 					action->setEnabled(on && dispatchable);
 				}
+			}
+			if (HomeShowAsNew != nullptr) {
+				const auto& pullRequests = Babysitting.State.PullRequests;
+				const auto  found        = item != nullptr ? std::ranges::find(pullRequests, item->Ref, &core::babysat_pull_request::Ref) : pullRequests.end();
+				const auto  offered      = on && found != pullRequests.end() && core::babysat_update_shown_as_seen(*found, item->Facts.Waiting.Head);
+				HomeShowAsNew->setVisible(offered);
+				HomeShowAsNew->setEnabled(offered && dispatchable);
 			}
 		}
 		if (BabysitPullRequest != nullptr && QueueLanding != nullptr) {
@@ -407,6 +421,19 @@ namespace bpr::qt {
 		connect(HomeBabysittingOptions, &QAction::triggered, this, [this, babysatTarget] {
 			if (const auto item = babysatTarget()) {
 				open_babysitting_options(item->Ref);
+			}
+		});
+		// RFC-BPR-0140 ([[BPR-2559]]). Babysitting marked the update seen for
+		// me; this puts the row back in Needs me. Local, as Seen is.
+		HomeShowAsNew = new QAction{ QStringLiteral("Show as New"), this };
+		HomeShowAsNew->setObjectName(QStringLiteral("homeShowAsNewAction"));
+		HomeShowAsNew->setVisible(false);
+		HomeShowAsNew->setStatusTip(QStringLiteral("Undo the Seen babysitting marked for you: the new commits are new to you again. Nothing changes on GitHub."));
+		connect(HomeShowAsNew, &QAction::triggered, this, [this, babysatTarget] {
+			if (const auto item = babysatTarget(); item && BabysittingDispatch) {
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::show_as_new, .Ref = item->Ref }));
+				statusBar()->showMessage(QStringLiteral("%1 is new to you again. Nothing changed on GitHub.").arg(named(item->Ref)), 8000);
+				update_babysitting_actions();
 			}
 		});
 		HomeBabysittingLog = new QAction{ QStringLiteral("Babysitting Log"), this };

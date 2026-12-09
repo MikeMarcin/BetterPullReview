@@ -914,6 +914,7 @@ namespace bpr::qt {
 		HomeRowMenu->addAction(HomeBabysitAction);
 		HomeRowMenu->addAction(HomeBabysittingOptions);
 		HomeRowMenu->addAction(HomeBabysittingLog);
+		HomeRowMenu->addAction(HomeShowAsNew);
 		HomeRowMenu->addAction(HomeIgnoreAction);
 		if (HomeRecentRemoveAction != nullptr) {
 			HomeRowMenu->addSeparator();

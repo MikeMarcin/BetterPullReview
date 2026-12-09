@@ -38,6 +38,10 @@ namespace bpr::application {
 		options,
 		/// The Settings defaults new babysitting takes.
 		defaults,
+		/// RFC-BPR-0140 ([[BPR-2559]]). Show as new on a reviewed row.
+		show_as_new,
+		/// The setting that babysits every pull request I review.
+		babysit_reviewed,
 	};
 
 	struct babysitting_intent
@@ -47,6 +51,9 @@ namespace bpr::application {
 		/// For `start`: what the window knows of the pull request.
 		bool Authored = false;
 		bool Open     = false;
+		/// For `start`: I submitted a review on it (RFC-BPR-0140). For
+		/// `babysit_reviewed`: the setting's new value.
+		bool Reviewed = false;
 		/// For `start` and `look`: the title Home shows, for the Babysitting
 		/// section and the notification's title.
 		std::string Title;
