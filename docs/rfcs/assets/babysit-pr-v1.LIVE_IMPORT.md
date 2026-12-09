@@ -29,9 +29,9 @@ were untracked in the main checkout and are committed here unchanged.
 | DRAFT-0002 | [BPR-2552](../../issues/60-done/BPR-2552-the-babysat-read-its-cadence-and-raises.md) |
 | DRAFT-0003 | [BPR-2553](../../issues/60-done/BPR-2553-home-starts-shows-and-stops-babysitting.md) |
 | DRAFT-0004 | [BPR-2554](../../issues/60-done/BPR-2554-close-rfc-0138.md) (closeout) |
-| DRAFT-0005 | [BPR-2555](../../issues/30-in-progress/BPR-2555-the-babysitting-grant-and-one-rerun-of-a-check.md) |
-| DRAFT-0006 | [BPR-2556](../../issues/10-backlog/BPR-2556-merge-the-base-in-when-it-is-the-last-thing-in-the-way.md) |
-| DRAFT-0007 | [BPR-2557](../../issues/10-backlog/BPR-2557-close-rfc-0139.md) (closeout) |
+| DRAFT-0005 | [BPR-2555](../../issues/60-done/BPR-2555-the-babysitting-grant-and-one-rerun-of-a-check.md) |
+| DRAFT-0006 | [BPR-2556](../../issues/60-done/BPR-2556-merge-the-base-in-when-it-is-the-last-thing-in-the-way.md) |
+| DRAFT-0007 | [BPR-2557](../../issues/30-in-progress/BPR-2557-close-rfc-0139.md) (closeout) |
 | DRAFT-0008 | [BPR-2558](../../issues/10-backlog/BPR-2558-uninteresting-updates-classification-and-receipt-origin.md) |
 | DRAFT-0009 | [BPR-2559](../../issues/10-backlog/BPR-2559-automatic-seen-on-home-and-in-the-review.md) |
 | DRAFT-0010 | [BPR-2560](../../issues/10-backlog/BPR-2560-close-rfc-0140.md) (closeout) |
