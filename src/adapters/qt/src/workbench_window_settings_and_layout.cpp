@@ -1436,6 +1436,9 @@ namespace bpr::qt {
 					return QStringLiteral("E&xclude");
 				case core::file_receipt_command_kind::include:
 					return QStringLiteral("&Include");
+				// RFC-BPR-0140 ([[BPR-2558]]). A file kept as uninteresting.
+				case core::file_receipt_command_kind::show_as_new:
+					return QStringLiteral("Show as &new");
 				}
 				return QStringLiteral("Private progress");
 			}();
@@ -1463,6 +1466,8 @@ namespace bpr::qt {
 					return QStringLiteral("Accept this file privately.");
 				case core::file_receipt_command_kind::revoke_acceptance:
 					return QStringLiteral("Revoke private acceptance for this file.");
+				case core::file_receipt_command_kind::show_as_new:
+					return QStringLiteral("Show this file as new: it is unseen again.");
 				case core::file_receipt_command_kind::exclude:
 				case core::file_receipt_command_kind::include:
 					break;

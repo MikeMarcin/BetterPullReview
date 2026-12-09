@@ -138,6 +138,7 @@ add_library(
         src/local_draft.cpp
         src/local_changes.cpp
         src/returning_review.cpp
+        src/uninteresting_updates.cpp
         src/check_failure.cpp
         src/explain_file.cpp
         src/suggest_change.cpp

@@ -2940,6 +2940,68 @@ namespace {
 		}
 	}
 
+	/// \brief RFC-BPR-0140 ([[BPR-2558]]). A schema 12 ledger gains an empty
+	/// receipt origin table; a receipt babysitting carried keeps its origin
+	/// across a restart, a batch commits together, a later write without an
+	/// origin removes it, and Show as new is an ordinary write.
+	void test_receipt_origins_migrate_and_round_trip()
+	{
+		const scratch_directory directory;
+		const auto              path  = directory.file("receipt-origins.db");
+		std::int64_t            scope = 0;
+		{
+			auto database = review_ledger_database::open(path, { });
+			expect(database.has_value(), "the receipt-origin fixture opens");
+			const auto id = database->scope_id(scope_of("github.com", "octo", "app", 21));
+			expect(id.has_value(), "the scope resolves");
+			scope = *id;
+			bpr::tests::sqlite_contract::restore_v12_fixture(database->handle());
+		}
+		const auto material = [](const std::uint8_t aValue) {
+			auto bytes = std::array<std::uint8_t, 32>{ };
+			bytes.fill(aValue);
+			return core::file_material_id{ bytes };
+		};
+		const auto a        = core::file_identity_of("src/a.cpp");
+		const auto b        = core::file_identity_of("src/b.cpp");
+		const auto carried  = core::file_receipt{ .File = a, .Material = material(2U), .Read = core::file_read_state::read, .Accepted = true, .Origin = core::uninteresting_reason::same_shown_change };
+		const auto reopened = core::file_receipt{ .File = b, .Material = material(3U) };
+		{
+			auto migrated = review_ledger_database::open(path, { });
+			expect(migrated.has_value(), "a schema 12 ledger migrates");
+			const auto version = scalar_integer(migrated->handle(), "PRAGMA user_version");
+			const auto rows    = scalar_integer(migrated->handle(), "SELECT COUNT(*) FROM file_receipt_origin");
+			expect(version && *version == review_ledger_schema_version && *version == 13 && rows && *rows == 0, "schema 12 migrates to 13 with an empty origin table");
+			const auto batch = std::array{ carried, reopened };
+			expect(migrated->store_receipts(scope, batch).has_value(), "babysitting's receipts commit together");
+			expect(!execute(migrated->handle(), "INSERT INTO file_receipt_origin VALUES(1, zeroblob(32), zeroblob(32), 0)", { }).has_value(), "the table refuses a reason it does not know");
+		}
+		{
+			auto reopenedDatabase = review_ledger_database::open(path, { });
+			expect(reopenedDatabase.has_value(), "the schema 13 ledger reopens");
+			const auto loaded = reopenedDatabase->load_receipt(scope, a);
+			expect(loaded && *loaded && **loaded == carried, "the carried receipt keeps its read state, Accepted and origin across a restart");
+			const auto plain = reopenedDatabase->load_receipt(scope, b);
+			expect(plain && *plain && **plain == reopened && !(*plain)->Origin, "a receipt without an origin has none");
+
+			auto shown     = carried;
+			shown.Read     = core::file_read_state::unread;
+			shown.Accepted = false;
+			shown.Origin.reset();
+			expect(reopenedDatabase->store_receipt(scope, shown).has_value(), "Show as new is an ordinary write");
+			const auto after = reopenedDatabase->load_receipt(scope, a);
+			expect(after && *after && **after == shown, "Show as new returns it to unread and unaccepted with no origin");
+			const auto left = scalar_integer(reopenedDatabase->handle(), "SELECT COUNT(*) FROM file_receipt_origin");
+			expect(left && *left == 0, "the write removed the origin row");
+
+			expect(reopenedDatabase->store_receipt(scope, carried).has_value(), "carried again");
+			expect(execute(reopenedDatabase->handle(), "UPDATE file_receipt SET material_id = zeroblob(32) WHERE material_id = (SELECT material_id FROM file_receipt_origin)", { }).has_value(),
+				   "a receipt moved without its origin row");
+			const auto stale = reopenedDatabase->load_receipt(scope, a);
+			expect(stale && *stale && !(*stale)->Origin, "an origin row naming other material says nothing");
+		}
+	}
+
 	void test_version_five_note_migration_is_atomic_and_repeatable()
 	{
 		const scratch_directory directory;
@@ -3084,6 +3146,7 @@ try {
 	test_conversation_receipt_batches_commit_together_or_not_at_all();
 	test_private_records_survive_restart_isolate_and_delete();
 	test_generated_marks_migrate_and_round_trip();
+	test_receipt_origins_migrate_and_round_trip();
 	test_private_record_bounds_and_anchor_honesty_are_enforced();
 #if !defined(_WIN32)
 	test_a_killed_write_discards_only_the_uncommitted_work();

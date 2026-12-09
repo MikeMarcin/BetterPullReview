@@ -28,6 +28,15 @@ namespace bpr::application {
 		}
 		return result;
 	}
+	auto observing_review_ledger_store::commit_receipts(const std::span<const core::file_receipt> aReceipts) -> std::expected<void, ledger_store_failure>
+	{
+		auto result = Store->commit_receipts(aReceipts);
+		if (result && !aReceipts.empty()) {
+			// RFC-BPR-0140. One change naming no file: readers reread what they show.
+			notify(ledger_change{ .Domain = ledger_change_domain::receipt });
+		}
+		return result;
+	}
 	auto observing_review_ledger_store::load(const core::file_identity& aFile) -> std::expected<std::optional<core::file_receipt>, ledger_store_failure>
 	{
 		return Store->load(aFile);

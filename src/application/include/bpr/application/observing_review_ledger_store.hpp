@@ -26,6 +26,7 @@ namespace bpr::application {
 		/// \brief Takes a non-null store and an optional accepted-write observer.
 		observing_review_ledger_store(std::unique_ptr<review_ledger_store_port> aStore, std::function<void(ledger_change)> aObserver);
 		[[nodiscard]] auto commit(const receipt_persistence_request& aRequest) -> std::expected<void, ledger_store_failure> override;
+		[[nodiscard]] auto commit_receipts(std::span<const core::file_receipt> aReceipts) -> std::expected<void, ledger_store_failure> override;
 		[[nodiscard]] auto load(const core::file_identity& aFile) -> std::expected<std::optional<core::file_receipt>, ledger_store_failure> override;
 		[[nodiscard]] auto store_conversation_receipt(const core::conversation_receipt& aReceipt) -> std::expected<void, ledger_store_failure> override;
 		[[nodiscard]] auto store_conversation_receipts(std::span<const core::conversation_receipt> aReceipts) -> std::expected<void, ledger_store_failure> override;

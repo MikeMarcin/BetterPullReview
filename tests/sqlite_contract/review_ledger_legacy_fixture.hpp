@@ -5,11 +5,23 @@
 #include "../support/test_expectation.hpp"
 #include "bpr/adapters/sqlite/testing.hpp"
 namespace bpr::tests::sqlite_contract {
+	/// \brief RFC-BPR-0140 ([[BPR-2558]]). A current ledger as schema 12
+	/// left it: no receipt origins.
+	inline void restore_v12_fixture(sqlite3* aDatabase)
+	{
+		using adapters::sqlite::detail::execute;
+		const std::string_view statements[]{ "DROP TABLE file_receipt_origin", "UPDATE ledger_meta SET schema_format=12", "PRAGMA user_version=12" };
+		for (const auto statement : statements) {
+			expect(execute(aDatabase, statement).has_value(), "build exact frozen v12 fixture");
+		}
+	}
+
 	/// \brief RFC-BPR-0127. A current ledger as schema 11 left it: its Local
 	/// comments as note threads with their path and line rows. Every older
 	/// fixture is built from this one. Test data construction only.
 	inline void restore_v11_fixture(sqlite3* aDatabase)
 	{
+		restore_v12_fixture(aDatabase);
 		expect(adapters::sqlite::detail::testing::restore_schema_11_notes(aDatabase), "build the schema 11 note shape");
 	}
 

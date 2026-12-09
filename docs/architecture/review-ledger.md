@@ -262,6 +262,15 @@ mark is not the receipt's Excluded and changes no receipt: generated status is
 derived from the mark and the head's `linguist-generated`, and only the
 reviewer's own Excluded is a lasting statement about a file's review.
 
+Version 13 (RFC-BPR-0140, [[BPR-2558]]) adds `file_receipt_origin`: one row
+per receipt babysitting carried over a new head of a pull request I reviewed,
+keyed by `file_identity`, with the `material_id` it was carried to and the
+`reason` (1 same shown change, 2 generated, 3 excluded, 4 no longer in the
+pull request). The origin belongs to that material only: a receipt read with
+another material has none, and any later change to the receipt, by a press
+or Show as new, erases the row. A schema 12 ledger migrates with an empty
+table. A pull request that is not babysat never writes one.
+
 `last_reviewed_head` holds exactly one algorithm-tagged, padded Git object ID
 per review scope. Replacing it changes no receipt, note, or defect row, so
 changed-since-review can compare the current accepted head with the exact prior

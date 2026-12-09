@@ -27,7 +27,7 @@ namespace bpr::adapters::sqlite::detail {
 	/// migrated anything, and would be first exercised by a user's database.
 	/// [[BPR-1591]] Version 10 adds the private note line. RFC-BPR-0127:
 	/// version 12 turns every private note into a Local comment.
-	inline constexpr std::int64_t review_ledger_schema_version = 12;
+	inline constexpr std::int64_t review_ledger_schema_version = 13;
 
 	/// \brief Classifies a valid defect write at the SQLite authority boundary.
 	enum class defect_store_outcome : std::uint8_t {
@@ -116,6 +116,13 @@ namespace bpr::adapters::sqlite::detail {
 			const core::file_receipt& aReceipt)
 			-> std::expected<void, failure>;
 
+		/// \brief RFC-BPR-0140 ([[BPR-2558]]). Commits these receipts
+		/// together, or none of them.
+		[[nodiscard]] auto store_receipts(
+			std::int64_t                        aScope,
+			std::span<const core::file_receipt> aReceipts)
+			-> std::expected<void, failure>;
+
 		/// \brief Reads one file receipt back, if the scope holds one.
 		[[nodiscard]] auto load_receipt(
 			std::int64_t               aScope,
@@ -188,6 +195,9 @@ namespace bpr::adapters::sqlite::detail {
 			-> std::expected<application::agent_session_catalog_state, failure>;
 
 	private:
+		/// \brief RFC-BPR-0140. Writes or removes one receipt's origin.
+		[[nodiscard]] auto store_receipt_origin(std::int64_t aScope, const core::file_receipt& aReceipt) -> std::expected<void, failure>;
+
 		explicit review_ledger_database(::sqlite3* aHandle) noexcept;
 
 		/// \brief Configures, establishes and validates a connection this owns.

@@ -80,6 +80,16 @@ namespace bpr::adapters::sqlite {
 				return { };
 			}
 
+			auto commit_receipts(const std::span<const core::file_receipt> aReceipts)
+				-> std::expected<void, application::ledger_store_failure> override
+			{
+				const auto stored = Database.store_receipts(Scope, aReceipts);
+				if (!stored) {
+					return std::unexpected(translate(stored.error()));
+				}
+				return { };
+			}
+
 			auto load(const core::file_identity& aFile) -> std::expected<
 				std::optional<core::file_receipt>,
 				application::ledger_store_failure> override

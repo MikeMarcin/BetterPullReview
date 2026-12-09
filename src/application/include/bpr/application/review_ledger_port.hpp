@@ -269,6 +269,22 @@ namespace bpr::application {
 			const receipt_persistence_request& aRequest)
 			-> std::expected<void, ledger_store_failure> = 0;
 
+		/// \brief RFC-BPR-0140 ([[BPR-2558]]). Commits these receipts together.
+		///
+		/// \details Babysitting carries or reopens every file of an update in
+		/// one durable change. A store that cannot write them in one
+		/// transaction commits them one by one and stops at the first refusal.
+		[[nodiscard]] virtual auto commit_receipts(std::span<const core::file_receipt> aReceipts)
+			-> std::expected<void, ledger_store_failure>
+		{
+			for (const auto& receipt : aReceipts) {
+				if (auto committed = commit(receipt_persistence_request{ .Receipt = receipt }); !committed) {
+					return committed;
+				}
+			}
+			return { };
+		}
+
 		/// \brief Reads one receipt back from durable storage.
 		[[nodiscard]] virtual auto load(const core::file_identity& aFile)
 			-> std::expected<std::optional<core::file_receipt>, ledger_store_failure>

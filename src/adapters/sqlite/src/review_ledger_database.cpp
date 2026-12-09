@@ -332,6 +332,21 @@ namespace bpr::adapters::sqlite::detail {
 																  "CHECK(mark <> 0 OR review_anyway = 1),"
 																  "PRIMARY KEY(scope_id, file_identity)) STRICT";
 
+		/// \brief RFC-BPR-0140 ([[BPR-2558]]). The statement that carries
+		/// schema version 12 to version 13: the origin of a receipt babysitting
+		/// carried onto new material.
+		///
+		/// \details One row per such receipt, naming the material it was
+		/// carried to and why. A receipt is carried exactly while its row names
+		/// its current material, so a row a later write left behind says
+		/// nothing; every receipt write rewrites or removes it.
+		constexpr std::string_view SchemaVersion13ReceiptOrigin = "CREATE TABLE file_receipt_origin("
+																  "scope_id INTEGER NOT NULL REFERENCES review_scope(scope_id) ON DELETE CASCADE,"
+																  "file_identity BLOB NOT NULL CHECK(length(file_identity) = 32),"
+																  "material_id BLOB NOT NULL CHECK(length(material_id) = 32),"
+																  "reason INTEGER NOT NULL CHECK(reason BETWEEN 1 AND 4),"
+																  "PRIMARY KEY(scope_id, file_identity)) STRICT";
+
 		struct schema_table
 		{
 			std::string_view Name;
@@ -451,6 +466,15 @@ namespace bpr::adapters::sqlite::detail {
 							return aTable.Name != "private_legacy_note" && aTable.Name != PrivateNotePathTable.Name && aTable.Name != PrivateNoteLineTable.Name;
 																					}).out;
 			*next                                                                 = { PrivateLocalCommentTable.Name, PrivateLocalCommentTable.Sql };
+			std::ranges::sort(tables, { }, &schema_table::Name);
+			return tables;
+		}();
+
+		/// RFC-BPR-0140. Schema 13 adds the receipt origin table to schema 12.
+		constexpr auto SchemaVersion13Tables = [] {
+			std::array<schema_table, SchemaVersion12Tables.size() + 1U> tables{ };
+			std::ranges::copy(SchemaVersion12Tables, tables.begin());
+			tables.back() = { "file_receipt_origin", SchemaVersion13ReceiptOrigin };
 			std::ranges::sort(tables, { }, &schema_table::Name);
 			return tables;
 		}();
@@ -642,6 +666,15 @@ namespace bpr::adapters::sqlite::detail {
 				version = 12;
 			}
 
+			if (version == 12) {
+				const std::array statements{ SchemaVersion13ReceiptOrigin };
+				if (auto migrated = run_all(aDatabase, statements, aStop); !migrated) {
+					rollback();
+					return migrated;
+				}
+				version = 13;
+			}
+
 			if (auto recorded = execute(
 					aDatabase,
 					"UPDATE ledger_meta SET schema_format = "
@@ -746,7 +779,7 @@ namespace bpr::adapters::sqlite::detail {
 			return validate_at_version(
 				aDatabase,
 				review_ledger_schema_version,
-				SchemaVersion12Tables);
+				SchemaVersion13Tables);
 		}
 
 		struct preflight_file_image
@@ -1194,6 +1227,8 @@ namespace bpr::adapters::sqlite::detail {
 						expected = SchemaVersion11Tables;
 					} else if (*version == 12) {
 						expected = SchemaVersion12Tables;
+					} else if (*version == 13) {
+						expected = SchemaVersion13Tables;
 					} else {
 						validation = std::unexpected(failure::schema_mismatch);
 					}
@@ -1487,6 +1522,59 @@ namespace bpr::adapters::sqlite::detail {
 		if (::sqlite3_step(upsert->Value) != SQLITE_DONE) {
 			return std::unexpected(catalog_sql_failure(Handle));
 		}
+		return store_receipt_origin(aScope, aReceipt);
+	}
+
+	auto review_ledger_database::store_receipt_origin(
+		const std::int64_t        aScope,
+		const core::file_receipt& aReceipt) -> std::expected<void, failure>
+	{
+		// RFC-BPR-0140. The origin is rewritten with every receipt, or removed:
+		// a receipt written without one is mine.
+		auto statement = prepare(Handle,
+								 aReceipt.Origin
+									 ? "INSERT INTO file_receipt_origin(scope_id, file_identity, material_id, reason) VALUES(?1, ?2, ?3, ?4) "
+									   "ON CONFLICT(scope_id, file_identity) DO UPDATE SET material_id = excluded.material_id, reason = excluded.reason"
+									 : "DELETE FROM file_receipt_origin WHERE scope_id = ?1 AND file_identity = ?2");
+		if (!statement) {
+			return std::unexpected(statement.error());
+		}
+		if (::sqlite3_bind_int64(statement->Value, 1, aScope) != SQLITE_OK || bind_blob(statement->Value, 2, aReceipt.File.bytes()) != SQLITE_OK
+			|| (aReceipt.Origin
+				&& (bind_blob(statement->Value, 3, aReceipt.Material.bytes()) != SQLITE_OK
+					|| ::sqlite3_bind_int64(statement->Value, 4, static_cast<std::int64_t>(*aReceipt.Origin)) != SQLITE_OK))) {
+			return std::unexpected(failure::unavailable);
+		}
+		if (::sqlite3_step(statement->Value) != SQLITE_DONE) {
+			return std::unexpected(catalog_sql_failure(Handle));
+		}
+		return { };
+	}
+
+	auto review_ledger_database::store_receipts(
+		const std::int64_t                        aScope,
+		const std::span<const core::file_receipt> aReceipts)
+		-> std::expected<void, failure>
+	{
+		if (aReceipts.empty()) {
+			return { };
+		}
+		if (auto begin = execute(Handle, "BEGIN IMMEDIATE"); !begin) {
+			return std::unexpected(begin.error());
+		}
+		const auto rollback = [this]() noexcept {
+			(void)::sqlite3_exec(Handle, "ROLLBACK", nullptr, nullptr, nullptr);
+		};
+		for (const auto& receipt : aReceipts) {
+			if (auto stored = store_receipt(aScope, receipt); !stored) {
+				rollback();
+				return std::unexpected(stored.error());
+			}
+		}
+		if (auto commit = execute(Handle, "COMMIT"); !commit) {
+			rollback();
+			return std::unexpected(commit.error());
+		}
 		return { };
 	}
 
@@ -1526,13 +1614,34 @@ namespace bpr::adapters::sqlite::detail {
 			return std::unexpected(failure::integrity_failure);
 		}
 
-		return std::optional{ core::file_receipt{
+		auto receipt = core::file_receipt{
 			.File     = aFile,
 			.Material = core::file_material_id{ *material },
 			.Read     = static_cast<core::file_read_state>(read),
 			.Accepted = ::sqlite3_column_int64(select->Value, 2) != 0,
 			.Excluded = ::sqlite3_column_int64(select->Value, 3) != 0,
-		} };
+		};
+		// RFC-BPR-0140. The origin stands only while it names the receipt's
+		// own material.
+		auto origin = prepare(Handle, "SELECT reason FROM file_receipt_origin WHERE scope_id = ?1 AND file_identity = ?2 AND material_id = ?3");
+		if (!origin) {
+			return std::unexpected(origin.error());
+		}
+		if (::sqlite3_bind_int64(origin->Value, 1, aScope) != SQLITE_OK || bind_blob(origin->Value, 2, file) != SQLITE_OK
+			|| bind_blob(origin->Value, 3, receipt.Material.bytes()) != SQLITE_OK) {
+			return std::unexpected(failure::unavailable);
+		}
+		const auto found = ::sqlite3_step(origin->Value);
+		if (found == SQLITE_ROW) {
+			const auto reason = ::sqlite3_column_int64(origin->Value, 0);
+			if (reason < 1 || reason > 4) {
+				return std::unexpected(failure::integrity_failure);
+			}
+			receipt.Origin = static_cast<core::uninteresting_reason>(reason);
+		} else if (found != SQLITE_DONE) {
+			return std::unexpected(catalog_sql_failure(Handle));
+		}
+		return std::optional{ receipt };
 	}
 
 	auto review_ledger_database::store_conversation_receipt(

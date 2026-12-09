@@ -67,14 +67,45 @@ namespace bpr::core {
 	/// \brief Returns the stable name for the supplied value.
 	[[nodiscard]] auto name(file_read_state aState) noexcept -> std::string_view;
 
+	/// \brief RFC-BPR-0140 ([[BPR-2558]]). Why babysitting decided a file of
+	/// an update is uninteresting. Stored by value: append only.
+	///
+	/// \details The four reasons, in the order the RFC states and the core
+	/// tests them; a file that holds several is named by the first.
+	enum class uninteresting_reason : std::uint8_t {
+		/// Under my diff options the lines the file removes and adds, in
+		/// order, are the same at the returning point and at the new head.
+		same_shown_change = 1U,
+		/// Set aside as generated at the new head (RFC-BPR-0089).
+		generated = 2U,
+		/// Excluded by me.
+		excluded = 3U,
+		/// No longer in the pull request.
+		left_pull_request = 4U,
+	};
+
+	/// \brief Returns the stable name for the supplied value.
+	[[nodiscard]] auto name(uninteresting_reason aReason) noexcept -> std::string_view;
+
+	/// \brief The reason as the review says it after "Carried by babysitting:":
+	/// "same change as you saw", "generated", "excluded", "no longer in the
+	/// pull request".
+	[[nodiscard]] auto words(uninteresting_reason aReason) noexcept -> std::string_view;
+
 	/// \brief Holds one reader's private progress against one file's material.
+	///
+	/// \details RFC-BPR-0140 (amendment A4). `Origin` says babysitting
+	/// carried this receipt onto new material, and why; a receipt made by a
+	/// press or by presenting a file has none. Any command that changes the
+	/// receipt makes it mine again and clears the origin.
 	struct file_receipt
 	{
-		file_identity    File;
-		file_material_id Material;
-		file_read_state  Read     = file_read_state::unread;
-		bool             Accepted = false;
-		bool             Excluded = false;
+		file_identity                       File;
+		file_material_id                    Material;
+		file_read_state                     Read     = file_read_state::unread;
+		bool                                Accepted = false;
+		bool                                Excluded = false;
+		std::optional<uninteresting_reason> Origin;
 
 		auto operator<=>(const file_receipt&) const = default;
 	};
@@ -95,6 +126,10 @@ namespace bpr::core {
 		revoke_acceptance,
 		exclude,
 		include,
+		/// RFC-BPR-0140 ([[BPR-2558]]). Show as new: a receipt babysitting
+		/// carried returns to unread and unaccepted, as if it had been
+		/// reopened; on any other receipt it does the same.
+		show_as_new,
 	};
 
 	/// \brief Returns the stable name for the supplied value.
@@ -170,6 +205,9 @@ namespace bpr::core {
 		retained,
 		reopened_material_changed,
 		file_absent,
+		/// RFC-BPR-0140. Kept on new material because babysitting decided
+		/// the file is uninteresting; the receipt records why.
+		carried_uninteresting,
 	};
 
 	/// \brief Returns the stable name for the supplied value.
@@ -208,6 +246,21 @@ namespace bpr::core {
 	/// file, and its receipt is neither retained nor reopened. Reporting it as
 	/// retained would leave a receipt attached to material nothing compares.
 	[[nodiscard]] auto carry_over_absent(const file_receipt& aReceipt) noexcept
+		-> receipt_carry_over_outcome;
+
+	/// \brief RFC-BPR-0140 ([[BPR-2558]]). One receipt's fate when a babysat
+	/// pull request's head moved and babysitting classified the file.
+	///
+	/// \details Amendment A4 to RFC-BPR-0007: an uninteresting file keeps its
+	/// read state and its Accepted on the new material, and the receipt
+	/// records babysitting's reason as its origin. An interesting file, or one
+	/// with no reason, is decided by `carry_over` exactly as for a pull
+	/// request that is not babysat. Unchanged material is always retained as
+	/// it was.
+	[[nodiscard]] auto carry_babysat(
+		const file_receipt&                 aReceipt,
+		const file_material_observation&    aObservation,
+		std::optional<uninteresting_reason> aUninteresting) noexcept
 		-> receipt_carry_over_outcome;
 
 	/// \brief Holds one reader's private progress through one conversation.

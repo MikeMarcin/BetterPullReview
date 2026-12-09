@@ -139,6 +139,8 @@ namespace bpr::core {
 			return "exclude";
 		case file_receipt_command_kind::include:
 			return "include";
+		case file_receipt_command_kind::show_as_new:
+			return "show_as_new";
 		}
 		return "mark_seen";
 	}
@@ -220,6 +222,15 @@ namespace bpr::core {
 		case file_receipt_command_kind::include:
 			next.Excluded = false;
 			break;
+		case file_receipt_command_kind::show_as_new:
+			next.Read     = file_read_state::unread;
+			next.Accepted = false;
+			break;
+		}
+		// RFC-BPR-0140. A change made here is mine: the receipt no longer
+		// stands on babysitting's word.
+		if (next != aReceipt) {
+			next.Origin.reset();
 		}
 
 		return file_receipt_outcome{
@@ -238,6 +249,8 @@ namespace bpr::core {
 			return "reopened_material_changed";
 		case receipt_carry_over::file_absent:
 			return "file_absent";
+		case receipt_carry_over::carried_uninteresting:
+			return "carried_uninteresting";
 		}
 		return "retained";
 	}
@@ -276,6 +289,54 @@ namespace bpr::core {
 			.Receipt     = aReceipt,
 			.Disposition = receipt_carry_over::file_absent,
 		};
+	}
+
+	auto carry_babysat(
+		const file_receipt&                       aReceipt,
+		const file_material_observation&          aObservation,
+		const std::optional<uninteresting_reason> aUninteresting) noexcept
+		-> receipt_carry_over_outcome
+	{
+		if (!aUninteresting || aObservation.File != aReceipt.File || aObservation.Material == aReceipt.Material) {
+			return carry_over(aReceipt, aObservation);
+		}
+		auto carried     = aReceipt;
+		carried.Material = aObservation.Material;
+		carried.Origin   = aUninteresting;
+		return receipt_carry_over_outcome{
+			.Receipt     = carried,
+			.Disposition = receipt_carry_over::carried_uninteresting,
+		};
+	}
+
+	auto name(const uninteresting_reason aReason) noexcept -> std::string_view
+	{
+		switch (aReason) {
+		case uninteresting_reason::same_shown_change:
+			return "same_shown_change";
+		case uninteresting_reason::generated:
+			return "generated";
+		case uninteresting_reason::excluded:
+			return "excluded";
+		case uninteresting_reason::left_pull_request:
+			return "left_pull_request";
+		}
+		return "same_shown_change";
+	}
+
+	auto words(const uninteresting_reason aReason) noexcept -> std::string_view
+	{
+		switch (aReason) {
+		case uninteresting_reason::same_shown_change:
+			return "same change as you saw";
+		case uninteresting_reason::generated:
+			return "generated";
+		case uninteresting_reason::excluded:
+			return "excluded";
+		case uninteresting_reason::left_pull_request:
+			return "no longer in the pull request";
+		}
+		return "same change as you saw";
 	}
 
 	auto name(const actionability_reason aReason) noexcept -> std::string_view
