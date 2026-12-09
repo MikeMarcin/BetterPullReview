@@ -1,6 +1,6 @@
 {
   "schema": "bpr.workbench-cases.v1",
-  "source_sha256": "a123f8d53f4a7a5e00276b65429a80e1cf92b18f03cf3fa9c8c509a50d8235aa",
+  "source_sha256": "66d7e2bb171c1d8bc2b7df7e5025b225de694e738a4fd53cd1b77de56e46f364",
   "baseline_source_sha256": "494549614119eb58a6236503e29b5a64b0e6649b4f1dfed6a7106d1a27510b91",
   "preconditions": "Each row retains its own QApplication lifetime, original case order, fresh widgets and its original scale. NDEBUG and MSVC iterator diagnostics are configuration preconditions, never interchangeable evidence. The default has no NDEBUG branch and no asserted latency budget; 100ms is exclusive --conversation-reveal only.",
   "selector_cases": {
@@ -37,7 +37,8 @@
     "--thread-moves": [
       "test_thread_moves_between_review_and_discuss",
       "test_thread_move_frames",
-      "test_reading_width_is_never_the_code"
+      "test_reading_width_is_never_the_code",
+      "test_discuss_and_tour_rewrap_at_text_zoom"
     ],
     "--keyboard-shortcuts": [
       "test_shortcut_catalogue_is_what_the_window_binds",
