@@ -1146,6 +1146,12 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "sqlite_babysitting_store": "unmeasured (registered on macOS)",
     "application_babysitting_public_path": "unmeasured (registered on macOS)",
     "application_babysitting_startup": "unmeasured (registered on macOS)",
+    # RFC-BPR-0146 Stage 1 ([[BPR-2576]]). The one-page Discuss courses were
+    # registered on macOS without their pins until the 0.6.0 macOS release
+    # qualification found them.
+    "application_discuss_one_page_public_path_scale_100": "unmeasured (registered on macOS)",
+    "application_discuss_one_page_public_path_scale_200": "unmeasured (registered on macOS)",
+    "application_discuss_one_page_public_path_macos_style": "unmeasured (registered on macOS)",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they

@@ -5,6 +5,7 @@
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/type_preview.hpp"
+#include "name_controls_row.hpp"
 #include "settings_card.hpp"
 
 #include <QAbstractButton>
@@ -420,10 +421,12 @@ namespace bpr::qt {
 			dispatch_reset(application::appearance_reset_scope::code_font);
 		});
 
-		auto* const typeColumns = new QHBoxLayout{ };
-		typeColumns->setContentsMargins(0, 0, 0, 0);
-		typeColumns->setSpacing(card_inset);
-		auto* const typeRows = new QWidget{ type.Frame };
+		// RFC-BPR-0136 ([[BPR-2547]]). The rows and their specimen side by
+		// side while both fit, the rows narrowing first as a box gave them;
+		// at a wide font the specimen goes under the rows rather than widen
+		// Settings.
+		auto* const typeColumns = new detail::name_controls_row{ nullptr, card_inset, card_inset };
+		auto* const typeRows    = new QWidget{ type.Frame };
 		typeRows->setObjectName(QStringLiteral("appearanceTypeRows"));
 		auto* const rows = new QVBoxLayout{ typeRows };
 		rows->setContentsMargins(0, 0, 0, 0);
@@ -670,8 +673,8 @@ namespace bpr::qt {
 		rows->addStretch(1);
 
 		Specimen = new type_preview{ type.Frame };
-		typeColumns->addWidget(typeRows, 1);
-		typeColumns->addWidget(Specimen, 0);
+		typeColumns->addWidget(typeRows);
+		typeColumns->addWidget(Specimen);
 		type.Body->addLayout(typeColumns);
 		page->addWidget(type.Frame);
 

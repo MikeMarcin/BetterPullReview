@@ -46,6 +46,14 @@ namespace bpr::qt::detail {
 		}
 	}
 
+	void wrapping_row::set_expanders_yield(const bool aYield)
+	{
+		if (ExpandersYield != aYield) {
+			ExpandersYield = aYield;
+			invalidate();
+		}
+	}
+
 	void wrapping_row::addItem(QLayoutItem* const aItem) { Items.push_back(aItem); }
 
 	auto wrapping_row::count() const -> int { return static_cast<int>(Items.size()); }
@@ -101,13 +109,26 @@ namespace bpr::qt::detail {
 		const auto width   = std::max(area.width(), 0);
 		auto       items   = std::vector<placed>{ };
 		auto       natural = 0;
+		auto       least   = 0;
 		auto       grow    = 0;
 		for (auto* const item : Items) {
 			if (!item->isEmpty()) {
-				natural += (items.empty() ? 0 : HorizontalSpacing) + item->sizeHint().width();
+				const auto spacing = items.empty() ? 0 : HorizontalSpacing;
+				natural += spacing + item->sizeHint().width();
+				least += spacing + (expands(*item) ? item->minimumSize().width() : item->sizeHint().width());
 				grow += expands(*item) ? 1 : 0;
 				items.push_back({ .Item = item });
 			}
+		}
+		// The width an item asks for on one row: its hint, or, when the hints
+		// do not fit and the expanding items yield first, an expanding item's
+		// minimum.
+		const auto yielding = ExpandersYield && natural > width && least <= width;
+		const auto asked    = [yielding](const QLayoutItem& aItem) {
+			return yielding && expands(aItem) ? aItem.minimumSize().width() : aItem.sizeHint().width();
+		};
+		if (yielding) {
+			natural = least;
 		}
 		if (items.empty()) {
 			return margins.top() + margins.bottom();
@@ -118,7 +139,7 @@ namespace bpr::qt::detail {
 			auto spare = width - natural;
 			auto x     = area.x();
 			for (auto& entry : items) {
-				auto itemWidth = entry.Item->sizeHint().width();
+				auto itemWidth = asked(*entry.Item);
 				if (expands(*entry.Item) && grow > 0) {
 					const auto share = spare / grow;
 					itemWidth += share;

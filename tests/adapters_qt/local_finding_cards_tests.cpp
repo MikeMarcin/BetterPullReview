@@ -8,7 +8,8 @@
 /// did and offers one Undo that names the press's comments (AC05). Fix is
 /// unavailable with its reason while a run cannot start. A pull request
 /// review's chat, given no finding dispatch, offers neither Review my change
-/// nor any card (RFC-BPR-0127's AC10 amendment). Presentation only.
+/// nor any card (RFC-BPR-0127's AC10 amendment). Given no Fix ([[BPR-2588]]:
+/// the author's Git is not qualified), a card has none. Presentation only.
 
 #include "../support/review_tour_fixture.hpp"
 #include "../support/test_expectation.hpp"
@@ -104,6 +105,20 @@ namespace {
 		expect(!cards.fix_button(0)->isEnabled() && cards.fix_button(0)->toolTip() == QStringLiteral("Save your edits first."), "an unavailable Fix says why");
 	}
 
+	/// [[BPR-2588]]. Given no Fix (the author's Git is not qualified, on
+	/// Windows), a card offers Keep local alone: Fix is absent, not offered to
+	/// refuse.
+	void test_no_fix_without_its_dispatch()
+	{
+		auto cards = qt::local_finding_cards{ { finding("The count is fixed.", std::string{ "Count the tokens." }, 1U) },
+											  { .Kept = [](std::uint32_t) { return false; }, .Keep = [](const std::vector<std::uint32_t>& aOrdinals) -> std::expected<std::size_t, QString> { return aOrdinals.size(); } } };
+		cards.resize(360, 300);
+		cards.show();
+		cards.refresh(true, { });
+		settle();
+		expect(cards.fix_button(0)->isHidden() && cards.keep_button(0)->isVisible(), "without Fix, a card offers Keep local alone");
+	}
+
 	void test_only_a_local_draft_offers_review()
 	{
 		auto editor = qt::review_tour_editor{ };
@@ -142,6 +157,7 @@ auto main(int argc, char** argv) -> int
 try {
 	QApplication application{ argc, argv };
 	test_cards_keep_and_fix();
+	test_no_fix_without_its_dispatch();
 	test_only_a_local_draft_offers_review();
 	std::cout << "local-finding-cards:pass\n";
 	return EXIT_SUCCESS;

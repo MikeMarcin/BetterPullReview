@@ -80,6 +80,7 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontInfo>
+#include <QFontMetricsF>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QGuiApplication>
@@ -112,6 +113,7 @@
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRect>
 #include <QRectF>
 #include <QScreen>
 #include <QScrollArea>
@@ -188,6 +190,20 @@ namespace {
 			std::cerr << "FAILED: " << aMessage << '\n';
 			std::exit(EXIT_FAILURE);
 		}
+	}
+
+	/// [[BPR-2546]]. A window width the design names was budgeted to the
+	/// platform's font. Under a stretched font (BPR_TEST_FONT_STRETCH) the
+	/// same claim holds at the width widened by as much as the font widens
+	/// text; at the platform's font it is the width itself.
+	auto font_width(const int aWidth) -> int
+	{
+		const auto font  = QApplication::font();
+		auto       plain = font;
+		plain.setStretch(QFont::Unstretched);
+		const auto sample  = QStringLiteral("Approve or comment\u2026 Comparing exact anchors, File 1111 of 1111");
+		const auto widened = QFontMetricsF{ font }.horizontalAdvance(sample) / QFontMetricsF{ plain }.horizontalAdvance(sample);
+		return widened <= 1.0 ? aWidth : static_cast<int>(std::ceil(aWidth * widened));
 	}
 
 	/// [[BPR-1242]]. RFC-BPR-0023 gave the Notes tab two pages, Private
@@ -2421,7 +2437,7 @@ namespace {
 				log.Change.push_back(aIntent);
 			}
 		};
-		window.resize(1'280, 820);
+		window.resize(font_width(1'280), 820);
 		window.show();
 		QApplication::processEvents();
 
@@ -2704,7 +2720,7 @@ namespace {
 		// The design's widths: the whole name, title included, at 1920 and at
 		// 1280 on every platform, now that the title row carries no navigation.
 		for (const auto width : { 1'920, 1'280 }) {
-			window.resize(width, 820);
+			window.resize(font_width(width), 820);
 			QApplication::processEvents();
 			const auto text = window.identity_label()->text();
 			expect(!overflowShown() && window.identity_label()->isVisible()
@@ -2899,7 +2915,7 @@ namespace {
 				}
 			}
 			if (longTitle && std::string_view{ repository } == "engine") {
-				window.resize(1'600, 820);
+				window.resize(font_width(1'600), 820);
 				process_events();
 				expect(modality->face() == qt::fold_face::names_keyed && window.identity_label()->toolTip().contains(title),
 					   "at 1600 every mode keeps its name and key beside the long title, whole in the tooltip");
@@ -2910,7 +2926,7 @@ namespace {
 				// The long repository's name and the title's share leave the
 				// keys room on macOS but not beside Windows' wider Ctrl+N
 				// keys; every mode keeps its name either way.
-				window.resize(1'600, 820);
+				window.resize(font_width(1'600), 820);
 				process_events();
 				expect(modality->face() <= qt::fold_face::names && window.identity_label()->toolTip().contains(title),
 					   "at 1600 every mode keeps its name beside the long repository and title, whole in the tooltip");
@@ -2989,7 +3005,7 @@ namespace {
 			process_events();
 			auto* const modality = window.modality();
 			for (const auto width : { 1'728, 1'512 }) {
-				window.resize(width, 820);
+				window.resize(font_width(width), 820);
 				process_events();
 				const auto text = window.identity_label()->text();
 				std::cout << "LONG_TITLE_ROW:" << (author ? "five" : "four") << ':' << width << ':' << static_cast<int>(modality->face()) << ':' << modality->width() << ':'
@@ -3888,7 +3904,7 @@ namespace {
 			.FilesWidth         = 320U,
 			.ConversationsWidth = 300U,
 		};
-		window.resize(1'280, 720);
+		window.resize(font_width(1'280), 720);
 		window.show();
 		QApplication::processEvents();
 		window.publish(opened);
@@ -6981,7 +6997,7 @@ namespace {
 	void test_navigation_label_spacing()
 	{
 		qt::workbench_window window;
-		window.resize(1'280, 820);
+		window.resize(font_width(1'280), 820);
 		window.show();
 		window.publish(every_primary_command_offered());
 		process_events();
@@ -7214,7 +7230,7 @@ namespace {
 	void test_the_title_row_and_review_bar_render()
 	{
 		qt::workbench_window window;
-		window.resize(1'280, 852);
+		window.resize(font_width(1'280), 852);
 		window.show();
 		window.publish(application::github_presentation_update{
 			.PullRequest = application::github_pull_request_projection{
@@ -7263,7 +7279,7 @@ namespace {
 				   && window.review_bar()->sizeHint().width() <= window.review_bar()->width()
 				   && window.file_position_label()->text() == QStringLiteral("File 3 of 40") && window.identity_label()->text().contains(QStringLiteral("Hair strand lighting fixes for LSS")),
 			   "at 1280 the review bar fits the view controls, the position and the approve command's words, and the title row names the pull request whole");
-		window.resize(1'366, 852);
+		window.resize(font_width(1'366), 852);
 		process_events();
 		expect(window.identity_label()->text().contains(QStringLiteral("Hair strand lighting fixes for LSS"))
 				   && window.epoch_selectors()->comparing_button()->text().contains(QStringLiteral(" → "))
@@ -7272,12 +7288,12 @@ namespace {
 				   && window.review_bar()->sizeHint().width() <= window.review_bar()->width()
 				   && window.file_position_label()->text() == QStringLiteral("File 3 of 40"),
 			   "at 1366 the title row names the pull request whole and the review bar fits the comparison's dates, the position and the approve command's words");
-		window.resize(1'460, 852);
+		window.resize(font_width(1'460), 852);
 		process_events();
 		expect(window.epoch_selectors()->comparing_button()->text().contains(QStringLiteral(" → "))
 				   && composeButton->text() == QStringLiteral("Approve or comment…") && window.file_position_label()->text() == QStringLiteral("File 3 of 40"),
 			   "at 1460 the review bar names the comparison's dates, the position and \"Approve or comment…\"");
-		window.resize(1'280, 852);
+		window.resize(font_width(1'280), 852);
 		process_events();
 		const auto save = [&window](const QString& aSuffix) {
 			const auto rendered = window.grab();
@@ -7328,7 +7344,7 @@ namespace {
 			}
 		};
 		// [[BPR-1815]]. Wide enough for the comparison's dates beside the view controls.
-		window.resize(1'366, 852);
+		window.resize(font_width(1'366), 852);
 		window.show();
 		window.publish(application::github_presentation_update{
 			.PullRequest = application::github_pull_request_projection{
@@ -10926,7 +10942,7 @@ namespace {
 					   const std::uint32_t          aWidth) {
 					log.Width.push_back({ .Drawer = aDrawer, .Width = aWidth });
 				} });
-		window->resize(1'280, 820);
+		window->resize(font_width(1'280), 820);
 		window->show();
 		process_events();
 
@@ -10991,7 +11007,7 @@ namespace {
 		window.reset();
 
 		qt::workbench_window restarted;
-		restarted.resize(1'280, 820);
+		restarted.resize(font_width(1'280), 820);
 		restarted.show();
 		process_events();
 		expect(restarted.files_drawer()->width() != static_cast<int>(persistedWidth)
@@ -11590,7 +11606,7 @@ namespace {
 	void test_compose_review_says_approve_or_comment_with_no_review()
 	{
 		qt::workbench_window window;
-		window.resize(1'600, 900);
+		window.resize(font_width(1'600), 900);
 		window.show();
 		window.publish(both_files_enabled());
 		process_events();
@@ -11684,7 +11700,7 @@ namespace {
 			auto last   = 0;
 			auto seen   = std::array<bool, 3>{ };
 			auto steady = true;
-			for (auto width = 1'600; width >= floor; width -= 5) {
+			for (auto width = font_width(1'600); width >= floor; width -= 5) {
 				window.resize(width, 900);
 				process_events();
 				const auto now = form();
@@ -15755,11 +15771,15 @@ namespace {
 			   "Publish… stands right before Close tour, level with it");
 		expect(!editor->head_bar()->state_label()->isVisible() && editor->document_state()->text().startsWith(QStringLiteral("Private draft")),
 			   "the row holds the actions alone; the line under the title says where the tour stands");
-		// A narrow window: the title wraps, neither button is cut.
+		// A narrow window: the title wraps, neither button is cut. [[BPR-2546]]:
+		// where the title's longest word and the buttons do not fit side by
+		// side (a wide font), the buttons go under the title.
 		window.resize(980, 900);
 		process_events();
+		const auto titleBox = QRect{ editor->document_title()->mapTo(&window, QPoint{ 0, 0 }), editor->document_title()->size() };
+		const auto barBox   = QRect{ editor->head_bar()->mapTo(&window, QPoint{ 0, 0 }), editor->head_bar()->size() };
 		expect(publish->isVisible() && button->isVisible() && publish->width() >= publish->sizeHint().width() && button->width() >= button->sizeHint().width()
-				   && editor->document_title()->geometry().right() < editor->head_bar()->geometry().left(),
+				   && (titleBox.right() < barBox.left() || titleBox.bottom() < barBox.top()),
 			   "in a narrow window Publish… and Close tour keep their words and the title gives way");
 		window.resize(1'440, 900);
 		process_events();

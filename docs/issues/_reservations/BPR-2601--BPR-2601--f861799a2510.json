@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2601"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "reviewer already on the PR: say so and offer re-request",
+  "created": "2026-12-09T22:49:02.506804+00:00",
+  "base": "3f726138f7620b54749d04842f59ce84c16b9856"
+}
