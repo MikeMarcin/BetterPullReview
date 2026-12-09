@@ -389,3 +389,17 @@ architecture gate 0 violations (run with the main checkout's deployed
 engine: the lane has no `.agents/skills/cpp-architecture-rules`);
 `verify_documentation.py` DOCUMENTATION_OK; clang-format 22 on every
 changed file.
+
+### The look at this round (session `cf2526fc…`)
+
+Frozen tests-on build `/Users/jaeger/bpr-2576-tree-v004.kh4clftt` from
+`4d140851f` (fixture `bot-threads-v1`, opening
+`src/adapters/qt/src/conversation_cards_view.cpp`, the fixture agent only);
+its launcher's `--check` passed. Session
+`cf2526fcad9830b129e98608cec2abe2`, state
+`/Users/jaeger/.attended-review-state/bpr-2576-tree-v004-2026-12-09/attended-review`,
+served over Tailscale; six candidates ready and protected, one Accept or
+Reject question each: `bpr-2576-v4-reads` (folds in the label icons),
+`-expand-all` (Tree), `-headings`, `-cards-keys`, `-file-nav`,
+`-rail-unfold`. Cards' several open threads and the one bar are not asked:
+they are not built.
