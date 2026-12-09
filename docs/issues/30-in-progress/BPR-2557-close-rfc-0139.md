@@ -143,3 +143,35 @@ Files: `src/adapters/qt/src/home_babysitting_section.cpp`
 `--argument=--attended-home-look --argument=--attended-home-moves
 --argument=--attended-home-babysitting`; #4037 holds both acts on, and
 `BPR_ATTENDED_HOME_RENDER=DIR` writes `babysitting-options.png` among others.
+
+## Milestone checkpoint, 2026-12-08
+
+Plan `babysit-pr-v1`, run `babysit-pr-v1-r1`, mandate
+`2026-12-07-import-mandate`, milestone `mechanical-acts`. BPR-2555 and
+BPR-2556 are done; this card is claimed and waits on the owner only.
+
+- Candidate: lane `claude/rfc-implementation-amendments-d304ae` at the
+  commit that adds this section; code last changed in `c83ae4e49` (line menu,
+  look scroll) and `43eea706c` (digest reseal, isolation pins).
+- Verified on that code: the dev build is clean; `application_babysitting_public_path`,
+  `application_review_round_trip_composition_contract`,
+  `application_composition_source_contract` and
+  `test_network_isolation_manifest` pass; the earlier focused set
+  (babysitting, mutation contract, live provider, transports,
+  review-mutation host, architecture, isolation, diagnostics) passed apart
+  from those three, since fixed. An offscreen render of the look from the dev
+  build printed `ATTENDED_HOME_SCROLL:0` with the Babysitting section first.
+- Pending:
+  1. The Babysitting Options… design pass (brief above), arranged by the
+     coordinator; then a new frozen build and a new short session asking
+     `acts-options`, `acts-grant-words` and `acts-log` again (AC12).
+  2. AC11: wizard `bpr2557-ac11-preconditions` (state
+     `~/.mask/wizard/bpr2557-ac11-v001`) asks the owner whether to allow
+     Actions on BPR-Test and require branches to be up to date. If yes, the
+     agent adds a workflow that can time out on a branch of its own, records
+     the wizard's observation step, and runs both acts live with an
+     independent read; if no, AC11 stays unshown live and is decided by the
+     owner.
+- Frozen root `/Users/jaeger/bpr2557-acts-v001.sg_7x19f` is superseded; remove
+  it with `scripts/freeze_attended_build.py remove` once the coordinator no
+  longer needs it.
