@@ -153,6 +153,7 @@ namespace bpr::qt {
 	class home_babysitting_section;
 	class babysitting_log_dialog;
 	class babysitting_options_dialog;
+	class babysitting_statement_dialog;
 	class discuss_layout_switch;
 	class expansion_buttons;
 	class author_description_editor;
@@ -1112,6 +1113,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto babysitting_section() const noexcept -> home_babysitting_section*;
 		[[nodiscard]] auto babysitting_log() const noexcept -> babysitting_log_dialog*;
 		[[nodiscard]] auto babysitting_options() const noexcept -> babysitting_options_dialog*;
+		/// \brief RFC-BPR-0141 ([[BPR-2561]]). What preparation starts, said once
+		/// at the profile's first Babysit.
+		[[nodiscard]] auto babysitting_statement() const noexcept -> babysitting_statement_dialog*;
 		/// \brief Opens a babysat pull request's activity log, which counts as
 		/// looking at it.
 		void open_babysitting_log(const core::pull_request_ref& aRef);
@@ -4411,9 +4415,10 @@ namespace bpr::qt {
 		QAction*                                                                                    HomeBabysittingLog     = nullptr;
 		home_babysitting_section*                                                                   BabysittingSection     = nullptr;
 		/// [[BPR-2557]]. The section's wait, in the application's one loading look.
-		pending_veil*               BabysittingVeil    = nullptr;
-		babysitting_log_dialog*     BabysittingLog     = nullptr;
-		babysitting_options_dialog* BabysittingOptions = nullptr;
+		pending_veil*                 BabysittingVeil      = nullptr;
+		babysitting_log_dialog*       BabysittingLog       = nullptr;
+		babysitting_options_dialog*   BabysittingOptions   = nullptr;
+		babysitting_statement_dialog* BabysittingStatement = nullptr;
 		/// Home's queue as the profile projected it, before babysitting's better facts.
 		std::vector<core::queue_item> QueueSourceItems;
 		void                          build_babysitting_section();

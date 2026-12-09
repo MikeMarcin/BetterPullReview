@@ -2213,6 +2213,15 @@ bpr_enable_warnings(test_better_pull_review_babysitting_acts_core_tests)
 bpr_add_network_isolated_test(NAME core_babysitting_acts COMMAND test_better_pull_review_babysitting_acts_core_tests)
 set_tests_properties(core_babysitting_acts PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-acts-tests:pass")
 
+# RFC-BPR-0141 ([[BPR-2561]]): preparation runs' admission, budget and
+# once-per-subject memory, decided by the core with supplied times.
+bpr_add_executable(test_better_pull_review_babysitting_preparation_core_tests babysitting_preparation_tests.cpp)
+target_link_libraries(test_better_pull_review_babysitting_preparation_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysitting_preparation_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysitting_preparation_core_tests)
+bpr_add_network_isolated_test(NAME core_babysitting_preparation COMMAND test_better_pull_review_babysitting_preparation_core_tests)
+set_tests_properties(core_babysitting_preparation PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-preparation-tests:pass")
+
 # RFC-BPR-0140 ([[BPR-2558]]). Which files of an update to a reviewed pull
 # request are uninteresting, and the receipts babysitting carries.
 bpr_add_executable(test_better_pull_review_uninteresting_updates_core_tests uninteresting_updates_tests.cpp)

@@ -4624,8 +4624,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# its draft only once its last change is saved. Tests-on courses only; no
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged.
+	# [[BPR-2561]] reseal: RFC-BPR-0141's preparation frame. The profile
+	# runtime gives the Insights recorder an observer that tells babysitting
+	# whether a run I started is active (and clears it at shutdown); the
+	# Settings Babysitting group adds the preparation budget form, which
+	# dispatches the host's budget gesture; window_agent_setup.cpp tells
+	# babysitting which agent is set up and whether it reports cost. No agent
+	# run is launched from here, and no grant, provider, transport, mutation
+	# or publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "11ffffd41e75d58f19460b8d42b25d2ae57d92adaf9519a4bbd02c698969ca29"
+        "f609f41ee0c958da46d664f5fbac953815a7d675d74cdcb45e68535cf2d56080"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

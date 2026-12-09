@@ -166,6 +166,19 @@ namespace bpr::app {
 			}
 		});
 		column->addWidget(BabysittingDefaults);
+		// RFC-BPR-0141 ([[BPR-2561]]). The preparation budget's numbers are
+		// settings (P15).
+		auto* const budgetLead = new QLabel{ QStringLiteral("Agent preparation stops for the day when it reaches any of these."), group };
+		budgetLead->setWordWrap(true);
+		column->addWidget(budgetLead);
+		auto* const budget = new qt::babysitting_budget_form{ group };
+		budget->set_budget(Babysitting->state().Budget);
+		budget->set_change_observer([this, form = QPointer<qt::babysitting_budget_form>{ budget }] {
+			if (!Closing && Babysitting != nullptr && form) {
+				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::budget, .Budget = form->budget() }));
+			}
+		});
+		column->addWidget(budget);
 		aSettings.adopt_panel(qt::settings_page::home_and_queue, group);
 	}
 

@@ -7,6 +7,7 @@
 #include "bpr/application/pull_request_activity_host.hpp"
 #include "bpr/application/review_mutation_application_host.hpp"
 #include "bpr/core/babysitting.hpp"
+#include "bpr/core/babysitting_preparation.hpp"
 
 #include <compare>
 #include <cstdint>
@@ -154,6 +155,62 @@ namespace bpr::application {
 	[[nodiscard]] auto babysat_local_commits_of(local_draft_store& aStore, author_git_port* aGit, const core::pull_request_ref& aRef, const std::string& aHostedHead, std::stop_token aStop)
 		-> core::babysat_local_commits;
 
+	/// \brief RFC-BPR-0141 ([[BPR-2561]]). One preparation run as the host
+	/// launches it: the pressed control of its kind, started by babysitting.
+	struct babysat_preparation_launch
+	{
+		/// The core's identity for the run; `cancel` names it.
+		std::uint64_t                  Run = 0U;
+		core::pull_request_ref         Ref;
+		core::babysat_preparation_kind Kind = core::babysat_preparation_kind::check_failure;
+		std::string                    Subject;
+		std::string                    Head;
+		/// The pressed control's entry point: the same brief, built-in prompt
+		/// and read-only grants (AC02). None where that control is not built.
+		std::optional<core::agent_entry_point> EntryPoint;
+		/// RFC-BPR-0143 (AC11). The check tools a Why the check failed is
+		/// launched with: exactly those named for the agent; empty for every
+		/// other kind.
+		std::vector<std::string> CheckTools;
+
+		auto operator<=>(const babysat_preparation_launch&) const = default;
+	};
+
+	/// \brief How a preparation run ended, as the agent's process said.
+	enum class babysat_preparation_end : std::uint8_t {
+		answered,
+		failed,
+		/// The agent's own usage limit stopped it.
+		usage_limited,
+	};
+
+	struct babysat_preparation_answer
+	{
+		babysat_preparation_end End = babysat_preparation_end::failed;
+		/// What the agent reported the run cost; none when it reported none.
+		std::optional<core::agent_cost> Cost;
+		/// The answer, an agent's claim. The host never reads it for an act:
+		/// it is handed to the prepared-answer observer and nothing else (AC03).
+		std::string Text;
+
+		auto operator<=>(const babysat_preparation_answer&) const = default;
+	};
+
+	using babysat_preparation_completion = std::function<void(babysat_preparation_answer)>;
+
+	/// \brief The agent machinery a preparation run is launched on.
+	/// \details A launch that returns normally invokes its completion exactly
+	/// once, possibly before returning, on any thread, unless it is cancelled
+	/// first; a completion after `cancel` is ignored.
+	class babysat_preparation_port
+	{
+	public:
+		virtual ~babysat_preparation_port()                                                                  = default;
+		virtual void prepare(babysat_preparation_launch aLaunch, babysat_preparation_completion aCompletion) = 0;
+		/// \brief Stops the run `aRun` if it is still going.
+		virtual void cancel(std::uint64_t aRun) = 0;
+	};
+
 	/// \brief The profile's babysitting store.
 	class babysitting_store_port
 	{
@@ -199,6 +256,12 @@ namespace bpr::application {
 		/// RFC-BPR-0139. Acts sent, and acts the read just before declined.
 		std::uint64_t ActsSent     = 0U;
 		std::uint64_t ActsDeclined = 0U;
+		/// RFC-BPR-0141. Preparation runs launched, cancelled through the
+		/// port (Stop, Pause, off, the time limit, shutdown), and completions
+		/// that came after their run was settled.
+		std::uint64_t Prepared            = 0U;
+		std::uint64_t PreparationsStopped = 0U;
+		std::uint64_t PreparationsStale   = 0U;
 
 		auto operator<=>(const babysitting_statistics&) const = default;
 	};
@@ -217,9 +280,11 @@ namespace bpr::application {
 						 babysitting_sink_port&               aSink,
 						 babysitting_clock                    aClock,
 						 core::babysitting_state              aLoaded,
-						 std::shared_ptr<diagnostic_log_port> aLog   = { },
-						 babysat_act_port*                    aActs  = nullptr,
-						 babysat_local_port*                  aLocal = nullptr);
+						 std::shared_ptr<diagnostic_log_port> aLog              = { },
+						 babysat_act_port*                    aActs             = nullptr,
+						 babysat_local_port*                  aLocal            = nullptr,
+						 babysat_preparation_port*            aPreparation      = nullptr,
+						 babysitting_timer_port*              aPreparationTimer = nullptr);
 		~babysitting_host();
 
 		babysitting_host(const babysitting_host&)                    = delete;
@@ -258,6 +323,33 @@ namespace bpr::application {
 		void restore(core::babysitting_state aState);
 		/// \brief The timer fired.
 		void tick();
+
+		// --- RFC-BPR-0141 ([[BPR-2561]]): preparation runs ----------------------
+
+		/// \brief The agent set up, which preparation runs would use; none
+		/// while no agent is set up, and then nothing runs.
+		void set_preparation_agent(std::optional<core::babysat_preparation_agent> aAgent);
+		/// \brief Whether a run I started (any agent run of the profile not
+		/// started by babysitting) is active. While it is, a preparation run
+		/// waits; when it ends, the next waiting one starts.
+		void set_user_runs_active(bool aActive);
+		/// \brief Asks for a preparation run. It starts now, waits behind a run
+		/// I started or another preparation run, or is refused with why; a
+		/// reached limit is one quiet note.
+		auto prepare(const core::babysat_preparation_request& aRequest) -> core::babysat_preparation_admission;
+		/// \brief The preparation timer fired: a run past its time is stopped.
+		void preparation_tick();
+		/// \brief Told the run and its answer when a prepared answer arrives,
+		/// on the decision lane. Nothing else reads the answer.
+		void set_answer_observer(std::function<void(const core::babysat_preparation_run&, const std::string&)> aObserver);
+		/// \brief The preparation runs waiting to start, oldest first.
+		[[nodiscard]] auto waiting_preparations() const -> std::vector<core::babysat_preparation_request>;
+		/// \brief What preparation starts was said at the profile's first Babysit.
+		void state_preparation();
+		/// \brief Discards one prepared answer.
+		void discard(std::uint64_t aRun);
+		/// \brief The Settings budget.
+		void set_budget(const core::babysat_preparation_budget& aBudget);
 		/// \brief One window gesture; a refused Babysit says why.
 		[[nodiscard]] auto apply(const babysitting_intent& aIntent) -> std::optional<core::babysit_refusal>;
 		/// \brief What windows show.

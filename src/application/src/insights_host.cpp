@@ -1,5 +1,6 @@
 #include "bpr/application/insights_host.hpp"
 
+#include <algorithm>
 #include <ctime>
 #include <random>
 #include <utility>
@@ -202,9 +203,29 @@ namespace bpr::application {
 			schedule();
 		} catch (...) { }
 	}
+	void insights_recorder::set_agent_runs_observer(std::function<void(std::int64_t)> aObserver)
+	{
+		std::lock_guard lock{ Mutex };
+		RunsObserver = std::move(aObserver);
+	}
+
 	void insights_recorder::record_agent(core::insights_agent_event aEvent) noexcept
 	{
 		try {
+			// RFC-BPR-0141 ([[BPR-2561]]). Runs I started, active now.
+			if (!aEvent.Prepared && (aEvent.Kind == core::insights_agent_event_kind::started || aEvent.Kind == core::insights_agent_event_kind::ended)) {
+				auto observer = std::function<void(std::int64_t)>{ };
+				auto active   = std::int64_t{ 0 };
+				{
+					std::lock_guard lock{ Mutex };
+					ActiveRuns = std::max<std::int64_t>(0, ActiveRuns + (aEvent.Kind == core::insights_agent_event_kind::started ? 1 : -1));
+					active     = ActiveRuns;
+					observer   = RunsObserver;
+				}
+				if (observer) {
+					observer(active);
+				}
+			}
 			if (aEvent.UnixSeconds == 0) {
 				aEvent.UnixSeconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 				aEvent.LocalDay    = local_insights_day(aEvent.UnixSeconds);

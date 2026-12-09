@@ -107,6 +107,9 @@ namespace bpr::core {
 		std::string               Identity;
 		std::int64_t              UnixSeconds = 0;
 		std::int64_t              LocalDay    = 0;
+		/// RFC-BPR-0141 ([[BPR-2561]]). Started by babysitting, not by a press:
+		/// a preparation run never holds up, or waits for, itself.
+		bool Prepared = false;
 
 		auto operator<=>(const insights_agent_event&) const = default;
 	};

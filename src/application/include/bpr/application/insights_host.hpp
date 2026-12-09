@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include <chrono>
+#include <functional>
 #include <memory>
 
 namespace bpr::application {
@@ -49,6 +50,12 @@ namespace bpr::application {
 		void               record_agent(core::insights_agent_event aEvent) noexcept override;
 		[[nodiscard]] auto foreground() const noexcept -> bool override { return Foreground.load(); }
 		void               set_foreground(bool aForeground) noexcept { Foreground.store(aForeground); }
+		/// \brief RFC-BPR-0141 ([[BPR-2561]]). Every agent run of the profile is
+		/// counted here as it starts and ends (RFC-BPR-0121), so this is the one
+		/// place that knows whether a run I started is active. Told, on the
+		/// recording thread, how many runs are active after each start or end.
+		/// Never told about a run babysitting started.
+		void set_agent_runs_observer(std::function<void(std::int64_t)> aObserver);
 
 	private:
 		void                                      schedule();
@@ -62,6 +69,8 @@ namespace bpr::application {
 		std::vector<core::insights_work_sample>   WorkSamples;
 		std::vector<core::insights_agent_event>   AgentEvents;
 		std::atomic_bool                          Foreground = false;
+		std::int64_t                              ActiveRuns = 0;
+		std::function<void(std::int64_t)>         RunsObserver;
 		std::optional<core::insights_scope>       Selected;
 		bool                                      Pending = false;
 	};

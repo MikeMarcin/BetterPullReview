@@ -1336,6 +1336,15 @@ bpr_enable_hardening(test_babysitting_host)
 bpr_enable_warnings(test_babysitting_host)
 bpr_add_network_isolated_test(NAME application_babysitting_host COMMAND test_babysitting_host)
 
+# RFC-BPR-0141 ([[BPR-2561]]). Preparation runs: admission, the budget, the
+# time limit, cancellation and an answer that causes nothing.
+bpr_add_executable(test_babysitting_preparation_host babysitting_preparation_host_tests.cpp)
+target_link_libraries(test_babysitting_preparation_host PRIVATE BetterPullReview::Application)
+bpr_enable_hardening(test_babysitting_preparation_host)
+bpr_enable_warnings(test_babysitting_preparation_host)
+bpr_add_network_isolated_test(NAME application_babysitting_preparation_host COMMAND test_babysitting_preparation_host)
+set_tests_properties(application_babysitting_preparation_host PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-preparation-host:pass")
+
 # [[BPR-1914]], [[BPR-1915]]. A turn of the tour conversation: the request
 # replays the earlier turns with the passage and the question and carries the
 # style section, and the answer is read strictly.
