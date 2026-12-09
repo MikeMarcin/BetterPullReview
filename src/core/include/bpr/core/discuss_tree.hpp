@@ -46,8 +46,10 @@ namespace bpr::core {
 	/// \brief What is folded and open.
 	struct discuss_tree_options
 	{
-		/// The conversation shows its replies. In Tree a closed thread is its
-		/// first comment's line alone; Cards always shows them.
+		/// The conversation shows its replies. A closed thread is its first
+		/// comment's line and, when it has replies, the "N replies" stub a
+		/// folded post leaves (owner amendment, 2026-12-09: "There's
+		/// absolutely no indication this thread has children").
 		bool Open = true;
 		/// Posts folded by their rail, by index.
 		std::set<std::size_t> Folded;
@@ -114,7 +116,8 @@ namespace bpr::core {
 		bool Stem = false;
 		/// The stem is on the lit branch.
 		bool StemLit = false;
-		/// The post's rail can be clicked: it has leaves shown.
+		/// The post's rail can be clicked: it has leaves shown, or runs to
+		/// its stub, which a click unfolds.
 		bool Folds = false;
 		/// The post is folded by its rail.
 		bool Folded = false;
@@ -151,6 +154,55 @@ namespace bpr::core {
 	/// \brief How many posts answer a post, at any depth, and how many of
 	/// those are new.
 	[[nodiscard]] auto discuss_tree_descendants(const std::vector<discuss_tree_post>& aPosts, std::size_t aPost) -> std::pair<std::size_t, std::size_t>;
+
+	/// \brief One line the keys can stand on, in reading order: a post of a
+	/// thread as it is shown. A closed thread is its first post alone.
+	struct discuss_cursor_line
+	{
+		/// The thread, by its place in the list.
+		std::size_t Thread = 0U;
+		/// The post, by its index in its thread.
+		std::size_t Post = 0U;
+		/// The post it answers; none for a thread's first post.
+		std::optional<std::size_t> Parent;
+		/// On a first post: the thread is open.
+		bool Open = false;
+		/// On a first post: the thread has replies to show.
+		bool Replies = false;
+
+		auto operator==(const discuss_cursor_line&) const -> bool = default;
+	};
+
+	/// \brief An arrow, Home or End.
+	enum class discuss_cursor_key : std::uint8_t {
+		up,
+		down,
+		left,
+		right,
+		home,
+		end,
+	};
+
+	/// \brief Where a key leaves the cursor, and what it opens or closes.
+	struct discuss_cursor_step
+	{
+		/// The line the cursor is on after the key; none with no lines.
+		std::optional<std::size_t> Line;
+		/// Open the cursor's thread (→ on a closed first post).
+		bool Open = false;
+		/// Close the cursor's thread (← on an open first post).
+		bool Close = false;
+
+		auto operator==(const discuss_cursor_step&) const -> bool = default;
+	};
+
+	/// \brief RFC-BPR-0146, owner amendment 2026-12-09 ("Arrow keys in cards
+	/// view seem to only navigate between threads"). The keys move post by
+	/// post in both layouts: ↑ and ↓ by line, a closed thread one line; ←
+	/// to the post answered, or on a first post closes its thread; → opens a
+	/// closed thread or goes to the first reply, which is the next line when
+	/// the post has one shown.
+	[[nodiscard]] auto step_discuss_cursor(const std::vector<discuss_cursor_line>& aLines, std::optional<std::size_t> aAt, discuss_cursor_key aKey) -> discuss_cursor_step;
 
 	/// \brief The lines a conversation draws as.
 	[[nodiscard]] auto shape_discuss_tree(const std::vector<discuss_tree_post>& aPosts, const discuss_tree_options& aOptions) -> std::vector<discuss_tree_line>;

@@ -29,7 +29,12 @@
 /// Pure: equal inputs give equal answers. Lengths are the list's logical
 /// pixels; a scroll value is the first row's distance above the list's top.
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace bpr::core {
@@ -105,6 +110,51 @@ namespace bpr::core {
 
 	/// \brief Decides what a gesture does to Discuss's layout.
 	[[nodiscard]] auto decide_discuss_layout(const discuss_layout_facts& aFacts, discuss_gesture aGesture) noexcept -> discuss_layout_step;
+
+	/// \brief Which threads are open, in Tree and in Cards.
+	/// \details Owner amendment, 2026-12-09: "I think both modes need expand
+	/// all collapse all button and need to start expanded. There's no reason
+	/// for the cards view to only show one thread open at a time either."
+	/// Every thread is open, or every thread is closed, but for the threads
+	/// the reviewer turned the other way since: a thread that arrives later
+	/// follows the rule. Threads are named by their root's identity.
+	struct discuss_expansion
+	{
+		/// What a thread is that nobody turned: open from the start.
+		bool AllOpen = true;
+		/// The threads turned the other way.
+		std::set<std::string> Turned;
+
+		auto operator==(const discuss_expansion&) const -> bool = default;
+	};
+
+	/// \brief Whether the thread is open.
+	[[nodiscard]] auto discuss_thread_open(const discuss_expansion& aExpansion, std::string_view aThread) -> bool;
+	/// \brief The thread opened or closed, as its counts or its key do.
+	[[nodiscard]] auto turn_discuss_thread(discuss_expansion aExpansion, const std::string& aThread, bool aOpen) -> discuss_expansion;
+	/// \brief Expand all (true) or Collapse all (false): every thread, and
+	/// every one that arrives.
+	[[nodiscard]] auto expand_all_discuss(bool aOpen) -> discuss_expansion;
+
+	/// \brief What Expand all and Collapse all would change among the threads
+	/// shown: each is enabled only when it would change something.
+	struct discuss_expansion_offer
+	{
+		bool ExpandAll   = false;
+		bool CollapseAll = false;
+
+		auto operator==(const discuss_expansion_offer&) const -> bool = default;
+	};
+
+	/// \brief The offer over \p aThreads, the shown threads that have replies.
+	[[nodiscard]] auto offer_discuss_expansion(const discuss_expansion& aExpansion, const std::set<std::string>& aThreads) -> discuss_expansion_offer;
+
+	/// \brief Next file or Previous file in Discuss, over the files it lists
+	/// in its order (owner amendment, 2026-12-09: "Next file and previous
+	/// file shouldn't take me out of discuss"). From \p aAt, the next or
+	/// previous file; from none, the first or the last. None at either end:
+	/// the step stops there, as Review's does.
+	[[nodiscard]] auto step_discuss_file(std::size_t aCount, std::optional<std::size_t> aAt, bool aForward) noexcept -> std::optional<std::size_t>;
 
 	/// \brief The space List keeps under its last row.
 	/// \details Owner amendment, 2026-12-08: there is no space above the

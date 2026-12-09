@@ -140,7 +140,8 @@ namespace {
 		const auto        posts  = thread_667();
 		const auto        lines  = shape_discuss_tree(posts, discuss_tree_options{ .Folded = { 15U } });
 		const auto* const folded = line_of(lines, 16U);
-		expect(folded != nullptr && folded->Folded && folded->Stem && !folded->Folds, "the folded post keeps a rail stub that does not fold again");
+		expect(folded != nullptr && folded->Folded && folded->Stem && folded->Folds,
+			   "the folded post keeps its rail to the stub, and a press on it unfolds (owner, 2026-12-09)");
 		expect(line_of(lines, 17U) == nullptr && line_of(lines, 26U) == nullptr, "its replies are hidden");
 		const auto stub = std::find_if(lines.begin(), lines.end(), [](const discuss_tree_line& aLine) { return aLine.Kind == discuss_tree_line_kind::folded_replies; });
 		expect(stub != lines.end() && id(stub->Post) == 16U && stub->Hidden == 7U && stub->HiddenUnread == 4U, "the stub says 7 replies, 4 new");
@@ -157,7 +158,45 @@ namespace {
 		expect(cards.size() == 2U && cards[1].Hidden == 25U && cards[1].HiddenUnread == 7U, "in Cards the first comment folds to its stub");
 
 		const auto closed = shape_discuss_tree(posts, discuss_tree_options{ .Open = false });
-		expect(closed.size() == 1U && !closed.front().Stem && closed.front().Cells.empty(), "a closed thread is its first comment's line alone");
+		// Owner amendment, 2026-12-09: "There's absolutely no indication this
+		// thread has children". A closed thread keeps its stub.
+		expect(closed.size() == 2U && closed[0].Stem && closed[0].Folded && closed[0].Cells.empty(), "a closed thread is its first comment's line, its rail down to");
+		expect(closed[1].Kind == discuss_tree_line_kind::folded_replies && closed[1].Post == 0U && closed[1].Hidden == 25U && closed[1].HiddenUnread == 7U,
+			   "the stub that says how many replies it holds");
+		expect(closed[1].Cells.size() == 1U && closed[1].Cells[0].Stub && closed[1].Cells[0].Rail == 0U, "and the rail to the stub is the stub's, a press there unfolds");
+		const auto alone = shape_discuss_tree(std::vector<discuss_tree_post>{ { } }, discuss_tree_options{ .Open = false });
+		expect(alone.size() == 1U && !alone.front().Stem, "a thread of one post has no stub");
+	}
+
+	/// Owner amendment, 2026-12-09: "Arrow keys in cards view seem to only
+	/// navigate between threads." The keys move post by post.
+	void test_cursor()
+	{
+		// Thread 0 open: 0, 1 (answers 0), 2 (answers 1), 3 (answers 0);
+		// thread 1 closed with replies; thread 2 a single post.
+		const auto lines = std::vector<discuss_cursor_line>{
+			{ .Thread = 0U, .Post = 0U, .Open = true, .Replies = true },
+			{ .Thread = 0U, .Post = 1U, .Parent = 0U },
+			{ .Thread = 0U, .Post = 2U, .Parent = 1U },
+			{ .Thread = 0U, .Post = 3U, .Parent = 0U },
+			{ .Thread = 1U, .Post = 0U, .Open = false, .Replies = true },
+			{ .Thread = 2U, .Post = 0U },
+		};
+		expect(step_discuss_cursor(lines, std::nullopt, discuss_cursor_key::down).Line == 0U, "from nowhere, down is the first line");
+		expect(step_discuss_cursor(lines, std::nullopt, discuss_cursor_key::up).Line == 5U, "and up the last");
+		expect(step_discuss_cursor(lines, 0U, discuss_cursor_key::down).Line == 1U, "down goes into an open thread, post by post");
+		expect(step_discuss_cursor(lines, 3U, discuss_cursor_key::down).Line == 4U, "and on to the next thread");
+		expect(step_discuss_cursor(lines, 4U, discuss_cursor_key::down).Line == 5U, "a closed thread is one line");
+		expect(step_discuss_cursor(lines, 5U, discuss_cursor_key::down).Line == 5U && step_discuss_cursor(lines, 0U, discuss_cursor_key::up).Line == 0U, "the ends hold");
+		expect(step_discuss_cursor(lines, 2U, discuss_cursor_key::left).Line == 1U, "left goes to the post answered");
+		expect(step_discuss_cursor(lines, 3U, discuss_cursor_key::left).Line == 0U, "past the posts between");
+		expect(step_discuss_cursor(lines, 0U, discuss_cursor_key::left) == discuss_cursor_step{ .Line = 0U, .Close = true }, "left on an open first post closes it");
+		expect(step_discuss_cursor(lines, 4U, discuss_cursor_key::right) == discuss_cursor_step{ .Line = 4U, .Open = true }, "right on a closed one opens it");
+		expect(step_discuss_cursor(lines, 1U, discuss_cursor_key::right).Line == 2U, "right goes to the first reply");
+		expect(step_discuss_cursor(lines, 2U, discuss_cursor_key::right).Line == 2U, "and stays on a post with none");
+		expect(step_discuss_cursor(lines, 5U, discuss_cursor_key::right) == discuss_cursor_step{ .Line = 5U }, "a single post neither opens nor moves");
+		expect(step_discuss_cursor(lines, 3U, discuss_cursor_key::home).Line == 0U && step_discuss_cursor(lines, 0U, discuss_cursor_key::end).Line == 5U, "Home and End");
+		expect(step_discuss_cursor({ }, 0U, discuss_cursor_key::down) == discuss_cursor_step{ }, "no lines, nowhere");
 	}
 
 	/// The tree reads posts as GitHub gives them.
@@ -197,6 +236,7 @@ auto main() -> int
 	test_lit_branch();
 	test_folding();
 	test_parents();
+	test_cursor();
 	test_hostile_depth();
 	if (failures != 0) {
 		return EXIT_FAILURE;

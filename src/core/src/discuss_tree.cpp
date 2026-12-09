@@ -83,7 +83,7 @@ namespace bpr::core {
 				if (aItem.Hang.has_value()) {
 					line.Cells.push_back(*aItem.Hang);
 				}
-				const auto shown = !aItem.Inside && !Replies[post].empty() && (post != 0U || Options.Open);
+				const auto shown = !aItem.Inside && !Replies[post].empty();
 				if (!shown) {
 					Lines.push_back(std::move(line));
 					return;
@@ -92,8 +92,14 @@ namespace bpr::core {
 				if (aItem.Below.has_value()) {
 					inner.push_back(*aItem.Below);
 				}
-				if (Options.Folded.contains(post) && (post != 0U || Options.RootFolds)) {
+				// Owner amendment, 2026-12-09: a closed thread shows it has
+				// replies, by the stub a folded post leaves.
+				const auto closed = post == 0U && !Options.Open;
+				if (closed || (Options.Folded.contains(post) && (post != 0U || Options.RootFolds))) {
+					// Owner, 2026-12-09: "I think clicking rail to replies
+					// should also expand them." The rail to the stub is pressable.
 					line.Stem   = true;
+					line.Folds  = true;
 					line.Folded = true;
 					Lines.push_back(std::move(line));
 					const auto [hidden, unread] = discuss_tree_descendants(Posts, post);
@@ -194,6 +200,64 @@ namespace bpr::core {
 			}
 		}
 		return { count, unread };
+	}
+
+	auto step_discuss_cursor(const std::vector<discuss_cursor_line>& aLines, const std::optional<std::size_t> aAt, const discuss_cursor_key aKey) -> discuss_cursor_step
+	{
+		auto step = discuss_cursor_step{ };
+		if (aLines.empty()) {
+			return step;
+		}
+		const auto last = aLines.size() - 1U;
+		if (!aAt.has_value() || *aAt > last) {
+			// Nowhere yet: the first line, or the last going up.
+			step.Line = aKey == discuss_cursor_key::up || aKey == discuss_cursor_key::end ? last : 0U;
+			return step;
+		}
+		const auto  at   = *aAt;
+		const auto& here = aLines[at];
+		switch (aKey) {
+		case discuss_cursor_key::up:
+			step.Line = at == 0U ? 0U : at - 1U;
+			break;
+		case discuss_cursor_key::down:
+			step.Line = std::min(at + 1U, last);
+			break;
+		case discuss_cursor_key::home:
+			step.Line = 0U;
+			break;
+		case discuss_cursor_key::end:
+			step.Line = last;
+			break;
+		case discuss_cursor_key::left:
+			if (here.Parent.has_value()) {
+				// The post answered: the nearest line above in the same
+				// thread that holds it.
+				for (auto above = at; above-- > 0U;) {
+					if (aLines[above].Thread != here.Thread) {
+						break;
+					}
+					if (aLines[above].Post == *here.Parent) {
+						step.Line = above;
+						return step;
+					}
+				}
+				step.Line = at;
+			} else {
+				step.Line  = at;
+				step.Close = here.Open && here.Replies;
+			}
+			break;
+		case discuss_cursor_key::right:
+			step.Line = at;
+			if (!here.Parent.has_value() && !here.Open && here.Replies) {
+				step.Open = true;
+			} else if (at < last && aLines[at + 1U].Thread == here.Thread && aLines[at + 1U].Parent == std::optional{ here.Post }) {
+				step.Line = at + 1U;
+			}
+			break;
+		}
+		return step;
 	}
 
 	auto shape_discuss_tree(const std::vector<discuss_tree_post>& aPosts, const discuss_tree_options& aOptions) -> std::vector<discuss_tree_line>

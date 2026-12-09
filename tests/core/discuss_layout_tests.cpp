@@ -2,6 +2,8 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <set>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -100,6 +102,37 @@ namespace {
 		}
 		expect(value == 0, "and after fifty presses near the top nothing has walked");
 	}
+
+	/// Owner amendment, 2026-12-09: both layouts start expanded, with Expand
+	/// all and Collapse all.
+	void test_expansion()
+	{
+		auto expansion = discuss_expansion{ };
+		expect(discuss_thread_open(expansion, "a") && discuss_thread_open(expansion, "later"), "every thread starts open, one that arrives too");
+		expansion = turn_discuss_thread(expansion, "a", false);
+		expect(!discuss_thread_open(expansion, "a") && discuss_thread_open(expansion, "b"), "closing one closes only it");
+		expansion = turn_discuss_thread(expansion, "a", true);
+		expect(expansion == discuss_expansion{ }, "opening it again forgets it was turned");
+		const auto threads = std::set<std::string>{ "a", "b" };
+		expect(offer_discuss_expansion(expansion, threads) == discuss_expansion_offer{ .CollapseAll = true }, "all open: only Collapse all");
+		expansion = expand_all_discuss(false);
+		expect(!discuss_thread_open(expansion, "a") && !discuss_thread_open(expansion, "new"), "Collapse all closes every thread, and one that arrives");
+		expect(offer_discuss_expansion(expansion, threads) == discuss_expansion_offer{ .ExpandAll = true }, "all closed: only Expand all");
+		expansion = turn_discuss_thread(expansion, "b", true);
+		expect(offer_discuss_expansion(expansion, threads) == discuss_expansion_offer{ .ExpandAll = true, .CollapseAll = true }, "some of each: both");
+		expect(expand_all_discuss(true) == discuss_expansion{ }, "Expand all is the start again");
+		expect(offer_discuss_expansion(expansion, { }) == discuss_expansion_offer{ }, "nothing shown, nothing offered");
+	}
+
+	/// Owner amendment, 2026-12-09: Next and Previous file stay in Discuss.
+	void test_file_step()
+	{
+		expect(step_discuss_file(3U, std::nullopt, true) == 0U && step_discuss_file(3U, std::nullopt, false) == 2U, "from none, the first or the last");
+		expect(step_discuss_file(3U, 0U, true) == 1U && step_discuss_file(3U, 2U, false) == 1U, "the next and the previous");
+		expect(!step_discuss_file(3U, 2U, true).has_value() && !step_discuss_file(3U, 0U, false).has_value(), "the step stops at either end");
+		expect(!step_discuss_file(0U, std::nullopt, true).has_value(), "no files, no step");
+		expect(step_discuss_file(3U, 9U, true) == 0U, "a place past the end is none");
+	}
 }
 
 auto main() -> int
@@ -108,6 +141,8 @@ auto main() -> int
 	test_find_and_toggle();
 	test_the_row_stays();
 	test_no_walk();
+	test_expansion();
+	test_file_step();
 	if (failures != 0) {
 		return EXIT_FAILURE;
 	}

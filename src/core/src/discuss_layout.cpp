@@ -1,6 +1,11 @@
 #include "bpr/core/discuss_layout.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
 
 namespace bpr::core {
 	auto decide_discuss_layout(const discuss_layout_facts& aFacts, const discuss_gesture aGesture) noexcept -> discuss_layout_step
@@ -69,5 +74,53 @@ namespace bpr::core {
 		return {
 			.Bottom = aValue + aViewport <= aContent ? 0 : aSpace.Bottom,
 		};
+	}
+
+	auto discuss_thread_open(const discuss_expansion& aExpansion, const std::string_view aThread) -> bool
+	{
+		const auto turned = aExpansion.Turned.contains(std::string{ aThread });
+		return aExpansion.AllOpen != turned;
+	}
+
+	auto turn_discuss_thread(discuss_expansion aExpansion, const std::string& aThread, const bool aOpen) -> discuss_expansion
+	{
+		if (aOpen == aExpansion.AllOpen) {
+			aExpansion.Turned.erase(aThread);
+		} else {
+			aExpansion.Turned.insert(aThread);
+		}
+		return aExpansion;
+	}
+
+	auto expand_all_discuss(const bool aOpen) -> discuss_expansion
+	{
+		return discuss_expansion{ .AllOpen = aOpen, .Turned = { } };
+	}
+
+	auto offer_discuss_expansion(const discuss_expansion& aExpansion, const std::set<std::string>& aThreads) -> discuss_expansion_offer
+	{
+		auto offer = discuss_expansion_offer{ };
+		for (const auto& thread : aThreads) {
+			if (discuss_thread_open(aExpansion, thread)) {
+				offer.CollapseAll = true;
+			} else {
+				offer.ExpandAll = true;
+			}
+		}
+		return offer;
+	}
+
+	auto step_discuss_file(const std::size_t aCount, const std::optional<std::size_t> aAt, const bool aForward) noexcept -> std::optional<std::size_t>
+	{
+		if (aCount == 0U) {
+			return std::nullopt;
+		}
+		if (!aAt.has_value() || *aAt >= aCount) {
+			return aForward ? 0U : aCount - 1U;
+		}
+		if (aForward) {
+			return *aAt + 1U < aCount ? std::optional{ *aAt + 1U } : std::nullopt;
+		}
+		return *aAt > 0U ? std::optional{ *aAt - 1U } : std::nullopt;
 	}
 }
