@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2555"
 title: "The babysitting grant and one rerun of a check"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0139"]
 depends_on: ["BPR-2551", "BPR-2552", "BPR-2553"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC08","AC09","AC10"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0005-the-babysitting-grant-and-one-rerun-of-a-check.md"}
