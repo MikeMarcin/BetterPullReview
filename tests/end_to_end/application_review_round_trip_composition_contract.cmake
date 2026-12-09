@@ -4616,8 +4616,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# so a stop pressed in that gap no longer opens on the earlier head. No
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged.
+	# [[BPR-2340]] reseal: window_commit_filter.cpp's shown_github_diff_lines,
+	# which only fixture courses call to choose a line inside GitHub's diff,
+	# answers pending while a file's diff read cannot be asked yet (its
+	# comparison is not ready), not "nothing known"; and the fixture access's
+	# seed_attended_comment_draft (fixture_label_authoring_course.cpp) holds
+	# its draft only once its last change is saved. Tests-on courses only; no
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d165d2f83363b7ed41845ba1b7d890ba13b7244310ce1ff9154205420bbd74f4"
+        "11ffffd41e75d58f19460b8d42b25d2ae57d92adaf9519a4bbd02c698969ca29"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
