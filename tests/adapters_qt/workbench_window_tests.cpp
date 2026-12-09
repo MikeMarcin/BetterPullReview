@@ -25380,14 +25380,16 @@ namespace {
 		auto* const preparation = window.home_open_preparation_action();
 		// [[BPR-2105]]. Address feedback precedes Open Local Preparation, shown
 		// only on a Returned row of mine; this row is not one.
-		// Mark New Commits Seen precedes Ignore, shown only while the core
+		// Mark New Commits Seen and [[BPR-2553]]'s Babysitting actions precede
+		// Ignore; Mark New Commits Seen shows only while the core
 		// offers Seen on the row; this row, never reviewed, has nothing to see.
 		auto* const markSeen = window.home_mark_seen_action();
-		expect(items.size() == 12 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
+		expect(items.size() == 15 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
 				   && !items[3]->isVisible() && items[4] == preparation && !preparation->isVisible() && items[5]->isSeparator() && items[6] == page
-				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == ignore && items[10]->isSeparator() && items[11] == drop
+				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == window.home_babysit_action() && items[10] == window.home_babysitting_options_action() && items[11] == window.home_babysitting_log_action()
+				   && items[12] == ignore && items[13]->isSeparator() && items[14] == drop
 				   && menu->defaultAction() == open,
-			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), Ignore, then Remove from Recently Viewed");
+			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), the three Babysitting actions, Ignore, then Remove from Recently Viewed");
 		expect(ignore->isVisible() && ignore->isEnabled() && ignore->text() == QStringLiteral("Ignore") && ignore->shortcut().isEmpty(),
 			   "on a queue row Ignore is offered, and its Delete is the list's, never the window's");
 		expect(open->text() == QStringLiteral("Open Review") && fresh->text() == QStringLiteral("Open Review in New Window") && open->isEnabled() && fresh->isEnabled()
