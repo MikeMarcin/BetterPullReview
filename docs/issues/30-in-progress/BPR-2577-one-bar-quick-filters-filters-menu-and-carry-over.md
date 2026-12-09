@@ -84,3 +84,54 @@ The owner's look (AC10, Stage 2) is pending: attended session
 served over Tailscale), five Accept or Reject questions (one bar, Filters
 menu, pills, Settings list, two rows) on the frozen build of `34ffd009a`
 at `/Users/jaeger/discuss-one-bar-v002.s2dxgkp9`, fixture `bot-threads-v1`.
+
+## The owner's look, 2026-12-09 (session `40dd34e8…`)
+
+Handed back at event 21. The owner accepted all five questions on the
+frozen build of `34ffd009a`, with no notes:
+
+- `bpr-2577-one-bar`: accepted (decision `94359bc4`).
+- `bpr-2577-filters-menu`: accepted (decision `369e8295`).
+- `bpr-2577-pills`: accepted (decision `1af3b0e1`).
+- `bpr-2577-settings-list`: accepted (decision `b5e708d3`).
+- `bpr-2577-two-rows`: accepted (decision `dfd1c366`).
+
+Released: protection with `resume-development --all` (event 22); the review
+host (pids 14109 and 14141) stopped; the root
+`/Users/jaeger/discuss-one-bar-v002.s2dxgkp9` removed with the freeze
+tool's `remove`.
+
+The deviations listed in the checkpoint above stand as the owner accepted
+them on this build; [[BPR-2579]]'s closeout carries them into the governing
+text.
+
+## Criteria, judged at close
+
+Each criterion of this card against RFC-BPR-0146. "Look" names the owner's
+accepted question; "tests" the automated evidence, re-run on the lane after
+`main` was merged in (see Verification at close).
+
+| Criterion | Evidence | Result |
+|---|---|---|
+| AC06 | `core_view_filter_memory` (`test_carry_over`: Discuss's remembered filters kept, Threads' taken where Discuss has none, Hide bots from Threads' bot filter); `qt_view_filter_memory_window` ("a window already open keeps its own"); `sqlite_view_filter_memory_store` | met |
+| AC07 | `qt_view_filter_memory_window` (one row at 1600, two at 900; every chip whole, at its own width and named on or off at 1440, 1280, 1100, 820, 760, 700 and 640); `application_discuss_one_page_public_path_scale_{100,200}` (the bar in light, dark and both high-contrast themes at 1440, 1100 and 820), and the same course run once at `QT_SCALE_FACTOR=1.25`; `qt_github_conversation_panel` (tooltips and accessible names); `core_discuss_bar` (`discuss_bar_rows`). Look `bpr-2577-two-rows` | met |
+| AC10 | Stage 2: all five questions accepted on a tests-on build of `bot-threads-v1` | met |
+| AC11 | `qt_view_filter_memory_window` (`test_quick_filters_are_the_profiles_in_every_window`: tick, untick and order reach every open window's bar; the pill and its ×; no quick filter leaves Find, Filters and the pills); `sqlite_workbench_settings_storage` (schema 43 keeps the list across a relaunch); `core_discuss_bar` (repair, pin, move). Looks `bpr-2577-settings-list`, `bpr-2577-pills` | met |
+
+## Verification at close
+
+On the lane after `main` (`d48a821e0`) was merged in (`e84487be0`), with
+`qt_view_filter_memory_window`'s width check extended down to 640 for AC07.
+A focused dev build of the Discuss targets (exit 0), then
+`core_discuss_bar`, `core_view_filter_memory`, `qt_view_filter_memory_window`,
+`qt_github_conversation_panel`, `sqlite_workbench_settings_storage`,
+`sqlite_view_filter_memory_store`, `application_view_filter_memory_host`,
+`application_discuss_busy_public_path`, `application_discuss_top_public_path`
+and `application_discuss_one_page_public_path_{scale_100,scale_200,macos_style}`
+passed (12 of 12); `discuss_one_page_public_path` run once more at
+`QT_SCALE_FACTOR=1.25` passed; `architecture_boundaries` and
+`python3 scripts/verify_documentation.py --root .` passed.
+
+Known and left alone: `qt_profiles_settings_panel` fails on its own, outside
+this card; `application_discuss_one_page_public_path_scale_200` is
+intermittent (a 2 px width difference in Only new) and passed in this run.

@@ -570,6 +570,11 @@ namespace {
 		expect(wide.first == 1 && !wide.second, "wide, the bar is one row");
 		const auto narrow = check(900);
 		expect(narrow.first == 2 && narrow.second, "narrow, the filters take a second row under Find");
+		// AC07: every width down to 640, each chip whole and named.
+		for (const auto width : { 1440, 1280, 1100, 820, 760, 700, 640 }) {
+			const auto rows = check(width);
+			expect(rows.first == 1 || rows.second, "two rows put the filters under Find");
+		}
 		window.close();
 	}
 } // namespace
