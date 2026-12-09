@@ -163,6 +163,6 @@ list are proposals not confirmed: P06 to P09 in the
 ## Proposed delivery
 
 [The grant and the rerun](../issues/60-done/BPR-2555-the-babysitting-grant-and-one-rerun-of-a-check.md),
-[merging the base in](../issues/10-backlog/BPR-2556-merge-the-base-in-when-it-is-the-last-thing-in-the-way.md)
+[merging the base in](../issues/20-ready/BPR-2556-merge-the-base-in-when-it-is-the-last-thing-in-the-way.md)
 and [closeout](../issues/10-backlog/BPR-2557-close-rfc-0139.md) form the second
 [milestone](plans/babysit-pr-v1/milestone-plan.json).
