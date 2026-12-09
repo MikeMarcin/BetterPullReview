@@ -94,13 +94,6 @@ button{font:inherit;color:inherit}
 .child::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--rail)}
 .child:last-child::before{bottom:auto;height:calc(var(--pt) + var(--av)/2 + 1px)}
 .child::after{content:"";position:absolute;left:0;top:calc(var(--pt) + var(--av)/2 - 1px);width:calc(var(--ind) - var(--av)/2 + 1px);height:2px;background:var(--rail)}
-/* A single reply does not step in: it sits under the post it answers, on
-   the same line; the line coming into a post is still its parent's rail. */
-.kids.solo{margin-left:0}
-.solo>.child{padding-left:0}
-.solo>.child::before{left:calc(var(--pl) + var(--av)/2 - 1px)}
-.solo>.child::after{display:none}
-.solo>.rail{left:calc(var(--pl) + var(--av)/2 - 8px)}
 .rail{position:absolute;left:-7px;top:0;bottom:0;width:16px;cursor:pointer;z-index:2;background:none;border:0;padding:0}
 .kids:has(>.rail:hover)>.child::before,.kids:has(>.rail:hover)>.child::after,.post.haskids:has(+.kids>.rail:hover)::after{background:var(--railh)}
 /* the lit branch: from the first comment to the post under the pointer */
@@ -111,7 +104,7 @@ button{font:inherit;color:inherit}
 .more{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:1px 5px;border-radius:5px;color:var(--new);font-size:12px;white-space:nowrap;cursor:pointer}
 .more:hover{background:color-mix(in srgb,var(--new) 12%,transparent)}
 .more svg{width:12px;height:12px}
-.tree.dense{--av:18px;--ind:22px;--pt:4px;padding-left:0}
+.tree.dense{--av:18px;--ind:24px;--pt:4px;padding-left:0}
 .gut{position:absolute;left:-70px;top:3px;height:var(--av);display:flex;align-items:center;gap:4px}
 .gut .caret{width:16px;height:16px;border:0;background:none;padding:0;color:var(--faint);cursor:pointer;display:grid;place-items:center}
 .gut .caret svg{width:14px;height:14px;transition:transform .12s}
@@ -140,7 +133,7 @@ button{font:inherit;color:inherit}
 <body>
 <main>
 <h1>A branching conversation you can follow, in Tree and in Cards</h1>
-<p class="lede">The thread at line 667 of the bot-threads fixture: 26 posts, three branches off the first comment, one of which forks again. A lone reply stays under the post it answers; where a post has two or more replies they step in on its rail, as Reddit draws them, and the line into any reply folds the post it answers. Point at any post and its branch lights up back to the first comment.</p>
+<p class="lede">The thread at line 667 of the bot-threads fixture: 26 posts, three branches off the first comment, one of which forks again. Replies hang as leaves off the rail of the post they answer, as Reddit draws them; a straight run of replies hangs off the rail of the post it started from, so it steps in once. Click a rail to fold its post. Point at any post and its branch lights up back to the first comment.</p>
 <div class="desk">
  <span>Layout<span class="pick" id="pk-lay"><button data-v="tree" aria-pressed="true">Tree</button><button data-v="cards" aria-pressed="false">Cards</button></span></span>
  <span>Theme<span class="pick" id="pk-theme"><button data-v="light" aria-pressed="true">Light</button><button data-v="dark" aria-pressed="false">Dark</button></span></span>
@@ -169,7 +162,7 @@ button{font:inherit;color:inherit}
 <div class="judge">
  <div><b>Can you follow a branch?</b><p>Pick any reply in the middle and trace it back to the question it answers. The lit rail should make that one glance in both layouts.</p></div>
  <div><b>Tree, not List</b><p>Every post is a line, on the same rails as Cards. You see the whole shape without opening anything; opening a post grows only that post.</p></div>
- <div><b>A rail belongs to the post above it</b><p>As on Reddit: the line coming into a reply is the rail of the post it answers, and clicking it folds that post to one line saying how many replies it holds. Only a post with two or more replies steps its replies in; a lone reply stays under its parent, as Mastodon draws it.</p></div>
+ <div><b>A rail belongs to the post above it</b><p>As on Reddit: a post&rsquo;s replies hang off its rail as leaves, and clicking the rail folds the post to one line saying how many replies it holds. A straight run of replies hangs as leaves off the rail of the post it started from, so it steps in once, not once per reply.</p></div>
  <div><b>Same tree, two densities</b><p>Switching layouts keeps the selected post and its lit branch. The rails, avatars and order are identical; only how much of each post shows changes.</p></div>
 </div>
 </main>
@@ -233,12 +226,18 @@ function postHTML(n,full,folded,haskids,stem){const k=n.key+":"+n.id,on=lit.has(
 function toggle(n){if(!n.kids.length)return"";const o=st.openThreads.has(n.key);return `<button class="tally" data-t="${n.key}" aria-expanded="${o}" aria-label="${o?"Close":"Open"} this thread">${tally(n)}<svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}
 function gutter(n){const t=threads.find(x=>x.key===n.key),one=!n.kids.length;return `<span class="gut">${one?'<span class="caret"></span>':`<button class="caret" data-t="${n.key}" aria-label="${st.openThreads.has(n.key)?"Close":"Open"} this thread"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M6 4l4 4-4 4z"/></svg></button>`}<span class="ln">${t.line}</span></span>`}
 function tally(n){const s=size(n);if(s===1)return"";const f=n.key==="t667";return `${s} posts${f?` · ${UNREAD.size} new`:""}`}
+// The replies a post's rail carries. Two or more replies are its leaves.
+// A lone reply and the straight run after it are leaves of the same rail,
+// in order, as a run of replies reads on Reddit; the run's last post
+// carries its own forks.
+function leavesOf(n){if(n.kids.length!==1)return n.kids;const out=[];let c=n.kids[0];for(;;){out.push(c);if(c.kids.length!==1)return out;c=c.kids[0]}}
 function nodeHTML(n,full){const k=n.key+":"+n.id,folded=st.folded.has(k)&&n.kids.length>0,show=n.kids.length>0&&!folded;
- let litIdx=-1;if(show)n.kids.forEach((c,i)=>{if(lit.has(c.key+":"+c.id))litIdx=i});
+ const items=show?leavesOf(n):[];
+ let litIdx=-1;items.forEach((c,i)=>{if(lit.has(c.key+":"+c.id))litIdx=i});
  let html=postHTML(n,full,folded,show,litIdx>=0);
  if(!show)return html;
  const railFor=!full&&!n.p?`data-t="${n.key}" aria-label="Close this thread"`:`data-fold="${k}" aria-label="Fold ${n.who}'s replies"`;
- return html+`<div class="kids${n.kids.length===1?" solo":""}"><button class="rail" ${railFor}></button>${n.kids.map((c,i)=>{const cls=["child"];if(litIdx>=0&&i<=litIdx)cls.push("lit",i<litIdx?"passing":"ends");return `<div class="${cls.join(" ")}">${nodeHTML(c,full)}</div>`}).join("")}</div>`}
+ return html+`<div class="kids"><button class="rail" ${railFor}></button>${items.map((c,i)=>{const cls=["child"];if(litIdx>=0&&i<=litIdx)cls.push("lit",i<litIdx?"passing":"ends");const last=n.kids.length!==1||i===items.length-1;return `<div class="${cls.join(" ")}">${last?nodeHTML(c,full):postHTML(c,full,false,false,false)}</div>`}).join("")}</div>`}
 function render(){
  lit=path(hov||(st.kb?st.sel:null));
  const full=st.lay==="cards",col=document.getElementById("col");
