@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2541"
 title: "The hostile test profile and the pre-merge policy"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0136"]
 depends_on: ["BPR-2535", "BPR-2536", "BPR-2537", "BPR-2538", "BPR-2539", "BPR-2540"]
 priority: "P2"
 platforms: ["mac"]
 metadata: {"reservation": "docs/issues/_reservations/BPR-2535--BPR-2542--1258da8b832a.json", "origin": "split from RFC-BPR-0136 on 2026-12-07 after the owner's \"Accept all four\"", "criteria": ["AC06", "AC07"]}
+acceptance: [{"criterion":"AC06","outcome":"pass","revision":"3ae814347","evidence":{"kind":"command","detail":"python3 scripts/run_test_suite.py --preset dev --profile hostile --contend 1 --jobs 4 (macOS dev tree, at origin/main 3ae814347): 278/278 pass, exit 0; selection.json and timings.json record stress {\"time_scale\": 3.0, \"contend\": 1, \"jitter_seed\": 894544249, \"font_stretch\": null}, worker_pids [60353] (gone after the run); the nine _wide rows are excluded_disabled (BPR-2546 to BPR-2549). The seven hostile rows whose sources changed on main up to 3d6cffc0b (personal_discovery, personal_discovery_cli, home_waiting, home_waiting_cli, home_own_activity, home_next_move, babysitting) rerun on 3d6cffc0b with seed 894544249, time scale 3, --contend 1: 7/7 pass."}},{"criterion":"AC07","outcome":"pass","revision":"3d6cffc0b","evidence":{"kind":"command","detail":"tests/AGENTS.md carries 'Wait on state, never on time (RFC-BPR-0136)' and 'Hostile before merge (RFC-BPR-0136, owner decision 1, 2026-12-07)'; CONTRIBUTING.md names the hostile profile's conditions and links docs/development/release-test-profiles.md#hostile-pre-merge-profile; src/adapters/qt/AGENTS.md carries 'Presentation preserves what the user is holding (RFC-BPR-0136)' (BPR-2539). python3 scripts/verify_documentation.py --root . -> DOCUMENTATION_OK."}}]
 ---
 
 # BPR-2541: The hostile test profile and the pre-merge policy
@@ -134,3 +135,30 @@ AC06 is not met: no full hostile run has passed yet. The coordinator stopped the
 The four full runs so far failed 4, 4, 2 and 2 courses, each a different course. None of the fixes above failed again in a later run. One more full run with a new seed is the next step. If it passes, it is AC06's evidence and BPR-2542 follows. If it fails, diagnose the same way: rerun the course alone under its seed with `--contend 2`, then fix the product race with a regression, or the course wait.
 
 Nothing is left flaky from this round's table. No course failed twice under the same fix.
+
+## Progress (2026-12-08, third round): AC06 passes
+
+The full run passed with no failures, so this round changed no code.
+
+- **Seed 894544249: 278/278 pass.** `python3 scripts/run_test_suite.py
+  --preset dev --profile hostile --contend 1 --jobs 4` on `3ae814347`, which
+  was `origin/main` when the run started. The report
+  (`selection.json`, `timings.json`) records `stress`:
+  `{"time_scale": 3.0, "contend": 1, "jitter_seed": 894544249,
+  "font_stretch": null}`, with contention worker pid 60353. That pid was gone
+  after the run. The nine `_wide` rows are `excluded_disabled` (BPR-2540's
+  layout defects, carded as BPR-2546 to BPR-2549). Runner wall time was
+  120.7 min. The slowest row was `profile_window_review_restoration`, 730 s,
+  within its bound.
+- `main` moved 25 commits during the run, to `3d6cffc0b`. Most of them are
+  the babysitting feature. None touches the runner, the profile, the
+  wait helper, jitter, contention or the font stretch. Three end-to-end
+  course sources changed (`babysitting`, `home_next_move`,
+  `personal_discovery`), and all seven of their hostile rows were rerun on
+  `3d6cffc0b` with the same seed, time scale 3 and `--contend 1`. All seven
+  pass: `application_{personal_discovery,personal_discovery_cli,home_waiting,home_waiting_cli,home_own_activity,home_next_move,babysitting}_public_path`.
+- The four earlier runs failed 4, 4, 2 and 2 courses. None failed this
+  time.
+
+AC07 was already met: the rules are in the three files, and the
+documentation gate passes on `3d6cffc0b` (`DOCUMENTATION_OK`).
