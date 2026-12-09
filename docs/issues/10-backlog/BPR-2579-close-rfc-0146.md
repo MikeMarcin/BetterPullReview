@@ -6,14 +6,14 @@ status: "Backlog"
 rfcs: ["RFC-BPR-0146"]
 depends_on: ["BPR-2576", "BPR-2577", "BPR-2578"]
 closeout_for: ["RFC-BPR-0146"]
-metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08","AC09","AC10","AC11","AC12","AC13","AC14","AC15"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0004"}
+metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08","AC09","AC10","AC11","AC12","AC13","AC14","AC15","AC16","AC17","AC18","AC19"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0004"}
 ---
 
 # BPR-2579: Verify and close RFC-BPR-0146
 
 ## Scope and acceptance
 
-Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md), criteria `AC01`, `AC02`, `AC03`, `AC04`, `AC05`, `AC06`, `AC07`, `AC08`, `AC09`, `AC10`, `AC11`, `AC12`, `AC13`, `AC14`, `AC15`.
+Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md), criteria `AC01`, `AC02`, `AC03`, `AC04`, `AC05`, `AC06`, `AC07`, `AC08`, `AC09`, `AC10`, `AC11`, `AC12`, `AC13`, `AC14`, `AC15`, `AC16`, `AC17`, `AC18`, `AC19`.
 
 Acceptance assessment for the whole RFC, and the governing text its
 Amendments to adopted text names (AC09): RFC-BPR-0028, RFC-BPR-0052,
@@ -53,3 +53,7 @@ RFC base: `fbe8fae301394779ac5e6cf92645ca492f48cd00`.
 | **AC13:** ⌘J while Discuss shows switches between Tree and Cards and is remembered as the layout, and ⌘3 opens Discuss in the remembered layout and does not switch it (owner amendment, 2026-12-08; it was ⌘3 that switched); ⌘4 enters Author where it is offered and does nothing where it is not; ⌘5 is unbound. | Pending | Pending | Not implemented |
 | **AC14:** A fresh profile, and a profile carried over from a build with two pages, open Discuss in Cards until the reviewer switches. | Pending | Pending | Not implemented |
 | **AC15:** Tree and Cards' open card draw a thread as the accepted mockup `docs/design/discuss-tree-rails-v1` does: rails with rounded elbows, a run hung as leaves of its fork's rail, the branch under the pointer lit to the first comment, a rail folding its post with a "N replies" stub and a bead, no selection fill (owner amendment, 2026-12-08). | Pending | Pending | Not implemented |
+| **AC16:** Both layouts show every thread open when Discuss is first shown; Expand all and Collapse all beside the switch open and close every thread in both layouts; Cards has several threads open at once; no post's name or label is cut while its line has room for it (owner amendment, 2026-12-09). | Pending | Pending | Not implemented |
+| **AC17:** A file's heading is a band with a rule above it and its thread count, taller than a post's line and spaced from the file before; a closed thread with replies shows a "⊕ N replies" stub under its line, and a press on a stub or on the rail leading to it opens those replies in both layouts (owner amendment, 2026-12-09). | Pending | Pending | Not implemented |
+| **AC18:** In Cards ↑ and ↓ move post by post through open cards and over a closed card as one line; Next file and Previous file in Discuss stay in Discuss and go to the next or previous file it lists, the file chosen following while Only this file is on (owner amendment, 2026-12-09). | Pending | Pending | Not implemented |
+| **AC19:** The bar under the title row has the same row, left group, File slot and right end in Review and Discuss, with Discuss's controls in the mode slot and no second band; Overview and Author follow in [[BPR-2598]] (owner amendment, 2026-12-09). | Pending | Pending | Not implemented |

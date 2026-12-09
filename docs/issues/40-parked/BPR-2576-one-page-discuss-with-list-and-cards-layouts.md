@@ -5,7 +5,7 @@ title: "One page: Discuss with List and Cards layouts"
 status: "Parked"
 rfcs: ["RFC-BPR-0146"]
 depends_on: []
-metadata: {"criteria":["AC01","AC03","AC04","AC05","AC10","AC12","AC13","AC14","AC15"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0001"}
+metadata: {"criteria":["AC01","AC03","AC04","AC05","AC10","AC12","AC13","AC14","AC15","AC16","AC17","AC18","AC19"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0001"}
 parked_on: "human-review"
 ---
 
@@ -13,7 +13,7 @@ parked_on: "human-review"
 
 ## Scope and acceptance
 
-Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md), criteria `AC01`, `AC03`, `AC04`, `AC05`, `AC10`, `AC12`, `AC13`, `AC14`, `AC15`.
+Authoritative requirements: [RFC-BPR-0146](../../rfcs/RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md), criteria `AC01`, `AC03`, `AC04`, `AC05`, `AC10`, `AC12`, `AC13`, `AC14`, `AC15`, `AC16`, `AC17`, `AC18`, `AC19`.
 
 Stage 1 of the RFC. The Threads modality is removed and Discuss gets two
 layouts, **List** (today's Threads rows) and **Cards** (today's Discuss), with
@@ -329,37 +329,15 @@ on yet.
 Next round: amend the RFC for the changes these answers ask for, build them,
 and ask again in a new session.
 
-## The owner's look at the tree, 2026-12-09 (session `253bf9c1…`)
+### Released, and the note handed back with it
 
-Handed back at event 85. Each verdict is bound to the candidate frozen from
-`555bc2516180` (revision `bpr-2576-tree-v003@555bc2516180`). Protection was
-released with `resume-development --all` at event 86, the session's host was
-stopped with `stop`, and the frozen roots `bpr-2576-tree-v003.wf2_jo27` and
+Protection was released with `resume-development --all` (event 86) and the
+session stopped. The frozen roots `bpr-2576-tree-v003.wf2_jo27` and
 `bpr-2576-one-page-v001.sjrto4im` were removed with the freeze tool's
-`remove`. The owner's screenshots stay in the session state.
+`remove`. The owner's notes are quoted verbatim in the RFC's owner
+amendment of 2026-12-09, with the decisions taken in response.
 
-- `bpr-2576-cards-tree`: Accept. "I think clicking rail to replies should
-  also expand them." (The rail and elbow that lead to a "⊕ N replies" stub
-  unfold it too.)
-- `bpr-2576-no-walk`: Accept.
-- `bpr-2576-tree-reads`: Reject. "I can't tell what the heck is going on in
-  tree view, everything is cut short, its all collapsed. I think both modes
-  need expand all collapse all button and need to start expanded. There's no
-  reason for the cards view to only show one thread open at a time either."
-  The screenshot shows names and labels elided to "tbutl…" and "questi…",
-  and every thread closed.
-- `bpr-2576-tree-folds`: Reject. "It's not easy to see files and where they
-  begin and end. They look more like replies than a separate heading.
-  There's absolutely no indication this thread has children until I hit the
-  right arrow on it."
-- `bpr-2576-keys`: Reject. "Arrow keys in cards view seem to only navigate
-  between threads. I dont think I can navigate within an expanded thread at
-  all. Next file and previous file shouldn't take me out of discuss. It's
-  very useful when I'm showing only things in this file."
-- Handed back with a general note: "the top bar on each mode needs to be
-  further unified, I think it should be mostly the same maybe even entirely
-  the same." The screenshot shows Discuss's bar as a second band under the
-  Review-style toolbar.
-
-The decisions taken in response are the RFC's owner amendment of
-2026-12-09.
+Handed back with a general note: "the top bar on each mode needs to be
+further unified, I think it should be mostly the same maybe even entirely
+the same." The screenshot shows Discuss's bar as a second band under the
+Review-style toolbar.

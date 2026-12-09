@@ -111,7 +111,8 @@ section says what it decides.
   comment is its line: its line number, author, label, first words, "N posts
   · N new" with a caret, the new post's dot and the post's age. A closed
   thread is that line alone; the counts open it, and every post then has its
-  own line under it.
+  own line under it. (Amended 2026-12-09: a closed thread also shows its
+  "⊕ N replies" stub, and threads start open.)
 - **Rails.** A post's replies hang as leaves off its rail, which runs down
   its avatar's column; each leaf joins it by a rounded elbow. A straight run
   of single replies hangs as leaves off the rail of the post it started from,
@@ -152,6 +153,85 @@ section says what it decides.
   which a split pair would make two keys to learn; and Xcode's ⌘J (Move
   focus) is a navigation key in the same spirit. No other binding in the
   shortcut table uses ⌘J.
+
+### Owner amendment, 2026-12-09: reading it whole, Cards' keys, one bar
+
+The owner looked at the tree build (`555bc2516`, session `253bf9c1…`) and
+answered, verbatim:
+
+> I think clicking rail to replies should also expand them.
+
+(Accepting Cards' open card.)
+
+> I can't tell what the heck is going on in tree view, everything is cut
+> short, its all collapsed. I think both modes need expand all collapse all
+> button and need to start expanded. There's no reason for the cards view to
+> only show one thread open at a time either.
+
+> It's not easy to see files and where they begin and end. They look more
+> like replies than a separate heading. There's absolutely no indication this
+> thread has children until I hit the right arrow on it.
+
+> Arrow keys in cards view seem to only navigate between threads. I dont
+> think I can navigate within an expanded thread at all.
+>
+> Next file and previous file shouldn't take me out of discuss. It's very
+> useful when I'm showing only things in this file.
+
+And, handing the session back: "the top bar on each mode needs to be further
+unified, I think it should be mostly the same maybe even entirely the same."
+
+Decided, and drawn in the tree mockup
+([discuss-tree-rails-v1](../design/discuss-tree-rails-v1/index.html)):
+
+- **Both layouts start expanded.** Every thread is open in Tree and in Cards
+  when Discuss is first shown and when a thread arrives. Which threads are
+  open is one rule (`core::discuss_expansion`): all open or all closed, and
+  the threads the reviewer turned the other way since. A thread opened in
+  Cards by being expanded is not marked read; opening it by choosing it is,
+  as before.
+- **Expand all and Collapse all** sit beside the Tree | Cards switch and act
+  on both layouts. Each is enabled when it would change something.
+- **Cards opens many threads.** Any number of cards are open at once. The
+  card the reviewer last chose is the current one: the keys, Reply, editing
+  and the arrival mark are its; a press in another open card makes that one
+  current. Q9's "one at a time" now holds only for a post opened under its
+  line in Tree.
+- **A line reads whole.** A post's name and label keep their natural width;
+  only the first words are cut, and the name is cut last, when the line has
+  no room for anything else.
+- **A file is a heading.** A file's heading is a band across the reading
+  column: a rule above it, the file's name in the strong weight a size up,
+  its folder, and how many threads it holds; space above the band parts it
+  from the file before. A post's line never has a rule or a band.
+- **A closed thread shows it has replies.** Under a closed thread's line, one
+  elbow down from its rail, the "⊕ N replies" stub says how many, as a folded
+  post's does; a press on it, or on its rail, opens the thread. The counts
+  and caret at the line's end stay.
+- **The rail to a stub unfolds it.** A press on the rail or elbow that leads
+  to a "⊕ N replies" stub unfolds those replies, in both layouts; only a rail
+  that leads to shown replies folds.
+- **Cards' keys move by post.** ↑ and ↓ move post by post through every open
+  card and step over a closed card as one line, as Tree does; ← goes to the
+  post answered (on the first post it closes the card), → opens a closed card
+  or goes to the first reply; Return opens the current post's thread in
+  Review. One rule decides both layouts' moves (`core::step_discuss_cursor`).
+- **Next file and Previous file stay in Discuss.** In Discuss they step
+  through the files Discuss lists, in its order: with Only this file on, the
+  file chosen becomes the next or previous file and the list shows its
+  threads; otherwise the list brings that file's heading to its top, and in
+  Tree the keys go to it. The bar's File N of M counts those files while
+  Discuss shows. Review's file is not changed (`core::step_discuss_file`).
+- **One bar.** The bar under the title row has one layout in every mode:
+  Updates, Comparing and Ask on the left; File N of M with its arrows; the
+  mode's slot; then the mode's view control and Comment… at the right end.
+  In Review the slot holds Changes N of M and Seen, Read and Accept, and the
+  view control is the pane picker. In Discuss the slot holds Find a thread,
+  the filters and the counts, and the view control is Tree | Cards with
+  Expand all and Collapse all. Discuss has no band of its own. Overview and
+  Author keep their row as it is here and are made the same by
+  [[BPR-2598]]; this RFC's Stage 2 (the quick filters and the Filters menu)
+  fills Discuss's slot.
 
 ### The bar
 
@@ -431,7 +511,9 @@ that, with what was decided.
 - **Q8. The pin in the menu.** The owner, 2026-12-08: "You decide". Decided:
   a pin on each filter's row in the menu, as well as the Settings list.
 - **Q9. How many threads are open in List.** Answered by the
-  owner, 2026-12-08, verbatim: "One at a time".
+  owner, 2026-12-08, verbatim: "One at a time". **Superseded 2026-12-09**
+  by the owner amendment: both layouts start with every thread open and any
+  number can be; one post at a time still opens under its line in Tree.
 - **Q10. When holding the row and one at a time cannot both be had.** Near
   the top of the list, and in a list that fits its page, closing the thread
   above would move the row pressed. Answered by the owner, 2026-12-08,
@@ -499,6 +581,23 @@ that, with what was decided.
   is not; ⌘5 is unbound.
 - **AC14:** A fresh profile, and a profile carried over from a build with
   two pages, open Discuss in Cards until the reviewer switches.
+- **AC16:** Both layouts show every thread open when Discuss is first shown;
+  Expand all and Collapse all beside the switch open and close every thread
+  in both layouts; Cards has several threads open at once; no post's name or
+  label is cut while its line has room for it (owner amendment, 2026-12-09).
+- **AC17:** A file's heading is a band with a rule above it and its thread
+  count, taller than a post's line and spaced from the file before; a closed
+  thread with replies shows a "⊕ N replies" stub under its line, and a press
+  on a stub or on the rail leading to it opens those replies in both layouts
+  (owner amendment, 2026-12-09).
+- **AC18:** In Cards ↑ and ↓ move post by post through open cards and over a
+  closed card as one line; Next file and Previous file in Discuss stay in
+  Discuss and go to the next or previous file it lists, the file chosen
+  following while Only this file is on (owner amendment, 2026-12-09).
+- **AC19:** The bar under the title row has the same row, left group, File
+  slot and right end in Review and Discuss, with Discuss's controls in the
+  mode slot and no second band; Overview and Author follow in [[BPR-2598]]
+  (owner amendment, 2026-12-09).
 
 ## Delivery
 
@@ -511,3 +610,6 @@ has one milestone per stage, each ending in an owner look:
 2. [One bar](../issues/10-backlog/BPR-2577-one-bar-quick-filters-filters-menu-and-carry-over.md)
 3. [Every filter in both layouts](../issues/10-backlog/BPR-2578-every-filter-in-both-layouts.md),
    then [closeout](../issues/10-backlog/BPR-2579-close-rfc-0146.md)
+
+The owner amendment of 2026-12-09 added [One bar in Overview and
+Author](../issues/10-backlog/BPR-2598-one-bar-in-overview-and-author.md).
