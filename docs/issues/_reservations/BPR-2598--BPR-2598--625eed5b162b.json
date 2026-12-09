@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2598"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "RFC-BPR-0146 amendment 2026-12-09: one bar in Overview and Author",
+  "created": "2026-12-09T07:15:43.070737+00:00",
+  "base": "a637e5f65cf99437facaf947ead767d7814cf63b"
+}
