@@ -25,3 +25,7 @@ Host and Qt tests with the fixture agent through the composed window: an update 
 This is proposed work, not a live claim or acceptance record. No baseline,
 implementation revision or passing result has been assigned. Follow the
 [implementation entrypoint](../../rfcs/assets/babysit-pr-v1/IMPLEMENTATION_PROMPT.md).
+
+## Carried from BPR-2561
+
+BPR-2561 AC02 moved here on 2026-12-09: a preparation run uses the same brief, built-in prompt, read-only grants and quoted data as the pressed control. It needs a production preparation port that launches a real run, which this card's briefs make possible. Set the Insights "started by babysitting" flag from that port.
