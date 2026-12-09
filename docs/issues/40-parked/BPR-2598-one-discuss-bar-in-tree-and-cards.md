@@ -53,3 +53,10 @@ checks Find a thread first and the switch at the right end.
 
 - 2026-12-09: rescoped to Discuss's bar at the user's word and delivered in
   [[BPR-2576]]'s round; parked on the owner's look.
+- 2026-12-09: the owner accepted `bpr-2576-v5-one-bar` ("Discuss's bar is
+  the same in Tree and Cards") in session `888cd756…` on the frozen build
+  of `d8b164b48`, with no note, together with `-find-keys` (⌘F) and
+  `-cards-keys` (Space toggles). AC19 is met: the look, and
+  `application_discuss_one_page_public_path_*` comparing the bar in both
+  layouts at 1440, 1100 and 820 in four themes. AC10 is met for this card
+  by that look.

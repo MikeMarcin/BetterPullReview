@@ -492,3 +492,63 @@ and the desktop menu bar does not.
   - `-expand-all`: expand and collapse all use Overview's control in both
     layouts.
   - `-cards-open`: Cards lets several threads be open and starts expanded.
+
+## The owner's look at v005, 2026-12-09 (session `888cd756…`)
+
+Handed back at event 21. The owner accepted all five questions on the
+frozen build of `d8b164b48`, with no notes:
+
+- `bpr-2576-v5-one-bar`: accepted (decision `e67f5b7e`).
+- `bpr-2576-v5-cards-keys`: accepted (decision `b394a38f`).
+- `bpr-2576-v5-find-keys`: accepted (decision `46631853`).
+- `bpr-2576-v5-expand-all`: accepted (decision `66147fdf`).
+- `bpr-2576-v5-cards-open`: accepted (decision `73fa638e`).
+
+Released: protection with `resume-development --all` (event 22); the review
+host (pids 56276 and 56286) stopped with the session's `stop`; the root
+`/Users/jaeger/bpr-2576-one-bar-v005.sf75t0wj` removed with the freeze
+tool's `remove`.
+
+## Criteria, judged at close
+
+Each criterion of this card against RFC-BPR-0146 as amended on 2026-12-08
+and twice on 2026-12-09. "Look" names the owner's accepted question;
+"tests" the automated evidence, re-run at `c7bc286f8` (see Verification at
+close).
+
+| Criterion | Evidence | Result |
+|---|---|---|
+| AC01 | Look `bpr-2576-strip-and-switch` (v001); `qt_workbench_window_scale_*` (strip, View menu); `core_workbench_interaction` (a stored Threads modality opens Tree) | met |
+| AC03 | `application_discuss_one_page_public_path_*` and `qt_workbench_window_scale_*` (switch keeps the thread and post in view, focus in the list). v001's rejection asked only that ⌘J, not ⌘3, toggle; the amendment did that, and v005 `find-keys` and `one-bar` were accepted on it | met |
+| AC04 | `qt_workbench_window_scale_*`, `qt_view_filter_memory_window`, `application_attended_recent_replay` (⌘J from Overview and Review opens Tree with Find focused; Esc on an empty search returns, the layout unchanged). v001's rejection was the same ⌘3 note | met |
+| AC05 | `qt_conversation_finder_scale_*` (Return to Review; click, Space and ⇧↩ open the post under its line, one at a time; Resolve and Open in Review; Reply and Quote write in Cards), `qt_workbench_window_scale_*` (⌥⌘4 and Show in Threads gone; each key bound once). The owner on v004's keys: Tree "works better" | met |
+| AC10 | Stage 1: every question of the last round accepted; each earlier rejection answered by an amendment whose result was then accepted | met |
+| AC12 | Look `bpr-2576-no-walk` (v003); `core_discuss_layout` (`keep_list_row`) | met |
+| AC13 | Look `bpr-2576-strip-and-switch` (v001), `bpr-2576-v5-find-keys` (v005); `core_discuss_layout`, `qt_workbench_window_scale_*` | met |
+| AC14 | `core_view_filter_memory` ("a fresh profile opens Discuss in Cards"; carried over likewise) | met |
+| AC15 | Looks `bpr-2576-cards-tree` (v003), `bpr-2576-v4-reads` (v004); `core_discuss_tree` | met |
+| AC16 | Looks `bpr-2576-v4-reads`, `bpr-2576-v5-expand-all`, `bpr-2576-v5-cards-open` | met |
+| AC17 | Looks `bpr-2576-v4-headings`, `bpr-2576-v4-rail-unfold` | met |
+| AC18 | Looks `bpr-2576-v4-file-nav`, `bpr-2576-v5-cards-keys` | met |
+| AC19 | Looks `bpr-2576-v5-one-bar`, `-find-keys`, `-cards-keys` (with [[BPR-2598]]) | met |
+
+The workbench specification and shortcut table (AC09) are [[BPR-2579]]'s.
+
+## Verification at close
+
+Dev build of `c7bc286f8` in a clean detached worktree (3017 steps, exit 0),
+then the focused Stage 1 suite: `core_workbench_interaction`,
+`core_view_filter_memory`, `core_discuss_layout`, `core_discuss_tree`,
+`qt_composed_github_scale_100`, `qt_github_conversation_panel`,
+`qt_conversation_cards_view`, `qt_conversation_finder_scale_{100,125,200}`,
+`qt_workbench_window_scale_{100,125,200}`, `qt_view_filter_memory_window`,
+`application_attended_recent_replay`, `application_discuss_busy_public_path`
+and `application_discuss_one_page_public_path_{scale_100,scale_200,macos_style}`
+passed; the three `_wide` variants are disabled in the tree.
+
+`application_discuss_top_public_path` failed once: "the drill-down is a pill
+in the band's row, after the filters". The one bar now holds Find, Label and
+Show as well, so at that test's width the listing pill starts the next row
+(pill `14..370@59`, Hide resolved `379..412@23`), and the check compared
+x only. The check now reads "after" in reading order (further right on the
+row, or on a later row), and passed against the same build.

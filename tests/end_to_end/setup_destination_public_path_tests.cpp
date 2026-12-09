@@ -1270,7 +1270,11 @@ namespace {
 			std::cerr << "discuss-top:pill visible=" << pill->isVisible() << " pill=" << rect(box(pill)) << " unresolved=" << rect(box(panel->filter_unresolved_button())) << " summary=" << rect(box(panel->discuss_summary()))
 					  << " clear=" << rect(box(clear)) << '\n';
 		}
-		expect(pill != nullptr && pill->isVisible() && box(pill).left() > box(panel->filter_unresolved_button()).right() && box(pill).right() < box(panel->discuss_summary()).left()
+		// RFC-BPR-0146 ([[BPR-2576]]): the one bar holds Find, Label and Show
+		// too, so at this width the pill may start the next row. After the
+		// filters is in reading order: further right on their row, or below.
+		const auto after = [](const QRect& aLater, const QRect& aEarlier) { return aLater.center().y() > aEarlier.bottom() || (std::abs(aLater.center().y() - aEarlier.center().y()) <= 1 && aLater.left() > aEarlier.right()); };
+		expect(pill != nullptr && pill->isVisible() && after(box(pill), box(panel->filter_unresolved_button())) && after(box(panel->discuss_summary()), box(pill))
 				   && std::abs(box(pill).center().y() - box(clear).center().y()) <= 1,
 			   "the drill-down is a pill in the band's row, after the filters");
 		look("listed");
