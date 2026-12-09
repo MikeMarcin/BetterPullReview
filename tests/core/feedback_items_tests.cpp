@@ -30,7 +30,8 @@ namespace {
 		}
 	}
 
-	const auto head = std::string(40U, 'h');
+	// A forty-character head commit.
+	constexpr const char* head = "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh";
 
 	auto post(std::string aId, std::string aAuthor, std::string aBody = "text") -> core::feedback_post_input
 	{
@@ -175,7 +176,7 @@ namespace {
 	{
 		const auto reviewer = std::string{ "one\ntwo\nthree\nfour\nfive\n" };
 		auto       anchored = core::feedback_thread_input{ .Id = "T1", .Path = "src/a.cpp", .Line = 3U, .OriginalLine = 3U, .OriginalStartLine = 2U, .OriginalCommit = std::string(40U, 'r') };
-		const auto anchor   = core::feedback_anchor_of(anchored, head);
+		const auto anchor   = core::feedback_item_anchor_of(anchored, head);
 		expect(anchor && anchor->Commit == std::string(40U, 'r') && anchor->First == 2U && anchor->Last == 3U && anchor->Item == "thread:T1", "the reviewer's commit and lines");
 
 		const auto file = [](std::string aText) { return core::local_file_reading{ .Path = "src/a.cpp", .Text = std::move(aText) }; };
@@ -194,21 +195,21 @@ namespace {
 		expect(gone.State == feedback_place_state::file_removed, "the candidate deletes the file");
 		const auto unread = core::place_feedback(*anchor, std::nullopt, 4U, file(reviewer));
 		expect(unread.State == feedback_place_state::unread && unread.ReviewerLines.empty(), "the reviewer's file unread: no place");
-		const auto past = core::place_feedback(core::feedback_anchor{ .Item = "thread:T1", .Commit = head, .Path = "src/a.cpp", .First = 40U, .Last = 40U }, reviewer, 4U, file(reviewer));
+		const auto past = core::place_feedback(core::feedback_item_anchor{ .Item = "thread:T1", .Commit = head, .Path = "src/a.cpp", .First = 40U, .Last = 40U }, reviewer, 4U, file(reviewer));
 		expect(past.State == feedback_place_state::unread, "lines past the reviewer's file: no place");
 
 		// Without the original commit: GitHub's line on the head, unless outdated.
 		auto onHead = core::feedback_thread_input{ .Id = "T2", .Path = "src/a.cpp", .Line = 5U, .OriginalLine = 4U };
-		expect(core::feedback_anchor_of(onHead, head) == std::optional{ core::feedback_anchor{ .Item = "thread:T2", .Commit = head, .Path = "src/a.cpp", .First = 5U, .Last = 5U } },
+		expect(core::feedback_item_anchor_of(onHead, head) == std::optional{ core::feedback_item_anchor{ .Item = "thread:T2", .Commit = head, .Path = "src/a.cpp", .First = 5U, .Last = 5U } },
 			   "the head's line when no commit is named");
 		onHead.Outdated = true;
 		onHead.Line.reset();
-		expect(!core::feedback_anchor_of(onHead, head), "outdated with no commit named: no anchor is guessed");
+		expect(!core::feedback_item_anchor_of(onHead, head), "outdated with no commit named: no anchor is guessed");
 		auto onFile      = anchored;
 		onFile.FileLevel = true;
 		auto onLeft      = anchored;
 		onLeft.LeftSide  = true;
-		expect(!core::feedback_anchor_of(onFile, head) && !core::feedback_anchor_of(onLeft, head), "a file's or a removed line's conversation has no candidate lines");
+		expect(!core::feedback_item_anchor_of(onFile, head) && !core::feedback_item_anchor_of(onLeft, head), "a file's or a removed line's conversation has no candidate lines");
 	}
 } // namespace
 

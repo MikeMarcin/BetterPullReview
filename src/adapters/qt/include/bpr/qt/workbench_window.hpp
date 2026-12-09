@@ -31,6 +31,7 @@
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/drawer_tabs.hpp"
+#include "bpr/core/feedback_items.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
@@ -1762,14 +1763,27 @@ namespace bpr::qt {
 		/// asked for and judged (`core::decide_address_feedback`). Starts no
 		/// agent and sends nothing to GitHub.
 		void address_feedback();
-		/// \brief RFC-BPR-0122. Address feedback pressed on a Home row: its
-		/// prepared draft opens on Feedback, or the pull request opens and its
-		/// worktree is asked for once its head is read.
+		/// \brief RFC-BPR-0122. Address feedback pressed on a Home row: the pull
+		/// request opens, so its conversations are read ([[BPR-2106]]), and once
+		/// its head is read its associated draft opens on Feedback, or its
+		/// worktree is asked for.
 		void               address_feedback_from_home(const core::queue_item& aItem);
 		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
 		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
 		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
 		[[nodiscard]] auto feedback_head_shown() const noexcept -> const core::feedback_head& { return FeedbackHeadShown; }
+		/// \brief RFC-BPR-0122 ([[BPR-2106]]). The accepted read of the
+		/// viewer's own pull request, as Feedback needs it, or none. Feedback
+		/// lists its items when the shown draft is associated with that pull
+		/// request.
+		void set_feedback_source(std::optional<core::feedback_source> aSource);
+		/// \brief RFC-BPR-0122. The items Feedback shows, as the core selected
+		/// them, and where each conversation is on the candidate.
+		[[nodiscard]] auto feedback_shown() const noexcept -> const core::feedback_list& { return FeedbackShown; }
+		[[nodiscard]] auto feedback_placements_shown() const noexcept -> const std::vector<core::feedback_placement>& { return FeedbackPlacementsShown; }
+		/// \brief RFC-BPR-0122. Conversations asked about whose place on the
+		/// candidate has not come back yet.
+		[[nodiscard]] auto feedback_placing() const noexcept -> bool { return FeedbackPlacementsShown.size() < FeedbackAnchorsAsked.size(); }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
@@ -3673,20 +3687,33 @@ namespace bpr::qt {
 		QLabel*                              FeedbackHeadState  = nullptr;
 		QLabel*                              FeedbackHeadDetail = nullptr;
 		QLabel*                              FeedbackItemsNote  = nullptr;
-		core::feedback_head                  FeedbackHeadShown;
-		void                                 build_author_feedback_page();
-		void                                 present_address_feedback_offer();
-		void                                 present_author_feedback();
-		void                                 open_feedback_tab();
-		void                                 follow_address_feedback();
-		[[nodiscard]] auto                   feedback_tab_offered() const -> bool;
-		std::map<QString, review_modality>   ModeLeftIn;
-		QString                              AuthorOpenedFor;
-		QString                              LocalOpenedFor;
-		QString                              AuthorFilePickedFor;
-		QString                              AuthorComparisonPickedFor;
-		bool                                 AuthorPicking  = false;
-		bool                                 AuthorApplying = false;
+		/// RFC-BPR-0122 ([[BPR-2106]]). The read Feedback's items come from,
+		/// the items and placements shown, the anchors last asked about (for
+		/// which candidate), and the list's widgets.
+		std::optional<core::feedback_source>    FeedbackSource;
+		core::feedback_list                     FeedbackShown;
+		std::vector<core::feedback_placement>   FeedbackPlacementsShown;
+		std::vector<core::feedback_item_anchor> FeedbackAnchorsAsked;
+		std::uint64_t                           FeedbackAskedFor = 0U;
+		bool                                    FeedbackBuilt    = false;
+		QLabel*                                 FeedbackCounts   = nullptr;
+		QWidget*                                FeedbackItems    = nullptr;
+		void                                    present_feedback_items();
+		void                                    build_feedback_items(const core::feedback_list& aList);
+		core::feedback_head                     FeedbackHeadShown;
+		void                                    build_author_feedback_page();
+		void                                    present_address_feedback_offer();
+		void                                    present_author_feedback();
+		void                                    open_feedback_tab();
+		void                                    follow_address_feedback();
+		[[nodiscard]] auto                      feedback_tab_offered() const -> bool;
+		std::map<QString, review_modality>      ModeLeftIn;
+		QString                                 AuthorOpenedFor;
+		QString                                 LocalOpenedFor;
+		QString                                 AuthorFilePickedFor;
+		QString                                 AuthorComparisonPickedFor;
+		bool                                    AuthorPicking  = false;
+		bool                                    AuthorApplying = false;
 		/// Author's surface is the one applied.
 		bool AuthorShown = false;
 		/// The centre's Edit page holder and the draft's notice row holder.

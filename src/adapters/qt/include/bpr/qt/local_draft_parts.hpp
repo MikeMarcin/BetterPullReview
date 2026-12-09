@@ -74,6 +74,11 @@ namespace bpr::qt {
 		std::function<void(std::uint64_t)>       FixNote;
 		std::function<void(std::uint64_t)>       CheckFix;
 		std::function<void(std::uint64_t, bool)> ResolveNote;
+		/// RFC-BPR-0122 ([[BPR-2106]]). A feedback item's private
+		/// disposition (none clears it), with what the author had seen; and
+		/// where Feedback's conversations are on the latest candidate.
+		std::function<void(std::string, std::optional<core::feedback_disposition>, std::string)> SetFeedbackDisposition;
+		std::function<void(std::vector<core::feedback_item_anchor>)>                             PlaceFeedback;
 	};
 
 	/// \brief [[BPR-2196]]. What the window decided for Author, through the core.
@@ -194,6 +199,9 @@ namespace bpr::qt {
 		/// \brief Arrives at lines: Review, that file, those lines selected, on
 		/// candidate `aCandidate` (0: the latest).
 		void reveal(const std::string& aPath, std::uint32_t aFirst, std::uint32_t aLast, std::uint64_t aCandidate = 0U);
+		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Feedback's gestures, through the dispatch.
+		void set_feedback_disposition(std::string aItem, std::optional<core::feedback_disposition> aDisposition, std::string aSeen);
+		void place_feedback(std::vector<core::feedback_item_anchor> aAnchors);
 		/// \brief The lines selected in the window's comparison of the latest
 		/// candidate, for a tour stop.
 		[[nodiscard]] auto selected_lines() const -> std::optional<local_draft_lines>;

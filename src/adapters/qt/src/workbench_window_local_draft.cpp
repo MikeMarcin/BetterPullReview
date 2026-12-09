@@ -114,6 +114,10 @@ namespace bpr::qt {
 		LocalDraftShown     = true;
 		HomeRequested       = false;
 		if (entering) {
+			// RFC-BPR-0122 ([[BPR-2106]]). Feedback asks again where its
+			// conversations are on this draft.
+			FeedbackAnchorsAsked.clear();
+			FeedbackAskedFor = 0U;
 			// What a pull request open behind the draft shows comes back on leaving.
 			OverviewBehindDraft            = PresentedOverview;
 			DescriptionEditableBehindDraft = OverviewPage != nullptr && OverviewPage->description_editable();

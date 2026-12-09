@@ -9,6 +9,7 @@
 #include "bpr/core/description_draft.hpp"
 #include "bpr/core/description_edit.hpp"
 #include "bpr/core/draft_state.hpp"
+#include "bpr/core/feedback_items.hpp"
 #include "bpr/core/review_role.hpp"
 #include "bpr/core/reviewer_request.hpp"
 #include "bpr/qt/author_description_editor.hpp"
@@ -1238,6 +1239,63 @@ namespace bpr::app {
 	/// offered to the pull request's author, the core decides, when the
 	/// connection in use can change the draft state; everyone else sees the
 	/// chip and the banner alone.
+	void github_application::implementation::present_feedback_source()
+	{
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		const auto reading = draft_state_reading_now();
+		if (!reading || !core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft })) {
+			Window->set_feedback_source(std::nullopt);
+			return;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		auto        source   = core::feedback_source{
+			.Repository  = snapshot.Repository.Owner + "/" + snapshot.Repository.Name,
+			.Number      = snapshot.PullRequest.Number.value(),
+			.Viewer      = reading->Viewer,
+			.Head        = std::string{ snapshot.PullRequest.HeadOid.value() },
+			.ThreadsRead = snapshot.ReviewThreadsAvailability == application::github_collection_availability::available,
+		};
+		if (source.ThreadsRead) {
+			for (const auto& thread : snapshot.ReviewThreads) {
+				auto input = core::feedback_thread_input{ .Id           = std::string{ thread.Thread.value() },
+														  .Path         = thread.Path,
+														  .Line         = thread.Line,
+														  .OriginalLine = thread.OriginalLine,
+														  .LeftSide     = thread.DiffSide == application::github_diff_side::left,
+														  .FileLevel    = thread.Subject == application::github_review_thread_subject::file,
+														  .Resolved     = thread.Resolved,
+														  .Outdated     = thread.Outdated };
+				if (!thread.Comments.empty()) {
+					// The lines the first comment was written on.
+					input.OriginalCommit    = thread.Comments.front().Observation.OriginalCommit;
+					input.OriginalStartLine = thread.Comments.front().Observation.OriginalStartLine;
+				}
+				for (const auto& comment : thread.Comments) {
+					input.Posts.push_back(
+						{ .Id = std::string{ comment.Comment.value() }, .Author = comment.Author ? comment.Author->Login : std::string{ }, .Body = comment.Body, .Deleted = comment.Deleted });
+				}
+				source.Threads.push_back(std::move(input));
+			}
+		}
+		for (const auto& review : snapshot.Reviews) {
+			const auto kind = review.State == application::github_review_state::changes_requested ? core::feedback_review_kind::changes_requested
+				: review.State == application::github_review_state::commented                     ? core::feedback_review_kind::commented
+																								  : core::feedback_review_kind::other;
+			source.Reviews.push_back({ .Id = std::string{ review.Review.value() }, .Author = review.Author ? review.Author->Login : std::string{ }, .Body = review.Body, .Kind = kind });
+		}
+		// The checks as the Overview judged them: requiredness from the
+		// branch's policy, the commit each ran on.
+		if (PublishedOverview && OverviewResolutionsSnapshot == std::optional{ snapshot.Snapshot }) {
+			for (const auto& row : PublishedOverview->CheckRows) {
+				source.Checks.push_back(
+					{ .Name = row.Name, .Run = row.Identity, .Commit = row.Commit, .Required = row.Requirement.starts_with("Required"), .Failed = row.Failed });
+			}
+		}
+		Window->set_feedback_source(std::move(source));
+	}
+
 	void github_application::implementation::present_draft_state_offer()
 	{
 		if (Closing || Window == nullptr) {

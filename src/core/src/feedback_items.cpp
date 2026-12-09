@@ -247,12 +247,12 @@ namespace bpr::core {
 		return draft;
 	}
 
-	auto feedback_anchor_of(const feedback_thread_input& aThread, const std::string_view aHead) -> std::optional<feedback_anchor>
+	auto feedback_item_anchor_of(const feedback_thread_input& aThread, const std::string_view aHead) -> std::optional<feedback_item_anchor>
 	{
 		if (aThread.FileLevel || aThread.LeftSide || aThread.Path.empty()) {
 			return std::nullopt;
 		}
-		auto anchor = feedback_anchor{ .Item = std::string{ thread_prefix } + aThread.Id, .Path = aThread.Path };
+		auto anchor = feedback_item_anchor{ .Item = std::string{ thread_prefix } + aThread.Id, .Path = aThread.Path };
 		if (!aThread.OriginalCommit.empty() && aThread.OriginalLine && *aThread.OriginalLine > 0U) {
 			anchor.Commit = aThread.OriginalCommit;
 			anchor.Last   = *aThread.OriginalLine;
@@ -282,7 +282,7 @@ namespace bpr::core {
 		return "unread";
 	}
 
-	auto place_feedback(const feedback_anchor& aAnchor, const std::optional<std::string>& aReviewerFile, const std::uint64_t aCandidate, const local_file_reading& aCandidateFile)
+	auto place_feedback(const feedback_item_anchor& aAnchor, const std::optional<std::string>& aReviewerFile, const std::uint64_t aCandidate, const local_file_reading& aCandidateFile)
 		-> feedback_placement
 	{
 		auto placement = feedback_placement{ .Item = aAnchor.Item, .Candidate = aCandidate, .ReviewerFirst = aAnchor.First, .ReviewerLast = aAnchor.Last };

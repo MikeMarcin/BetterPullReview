@@ -26,6 +26,13 @@ as a recovery task naming both commits; the wrong branch and repository are
 refused by name. Every worktree's refs, HEAD, index and files are compared
 before and after: nothing in it changes, and nothing is fetched into it.
 
+[[BPR-2106]]. Feedback then lists its items: the eleven unresolved
+conversations whose latest comment is someone else's, the four whose latest
+is the author's apart, the six resolved only counted. Matching, every item is
+placed on the candidate. Ahead, the author's commit also rewrites the line
+one conversation (conversation_cards_view.cpp:430) was written on: that item
+says its lines changed and is not placed; the others stay placed.
+
 Usage: address_feedback_public_path.py APPLICATION GIT
 Prints `ADDRESS_FEEDBACK_PUBLIC_PATH_OK`.
 """
@@ -49,6 +56,8 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 MAKE_CLONE = REPOSITORY / "tests" / "fixtures" / "author-worktree" / "make_pull_request_clone.py"
 WAIT_SECONDS = 150.0
 READY = ("ATTENDED_ADDRESS_FEEDBACK_REFUSED:", "ATTENDED_ADDRESS_FEEDBACK_REOPENED:")
+CHANGED_PATH = "src/adapters/qt/src/conversation_cards_view.cpp"
+CHANGED_LINE = 430
 
 FAILURES: list[str] = []
 
@@ -158,6 +167,13 @@ def worktree_for(parent: Path, case: str) -> tuple[Path, str, str] | None:
     if case in ("ahead", "diverged"):
         (worktree / "AUTHOR_NOTE.md").write_text(f"{case}\n", encoding="utf-8")
         git(worktree, "add", "AUTHOR_NOTE.md")
+        if case == "ahead":
+            # The line a reviewer's conversation was written on, rewritten.
+            path = worktree / CHANGED_PATH
+            lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+            lines[CHANGED_LINE - 1] = "\t\t// Rewritten by the author after the review.\n"
+            path.write_text("".join(lines), encoding="utf-8")
+            git(worktree, "add", CHANGED_PATH)
         git(worktree, "commit", "-q", "-m", "The author's own commit")
     return worktree, head, git(worktree, "rev-parse", "HEAD")
 
@@ -184,6 +200,10 @@ def test_case(parent: Path, case: str) -> None:
         expect((short_theirs in opened) and (case == "matching" or short_mine in opened), f"{case}: the label names the commits: {opened}")
         expect(line is not None and line.startswith("ATTENDED_ADDRESS_FEEDBACK_REOPENED:" + prefix),
                f"{case}: pressed again, the associated draft opens on Feedback without a folder: {line or log[-800:]}")
+        items = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_ADDRESS_FEEDBACK_ITEMS:")), "")
+        expect(":items=11:awaiting=4:resolved=6:" in items, f"{case}: eleven items, four waiting on the reviewer, six resolved: {items or log[-800:]}")
+        places = "places=placed=11" if case == "matching" else "places=lines_changed=1,placed=10"
+        expect(items.endswith(places), f"{case}: placed only where the lines are unchanged ({places}): {items}")
         return
     expect(line is not None and line.startswith("ATTENDED_ADDRESS_FEEDBACK_REFUSED:"), f"{case}: refused: {line or log[-800:]}")
     if line is None:

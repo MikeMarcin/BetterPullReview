@@ -2874,8 +2874,14 @@ function(bpr_verify_full_application_digest source_variable)
 	# is the request's. The fixture provider answers a removal and the
 	# reviewer probe's course presses Remove (tests-on only). The production
 	# compose_review_mutation branch is unchanged.
+	# [[BPR-2106]] reseal: github_application.cpp gains
+	# present_feedback_source, which hands the window the viewer's own pull
+	# request's threads, reviews and the Overview's check rows as a
+	# core::feedback_source for Feedback's items; main.cpp's attended
+	# --address-feedback-worktree course prints those items. Read-only: no
+	# provider, grant, admission, mutation branch or publication change.
 	set(bpr_expected_full_application_digest
-        "79e53494c533696eb43a9c4f22fcae45bddff0a48dbba1553da3b8d24cf14d6b"
+        "21f6427bec04b74447a7f6b0b1e80173f3f2ddab851331d96749faa9a2d1bba4"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4638,8 +4644,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# gains set_agent_check_tools and agent_check_tools (tests-on only). No
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged.
+	# [[BPR-2106]] reseal: github_application.cpp, window_read_state.cpp,
+	# window_composition.hpp, local_draft_desktop.cpp and main.cpp change as
+	# the full application digest above says (Feedback's read, dispositions
+	# and placement dispatched to the local draft host). No grant, provider,
+	# transport, mutation or publication change.
 	set(bpr_expected_production_app_manifest_digest
-        "01c768b974619e7e56eaafeddfa80d59b1fd6e8391f26bfa94e7b36f5b407182"
+        "bf1c1a1d5554eaccf692595a59f7d2344b24073f925fb684555a42614231f106"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -276,6 +276,11 @@ namespace bpr::app {
 			.FixNote     = author_git_qualified ? std::function<void(std::uint64_t)>{ [this](const std::uint64_t aNote) { fix_note(aNote); } } : nullptr,
 			.CheckFix    = author_git_qualified ? std::function<void(std::uint64_t)>{ [this](const std::uint64_t aNote) { check_fix(aNote); } } : nullptr,
 			.ResolveNote = [this](const std::uint64_t aNote, const bool aResolved) { Host->resolve_note(aNote, aResolved); },
+			// RFC-BPR-0122 ([[BPR-2106]]). Feedback: private dispositions, and
+			// where the conversations are on the candidate.
+			.SetFeedbackDisposition = [this](std::string aItem, const std::optional<core::feedback_disposition> aDisposition,
+											 std::string aSeen) { Host->set_feedback_disposition(std::move(aItem), aDisposition, std::move(aSeen)); },
+			.PlaceFeedback          = [this](std::vector<core::feedback_item_anchor> aAnchors) { Host->place_feedback(std::move(aAnchors)); },
 		});
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.

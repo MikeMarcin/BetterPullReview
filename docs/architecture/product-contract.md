@@ -462,8 +462,27 @@ the worktree's branch stands to the pull request: **At the pull request's
 head** or **Ahead of the pull request**, naming the commits, or, when it is
 behind, apart, or lacks the pull request's head, a recovery task naming both
 commits. Nothing moves a branch or fetches to make them agree, and opening
-changes nothing in the worktree. The Feedback tab's items are RFC-BPR-0122's
-next card ([[BPR-2106]]).
+changes nothing in the worktree.
+
+Below that, Feedback lists its **items** ([[BPR-2106]]): one for each
+unresolved review conversation whose latest comment is someone else's, one
+for each submitted review that requested changes or commented with summary
+text, and one for each required check that failed on the head. Each shows who
+raised it and the conversation or summary through the safe Markdown reader.
+Conversations whose latest comment is the author's are listed apart as
+waiting on the reviewer; resolved ones are only counted. An item is named by
+its conversation, review or check, so a refresh keeps it: a conversation
+resolved on GitHub leaves the list, and one the author had replied in or
+chosen a disposition for that gains someone else's comment is marked **New
+reply**. A conversation is placed on the latest candidate only when the lines
+its first comment was written on are there unchanged, at the same place or
+exactly one other (the local draft's line mapping); **Show lines** then opens
+them. Otherwise it says the lines changed, are in more than one place, or that
+the file was deleted, and shows the lines as the reviewer saw them. No place
+is guessed. GitHub's outdated mark is shown where GitHub gives it. Each item
+takes a private **disposition** (Fix, Reply only, Won't change or Already
+addressed; a failed check Fix or Not from this change), kept with the draft
+like a note: choosing one sends nothing to GitHub.
 
 ## Explicit non-goals
 

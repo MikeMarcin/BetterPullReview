@@ -89,6 +89,109 @@ namespace bpr::application {
 
 		/// The bytes of a question's reading: enough for any request.
 		constexpr std::size_t question_read_budget = 2U * 1024U * 1024U;
+
+		/// A blob's bytes as text: valid UTF-8 with no NUL, or nothing.
+		[[nodiscard]] auto text_of(std::vector<std::uint8_t> aBytes) -> std::optional<std::string>
+		{
+			auto text = std::string{ aBytes.begin(), aBytes.end() };
+			if (text.find('\0') != std::string::npos || !core::utf8::valid(text)) {
+				return std::nullopt;
+			}
+			return text;
+		}
+
+		/// One path of a commit's tree as text, from the worktree's objects.
+		class commit_files
+		{
+		public:
+			commit_files(local_draft_git_port* aGit, const local_draft_repository& aRepository, const std::stop_token aStop)
+				: Git(aGit)
+				, Repository(aRepository)
+				, Stop(aStop)
+			{ }
+
+			/// The file's text; `std::nullopt` when unreadable, and an empty
+			/// optional inside when the commit has no such path.
+			auto read(const std::string& aCommit, const std::string& aPath) -> std::optional<std::optional<std::string>>
+			{
+				const auto* listing = tree(aCommit);
+				if (listing == nullptr) {
+					return std::nullopt;
+				}
+				const auto entry = std::ranges::find(listing->Entries, aPath, &core::git_tree_entry::Path);
+				if (entry == listing->Entries.end()) {
+					return std::optional<std::string>{ };
+				}
+				auto bytes = Git->read_blob(Repository, entry->Object, core::maximum_local_draft_file_bytes, Stop);
+				if (!bytes) {
+					return std::nullopt;
+				}
+				auto text = text_of(std::move(*bytes));
+				return text ? std::optional{ std::move(text) } : std::nullopt;
+			}
+
+		private:
+			auto tree(const std::string& aCommit) -> const publication_commit_listing*
+			{
+				if (const auto known = Trees.find(aCommit); known != Trees.end()) {
+					return known->second ? &*known->second : nullptr;
+				}
+				auto&      slot   = Trees[aCommit];
+				const auto commit = core::parse_git_commit_oid(aCommit);
+				if (Git != nullptr && commit) {
+					if (auto listing = Git->list_tree_of(Repository, *commit, Stop)) {
+						slot = std::move(*listing);
+					}
+				}
+				return slot ? &*slot : nullptr;
+			}
+
+			local_draft_git_port*                                            Git = nullptr;
+			const local_draft_repository&                                    Repository;
+			std::stop_token                                                  Stop;
+			std::map<std::string, std::optional<publication_commit_listing>> Trees;
+		};
+
+		/// RFC-BPR-0122 ([[BPR-2106]]). Where each feedback anchor is on the
+		/// candidate: the reviewer's lines from the anchor's commit, the
+		/// candidate's file from the store (its changes) or its head (the
+		/// rest), compared by the core.
+		[[nodiscard]] auto place_feedback_anchors(local_draft_store* aStore, std::expected<local_draft_git_port*, publication_git_error> aGit, const local_draft_repository& aRepository,
+												  const core::local_draft_candidate& aCandidate, const std::span<const core::feedback_item_anchor> aAnchors, const std::stop_token aStop)
+			-> std::vector<core::feedback_placement>
+		{
+			auto paths = std::vector<std::string>{ };
+			for (const auto& anchor : aAnchors) {
+				if (std::ranges::find(paths, anchor.Path) == paths.end()) {
+					paths.push_back(anchor.Path);
+				}
+			}
+			auto       readings = aStore == nullptr ? std::vector<core::local_file_reading>{ } : read_candidate_files(*aStore, aCandidate, paths, { }, std::string_view{ }, question_read_budget);
+			auto       files    = commit_files{ aGit ? *aGit : nullptr, aRepository, aStop };
+			const auto head     = std::string{ core::canonical_hex(aCandidate.Head).view() };
+			for (const auto& path : paths) {
+				if (std::ranges::find(readings, path, &core::local_file_reading::Path) != readings.end()) {
+					continue;
+				}
+				// Unchanged by the candidate: as its head holds it.
+				auto reading = core::local_file_reading{ .Path = path };
+				if (auto read = files.read(head, path)) {
+					reading.Deleted = !read->has_value();
+					reading.Text    = std::move(*read);
+				}
+				readings.push_back(std::move(reading));
+			}
+			auto placed = std::vector<core::feedback_placement>{ };
+			placed.reserve(aAnchors.size());
+			for (const auto& anchor : aAnchors) {
+				if (aStop.stop_requested()) {
+					break;
+				}
+				auto reviewer = files.read(anchor.Commit, anchor.Path);
+				placed.push_back(core::place_feedback(anchor, reviewer ? *reviewer : std::nullopt, aCandidate.Ordinal, *std::ranges::find(readings, anchor.Path, &core::local_file_reading::Path)));
+			}
+			return placed;
+		}
 		/// New draft identities come from the composition's seed.
 		[[nodiscard]] auto seeded(const std::array<std::uint8_t, 32>& aSeed) -> std::mt19937_64
 		{
@@ -2230,6 +2333,36 @@ namespace bpr::application {
 		if (self.Projection.Draft) {
 			self.write(core::resolve_note(*self.Projection.Draft, self.Projection.Draft->Version, aNote, aResolved, self.Now()));
 		}
+	}
+
+	void local_draft_workbench::set_feedback_disposition(std::string aItem, const std::optional<core::feedback_disposition> aDisposition, std::string aSeen)
+	{
+		auto& self = *Implementation;
+		if (self.Projection.Draft) {
+			self.write(core::set_feedback_disposition(*self.Projection.Draft, self.Projection.Draft->Version, std::move(aItem), aDisposition, std::move(aSeen), self.Now()));
+		}
+	}
+
+	void local_draft_workbench::place_feedback(std::vector<core::feedback_item_anchor> aAnchors)
+	{
+		auto&       self   = *Implementation;
+		const auto* latest = self.Projection.Draft ? core::latest_candidate(*self.Projection.Draft) : nullptr;
+		if (latest == nullptr || !self.Discovery) {
+			return;
+		}
+		self.Projection.FeedbackAnchors = aAnchors;
+		self.run(
+			[anchors = std::move(aAnchors), candidate = *latest, repository = self.Discovery->repository()](implementation& aSelf, const std::stop_token aStop) {
+				return place_feedback_anchors(aSelf.store(), aSelf.git(aStop), repository, candidate, anchors, aStop);
+			},
+			[asked = self.Projection.FeedbackAnchors, ordinal = latest->Ordinal](implementation& aSelf, std::vector<core::feedback_placement> aPlaced) {
+				// A later question or candidate answers for itself.
+				const auto* now = aSelf.Projection.Draft ? core::latest_candidate(*aSelf.Projection.Draft) : nullptr;
+				if (aSelf.Projection.FeedbackAnchors == asked && now != nullptr && now->Ordinal == ordinal) {
+					aSelf.Projection.FeedbackPlacements = std::move(aPlaced);
+				}
+				aSelf.publish();
+			});
 	}
 
 	void local_draft_workbench::rename(std::string aTitle)

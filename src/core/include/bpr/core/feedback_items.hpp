@@ -198,21 +198,21 @@ namespace bpr::core {
 
 	/// \brief The lines a conversation's first comment was written on: a
 	/// commit, a file and an inclusive 1-based range of its lines.
-	struct feedback_anchor
+	struct feedback_item_anchor
 	{
 		std::string   Item;
 		std::string   Commit;
 		std::string   Path;
-		std::uint32_t First                                     = 0U;
-		std::uint32_t Last                                      = 0U;
-		auto          operator<=>(const feedback_anchor&) const = default;
+		std::uint32_t First                                          = 0U;
+		std::uint32_t Last                                           = 0U;
+		auto          operator<=>(const feedback_item_anchor&) const = default;
 	};
 
 	/// \brief The anchor of a conversation: the original commit and lines
 	/// when the read named them; otherwise, while GitHub does not call it
 	/// outdated, its line on the pull request's head `aHead`. A conversation
 	/// on the file, or on the base's side, has no lines on the candidate.
-	[[nodiscard]] auto feedback_anchor_of(const feedback_thread_input& aThread, std::string_view aHead) -> std::optional<feedback_anchor>;
+	[[nodiscard]] auto feedback_item_anchor_of(const feedback_thread_input& aThread, std::string_view aHead) -> std::optional<feedback_item_anchor>;
 
 	enum class feedback_place_state : std::uint8_t {
 		/// The reviewer's lines are on the candidate unchanged.
@@ -248,7 +248,7 @@ namespace bpr::core {
 	/// \brief Place `aAnchor` on candidate `aCandidate`, given the file as
 	/// the anchor's commit held it (`nullopt` when it could not be read) and
 	/// the candidate's reading of the same path.
-	[[nodiscard]] auto place_feedback(const feedback_anchor& aAnchor, const std::optional<std::string>& aReviewerFile, std::uint64_t aCandidate, const local_file_reading& aCandidateFile)
+	[[nodiscard]] auto place_feedback(const feedback_item_anchor& aAnchor, const std::optional<std::string>& aReviewerFile, std::uint64_t aCandidate, const local_file_reading& aCandidateFile)
 		-> feedback_placement;
 } // namespace bpr::core
 
