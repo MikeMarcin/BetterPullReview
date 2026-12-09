@@ -78,4 +78,9 @@ Deviations from the RFC text, for the owner's look and closeout:
 Only new and Hide resolved keep their words on Discuss's bar (the
 mockup's arrangement D); beside the code they stay two icons.
 
-The owner's look (AC10, Stage 2) is pending.
+The owner's look (AC10, Stage 2) is pending: attended session
+`40dd34e89b32a95a37415757d7489f46` (state
+`~/.attended-review-state/bpr-2577-one-bar-v001-2026-12-09/attended-review`,
+served over Tailscale), five Accept or Reject questions (one bar, Filters
+menu, pills, Settings list, two rows) on the frozen build of `34ffd009a`
+at `/Users/jaeger/discuss-one-bar-v002.s2dxgkp9`, fixture `bot-threads-v1`.
