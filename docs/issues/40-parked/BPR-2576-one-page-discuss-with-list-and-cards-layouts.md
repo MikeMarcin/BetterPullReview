@@ -228,3 +228,73 @@ Pending: the owner's second look (AC10, Stage 1).
     unfolded under its own row; C, one card with posts indented by depth).
 - The workbench spec and shortcut table are AC09, at closeout ([[BPR-2579]]).
 - The card moves made on this lane are not yet mirrored to `main`.
+
+## Checkpoint, 2026-12-08 (the tree)
+
+The owner accepted the tree mockup (`docs/design/discuss-tree-rails-v1/`) on
+2026-12-08 ("Okay good i accept this lets build it"). That accepted the
+amendment recorded in the RFC's "The tree" section, AC05, AC12 and AC15.
+The second-look session `cd9ce5af…` was never answered. Its five candidates
+were released with `resume-development` as superseded, and its frozen root
+`bpr-2576-one-page-v002` was removed. `frontend-design:frontend-design` was
+loaded before the UI work.
+
+Candidate `555bc2516` ("BPR-2576: Discuss's Tree and Cards draw a thread on
+rails"):
+
+- The core shapes the tree: `core::shape_discuss_tree`. It is iterative, so
+  20,000 levels cost memory and never the call stack. `keep_list_row` no
+  longer makes space above the first line (Q10 withdrawn).
+- Qt paints and hit-tests the tree through `discuss_tree_paint`, in both the
+  finder (Tree) and Cards' open card.
+- The finder's preview popup was removed, and so was the card lent to List.
+
+Verification at the candidate (dev, Debug):
+
+- These pass: `core_discuss_tree`, `core_discuss_layout` (500 repeats),
+  `qt_conversation_finder_scale_{100,125,200}`, `qt_conversation_cards_view`,
+  `qt_github_conversation_panel`, `qt_conversation_preview`,
+  `qt_workbench_window_scale_{100,125,200}`, `qt_view_filter_memory_window`,
+  `qt_composed_github_scale_100`, `application_discuss_{busy,top}_public_path`,
+  `application_discuss_one_page_public_path_scale_{100,200}` and
+  `application_attended_recent_replay`.
+- Three real failures, fixed before the commit:
+  - Window test: the Review post's key had been reused as the thread's line.
+  - Switching to Cards did not open the cursor's thread. Fixed in
+    `show_discuss_layout`.
+  - The Cards test read a thread after it moved.
+- `architecture_boundaries` found the post body set as Markdown outside
+  `markdown_document`. Fixed, and it now reports 0 violations. It ran with
+  the main checkout's MASK skill linked in temporarily; the link was removed
+  afterwards. `architecture_boundary_{contract,entry_contract}` pass.
+- clang-format 22 is a no-op on every touched file.
+- `tidy.py --warnings-as-errors` is clean on:
+  - `discuss_tree.cpp`, `discuss_layout.cpp` and `discuss_tree_paint.cpp`
+  - `conversation_finder.cpp` and `conversation_open_card.cpp`
+  - `workbench_window_discuss_layout.cpp`
+- Not run here:
+  - The macOS-style e2e: it needs a native window on the shared desktop.
+  - The full suite.
+
+Pending: the owner's look at the tree (AC05, AC12, AC15; Stage 1).
+
+- Frozen build: `python3 scripts/freeze_attended_build.py freeze --name
+  bpr-2576-tree-v003 --fixture bot-threads-v1 --open-file
+  src/adapters/qt/src/conversation_cards_view.cpp
+  --argument=--attended-read-state --ready ATTENDED_FILE_SHOWN --wait 300`,
+  rooted at `/Users/jaeger/bpr-2576-tree-v003.wf2_jo27`. Its `--check`
+  passed: the file was shown, and only the fixture agent ran.
+- Attended-review session `253bf9c184be2563c579995d8eef7c17`, legacy, served
+  with `serve --tailscale`. State:
+  `/Users/jaeger/.attended-review-state/bpr-2576-tree-v003-2026-12-08/attended-review`.
+  All five candidates are ready and protected, revision
+  `bpr-2576-tree-v003@555bc2516180`, event cursor 15. Each is an Accept or
+  Reject question:
+  - `bpr-2576-tree-reads`: the tree reads like the mockup, a branch can be
+    followed.
+  - `bpr-2576-tree-folds`: folding by rail, and the replies stub.
+  - `bpr-2576-cards-tree`: Cards' open card draws the same tree.
+  - `bpr-2576-no-walk`: opening posts never walks the list.
+  - `bpr-2576-keys`: the arrows, Space and ⌘J.
+- The workbench spec and shortcut table are AC09, at closeout ([[BPR-2579]]).
+- The card moves made on this lane are not yet mirrored to `main`.
