@@ -112,7 +112,7 @@ namespace bpr::qt {
 		// The same pages that take the whole centre and hide the drawers
 		// (`apply_drawer_layout`) leave no chat where Expand reaches it.
 		const auto fullPage = CompositionPage != nullptr || local_overview()
-			|| (Modality != nullptr && (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads));
+			|| (Modality != nullptr && Modality->current() == review_modality::discuss);
 		if (showing_home() || fullPage) {
 			return { };
 		}

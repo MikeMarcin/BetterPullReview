@@ -412,7 +412,7 @@ namespace go_to_line_course {
 			expect(chosen_side(*chrome) == 0, "chrome invocation keeps most recently focused source side for this comparison");
 			cancel(*chrome);
 		}
-		for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::threads }) {
+		for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss }) {
 			window.choose_modality(modality);
 			QApplication::processEvents();
 			expect(!action->isEnabled(), "non-Review modality disables retained line command");

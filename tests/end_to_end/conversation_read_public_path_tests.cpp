@@ -219,7 +219,7 @@ int main(int aArgc, char** aArgv)
 	auto* cards  = window.conversation_panel()->cards();
 	window.overview_page()->status_section_header(qt::overview_status_section::my_review)->setChecked(true);
 	render(QStringLiteral("status-new-conversation"));
-	window.choose_modality(qt::review_modality::threads);
+	window.show_threads_action()->trigger();
 	const auto keys  = window.finder()->shown_keys();
 	const auto group = std::ranges::find(keys, "file:");
 	expect(group != keys.end(), "Threads has the Not on a file group");
@@ -282,7 +282,7 @@ int main(int aArgc, char** aArgv)
 	application->window().github_refresh_action()->trigger();
 	wait_for_state([&] { return unread(summary) == 1U && count() == QStringLiteral("1 new comment in the conversation"); }, "an edited stable summary becomes new after the ordinary refresh");
 	auto& finalWindow = application->window();
-	finalWindow.choose_modality(qt::review_modality::threads);
+	finalWindow.show_threads_action()->trigger();
 	expect(finalWindow.finder()->reveal(summary, summary), "edited summary is revealed in Threads");
 	const auto row = "row:" + summary + "/" + summary;
 	finalWindow.finder()->popup_row_menu(row, finalWindow.finder()->row_rect(row).center());

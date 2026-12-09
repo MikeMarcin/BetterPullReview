@@ -378,12 +378,13 @@ FIXTURES = {
         "response_fields": {"ListReviewThreads": "synthetic"},
     },
     # [[BPR-2504]]. conversations-v1 with threads by two GitHub Apps, written
-    # by scripts/build_bot_threads_fixture.py.
+    # by scripts/build_bot_threads_fixture.py; [[BPR-2576]] adds two
+    # comments on the pull request, on no file.
     "bot-threads-v1": {
         "host": HOSTS["github-com"],
         "identity": Identity("bpr-fixtures", "conversations", 418),
         "mirrors": None,
-        "response_fields": {"ListReviewThreads": "synthetic"},
+        "response_fields": {"ListReviewThreads": "synthetic", "ListIssueComments": "synthetic"},
     },
     # [[BPR-1676]]. The promotional captures' pull request, written by
     # scripts/build_promo_fixture.py.

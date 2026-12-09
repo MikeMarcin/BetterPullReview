@@ -224,7 +224,6 @@ namespace bpr::qt {
 	{
 		QWidget::changeEvent(aEvent);
 		if (aEvent->type() == QEvent::PaletteChange || aEvent->type() == QEvent::StyleChange) {
-			refresh_folder_icons();
 			refresh_feedback_icons();
 			if (FullView) {
 				FullView->setIcon(full_view_icon(palette(), Body->expanded()));

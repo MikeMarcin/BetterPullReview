@@ -4,7 +4,9 @@
 #include "bpr/application/github_projection.hpp"
 #include "bpr/application/overview_feedback.hpp"
 #include "bpr/core/diff_model.hpp"
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/discuss_preferences.hpp"
+#include "bpr/core/discuss_tree.hpp"
 #include "bpr/core/view_filter_memory.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
@@ -27,6 +29,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class QAbstractButton;
@@ -34,6 +37,7 @@ class QLineEdit;
 class QListView;
 class QMenu;
 class QStackedWidget;
+class QTextDocument;
 
 namespace bpr::qt::detail {
 	struct note_preview;
@@ -48,20 +52,17 @@ namespace bpr::qt::detail {
 /// and [[BPR-1087]]'s label lists, and decides nothing about any of them: a
 /// pick is reported, and the window turns it into the file selection and the
 /// thread opening that already exist. [[BPR-1356]]: a pick names the
-/// destination its gesture asked for, Review or Discuss, and the core
-/// decides where it opens.
+/// destination its gesture asked for and the core decides where it opens.
+///
+/// RFC-BPR-0146 ([[BPR-2576]]): this is Discuss's Tree layout (owner
+/// amendment, 2026-12-08, accepting `docs/design/discuss-tree-rails-v1`).
+/// Every post is one line on the rails the core shapes
+/// (`core::shape_discuss_tree`); a thread's first comment is its row, and
+/// its counts open the thread. One click opens a post's words under its
+/// line, one at a time; a click on a rail folds the post it comes from.
+/// Nothing on a line changes the layout, and the row acted on never moves
+/// where the list can scroll (`core::keep_list_row`).
 namespace bpr::qt {
-	/// \brief The outline beside a branch row: one cell per level.
-	enum class finder_connector : std::uint8_t {
-		blank,
-		/// The line continues past this row to a later sibling.
-		pipe,
-		/// This row is a branch and a later sibling follows.
-		tee,
-		/// This row is the last branch of its parent.
-		end,
-	};
-
 	/// \brief One post as the finder shows it.
 	struct finder_post
 	{
@@ -79,6 +80,8 @@ namespace bpr::qt {
 		std::optional<std::size_t> Parent;
 		bool                       Unread = false;
 		bool                       Mine   = false;
+		/// When GitHub says it was written, ISO 8601; empty for none.
+		QString At;
 	};
 
 	/// \brief [[BPR-2300]]. The words a row shows on its one line, as drawn
@@ -93,18 +96,6 @@ namespace bpr::qt {
 		QStringList Tokens;
 	};
 
-	/// \brief One row of a conversation: a line of replies.
-	struct finder_row
-	{
-		std::size_t                   Level = 0U;
-		std::vector<finder_connector> Connectors;
-		/// The row's posts, by index, in posting order. The first is the one
-		/// the row starts with.
-		std::vector<std::size_t> Posts;
-		/// Rows start beneath this one.
-		bool Forks = false;
-	};
-
 	/// \brief One conversation on a file.
 	struct finder_conversation
 	{
@@ -115,7 +106,6 @@ namespace bpr::qt {
 		bool                     Resolved = false;
 		bool                     Draft    = false;
 		std::vector<finder_post> Posts;
-		std::vector<finder_row>  Rows;
 		std::size_t              Unread = 0U;
 		/// [[BPR-1779]]. A review that carried no comment, kept for its
 		/// verdict: "Approved" or "Changes requested". Its row shows the word;
@@ -136,14 +126,12 @@ namespace bpr::qt {
 		bool BotsAlone = false;
 	};
 
-	/// \brief The rows a conversation draws as.
-	/// \details A conversation is one row while it is a line of replies. A
-	/// reply nobody answered stays on its parent's row; where a post has two
-	/// or more replies that have replies of their own, each of those starts a
-	/// row one step in, under it. So a GitHub thread, whose replies all answer
-	/// its first comment, is always one row. Each row's posts are in posting
-	/// order. A post whose parent is not in the conversation answers the first.
-	[[nodiscard]] auto finder_rows_of(const std::vector<finder_post>& aPosts) -> std::vector<finder_row>;
+	/// \brief The tree's reading of a conversation's posts.
+	[[nodiscard]] auto finder_tree_posts(const std::vector<finder_post>& aPosts) -> std::vector<core::discuss_tree_post>;
+
+	/// \brief How long ago \p aAt (ISO 8601) was, as a line's time shows it:
+	/// "40m", "8h", "3d", "5w", then the date; empty for no time.
+	[[nodiscard]] auto finder_age_text(const QString& aAt, std::int64_t aNow) -> QString;
 
 	/// \brief The conversations on a file, from the drawer's forest and the
 	/// ledger's read state, in path order and then line order.
@@ -187,6 +175,14 @@ namespace bpr::qt {
 		/// of mine. A way to find them, not a view to keep: a window starts
 		/// on All.
 		finder_state State = finder_state::all;
+		/// RFC-BPR-0146, owner amendment of 2026-12-09. Discuss's one bar
+		/// filters Tree as it filters Cards: Only this file's file (none for
+		/// the whole pull request) ...
+		std::optional<QString> File;
+		/// ... and the threads Threads you're in and Replies to you leave,
+		/// by root identity; none while neither is on. My drafts and Local
+		/// comments stay, as Cards keeps them.
+		std::optional<std::set<std::string>> Within;
 
 		auto operator==(const finder_filters&) const -> bool = default;
 	};
@@ -266,19 +262,30 @@ namespace bpr::qt {
 	};
 
 	/// \brief A pick: the conversation, the post to open it at, and where the
-	/// gesture asked for it ([[BPR-1356]]): a click, Return and Open in
-	/// Review ask for Review; the row's Discuss button, Shift+Return and Open
-	/// in Discuss ask for Discuss.
+	/// gesture asked for it ([[BPR-1356]]): a double click, Return and Open
+	/// in Review ask for Review. RFC-BPR-0146: reading a post here is not a
+	/// pick; it opens under its line.
 	using finder_pick_dispatch = std::function<void(const finder_location&, core::workbench_thread_destination)>;
 
 	/// \brief [[BPR-1582]]. The row menu's Mark as read (true) or Mark as
 	/// unread (false) for one thread, by its root's identity.
 	using finder_read_dispatch = std::function<void(const std::string&, bool)>;
 
+	/// \brief RFC-BPR-0146 ([[BPR-2576]]). What an open post's actions under
+	/// its words ask for.
+	enum class finder_post_action : std::uint8_t {
+		reply,
+		quote,
+		resolve,
+		open_in_review,
+	};
+
+	/// \brief Where an open post's action goes: the post and what it asks.
+	using finder_post_action_dispatch = std::function<void(const finder_location&, finder_post_action)>;
+
 	class finder_model;
 	class finder_list;
 	class finder_chip;
-	class finder_preview;
 
 	/// \brief The Threads page.
 	class conversation_finder final : public QWidget
@@ -338,7 +345,9 @@ namespace bpr::qt {
 		void               set_reading(finder_reading aReading);
 		/// \brief Shown as the page: the search has focus and the cursor is on
 		/// the conversation open in Review, or kept, or on the first row.
-		void enter();
+		/// RFC-BPR-0146: a switch of layout leaves the keyboard on the list
+		/// instead (`aFocusSearch` false).
+		void enter(bool aFocusSearch = true);
 		/// \brief [[BPR-1586]]. Puts the cursor on a thread's row, at \p aPost
 		/// when the row holds it, scrolled into view with the keyboard on the
 		/// list. A filter or a folded file that hides the row is cleared, and
@@ -361,13 +370,24 @@ namespace bpr::qt {
 		void set_author_read_dispatch(std::function<void(const std::string&)> aDispatch, std::function<std::size_t(const QString&)> aUnreadCount = { });
 		/// \brief [[BPR-1584]], [[BPR-2299]]. How wide the rows grow on a
 		/// wide page: Threads' width as the core resolved it; none for the
-		/// whole page.
+		/// whole page. RFC-BPR-0146: narrower than the page, the rows are a
+		/// centred column, the one Cards reads its threads in.
 		void               set_reading_limit(std::optional<std::uint32_t> aLimit);
 		[[nodiscard]] auto reading_limit() const noexcept -> std::optional<std::uint32_t>;
 		/// \brief Esc on an empty search.
 		void set_leave_dispatch(std::function<void()> aDispatch);
 
 		[[nodiscard]] auto filters() const noexcept -> const finder_filters&;
+		/// \brief The threads Find, Label and Show leave, by root identity,
+		/// for Cards to list the same; none while none of the three is on.
+		/// \details A saved draft names its card's identity in Cards (its
+		/// thread for a reply), a Local comment its Local card's.
+		[[nodiscard]] auto found_threads() const -> std::optional<std::set<std::string>>;
+		/// \brief Told after every change of what Tree lists.
+		void set_filters_observer(std::function<void()> aObserver);
+		/// \brief The search field's frame: its lens, the field, Clear and
+		/// the key, which Discuss's one bar shows in both layouts.
+		[[nodiscard]] auto search_box() const -> QWidget*;
 		void               set_filters(finder_filters aFilters);
 		/// \brief [[BPR-1844]]. Told when the reviewer, by hand, changes Only
 		/// new or Hide resolved, or shows all threads again: what they are
@@ -375,48 +395,127 @@ namespace bpr::qt {
 		void               set_filter_choice_dispatch(std::function<void(core::view_filter_choice)> aDispatch);
 		[[nodiscard]] auto conversations() const -> const std::vector<finder_conversation>&;
 		/// \brief The shown rows' keys, in order: `file:<path>` for a file's
-		/// header, `row:<thread>/<first post>` for a conversation's row.
+		/// header, `row:<thread>/<post>` for a post's line (the first post's
+		/// is the thread's row), `more:<thread>/<post>` for a folded post's
+		/// "N replies".
 		[[nodiscard]] auto shown_keys() const -> std::vector<std::string>;
 		/// \brief The row under the keyboard cursor, by key.
 		[[nodiscard]] auto cursor_key() const -> std::string;
 		/// \brief The post under the keyboard cursor on its row, or empty.
 		[[nodiscard]] auto cursor_post() const -> std::string;
-		/// \brief The beads a row shows, by post identity; `+n` is not a bead.
-		[[nodiscard]] auto shown_beads(const std::string& aRowKey) const -> std::vector<std::string>;
-		/// \brief How many read posts a row folds into its `+n`.
-		[[nodiscard]] auto folded_posts(const std::string& aRowKey) const -> std::size_t;
-		/// \brief A row's rectangle and one bead's, in the list's viewport.
+		/// \brief A row's rectangle in the list's viewport.
 		[[nodiscard]] auto row_rect(const std::string& aRowKey) const -> QRect;
-		[[nodiscard]] auto bead_rect(const std::string& aRowKey, const std::string& aPost) const -> QRect;
-		/// \brief [[BPR-1356]]. The row's Discuss button, in the list's
-		/// viewport, while it shows: on the row under the pointer and on the
-		/// cursor's row, never on a file's header or my draft. Empty otherwise.
-		[[nodiscard]] auto discuss_button_rect(const std::string& aRowKey) const -> QRect;
-		/// \brief [[BPR-1582]]. The row's Review button, beside its Discuss
-		/// button and shown with it; on my draft, alone. Empty otherwise.
-		[[nodiscard]] auto review_button_rect(const std::string& aRowKey) const -> QRect;
-		/// \brief [[BPR-1582]]. A row's people, counts and state: the
-		/// rectangle from its first bead to its right end.
+		/// \brief RFC-BPR-0146. A post's avatar on its line.
+		/// \brief The counts, the new post's dot and the time at a line's
+		/// right end.
 		[[nodiscard]] auto trailing_rect(const std::string& aRowKey) const -> QRect;
+		[[nodiscard]] auto avatar_rect(const std::string& aRowKey) const -> QRect;
+		/// \brief RFC-BPR-0146. "N posts · N new" and its caret at the end of
+		/// a thread's first line, which open and close the thread; empty on
+		/// any other line and on a thread of one post.
+		[[nodiscard]] auto disclosure_rect(const std::string& aRowKey) const -> QRect;
+		/// \brief RFC-BPR-0146. The column a click on the rail of the post on
+		/// \p aRowKey folds it by, beside the line under it; empty when that
+		/// post has no rail to fold by.
+		[[nodiscard]] auto rail_rect(const std::string& aRowKey) const -> QRect;
+		/// \brief RFC-BPR-0146. A folded post's "N replies" button, on its
+		/// `more:` line.
+		[[nodiscard]] auto folded_replies_rect(const std::string& aMoreKey) const -> QRect;
+		/// \brief RFC-BPR-0146. An action under an open post's words; empty
+		/// while the post is closed or does not offer it.
+		[[nodiscard]] auto action_rect(const std::string& aRowKey, finder_post_action aAction) const -> QRect;
+		/// \brief RFC-BPR-0146. The posts whose avatars are ringed: the lit
+		/// branch, by row key, first comment first.
+		[[nodiscard]] auto lit_rows() const -> std::vector<std::string>;
+		/// \brief RFC-BPR-0146. The rail under the pointer, by the row key of
+		/// the post it belongs to; empty for none.
+		[[nodiscard]] auto hovered_rail() const -> std::string;
+		/// \brief RFC-BPR-0146. The page's column in the list's viewport, its
+		/// left edge and its width: the one Cards reads its threads in.
+		[[nodiscard]] auto column() const -> std::pair<int, int>;
+		/// \brief RFC-BPR-0146. The page's bar: the search, the filters and,
+		/// at its right end, the List | Cards switch.
+		[[nodiscard]] auto bar() const noexcept -> QWidget*;
+		/// \brief RFC-BPR-0146. The line-number tag at the start of a thread's
+		/// first line; empty on a line without one.
+		[[nodiscard]] auto line_number_rect(const std::string& aRowKey) const -> QRect;
 		/// \brief [[BPR-1356]]. The row menu while it is open, or null: Open in
-		/// Review, the default, and Open in Discuss, each showing its key. It
+		/// Review, the default, and Open Thread or Close Thread (RFC-BPR-0146),
+		/// each showing its key. It
 		/// and its items are made for each opening and go when it closes, as
 		/// the code's menu does, so its keys are never a window's.
 		[[nodiscard]] auto row_menu() const noexcept -> QMenu*;
 		[[nodiscard]] auto open_in_review_action() const noexcept -> QAction*;
-		[[nodiscard]] auto open_in_discuss_action() const noexcept -> QAction*;
+		[[nodiscard]] auto read_here_action() const noexcept -> QAction*;
+		/// \brief RFC-BPR-0146. Where an open post's Reply, Quote, Resolve and
+		/// Open in Review go.
+		void set_post_action_dispatch(finder_post_action_dispatch aDispatch);
+		/// \brief RFC-BPR-0146. Puts \p aWidget at the bar's right end, where
+		/// Cards' bar has it: the window's Tree | Cards switch.
+		void add_bar_widget(QWidget* aWidget);
+		/// \brief RFC-BPR-0146. Opens or closes a thread, as its counts do:
+		/// open, every post is a line on its rails.
+		void               toggle_thread(const std::string& aThread);
+		[[nodiscard]] auto thread_open(const std::string& aThread) const -> bool;
+		/// \brief Owner amendment, 2026-12-09. Expand all (true) or Collapse
+		/// all (false): every thread, the line under the keys kept in place.
+		void expand_all(bool aOpen);
+		/// \brief What Expand all and Collapse all would change among the
+		/// threads shown.
+		[[nodiscard]] auto expansion_offer() const -> core::discuss_expansion_offer;
+		/// \brief Told when a thread opens or closes, so the window can offer
+		/// Expand all and Collapse all again.
+		void set_expansion_observer(std::function<void()> aObserver);
+		/// \brief RFC-BPR-0146. Which threads are open: the one rule Cards
+		/// keeps too, so switching layout opens and closes nothing.
+		[[nodiscard]] auto expansion() const noexcept -> const core::discuss_expansion&;
+		void               set_expansion(core::discuss_expansion aExpansion);
+		/// \brief Owner amendment, 2026-12-09. Discuss's one bar, the very
+		/// widget Cards shows, at Tree's top in place of Tree's own bar; null
+		/// gives it back and shows Tree's own again.
+		void host_bar(QWidget* aBar);
+		/// \brief Owner amendment, 2026-12-09. A line's name and its label's
+		/// mark (the label's Conventional Comments icon, its word in the
+		/// tooltip); empty without one.
+		[[nodiscard]] auto name_rect(const std::string& aRowKey) const -> QRect;
+		[[nodiscard]] auto label_rect(const std::string& aRowKey) const -> QRect;
+		/// \brief The name a line shows, cut only when its line has no room.
+		[[nodiscard]] auto shown_name(const std::string& aRowKey) const -> QString;
+		/// \brief The files Discuss lists in Tree, in order, by path; pull
+		/// request comments are the empty path.
+		[[nodiscard]] auto listed_files() const -> std::vector<QString>;
+		/// \brief Owner amendment, 2026-12-09. Next or Previous file: the
+		/// heading of \p aPath to the list's top, the keys on it.
+		auto show_file(const QString& aPath) -> bool;
+		/// \brief The file of the line under the keys, or of the first line
+		/// in view; none with nothing listed.
+		[[nodiscard]] auto current_file() const -> std::optional<QString>;
+		/// \brief RFC-BPR-0146. Opens or closes the post on \p aRowKey under
+		/// its line, as a click and Space do; one at a time, and the row stays
+		/// where it is while the list can scroll.
+		void toggle_post(const std::string& aRowKey);
+		/// \brief The post open under its line, by row key, or empty.
+		[[nodiscard]] auto opened_post() const -> std::string;
+		/// \brief RFC-BPR-0146. Folds or unfolds the post on \p aRowKey, as a
+		/// click on its rail or its "N replies" does. A thread's first post
+		/// closes its thread instead.
+		void               toggle_fold_post(const std::string& aRowKey);
+		[[nodiscard]] auto post_folded(const std::string& aRowKey) const -> bool;
+		/// \brief RFC-BPR-0146 AC12. The space under the last row that keeps
+		/// the row acted on in place.
+		[[nodiscard]] auto list_space() const noexcept -> core::discuss_list_space;
 		/// \brief [[BPR-1582]]. Mark as read or Mark as unread, as the
 		/// thread's read state decides, while the menu is open.
 		[[nodiscard]] auto read_action() const noexcept -> QAction*;
 		/// \brief [[BPR-1699]]. Mark All from the row's or the picked
 		/// post's author as Read, while the menu is open; none for my post.
 		[[nodiscard]] auto author_read_action() const noexcept -> QAction*;
-		/// \brief Opens the row menu for one row at a point of the list's
-		/// viewport, the post under the point picked when it is a bead.
+		/// \brief Opens the row menu for one line at a point of the list's
+		/// viewport.
 		void popup_row_menu(const std::string& aRowKey, QPoint aPosition);
 		/// \brief How many conversations each label counts among those shown.
 		[[nodiscard]] auto label_counts() const -> std::map<core::feedback_label, std::size_t>;
-		/// \brief [[BPR-2300]]. The words a row shows, at its width now.
+		/// \brief [[BPR-2300]]. The words a line shows, at its width now.
 		[[nodiscard]] auto row_words(const std::string& aRowKey) const -> finder_row_words;
 		/// \brief The accessible text of one row.
 		[[nodiscard]] auto row_text(const std::string& aRowKey) const -> QString;
@@ -432,8 +531,6 @@ namespace bpr::qt {
 		[[nodiscard]] auto state_menu() const noexcept -> QMenu*;
 		[[nodiscard]] auto label_button() const noexcept -> QAbstractButton*;
 		[[nodiscard]] auto list() const noexcept -> QListView*;
-		/// \brief The preview of one post, while it is shown.
-		[[nodiscard]] auto preview() const noexcept -> QWidget*;
 		/// \brief Where a conversation on a file is, named by its root or by
 		/// one of its posts; the root names its first post. Nothing for a
 		/// conversation that is absent. Pathless comments have an empty Path.
@@ -456,42 +553,72 @@ namespace bpr::qt {
 
 		struct item;
 		struct row_geometry;
-		struct bead;
 
 		void rebuild();
 		/// [[BPR-2504]]. Each conversation's `BotsAlone`, from the marks.
-		void               decide_bots();
-		void               apply_filters(bool aKeepCursor = true);
-		[[nodiscard]] auto matches(const finder_conversation& aConversation) const -> bool;
-		[[nodiscard]] auto label_members() const -> const std::set<std::string>*;
-		void               refresh_bar();
-		void               refresh_colours();
-		void               open_label_menu();
-		void               open_state_menu();
-		[[nodiscard]] auto count_of(finder_state aState) const -> std::size_t;
-		void               tell_filter_choice() const;
-		void               pick(std::size_t aItem, std::optional<std::size_t> aBead, core::workbench_thread_destination aDestination);
-		[[nodiscard]] auto discuss_shown(std::size_t aItem) const -> bool;
-		[[nodiscard]] auto review_shown(std::size_t aItem) const -> bool;
-		void               popup_menu(std::size_t aItem, std::optional<std::size_t> aBead, QPoint aGlobal);
+		void decide_bots();
+		void apply_filters(bool aKeepCursor = true);
+		/// The items the filters, the folded files, the closed threads and
+		/// the folded posts leave shown, in order.
+		[[nodiscard]] auto shown_items() const -> std::vector<std::size_t>;
+		/// Shows exactly those items, with the cursor kept on its row.
+		void                  show_items(const std::vector<std::size_t>& aShown);
+		[[nodiscard]] auto    matches(const finder_conversation& aConversation) const -> bool;
+		[[nodiscard]] auto    matches(const finder_conversation& aConversation, const finder_filters& aFilters) const -> bool;
+		[[nodiscard]] auto    label_members() const -> const std::set<std::string>*;
+		[[nodiscard]] auto    label_members(const finder_filters& aFilters) const -> const std::set<std::string>*;
+		std::function<void()> FiltersObserver;
+		void                  refresh_bar();
+		void                  refresh_colours();
+		void                  open_label_menu();
+		void                  open_state_menu();
+		[[nodiscard]] auto    count_of(finder_state aState) const -> std::size_t;
+		void                  tell_filter_choice() const;
+		void                  pick(std::size_t aItem, core::workbench_thread_destination aDestination);
+		/// RFC-BPR-0146. The page's column in an item's rectangle: its left
+		/// edge and its width (`discuss_page::column`).
+		[[nodiscard]] auto column_of(const QRect& aRect) const -> std::pair<int, int>;
+		void               reset_space();
+		void               popup_menu(std::size_t aItem, QPoint aGlobal);
 		void               toggle_fold(const QString& aPath);
-		void               move_bead(int aStep);
-		void               show_preview(std::size_t aItem, std::size_t aPost, const QRect& aBead);
-		void               hide_preview();
 		[[nodiscard]] auto handle_key(QKeyEvent& aEvent, bool aInSearch) -> bool;
 		[[nodiscard]] auto item_index(const std::string& aKey) const -> std::optional<std::size_t>;
 		[[nodiscard]] auto item_key(std::size_t aItem) const -> std::string;
-		[[nodiscard]] auto beads_of(std::size_t aItem) const -> std::vector<bead>;
 		[[nodiscard]] auto geometry_of(std::size_t aItem, const QRect& aRect) const -> row_geometry;
 		[[nodiscard]] auto accessible_text(std::size_t aItem) const -> QString;
 		/// [[BPR-2300]]. A post's excerpt, made when first drawn and kept
 		/// while its words are unchanged.
 		[[nodiscard]] auto excerpt_of(const finder_post& aPost) const -> const detail::note_preview&;
-		[[nodiscard]] auto shown_post(std::size_t aItem) const -> const finder_post&;
-		[[nodiscard]] auto path_posts() const -> std::set<std::size_t>;
 		[[nodiscard]] auto open_conversation() const -> std::optional<std::size_t>;
 		void               paint_item(QPainter& aPainter, std::size_t aItem, const QRect& aRect, bool aHovered, bool aFocused) const;
 		void               paint_header(QPainter& aPainter, const QString& aPath, const QRect& aRect, bool aHovered, bool aFocused) const;
+		/// RFC-BPR-0146. The bead on the hovered rail, over the rows.
+		void paint_overlay(QPainter& aPainter) const;
+
+		/// RFC-BPR-0146. The tree, as the core shapes each conversation now.
+		void reshape(std::size_t aConversation);
+		void reshape_all();
+		/// The shaped line an item draws, or none while it is not shown.
+		[[nodiscard]] auto line_of(std::size_t aItem) const -> const core::discuss_tree_line*;
+		/// The post open under its line in \p aItem, its words laid out at
+		/// \p aWidth; null for a closed post.
+		[[nodiscard]] auto body_of(std::size_t aItem, int aWidth) const -> QTextDocument*;
+		[[nodiscard]] auto item_height(std::size_t aItem, int aWidth) const -> int;
+		[[nodiscard]] auto viewport_width(int aFallback) const -> int;
+		[[nodiscard]] auto post_key(std::size_t aConversation, std::size_t aPost) const -> std::string;
+		[[nodiscard]] auto item_of(std::size_t aConversation, std::size_t aPost, bool aMore) const -> std::optional<std::size_t>;
+		/// The post a rail belongs to under the point, as (conversation,
+		/// post); none off every rail.
+		[[nodiscard]] auto rail_at(QPoint aPoint) const -> std::optional<std::pair<std::size_t, std::size_t>>;
+		void               toggle_thread_at(std::size_t aConversation, const std::string& aKeep);
+		void               toggle_post_at(std::size_t aItem);
+		void               toggle_rail(std::size_t aConversation, std::size_t aPost, const std::string& aKeep);
+		void               act(std::size_t aItem, finder_post_action aAction);
+		void               set_hover(std::optional<std::size_t> aItem, std::optional<std::pair<std::size_t, std::size_t>> aRail);
+		/// The conversation whose branch is lit, and its post.
+		[[nodiscard]] auto lit_post() const -> std::optional<std::pair<std::size_t, std::size_t>>;
+		/// Moves the cursor to an item, keeping it in view, as the keys do.
+		void move_cursor(std::size_t aShown);
 
 		/// [[BPR-1844]].
 		std::function<void(core::view_filter_choice)> FilterChoiceDispatch;
@@ -519,31 +646,50 @@ namespace bpr::qt {
 		mutable std::map<QString, std::shared_ptr<const detail::note_preview>> Excerpts;
 
 		std::vector<finder_conversation> Conversations;
+		/// RFC-BPR-0146. Each conversation's lines as the core shaped them,
+		/// and which line each post and folded post's "N replies" is.
+		std::vector<std::vector<core::discuss_tree_line>> Shapes;
+		std::vector<std::map<std::size_t, std::size_t>>   PostLines;
+		std::vector<std::map<std::size_t, std::size_t>>   MoreLines;
 		/// Every item the conversations could show, in order; the model holds
 		/// the shown subsequence.
 		std::vector<std::unique_ptr<item>> Items;
 		finder_filters                     Filters;
 		std::set<QString>                  Folded;
-		std::set<std::string>              Unfolded;
-		std::string                        Cursor;
-		int                                Bead = -1;
-		std::optional<std::size_t>         HoveredItem;
-		std::optional<std::size_t>         HoveredBead;
-		/// [[BPR-1356]]. The pointer is on the hovered row's Discuss button.
-		bool HoveredDiscuss = false;
-		/// [[BPR-1582]]. The pointer is on the hovered row's Review button.
-		bool HoveredReview = false;
-		/// [[BPR-1356]]. The row menu, and the row and post it was opened on.
+		/// RFC-BPR-0146. The threads open (owner amendment, 2026-12-09: all
+		/// of them from the start); the posts folded by their rail and the
+		/// one open under its line, by row key.
+		core::discuss_expansion Expansion;
+		[[nodiscard]] auto      shown_anywhere() const -> bool;
+		std::function<void()>   ExpansionObserver;
+		std::set<std::string>   FoldedPosts;
+		std::string             OpenPost;
+		/// The open post's words, laid out at the width last asked for.
+		mutable std::unique_ptr<QTextDocument> Body;
+		mutable std::string                    BodyKey;
+		mutable int                            BodyWidth = 0;
+		std::string                            Cursor;
+		std::optional<std::size_t>             HoveredItem;
+		/// RFC-BPR-0146. The rail under the pointer: (conversation, post).
+		std::optional<std::pair<std::size_t, std::size_t>> HoveredRail;
+		/// The pointer is on the hovered line's counts or an action.
+		bool                              HoveredDisclosure = false;
+		std::optional<finder_post_action> HoveredAction;
+		bool                              HoveredMore = false;
+		/// The cursor's post is ringed while it moves by the keys.
+		bool KeyboardRing = false;
+		/// [[BPR-1356]]. The row menu, and the row it was opened on.
 		QPointer<QMenu> RowMenu;
 		/// RFC-BPR-0127. The state filter's four choices, while open.
-		QPointer<QMenu>            StateMenu;
-		QPointer<QAction>          OpenReview;
-		QPointer<QAction>          OpenDiscuss;
-		QPointer<QAction>          ReadAction;
-		QPointer<QAction>          MoveAction;
-		QPointer<QAction>          AuthorReadAction;
-		std::string                MenuRow;
-		std::optional<std::size_t> MenuBead;
+		QPointer<QMenu>   StateMenu;
+		QPointer<QAction> OpenReview;
+		QPointer<QAction> ReadHere;
+		QPointer<QAction> ReadAction;
+		QPointer<QAction> MoveAction;
+		QPointer<QAction> AuthorReadAction;
+		std::string       MenuRow;
+		/// The clock a line's time is read against, taken at each rebuild.
+		std::int64_t Now = 0;
 
 		finder_pick_dispatch                       PickDispatch;
 		finder_read_dispatch                       ReadDispatch;
@@ -566,7 +712,10 @@ namespace bpr::qt {
 		finder_model*         Model      = nullptr;
 		QWidget*              Empty      = nullptr;
 		QWidget*              NoneOnFile = nullptr;
-		finder_preview*       Preview    = nullptr;
+
+		/// RFC-BPR-0146 ([[BPR-2576]]).
+		finder_post_action_dispatch PostActionDispatch;
+		core::discuss_list_space    Space;
 	};
 } // namespace bpr::qt
 

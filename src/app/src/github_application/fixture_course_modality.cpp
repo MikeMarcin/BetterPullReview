@@ -104,8 +104,6 @@ namespace bpr::app {
 				return core::workbench_modality::review;
 			case qt::review_modality::discuss:
 				return core::workbench_modality::discuss;
-			case qt::review_modality::threads:
-				return core::workbench_modality::threads;
 			case qt::review_modality::author:
 				// [[BPR-2196]]. Author's drawers follow Review's rules.
 				return core::workbench_modality::review;
@@ -123,8 +121,6 @@ namespace bpr::app {
 				return QStringLiteral("Review");
 			case core::workbench_modality::discuss:
 				return QStringLiteral("Discuss");
-			case core::workbench_modality::threads:
-				return QStringLiteral("Threads");
 			}
 			return QStringLiteral("unknown");
 		}
@@ -221,10 +217,10 @@ namespace bpr::app {
 		const auto centre = window.showing_home() ? QStringLiteral("home")
 			: window.showing_overview()           ? QStringLiteral("overview")
 			: offered.Comparison                  ? QStringLiteral("comparison")
+			: window.current_modality() == qt::review_modality::discuss && window.discuss_list_shown()
+			? QStringLiteral("threads")
 			: window.current_modality() == qt::review_modality::discuss
 			? QStringLiteral("discussion")
-			: window.current_modality() == qt::review_modality::threads
-			? QStringLiteral("threads")
 			: QStringLiteral("other");
 		auto       sizes  = QStringList{ };
 		if (window.central_splitter() != nullptr) {

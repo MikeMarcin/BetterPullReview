@@ -1205,7 +1205,7 @@ auto main(int argc, char** argv) -> int
 				bar->setCurrentIndex(static_cast<int>(std::distance(strip->tabs().begin(), fileAt)));
 				wait([&] { return !window.report_shown() && window.active_document_path() == path; }, "the file's tab is in front");
 			};
-			for (const auto from : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::threads, qt::review_modality::review }) {
+			for (const auto from : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::review }) {
 				fileInFront();
 				window.choose_modality(from, core::workbench_modality_entry::choose);
 				QApplication::processEvents();

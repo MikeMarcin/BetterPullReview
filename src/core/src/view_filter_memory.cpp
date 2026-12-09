@@ -78,7 +78,19 @@ namespace bpr::core {
 		if (!known(aView)) {
 			return { .State = aState, .Remember = std::nullopt };
 		}
-		return { .State = present_view_filter(aState, aView, aChoice), .Remember = view_filter_remember{ .View = aView, .Choice = aChoice } };
+		auto choice = aChoice;
+		// RFC-BPR-0146. Only the layout's own choice changes the layout.
+		choice.Layout = aView == filter_view::discuss ? aState.Discuss.Layout : discuss_layout::cards;
+		return { .State = present_view_filter(aState, aView, choice), .Remember = view_filter_remember{ .View = aView, .Choice = choice } };
+	}
+
+	auto choose_discuss_layout(const view_filter_state& aState, const discuss_layout aLayout) noexcept -> view_filter_transition
+	{
+		auto choice   = aState.Discuss;
+		choice.Layout = aLayout;
+		auto next     = aState;
+		next.Discuss  = choice;
+		return { .State = next, .Remember = view_filter_remember{ .View = filter_view::discuss, .Choice = choice } };
 	}
 
 	auto present_view_filter(const view_filter_state& aState, const filter_view aView, const view_filter_choice aChoice) noexcept -> view_filter_state
@@ -101,12 +113,13 @@ namespace bpr::core {
 
 	auto stored_view_filter(const view_filter_choice aChoice) noexcept -> std::int64_t
 	{
-		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0) | (aChoice.FoldBots ? 4 : 0) | (aChoice.RepliesToMe ? 8 : 0) | (aChoice.Mine ? 16 : 0) | (aChoice.HideBots ? 32 : 0);
+		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0) | (aChoice.FoldBots ? 4 : 0) | (aChoice.RepliesToMe ? 8 : 0) | (aChoice.Mine ? 16 : 0) | (aChoice.HideBots ? 32 : 0)
+			| (aChoice.Layout == discuss_layout::list ? 64 : 0);
 	}
 
 	auto read_stored_view_filter(const std::int64_t aStored) noexcept -> std::optional<view_filter_choice>
 	{
-		if (aStored < 0 || aStored > 63) {
+		if (aStored < 0 || aStored > 127) {
 			return std::nullopt;
 		}
 		return view_filter_choice{
@@ -116,6 +129,7 @@ namespace bpr::core {
 			.RepliesToMe  = (aStored & 8) != 0,
 			.Mine         = (aStored & 16) != 0,
 			.HideBots     = (aStored & 32) != 0,
+			.Layout       = (aStored & 64) != 0 ? discuss_layout::list : discuss_layout::cards,
 		};
 	}
 

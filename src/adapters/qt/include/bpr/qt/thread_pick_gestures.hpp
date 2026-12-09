@@ -18,9 +18,9 @@ class QWidget;
 /// \brief [[BPR-1582]] and [[BPR-1356]]. How a row that stands for a thread is
 /// opened, shared by Threads and Finish your review's pending comments
 /// ([[BPR-1590]]): a single click selects, a double click opens in Review,
-/// with Shift in Discuss; Return opens in Review, Shift+Return in Discuss;
-/// the row menu offers Open in Review, Open in Discuss and, where asked,
-/// Show in Threads.
+/// with Shift here (RFC-BPR-0146: in List, under its row; on a pending
+/// comment, in Discuss's composer); Return opens in Review, Shift+Return
+/// here; the row menu offers Open in Review and the other.
 namespace bpr::qt {
 	/// \brief Where a double click or Return goes, by its modifiers.
 	[[nodiscard]] auto thread_pick_destination(Qt::KeyboardModifiers aModifiers) noexcept -> core::workbench_thread_destination;
@@ -35,14 +35,12 @@ namespace bpr::qt {
 		QMenu*   Menu        = nullptr;
 		QAction* OpenReview  = nullptr;
 		QAction* OpenDiscuss = nullptr;
-		/// Present only when asked for.
-		QAction* ShowThreads = nullptr;
 	};
 
 	/// \brief Makes the row menu, deleted when it closes; Open in Review is its
 	/// default. Its items show the keys the row reads itself.
 	[[nodiscard]] auto make_thread_row_menu(QWidget* aParent, const QString& aObjectName, const QString& aAccessibleName, const QString& aReviewTip,
-											const QString& aDiscussTip, bool aShowThreads) -> thread_row_menu;
+											const QString& aDiscussTip) -> thread_row_menu;
 
 	/// \brief [[BPR-1699]]. Adds "Mark all from <login> as read" to a
 	/// thread's or a post's menu, in the menu's own case.

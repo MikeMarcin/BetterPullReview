@@ -181,7 +181,6 @@ namespace bpr::core {
 		case author_mode::overview: return "overview";
 		case author_mode::review:   return "review";
 		case author_mode::discuss:  return "discuss";
-		case author_mode::threads:  return "threads";
 		case author_mode::author:   return "author";
 		}
 		return "overview";
@@ -191,7 +190,7 @@ namespace bpr::core {
 	{
 		const auto local = aCase == std::optional{ author_case::local_draft };
 		if (aLeftIn) {
-			const auto absent = (*aLeftIn == author_mode::author && !aCase) || (local && (*aLeftIn == author_mode::discuss || *aLeftIn == author_mode::threads));
+			const auto absent = (*aLeftIn == author_mode::author && !aCase) || (local && *aLeftIn == author_mode::discuss);
 			if (!absent) {
 				return *aLeftIn;
 			}

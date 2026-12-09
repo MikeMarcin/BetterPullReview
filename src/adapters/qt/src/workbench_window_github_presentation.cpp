@@ -402,6 +402,11 @@ namespace bpr::qt {
 		update_defect_surface();
 		HasGithubPullRequest = true;
 		HasCachedOverview    = false;
+		// RFC-BPR-0146 ([[BPR-2576]]). Command-J finds a thread as soon as
+		// the pull request is shown, not only once a modality is applied.
+		if (ShowThreadsAction != nullptr) {
+			ShowThreadsAction->setEnabled(true);
+		}
 		update_pull_request_queue_actions();
 		// [[BPR-0651]]. A pull request chosen from the repositories tree
 		// opens on its overview, as the design says it does.
@@ -1033,7 +1038,10 @@ namespace bpr::qt {
 		HasGithubPullRequest = false;
 		HasCachedOverview    = false;
 		LoadingOverviewShown = false;
-		ReviewThreadTotal    = 0U;
+		if (ShowThreadsAction != nullptr) {
+			ShowThreadsAction->setEnabled(false);
+		}
+		ReviewThreadTotal = 0U;
 		IdentityText.clear();
 		IdentityOwner.clear();
 		IdentityRepository.clear();

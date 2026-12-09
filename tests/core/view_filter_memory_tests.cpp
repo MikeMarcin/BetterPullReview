@@ -156,7 +156,7 @@ namespace {
 			expect(read_stored_view_filter(stored_view_filter(choice)) == choice, "Hide bot threads round-trips too");
 		}
 		expect(stored_view_filter(botsHidden) == 32 && stored_view_filter(threads) == 35, "its bit is fixed");
-		expect(!read_stored_view_filter(64) && !read_stored_view_filter(-1), "a value no version wrote is unknown");
+		expect(!read_stored_view_filter(128) && !read_stored_view_filter(-1), "a value no version wrote is unknown");
 
 		auto defaults           = view_filter_defaults{ };
 		defaults.Discuss        = both;
@@ -167,13 +167,38 @@ namespace {
 		expect(read.Defaults == defaults && !read.Recovered && read.Writable, "the stored row reads back as the memory");
 	}
 
+	/// RFC-BPR-0146 ([[BPR-2576]]). Discuss's layout is remembered with its
+	/// filters, as bit 6; a fresh profile and one from before it open Cards,
+	/// and choosing a filter never changes it.
+	void test_discuss_layout_is_remembered()
+	{
+		expect(open_view_filters({ }, { }).Discuss.Layout == discuss_layout::cards, "a fresh profile opens Discuss in Cards");
+		expect(read_stored_view_filter(31)->Layout == discuss_layout::cards, "a value written before the layout reads as Cards");
+		const auto list = view_filter_choice{ .OnlyNew = true, .Layout = discuss_layout::list };
+		expect(stored_view_filter(list) == 65 && read_stored_view_filter(65) == list, "the List layout is bit 6 and round-trips");
+
+		auto       state  = open_view_filters({ }, { });
+		const auto chosen = choose_discuss_layout(state, discuss_layout::list);
+		expect(chosen.State.Discuss.Layout == discuss_layout::list && chosen.Remember
+				   && chosen.Remember->View == filter_view::discuss && chosen.Remember->Choice.Layout == discuss_layout::list,
+			   "choosing List shows it and remembers it with Discuss's filters");
+		state           = chosen.State;
+		const auto only = choose_view_filter(state, filter_view::discuss, view_filter_choice{ .OnlyNew = true });
+		expect(only.State.Discuss.Layout == discuss_layout::list && only.Remember->Choice == list, "a Discuss filter keeps the layout shown");
+		const auto other = choose_view_filter(state, filter_view::threads, view_filter_choice{ .Layout = discuss_layout::list });
+		expect(other.State.Threads.Layout == discuss_layout::cards && other.State.Discuss.Layout == discuss_layout::list, "no other view holds a layout");
+		const auto memory = remember({ }, *only.Remember);
+		expect(read_view_filter_memory(stored_view_filter_memory(memory)).Defaults == memory && open_view_filters(memory, { }).Discuss.Layout == discuss_layout::list,
+			   "the next window opens the remembered layout, across a relaunch");
+	}
+
 	void test_damaged_and_versioned_rows()
 	{
 		const auto none = read_view_filter_memory(std::nullopt);
 		expect(none == view_filter_memory_read{ }, "nothing stored reads as nothing remembered, writable");
 
 		auto damaged     = stored_view_filter_row{ };
-		damaged.Discuss  = 64;
+		damaged.Discuss  = 128;
 		damaged.Threads  = 1;
 		const auto mixed = read_view_filter_memory(damaged);
 		expect(!mixed.Defaults.Discuss && mixed.Defaults.Threads == only_new && mixed.Recovered && mixed.Writable,
@@ -198,6 +223,7 @@ auto main() -> int
 	test_replies_and_mine_are_remembered();
 	test_hide_bot_threads_is_remembered();
 	test_stored_form();
+	test_discuss_layout_is_remembered();
 	test_damaged_and_versioned_rows();
 	std::cout << "view filter memory: ok\n";
 	return EXIT_SUCCESS;

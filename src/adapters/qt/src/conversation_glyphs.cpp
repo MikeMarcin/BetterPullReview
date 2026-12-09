@@ -126,6 +126,15 @@ namespace bpr::qt {
 				aPainter.drawPath(shoulders);
 				break;
 			}
+			case conversation_glyph::layout_list:
+				aPainter.drawLine(QPointF{ 4.5, 6.5 }, QPointF{ 19.5, 6.5 });
+				aPainter.drawLine(QPointF{ 4.5, 12.0 }, QPointF{ 19.5, 12.0 });
+				aPainter.drawLine(QPointF{ 4.5, 17.5 }, QPointF{ 19.5, 17.5 });
+				break;
+			case conversation_glyph::layout_cards:
+				aPainter.drawRoundedRect(QRectF{ 4.5, 4.5, 15.0, 6.0 }, 1.8, 1.8);
+				aPainter.drawRoundedRect(QRectF{ 4.5, 13.5, 15.0, 6.0 }, 1.8, 1.8);
+				break;
 			case conversation_glyph::bot:
 				aPainter.drawRoundedRect(QRectF{ 5.0, 8.5, 14.0, 11.0 }, 3.0, 3.0);
 				aPainter.drawLine(QPointF{ 12.0, 8.5 }, QPointF{ 12.0, 5.5 });

@@ -69,7 +69,6 @@ namespace bpr::qt {
 			case review_modality::overview: return core::author_mode::overview;
 			case review_modality::review:   return core::author_mode::review;
 			case review_modality::discuss:  return core::author_mode::discuss;
-			case review_modality::threads:  return core::author_mode::threads;
 			case review_modality::author:   return core::author_mode::author;
 			}
 			return core::author_mode::review;

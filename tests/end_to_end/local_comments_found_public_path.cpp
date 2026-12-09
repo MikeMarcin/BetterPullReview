@@ -172,7 +172,7 @@ int main(int aArgc, char** aArgv)
 	// AC07: Threads lists them in their files' groups; each choice shows
 	// exactly its rows, with matching counts; under Local, Hide resolved and
 	// Only new hide none.
-	window.choose_modality(qt::review_modality::threads);
+	window.show_threads_action()->trigger();
 	wait_for_state([&] { return finder->isVisible() && finder->local_comments().size() == 2U; }, "Threads holds the two file Local comments");
 	finder->refresh();
 	const auto all = shown_rows(*finder);
@@ -271,7 +271,7 @@ int main(int aArgc, char** aArgv)
 	QApplication::processEvents();
 	const auto box = chipOf(cell, qt::overview_comment_chip::kind::local)->Box;
 	click_at(*view->viewport(), box.center());
-	wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && finder->filters().State == qt::finder_state::local; }, "AC08: the Local chip opens Threads on Local");
+	wait_for_state([&] { return window.discuss_list_shown() && finder->filters().State == qt::finder_state::local; }, "AC08: the Local chip opens Threads on Local");
 	const auto first = std::ranges::min_element(finder->local_comments(), [&](const qt::finder_local_comment& aLeft, const qt::finder_local_comment& aRight) { return aLeft.Line < aRight.Line; });
 	expect(finder->cursor_key() == local_row(first->Id), "AC08: at that file's first");
 
@@ -298,7 +298,7 @@ int main(int aArgc, char** aArgv)
 				   "AC09: Keep Local removes the row and the Local line counts it");
 	expect(window.draft_roster().Entries.empty(), "AC09: no draft stands");
 	editor->local_show_button()->click();
-	wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && finder->filters().State == qt::finder_state::local && shown_rows(*finder).size() == 3U; }, "AC09: Show lists them in Threads");
+	wait_for_state([&] { return window.discuss_list_shown() && finder->filters().State == qt::finder_state::local && shown_rows(*finder).size() == 3U; }, "AC09: Show lists them in Threads");
 	{
 		const std::scoped_lock lock{ server->Mutex };
 		expect(server->StagedComments.empty() && server->ReviewPosts.empty() && server->Reviews.empty(), "nothing was sent");

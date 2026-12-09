@@ -13,6 +13,7 @@
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/discuss_layout_switch.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -47,6 +48,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -969,7 +971,7 @@ namespace {
 		}
 		page->new_threads_button()->click();
 		QApplication::processEvents();
-		expect(window.current_modality() == qt::review_modality::threads && window.finder()->filters().OnlyNew, "Go to them opens Threads with Only new on");
+		expect(window.discuss_list_shown() && window.finder()->filters().OnlyNew, "Go to them opens Threads with Only new on");
 		owner->begin_shutdown();
 		wait_for_state([&] { return owner->status().ShutdownComplete; }, "status-attention quiescence");
 	}
@@ -1195,13 +1197,24 @@ namespace {
 		auto* const clear = panel->findChild<QToolButton*>(QStringLiteral("conversationClearFilters"));
 		const auto  box   = [&](const QWidget* aControl) { return QRect{ aControl->mapTo(band, QPoint{ 0, 0 }), aControl->size() }; };
 		// [[BPR-1337]]. The band is the page's top: one row, the counts and
-		// Clear at its right end, and the ordinary availability count said by
-		// the counts rather than on a line of its own.
-		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && box(panel->scope_whole_pull_request_button()).left() == 12
-								 && band->width() - box(clear).right() - 1 == 16 && box(panel->discuss_summary()).right() < box(clear).left(); },
-					   "Discuss's top is one band with the counts and Clear at its right end",
-					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " whole=" << box(panel->scope_whole_pull_request_button()).left()
-									   << " clear=" << box(clear).left() << '-' << box(clear).right() << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
+		// Clear toward its right end, and the ordinary availability count
+		// said by the counts rather than on a line of its own. RFC-BPR-0146
+		// ([[BPR-2576]]) makes it the page's bar, on the frame List's bar
+		// has: it spans the page with 14 beside its controls, the scope
+		// first, and the List | Cards switch at its right end after Clear.
+		// Owner amendment, 2026-12-09: it is Tree's bar too, Find a thread
+		// first.
+		auto* const layoutSwitch = window.discuss_layout_switch_in(core::discuss_layout::cards);
+		const auto  margins      = [&] { return band->layout()->contentsMargins(); };
+		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && layoutSwitch != nullptr && margins().left() == 14 && margins().right() == 14
+								 && box(window.finder()->search_box()).left() == margins().left() && box(window.finder()->search_box()).right() < box(panel->only_this_file_button()).left()
+								 && band->width() - box(layoutSwitch).right() - 1 == margins().right()
+								 && box(clear).right() < box(layoutSwitch).left() && box(panel->discuss_summary()).right() < box(clear).left(); },
+					   "Discuss's top is one band: Find a thread first, then the scope, the counts, Clear and the layout switch at its right end",
+					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " margins=" << margins().left() << '/' << margins().right()
+									   << " switch=" << (layoutSwitch != nullptr ? box(layoutSwitch).left() : -1) << '-' << (layoutSwitch != nullptr ? box(layoutSwitch).right() : -1)
+									   << " find=" << box(window.finder()->search_box()).left() << " file=" << box(panel->only_this_file_button()).left() << " clear=" << box(clear).left() << '-' << box(clear).right()
+									   << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
 		expect(!panel->availability_label()->isVisible() && panel->discuss_summary()->toolTip().contains(QStringLiteral("34 review threads available.")),
 			   "the availability count is the counts' tooltip");
 		expect(panel->discuss_summary()->text() == QStringLiteral("39 threads, 27 unresolved, 0 new")
@@ -1263,7 +1276,11 @@ namespace {
 			std::cerr << "discuss-top:pill visible=" << pill->isVisible() << " pill=" << rect(box(pill)) << " unresolved=" << rect(box(panel->filter_unresolved_button())) << " summary=" << rect(box(panel->discuss_summary()))
 					  << " clear=" << rect(box(clear)) << '\n';
 		}
-		expect(pill != nullptr && pill->isVisible() && box(pill).left() > box(panel->filter_unresolved_button()).right() && box(pill).right() < box(panel->discuss_summary()).left()
+		// RFC-BPR-0146 ([[BPR-2576]]): the one bar holds Find, Label and Show
+		// too, so at this width the pill may start the next row. After the
+		// filters is in reading order: further right on their row, or below.
+		const auto after = [](const QRect& aLater, const QRect& aEarlier) { return aLater.center().y() > aEarlier.bottom() || (std::abs(aLater.center().y() - aEarlier.center().y()) <= 1 && aLater.left() > aEarlier.right()); };
+		expect(pill != nullptr && pill->isVisible() && after(box(pill), box(panel->filter_unresolved_button())) && after(box(panel->discuss_summary()), box(pill))
 				   && std::abs(box(pill).center().y() - box(clear).center().y()) <= 1,
 			   "the drill-down is a pill in the band's row, after the filters");
 		look("listed");
@@ -1658,8 +1675,8 @@ namespace {
 			   "the scan reads Discuss's list, its file scope and its counts");
 		expect_no_conversation_words("discuss");
 
-		window.choose_modality(qt::review_modality::threads);
-		wait_for_state([&] { return window.current_modality() == qt::review_modality::threads && window.finder()->isVisible(); }, "Threads shows the finder");
+		window.show_threads_action()->trigger();
+		wait_for_state([&] { return window.discuss_list_shown() && window.finder()->isVisible(); }, "Threads shows the finder");
 		expect_no_conversation_words("threads");
 
 		window.open_settings(qt::settings_page::general);

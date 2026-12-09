@@ -372,7 +372,7 @@ int main(int aArgc, char** aArgv)
 	expect(window.showing_home() && access::epoch_refresh_identity(*application).SelectedFile == core::file_identity_of("src/widget.cpp"), "Home entry rejects queued counterpart without changing retained source");
 	window.home_action()->trigger();
 	wait_for_state([&] { return shown(window, "src/widget.cpp") && !window.showing_home(); }, "returns to retained review source");
-	for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss, qt::review_modality::threads }) {
+	for (const auto modality : { qt::review_modality::overview, qt::review_modality::discuss }) {
 		window.choose_modality(modality);
 		settle();
 		expect(!action->isEnabled(), "inactive review modality disables counterpart action");

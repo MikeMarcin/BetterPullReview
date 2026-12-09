@@ -629,12 +629,6 @@ namespace bpr::qt {
 		case core::workbench_thread_destination::discuss:
 			static_cast<void>(show_draft_in_discuss(card));
 			return;
-		case core::workbench_thread_destination::threads:
-			refresh_cards();
-			if (!show_thread_in_threads(card, std::string{ })) {
-				statusBar()->showMessage(tr("Threads lists your draft once it is open beside its line."));
-			}
-			return;
 		case core::workbench_thread_destination::review:
 			break;
 		}
@@ -904,7 +898,7 @@ namespace bpr::qt {
 		// foot of the open thread; it is the same draft, and nothing publishes
 		// but its Publish.
 		const auto inPlace = [this, &aIdentity, aInPlace] {
-			const auto discuss = Modality != nullptr && (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads);
+			const auto discuss = Modality != nullptr && Modality->current() == review_modality::discuss;
 			return aInPlace && !discuss && Drawers[1].Panel->state() == core::workbench_drawer_state::expanded
 				&& TrayTabs != nullptr && TrayTabs->currentIndex() == tray_comments_tab
 				&& std::ranges::any_of(ConversationPanel->cards()->cards(), [&aIdentity](const thread_card& aCard) { return aCard.Id == aIdentity; });
@@ -1789,12 +1783,15 @@ namespace bpr::qt {
 
 	void workbench_window::apply_reading_width()
 	{
-		// [[BPR-1584]], [[BPR-2299]]. Threads' rows stop at their reading
-		// width at the page's left; Discuss's list and a report's page (the
-		// one open now included) are centred columns that wide. Each is the
-		// Reading width unless Advanced gave it its own; the code comparison
-		// is never touched.
+		// [[BPR-1584]], [[BPR-2299]]. Discuss's List and Cards and a report's
+		// page (the one open now included) are centred columns their reading
+		// width wide (RFC-BPR-0146: List's rows had stopped at the page's
+		// left, sharing no edge with Cards). Each is the Reading width unless
+		// Advanced gave it its own; the code comparison is never touched.
 		const auto limit = [this](const core::reading_surface aSurface) { return core::reading_surface_limit(Behaviour.ReadingWidth, Behaviour.ReadingOverrides, aSurface); };
+		// [[BPR-2597]] and RFC-BPR-0146: the column is the interface's pixels
+		// at every text zoom, in List as in Cards, so the two layouts'
+		// columns never part.
 		if (Finder != nullptr) {
 			Finder->set_reading_limit(limit(core::reading_surface::threads));
 		}

@@ -718,7 +718,7 @@ auto main(int argc, char** argv) -> int
 	const auto beforeRows = intents.size();
 	// [[BPR-1590]] v003. Threads' gestures (BPR-1582): a click selects and
 	// opens nothing; a double click or Return opens in Review; with Shift, in
-	// Discuss; the row menu adds Show in Threads.
+	// Discuss (RFC-BPR-0146 removed Show in Threads).
 	auto opened = std::vector<std::pair<core::review_submission_comment, core::workbench_thread_destination>>{ };
 	editor.show();
 	QApplication::processEvents();
@@ -770,29 +770,23 @@ auto main(int argc, char** argv) -> int
 			   && opened[1].second == core::workbench_thread_destination::review && opened[2].second == core::workbench_thread_destination::discuss,
 		   "Shift+double click opens in Discuss; Return in Review; Shift+Return in Discuss");
 	{
-		// The row menu: Open in Review, Open in Discuss, Show in Threads; then,
-		// apart, Copy ([[BPR-1719]]).
+		// The row menu: Open in Review and Open in Discuss (RFC-BPR-0146
+		// removed Show in Threads); then, apart, Copy ([[BPR-1719]]).
 		auto menuEvent = QContextMenuEvent{ QContextMenuEvent::Mouse, rowsShown.at(0)->rect().center(), rowsShown.at(0)->mapToGlobal(rowsShown.at(0)->rect().center()) };
 		QApplication::sendEvent(rowsShown.at(0), &menuEvent);
-		auto* const menu    = rowsShown.at(0)->findChild<QMenu*>(QStringLiteral("wholeReviewPendingMenu"));
-		auto        said    = QStringList{ };
-		auto*       threads = static_cast<QAction*>(nullptr);
+		auto* const menu = rowsShown.at(0)->findChild<QMenu*>(QStringLiteral("wholeReviewPendingMenu"));
+		auto        said = QStringList{ };
 		for (auto* const action : menu != nullptr ? menu->actions() : QList<QAction*>{ }) {
 			said.push_back(action->isSeparator() ? QStringLiteral("|") : action->text());
-			if (action->text() == QStringLiteral("Show in Threads")) {
-				threads = action;
-			}
 		}
-		expect(said == QStringList{ QStringLiteral("Open in Review"), QStringLiteral("Open in Discuss"), QStringLiteral("Show in Threads"), QStringLiteral("|"), QStringLiteral("Copy"), QStringLiteral("Leave Out of Review") } && menu->defaultAction() == menu->actions().front() && threads != nullptr,
-			   "the row menu offers Open in Review, Open in Discuss and Show in Threads, as a thread row's does, then Copy and Leave Out of Review");
+		expect(said == QStringList{ QStringLiteral("Open in Review"), QStringLiteral("Open in Discuss"), QStringLiteral("|"), QStringLiteral("Copy"), QStringLiteral("Leave Out of Review") } && menu->defaultAction() == menu->actions().front(),
+			   "the row menu offers Open in Review and Open in Discuss, then Copy and Leave Out of Review; Show in Threads is gone");
 		// [[BPR-2094]]. Leave Out of Review: out of the review, still a draft.
 		auto* const leave = menu->findChild<QAction*>(QStringLiteral("wholeReviewPendingLeaveOut"));
 		expect(leave != nullptr && leave->isEnabled(), "a pending row's menu offers Leave Out of Review while the review is written");
 		leave->trigger();
 		expect(leftOut == std::vector{ core::review_draft_id{ 7U } }, "Leave Out of Review names its draft");
-		threads->trigger();
 		menu->close();
-		expect(opened.size() == 4U && opened[3].first == first && opened[3].second == core::workbench_thread_destination::threads, "Show in Threads goes to Threads");
 	}
 	expect(rowsShown.at(0)->height() == rowsShown.at(1)->height() && rowsShown.at(0)->height() < 2 * rowsShown.at(0)->fontMetrics().height() + 14,
 		   "each row is one line, whatever its comment's length");
@@ -1051,7 +1045,7 @@ auto main(int argc, char** argv) -> int
 			}
 			return nullptr;
 		};
-		const auto expectedWords = QStringList{ QStringLiteral("Open in Review"), QStringLiteral("Open in Discuss"), QStringLiteral("Show in Threads"), QStringLiteral("Copy"), QStringLiteral("Leave Out of Review") };
+		const auto expectedWords = QStringList{ QStringLiteral("Open in Review"), QStringLiteral("Open in Discuss"), QStringLiteral("Copy"), QStringLiteral("Leave Out of Review") };
 		keyOn(pickRows.at(1), Qt::Key_Menu);
 		auto* menu = menuOf(pickRows.at(1));
 		expect(menu != nullptr && menuWords(menu) == expectedWords && copyIn(menu)->isEnabled() && copyIn(menu)->shortcut() == QKeySequence{ QKeySequence::Copy },

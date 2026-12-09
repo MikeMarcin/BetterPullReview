@@ -1,6 +1,8 @@
 #ifndef BPR_CORE_VIEW_FILTER_MEMORY_HPP
 #define BPR_CORE_VIEW_FILTER_MEMORY_HPP
 
+#include "bpr/core/discuss_layout.hpp"
+
 #include <cstdint>
 #include <optional>
 
@@ -22,7 +24,8 @@
 /// What is remembered is Only new and Hide resolved, Discuss's Fold bots
 /// ([[BPR-2492]]), Replies to you and Threads you're in ([[BPR-2494]]; owner,
 /// 2026-12-03: "same as all other filter options"), and Threads' Hide bot
-/// threads ([[BPR-2504]]). A view's search, the
+/// threads ([[BPR-2504]]). RFC-BPR-0146 ([[BPR-2576]]): Discuss's layout,
+/// List or Cards, is remembered with Discuss's filters. A view's search, the
 /// Threads label filter, Discuss's scope and file and an Overview count's
 /// listing name things in one pull request and are not carried to the next.
 namespace bpr::core {
@@ -30,7 +33,8 @@ namespace bpr::core {
 	enum class filter_view : std::uint8_t {
 		/// Discuss: every thread in the pull request, in file order.
 		discuss,
-		/// Threads: the finder over every conversation.
+		/// Discuss's List layout (Threads until RFC-BPR-0146), whose bar
+		/// keeps its own filters until [[BPR-2577]] makes one bar.
 		threads,
 		/// Review's Comments, beside the code.
 		review_comments,
@@ -56,6 +60,10 @@ namespace bpr::core {
 		/// [[BPR-2504]]. Hide threads no person wrote in (`bots_alone`).
 		/// Threads' alone: Discuss folds bots instead.
 		bool HideBots = false;
+		/// RFC-BPR-0146 ([[BPR-2576]]). Discuss's layout. Discuss's alone,
+		/// and only `choose_discuss_layout` changes it: a filter chosen in
+		/// Discuss keeps the layout the window shows.
+		discuss_layout Layout = discuss_layout::cards;
 
 		auto operator<=>(const view_filter_choice&) const = default;
 	};
@@ -115,6 +123,10 @@ namespace bpr::core {
 	/// window opens with.
 	[[nodiscard]] auto choose_view_filter(const view_filter_state& aState, filter_view aView, view_filter_choice aChoice) noexcept -> view_filter_transition;
 
+	/// \brief RFC-BPR-0146. The reviewer chose Discuss's layout in one
+	/// window: it shows there and is remembered with Discuss's filters.
+	[[nodiscard]] auto choose_discuss_layout(const view_filter_state& aState, discuss_layout aLayout) noexcept -> view_filter_transition;
+
 	/// \brief A change the window made by itself, such as clearing a filter
 	/// that hid the thread a link asked for. Shown, never remembered.
 	[[nodiscard]] auto present_view_filter(const view_filter_state& aState, filter_view aView, view_filter_choice aChoice) noexcept -> view_filter_state;
@@ -127,9 +139,9 @@ namespace bpr::core {
 
 	/// \brief One view's choice as stored: bit 0 Only new, bit 1 Hide resolved,
 	/// bit 2 Fold bots, bit 3 Replies to you, bit 4 Threads you're in, bit 5
-	/// Hide bot threads.
-	/// \details [[BPR-2492]] added bit 2, [[BPR-2494]] bits 3 and 4 and
-	/// [[BPR-2504]] bit 5 within version 1: a build before them reads a value
+	/// Hide bot threads, bit 6 Discuss's List layout.
+	/// \details [[BPR-2492]] added bit 2, [[BPR-2494]] bits 3 and 4,
+	/// [[BPR-2504]] bit 5 and RFC-BPR-0146 bit 6 within version 1: a build before them reads a value
 	/// with them as unknown, leaves only that view unremembered and repairs it
 	/// on its next write.
 	[[nodiscard]] auto stored_view_filter(view_filter_choice aChoice) noexcept -> std::int64_t;

@@ -1210,12 +1210,11 @@ namespace bpr::qt {
 		if (Modality == nullptr || !HasGithubPullRequest) {
 			return;
 		}
-		choose_home(false);
-		choose_modality(review_modality::threads);
-		if (Finder != nullptr) {
-			auto filters    = Finder->filters();
-			filters.OnlyNew = true;
-			Finder->set_filters(std::move(filters));
+		enter_discuss_list(core::discuss_gesture::list_entry);
+		// RFC-BPR-0146, owner amendment of 2026-12-09: Only new is the one
+		// bar's, and Tree lists with it. Set, not pressed: not remembered.
+		if (ConversationPanel != nullptr) {
+			ConversationPanel->filter_unread_button()->setChecked(true);
 		}
 	}
 
@@ -1956,7 +1955,7 @@ namespace bpr::qt {
 		// then the tab, as enter_review_at does for a file.
 		const auto documentHidden = CompositionPage != nullptr
 			|| (Modality != nullptr
-				&& (Modality->current() == review_modality::overview || Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads));
+				&& (Modality->current() == review_modality::overview || Modality->current() == review_modality::discuss));
 		if (documentHidden && !showing_home()) {
 			ReviewEnteredFor = overview_review_key();
 			choose_modality(review_modality::review);
@@ -2538,7 +2537,7 @@ namespace bpr::qt {
 		// that is current only by default otherwise answers nothing.
 		// [[BPR-1293]]. In Threads, as in Discuss, Comment answers the
 		// thread the reviewer picked and never a selected line.
-		const auto discuss = Modality != nullptr && (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads);
+		const auto discuss = Modality != nullptr && Modality->current() == review_modality::discuss;
 		if (ConversationPanel->current_is_default() && (discuss || !ConversationPanel->anchor_line().has_value())) {
 			return std::nullopt;
 		}
@@ -2551,7 +2550,7 @@ namespace bpr::qt {
 			const auto author = ConversationPanel->model()->index_for_id(*thread).data(github_conversation_model::author_login_role).toString();
 			return author.isEmpty() ? tr("&Reply to the selected thread…") : tr("&Reply to %1's thread…").arg(author);
 		}
-		const auto discuss = Modality != nullptr && (Modality->current() == review_modality::discuss || Modality->current() == review_modality::threads);
+		const auto discuss = Modality != nullptr && Modality->current() == review_modality::discuss;
 		if (!discuss && ComparisonSurface != nullptr) {
 			if (const auto selection = ComparisonSurface->selection(); selection.has_value()) {
 				// [[BPR-1724]]. Comment takes several selected lines on

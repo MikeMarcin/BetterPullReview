@@ -5413,6 +5413,39 @@ set_tests_properties(application_discuss_busy_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_DISCUSS_RENDER_ROOT=${PROJECT_BINARY_DIR}/discuss-busy-renders" TIMEOUT 180
     PASS_REGULAR_EXPRESSION "DISCUSS_BUSY_PUBLIC_PATH_OK")
 
+# RFC-BPR-0146 ([[BPR-2576]]). Discuss is one page: List and Cards share the
+# page's ground, the bar's place and height, the switch's place and the column
+# the threads are read in, in every theme; a thread open under its row is drawn
+# once. Renders each layout and theme (native with BPR_NATIVE_LOOK=1).
+bpr_add_executable(test_discuss_one_page_public_path discuss_one_page_public_path.cpp)
+if(APPLE)
+    target_sources(test_discuss_one_page_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_discuss_one_page_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_discuss_one_page_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_discuss_one_page_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_discuss_one_page_public_path)
+bpr_enable_warnings(test_discuss_one_page_public_path)
+foreach(bpr_discuss_one_page_scale IN ITEMS 100 200)
+    math(EXPR bpr_discuss_one_page_factor "${bpr_discuss_one_page_scale} / 100")
+    bpr_add_network_isolated_test(NAME application_discuss_one_page_public_path_scale_${bpr_discuss_one_page_scale} WINDOWS_UNCONTAINED
+        COMMAND test_discuss_one_page_public_path)
+    set_tests_properties(application_discuss_one_page_public_path_scale_${bpr_discuss_one_page_scale} PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment};QT_SCALE_FACTOR=${bpr_discuss_one_page_factor};BPR_DISCUSS_ONE_PAGE_RENDER_ROOT=${PROJECT_BINARY_DIR}/discuss-one-page-renders" TIMEOUT 240
+        PASS_REGULAR_EXPRESSION "DISCUSS_ONE_PAGE_PUBLIC_PATH_OK")
+endforeach()
+if(APPLE)
+    # Under the macOS style, which lays a tool button and a combo box out by
+    # rectangles of its own: Cards' bar was 6 taller than List's there and
+    # nowhere else. The window is kept off the screen (native_look_startup).
+    bpr_add_network_isolated_test(NAME application_discuss_one_page_public_path_macos_style WINDOWS_UNCONTAINED
+        COMMAND test_discuss_one_page_public_path)
+    set_tests_properties(application_discuss_one_page_public_path_macos_style PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment};QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1;BPR_DISCUSS_ONE_PAGE_RENDER_ROOT=${PROJECT_BINARY_DIR}/discuss-one-page-renders"
+        TIMEOUT 240
+        PASS_REGULAR_EXPRESSION "DISCUSS_ONE_PAGE_PUBLIC_PATH_OK")
+endif()
+
 # The replies to me that still wait (unread, not resolved, not answered by
 # me): the Overview's row counts them and opens Discuss on exactly their
 # threads with Replies to you on; a resolve, reads through next new comment
