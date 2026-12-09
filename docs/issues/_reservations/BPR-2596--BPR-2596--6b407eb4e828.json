@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2596"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Home shows PRs assigned to me",
+  "created": "2026-12-09T01:09:30.862770+00:00",
+  "base": "3ccac2df163f2149e53de9223c280c160fc79ddd"
+}
