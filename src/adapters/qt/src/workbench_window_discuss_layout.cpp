@@ -2,6 +2,7 @@
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/discuss_layout_switch.hpp"
+#include "bpr/qt/expansion_buttons.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -45,7 +46,67 @@ namespace bpr::qt {
 
 	auto workbench_window::discuss_layout_switch_in(const core::discuss_layout aLayout) const noexcept -> discuss_layout_switch*
 	{
-		return aLayout == core::discuss_layout::list ? ListLayoutSwitch : CardsLayoutSwitch;
+		static_cast<void>(aLayout);
+		// One bar, one switch, whichever layout shows.
+		return DiscussLayoutSwitch;
+	}
+
+	auto workbench_window::discuss_bar() const -> QWidget*
+	{
+		return ConversationPanel != nullptr ? ConversationPanel->discuss_controls() : nullptr;
+	}
+
+	auto workbench_window::discuss_expansion_buttons() const noexcept -> expansion_buttons*
+	{
+		return DiscussExpansion;
+	}
+
+	auto workbench_window::discuss_find_action() const noexcept -> QAction*
+	{
+		return DiscussFindAction;
+	}
+
+	void workbench_window::place_discuss_bar()
+	{
+		// Owner amendment, 2026-12-09. The one bar goes with the layout
+		// shown: at Tree's top while Tree shows, at the top of Cards'
+		// threads otherwise. It is the same widget, so nothing on it moves or
+		// changes when ⌘J switches.
+		if (ConversationPanel == nullptr || Finder == nullptr) {
+			return;
+		}
+		auto* const bar = ConversationPanel->discuss_controls();
+		if (discuss_list_shown()) {
+			Finder->host_bar(bar);
+			bar->setVisible(true);
+		} else if (bar->parentWidget() == Finder) {
+			Finder->host_bar(nullptr);
+			Finder->bar()->hide();
+			ConversationPanel->restore_discuss_bar();
+		}
+	}
+
+	void workbench_window::sync_discuss_filters()
+	{
+		if (ConversationPanel == nullptr || Finder == nullptr || SyncingDiscussFilters) {
+			return;
+		}
+		SyncingDiscussFilters = true;
+		// The bar's own toggles are Cards' (Only new, Hide resolved, Hide
+		// bots, Only this file, Threads you're in, Replies to you, a count's
+		// listing); Tree lists what they leave.
+		auto wanted         = Finder->filters();
+		wanted.OnlyNew      = ConversationPanel->filter_unread_button()->isChecked();
+		wanted.HideResolved = ConversationPanel->filter_unresolved_button()->isChecked();
+		wanted.HideBots     = ConversationPanel->fold_bots_button()->isChecked();
+		wanted.File         = ConversationPanel->discuss_file_path();
+		wanted.Within       = ConversationPanel->discuss_within();
+		if (!(wanted == Finder->filters())) {
+			Finder->set_filters(std::move(wanted));
+		}
+		// Find, Label and Show are Tree's; Cards lists what they leave.
+		ConversationPanel->set_found(Finder->found_threads());
+		SyncingDiscussFilters = false;
 	}
 
 	void workbench_window::step_discuss_file(const bool aForward)
@@ -72,12 +133,12 @@ namespace bpr::qt {
 
 	void workbench_window::update_discuss_expansion()
 	{
-		if (Finder == nullptr || ListExpandAll == nullptr || ListCollapseAll == nullptr) {
+		if (Finder == nullptr || DiscussExpansion == nullptr || ConversationPanel == nullptr) {
 			return;
 		}
-		const auto offer = Finder->expansion_offer();
-		ListExpandAll->setEnabled(offer.ExpandAll);
-		ListCollapseAll->setEnabled(offer.CollapseAll);
+		// Each is enabled when it would change something in the layout shown.
+		const auto offer = DiscussShowing == core::discuss_layout::list ? Finder->expansion_offer() : ConversationPanel->cards()->expansion_offer();
+		DiscussExpansion->set_offer(offer.CollapseAll, offer.ExpandAll);
 	}
 
 	auto workbench_window::discuss_file_position() const -> std::pair<std::optional<std::size_t>, std::size_t>

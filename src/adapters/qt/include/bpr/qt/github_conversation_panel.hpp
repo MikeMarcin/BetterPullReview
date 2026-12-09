@@ -33,6 +33,7 @@ class QPushButton;
 class QStackedWidget;
 class QToolButton;
 class QTreeView;
+class QVBoxLayout;
 
 namespace bpr::qt {
 	class discuss_flow_layout;
@@ -283,6 +284,29 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0146. Puts \p aWidget at the right end of Discuss's
 		/// bar, where List's bar has it: the window's List | Cards switch.
 		void add_discuss_control(QWidget* aWidget);
+		/// \brief RFC-BPR-0146, owner amendment of 2026-12-09: "the top bar im
+		/// talking about is the one for cards and tree under discuss". The
+		/// band is Discuss's one bar in both layouts: Tree's Find a thread
+		/// first, its Label and Show after Replies to you. They show only on
+		/// Discuss's page.
+		void set_discuss_bar_extras(QWidget* aFind, QWidget* aLabel, QWidget* aShow);
+		/// \brief The band back in its place at the top of the threads, after
+		/// Tree has shown it.
+		void restore_discuss_bar();
+		/// \brief What Tree hides that Cards hides: Only new, Hide resolved
+		/// and Hide bots as the band has them, Only this file's file, and the
+		/// threads Threads you're in, Replies to you and a count's listing
+		/// leave.
+		[[nodiscard]] auto discuss_file_path() const -> std::optional<QString>;
+		[[nodiscard]] auto discuss_within() const -> std::optional<std::set<std::string>>;
+		/// \brief What Tree's Find, Label and Show leave, for Cards.
+		void set_found(std::optional<std::set<std::string>> aFound);
+		/// \brief Told after each change of the band's filters, the window's
+		/// or the reviewer's.
+		void set_discuss_filter_observer(std::function<void()> aObserver);
+		/// \brief What Clear filters clears beyond the band's own toggles:
+		/// Find, Label and Show.
+		void set_discuss_clear_extras(std::function<void()> aClear);
 		/// \brief [[BPR-2471]]. Threads you're in, Discuss's chip before
 		/// Replies to you: only the threads I posted in, resolved, outdated
 		/// and answered ones included, so it combines with Hide resolved.
@@ -377,8 +401,13 @@ namespace bpr::qt {
 		/// (`discuss_page`), and on its own margins elsewhere.
 		void align_band();
 		/// RFC-BPR-0146. The window's List | Cards switch, at the bar's right end.
-		QPointer<QWidget> LayoutControl;
-		QLabel*           DiscussSummary = nullptr;
+		QPointer<QWidget>                    LayoutControl;
+		std::vector<QPointer<QWidget>>       BarExtras;
+		QVBoxLayout*                         DiscussColumn = nullptr;
+		std::optional<std::set<std::string>> Found;
+		std::function<void()>                DiscussFilterObserver;
+		std::function<void()>                DiscussClearExtras;
+		QLabel*                              DiscussSummary = nullptr;
 		/// [[BPR-1089]]. The drill-down's caption and its clear button.
 		QWidget*                             ListingRow     = nullptr;
 		QLabel*                              ListingMark    = nullptr;

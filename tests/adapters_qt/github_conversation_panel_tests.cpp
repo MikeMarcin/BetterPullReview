@@ -1120,17 +1120,24 @@ namespace {
 			process_events();
 		}
 
-		// The keyboard moves among what is listed, and no further.
+		// The keyboard moves among what is listed, and no further. RFC-BPR-0146
+		// (owner amendment, 2026-12-09): Cards starts with every thread open
+		// and Down walks posts, as Tree does; closed, a thread is one line.
 		panel.activateWindow();
+		cards->expand_all(false);
+		process_events();
 		cards->setFocus(Qt::OtherFocusReason);
 		auto visited = std::set<std::string>{ };
-		for (auto step = 0; step < 6; ++step) {
-			QKeyEvent down{ QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier };
-			QApplication::sendEvent(cards, &down);
-			process_events();
-			visited.insert(cards->current_thread());
+		// Tree's cursor stops at either end, and so does Cards'.
+		for (const auto direction : { Qt::Key_Down, Qt::Key_Up }) {
+			for (auto step = 0; step < 6; ++step) {
+				QKeyEvent press{ QEvent::KeyPress, direction, Qt::NoModifier };
+				QApplication::sendEvent(cards, &press);
+				process_events();
+				visited.insert(cards->current_thread());
+			}
 		}
-		expect(visited == std::set<std::string>{ "waiting", "outdated", "mentioned", "asked" }, "Down walks the four and wraps among them");
+		expect(visited == std::set<std::string>{ "waiting", "outdated", "mentioned", "asked" }, "Down and Up walk the four and no others");
 
 		// Read, answered, resolved: each leaves the list and the count.
 		cards->set_thread_read_state("waiting", { });

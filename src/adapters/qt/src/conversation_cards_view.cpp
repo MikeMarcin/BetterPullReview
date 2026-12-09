@@ -32,6 +32,7 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDateTime>
 #include <QFileInfo>
@@ -69,6 +70,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -863,6 +865,23 @@ namespace bpr::qt {
 
 	// ---------------------------------------------------------------- inputs
 
+	namespace {
+		/// \brief An Overview count's listing and what Discuss's bar finds, as
+		/// one set of threads; none while neither narrows.
+		auto listed_threads(const discuss_filters& aFilters) -> std::optional<std::set<std::string>>
+		{
+			if (!aFilters.Found) {
+				return aFilters.Listed;
+			}
+			if (!aFilters.Listed) {
+				return aFilters.Found;
+			}
+			auto both = std::set<std::string>{ };
+			std::ranges::set_intersection(*aFilters.Listed, *aFilters.Found, std::inserter(both, both.end()));
+			return both;
+		}
+	} // namespace
+
 	void conversation_cards_view::set_context_menu_builder(std::function<void(QMenu&, const std::string&)> aBuilder)
 	{
 		ContextMenuBuilder = std::move(aBuilder);
@@ -1492,10 +1511,7 @@ namespace bpr::qt {
 		viewport()->setBackgroundRole(Feed ? discuss_page::ground : QPalette::Window);
 		verticalScrollBar()->setValue(0);
 		setAccessibleName(Feed ? QStringLiteral("Threads") : QStringLiteral("Threads in this file"));
-		// The open card is rebuilt, and the old one deleted, on the next layout.
-		if (OpenCard != nullptr) {
-			OpenCard->setProperty("threadKey", QString{ });
-		}
+		invalidate_cards();
 		relayout();
 	}
 
@@ -1877,7 +1893,7 @@ namespace bpr::qt {
 		if (changed) {
 			RepliesIndex.reset();
 		}
-		if (changed || OpenCard != nullptr) {
+		if (changed || !Built.empty()) {
 			relayout();
 			return;
 		}
@@ -1913,7 +1929,7 @@ namespace bpr::qt {
 		ResolutionOffered = aRefusal == core::thread_resolution_refusal::none;
 		// The next menu reads this refusal directly. An open card also
 		// needs to update its controls.
-		if (OpenCard != nullptr) {
+		if (!Built.empty()) {
 			relayout();
 		}
 	}
@@ -1964,8 +1980,10 @@ namespace bpr::qt {
 	void conversation_cards_view::set_reference_dispatch(std::function<void(core::reference_page)> aDispatch)
 	{
 		ReferenceDispatch = std::move(aDispatch);
-		if (OpenCard != nullptr && OpenCard->label_controls() != nullptr) {
-			bind_reference(*OpenCard->label_controls());
+		for (const auto& [id, built] : Built) {
+			if (built->label_controls() != nullptr) {
+				bind_reference(*built->label_controls());
+			}
 		}
 	}
 
@@ -1998,8 +2016,8 @@ namespace bpr::qt {
 	void conversation_cards_view::set_code_theme(const markdown_code_theme& aTheme)
 	{
 		CodeTheme = aTheme;
-		if (OpenCard != nullptr) {
-			OpenCard->set_code_theme(aTheme);
+		for (const auto& [id, built] : Built) {
+			built->set_code_theme(aTheme);
 		}
 	}
 
@@ -2010,8 +2028,8 @@ namespace bpr::qt {
 
 	void conversation_cards_view::apply_markdown_code_syntax(const application::markdown_code_syntax_publication& aSpans)
 	{
-		if (OpenCard != nullptr) {
-			OpenCard->apply_code_syntax(aSpans);
+		for (const auto& [id, built] : Built) {
+			built->apply_code_syntax(aSpans);
 		}
 	}
 
@@ -2021,8 +2039,8 @@ namespace bpr::qt {
 			return;
 		}
 		PermalinkRepository = std::move(aRepository);
-		if (OpenCard != nullptr) {
-			OpenCard->set_permalink_repository(PermalinkRepository);
+		for (const auto& [id, built] : Built) {
+			built->set_permalink_repository(PermalinkRepository);
 		}
 	}
 
@@ -2033,37 +2051,37 @@ namespace bpr::qt {
 
 	void conversation_cards_view::apply_markdown_permalink_snippet(const application::markdown_blob_snippet_publication& aSnippet)
 	{
-		if (OpenCard != nullptr) {
-			OpenCard->apply_permalink_snippet(aSnippet);
+		for (const auto& [id, built] : Built) {
+			built->apply_permalink_snippet(aSnippet);
 		}
 	}
 
 	void conversation_cards_view::request_permalink_snippets()
 	{
-		if (OpenCard != nullptr) {
-			OpenCard->request_permalink_snippets();
+		for (const auto& [id, built] : Built) {
+			built->request_permalink_snippets();
 		}
 	}
 
 	void conversation_cards_view::apply_markdown_image(const application::markdown_image_projection& aImage)
 	{
-		if (OpenCard != nullptr) {
-			OpenCard->apply_image(aImage);
+		for (const auto& [id, built] : Built) {
+			built->apply_image(aImage);
 		}
 	}
 
 	void conversation_cards_view::set_images_shown(const bool aShown)
 	{
 		ImagesShown = aShown;
-		if (OpenCard != nullptr) {
-			OpenCard->set_images_shown(aShown);
+		for (const auto& [id, built] : Built) {
+			built->set_images_shown(aShown);
 		}
 	}
 
 	void conversation_cards_view::request_images()
 	{
-		if (OpenCard != nullptr) {
-			OpenCard->request_images();
+		for (const auto& [id, built] : Built) {
+			built->request_images();
 		}
 	}
 
@@ -2106,10 +2124,7 @@ namespace bpr::qt {
 		}
 		CodeFont = aFont;
 		clear_measurements();
-		// The open card is rebuilt, and the old one deleted, on the next layout.
-		if (OpenCard != nullptr) {
-			OpenCard->setProperty("threadKey", QString{ });
-		}
+		invalidate_cards();
 		relayout();
 	}
 
@@ -2596,10 +2611,7 @@ namespace bpr::qt {
 		}
 		Accent = aAccent;
 		Marker = aMarker;
-		// The open card is rebuilt, and the old one deleted, on the next layout.
-		if (OpenCard != nullptr) {
-			OpenCard->setProperty("threadKey", QString{ });
-		}
+		invalidate_cards();
 		relayout();
 	}
 
@@ -3073,7 +3085,7 @@ namespace bpr::qt {
 													 .UnresolvedOnly = Filters.UnresolvedOnly,
 													 .RepliesToMe    = discuss && Filters.RepliesToMe,
 													 .Mine           = discuss && Filters.Mine,
-													 .Listed         = PullRequestComments ? std::nullopt : Filters.Listed,
+													 .Listed         = PullRequestComments ? std::nullopt : listed_threads(Filters),
 													 .Files          = true,
 													 .FoldResolved   = discuss,
 													 .FoldBots       = discuss && Filters.FoldBots,
@@ -3826,8 +3838,8 @@ namespace bpr::qt {
 		}
 		// [[BPR-1089]]. A drill-down lists exactly the counted conversations:
 		// no open thread or draft is kept beside them.
-		if (!timeline() && !PullRequestComments && Filters.Listed) {
-			std::erase_if(Cards, [this](const thread_card& aCard) { return !Filters.Listed->contains(aCard.Id); });
+		if (const auto listed = listed_threads(Filters); !timeline() && !PullRequestComments && listed) {
+			std::erase_if(Cards, [&listed](const thread_card& aCard) { return !listed->contains(aCard.Id); });
 		}
 		if ((Feed || PullRequestComments) && ExcerptLocator) {
 			for (auto& card : Cards) {
@@ -4088,34 +4100,22 @@ namespace bpr::qt {
 		PullRequestChip->hide();
 	}
 
-	void conversation_cards_view::rebuild_open_card()
+	auto conversation_cards_view::card_key(const thread_card& aCard) const -> QString
 	{
-		const auto index = card_index(Open);
-		if (!index.has_value()) {
-			if (OpenCard != nullptr) {
-				OpenCard->hide();
-				OpenCard->deleteLater();
-				OpenCard = nullptr;
-			}
-			return;
-		}
-		const auto& card = Cards[*index];
-		// The open card keeps its widgets, focus and the reply being typed
-		// while its structure stays the same. Update the mutable details in place.
-		auto key = QString::fromStdString(card.Id) + QChar{ 0x1f } + card.DefectBadge + QChar{ 0x1f }
-			+ QString::number(static_cast<int>(card.Resolved)) + QString::number(static_cast<int>(card.Outdated)) + QString::number(static_cast<int>(card.ReplyOnThread)) + QString::number(static_cast<int>(card.ReplyRefusal))
-			+ QString::number(static_cast<int>(card.ResolutionPending)) + QString::number(static_cast<int>(card.ResolutionPermitted))
+		auto key = QString::fromStdString(aCard.Id) + QChar{ 0x1f } + aCard.DefectBadge + QChar{ 0x1f }
+			+ QString::number(static_cast<int>(aCard.Resolved)) + QString::number(static_cast<int>(aCard.Outdated)) + QString::number(static_cast<int>(aCard.ReplyOnThread)) + QString::number(static_cast<int>(aCard.ReplyRefusal))
+			+ QString::number(static_cast<int>(aCard.ResolutionPending)) + QString::number(static_cast<int>(aCard.ResolutionPermitted))
 
 			+ QString::number(static_cast<int>(ResolutionOffered)) + QString::number(static_cast<int>(Feed))
-			+ card.Excerpt + card.Verdict + Viewer + QChar{ 0x1f } + QString::fromStdString(Picked) + QString::number(static_cast<int>(card.Writing))
-			+ QChar{ 0x1f } + card.Notice + QString::number(static_cast<int>(card.KeepableAsComment)) + QString::number(static_cast<int>(CommentEditOffered))
-			+ QString::number(static_cast<int>(TourOpenOffered && static_cast<bool>(TourOpenDispatch))) + QString::number(static_cast<int>(AddressedThreads.contains(card.Id)))
+			+ aCard.Excerpt + aCard.Verdict + Viewer + QChar{ 0x1f } + QString::fromStdString(aCard.Id == Open ? Picked : std::string{ }) + QString::number(static_cast<int>(aCard.Writing))
+			+ QChar{ 0x1f } + aCard.Notice + QString::number(static_cast<int>(aCard.KeepableAsComment)) + QString::number(static_cast<int>(CommentEditOffered))
+			+ QString::number(static_cast<int>(TourOpenOffered && static_cast<bool>(TourOpenDispatch))) + QString::number(static_cast<int>(AddressedThreads.contains(aCard.Id)))
 			+ QString::number(static_cast<int>(static_cast<bool>(AskMenuFiller)));
-		if (const auto claim = Claims.find(card.Id); claim != Claims.end()) {
+		if (const auto claim = Claims.find(aCard.Id); claim != Claims.end()) {
 			key += QChar{ 0x1f } + thread_claim_words(claim->second.Claim) + QString::number(claim->second.Turn) + QString::number(static_cast<int>(claim->second.Then.has_value()))
 				+ QString::number(static_cast<int>(claim->second.Now.has_value()));
 		}
-		for (const auto& post : card.Posts) {
+		for (const auto& post : aCard.Posts) {
 			// [[BPR-1775]]. Who wrote it decides Edit, so it is drawn too.
 			key += QChar{ 0x1e } + QString::fromStdString(post.Id) + QChar{ 0x1f } + post.Body + QChar{ 0x1f } + post.Author + QString::number(static_cast<int>(post.Mine));
 			// RFC-BPR-0127. What Make draft is offered as follows the drafts
@@ -4127,30 +4127,61 @@ namespace bpr::qt {
 				key += QChar{ 0x1f } + (reached.has_value() ? QString::fromStdString(reached->Thread + '\x1f' + reached->Title) : QString{ });
 			}
 		}
-		if (card.Local) {
-			key += QChar{ 0x1d } + card.LocalComment.MakeDraft + QChar{ 0x1f } + card.LocalComment.MakeDraftWhy;
+		if (aCard.Local) {
+			key += QChar{ 0x1d } + aCard.LocalComment.MakeDraft + QChar{ 0x1f } + aCard.LocalComment.MakeDraftWhy;
 		}
-		if (OpenCard != nullptr && OpenCard->property("threadKey").toString() == key) {
-			OpenCard->present_read_state(card);
-			OpenCard->present_support_note(card);
-			OpenCard->present_unsent_reply(card);
-			OpenCard->present_reactions([this](const std::string& aPost) { return reactions_of(aPost); });
-			present_comment_edit();
-			return;
-		}
+		return key;
+	}
 
-		auto* const previous    = OpenCard;
-		const auto  hadFocus    = previous != nullptr && previous->isAncestorOf(QApplication::focusWidget());
-		const auto  focusedName = hadFocus ? QApplication::focusWidget()->objectName() : QString{ };
-		// Every post's text has the same name, so the post is kept too.
-		auto focusedPost = QVariant{ };
-		for (auto* widget = hadFocus ? QApplication::focusWidget() : nullptr; widget != nullptr && widget != previous; widget = widget->parentWidget()) {
-			if (widget->objectName() == QStringLiteral("threadPost")) {
-				focusedPost = widget->property("postIdentity");
-				break;
+	auto conversation_cards_view::wanted_cards() const -> std::set<std::string>
+	{
+		auto wanted = std::set<std::string>{ };
+		if (!Open.empty()) {
+			wanted.insert(open_key());
+		}
+		// RFC-BPR-0146, owner amendment of 2026-12-09. In Discuss every
+		// thread the expansion opens has its card open too; beside the code
+		// one card opens at a time.
+		if (Feed) {
+			for (const auto& card : Cards) {
+				if (!card.Draft && !card.Posts.empty() && core::discuss_thread_open(Expansion, card.Id)) {
+					wanted.insert(card.Id);
+				}
 			}
 		}
-		auto style = open_card_style{
+		return wanted;
+	}
+
+	auto conversation_cards_view::open_key() const -> std::string
+	{
+		// My draft is opened by its fixed name; its card has its own.
+		const auto index = card_index(Open);
+		return index.has_value() ? Cards[*index].Id : Open;
+	}
+
+	void conversation_cards_view::invalidate_cards()
+	{
+		// Every card is built again, and the old ones deleted, on the next layout.
+		for (auto& [id, built] : Built) {
+			built->setProperty("threadKey", QString{ });
+		}
+	}
+
+	auto conversation_cards_view::card_holding(QObject* const aWatched) const -> open_thread_card*
+	{
+		auto* const widget = qobject_cast<QWidget*>(aWatched);
+		for (const auto& [id, built] : Built) {
+			if (widget == built || (widget != nullptr && built->isAncestorOf(widget))) {
+				return built;
+			}
+		}
+		return nullptr;
+	}
+
+	auto conversation_cards_view::build_card(const thread_card& aCard) -> open_thread_card*
+	{
+		const auto& card  = aCard;
+		auto        style = open_card_style{
 			.Marks             = MarkTheme,
 			.Colours           = note_colours_of(palette(), Accent, Marker, CodeTheme ? CodeTheme->Variant : core::appearance_variant::light),
 			.CodeFont          = at_text_zoom(CodeFont, *this),
@@ -4159,7 +4190,7 @@ namespace bpr::qt {
 			.Feed              = Feed || PullRequestComments,
 			.HasCodeAnchor     = has_code_anchor(card),
 			.OnFile            = !card.Path.isEmpty(),
-			.Picked            = Picked,
+			.Picked            = card.Id == Open ? Picked : std::string{ },
 		};
 		style.CommentEditOffered = CommentEditOffered;
 		style.TourOpenOffered    = TourOpenOffered && static_cast<bool>(TourOpenDispatch);
@@ -4191,16 +4222,15 @@ namespace bpr::qt {
 			}
 			style.Suggestions = std::move(shown);
 		}
-		OpenCard = new open_thread_card{ card, style, viewport() };
-		OpenCard->set_field_maximum(field_share());
-		OpenCard->setProperty("threadKey", key);
-		if (OpenCard->label_controls() != nullptr) {
-			bind_reference(*OpenCard->label_controls());
+		auto* const built = new open_thread_card{ card, style, viewport() };
+		built->set_field_maximum(field_share());
+		if (built->label_controls() != nullptr) {
+			bind_reference(*built->label_controls());
 		}
 		const auto id     = card.Id;
 		const auto words  = card.UnsentReply.has_value() && card.Draft && !card.Posts.empty() ? card.Posts.front().Body : QString{ };
 		const auto change = card.MovedSuggestion ? card.Change : QString{ };
-		OpenCard->Action  = [this, id, words, change](const card_action aAction) {
+		built->Action     = [this, id, words, change](const card_action aAction) {
 			switch (aAction) {
 			case card_action::copy_change:
 				// [[BPR-1733]]. The suggestion's lines, as its block holds them.
@@ -4231,8 +4261,8 @@ namespace bpr::qt {
 					ActionDispatch(card_action::cancel_reply, id);
 				}
 				Replying.clear();
-				if (OpenCard != nullptr) {
-					OpenCard->set_replying(false);
+				if (auto* const shown = Built.contains(id) ? Built.at(id) : nullptr; shown != nullptr) {
+					shown->set_replying(false);
 				}
 				setFocus(Qt::OtherFocusReason);
 				return;
@@ -4244,8 +4274,8 @@ namespace bpr::qt {
 				}
 				if (id != draft_card_id && !Replying.empty()) {
 					Replying.clear();
-					if (OpenCard != nullptr) {
-						OpenCard->set_replying(false);
+					if (auto* const shown = Built.contains(id) ? Built.at(id) : nullptr; shown != nullptr) {
+						shown->set_replying(false);
 					}
 					setFocus(Qt::OtherFocusReason);
 				}
@@ -4255,8 +4285,8 @@ namespace bpr::qt {
 					ActionDispatch(card_action::publish_reply, id);
 				}
 				Replying.clear();
-				if (OpenCard != nullptr) {
-					OpenCard->set_replying(false);
+				if (auto* const shown = Built.contains(id) ? Built.at(id) : nullptr; shown != nullptr) {
+					shown->set_replying(false);
 				}
 				setFocus(Qt::OtherFocusReason);
 				return;
@@ -4272,42 +4302,42 @@ namespace bpr::qt {
 				return;
 			}
 		};
-		OpenCard->PostAction = [this](const card_action aAction, const std::string& aPost) {
+		built->PostAction = [this](const card_action aAction, const std::string& aPost) {
 			if (ActionDispatch) {
 				ActionDispatch(aAction, aPost);
 			}
 		};
-		OpenCard->Link = [this](const std::string& aPost, const QString& aDestination) {
+		built->Link = [this](const std::string& aPost, const QString& aDestination) {
 			if (LinkDispatch) {
 				LinkDispatch(aPost, aDestination.toStdString());
 			}
 		};
-		OpenCard->CodeRequest = [this](std::vector<application::markdown_code_syntax_request> aRequests) {
+		built->CodeRequest = [this](std::vector<application::markdown_code_syntax_request> aRequests) {
 			if (CodeDispatch) {
 				CodeDispatch(std::move(aRequests));
 			}
 		};
-		OpenCard->PermalinkRequest = [this](std::vector<application::markdown_blob_snippet_request> aRequests) {
+		built->PermalinkRequest = [this](std::vector<application::markdown_blob_snippet_request> aRequests) {
 			if (PermalinkDispatch) {
 				PermalinkDispatch(std::move(aRequests));
 			}
 		};
-		OpenCard->ImageRequest = [this](const std::string& aPost, std::vector<core::markdown_image_reference> aReferences) {
+		built->ImageRequest = [this](const std::string& aPost, std::vector<core::markdown_image_reference> aReferences) {
 			if (ImageDispatch) {
 				ImageDispatch(aPost, std::move(aReferences));
 			}
 		};
-		OpenCard->Reaction = [this](const std::string& aPost, const core::reaction_content aContent) {
+		built->Reaction = [this](const std::string& aPost, const core::reaction_content aContent) {
 			const auto dispatch = ReactionDispatch;
 			if (dispatch) {
 				dispatch(aPost, aContent);
 			}
 		};
-		OpenCard->present_reactions([this](const std::string& aPost) { return reactions_of(aPost); });
+		built->present_reactions([this](const std::string& aPost) { return reactions_of(aPost); });
 		// [[BPR-1775]]. Edit on my own comment, and its editor's gestures.
-		OpenCard->EditRequested = [this](const std::string& aPost) { static_cast<void>(begin_comment_edit(aPost)); };
+		built->EditRequested = [this](const std::string& aPost) { static_cast<void>(begin_comment_edit(aPost)); };
 		// [[BPR-1806]]. Open in tour on a published tour stop.
-		OpenCard->TourOpenRequested = [this](const std::string& aPost, const core::published_tour_stop& aStop) {
+		built->TourOpenRequested = [this](const std::string& aPost, const core::published_tour_stop& aStop) {
 			const auto dispatch = TourOpenDispatch;
 			if (dispatch && TourOpenOffered) {
 				dispatch(aPost, aStop);
@@ -4315,19 +4345,19 @@ namespace bpr::qt {
 		};
 		// [[BPR-1810]]. Its chevrons step to the neighbouring stops' threads;
 		// the card they leave is deleted later, so the press finishes.
-		OpenCard->TourStepRequested = [this](const bool aForward) { static_cast<void>(step_tour(aForward)); };
-		OpenCard->EditText          = [this](const std::string& aText) {
+		built->TourStepRequested = [this](const bool aForward) { static_cast<void>(step_tour(aForward)); };
+		built->EditText          = [this](const std::string& aText) {
 			if (CommentEdit.has_value() && !CommentEdit->Saving) {
 				CommentEdit->Text = aText;
 			}
 		};
-		OpenCard->EditSave   = [this] { save_comment_edit(); };
-		OpenCard->EditCancel = [this] {
+		built->EditSave   = [this] { save_comment_edit(); };
+		built->EditCancel = [this] {
 			if (CommentEdit.has_value() && !CommentEdit->Saving) {
 				close_comment_edit();
 			}
 		};
-		OpenCard->EditNewer = [this] {
+		built->EditNewer = [this] {
 			if (!CommentEdit.has_value() || !CommentEdit->Newer.has_value()) {
 				return;
 			}
@@ -4337,24 +4367,23 @@ namespace bpr::qt {
 			CommentEdit->Status = QStringLiteral("Editing GitHub's newer text.");
 			present_comment_edit();
 		};
-		OpenCard->set_images_shown(ImagesShown);
-		OpenCard->request_images();
+		built->set_images_shown(ImagesShown);
+		built->request_images();
 
-		OpenCard->request_code_syntax();
-		OpenCard->request_permalink_snippets();
-		OpenCard->ReplyText = [this, id](const QString& aText) {
+		built->request_code_syntax();
+		built->request_permalink_snippets();
+		built->ReplyText = [this, id](const QString& aText) {
 			if (ReplyTextDispatch) {
 				ReplyTextDispatch(id, aText);
 			}
 		};
-		OpenCard->bind_enhance(EnhanceDispatch, EnhanceCancel, EnhanceDecided);
-		bind_ask_about();
-		OpenCard->DraftText = [this](const QString& aText) {
+		built->bind_enhance(EnhanceDispatch, EnhanceCancel, EnhanceDecided);
+		built->DraftText = [this](const QString& aText) {
 			if (DraftTextDispatch) {
 				DraftTextDispatch(aText);
 			}
 		};
-		OpenCard->HeightChanged = [this] {
+		built->HeightChanged = [this] {
 			// Where the card stood at the scroll now, before it is placed again:
 			// the widget's own geometry may still be the last placement's.
 			const auto shown  = card_index(Open);
@@ -4362,7 +4391,7 @@ namespace bpr::qt {
 			place_cards(true);
 			keep_grown_draft(before);
 		};
-		OpenCard->CloseRequested = [this, writing = card.Writing] {
+		built->CloseRequested = [this, id, writing = card.Writing] {
 			// [[BPR-1212]]. Closing the draft being written keeps it unless it
 			// is empty, which the window decides.
 			if (writing) {
@@ -4371,27 +4400,27 @@ namespace bpr::qt {
 				}
 				return;
 			}
-			close_thread();
+			close_card(id);
 			setFocus(Qt::OtherFocusReason);
 		};
-		OpenCard->MoreRequested         = [this, id](const QPoint aGlobal) { show_thread_menu(id, aGlobal); };
-		OpenCard->OpenInReviewRequested = [this](const std::string& aPost) {
+		built->MoreRequested         = [this, id](const QPoint aGlobal) { show_thread_menu(id, aGlobal); };
+		built->OpenInReviewRequested = [this](const std::string& aPost) {
 			const auto dispatch = ActionDispatch;
 			if (dispatch) {
 				dispatch(card_action::open_in_code, aPost);
 			}
 		};
-		OpenCard->ShowInDiscussRequested = [this](const std::string& aPost) {
+		built->ShowInDiscussRequested = [this](const std::string& aPost) {
 			const auto dispatch = ActionDispatch;
 			if (dispatch) {
 				dispatch(card_action::show_in_discuss, aPost);
 			}
 		};
 		// [[BPR-1699]]. A post's Mark all from its author as read.
-		OpenCard->AuthorUnread = [this](const QString& aLogin) -> std::optional<std::size_t> {
+		built->AuthorUnread = [this](const QString& aLogin) -> std::optional<std::size_t> {
 			return ReadStateKnown ? std::optional{ unread_post_count_from(aLogin) } : std::nullopt;
 		};
-		OpenCard->AuthorReadRequested = [this](const QString& aLogin) {
+		built->AuthorReadRequested = [this](const QString& aLogin) {
 			const auto dispatch = AuthorReadDispatch;
 			if (dispatch) {
 				dispatch(aLogin.toStdString());
@@ -4399,45 +4428,114 @@ namespace bpr::qt {
 		};
 		// [[BPR-1581]]. A card rebuilt while an arrival is marked carries it.
 		if (ArrivalAnimation != nullptr && !ArrivalPost.empty()) {
-			for (auto* const post : OpenCard->posts()) {
+			for (auto* const post : built->posts()) {
 				if (post->post().Id == ArrivalPost) {
 					post->set_arrival(ArrivalAnimation->currentValue().toReal());
 				}
 			}
 		}
-		OpenCard->present_reply(Reply);
+		built->present_reply(Reply);
 		if (card.Writing) {
-			OpenCard->present_draft(Composer);
+			built->present_draft(Composer);
 		}
 		if (Replying == id || (Reply.has_value() && Reply->Thread == id && !Reply->Body.trimmed().isEmpty())) {
 			Replying = id;
-			OpenCard->set_replying(true);
+			built->set_replying(true);
 		}
-		OpenCard->installEventFilter(this);
-		for (auto* const child : OpenCard->findChildren<QWidget*>()) {
+		built->installEventFilter(this);
+		for (auto* const child : built->findChildren<QWidget*>()) {
 			child->installEventFilter(this);
 		}
 		// RFC-BPR-0036. A caret moved by the keyboard in a post stays in view.
-		for (auto* const post : OpenCard->posts()) {
+		for (auto* const post : built->posts()) {
 			auto* const reader = post->reader();
-			connect(reader->rendered_view(), &QTextEdit::cursorPositionChanged, OpenCard, [this, view = reader->rendered_view()] {
+			connect(reader->rendered_view(), &QTextEdit::cursorPositionChanged, built, [this, view = reader->rendered_view()] {
 				if (view->hasFocus()) {
 					reveal_reading(QRect{ view->viewport()->mapTo(viewport(), view->cursorRect().topLeft()), view->cursorRect().size() });
 				}
 			});
-			connect(reader->source_view(), &QPlainTextEdit::cursorPositionChanged, OpenCard, [this, view = reader->source_view()] {
+			connect(reader->source_view(), &QPlainTextEdit::cursorPositionChanged, built, [this, view = reader->source_view()] {
 				if (view->hasFocus()) {
 					reveal_reading(QRect{ view->viewport()->mapTo(viewport(), view->cursorRect().topLeft()), view->cursorRect().size() });
 				}
 			});
 		}
-		OpenCard->show();
-		if (previous != nullptr) {
-			previous->hide();
-			previous->deleteLater();
+		built->installEventFilter(this);
+		for (auto* const child : built->findChildren<QWidget*>()) {
+			child->installEventFilter(this);
 		}
+		return built;
+	}
+
+	void conversation_cards_view::rebuild_open_card()
+	{
+		const auto  wanted      = wanted_cards();
+		auto* const previous    = OpenCard;
+		const auto  hadFocus    = previous != nullptr && previous->isAncestorOf(QApplication::focusWidget());
+		const auto  focusedName = hadFocus ? QApplication::focusWidget()->objectName() : QString{ };
+		// Every post's text has the same name, so the post is kept too.
+		auto focusedPost = QVariant{ };
+		for (auto* widget = hadFocus ? QApplication::focusWidget() : nullptr; widget != nullptr && widget != previous; widget = widget->parentWidget()) {
+			if (widget->objectName() == QStringLiteral("threadPost")) {
+				focusedPost = widget->property("postIdentity");
+				break;
+			}
+		}
+		// Cards no longer open go.
+		for (auto at = Built.begin(); at != Built.end();) {
+			if (!wanted.contains(at->first) || !card_index(at->first).has_value()) {
+				at->second->hide();
+				at->second->deleteLater();
+				at = Built.erase(at);
+			} else {
+				++at;
+			}
+		}
+		auto rebuiltCurrent = false;
+		// Building a card can lay the cards out again (a field it fills tells
+		// the window), so each is found by name and copied first.
+		auto order = std::vector<std::string>{ };
+		for (const auto& card : Cards) {
+			if (wanted.contains(card.Id)) {
+				order.push_back(card.Id);
+			}
+		}
+		for (const auto& id : order) {
+			const auto index = card_index(id);
+			if (!index.has_value() || Cards[*index].Id != id) {
+				continue;
+			}
+			const auto card = Cards[*index];
+			// An open card keeps its widgets, focus and the reply being typed
+			// while its structure stays the same: the mutable details are
+			// updated in place.
+			const auto key = card_key(card);
+			if (const auto found = Built.find(card.Id); found != Built.end() && found->second->property("threadKey").toString() == key) {
+				found->second->present_read_state(card);
+				found->second->present_support_note(card);
+				found->second->present_unsent_reply(card);
+				found->second->present_reactions([this](const std::string& aPost) { return reactions_of(aPost); });
+				continue;
+			}
+			auto* const built = build_card(card);
+			built->setProperty("threadKey", key);
+			built->show();
+			if (const auto found = Built.find(card.Id); found != Built.end()) {
+				found->second->hide();
+				found->second->deleteLater();
+				found->second = built;
+			} else {
+				Built.emplace(card.Id, built);
+			}
+			rebuiltCurrent = rebuiltCurrent || card.Id == open_key();
+		}
+		OpenCard = Built.contains(open_key()) ? Built.at(open_key()) : nullptr;
+		bind_ask_about();
 		present_comment_edit();
-		if (hadFocus) {
+		if (!rebuiltCurrent && OpenCard == previous) {
+			return;
+		}
+		if (hadFocus && OpenCard != nullptr) {
 			auto* scope = static_cast<QWidget*>(OpenCard);
 			if (focusedPost.isValid()) {
 				for (auto* const post : OpenCard->posts()) {
@@ -4523,8 +4621,8 @@ namespace bpr::qt {
 			const auto [left, width] = card_width_for(card);
 			card.Rect.moveLeft(left);
 			card.Rect.setWidth(width);
-			if (OpenCard != nullptr && card.Id == Open) {
-				card.Rect.setHeight(OpenCard->heightForWidth(width));
+			if (const auto built = Built.find(card.Id); built != Built.end()) {
+				card.Rect.setHeight(built->second->heightForWidth(width));
 			} else if (const auto* measure = closed_measure_of(card); measure != nullptr) {
 				card.Rect.setHeight(measure->Height);
 			}
@@ -4635,23 +4733,25 @@ namespace bpr::qt {
 
 	void conversation_cards_view::place_open_card()
 	{
-		if (OpenCard == nullptr) {
+		// Every open card at its place; the current one's reveals follow.
+		for (const auto& [id, built] : Built) {
+			const auto index = card_index(id);
+			if (!index.has_value()) {
+				built->hide();
+				continue;
+			}
+			const auto& card = Cards[*index];
+			const auto  rect = to_viewport(card.Rect);
+			if (built->geometry() != rect) {
+				built->setGeometry(rect);
+			}
+			built->set_notch(card.Placed ? std::clamp(card.TargetY - card.Rect.top() + 10, 12, std::max(12, card.Rect.height() - 12)) : 17);
+			if (!built->isVisible()) {
+				built->show();
+			}
+		}
+		if (OpenCard == nullptr || !card_index(Open).has_value()) {
 			return;
-		}
-		const auto index = card_index(Open);
-		if (!index.has_value()) {
-			OpenCard->hide();
-			return;
-		}
-		const auto& card = Cards[*index];
-		const auto  rect = to_viewport(card.Rect);
-		if (OpenCard->geometry() != rect) {
-			OpenCard->setGeometry(rect);
-		}
-		const auto notch = card.Placed ? std::clamp(card.TargetY - card.Rect.top() + 10, 12, std::max(12, card.Rect.height() - 12)) : 17;
-		OpenCard->set_notch(notch);
-		if (!OpenCard->isVisible()) {
-			OpenCard->show();
 		}
 		// The draft's reveal waits for the drawer and the code to settle:
 		// every placement restarts it.
@@ -4838,9 +4938,7 @@ namespace bpr::qt {
 		QAbstractScrollArea::changeEvent(aEvent);
 		if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::StyleChange || aEvent->type() == QEvent::PaletteChange) {
 			clear_measurements();
-			if (OpenCard != nullptr) {
-				OpenCard->setProperty("threadKey", QString{ });
-			}
+			invalidate_cards();
 			relayout();
 		}
 	}
@@ -5176,8 +5274,8 @@ namespace bpr::qt {
 			if (rect.bottom() < 0 || rect.top() > viewport()->height()) {
 				continue;
 			}
-			if (OpenCard != nullptr && card.Id == Open) {
-				// The open card draws itself; its shadow and the notch that
+			if (const auto built = Built.find(card.Id); built != Built.end()) {
+				// An open card draws itself; its shadow and the notch that
 				// points at its line are drawn here, behind and beside it.
 				painter.save();
 				painter.setPen(Qt::NoPen);
@@ -5188,7 +5286,7 @@ namespace bpr::qt {
 					painter.drawRoundedRect(QRectF{ rect }.adjusted(-ring, -ring + 2.0, ring, ring + 3.0), 8.0 + ring, 8.0 + ring);
 				}
 				if (card.Placed) {
-					const auto y     = static_cast<qreal>(rect.top() + OpenCard->notch());
+					const auto y     = static_cast<qreal>(rect.top() + built->second->notch());
 					auto       notch = QPainterPath{ };
 					notch.moveTo(rect.left() - 7.0, y);
 					notch.lineTo(rect.left() + 0.5, y - 6.0);
@@ -5201,7 +5299,7 @@ namespace bpr::qt {
 				painter.restore();
 				continue;
 			}
-			const auto focused = HasFocus && card.Id == Current && Open != card.Id;
+			const auto focused = HasFocus && card.Id == Current;
 			paint_closed(painter, card, card.Id == Hovered, focused);
 		}
 		if (Cards.empty()) {
@@ -5221,7 +5319,7 @@ namespace bpr::qt {
 							 Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
 							 Feed && Filters.RepliesToMe && !Filters.Listed ? QStringLiteral("No new replies to you. Clear filters to show every thread.")
 								 : Feed && Filters.Mine && !Filters.Listed  ? mineWords
-								 : Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed
+								 : Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed || Filters.Found
 								 ? QStringLiteral("No threads match these filters.")
 								 : Scope == cards_scope::this_file ? QStringLiteral("No threads on this file.")
 																   : QStringLiteral("No threads on this pull request."));
@@ -5231,9 +5329,7 @@ namespace bpr::qt {
 	void conversation_cards_view::set_label_marks(const feedback_mark_theme& aTheme)
 	{
 		MarkTheme = aTheme;
-		if (OpenCard != nullptr) {
-			OpenCard->setProperty("threadKey", QString{ });
-		}
+		invalidate_cards();
 		rebuild_open_card();
 		place_cards(true);
 		viewport()->update();
@@ -5357,8 +5453,8 @@ namespace bpr::qt {
 	void conversation_cards_view::resizeEvent(QResizeEvent* const aEvent)
 	{
 		QAbstractScrollArea::resizeEvent(aEvent);
-		if (OpenCard != nullptr) {
-			OpenCard->set_field_maximum(field_share());
+		for (const auto& [id, built] : Built) {
+			built->set_field_maximum(field_share());
 		}
 		// A new viewport changes wrapping and placement, not the projected
 		// cards or their timeline order.
@@ -5577,8 +5673,8 @@ namespace bpr::qt {
 
 	void conversation_cards_view::toggle_thread(const std::string& aId)
 	{
-		if (!aId.empty() && Open == aId) {
-			close_thread();
+		if (!aId.empty() && (Open == aId || Built.contains(aId))) {
+			close_card(aId);
 		} else {
 			open_thread(aId);
 		}
@@ -5588,6 +5684,9 @@ namespace bpr::qt {
 	{
 		if (Open.empty()) {
 			return;
+		}
+		if (const auto index = card_index(Open); index.has_value() && !Cards[*index].Draft) {
+			turn_expansion(Open, false);
 		}
 		set_open({ });
 		Picked.clear();
@@ -5677,6 +5776,143 @@ namespace bpr::qt {
 		// "next comment seems to also break the draft comment").
 		Writing = Writing && aId == draft_card_id;
 		Open    = std::move(aId);
+		// RFC-BPR-0146. A thread opened in Discuss stays open beside the
+		// others until it is closed.
+		if (!Open.empty()) {
+			if (const auto index = card_index(Open); index.has_value() && !Cards[*index].Draft) {
+				turn_expansion(Open, true);
+			}
+		}
+	}
+
+	void conversation_cards_view::turn_expansion(const std::string& aId, const bool aOpen)
+	{
+		if (!Feed) {
+			return;
+		}
+		auto turned = core::turn_discuss_thread(Expansion, aId, aOpen);
+		if (turned == Expansion) {
+			return;
+		}
+		Expansion = std::move(turned);
+		if (ExpansionObserver) {
+			ExpansionObserver();
+		}
+	}
+
+	void conversation_cards_view::set_expansion(core::discuss_expansion aExpansion)
+	{
+		if (Expansion == aExpansion) {
+			return;
+		}
+		Expansion = std::move(aExpansion);
+		if (Feed && !Open.empty() && !core::discuss_thread_open(Expansion, Open) && card_index(Open).has_value() && !Cards[*card_index(Open)].Draft) {
+			// Closed in Tree: its card closes here too, the thread still current.
+			set_open({ });
+			Picked.clear();
+			Replying.clear();
+		}
+		if (Feed) {
+			relayout();
+		}
+	}
+
+	auto conversation_cards_view::expansion() const noexcept -> const core::discuss_expansion&
+	{
+		return Expansion;
+	}
+
+	void conversation_cards_view::set_expansion_observer(std::function<void()> aObserver)
+	{
+		ExpansionObserver = std::move(aObserver);
+	}
+
+	void conversation_cards_view::expand_all(const bool aOpen)
+	{
+		Expansion = core::expand_all_discuss(aOpen);
+		if (!aOpen && !Open.empty() && !writing_draft()) {
+			const auto open = Open;
+			set_open({ });
+			Picked.clear();
+			Replying.clear();
+			Current = open;
+		}
+		relayout();
+		if (ExpansionObserver) {
+			ExpansionObserver();
+		}
+	}
+
+	auto conversation_cards_view::expansion_offer() const -> core::discuss_expansion_offer
+	{
+		auto threads = std::set<std::string>{ };
+		for (const auto& card : Cards) {
+			if (!card.Draft && !card.Posts.empty()) {
+				threads.insert(card.Id);
+			}
+		}
+		return core::offer_discuss_expansion(Expansion, threads);
+	}
+
+	auto conversation_cards_view::card_open(const std::string& aId) const -> bool
+	{
+		return Built.contains(aId);
+	}
+
+	auto conversation_cards_view::open_cards() const -> std::vector<std::string>
+	{
+		auto open = std::vector<std::string>{ };
+		for (const auto& card : Cards) {
+			if (Built.contains(card.Id)) {
+				open.push_back(card.Id);
+			}
+		}
+		return open;
+	}
+
+	auto conversation_cards_view::card_widget(const std::string& aId) const -> QWidget*
+	{
+		const auto found = Built.find(aId);
+		return found == Built.end() ? nullptr : found->second;
+	}
+
+	void conversation_cards_view::close_card(const std::string& aId)
+	{
+		if (aId == Open) {
+			close_thread();
+			return;
+		}
+		if (!Built.contains(aId)) {
+			return;
+		}
+		turn_expansion(aId, false);
+		Current = aId;
+		relayout();
+	}
+
+	void conversation_cards_view::make_current(const std::size_t aCard)
+	{
+		// A press in an open card that is not the current one makes it
+		// current where it stands: nothing scrolls under the pointer.
+		if (aCard >= Cards.size() || Cards[aCard].Id == Open) {
+			return;
+		}
+		const auto chosen   = Cards[aCard].Id;
+		const auto markRead = Feed && Cards[aCard].UnreadCount > 0U;
+		Current             = chosen;
+		set_open(chosen);
+		Picked.clear();
+		if (Replying != chosen) {
+			Replying.clear();
+		}
+		relayout();
+		viewport()->update();
+		if (markRead && ActionDispatch) {
+			ActionDispatch(card_action::mark_read, chosen);
+		}
+		if (ThreadDispatch) {
+			ThreadDispatch(chosen, true);
+		}
 	}
 
 	auto conversation_cards_view::writing_draft() const noexcept -> bool
@@ -6032,10 +6268,11 @@ namespace bpr::qt {
 
 	void conversation_cards_view::mouseMoveEvent(QMouseEvent* const aEvent)
 	{
-		const auto hit = hit_test(aEvent->position().toPoint());
-		set_hovered(hit.has_value() && Cards[*hit].Id != Open ? Cards[*hit].Id : std::string{ });
+		const auto hit    = hit_test(aEvent->position().toPoint());
+		const auto closed = hit.has_value() && !Built.contains(Cards[*hit].Id);
+		set_hovered(closed ? Cards[*hit].Id : std::string{ });
 		const auto* const path = timeline_path_at(aEvent->position().toPoint());
-		viewport()->setCursor((hit.has_value() && Cards[*hit].Id != Open) || path != nullptr ? Qt::PointingHandCursor : Qt::ArrowCursor);
+		viewport()->setCursor(closed || path != nullptr ? Qt::PointingHandCursor : Qt::ArrowCursor);
 		if (const auto id = path != nullptr ? path->Id : std::string{ }; id != HoveredPath) {
 			HoveredPath = id;
 			viewport()->update();
@@ -6206,6 +6443,11 @@ namespace bpr::qt {
 		case Qt::Key_Right:
 			key = core::discuss_cursor_key::right;
 			break;
+		case Qt::Key_Space:
+			// Owner, 2026-12-09: "I would expect space twice to toggle open
+			// and close". The cursor's card, every time.
+			key = core::discuss_cursor_key::toggle;
+			break;
 		default:
 			return false;
 		}
@@ -6213,9 +6455,11 @@ namespace bpr::qt {
 		auto ids   = std::vector<std::string>{ };
 		auto at    = std::optional<std::size_t>{ };
 		for (std::size_t place = 0U; place < aThreads.size(); ++place) {
-			const auto& card = Cards[aThreads[place]];
-			if (card.Id == Open && OpenCard != nullptr) {
-				const auto views = OpenCard->posts();
+			const auto& card  = Cards[aThreads[place]];
+			const auto  built = Built.find(card.Id);
+			if (built != Built.end()) {
+				// Every open card's posts are lines, the current one's and the rest.
+				const auto views = built->second->posts();
 				for (std::size_t index = 0U; index < views.size(); ++index) {
 					// A post folded under its rail is not a line.
 					if (views[index]->isHidden()) {
@@ -6228,7 +6472,7 @@ namespace bpr::qt {
 						const auto parent = std::ranges::find_if(views, [&post](const thread_post_view* aView) { return aView->post().Id == post.ParentId; });
 						line.Parent       = parent == views.end() ? std::size_t{ 0U } : static_cast<std::size_t>(parent - views.begin());
 					}
-					if (post.Id == Picked || (Picked.empty() && first && card.Id == Current)) {
+					if ((card.Id == Open && post.Id == Picked) || ((card.Id != Open || Picked.empty()) && first && card.Id == Current)) {
 						at = lines.size();
 					}
 					lines.push_back(line);
@@ -6249,9 +6493,14 @@ namespace bpr::qt {
 		const auto& line  = lines[*step.Line];
 		const auto  index = aThreads[line.Thread];
 		if (step.Close) {
-			close_thread();
-			Current = Cards[index].Id;
+			const auto closing = Cards[index].Id;
+			close_card(closing);
+			Current = closing;
+			setFocus(Qt::OtherFocusReason);
 			viewport()->update();
+			if (const auto shown = card_index(closing); shown.has_value() && !aligned()) {
+				ensure_visible(to_viewport(Cards[*shown].Rect));
+			}
 			return true;
 		}
 		if (step.Open) {
@@ -6261,7 +6510,7 @@ namespace bpr::qt {
 		if (step.Line == at) {
 			return true;
 		}
-		if (Cards[index].Id == Open) {
+		if (Built.contains(Cards[index].Id)) {
 			// A post of the open thread: picked, and brought into view.
 			open_thread_at(Cards[index].Id, ids[*step.Line]);
 			return true;
@@ -6333,6 +6582,30 @@ namespace bpr::qt {
 
 	auto conversation_cards_view::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
 	{
+		// RFC-BPR-0146, owner amendment of 2026-12-09. A press in an open
+		// card that is not the current one makes it current; the press goes on.
+		if (aEvent->type() == QEvent::MouseButtonPress && Built.size() > 1U) {
+			if (auto* const holder = card_holding(aWatched); holder != nullptr && holder != OpenCard) {
+				if (const auto index = card_index(holder->id()); index.has_value()) {
+					make_current(*index);
+				}
+			}
+		}
+		// Owner, 2026-12-09: Space toggles the card it is pressed in, and the
+		// arrows walk the posts, wherever in the card the keyboard is but a
+		// field being written or a button.
+		if (aEvent->type() == QEvent::KeyPress && Feed && card_holding(aWatched) != nullptr) {
+			auto&      key   = *static_cast<QKeyEvent*>(aEvent);
+			const auto plain = key.modifiers() == Qt::NoModifier || key.modifiers() == Qt::KeypadModifier;
+			const auto arrow = key.key() == Qt::Key_Left || key.key() == Qt::Key_Right;
+			// A button keeps Space: it presses the button, as everywhere.
+			const auto space = key.key() == Qt::Key_Space && qobject_cast<const QAbstractButton*>(aWatched) == nullptr && qobject_cast<const QComboBox*>(aWatched) == nullptr;
+			if (plain && !takes_typing(aWatched) && (space || (arrow && !card_holding(aWatched)->is_reading(aWatched)))) {
+				setFocus(Qt::OtherFocusReason);
+				keyPressEvent(&key);
+				return true;
+			}
+		}
 		// [[BPR-2158]] correction. In an open thread, outside its editor, N and Shift+N
 		// are the notes' too.
 		if (aEvent->type() == QEvent::ShortcutOverride && OpenCard != nullptr && (aWatched == OpenCard || OpenCard->isAncestorOf(qobject_cast<QWidget*>(aWatched)))
@@ -6397,7 +6670,7 @@ namespace bpr::qt {
 			}
 			return handle_thread_key(key, false);
 		}
-		if (aEvent->type() == QEvent::FocusIn && OpenCard != nullptr && OpenCard->isAncestorOf(qobject_cast<QWidget*>(aWatched))) {
+		if (aEvent->type() == QEvent::FocusIn && card_holding(aWatched) != nullptr && card_holding(aWatched) != aWatched) {
 			// Tab reaching a post's text or control brings it into view.
 			const auto reason = static_cast<QFocusEvent*>(aEvent)->reason();
 			if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason) {
@@ -6405,12 +6678,13 @@ namespace bpr::qt {
 			}
 			return false;
 		}
-		if (aEvent->type() == QEvent::Wheel && OpenCard != nullptr && (aWatched == OpenCard || OpenCard->isAncestorOf(qobject_cast<QWidget*>(aWatched)))) {
+		auto* const wheeled = aEvent->type() == QEvent::Wheel ? card_holding(aWatched) : nullptr;
+		if (wheeled != nullptr) {
 			// The reader's own scroll ends the draft's reveal, even one a
 			// field or a latched gesture takes.
 			RevealDraft = false;
 		}
-		if (aEvent->type() == QEvent::Wheel && OpenCard != nullptr && OpenCard->isAncestorOf(qobject_cast<QWidget*>(aWatched))) {
+		if (wheeled != nullptr && wheeled != aWatched) {
 			// A sideways wheel is a wide code block's or table's own.
 			auto*      wheel = static_cast<QWheelEvent*>(aEvent);
 			const auto delta = wheel->pixelDelta().isNull() ? wheel->angleDelta() : wheel->pixelDelta();
@@ -6419,7 +6693,7 @@ namespace bpr::qt {
 			}
 			// [[BPR-2273]]. A comment field taller than its share scrolls
 			// first; at its end the drawer takes the wheel.
-			if (OpenCard->scroll_field(aWatched, *wheel)) {
+			if (wheeled->scroll_field(aWatched, *wheel)) {
 				return true;
 			}
 			// [[BPR-2279]]. Unless a trackpad gesture is latched to the
@@ -6431,7 +6705,7 @@ namespace bpr::qt {
 			wheelEvent(wheel);
 			return true;
 		}
-		if (aEvent->type() == QEvent::Wheel && aWatched == OpenCard) {
+		if (wheeled != nullptr && aWatched == wheeled) {
 			wheelEvent(static_cast<QWheelEvent*>(aEvent));
 			return true;
 		}

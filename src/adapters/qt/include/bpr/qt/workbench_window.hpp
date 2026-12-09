@@ -149,6 +149,7 @@ class QVBoxLayout;
 namespace bpr::qt {
 	class compose_review_sheet;
 	class discuss_layout_switch;
+	class expansion_buttons;
 	class author_description_editor;
 	class commit_filter_chip;
 	class generated_files_row;
@@ -846,6 +847,13 @@ namespace bpr::qt {
 		[[nodiscard]] auto discuss_list_shown() const -> bool;
 		/// \brief RFC-BPR-0146. The List | Cards switch in each layout's bar.
 		[[nodiscard]] auto discuss_layout_switch_in(core::discuss_layout aLayout) const noexcept -> discuss_layout_switch*;
+		/// \brief RFC-BPR-0146, owner amendment of 2026-12-09. Discuss's one
+		/// bar, the same widget whichever layout shows, and its Collapse all
+		/// and Expand all.
+		[[nodiscard]] auto discuss_bar() const -> QWidget*;
+		[[nodiscard]] auto discuss_expansion_buttons() const noexcept -> expansion_buttons*;
+		/// \brief Command-F in Discuss: the bar's Find a thread.
+		[[nodiscard]] auto discuss_find_action() const noexcept -> QAction*;
 		/// \brief RFC-BPR-0146. The reviewer chose \p aLayout, by its switch:
 		/// Discuss shows it, the selection kept, and it is remembered.
 		void switch_discuss_layout(core::discuss_layout aLayout);
@@ -3975,13 +3983,23 @@ namespace bpr::qt {
 		/// Cards.
 		bool Finding = false;
 		/// Whether List's search takes the keyboard when List shows.
-		bool                   ListFocusSearch  = true;
-		discuss_layout_switch* ListLayoutSwitch = nullptr;
-		/// Owner amendment, 2026-12-09. Tree's Expand all and Collapse all,
-		/// beside its Tree | Cards switch.
-		QToolButton*           ListExpandAll     = nullptr;
-		QToolButton*           ListCollapseAll   = nullptr;
-		discuss_layout_switch* CardsLayoutSwitch = nullptr;
+		bool ListFocusSearch = true;
+		/// Owner amendment, 2026-12-09 ("the top bar im talking about is the
+		/// one for cards and tree under discuss"): Discuss has one bar, the
+		/// very widget in both layouts, with one Tree | Cards switch and
+		/// Overview's Collapse all and Expand all beside it.
+		discuss_layout_switch* DiscussLayoutSwitch = nullptr;
+		expansion_buttons*     DiscussExpansion    = nullptr;
+		/// Moves the one bar to the layout shown.
+		void place_discuss_bar();
+		/// Command-F on Home's filter, Discuss's Find a thread or the file's Find.
+		void place_find_key(bool aHome);
+		/// Tree lists what Cards' filters on the bar leave, and Cards what
+		/// Tree's Find, Label and Show leave.
+		void sync_discuss_filters();
+		bool SyncingDiscussFilters = false;
+		/// Command-F: Discuss's Find a thread while Discuss shows.
+		QAction* DiscussFindAction = nullptr;
 		/// A pick waiting for its file's comparison to show the thread.
 		struct conversation_pick
 		{

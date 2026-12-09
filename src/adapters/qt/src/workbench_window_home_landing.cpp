@@ -1,4 +1,5 @@
 #include "bpr/core/account_setup.hpp"
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/core/home_filter.hpp"
 #include "bpr/core/review_comment_range.hpp"
@@ -871,13 +872,34 @@ namespace bpr::qt {
 		auto* const to   = aHome ? QueueRefreshAction : GithubRefreshAction;
 		from->setShortcuts({ });
 		to->setShortcuts(shortcut_keys(aHome ? shortcut_command::home_refresh : shortcut_command::refresh));
+		place_find_key(aHome);
+	}
+
+	void workbench_window::place_find_key(const bool aHome)
+	{
 		// [[BPR-1865]]. Find's key, the same way: Home's filter while Home
-		// shows, the file's Find otherwise.
-		if (HomeFilterAction != nullptr && SourceFindActions[0] != nullptr) {
-			auto* const findFrom = aHome ? SourceFindActions[0] : HomeFilterAction;
-			auto* const findTo   = aHome ? HomeFilterAction : SourceFindActions[0];
-			findFrom->setShortcuts({ });
-			findTo->setShortcuts(shortcut_keys(aHome ? shortcut_command::home_filter : shortcut_command::find));
+		// shows, the file's Find otherwise. RFC-BPR-0146: Discuss's Find a
+		// thread while Discuss shows (`core::decide_find_key`). Every action
+		// loses the key before one takes it.
+		if (HomeFilterAction == nullptr || SourceFindActions[0] == nullptr) {
+			return;
+		}
+		const auto owner = core::decide_find_key(aHome, !aHome && DiscussFindAction != nullptr && discuss_surface_shown());
+		for (auto* const action : { static_cast<QAction*>(HomeFilterAction), SourceFindActions[0], DiscussFindAction }) {
+			if (action != nullptr) {
+				action->setShortcuts({ });
+			}
+		}
+		switch (owner) {
+		case core::find_key_owner::home:
+			HomeFilterAction->setShortcuts(shortcut_keys(shortcut_command::home_filter));
+			break;
+		case core::find_key_owner::discuss:
+			DiscussFindAction->setShortcuts(shortcut_keys(shortcut_command::discuss_find));
+			break;
+		case core::find_key_owner::source:
+			SourceFindActions[0]->setShortcuts(shortcut_keys(shortcut_command::find));
+			break;
 		}
 	}
 

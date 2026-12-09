@@ -110,6 +110,9 @@ namespace bpr::qt {
 
 			// Find.
 			shortcut_entry{ .Command = command::find, .Group = find, .Binding = bound, .Title = "Find in the file", .Standard = QKeySequence::Find, .Conditional = true, .Objects = "sourceFindAction;desktopSourceFindAction" },
+			// RFC-BPR-0146 ([[BPR-2576]]). The key moves to Discuss's Find a
+			// thread while Discuss shows, as it moves to Home's filter on Home.
+			shortcut_entry{ .Command = command::discuss_find, .Group = find, .Binding = bound, .Title = "Find a thread", .Place = "In Discuss", .Standard = QKeySequence::Find, .Conditional = true, .Objects = "discussFindAction" },
 #if defined(Q_OS_MACOS)
 			shortcut_entry{ .Command = command::find_next, .Group = find, .Binding = bound, .Title = "Next match", .Keys = "F3;Ctrl+G", .Objects = "sourceFindNextAction;desktopSourceFindNextAction" },
 			shortcut_entry{ .Command = command::find_previous, .Group = find, .Binding = bound, .Title = "Previous match", .Keys = "Shift+F3;Ctrl+Shift+G", .Objects = "sourceFindPreviousAction;desktopSourceFindPreviousAction" },
@@ -156,7 +159,7 @@ namespace bpr::qt {
 			// while Discuss shows switches layout (owner amendment, 2026-12-08;
 			// Command-3 only opens Discuss), and Author moved up to 4.
 			shortcut_entry{ .Command = command::author, .Group = views, .Binding = bound, .Title = "Author", .Place = "On your own pull request or local draft", .Keys = "Ctrl+4", .Objects = "reviewModalityAuthorAction" },
-			shortcut_entry{ .Command = command::find_thread, .Group = views, .Binding = bound, .Title = "Switch Discuss between Tree and Cards, or find a thread in its Tree", .Keys = "Ctrl+J", .Objects = "showWorkbenchThreadsAction;desktopShowThreadsAction" },
+			shortcut_entry{ .Command = command::find_thread, .Group = views, .Binding = bound, .Title = "Switch Discuss between Tree and Cards; from Overview or Review, open its Tree", .Keys = "Ctrl+J", .Objects = "showWorkbenchThreadsAction;desktopShowThreadsAction" },
 			// [[BPR-1581]]. The selected thread in the other view, beside ⌘3 and
 			// ⌘2. Ctrl+Alt is AltGr on Windows, so both step aside while typing.
 			shortcut_entry{ .Command = command::show_in_discuss, .Group = views, .Binding = bound, .Title = "Show the selected thread in Discuss", .Place = "In Review", .Keys = "Ctrl+Alt+3", .StepsAsideWhileTyping = true, .Objects = "showThreadInDiscussAction;desktopShowThreadInDiscussAction;codeContextMenuShowInDiscuss;threadShowInDiscussAction;postShowInDiscuss" },

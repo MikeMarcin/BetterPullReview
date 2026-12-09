@@ -58,6 +58,7 @@ class QVBoxLayout;
 
 namespace bpr::qt {
 	class overview_status_drawer;
+	class expansion_buttons;
 	class commit_filter_chip;
 	class generated_files_row;
 	class overview_status_splitter;
@@ -940,7 +941,6 @@ namespace bpr::qt {
 		/// \brief [[BPR-1269]]. Shows the folder buttons beside a shown heading
 		/// while there is a folder, and repaints their glyphs in the palette.
 		void update_folder_controls();
-		void refresh_folder_icons();
 		void rebuild_participants(const std::vector<application::overview_participant>& aParticipants);
 		void present_merge(const application::pull_request_overview_projection& aProjection);
 		void present_merge_details(const std::string& aState, application::overview_merge_tone aTone, const std::vector<std::string>& aConditions, const std::string& aDetails);
@@ -1064,6 +1064,7 @@ namespace bpr::qt {
 		QPlainTextEdit*                                       CachedDiscussion     = nullptr;
 		QLabel*                                               FilesHeading         = nullptr;
 		QTreeView*                                            Files                = nullptr;
+		expansion_buttons*                                    FolderButtons        = nullptr;
 		QToolButton*                                          CollapseFolders      = nullptr;
 		QToolButton*                                          ExpandFolders        = nullptr;
 		overview_file_model*                                  Model                = nullptr;

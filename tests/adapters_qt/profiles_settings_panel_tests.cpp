@@ -446,7 +446,7 @@ namespace {
 				   && viewActions[14]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+B") }
 				   // [[BPR-2455]]. Expand Chat follows Hide Drawers, keyless as in the window.
 				   && viewActions[15]->text() == QStringLiteral("Expand Chat") && viewActions[15]->shortcuts().isEmpty()
-				   && viewActions[16]->text() == QStringLiteral("Find a &Thread")
+				   && viewActions[16]->text() == QStringLiteral("Switch Discuss La&yout")
 				   && viewActions[16]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+J") }
 				   // [[BPR-1581]]. The two thread moves follow Threads.
 				   && viewActions[17]->text() == QStringLiteral("Show Thread in Discuss")

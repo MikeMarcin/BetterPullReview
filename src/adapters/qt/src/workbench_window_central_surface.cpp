@@ -12,6 +12,7 @@
 #include "bpr/qt/discuss_layout_switch.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
+#include "bpr/qt/expansion_buttons.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 #include "bpr/qt/home_filter_field.hpp"
@@ -1438,35 +1439,57 @@ namespace bpr::qt {
 		// RFC-BPR-0146 ([[BPR-2576]]). An open post's Reply, Quote and
 		// Resolve in Tree.
 		Finder->set_post_action_dispatch([this](const finder_location& aLocation, const finder_post_action aAction) { act_on_tree_post(aLocation, aAction); });
-		// The List | Cards switch, first in each layout's bar.
-		ListLayoutSwitch = new discuss_layout_switch{ QStringLiteral("threadFinderLayout"), Finder };
-		ListLayoutSwitch->set_layout(core::discuss_layout::list);
-		ListLayoutSwitch->set_dispatch([this](const core::discuss_layout aLayout) { switch_discuss_layout(aLayout); });
-		// Owner amendment, 2026-12-09 ("both modes need expand all collapse
-		// all button and need to start expanded"): beside the switch.
-		const auto makeExpansion = [this](const QString& aName, const QString& aText, const QString& aTip, const bool aOpen) {
-			auto* const button = new discuss_tool{ Finder };
-			button->setObjectName(aName);
-			button->set_shape(discuss_tool_shape::chip);
-			button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-			button->setText(aText);
-			button->setAccessibleName(aText);
-			button->setToolTip(aTip);
-			button->setFocusPolicy(Qt::StrongFocus);
-			connect(button, &QToolButton::clicked, this, [this, aOpen] {
-				Finder->expand_all(aOpen);
-				update_discuss_expansion();
-			});
-			Finder->add_bar_widget(button);
-			return button;
-		};
-		ListExpandAll   = makeExpansion(QStringLiteral("threadFinderExpandAll"), QStringLiteral("Expand all"), QStringLiteral("Open every thread"), true);
-		ListCollapseAll = makeExpansion(QStringLiteral("threadFinderCollapseAll"), QStringLiteral("Collapse all"), QStringLiteral("Close every thread to its first post"), false);
-		Finder->set_expansion_observer([this] { update_discuss_expansion(); });
-		Finder->add_bar_widget(ListLayoutSwitch);
-		CardsLayoutSwitch = new discuss_layout_switch{ QStringLiteral("conversationDiscussLayout"), ConversationPanel };
-		CardsLayoutSwitch->set_dispatch([this](const core::discuss_layout aLayout) { switch_discuss_layout(aLayout); });
-		ConversationPanel->add_discuss_control(CardsLayoutSwitch);
+		// Owner amendment, 2026-12-09: "the top bar im talking about is the
+		// one for cards and tree under discuss". Discuss has one bar, Cards'
+		// band, and the window moves that very widget to the layout shown:
+		// Tree's Find a thread, Label and Show join it, and its right end is
+		// Overview's Collapse all and Expand all, then the Tree | Cards
+		// switch. Tree's own bar stays hidden.
+		DiscussLayoutSwitch = new discuss_layout_switch{ QStringLiteral("conversationDiscussLayout"), ConversationPanel };
+		DiscussLayoutSwitch->set_dispatch([this](const core::discuss_layout aLayout) { switch_discuss_layout(aLayout); });
+		// The owner, rejecting the text buttons: "Should use the consistent
+		// expand collapse all style from overview. Missing from cards view."
+		DiscussExpansion = new expansion_buttons{ QStringLiteral("Collapse all threads"), QStringLiteral("Expand all threads"), QStringLiteral("discussCollapseAll"),
+												  QStringLiteral("discussExpandAll"), ConversationPanel };
+		DiscussExpansion->set_dispatch([this](const bool aOpen) {
+			// One rule for both layouts: Tree turns, and Cards follows it.
+			Finder->expand_all(aOpen);
+			ConversationPanel->cards()->expand_all(aOpen);
+			update_discuss_expansion();
+		});
+		auto* const corner       = new QWidget{ ConversationPanel };
+		auto* const cornerLayout = new QHBoxLayout{ corner };
+		corner->setObjectName(QStringLiteral("discussBarEnd"));
+		cornerLayout->setContentsMargins(0, 0, 0, 0);
+		cornerLayout->setSpacing(discuss_page::bar_spacing);
+		cornerLayout->addWidget(DiscussExpansion);
+		cornerLayout->addWidget(DiscussLayoutSwitch);
+		ConversationPanel->add_discuss_control(corner);
+		ConversationPanel->set_discuss_bar_extras(Finder->search_box(), Finder->label_button(), Finder->drafts_button());
+		Finder->bar()->hide();
+		Finder->set_expansion_observer([this] {
+			ConversationPanel->cards()->set_expansion(Finder->expansion());
+			update_discuss_expansion();
+		});
+		ConversationPanel->cards()->set_expansion_observer([this] {
+			Finder->set_expansion(ConversationPanel->cards()->expansion());
+			update_discuss_expansion();
+		});
+		Finder->set_filters_observer([this] {
+			sync_discuss_filters();
+			update_discuss_expansion();
+		});
+		ConversationPanel->set_discuss_clear_extras([this] {
+			auto cleared   = Finder->filters();
+			cleared.Search = QString{ };
+			cleared.Label.reset();
+			cleared.State = finder_state::all;
+			Finder->set_filters(std::move(cleared));
+		});
+		ConversationPanel->set_discuss_filter_observer([this] {
+			sync_discuss_filters();
+			update_discuss_expansion();
+		});
 		// RFC-BPR-0127 ([[BPR-2159]]). The row menu's Make Draft and Keep
 		// Local.
 		Finder->set_move_dispatch([this](const std::uint64_t aId, const bool aKeepLocal) {
@@ -1504,7 +1527,16 @@ namespace bpr::qt {
 		ConversationPanel->set_replies_to_me_observer([this] { present_replies_to_me(); });
 		// [[BPR-1844]]. A reviewer's own filter choice: this window's, and
 		// remembered for the next pull request any window opens.
-		ConversationPanel->set_filter_choice_dispatch([this](const core::filter_view aView, const core::view_filter_choice aChoice) { choose_view_filter(aView, aChoice); });
+		ConversationPanel->set_filter_choice_dispatch([this](const core::filter_view aView, const core::view_filter_choice aChoice) {
+			choose_view_filter(aView, aChoice);
+			// Owner amendment, 2026-12-09: Tree and Cards share Discuss's one
+			// bar, so a choice on it is Tree's too.
+			if (aView == core::filter_view::discuss) {
+				// Tree's Hide bots is the bar's: Cards folds, Tree hides.
+				choose_view_filter(core::filter_view::threads,
+								   core::view_filter_choice{ .OnlyNew = aChoice.OnlyNew, .HideResolved = aChoice.HideResolved, .HideBots = aChoice.FoldBots });
+			}
+		});
 		Finder->set_filter_choice_dispatch([this](const core::view_filter_choice aChoice) { choose_view_filter(core::filter_view::threads, aChoice); });
 		const auto makeCompositionPage = [this](QWidget* aEditor, const QString& aName, const QString& aBack, QWidget* aExcerpt) {
 			// [[BPR-1212]]. A composition page is a column of Discuss, beside

@@ -36,6 +36,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace bpr::core {
 	/// \brief Discuss's layouts. Ordinal values are stored ([[BPR-1844]]).
@@ -197,6 +198,50 @@ namespace bpr::core {
 	/// last row goes once it is out of sight.
 	[[nodiscard]] auto spend_list_space(std::int32_t aValue, discuss_list_space aSpace, std::int32_t aContent, std::int32_t aViewport) noexcept
 		-> discuss_list_space;
+
+	/// \brief Owner amendment, 2026-12-09 ("the top bar im talking about is
+	/// the one for cards and tree under discuss"). Discuss's one bar, the
+	/// same in Tree and in Cards: its controls, in reading order. The
+	/// listing's pill stands only while an Overview count's listing is on.
+	enum class discuss_bar_item : std::uint8_t {
+		find,
+		only_this_file,
+		only_new,
+		hide_resolved,
+		hide_bots,
+		threads_you_are_in,
+		replies_to_you,
+		label,
+		show,
+		listing,
+		counts,
+		clear_filters,
+		collapse_all,
+		expand_all,
+		layout,
+	};
+
+	/// \brief The bar's items, left to right, whichever layout shows.
+	[[nodiscard]] auto discuss_bar_items() -> std::vector<discuss_bar_item>;
+
+	/// \brief Which page Command-F finds in: Home's filter, Discuss's Find a
+	/// thread, or the file's Find in Review. The owner, 2026-12-09: "cmd+j
+	/// shows up as the hotkey for find here, but its the toggle. Looks like
+	/// cmd+f is free here can probably use that."
+	enum class find_key_owner : std::uint8_t {
+		source,
+		home,
+		discuss,
+	};
+
+	/// \brief The owner of Command-F: Home while it shows, Discuss while
+	/// either layout shows, the file's Find otherwise. One action holds the
+	/// key at a time, so no press is ambiguous.
+	[[nodiscard]] constexpr auto decide_find_key(const bool aHome, const bool aDiscuss) noexcept -> find_key_owner
+	{
+		return aHome ? find_key_owner::home : aDiscuss ? find_key_owner::discuss
+													   : find_key_owner::source;
+	}
 }
 
 #endif

@@ -208,6 +208,9 @@ namespace bpr::qt {
 		/// row, whatever wraps: the List | Cards switch, which stands where
 		/// List's bar has it. The other items flow in what is left of that row.
 		void set_corner(QWidget* aWidget);
+		/// \brief Puts \p aWidget among the flowing items before the one at
+		/// \p aIndex, or last of them.
+		void insert_widget(int aIndex, QWidget* aWidget);
 
 		void               addItem(QLayoutItem* aItem) override;
 		[[nodiscard]] auto count() const -> int override;

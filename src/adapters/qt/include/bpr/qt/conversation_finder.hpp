@@ -175,6 +175,14 @@ namespace bpr::qt {
 		/// of mine. A way to find them, not a view to keep: a window starts
 		/// on All.
 		finder_state State = finder_state::all;
+		/// RFC-BPR-0146, owner amendment of 2026-12-09. Discuss's one bar
+		/// filters Tree as it filters Cards: Only this file's file (none for
+		/// the whole pull request) ...
+		std::optional<QString> File;
+		/// ... and the threads Threads you're in and Replies to you leave,
+		/// by root identity; none while neither is on. My drafts and Local
+		/// comments stay, as Cards keeps them.
+		std::optional<std::set<std::string>> Within;
 
 		auto operator==(const finder_filters&) const -> bool = default;
 	};
@@ -370,6 +378,16 @@ namespace bpr::qt {
 		void set_leave_dispatch(std::function<void()> aDispatch);
 
 		[[nodiscard]] auto filters() const noexcept -> const finder_filters&;
+		/// \brief The threads Find, Label and Show leave, by root identity,
+		/// for Cards to list the same; none while none of the three is on.
+		/// \details A saved draft names its card's identity in Cards (its
+		/// thread for a reply), a Local comment its Local card's.
+		[[nodiscard]] auto found_threads() const -> std::optional<std::set<std::string>>;
+		/// \brief Told after every change of what Tree lists.
+		void set_filters_observer(std::function<void()> aObserver);
+		/// \brief The search field's frame: its lens, the field, Clear and
+		/// the key, which Discuss's one bar shows in both layouts.
+		[[nodiscard]] auto search_box() const -> QWidget*;
 		void               set_filters(finder_filters aFilters);
 		/// \brief [[BPR-1844]]. Told when the reviewer, by hand, changes Only
 		/// new or Hide resolved, or shows all threads again: what they are
@@ -448,6 +466,14 @@ namespace bpr::qt {
 		/// \brief Told when a thread opens or closes, so the window can offer
 		/// Expand all and Collapse all again.
 		void set_expansion_observer(std::function<void()> aObserver);
+		/// \brief RFC-BPR-0146. Which threads are open: the one rule Cards
+		/// keeps too, so switching layout opens and closes nothing.
+		[[nodiscard]] auto expansion() const noexcept -> const core::discuss_expansion&;
+		void               set_expansion(core::discuss_expansion aExpansion);
+		/// \brief Owner amendment, 2026-12-09. Discuss's one bar, the very
+		/// widget Cards shows, at Tree's top in place of Tree's own bar; null
+		/// gives it back and shows Tree's own again.
+		void host_bar(QWidget* aBar);
 		/// \brief Owner amendment, 2026-12-09. A line's name and its label's
 		/// mark (the label's Conventional Comments icon, its word in the
 		/// tooltip); empty without one.
@@ -536,16 +562,19 @@ namespace bpr::qt {
 		/// the folded posts leave shown, in order.
 		[[nodiscard]] auto shown_items() const -> std::vector<std::size_t>;
 		/// Shows exactly those items, with the cursor kept on its row.
-		void               show_items(const std::vector<std::size_t>& aShown);
-		[[nodiscard]] auto matches(const finder_conversation& aConversation) const -> bool;
-		[[nodiscard]] auto label_members() const -> const std::set<std::string>*;
-		void               refresh_bar();
-		void               refresh_colours();
-		void               open_label_menu();
-		void               open_state_menu();
-		[[nodiscard]] auto count_of(finder_state aState) const -> std::size_t;
-		void               tell_filter_choice() const;
-		void               pick(std::size_t aItem, core::workbench_thread_destination aDestination);
+		void                  show_items(const std::vector<std::size_t>& aShown);
+		[[nodiscard]] auto    matches(const finder_conversation& aConversation) const -> bool;
+		[[nodiscard]] auto    matches(const finder_conversation& aConversation, const finder_filters& aFilters) const -> bool;
+		[[nodiscard]] auto    label_members() const -> const std::set<std::string>*;
+		[[nodiscard]] auto    label_members(const finder_filters& aFilters) const -> const std::set<std::string>*;
+		std::function<void()> FiltersObserver;
+		void                  refresh_bar();
+		void                  refresh_colours();
+		void                  open_label_menu();
+		void                  open_state_menu();
+		[[nodiscard]] auto    count_of(finder_state aState) const -> std::size_t;
+		void                  tell_filter_choice() const;
+		void                  pick(std::size_t aItem, core::workbench_thread_destination aDestination);
 		/// RFC-BPR-0146. The page's column in an item's rectangle: its left
 		/// edge and its width (`discuss_page::column`).
 		[[nodiscard]] auto column_of(const QRect& aRect) const -> std::pair<int, int>;
@@ -631,6 +660,7 @@ namespace bpr::qt {
 		/// of them from the start); the posts folded by their rail and the
 		/// one open under its line, by row key.
 		core::discuss_expansion Expansion;
+		[[nodiscard]] auto      shown_anywhere() const -> bool;
 		std::function<void()>   ExpansionObserver;
 		std::set<std::string>   FoldedPosts;
 		std::string             OpenPost;

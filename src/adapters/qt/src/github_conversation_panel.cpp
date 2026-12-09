@@ -309,6 +309,9 @@ namespace bpr::qt {
 			if (Discuss) {
 				refresh_projection();
 			}
+			if (DiscussFilterObserver) {
+				DiscussFilterObserver();
+			}
 		});
 
 		// Only new and Hide resolved: Threads' two chips.
@@ -405,10 +408,12 @@ namespace bpr::qt {
 		bots->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 		FilterBots = bots;
 		FilterBots->setObjectName(QStringLiteral("conversationFoldBots"));
-		FilterBots->setText(QStringLiteral("Fold bots"));
-		FilterBots->setAccessibleName(QStringLiteral("Fold bots"));
-		FilterBots->setAccessibleDescription(QStringLiteral("Fold each run of bot comments to one row"));
-		FilterBots->setToolTip(QStringLiteral("Fold each run of bot comments to one row. A bot is a GitHub App, or an author you marked as one in this repository."));
+		// RFC-BPR-0146: one control for both layouts. Tree leaves out a
+		// thread only bots wrote; Cards folds each run of bot comments.
+		FilterBots->setText(QStringLiteral("Hide bots"));
+		FilterBots->setAccessibleName(QStringLiteral("Hide bots"));
+		FilterBots->setAccessibleDescription(QStringLiteral("Tree leaves out threads only bots wrote; Cards folds each run of bot comments to one row"));
+		FilterBots->setToolTip(QStringLiteral("Hide bots: Tree leaves out threads only bots wrote, and Cards folds each run of bot comments to one row. A bot is a GitHub App, or an author you marked as one in this repository."));
 		FilterBots->setCheckable(true);
 		FilterBots->setFocusPolicy(Qt::StrongFocus);
 		FilterBots->hide();
@@ -426,6 +431,11 @@ namespace bpr::qt {
 			FilterMine->setChecked(false);
 			FilterBots->setChecked(false);
 			clear_listing();
+			// Owner amendment, 2026-12-09: Find, Label and Show are on this
+			// bar too, so Clear clears them.
+			if (DiscussClearExtras) {
+				DiscussClearExtras();
+			}
 			tell_filter_choice();
 		});
 		// [[BPR-1089]]. An Overview count's drill-down: a pill with the count's
@@ -471,6 +481,7 @@ namespace bpr::qt {
 		trailingLayout->addWidget(ClearFilters);
 		DiscussFlow->add_trailing(trailing);
 		column->addWidget(DiscussControls);
+		DiscussColumn = column;
 
 		// [[BPR-1808]]. Overview's Comments filtered to nothing: why, and the
 		// one click that shows the whole conversation again.
@@ -670,6 +681,9 @@ namespace bpr::qt {
 				ScopeThisFile->setChecked(false);
 				Cards->set_scope(cards_scope::whole_pull_request);
 			}
+			if (DiscussFilterObserver) {
+				DiscussFilterObserver();
+			}
 		});
 		Cards->set_thread_dispatch([this](const std::string& aIdentity, bool) {
 			auto target = Model->index_for_id(aIdentity);
@@ -777,7 +791,81 @@ namespace bpr::qt {
 		filters.RepliesToMe    = Discuss && FilterReplies != nullptr && FilterReplies->isChecked();
 		filters.Mine           = Discuss && FilterMine != nullptr && FilterMine->isChecked();
 		filters.FoldBots       = Discuss && FilterBots != nullptr && FilterBots->isChecked();
+		filters.Found          = Discuss ? Found : std::nullopt;
 		Cards->set_filters(std::move(filters));
+		if (DiscussFilterObserver) {
+			DiscussFilterObserver();
+		}
+	}
+
+	void github_conversation_panel::set_discuss_bar_extras(QWidget* const aFind, QWidget* const aLabel, QWidget* const aShow)
+	{
+		DiscussFlow->insert_widget(0, aFind);
+		DiscussFlow->insert_widget(DiscussFlow->indexOf(ListingRow), aLabel);
+		DiscussFlow->insert_widget(DiscussFlow->indexOf(ListingRow), aShow);
+		BarExtras = { aFind, aLabel, aShow };
+		for (auto* const extra : { aFind, aLabel, aShow }) {
+			extra->setVisible(Discuss && !Conversation);
+		}
+		// The band's reading order: Find first, then the filters.
+		setTabOrder(aFind, ScopeThisFile);
+		setTabOrder(FilterReplies, aLabel);
+		setTabOrder(aLabel, aShow);
+	}
+
+	void github_conversation_panel::restore_discuss_bar()
+	{
+		if (DiscussColumn != nullptr && DiscussControls->parentWidget() != DiscussColumn->parentWidget()) {
+			DiscussColumn->insertWidget(0, DiscussControls);
+			DiscussControls->setVisible(Discuss);
+		}
+	}
+
+	auto github_conversation_panel::discuss_file_path() const -> std::optional<QString>
+	{
+		if (!Discuss || !ScopeThisFile->isChecked() || DiscussFileChoice->currentText().isEmpty()) {
+			return std::nullopt;
+		}
+		return DiscussFileChoice->currentText();
+	}
+
+	auto github_conversation_panel::discuss_within() const -> std::optional<std::set<std::string>>
+	{
+		const auto mine    = Discuss && FilterMine->isChecked();
+		const auto replies = Discuss && FilterReplies->isChecked();
+		if (!mine && !replies && !Listing) {
+			return std::nullopt;
+		}
+		auto within = std::set<std::string>{ };
+		for (const auto& node : Cards->retained()) {
+			if (node.ParentId.has_value() || node.Deleted) {
+				continue;
+			}
+			if ((mine && !Cards->posted_in(node.Id)) || (replies && Cards->replies_to_me_in(node.Id) == 0U) || (Listing && !Listing->contains(node.Id))) {
+				continue;
+			}
+			within.insert(node.Id);
+		}
+		return within;
+	}
+
+	void github_conversation_panel::set_found(std::optional<std::set<std::string>> aFound)
+	{
+		if (Found == aFound) {
+			return;
+		}
+		Found = std::move(aFound);
+		apply_filters();
+	}
+
+	void github_conversation_panel::set_discuss_clear_extras(std::function<void()> aClear)
+	{
+		DiscussClearExtras = std::move(aClear);
+	}
+
+	void github_conversation_panel::set_discuss_filter_observer(std::function<void()> aObserver)
+	{
+		DiscussFilterObserver = std::move(aObserver);
 	}
 
 	void github_conversation_panel::list_conversations(std::vector<std::string> aConversations, const QString& aCaption, const QString& aDescription, const QPixmap& aMark)
@@ -1012,6 +1100,11 @@ namespace bpr::qt {
 		// The layout switch is the page's: Overview's Comments has no layouts.
 		if (LayoutControl != nullptr) {
 			LayoutControl->setVisible(page);
+		}
+		for (const auto& extra : BarExtras) {
+			if (extra != nullptr) {
+				extra->setVisible(page);
+			}
 		}
 	}
 

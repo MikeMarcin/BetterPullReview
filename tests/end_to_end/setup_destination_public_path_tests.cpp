@@ -1196,15 +1196,18 @@ namespace {
 		// ([[BPR-2576]]) makes it the page's bar, on the frame List's bar
 		// has: it spans the page with 14 beside its controls, the scope
 		// first, and the List | Cards switch at its right end after Clear.
+		// Owner amendment, 2026-12-09: it is Tree's bar too, Find a thread
+		// first.
 		auto* const layoutSwitch = window.discuss_layout_switch_in(core::discuss_layout::cards);
 		const auto  margins      = [&] { return band->layout()->contentsMargins(); };
 		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && layoutSwitch != nullptr && margins().left() == 14 && margins().right() == 14
-								 && box(panel->only_this_file_button()).left() == margins().left() && band->width() - box(layoutSwitch).right() - 1 == margins().right()
+								 && box(window.finder()->search_box()).left() == margins().left() && box(window.finder()->search_box()).right() < box(panel->only_this_file_button()).left()
+								 && band->width() - box(layoutSwitch).right() - 1 == margins().right()
 								 && box(clear).right() < box(layoutSwitch).left() && box(panel->discuss_summary()).right() < box(clear).left(); },
-					   "Discuss's top is one band: the scope first, the counts, Clear and the layout switch at its right end",
+					   "Discuss's top is one band: Find a thread first, then the scope, the counts, Clear and the layout switch at its right end",
 					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " margins=" << margins().left() << '/' << margins().right()
 									   << " switch=" << (layoutSwitch != nullptr ? box(layoutSwitch).left() : -1) << '-' << (layoutSwitch != nullptr ? box(layoutSwitch).right() : -1)
-									   << " file=" << box(panel->only_this_file_button()).left() << " clear=" << box(clear).left() << '-' << box(clear).right()
+									   << " find=" << box(window.finder()->search_box()).left() << " file=" << box(panel->only_this_file_button()).left() << " clear=" << box(clear).left() << '-' << box(clear).right()
 									   << " summary=" << box(panel->discuss_summary()).right() << '\n'; });
 		expect(!panel->availability_label()->isVisible() && panel->discuss_summary()->toolTip().contains(QStringLiteral("34 review threads available.")),
 			   "the availability count is the counts' tooltip");

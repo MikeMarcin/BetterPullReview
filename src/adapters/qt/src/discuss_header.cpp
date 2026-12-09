@@ -384,7 +384,16 @@ namespace bpr::qt {
 
 	auto discuss_counts::minimumSizeHint() const -> QSize
 	{
-		return sizeHint();
+		// RFC-BPR-0146 (owner amendment, 2026-12-09). On Discuss's one bar,
+		// short of room, the counts keep their first part; the tooltip says
+		// them all.
+		if (Parts.empty()) {
+			return sizeHint();
+		}
+		const auto first = QFontMetrics{ weighted(font(), QFont::DemiBold) }.horizontalAdvance(Parts.front().Number)
+			+ QFontMetrics{ font() }.horizontalAdvance(QLatin1Char{ ' ' } + Parts.front().Words);
+		const auto margins = contentsMargins();
+		return QSize{ first + margins.left() + margins.right() + 1, sizeHint().height() };
 	}
 
 	void discuss_counts::paintEvent(QPaintEvent* /*aEvent*/)
@@ -397,7 +406,13 @@ namespace bpr::qt {
 		const auto line    = area.top() + (area.height() + metrics.ascent() - metrics.descent()) / 2;
 		auto       x       = area.left();
 		for (auto index = std::size_t{ 0U }; index < Parts.size(); ++index) {
-			const auto& part = Parts[index];
+			const auto& part   = Parts[index];
+			const auto  spaced = QLatin1Char{ ' ' } + part.Words;
+			const auto  wide   = metrics.horizontalAdvance(part.Number) + QFontMetrics{ font() }.horizontalAdvance(spaced);
+			// A part that does not fit whole is left to the tooltip.
+			if (index > 0U && x + part_gap + wide > area.right() + 1) {
+				break;
+			}
 			x += index == 0U ? 0 : part_gap;
 			painter.setFont(number);
 			painter.setPen(colours.Ink);
@@ -405,7 +420,6 @@ namespace bpr::qt {
 			x += metrics.horizontalAdvance(part.Number);
 			painter.setFont(font());
 			painter.setPen(colours.Ink2);
-			const auto spaced = QLatin1Char{ ' ' } + part.Words;
 			painter.drawText(QPoint{ x, line }, spaced);
 			x += QFontMetrics{ font() }.horizontalAdvance(spaced);
 		}
@@ -554,6 +568,19 @@ namespace bpr::qt {
 		invalidate();
 	}
 
+	void discuss_flow_layout::insert_widget(const int aIndex, QWidget* const aWidget)
+	{
+		addChildWidget(aWidget);
+		auto flowing = Items.size();
+		for (auto* const kept : { Trailing, Corner }) {
+			if (kept != nullptr) {
+				flowing = std::min(flowing, Items.indexOf(kept));
+			}
+		}
+		Items.insert(std::clamp<qsizetype>(aIndex, 0, flowing), new QWidgetItem{ aWidget });
+		invalidate();
+	}
+
 	void discuss_flow_layout::addItem(QLayoutItem* const aItem)
 	{
 		// The trailing item stays last of what flows; the corner after it.
@@ -672,14 +699,33 @@ namespace bpr::qt {
 			size.setWidth(std::max(lower, std::min(size.width(), std::max(lower, edge + 1 - area.left()))));
 			const auto start = rows.back().empty() ? area.left() : x + gap;
 			// [[BPR-1089]]. A drill-down pill shrinks rather than push the
-			// counts and Clear off the band's row: the item before the
-			// trailing one gives up width down to its minimum.
+			// counts and Clear off the band's row: the items before the
+			// trailing one give up width down to their minimum, the last
+			// first. RFC-BPR-0146 (owner amendment, 2026-12-09): on Discuss's
+			// one bar Find a thread narrows too, for Only this file's picker.
 			if (item == Trailing && !rows.back().empty() && start + size.width() > edge + 1) {
-				auto&      last   = rows.back().back();
+				// The counts first give up what they can say in a tooltip.
+				size.setWidth(std::max(lower, edge + 1 - start));
+			}
+			if (item == Trailing && !rows.back().empty() && start + size.width() > edge + 1) {
+				auto&      row    = rows.back();
 				const auto excess = start + size.width() - (edge + 1);
-				const auto spare  = last.Size.width() - last.Item->minimumSize().width();
+				auto       spare  = 0;
+				for (const auto& earlier : row) {
+					spare += std::max(0, earlier.Size.width() - earlier.Item->minimumSize().width());
+				}
 				if (spare >= excess) {
-					last.Size.setWidth(last.Size.width() - excess);
+					auto left = excess;
+					for (auto at = row.size(); at-- > 0U && left > 0;) {
+						auto&      earlier = row[at];
+						const auto given   = std::min(left, std::max(0, earlier.Size.width() - earlier.Item->minimumSize().width()));
+						earlier.Size.setWidth(earlier.Size.width() - given);
+						left -= given;
+						// Everything after it moves left by what it gave.
+						for (auto later = at + 1U; later < row.size(); ++later) {
+							row[later].X -= given;
+						}
+					}
 					x -= excess;
 				}
 			}

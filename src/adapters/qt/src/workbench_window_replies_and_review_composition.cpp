@@ -630,6 +630,14 @@ namespace bpr::qt {
 			page = LocalEditHolder;
 		}
 		CentreStack->setCurrentWidget(page);
+		// RFC-BPR-0146 (owner amendment, 2026-12-09). Discuss's one bar goes
+		// to the layout shown before any focus is given: moving it takes the
+		// keyboard off the field it holds.
+		if (DiscussLayoutSwitch != nullptr) {
+			DiscussLayoutSwitch->set_layout(DiscussShowing);
+		}
+		place_discuss_bar();
+		update_discuss_expansion();
 		apply_drawer_layout();
 		update_review_readiness();
 		// [[BPR-1089]]. Back on the Overview after a count opened Discuss, the
@@ -649,11 +657,7 @@ namespace bpr::qt {
 			Finder->enter(std::exchange(ListFocusSearch, true));
 			update_discuss_expansion();
 		}
-		for (auto* const layoutSwitch : { ListLayoutSwitch, CardsLayoutSwitch }) {
-			if (layoutSwitch != nullptr) {
-				layoutSwitch->set_layout(DiscussShowing);
-			}
-		}
+		place_find_key(showing_home());
 		apply_comments_drawer_content();
 		if (ShowThreadsAction != nullptr) {
 			ShowThreadsAction->setEnabled(HasGithubPullRequest);

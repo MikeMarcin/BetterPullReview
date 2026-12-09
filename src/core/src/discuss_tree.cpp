@@ -248,6 +248,18 @@ namespace bpr::core {
 				step.Close = here.Open && here.Replies;
 			}
 			break;
+		case discuss_cursor_key::toggle: {
+			// The thread's first line says whether it is open; every post of
+			// an open thread is a line under it.
+			auto first = at;
+			while (first > 0U && aLines[first - 1U].Thread == here.Thread) {
+				--first;
+			}
+			step.Line  = first;
+			step.Close = aLines[first].Open;
+			step.Open  = !aLines[first].Open;
+			break;
+		}
 		case discuss_cursor_key::right:
 			step.Line = at;
 			if (!here.Parent.has_value() && !here.Open && here.Replies) {

@@ -46,6 +46,7 @@ add_library(
         src/compose_review_sheet.cpp
         src/thread_pick_gestures.cpp
         src/discuss_layout_switch.cpp
+        src/expansion_buttons.cpp
         src/keyboard_shortcuts.cpp
         src/keyboard_shortcuts_window.cpp
         src/about_window.cpp

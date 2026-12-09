@@ -1674,19 +1674,36 @@ namespace bpr::qt {
 		// Review straight to Discuss's List (RFC-BPR-0146; Threads before)
 		// with its search focused; in Discuss, the List | Cards switch (owner
 		// amendment, 2026-12-08).
-		ShowThreadsAction = new QAction{ QStringLiteral("Find a &Thread"), this };
+		ShowThreadsAction = new QAction{ QStringLiteral("Switch Discuss La&yout"), this };
 		ShowThreadsAction->setObjectName(QStringLiteral("showWorkbenchThreadsAction"));
 		ShowThreadsAction->setShortcuts(shortcut_keys(shortcut_command::find_thread));
 		ShowThreadsAction->setShortcutContext(Qt::WindowShortcut);
 		ShowThreadsAction->setEnabled(false);
 		{
-			const auto tip = QStringLiteral("Find a thread in Discuss's Tree; in Discuss, switch between Tree and Cards (%1)").arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
+			// Owner, 2026-12-09: "cmd+j ... its the toggle". Finding is
+			// Command-F, on Discuss's bar.
+			const auto tip = QStringLiteral("Switch Discuss between Tree and Cards (%1). From Overview or Review it opens Discuss's Tree.")
+								 .arg(ShowThreadsAction->shortcut().toString(QKeySequence::NativeText));
 			ShowThreadsAction->setToolTip(tip);
 			ShowThreadsAction->setStatusTip(tip);
 		}
 		addAction(ShowThreadsAction);
 		ViewMenu->addAction(ShowThreadsAction);
 		connect(ShowThreadsAction, &QAction::triggered, this, [this] { toggle_threads(); });
+		// Owner, 2026-12-09: "Looks like cmd+f is free here can probably use
+		// that." Command-F in Discuss takes the keyboard to Find a thread on
+		// its one bar, in either layout; it holds the key only while Discuss
+		// shows (`place_find_key`).
+		DiscussFindAction = new QAction{ tr("Find a Thread"), this };
+		DiscussFindAction->setObjectName(QStringLiteral("discussFindAction"));
+		DiscussFindAction->setShortcutContext(Qt::WindowShortcut);
+		addAction(DiscussFindAction);
+		connect(DiscussFindAction, &QAction::triggered, this, [this] {
+			if (Finder != nullptr && discuss_surface_shown() && Finder->search_field()->isVisible()) {
+				Finder->search_field()->setFocus(Qt::ShortcutFocusReason);
+				Finder->search_field()->selectAll();
+			}
+		});
 		// [[BPR-1581]]. The selected thread in the other view: Option-Command-3
 		// beside Command-3 for Discuss, Option-Command-2 beside Command-2 for
 		// Review. Ctrl+Alt is AltGr on Windows, which types a character with

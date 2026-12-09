@@ -197,6 +197,17 @@ namespace {
 		expect(step_discuss_cursor(lines, 5U, discuss_cursor_key::right) == discuss_cursor_step{ .Line = 5U }, "a single post neither opens nor moves");
 		expect(step_discuss_cursor(lines, 3U, discuss_cursor_key::home).Line == 0U && step_discuss_cursor(lines, 0U, discuss_cursor_key::end).Line == 5U, "Home and End");
 		expect(step_discuss_cursor({ }, 0U, discuss_cursor_key::down) == discuss_cursor_step{ }, "no lines, nowhere");
+		// Owner, 2026-12-09: "I would expect space twice to toggle open and
+		// close". Space closes the open thread from any of its posts, the
+		// cursor on its first line, and opens a closed one.
+		expect(step_discuss_cursor(lines, 2U, discuss_cursor_key::toggle) == discuss_cursor_step{ .Line = 0U, .Close = true }, "Space in an open thread closes it");
+		expect(step_discuss_cursor(lines, 0U, discuss_cursor_key::toggle) == discuss_cursor_step{ .Line = 0U, .Close = true }, "and on its first post");
+		expect(step_discuss_cursor(lines, 4U, discuss_cursor_key::toggle) == discuss_cursor_step{ .Line = 4U, .Open = true }, "Space on a closed thread opens it");
+		expect(step_discuss_cursor(lines, 5U, discuss_cursor_key::toggle) == discuss_cursor_step{ .Line = 5U, .Open = true }, "a single post opens too: its card shows Reply");
+		// Twice is back where it began, every time.
+		const auto closed = std::vector<discuss_cursor_line>{ { .Thread = 0U, .Post = 0U, .Open = false, .Replies = true }, lines[4], lines[5] };
+		const auto first  = step_discuss_cursor(closed, 0U, discuss_cursor_key::toggle);
+		expect(first.Open && first.Line == 0U && step_discuss_cursor(lines, first.Line, discuss_cursor_key::toggle).Close, "Space twice opens and closes");
 	}
 
 	/// The tree reads posts as GitHub gives them.

@@ -94,6 +94,9 @@ namespace bpr::qt {
 		copy_pending_comments,
 
 		find,
+		/// RFC-BPR-0146, owner, 2026-12-09: "Looks like cmd+f is free here".
+		/// Find a thread on Discuss's bar, while Discuss shows.
+		discuss_find,
 		find_next,
 		find_previous,
 		find_in_files,

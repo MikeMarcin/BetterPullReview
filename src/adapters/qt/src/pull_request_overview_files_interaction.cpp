@@ -1,5 +1,6 @@
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/appearance_profile.hpp"
+#include "bpr/qt/expansion_buttons.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
@@ -233,7 +234,6 @@ namespace bpr::qt {
 		Colours.States.Open       = amber;
 		Colours.States.Resolved   = Colours.Accepted;
 		Colours.States.OnResolved = feedback_mark_blocking_ink(Colours.Accepted);
-		refresh_folder_icons();
 		refresh_feedback_icons();
 		if (Projection) {
 			present_merge(*Projection);
@@ -279,32 +279,7 @@ namespace bpr::qt {
 	void pull_request_overview_page::update_folder_controls()
 	{
 		const auto shown = FilesHeading != nullptr && !FilesHeading->isHidden() && Model != nullptr && Model->folder_count() > 0U;
-		CollapseFolders->setVisible(shown);
-		ExpandFolders->setVisible(shown);
-	}
-
-	void pull_request_overview_page::refresh_folder_icons()
-	{
-		// Two chevrons that close upward, or open downward, in the heading's ink.
-		const auto chevrons = [](const bool aDown) {
-			return [aDown](QPainter& aPainter, const qreal aSide, const QColor& aInk) {
-				auto pen = QPen{ aInk, std::max<qreal>(1.25, aSide / 11.0) };
-				pen.setCapStyle(Qt::RoundCap);
-				pen.setJoinStyle(Qt::RoundJoin);
-				aPainter.setPen(pen);
-				const auto lean = aSide * (aDown ? 0.11 : -0.11);
-				for (const auto middle : { aSide * 0.34, aSide * 0.66 }) {
-					aPainter.drawPolyline(std::array{ QPointF{ aSide * 0.25, middle - lean }, QPointF{ aSide * 0.5, middle + lean },
-													  QPointF{ aSide * 0.75, middle - lean } }
-											  .data(),
-										  3);
-				}
-			};
-		};
-		const auto ink      = palette().color(QPalette::Text);
-		const auto disabled = palette().color(QPalette::Disabled, QPalette::Text);
-		CollapseFolders->setIcon(painted_glyph_icon(chevrons(false), ink, disabled));
-		ExpandFolders->setIcon(painted_glyph_icon(chevrons(true), ink, disabled));
+		FolderButtons->setVisible(shown);
 	}
 
 	auto pull_request_overview_page::colours() const noexcept -> const overview_colours&

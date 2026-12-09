@@ -11,6 +11,7 @@
 #include "../support/wait_for_state.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
+#include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -157,7 +158,7 @@ try {
 	// Fold bots: off by default, beside Hide resolved; on, each run of bot
 	// comments is one row, and the counts do not change.
 	auto* const bots = panel->fold_bots_button();
-	expect(bots != nullptr && bots->isVisible() && !bots->isChecked() && bots->text() == QStringLiteral("Fold bots"), "Fold bots is a quick filter, off");
+	expect(bots != nullptr && bots->isVisible() && !bots->isChecked() && bots->text() == QStringLiteral("Hide bots"), "Hide bots is a quick filter, off");
 	expect(std::ranges::none_of(lines, [](const qt::timeline_line& aLine) { return aLine.Kind == qt::timeline_line::kind::bots; }), "nothing folds as a bot until asked");
 	bots->click();
 	settle();
@@ -223,7 +224,10 @@ try {
 		// RFC-BPR-0146 ([[BPR-2576]]). The band is the page's bar, which List
 		// shares: it spans the page, so its toggle stands 14 from the page's
 		// edge at every size instead of on the column's.
-		expect(fileAt == wholeAt && fileAt == panel->mapTo(&window, QPoint{ 0, 0 }).x() + 14 && edge > 0, "the band keeps the page's edges and its toggle does not move");
+		// Owner amendment, 2026-12-09: it is Tree's bar too, Find a thread
+		// first, so Find stands there and the toggle after it.
+		const auto findAt = window.finder()->search_box()->mapTo(&window, QPoint{ 0, 0 }).x();
+		expect(fileAt == wholeAt && findAt == panel->mapTo(&window, QPoint{ 0, 0 }).x() + 14 && findAt < fileAt && edge > 0, "the band keeps the page's edges and its toggle does not move");
 		render(QStringLiteral("discuss-only-this-file-%1x%2").arg(w).arg(h), w, h);
 		onlyFile->click();
 		settle();

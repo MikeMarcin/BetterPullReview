@@ -181,6 +181,11 @@ namespace bpr::core {
 		right,
 		home,
 		end,
+		/// Owner, 2026-12-09, rejecting Cards' keys: "I would expect space
+		/// twice to toggle open and close but it doesnt always do so". Space
+		/// in Cards: the cursor's thread closes when it is open and opens
+		/// when it is closed, every time; the cursor goes to its first line.
+		toggle,
 	};
 
 	/// \brief Where a key leaves the cursor, and what it opens or closes.

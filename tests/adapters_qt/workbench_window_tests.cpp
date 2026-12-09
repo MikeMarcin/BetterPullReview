@@ -21830,7 +21830,11 @@ namespace {
 		deliver_key(window, Qt::Key_B, Qt::ControlModifier);
 		expect(intents.size() == before && drawers() == inList, "Command-B does nothing in the List");
 		const auto rows = finder->shown_keys();
-		expect(rows == std::vector<std::string>{ "file:src/file.cpp", "row:review-thread:late/review-comment:late-1", "file:src/other.cpp", "row:review-thread:off/review-comment:off-1", "file:", "row:issue-comment:c1/issue-comment:c1" },
+		// Owner amendment, 2026-12-09: Tree starts with every thread open.
+		expect(rows
+				   == std::vector<std::string>{ "file:src/file.cpp", "row:review-thread:late/review-comment:late-1", "row:review-thread:late/review-comment:late-2", "file:src/other.cpp",
+												"row:review-thread:off/review-comment:off-1", "row:review-thread:off/review-comment:off-2", "row:review-thread:off/review-comment:off-3", "file:",
+												"row:issue-comment:c1/issue-comment:c1" },
 			   "threads are grouped by file, followed by the pull request comment under Not on a file");
 		save_render(window, QStringLiteral("conversations-page"));
 		const auto leave = [&finder] {
@@ -21935,8 +21939,11 @@ namespace {
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
 		const auto offRow    = std::string{ "row:review-thread:off/review-comment:off-1" };
 		const auto offSecond = std::string{ "row:review-thread:off/review-comment:off-2" };
-		finder->toggle_thread("review-thread:off");
-		process_events();
+		// Tree starts with every thread open (owner amendment, 2026-12-09).
+		if (!finder->thread_open("review-thread:off")) {
+			finder->toggle_thread("review-thread:off");
+			process_events();
+		}
 		const auto secondLine = finder->row_rect(offSecond);
 		const auto second     = QRect{ secondLine.left() + 220, secondLine.top() + 4, 20, 12 };
 		expect(!secondLine.isEmpty(), "the open thread's second post has its line");
@@ -22800,11 +22807,12 @@ namespace {
 		auto press = QMouseEvent{ QEvent::MouseButtonPress, QPointF{ arrow.center() }, viewport->mapToGlobal(QPointF{ arrow.center() }), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
 		QApplication::sendEvent(viewport, &press);
 		process_events();
-		expect(finder->thread_open("review-thread:off") && !selectsFile(), "the counts open that thread");
+		// Tree starts with every thread open (owner amendment, 2026-12-09).
+		expect(!finder->thread_open("review-thread:off") && !selectsFile(), "the counts close that open thread");
 		expect(std::abs(finder->row_rect(offRow).top() - offTop) <= 1, "the line pressed stays where it was on screen");
 		QApplication::sendEvent(viewport, &press);
 		process_events();
-		expect(window.discuss_list_shown() && !finder->thread_open("review-thread:off"), "a second press closes it, Tree still shown");
+		expect(window.discuss_list_shown() && finder->thread_open("review-thread:off"), "a second press opens it, Tree still shown");
 
 		// Discuss's filters that would hide a thread: File scope on another
 		// file, Only new on a thread with nothing new, Hide resolved on a
@@ -22820,8 +22828,23 @@ namespace {
 		process_events();
 		expect(std::ranges::none_of(cards->cards(), [](const qt::thread_card& aCard) { return aCard.Id == "review-thread:off"; }) || cards->open_thread_id() == "review-thread:off",
 			   "the fixture's filters leave the resolved thread on the other file out of Discuss");
+		// Owner amendment, 2026-12-09: the filters are Discuss's one bar's,
+		// so Tree hides the same thread, and Clear filters shows it again.
 		deliver_key(window, Qt::Key_J, Qt::ControlModifier);
-		// The row menu, by a right click on the row.
+		expect(window.discuss_list_shown() && finder->row_rect(offRow).isEmpty(), "Tree lists with the same filters and leaves that thread out too");
+		auto* const clear = window.discuss_bar()->findChild<QAbstractButton*>(QStringLiteral("conversationClearFilters"));
+		expect(clear != nullptr && clear->isVisible() && finder->isAncestorOf(clear), "Tree shows Discuss's one bar, with its Clear filters");
+		clear->click();
+		process_events();
+		expect(!finder->row_rect(offRow).isEmpty(), "Clear filters on the bar shows it in Tree again");
+		// The row menu, by a right click on the row. Tree starts with every
+		// thread open (owner amendment, 2026-12-09); closed, the menu opens it.
+		for (const auto* const thread : { "review-thread:off", "review-thread:late" }) {
+			if (finder->thread_open(thread)) {
+				finder->toggle_thread(thread);
+				process_events();
+			}
+		}
 		const auto offAgain = finder->row_rect(offRow);
 		auto       menuAt   = QContextMenuEvent{ QContextMenuEvent::Mouse, QPoint{ offAgain.left() + 90, offAgain.center().y() }, viewport->mapToGlobal(QPoint{ offAgain.left() + 90, offAgain.center().y() }) };
 		QApplication::sendEvent(viewport, &menuAt);

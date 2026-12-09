@@ -1149,10 +1149,10 @@ namespace bpr::qt {
 			return;
 		}
 		enter_discuss_list(core::discuss_gesture::list_entry);
-		if (Finder != nullptr) {
-			auto filters    = Finder->filters();
-			filters.OnlyNew = true;
-			Finder->set_filters(std::move(filters));
+		// RFC-BPR-0146, owner amendment of 2026-12-09: Only new is the one
+		// bar's, and Tree lists with it. Set, not pressed: not remembered.
+		if (ConversationPanel != nullptr) {
+			ConversationPanel->filter_unread_button()->setChecked(true);
 		}
 	}
 

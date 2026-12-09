@@ -1176,12 +1176,14 @@ namespace bpr::qt {
 			row->addWidget(Clear);
 			Key = new QLabel{ this };
 			Key->setObjectName(QStringLiteral("threadFinderKey"));
-			Key->setToolTip(QStringLiteral("Goes to Threads, and back"));
+			Key->setToolTip(QStringLiteral("Find a thread (%1)").arg(QKeySequence{ QKeySequence::Find }.toString(QKeySequence::NativeText)));
 			row->addWidget(Key);
 			// As tall as the chips beside it, so List's bar is as tall as Cards'.
 			setFixedHeight(discuss_page::control_height);
 			setMaximumWidth(search_maximum);
-			setMinimumWidth(160);
+			// Owner amendment, 2026-12-09: on Discuss's one bar it narrows
+			// for Only this file's picker before anything wraps.
+			setMinimumWidth(120);
 			QObject::connect(Field, &QLineEdit::textChanged, Clear, [this](const QString& aText) { Clear->setVisible(!aText.isEmpty()); });
 			QObject::connect(Clear, &QToolButton::clicked, Field, [this] {
 				Field->clear();
@@ -1432,7 +1434,7 @@ namespace bpr::qt {
 		}
 		Forest = aForest;
 		Dirty  = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1471,7 +1473,7 @@ namespace bpr::qt {
 		ReadState      = std::move(aState);
 		ReadStateKnown = true;
 		Dirty          = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1492,7 +1494,7 @@ namespace bpr::qt {
 			found->UnreadPosts = std::move(aUnreadPosts);
 		}
 		Dirty = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1528,7 +1530,7 @@ namespace bpr::qt {
 		}
 		Viewer = aLogin;
 		Dirty  = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1608,7 +1610,7 @@ namespace bpr::qt {
 		}
 		SavedDrafts = std::move(aDrafts);
 		Dirty       = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		} else {
 			refresh_bar();
@@ -1633,7 +1635,7 @@ namespace bpr::qt {
 		}
 		LocalComments = std::move(aComments);
 		Dirty         = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		} else {
 			refresh_bar();
@@ -1704,7 +1706,7 @@ namespace bpr::qt {
 		}
 		Draft = std::move(aDraft);
 		Dirty = true;
-		if (isVisible()) {
+		if (shown_anywhere()) {
 			refresh();
 		}
 	}
@@ -1728,11 +1730,19 @@ namespace bpr::qt {
 				Cursor = key;
 			}
 		}
+		// Owner amendment, 2026-12-09: Find sits on Discuss's one bar in
+		// Cards, so the list is rebuilt while hidden and can come back on a
+		// file's heading; Tree is entered on the first line under it.
+		auto from = std::size_t{ 0U };
+		if (const auto at = item_index(Cursor); at.has_value() && Items[Model->Shown[*at]]->Header) {
+			from = *at;
+			Cursor.clear();
+		}
 		if (!item_index(Cursor).has_value()) {
 			Cursor.clear();
-			for (const auto shown : Model->Shown) {
-				if (!Items[shown]->Header) {
-					Cursor = Items[shown]->Key;
+			for (auto row = from; row < Model->Shown.size(); ++row) {
+				if (!Items[Model->Shown[row]]->Header) {
+					Cursor = Items[Model->Shown[row]]->Key;
 					break;
 				}
 			}
@@ -2155,41 +2165,100 @@ namespace bpr::qt {
 
 	auto conversation_finder::label_members() const -> const std::set<std::string>*
 	{
-		if (!Filters.Label.has_value()) {
+		return label_members(Filters);
+	}
+
+	auto conversation_finder::label_members(const finder_filters& aFilters) const -> const std::set<std::string>*
+	{
+		if (!aFilters.Label.has_value()) {
 			return nullptr;
 		}
 		static const auto none  = std::set<std::string>{ };
-		const auto        found = LabelMembers.find(*Filters.Label);
+		const auto        found = LabelMembers.find(*aFilters.Label);
 		return found == LabelMembers.end() ? &none : &found->second;
 	}
 
 	auto conversation_finder::matches(const finder_conversation& aConversation) const -> bool
 	{
-		if (Filters.State == finder_state::draft || Filters.State == finder_state::local) {
+		return matches(aConversation, Filters);
+	}
+
+	auto conversation_finder::found_threads() const -> std::optional<std::set<std::string>>
+	{
+		if (Filters.Search.trimmed().isEmpty() && !Filters.Label.has_value() && Filters.State == finder_state::all) {
+			return std::nullopt;
+		}
+		// Find, Label and Show alone: the bar's other filters are Cards' own.
+		auto found = finder_filters{ .Search = Filters.Search, .Label = Filters.Label, .State = Filters.State };
+		auto ids   = std::set<std::string>{ };
+		for (const auto& conversation : Conversations) {
+			if (!matches(conversation, found)) {
+				continue;
+			}
+			if (conversation.Id.starts_with(finder_local_prefix)) {
+				ids.insert(conversation_cards_view::local_comment_identity(std::stoull(conversation.Id.substr(finder_local_prefix.size()))));
+			} else if (conversation.Id.starts_with(finder_saved_draft_prefix)) {
+				ids.insert(conversation_cards_view::kept_reply_identity(core::review_draft_id{ conversation.DraftId }));
+				ids.insert(std::string{ conversation_cards_view::draft_identity() });
+			} else {
+				ids.insert(conversation.Id);
+			}
+		}
+		return ids;
+	}
+
+	void conversation_finder::set_filters_observer(std::function<void()> aObserver)
+	{
+		FiltersObserver = std::move(aObserver);
+	}
+
+	auto conversation_finder::shown_anywhere() const -> bool
+	{
+		// Owner amendment, 2026-12-09: Find, Label and Show sit on Discuss's
+		// one bar in Cards too, and say what Tree would list.
+		return isVisible() || (search_box() != nullptr && search_box()->isVisible());
+	}
+
+	auto conversation_finder::search_box() const -> QWidget*
+	{
+		return Search != nullptr ? Search->parentWidget() : nullptr;
+	}
+
+	auto conversation_finder::matches(const finder_conversation& aConversation, const finder_filters& aFilters) const -> bool
+	{
+		// RFC-BPR-0146. Only this file and Threads you're in or Replies to
+		// you, as Cards decides them.
+		if (aFilters.File.has_value() && aConversation.Path != *aFilters.File) {
+			return false;
+		}
+		if (aFilters.Within.has_value() && !aConversation.Draft && !aFilters.Within->contains(aConversation.Id)) {
+			return false;
+		}
+		if (aFilters.State == finder_state::draft || aFilters.State == finder_state::local) {
 			// [[BPR-2092]]. Draft shows every draft of mine and nothing else,
 			// and RFC-BPR-0127's Local every Local comment, so no other
 			// filter can hide one.
-			if (!aConversation.Draft || aConversation.Local != (Filters.State == finder_state::local)) {
+			if (!aConversation.Draft || aConversation.Local != (aFilters.State == finder_state::local)) {
 				return false;
 			}
 		} else {
-			if (Filters.State == finder_state::published && aConversation.Draft) {
+			if (aFilters.State == finder_state::published && aConversation.Draft) {
 				return false;
 			}
-			if (Filters.OnlyNew && aConversation.Unread == 0U) {
+			if (aFilters.OnlyNew && aConversation.Unread == 0U) {
 				return false;
 			}
-			if (Filters.HideResolved && aConversation.Resolved) {
+			if (aFilters.HideResolved && aConversation.Resolved) {
 				return false;
 			}
-			if (Filters.HideBots && aConversation.BotsAlone) {
+			if (aFilters.HideBots && aConversation.BotsAlone) {
 				return false;
 			}
-			if (const auto* const members = label_members(); members != nullptr && !members->contains(aConversation.Id)) {
+			if (const auto* const members = label_members(aFilters); members != nullptr && !members->contains(aConversation.Id)) {
 				return false;
 			}
 		}
-		const auto search = Filters.Search.trimmed();
+		const auto search = aFilters.Search.trimmed();
 		if (search.isEmpty()) {
 			return true;
 		}
@@ -2260,6 +2329,9 @@ namespace bpr::qt {
 																				   : static_cast<QWidget*>(List));
 		refresh_bar();
 		List->viewport()->update();
+		if (FiltersObserver) {
+			FiltersObserver();
+		}
 	}
 
 	void conversation_finder::refresh_bar()
@@ -2308,7 +2380,9 @@ namespace bpr::qt {
 			}
 		}
 		if (auto* const box = Search != nullptr ? dynamic_cast<finder_search_box*>(Search->parentWidget()) : nullptr; box != nullptr) {
-			box->set_colours(colours, QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText));
+			// Owner, 2026-12-09: "cmd+j shows up as the hotkey for find here,
+			// but its the toggle. Looks like cmd+f is free here".
+			box->set_colours(colours, QKeySequence{ QKeySequence::Find }.toString(QKeySequence::NativeText));
 		}
 		if (List != nullptr) {
 			List->viewport()->update();
@@ -2950,6 +3024,43 @@ namespace bpr::qt {
 	void conversation_finder::set_expansion_observer(std::function<void()> aObserver)
 	{
 		ExpansionObserver = std::move(aObserver);
+	}
+
+	auto conversation_finder::expansion() const noexcept -> const core::discuss_expansion&
+	{
+		return Expansion;
+	}
+
+	void conversation_finder::set_expansion(core::discuss_expansion aExpansion)
+	{
+		if (Expansion == aExpansion) {
+			return;
+		}
+		refresh();
+		auto keep = Cursor;
+		if (keep.empty()) {
+			if (const auto first = List->indexAt(QPoint{ 1, 1 }); first.isValid()) {
+				keep = Items[Model->Shown[static_cast<std::size_t>(first.row())]]->Key;
+			}
+		}
+		List->relayout_keeping(keep, [this, &aExpansion] {
+			Expansion = std::move(aExpansion);
+			reshape_all();
+			show_items(shown_items());
+		});
+		if (!item_index(Cursor).has_value()) {
+			Cursor.clear();
+		}
+	}
+
+	void conversation_finder::host_bar(QWidget* const aBar)
+	{
+		auto* const column = static_cast<QBoxLayout*>(layout());
+		if (aBar != nullptr && aBar->parentWidget() != this) {
+			column->insertWidget(0, aBar);
+			aBar->show();
+		}
+		Bar->setVisible(aBar == nullptr);
 	}
 
 	auto conversation_finder::name_rect(const std::string& aRowKey) const -> QRect

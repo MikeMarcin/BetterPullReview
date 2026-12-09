@@ -14,6 +14,7 @@
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/discuss_layout_switch.hpp"
+#include "bpr/qt/expansion_buttons.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/text_zoom.hpp"
@@ -27,6 +28,9 @@
 #include <QColor>
 #include <QDir>
 #include <QImage>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QPalette>
@@ -40,8 +44,10 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -112,6 +118,10 @@ try {
 	// The window a person looks at is the active one.
 	make_active(window);
 	settle();
+	// Owner amendment, 2026-12-09: "There can be one card with focus but
+	// there should be allowed to have all the cards open." Cards starts with
+	// every thread open, as Tree does.
+	expect(cards->open_cards().size() > 1U, "Cards starts with several threads open at once");
 
 	const auto root   = qEnvironmentVariable("BPR_DISCUSS_ONE_PAGE_RENDER_ROOT");
 	const auto scale  = QString::number(std::lround(window.devicePixelRatioF() * 100.0));
@@ -162,11 +172,14 @@ try {
 		QColor BarGround;
 		QColor BarRule;
 		QColor PageGround;
+		/// The bar's shown controls, left to right, by object name.
+		std::vector<QString> Controls;
 	};
 	const auto in_window = [&](const QWidget* aWidget) { return QRect{ aWidget->mapTo(&window, QPoint{ 0, 0 }), aWidget->size() }; };
 	const auto frame_of  = [&](const core::discuss_layout aLayout) {
-		const auto        list         = aLayout == core::discuss_layout::list;
-		const auto* const bar          = list ? finder->bar() : panel->discuss_controls();
+		const auto list = aLayout == core::discuss_layout::list;
+		// Owner amendment, 2026-12-09: one bar, the very widget, in both.
+		const auto* const bar          = window.discuss_bar();
 		const auto* const layoutSwitch = window.discuss_layout_switch_in(aLayout);
 		const auto* const viewport     = list ? finder->list()->viewport() : cards->viewport();
 		const auto [left, width]       = list ? finder->column() : cards->column();
@@ -175,6 +188,19 @@ try {
 		const auto pixel               = [&](const QPoint aPoint) { return image.pixelColor(QPoint{ static_cast<int>(std::lround(aPoint.x() * ratio)), static_cast<int>(std::lround(aPoint.y() * ratio)) }); };
 		const auto barBox              = in_window(bar);
 		const auto pageBox             = in_window(viewport);
+		auto       shown               = std::vector<std::pair<QPoint, QString>>{ };
+		for (const auto* const control : bar->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+			if (control->isVisibleTo(bar)) {
+				shown.emplace_back(QPoint{ control->y(), control->x() }, control->objectName() + QLatin1Char('@') + QString::number(control->x()) + QLatin1Char(',') + QString::number(control->y()) + QLatin1Char(' ') + QString::number(control->width()));
+			}
+		}
+		std::ranges::sort(shown, [](const auto& aOne, const auto& aOther) {
+			return aOne.first.x() != aOther.first.x() ? aOne.first.x() < aOther.first.x() : aOne.first.y() < aOther.first.y();
+		});
+		auto controls = std::vector<QString>{ };
+		for (const auto& [at, control] : shown) {
+			controls.push_back(control);
+		}
 		return page_frame{
 			.Bar          = barBox,
 			.Page         = pageBox,
@@ -188,6 +214,7 @@ try {
 			.BarGround  = pixel(QPoint{ barBox.left() + 3, barBox.top() + 3 }),
 			.BarRule    = pixel(QPoint{ barBox.left() + 3, barBox.bottom() }),
 			.PageGround = pixel(QPoint{ pageBox.left() + 3, pageBox.bottom() - 3 }),
+			.Controls   = std::move(controls),
 		};
 	};
 	const auto same_frame = [&](const page_frame& aList, const page_frame& aCards, const QString& aWhere, const bool aOneRow = true) {
@@ -200,7 +227,7 @@ try {
 		// No control on either bar is taller than the bar's 30, whatever the
 		// platform's style makes of it: one taller would push its row down
 		// and the switch with it.
-		for (const auto* const bar : { static_cast<const QWidget*>(finder->bar()), static_cast<const QWidget*>(panel->discuss_controls()) }) {
+		for (const auto* const bar : { window.discuss_bar() }) {
 			for (const auto* const control : bar->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
 				if (control->isVisibleTo(bar) && control->height() > 30) {
 					std::cout << "DISCUSS_ONE_PAGE tall control " << control->objectName().toStdString() << " (" << control->metaObject()->className() << ") "
@@ -212,8 +239,21 @@ try {
 		// One row of controls is 9 + 30 + 9. Cards' bar holds more until
 		// Stage 2 and wraps them at the narrowest window; it still starts
 		// where List's does and its first row is List's row.
-		expect(aList.Bar.topLeft() == aCards.Bar.topLeft() && aList.Bar.width() == aCards.Bar.width() && aList.Bar.height() == 48, "List's bar and Cards' bar are in one place");
-		expect(aOneRow ? aCards.Bar.height() == 48 : aCards.Bar.height() >= 48, "and one size while Cards' controls fit one row");
+		// Owner amendment, 2026-12-09 ("the top bar im talking about is the
+		// one for cards and tree under discuss"): the same bar in both, every
+		// control in the same place.
+		if (aList.Controls != aCards.Controls) {
+			for (const auto* const layout : { &aList.Controls, &aCards.Controls }) {
+				std::cout << "DISCUSS_ONE_PAGE controls";
+				for (const auto& control : *layout) {
+					std::cout << ' ' << control.toStdString();
+				}
+				std::cout << '\n';
+			}
+		}
+		expect(!aList.Controls.empty() && aList.Controls == aCards.Controls, "Tree and Cards show the same controls on the bar, in the same order and places");
+		expect(aList.Bar == aCards.Bar, "Tree's bar and Cards' bar are in one place, at one size");
+		expect(aOneRow ? aList.Bar.height() == 48 : aList.Bar.height() >= 48, "one row while the controls fit");
 		expect(aList.Switch == aCards.Switch && aList.ListSegment == aCards.ListSegment && aList.CardsSegment == aCards.CardsSegment,
 			   "the List | Cards switch does not move when it is pressed");
 		// The design's band: 14 beside its controls, 9 over and under them.
@@ -249,6 +289,15 @@ try {
 			panel->only_this_file_button()->click();
 			settle();
 			const auto scoped = frame_of(core::discuss_layout::cards);
+			if (scoped.Bar != cardsFrame.Bar) {
+				for (const auto* const layout : { &cardsFrame.Controls, &scoped.Controls }) {
+					std::cout << "DISCUSS_ONE_PAGE scoped controls " << layout->size();
+					for (const auto& control : *layout) {
+						std::cout << ' ' << control.toStdString();
+					}
+					std::cout << '\n';
+				}
+			}
 			expect(panel->only_this_file_button()->isChecked() && scoped.Bar == cardsFrame.Bar && scoped.Switch == cardsFrame.Switch,
 				   "Only this file's picker leaves the bar and its switch where they were");
 			panel->only_this_file_button()->click();
@@ -284,9 +333,12 @@ try {
 		const auto posts = std::ranges::find(finder->conversations(), thread, &qt::finder_conversation::Id)->Posts.size();
 		// Owner amendment, 2026-12-09: Tree starts expanded; Expand all and
 		// Collapse all sit beside the switch.
-		auto* const expandAll   = finder->findChild<QAbstractButton*>(QStringLiteral("threadFinderExpandAll"));
-		auto* const collapseAll = finder->findChild<QAbstractButton*>(QStringLiteral("threadFinderCollapseAll"));
-		expect(expandAll != nullptr && collapseAll != nullptr && expandAll->isVisible() && collapseAll->isVisible(), "Tree's bar has Expand all and Collapse all");
+		// The owner, 2026-12-09: Overview's control, in both layouts.
+		auto* const expandAll   = window.discuss_expansion_buttons()->expand_button();
+		auto* const collapseAll = window.discuss_expansion_buttons()->collapse_button();
+		expect(window.discuss_bar()->isAncestorOf(expandAll) && expandAll->isVisible() && collapseAll->isVisible() && expandAll->text().isEmpty()
+				   && !expandAll->icon().isNull() && expandAll->objectName() == QStringLiteral("discussExpandAll"),
+			   "the bar has Overview's Collapse all and Expand all icons");
 		if (mode == core::appearance_mode::light) {
 			expect(finder->thread_open(thread) && rows() == static_cast<std::ptrdiff_t>(posts) && !expandAll->isEnabled() && collapseAll->isEnabled(),
 				   "Tree starts with every thread open, and only Collapse all has work");
@@ -348,7 +400,9 @@ try {
 			if (mode == core::appearance_mode::light) {
 				render(QStringLiteral("cards-%1-light").arg(w));
 			}
-			same_frame(listFrame, frame_of(core::discuss_layout::cards), QStringLiteral("%1 %2").arg(QString::fromLatin1(theme)).arg(w), w >= 1100);
+			// The one bar holds both layouts' controls: one row at 1440, and
+			// two where they do not fit, the same two in both.
+			same_frame(listFrame, frame_of(core::discuss_layout::cards), QStringLiteral("%1 %2").arg(QString::fromLatin1(theme)).arg(w), false);
 			show(core::discuss_layout::list);
 		}
 		show(core::discuss_layout::cards);
@@ -380,6 +434,118 @@ try {
 		render(QStringLiteral("cards-zoomed-light"));
 		window.actual_size_action()->trigger();
 		wait_for_state([&] { return qt::text_zoom_percent(window) == actual; }, "the text is back at its actual size");
+		settle();
+	}
+
+	// RFC-BPR-0146, owner amendment of 2026-12-09.
+	{
+		window.resize(1440, 900);
+		show(core::discuss_layout::cards);
+		auto* const expandAll   = window.discuss_expansion_buttons()->expand_button();
+		auto* const collapseAll = window.discuss_expansion_buttons()->collapse_button();
+		// The owner, rejecting v004: expand and collapse all was "Missing
+		// from cards view".
+		expect(expandAll->isVisible() && collapseAll->isVisible(), "Cards' bar has Collapse all and Expand all");
+		if (expandAll->isEnabled()) {
+			expandAll->click();
+			settle();
+		}
+		const auto opened = cards->open_cards();
+		expect(opened.size() > 3U && !expandAll->isEnabled() && collapseAll->isEnabled(), "Expand all in Cards opens every thread's card at once");
+		render(QStringLiteral("cards-all-open-light"));
+		collapseAll->click();
+		settle();
+		expect(cards->open_cards().size() <= 1U && expandAll->isEnabled(), "Collapse all in Cards closes them");
+		show(core::discuss_layout::list);
+		expect(expandAll->isEnabled() && !finder->thread_open(branched()), "Tree follows: one rule for both layouts");
+		expandAll->click();
+		settle();
+		show(core::discuss_layout::cards);
+		expect(cards->open_cards().size() == opened.size(), "and Expand all in Tree opens Cards' threads too");
+
+		// The owner: "I would expect space twice to toggle open and close
+		// but it doesnt always do so." Space on the card with focus closes
+		// it, and again opens it, every time, like Tree.
+		const auto space = [&] {
+			QKeyEvent press{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
+			QApplication::sendEvent(cards, &press);
+			settle();
+		};
+		const auto arrow = [&](const Qt::Key aKey) {
+			QKeyEvent press{ QEvent::KeyPress, aKey, Qt::NoModifier };
+			QApplication::sendEvent(cards, &press);
+			settle();
+		};
+		cards->setFocus(Qt::OtherFocusReason);
+		const auto thread = branched();
+		cards->open_thread(thread);
+		settle();
+		expect(cards->open_thread_id() == thread, "Cards goes to the branched thread");
+		for (auto round = 0; round < 3; ++round) {
+			space();
+			expect(!cards->card_open(thread), "Space closes the card with focus");
+			space();
+			expect(cards->card_open(thread), "and Space again opens it");
+		}
+		// ↓ walks the posts and goes on into the next open card, as Tree's
+		// cursor does; ↑ comes back.
+		auto stepped = false;
+		for (auto press = 0; press < 40 && !stepped; ++press) {
+			arrow(Qt::Key_Down);
+			stepped = cards->open_thread_id() != thread;
+		}
+		expect(stepped && cards->card_open(thread), "Down goes on into the next open card, and the one left stays open");
+		const auto next = cards->open_thread_id();
+		arrow(Qt::Key_Up);
+		expect(cards->open_thread_id() == thread, "Up comes back into the card before");
+		static_cast<void>(next);
+
+		// The owner: "cmd+j shows up as the hotkey for find here, but its the
+		// toggle. Looks like cmd+f is free here can probably use that."
+		auto* const find    = window.discuss_find_action();
+		const auto  findKey = QKeySequence{ QKeySequence::Find };
+		auto        holders = 0;
+		for (const auto* const action : window.findChildren<QAction*>()) {
+			holders += action->shortcuts().contains(findKey) ? 1 : 0;
+		}
+		expect(find != nullptr && find->shortcuts().contains(findKey) && holders == 1, "in Discuss Command-F is Find a thread's alone");
+		for (const auto layout : { core::discuss_layout::cards, core::discuss_layout::list }) {
+			show(layout);
+			finder->search_field()->clearFocus();
+			find->trigger();
+			settle();
+			expect(window.discuss_layout_shown() == layout && finder->search_field()->hasFocus() && window.discuss_bar()->isAncestorOf(finder->search_field()),
+				   "Command-F takes the keyboard to Find a thread on the bar, in either layout");
+		}
+		const auto* const hint = window.discuss_bar()->findChild<QLabel*>(QStringLiteral("threadFinderKey"));
+		expect(hint != nullptr && hint->text().contains(findKey.toString(QKeySequence::NativeText)) && hint->toolTip().contains(findKey.toString(QKeySequence::NativeText))
+				   && !hint->text().contains(QKeySequence{ Qt::CTRL | Qt::Key_J }.toString(QKeySequence::NativeText)),
+			   "Find a thread's hint names Command-F, not Command-J");
+		// One filter state: what Find leaves in Tree is what Cards lists, and
+		// Clear filters on the bar clears Find too.
+		show(core::discuss_layout::cards);
+		const auto every = cards->thread_count();
+		finder->search_field()->setText(QStringLiteral("Discuss"));
+		settle();
+		const auto found = finder->found_threads();
+		std::cout << "DISCUSS_ONE_PAGE find every=" << every << " found=" << (found ? static_cast<long>(found->size()) : -1L) << " cards=" << cards->thread_count() << '\n';
+		// The open thread stays listed while filters change, as before.
+		expect(found.has_value() && !found->empty() && found->size() < every && cards->thread_count() < every
+				   && std::ranges::all_of(cards->cards(), [&](const qt::thread_card& aCard) { return found->contains(aCard.Id) || aCard.Id == cards->open_thread_id(); }),
+			   "Find a thread narrows Cards to the threads Tree finds");
+		window.discuss_bar()->findChild<QAbstractButton*>(QStringLiteral("conversationClearFilters"))->click();
+		settle();
+		expect(finder->search_field()->text().isEmpty() && cards->thread_count() == every, "Clear filters clears Find and Cards lists every thread again");
+		show(core::discuss_layout::list);
+		auto* const toggle = window.findChild<QAction*>(QStringLiteral("showWorkbenchThreadsAction"));
+		expect(toggle->toolTip().startsWith(QStringLiteral("Switch Discuss between Tree and Cards")), "Command-J's tooltip says it switches layouts");
+		toggle->trigger();
+		settle();
+		expect(window.discuss_layout_shown() == core::discuss_layout::cards, "and Command-J switches Tree to Cards");
+		window.choose_modality(qt::review_modality::review);
+		settle();
+		expect(find->shortcuts().isEmpty() && window.findChild<QAction*>(QStringLiteral("sourceFindAction"))->shortcuts().contains(findKey), "in Review Command-F is the file's Find again");
+		window.choose_modality(qt::review_modality::discuss);
 		settle();
 	}
 

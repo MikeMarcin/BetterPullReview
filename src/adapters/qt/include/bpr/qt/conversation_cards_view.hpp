@@ -5,6 +5,7 @@
 #include "bpr/core/conversation_reactions.hpp"
 #include "bpr/core/conversation_timeline.hpp"
 #include "bpr/core/diff_model.hpp"
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/core/reference_page.hpp"
@@ -275,6 +276,10 @@ namespace bpr::qt {
 		/// [[BPR-1089]]. Exactly these conversations, by root identity: an
 		/// Overview count's drill-down. None lists every conversation.
 		std::optional<std::set<std::string>> Listed;
+		/// RFC-BPR-0146, owner amendment of 2026-12-09. What Find, Label and
+		/// Show on Discuss's one bar leave in Tree, by root identity, so
+		/// Cards lists the same threads; none while none of them is on.
+		std::optional<std::set<std::string>> Found;
 		/// [[BPR-2171]]. Fold bots: runs of bot comments fold to one row.
 		bool FoldBots = false;
 		/// Discuss's Replies to you: only threads holding a reply to me that
@@ -1147,6 +1152,28 @@ namespace bpr::qt {
 		/// \brief Closes the open thread, keeping it current.
 		void               close_thread();
 		[[nodiscard]] auto open_thread_id() const noexcept -> const std::string&;
+		/// \brief RFC-BPR-0146, owner amendment of 2026-12-09: "There's no
+		/// reason for the cards view to only show one thread open at a time
+		/// either." In Discuss any number of cards are open, every thread from
+		/// the start; the one open thread above is the current card, where the
+		/// keys, Reply and editing are. Which are open is the rule Tree keeps
+		/// too (`core::discuss_expansion`). Beside the code one card opens.
+		void               set_expansion(core::discuss_expansion aExpansion);
+		[[nodiscard]] auto expansion() const noexcept -> const core::discuss_expansion&;
+		/// \brief Told when a card is opened or closed here, or by Expand all
+		/// and Collapse all, so Tree keeps the same threads open.
+		void set_expansion_observer(std::function<void()> aObserver);
+		/// \brief Expand all (true) or Collapse all (false), in Discuss.
+		void expand_all(bool aOpen);
+		/// \brief What Expand all and Collapse all would change among the
+		/// threads listed.
+		[[nodiscard]] auto expansion_offer() const -> core::discuss_expansion_offer;
+		/// \brief Whether a thread's card is open, current or not.
+		[[nodiscard]] auto card_open(const std::string& aId) const -> bool;
+		/// \brief Every open card's thread, in the order listed.
+		[[nodiscard]] auto open_cards() const -> std::vector<std::string>;
+		/// \brief A thread's open card, current or not; null when closed.
+		[[nodiscard]] auto card_widget(const std::string& aId) const -> QWidget*;
 		/// \brief Owner amendment, 2026-12-09. The files whose headings Discuss
 		/// shows, in order, and the one at the top of the view.
 		[[nodiscard]] auto listed_files() const -> std::vector<QString>;
@@ -1379,15 +1406,36 @@ namespace bpr::qt {
 		void               place_timeline();
 		void               paint_timeline(QPainter& aPainter, const QRect& aClip);
 		[[nodiscard]] auto timeline_path_at(QPoint aViewportPoint) const -> const timeline_line*;
-		void               rebuild_open_card();
-		void               relayout_preserving_reader();
-		void               measure_cards();
-		bool               GeometryPending = false;
-		void               choose(std::size_t aCard, bool aOpen);
-		void               set_hovered(const std::string& aId);
-		void               notify_marks();
-		void               step_new(int aDirection);
-		void               ensure_visible(const QRect& aViewportRect);
+		/// \brief Builds, keeps or deletes every open card: the current one
+		/// and, in Discuss, every other thread the expansion opens.
+		void rebuild_open_card();
+		/// \brief What a card's widget is built from: equal keys keep the
+		/// widget, its focus and the reply being typed.
+		[[nodiscard]] auto card_key(const thread_card& aCard) const -> QString;
+		/// \brief One open card for \p aCard, wired to this view.
+		[[nodiscard]] auto build_card(const thread_card& aCard) -> open_thread_card*;
+		/// \brief The threads whose cards are open now.
+		[[nodiscard]] auto wanted_cards() const -> std::set<std::string>;
+		/// \brief Every built card is built again on the next layout.
+		[[nodiscard]] auto open_key() const -> std::string;
+		void               invalidate_cards();
+		/// \brief The open card \p aWatched is in, or null.
+		[[nodiscard]] auto card_holding(QObject* aWatched) const -> open_thread_card*;
+		/// \brief Closes one card: the current one, or another open card.
+		void close_card(const std::string& aId);
+		/// \brief A press in an open card that is not current makes it current.
+		void make_current(std::size_t aCard);
+		/// \brief Records a thread opened or closed in the expansion and tells
+		/// the observer, in Discuss.
+		void turn_expansion(const std::string& aId, bool aOpen);
+		void relayout_preserving_reader();
+		void measure_cards();
+		bool GeometryPending = false;
+		void choose(std::size_t aCard, bool aOpen);
+		void set_hovered(const std::string& aId);
+		void notify_marks();
+		void step_new(int aDirection);
+		void ensure_visible(const QRect& aViewportRect);
 		/// [[BPR-2173]]. Beside the code, the card just opened is brought
 		/// whole into view by the notes' own scroll.
 		void reveal_opened(const std::string& aId);
@@ -1666,12 +1714,17 @@ namespace bpr::qt {
 		mutable std::unordered_map<std::string, preview_entry> Previews;
 		[[nodiscard]] auto                                     preview_for(const thread_card& aCard) const -> const detail::note_preview&;
 		/// [[BPR-2273]]. The height a comment field grows to before it scrolls.
-		[[nodiscard]] auto            field_share() const -> int;
-		open_thread_card*             OpenCard = nullptr;
-		std::vector<QAbstractButton*> Chips;
-		std::size_t                   ChipsShown = 0U;
-		QWidget*                      BandAbove  = nullptr;
-		QWidget*                      BandBelow  = nullptr;
+		[[nodiscard]] auto field_share() const -> int;
+		/// The current card: the open thread's, where the keys and Reply are.
+		open_thread_card* OpenCard = nullptr;
+		/// Every open card by its thread, the current one among them.
+		std::map<std::string, open_thread_card*> Built;
+		core::discuss_expansion                  Expansion;
+		std::function<void()>                    ExpansionObserver;
+		std::vector<QAbstractButton*>            Chips;
+		std::size_t                              ChipsShown = 0U;
+		QWidget*                                 BandAbove  = nullptr;
+		QWidget*                                 BandBelow  = nullptr;
 	};
 } // namespace bpr::qt
 
