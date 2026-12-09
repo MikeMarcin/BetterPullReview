@@ -2,11 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2598"
 title: "One Discuss bar in Tree and Cards"
-status: "Parked"
+status: "Done"
 rfcs: ["RFC-BPR-0146"]
 depends_on: []
 metadata: {"criteria":["AC19","AC10"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2598--BPR-2598--625eed5b162b.json"}
-parked_on: "human-review"
+acceptance: [{"criterion":"AC19","outcome":"pass","revision":"a18e7980f","evidence":{"kind":"observation","detail":"bpr-2576-v5-one-bar, find-keys and cards-keys accepted (session 888cd7566fc29f49c8716df4db2a95de)"}},{"criterion":"AC10","outcome":"pass","revision":"a18e7980f","evidence":{"kind":"observation","detail":"the Stage 1 one-bar look accepted on v005"}}]
 ---
 
 # One Discuss bar in Tree and Cards
