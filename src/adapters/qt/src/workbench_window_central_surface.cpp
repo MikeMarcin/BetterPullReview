@@ -32,6 +32,7 @@
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "conversation_glyphs.hpp"
+#include "discuss_header.hpp"
 #include "drawer_tab_bar.hpp"
 #include "workbench_window_support.hpp"
 
@@ -1441,6 +1442,27 @@ namespace bpr::qt {
 		ListLayoutSwitch = new discuss_layout_switch{ QStringLiteral("threadFinderLayout"), Finder };
 		ListLayoutSwitch->set_layout(core::discuss_layout::list);
 		ListLayoutSwitch->set_dispatch([this](const core::discuss_layout aLayout) { switch_discuss_layout(aLayout); });
+		// Owner amendment, 2026-12-09 ("both modes need expand all collapse
+		// all button and need to start expanded"): beside the switch.
+		const auto makeExpansion = [this](const QString& aName, const QString& aText, const QString& aTip, const bool aOpen) {
+			auto* const button = new discuss_tool{ Finder };
+			button->setObjectName(aName);
+			button->set_shape(discuss_tool_shape::chip);
+			button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+			button->setText(aText);
+			button->setAccessibleName(aText);
+			button->setToolTip(aTip);
+			button->setFocusPolicy(Qt::StrongFocus);
+			connect(button, &QToolButton::clicked, this, [this, aOpen] {
+				Finder->expand_all(aOpen);
+				update_discuss_expansion();
+			});
+			Finder->add_bar_widget(button);
+			return button;
+		};
+		ListExpandAll   = makeExpansion(QStringLiteral("threadFinderExpandAll"), QStringLiteral("Expand all"), QStringLiteral("Open every thread"), true);
+		ListCollapseAll = makeExpansion(QStringLiteral("threadFinderCollapseAll"), QStringLiteral("Collapse all"), QStringLiteral("Close every thread to its first post"), false);
+		Finder->set_expansion_observer([this] { update_discuss_expansion(); });
 		Finder->add_bar_widget(ListLayoutSwitch);
 		CardsLayoutSwitch = new discuss_layout_switch{ QStringLiteral("conversationDiscussLayout"), ConversationPanel };
 		CardsLayoutSwitch->set_dispatch([this](const core::discuss_layout aLayout) { switch_discuss_layout(aLayout); });

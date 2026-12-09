@@ -1,5 +1,7 @@
 #include "bpr/qt/conversation_cards_view.hpp"
 
+#include "bpr/core/discuss_tree.hpp"
+
 #include "bpr/core/appearance_contrast.hpp"
 #include "bpr/core/comment_edit.hpp"
 #include "bpr/core/review_ledger.hpp"
@@ -2737,6 +2739,44 @@ namespace bpr::qt {
 		return { aViewportPoint.x(), aViewportPoint.y() + verticalScrollBar()->value() };
 	}
 
+	auto conversation_cards_view::listed_files() const -> std::vector<QString>
+	{
+		auto files = std::vector<QString>{ };
+		for (const auto& line : TimelineLines) {
+			if (line.Kind == timeline_line::kind::path) {
+				files.push_back(line.Path);
+			}
+		}
+		return files;
+	}
+
+	auto conversation_cards_view::current_file() const -> std::optional<QString>
+	{
+		// The last heading at or above the top of the view; before the first,
+		// the first.
+		auto found = std::optional<QString>{ };
+		for (const auto& line : TimelineLines) {
+			if (line.Kind != timeline_line::kind::path) {
+				continue;
+			}
+			if (!found.has_value() || line.Rect.top() <= verticalScrollBar()->value() + 1) {
+				found = line.Path;
+			}
+		}
+		return found;
+	}
+
+	auto conversation_cards_view::show_file(const QString& aPath) -> bool
+	{
+		const auto found = std::ranges::find_if(TimelineLines, [&aPath](const timeline_line& aLine) { return aLine.Kind == timeline_line::kind::path && aLine.Path == aPath; });
+		if (found == TimelineLines.end()) {
+			return false;
+		}
+		verticalScrollBar()->setValue(std::max(0, found->Rect.top() - 4));
+		viewport()->update();
+		return true;
+	}
+
 	auto conversation_cards_view::to_viewport(const QRect aContentRect) const -> QRect
 	{
 		return aContentRect.translated(0, -verticalScrollBar()->value());
@@ -3137,6 +3177,9 @@ namespace bpr::qt {
 					TimelineLines.push_back(timeline_line{ .Kind = timeline_line::kind::fresh, .Rect = rowRect(top) });
 					top += path_row_height;
 				}
+				// Owner amendment, 2026-12-09: a file's heading is a band, as
+				// Tree draws it, with space above it after the file before.
+				top += first ? 0 : discuss_page::file_band_gap - 6;
 				TimelineLines.push_back(timeline_line{
 					.Kind   = timeline_line::kind::path,
 					.Id     = row.Id,
@@ -3144,9 +3187,9 @@ namespace bpr::qt {
 					.Folded = row.Members.size(),
 					.Fold   = row.Fold,
 					.Open   = row.Open,
-					.Rect   = rowRect(top),
+					.Rect   = QRect{ columnLeft, top, width, discuss_page::file_band_height },
 				});
-				bottom = top + path_row_height;
+				bottom = top + discuss_page::file_band_height;
 				if (!row.Review.empty() && row.Review == previous && bundle.has_value()) {
 					TimelineLines[*bundle].Reach = bottom;
 				} else if (row.Review != previous) {
@@ -3370,6 +3413,13 @@ namespace bpr::qt {
 				// right, the resolved threads it folds.
 				const auto hovered = !HoveredPath.empty() && line.Id == HoveredPath;
 				auto       box     = rect.adjusted(4, 0, -4, 0);
+				const auto slash   = line.Path.lastIndexOf(QLatin1Char{ '/' });
+				auto       trail   = 0;
+				if (line.Folded > 0U) {
+					trail = QFontMetrics{ semibold(small) }.horizontalAdvance(QString::number(line.Folded)) + QFontMetrics{ small }.horizontalAdvance(tr("resolved")) + 4 + 14 + 12;
+				}
+				discuss_page::paint_file_band(aPainter, rect, slash < 0 ? line.Path : line.Path.mid(slash + 1), slash < 0 ? QString{ } : line.Path.left(slash + 1), QString{ }, colours, font(),
+											  hovered, trail);
 				if (line.Folded > 0U) {
 					const auto count = QString::number(line.Folded);
 					const auto words = tr("resolved");
@@ -3387,10 +3437,6 @@ namespace bpr::qt {
 					paint_fold_chevron(aPainter, QPointF{ x + 4.0, rect.center().y() + 0.5 }, line.Open, colours.Faint);
 					box.setRight(x - 12);
 				}
-				// RFC-BPR-0146. The heading List puts over a file's rows.
-				const auto slash = line.Path.lastIndexOf(QLatin1Char{ '/' });
-				discuss_page::paint_file_heading(aPainter, box, slash < 0 ? line.Path : line.Path.mid(slash + 1), slash < 0 ? QString{ } : line.Path.left(slash + 1), colours, font(),
-												 hovered);
 				break;
 			}
 			case timeline_line::kind::bots: {
@@ -6139,6 +6185,91 @@ namespace bpr::qt {
 		}
 	}
 
+	auto conversation_cards_view::step_post_cursor(const QKeyEvent& aEvent, const std::vector<std::size_t>& aThreads) -> bool
+	{
+		// Owner, 2026-12-09: "Arrow keys in cards view seem to only navigate
+		// between threads. I dont think I can navigate within an expanded
+		// thread at all." In Discuss the arrows walk post by post through
+		// the open thread and card by card past it, as Tree's keys do; the
+		// core decides where each key lands.
+		auto key = core::discuss_cursor_key::down;
+		switch (aEvent.key()) {
+		case Qt::Key_Up:
+			key = core::discuss_cursor_key::up;
+			break;
+		case Qt::Key_Down:
+			key = core::discuss_cursor_key::down;
+			break;
+		case Qt::Key_Left:
+			key = core::discuss_cursor_key::left;
+			break;
+		case Qt::Key_Right:
+			key = core::discuss_cursor_key::right;
+			break;
+		default:
+			return false;
+		}
+		auto lines = std::vector<core::discuss_cursor_line>{ };
+		auto ids   = std::vector<std::string>{ };
+		auto at    = std::optional<std::size_t>{ };
+		for (std::size_t place = 0U; place < aThreads.size(); ++place) {
+			const auto& card = Cards[aThreads[place]];
+			if (card.Id == Open && OpenCard != nullptr) {
+				const auto views = OpenCard->posts();
+				for (std::size_t index = 0U; index < views.size(); ++index) {
+					// A post folded under its rail is not a line.
+					if (views[index]->isHidden()) {
+						continue;
+					}
+					const auto& post  = views[index]->post();
+					const auto  first = index == 0U;
+					auto        line  = core::discuss_cursor_line{ .Thread = place, .Post = index, .Open = first, .Replies = first && views.size() > 1U };
+					if (!first) {
+						const auto parent = std::ranges::find_if(views, [&post](const thread_post_view* aView) { return aView->post().Id == post.ParentId; });
+						line.Parent       = parent == views.end() ? std::size_t{ 0U } : static_cast<std::size_t>(parent - views.begin());
+					}
+					if (post.Id == Picked || (Picked.empty() && first && card.Id == Current)) {
+						at = lines.size();
+					}
+					lines.push_back(line);
+					ids.push_back(post.Id);
+				}
+				continue;
+			}
+			if (card.Id == Current) {
+				at = lines.size();
+			}
+			lines.push_back(core::discuss_cursor_line{ .Thread = place, .Post = 0U, .Open = false, .Replies = card.Posts.size() > 1U });
+			ids.push_back(card.Posts.empty() ? card.Id : card.Posts.front().Id);
+		}
+		const auto step = core::step_discuss_cursor(lines, at, key);
+		if (!step.Line.has_value()) {
+			return false;
+		}
+		const auto& line  = lines[*step.Line];
+		const auto  index = aThreads[line.Thread];
+		if (step.Close) {
+			close_thread();
+			Current = Cards[index].Id;
+			viewport()->update();
+			return true;
+		}
+		if (step.Open) {
+			choose(index, true);
+			return true;
+		}
+		if (step.Line == at) {
+			return true;
+		}
+		if (Cards[index].Id == Open) {
+			// A post of the open thread: picked, and brought into view.
+			open_thread_at(Cards[index].Id, ids[*step.Line]);
+			return true;
+		}
+		choose(index, false);
+		return true;
+	}
+
 	void conversation_cards_view::keyPressEvent(QKeyEvent* const aEvent)
 	{
 		if (aEvent->key() == Qt::Key_Menu || (aEvent->key() == Qt::Key_F10 && aEvent->modifiers().testFlag(Qt::ShiftModifier))) {
@@ -6159,6 +6290,10 @@ namespace bpr::qt {
 		const auto position = std::ranges::find_if(threads, [this](const std::size_t aIndex) {
 			return Cards[aIndex].Id == Current;
 		});
+		if (Feed && aEvent->modifiers() == Qt::NoModifier && step_post_cursor(*aEvent, threads)) {
+			aEvent->accept();
+			return;
+		}
 		switch (aEvent->key()) {
 		case Qt::Key_Down:
 			if (!threads.empty()) {

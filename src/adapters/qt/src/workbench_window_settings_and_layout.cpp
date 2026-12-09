@@ -1275,9 +1275,13 @@ namespace bpr::qt {
 				: core::workbench_reason_code::no_active_workbench;
 			// [[BPR-1328]]. An arrow at its bound stays enabled and names the
 			// bound on the tooltip's second line.
-			const auto enabled = projection && projection->Enabled;
-			const auto shown   = enabled ? projection->Bound : reason;
-			const auto detail  = index < file_navigation_entries ? reason_text(shown) : change_reason_text(shown);
+			// Owner amendment, 2026-12-09. While Discuss shows, the file
+			// arrows step Discuss's own files.
+			const auto discussing = index < file_navigation_entries && discuss_surface_shown();
+			const auto enabled    = discussing ? discuss_file_position().second > 0U : projection && projection->Enabled;
+			const auto shown      = projection && projection->Enabled ? projection->Bound : reason;
+			const auto detail     = discussing ? QStringLiteral("Steps through the files Discuss lists") : index < file_navigation_entries ? reason_text(shown)
+																																		   : change_reason_text(shown);
 			describe_navigation_action(Navigation[index].Action,
 									   Navigation[index].Name,
 									   enabled,

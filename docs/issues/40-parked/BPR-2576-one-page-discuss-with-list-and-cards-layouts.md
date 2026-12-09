@@ -341,3 +341,51 @@ Handed back with a general note: "the top bar on each mode needs to be
 further unified, I think it should be mostly the same maybe even entirely
 the same." The screenshot shows Discuss's bar as a second band under the
 Review-style toolbar.
+
+## Checkpoint, 2026-12-09 (the owner amendment of 2026-12-09)
+
+Built on the lane against the RFC's owner amendment of 2026-12-09.
+`frontend-design:frontend-design` was loaded for the visual work.
+
+Done:
+
+- Core: `core::discuss_expansion` (all open or all closed, and the threads
+  turned since), `offer_discuss_expansion`, `step_discuss_file`, and
+  `step_discuss_cursor`; a closed thread's line keeps its stem and a
+  "⊕ N replies" stub; a folded line's rail is pressable (`Folds`), so the
+  rail to a stub unfolds it.
+- Tree: starts with every thread open; Expand all and Collapse all beside
+  the Tree | Cards switch, each enabled when it has work; a name keeps its
+  whole width, and the label is its 16 px Conventional Comments mark with
+  its word as tooltip and in the accessible name; a file's heading is a
+  band (`discuss_page::paint_file_band`: rule, ground, name a size up,
+  folder, "N threads") with space above it; the rail to a stub opens or
+  unfolds it.
+- Cards: Discuss's file headings are the same band; the arrows walk the open
+  thread post by post and step over closed cards (`step_post_cursor`, the
+  core's rule); the folded post's rail to its stub unfolds.
+- Window: Next file and Previous file stay in Discuss and step its files
+  (Tree: the heading under the keys; Cards: the chosen file with Only this
+  file on, else the heading at the top); File N of M counts them while
+  Discuss shows.
+
+Not done in this round, still owed by this card:
+
+- Cards with many threads open at once, starting expanded, and Expand all
+  and Collapse all in Cards. Cards still holds one open card widget; making
+  several needs the open card's construction factored so a card can be
+  built for any thread (`rebuild_open_card`), and a measure of the cost of
+  many live cards on a large pull request.
+- One bar (AC19): Discuss's controls in the bar's mode slot and no band of
+  its own. Proposed layout is in the RFC; not built.
+
+Verification: `core_discuss_tree`, `core_discuss_layout`,
+`qt_conversation_finder_scale_{100,125,200}` (new course
+`test_reads_whole_from_the_start`), `qt_conversation_cards_view` (rail to
+stub and post-by-post arrows), `application_discuss_one_page_public_path_*`
+(starts expanded, Collapse all, Next/Previous file in Discuss, File 2 of N),
+`qt_discuss_comment_bodies`, `application_discuss_{top,busy}_public_path`;
+architecture gate 0 violations (run with the main checkout's deployed
+engine: the lane has no `.agents/skills/cpp-architecture-rules`);
+`verify_documentation.py` DOCUMENTATION_OK; clang-format 22 on every
+changed file.

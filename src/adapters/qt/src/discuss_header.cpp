@@ -427,6 +427,43 @@ namespace bpr::qt {
 		painter.drawRoundedRect(QRectF{ rect() }.adjusted(0.5, 0.5, -0.5, -0.5), tool_radius, tool_radius);
 	}
 
+	auto discuss_page::paint_file_band(QPainter& aPainter, const QRect& aBand, const QString& aName, const QString& aFolder, const QString& aCount, const note_colours& aColours,
+									   const QFont& aFont, const bool aHovered, const int aTrail, const int aLead) -> int
+	{
+		aPainter.save();
+		// The ground: the column's panel drawn toward the ink, quietly, so a
+		// band never reads as a post's hover.
+		auto wash = aColours.Ink;
+		wash.setAlphaF(aColours.Dark ? 0.06F : 0.035F);
+		aPainter.setPen(Qt::NoPen);
+		aPainter.setBrush(wash);
+		aPainter.drawRect(aBand);
+		aPainter.setPen(QPen{ aColours.Rule2, 1.0 });
+		aPainter.drawLine(QPointF{ static_cast<qreal>(aBand.left()), aBand.top() + 0.5 }, QPointF{ static_cast<qreal>(aBand.right() + 1), aBand.top() + 0.5 });
+		auto right = aBand.right() - 10 - aTrail;
+		if (!aCount.isEmpty()) {
+			auto small = aFont;
+			if (small.pointSizeF() > 0.0) {
+				small.setPointSizeF(small.pointSizeF() * file_heading_folder_scale);
+			}
+			const auto width = QFontMetrics{ small }.horizontalAdvance(aCount);
+			aPainter.setFont(small);
+			aPainter.setPen(aColours.Faint);
+			aPainter.drawText(QRect{ right - width, aBand.top() + 1, width + 1, aBand.height() - 1 }, Qt::AlignRight | Qt::AlignVCenter, aCount);
+			right -= width + 12;
+		}
+		auto name = weighted(aFont, QFont::DemiBold);
+		if (name.pointSizeF() > 0.0) {
+			name.setPointSizeF(name.pointSizeF() * 1.08);
+		} else if (name.pixelSize() > 0) {
+			name.setPixelSize(static_cast<int>(std::lround(name.pixelSize() * 1.08)));
+		}
+		const auto x = paint_file_heading(aPainter, QRect{ aBand.left() + aLead, aBand.top() + 1, std::max(0, right - aBand.left() - aLead), aBand.height() - 1 }, aName, aFolder, aColours,
+										  name, aHovered);
+		aPainter.restore();
+		return x;
+	}
+
 	auto discuss_page::column(const int aWhole, const int aViewport, const std::optional<int> aLimit) noexcept -> std::pair<int, int>
 	{
 		const auto whole = std::max(120, aViewport) - 2 * column_margin;

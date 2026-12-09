@@ -1317,6 +1317,12 @@ namespace bpr::qt {
 			focus_review_navigation(id);
 			return;
 		}
+		// Owner amendment, 2026-12-09: "Next file and previous file shouldn't
+		// take me out of discuss." While Discuss shows, they step its files.
+		if ((id == core::workbench_command_id::next_file || id == core::workbench_command_id::previous_file) && discuss_surface_shown()) {
+			step_discuss_file(id == core::workbench_command_id::next_file);
+			return;
+		}
 		if (const auto offered = command(id); !offered || !offered->Enabled) {
 			return;
 		}

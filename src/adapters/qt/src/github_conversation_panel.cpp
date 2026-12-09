@@ -1,5 +1,6 @@
 #include "bpr/qt/github_conversation_panel.hpp"
 
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 
@@ -953,6 +954,44 @@ namespace bpr::qt {
 	auto github_conversation_panel::fold_bots_button() const noexcept -> QToolButton* { return FilterBots; }
 
 	auto github_conversation_panel::only_this_file_button() const noexcept -> QToolButton* { return ScopeThisFile; }
+
+	auto github_conversation_panel::discuss_files() const -> std::vector<QString>
+	{
+		if (ScopeThisFile->isChecked()) {
+			auto files = std::vector<QString>{ };
+			for (auto at = 0; at < DiscussFileChoice->count(); ++at) {
+				files.push_back(DiscussFileChoice->itemText(at));
+			}
+			return files;
+		}
+		return Cards->listed_files();
+	}
+
+	auto github_conversation_panel::discuss_file_at() const -> std::optional<std::size_t>
+	{
+		if (ScopeThisFile->isChecked()) {
+			return DiscussFileChoice->currentIndex() < 0 ? std::nullopt : std::optional{ static_cast<std::size_t>(DiscussFileChoice->currentIndex()) };
+		}
+		const auto files   = Cards->listed_files();
+		const auto current = Cards->current_file();
+		const auto found   = current.has_value() ? std::ranges::find(files, *current) : files.end();
+		return found == files.end() ? std::nullopt : std::optional{ static_cast<std::size_t>(found - files.begin()) };
+	}
+
+	auto github_conversation_panel::step_discuss_file(const bool aForward) -> bool
+	{
+		const auto files = discuss_files();
+		const auto at    = discuss_file_at();
+		const auto next  = core::step_discuss_file(files.size(), at, aForward);
+		if (!next.has_value() || next == at) {
+			return false;
+		}
+		if (ScopeThisFile->isChecked()) {
+			DiscussFileChoice->setCurrentIndex(static_cast<int>(*next));
+			return true;
+		}
+		return Cards->show_file(files[*next]);
+	}
 
 	void github_conversation_panel::align_band()
 	{

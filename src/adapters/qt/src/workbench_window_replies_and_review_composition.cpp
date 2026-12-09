@@ -647,6 +647,7 @@ namespace bpr::qt {
 		if (enteringThreads && Finder != nullptr) {
 			present_finder_reading();
 			Finder->enter(std::exchange(ListFocusSearch, true));
+			update_discuss_expansion();
 		}
 		for (auto* const layoutSwitch : { ListLayoutSwitch, CardsLayoutSwitch }) {
 			if (layoutSwitch != nullptr) {

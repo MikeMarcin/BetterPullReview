@@ -2580,6 +2580,14 @@ namespace bpr::qt {
 		void update_window_title();
 		void announce_github_presentation_update();
 		void dispatch_navigation(std::size_t aIndex);
+		/// \brief Owner amendment, 2026-12-09. Next or Previous file while
+		/// Discuss shows: the shown layout's next file; Review's file stays.
+		void step_discuss_file(bool aForward);
+		/// \brief Offers Expand all and Collapse all as the tree's threads stand.
+		void update_discuss_expansion();
+		/// \brief The files Discuss steps through and where it stands, for
+		/// File N of M while Discuss shows.
+		[[nodiscard]] auto discuss_file_position() const -> std::pair<std::optional<std::size_t>, std::size_t>;
 		/// \brief [[BPR-1532]]. Binds First and Last change's keys unless the
 		/// focused widget takes typed text or binds the same key itself.
 		void update_change_end_keys();
@@ -3967,8 +3975,12 @@ namespace bpr::qt {
 		/// Cards.
 		bool Finding = false;
 		/// Whether List's search takes the keyboard when List shows.
-		bool                   ListFocusSearch   = true;
-		discuss_layout_switch* ListLayoutSwitch  = nullptr;
+		bool                   ListFocusSearch  = true;
+		discuss_layout_switch* ListLayoutSwitch = nullptr;
+		/// Owner amendment, 2026-12-09. Tree's Expand all and Collapse all,
+		/// beside its Tree | Cards switch.
+		QToolButton*           ListExpandAll     = nullptr;
+		QToolButton*           ListCollapseAll   = nullptr;
 		discuss_layout_switch* CardsLayoutSwitch = nullptr;
 		/// A pick waiting for its file's comparison to show the thread.
 		struct conversation_pick

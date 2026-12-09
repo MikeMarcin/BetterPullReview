@@ -55,6 +55,22 @@ namespace bpr::qt {
 		/// \returns The x after what was drawn.
 		auto paint_file_heading(QPainter& aPainter, const QRect& aBox, const QString& aName, const QString& aFolder, const note_colours& aColours, const QFont& aFont,
 								bool aHovered) -> int;
+
+		/// \brief Owner amendment, 2026-12-09 ("It's not easy to see files and
+		/// where they begin and end. They look more like replies than a
+		/// separate heading"). A file's heading is a band across the column:
+		/// a rule along its top, a quiet ground, the file's name in the strong
+		/// weight a size up, its folder, and at its right end how many threads
+		/// it holds. Space above it parts it from the file before.
+		inline constexpr int file_band_height = 34;
+		inline constexpr int file_band_gap    = 14;
+
+		/// \brief The band, filling \p aBand: the rule, the ground, the name and
+		/// folder from the left and \p aCount at the right, before \p aTrail
+		/// pixels kept free for marks drawn there; the name starts \p aLead in.
+		/// \returns The x after the folder.
+		auto paint_file_band(QPainter& aPainter, const QRect& aBand, const QString& aName, const QString& aFolder, const QString& aCount, const note_colours& aColours,
+							 const QFont& aFont, bool aHovered, int aTrail = 0, int aLead = 10) -> int;
 	} // namespace discuss_page
 
 	/// \brief [[BPR-1337]]. How a Discuss header button is drawn. Beside the

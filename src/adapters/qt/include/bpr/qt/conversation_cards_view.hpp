@@ -1147,6 +1147,13 @@ namespace bpr::qt {
 		/// \brief Closes the open thread, keeping it current.
 		void               close_thread();
 		[[nodiscard]] auto open_thread_id() const noexcept -> const std::string&;
+		/// \brief Owner amendment, 2026-12-09. The files whose headings Discuss
+		/// shows, in order, and the one at the top of the view.
+		[[nodiscard]] auto listed_files() const -> std::vector<QString>;
+		[[nodiscard]] auto current_file() const -> std::optional<QString>;
+		/// \brief Next or Previous file in Discuss: \p aPath's heading to the
+		/// top of the view.
+		auto show_file(const QString& aPath) -> bool;
 		/// \brief Told whenever the open thread or the note under the pointer
 		/// changes, so the gutter and scroll bar can follow.
 		void set_marks_observer(std::function<void()> aObserver);
@@ -1298,6 +1305,9 @@ namespace bpr::qt {
 		void mousePressEvent(QMouseEvent* aEvent) override;
 		void mouseMoveEvent(QMouseEvent* aEvent) override;
 		void keyPressEvent(QKeyEvent* aEvent) override;
+		/// \brief Owner amendment, 2026-12-09. Discuss's arrows, post by post
+		/// through the open thread; false for a key that is not one.
+		auto step_post_cursor(const QKeyEvent& aEvent, const std::vector<std::size_t>& aThreads) -> bool;
 		void wheelEvent(QWheelEvent* aEvent) override;
 		void contextMenuEvent(QContextMenuEvent* aEvent) override;
 		void focusInEvent(QFocusEvent* aEvent) override;

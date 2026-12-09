@@ -48,6 +48,52 @@ namespace bpr::qt {
 		return aLayout == core::discuss_layout::list ? ListLayoutSwitch : CardsLayoutSwitch;
 	}
 
+	void workbench_window::step_discuss_file(const bool aForward)
+	{
+		if (ConversationPanel == nullptr || Finder == nullptr) {
+			return;
+		}
+		auto moved = false;
+		if (DiscussShowing == core::discuss_layout::list) {
+			const auto files   = Finder->listed_files();
+			const auto current = Finder->current_file();
+			const auto found   = current.has_value() ? std::ranges::find(files, *current) : files.end();
+			const auto at      = found == files.end() ? std::nullopt : std::optional{ static_cast<std::size_t>(found - files.begin()) };
+			const auto next    = core::step_discuss_file(files.size(), at, aForward);
+			moved              = next.has_value() && next != at && Finder->show_file(files[*next]);
+		} else {
+			moved = ConversationPanel->step_discuss_file(aForward);
+		}
+		if (!moved) {
+			QApplication::beep();
+		}
+		update_strip_positions();
+	}
+
+	void workbench_window::update_discuss_expansion()
+	{
+		if (Finder == nullptr || ListExpandAll == nullptr || ListCollapseAll == nullptr) {
+			return;
+		}
+		const auto offer = Finder->expansion_offer();
+		ListExpandAll->setEnabled(offer.ExpandAll);
+		ListCollapseAll->setEnabled(offer.CollapseAll);
+	}
+
+	auto workbench_window::discuss_file_position() const -> std::pair<std::optional<std::size_t>, std::size_t>
+	{
+		if (ConversationPanel == nullptr || Finder == nullptr) {
+			return { std::nullopt, 0U };
+		}
+		if (DiscussShowing == core::discuss_layout::list) {
+			const auto files   = Finder->listed_files();
+			const auto current = Finder->current_file();
+			const auto found   = current.has_value() ? std::ranges::find(files, *current) : files.end();
+			return { found == files.end() ? std::nullopt : std::optional{ static_cast<std::size_t>(found - files.begin()) }, files.size() };
+		}
+		return { ConversationPanel->discuss_file_at(), ConversationPanel->discuss_files().size() };
+	}
+
 	auto workbench_window::discuss_layout_facts() const -> core::discuss_layout_facts
 	{
 		return core::discuss_layout_facts{
@@ -131,6 +177,9 @@ namespace bpr::qt {
 		DiscussShowing  = aLayout;
 		ListFocusSearch = false;
 		apply_modality_surface();
+		update_discuss_expansion();
+		update_action_state();
+		update_strip_positions();
 		if (aLayout == core::discuss_layout::cards) {
 			// Tree's cursor is Cards' open card, at the cursor's post.
 			if (!thread.empty() && cards->open_thread_id() != thread) {

@@ -4388,6 +4388,10 @@ namespace {
 		expect(found != view.cards().end(), "the branching thread is listed");
 		const auto id    = found->Id;
 		const auto count = static_cast<qsizetype>(found->Posts.size());
+		auto       ids   = std::vector<std::string>{ };
+		for (const auto& post : found->Posts) {
+			ids.push_back(post.Id);
+		}
 		view.open_thread(id);
 		QApplication::processEvents();
 		auto* const card  = view.open_card();
@@ -4416,6 +4420,31 @@ namespace {
 		(*stub)->click();
 		QApplication::processEvents();
 		expect(std::ranges::all_of(posts, &QWidget::isVisible) && std::ranges::none_of(stubs, &QWidget::isVisible), "a press on the stub unfolds them");
+		// Owner, 2026-12-09: "I think clicking rail to replies should also
+		// expand them." Folded again, the rail running down to the stub
+		// unfolds it.
+		QApplication::sendEvent(posts[1], &press);
+		QApplication::processEvents();
+		expect(std::ranges::count_if(posts, &QWidget::isVisible) == 1, "folded again");
+		const auto own  = QPointF(25.0, posts[0]->height() - 3.0);
+		auto       down = QMouseEvent{ QEvent::MouseButtonPress, own, posts[0]->mapToGlobal(own), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
+		QApplication::sendEvent(posts[0], &down);
+		QApplication::processEvents();
+		expect(std::ranges::all_of(posts, &QWidget::isVisible), "a press on the rail to the stub unfolds the replies");
+		// Owner, 2026-12-09: "I dont think I can navigate within an expanded
+		// thread at all." The arrows walk the open thread post by post.
+		view.setFocus();
+		auto arrow = [&view](const int aKey) {
+			auto event = QKeyEvent{ QEvent::KeyPress, aKey, Qt::NoModifier };
+			QApplication::sendEvent(&view, &event);
+			QApplication::processEvents();
+		};
+		arrow(Qt::Key_Down);
+		expect(view.open_thread_id() == id && view.picked_post() == ids[1], "Down from the open thread's first post goes to its first reply");
+		arrow(Qt::Key_Down);
+		expect(view.open_thread_id() == id && view.picked_post() == ids[2], "and on, post by post");
+		arrow(Qt::Key_Up);
+		expect(view.picked_post() == ids[1], "Up goes back a post");
 		view.hide();
 	}
 

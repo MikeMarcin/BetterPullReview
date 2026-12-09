@@ -343,7 +343,9 @@ namespace {
 		std::vector<core::workbench_thread_destination> Destinations;
 		int                                             Leaves = 0;
 
-		page()
+		/// \brief The page as Discuss shows it, every thread open; the older
+		/// courses start from Collapse all (owner amendment, 2026-12-09).
+		explicit page(const bool aCollapsed = true)
 		{
 			Finder.resize(1000, 640);
 			Finder.set_viewer_login(QStringLiteral("fixture-author"));
@@ -358,8 +360,76 @@ namespace {
 			QApplication::processEvents();
 			Finder.enter();
 			QApplication::processEvents();
+			if (aCollapsed) {
+				Finder.expand_all(false);
+				QApplication::processEvents();
+			}
 		}
 	};
+
+	/// \brief Owner amendment, 2026-12-09. Tree starts with every thread
+	/// open; Expand all and Collapse all act on every thread; a name is
+	/// never cut while its line has room, the label is its mark; a file's
+	/// heading is a band taller than a post's line; a closed thread shows
+	/// its replies' stub, and the rail to a stub unfolds it.
+	void test_reads_whole_from_the_start()
+	{
+		auto       shown  = page{ false };
+		auto&      finder = shown.Finder;
+		const auto thread = std::string{ "review-thread:branching-thread-v1" };
+		const auto mine   = [&] { return std::ranges::count_if(shown_rows(finder), [&](const std::string& aRow) { return aRow.starts_with("row:" + thread + "/"); }); };
+		expect(finder.thread_open(thread) && mine() == 24, "Tree starts with every thread open");
+		expect(finder.expansion_offer().CollapseAll && !finder.expansion_offer().ExpandAll, "with all open, only Collapse all has work");
+		auto told = 0;
+		finder.set_expansion_observer([&told] { ++told; });
+		finder.expand_all(false);
+		QApplication::processEvents();
+		expect(!finder.thread_open(thread) && mine() == 1 && told == 1, "Collapse all closes every thread and says so");
+		expect(finder.expansion_offer().ExpandAll && !finder.expansion_offer().CollapseAll, "then only Expand all has work");
+		const auto first = std::string{ "row:" } + thread + "/review-comment:branching-thread-v1-c01";
+		const auto stubs = std::ranges::count_if(finder.shown_keys(), [](const std::string& aKey) { return aKey.starts_with("more:"); });
+		expect(stubs > 0, "a closed thread with replies shows a stub that says so");
+		auto stub = std::string{ };
+		for (const auto& key : finder.shown_keys()) {
+			if (key == "more:" + thread + "/review-comment:branching-thread-v1-c01") {
+				stub = key;
+			}
+		}
+		expect(!stub.empty() && finder.row_text(stub).contains(QStringLiteral("Thread closed")), "the closed thread's stub counts its replies");
+		scroll_to(finder, stub, QAbstractItemView::PositionAtCenter);
+		const auto rail = finder.rail_rect(first);
+		expect(!rail.isEmpty(), "a rail runs to the stub");
+		press(*finder.list(), rail.center());
+		expect(finder.thread_open(thread) && mine() == 24, "a press on the rail to the stub opens what it holds");
+		finder.expand_all(true);
+		QApplication::processEvents();
+		// Names keep their width; the label is its mark, its word the tooltip.
+		auto labelled = 0;
+		for (const auto& row : shown_rows(finder)) {
+			scroll_to(finder, row, QAbstractItemView::PositionAtCenter);
+			const auto name = finder.shown_name(row);
+			expect(!name.isEmpty() && !name.endsWith(QChar{ 0x2026 }), "a name is never cut while its line has room");
+			if (const auto label = finder.label_rect(row); !label.isEmpty()) {
+				++labelled;
+				expect(label.width() == 16 && label.height() == 16 && label.left() > finder.name_rect(row).right(), "the label is its 16 px mark after the name");
+			}
+		}
+		expect(labelled > 0, "labelled posts show their mark");
+		// The heading is a band, taller than a post's line.
+		const auto keys   = finder.shown_keys();
+		auto       header = std::ranges::find_if(keys, [](const std::string& aKey) { return aKey.starts_with("file:"); });
+		expect(header != keys.end(), "a file heads its threads");
+		// The second file's heading: the band, and the space parting it
+		// from the file before.
+		header = std::find_if(std::next(header), keys.end(), [](const std::string& aKey) { return aKey.starts_with("file:"); });
+		expect(header != keys.end(), "a second file heads its threads");
+		scroll_to(finder, *header);
+		const auto heading = finder.row_rect(*header);
+		expect(heading.height() >= 40 && heading.height() > finder.row_rect(first).height(), "a file's heading stands taller than a post's line");
+		const auto files = finder.listed_files();
+		expect(files.size() >= 2U, "Tree lists the files its threads are on");
+		expect(finder.show_file(files[1]) && finder.current_file() == files[1], "Next file puts the next file's heading under the keys");
+	}
 
 	/// \brief Search, the three filters and the label lists.
 	void test_search_and_filters()
@@ -1309,6 +1379,7 @@ int main(int aArgc, char** aArgv)
 	}
 	test_reviews_are_rows_only_for_a_body_or_a_verdict();
 	test_tree_reads_every_post();
+	test_reads_whole_from_the_start();
 	test_conversations_are_the_ones_on_a_file();
 	test_search_and_filters();
 	test_my_drafts();

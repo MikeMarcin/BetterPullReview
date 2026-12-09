@@ -74,7 +74,9 @@ namespace bpr::qt {
 		/// A file's heading row and the room above it.
 		constexpr int row_padding = 12;
 		constexpr int row_height  = 30;
-		constexpr int group_gap   = 6;
+		/// Owner amendment, 2026-12-09: a file's heading is a band, with
+		/// space above it to part it from the file before.
+		constexpr int header_height = discuss_page::file_band_gap + discuss_page::file_band_height;
 		/// RFC-BPR-0146 ([[BPR-2576]]). Tree's measures, as the accepted
 		/// mockup draws them (`docs/design/discuss-tree-rails-v1`): a 28px
 		/// line (5 + 18 + 5), 6px either side of a post, the words 8px after
@@ -625,7 +627,9 @@ namespace bpr::qt {
 			}
 			const auto item = Model.Shown[row];
 			if (Owner.Items[item]->Header) {
-				return QSize{ aOption.rect.width(), row > 0U ? row_height + group_gap : row_height };
+				// Owner amendment, 2026-12-09: the band, and space above it
+				// to part it from the file before.
+				return QSize{ aOption.rect.width(), row > 0U ? header_height : discuss_page::file_band_height + 4 };
 			}
 			// RFC-BPR-0146. A post open under its line holds its words.
 			return QSize{ aOption.rect.width(), Owner.item_height(item, Owner.viewport_width(aOption.rect.width())) };
@@ -686,23 +690,24 @@ namespace bpr::qt {
 			if (header < 0) {
 				return;
 			}
-			const auto own = visualRect(model()->index(header, 0));
-			if (own.bottom() - row_height + 1 >= 0) {
+			constexpr auto band = discuss_page::file_band_height;
+			const auto     own  = visualRect(model()->index(header, 0));
+			if (own.bottom() - band + 1 >= 0) {
 				return;
 			}
 			auto y = 0;
 			for (auto next = top.row() + 1; next < static_cast<int>(shown.size()); ++next) {
 				if (Owner.Items[shown[static_cast<std::size_t>(next)]]->Header) {
-					const auto box = visualRect(model()->index(next, 0)).bottom() - row_height + 1;
-					if (box < row_height) {
-						y = box - row_height;
+					const auto box = visualRect(model()->index(next, 0)).bottom() - band + 1;
+					if (box < band) {
+						y = box - band;
 					}
 					break;
 				}
 			}
 			const auto& path    = Owner.Items[shown[static_cast<std::size_t>(header)]]->Path;
 			auto        painter = QPainter{ viewport() };
-			StickyRect          = QRect{ 0, y, viewport()->width(), row_height };
+			StickyRect          = QRect{ 0, y, viewport()->width(), band };
 			StickyPath          = path;
 			painter.fillRect(StickyRect, palette().color(QPalette::Active, QPalette::Base));
 			Owner.paint_header(painter, path, StickyRect, false, false);
@@ -1321,16 +1326,23 @@ namespace bpr::qt {
 			if (const auto rail = rail_at(aPosition); rail.has_value()) {
 				const auto& conversation = Conversations[rail->first];
 				const auto  who          = shown_author(conversation.Posts[rail->second].Author);
+				// The rail to a stub unfolds what it holds.
+				const auto stub = rail->second == 0U ? !core::discuss_thread_open(Expansion, conversation.Id) : FoldedPosts.contains(post_key(rail->first, rail->second));
 				return anchored_tooltip_target{
 					.Anchor = QRect{ aPosition.x() - 8, aPosition.y() - 8, 16, 16 },
-					.Text   = rail->second == 0U ? QStringLiteral("Close this thread") : QStringLiteral("Fold %1's replies").arg(who),
+					.Text   = rail->second == 0U ? (stub ? QStringLiteral("Open this thread") : QStringLiteral("Close this thread"))
+												 : (stub ? QStringLiteral("Show %1's replies").arg(who) : QStringLiteral("Fold %1's replies").arg(who)),
 				};
 			}
 			const auto geometry = geometry_of(item, rect);
+			if (!Items[item]->More && Conversations[Items[item]->Conversation].Posts[Items[item]->Post].Label.has_value() && geometry.Label.contains(aPosition)) {
+				// The label's mark says its word.
+				return anchored_tooltip_target{ .Anchor = geometry.Label, .Text = feedback_label_text(*Conversations[Items[item]->Conversation].Posts[Items[item]->Post].Label) };
+			}
 			if (!geometry.Disclosure.contains(aPosition)) {
 				return std::nullopt;
 			}
-			const auto open = OpenThreads.contains(Conversations[Items[item]->Conversation].Id);
+			const auto open = core::discuss_thread_open(Expansion, Conversations[Items[item]->Conversation].Id);
 			return anchored_tooltip_target{
 				.Anchor = geometry.Disclosure,
 				.Text   = open ? QStringLiteral("Close this thread") : QStringLiteral("Open this thread: every post on its line"),
@@ -1439,7 +1451,7 @@ namespace bpr::qt {
 		Reading = { };
 		Filters = { };
 		Folded.clear();
-		OpenThreads.clear();
+		Expansion = { };
 		FoldedPosts.clear();
 		OpenPost.clear();
 		Cursor.clear();
@@ -1751,7 +1763,7 @@ namespace bpr::qt {
 		// RFC-BPR-0146. A reply shows in its open thread, every fold above it
 		// undone.
 		if (post != 0U) {
-			OpenThreads.insert(aThread);
+			Expansion = core::turn_discuss_thread(std::move(Expansion), aThread, true);
 			for (const auto above : core::discuss_tree_branch(finder_tree_posts(found->Posts), post)) {
 				if (above != post) {
 					FoldedPosts.erase(post_key(conversation, above));
@@ -2432,7 +2444,7 @@ namespace bpr::qt {
 		ReadHere->setObjectName(QStringLiteral("threadFinderReadHereAction"));
 		// Shift+Return opens a post, not the thread: the item has no key.
 		ReadHere->setShortcut({ });
-		ReadHere->setText(OpenThreads.contains(Conversations[Items[aItem]->Conversation].Id) ? QStringLiteral("Close Thread") : QStringLiteral("Open Thread"));
+		ReadHere->setText(core::discuss_thread_open(Expansion, Conversations[Items[aItem]->Conversation].Id) ? QStringLiteral("Close Thread") : QStringLiteral("Open Thread"));
 		ReadHere->setStatusTip(QStringLiteral("Show or hide every post of this thread, each on its line"));
 		const auto onFile = !Conversations[Items[aItem]->Conversation].Path.isEmpty();
 		OpenReview->setEnabled(onFile);
@@ -2719,7 +2731,7 @@ namespace bpr::qt {
 
 	auto conversation_finder::thread_open(const std::string& aThread) const -> bool
 	{
-		return OpenThreads.contains(aThread);
+		return core::discuss_thread_open(Expansion, aThread);
 	}
 
 	void conversation_finder::toggle_post(const std::string& aRowKey)
@@ -2780,7 +2792,7 @@ namespace bpr::qt {
 		const auto& conversation = Conversations[aConversation];
 		// RFC-BPR-0146. In Tree the first comment never folds: its rail
 		// closes the thread.
-		auto options = core::discuss_tree_options{ .Open = OpenThreads.contains(conversation.Id), .RootFolds = false };
+		auto options = core::discuss_tree_options{ .Open = core::discuss_thread_open(Expansion, conversation.Id), .RootFolds = false };
 		for (std::size_t post = 1U; post < conversation.Posts.size(); ++post) {
 			if (FoldedPosts.contains(post_key(aConversation, post))) {
 				options.Folded.insert(post);
@@ -2867,9 +2879,8 @@ namespace bpr::qt {
 		}
 		const auto id = Conversations[aConversation].Id;
 		List->relayout_keeping(aKeep, [this, aConversation, &id] {
-			if (!OpenThreads.erase(id)) {
-				OpenThreads.insert(id);
-			}
+			const auto open = !core::discuss_thread_open(Expansion, id);
+			Expansion       = core::turn_discuss_thread(std::move(Expansion), id, open);
 			reshape(aConversation);
 			show_items(shown_items());
 		});
@@ -2878,9 +2889,140 @@ namespace bpr::qt {
 			const QSignalBlocker blocker{ List->selectionModel() };
 			List->selectionModel()->setCurrentIndex(Model->index(static_cast<int>(*item_index(aKeep))), QItemSelectionModel::ClearAndSelect);
 		}
-		QAccessibleAnnouncementEvent event{ List, OpenThreads.contains(id) ? QStringLiteral("Thread open.") : QStringLiteral("Thread closed.") };
+		QAccessibleAnnouncementEvent event{ List, core::discuss_thread_open(Expansion, id) ? QStringLiteral("Thread open.") : QStringLiteral("Thread closed.") };
 		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
 		QAccessible::updateAccessibility(&event);
+		if (ExpansionObserver) {
+			ExpansionObserver();
+		}
+	}
+
+	void conversation_finder::expand_all(const bool aOpen)
+	{
+		refresh();
+		// The line kept in place: the keys' line, or the first in view; a
+		// reply that closes keeps its thread's first line instead.
+		auto keep = Cursor;
+		if (keep.empty()) {
+			if (const auto first = List->indexAt(QPoint{ 1, 1 }); first.isValid()) {
+				keep = Items[Model->Shown[static_cast<std::size_t>(first.row())]]->Key;
+			}
+		}
+		if (const auto at = item_index(keep); at.has_value() && !aOpen) {
+			const auto& entry = *Items[Model->Shown[*at]];
+			if (!entry.Header && (entry.Post != 0U || entry.More)) {
+				keep = post_key(entry.Conversation, 0U);
+				if (Cursor.starts_with(row_key_prefix) || Cursor.starts_with(more_key_prefix)) {
+					Cursor = keep;
+				}
+			}
+		}
+		List->relayout_keeping(keep, [this, aOpen] {
+			Expansion = core::expand_all_discuss(aOpen);
+			reshape_all();
+			show_items(shown_items());
+		});
+		QAccessibleAnnouncementEvent event{ List, aOpen ? QStringLiteral("Every thread open.") : QStringLiteral("Every thread closed.") };
+		event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&event);
+		if (ExpansionObserver) {
+			ExpansionObserver();
+		}
+	}
+
+	auto conversation_finder::expansion_offer() const -> core::discuss_expansion_offer
+	{
+		auto threads = std::set<std::string>{ };
+		auto last    = std::optional<std::size_t>{ };
+		for (const auto item : Model->Shown) {
+			const auto& entry = *Items[item];
+			if (entry.Header || entry.Conversation == last) {
+				continue;
+			}
+			last = entry.Conversation;
+			if (Conversations[entry.Conversation].Posts.size() > 1U) {
+				threads.insert(Conversations[entry.Conversation].Id);
+			}
+		}
+		return core::offer_discuss_expansion(Expansion, threads);
+	}
+
+	void conversation_finder::set_expansion_observer(std::function<void()> aObserver)
+	{
+		ExpansionObserver = std::move(aObserver);
+	}
+
+	auto conversation_finder::name_rect(const std::string& aRowKey) const -> QRect
+	{
+		const auto at = item_index(aRowKey);
+		if (!at.has_value()) {
+			return { };
+		}
+		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Name;
+	}
+
+	auto conversation_finder::label_rect(const std::string& aRowKey) const -> QRect
+	{
+		const auto at = item_index(aRowKey);
+		if (!at.has_value()) {
+			return { };
+		}
+		return geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at)))).Label;
+	}
+
+	auto conversation_finder::shown_name(const std::string& aRowKey) const -> QString
+	{
+		const auto at = item_index(aRowKey);
+		if (!at.has_value() || Items[Model->Shown[*at]]->Header || Items[Model->Shown[*at]]->More) {
+			return { };
+		}
+		const auto& entry    = *Items[Model->Shown[*at]];
+		const auto  geometry = geometry_of(Model->Shown[*at], List->visualRect(Model->index(static_cast<int>(*at))));
+		return QFontMetrics{ weighted(font(), QFont::DemiBold) }.elidedText(who(Conversations[entry.Conversation].Posts[entry.Post]), Qt::ElideRight, geometry.Name.width());
+	}
+
+	auto conversation_finder::listed_files() const -> std::vector<QString>
+	{
+		auto files = std::vector<QString>{ };
+		for (const auto item : Model->Shown) {
+			if (Items[item]->Header) {
+				files.push_back(Items[item]->Path);
+			}
+		}
+		return files;
+	}
+
+	auto conversation_finder::show_file(const QString& aPath) -> bool
+	{
+		const auto key = std::string{ file_key_prefix } + aPath.toStdString();
+		const auto at  = item_index(key);
+		if (!at.has_value()) {
+			return false;
+		}
+		Cursor           = key;
+		const auto index = Model->index(static_cast<int>(*at));
+		{
+			const QSignalBlocker blocker{ List->selectionModel() };
+			List->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+		}
+		List->scrollTo(index, QAbstractItemView::PositionAtTop);
+		KeyboardRing = true;
+		List->viewport()->update();
+		return true;
+	}
+
+	auto conversation_finder::current_file() const -> std::optional<QString>
+	{
+		auto at = item_index(Cursor);
+		if (!at.has_value()) {
+			if (const auto first = List->indexAt(QPoint{ 1, 1 }); first.isValid()) {
+				at = static_cast<std::size_t>(first.row());
+			}
+		}
+		if (!at.has_value() || *at >= Model->Shown.size()) {
+			return std::nullopt;
+		}
+		return Items[Model->Shown[*at]]->Path;
 	}
 
 	void conversation_finder::toggle_rail(const std::size_t aConversation, const std::size_t aPost, const std::string& aKeep)
@@ -2979,9 +3121,8 @@ namespace bpr::qt {
 		}
 		const auto left = column_of(List->visualRect(index)).first;
 		for (const auto& cell : line->Cells) {
-			if (cell.Stub) {
-				continue;
-			}
+			// Owner, 2026-12-09: "I think clicking rail to replies should
+			// also expand them." The rail to a stub unfolds it.
 			const auto hit = discuss_tree_rail_hit(discuss_tree_centre(left, cell.Column, discuss_tree_dense), 0, 1);
 			if (aPoint.x() >= hit.left() && aPoint.x() <= hit.right()) {
 				return std::pair{ Items[item]->Conversation, cell.Rail };
@@ -3031,7 +3172,7 @@ namespace bpr::qt {
 		}
 		const auto& entry = *Items[aItem];
 		if (entry.Header) {
-			return row_height;
+			return header_height;
 		}
 		if (entry.More) {
 			return more_row;
@@ -3134,7 +3275,7 @@ namespace bpr::qt {
 					if (const auto target = item_index(post_key(entry.Conversation, *parent)); target.has_value()) {
 						move_cursor(*target);
 					}
-				} else if (OpenThreads.contains(conversation.Id)) {
+				} else if (core::discuss_thread_open(Expansion, conversation.Id)) {
 					toggle_thread_at(entry.Conversation, entry.Key);
 				}
 				return true;
@@ -3143,7 +3284,7 @@ namespace bpr::qt {
 			if (replies.empty()) {
 				return true;
 			}
-			if (entry.Post == 0U && !OpenThreads.contains(conversation.Id)) {
+			if (entry.Post == 0U && !core::discuss_thread_open(Expansion, conversation.Id)) {
 				toggle_thread_at(entry.Conversation, entry.Key);
 				return true;
 			}
@@ -3261,7 +3402,7 @@ namespace bpr::qt {
 		const auto [left, width] = column_of(aRect);
 		geometry.Left            = left;
 		if (aItem >= Items.size() || Items[aItem]->Header) {
-			geometry.Box = QRect{ left, aRect.bottom() - row_height + 1, width, row_height };
+			geometry.Box = QRect{ left, aRect.bottom() - discuss_page::file_band_height + 1, width, discuss_page::file_band_height };
 			return geometry;
 		}
 		const auto& entry        = *Items[aItem];
@@ -3333,13 +3474,19 @@ namespace bpr::qt {
 			geometry.Tag        = QRect{ x, lineTop + (lineHeight - tag_height) / 2, tagWidth, tag_height };
 			x                   = geometry.Tag.right() + 1 + tree_item_gap;
 		}
-		const auto nameWidth = QFontMetrics{ weighted(font(), QFont::DemiBold) }.horizontalAdvance(who(post));
-		geometry.Name        = QRect{ x, lineTop, std::max(0, std::min(nameWidth, end - x)), lineHeight };
+		// Owner amendment, 2026-12-09 ("everything is cut short"): the name
+		// keeps its whole width, measured to the pixel above, and the label
+		// is its Conventional Comments mark ("we can use the conventional
+		// comment icons instead to shorten that part"). Only the words give
+		// way; the name is cut last, when nothing else fits.
+		const auto markSide  = static_cast<int>(feedback_mark_size);
+		const auto markRoom  = post.Label.has_value() ? markSide + tree_item_gap : 0;
+		const auto nameWidth = static_cast<int>(std::ceil(QFontMetricsF{ weighted(font(), QFont::DemiBold) }.horizontalAdvance(who(post)))) + 1;
+		geometry.Name        = QRect{ x, lineTop, std::max(0, std::min(nameWidth, end - x - markRoom)), lineHeight };
 		x                    = geometry.Name.right() + 1 + tree_item_gap;
-		if (post.Label.has_value()) {
-			const auto labelWidth = QFontMetrics{ weighted(font(), QFont::DemiBold) }.horizontalAdvance(feedback_label_text(*post.Label));
-			geometry.Label        = QRect{ x, lineTop, std::max(0, std::min(labelWidth, end - x)), lineHeight };
-			x                     = geometry.Label.right() + 1 + tree_item_gap;
+		if (post.Label.has_value() && x + markSide <= end) {
+			geometry.Label = QRect{ x, lineTop + (lineHeight - markSide) / 2, markSide, markSide };
+			x              = geometry.Label.right() + 1 + tree_item_gap;
 		}
 		geometry.Words = QRect{ x, lineTop, std::max(0, end - x), lineHeight };
 		if (entry.Key == OpenPost) {
@@ -3403,11 +3550,12 @@ namespace bpr::qt {
 		const auto  posts        = finder_tree_posts(conversation.Posts);
 		if (entry.More) {
 			const auto [hidden, fresh] = core::discuss_tree_descendants(posts, entry.Post);
-			auto text                  = QStringLiteral("%1's replies, folded: %2").arg(who(post), hidden == 1U ? QStringLiteral("one reply") : QStringLiteral("%1 replies").arg(hidden));
+			const auto count           = hidden == 1U ? QStringLiteral("one reply") : QStringLiteral("%1 replies").arg(hidden);
+			auto       text            = entry.Post == 0U ? QStringLiteral("Thread closed: %1").arg(count) : QStringLiteral("%1's replies, folded: %2").arg(who(post), count);
 			if (fresh > 0U) {
 				text += QStringLiteral(", %1 new").arg(fresh);
 			}
-			return text + QStringLiteral(". Space unfolds them");
+			return text + (entry.Post == 0U ? QStringLiteral(". Space opens it") : QStringLiteral(". Space unfolds them"));
 		}
 		auto text = QString{ };
 		if (entry.Post == 0U) {
@@ -3442,7 +3590,7 @@ namespace bpr::qt {
 				text += QStringLiteral(", resolved");
 			}
 			if (conversation.Posts.size() > 1U) {
-				text += OpenThreads.contains(conversation.Id) ? QStringLiteral(", thread open") : QStringLiteral(", thread closed");
+				text += core::discuss_thread_open(Expansion, conversation.Id) ? QStringLiteral(", thread open") : QStringLiteral(", thread closed");
 			}
 		} else if (replies > 0U) {
 			text += replies == 1U ? QStringLiteral(", one reply") : QStringLiteral(", %1 replies").arg(replies);
@@ -3461,36 +3609,40 @@ namespace bpr::qt {
 	{
 		const auto colours       = note_colours_of(palette(), New, Route);
 		const auto [left, width] = column_of(aRect);
-		const auto box           = QRect{ left, aRect.bottom() - row_height + 1, width, row_height };
+		const auto box           = QRect{ left, aRect.bottom() - discuss_page::file_band_height + 1, width, discuss_page::file_band_height };
 		aPainter.save();
 		aPainter.setRenderHint(QPainter::Antialiasing, true);
-		if (aFocused) {
-			aPainter.setPen(QPen{ colours.Signal, 2.0 });
-			aPainter.setBrush(Qt::NoBrush);
-			aPainter.drawRoundedRect(QRectF{ box }.adjusted(1.0, 1.0, -1.0, -1.0), 6.0, 6.0);
-		}
 		const auto folded = Folded.contains(aPath) && Filters.Search.trimmed().isEmpty();
-		auto       x      = box.left() + 8;
-		const auto mid    = box.top() + row_height / 2;
-		aPainter.save();
-		aPainter.translate(x + 7.0, mid);
-		aPainter.rotate(folded ? -90.0 : 0.0);
-		paint_conversation_glyph(aPainter, QRectF{ -7.0, -7.0, 14.0, 14.0 }, conversation_glyph::down, colours.Faint);
-		aPainter.restore();
-		x += 14 + 7;
-		const auto here  = !aPath.isEmpty() && Reading.File.has_value() && *Reading.File == core::file_identity_of(aPath.toStdString());
-		auto       fresh = std::size_t{ 0U };
+		const auto mid    = box.top() + discuss_page::file_band_height / 2;
+		const auto here   = !aPath.isEmpty() && Reading.File.has_value() && *Reading.File == core::file_identity_of(aPath.toStdString());
+		auto       fresh  = std::size_t{ 0U };
 		for (const auto& conversation : Conversations) {
 			if (conversation.Path == aPath && conversation.Unread > 0U) {
 				fresh += conversation.Unread;
 			}
 		}
+		auto threads = std::size_t{ 0U };
+		for (const auto& conversation : Conversations) {
+			threads += conversation.Path == aPath ? 1U : 0U;
+		}
 		const auto dotsRight = box.right() - row_padding;
-		const auto dirRight  = dotsRight - (fresh ? 7 + 12 : 0) - (here ? 7 + 7 : 0);
-		// The file's name and its folder, as Cards heads a file's threads.
-		x = discuss_page::paint_file_heading(aPainter, QRect{ x, box.top(), std::max(0, dirRight - x), row_height },
-											 aPath.isEmpty() ? QStringLiteral("Not on a file") : base_name(aPath),
-											 aPath.isEmpty() ? QStringLiteral("%1 new").arg(fresh) : folder_of(aPath), colours, font(), aHovered);
+		// The file's band, as Cards heads a file's threads: its name and
+		// folder after the fold's chevron, how many threads at its end.
+		const auto count = aPath.isEmpty() ? (threads == 1U ? QStringLiteral("1 comment") : QStringLiteral("%1 comments").arg(threads))
+										   : (threads == 1U ? QStringLiteral("1 thread") : QStringLiteral("%1 threads").arg(threads));
+		const auto x     = discuss_page::paint_file_band(aPainter, QRect{ box.left(), box.top(), box.width(), box.height() }, aPath.isEmpty() ? QStringLiteral("Not on a file") : base_name(aPath),
+														 aPath.isEmpty() ? QString{ } : folder_of(aPath), count, colours, font(), aHovered, fresh ? 7 + 12 + row_padding : 0, 8 + 14 + 7);
+		// The fold's chevron, on the band, before the name.
+		aPainter.save();
+		aPainter.translate(box.left() + 8 + 7.0, mid);
+		aPainter.rotate(folded ? -90.0 : 0.0);
+		paint_conversation_glyph(aPainter, QRectF{ -7.0, -7.0, 14.0, 14.0 }, conversation_glyph::down, colours.Faint);
+		aPainter.restore();
+		if (aFocused) {
+			aPainter.setPen(QPen{ colours.Signal, 2.0 });
+			aPainter.setBrush(Qt::NoBrush);
+			aPainter.drawRoundedRect(QRectF{ box }.adjusted(1.0, 1.0, -1.0, -1.0), 6.0, 6.0);
+		}
 		aPainter.setPen(Qt::NoPen);
 		if (here) {
 			aPainter.setBrush(colours.Route);
@@ -3581,8 +3733,8 @@ namespace bpr::qt {
 		aPainter.setPen(colours.Ink);
 		aPainter.drawText(geometry.Name, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics{ strong }.elidedText(who(post), Qt::ElideRight, geometry.Name.width()));
 		if (post.Label.has_value() && !geometry.Label.isEmpty()) {
-			aPainter.setPen(MarkTheme.Tints[static_cast<std::size_t>(*post.Label)]);
-			aPainter.drawText(geometry.Label, Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics{ strong }.elidedText(feedback_label_text(*post.Label), Qt::ElideRight, geometry.Label.width()));
+			// The label's own mark, in its tint, as every surface draws it.
+			paint_feedback_mark(aPainter, QRectF{ geometry.Label }, *post.Label, post.Emphasis, feedback_mark_colours_for(MarkTheme, *post.Label, palette()));
 		}
 		// [[BPR-2300]]. The first words, as Discuss reads them, on one line;
 		// code in the code font on its own ground, the search's match washed.
@@ -3623,7 +3775,7 @@ namespace bpr::qt {
 		aPainter.setOpacity(1.0);
 		// The thread's counts and its caret: one button that opens it.
 		if (!geometry.Disclosure.isEmpty()) {
-			const auto open = OpenThreads.contains(conversation.Id);
+			const auto open = core::discuss_thread_open(Expansion, conversation.Id);
 			if (aHovered && HoveredDisclosure) {
 				aPainter.setPen(Qt::NoPen);
 				aPainter.setBrush(tree.CountHover);

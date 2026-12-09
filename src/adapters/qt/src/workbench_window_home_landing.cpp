@@ -1290,6 +1290,15 @@ namespace bpr::qt {
 				fileText  = fileWords;
 			}
 		}
+		// Owner amendment, 2026-12-09. While Discuss shows, File N of M counts
+		// the files Discuss lists; Review's file is kept for Review.
+		if (discuss_surface_shown()) {
+			const auto [at, count] = discuss_file_position();
+			if (count > 0U) {
+				fileWords = at.has_value() ? QStringLiteral("File %1 of %2").arg(*at + 1U).arg(count) : QStringLiteral("Files %1").arg(count);
+				fileText  = ReviewBarCompact && at.has_value() ? QStringLiteral("File %1/%2").arg(*at + 1U).arg(count) : fileWords;
+			}
+		}
 		present(*FilePositionLabel, QStringLiteral("File"), fileText, fileWords);
 
 		// Derived from the comparison the surface holds, exactly as the host

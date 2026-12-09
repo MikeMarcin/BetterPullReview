@@ -439,6 +439,31 @@ namespace bpr::qt {
 		/// open, every post is a line on its rails.
 		void               toggle_thread(const std::string& aThread);
 		[[nodiscard]] auto thread_open(const std::string& aThread) const -> bool;
+		/// \brief Owner amendment, 2026-12-09. Expand all (true) or Collapse
+		/// all (false): every thread, the line under the keys kept in place.
+		void expand_all(bool aOpen);
+		/// \brief What Expand all and Collapse all would change among the
+		/// threads shown.
+		[[nodiscard]] auto expansion_offer() const -> core::discuss_expansion_offer;
+		/// \brief Told when a thread opens or closes, so the window can offer
+		/// Expand all and Collapse all again.
+		void set_expansion_observer(std::function<void()> aObserver);
+		/// \brief Owner amendment, 2026-12-09. A line's name and its label's
+		/// mark (the label's Conventional Comments icon, its word in the
+		/// tooltip); empty without one.
+		[[nodiscard]] auto name_rect(const std::string& aRowKey) const -> QRect;
+		[[nodiscard]] auto label_rect(const std::string& aRowKey) const -> QRect;
+		/// \brief The name a line shows, cut only when its line has no room.
+		[[nodiscard]] auto shown_name(const std::string& aRowKey) const -> QString;
+		/// \brief The files Discuss lists in Tree, in order, by path; pull
+		/// request comments are the empty path.
+		[[nodiscard]] auto listed_files() const -> std::vector<QString>;
+		/// \brief Owner amendment, 2026-12-09. Next or Previous file: the
+		/// heading of \p aPath to the list's top, the keys on it.
+		auto show_file(const QString& aPath) -> bool;
+		/// \brief The file of the line under the keys, or of the first line
+		/// in view; none with nothing listed.
+		[[nodiscard]] auto current_file() const -> std::optional<QString>;
 		/// \brief RFC-BPR-0146. Opens or closes the post on \p aRowKey under
 		/// its line, as a click and Space do; one at a time, and the row stays
 		/// where it is while the list can scroll.
@@ -602,11 +627,13 @@ namespace bpr::qt {
 		std::vector<std::unique_ptr<item>> Items;
 		finder_filters                     Filters;
 		std::set<QString>                  Folded;
-		/// RFC-BPR-0146. The threads open, by identity; the posts folded by
-		/// their rail and the one open under its line, by row key.
-		std::set<std::string> OpenThreads;
-		std::set<std::string> FoldedPosts;
-		std::string           OpenPost;
+		/// RFC-BPR-0146. The threads open (owner amendment, 2026-12-09: all
+		/// of them from the start); the posts folded by their rail and the
+		/// one open under its line, by row key.
+		core::discuss_expansion Expansion;
+		std::function<void()>   ExpansionObserver;
+		std::set<std::string>   FoldedPosts;
+		std::string             OpenPost;
 		/// The open post's words, laid out at the width last asked for.
 		mutable std::unique_ptr<QTextDocument> Body;
 		mutable std::string                    BodyKey;

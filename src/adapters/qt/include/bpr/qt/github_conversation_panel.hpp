@@ -225,6 +225,15 @@ namespace bpr::qt {
 		[[nodiscard]] auto notice_action() const noexcept -> QToolButton*;
 		/// \brief Discuss's scope, file and filter row.
 		[[nodiscard]] auto discuss_controls() const noexcept -> QWidget*;
+		/// \brief Owner amendment, 2026-12-09 ("Next file and previous file
+		/// shouldn't take me out of discuss"). With Only this file on, the
+		/// chosen file follows; otherwise the next file's heading comes to
+		/// the top. False at the end of the list.
+		auto step_discuss_file(bool aForward) -> bool;
+		/// \brief The files Discuss steps through, and where it stands: the
+		/// chosen file with Only this file on, else the heading at the top.
+		[[nodiscard]] auto discuss_files() const -> std::vector<QString>;
+		[[nodiscard]] auto discuss_file_at() const -> std::optional<std::size_t>;
 		/// \brief [[BPR-1089]]. Lists exactly these conversations, the ones an
 		/// Overview count counted, under a caption that says which count. The
 		/// whole pull request is in scope and the other filters are off, so

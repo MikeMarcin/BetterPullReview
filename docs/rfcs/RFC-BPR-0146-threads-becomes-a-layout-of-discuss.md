@@ -197,9 +197,16 @@ Decided, and drawn in the tree mockup
   and the arrival mark are its; a press in another open card makes that one
   current. Q9's "one at a time" now holds only for a post opened under its
   line in Tree.
-- **A line reads whole.** A post's name and label keep their natural width;
-  only the first words are cut, and the name is cut last, when the line has
-  no room for anything else.
+- **A line reads whole.** A post's name keeps its natural width; only the
+  first words are cut, and the name is cut last, when the line has no room
+  for anything else. The owner, the same day, on the label that cut the
+  names: "we can use the conventional comment icons instead to shorten that
+  part". On a Tree line the label is its Conventional Comments mark, the one
+  every surface draws (`paint_feedback_mark`), 16 px in the label's colour,
+  with the label's word in its tooltip and accessible name. Cards keeps the
+  word: an open card has the room, its post's words begin with the label,
+  and the word beside the mark there is where a reviewer learns what each
+  mark means.
 - **A file is a heading.** A file's heading is a band across the reading
   column: a rule above it, the file's name in the strong weight a size up,
   its folder, and how many threads it holds; space above the band parts it

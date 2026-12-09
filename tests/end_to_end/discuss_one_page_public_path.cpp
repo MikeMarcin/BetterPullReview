@@ -280,15 +280,45 @@ try {
 		const auto rows = [&] {
 			return std::ranges::count_if(finder->shown_keys(), [&thread](const std::string& aKey) { return aKey.starts_with("row:" + thread + "/"); });
 		};
-		const auto key = rowKey(thread);
-		expect(!key.empty() && rows() == 1, "closed, the thread is its first comment's line");
+		const auto key   = rowKey(thread);
+		const auto posts = std::ranges::find(finder->conversations(), thread, &qt::finder_conversation::Id)->Posts.size();
+		// Owner amendment, 2026-12-09: Tree starts expanded; Expand all and
+		// Collapse all sit beside the switch.
+		auto* const expandAll   = finder->findChild<QAbstractButton*>(QStringLiteral("threadFinderExpandAll"));
+		auto* const collapseAll = finder->findChild<QAbstractButton*>(QStringLiteral("threadFinderCollapseAll"));
+		expect(expandAll != nullptr && collapseAll != nullptr && expandAll->isVisible() && collapseAll->isVisible(), "Tree's bar has Expand all and Collapse all");
+		if (mode == core::appearance_mode::light) {
+			expect(finder->thread_open(thread) && rows() == static_cast<std::ptrdiff_t>(posts) && !expandAll->isEnabled() && collapseAll->isEnabled(),
+				   "Tree starts with every thread open, and only Collapse all has work");
+			render(name("list-expanded"));
+		}
+		if (collapseAll->isEnabled()) {
+			collapseAll->click();
+			settle();
+		}
+		expect(!key.empty() && rows() == 1 && expandAll->isEnabled() && !collapseAll->isEnabled(), "Collapse all closes every thread to its first comment's line");
+		if (mode == core::appearance_mode::light) {
+			render(name("list-collapsed"));
+			// Owner amendment, 2026-12-09. Next file steps Discuss's own
+			// files and stays in Discuss.
+			const auto files = finder->listed_files();
+			expect(files.size() >= 2U, "Tree lists several files");
+			finder->show_file(files.front());
+			window.next_file_action()->trigger();
+			settle();
+			expect(window.current_modality() == qt::review_modality::discuss && window.discuss_layout_shown() == core::discuss_layout::list && finder->current_file() == files[1],
+				   "Next file in Tree goes to the next file's heading and stays in Discuss");
+			expect(window.file_position_label()->toolTip() == QStringLiteral("File 2 of %1").arg(files.size()), "File N of M counts Discuss's files");
+			window.findChild<QAction*>(QStringLiteral("previousWorkbenchFileAction"))->trigger();
+			settle();
+			expect(window.current_modality() == qt::review_modality::discuss && finder->current_file() == files.front(), "Previous file goes back, still in Discuss");
+		}
 		const auto post = key.substr(key.rfind('/') + 1U);
 		expect(finder->reveal(thread, post), "the cursor goes to the thread");
 		settle();
 		const auto before = finder->row_rect(key).top();
 		finder->toggle_thread(thread);
 		settle();
-		const auto posts = std::ranges::find(finder->conversations(), thread, &qt::finder_conversation::Id)->Posts.size();
 		expect(finder->thread_open(thread) && rows() == static_cast<std::ptrdiff_t>(posts), "open, each post has its line");
 		expect(finder->row_rect(key).top() == before, "the line pressed does not move");
 		render(name("list-open"));
