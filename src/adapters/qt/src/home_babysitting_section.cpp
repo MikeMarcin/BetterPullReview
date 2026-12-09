@@ -165,10 +165,29 @@ namespace bpr::qt {
 		column->addWidget(Status);
 		LineMenu = new QMenu{ this };
 		LineMenu->setObjectName(QStringLiteral("homeBabysatLineMenu"));
+		// The owner, 2026-12-09: "From a babysit entry I must be able to jump
+		// to that pull request's row in Home", and its menu "also gets Stop
+		// Babysitting".
+		LineShow = LineMenu->addAction(QStringLiteral("Show in Home"));
+		LineShow->setObjectName(QStringLiteral("homeBabysatLineShow"));
+		LineMenu->addSeparator();
 		LineOptions = LineMenu->addAction(QStringLiteral("Babysitting Options\u2026"));
 		LineOptions->setObjectName(QStringLiteral("homeBabysatLineOptions"));
 		LineLog = LineMenu->addAction(QStringLiteral("Babysitting Log"));
 		LineLog->setObjectName(QStringLiteral("homeBabysatLineLog"));
+		LineMenu->addSeparator();
+		LineStop = LineMenu->addAction(QStringLiteral("Stop Babysitting"));
+		LineStop->setObjectName(QStringLiteral("homeBabysatLineStop"));
+		connect(LineShow, &QAction::triggered, this, [this] {
+			if (MenuRef && ShowDispatch) {
+				ShowDispatch(*MenuRef);
+			}
+		});
+		connect(LineStop, &QAction::triggered, this, [this] {
+			if (MenuRef && StopDispatch) {
+				StopDispatch(*MenuRef);
+			}
+		});
 		connect(LineOptions, &QAction::triggered, this, [this] {
 			if (MenuRef && OptionsDispatch) {
 				OptionsDispatch(*MenuRef);
@@ -256,6 +275,33 @@ namespace bpr::qt {
 		OptionsDispatch = std::move(aDispatch);
 	}
 
+	void home_babysitting_section::set_show_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		ShowDispatch = std::move(aDispatch);
+	}
+
+	void home_babysitting_section::set_stop_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		StopDispatch = std::move(aDispatch);
+	}
+
+	auto home_babysitting_section::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
+	{
+		// Double-clicking a line shows its row in Home. The title is a link
+		// that opens the pull request on one click and Log is a button, so
+		// the double click belongs to the rest of the line.
+		if (aEvent->type() == QEvent::MouseButtonDblClick) {
+			for (std::size_t line = 0; line < Widgets.size() && line < Lines.size(); ++line) {
+				const auto& widgets = Widgets[line];
+				if ((aWatched == widgets.Dot || aWatched == widgets.Move || aWatched == widgets.Note || aWatched == widgets.When) && !Lines[line].Ended && ShowDispatch) {
+					ShowDispatch(Lines[line].Ref);
+					return true;
+				}
+			}
+		}
+		return QWidget::eventFilter(aWatched, aEvent);
+	}
+
 	auto home_babysitting_section::line_menu() const noexcept -> QMenu*
 	{
 		return LineMenu;
@@ -267,7 +313,10 @@ namespace bpr::qt {
 			return false;
 		}
 		MenuRef = Lines[aLine].Ref;
+		// An ended line's pull request has left Home and is no longer babysat.
+		LineShow->setEnabled(!Lines[aLine].Ended && static_cast<bool>(ShowDispatch));
 		LineOptions->setEnabled(!Lines[aLine].Ended && static_cast<bool>(OptionsDispatch));
+		LineStop->setEnabled(!Lines[aLine].Ended && static_cast<bool>(StopDispatch));
 		LineLog->setEnabled(static_cast<bool>(LogDispatch));
 		LineMenu->popup(aGlobal);
 		return true;
@@ -408,6 +457,13 @@ namespace bpr::qt {
 				});
 			}
 
+			for (QWidget* const widget : { static_cast<QWidget*>(widgets.Dot), static_cast<QWidget*>(widgets.Move), static_cast<QWidget*>(widgets.Note), static_cast<QWidget*>(widgets.When) }) {
+				widget->installEventFilter(this);
+			}
+			if (!line.Ended) {
+				widgets.Note->setToolTip(line.Latest + QStringLiteral("\nDouble-click to show it in Home."));
+			}
+
 			Grid->addWidget(widgets.Dot, row, 0);
 			Grid->addWidget(widgets.Open, row, 1);
 			Grid->addWidget(widgets.Move, row, 2);
@@ -526,31 +582,26 @@ namespace bpr::qt {
 	{
 		setObjectName(QStringLiteral("babysittingOptionsForm"));
 		// Design round A ([[BPR-2557]], owner 2026-12-09): the waiting time
-		// stands on the line of the choice it belongs to, "after 3 days".
+		// stands on the line of the choice it belongs to. The owner, at the
+		// look: "having "answered after" be part of the text then positioning
+		// the picker", so "after" is the checkbox's own word and the picker
+		// follows it.
 		auto* const column = new QVBoxLayout{ this };
 		column->setContentsMargins(0, 0, 0, 0);
 		column->setSpacing(6);
 		RaiseReady = new QCheckBox{ QStringLiteral("Tell me when it is ready to merge"), this };
 		RaiseReady->setObjectName(QStringLiteral("babysittingRaiseReady"));
 		RaiseReady->setToolTip(QStringLiteral("Approved, required checks passed and mergeable. Never told while auto-merge is on."));
-		RaiseStillWaiting = new QCheckBox{ QStringLiteral("Tell me when reviewers have not answered"), this };
+		RaiseStillWaiting = new QCheckBox{ QStringLiteral("Tell me when reviewers have not answered after"), this };
 		RaiseStillWaiting->setObjectName(QStringLiteral("babysittingRaiseStillWaiting"));
 		WaitDays = new QSpinBox{ this };
 		WaitDays->setObjectName(QStringLiteral("babysittingWaitDays"));
 		WaitDays->setRange(1, 30);
 		WaitDays->setAccessibleName(QStringLiteral("Waiting time"));
-		auto* const after = new QLabel{ QStringLiteral("after"), this };
-		after->setObjectName(QStringLiteral("babysittingWaitAfter"));
-		after->setBuddy(WaitDays);
 		column->addWidget(RaiseReady);
 		auto* const waiting = new QHBoxLayout{ };
-		// "after" is the sentence's next word: a word space from the
-		// checkbox's words, not a column of its own.
-		waiting->setSpacing(0);
+		waiting->setSpacing(6);
 		waiting->addWidget(RaiseStillWaiting);
-		waiting->addSpacing(QFontMetrics{ font() }.horizontalAdvance(QLatin1Char{ ' ' }));
-		waiting->addWidget(after);
-		waiting->addSpacing(6);
 		waiting->addWidget(WaitDays);
 		waiting->addStretch(1);
 		column->addLayout(waiting);

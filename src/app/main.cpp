@@ -6500,6 +6500,21 @@ namespace {
 						QCoreApplication::processEvents();
 						static_cast<void>(window.babysitting_options()->grab().save(render + QStringLiteral("/babysitting-options.png"), "PNG"));
 						window.babysitting_options()->reject();
+						// [[BPR-2557]]. The section line's menu, and Show in Home.
+						if (auto* const section = window.babysitting_section(); section != nullptr) {
+							const auto& lines = section->lines();
+							const auto  line  = std::ranges::find_if(lines, [&ref](const bpr::qt::home_babysat_line& aLine) { return aLine.Ref == ref; });
+							if (line != lines.end() && section->show_line_menu(static_cast<std::size_t>(line - lines.begin()), window.mapToGlobal(QPoint{ 320, 240 }))) {
+								QCoreApplication::processEvents();
+								static_cast<void>(section->line_menu()->grab().save(render + QStringLiteral("/babysitting-line-menu.png"), "PNG"));
+								section->line_menu()->hide();
+							}
+						}
+						window.show_babysat_in_home(ref);
+						QCoreApplication::processEvents();
+						static_cast<void>(window.grab().save(render + QStringLiteral("/babysitting-shown-in-home.png"), "PNG"));
+						window.home_list()->verticalScrollBar()->setValue(0);
+						QCoreApplication::processEvents();
 						// The header's own Pause, pressed: Paused beside Resume.
 						static_cast<void>(window.home_list()->babysitting_panel()->grab().save(render + QStringLiteral("/babysitting-panel.png"), "PNG"));
 						window.babysitting_section()->pause_button()->click();

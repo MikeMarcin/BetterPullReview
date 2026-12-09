@@ -122,6 +122,25 @@ namespace bpr::qt {
 		BabysittingOptions->present(aRef, QStringLiteral("#%1 %2").arg(aRef.Number).arg(text(title)), found->Options, QString::fromStdString(found->Base));
 	}
 
+	void workbench_window::show_babysat_in_home(const core::pull_request_ref& aRef)
+	{
+		// Selects the row in its move section, expanding it, and scrolls it
+		// clear of the sticky header.
+		if (HomeList == nullptr || !HomeList->select(aRef, true)) {
+			statusBar()->showMessage(QStringLiteral("%1 is not listed on Home now.").arg(named(aRef)), 8000);
+		}
+	}
+
+	void workbench_window::stop_babysitting(const core::pull_request_ref& aRef)
+	{
+		if (!BabysittingDispatch || !core::babysat(Babysitting.State, aRef)) {
+			return;
+		}
+		static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::stop, .Ref = aRef }));
+		statusBar()->showMessage(QStringLiteral("Stopped babysitting %1. Its log is kept for 14 days; nothing changed on GitHub.").arg(named(aRef)), 8000);
+		update_babysitting_actions();
+	}
+
 	void workbench_window::build_babysitting_section()
 	{
 		if (HomeList == nullptr || BabysittingSection != nullptr) {
@@ -139,6 +158,8 @@ namespace bpr::qt {
 		});
 		BabysittingSection->set_log_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_log(aRef); });
 		BabysittingSection->set_options_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_options(aRef); });
+		BabysittingSection->set_show_dispatch([this](const core::pull_request_ref& aRef) { show_babysat_in_home(aRef); });
+		BabysittingSection->set_stop_dispatch([this](const core::pull_request_ref& aRef) { stop_babysitting(aRef); });
 		// The owner, 2026-12-08: Pause is the section's, not a row's.
 		BabysittingSection->set_pause_dispatch([this](const bool aPause) {
 			if (BabysittingDispatch) {

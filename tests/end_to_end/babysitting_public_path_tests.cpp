@@ -26,6 +26,7 @@
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -37,8 +38,10 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPoint>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
@@ -296,9 +299,14 @@ try {
 		auto* const menu = section->line_menu();
 		wait_for_state([&] { return menu->isVisible(); }, "the line's menu opens");
 		auto* const lineOptions = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineOptions"));
-		expect(menu->actions().size() == 2 && lineOptions != nullptr && lineOptions->text() == QStringLiteral("Babysitting Options\u2026") && lineOptions->isEnabled()
-				   && menu->actions().at(1)->text() == QStringLiteral("Babysitting Log"),
-			   "the line's menu holds Babysitting Options… and Babysitting Log");
+		// The owner, 2026-12-09: Show in Home and Stop Babysitting join it.
+		auto names = QStringList{ };
+		for (auto* const action : menu->actions()) {
+			names << (action->isSeparator() ? QStringLiteral("-") : action->text());
+		}
+		expect(names == QStringList{ QStringLiteral("Show in Home"), QStringLiteral("-"), QStringLiteral("Babysitting Options\u2026"), QStringLiteral("Babysitting Log"), QStringLiteral("-"), QStringLiteral("Stop Babysitting") }
+				   && lineOptions != nullptr && lineOptions->isEnabled(),
+			   "the line's menu: " + names.join(QStringLiteral(", ")).toStdString());
 		menu->hide();
 		lineOptions->trigger();
 		auto* const fromLine = window->babysitting_options();
@@ -339,9 +347,17 @@ try {
 		expect(heading != nullptr && heading->text() == QStringLiteral("Allow on GitHub without asking")
 				   && dialog->findChild<QWidget*>(QStringLiteral("babysittingActs"))->accessibleName() == heading->text(),
 			   "the acts stand under Allow on GitHub without asking, a group of that name");
-		auto* const after = dialog->findChild<QLabel*>(QStringLiteral("babysittingWaitAfter"));
-		expect(after != nullptr && after->text() == QStringLiteral("after") && after->buddy() == form->wait_days() && form->wait_days()->accessibleName() == QStringLiteral("Waiting time"),
-			   "the waiting time reads after, on its choice's line");
+		// The owner, accepting it on 2026-12-09: "answered after" is the
+		// checkbox's own text, the picker following it, with no label of its own.
+		expect(form->raise_still_waiting()->text() == QStringLiteral("Tell me when reviewers have not answered after")
+				   && dialog->findChild<QLabel*>(QStringLiteral("babysittingWaitAfter")) == nullptr && form->wait_days()->accessibleName() == QStringLiteral("Waiting time"),
+			   "the waiting time follows \"answered after\", on its choice's line");
+		{
+			const auto box    = form->raise_still_waiting()->geometry();
+			const auto picker = form->wait_days()->geometry();
+			expect(picker.left() >= box.right() && picker.left() - box.right() <= 12 && std::abs(picker.center().y() - box.center().y()) <= 4,
+				   "the picker stands right after the words, on their line");
+		}
 		const auto days = form->wait_days()->value();
 		form->wait_days()->setValue(1);
 		expect(form->wait_days()->text() == QStringLiteral("1 day"), "one day, never 1 days: " + form->wait_days()->text().toStdString());
@@ -453,6 +469,50 @@ try {
 	expect(core::babysat_count(host->state()) == 8U && !core::babysat(host->state(), core::pull_request_ref{ ref.Host, ref.Account, ref.Repository, 4038 }), "a ninth is refused");
 	const auto said = window->statusBar()->currentMessage();
 	expect(said.startsWith(QStringLiteral("Could not babysit octo-org/review-repository#4038: ")) && said.contains(QStringLiteral("8")), "the refusal says why: " + said.toStdString());
+
+	// The owner, 2026-12-09 ([[BPR-2557]]): from a babysat line, Show in Home
+	// (or a double click on the line) selects and scrolls to the pull
+	// request's row in its move section, and Stop Babysitting ends it.
+	{
+		const auto lineOf = [&](const std::int64_t aNumber) -> std::size_t {
+			wait_for_state([&] { return std::ranges::any_of(section->lines(), [&](const qt::home_babysat_line& aLine) { return aLine.Ref.Number == aNumber; }); }, "the line of #" + std::to_string(aNumber));
+			const auto& lines = section->lines();
+			return static_cast<std::size_t>(std::ranges::find_if(lines, [&](const qt::home_babysat_line& aLine) { return aLine.Ref.Number == aNumber; }) - lines.begin());
+		};
+		const auto current = [&]() -> std::int64_t {
+			const auto item = window->home_list()->current_queue_item();
+			return item ? item->Ref.Number : 0;
+		};
+		select(4038);
+		window->home_list()->verticalScrollBar()->setValue(window->home_list()->verticalScrollBar()->maximum());
+		auto* const menu = section->line_menu();
+		section->show_line_menu(lineOf(4031), QPoint{ 10, 10 });
+		wait_for_state([&] { return menu->isVisible(); }, "the line's menu opens");
+		menu->hide();
+		menu->findChild<QAction*>(QStringLiteral("homeBabysatLineShow"))->trigger();
+		wait_for_state([&] { return current() == 4031; }, "Show in Home selects #4031's row");
+		{
+			auto*      view = qobject_cast<QAbstractItemView*>(QApplication::focusWidget());
+			const auto rect = view != nullptr ? view->visualRect(view->currentIndex()) : QRect{ };
+			const auto top  = view != nullptr ? view->viewport()->mapTo(window->home_list()->viewport(), rect.topLeft()) : QPoint{ -1, -1 };
+			expect(view != nullptr && top.y() >= 0 && top.y() + rect.height() <= window->home_list()->viewport()->height(), "and scrolls it into view, focused");
+		}
+		select(4038);
+		auto notes = section->findChildren<QLabel*>(QStringLiteral("homeBabysatNote"));
+		notes.removeIf([](const QLabel* aNote) { return aNote->isHidden(); });
+		auto* const note  = notes.at(static_cast<qsizetype>(lineOf(4033)));
+		auto        press = QMouseEvent{ QEvent::MouseButtonDblClick, QPointF{ 4, 4 }, note->mapToGlobal(QPointF{ 4, 4 }), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier };
+		QApplication::sendEvent(note, &press);
+		wait_for_state([&] { return current() == 4033; }, "a double click on the line shows #4033's row");
+		const auto before = core::babysat_count(host->state());
+		section->show_line_menu(lineOf(4031), QPoint{ 10, 10 });
+		menu->hide();
+		auto* const stop = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineStop"));
+		expect(stop->isEnabled(), "Stop Babysitting is offered on a babysat line");
+		stop->trigger();
+		const auto stopped = core::pull_request_ref{ ref.Host, ref.Account, ref.Repository, 4031 };
+		expect(!core::babysat(host->state(), stopped) && core::babysat_count(host->state()) == before - 1U, "Stop Babysitting on the line ends that one alone");
+	}
 
 	owner->begin_shutdown();
 	wait_for_state([&] { return owner->status().ShutdownComplete; }, "the course drains");

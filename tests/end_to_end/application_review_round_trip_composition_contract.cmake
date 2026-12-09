@@ -4596,9 +4596,10 @@ function(bpr_verify_app_source_tree app_source_root)
 	# Options… and the log of #4037, which holds both acts. Tests-on only; no
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged. Then the look's seeded log of #4037 is put
-	# in time order.
+	# in time order, and its render also captures the Babysitting line's menu
+	# and a row shown in Home from it (tests-on only).
 	set(bpr_expected_production_app_manifest_digest
-        "9e7a79491c99c1b0949f381f4540d8e15e3e765ff7bc72cd9a69b6cc7324c00b"
+        "49b4966490ebf09f7761a145faecbdc243cf0ee8666621ebb98d11c6c3aa8a04"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

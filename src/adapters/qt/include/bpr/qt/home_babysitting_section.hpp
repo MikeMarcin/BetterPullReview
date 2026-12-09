@@ -99,6 +99,12 @@ namespace bpr::qt {
 		void               set_open_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		void               set_log_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		void               set_options_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		/// \brief The owner, 2026-12-09 ([[BPR-2557]]): Show in Home (also a
+		/// double click on the line outside its title and Log) selects and
+		/// scrolls to the pull request's row in its move section; Stop
+		/// Babysitting ends it from the line.
+		void set_show_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		void set_stop_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		/// \brief The owner, 2026-12-08 ([[BPR-2557]]): "Babysitting options
 		/// should be available on the context menu of the row in the
 		/// babysitting section." A line's context menu (right click or the
@@ -120,6 +126,7 @@ namespace bpr::qt {
 
 	protected:
 		void changeEvent(QEvent* aEvent) override;
+		auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override;
 
 	private:
 		void rebuild();
@@ -147,6 +154,10 @@ namespace bpr::qt {
 		QMenu*                                             LineMenu    = nullptr;
 		QAction*                                           LineOptions = nullptr;
 		QAction*                                           LineLog     = nullptr;
+		QAction*                                           LineShow    = nullptr;
+		QAction*                                           LineStop    = nullptr;
+		std::function<void(const core::pull_request_ref&)> ShowDispatch;
+		std::function<void(const core::pull_request_ref&)> StopDispatch;
 		std::optional<core::pull_request_ref>              MenuRef;
 	};
 
