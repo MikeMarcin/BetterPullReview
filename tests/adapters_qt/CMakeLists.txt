@@ -1613,9 +1613,8 @@ foreach(bpr_title_row_scale IN ITEMS 100 125 200)
     )
     # RFC-BPR-0136 ([[BPR-2540]]). The same row with the platform font
     # stretched to 125% (wide_font_startup.cpp): wider than any platform's.
-    # DISABLED: a classified layout defect, the title row's mode names and
-    # the review bar's words budgeted to macOS text (the six Windows 0.5.5
-    # failures); [[BPR-2546]] fixes it and re-enables these rows.
+    # [[BPR-2546]]: the design's window widths widen with the font
+    # (font_width in the tests); the title row and review bar yield in order.
     bpr_add_network_isolated_test(
         NAME qt_workbench_title_row_scale_${bpr_title_row_scale}_wide
         COMMAND test_better_pull_review_qt_workbench_window_tests --title-row
@@ -1624,7 +1623,6 @@ foreach(bpr_title_row_scale IN ITEMS 100 125 200)
         ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_title_row_whole}.${bpr_title_row_fraction};BPR_EXPECTED_QT_SCALE=${bpr_title_row_whole}.${bpr_title_row_fraction};BPR_TEST_FONT_STRETCH=125"
         PASS_REGULAR_EXPRESSION "workbench-title-row:pass"
         TIMEOUT 120
-        DISABLED TRUE
     )
 endforeach()
 

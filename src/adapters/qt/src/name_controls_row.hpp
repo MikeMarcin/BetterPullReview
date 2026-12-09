@@ -32,6 +32,14 @@ namespace bpr::qt::detail {
 		name_controls_row(const name_controls_row&)                    = delete;
 		auto operator=(const name_controls_row&) -> name_controls_row& = delete;
 
+		/// \brief Adds \p aLayout as the controls, its widgets kept children
+		/// of the row's widget.
+		void add_controls_layout(QLayout* aLayout);
+		/// \brief [[BPR-2546]]. Controls that are never narrowed below their
+		/// size hint (buttons that keep their words): beside the name only
+		/// while they fit whole, and at their own width, from the start,
+		/// under it.
+		void set_controls_whole(bool aWhole);
 		/// \brief Whether the name stands above the controls at `aWidth`.
 		[[nodiscard]] auto stacked_at(int aWidth) const -> bool;
 		void               addItem(QLayoutItem* aItem) override;
@@ -49,11 +57,14 @@ namespace bpr::qt::detail {
 		/// \brief Places the two items in \p aRect (or only measures, when
 		/// \p aPlace is false) and returns the height they take.
 		auto arrange(const QRect& aRect, bool aPlace) const -> int;
+		/// \brief The narrowest the controls are laid out at.
+		[[nodiscard]] auto controls_least() const -> int;
 
 		QLayoutItem* Name     = nullptr;
 		QLayoutItem* Controls = nullptr;
 		int          HorizontalSpacing;
 		int          VerticalSpacing;
+		bool         ControlsWhole = false;
 	};
 } // namespace bpr::qt::detail
 

@@ -40,6 +40,23 @@ namespace bpr::qt::detail {
 		}
 	}
 
+	void name_controls_row::add_controls_layout(QLayout* const aLayout)
+	{
+		addChildLayout(aLayout);
+		addItem(aLayout);
+	}
+
+	void name_controls_row::set_controls_whole(const bool aWhole)
+	{
+		ControlsWhole = aWhole;
+		invalidate();
+	}
+
+	auto name_controls_row::controls_least() const -> int
+	{
+		return ControlsWhole ? std::max(Controls->sizeHint().width(), Controls->minimumSize().width()) : Controls->minimumSize().width();
+	}
+
 	auto name_controls_row::count() const -> int { return (Name != nullptr ? 1 : 0) + (Controls != nullptr ? 1 : 0); }
 
 	auto name_controls_row::itemAt(const int aIndex) const -> QLayoutItem*
@@ -74,7 +91,7 @@ namespace bpr::qt::detail {
 		}
 		const auto margins = contentsMargins();
 		const auto width   = aWidth - margins.left() - margins.right();
-		return Name->minimumSize().width() + HorizontalSpacing + Controls->minimumSize().width() > width;
+		return Name->minimumSize().width() + HorizontalSpacing + controls_least() > width;
 	}
 
 	auto name_controls_row::minimumSize() const -> QSize
@@ -84,6 +101,9 @@ namespace bpr::qt::detail {
 			if (shown(item)) {
 				size = size.expandedTo(item->minimumSize());
 			}
+		}
+		if (shown(Controls)) {
+			size.setWidth(std::max(size.width(), controls_least()));
 		}
 		const auto margins = contentsMargins();
 		return size + QSize{ margins.left() + margins.right(), margins.top() + margins.bottom() };
@@ -135,7 +155,7 @@ namespace bpr::qt::detail {
 			// The name above, the controls under it with the whole width.
 			const auto nameWidth     = std::max(std::min(name.width(), width), Name->minimumSize().width());
 			const auto nameHeight    = height_at(*Name, nameWidth);
-			const auto controlsWidth = std::max(width, Controls->minimumSize().width());
+			const auto controlsWidth = ControlsWhole ? std::max(std::min(width, controls.width()), controls_least()) : std::max(width, Controls->minimumSize().width());
 			const auto below         = height_at(*Controls, controlsWidth);
 			if (aPlace) {
 				Name->setGeometry(QRect{ area.x(), area.y(), nameWidth, nameHeight });
