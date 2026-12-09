@@ -17,3 +17,8 @@ acceptance: [{"criterion":"Opening a found worktree on a large repository does n
 and hashes every working-tree file, up to 2 GiB, once when the worktree is
 first used and again when its draft opens. Skipping unchanged files means
 trusting Git's index stat data, which needs a design decision.
+
+## Owner decision, 2026-12-09
+
+Accepted in attended session `e64a709fb9ded6f26b7834b09b1452bb`: trust Git's
+index stat data to skip reading files it reports unchanged.

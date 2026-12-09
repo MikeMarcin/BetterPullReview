@@ -20,3 +20,9 @@ request exists, and the pull request's own tour is hidden. So there is no way to
 publish. The fix lies in `local_draft_desktop.cpp` (`tour_shown()`) and
 `window_tours.cpp` (`carry_local_tour`). Open question: stops anchored to
 code the pull request's commits lack.
+
+## Owner decision, 2026-12-09
+
+Attended session `e64a709fb9ded6f26b7834b09b1452bb`: publish the stops on pushed
+code and keep the rest local, listed as not published. Owner note: "Warn first
+and offer to push."
