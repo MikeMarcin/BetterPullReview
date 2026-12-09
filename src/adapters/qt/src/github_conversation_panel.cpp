@@ -1143,11 +1143,14 @@ namespace bpr::qt {
 		// Beside the code: two icons with tooltips. In Discuss: Threads'
 		// two chips, in its band ([[BPR-1337]]).
 		// [[BPR-1808]]. Overview's Comments shows them as Discuss's chips.
+		// RFC-BPR-0146 ([[BPR-2577]]): on Discuss's bar each quick filter
+		// keeps its words, as Replies to you and Threads you're in do.
 		const auto icons = !Discuss && !Conversation;
+		const auto words = Discuss && !Conversation;
 		for (auto* const button : { FilterUnread, FilterUnresolved }) {
 			auto* const tool = static_cast<discuss_tool*>(button);
 			tool->set_shape(icons ? discuss_tool_shape::native : discuss_tool_shape::chip);
-			tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
+			tool->setToolButtonStyle(words ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
 			tool->setAutoRaise(icons);
 			tool->setIconSize(QSize{ 16, 16 });
 		}

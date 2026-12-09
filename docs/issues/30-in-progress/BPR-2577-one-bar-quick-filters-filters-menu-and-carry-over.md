@@ -75,4 +75,7 @@ Deviations from the RFC text, for the owner's look and closeout:
   Filters button may move left; it never moves right.
 - The List column follows [[BPR-2597]] (no zoom).
 
+Only new and Hide resolved keep their words on Discuss's bar (the
+mockup's arrangement D); beside the code they stay two icons.
+
 The owner's look (AC10, Stage 2) is pending.

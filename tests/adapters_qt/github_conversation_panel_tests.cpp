@@ -158,9 +158,10 @@ namespace {
 		process_events();
 		expect(panel.discuss() && panel.cards()->feed() && panel.discuss_controls()->isVisibleTo(&panel)
 				   && panel.discuss_controls()->isAncestorOf(panel.filter_unread_button())
-				   && panel.filter_unread_button()->toolButtonStyle() == Qt::ToolButtonIconOnly
+				   && panel.filter_unread_button()->toolButtonStyle() == Qt::ToolButtonTextBesideIcon
+				   && panel.filter_unresolved_button()->toolButtonStyle() == Qt::ToolButtonTextBesideIcon
 				   && panel.cards()->isVisibleTo(&panel) && !panel.view()->isVisibleTo(&panel),
-			   "Discuss shows its scope, file and filter band above the same notes");
+			   "Discuss shows its band, Only new and Hide resolved with their words, above the same notes");
 		expect(panel.discuss_summary()->isVisibleTo(&panel) && panel.discuss_controls()->isAncestorOf(panel.discuss_summary())
 				   && panel.discuss_summary()->text() == QStringLiteral("1 thread, 1 unresolved, 0 new"),
 			   "the band restates the counts, one conversation in the singular");
