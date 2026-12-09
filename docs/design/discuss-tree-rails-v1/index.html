@@ -140,7 +140,7 @@ button{font:inherit;color:inherit}
 <div class="desk">
  <span>Layout<span class="pick" id="pk-lay"><button data-v="tree" aria-pressed="true">Tree</button><button data-v="cards" aria-pressed="false">Cards</button></span></span>
  <span>Theme<span class="pick" id="pk-theme"><button data-v="light" aria-pressed="true">Light</button><button data-v="dark" aria-pressed="false">Dark</button></span></span>
- <span class="small">Click a post to select it; <kbd>Space</kbd> opens it in Tree. Click a rail to fold that branch. <kbd>↑</kbd><kbd>↓</kbd> move, <kbd>←</kbd><kbd>→</kbd> go to parent and first reply.</span>
+ <span class="small">Click a post to open or close it in Tree (<kbd>Space</kbd> does the same); in Cards a click marks where you are. Click a rail to fold that branch. <kbd>↑</kbd><kbd>↓</kbd> move, <kbd>←</kbd><kbd>→</kbd> go to parent and first reply.</span>
 </div>
 
 <div class="frame">
@@ -259,7 +259,7 @@ const col=document.getElementById("col");
 col.addEventListener("click",e=>{const f=e.target.closest("[data-fold]");if(f){const k=f.dataset.fold;keep(null,()=>{st.folded.has(k)?st.folded.delete(k):st.folded.add(k)});return}
  const u=e.target.closest("[data-unfold]");if(u){st.folded.delete(u.dataset.unfold);render();return}
  const h=e.target.closest("button.tally[data-t]");if(h){const t=h.dataset.t;st.openThreads.has(t)?st.openThreads.delete(t):st.openThreads.add(t);render();return}
- const p=e.target.closest(".post[data-k]");if(p){const k=p.dataset.k;if(st.lay==="tree"&&st.sel===k){keep(k,()=>{st.open=st.open===k?null:k})}else{st.sel=k;render()}document.getElementById("pane").focus({preventScroll:true})}});
+ const p=e.target.closest(".post[data-k]");if(p){const k=p.dataset.k;if(st.lay==="tree"){keep(k,()=>{st.sel=k;st.open=st.open===k?null:k})}else{st.sel=k;render()}document.getElementById("pane").focus({preventScroll:true})}});
 col.addEventListener("mouseover",e=>{const p=e.target.closest(".post[data-k]");const k=p?p.dataset.k:null;if(k!==hov){hov=k;render()}});
 col.addEventListener("mouseleave",()=>{hov=null;render()});
 const swap=v=>{const k=st.sel;keep(k,()=>{st.lay=v;if(k)st.openThreads.add(k.split(":")[0])})};
