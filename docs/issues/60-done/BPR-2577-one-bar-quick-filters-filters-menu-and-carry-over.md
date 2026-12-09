@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2577"
 title: "One bar: quick filters, the Filters menu and carry-over"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0146"]
 depends_on: ["BPR-2576"]
 metadata: {"criteria":["AC06","AC07","AC10","AC11"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0002"}
+acceptance: [{"criterion":"AC06","outcome":"pass","revision":"6d86f20ce","evidence":{"kind":"command","detail":"core_view_filter_memory (carry-over), qt_view_filter_memory_window (a window already open keeps its own), sqlite_view_filter_memory_store pass"}},{"criterion":"AC07","outcome":"pass","revision":"6d86f20ce","evidence":{"kind":"command","detail":"qt_view_filter_memory_window (1600 to 640), application_discuss_one_page_public_path_scale_{100,200} and once at 1.25x in four themes, qt_github_conversation_panel, core_discuss_bar pass; bpr-2577-two-rows accepted"}},{"criterion":"AC10","outcome":"pass","revision":"6d86f20ce","evidence":{"kind":"observation","detail":"all five Stage 2 questions accepted (session 40dd34e89b32a95a37415757d7489f46) on the frozen build of 34ffd009a"}},{"criterion":"AC11","outcome":"pass","revision":"6d86f20ce","evidence":{"kind":"command","detail":"qt_view_filter_memory_window (every open window, order, pills, no quick filter), sqlite_workbench_settings_storage (relaunch), core_discuss_bar pass; settings-list and pills accepted"}}]
 ---
 
 # One bar: quick filters, the Filters menu and carry-over
