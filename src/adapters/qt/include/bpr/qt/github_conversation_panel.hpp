@@ -5,10 +5,12 @@
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/conversation_reply.hpp"
 #include "bpr/core/diff_model.hpp"
+#include "bpr/core/discuss_bar.hpp"
 #include "bpr/core/view_filter_memory.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
 
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
@@ -17,6 +19,8 @@
 
 #include <QPixmap>
 #include <QPointer>
+#include <QRect>
+#include <QString>
 #include <QWidget>
 
 #include <cstdint>
@@ -27,6 +31,7 @@ class QAction;
 class QComboBox;
 class QHBoxLayout;
 class QLabel;
+class QMenu;
 class QModelIndex;
 class QPlainTextEdit;
 class QPushButton;
@@ -36,6 +41,7 @@ class QTreeView;
 class QVBoxLayout;
 
 namespace bpr::qt {
+	class discuss_filters_menu;
 	class discuss_flow_layout;
 	class github_conversation_model;
 	class appearance_profile;
@@ -337,6 +343,50 @@ namespace bpr::qt {
 		/// the Pull request and File choice.
 		[[nodiscard]] auto only_this_file_button() const noexcept -> QToolButton*;
 
+		/// \brief RFC-BPR-0146 ([[BPR-2577]]). The quick filters the profile
+		/// keeps on Discuss's bar, in its order. The bar shows each quick
+		/// filter's chip there, Filters after them, then a pill for each other
+		/// filter that is on, then Clear filters while anything narrows the list.
+		void               set_quick_filters(const core::discuss_quick_filters& aQuick);
+		[[nodiscard]] auto quick_filters() const noexcept -> const core::discuss_quick_filters&;
+		/// \brief Told when a pin in the Filters menu ticks or unticks a quick
+		/// filter: the profile's new selection, already shown here.
+		void set_quick_filters_dispatch(std::function<void(const core::discuss_quick_filters&)> aDispatch);
+		/// \brief Told when Edit Quick Filters… is chosen.
+		void set_edit_quick_filters(std::function<void()> aEdit);
+		/// \brief Tree's Find, Label and Show as the bar presents them.
+		struct discuss_extras
+		{
+			bool    Label = false;
+			QString LabelText;
+			bool    Show = false;
+			QString ShowText;
+			/// Find a thread holds words.
+			bool Finding = false;
+
+			auto operator==(const discuss_extras&) const -> bool = default;
+		};
+		void present_discuss_extras(const discuss_extras& aExtras);
+		/// \brief Fills the Filters menu's Label and Show menus.
+		void set_discuss_extra_menus(std::function<void(core::discuss_filter, QMenu&)> aFill);
+		/// \brief Turns Label or Show off, for its pill's ×.
+		void               set_discuss_extra_clear(std::function<void(core::discuss_filter)> aClear);
+		[[nodiscard]] auto filters_button() const noexcept -> QToolButton*;
+		/// \brief The Filters menu while it is open.
+		[[nodiscard]] auto filters_menu() const noexcept -> QMenu*;
+		/// \brief Where \p aFilter's pin is in the open Filters menu, in its
+		/// coordinates; empty while it is closed.
+		[[nodiscard]] auto filters_menu_pin(core::discuss_filter aFilter) const -> QRect;
+		void               open_filters_menu();
+		[[nodiscard]] auto filter_pill(core::discuss_filter aFilter) const noexcept -> QWidget*;
+		[[nodiscard]] auto filter_pill_off(core::discuss_filter aFilter) const noexcept -> QToolButton*;
+		/// \brief What the bar shows, as last arranged.
+		[[nodiscard]] auto bar_plan() const noexcept -> const core::discuss_bar_plan&;
+		/// \brief How many rows the bar took when last laid out.
+		[[nodiscard]] auto bar_rows() const noexcept -> int;
+		/// \brief Whether \p aFilter is on.
+		[[nodiscard]] auto filter_on(core::discuss_filter aFilter) const -> bool;
+
 		/// \brief [[BPR-1781]]. What the new-comment composer asks: open the
 		/// draft, keep its text, or send it. The window decides each.
 		using new_comment_dispatch = std::function<void(core::conversation_reply_action, const QString&)>;
@@ -376,19 +426,39 @@ namespace bpr::qt {
 		QWidget*                   DiscussControls   = nullptr;
 		/// [[BPR-1337]]. The band's wrapping row, the filters' place in it and
 		/// Clear filters.
-		discuss_flow_layout* DiscussFlow          = nullptr;
-		QWidget*             DiscussFilterBox     = nullptr;
-		QHBoxLayout*         DiscussFiltersRow    = nullptr;
-		QToolButton*         ClearFilters         = nullptr;
-		bool                 AvailabilityOrdinary = false;
-		QWidget*             ReadTools            = nullptr;
-		QHBoxLayout*         ReadToolsRow         = nullptr;
-		QWidget*             ScopeBox             = nullptr;
-		QToolButton*         ScopeThisFile        = nullptr;
-		QToolButton*         ScopeWholePr         = nullptr;
-		QComboBox*           DiscussFileChoice    = nullptr;
-		QToolButton*         FilterUnread         = nullptr;
-		QToolButton*         FilterUnresolved     = nullptr;
+		discuss_flow_layout* DiscussFlow  = nullptr;
+		QToolButton*         ClearFilters = nullptr;
+		/// [[BPR-2577]]. Filters, its menu while open, the pills, the quick
+		/// filters, Tree's extras as presented, and the last plan.
+		QToolButton*                   FiltersButton = nullptr;
+		QPointer<discuss_filters_menu> FiltersMenu;
+		struct pill_widgets
+		{
+			QWidget*     Pill    = nullptr;
+			QLabel*      Caption = nullptr;
+			QToolButton* Off     = nullptr;
+		};
+		std::array<pill_widgets, core::discuss_filter_count>    Pills{ };
+		core::discuss_quick_filters                             Quick = core::default_discuss_quick_filters();
+		discuss_extras                                          Extras;
+		core::discuss_bar_plan                                  Plan;
+		std::function<void(const core::discuss_quick_filters&)> QuickFiltersDispatch;
+		std::function<void()>                                   EditQuickFilters;
+		std::function<void(core::discuss_filter, QMenu&)>       DiscussExtraMenus;
+		std::function<void(core::discuss_filter)>               DiscussExtraClear;
+		void                                                    arrange_bar();
+		void                                                    turn_off(core::discuss_filter aFilter);
+		[[nodiscard]] auto                                      face_of(core::discuss_filter aFilter) const -> QWidget*;
+		[[nodiscard]] auto                                      pill_text(core::discuss_filter aFilter) const -> QString;
+		bool                                                    AvailabilityOrdinary = false;
+		QWidget*                                                ReadTools            = nullptr;
+		QHBoxLayout*                                            ReadToolsRow         = nullptr;
+		QWidget*                                                ScopeBox             = nullptr;
+		QToolButton*                                            ScopeThisFile        = nullptr;
+		QToolButton*                                            ScopeWholePr         = nullptr;
+		QComboBox*                                              DiscussFileChoice    = nullptr;
+		QToolButton*                                            FilterUnread         = nullptr;
+		QToolButton*                                            FilterUnresolved     = nullptr;
 		/// [[BPR-2171]]. Fold bots, Discuss's quick filter, remembered with
 		/// Only new and Hide resolved ([[BPR-2492]]).
 		QToolButton* FilterBots = nullptr;

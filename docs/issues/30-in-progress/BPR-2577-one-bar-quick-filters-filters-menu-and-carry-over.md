@@ -37,3 +37,42 @@ owner's look.
 This is proposed work, not a live claim or acceptance record. No
 implementation revision or passing result has been assigned. Follow the
 [plan](../../rfcs/plans/discuss-absorbs-threads-v1/MILESTONES.md).
+
+## Checkpoint, 2026-12-09 (M2, lane `claude/threads-layout-discuss-6303be`)
+
+Stage 2 implemented on the lane after Stage 1 landed on `main` (merge
+`a130bef79`). `frontend-design:frontend-design` was loaded before the Qt
+work.
+
+- **Core.** `discuss_bar` (`src/core/{include/bpr/core,src}/discuss_bar.*`):
+  the eight Discuss filters, the stored quick-filter list with its repair
+  (`read_discuss_quick_filters`), pin and move, `plan_discuss_bar` (quick
+  faces, pills, Clear filters) and `discuss_bar_rows` (one row or two).
+  `view_filter_memory`: one Discuss choice with `HideBots`; an older
+  profile's Threads values carry over into Discuss. Settings gain
+  `QuickFilters` with its recovery text.
+- **Storage.** Workbench settings schema 43 adds `quick_filters`; a v42
+  database migrates and keeps it across a relaunch.
+- **Qt.** One bar: Find, the quick filters, Filters (menu with checkable
+  filters that stay open, a pin gutter and Edit Quick Filters...), a pill
+  with a close button for each filter that is on and not quick, Clear
+  filters, the counts and the switch. Two rows when the core says one does
+  not fit: Find, counts and switch above, the filters below. Settings ›
+  Comments › Discuss gains the Quick filters list (drag, Alt+Up/Down, a
+  separator between quick and not quick); every open window follows it.
+
+Deviations from the RFC text, for the owner's look and closeout:
+
+- The File filter keeps Only this file and its chooser; Not on a file waits
+  for Stage 3 ([[BPR-2578]]).
+- The list lives on Settings › Comments in a Discuss group: the RFC's
+  Reviews & queue page was renamed before this card.
+- The Filters menu shows a count only where the face has one.
+- Quick filters are not in the portable settings export.
+- Hide bots writes both stored bits so an older build reads it.
+- Clear filters shows only while a filter is on.
+- On one row Find gives a new pill room (at 1280 wide, 44 px), so the
+  Filters button may move left; it never moves right.
+- The List column follows [[BPR-2597]] (no zoom).
+
+The owner's look (AC10, Stage 2) is pending.

@@ -1,5 +1,6 @@
 #include "discuss_header.hpp"
 
+#include "bpr/core/discuss_bar.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/keyboard_focus_ring.hpp"
 
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <vector>
 
 namespace bpr::qt {
 	namespace {
@@ -162,6 +164,12 @@ namespace bpr::qt {
 		tell_toggle_state();
 	}
 
+	void discuss_tool::set_toggle_name(const QString& aName)
+	{
+		ToggleName = aName;
+		tell_toggle_state();
+	}
+
 	void discuss_tool::checkStateSet()
 	{
 		QToolButton::checkStateSet();
@@ -172,6 +180,9 @@ namespace bpr::qt {
 	{
 		if (!ToggleTip.isEmpty()) {
 			setToolTip(ToggleTip + (isChecked() ? QStringLiteral(": on") : QStringLiteral(": off")));
+		}
+		if (!ToggleName.isEmpty()) {
+			setAccessibleName(ToggleName + (isChecked() ? QStringLiteral(", on") : QStringLiteral(", off")));
 		}
 	}
 
@@ -581,6 +592,42 @@ namespace bpr::qt {
 		invalidate();
 	}
 
+	void discuss_flow_layout::set_lead(QWidget* const aWidget)
+	{
+		addChildWidget(aWidget);
+		Lead = new QWidgetItem{ aWidget };
+		Items.push_front(Lead);
+		invalidate();
+	}
+
+	void discuss_flow_layout::set_order(const std::vector<QWidget*>& aOrder)
+	{
+		auto ordered = QList<QLayoutItem*>{ };
+		if (Lead != nullptr) {
+			ordered.push_back(Lead);
+		}
+		for (auto* const widget : aOrder) {
+			const auto found = std::ranges::find_if(Items, [widget](QLayoutItem* const aItem) { return aItem->widget() == widget; });
+			if (found != Items.end() && *found != Lead && *found != Trailing && *found != Corner && !ordered.contains(*found)) {
+				ordered.push_back(*found);
+			}
+		}
+		for (auto* const item : Items) {
+			if (item != Trailing && item != Corner && !ordered.contains(item)) {
+				ordered.push_back(item);
+			}
+		}
+		for (auto* const kept : { Trailing, Corner }) {
+			if (kept != nullptr) {
+				ordered.push_back(kept);
+			}
+		}
+		if (ordered != Items) {
+			Items = std::move(ordered);
+			invalidate();
+		}
+	}
+
 	void discuss_flow_layout::addItem(QLayoutItem* const aItem)
 	{
 		// The trailing item stays last of what flows; the corner after it.
@@ -614,6 +661,9 @@ namespace bpr::qt {
 		}
 		if (item == Corner) {
 			Corner = nullptr;
+		}
+		if (item == Lead) {
+			Lead = nullptr;
 		}
 		return item;
 	}
@@ -671,8 +721,95 @@ namespace bpr::qt {
 		arrange(aRect, true);
 	}
 
+	auto discuss_flow_layout::arrange_led(const QRect& aRect, const bool aApply) const -> int
+	{
+		const auto margins = contentsMargins();
+		const auto area    = aRect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom());
+		const auto gap     = spacing();
+		auto       filters = std::vector<QLayoutItem*>{ };
+		for (auto* const item : Items) {
+			if (!item->isEmpty() && item != Lead && item != Trailing && item != Corner) {
+				filters.push_back(item);
+			}
+		}
+		auto filtersWidth = 0;
+		for (auto* const item : filters) {
+			filtersWidth += (filtersWidth == 0 ? 0 : gap) + item->sizeHint().width();
+		}
+		const auto trailingShown = Trailing != nullptr && !Trailing->isEmpty();
+		const auto cornerShown   = Corner != nullptr && !Corner->isEmpty();
+		const auto trailingSize  = trailingShown ? Trailing->sizeHint() : QSize{ };
+		const auto cornerSize    = cornerShown ? Corner->sizeHint() : QSize{ };
+		const auto trailingWidth = trailingSize.width() + (trailingShown && cornerShown ? gap : 0) + cornerSize.width();
+		const auto leadHint      = Lead->sizeHint();
+		const auto leadLeast     = std::min(leadHint.width(), std::max(Lead->minimumSize().width(), 1));
+		const auto barRows       = core::discuss_bar_rows(core::discuss_bar_widths{
+			.Available = area.width(), .FindLeast = leadLeast, .Filters = filtersWidth, .Trailing = trailingWidth, .Gap = gap });
+		struct placed
+		{
+			QLayoutItem* Item;
+			QSize        Size;
+			int          X;
+		};
+		auto rows  = std::vector<std::vector<placed>>{ { } };
+		auto right = area.right() + 1;
+		// The corner, then the trailing item, from the right end of the first row.
+		if (cornerShown) {
+			right -= cornerSize.width();
+			rows.front().push_back(placed{ Corner, cornerSize, right });
+			right -= gap;
+		}
+		if (trailingShown) {
+			right -= trailingSize.width();
+			rows.front().push_back(placed{ Trailing, trailingSize, right });
+			right -= gap;
+		}
+		const auto filtersRoom = barRows == 1 ? filtersWidth + (filtersWidth > 0 ? gap : 0) : 0;
+		// One row: Find at its own width, or less down to its least. Two:
+		// Find takes the first row's room, up to twice its own width.
+		const auto room      = right - area.left() - filtersRoom;
+		const auto leadWidth = barRows == 1 ? std::clamp(room, leadLeast, leadHint.width()) : std::clamp(room, leadLeast, std::max(leadLeast, 2 * leadHint.width()));
+		rows.front().push_back(placed{ Lead, QSize{ leadWidth, leadHint.height() }, area.left() });
+		auto x = area.left() + leadWidth;
+		if (barRows == 2) {
+			rows.emplace_back();
+			x = area.left() - gap;
+		}
+		for (auto* const item : filters) {
+			const auto size = item->sizeHint();
+			if (barRows == 2 && !rows.back().empty() && x + gap + size.width() > area.right() + 1) {
+				rows.emplace_back();
+				x = area.left() - gap;
+			}
+			rows.back().push_back(placed{ item, size, x + gap });
+			x += gap + size.width();
+		}
+		auto y = area.top();
+		if (aApply) {
+			Rows = barRows;
+		}
+		auto total = 0;
+		for (const auto& row : rows) {
+			auto height = 0;
+			for (const auto& entry : row) {
+				height = std::max(height, entry.Size.height());
+			}
+			if (aApply) {
+				for (const auto& entry : row) {
+					entry.Item->setGeometry(QRect{ QPoint{ entry.X, y + (height - entry.Size.height()) / 2 }, entry.Size });
+				}
+			}
+			total += (total == 0 ? 0 : gap) + height;
+			y += height + gap;
+		}
+		return total + margins.top() + margins.bottom();
+	}
+
 	auto discuss_flow_layout::arrange(const QRect& aRect, const bool aApply) const -> int
 	{
+		if (Lead != nullptr && !Lead->isEmpty()) {
+			return arrange_led(aRect, aApply);
+		}
 		const auto margins = contentsMargins();
 		const auto area    = aRect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom());
 		const auto gap     = spacing();
@@ -744,6 +881,9 @@ namespace bpr::qt {
 		}
 		if (cornered) {
 			rows.front().push_back(placed{ Corner, cornerSize, area.right() + 1 - cornerSize.width() });
+		}
+		if (aApply) {
+			Rows = static_cast<int>(std::ranges::count_if(rows, [](const auto& aRow) { return !aRow.empty(); }));
 		}
 		auto y     = area.top();
 		auto total = 0;

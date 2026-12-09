@@ -93,16 +93,16 @@ namespace {
 		expect(host.defaults().Discuss == hide && host.defaults().ReviewComments == only_new, "the memory changes at once");
 		expect(windowB == core::view_filter_state{ }, "B, already open, is not told: its filters are its own");
 
-		// B chooses on Threads; A's choices stay remembered.
-		const auto stepB = core::choose_view_filter(windowB, core::filter_view::threads, both);
+		// B chooses on Review's Comments; A's Discuss choice stays remembered.
+		const auto stepB = core::choose_view_filter(windowB, core::filter_view::review_comments, both);
 		windowB          = stepB.State;
 		host.remember(*stepB.Remember);
-		expect(windowA.Threads == core::view_filter_choice{ } && windowB.Discuss == core::view_filter_choice{ }, "neither window took the other's filters");
+		expect(windowA.ReviewComments == only_new && windowB.Discuss == core::view_filter_choice{ }, "neither window took the other's filters");
 
 		// A opens another pull request: it starts from the memory, B's
-		// Threads choice included.
+		// Comments choice included.
 		windowA = core::open_view_filters(host.defaults(), first);
-		expect(windowA.Discuss == hide && windowA.Threads == both && windowA.ReviewComments == only_new, "the next pull request opens with the last choice of each view");
+		expect(windowA.Discuss == hide && windowA.ReviewComments == both, "the next pull request opens with the last choice of each view");
 
 		// Writes run off the decision lane: one running, the latest waiting.
 		expect(store.Writes.empty() && effects.Tasks.size() == 1U, "one write is posted; the others wait for it");
@@ -119,17 +119,16 @@ namespace {
 			auto effects   = manual_executor{ };
 			auto decisions = manual_executor{ };
 			auto host      = application::view_filter_memory_host{ store, effects, decisions, store.load() };
-			host.remember({ .View = core::filter_view::threads, .Choice = only_new });
+			host.remember({ .View = core::filter_view::discuss, .Choice = only_new });
 			host.remember({ .View = core::filter_view::review_comments, .Choice = core::view_filter_choice{ } });
 			drain(effects, decisions);
 		}
 		auto effects   = manual_executor{ };
 		auto decisions = manual_executor{ };
 		auto relaunch  = application::view_filter_memory_host{ store, effects, decisions, store.load() };
-		expect(relaunch.defaults().Threads == only_new && relaunch.defaults().ReviewComments == core::view_filter_choice{ } && !relaunch.defaults().Discuss,
-			   "a relaunched profile reads the memory it wrote");
+		expect(relaunch.defaults().Discuss == only_new && relaunch.defaults().ReviewComments == core::view_filter_choice{ }, "a relaunched profile reads the memory it wrote");
 		const auto opened = core::open_view_filters(relaunch.defaults(), application::first_filter_choice(application::review_comments_filter::unresolved));
-		expect(opened.Threads == only_new && opened.ReviewComments == core::view_filter_choice{ }, "a remembered Review Comments choice wins over the first-filter preference");
+		expect(opened.Discuss == only_new && opened.ReviewComments == core::view_filter_choice{ }, "a remembered Review Comments choice wins over the first-filter preference");
 		const auto unseeded = core::open_view_filters({ }, application::first_filter_choice(application::review_comments_filter::unresolved));
 		expect(unseeded.ReviewComments == hide, "until one is remembered, the preference still names Review's Comments' first filter");
 	}
@@ -156,8 +155,8 @@ namespace {
 		expect(effects.Tasks.empty(), "remembering what is already remembered writes nothing");
 
 		host.shutdown();
-		host.remember({ .View = core::filter_view::threads, .Choice = both });
-		expect(effects.Tasks.empty() && !host.defaults().Threads, "after shutdown nothing is taken");
+		host.remember({ .View = core::filter_view::review_comments, .Choice = both });
+		expect(effects.Tasks.empty() && !host.defaults().ReviewComments, "after shutdown nothing is taken");
 	}
 
 	void test_shutdown_writes_the_waiting_choice()
@@ -167,7 +166,7 @@ namespace {
 		auto decisions = manual_executor{ };
 		auto host      = application::view_filter_memory_host{ store, effects, decisions, store.load() };
 		host.remember({ .View = core::filter_view::discuss, .Choice = only_new });
-		host.remember({ .View = core::filter_view::threads, .Choice = hide });
+		host.remember({ .View = core::filter_view::review_comments, .Choice = hide });
 		expect(effects.Tasks.size() == 1U, "the second choice waits behind the first write");
 		host.shutdown();
 		expect(effects.Tasks.size() == 2U, "shutdown posts the waiting choice rather than dropping it");

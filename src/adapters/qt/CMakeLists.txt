@@ -168,6 +168,8 @@ add_library(
         src/conversation_glyphs.cpp
         src/discuss_tree_paint.cpp
         src/discuss_header.cpp
+        src/discuss_filters_menu.cpp
+        src/discuss_quick_filters_editor.cpp
         src/painted_glyph_icon.cpp
         src/progress_mark.cpp
         src/conversation_open_card.cpp

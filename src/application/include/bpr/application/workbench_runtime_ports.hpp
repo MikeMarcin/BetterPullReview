@@ -3,6 +3,7 @@
 
 #include "bpr/application/home_view_state.hpp"
 #include "bpr/core/agent_wrapper.hpp"
+#include "bpr/core/discuss_bar.hpp"
 #include "bpr/core/feedback_label_columns.hpp"
 #include "bpr/core/filtered_comment.hpp"
 #include "bpr/core/generated_files.hpp"
@@ -1212,6 +1213,13 @@ namespace bpr::application {
 		/// [[BPR-1816]]. Where a confirmed review goes, by its verdict: Home,
 		/// closing the review, for each by default (owner, 2026-10-29).
 		core::review_finish_settings FinishReview{ };
+		/// [[BPR-2577]]. The filters kept on Discuss's bar, in order: a fresh
+		/// profile's four by default (RFC-BPR-0146 Q7). One profile setting,
+		/// so it applies to every window at once.
+		core::discuss_quick_filters QuickFilters = core::default_discuss_quick_filters();
+		/// [[BPR-2577]]. Set only on a record read from a store whose quick
+		/// filters named an unknown or repeated filter; as `LabelColumnsRecovery`.
+		std::optional<review_label_columns_recovery> QuickFiltersRecovery;
 
 		auto operator<=>(const review_behaviour_settings&) const = default;
 	};
@@ -1221,6 +1229,7 @@ namespace bpr::application {
 	[[nodiscard]] inline auto edited(review_behaviour_settings aSettings) noexcept -> review_behaviour_settings
 	{
 		aSettings.LabelColumnsRecovery.reset();
+		aSettings.QuickFiltersRecovery.reset();
 		return aSettings;
 	}
 
@@ -1258,7 +1267,7 @@ namespace bpr::application {
 			&& core::valid(aSettings.ReadingWidth)
 			&& core::valid(aSettings.ReadingOverrides)
 			&& core::valid(aSettings.FinishReview)
-			&& core::check_feedback_label_columns(aSettings.LabelColumns).has_value();
+			&& core::check_feedback_label_columns(aSettings.LabelColumns).has_value() && core::valid(aSettings.QuickFilters);
 	}
 
 	/// Window-local normal geometry in logical display coordinates. Zero size

@@ -4,14 +4,18 @@
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 
+#include "bpr/qt/discuss_quick_filters_editor.hpp"
 #include "conversation_file_identities.hpp"
 #include "conversation_glyphs.hpp"
+#include "discuss_filters_menu.hpp"
 #include "discuss_header.hpp"
 #include "github_presentation_text.hpp"
 
 #include <QAccessible>
+#include <QActionGroup>
 #include <QApplication>
 #include <QComboBox>
+#include <QFileInfo>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -278,10 +282,10 @@ namespace bpr::qt {
 		ScopeThisFile = thisFile;
 		ScopeThisFile->setObjectName(QStringLiteral("conversationScopeThisFile"));
 		ScopeThisFile->setText(QStringLiteral("Only this file"));
-		ScopeThisFile->setAccessibleName(QStringLiteral("Only this file"));
 		ScopeThisFile->setAccessibleDescription(QStringLiteral(
 			"List only the selected thread's file; off lists the whole pull request"));
-		ScopeThisFile->setToolTip(QStringLiteral("Only one file's threads. Pull request comments and review summaries are not on a file, so they are left out."));
+		thisFile->set_toggle_tip(QStringLiteral("Only one file's threads. Pull request comments and review summaries are not on a file, so they are left out"));
+		thisFile->set_toggle_name(QStringLiteral("Only this file"));
 		ScopeThisFile->setCheckable(true);
 		ScopeThisFile->setChecked(true);
 		ScopeThisFile->setFocusPolicy(Qt::StrongFocus);
@@ -314,13 +318,6 @@ namespace bpr::qt {
 			}
 		});
 
-		// Only new and Hide resolved: Threads' two chips.
-		DiscussFilterBox  = new QWidget{ DiscussControls };
-		DiscussFiltersRow = new QHBoxLayout{ DiscussFilterBox };
-		DiscussFiltersRow->setContentsMargins(0, 0, 0, 0);
-		DiscussFiltersRow->setSpacing(6);
-		DiscussFlow->addWidget(DiscussFilterBox);
-
 		auto* const clearFilters = new discuss_tool{ DiscussControls };
 		clearFilters->set_shape(discuss_tool_shape::chip);
 		clearFilters->set_glyph(conversation_glyph::clear_filters);
@@ -333,6 +330,41 @@ namespace bpr::qt {
 		ClearFilters->setToolTip(QStringLiteral("Clear filters"));
 		ClearFilters->setFocusPolicy(Qt::StrongFocus);
 		DiscussControls->hide();
+		// RFC-BPR-0146 ([[BPR-2577]]). Filters: every filter in one menu, with
+		// how many are on and not quick, each of which has a pill.
+		auto* const filtersButton = new discuss_tool{ DiscussControls };
+		filtersButton->set_shape(discuss_tool_shape::chip);
+		filtersButton->set_glyph(conversation_glyph::filters);
+		filtersButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		FiltersButton = filtersButton;
+		FiltersButton->setObjectName(QStringLiteral("conversationFilters"));
+		FiltersButton->setText(QStringLiteral("Filters"));
+		FiltersButton->setFocusPolicy(Qt::StrongFocus);
+		FiltersButton->hide();
+		DiscussFlow->addWidget(FiltersButton);
+		connect(FiltersButton, &QToolButton::clicked, this, [this] { open_filters_menu(); });
+		for (const auto filter : core::every_discuss_filter) {
+			auto* const pill = new discuss_pill{ DiscussControls };
+			pill->setObjectName(QStringLiteral("conversationFilterPill_%1").arg(QString::fromLatin1(core::stable_id(filter).data(), static_cast<qsizetype>(core::stable_id(filter).size()))));
+			auto* const pillLayout = new QHBoxLayout{ pill };
+			pillLayout->setContentsMargins(10, 0, 4, 0);
+			pillLayout->setSpacing(4);
+			auto* const caption = new QLabel{ pill };
+			caption->setObjectName(QStringLiteral("conversationFilterPillCaption"));
+			detail::set_plain_text_label(caption);
+			auto* const off = new discuss_tool{ pill };
+			off->set_shape(discuss_tool_shape::bare);
+			off->set_glyph(conversation_glyph::dismiss);
+			off->setObjectName(QStringLiteral("conversationFilterPillOff"));
+			off->setText(QStringLiteral("×"));
+			off->setFocusPolicy(Qt::StrongFocus);
+			pillLayout->addWidget(caption);
+			pillLayout->addWidget(off);
+			pill->hide();
+			DiscussFlow->addWidget(pill);
+			Pills[static_cast<std::size_t>(filter)] = pill_widgets{ .Pill = pill, .Caption = caption, .Off = off };
+			connect(off, &QToolButton::clicked, this, [this, filter] { turn_off(filter); });
+		}
 
 		// [[BPR-1290]]. Only new and Hide resolved, as two icons on the tab row.
 		ReadTools = new QWidget{ this };
@@ -380,7 +412,7 @@ namespace bpr::qt {
 		FilterMine = mine;
 		FilterMine->setObjectName(QStringLiteral("conversationFilterMine"));
 		FilterMine->setText(QStringLiteral("Threads you're in"));
-		FilterMine->setAccessibleName(QStringLiteral("Threads you're in"));
+		mine->set_toggle_name(QStringLiteral("Threads you're in"));
 		mine->set_toggle_tip(QStringLiteral("Only threads you have commented in, outdated and resolved ones included"));
 		FilterMine->setCheckable(true);
 		FilterMine->setFocusPolicy(Qt::StrongFocus);
@@ -393,7 +425,7 @@ namespace bpr::qt {
 		FilterReplies = replies;
 		FilterReplies->setObjectName(QStringLiteral("conversationFilterReplies"));
 		FilterReplies->setText(QStringLiteral("Replies to you"));
-		FilterReplies->setAccessibleName(QStringLiteral("Replies to you"));
+		replies->set_toggle_name(QStringLiteral("Replies to you"));
 		replies->set_toggle_tip(QStringLiteral("Only unresolved threads with a new reply to you that you have not answered"));
 		FilterReplies->setCheckable(true);
 		FilterReplies->setFocusPolicy(Qt::StrongFocus);
@@ -402,7 +434,7 @@ namespace bpr::qt {
 		// [[BPR-2171]]. The owner, 2026-11-13: "treating bot comments
 		// differently should be a quick filter at the top not always true".
 		// Beside Hide resolved, in Discuss, off until chosen.
-		auto* const bots = new discuss_tool{ DiscussFilterBox };
+		auto* const bots = new discuss_tool{ DiscussControls };
 		bots->set_shape(discuss_tool_shape::chip);
 		bots->set_glyph(conversation_glyph::bot);
 		bots->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -411,13 +443,13 @@ namespace bpr::qt {
 		// RFC-BPR-0146: one control for both layouts. Tree leaves out a
 		// thread only bots wrote; Cards folds each run of bot comments.
 		FilterBots->setText(QStringLiteral("Hide bots"));
-		FilterBots->setAccessibleName(QStringLiteral("Hide bots"));
+		bots->set_toggle_name(QStringLiteral("Hide bots"));
 		FilterBots->setAccessibleDescription(QStringLiteral("Tree leaves out threads only bots wrote; Cards folds each run of bot comments to one row"));
-		FilterBots->setToolTip(QStringLiteral("Hide bots: Tree leaves out threads only bots wrote, and Cards folds each run of bot comments to one row. A bot is a GitHub App, or an author you marked as one in this repository."));
+		bots->set_toggle_tip(QStringLiteral("Hide bots: Tree leaves out threads only bots wrote, and Cards folds each run of bot comments to one row. A bot is a GitHub App, or an author you marked as one in this repository"));
 		FilterBots->setCheckable(true);
 		FilterBots->setFocusPolicy(Qt::StrongFocus);
 		FilterBots->hide();
-		DiscussFiltersRow->addWidget(FilterBots);
+		DiscussFlow->addWidget(FilterBots);
 		connect(ClearFilters, &QToolButton::clicked, this, [this] {
 			// [[BPR-1808]]. Overview's Comments has no scope: Review's stays.
 			if (Conversation) {
@@ -467,19 +499,15 @@ namespace bpr::qt {
 		listingLayout->addWidget(ClearListing);
 		DiscussFlow->addWidget(ListingRow);
 		ListingRow->hide();
+		DiscussFlow->addWidget(ClearFilters);
 		connect(ClearListing, &QToolButton::clicked, this, [this] { clear_listing(); });
 
-		// The counts, with Clear filters, at the right end of the band.
+		// The counts at the right end of the band; Clear filters stands with
+		// the filters it clears ([[BPR-2577]]).
 		DiscussSummary = new discuss_counts{ DiscussControls };
 		DiscussSummary->setObjectName(QStringLiteral("conversationDiscussSummary"));
 		DiscussSummary->setAccessibleName(QStringLiteral("Threads summary"));
-		auto* const trailing       = new QWidget{ DiscussControls };
-		auto* const trailingLayout = new QHBoxLayout{ trailing };
-		trailingLayout->setContentsMargins(0, 0, 0, 0);
-		trailingLayout->setSpacing(10);
-		trailingLayout->addWidget(DiscussSummary);
-		trailingLayout->addWidget(ClearFilters);
-		DiscussFlow->add_trailing(trailing);
+		DiscussFlow->add_trailing(DiscussSummary);
 		column->addWidget(DiscussControls);
 		DiscussColumn = column;
 
@@ -793,6 +821,7 @@ namespace bpr::qt {
 		filters.FoldBots       = Discuss && FilterBots != nullptr && FilterBots->isChecked();
 		filters.Found          = Discuss ? Found : std::nullopt;
 		Cards->set_filters(std::move(filters));
+		arrange_bar();
 		if (DiscussFilterObserver) {
 			DiscussFilterObserver();
 		}
@@ -800,17 +829,14 @@ namespace bpr::qt {
 
 	void github_conversation_panel::set_discuss_bar_extras(QWidget* const aFind, QWidget* const aLabel, QWidget* const aShow)
 	{
-		DiscussFlow->insert_widget(0, aFind);
-		DiscussFlow->insert_widget(DiscussFlow->indexOf(ListingRow), aLabel);
-		DiscussFlow->insert_widget(DiscussFlow->indexOf(ListingRow), aShow);
+		// [[BPR-2577]]. Find leads; Label and Show are two of the faces the
+		// quick filters arrange.
+		DiscussFlow->set_lead(aFind);
+		DiscussFlow->insert_widget(DiscussFlow->indexOf(FiltersButton), aLabel);
+		DiscussFlow->insert_widget(DiscussFlow->indexOf(FiltersButton), aShow);
 		BarExtras = { aFind, aLabel, aShow };
-		for (auto* const extra : { aFind, aLabel, aShow }) {
-			extra->setVisible(Discuss && !Conversation);
-		}
-		// The band's reading order: Find first, then the filters.
-		setTabOrder(aFind, ScopeThisFile);
-		setTabOrder(FilterReplies, aLabel);
-		setTabOrder(aLabel, aShow);
+		aFind->setVisible(Discuss && !Conversation);
+		arrange_bar();
 	}
 
 	void github_conversation_panel::restore_discuss_bar()
@@ -1101,11 +1127,10 @@ namespace bpr::qt {
 		if (LayoutControl != nullptr) {
 			LayoutControl->setVisible(page);
 		}
-		for (const auto& extra : BarExtras) {
-			if (extra != nullptr) {
-				extra->setVisible(page);
-			}
+		if (!BarExtras.empty() && BarExtras.front() != nullptr) {
+			BarExtras.front()->setVisible(page);
 		}
+		arrange_bar();
 	}
 
 	void github_conversation_panel::set_discuss_filters_changed(std::function<void()> aChanged)
@@ -1148,19 +1173,386 @@ namespace bpr::qt {
 			FilterUnresolved->setAccessibleName(QStringLiteral("Hide resolved"));
 			FilterUnresolved->setAccessibleDescription(QStringLiteral("Hide resolved threads; comments and review summaries stay"));
 		}
-		if (Discuss || Conversation) {
-			DiscussFiltersRow->addWidget(FilterUnread);
-			DiscussFiltersRow->addWidget(FilterUnresolved);
-			DiscussFiltersRow->addWidget(FilterBots);
-		} else {
-			ReadToolsRow->addWidget(FilterUnread);
-			ReadToolsRow->addWidget(FilterUnresolved);
+		// [[BPR-2577]]. On Discuss's page each names whether it is on.
+		unread->set_toggle_name(Discuss && !Conversation ? QStringLiteral("Only new") : QString{ });
+		unresolved->set_toggle_name(Discuss && !Conversation ? QStringLiteral("Hide resolved") : QString{ });
+		const auto inBand = Discuss || Conversation;
+		for (auto* const button : { FilterUnread, FilterUnresolved }) {
+			const auto here = inBand ? DiscussFlow->indexOf(button) >= 0 : ReadToolsRow->indexOf(button) >= 0;
+			if (here) {
+				continue;
+			}
+			if (inBand) {
+				ReadToolsRow->removeWidget(button);
+				DiscussFlow->insert_widget(DiscussFlow->indexOf(FiltersButton), button);
+			} else {
+				DiscussFlow->removeWidget(button);
+				ReadToolsRow->addWidget(button);
+			}
 		}
 		FilterUnread->show();
 		FilterUnresolved->show();
-		FilterReplies->setVisible(Discuss && !Conversation);
-		FilterMine->setVisible(Discuss && !Conversation);
-		FilterBots->setVisible(Discuss && !Conversation);
+		arrange_bar();
+	}
+
+	auto github_conversation_panel::filter_on(const core::discuss_filter aFilter) const -> bool
+	{
+		switch (aFilter) {
+		case core::discuss_filter::only_new:
+			return FilterUnread->isChecked();
+		case core::discuss_filter::replies_to_you:
+			return FilterReplies->isChecked();
+		case core::discuss_filter::threads_you_are_in:
+			return FilterMine->isChecked();
+		case core::discuss_filter::hide_resolved:
+			return FilterUnresolved->isChecked();
+		case core::discuss_filter::hide_bots:
+			return FilterBots->isChecked();
+		case core::discuss_filter::label:
+			return Extras.Label;
+		case core::discuss_filter::show:
+			return Extras.Show;
+		case core::discuss_filter::file:
+			break;
+		}
+		return ScopeThisFile->isChecked();
+	}
+
+	auto github_conversation_panel::face_of(const core::discuss_filter aFilter) const -> QWidget*
+	{
+		switch (aFilter) {
+		case core::discuss_filter::only_new:
+			return FilterUnread;
+		case core::discuss_filter::replies_to_you:
+			return FilterReplies;
+		case core::discuss_filter::threads_you_are_in:
+			return FilterMine;
+		case core::discuss_filter::hide_resolved:
+			return FilterUnresolved;
+		case core::discuss_filter::hide_bots:
+			return FilterBots;
+		case core::discuss_filter::label:
+			return BarExtras.size() > 1U ? BarExtras[1].data() : nullptr;
+		case core::discuss_filter::show:
+			return BarExtras.size() > 2U ? BarExtras[2].data() : nullptr;
+		case core::discuss_filter::file:
+			break;
+		}
+		return ScopeBox;
+	}
+
+	auto github_conversation_panel::pill_text(const core::discuss_filter aFilter) const -> QString
+	{
+		switch (aFilter) {
+		case core::discuss_filter::label:
+			return QStringLiteral("Label: %1").arg(Extras.LabelText);
+		case core::discuss_filter::show:
+			return QStringLiteral("Show: %1").arg(Extras.ShowText);
+		case core::discuss_filter::file:
+			return DiscussFileChoice->currentText().isEmpty() ? discuss_filter_text(aFilter) : QStringLiteral("File: %1").arg(QFileInfo{ DiscussFileChoice->currentText() }.fileName());
+		case core::discuss_filter::only_new:
+		case core::discuss_filter::replies_to_you:
+		case core::discuss_filter::threads_you_are_in:
+		case core::discuss_filter::hide_resolved:
+		case core::discuss_filter::hide_bots:
+			break;
+		}
+		return discuss_filter_text(aFilter);
+	}
+
+	void github_conversation_panel::arrange_bar()
+	{
+		if (DiscussFlow == nullptr || FiltersButton == nullptr) {
+			return;
+		}
+		const auto page = Discuss && !Conversation;
+		if (!page) {
+			// Beside the code and on Overview's Comments: Only new and Hide
+			// resolved, as before; no quick filter, menu or pill.
+			for (const auto filter : core::every_discuss_filter) {
+				Pills[static_cast<std::size_t>(filter)].Pill->hide();
+			}
+			FiltersButton->hide();
+			for (auto* const face : { static_cast<QWidget*>(FilterReplies), static_cast<QWidget*>(FilterMine), static_cast<QWidget*>(FilterBots) }) {
+				face->hide();
+			}
+			for (const auto filter : { core::discuss_filter::label, core::discuss_filter::show }) {
+				if (auto* const face = face_of(filter); face != nullptr) {
+					face->hide();
+				}
+			}
+			return;
+		}
+		auto facts = core::discuss_bar_facts{ .Quick = Quick, .On = { }, .Listing = Listing.has_value(), .Finding = Extras.Finding };
+		for (const auto filter : core::every_discuss_filter) {
+			facts.On[static_cast<std::size_t>(filter)] = filter_on(filter);
+		}
+		const auto plan = core::plan_discuss_bar(facts);
+		Plan            = plan;
+		auto order      = std::vector<QWidget*>{ };
+		for (const auto filter : core::every_discuss_filter) {
+			if (auto* const face = face_of(filter); face != nullptr) {
+				face->setVisible(std::ranges::contains(plan.Quick, filter));
+			}
+		}
+		for (const auto filter : plan.Quick) {
+			if (auto* const face = face_of(filter); face != nullptr) {
+				order.push_back(face);
+			}
+		}
+		order.push_back(FiltersButton);
+		FiltersButton->show();
+		for (const auto filter : core::every_discuss_filter) {
+			const auto& pill  = Pills[static_cast<std::size_t>(filter)];
+			const auto  shown = std::ranges::contains(plan.Pills, filter);
+			if (shown) {
+				const auto text = pill_text(filter);
+				pill.Caption->setText(text);
+				pill.Pill->setAccessibleName(QStringLiteral("%1, on").arg(text));
+				pill.Pill->setToolTip(QStringLiteral("%1 is on").arg(text));
+				pill.Off->setAccessibleName(QStringLiteral("Turn off %1").arg(discuss_filter_text(filter)));
+				pill.Off->setToolTip(QStringLiteral("Turn off %1").arg(discuss_filter_text(filter)));
+				order.push_back(pill.Pill);
+			}
+			pill.Pill->setVisible(shown);
+		}
+		order.push_back(ListingRow);
+		order.push_back(ClearFilters);
+		ClearFilters->setVisible(plan.ClearFilters);
+		auto* const filters = static_cast<discuss_tool*>(FiltersButton);
+		filters->set_count(plan.Pills.empty() ? QString{ } : QString::number(plan.Pills.size()), false);
+		const auto more = plan.Pills.size() == 1U ? QStringLiteral("1 more filter is on") : QStringLiteral("%1 more filters are on").arg(plan.Pills.size());
+		FiltersButton->setToolTip(plan.Pills.empty() ? QStringLiteral("Every filter, and which stand on this bar: none other is on") : QStringLiteral("Every filter, and which stand on this bar: %1").arg(more));
+		FiltersButton->setAccessibleName(plan.Pills.empty() ? QStringLiteral("Filters, none other on") : QStringLiteral("Filters, %1").arg(more));
+		DiscussFlow->set_order(order);
+		// The band's reading order is its order on screen.
+		auto chain = std::vector<QWidget*>{ };
+		if (!BarExtras.empty() && BarExtras.front() != nullptr) {
+			chain.push_back(BarExtras.front());
+		}
+		for (auto* const widget : order) {
+			if (widget == ScopeBox) {
+				chain.push_back(ScopeThisFile);
+				chain.push_back(DiscussFileChoice);
+			} else if (widget == ListingRow) {
+				chain.push_back(ClearListing);
+			} else if (const auto pill = std::ranges::find(Pills, widget, &pill_widgets::Pill); pill != Pills.end()) {
+				chain.push_back(pill->Off);
+			} else {
+				chain.push_back(widget);
+			}
+		}
+		for (std::size_t index = 1U; index < chain.size(); ++index) {
+			setTabOrder(chain[index - 1U], chain[index]);
+		}
+	}
+
+	void github_conversation_panel::turn_off(const core::discuss_filter aFilter)
+	{
+		switch (aFilter) {
+		case core::discuss_filter::only_new:
+		case core::discuss_filter::replies_to_you:
+		case core::discuss_filter::threads_you_are_in:
+		case core::discuss_filter::hide_resolved:
+		case core::discuss_filter::hide_bots:
+			// As a press on the chip: the reviewer's change, remembered.
+			if (auto* const face = static_cast<QToolButton*>(face_of(aFilter)); face->isChecked()) {
+				face->click();
+			}
+			return;
+		case core::discuss_filter::file:
+			if (ScopeThisFile->isChecked()) {
+				ScopeThisFile->click();
+			}
+			return;
+		case core::discuss_filter::label:
+		case core::discuss_filter::show:
+			break;
+		}
+		if (DiscussExtraClear) {
+			DiscussExtraClear(aFilter);
+		}
+	}
+
+	void github_conversation_panel::set_quick_filters(const core::discuss_quick_filters& aQuick)
+	{
+		if (!core::valid(aQuick) || aQuick == Quick) {
+			return;
+		}
+		Quick = aQuick;
+		arrange_bar();
+		if (FiltersMenu != nullptr) {
+			for (const auto filter : core::every_discuss_filter) {
+				if (FiltersMenu->pinned(filter) != core::is_quick(Quick, filter)) {
+					FiltersMenu->close();
+					break;
+				}
+			}
+		}
+	}
+
+	auto github_conversation_panel::quick_filters() const noexcept -> const core::discuss_quick_filters&
+	{
+		return Quick;
+	}
+
+	void github_conversation_panel::set_quick_filters_dispatch(std::function<void(const core::discuss_quick_filters&)> aDispatch)
+	{
+		QuickFiltersDispatch = std::move(aDispatch);
+	}
+
+	void github_conversation_panel::set_edit_quick_filters(std::function<void()> aEdit)
+	{
+		EditQuickFilters = std::move(aEdit);
+	}
+
+	void github_conversation_panel::present_discuss_extras(const discuss_extras& aExtras)
+	{
+		if (aExtras == Extras) {
+			return;
+		}
+		Extras = aExtras;
+		arrange_bar();
+	}
+
+	void github_conversation_panel::set_discuss_extra_menus(std::function<void(core::discuss_filter, QMenu&)> aFill)
+	{
+		DiscussExtraMenus = std::move(aFill);
+	}
+
+	void github_conversation_panel::set_discuss_extra_clear(std::function<void(core::discuss_filter)> aClear)
+	{
+		DiscussExtraClear = std::move(aClear);
+	}
+
+	auto github_conversation_panel::filters_button() const noexcept -> QToolButton*
+	{
+		return FiltersButton;
+	}
+
+	auto github_conversation_panel::filters_menu() const noexcept -> QMenu*
+	{
+		return FiltersMenu;
+	}
+
+	auto github_conversation_panel::filters_menu_pin(const core::discuss_filter aFilter) const -> QRect
+	{
+		return FiltersMenu == nullptr ? QRect{ } : FiltersMenu->pin_rect(FiltersMenu->pin_action(aFilter));
+	}
+
+	auto github_conversation_panel::filter_pill(const core::discuss_filter aFilter) const noexcept -> QWidget*
+	{
+		return Pills[static_cast<std::size_t>(aFilter)].Pill;
+	}
+
+	auto github_conversation_panel::filter_pill_off(const core::discuss_filter aFilter) const noexcept -> QToolButton*
+	{
+		return Pills[static_cast<std::size_t>(aFilter)].Off;
+	}
+
+	auto github_conversation_panel::bar_plan() const noexcept -> const core::discuss_bar_plan&
+	{
+		return Plan;
+	}
+
+	auto github_conversation_panel::bar_rows() const noexcept -> int
+	{
+		return DiscussFlow->rows();
+	}
+
+	void github_conversation_panel::open_filters_menu()
+	{
+		if (FiltersMenu != nullptr) {
+			FiltersMenu->close();
+		}
+		auto* const menu = new discuss_filters_menu{ this };
+		FiltersMenu      = menu;
+		menu->setObjectName(QStringLiteral("conversationFiltersMenu"));
+		menu->setAttribute(Qt::WA_DeleteOnClose, true);
+		const auto toggle = [this, menu](const core::discuss_filter aFilter) {
+			auto* const face   = static_cast<discuss_tool*>(face_of(aFilter));
+			const auto  count  = face->count();
+			auto* const action = menu->addAction(conversation_icon(glyph_of_filter(aFilter), palette()),
+												 count.isEmpty() ? discuss_filter_text(aFilter) : QStringLiteral("%1	%2").arg(discuss_filter_text(aFilter), count));
+			action->setObjectName(QStringLiteral("conversationFiltersMenu_%1").arg(QString::fromLatin1(core::stable_id(aFilter).data(), static_cast<qsizetype>(core::stable_id(aFilter).size()))));
+			action->setCheckable(true);
+			action->setChecked(face->isChecked());
+			menu->set_pin(action, aFilter, core::is_quick(Quick, aFilter));
+			// As a press on the chip: the reviewer's change, remembered.
+			connect(action, &QAction::triggered, face, [face, action] {
+				if (face->isChecked() != action->isChecked()) {
+					face->click();
+				}
+				action->setChecked(face->isChecked());
+			});
+		};
+		menu->addSection(QStringLiteral("Waiting on me"));
+		toggle(core::discuss_filter::only_new);
+		toggle(core::discuss_filter::replies_to_you);
+		toggle(core::discuss_filter::threads_you_are_in);
+		menu->addSection(QStringLiteral("Leave out"));
+		toggle(core::discuss_filter::hide_resolved);
+		toggle(core::discuss_filter::hide_bots);
+		menu->addSeparator();
+		const auto submenu = [this, menu](const core::discuss_filter aFilter) -> QMenu* {
+			auto* const inner = menu->addMenu(conversation_icon(glyph_of_filter(aFilter), palette()),
+											  filter_on(aFilter) ? pill_text(aFilter) : discuss_filter_text(aFilter));
+			inner->setObjectName(QStringLiteral("conversationFiltersMenu_%1").arg(QString::fromLatin1(core::stable_id(aFilter).data(), static_cast<qsizetype>(core::stable_id(aFilter).size()))));
+			menu->set_pin(inner->menuAction(), aFilter, core::is_quick(Quick, aFilter));
+			return inner;
+		};
+		if (DiscussExtraMenus) {
+			DiscussExtraMenus(core::discuss_filter::label, *submenu(core::discuss_filter::label));
+			DiscussExtraMenus(core::discuss_filter::show, *submenu(core::discuss_filter::show));
+		}
+		auto* const files = submenu(core::discuss_filter::file);
+		auto* const group = new QActionGroup{ files };
+		group->setExclusive(true);
+		auto* const whole = files->addAction(QStringLiteral("Whole pull request"));
+		whole->setObjectName(QStringLiteral("conversationFiltersMenuWholePullRequest"));
+		whole->setCheckable(true);
+		whole->setChecked(!ScopeThisFile->isChecked());
+		group->addAction(whole);
+		connect(whole, &QAction::triggered, this, [this] { turn_off(core::discuss_filter::file); });
+		files->addSeparator();
+		for (int index = 0; index < DiscussFileChoice->count(); ++index) {
+			const auto  path   = DiscussFileChoice->itemText(index);
+			auto* const action = files->addAction(path);
+			action->setCheckable(true);
+			action->setChecked(ScopeThisFile->isChecked() && DiscussFileChoice->currentIndex() == index);
+			group->addAction(action);
+			connect(action, &QAction::triggered, this, [this, index] {
+				DiscussFileChoice->setCurrentIndex(index);
+				if (!ScopeThisFile->isChecked()) {
+					ScopeThisFile->click();
+				}
+			});
+		}
+		menu->addSeparator();
+		auto* const clear = menu->addAction(conversation_icon(conversation_glyph::clear_filters, palette()), QStringLiteral("Clear filters"));
+		clear->setObjectName(QStringLiteral("conversationFiltersMenuClear"));
+		clear->setEnabled(Plan.ClearFilters);
+		connect(clear, &QAction::triggered, ClearFilters, &QToolButton::click);
+		auto* const edit = menu->addAction(QStringLiteral("Edit Quick Filters…"));
+		edit->setObjectName(QStringLiteral("conversationEditQuickFilters"));
+		connect(edit, &QAction::triggered, this, [this] {
+			if (EditQuickFilters) {
+				EditQuickFilters();
+			}
+		});
+		menu->set_pin_dispatch([this](const core::discuss_filter aFilter, const bool aPinned) {
+			const auto next = core::pin_quick_filter(Quick, aFilter, aPinned);
+			if (next == Quick) {
+				return;
+			}
+			// Shown at once; the profile's record follows to every window.
+			Quick = next;
+			arrange_bar();
+			if (QuickFiltersDispatch) {
+				QuickFiltersDispatch(next);
+			}
+		});
+		menu->popup(FiltersButton->mapToGlobal(QPoint{ 0, FiltersButton->height() + 6 }));
 	}
 
 	void github_conversation_panel::synchronize_current()
@@ -1782,7 +2174,6 @@ namespace bpr::qt {
 		arrange_filters();
 		align_band();
 		DiscussControls->setVisible(Discuss || Conversation);
-		ClearFilters->setVisible(true);
 		if (Discuss) {
 			if (!DiscussInitialized) {
 				ScopeWholePr->setChecked(true);
@@ -1790,7 +2181,7 @@ namespace bpr::qt {
 				FilterUnresolved->setChecked(DiscussOpening.HideResolved);
 				FilterReplies->setChecked(DiscussOpening.RepliesToMe);
 				FilterMine->setChecked(DiscussOpening.Mine);
-				FilterBots->setChecked(DiscussOpening.FoldBots);
+				FilterBots->setChecked(DiscussOpening.HideBots);
 				DiscussInitialized = true;
 			} else {
 				(DiscussScope == cards_scope::whole_pull_request ? ScopeWholePr : ScopeThisFile)->setChecked(true);
@@ -1868,14 +2259,14 @@ namespace bpr::qt {
 			present(aDiscuss);
 			// [[BPR-2492]], [[BPR-2494]]. Discuss's alone; each toggle applies
 			// it to the list.
-			FilterBots->setChecked(aDiscuss.FoldBots);
+			FilterBots->setChecked(aDiscuss.HideBots);
 			FilterReplies->setChecked(aDiscuss.RepliesToMe);
 			FilterMine->setChecked(aDiscuss.Mine);
 			DiscussInitialized = true;
 		} else if (DiscussInitialized) {
 			DiscussFilters.UnreadOnly     = aDiscuss.OnlyNew;
 			DiscussFilters.UnresolvedOnly = aDiscuss.HideResolved;
-			DiscussFilters.FoldBots       = aDiscuss.FoldBots;
+			DiscussFilters.FoldBots       = aDiscuss.HideBots;
 			DiscussFilters.RepliesToMe    = aDiscuss.RepliesToMe;
 			DiscussFilters.Mine           = aDiscuss.Mine;
 		}
@@ -1904,9 +2295,9 @@ namespace bpr::qt {
 		const auto choice = core::view_filter_choice{
 			.OnlyNew      = FilterUnread->isChecked(),
 			.HideResolved = FilterUnresolved->isChecked(),
-			.FoldBots     = Discuss && FilterBots->isChecked(),
 			.RepliesToMe  = Discuss && FilterReplies->isChecked(),
 			.Mine         = Discuss && FilterMine->isChecked(),
+			.HideBots     = Discuss && FilterBots->isChecked(),
 		};
 		// [[BPR-2492]]. The next pull request opens with this choice unless
 		// another window chooses later; Discuss entered while it loads shows
