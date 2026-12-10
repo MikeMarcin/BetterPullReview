@@ -118,7 +118,7 @@ namespace {
 		const auto unknown = core::babysat_preparation_statement(codex(), { });
 		dialog.present(ref, QStringLiteral("#17 Fix the cache key on Windows"), options, QStringLiteral("main"), QString::fromStdString(unknown));
 		settle();
-		expect(dialog.preparation()->text().contains(QStringLiteral("The cost is not known")) && dialog.preparation()->text().contains(QStringLiteral("only the counts apply")),
+		expect(dialog.preparation()->text().contains(QStringLiteral("The cost is not known")) && dialog.preparation()->text().contains(QStringLiteral("only the run limits apply")),
 			   "AC06: the options say the cost is not known and the counts still apply");
 		render(dialog, aPrefix, "options-codex");
 

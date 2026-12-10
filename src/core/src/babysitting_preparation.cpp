@@ -347,29 +347,29 @@ namespace bpr::core {
 
 	auto babysat_preparation_budget_words(const babysat_preparation_budget& aBudget, const bool aReportsCost) -> std::string
 	{
+		// [[BPR-2561]] (owner, 2026-12-10: "Too long, too slop"). The limits
+		// and nothing else, in one sentence; the queue's one at a time is the
+		// log's to show.
 		const auto window = hours(aBudget.WindowSeconds);
-		auto       words  = "At most " + runs(aBudget.PerPullRequest) + " per pull request and " + std::to_string(aBudget.PerProfile) + " in " + window + ", one at a time, each stopped after "
-			+ minutes(aBudget.TimeoutSeconds);
+		auto       words  = "Limits: " + runs(aBudget.PerPullRequest) + " per pull request and " + std::to_string(aBudget.PerProfile) + " in " + window + ", " + minutes(aBudget.TimeoutSeconds) + " each";
 		if (aReportsCost) {
-			return words + ", and none once they cost " + agent_cost_words(aBudget.Spend) + " in " + window + ".";
+			return words + ", " + agent_cost_words(aBudget.Spend) + " in " + window + ".";
 		}
-		return words + ". The cost is not known: this agent does not report what a run costs, so only the counts apply.";
+		return words + ". The cost is not known, so only the run limits apply.";
 	}
 
 	auto babysat_preparation_statement(const std::optional<babysat_preparation_agent>& aAgent, const babysat_preparation_budget& aBudget) -> std::string
 	{
 		if (!aAgent) {
-			return "No agent is set up, so babysitting prepares no answers. Set one up in Settings and babysat pull requests have answers prepared.";
+			return "No agent is set up, so babysitting prepares no answers. Set one up in Settings.";
 		}
 		auto tools = std::string{ };
 		for (const auto& tool : aAgent->CheckTools) {
 			tools += (tools.empty() ? "" : ", ") + tool;
 		}
-		return "While it babysits a pull request, " + aAgent->Name
-			+ " may prepare the answer you will want: Why the check failed, Evaluate feedback, What changed and Was this addressed. "
-			  "It reads only, and writes nothing to GitHub or your files. "
-			+ (tools.empty() ? std::string{ "Why the check failed uses no check tools. " } : "Why the check failed may use these check tools: " + tools + ". ")
-			+ babysat_preparation_budget_words(aBudget, aAgent->ReportsCost) + " Turn Agent preparation off in Babysitting Options…, or for new ones in Settings.";
+		return "While babysitting, " + aAgent->Name + " prepares answers to Why the check failed, Evaluate feedback, What changed and Was this addressed. It writes nothing to GitHub or your files"
+			+ (tools.empty() ? std::string{ "." } : "; Why the check failed can use " + tools + ".") + " " + babysat_preparation_budget_words(aBudget, aAgent->ReportsCost)
+			+ " Turn this off in Babysitting Options or Settings.";
 	}
 
 	auto explanation(const babysat_preparation_refusal aRefusal, const babysat_preparation_budget& aBudget) -> std::string
