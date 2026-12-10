@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2603"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "author Git on Windows",
+  "created": "2026-12-10T04:20:25.731271+00:00",
+  "base": "db2ab613a0a5efc3605e43e3520cb6fb775e8037"
+}
