@@ -1,5 +1,6 @@
 #if defined(BPR_BUILD_TESTING)
 	#include "bpr/app/github_application.hpp"
+	#include "bpr/application/babysitting_host.hpp"
 	#include "bpr/application/device_binding_store.hpp"
 	#include "bpr/application/diff_application_host.hpp"
 	#include "bpr/application/document_tab_host.hpp"
@@ -226,6 +227,124 @@ namespace bpr::app {
 			return std::nullopt;
 		}
 		return queue_observation_for(*implementation->LastAcceptedHandoff, *implementation->WindowRead->accepted_snapshot()).Ref;
+	}
+
+	auto detail::github_application_fixture_access::exercise_babysat_update_preparation(github_application& aApplication) -> review_progress_push_result
+	{
+		using result               = review_progress_push_result;
+		auto* const implementation = aApplication.Implementation.get();
+		if (implementation == nullptr) {
+			return result::failed;
+		}
+		auto& probe = implementation->BabysatUpdatePreparation ? *implementation->BabysatUpdatePreparation : implementation->BabysatUpdatePreparation.emplace();
+		if (probe.Failed) {
+			return result::failed;
+		}
+		if (probe.Passed) {
+			return result::passed;
+		}
+		// Each step waits up to 2000 polls; a caller polls every 25 ms or
+		// more slowly.
+		const auto patient = [&probe] { return ++probe.Waited < 2000U; };
+		const auto fail    = [&probe](const std::string_view aWhy) {
+			probe.Diagnostic += " failed=" + std::string{ aWhy };
+			probe.Failed = true;
+			return result::failed;
+		};
+		if (implementation->Fixture == nullptr || implementation->Window == nullptr || implementation->ReviewLedgerHost == nullptr || !implementation->LastAcceptedHandoff
+			|| babysitting(aApplication) == nullptr) {
+			probe.Where = "not open";
+			return patient() ? result::pending : fail("not open");
+		}
+		// The files the update touches, as the reviewer left them at the
+		// first head: every one accepted but the notes, which are excluded.
+		// The generated schema is set aside, so it is never presented.
+		constexpr auto files  = std::array{ std::string_view{ "src/app/render.cpp" }, std::string_view{ "src/input/keys.cpp" }, std::string_view{ "src/app/legacy.cpp" },
+											std::string_view{ "src/app/util.cpp" }, std::string_view{ "docs/notes.md" } };
+		auto* const    window = &*implementation->Window;
+		auto* const    ledger = implementation->ReviewLedgerHost.get();
+		if (probe.File < files.size()) {
+			const auto path = files[probe.File];
+			if (!probe.Revealed) {
+				// The reviewer's way in: the file at its first line, in Review.
+				probe.Revealed = window->go_to_file_line(QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size())), 1U, false);
+				if (probe.Revealed) {
+					++probe.Asked;
+					probe.Waited = 0U;
+					return result::pending;
+				}
+				probe.Where = "open " + std::string{ path };
+				return patient() ? result::pending : fail(probe.Where);
+			}
+			const auto& selected = implementation->LastSelectedDiff;
+			const auto  retained = ledger->retained();
+			const auto  shown    = ledger->is_quiescent() && selected.has_value() && selected->Request.File.PresentationPath == path && retained.File == selected->Request.File.File
+				&& retained.Material == core::file_material(selected->Key);
+			if (!shown) {
+				probe.Where = "receipt " + std::string{ path };
+				// A file asked for while the review was still settling can
+				// be left unopened; it is asked for again, as a reviewer
+				// clicks it again.
+				if (++probe.Waited % 200U == 0U && probe.Asked < 5U) {
+					probe.Revealed = false;
+					return result::pending;
+				}
+				return probe.Waited < 2000U ? result::pending : fail(probe.Where);
+			}
+			const auto exclude = path == "docs/notes.md";
+			if (!probe.Acted) {
+				auto* const action = exclude ? window->exclude_action() : window->accept_action();
+				if (action == nullptr || !action->isEnabled()) {
+					return fail("gesture " + std::string{ path });
+				}
+				probe.Acted = true;
+				action->trigger();
+				return result::pending;
+			}
+			if (!(exclude ? retained.Excluded : retained.Accepted)) {
+				probe.Where = "durable " + std::string{ path };
+				return patient() ? result::pending : fail("durable " + std::string{ path });
+			}
+			++probe.File;
+			probe.Revealed = false;
+			probe.Acted    = false;
+			probe.Asked    = 0U;
+			probe.Waited   = 0U;
+			return result::pending;
+		}
+		// Babysitting starts where a submitted review starts it.
+		auto&      host = *babysitting(aApplication);
+		const auto ref  = open_pull_request_ref(aApplication);
+		if (!ref) {
+			return fail("no pull request");
+		}
+		if (!probe.Babysat) {
+			host.set_babysit_reviewed(true);
+			implementation->note_babysat_returning(true);
+			probe.Babysat = true;
+			return result::pending;
+		}
+		const auto& pulls   = host.state().PullRequests;
+		const auto  babysat = std::ranges::find(pulls, *ref, &core::babysat_pull_request::Ref);
+		const auto  head    = std::string{ core::canonical_hex(implementation->LastAcceptedHandoff->Head).view() };
+		if (babysat == pulls.end() || babysat->ReturningHead != head) {
+			probe.Where = std::string{ "babysat " } + (babysat == pulls.end() ? "absent" : "returning=" + babysat->ReturningHead);
+			return patient() ? result::pending : fail("babysat");
+		}
+		probe.Passed = true;
+		return result::passed;
+	}
+
+	auto detail::github_application_fixture_access::babysat_update_preparation_diagnostic(const github_application& aApplication) -> std::string
+	{
+		return aApplication.Implementation && aApplication.Implementation->BabysatUpdatePreparation
+			? aApplication.Implementation->BabysatUpdatePreparation->Diagnostic + " at=" + aApplication.Implementation->BabysatUpdatePreparation->Where
+			: std::string{ };
+	}
+
+	auto detail::github_application_fixture_access::review_ledger_retained(const github_application& aApplication) -> core::file_receipt
+	{
+		return aApplication.Implementation && aApplication.Implementation->ReviewLedgerHost ? aApplication.Implementation->ReviewLedgerHost->retained() : core::file_receipt{ };
 	}
 
 	void detail::github_application_fixture_access::force_returning_review_head(github_application& aApplication, std::string aHead)

@@ -21,7 +21,6 @@
 
 #include <QString>
 
-#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -689,6 +688,24 @@ namespace bpr::app {
 		bool        Failed   = false;
 		std::string Marks;
 		std::string Diagnostic;
+	};
+
+	/// RFC-BPR-0140 ([[BPR-2559]]). The reviewer's marks on the babysat
+	/// update fixture's first head, before its update.
+	struct babysat_update_preparation_state
+	{
+		std::size_t File     = 0U;
+		bool        Revealed = false;
+		bool        Acted    = false;
+		bool        Babysat  = false;
+		std::size_t Waited   = 0U;
+		bool        Passed   = false;
+		bool        Failed   = false;
+		std::string Diagnostic;
+		/// Where a pending preparation waits.
+		std::string Where;
+		/// How often the current file was asked for.
+		std::size_t Asked = 0U;
 	};
 
 	struct defect_composition_probe_state

@@ -347,6 +347,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-home-moves" },
 		bpr::app::command_line_option{ .Name = "attended-home-babysitting" },
 		bpr::app::command_line_option{ .Name = "attended-home-approvals" },
+		bpr::app::command_line_option{ .Name = "attended-babysat-update" },
 		bpr::app::command_line_option{ .Name = "fixture-read-delay-ms", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "fixture-read-fail-number", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "fixture-refresh-delay-ms", .TakesValue = true },
@@ -6533,6 +6534,205 @@ namespace {
 				finish(QStringLiteral("ATTENDED_HOME_SHOWN:rows=%1:delay=%2ms:babysat=3").arg(rows()).arg(aMilliseconds));
 				return;
 			}
+			}
+		});
+		timer->start();
+	}
+
+	// RFC-BPR-0140 ([[BPR-2559]]). `--attended-babysat-update`, on the babysat
+	// update fixtures. At the first head (`--epoch-fixture-phase single`) the
+	// reviewer's marks are made before anyone looks: the pull request opens,
+	// every file is accepted but the notes, which are excluded, and a review
+	// submitted with the setting on babysits it there; one line says so. At
+	// the update (`reuse`, over the same data) Home lists the pull request,
+	// a first refresh reads it, and the babysat read finds the update, which
+	// the reader reads and the core decides with no press; one line says what
+	// it decided, and Home is left to the person.
+	void schedule_attended_babysat_update(bpr::app::github_application& aApplication, QString aPullRequest, const bool aUpdate)
+	{
+		using access = bpr::app::detail::github_application_fixture_access;
+		enum class step : std::uint8_t {
+			connect,
+			open,
+			opened,
+			prepare,
+			save,
+			saved,
+			refresh,
+			decide,
+			render_open,
+			render_file,
+		};
+		struct look_state
+		{
+			step                        Step = step::connect;
+			automated_clock::time_point Started;
+			automated_clock::time_point Shown;
+			bool                        Refreshing = false;
+			automated_clock::time_point RefreshAt;
+			int                         Interval = 0;
+		};
+		auto        state = std::make_shared<look_state>(look_state{ .Started = automated_clock::now() });
+		auto* const timer = new QTimer{ &aApplication.window() };
+		timer->setInterval(50);
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, state, pullRequest = std::move(aPullRequest), aUpdate, alive = aApplication.liveness()] {
+			if (alive.expired()) {
+				return;
+			}
+			auto&      window = aApplication.window();
+			const auto finish = [timer](const QString& aLine) {
+				QTextStream{ stdout } << aLine << '\n';
+				QTextStream{ stdout }.flush();
+				timer->stop();
+				timer->deleteLater();
+			};
+			if (automated_clock::now() - state->Started > std::chrono::seconds{ 150 }) {
+				finish(QStringLiteral("ATTENDED_BABYSAT_UPDATE_FAILED:timeout:step=%1").arg(static_cast<int>(state->Step)));
+				return;
+			}
+			const auto number = pullRequest.section(QLatin1Char{ '#' }, 1).toLongLong();
+			const auto pulled = [&aApplication, number]() -> const bpr::core::babysat_pull_request* {
+				auto* const host = access::babysitting(aApplication);
+				if (host == nullptr) {
+					return nullptr;
+				}
+				const auto& pulls = host->state().PullRequests;
+				const auto  found = std::ranges::find_if(pulls, [number](const bpr::core::babysat_pull_request& aPull) { return aPull.Ref.Number == number; });
+				return found == pulls.end() ? nullptr : &*found;
+			};
+			switch (state->Step) {
+			case step::connect:
+				if (window.github_connect_action()->isEnabled()) {
+					window.github_connect_action()->trigger();
+					state->Step = aUpdate ? step::save : step::open;
+				}
+				return;
+			case step::open:
+				if (window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled()) {
+					window.home_open_bar()->setText(pullRequest);
+					window.home_open_action()->trigger();
+					state->Step = step::opened;
+				}
+				return;
+			case step::opened:
+				if (!window.showing_home() && window.github_status_text() == "Pull request ready." && !access::accepted_head(aApplication).empty()) {
+					state->Step = step::prepare;
+				}
+				return;
+			case step::prepare: {
+				const auto prepared = access::exercise_babysat_update_preparation(aApplication);
+				if (prepared == bpr::app::detail::review_progress_push_result::failed) {
+					finish(QStringLiteral("ATTENDED_BABYSAT_UPDATE_FAILED:prepare:%1").arg(QString::fromStdString(access::babysat_update_preparation_diagnostic(aApplication))));
+				} else if (prepared == bpr::app::detail::review_progress_push_result::passed) {
+					QTextStream{ stdout } << "ATTENDED_HEAD:" << QString::fromStdString(access::accepted_head(aApplication)) << '\n';
+					finish(QStringLiteral("ATTENDED_BABYSAT_PREPARED"));
+				}
+				return;
+			}
+			case step::save:
+				if (window.github_status_text() == "GitHub account connected." && window.add_saved_repository_action() != nullptr) {
+					window.open_repository_addition();
+					window.saved_repository_name()->setText(pullRequest.section(QLatin1Char{ '#' }, 0, 0));
+					if (auto* const add = window.repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd")); add != nullptr && add->isEnabled()) {
+						add->click();
+						state->Step = step::saved;
+					}
+				}
+				return;
+			case step::saved:
+				if (!window.repository_addition_draft()->isVisible()) {
+					window.settings()->hide();
+					if (!window.showing_home()) {
+						window.home_action()->trigger();
+					}
+					state->Step = step::refresh;
+				}
+				return;
+			case step::refresh:
+				// Home's facts come from a refresh's batched read, as a
+				// person's first Refresh would give them.
+				if (!state->Refreshing && window.queue_refresh_action()->isEnabled()) {
+					window.queue_refresh_action()->trigger();
+					state->Refreshing = true;
+					state->RefreshAt  = automated_clock::now();
+				} else if (const auto items = access::queue_items(aApplication);
+						   state->Refreshing && window.queue_refresh_action()->isEnabled() && automated_clock::now() - state->RefreshAt > std::chrono::seconds{ 1 }
+						   && std::ranges::any_of(items, [number](const bpr::core::queue_item& aItem) { return aItem.Ref.Number == number && !aItem.Facts.Waiting.Head.empty(); })) {
+					// Home lists the pull request at its new head first: the
+					// update's Seen is said on its row.
+					// Babysitting reads now rather than at its next interval.
+					if (auto* const babysat = access::babysitting_timer(aApplication); babysat != nullptr) {
+						state->Interval = babysat->interval();
+						babysat->setInterval(0);
+						babysat->start();
+					}
+					state->Step = step::decide;
+				}
+				return;
+			case step::decide: {
+				const auto* const pull = pulled();
+				if (pull == nullptr || !pull->Memory.Update || pull->Memory.Update->Head != pull->Memory.Head) {
+					return;
+				}
+				if (auto* const babysat = access::babysitting_timer(aApplication); babysat != nullptr && state->Interval > 0) {
+					babysat->setInterval(state->Interval);
+				}
+				const auto& update  = *pull->Memory.Update;
+				auto        reasons = QStringList{ };
+				for (const auto& file : update.Uninteresting) {
+					reasons.append(QString::fromStdString(file.Path) + QLatin1Char{ '=' } + QString::fromUtf8(bpr::core::name(file.Reason).data(), static_cast<qsizetype>(bpr::core::name(file.Reason).size())));
+				}
+				if (!window.showing_home()) {
+					window.home_action()->trigger();
+				}
+				QTextStream{ stdout } << "ATTENDED_HEAD:" << QString::fromStdString(update.Head) << '\n';
+				const auto shown = QStringLiteral("ATTENDED_BABYSAT_UPDATE_SHOWN:changed=%1:interesting=%2:seen=%3:%4").arg(update.Changed).arg(update.Interesting).arg(update.Seen ? 1 : 0).arg(reasons.join(QLatin1Char{ ',' }));
+				// Offscreen captures for the review page, only when asked:
+				// Home, the setting, and the update's carried file.
+				const auto render = qEnvironmentVariable("BPR_ATTENDED_BABYSAT_RENDER");
+				if (render.isEmpty()) {
+					finish(shown);
+					return;
+				}
+				QTextStream{ stdout } << shown << '\n';
+				QCoreApplication::processEvents();
+				static_cast<void>(window.grab().save(render + QStringLiteral("/home.png")));
+				for (auto* const widget : QApplication::allWidgets()) {
+					if (widget->objectName() == QStringLiteral("babysittingSettingsGroup")) {
+						static_cast<void>(widget->grab().save(render + QStringLiteral("/setting.png")));
+					}
+				}
+				if (update.Interesting == 0U) {
+					finish(QStringLiteral("ATTENDED_BABYSAT_RENDERED"));
+					return;
+				}
+				window.home_open_bar()->setText(pullRequest);
+				window.home_open_action()->trigger();
+				state->Step = step::render_open;
+				return;
+			}
+			case step::render_open:
+				if (!window.showing_home() && window.github_status_text() == "Pull request ready.") {
+					if (window.go_to_file_line(QStringLiteral("src/app/render.cpp"), 1U, false)) {
+						state->Shown = automated_clock::now();
+						state->Step  = step::render_file;
+					}
+				}
+				return;
+			case step::render_file:
+				// A file asked for while the review still settles can be left
+				// unopened; it is asked for again, as a reviewer clicks again.
+				if (window.comparison_surface()->current_result() == nullptr) {
+					if (automated_clock::now() - state->Shown > std::chrono::seconds{ 5 }) {
+						state->Step = step::render_open;
+					}
+					return;
+				}
+				if (automated_clock::now() - state->Shown > std::chrono::seconds{ 2 }) {
+					static_cast<void>(window.grab().save(qEnvironmentVariable("BPR_ATTENDED_BABYSAT_RENDER") + QStringLiteral("/review.png")));
+					finish(QStringLiteral("ATTENDED_BABYSAT_RENDERED"));
+				}
+				return;
 			}
 		});
 		timer->start();
@@ -13545,6 +13745,26 @@ auto main(int argc, char** argv) -> int
 					.ExpectedConversationRows = 6,
 					.ExpectedThreadId         = std::nullopt,
 				};
+			} else if (*fixture == "babysat-update-v1" || *fixture == "babysat-quiet-update-v1") {
+				// RFC-BPR-0140 ([[BPR-2559]]). A reviewed pull request whose next
+				// push merges the base branch in; see
+				// `scripts/build_returning_review_fixture.py`.
+				// One frozen look serves both: its launcher passes the
+				// environment through, so the owner's command can ask for #32.
+				const auto quiet = *fixture == "babysat-quiet-update-v1"
+					|| (launch.has("--attended-babysat-update") && qEnvironmentVariable("BPR_ATTENDED_BABYSAT_QUIET") == QStringLiteral("1"));
+				selectedFixture        = quiet ? bpr::app::detail::github_public_path_fixture::babysat_quiet_update_v1 : bpr::app::detail::github_public_path_fixture::babysat_update_v1;
+				fixtureName            = quiet ? "babysat-quiet-update-v1" : "babysat-update-v1";
+				expectedActiveHostText = "github.com";
+				fixtureExpectations    = {
+					.Owner                    = "bpr-fixtures",
+					.Repository               = "babysat-update",
+					.Number                   = quiet ? 32 : 31,
+					.ExpectedTitle            = quiet ? "Clamp sizes before the frame" : "Clamp sizes and keys before the frame",
+					.ExpectedAccountText      = "octo-reviewer (@octo-reviewer)",
+					.ExpectedConversationRows = 0,
+					.ExpectedThreadId         = std::nullopt,
+				};
 			} else if (*fixture == "check-failure-v1") {
 				// RFC-BPR-0119 ([[BPR-2080]]). returning-review-v1 with failed
 				// checks; see `scripts/build_check_failure_fixture.py`.
@@ -14391,6 +14611,8 @@ auto main(int argc, char** argv) -> int
 		// pushed, so its review offers Seen beside Approve, and #4004 one
 		// whose approval GitHub dismissed.
 		const auto attendedHomeApprovals = launch.has("--attended-home-approvals");
+		// RFC-BPR-0140 ([[BPR-2559]]). The babysat update look.
+		const auto attendedBabysatUpdate = launch.has("--attended-babysat-update");
 		const auto parseCount            = [](const std::optional<std::string_view> aText) -> std::optional<std::uint32_t> {
 			if (!aText.has_value()) {
 				return std::nullopt;
@@ -14407,6 +14629,7 @@ auto main(int argc, char** argv) -> int
 		if ((readDelayText.has_value() && !readDelay.has_value()) || (readFailText.has_value() && !readFailNumber.has_value())
 			|| (attendedHomeRows && !attendedHomeLook) || (attendedHomeMoves && !attendedHomeLook) || (attendedHomeApprovals && !attendedHomeLook)
 			|| (attendedHomeBabysitting && !attendedHomeMoves)
+			|| (attendedBabysatUpdate && (!attendedLaunch || attendedHomeLook || attendedOpenPullRequest || !attendedOpenFile.has_value() || (fixtureName != "babysat-update-v1" && fixtureName != "babysat-quiet-update-v1")))
 			|| (attendedHomeLook && (!attendedLaunch || attendedOpenPullRequest || attendedOpenSettings || attendedPreflightLook.has_value() || attendedTourStop || attendedWorkshopAgent.has_value() || attendedReadState))) {
 			QTextStream{ stdout } << "ATTENDED_LAUNCH_CONFIGURATION_FAILED\n";
 			return EXIT_FAILURE;
@@ -14495,6 +14718,20 @@ auto main(int argc, char** argv) -> int
 				fixtureOptions.PersonalDiscovery->OpenPullRequests.push_back(
 					{ .Number = 4004U, .Author = "contributor-c", .RequestedUsers = { "octo-reviewer" }, .ViewerVerdictBefore = "DISMISSED" });
 			}
+		}
+		if (attendedBabysatUpdate) {
+			// Home lists the pull request I reviewed, and the babysat read
+			// serves it at the update's head.
+			const auto quiet                  = fixtureName == "babysat-quiet-update-v1";
+			fixtureOptions.RepeatReadSessions = true;
+			fixtureOptions.PersonalDiscovery  = bpr::app::detail::github_personal_discovery_fixture{
+				.OpenPullRequests = {
+					// Assigned to me, with my approval standing on an earlier
+					// commit: the row is Changed since my review, where Seen
+					// is mine to say.
+					{ .Number = quiet ? 32U : 31U, .Author = "octo-author", .ViewerVerdictBefore = "APPROVED", .Assignees = { "octo-reviewer" }, .BabysatHead = quiet ? "66a2b5375e783d017a399f43bb77cd6ddae00063" : "15e9fe2a8b9e2689e5d049eebc5fae46aca2df6f" },
+				},
+			};
 		}
 		if ((attendedOpenFile.has_value() && (!attendedLaunch || attendedOpenFile->empty()))
 			|| (attendedOpenPullRequest && (!attendedLaunch || attendedOpenFile.has_value()))
@@ -15088,6 +15325,9 @@ auto main(int argc, char** argv) -> int
 					}
 					if (attendedAccountSetupLook) {
 						schedule_attended_account_setup_look(*application, accountSetupApproval);
+					} else if (launch.has("--attended-babysat-update")) {
+						schedule_attended_babysat_update(*application, QStringLiteral("bpr-fixtures/babysat-update#%1").arg(fixtureName == "babysat-quiet-update-v1" ? 32 : 31),
+														 launch.value("--epoch-fixture-phase") == std::optional<std::string_view>{ "reuse" });
 					} else if (attendedHomeLook) {
 						schedule_attended_home_look(*application, attendedPullRequest, readDelayFixture ? readDelayFixture : std::make_shared<bpr::app::detail::github_read_delay_fixture>(), readDelay.value_or(0U), attendedHomeBabysitting);
 					} else {

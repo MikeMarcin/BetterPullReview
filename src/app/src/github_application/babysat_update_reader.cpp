@@ -1,5 +1,6 @@
 #include "github_application/babysat_update_reader.hpp"
 
+#include "bpr/adapters/sqlite/review_ledger_store.hpp"
 #include "bpr/application/diff_line_matcher.hpp"
 #include "bpr/core/diff_line_matcher.hpp"
 #include "bpr/core/github_model.hpp"
@@ -178,8 +179,13 @@ namespace bpr::app {
 		Authority = workbench_authority(aHandoff);
 		Head      = std::string{ core::canonical_hex(aHandoff.Head).view() };
 		Base      = std::string{ core::canonical_hex(aHandoff.Base).view() };
-		Phase     = phase::ingesting;
-		Stopped   = "ingesting";
+		// The window's ledger scope for this pull request.
+		Hostname   = std::string{ aHandoff.Hostname.value() };
+		Account    = std::to_string(aHandoff.Account.value());
+		Repository = aHandoff.Locator.Owner + "/" + aHandoff.Locator.Name;
+		Number     = static_cast<std::int64_t>(aHandoff.Number.value());
+		Phase      = phase::ingesting;
+		Stopped    = "ingesting";
 		Epoch->accept(std::move(aHandoff));
 		resolve();
 	}
@@ -189,7 +195,7 @@ namespace bpr::app {
 		if (Epoch != nullptr) {
 			Epoch->invalidate(std::move(aInvalidation));
 		}
-		if (Phase == phase::ingesting || Phase == phase::resolving) {
+		if (Phase == phase::ingesting || Phase == phase::resolving || Phase == phase::attributes) {
 			finish(std::nullopt);
 		}
 	}
@@ -228,7 +234,7 @@ namespace bpr::app {
 		// Unknown returning point: what is new cannot be told.
 		if (!returning || !returnedBase || *returning == *returnedBase || *head == *base) {
 			Phase = phase::resolving;
-			classify(application::returning_change_observation{ .Status = application::returning_change_status::earlier_unavailable });
+			observe_change(application::returning_change_observation{ .Status = application::returning_change_status::earlier_unavailable });
 			return;
 		}
 		auto request               = application::returning_change_request{ };
@@ -239,7 +245,7 @@ namespace bpr::app {
 		Phase                      = phase::resolving;
 		const auto admitted        = Epoch->resolve_returning_change(std::move(request), [this, alive = std::weak_ptr<bool>{ Alive }](const application::returning_change_observation& aObservation) {
 			if (const auto live = alive.lock(); live && *live && Phase == phase::resolving) {
-				classify(aObservation);
+				observe_change(aObservation);
 			}
 		});
 		if (!admitted) {
@@ -249,7 +255,7 @@ namespace bpr::app {
 		}
 	}
 
-	void babysat_update_reader::classify(const application::returning_change_observation& aObservation)
+	void babysat_update_reader::observe_change(const application::returning_change_observation& aObservation)
 	{
 		if (Closing || !Target) {
 			return;
@@ -310,14 +316,139 @@ namespace bpr::app {
 				observation.Files.push_back(std::move(file));
 			}
 		}
-		auto facts      = core::babysat_update_facts{ .Returning = Target->ReturningHead };
-		auto mergedBase = false;
+		Facts      = core::babysat_update_facts{ .Returning = Target->ReturningHead };
+		MergedBase = false;
 		if (Read->accepted_snapshot()) {
 			const auto [commits, merges] = update_commits(*Read->accepted_snapshot(), Target->ReturningHead);
-			facts.Commits                = commits;
-			mergedBase                   = merges;
+			Facts.Commits                = commits;
+			MergedBase                   = merges;
 		}
-		Phase = phase::classifying;
+		// The review compares every file under the product's one set of diff
+		// options; the update is decided under the same.
+		observation.Options = core::normalize_diff_options(core::diff_options{ }).value_or(core::diff_options{ });
+		Observed            = std::move(observation);
+		Rules.reset();
+		read_attributes();
+	}
+
+	/// The head's `.gitattributes`, as the review reads them for
+	/// `linguist-generated`: from the same clone, at the new head.
+	void babysat_update_reader::read_attributes()
+	{
+		if (Closing || !Target || !Observed || !Authority) {
+			return;
+		}
+		auto paths = std::vector<std::string>{ };
+		for (const auto& file : Observed->Files) {
+			paths.push_back(file.Path);
+		}
+		const auto head = core::parse_git_commit_oid(Head);
+		if (paths.empty() || !head) {
+			read_ledger();
+			return;
+		}
+		auto request = application::generated_attributes_request{ .WorkbenchAuthority = *Authority, .Head = *head, .Directories = core::generated_attribute_directories(paths) };
+		if (request.Directories.size() > application::maximum_generated_attribute_directories) {
+			read_ledger();
+			return;
+		}
+		Phase               = phase::attributes;
+		Stopped             = "attributes";
+		const auto admitted = Epoch->resolve_generated_attributes(std::move(request), [this, alive = std::weak_ptr<bool>{ Alive }](const application::generated_attributes_observation& aObservation) {
+			const auto live = alive.lock();
+			if (!live || !*live || Closing || Phase != phase::attributes) {
+				return;
+			}
+			// Unread attributes leave only my marks to decide: nothing is set
+			// aside that the review would not set aside.
+			if (aObservation.Status == application::generated_attributes_status::resolved) {
+				if (auto rules = core::read_generated_attribute_rules(aObservation.Files)) {
+					Rules = std::move(*rules);
+				}
+			}
+			read_ledger();
+		});
+		if (!admitted) {
+			read_ledger();
+		}
+	}
+
+	/// My exclusions and generated marks for this review, from the review
+	/// ledger the window keeps, on the lane the window's ledger uses.
+	void babysat_update_reader::read_ledger()
+	{
+		if (Closing || !Target || !Observed) {
+			return;
+		}
+		struct ledger_reading
+		{
+			core::generated_file_marks Marks;
+			std::set<std::string>      Excluded;
+		};
+		auto paths = std::vector<std::string>{ };
+		for (const auto& file : Observed->Files) {
+			paths.push_back(file.Path);
+		}
+		Phase   = phase::ledger;
+		Stopped = "ledger";
+		++Classifying;
+		auto ledgerScope = adapters::sqlite::review_ledger_configuration{ .StorageRoot = Ports.ApplicationDataRoot, .Host = Hostname, .Account = Account, .Repository = Repository, .PullRequest = Number };
+		try {
+			Ports.LedgerEffects.post([this, lane = &Ports.DecisionLane, alive = std::weak_ptr<bool>{ Alive }, scope = std::move(ledgerScope), asked = std::move(paths)]() mutable {
+				auto found = std::optional<ledger_reading>{ };
+				if (auto store = adapters::sqlite::make_review_ledger_store(scope)) {
+					found.emplace();
+					if (auto observed = (*store)->load_private()) {
+						found->Marks = std::move(observed->GeneratedMarks);
+					}
+					for (const auto& path : asked) {
+						const auto receipt = (*store)->load(core::file_identity_of(path));
+						if (receipt && *receipt && (*receipt)->Excluded) {
+							found->Excluded.insert(path);
+						}
+					}
+				}
+				lane->post([this, alive, reading = std::move(found)]() mutable {
+					const auto live = alive.lock();
+					if (!live) {
+						return;
+					}
+					--Classifying;
+					if (!*live || Closing || Phase != phase::ledger || !Observed) {
+						return;
+					}
+					// A ledger that cannot be read marks nothing excluded and
+					// nothing generated by my hand.
+					auto observed = std::vector<std::string>{ };
+					for (const auto& file : Observed->Files) {
+						observed.push_back(file.Path);
+					}
+					const auto marks     = reading ? reading->Marks : core::generated_file_marks{ };
+					const auto decisions = core::decide_generated_files(observed, marks, Rules.get());
+					for (std::size_t index = 0U; index < Observed->Files.size() && index < decisions.size(); ++index) {
+						Observed->Files[index].Generated = decisions[index].SetAside;
+						Observed->Files[index].Excluded  = reading && reading->Excluded.contains(Observed->Files[index].Path);
+					}
+					classify();
+				});
+			});
+		} catch (...) {
+			--Classifying;
+			finish(std::nullopt);
+		}
+	}
+
+	void babysat_update_reader::classify()
+	{
+		if (Closing || !Target || !Observed) {
+			return;
+		}
+		auto observation = std::move(*Observed);
+		Observed.reset();
+		auto facts      = Facts;
+		auto mergedBase = MergedBase;
+		Phase           = phase::classifying;
+		Stopped         = "classifying";
 		++Classifying;
 		// The core decides every file off the decision lane: the diffs are
 		// the review's own engine's, over bytes already read.
@@ -342,6 +473,7 @@ namespace bpr::app {
 						return;
 					}
 					facts.OnlyMergedBase = mergedBase && classification->uninteresting();
+					Stopped              = "decided";
 					finish(babysat_update_reading{ .Ref = Target->Ref, .Head = Head, .Base = Base, .Classification = std::move(*classification), .Facts = std::move(facts) });
 				});
 			});
@@ -356,6 +488,8 @@ namespace bpr::app {
 		auto done = std::exchange(Done, { });
 		Phase     = phase::idle;
 		Target.reset();
+		Observed.reset();
+		Rules.reset();
 		if (done) {
 			done(std::move(aReading));
 		}

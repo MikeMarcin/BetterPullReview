@@ -147,6 +147,8 @@ namespace bpr::app {
 				.Label    = "GitHub.com — Constructed commit filter",
 			};
 		case detail::github_public_path_fixture::returning_review_v1:
+		case detail::github_public_path_fixture::babysat_update_v1:
+		case detail::github_public_path_fixture::babysat_quiet_update_v1:
 		case detail::github_public_path_fixture::check_failure_v1:
 		case detail::github_public_path_fixture::conventional_comments_v1:
 			return {

@@ -337,18 +337,20 @@ namespace bpr::app {
 			if (BabysatUpdates == nullptr) {
 				// Above every window's session and every agent runtime's.
 				BabysatUpdates = babysat_update_reader::make(babysat_update_reader_ports{
-					.Host            = *Host,
-					.Reads           = *Provider,
-					.DecisionLane    = DecisionLane,
-					.Actors          = *EpochActors,
-					.Catalogs        = *EpochCatalogs,
-					.Entropy         = *EpochEntropy,
-					.Clock           = *EpochClock,
-					.EpochEffects    = EpochEffects,
-					.ClassifyEffects = WorkbenchEffects,
-					.Log             = DiagnosticLog,
-					.Profile         = Config.Profile,
-					.Session         = core::application_session_id{ std::uint64_t{ 1U } << 41U },
+					.Host                = *Host,
+					.Reads               = *Provider,
+					.DecisionLane        = DecisionLane,
+					.Actors              = *EpochActors,
+					.Catalogs            = *EpochCatalogs,
+					.Entropy             = *EpochEntropy,
+					.Clock               = *EpochClock,
+					.EpochEffects        = EpochEffects,
+					.ClassifyEffects     = WorkbenchEffects,
+					.LedgerEffects       = ReviewLedgerStoreEffects,
+					.ApplicationDataRoot = ApplicationDataRoot,
+					.Log                 = DiagnosticLog,
+					.Profile             = Config.Profile,
+					.Session             = core::application_session_id{ std::uint64_t{ 1U } << 41U },
 				});
 				if (BabysatUpdates == nullptr) {
 					return;

@@ -13,12 +13,14 @@
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/generated_files.hpp"
 #include "bpr/core/profile_window.hpp"
 #include "bpr/core/review_queue.hpp"
 #include "bpr/core/uninteresting_updates.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -30,15 +32,19 @@ namespace bpr::app {
 	/// cache.
 	struct babysat_update_reader_ports
 	{
-		application::github_application_host&             Host;
-		application::github_pull_request_port&            Reads;
-		application::decision_executor&                   DecisionLane;
-		application::profile_epoch_actor_registry&        Actors;
-		application::epoch_catalog_port&                  Catalogs;
-		application::epoch_entropy_port&                  Entropy;
-		application::epoch_clock_port&                    Clock;
-		application::effect_executor&                     EpochEffects;
-		application::effect_executor&                     ClassifyEffects;
+		application::github_application_host&      Host;
+		application::github_pull_request_port&     Reads;
+		application::decision_executor&            DecisionLane;
+		application::profile_epoch_actor_registry& Actors;
+		application::epoch_catalog_port&           Catalogs;
+		application::epoch_entropy_port&           Entropy;
+		application::epoch_clock_port&             Clock;
+		application::effect_executor&              EpochEffects;
+		application::effect_executor&              ClassifyEffects;
+		/// The profile's review-ledger lane, which the window's ledger uses:
+		/// the reader reads my exclusions and generated marks there.
+		application::effect_executor&                     LedgerEffects;
+		std::filesystem::path                             ApplicationDataRoot;
 		std::shared_ptr<application::diagnostic_log_port> Log;
 		core::bpr_profile_id                              Profile;
 		core::application_session_id                      Session;
@@ -76,8 +82,11 @@ namespace bpr::app {
 	/// one clone per scope, so the reader fetches into the clone the review
 	/// window fetches into for that pull request. It reads both ends' changes
 	/// (returning point against its merge base, new head against its merge
-	/// base) through the returning-change read, and the core classifies them
-	/// off the decision lane. One read at a time.
+	/// base) through the returning-change read, the head's `.gitattributes`
+	/// through the review's own attribute read, and my exclusions and
+	/// generated marks from the review's ledger; the core classifies them,
+	/// under the diff options the review compares with, off the decision
+	/// lane. One read at a time.
 	class babysat_update_reader final : public application::github_epoch_handoff_port,
 										public application::epoch_projection_port
 	{
@@ -110,7 +119,10 @@ namespace bpr::app {
 		explicit babysat_update_reader(const babysat_update_reader_ports& aPorts);
 		void observe_read(const application::github_window_read_update& aUpdate);
 		void resolve();
-		void classify(const application::returning_change_observation& aObservation);
+		void observe_change(const application::returning_change_observation& aObservation);
+		void read_attributes();
+		void read_ledger();
+		void classify();
 		void finish(std::optional<babysat_update_reading> aReading);
 
 		enum class phase : std::uint8_t {
@@ -118,6 +130,8 @@ namespace bpr::app {
 			reading,
 			ingesting,
 			resolving,
+			attributes,
+			ledger,
 			classifying,
 		};
 
@@ -130,10 +144,20 @@ namespace bpr::app {
 		std::optional<application::workbench_pull_request_authority> Authority;
 		std::string                                                  Head;
 		std::string                                                  Base;
-		completion                                                   Done;
-		std::size_t                                                  Classifying = 0U;
-		bool                                                         Closing     = false;
-		std::string                                                  Stopped;
+		/// The review's ledger scope, from the accepted handoff.
+		std::string  Hostname;
+		std::string  Account;
+		std::string  Repository;
+		std::int64_t Number = 0;
+		/// What the core decides from, gathered step by step.
+		std::optional<core::update_observation>                Observed;
+		core::babysat_update_facts                             Facts;
+		bool                                                   MergedBase = false;
+		std::shared_ptr<const core::generated_attribute_rules> Rules;
+		completion                                             Done;
+		std::size_t                                            Classifying = 0U;
+		bool                                                   Closing     = false;
+		std::string                                            Stopped;
 	};
 }
 

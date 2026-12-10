@@ -2669,6 +2669,7 @@ namespace bpr::app {
 		std::optional<draft_delete_probe_state>          DraftDeleteProbe;
 		std::optional<start_review_probe_state>          StartReviewProbe;
 		std::optional<review_progress_push_probe_state>  ReviewProgressPushProbe;
+		std::optional<babysat_update_preparation_state>  BabysatUpdatePreparation;
 		std::optional<defect_composition_probe_state>    DefectCompositionProbe;
 		std::size_t                                      WorkbenchIntentDispatches = 0U;
 		std::size_t                                      WorkbenchChangeDispatches = 0U;

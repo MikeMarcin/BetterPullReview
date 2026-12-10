@@ -1,0 +1,49 @@
+{
+	"data": {
+		"repository": {
+			"id": "R_babysat-update",
+			"pullRequest": {
+				"files": {
+					"nodes": [
+						{
+							"path": "docs/notes.md",
+							"viewerViewedState": "UNVIEWED"
+						},
+						{
+							"path": "generated/schema.pb.cc",
+							"viewerViewedState": "UNVIEWED"
+						},
+						{
+							"path": "src/app/render.cpp",
+							"viewerViewedState": "UNVIEWED"
+						},
+						{
+							"path": "src/app/util.cpp",
+							"viewerViewedState": "UNVIEWED"
+						},
+						{
+							"path": "src/input/keys.cpp",
+							"viewerViewedState": "UNVIEWED"
+						}
+					],
+					"pageInfo": {
+						"endCursor": "cursor:bpr-fixtures/babysat-update:32:files",
+						"hasNextPage": false
+					},
+					"totalCount": 5
+				},
+				"headRefOid": "2222222222222222222222222222222222222222",
+				"id": "PR_32",
+				"locked": false,
+				"reviewThreads": {
+					"nodes": [],
+					"pageInfo": {
+						"endCursor": null,
+						"hasNextPage": false
+					},
+					"totalCount": 0
+				}
+			}
+		}
+	}
+}

@@ -68,9 +68,32 @@ Second slice (2026-12-09):
   review's Private progress shows "Carried by babysitting: <why>." and
   offers Show as new on a carried file.
 
-Not supplied by the reader yet: generated and excluded files (always
-interesting, the safe direction), and my diff options (exact
-whitespace). Still to do: the AC09 look, then the closeout in BPR-2560.
+Third slice (2026-12-09):
+
+- The reader supplies all four reasons' inputs: the new head's
+  `.gitattributes` through the review's own `resolve_generated_attributes`
+  (same clone), my generated marks and exclusions from the window's review
+  ledger on its ledger lane, decided by `decide_generated_files` (set
+  aside means generated), and the product's one set of diff options.
+- The babysat update fixture (`scripts/build_returning_review_fixture.py`,
+  `tests/fixtures/github/pull-requests/babysat-update-v1`): #31's update
+  merges the base in and changes one file anew, with a file uninteresting
+  for each reason; #32's update is all uninteresting. The base GitHub
+  records moves to the base branch's tip at the update
+  (`NextPushBaseOid`). Home finds each as assigned to me, my approval
+  standing on an earlier commit (Changed since my review), at the update's
+  head. `application_babysat_update_reasons_public_path` runs both over
+  both phases: the four reasons, the carried receipt on the opened review,
+  and #32's row Seen with no press.
+- Found on the way: a babysat update decided before Home lists the pull
+  request has no row to mark Seen and is not decided again for that head.
+  The course and the look refresh Home first; whether babysitting should
+  wait for the row is left to the closeout (BPR-2560).
+- The AC09 look: `--attended-babysat-update` makes the reviewer's marks on
+  the first head offscreen and opens the update on Home; the freeze tool's
+  `--prepared LINE` runs that first start before every launch.
+
+Still to do: the AC09 look's answers, then the closeout in BPR-2560.
 
 ## Draft boundary
 

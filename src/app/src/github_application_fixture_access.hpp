@@ -144,6 +144,14 @@ namespace bpr::app::detail {
 		/// read by a reviewer who reviewed its first head and commented in its
 		/// line-12 thread there. See `scripts/build_returning_review_fixture.py`.
 		returning_review_v1,
+		/// RFC-BPR-0140 ([[BPR-2559]]). bpr-fixtures/babysat-update#31, read by
+		/// a reviewer who reviewed its first head; under an epoch phase its
+		/// update merges the base branch in and changes one file anew. See
+		/// `scripts/build_returning_review_fixture.py`.
+		babysat_update_v1,
+		/// RFC-BPR-0140. #32 of the same repository, whose update merges the
+		/// base branch in and changes nothing new to the reviewer.
+		babysat_quiet_update_v1,
 		/// RFC-BPR-0119 ([[BPR-2080]]). returning-review-v1 whose head has
 		/// failed, timed-out, passed and skipped check runs carrying provider
 		/// text. See `scripts/build_check_failure_fixture.py`.
@@ -2341,6 +2349,16 @@ namespace bpr::app::detail {
 		[[nodiscard]] static auto queue_items(const github_application& aApplication) -> std::vector<core::queue_item>;
 		/// \brief The open pull request as Home and babysitting name it.
 		[[nodiscard]] static auto open_pull_request_ref(const github_application& aApplication) -> std::optional<core::pull_request_ref>;
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). On the babysat update
+		/// fixtures' first head: opens each file in Review and accepts it,
+		/// excluding `docs/notes.md` instead, then babysits the pull request
+		/// as a submitted review does (the setting on) and records my
+		/// returning point there. Pending until done.
+		[[nodiscard]] static auto exercise_babysat_update_preparation(github_application& aApplication) -> review_progress_push_result;
+		[[nodiscard]] static auto babysat_update_preparation_diagnostic(const github_application& aApplication) -> std::string;
+		/// \brief The receipt the window's review ledger holds for the shown
+		/// file; empty without one.
+		[[nodiscard]] static auto review_ledger_retained(const github_application& aApplication) -> core::file_receipt;
 		/// \brief [[BPR-1867]]. Whether the window still owes a reread.
 		[[nodiscard]] static auto reread_owed(const github_application& aApplication) noexcept -> bool;
 		[[nodiscard]] static auto held_syntax_blob_reads(const github_application& aApplication) -> std::size_t;

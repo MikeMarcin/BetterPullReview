@@ -4755,6 +4755,19 @@ bpr_add_network_isolated_test(NAME application_babysat_update_public_path
     COMMAND test_babysat_update_public_path)
 set_tests_properties(application_babysat_update_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120 PASS_REGULAR_EXPRESSION "babysat-update:pass")
+# RFC-BPR-0140 ([[BPR-2559]]). The babysat update fixtures: an update that
+# merges the base branch in, each of the four reasons, a carried receipt and
+# an automatic Seen.
+bpr_add_executable(test_babysat_update_reasons_public_path babysat_update_reasons_public_path.cpp)
+target_link_libraries(test_babysat_update_reasons_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_babysat_update_reasons_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_babysat_update_reasons_public_path)
+bpr_enable_warnings(test_babysat_update_reasons_public_path)
+bpr_add_network_isolated_test(NAME application_babysat_update_reasons_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_babysat_update_reasons_public_path)
+set_tests_properties(application_babysat_update_reasons_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300 PASS_REGULAR_EXPRESSION "babysat-reasons:pass")
 # RFC-BPR-0117 ([[BPR-2076]]). Explain this file, on nested-folders-v1 with
 # the scoped writing stub as the installed Claude.
 bpr_add_executable(test_explain_file_public_path explain_file_public_path.cpp)

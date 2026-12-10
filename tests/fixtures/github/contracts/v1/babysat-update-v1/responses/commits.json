@@ -1,0 +1,21 @@
+[
+	{
+		"author": {
+			"login": "octo-author",
+			"node_id": "U_octo-author"
+		},
+		"commit": {
+			"committer": {
+				"date": "2026-12-01T10:00:00Z"
+			},
+			"message": "Clamp sizes and keys before the frame"
+		},
+		"node_id": "C_22222222",
+		"parents": [
+			{
+				"sha": "1111111111111111111111111111111111111111"
+			}
+		],
+		"sha": "2222222222222222222222222222222222222222"
+	}
+]

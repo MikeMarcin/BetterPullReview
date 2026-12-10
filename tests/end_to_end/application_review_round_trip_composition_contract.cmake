@@ -4637,8 +4637,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# grant, provider, transport, mutation or publication change; the other
 	# two digests are unchanged.
 	# Merged over main at 7bd6d1e17: both reseals above.
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal: babysat_update_reader.cpp reads the
+	# new head's .gitattributes through the epoch host, and my generated marks
+	# and exclusions from the window's review ledger store on its ledger lane,
+	# so all four reasons are supplied; profile_runtime.cpp passes the ledger
+	# lane and data root. The babysat update fixture's descriptor, Home row
+	# head and preparation probe are testing-only. Reads only: no grant,
+	# mutation or publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "c2217fdb5e9fbc6b6aae59c11b2dda4a86e05dc03e50d222db5aa47cec95cd2e"
+        "956b03d892299ac3ce092fa605990648dc6005989896164e00543582a3673afa"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

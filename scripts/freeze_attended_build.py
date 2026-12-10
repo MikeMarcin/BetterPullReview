@@ -55,7 +55,7 @@ Usage:
     freeze_attended_build.py freeze --live --name NAME [--commit REV --not-head-because REASON] [--title TEXT] [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--wait SECONDS]
     freeze_attended_build.py freeze --name NAME --fixture FIXTURE (--open-file PATH | --open-pull-request)
-        [--commit REV --not-head-because REASON] [--title TEXT] [--next-push] [--require RELPATH]... [--parent DIR]
+        [--commit REV --not-head-because REASON] [--title TEXT] [--next-push [--prepared LINE]] [--require RELPATH]... [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--generate COMMAND]...
         [--ready LINE] [--wait SECONDS]
     freeze_attended_build.py remove ROOT
@@ -127,6 +127,9 @@ FIXTURE = {fixture!r}
 # None opens the pull request on its own opening page (its Overview).
 OPEN_FILE = {open_file!r}
 NEXT_PUSH = {next_push!r}
+# RFC-BPR-0140. The line that says the first head's start has made the
+# marks the look needs; None when the person makes them.
+PREPARED = {prepared!r}
 # Further application arguments; {{build}} is the build tree in this root.
 EXTRA = [argument.replace("{{build}}", str(SOURCE / {build!r})) for argument in {extra!r}]
 READY = {ready!r}
@@ -339,14 +342,16 @@ def checked(native, scratch, last):
         log_path = scratch / f"{{phase}}.log"
         last[0] = log_path
         sentinels(scratch / "real-agents", scratch / "real-agent-started")
-        process = start(arguments(data, phase), log_path, offscreen=not native, path_first=scratch / "real-agents")
+        process = start(arguments(data, phase), log_path, offscreen=not native or (PREPARED is not None and phase == "single"),
+                        path_first=scratch / "real-agents")
+        ready = PREPARED if PREPARED is not None and phase == "single" else READY
         try:
-            line, head, message = await_shown(process, log_path)
+            line, head, message = await_shown(process, log_path, ready)
         finally:
             killed = stop(process)
         if killed:
             print(f"CHECK_NOTE ({{label}}): the start left processes running, killed: {{killed}}")
-        if line is None or not line.startswith(READY):
+        if line is None or not line.startswith(ready):
             print(f"CHECK_FAILED ({{label}}): {{line or message}}")
             return 1
         if (scratch / "real-agent-started").exists():
@@ -400,7 +405,7 @@ def checked(native, scratch, last):
 
 def main():
     options = set(sys.argv[1:])
-    known = {{"--check", "--native"}} | ({{"--next-push", "--fresh"}} if NEXT_PUSH else set())
+    known = {{"--check", "--native"}} | ({{"--next-push", "--fresh"}} if NEXT_PUSH and PREPARED is None else set())
     if not options <= known or ("--native" in options and "--check" not in options):
         print(__doc__)
         return 2
@@ -410,7 +415,23 @@ def main():
         return 1
     data = None
     phase = "single"
-    if NEXT_PUSH:
+    if PREPARED is not None:
+        # The first head's start makes the marks offscreen, on fresh data,
+        # and the look opens on the update.
+        if DATA.exists():
+            shutil.rmtree(DATA)
+        data = private_directory(DATA)
+        prepare_log = ROOT / "prepare.log"
+        process = start(arguments(data, "single"), prepare_log, offscreen=True)
+        try:
+            line, _, message = await_shown(process, prepare_log, PREPARED)
+        finally:
+            stop(process)
+        if line is None or not line.startswith(PREPARED):
+            print(line or message)
+            return 1
+        phase = "reuse"
+    elif NEXT_PUSH:
         if "--fresh" in options and DATA.exists():
             shutil.rmtree(DATA)
         data = private_directory(DATA)
@@ -625,10 +646,14 @@ push (only src/engine/renderer.cpp changes), close the window and run:
     --fresh     forget the marks and start over on the first head
 """
 NEXT_PUSH_CHECK = "; with the push, it\n                opens the pushed head too, on scratch data"
+PREPARED_DOC = """
+Each launch starts over: it opens the first head offscreen, makes the marks
+the look needs there, closes it, and opens the update for you.
+"""
 
 
 def render_launcher(*, root: Path, title: str, commit: str, fixture: str, open_file: str | None, required: list[str], next_push: bool,
-                    extra: list[str] | None = None, ready: str = "ATTENDED_FILE_SHOWN", wait: int = 60) -> str:
+                    extra: list[str] | None = None, ready: str = "ATTENDED_FILE_SHOWN", wait: int = 60, prepared: str | None = None) -> str:
     """The launcher for one frozen root, from the one template.
 
     `open_file` None starts on the pull request's own opening page.
@@ -646,7 +671,8 @@ def render_launcher(*, root: Path, title: str, commit: str, fixture: str, open_f
         executable=EXECUTABLE,
         required=required,
         next_push=next_push,
-        next_push_doc=NEXT_PUSH_DOC.format(root=root) if next_push else "",
+        prepared=prepared,
+        next_push_doc=PREPARED_DOC if prepared else NEXT_PUSH_DOC.format(root=root) if next_push else "",
         next_push_check=NEXT_PUSH_CHECK if next_push else "",
     )
 
@@ -746,6 +772,8 @@ def freeze(options: argparse.Namespace) -> int:
         options.ready = OPENED
     elif options.ready is None:
         options.ready = "ATTENDED_FILE_SHOWN"
+    if options.prepared and not (options.next_push and options.open_file):
+        return fail("--prepared opens the first head to make its marks, then the next push: it needs --next-push and --open-file")
     commit, refusal = frozen_commit(options.commit, options.not_head_because)
     if commit is None:
         return fail(refusal)
@@ -800,7 +828,7 @@ def freeze(options: argparse.Namespace) -> int:
     launcher = root / "launch.py"
     launcher.write_text(render_launcher(root=root, title=options.title, commit=session_line(record), fixture=options.fixture,
                                         open_file=options.open_file, required=required, next_push=options.next_push,
-                                        extra=options.argument, ready=options.ready, wait=options.wait))
+                                        extra=options.argument, ready=options.ready, wait=options.wait, prepared=options.prepared))
     launcher.chmod(0o755)
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
     (root / MARKER).write_text(json.dumps({
@@ -914,6 +942,9 @@ def main() -> int:
                              "(recorded in the root and the session line)")
     frozen.add_argument("--title", default="")
     frozen.add_argument("--next-push", action="store_true")
+    frozen.add_argument("--prepared", default=None, metavar="LINE",
+                        help="with --next-push: every launch first opens the first head offscreen until LINE (its marks "
+                             "made), then opens the next push for the person")
     frozen.add_argument("--require", action="append", default=[])
     frozen.add_argument("--parent", default="~")
     frozen.add_argument("--argument", action="append", default=[],

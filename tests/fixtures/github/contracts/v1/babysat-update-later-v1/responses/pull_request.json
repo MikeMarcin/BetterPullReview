@@ -1,0 +1,32 @@
+{
+	"base": {
+		"ref": "main",
+		"repo": {
+			"full_name": "bpr-fixtures/babysat-update",
+			"id": 2
+		},
+		"sha": "1111111111111111111111111111111111111111"
+	},
+	"body": "Synthetic course: a reviewed pull request whose update merges the base branch in.\n",
+	"changed_files": 5,
+	"commits": 3,
+	"draft": false,
+	"head": {
+		"ref": "clamp-sizes",
+		"repo": {
+			"full_name": "bpr-fixtures/babysat-update",
+			"id": 2
+		},
+		"sha": "2222222222222222222222222222222222222222"
+	},
+	"id": 3,
+	"merged": false,
+	"node_id": "PR_31",
+	"number": 31,
+	"state": "open",
+	"title": "Clamp sizes and keys before the frame",
+	"user": {
+		"login": "octo-author",
+		"node_id": "U_octo-author"
+	}
+}
