@@ -58,6 +58,7 @@
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/view_picker.hpp"
+#include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
@@ -190,6 +191,14 @@ namespace {
 			std::cerr << "FAILED: " << aMessage << '\n';
 			std::exit(EXIT_FAILURE);
 		}
+	}
+
+	/// \brief [[BPR-2599]] (owner, 2026-12-10, A). \p aWidth, or the
+	/// conversations drawer's 280 floor where a wider font has grown it past
+	/// \p aWidth: the width a drawer asked for \p aWidth takes.
+	[[nodiscard]] auto conversations_floor_or(const qt::workbench_window& aWindow, const int aWidth) -> int
+	{
+		return std::max(aWidth, qt::font_widened_width(aWindow, 280));
 	}
 
 	/// [[BPR-2546]]. A window width the design names was budgeted to the
@@ -1796,12 +1805,16 @@ namespace {
 			}
 		};
 
-		auto opened    = both_files_enabled();
-		opened.Drawers = drawer_states(core::workbench_drawer_state::expanded,
-									   core::workbench_drawer_state::expanded);
-		opened.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. The conversations drawer's 280 floor grows with the
+		// font; the width published is 300 or, in a wider font, that floor.
+		const auto floor  = qt::font_widened_width(window, 280);
+		const auto talk   = std::max(300, floor);
+		auto       opened = both_files_enabled();
+		opened.Drawers    = drawer_states(core::workbench_drawer_state::expanded,
+										  core::workbench_drawer_state::expanded);
+		opened.Layout     = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(talk),
 		};
 		opened.Behaviour = drawer_controls_shown();
 		// [[BPR-0651]]. Wide enough for three open drawers and a centre above
@@ -1814,7 +1827,7 @@ namespace {
 
 		auto* const centre = window.comparison_surface();
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 300,
+				   && window.conversations_drawer()->width() == talk,
 			   "each drawer takes exactly the width the host published");
 		const auto openCentre = centre->width();
 		expect(openCentre > 0, "the centre has a measurable width when open");
@@ -1839,7 +1852,7 @@ namespace {
 				   && window.files_drawer()->rail()->focusPolicy() == Qt::StrongFocus
 				   && window.focus_order().contains(window.files_drawer()->rail()),
 			   "the rail is a named, focusable stop");
-		expect(window.conversations_drawer()->width() == 300,
+		expect(window.conversations_drawer()->width() == talk,
 			   "collapsing one drawer leaves the other drawer's width alone");
 
 		auto reopened    = application::workbench_projection{ };
@@ -1860,7 +1873,7 @@ namespace {
 		auto widened   = application::workbench_projection{ };
 		widened.Layout = application::workbench_layout_delta{
 			.FilesWidth         = 420U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(talk),
 		};
 		window.publish(widened);
 		window.publish(reopened);
@@ -1870,7 +1883,7 @@ namespace {
 		// [[BPR-1290]]. The conversations drawer drags from 280 to 760 pixels:
 		// a persisted width outside that range opens at its nearest bound.
 		window.resize(2'400, 720);
-		for (const auto& [persisted, shown] : { std::pair{ 200U, 280 }, std::pair{ 900U, 760 }, std::pair{ 300U, 300 } }) {
+		for (const auto& [persisted, shown] : { std::pair{ 200U, floor }, std::pair{ 900U, 760 }, std::pair{ static_cast<std::uint32_t>(talk), talk } }) {
 			auto bounded   = application::workbench_projection{ };
 			bounded.Layout = application::workbench_layout_delta{ .FilesWidth = 420U, .ConversationsWidth = persisted };
 			window.publish(bounded);
@@ -3900,9 +3913,11 @@ namespace {
 		auto opened    = both_files_enabled();
 		opened.Drawers = drawer_states(core::workbench_drawer_state::expanded,
 									   core::workbench_drawer_state::expanded);
-		opened.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. 300, or the conversations drawer's floor where a
+		// wider font has grown it past that.
+		opened.Layout = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(std::max(300, qt::font_widened_width(window, 280))),
 		};
 		window.resize(font_width(1'280), 720);
 		window.show();
@@ -3961,12 +3976,15 @@ namespace {
 				log.Width.push_back({ .Drawer = aDrawer, .Width = aWidth });
 			}
 		};
-		auto opened    = both_files_enabled();
-		opened.Drawers = drawer_states(core::workbench_drawer_state::expanded,
-									   core::workbench_drawer_state::expanded);
-		opened.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. 375, or the conversations drawer's floor where a
+		// wider font has grown it past that.
+		const auto talk   = std::max(375, qt::font_widened_width(window, 280));
+		auto       opened = both_files_enabled();
+		opened.Drawers    = drawer_states(core::workbench_drawer_state::expanded,
+										  core::workbench_drawer_state::expanded);
+		opened.Layout     = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 375U,
+			.ConversationsWidth = static_cast<std::uint32_t>(talk),
 		};
 		// Published before the window is shown, as the composed host restores
 		// the layout before presentation: the splitter has only its default
@@ -3978,7 +3996,7 @@ namespace {
 		expect(log.Width.empty(),
 			   "laying out a hidden splitter reports no width to the host");
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 375,
+				   && window.conversations_drawer()->width() == talk,
 			   "shown, the drawers take the widths the host persisted");
 
 		// Narrower than the drawers and the centre's minimum together: the
@@ -3990,7 +4008,7 @@ namespace {
 		window.resize(1'600, 720);
 		process_events();
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 375,
+				   && window.conversations_drawer()->width() == talk,
 			   "the drawers return to the persisted widths once there is room");
 		expect(log.Width.empty(),
 			   "returning to the persisted widths reports nothing either");
@@ -4102,16 +4120,17 @@ namespace {
 		process_events();
 		window.choose_modality(qt::review_modality::review);
 		process_events();
-		expect(window.conversations_drawer()->width() == 375,
+		expect(window.conversations_drawer()->width() == conversations_floor_or(window, 375),
 			   "Review opens the conversations drawer at its default width");
 
+		// [[BPR-2599]]. In a font wide enough to lift the floor past 375 the
+		// drawer opens at its floor, and a drag below it stops there.
+		const auto floor = conversations_floor_or(window, 280);
 		drag_conversations_handle(window, 280);
 		process_events();
-		expect(window.conversations_drawer()->width() == 280,
+		expect(window.conversations_drawer()->width() == floor,
 			   "the handle drags the conversations drawer below 375, to 280");
-		expect(!log.Width.empty()
-				   && log.Width.back().Drawer == core::workbench_drawer::conversations
-				   && log.Width.back().Width == 280U,
+		expect(!log.Width.empty() && log.Width.back().Drawer == core::workbench_drawer::conversations && log.Width.back().Width == static_cast<std::uint32_t>(floor),
 			   "the host hears the dragged conversations width");
 		expect(every_control_is_reachable(window),
 			   "no Comments tab control is clipped at 280 pixels; the column scrolls");
@@ -4127,9 +4146,8 @@ namespace {
 
 		drag_conversations_handle(window, 100);
 		process_events();
-		expect(window.conversations_drawer()->width() == 280
-				   && window.conversations_drawer()->minimumWidth() == 280
-				   && log.Width.back().Width == 280U,
+		expect(window.conversations_drawer()->width() == floor && window.conversations_drawer()->minimumWidth() == floor
+				   && log.Width.back().Width == static_cast<std::uint32_t>(floor),
 			   "the drawer stops at 280 pixels, and the host hears where it stopped");
 		drag_conversations_handle(window, 900);
 		process_events();
@@ -4149,7 +4167,7 @@ namespace {
 		expect(window.showing_home(), "Home shows over the open review");
 		window.choose_modality(qt::review_modality::review);
 		process_events();
-		expect(!window.showing_home() && window.conversations_drawer()->width() == 300,
+		expect(!window.showing_home() && window.conversations_drawer()->width() == conversations_floor_or(window, 300),
 			   "back in Review the drawer keeps the persisted 300 rather than lifting to 375");
 		window.hide();
 	}
@@ -4532,7 +4550,7 @@ namespace {
 		window.publish(opened);
 		process_events();
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 375
+				   && window.conversations_drawer()->width() == conversations_floor_or(window, 375)
 				   && window.central_splitter()->sizes()[0] == 300,
 			   "a width at the host's floor opens at the drawer's design width");
 		expect(log.Width.empty(),
@@ -6300,7 +6318,8 @@ namespace {
 			   "the fixture carries several canonical change groups");
 
 		qt::workbench_window window;
-		window.resize(1'280, 820);
+		// [[BPR-2599]]. Widened with the font, as the drawers' floors are.
+		window.resize(font_width(1'280), 820);
 		window.show();
 		process_events();
 
@@ -10949,9 +10968,10 @@ namespace {
 		auto persisted    = both_files_enabled();
 		persisted.Drawers = drawer_states(core::workbench_drawer_state::expanded,
 										  core::workbench_drawer_state::expanded);
-		persisted.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. 300, or the drawer's floor in a wider font.
+		persisted.Layout = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(conversations_floor_or(*window, 300)),
 		};
 		window->publish(persisted);
 		process_events();
@@ -11020,7 +11040,7 @@ namespace {
 										 core::workbench_drawer_state::collapsed);
 		reloaded.Layout  = application::workbench_layout_delta{
 			.FilesWidth         = persistedWidth,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(conversations_floor_or(restarted, 300)),
 		};
 		reloaded.Behaviour = drawer_controls_shown();
 		restarted.publish(reloaded);
@@ -12499,7 +12519,7 @@ namespace {
 		window.publish(application::github_presentation_update{ .PullRequest = pull });
 		static_cast<void>(publish_fixture(window, diff));
 		process_events();
-		expect(window.conversations_drawer()->width() == 375 && !window.conversation_panel()->discuss(),
+		expect(window.conversations_drawer()->width() == conversations_floor_or(window, 375) && !window.conversation_panel()->discuss(),
 			   "Review keeps the persisted conversation width and the Read arrangement");
 		window.set_conversation_endpoint_placement(false, true);
 
@@ -12582,7 +12602,7 @@ namespace {
 					   == core::diff_side::right
 				   && window.comparison_surface()->conversation_anchor()->Line == 21U,
 			   "Open in code returns to Read with the thread current, so its line is revealed");
-		expect(window.conversations_drawer()->width() == 375,
+		expect(window.conversations_drawer()->width() == conversations_floor_or(window, 375),
 			   "leaving Discuss returns the conversation to its persisted width");
 		window.choose_modality(qt::review_modality::discuss);
 		process_events();
@@ -20482,7 +20502,8 @@ namespace {
 			.FilesWidth         = 320U,
 			.ConversationsWidth = 300U,
 		};
-		window.resize(1'280, 720);
+		// [[BPR-2599]]. Widened with the font, as the drawers' floors are.
+		window.resize(font_width(1'280), 720);
 		window.show();
 		process_events();
 		window.publish(opened);
