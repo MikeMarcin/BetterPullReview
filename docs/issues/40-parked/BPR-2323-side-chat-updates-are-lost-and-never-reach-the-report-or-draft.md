@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2323"
 title: "A finding's side chat and its updated suggested comment are not stored, the report shows the update as an extra block, an existing draft keeps the old text, and a suggestion outside the diff can be drafted but never published"
-status: "Backlog"
+status: "Parked"
 rfcs: []
 depends_on: ["BPR-2322"]
+parked_on: "human-review"
 priority: "P1"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"defect","found_by":"owner, 2026-11-20, build 71 on macOS, a GitHub Enterprise pull request: from a report's finding the owner asked a follow-up, used Update suggested comment, drafted the comment and published. GitHub refused the line, the app's advice led to a second refusal, and after a restart the follow-up and the update were gone. A second follow-up the same morning showed the same: nothing of it is stored","reconciled_with":"BPR-2322 (owner, 2026-11-20: \"You're going to have to reconcile this one with what we've actually decided to do with follow-ups\")","reservation":"docs/issues/_reservations/BPR-2323--BPR-2323--bbd90ddef505.json","related_cards":["BPR-1084","BPR-1706","BPR-1735","BPR-1736","BPR-2232","BPR-2286","BPR-2322","BPR-2352","BPR-2376","BPR-2414","BPR-2454","BPR-2465"],"rescoped_20261208":"A-C delivered by BPR-2376, BPR-2414 and BPR-2465 (Undo/Redo and the round chip superseded); D and the Discard line done here; Verbose content, key and agent, Update draft and Restore lines remain","related_rfcs":["RFC-BPR-0127","RFC-BPR-0128"]}
+metadata: {"kind":"defect","found_by":"owner, 2026-11-20, build 71 on macOS, a GitHub Enterprise pull request: from a report's finding the owner asked a follow-up, used Update suggested comment, drafted the comment and published. GitHub refused the line, the app's advice led to a second refusal, and after a restart the follow-up and the update were gone. A second follow-up the same morning showed the same: nothing of it is stored","reconciled_with":"BPR-2322 (owner, 2026-11-20: \"You're going to have to reconcile this one with what we've actually decided to do with follow-ups\")","reservation":"docs/issues/_reservations/BPR-2323--BPR-2323--bbd90ddef505.json","related_cards":["BPR-1084","BPR-1706","BPR-1735","BPR-1736","BPR-2232","BPR-2286","BPR-2322","BPR-2352","BPR-2376","BPR-2414","BPR-2454","BPR-2465"],"rescoped_20261208":"A-C delivered by BPR-2376, BPR-2414 and BPR-2465 (Undo/Redo and the round chip superseded); D and the Discard line done here; Verbose content, key and agent, Update draft and Restore lines remain","second_pass_20261210":"key and agent on every side chat line, Update draft and Restore lines, the policy-refused publish line and AC4 drafting done; parked on the owner's decision about recording side chat words at Verbose","related_rfcs":["RFC-BPR-0127","RFC-BPR-0128"]}
 ---
 
 # BPR-2323: A finding's side chat and its updated suggested comment are not stored, the report shows the update as an extra block, an existing draft keeps the old text, and a suggestion outside the diff can be drafted but never published
@@ -32,16 +33,17 @@ shown, not any of these:
 ## Judged against BPR-2465 and main (2026-12-08)
 
 Read against main at `db4f478c0`. Most of this card was delivered by later
-cards; what was left of D and part of E is done here; the rest of E stays
-open in this card.
+cards; what was left of D and part of E is done here. The second pass
+(2026-12-10) finished D and E but for the words at Verbose, which wait on
+the owner's decision below.
 
 | Part | Where it stands | By |
 |---|---|---|
 | A. Stored side chat | Done otherwise. An item's chat keeps sessions under its own native scope, and History reopens their rounds after a restart ([[BPR-2414]]); a used update of a report's finding is an edit record in `agent_finding_edits` and survives a restart ([[BPR-2465]]). The "Follow-up (3 rounds)" chip is superseded by History. | BPR-2414, BPR-2465 |
 | B. Update edits the report | Done otherwise. No "Suggested comment, updated:" block: the finding is drawn revised, its Suggested change moved with it ([[BPR-2376]]), and an edit says "Edited by you." with Restore original ([[BPR-2465]]). Undo and Redo of the report are superseded by Restore original (BPR-2465's decision, made for the owner). | BPR-2376, BPR-2465 |
 | C. The draft follows | Done otherwise. An unchanged draft follows the update in one revisioned edit; a changed one is kept and the finding offers Update draft ([[BPR-2376]]); a moved finding moves its draft ([[BPR-2465]]). | BPR-2376, BPR-2465 |
-| D. A suggestion outside the diff | Partly otherwise: the agent writes no suggestion on unchanged lines ([[BPR-2352]]), and a draft GitHub cannot attach shows the warning with Move, Place nearby and Post on file instead of a silent publish ([[BPR-2454]]). **Left, done here:** Post on file of a suggestion was still refused (`incompatible_body`), and the advice after `off_hunk_refused` still said "Publish as file comment?". | this lane |
-| E. Logging | Partly otherwise: `agent.side_chat` Standard lines for a question, a proposal and a Use or Apply, with refusals and lengths ([[BPR-2322]], [[BPR-2465]]). **Done here:** Discard. **Still open:** see Remaining. | this lane, open |
+| D. A suggestion outside the diff | Partly otherwise: the agent writes no suggestion on unchanged lines ([[BPR-2352]]), and a draft GitHub cannot attach shows the warning with Move, Place nearby and Post on file instead of a silent publish ([[BPR-2454]]). **Left, done here:** Post on file of a suggestion was still refused (`incompatible_body`), and the advice after `off_hunk_refused` still said "Publish as file comment?". **Second pass:** a finding off the diff is drafted with its suggestion as a code block. | this lane, done |
+| E. Logging | Partly otherwise: `agent.side_chat` Standard lines for a question, a proposal and a Use or Apply, with refusals and lengths ([[BPR-2322]], [[BPR-2465]]). **Done here:** Discard; second pass: the agent and the finding's subject on every line, Update draft, Restore original and the policy-refused publish. **Waiting:** the words at Verbose, an owner decision (see Remaining). | this lane, parked |
 
 ### Done here
 
@@ -89,24 +91,83 @@ new; without the change Post on file of a suggestion ends in the policy's
 card's step 6 show), and the in-review Post on file of a suggestion through
 a course (`post_draft_on_file_in_review`; covered by reading only).
 
-### Remaining (this card stays open for it)
+### Done here, second pass (2026-12-10, over main `86775024c`)
 
-- Change 5's Verbose content (the question, answer, proposed text, finding
-  title, path and lines on the side chat events) and Change 6's export test
-  (AC7's markers). The diagnostic line today admits enums, counts and lengths
-  only (`core::operation_diagnosis`: "nothing here names … body"), so this is
-  a new content channel through the log writer and the anonymized export, not
-  a field.
-- The finding's key and the agent on every side chat line, in a form the
-  anonymizer treats as an identifier.
-- Standard lines for Update draft from the report and Restore original (both
-  in the window, outside `follow_up_host`).
-- A publish the policy refuses before any request: `incompatible_body` maps to
-  `operation_failure::incompatible_body` on the review mutation line, but no
-  course here shows the line is written (the card's step 4 is unconfirmed).
-- AC4's first half as worded (a finding off the diff is never *drafted* as a
-  suggestion): not done. The draft keeps the agent's words and the warning
-  stops it from being published as a suggestion GitHub must refuse.
+- **The agent and the finding on every side chat line.** A side chat line's
+  trace ends `agent=PROTOCOL` (`core::side_chat_trace::Agent`, the
+  protocol's stable name, or `none`); a line written before it still reads
+  back. `follow_up_host` remembers the protocol each item's chat last ran
+  with (`follow_up_agent::Protocol`, which the window fills from the
+  picker's entry). Every side chat line's request identity is
+  `application::side_chat_subject(key)`: a SHA-256 prefix of the item's key
+  with the top bit set, never zero and never the key. The logger writes it
+  only under Include locally; an anonymized line keeps only its session's
+  `request_label`, so the lines about one finding read as one and none says
+  which.
+- **Update draft and Restore original.** New actions
+  `side_chat_update_draft` (Update draft on a report's finding or a finding
+  card, logged once the draft edit is kept, or refused with
+  `target_changed` when the draft changed meanwhile, with the draft's
+  length before and after) and `side_chat_restore` (Restore original:
+  `update_suggestion` or `edit_finding` for what it undid, and the
+  comment's length before and after). The window writes them through
+  `follow_up_host::note`, which adds the held chat's rounds and agent.
+- **A publish the policy refuses.** The review mutation decorator writes a
+  started and a failed `publish_comment` line with
+  `failure=incompatible_body written=0` for a publish the provider's
+  publication policy refuses before any request.
+- **AC4's first half.** `core::finding_draft_for_route`: where a comment
+  goes as a file comment or as an attempt GitHub may refuse
+  (`takes_suggestion` false: `off_hunk_file`, `off_hunk_unknown`,
+  `refused`), a finding's suggestion is drafted as a code block in the
+  file's language. Draft comment on a finding does this on the whole pull
+  request's diff once GitHub's diff of the file is read, and the card says
+  "Lines 14055–14056 are not in this pull request's changes, so its
+  suggested change was drafted as a code block: Post on file posts it,
+  without Commit suggestion." On a filtered comparison, or before GitHub's
+  diff is read, the draft keeps the agent's words and BPR-2454's warning
+  still guards the publish.
+
+### Verification, second pass
+
+macOS arm64, dev preset (Debug), Fixture agent only.
+
+| Check | Result |
+|---|---|
+| `core_operation_diagnosis` (agent named and read back for every protocol; a line without it reads back with none; an unknown or repeated agent refused; `side_chat_update_draft` and `side_chat_restore` read back, refused and named; earlier actions keep their families) | pass |
+| `core_off_hunk_fact` (`finding_draft_for_route`: outside the diff with the fact unknown or unsupported, and a range across the hunk's edge, a suggestion becomes a code block, portable; inside a hunk, where GitHub took such a comment, or with nothing known, as written; a plain comment unchanged) | pass |
+| `application_follow_up_host` (every line about a finding carries its subject and the agent, never the key; `note` writes Restore with the held chat's rounds and agent, and a refused Update draft of an unheld item as failed with no agent) | pass (first run failed on the course's own line count, which the two new lines moved; recounted) |
+| `application_operation_diagnostics` (a publish refused before any request: a started and a failed `publish_comment` line, `incompatible_body`, `written=0`, nothing private) | pass |
+| `application_release_maintenance` (the new lines export under either policy; an agent named by anything else loses its detail) | pass |
+| `application_follow_up_public_path`, Verbose on: the report's Update draft is `side_chat_update_draft failure=none ... apply=update_draft refusal=none`; every answered question names an agent other than `none`; no line holds `finding:` or `report:` | pass |
+| `application_finding_edit_public_path`: Draft comment on renderer.h line 3 drafts the fixture finding's suggestion as a ```` ```h ```` block with no ```` ```suggestion ````, and the finding says "Line 3 is not in this pull request's changes, so its suggested change was drafted as a code block"; Restore original writes `side_chat_restore failure=none` naming `edit_finding`, and no key | pass |
+| `application_review_round_trip_composition_contract`: production manifest resealed `17a14ee0…` to `6bdc11ca…`; full-application and mutation-branch pins unchanged | pass |
+| `architecture_boundaries` (with the MASK `cpp-architecture-rules` payload linked in for the run and removed after); `format_check.py` (clang-format 22.1.8) on the 19 changed C++ files; `tidy.py` on the changed core and application sources; `scripts/verify_test_waits.py` | pass |
+
+Not run: `qt_item_side_chat` (no Qt source changed); a course where
+GitHub's diff of the file is not yet read when Draft comment is pressed
+(the draft then keeps the agent's words, and BPR-2454's warning guards
+the publish).
+
+### Remaining: an owner decision (parked on human review)
+
+Change 5's Verbose content, and AC5's second half and AC7 with it: the
+question, answer, proposed text, finding title, path and lines written to
+the local log at Verbose. Not built, because it reverses a promise the
+product makes in writing: `docs/development/storage-and-diagnostics.md`
+says "Names, paths and review text are never recorded", the corporate
+security packet says diagnostics hold "only codes and counts", and the
+logger admits printable ASCII enums and counts only. Recording it means a
+content field the logger writes, the recent-context ring retains (it keeps
+Verbose events even at Standard), the anonymized export strips and the
+identifying export must decide about, and both documents change.
+
+The question for the owner, Accept or Reject: "Record side chat words
+(question, answer, proposed text, finding title and path) in this
+computer's diagnostic log when Detail is Verbose, never in an anonymized
+export, and change the privacy statement that review text is never
+recorded?" Accept: a follow-up card builds the content channel and the AC7
+marker test. Reject: AC5 and AC7 close with lengths only, as now.
 
 ## Observed (build 71, before BPR-2322)
 
