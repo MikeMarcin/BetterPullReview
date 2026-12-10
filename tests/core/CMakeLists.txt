@@ -2280,6 +2280,15 @@ bpr_enable_warnings(test_discuss_bar)
 bpr_add_network_isolated_test(NAME core_discuss_bar COMMAND test_discuss_bar)
 set_tests_properties(core_discuss_bar PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_BAR_OK")
 
+# RFC-BPR-0146 ([[BPR-2578]]). One rule lists Discuss's conversations in both
+# layouts; Cards' notes and Not on a file.
+bpr_add_executable(test_discuss_listing discuss_listing_tests.cpp)
+target_link_libraries(test_discuss_listing PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_discuss_listing)
+bpr_enable_warnings(test_discuss_listing)
+bpr_add_network_isolated_test(NAME core_discuss_listing COMMAND test_discuss_listing)
+set_tests_properties(core_discuss_listing PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_LISTING_OK")
+
 bpr_add_executable(test_discuss_tree discuss_tree_tests.cpp)
 target_link_libraries(test_discuss_tree PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_discuss_tree)

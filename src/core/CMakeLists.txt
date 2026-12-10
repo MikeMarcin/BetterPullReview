@@ -108,6 +108,7 @@ add_library(
         src/view_filter_memory.cpp
         src/discuss_bar.cpp
         src/discuss_layout.cpp
+        src/discuss_listing.cpp
         src/discuss_tree.cpp
         src/pull_request_activity.cpp
         src/agent_chat_scope.cpp

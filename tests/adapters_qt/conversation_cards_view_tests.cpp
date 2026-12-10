@@ -3273,6 +3273,55 @@ namespace {
 		view.adopt(forest("third", 2U));
 		expect(view.thread_count() == 2U, "a forest adopted after clearing is retained");
 	}
+	/// RFC-BPR-0146 ([[BPR-2578]]). In Discuss's Cards a draft or Local
+	/// comment of mine is a one-line note in its file's place, labelled as
+	/// its Tree row is, and pressing it goes where its row goes.
+	void test_discuss_notes_stand_in_their_files_place()
+	{
+		qt::conversation_cards_view view;
+		view.resize(640, 900);
+		view.show();
+		QApplication::processEvents();
+		auto fixture = std::vector<conversation>{ thread("t-a", "src/a.cpp", 3U), thread("t-z", "src/z.cpp", 9U) };
+		fixture.push_back(reply("c-a", "t-a", "someone", "on a"));
+		fixture.push_back(reply("c-z", "t-z", "someone", "on z"));
+		view.adopt(fixture);
+		view.set_feed(true);
+		view.set_scope(qt::cards_scope::whole_pull_request);
+		view.set_discuss_notes({
+			qt::conversation_cards_view::discuss_note{ .Id = "local:7", .Path = QString{ }, .Tag = QStringLiteral("Local"), .Words = QStringLiteral("kept here") },
+			qt::conversation_cards_view::discuss_note{ .Id = "draft:saved:2", .Path = QStringLiteral("src/a.cpp"), .Line = 12U, .Tag = QStringLiteral("Draft"), .Words = QStringLiteral("on a, later"), .NotInReview = true },
+			qt::conversation_cards_view::discuss_note{ .Id = "draft:saved:3", .Path = QStringLiteral("src/m.cpp"), .Line = 1U, .Tag = QStringLiteral("Draft"), .Words = QStringLiteral("a file with no thread") },
+		});
+		QApplication::processEvents();
+		auto order = std::vector<std::string>{ };
+		for (const auto& line : view.timeline_lines()) {
+			order.push_back(line.Kind == qt::timeline_line::kind::note ? line.Id : line.Kind == qt::timeline_line::kind::path ? "file:" + line.Path.toStdString()
+																															  : std::string{ });
+		}
+		std::erase(order, std::string{ });
+		expect(order == std::vector<std::string>{ "file:src/a.cpp", "draft:saved:2", "file:src/z.cpp", "file:src/m.cpp", "draft:saved:3", "local:7" },
+			   "a note follows its file's threads; one on a file with none has its own heading; one on no file is last");
+		const auto& lines = view.timeline_lines();
+		const auto  note  = std::ranges::find(lines, std::string{ "draft:saved:2" }, &qt::timeline_line::Id);
+		const auto  card  = std::ranges::find(view.cards(), std::string{ "t-a" }, &qt::thread_card::Id);
+		expect(note != lines.end() && card != view.cards().end() && note->Rect.top() >= card->Rect.bottom() && note->Rect.height() < card->Rect.height() && note->Tag == QStringLiteral("Draft")
+				   && note->Line == 12U && note->NotInReview,
+			   "the note is one line under its file's thread, with its tag and line");
+		auto pressed = std::vector<std::string>{ };
+		view.set_note_dispatch([&pressed](const std::string& aId) { pressed.push_back(aId); });
+		press_at(view, note->Rect.center() - QPoint{ 0, view.verticalScrollBar()->value() });
+		expect(pressed == std::vector<std::string>{ "draft:saved:2" } && view.open_thread_id().empty(), "pressing a note asks for it by its Tree identity and opens no card");
+		view.set_discuss_notes({ });
+		QApplication::processEvents();
+		expect(std::ranges::none_of(view.timeline_lines(), [](const qt::timeline_line& aLine) { return aLine.Kind == qt::timeline_line::kind::note; }), "with none listed, Cards has no notes");
+		auto filters       = view.filters();
+		filters.NotOnAFile = true;
+		view.set_filters(filters);
+		QApplication::processEvents();
+		expect(view.cards().empty(), "Not on a file leaves out every thread on a file");
+	}
+
 	void test_pull_request_comments_live_at_the_edge()
 	{
 		using namespace bpr;
@@ -5569,6 +5618,7 @@ auto main(int argc, char** argv) -> int
 		return EXIT_SUCCESS;
 	}
 	test_pull_request_comments_live_at_the_edge();
+	test_discuss_notes_stand_in_their_files_place();
 	test_wrapped_publication_status_is_fully_visible();
 	test_replacing_a_forest_never_reads_the_last_one();
 	test_discuss_wheel_moves_readable_lines_without_changing_selection();
