@@ -2,10 +2,9 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2323"
 title: "A finding's side chat and its updated suggested comment are not stored, the report shows the update as an extra block, an existing draft keeps the old text, and a suggestion outside the diff can be drafted but never published"
-status: "Parked"
+status: "Done"
 rfcs: []
 depends_on: ["BPR-2322"]
-parked_on: "human-review"
 priority: "P1"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","found_by":"owner, 2026-11-20, build 71 on macOS, a GitHub Enterprise pull request: from a report's finding the owner asked a follow-up, used Update suggested comment, drafted the comment and published. GitHub refused the line, the app's advice led to a second refusal, and after a restart the follow-up and the update were gone. A second follow-up the same morning showed the same: nothing of it is stored","reconciled_with":"BPR-2322 (owner, 2026-11-20: \"You're going to have to reconcile this one with what we've actually decided to do with follow-ups\")","reservation":"docs/issues/_reservations/BPR-2323--BPR-2323--bbd90ddef505.json","related_cards":["BPR-1084","BPR-1706","BPR-1735","BPR-1736","BPR-2232","BPR-2286","BPR-2322","BPR-2352","BPR-2376","BPR-2414","BPR-2454","BPR-2465"],"rescoped_20261208":"A-C delivered by BPR-2376, BPR-2414 and BPR-2465 (Undo/Redo and the round chip superseded); D and the Discard line done here; Verbose content, key and agent, Update draft and Restore lines remain","second_pass_20261210":"key and agent on every side chat line, Update draft and Restore lines, the policy-refused publish line and AC4 drafting done; parked on the owner's decision about recording side chat words at Verbose","related_rfcs":["RFC-BPR-0127","RFC-BPR-0128"]}
@@ -408,3 +407,6 @@ large.
   window, which [[BPR-2322]] deleted. Changes 1 to 3 now land in the item
   side chat; Changes 4 and 5 and these out-of-scope items are as the owner
   wrote them.
+
+
+Owner decision, attended review e1af33f949adb4a57c620481ac3cc65a, 2026-12-10: Reject recording side chat words at Verbose. AC5 and AC7 close with lengths only, as the app records today; the privacy statement stands.

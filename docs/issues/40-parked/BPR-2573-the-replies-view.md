@@ -53,3 +53,6 @@ the change in the note on Reject. The renders come from
 `application_replies_view_public_path` with `BPR_REPLIES_VIEW_RENDER_ROOT`
 set: `{authored,reviewing}-overview-{before,after}.png` and
 `{authored,reviewing}-sheet-{light,dark,held-back-light}.png`.
+
+
+Owner verdict, attended review e1af33f949adb4a57c620481ac3cc65a, 2026-12-10: the Replies sheet, Reject: "need syntax highlighting. have a deep worker do a frontend design pass." The code excerpt gets syntax highlighting and the sheet a frontend design pass.
