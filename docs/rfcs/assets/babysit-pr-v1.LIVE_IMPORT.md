@@ -39,7 +39,7 @@ were untracked in the main checkout and are committed here unchanged.
 | DRAFT-0012 | [BPR-2562](../../issues/10-backlog/BPR-2562-prepared-answers-for-a-pull-request-i-reviewed.md) |
 | DRAFT-0013 | [BPR-2563](../../issues/10-backlog/BPR-2563-prepared-answers-for-a-pull-request-of-mine.md) |
 | DRAFT-0014 | [BPR-2564](../../issues/10-backlog/BPR-2564-close-rfc-0141.md) (closeout) |
-| DRAFT-0017 | [BPR-2565](../../issues/40-parked/BPR-2565-check-tools-and-the-check-question-that-uses-them.md) |
+| DRAFT-0017 | [BPR-2565](../../issues/60-done/BPR-2565-check-tools-and-the-check-question-that-uses-them.md) |
 | DRAFT-0018 | [BPR-2566](../../issues/10-backlog/BPR-2566-close-rfc-0143.md) (closeout) |
 | DRAFT-0019 | [BPR-2567](../../issues/10-backlog/BPR-2567-status-and-the-one-write-buttons.md) |
 | DRAFT-0020 | [BPR-2568](../../issues/10-backlog/BPR-2568-a-raise-hands-the-response-to-address-feedback.md) |
