@@ -5,6 +5,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
@@ -31,6 +32,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -46,19 +48,22 @@ namespace {
 	using e2e::send_single;
 	using e2e::single_offered;
 
-	auto wait_until(const std::function<bool()>& aCondition, const qint64 aTimeoutMs = 20000) -> bool
+	using bpr::tests::wait_for_state;
+
+	/// [[BPR-2340]]. A wait whose answer the course reports before judging
+	/// it. Its ceiling scales with BPR_TEST_TIME_SCALE like every state wait;
+	/// a fixed 20 s missed "review.cpp is shown in Review" with eight runs at
+	/// once on Windows.
+	auto wait_until(const std::function<bool()>& aCondition, const qint64 aTimeoutMs = bpr::tests::default_state_ceiling.count()) -> bool
 	{
+		const auto    bound = bpr::tests::scaled(std::chrono::milliseconds{ aTimeoutMs }).count();
 		QElapsedTimer elapsed;
 		elapsed.start();
-		while (!aCondition() && elapsed.elapsed() < aTimeoutMs) {
+		while (!aCondition() && elapsed.elapsed() < bound) {
 			QApplication::processEvents();
 			QThread::msleep(1);
 		}
 		return aCondition();
-	}
-	void wait_for(const std::function<bool()>& aCondition, const std::string_view aMessage, const qint64 aTimeoutMs = 20000)
-	{
-		expect(wait_until(aCondition, aTimeoutMs), aMessage);
 	}
 
 	auto draft_card(const qt::conversation_cards_view& aCards) -> const qt::thread_card*
@@ -155,8 +160,8 @@ namespace {
 		aOptions.GithubCliStrictCapability->store(aFailure.has_value());
 		send_single(aCards);
 		auto& editor = *aApplication.window().review_editor();
-		wait_for([&] { return draft_status(aCards).contains(aReason) && editor.publication_retry_offered(); },
-				 "refused recovery keeps the same retry in the public drawer");
+		wait_for_state([&] { return draft_status(aCards).contains(aReason) && editor.publication_retry_offered(); },
+					   "refused recovery keeps the same retry in the public drawer");
 		expect_status_visible(aCards);
 		const auto after = github_application_fixture_access::review_mutation_evidence(aApplication);
 		expect(draft_status(aCards).contains(QStringLiteral("still unknown")) && !draft_status(aCards).contains(QStringLiteral("Not published")),
@@ -210,7 +215,7 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(application != nullptr, "application startup succeeds");
 		auto& firstWindow = application->window();
 		firstWindow.resize(1440, 900);
@@ -245,14 +250,14 @@ namespace {
 		{
 			auto driver = e2e::account_setup_driver{ firstWindow, e2e::account_setup_driver::plan{ } };
 			driver.begin();
-			wait_for([&] { return firstWindow.session_panel()->status() == core::github_status::session_ready && !firstWindow.account_setup()->isVisible(); },
-					 "the account setup's GitHub CLI way connects the discovered account");
+			wait_for_state([&] { return firstWindow.session_panel()->status() == core::github_status::session_ready && !firstWindow.account_setup()->isVisible(); },
+						   "the account setup's GitHub CLI way connects the discovered account");
 			// Publication after restored read trust still requires the ordinary
 			// exact-operation gesture and its grant; trust itself issues no write.
 			expect(driver.connects() == 1U && readOptIns == 0U, "the first explicit selection consents once, in the account setup, and no read question opens");
 		}
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "first lifetime drains its remembered selection");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "first lifetime drains its remembered selection");
 		application.reset();
 		startup.reset();
 		options.GithubCliDiscoveryAccounts->clear();
@@ -263,20 +268,20 @@ namespace {
 				application = std::move(*aResult);
 			}
 		});
-		wait_for([&] { return terminal && startup->is_quiescent(); }, "publication lifetime restarts");
+		wait_for_state([&] { return terminal && startup->is_quiescent(); }, "publication lifetime restarts");
 		expect(application != nullptr, "publication lifetime starts");
 		auto& window = application->window();
 		window.resize(1440, 900);
 		window.show();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "publication lifetime restores exact saved read authority without inventory");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::session_ready; }, "publication lifetime restores exact saved read authority without inventory");
 		expect(readOptIns == 0U, "restored read authority asks no read question");
 		window.home_open_bar()->setText(QStringLiteral("https://github.com/octo-org/review-repository/pull/17"));
 		window.home_open_action()->trigger();
-		wait_for([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "the pull request opens through the GitHub CLI session");
+		wait_for_state([&] { return window.session_panel()->status() == core::github_status::pull_request_ready; }, "the pull request opens through the GitHub CLI session");
 
 		constexpr auto path = std::string_view{ "review.cpp" };
-		wait_for([&] { return github_application_fixture_access::reveal_fixture_file(*application, path) == app::detail::fixture_file_reveal_result::shown; },
-				 "review.cpp is shown in Review");
+		wait_for_state([&] { return github_application_fixture_access::reveal_fixture_file(*application, path) == app::detail::fixture_file_reveal_result::shown; },
+					   "review.cpp is shown in Review");
 		if (aCourse == course::published) {
 			// [[BPR-2265]]. Inline publishing reads the window's lease at
 			// each publication: after two rereads renew it, Publish is
@@ -284,28 +289,28 @@ namespace {
 			for (auto round = 0; round < 2; ++round) {
 				const auto snapshot = github_application_fixture_access::window_read_progress(*application).Snapshot;
 				expect(github_application_fixture_access::reread_pull_request(*application), "the pull request is read again");
-				wait_for([&] { const auto progress = github_application_fixture_access::window_read_progress(*application); return progress.Snapshot && progress.Snapshot != snapshot && !progress.Reading; }, "the reread installs the pull request again, renewing the publishing lease");
+				wait_for_state([&] { const auto progress = github_application_fixture_access::window_read_progress(*application); return progress.Snapshot && progress.Snapshot != snapshot && !progress.Reading; }, "the reread installs the pull request again, renewing the publishing lease");
 			}
 			// [[BPR-2340]]. A reread can keep the old comparison on screen
 			// while the workbench restores the selection and its new request.
 			const auto file = core::file_identity_of(path);
-			wait_for([&] {
+			wait_for_state([&] {
 				const auto current = github_application_fixture_access::epoch_refresh_identity(*application);
 				return current.AcceptedComparison && !current.ComparisonPending && !current.TabPending && !current.TabLoad
 					&& current.SelectedFile == file && current.DiffRequestMatches && current.PublicationDisplayed && current.PublishedFile == file
 					&& current.PublishedComparison == current.AcceptedComparison;
 			},
-					 "review.cpp's exact comparison is shown after both rereads");
+						   "review.cpp's exact comparison is shown after both rereads");
 		}
 		const auto body = std::string{ "BPR-1329: published from the drawer after the GitHub CLI confirmation." };
-		wait_for([&] {
+		wait_for_state([&] {
 			const auto seeded = github_application_fixture_access::seed_attended_comment_draft(*application, core::diff_side::right, body);
 			expect(seeded != app::detail::fixture_file_reveal_result::failed, "a new comment can be written on a head line");
 			return seeded == app::detail::fixture_file_reveal_result::shown;
 		},
-				 "a new inline draft holds its text");
+					   "a new inline draft holds its text");
 		auto* const cards = window.conversation_panel()->cards();
-		wait_for([&] { return cards->writing_draft() && single_offered(*cards); }, "the new comment is written in the drawer");
+		wait_for_state([&] { return cards->writing_draft() && single_offered(*cards); }, "the new comment is written in the drawer");
 		auto* publish = draft_publish(*cards);
 		expect(publish != nullptr && single_offered(*cards) && publish->isEnabled(), "the open draft offers Add single comment");
 		const auto before = github_application_fixture_access::review_mutation_evidence(*application);
@@ -338,7 +343,7 @@ namespace {
 			std::cout << "BPR_1329:" << name << ":pass\n";
 			consent.stop();
 			application->begin_shutdown();
-			wait_for([&] { return application->status().ShutdownComplete; }, "all composed hosts quiesce");
+			wait_for_state([&] { return application->status().ShutdownComplete; }, "all composed hosts quiesce");
 			return;
 		}
 		// The publication's answer is held on its way to the window, so what
@@ -361,7 +366,7 @@ namespace {
 		if (aCourse == course::lost_then_retried) {
 			// The fixture stores the comment and loses its answer. The draft
 			// card stays, says why, and offers Retry.
-			wait_for([&] { return github_application_fixture_access::review_mutation_evidence(*application).LostResult; }, "the fixture loses the first publication's answer");
+			wait_for_state([&] { return github_application_fixture_access::review_mutation_evidence(*application).LostResult; }, "the fixture loses the first publication's answer");
 			const auto settled = wait_until([&] { return draft_card(*cards) != nullptr && draft_status(*cards).contains(QStringLiteral("retry is safe")); });
 			std::cout << "BPR_1329:" << name << ":after-loss draft_card=" << (draft_card(*cards) != nullptr) << " status=\"" << draft_status(*cards).toStdString()
 					  << "\" editor_status=\"" << window.review_editor()->mutation_status_text().toStdString() << "\" publish_asks=" << publishAsks << '\n';
@@ -371,10 +376,10 @@ namespace {
 			auto* const close = cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadClose"));
 			expect(close != nullptr, "the draft in the drawer can be closed");
 			close->click();
-			wait_for([&] { return !cards->writing_draft() && draft_card(*cards) != nullptr; }, "the draft is kept as its note");
+			wait_for_state([&] { return !cards->writing_draft() && draft_card(*cards) != nullptr; }, "the draft is kept as its note");
 			cards->open_thread(draft_card(*cards)->Id);
-			wait_for([&] { return cards->writing_draft() && draft_status(*cards).contains(QStringLiteral("retry is safe")); },
-					 "opened again, the draft still says why it was not confirmed published");
+			wait_for_state([&] { return cards->writing_draft() && draft_status(*cards).contains(QStringLiteral("retry is safe")); },
+						   "opened again, the draft still says why it was not confirmed published");
 			publish = draft_publish(*cards);
 			std::cout << "BPR_1329:" << name << ":reopened publish=" << (publish != nullptr ? publish->text().toStdString() : std::string{ "none" })
 					  << " enabled=" << (publish != nullptr && publish->isEnabled()) << " editor_publish=" << window.review_editor()->publish_action()->text().toStdString()
@@ -417,7 +422,7 @@ namespace {
 
 		consent.stop();
 		application->begin_shutdown();
-		wait_for([&] { return application->status().ShutdownComplete; }, "all composed hosts quiesce");
+		wait_for_state([&] { return application->status().ShutdownComplete; }, "all composed hosts quiesce");
 	}
 }
 
