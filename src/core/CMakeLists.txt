@@ -108,6 +108,7 @@ add_library(
         src/view_filter_memory.cpp
         src/discuss_bar.cpp
         src/discuss_layout.cpp
+        src/discuss_listing.cpp
         src/discuss_tree.cpp
         src/pull_request_activity.cpp
         src/agent_chat_scope.cpp
@@ -159,6 +160,7 @@ add_library(
         src/author_worktree.cpp
         src/address_feedback.cpp
         src/feedback_items.cpp
+        src/babysat_status.cpp
         src/babysitting.cpp
         src/babysitting_preparation.cpp
         src/local_tour_view.cpp
@@ -178,6 +180,7 @@ add_library(
         src/agent_draft_all.cpp
         src/agent_report_keep.cpp
         src/draft_roster.cpp
+        src/replies_view.cpp
         src/agent_answer_findings.cpp
         src/agent_finding_card_memory.cpp
         src/feedback_conversation.cpp

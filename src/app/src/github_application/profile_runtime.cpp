@@ -8,9 +8,11 @@
 #include "bpr/application/review_queue_refresh.hpp"
 #include "bpr/core/anonymous_read_policy.hpp"
 #include "bpr/core/appearance_model.hpp"
+#include "bpr/core/babysat_status.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/pull_request_activity.hpp"
 #include "bpr/core/review_queue_attention.hpp"
+#include "bpr/qt/babysat_count.hpp"
 
 #include <QCheckBox>
 #include <QDesktopServices>
@@ -318,6 +320,9 @@ namespace bpr::app {
 				aObserver.PresentBabysitting(projection);
 			}
 		});
+		// RFC-BPR-0144 ([[BPR-2567]]). The raised, unseen babysat pull
+		// requests, counted by the core, on the icon and the tray.
+		qt::show_babysat_count(this, BabysittingSink != nullptr ? BabysittingSink->tray_icon() : nullptr, core::babysat_raised_unseen_count(projection.State));
 		read_babysat_updates();
 	}
 
@@ -446,13 +451,17 @@ namespace bpr::app {
 			return;
 		}
 		// RFC-BPR-0138: activating a raise opens that pull request, in the
-		// focused window first, then any.
+		// focused window first, then any. RFC-BPR-0144 ([[BPR-2567]]): its
+		// status, where a window can show it; the pull request otherwise.
 		const auto target = Babysitting->activate();
 		if (!target) {
 			return;
 		}
 		auto       opened = false;
 		const auto open   = [&](const window_observer& aObserver) {
+			if (!opened && aObserver.OpenBabysittingStatus) {
+				opened = aObserver.OpenBabysittingStatus(*target);
+			}
 			if (!opened && aObserver.OpenNotified) {
 				opened = aObserver.OpenNotified(target);
 			}

@@ -862,6 +862,12 @@ namespace bpr::qt {
 		void               set_address_feedback_offered(bool aOffered);
 		void               set_address_feedback_dispatch(std::function<void()> aDispatch);
 		[[nodiscard]] auto address_feedback_button() const noexcept -> QAbstractButton*;
+		/// \brief RFC-BPR-0145 AC07 ([[BPR-2573]]). Replies on the title line,
+		/// while the pull request has unsent draft replies of mine: it opens
+		/// the replies view. Shown on a pull request I review as on my own.
+		void               set_replies_offered(std::size_t aReplies);
+		void               set_replies_dispatch(std::function<void()> aDispatch);
+		[[nodiscard]] auto replies_button() const noexcept -> QAbstractButton*;
 		/// \brief [[BPR-1852]]. Where Ready for review and Convert to draft go.
 		/// Nothing is sent by the page.
 		void set_draft_state_dispatch(std::function<void(core::draft_state_change)> aDispatch);
@@ -1140,6 +1146,8 @@ namespace bpr::qt {
 		/// RFC-BPR-0122. Address feedback, after Ready for review.
 		QPushButton*                                    AddressFeedback = nullptr;
 		std::function<void()>                           AddressFeedbackDispatch;
+		QPushButton*                                    RepliesButton = nullptr;
+		std::function<void()>                           RepliesDispatch;
 		QPushButton*                                    SuggestUpdateFromTarget = nullptr;
 		std::function<void(core::provider_snapshot_id)> UpdateFromTargetDispatch;
 		QLabel*                                         ReadyStatus    = nullptr;

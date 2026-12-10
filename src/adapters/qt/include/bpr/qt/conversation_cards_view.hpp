@@ -288,6 +288,9 @@ namespace bpr::qt {
 		/// [[BPR-2471]]. Discuss's Threads you're in: only the conversations
 		/// I posted in (`core::decide_posted_in`), resolved or not.
 		bool Mine = false;
+		/// RFC-BPR-0146 ([[BPR-2578]]). File's Not on a file: only the pull
+		/// request's comments and reviews' summaries, and my notes on no file.
+		bool NotOnAFile = false;
 
 		auto operator<=>(const discuss_filters&) const = default;
 	};
@@ -727,6 +730,10 @@ namespace bpr::qt {
 			fresh,
 			/// [[BPR-2171]]. A run of bot comments folded to one row.
 			bots,
+			/// RFC-BPR-0146 ([[BPR-2578]]). My draft or Local comment, one
+			/// line in its file's place: pressing it goes where its Tree row
+			/// goes.
+			note,
 		};
 		kind Kind = kind::bundle;
 		/// The review's identity, or the thread's for a path line.
@@ -745,6 +752,13 @@ namespace bpr::qt {
 		/// [[BPR-2171]]. A bundle whose review's own comment comes first says
 		/// who, the verdict and when on that comment: its line is not drawn.
 		bool Merged = false;
+		/// RFC-BPR-0146 ([[BPR-2578]]). A note's tag (Draft, Local reply...),
+		/// its one-based line (0: none), its first words, and whether it is a
+		/// draft not in my review.
+		QString       Tag;
+		std::uint32_t Line = 0U;
+		QString       Words;
+		bool          NotInReview = false;
 		/// Where it is drawn, in content coordinates. A bundle's `Reach` is the
 		/// foot of its last comment, which its rail runs down to.
 		QRect Rect;
@@ -914,6 +928,28 @@ namespace bpr::qt {
 		void                      set_viewer_login(const QString& aLogin);
 		void                      set_thread_dispatch(card_thread_dispatch aDispatch);
 		void                      set_action_dispatch(card_action_dispatch aDispatch);
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). My drafts and Local comments
+		/// that Discuss lists, as Cards' notes: one line each, in its file's
+		/// place, labelled as its Tree row is.
+		struct discuss_note
+		{
+			/// Tree's identity for it.
+			std::string   Id;
+			QString       Path;
+			std::uint32_t Line = 0U;
+			QString       Tag;
+			QString       Words;
+			bool          NotInReview = false;
+
+			auto operator==(const discuss_note&) const -> bool = default;
+		};
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). Discuss's notes; listed only in
+		/// its whole pull request's time order.
+		void               set_discuss_notes(std::vector<discuss_note> aNotes);
+		[[nodiscard]] auto discuss_notes() const noexcept -> const std::vector<discuss_note>&;
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). Told the note's identity when
+		/// it is pressed.
+		void set_note_dispatch(std::function<void(const std::string&)> aDispatch);
 		using defect_badges = std::map<std::string, std::pair<QString, QString>>;
 		void set_defect_badges(defect_badges aBadges);
 		void set_context_menu_builder(std::function<void(QMenu&, const std::string&)> aBuilder);
@@ -1583,6 +1619,8 @@ namespace bpr::qt {
 		card_line_locator                                                                    Locator;
 		card_thread_dispatch                                                                 ThreadDispatch;
 		card_action_dispatch                                                                 ActionDispatch;
+		std::vector<discuss_note>                                                            DiscussNotes;
+		std::function<void(const std::string&)>                                              NoteDispatch;
 		defect_badges                                                                        DefectBadges;
 		std::set<std::string>                                                                AcceptedOutsideDiff;
 		std::function<void(QMenu&, const std::string&)>                                      ContextMenuBuilder;

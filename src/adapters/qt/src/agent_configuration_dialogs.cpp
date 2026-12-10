@@ -80,8 +80,8 @@ namespace bpr::qt {
 			case core::review_setting::markdown_images:        return QObject::tr("Images");
 			case core::review_setting::others_drafts:          return QObject::tr("Others' drafts");
 			case core::review_setting::reading_width:          return QObject::tr("Reading width");
-			case core::review_setting::threads_width:          return QObject::tr("Threads width");
-			case core::review_setting::discuss_width:          return QObject::tr("Discuss width");
+			case core::review_setting::threads_width:          return QObject::tr("Tree width");
+			case core::review_setting::discuss_width:          return QObject::tr("Cards width");
 			case core::review_setting::reports_width:          return QObject::tr("Reports width");
 			case core::review_setting::label_columns:          return QObject::tr("Overview chips");
 			case core::review_setting::center_ribbon_width:    return QObject::tr("Center ribbon width");

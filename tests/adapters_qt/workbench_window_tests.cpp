@@ -2556,7 +2556,7 @@ namespace {
 		expect(window.findChild<QAction*>(QStringLiteral("reviewModalityThreadsAction")) == nullptr
 				   && window.findChild<QAbstractButton*>(QStringLiteral("reviewModalityThreadsButton")) == nullptr
 				   && modality->button(qt::review_modality::discuss)->toolTip()
-					   == QStringLiteral("Read and answer the pull request's threads, as a List or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
+					   == QStringLiteral("Read and answer the pull request's threads, as a Tree or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
 							  .arg(QKeySequence{ QStringLiteral("Ctrl+3") }.toString(QKeySequence::NativeText), QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText))
 				   && modality->button(qt::review_modality::discuss)->objectName() == QStringLiteral("reviewModalityDiscussButton"),
 			   "the strip offers no Threads; Discuss's tooltip names its keys and its names are unchanged");

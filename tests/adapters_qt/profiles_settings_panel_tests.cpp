@@ -571,25 +571,27 @@ namespace {
 		// RFC-BPR-0138 ([[BPR-2553]]) puts Babysit beside Follow, and the
 		// tour's way out ([[BPR-2590]]) adds Close review tour between its two
 		// commands, each as on the window's menu.
-		expect(pullRequestActions.size() == 17 && pullRequestActions[0]->text() == QStringLiteral("Open on &GitHub")
+		// RFC-BPR-0144 ([[BPR-2567]]) puts Babysitting Status after Babysit.
+		expect(pullRequestActions.size() == 18 && pullRequestActions[0]->text() == QStringLiteral("Open on &GitHub")
 				   && pullRequestActions[0]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Shift+O") }
 				   && pullRequestActions[1]->text() == QStringLiteral("Address &Feedback") && !pullRequestActions[1]->isVisible()
 				   && pullRequestActions[2]->text() == QStringLiteral("Mark &Ready for Review") && !pullRequestActions[2]->isVisible()
 				   && pullRequestActions[3]->isSeparator()
 				   && pullRequestActions[4]->text() == QStringLiteral("&Follow")
 				   && pullRequestActions[5]->text() == QStringLiteral("Babysit")
-				   && pullRequestActions[6]->text() == QStringLiteral("Mark New Commits &Seen")
-				   && pullRequestActions[7]->text() == QStringLiteral("What &Changed Since My Review")
-				   && pullRequestActions[8]->text() == QStringLiteral("&Save Repository")
-				   && pullRequestActions[9]->isSeparator()
-				   && pullRequestActions[10]->text() == QStringLiteral("&Mark All Comments as Read")
-				   && pullRequestActions[11]->isSeparator()
-				   && pullRequestActions[12]->text() == QStringLiteral("Compose &review") && pullRequestActions[12]->isCheckable()
-				   && pullRequestActions[13]->text() == QStringLiteral("Co&mment")
-				   && pullRequestActions[14]->text() == QStringLiteral("Prepare review &tour")
-				   && pullRequestActions[15]->text() == QStringLiteral("Close review tour")
-				   && pullRequestActions[16]->text() == QStringLiteral("Add tour stop"),
-			   "with Open on GitHub, Address Feedback, the draft-state command, Follow, Babysit, Seen, What changed, Save Repository, Mark All Comments as Read, composition and the review tour");
+				   && pullRequestActions[6]->text() == QStringLiteral("Babysitting Status")
+				   && pullRequestActions[7]->text() == QStringLiteral("Mark New Commits &Seen")
+				   && pullRequestActions[8]->text() == QStringLiteral("What &Changed Since My Review")
+				   && pullRequestActions[9]->text() == QStringLiteral("&Save Repository")
+				   && pullRequestActions[10]->isSeparator()
+				   && pullRequestActions[11]->text() == QStringLiteral("&Mark All Comments as Read")
+				   && pullRequestActions[12]->isSeparator()
+				   && pullRequestActions[13]->text() == QStringLiteral("Compose &review") && pullRequestActions[13]->isCheckable()
+				   && pullRequestActions[14]->text() == QStringLiteral("Co&mment")
+				   && pullRequestActions[15]->text() == QStringLiteral("Prepare review &tour")
+				   && pullRequestActions[16]->text() == QStringLiteral("Close review tour")
+				   && pullRequestActions[17]->text() == QStringLiteral("Add tour stop"),
+			   "with Open on GitHub, Address Feedback, the draft-state command, Follow, Babysit, Babysitting Status, Seen, What changed, Save Repository, Mark All Comments as Read, composition and the review tour");
 		expect(std::ranges::none_of(pullRequestActions, [](const QAction* const aAction) { return !aAction->isSeparator() && aAction->isEnabled(); }),
 			   "none actionable with no pull request open");
 
@@ -608,9 +610,9 @@ namespace {
 				   && fileActions[3]->text() == QStringLiteral("Close Tab") && !fileActions[3]->isEnabled(),
 			   "File opens with New Window and retains Close Tab after Quit, disabled with no window");
 		expect(fileActions[3]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+W") }
-				   && pullRequestActions[12]->shortcut() == QKeySequence{ QStringLiteral("Alt+R") }
-				   && pullRequestActions[13]->shortcut() == QKeySequence{ QStringLiteral("Alt+C") }
-				   && pullRequestActions[10]->shortcut().isEmpty() && viewActions[19]->shortcut().isEmpty(),
+				   && pullRequestActions[13]->shortcut() == QKeySequence{ QStringLiteral("Alt+R") }
+				   && pullRequestActions[14]->shortcut() == QKeySequence{ QStringLiteral("Alt+C") }
+				   && pullRequestActions[11]->shortcut().isEmpty() && viewActions[19]->shortcut().isEmpty(),
 			   "Close Tab and composition retain their keys, and Updates Line claims none");
 #if defined(Q_OS_MACOS)
 		expect(viewActions[25]->shortcut() == QKeySequence{ QStringLiteral("Meta+Tab") }
@@ -621,7 +623,7 @@ namespace {
 				   && viewActions[26]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Shift+Tab") },
 			   "tab navigation keeps the Control key");
 #endif
-		for (auto* const action : { fileActions[3], viewActions[1], viewActions[2], viewActions[3], viewActions[4], viewActions[5], viewActions[6], viewActions[8], viewActions[9], viewActions[13], viewActions[14], viewActions[15], viewActions[16], viewActions[19], viewActions[21], viewActions[22], viewActions[23], viewActions[25], viewActions[26], pullRequestActions[0], pullRequestActions[1], pullRequestActions[2], pullRequestActions[5], pullRequestActions[6], pullRequestActions[7], pullRequestActions[10], pullRequestActions[12], pullRequestActions[13], pullRequestActions[14], pullRequestActions[15], pullRequestActions[16], helpActions[0], helpActions[2], helpActions[3], helpActions[5], helpActions[6] }) {
+		for (auto* const action : { fileActions[3], viewActions[1], viewActions[2], viewActions[3], viewActions[4], viewActions[5], viewActions[6], viewActions[8], viewActions[9], viewActions[13], viewActions[14], viewActions[15], viewActions[16], viewActions[19], viewActions[21], viewActions[22], viewActions[23], viewActions[25], viewActions[26], pullRequestActions[0], pullRequestActions[1], pullRequestActions[2], pullRequestActions[5], pullRequestActions[6], pullRequestActions[7], pullRequestActions[8], pullRequestActions[11], pullRequestActions[13], pullRequestActions[14], pullRequestActions[15], pullRequestActions[16], pullRequestActions[17], helpActions[0], helpActions[2], helpActions[3], helpActions[5], helpActions[6] }) {
 			action->trigger();
 		}
 		expect(managed == 1U && quit == 1U && intents.size() == 2U,

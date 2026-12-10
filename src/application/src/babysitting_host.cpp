@@ -1,5 +1,7 @@
 #include "bpr/application/babysitting_host.hpp"
 
+#include "bpr/core/babysat_status.hpp"
+
 #include <algorithm>
 #include <string_view>
 #include <utility>
@@ -73,6 +75,9 @@ namespace bpr::application {
 			core::pull_request_ref Ref;
 			core::babysat_act      Act;
 			std::uint64_t          Identity = 0U;
+			/// RFC-BPR-0144. A press's own one-shot grant; none for an act of
+			/// babysitting's.
+			babysitting_grant Press;
 		};
 
 		struct held_grant
@@ -114,6 +119,8 @@ namespace bpr::application {
 		babysat_local_port*                   Local        = nullptr;
 		std::vector<held_grant>               Grants;
 		std::optional<act_flight>             Acting;
+		/// RFC-BPR-0144. The last accepted read of each pull request, sorted.
+		std::vector<babysat_last_read> Reads;
 		/// RFC-BPR-0141 ([[BPR-2561]]). Preparation runs: the port they are
 		/// launched on, its own timer for the time limit, the agent set up,
 		/// whether a run I started is active, the runs waiting to start and
@@ -567,13 +574,60 @@ namespace bpr::application {
 			return !Closing && Acts != nullptr && Account.has_value() && mine(aRef) && core::babysat_act_granted(State, aRef, aAct) && babysitting_grant_permits(held(aRef, aAct), aRef, aAct);
 		}
 
+		/// RFC-BPR-0144. A press may be sent while the pull request is babysat
+		/// for the adopted account; its one-shot grant is checked at the send.
+		[[nodiscard]] auto may_press(const core::pull_request_ref& aRef) const -> bool
+		{
+			return !Closing && Acts != nullptr && Account.has_value() && mine(aRef) && core::babysat(State, aRef);
+		}
+
+		[[nodiscard]] auto may_send(const act_flight& aFlight) const -> bool
+		{
+			return aFlight.Act.Pressed ? may_press(aFlight.Ref) && aFlight.Press != nullptr : may_act(aFlight.Ref, aFlight.Act.Kind);
+		}
+
+		/// The flight ends: a press's grant with it.
+		void land()
+		{
+			if (Acting) {
+				revoke_babysitting_grant(Acting->Press);
+			}
+			Acting.reset();
+		}
+
+		void remember(const core::pull_request_ref& aRef, const core::babysat_read& aRead)
+		{
+			const auto found = std::ranges::lower_bound(Reads, aRef, { }, &babysat_last_read::Ref);
+			if (found != Reads.end() && found->Ref == aRef) {
+				found->Read = aRead;
+			} else {
+				Reads.insert(found, { .Ref = aRef, .Read = aRead });
+			}
+		}
+
+		void forget_ended()
+		{
+			std::erase_if(Reads, [this](const babysat_last_read& aRead) { return !core::babysat(State, aRead.Ref); });
+		}
+
+		/// A press that came to nothing before it was begun says why.
+		void decline_press(const act_flight& aFlight, const core::babysat_act_refusal aWhy)
+		{
+			State = core::decline_babysat_press(std::move(State), aFlight.Ref, aFlight.Act, aWhy, now()).State;
+			diagnose(aFlight.Act, diagnostic_outcome::cancelled, 0U);
+			land();
+			changed();
+		}
+
 		void diagnose(const core::babysat_act& aAct, const diagnostic_outcome aOutcome, const std::uint16_t aStatus)
 		{
 			if (!Log) {
 				return;
 			}
 			static_cast<void>(Log->record(diagnostic_event{
-				.Operation  = aAct.Kind == core::babysat_act_kind::rerun_check ? diagnostic_operation::babysitting_rerun : diagnostic_operation::babysitting_merge_base,
+				.Operation  = aAct.Kind == core::babysat_act_kind::rerun_check ? diagnostic_operation::babysitting_rerun
+					: aAct.Kind == core::babysat_act_kind::merge_base          ? diagnostic_operation::babysitting_merge_base
+																			   : diagnostic_operation::babysitting_ask_again,
 				.Outcome    = aOutcome,
 				.HttpStatus = aStatus,
 			}));
@@ -624,7 +678,13 @@ namespace bpr::application {
 			Statistics.Requests += aAnswer.Requests;
 			const auto found = std::ranges::find(aAnswer.Results, Acting->Ref, &babysat_read_result::Ref);
 			if (aAnswer.Failure || found == aAnswer.Results.end() || !found->Read) {
-				// Nothing was decided: the act is due again on a later read.
+				// Nothing was decided: the act is due again on a later read. A
+				// press says GitHub could not be read.
+				if (Acting->Act.Pressed) {
+					const auto flight = *Acting;
+					decline_press(flight, core::babysat_act_refusal::unavailable);
+					return;
+				}
 				Acting.reset();
 				return;
 			}
@@ -660,9 +720,13 @@ namespace bpr::application {
 				++Statistics.Stale;
 				return;
 			}
-			const auto flight  = *Acting;
-			const auto time    = now();
-			auto       refusal = core::confirm_babysat_act(State, flight.Ref, flight.Act, aRead, aLocal, time);
+			const auto flight = *Acting;
+			const auto time   = now();
+			if (flight.Act.Pressed) {
+				decide_press(flight, std::move(aRead), aLocal);
+				return;
+			}
+			auto refusal = core::confirm_babysat_act(State, flight.Ref, flight.Act, aRead, aLocal, time);
 			if (refusal == core::babysat_act_refusal::none && !may_act(flight.Ref, flight.Act.Kind)) {
 				refusal = core::babysat_act_refusal::no_grant;
 			}
@@ -690,6 +754,37 @@ namespace bpr::application {
 			// it is never sent twice.
 			auto begun = core::begin_babysat_act(std::move(State), flight.Ref, flight.Act, time);
 			State      = std::move(begun.State);
+			record_then_send(aIdentity);
+		}
+
+		/// RFC-BPR-0144. The read just before a press: what the status offered
+		/// must still hold. The read is an observation too, so the status
+		/// follows it.
+		void decide_press(const act_flight& aFlight, core::babysat_read aRead, const core::babysat_local_commits aLocal)
+		{
+			const auto time    = now();
+			auto       refusal = core::confirm_babysat_press(State, aFlight.Ref, aFlight.Act, aRead, aLocal);
+			if (refusal == core::babysat_act_refusal::none && !may_send(aFlight)) {
+				refusal = core::babysat_act_refusal::no_grant;
+			}
+			remember(aFlight.Ref, aRead);
+			auto applied = core::apply_babysat_observation(std::move(State), aFlight.Ref, core::babysat_observation{ .At = time, .Read = std::move(aRead) });
+			State        = std::move(applied.State);
+			tell(aFlight.Ref, applied.Events);
+			if (refusal != core::babysat_act_refusal::none) {
+				++Statistics.ActsDeclined;
+				decline_press(aFlight, refusal);
+				return;
+			}
+			auto begun = core::begin_babysat_act(std::move(State), aFlight.Ref, aFlight.Act, time);
+			State      = std::move(begun.State);
+			record_then_send(aFlight.Identity);
+		}
+
+		/// Recorded and written before it is sent: whatever GitHub answers,
+		/// it is never sent twice.
+		void record_then_send(const std::uint64_t aIdentity)
+		{
 			if (Observer) {
 				try {
 					Observer();
@@ -725,10 +820,13 @@ namespace bpr::application {
 				return;
 			}
 			const auto flight = *Acting;
-			if (!aRecorded || !may_act(flight.Ref, flight.Act.Kind)) {
+			// RFC-BPR-0144: a press's one-shot grant is consumed by this send
+			// and permits no other.
+			const auto granted = flight.Act.Pressed ? may_send(flight) && consume_babysitting_press_grant(flight.Press, flight.Ref, flight.Act.Kind) : may_act(flight.Ref, flight.Act.Kind);
+			if (!aRecorded || !granted) {
 				// Paused, stopped or turned off while it was being recorded, or
 				// the record could not be written: it is not sent.
-				Acting.reset();
+				land();
 				++Statistics.ActsDeclined;
 				auto declined = core::settle_babysat_act(std::move(State), flight.Ref, flight.Act, core::babysat_act_outcome::declined,
 														 aRecorded ? core::babysat_act_refusal::no_grant : core::babysat_act_refusal::unavailable, now());
@@ -762,6 +860,9 @@ namespace bpr::application {
 									  });
 								  });
 				++Statistics.ActsSent;
+				if (flight.Act.Pressed) {
+					++Statistics.PressesSent;
+				}
 			} catch (...) {
 				finish_act(aIdentity, { .Kind = babysat_act_answer_kind::not_sent });
 			}
@@ -774,7 +875,7 @@ namespace bpr::application {
 				return;
 			}
 			const auto flight = *Acting;
-			Acting.reset();
+			land();
 			auto outcome = core::babysat_act_outcome::sent;
 			auto why     = core::babysat_act_refusal::none;
 			auto result  = diagnostic_outcome::succeeded;
@@ -805,7 +906,8 @@ namespace bpr::application {
 			State        = std::move(settled.State);
 			diagnose(flight.Act, result, aAnswer.HttpStatus);
 			changed();
-			if (outcome != core::babysat_act_outcome::sent) {
+			// RFC-BPR-0144: after a press the status follows what GitHub says next.
+			if (outcome != core::babysat_act_outcome::sent || flight.Act.Pressed) {
 				// RFC-BPR-0139: after a refusal or a lost answer GitHub is read
 				// before anything is sent; the read raises what is in the way.
 				if (InFlight) {
@@ -858,6 +960,7 @@ namespace bpr::application {
 				}
 				if (observation.Read) {
 					reads.push_back(*observation.Read);
+					remember(ref, *observation.Read);
 				}
 				auto applied = core::apply_babysat_observation(std::move(State), ref, observation);
 				State        = std::move(applied.State);
@@ -867,6 +970,7 @@ namespace bpr::application {
 				}
 			}
 			State = core::prune_babysitting(std::move(State), time);
+			forget_ended();
 			sync_grants();
 			changed();
 			if (!due.empty()) {
@@ -920,7 +1024,7 @@ namespace bpr::application {
 			impl.changed();
 		}
 		impl.Account = std::move(aSession);
-		impl.Acting.reset();
+		impl.land();
 		impl.sync_grants();
 		impl.InFlight.reset();
 		impl.FloorUntil.reset();
@@ -1129,19 +1233,84 @@ namespace bpr::application {
 		Impl->read();
 	}
 
+	void babysitting_host::check_now()
+	{
+		auto& impl = *Impl;
+		if (impl.Closing) {
+			return;
+		}
+		if (impl.InFlight) {
+			impl.ReadAgain = true;
+			return;
+		}
+		impl.disarm();
+		impl.read();
+	}
+
+	auto babysitting_host::press(const core::pull_request_ref& aRef, const core::babysat_act& aAct) -> bool
+	{
+		auto& impl = *Impl;
+		if (!aAct.Pressed || impl.Acting || !impl.may_press(aRef)) {
+			return false;
+		}
+		// The press is the grant: one write of this act on this pull request.
+		const auto identity = impl.NextRequest++;
+		impl.Acting         = implementation::act_flight{ .Ref = aRef, .Act = aAct, .Identity = identity, .Press = issue_babysitting_press_grant(aRef, aAct.Kind) };
+		++impl.Statistics.Presses;
+		const auto& session = *impl.Account;
+		auto        request = babysat_read_request{
+			.Session = session,
+			.Context = core::github_session_request_context{
+				.Request            = core::request_id{ identity },
+				.ApplicationSession = session.Context.ApplicationSession,
+				.Profile            = session.Context.Profile,
+				.IdentityGeneration = session.Context.IdentityGeneration,
+			},
+			.PullRequests = { aRef },
+		};
+		if (impl.Observer) {
+			try {
+				impl.Observer();
+			} catch (...) { }
+		}
+		auto weak = impl.weak_from_this();
+		try {
+			impl.Provider.read_babysat(std::move(request), [weak, identity, decisions = &impl.Decisions](babysat_read_answer aAnswer) {
+				if (!weak.lock()) {
+					return;
+				}
+				decisions->post([weak, identity, answer = std::move(aAnswer)]() mutable {
+					if (const auto live = weak.lock()) {
+						live->read_before_act(identity, std::move(answer));
+					}
+				});
+			});
+		} catch (...) {
+			const auto flight = *impl.Acting;
+			impl.decline_press(flight, core::babysat_act_refusal::unavailable);
+		}
+		return true;
+	}
+
 	auto babysitting_host::apply(const babysitting_intent& aIntent) -> std::optional<core::babysit_refusal>
 	{
 		switch (aIntent.Gesture) {
-		case babysitting_gesture::start:    return start(aIntent.Ref, aIntent.Authored, aIntent.Open, aIntent.Title, aIntent.Reviewed);
-		case babysitting_gesture::stop:     stop(aIntent.Ref); break;
-		case babysitting_gesture::pause:    pause(true); break;
-		case babysitting_gesture::resume:   pause(false); break;
-		case babysitting_gesture::look:     look(aIntent.Ref, aIntent.Title); break;
-		case babysitting_gesture::options:  set_options(aIntent.Ref, aIntent.Options); break;
-		case babysitting_gesture::defaults: set_defaults(aIntent.Options); break;
-		case babysitting_gesture::stated:   state_preparation(); break;
-		case babysitting_gesture::discard:  discard(aIntent.Run); break;
-		case babysitting_gesture::budget:   set_budget(aIntent.Budget); break;
+		case babysitting_gesture::start:     return start(aIntent.Ref, aIntent.Authored, aIntent.Open, aIntent.Title, aIntent.Reviewed);
+		case babysitting_gesture::stop:      stop(aIntent.Ref); break;
+		case babysitting_gesture::pause:     pause(true); break;
+		case babysitting_gesture::resume:    pause(false); break;
+		case babysitting_gesture::look:      look(aIntent.Ref, aIntent.Title); break;
+		case babysitting_gesture::options:   set_options(aIntent.Ref, aIntent.Options); break;
+		case babysitting_gesture::defaults:  set_defaults(aIntent.Options); break;
+		case babysitting_gesture::stated:    state_preparation(); break;
+		case babysitting_gesture::discard:   discard(aIntent.Run); break;
+		case babysitting_gesture::budget:    set_budget(aIntent.Budget); break;
+		case babysitting_gesture::check_now: check_now(); break;
+		case babysitting_gesture::press:
+			if (aIntent.Act) {
+				static_cast<void>(press(aIntent.Ref, *aIntent.Act));
+			}
+			break;
 		// The composition restores the Seen `show_as_new` names; here it is
 		// only recorded.
 		case babysitting_gesture::show_as_new:      static_cast<void>(show_as_new(aIntent.Ref)); break;
@@ -1152,7 +1321,13 @@ namespace bpr::application {
 
 	auto babysitting_host::projection() const -> babysitting_projection
 	{
-		return { .State = Impl->State, .RateFloorUntil = Impl->FloorUntil, .Agent = Impl->Agent };
+		return {
+			.State          = Impl->State,
+			.RateFloorUntil = Impl->FloorUntil,
+			.Agent          = Impl->Agent,
+			.Reads          = Impl->Reads,
+			.Pressing       = Impl->Acting && Impl->Acting->Act.Pressed ? std::optional{ Impl->Acting->Ref } : std::nullopt,
+		};
 	}
 
 	void babysitting_host::set_observer(std::function<void()> aObserver)
@@ -1179,7 +1354,7 @@ namespace bpr::application {
 			impl.disarm();
 		} catch (...) { }
 		impl.Closing = true;
-		impl.Acting.reset();
+		impl.land();
 		impl.sync_grants();
 		// RFC-BPR-0141: a preparation run in flight is cancelled with the host.
 		impl.Waiting.clear();

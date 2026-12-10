@@ -84,3 +84,6 @@ babysitting prepares no answers. Set one up in Settings." One at a time is
 no longer said; the queue still holds it (AC05). AC01 and AC06 hold:
 `core_babysitting_preparation` and `qt_babysitting_preparation_widgets`
 pass with the new words. The new words go back to the owner as a new look.
+
+
+The shortened first-Babysit statement: owner Accept, attended review e5ef42388bc4d3a1eb6e80d78c941935, 2026-12-10.

@@ -24,6 +24,7 @@
 #include "bpr/core/address_feedback.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/babysat_status.hpp"
 #include "bpr/core/chat_expansion.hpp"
 #include "bpr/core/comment_steps.hpp"
 #include "bpr/core/comparison_preparation.hpp"
@@ -38,6 +39,7 @@
 #include "bpr/core/reference_page.hpp"
 #include "bpr/core/refresh_feedback.hpp"
 #include "bpr/core/release_maintenance.hpp"
+#include "bpr/core/replies_view.hpp"
 #include "bpr/core/report_chats.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_open_tabs.hpp"
@@ -152,8 +154,10 @@ class QVBoxLayout;
 
 namespace bpr::qt {
 	class compose_review_sheet;
+	class replies_sheet;
 	class home_babysitting_section;
 	class babysitting_log_dialog;
+	class babysitting_status_dialog;
 	class babysitting_options_dialog;
 	class babysitting_statement_dialog;
 	class discuss_layout_switch;
@@ -1130,6 +1134,17 @@ namespace bpr::qt {
 		void show_babysat_in_home(const core::pull_request_ref& aRef);
 		/// \brief Stop Babysitting from the Babysitting section's line.
 		void stop_babysitting(const core::pull_request_ref& aRef);
+		/// \brief RFC-BPR-0144 ([[BPR-2567]]). Opens a babysat pull request's
+		/// status, which counts as looking at it: from its line on Home, a
+		/// raise's notification and the Pull Request menu. False for a pull
+		/// request that is not babysat.
+		auto               open_babysitting_status(const core::pull_request_ref& aRef) -> bool;
+		[[nodiscard]] auto babysitting_status() const noexcept -> babysitting_status_dialog*;
+		/// \brief The status the core assembles for a babysat pull request now.
+		[[nodiscard]] auto babysat_status_for(const core::pull_request_ref& aRef) const -> std::optional<core::babysat_status>;
+		/// \brief The Pull Request menu's and the Home row menu's Babysitting Status.
+		[[nodiscard]] auto babysitting_status_pull_request_action() const noexcept -> QAction*;
+		[[nodiscard]] auto home_babysitting_status_action() const noexcept -> QAction*;
 		/// \brief [[BPR-0990]]. Where Home's refresh glyph and Home's
 		/// activation go: the profile's discovery, never a provider.
 		void set_queue_discovery_dispatch(workbench_queue_discovery_dispatch aDispatch);
@@ -1795,6 +1810,33 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0122. Conversations asked about whose place on the
 		/// candidate has not come back yet.
 		[[nodiscard]] auto feedback_placing() const noexcept -> bool { return FeedbackPlacementsShown.size() < FeedbackAnchorsAsked.size(); }
+		/// \brief RFC-BPR-0145 AC07 ([[BPR-2573]]). What the replies view knows
+		/// of the shown pull request besides the roster: its number, the
+		/// signed-in login, its review conversations and its files' patches,
+		/// from the accepted read. Sent for every pull request, mine or one I
+		/// review.
+		struct replies_context
+		{
+			std::uint64_t                                    Number = 0U;
+			std::string                                      Viewer;
+			std::vector<core::feedback_thread_input>         Threads;
+			std::vector<std::pair<std::string, std::string>> Patches;
+
+			auto operator==(const replies_context&) const -> bool = default;
+		};
+		void set_replies_context(replies_context aContext);
+		/// \brief Where the replies view's gestures go: one draft command at
+		/// the revision the view listed (edit, hold back, discard).
+		void set_replies_dispatch(std::function<void(core::revisioned_review_draft_command)> aDispatch);
+		/// \brief Opens the replies sheet over the window, or closes it
+		/// keeping what was written. Nothing is sent.
+		void               open_replies();
+		void               close_replies();
+		[[nodiscard]] auto replies_open() const -> bool;
+		[[nodiscard]] auto replies_view_sheet() const noexcept -> replies_sheet* { return RepliesSheet; }
+		[[nodiscard]] auto replies_shown() const noexcept -> const core::replies_view& { return RepliesShown; }
+		/// \brief Feedback's Replies button.
+		[[nodiscard]] auto feedback_replies_button() const noexcept -> QPushButton* { return FeedbackRepliesButton; }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
@@ -3906,6 +3948,21 @@ namespace bpr::qt {
 		void                           open_local_elsewhere(const std::string& aIdentity);
 		QWidget*                       TrayCommentsCount = nullptr;
 
+		/// RFC-BPR-0145 AC07 ([[BPR-2573]]). The replies view: what the read
+		/// says, the view shown, the sheet over the window and its backdrop,
+		/// Feedback's button, the dispatch and Discard's question.
+		replies_context                                            RepliesContext;
+		core::replies_view                                         RepliesShown;
+		QWidget*                                                   RepliesOverlay        = nullptr;
+		replies_sheet*                                             RepliesSheet          = nullptr;
+		QPushButton*                                               FeedbackRepliesButton = nullptr;
+		std::function<void(core::revisioned_review_draft_command)> RepliesDispatch;
+		QPointer<destructive_question>                             DiscardListedReply;
+		void                                                       build_replies();
+		void                                                       present_replies();
+		void                                                       place_replies();
+		void                                                       act_on_listed_reply(core::review_draft_id aDraft, std::optional<std::string> aWords, std::optional<bool> aHeldBack, bool aDiscard);
+
 		/// The Home button is the way back to the review behind Home.
 		bool HomeActionReturns = false;
 
@@ -4464,8 +4521,14 @@ namespace bpr::qt {
 		QAction*                                                                                    HomeBabysittingOptions = nullptr;
 		QAction*                                                                                    HomeBabysittingLog     = nullptr;
 		/// RFC-BPR-0140 ([[BPR-2559]]). Show as New on a row babysitting marked seen.
-		QAction*                  HomeShowAsNew      = nullptr;
-		home_babysitting_section* BabysittingSection = nullptr;
+		QAction* HomeShowAsNew = nullptr;
+		// RFC-BPR-0144 ([[BPR-2567]]).
+		QAction*                   HomeBabysittingStatus        = nullptr;
+		QAction*                   BabysittingStatusPullRequest = nullptr;
+		babysitting_status_dialog* BabysittingStatus            = nullptr;
+		void                       press_babysat_button(const core::babysat_status& aStatus);
+		void                       refresh_babysitting_status();
+		home_babysitting_section*  BabysittingSection = nullptr;
 		/// [[BPR-2557]]. The section's wait, in the application's one loading look.
 		pending_veil*                 BabysittingVeil      = nullptr;
 		babysitting_log_dialog*       BabysittingLog       = nullptr;

@@ -1978,6 +1978,12 @@ target_link_libraries(test_draft_roster PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_draft_roster)
 bpr_enable_warnings(test_draft_roster)
 bpr_add_network_isolated_test(NAME core_draft_roster COMMAND test_draft_roster)
+bpr_add_executable(test_replies_view replies_view_tests.cpp)
+target_link_libraries(test_replies_view PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_replies_view)
+bpr_enable_warnings(test_replies_view)
+bpr_add_network_isolated_test(NAME core_replies_view COMMAND test_replies_view)
+set_tests_properties(core_replies_view PROPERTIES PASS_REGULAR_EXPRESSION "replies-view-tests:pass")
 
 # [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104. The grant a turn launches with.
 bpr_add_executable(test_better_pull_review_agent_grant_core_tests agent_grant_tests.cpp)
@@ -2236,6 +2242,15 @@ bpr_enable_warnings(test_better_pull_review_babysitting_acts_core_tests)
 bpr_add_network_isolated_test(NAME core_babysitting_acts COMMAND test_better_pull_review_babysitting_acts_core_tests)
 set_tests_properties(core_babysitting_acts PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-acts-tests:pass")
 
+# RFC-BPR-0144 ([[BPR-2567]]): a babysat pull request's status and its one
+# button, row by row of the table, and the three pressed writes.
+bpr_add_executable(test_better_pull_review_babysat_status_core_tests babysat_status_tests.cpp)
+target_link_libraries(test_better_pull_review_babysat_status_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysat_status_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysat_status_core_tests)
+bpr_add_network_isolated_test(NAME core_babysat_status COMMAND test_better_pull_review_babysat_status_core_tests)
+set_tests_properties(core_babysat_status PROPERTIES PASS_REGULAR_EXPRESSION "babysat-status-tests:pass")
+
 # RFC-BPR-0141 ([[BPR-2561]]): preparation runs' admission, budget and
 # once-per-subject memory, decided by the core with supplied times.
 bpr_add_executable(test_better_pull_review_babysitting_preparation_core_tests babysitting_preparation_tests.cpp)
@@ -2287,6 +2302,15 @@ bpr_enable_hardening(test_discuss_bar)
 bpr_enable_warnings(test_discuss_bar)
 bpr_add_network_isolated_test(NAME core_discuss_bar COMMAND test_discuss_bar)
 set_tests_properties(core_discuss_bar PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_BAR_OK")
+
+# RFC-BPR-0146 ([[BPR-2578]]). One rule lists Discuss's conversations in both
+# layouts; Cards' notes and Not on a file.
+bpr_add_executable(test_discuss_listing discuss_listing_tests.cpp)
+target_link_libraries(test_discuss_listing PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_discuss_listing)
+bpr_enable_warnings(test_discuss_listing)
+bpr_add_network_isolated_test(NAME core_discuss_listing COMMAND test_discuss_listing)
+set_tests_properties(core_discuss_listing PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_LISTING_OK")
 
 bpr_add_executable(test_discuss_tree discuss_tree_tests.cpp)
 target_link_libraries(test_discuss_tree PRIVATE BetterPullReview::Core)

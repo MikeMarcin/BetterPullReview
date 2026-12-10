@@ -75,6 +75,7 @@ namespace bpr::core {
 				.Comparison    = draft.Anchor.Comparison,
 				.ReplyToThread = draft.ReplyToThread,
 				.Body          = draft.Body,
+				.HeldBack      = draft.HeldBack,
 			};
 			// Where it is: the review's own path, the place it recorded, its
 			// thread's file, or the file its comparison was shown as.

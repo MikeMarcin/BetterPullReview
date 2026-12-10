@@ -150,7 +150,7 @@ namespace bpr::core {
 		void prune_acts(babysat_memory& aMemory, const babysat_read& aRead, const std::int64_t aNow)
 		{
 			std::erase_if(aMemory.Acts, [&](const babysat_act_record& aRecord) {
-				if (aRecord.Kind == babysat_act_kind::rerun_check) {
+				if (aRecord.Kind == babysat_act_kind::rerun_check || aRecord.Kind == babysat_act_kind::ask_again) {
 					return aRecord.Head != aRead.Head;
 				}
 				return aRecord.Subject != aRead.BaseHead && aNow - aRecord.At >= babysat_merge_window_seconds;
@@ -595,6 +595,8 @@ namespace bpr::core {
 		case babysat_reason::prepared:               return "prepared";
 		case babysat_reason::not_prepared:           return "not_prepared";
 		case babysat_reason::preparation_limit:      return "preparation_limit";
+		case babysat_reason::pressed:                return "pressed";
+		case babysat_reason::press_not_sent:         return "press_not_sent";
 		case babysat_reason::update_uninteresting:   return "update_uninteresting";
 		case babysat_reason::update_interesting:     return "update_interesting";
 		case babysat_reason::update_unclassified:    return "update_unclassified";
@@ -754,6 +756,17 @@ namespace bpr::core {
 			return kind + subject + " not prepared: the run failed";
 		}
 		case babysat_reason::preparation_limit: return "Agent preparation stopped for now" + (names.empty() ? std::string{ } : ": " + names);
+		// RFC-BPR-0144 ([[BPR-2567]]). `Names`: the button's words, then what
+		// it is about.
+		case babysat_reason::pressed:
+		case babysat_reason::press_not_sent: {
+			const auto button = aEvent.Names.empty() ? std::string{ "A button" } : aEvent.Names[0];
+			const auto about  = aEvent.Names.size() > 1U && !aEvent.Names[1].empty() ? ": " + aEvent.Names[1] : std::string{ };
+			if (aEvent.Reason == babysat_reason::pressed) {
+				return "You pressed " + button + about;
+			}
+			return button + about + " not sent: " + std::string(explanation(static_cast<babysat_act_refusal>(aEvent.Count)));
+		}
 		// RFC-BPR-0140. `Names` is the new head, then "4 of 11" when some files are new.
 		case babysat_reason::update_uninteresting:
 			return "New head " + (aEvent.Names.empty() ? std::string{ } : aEvent.Names.front()) + ": nothing new to you in " + plural(aEvent.Count, "changed file", "changed files");
@@ -1013,17 +1026,45 @@ namespace bpr::core {
 			append_babysat_log(aPullRequest.Log, std::span{ &entry, 1U });
 		}
 
-		[[nodiscard]] auto act_subject(const babysat_act& aAct) -> const std::string&
+		[[nodiscard]] auto act_subject(const babysat_act& aAct) -> std::string
 		{
-			return aAct.Kind == babysat_act_kind::rerun_check ? aAct.Check : aAct.BaseHead;
+			switch (aAct.Kind) {
+			case babysat_act_kind::rerun_check: return aAct.Check;
+			case babysat_act_kind::merge_base:  return aAct.BaseHead;
+			case babysat_act_kind::ask_again:   break;
+			}
+			auto subject = std::string{ };
+			for (const auto& login : aAct.Reviewers) {
+				subject += (subject.empty() ? "" : ",") + login;
+			}
+			return subject;
 		}
 
 		[[nodiscard]] auto find_record(babysat_memory& aMemory, const babysat_act& aAct) noexcept -> babysat_act_record*
 		{
-			const auto found = std::ranges::find_if(aMemory.Acts, [&aAct](const babysat_act_record& aRecord) {
-				return aRecord.Kind == aAct.Kind && aRecord.Subject == act_subject(aAct) && (aAct.Kind == babysat_act_kind::merge_base || aRecord.Head == aAct.Head);
+			const auto subject = act_subject(aAct);
+			const auto found   = std::ranges::find_if(aMemory.Acts, [&](const babysat_act_record& aRecord) {
+				return aRecord.Kind == aAct.Kind && aRecord.Subject == subject && (aAct.Kind == babysat_act_kind::merge_base || aRecord.Head == aAct.Head);
 			});
 			return found == aMemory.Acts.end() ? nullptr : &*found;
+		}
+
+		/// RFC-BPR-0144 ([[BPR-2567]]). A pressed act as the log names it:
+		/// the button's words and what it is about.
+		[[nodiscard]] auto pressed_names(const babysat_act& aAct, const std::string& aBase) -> std::vector<std::string>
+		{
+			switch (aAct.Kind) {
+			case babysat_act_kind::rerun_check: return { "Rerun", aAct.Check };
+			case babysat_act_kind::merge_base:  return { "Merge the base in", (aBase.empty() ? std::string{ "the base" } : aBase) + " into the branch" };
+			case babysat_act_kind::ask_again:   break;
+			}
+			auto names = std::string{ };
+			for (std::size_t index = 0U; index < aAct.Reviewers.size(); ++index) {
+				names += (index == 0U ? "" : index + 1U == aAct.Reviewers.size() ? " and "
+																				 : ", ")
+					+ aAct.Reviewers[index];
+			}
+			return { "Ask again", names };
 		}
 	} // namespace
 
@@ -1039,7 +1080,12 @@ namespace bpr::core {
 
 	auto name(const babysat_act_kind aKind) noexcept -> std::string_view
 	{
-		return aKind == babysat_act_kind::rerun_check ? "rerun_check" : "merge_base";
+		switch (aKind) {
+		case babysat_act_kind::rerun_check: return "rerun_check";
+		case babysat_act_kind::merge_base:  return "merge_base";
+		case babysat_act_kind::ask_again:   return "ask_again";
+		}
+		return "unknown";
 	}
 
 	auto name(const babysat_act_refusal aRefusal) noexcept -> std::string_view
@@ -1157,13 +1203,19 @@ namespace bpr::core {
 		if (aState.Paused || found == aState.PullRequests.end()) {
 			return false;
 		}
-		return aKind == babysat_act_kind::rerun_check ? found->Options.Rerun != babysat_rerun::never : found->Options.MergeBase;
+		switch (aKind) {
+		case babysat_act_kind::rerun_check: return found->Options.Rerun != babysat_rerun::never;
+		case babysat_act_kind::merge_base:  return found->Options.MergeBase;
+		case babysat_act_kind::ask_again:   break;
+		}
+		// RFC-BPR-0144: Ask again is only ever pressed.
+		return false;
 	}
 
 	auto confirm_babysat_act(const babysitting_state& aState, const pull_request_ref& aRef, const babysat_act& aAct, const babysat_read& aRead, const babysat_local_commits aLocal,
 							 const std::int64_t aNow) -> babysat_act_refusal
 	{
-		if (!babysat_act_granted(aState, aRef, aAct.Kind)) {
+		if (aAct.Pressed || !babysat_act_granted(aState, aRef, aAct.Kind)) {
 			return babysat_act_refusal::no_grant;
 		}
 		const auto& pullRequest = *std::ranges::find_if(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef && !aPullRequest.EndedAt; });
@@ -1210,7 +1262,18 @@ namespace bpr::core {
 			return { .State = std::move(aState), .Events = { }, .Acts = { } };
 		}
 		auto& memory = pullRequest->Memory;
-		memory.Acts.push_back({ .Kind = aAct.Kind, .Head = aAct.Head, .Subject = act_subject(aAct), .Outcome = babysat_act_outcome::sent, .At = aNow });
+		if (auto* const earlier = find_record(memory, aAct); earlier != nullptr) {
+			// RFC-BPR-0144: a press made again after GitHub answered replaces
+			// the record; one whose answer was lost is never confirmed.
+			*earlier = { .Kind = aAct.Kind, .Head = aAct.Head, .Subject = act_subject(aAct), .Outcome = babysat_act_outcome::sent, .At = aNow };
+		} else {
+			memory.Acts.push_back({ .Kind = aAct.Kind, .Head = aAct.Head, .Subject = act_subject(aAct), .Outcome = babysat_act_outcome::sent, .At = aNow });
+		}
+		if (aAct.Pressed) {
+			auto pressed = babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::pressed, .Names = pressed_names(aAct, pullRequest->Base) };
+			log_event(*pullRequest, pressed, aNow);
+			return { .State = std::move(aState), .Events = { std::move(pressed) }, .Acts = { } };
+		}
 		auto event = babysat_event{ .Decision = babysat_decision::quiet, .Reason = aAct.Kind == babysat_act_kind::rerun_check ? babysat_reason::rerunning : babysat_reason::merging_base };
 		if (aAct.Kind == babysat_act_kind::rerun_check) {
 			event.Names.push_back(aAct.Check);
@@ -1230,16 +1293,27 @@ namespace bpr::core {
 		}
 		auto& memory = pullRequest->Memory;
 		auto* record = find_record(memory, aAct);
-		if (record == nullptr) {
+		if (record == nullptr && !aAct.Pressed) {
 			memory.Acts.push_back({ .Kind = aAct.Kind, .Head = aAct.Head, .Subject = act_subject(aAct), .Outcome = aOutcome, .Why = aWhy, .At = aNow });
 			record = &memory.Acts.back();
 		}
-		record->Outcome   = aOutcome;
-		record->Why       = aWhy;
+		// RFC-BPR-0144: a press is recorded only once begun
+		// (`decline_babysat_press` says why one was not).
+		if (record != nullptr) {
+			record->Outcome = aOutcome;
+			record->Why     = aWhy;
+		}
 		auto       events = std::vector<babysat_event>{ };
-		const auto what   = aAct.Kind == babysat_act_kind::rerun_check ? "rerunning " + aAct.Check : "merging " + (pullRequest->Base.empty() ? std::string{ "the base" } : pullRequest->Base) + " in";
+		const auto names  = pressed_names(aAct, pullRequest->Base);
+		const auto what   = aAct.Kind == babysat_act_kind::rerun_check ? "rerunning " + aAct.Check
+			: aAct.Kind == babysat_act_kind::merge_base                ? "merging " + (pullRequest->Base.empty() ? std::string{ "the base" } : pullRequest->Base) + " in"
+																	   : "asking " + names[1] + " again";
 		if (aOutcome == babysat_act_outcome::lost) {
 			events.push_back({ .Decision = babysat_decision::quiet, .Reason = babysat_reason::act_unknown, .Names = { what } });
+		} else if (aAct.Pressed && (aOutcome == babysat_act_outcome::declined || aOutcome == babysat_act_outcome::refused)) {
+			// RFC-BPR-0144: a press that was not sent says why, and changes
+			// nothing the reads decide.
+			events.push_back({ .Decision = babysat_decision::quiet, .Reason = babysat_reason::press_not_sent, .Names = names, .Count = static_cast<std::uint64_t>(aWhy) });
 		} else if (aOutcome == babysat_act_outcome::declined || aOutcome == babysat_act_outcome::refused) {
 			// The act's own condition stops holding, so the read after raises
 			// what it would have prevented, saying why.
@@ -1255,6 +1329,17 @@ namespace bpr::core {
 			log_event(*pullRequest, event, aNow);
 		}
 		return { .State = std::move(aState), .Events = std::move(events), .Acts = { } };
+	}
+
+	auto decline_babysat_press(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, const babysat_act_refusal aWhy, const std::int64_t aNow) -> babysat_applied
+	{
+		auto* pullRequest = active(aState, aRef);
+		if (pullRequest == nullptr) {
+			return { .State = std::move(aState), .Events = { }, .Acts = { } };
+		}
+		auto event = babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::press_not_sent, .Names = pressed_names(aAct, pullRequest->Base), .Count = static_cast<std::uint64_t>(aWhy) };
+		log_event(*pullRequest, event, aNow);
+		return { .State = std::move(aState), .Events = { std::move(event) }, .Acts = { } };
 	}
 } // namespace bpr::core
 

@@ -2880,8 +2880,16 @@ function(bpr_verify_full_application_digest source_variable)
 	# core::feedback_source for Feedback's items; main.cpp's attended
 	# --address-feedback-worktree course prints those items. Read-only: no
 	# provider, grant, admission, mutation branch or publication change.
+	# [[BPR-2573]] reseal: github_application.cpp gains
+	# feedback_threads_now and present_replies_context, which hand the window
+	# the read's conversations, the viewer's login and the files' patches for
+	# the replies view; present_feedback_source uses the same threads.
+	# window_construction.cpp sends the sheet's edit, hold back and discard
+	# through change_review_drafts, the private draft path the drawer uses.
+	# Read-only: no provider, grant, admission, mutation branch or
+	# publication change.
 	set(bpr_expected_full_application_digest
-        "21f6427bec04b74447a7f6b0b1e80173f3f2ddab851331d96749faa9a2d1bba4"
+        "e474056de5a9cbfab76e7a6174cdceecb4eb7db54fda5135c1dbf809d9e89d7e"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4704,8 +4712,23 @@ function(bpr_verify_app_source_tree app_source_root)
 	# decision lane); window_composition.hpp and the fixture access name the
 	# waiting updates for tests. Reads only: no grant, mutation or
 	# publication change; the other two digests are unchanged.
+	# [[BPR-2573]] reseal: window_composition.hpp and window_construction.cpp
+	# compose the replies view (above). No grant, provider, transport,
+	# mutation or publication change; the mutation-branch pin is unchanged.
+	# [[BPR-2567]] reseal over 5b3e4c223: RFC-BPR-0144's status.
+	# profile_runtime.hpp gains the window observer OpenBabysittingStatus,
+	# which window_navigation.cpp sets to the window's
+	# open_babysitting_status; profile_runtime.cpp's activate_babysitting
+	# opens a raise's status there before the pull request, and
+	# present_babysitting shows the core's count of raised, unseen babysat
+	# pull requests on the icon and the tray (qt::show_babysat_count), which
+	# profile_runtime_shutdown.cpp clears. Babysitting's pressed writes go
+	# through the existing babysitting dispatch to the application host. No
+	# provider, transport or publication change here; the full application
+	# and production mutation-branch pins are unchanged.
+	# Merged over main at 805d12757: both sides' reseals above.
 	set(bpr_expected_production_app_manifest_digest
-        "79884a2014d096623db08223001b66b0883b8c3fd38dcf3645ee396b13e0c583"
+        "3dbeee93aa4e9aa3ea4512751746b4cda4ee3a83989365c7bc2069f7587aa22b"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

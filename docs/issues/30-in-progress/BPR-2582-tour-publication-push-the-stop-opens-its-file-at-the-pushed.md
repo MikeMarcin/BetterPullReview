@@ -7,7 +7,8 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["windows"]
-metadata: {"kind": "defect", "reservation": "docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json", "origin": "full Windows suites on 2026-12-08, recorded on BPR-2525"}
+metadata: {"kind": "defect", "reservation": "docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json", "origin": "full Windows suites on 2026-12-08, recorded on BPR-2525", "waiting_on": "two full Windows Release suites on JaegAW, which need a signed-in desktop session there"}
+acceptance: [{"criterion": "The course prints which file and head the stop opened on failure", "outcome": "pass", "revision": "86775024c", "evidence": {"kind": "command", "detail": "tests/end_to_end/review_tour_publication_public_path.cpp prints tour-push-opened: on any miss and fails at once on an earlier-head open (macOS negative control, 16/96 at the unfixed app, recorded below)"}}, {"criterion": "The cause is found and fixed", "outcome": "pass", "revision": "86775024c", "evidence": {"kind": "command", "detail": "epoch_settling() waits for the epoch to adopt the last accepted handoff's head (Cause and Change below). Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release) at 86775024c, the row run directly from the SSH session with its CTest environment: 16 of 16 eight at once (11.5-12.9 s) and 16 of 16 eight at once with BPR_TEST_JITTER_SEED=2582 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (45.5-49.3 s); no run printed tour-push-opened:. Logs C:\\bpr-winev\\a2581\\evidence\\d-push1, d-push2."}}, {"criterion": "Two full Windows suites pass", "outcome": "pending", "revision": "86775024c", "evidence": {"kind": "observation", "detail": "Not run: no one is signed in to the station, so every sandboxed Qt row fails 0xc0000142 from SSH or an S4U task (BPR-2205), and an Interactive task never starts."}}]
 ---
 
 # BPR-2582: Tour publication push: the stop opens its file at the pushed head (Windows flake)
@@ -99,3 +100,16 @@ Windows suites have not been run. Remaining: run two consecutive full
 Windows Release suites containing this change and record
 `application_review_tour_publication_push`'s result in each, plus any
 `tour-push-opened:` line.
+
+## Windows station (2026-12-10)
+
+JaegAW (`ssh aito-main-win`), `windows-qualification-release` (Release) at
+main `86775024c`. The row ran directly with its CTest environment from the
+SSH session: 16 of 16 eight at once (12–13 s) and 16 of 16 eight at once
+with seed 2582, jitter 400 ms and time scale 3 (45–49 s). No run printed
+`tour-push-opened:`. Logs: `C:\bpr-winev\a2581\evidence\d-push1`, `d-push2`.
+
+The two full suites are still owed. No one is signed in to the station:
+every sandboxed Qt row fails 0xc0000142 from SSH or an S4U task (BPR-2205),
+and an Interactive task never starts. They need a signed-in desktop session
+on JaegAW.

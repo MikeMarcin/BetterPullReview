@@ -948,6 +948,8 @@ namespace bpr::adapters::github::detail {
 		// before they are sent; a lost answer is read back, never resent.
 		case operation::rerun_actions_job:          return review_mutation_exchange{ .Method = http_method::post, .SuccessfulStatus = 201 };
 		case operation::update_pull_request_branch: return review_mutation_exchange{ .Method = http_method::put, .SuccessfulStatus = 202 };
+		// RFC-BPR-0144. Ask again, pressed: recorded before it is sent too.
+		case operation::request_reviewers_again: return review_mutation_exchange{ .Method = http_method::post, .SuccessfulStatus = 201 };
 		// [[BPR-1809]]. A removal keeps no recovery record, as a request
 		// keeps none: GitHub's list of open requests is the record, read back
 		// after an ambiguous write. It is REST, and carries a body.

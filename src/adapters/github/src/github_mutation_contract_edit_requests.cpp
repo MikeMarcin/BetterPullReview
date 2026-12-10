@@ -1251,16 +1251,58 @@ namespace bpr::adapters::github::detail {
 		}
 	} // namespace
 
+	namespace {
+		struct ask_again_body_json
+		{
+			std::vector<std::string> Reviewers;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("reviewers", &ask_again_body_json::Reviewers);
+			};
+		};
+
+		/// RFC-BPR-0144 ([[BPR-2567]]). Ask again: the logins only, each a
+		/// reviewer's, sorted and unique, on a head the act names.
+		[[nodiscard]] auto compile_ask_again(const babysat_act_wire& aAct, const application::github_server_contract aServer) -> review_mutation_request_result
+		{
+			const auto& act = aAct.Act;
+			if (!valid_server(aServer) || aAct.Hostname.value().empty() || aAct.Account.value() == 0U || !repository_name(aAct.Owner) || !repository_name(aAct.Name) || aAct.Number == 0U
+				|| !object_id(act.Head) || !act.Pressed || !act.Check.empty() || !act.Rerun.empty() || !act.BaseHead.empty() || act.Reviewers.empty()
+				|| act.Reviewers.size() > core::maximum_babysat_read_items || !std::ranges::all_of(act.Reviewers, [](const std::string& aLogin) { return reviewer_login(aLogin); })
+				|| !std::ranges::is_sorted(act.Reviewers) || std::ranges::adjacent_find(act.Reviewers) != act.Reviewers.end()) {
+				return failed(review_mutation_contract_failure::invalid_request);
+			}
+			auto headers = common_headers();
+			headers.push_back({ .Name = "Content-Type", .Value = "application/json" });
+			auto body = glz::write<review_json_options{ }>(ask_again_body_json{ .Reviewers = act.Reviewers });
+			if (!body.has_value() || body->empty() || body->size() > maximum_review_mutation_body_bytes) {
+				return failed(review_mutation_contract_failure::invalid_request);
+			}
+			return review_mutation_wire_request{
+				.Semantic  = aAct,
+				.Server    = aServer,
+				.Operation = review_mutation_operation::request_reviewers_again,
+				.Method    = http_method::post,
+				.Path      = std::string{ rest_prefix(aServer) } + "/repos/" + aAct.Owner + "/" + aAct.Name + "/pulls/" + std::to_string(aAct.Number) + "/requested_reviewers",
+				.Headers   = std::move(headers),
+				.Body      = std::move(*body),
+			};
+		}
+	} // namespace
+
 	auto compile_babysat_act_request(const babysat_act_wire& aAct, const application::github_server_contract aServer) -> review_mutation_request_result
 	{
 		// RFC-BPR-0139. A job id is digits; a merge names both heads; the
 		// repository is a safe owner and name and the number positive.
-		const auto& act    = aAct.Act;
-		const auto  rerun  = act.Kind == core::babysat_act_kind::rerun_check;
-		const auto  digits = !act.Rerun.empty() && act.Rerun.size() <= 20U && act.Rerun.front() != '0'
+		const auto& act = aAct.Act;
+		if (act.Kind == core::babysat_act_kind::ask_again) {
+			return compile_ask_again(aAct, aServer);
+		}
+		const auto rerun  = act.Kind == core::babysat_act_kind::rerun_check;
+		const auto digits = !act.Rerun.empty() && act.Rerun.size() <= 20U && act.Rerun.front() != '0'
 			&& std::ranges::all_of(act.Rerun, [](const char aCharacter) { return aCharacter >= '0' && aCharacter <= '9'; });
 		if (!valid_server(aServer) || aAct.Hostname.value().empty() || aAct.Account.value() == 0U || !repository_name(aAct.Owner) || !repository_name(aAct.Name) || aAct.Number == 0U
-			|| !object_id(act.Head) || (rerun ? (!digits || !act.BaseHead.empty() || act.Check.empty()) : (!act.Rerun.empty() || !act.Check.empty() || !object_id(act.BaseHead)))) {
+			|| !object_id(act.Head) || !act.Reviewers.empty() || (rerun ? (!digits || !act.BaseHead.empty() || act.Check.empty()) : (!act.Rerun.empty() || !act.Check.empty() || !object_id(act.BaseHead)))) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
 		auto       headers    = common_headers();
@@ -1295,7 +1337,9 @@ namespace bpr::adapters::github::detail {
 	auto classify_babysat_act_response(const review_mutation_operation aOperation, const review_mutation_wire_response& aResponse) noexcept -> babysat_act_reply
 	{
 		const auto exchange = review_mutation_exchange_for(aOperation);
-		if (!exchange || (aOperation != review_mutation_operation::rerun_actions_job && aOperation != review_mutation_operation::update_pull_request_branch)) {
+		if (!exchange
+			|| (aOperation != review_mutation_operation::rerun_actions_job && aOperation != review_mutation_operation::update_pull_request_branch
+				&& aOperation != review_mutation_operation::request_reviewers_again)) {
 			return babysat_act_reply::unknown;
 		}
 		if (aResponse.Status == exchange->SuccessfulStatus) {

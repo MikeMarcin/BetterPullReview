@@ -39,15 +39,15 @@ were untracked in the main checkout and are committed here unchanged.
 | DRAFT-0012 | [BPR-2562](../../issues/10-backlog/BPR-2562-prepared-answers-for-a-pull-request-i-reviewed.md) |
 | DRAFT-0013 | [BPR-2563](../../issues/10-backlog/BPR-2563-prepared-answers-for-a-pull-request-of-mine.md) |
 | DRAFT-0014 | [BPR-2564](../../issues/10-backlog/BPR-2564-close-rfc-0141.md) (closeout) |
-| DRAFT-0017 | [BPR-2565](../../issues/40-parked/BPR-2565-check-tools-and-the-check-question-that-uses-them.md) |
+| DRAFT-0017 | [BPR-2565](../../issues/60-done/BPR-2565-check-tools-and-the-check-question-that-uses-them.md) |
 | DRAFT-0018 | [BPR-2566](../../issues/10-backlog/BPR-2566-close-rfc-0143.md) (closeout) |
-| DRAFT-0019 | [BPR-2567](../../issues/10-backlog/BPR-2567-status-and-the-one-write-buttons.md) |
+| DRAFT-0019 | [BPR-2567](../../issues/40-parked/BPR-2567-status-and-the-one-write-buttons.md) |
 | DRAFT-0020 | [BPR-2568](../../issues/10-backlog/BPR-2568-a-raise-hands-the-response-to-address-feedback.md) |
 | DRAFT-0021 | [BPR-2569](../../issues/10-backlog/BPR-2569-close-rfc-0144.md) (closeout) |
 | DRAFT-0022 | [BPR-2570](../../issues/60-done/BPR-2570-design-round-for-the-workflow-and-the-replies-view.md) |
 | DRAFT-0023 | [BPR-2571](../../issues/10-backlog/BPR-2571-the-stages-address-feedback-and-the-proposal.md) |
 | DRAFT-0024 | [BPR-2572](../../issues/10-backlog/BPR-2572-implement-the-result-and-iterating-again.md) |
-| DRAFT-0025 | [BPR-2573](../../issues/10-backlog/BPR-2573-the-replies-view.md) |
+| DRAFT-0025 | [BPR-2573](../../issues/40-parked/BPR-2573-the-replies-view.md) |
 | DRAFT-0026 | [BPR-2574](../../issues/10-backlog/BPR-2574-push-and-post-replies.md) |
 | DRAFT-0027 | [BPR-2575](../../issues/10-backlog/BPR-2575-close-rfc-0145.md) (closeout) |
 

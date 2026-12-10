@@ -276,6 +276,9 @@ namespace bpr::app {
 			std::function<void(bool, const QString&)>                         PresentActivity;
 			/// RFC-BPR-0138 ([[BPR-2553]]). The profile's babysitting, as windows show it.
 			std::function<void(const application::babysitting_projection&)> PresentBabysitting;
+			/// RFC-BPR-0144 ([[BPR-2567]]). A raise's notification opens the
+			/// pull request's status in the window.
+			std::function<bool(const core::pull_request_ref&)> OpenBabysittingStatus;
 			/// [[BPR-1867]]. Pull requests a poll found new activity on: a
 			/// window showing one reads it again by itself.
 			std::function<void(const std::vector<core::pull_request_ref>&)> ActivityArrived;

@@ -509,6 +509,46 @@ takes a private **disposition** (Fix, Reply only, Won't change or Already
 addressed; a failed check Fix or Not from this change), kept with the draft
 like a note: choosing one sends nothing to GitHub.
 
+### The replies view
+
+Every unsent draft reply of the pull request is read together on one
+**Replies** sheet over the window (RFC-BPR-0145 AC07, [[BPR-2573]]; the
+owner's design-round choice B). It opens from Feedback's **Replies** and from
+the Overview's title line (**3 replies**), on a pull request the viewer
+authored or one they review. Each reply shows who raised the conversation, its
+file and line, the comment it answers (the latest that is not the viewer's),
+the code that comment is on from the file's patch, and, on the viewer's own
+pull request, the item's disposition; beneath, the draft, editable where it
+stands. **Hold back** keeps a reply a draft that is not sent with the rest
+(kept with the draft, so it survives a restart) and **Send with the rest**
+lets it go; **Discard** asks once and deletes it. The sheet is a presentation
+of the draft roster, not a second store. An edit is saved when the keyboard
+leaves the reply; Tab walks each reply's words, Hold back and Discard in
+order (where the platform tabs to every control; otherwise the words); Escape
+or Done closes the sheet. Nothing here is sent to GitHub, and no reply needs a
+press of its own to be sent.
+
+## Discuss: one page for the conversation (RFC-BPR-0146)
+
+The window's modes are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4
+on my own pull request or local draft. Discuss is the one page for the whole
+pull request's conversation, with two layouts of the same conversations:
+**Tree**, one line per post on rails, grouped by file (the page that was
+Threads), and **Cards**, each thread a card that reads and answers in place.
+One bar serves both, the same widget in either layout: Find a thread, the
+quick filters the reviewer chose in Settings, a Filters menu holding every
+filter, a pill for each filter on and not quick, Clear filters, the counts,
+Collapse all, Expand all and the Tree | Cards switch. Every filter means the
+same in both layouts, and both list the same conversations, save the runs of
+bot comments Cards folds under Hide bots. ⌘J switches the layout in Discuss
+and opens Tree from Overview or Review; ⌘F finds a thread while Discuss
+shows. The layout and Discuss's filters are remembered for the profile and
+taken when a window opens a pull request; the quick filters are a profile
+setting every open window follows. Nothing here reaches GitHub beyond what
+Reply, Quote, Resolve and the composer already send. The
+[workbench specification](../ux/workbench-specification.md) holds the
+detail.
+
 ## Explicit non-goals
 
 - Creating, changing PR metadata other than the explicitly previewed description body, review requests chosen in People and the author's draft state, merging, closing, or rebasing pull requests.

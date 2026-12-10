@@ -1604,7 +1604,9 @@ namespace bpr::app {
 		void present_draft_state_offer();
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Feedback's read: the viewer's
 		/// own pull request's conversations, reviews and checks, or none.
-		void present_feedback_source();
+		void               present_feedback_source();
+		void               present_replies_context();
+		[[nodiscard]] auto feedback_threads_now() const -> std::vector<core::feedback_thread_input>;
 
 		void observe_draft_state_change();
 

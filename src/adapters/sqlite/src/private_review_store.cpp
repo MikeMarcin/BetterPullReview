@@ -1098,7 +1098,8 @@ namespace bpr::adapters::sqlite::detail {
 			const auto& draft = aRecord.Draft.Draft;
 			// [[BPR-2092]]. And a recorded place is bounded.
 			// [[BPR-1732]]. A file comment is one line, out of every review.
-			return (!draft.Place || valid(*draft.Place)) && core::valid_file_subject(draft)
+			// [[BPR-2573]]. Only a reply is held back.
+			return (!draft.Place || valid(*draft.Place)) && core::valid_file_subject(draft) && core::valid_held_back(draft)
 				&& (!draft.InReview || (valid(*draft.InReview) && !draft.ReplyToThread && draft.InReview->Head == aRecord.Binding.Revision.HeadOid));
 		}
 		private_draft_record read_draft(private_database& aDb, std::uint64_t aId)

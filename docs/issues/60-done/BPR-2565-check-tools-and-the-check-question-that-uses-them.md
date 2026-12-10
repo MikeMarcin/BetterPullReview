@@ -2,11 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2565"
 title: "Check tools and the check question that uses them"
-status: "Parked"
+status: "Done"
 rfcs: ["RFC-BPR-0143"]
 depends_on: []
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0017-check-tools-and-the-check-question-that-uses-them.md"}
-parked_on: "human-review"
 ---
 
 # Check tools and the check question that uses them
@@ -88,3 +87,6 @@ The info glyph's text is shorter too. On Codex the reason stays grey and the
 triangle is hidden. `qt_agent_setup_view` checks both. AC08 stays open: the
 new warning is a new look for the owner (one question: the reworked
 warning, Accept or Reject).
+
+
+The reworked Check tools warning: owner Accept, attended review e5ef42388bc4d3a1eb6e80d78c941935, 2026-12-10.

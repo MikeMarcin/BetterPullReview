@@ -320,6 +320,12 @@ namespace bpr::core {
 		/// Quiet: a limit of the budget stopped preparation for now (`Count`
 		/// is a `babysat_preparation_refusal`).
 		preparation_limit,
+		/// RFC-BPR-0144 ([[BPR-2567]]). Quiet: I pressed a button that sends
+		/// one write (`Names`: the button's words and what it is about).
+		pressed,
+		/// Quiet: a pressed write was not sent, or GitHub refused it
+		/// (`Names` as for `pressed`; `Count` is a `babysat_act_refusal`).
+		press_not_sent,
 		/// RFC-BPR-0140 ([[BPR-2559]]). Quiet: a reviewed pull request's new
 		/// head changed nothing new to me (`Count` changed files).
 		update_uninteresting,
@@ -362,6 +368,9 @@ namespace bpr::core {
 	enum class babysat_act_kind : std::uint8_t {
 		rerun_check,
 		merge_base,
+		/// RFC-BPR-0144 ([[BPR-2567]]). Ask again: the review of the awaited
+		/// reviewers requested again. Only ever pressed: no option turns it on.
+		ask_again,
 	};
 
 	/// \brief One act the core decided is due: a rerun of one check's failed
@@ -377,6 +386,11 @@ namespace bpr::core {
 		std::string Rerun;
 		/// The base head merged in.
 		std::string BaseHead;
+		/// RFC-BPR-0144 ([[BPR-2567]]). The logins Ask again asks, sorted.
+		std::vector<std::string> Reviewers;
+		/// I pressed it on the status: sent under a press's one-shot grant,
+		/// not the babysitting grant, with no daily limit.
+		bool Pressed = false;
 
 		auto operator<=>(const babysat_act&) const = default;
 	};
@@ -433,7 +447,8 @@ namespace bpr::core {
 	};
 
 	/// \brief An act babysitting made, kept so it is never made twice: a
-	/// rerun of `Subject` on `Head`, or a merge of the base head `Subject`.
+	/// rerun of `Subject` on `Head`, a merge of the base head `Subject`, or
+	/// the reviewers `Subject` (logins joined by commas) asked again on `Head`.
 	struct babysat_act_record
 	{
 		babysat_act_kind    Kind = babysat_act_kind::rerun_check;
@@ -925,6 +940,11 @@ namespace bpr::core {
 	/// \brief Whether Show as new is offered on the row: the update at
 	/// `aHead` was marked Seen for me.
 	[[nodiscard]] auto babysat_update_shown_as_seen(const babysat_pull_request& aPullRequest, std::string_view aHead) noexcept -> bool;
+	/// \brief RFC-BPR-0144 ([[BPR-2567]]). A pressed act the read just
+	/// before declined, or that could not be begun: logged with why, and
+	/// nothing recorded, so babysitting's own acts are unchanged.
+	[[nodiscard]] auto decline_babysat_press(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, babysat_act_refusal aWhy, std::int64_t aNow)
+		-> babysat_applied;
 
 	/// \brief Drops ended babysitting whose log is past retention.
 	[[nodiscard]] auto prune_babysitting(babysitting_state aState, std::int64_t aNow) -> babysitting_state;

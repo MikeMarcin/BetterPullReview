@@ -107,7 +107,15 @@ namespace bpr::qt {
 		FeedbackCounts->setObjectName(QStringLiteral("workbenchFeedbackCounts"));
 		FeedbackCounts->setTextFormat(Qt::PlainText);
 		FeedbackCounts->setWordWrap(true);
-		column->addWidget(FeedbackCounts);
+		// RFC-BPR-0145 AC07 ([[BPR-2573]]). Every unsent reply, read together.
+		auto* const countsRow = new QHBoxLayout{ };
+		countsRow->addWidget(FeedbackCounts, 1);
+		FeedbackRepliesButton = new QPushButton{ tr("Replies"), AuthorFeedbackPage };
+		FeedbackRepliesButton->setObjectName(QStringLiteral("workbenchFeedbackReplies"));
+		FeedbackRepliesButton->setToolTip(tr("Read and edit every unsent reply on this pull request together. Nothing is sent."));
+		connect(FeedbackRepliesButton, &QPushButton::clicked, this, [this] { open_replies(); });
+		countsRow->addWidget(FeedbackRepliesButton, 0, Qt::AlignTop);
+		column->addLayout(countsRow);
 		auto* const scroll = new QScrollArea{ AuthorFeedbackPage };
 		scroll->setObjectName(QStringLiteral("workbenchFeedbackScroll"));
 		scroll->setWidgetResizable(true);
@@ -156,6 +164,7 @@ namespace bpr::qt {
 			});
 		}
 		present_address_feedback_offer();
+		build_replies();
 		present_author_feedback();
 	}
 
@@ -331,6 +340,8 @@ namespace bpr::qt {
 		}
 		FeedbackHeadState->setPalette(statePalette);
 		present_feedback_items();
+		// Feedback's dispositions show on the replies.
+		present_replies();
 	}
 
 	// --- RFC-BPR-0122 ([[BPR-2106]]): the items ---------------------------------

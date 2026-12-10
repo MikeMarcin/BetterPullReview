@@ -2,6 +2,8 @@
 
 #include "github_application/cli_accounts.hpp"
 
+#include "bpr/qt/babysat_count.hpp"
+
 #include <QObject>
 
 #include <algorithm>
@@ -78,6 +80,7 @@ namespace bpr::app {
 		}
 		if (Babysitting) {
 			Babysitting->shutdown();
+			qt::show_babysat_count(this, BabysittingSink != nullptr ? BabysittingSink->tray_icon() : nullptr, 0);
 		}
 		if (Discovery) {
 			Discovery->shutdown();
