@@ -418,6 +418,12 @@ namespace {
 														// carrying any words keeps the record and loses its detail.
 														row{ "agent.side_chat", "agent", "action=side_chat_apply failure=refused process=none exit=none duration_ms=0 count=0 written=0 read_back=0 item=draft round=2 apply=update_draft refusal=target_changed question_chars=0 answer_chars=0 before_chars=17 after_chars=64" },
 														row{ "agent.side_chat", "agent", "action=side_chat_ask failure=refused process=none exit=none duration_ms=0 count=0 written=0 read_back=0 item=thread round=1 apply=none refusal=busy question_chars=9 answer_chars=0 before_chars=0 after_chars=0 question=PRIVATE_QUESTION" },
+														// [[BPR-2323]]. Its agent's protocol, and Update draft and
+														// Restore original, export too; an agent named by anything
+														// else loses its detail.
+														row{ "agent.side_chat", "agent", "action=side_chat_restore failure=none process=none exit=none duration_ms=0 count=0 written=0 read_back=0 item=suggested_comment round=3 apply=update_suggestion refusal=none question_chars=0 answer_chars=0 before_chars=52 after_chars=40 agent=claude_stream_json" },
+														row{ "agent.side_chat", "agent", "action=side_chat_update_draft failure=refused process=none exit=none duration_ms=0 count=0 written=0 read_back=0 item=suggested_comment round=0 apply=update_draft refusal=target_changed question_chars=0 answer_chars=0 before_chars=30 after_chars=58 agent=none" },
+														row{ "agent.side_chat", "agent", "action=side_chat_ask failure=refused process=none exit=none duration_ms=0 count=0 written=0 read_back=0 item=thread round=1 apply=none refusal=busy question_chars=9 answer_chars=0 before_chars=0 after_chars=0 agent=PRIVATE_PROFILE" },
 														// [[BPR-2324]]. A reopened pull request's tabs export as counts.
 														row{ "workbench.tabs", "workbench", "action=tabs_restore failure=none process=none exit=none duration_ms=0 count=3 written=0 read_back=0 tabs_dropped=1" },
 														row{ "workbench.tabs", "workbench", "action=tabs_restore failure=none process=none exit=none duration_ms=0 count=3 written=0 read_back=0 tabs_dropped=1 file=PRIVATE_PATH" } }) {

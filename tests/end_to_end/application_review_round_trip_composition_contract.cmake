@@ -4727,8 +4727,9 @@ function(bpr_verify_app_source_tree app_source_root)
 	# provider, transport or publication change here; the full application
 	# and production mutation-branch pins are unchanged.
 	# Merged over main at 805d12757: both sides' reseals above.
+	# Merged over main again for the uninteresting-updates landing: resealed.
 	set(bpr_expected_production_app_manifest_digest
-        "3dbeee93aa4e9aa3ea4512751746b4cda4ee3a83989365c7bc2069f7587aa22b"
+        "e4028c7f363bca7449fb79819232a2e417de36d6817e247e73ff1900d4697d81"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

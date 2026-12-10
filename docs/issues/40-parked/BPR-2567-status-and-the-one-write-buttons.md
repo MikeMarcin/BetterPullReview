@@ -64,3 +64,6 @@ button.
 This is proposed work, not a live claim or acceptance record. No baseline,
 implementation revision or passing result has been assigned. Follow the
 [implementation entrypoint](../../rfcs/assets/babysit-pr-v1/IMPLEMENTATION_PROMPT.md).
+
+
+Owner verdicts, attended review e1af33f949adb4a57c620481ac3cc65a, 2026-12-10: the raised line's button, Accept. The Babysitting Status dialog layout, Reject: "Can you have a deep worker make it look nicer." A frontend design pass follows.

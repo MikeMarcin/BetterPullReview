@@ -16,6 +16,7 @@
 /// read back once, and forgotten when the finding is restored.
 #include "bpr/application/finding_edit_host.hpp"
 #include "bpr/application/follow_up_host.hpp"
+#include "bpr/application/operation_diagnostics.hpp"
 #include "bpr/core/operation_diagnosis.hpp"
 
 #include <memory>
@@ -105,7 +106,8 @@ auto main() -> int
 														[&published](const application::follow_up_projection& aProjection) { published.push_back(aProjection); } };
 	const auto log       = std::make_shared<recording_log>();
 	host.set_log(log);
-	const auto agent = application::follow_up_agent{ .Agent = "fixture", .AgentName = "Fixture agent", .Profile = 1U, .Instructions = "Answer the reviewer." };
+	auto agent     = application::follow_up_agent{ .Agent = "fixture", .AgentName = "Fixture agent", .Profile = 1U, .Instructions = "Answer the reviewer." };
+	agent.Protocol = core::agent_protocol::claude_stream_json;
 
 	expect(!host.available(), "with no runner nothing is available");
 	expect(host.open(suggestion("finding:1")) && published.back().Open && published.back().Open->Subject.Key == "finding:1", "open shows the item's follow-up");
@@ -189,6 +191,32 @@ auto main() -> int
 				   && lines.back().SideChat->AfterChars == 28U && lines.back().Failure == core::operation_failure::none,
 			   "the Discard is logged with its action and the length it dropped");
 	}
+	{
+		// [[BPR-2323]]. Every line about the finding names it by one subject,
+		// never its key, and names the agent's protocol.
+		const auto subject = application::side_chat_subject("finding:1");
+		expect(subject != 0U && subject != application::side_chat_subject("finding:2") && subject == application::side_chat_subject("finding:1"), "a subject is a stable digest of the key");
+		const auto ours = std::ranges::all_of(log->Events, [subject](const application::diagnostic_event& aEvent) {
+			const auto line = core::parse_operation_diagnosis(aEvent.Summary.text());
+			return aEvent.Operation == application::diagnostic_operation::side_chat && aEvent.Request == subject && line && line->SideChat
+				&& line->SideChat->Agent == std::optional{ core::agent_protocol::claude_stream_json } && aEvent.Summary.text().find("finding:") == std::string_view::npos;
+		});
+		expect(ours, "every line names the finding's subject and the agent, never the key");
+		// Restore original and Update draft, done by the window outside the
+		// chat: one line each, with the rounds the chat has and its agent.
+		const auto before = log->Events.size();
+		host.note(core::operation_action::side_chat_restore, "finding:1", { .Apply = core::follow_up_apply::update_suggestion, .BeforeChars = 58U, .AfterChars = 27U });
+		host.note(core::operation_action::side_chat_update_draft, "report:9:2", { .Apply = core::follow_up_apply::update_draft, .Refusal = core::follow_up_refusal::target_changed, .BeforeChars = 30U, .AfterChars = 58U });
+		expect(log->Events.size() == before + 2U, "each is one line");
+		const auto restored = core::parse_operation_diagnosis(log->Events[before].Summary.text());
+		expect(restored && restored->Action == core::operation_action::side_chat_restore && restored->Failure == core::operation_failure::none && restored->SideChat->Round == 1U
+				   && restored->SideChat->Agent == std::optional{ core::agent_protocol::claude_stream_json } && log->Events[before].Request == subject,
+			   "a Restore of a held chat's finding names its rounds and agent");
+		const auto refused = core::parse_operation_diagnosis(log->Events[before + 1U].Summary.text());
+		expect(refused && refused->Action == core::operation_action::side_chat_update_draft && refused->Failure == core::operation_failure::refused && refused->SideChat->Round == 0U && !refused->SideChat->Agent
+				   && log->Events[before + 1U].Outcome == application::diagnostic_outcome::failed && log->Events[before + 1U].Request == application::side_chat_subject("report:9:2"),
+			   "a refused Update draft of a finding with no chat is a failed line with no agent");
+	}
 
 	// A failure and a stop say why; a stopped run's late answer is dropped.
 	answer = std::unexpected{ std::string{ "The agent did not answer (timeout)." } };
@@ -204,7 +232,7 @@ auto main() -> int
 	expect(published.back().RunFailure == "Stopped." && published.back().Open->Rounds.size() == 1U && published.back().Open->Phase == core::follow_up_phase::idle, "Stop ends the run, adding no round");
 	{
 		const auto lines = log->ended();
-		expect(lines.size() == 9U && lines[7].Failure == core::operation_failure::operation_failed && lines[8].Failure == core::operation_failure::cancelled, "a failed and a stopped question are logged as such");
+		expect(lines.size() == 11U && lines[9].Failure == core::operation_failure::operation_failed && lines[10].Failure == core::operation_failure::cancelled, "a failed and a stopped question are logged as such");
 		// No words: not the question, the answer, the proposal, the item's
 		// text, its title or its path.
 		for (const auto& event : log->Events) {

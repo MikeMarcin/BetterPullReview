@@ -488,10 +488,22 @@ namespace bpr::app {
 		}
 		// [[BPR-1861]]. The draft opens with the Conventional Comments
 		// label the agent wrote already in the label control.
-		const auto text    = core::read_agent_comment_suggestion(finding.SuggestedComment && !finding.SuggestedComment->empty() ? *finding.SuggestedComment : finding.Claim).Body;
-		const auto lines   = agent_draft_lines(*surface->current_result(), side, finding.Lines, text);
-		const auto at      = lines.Anchor;
-		auto       refused = [state] { state(qt::agent_finding_card_state::refused, QStringLiteral("Not drafted: resolve the draft open at that line first.")); };
+		auto       text  = core::read_agent_comment_suggestion(finding.SuggestedComment && !finding.SuggestedComment->empty() ? *finding.SuggestedComment : finding.Claim).Body;
+		auto       lines = agent_draft_lines(*surface->current_result(), side, finding.Lines, text);
+		const auto at    = lines.Anchor;
+		// [[BPR-2323]]. On the whole pull request's diff, a suggestion on
+		// lines GitHub attaches no line comment to is drafted as a code
+		// block, which a file comment can carry, and the card says so.
+		if (const auto source = !SelectedDiffPublication->Key.Filter ? whole_diff_source(finding.Path) : std::nullopt) {
+			const auto route = core::route_github_comment(core::place_on_github_diff(source->BaseToHead, at.Side, at.Line, lines.StartLine), presented_off_hunk_fact(false));
+			if (auto drawn = core::finding_draft_for_route(text, finding.Path, route); drawn != text) {
+				const auto first = lines.StartLine.value_or(at.Line) + 1U;
+				const auto where = first == at.Line + 1U ? QStringLiteral("Line %1 is").arg(first) : QStringLiteral("Lines %1–%2 are").arg(first).arg(at.Line + 1U);
+				text             = std::move(drawn);
+				lines.Said       = QStringLiteral("%1 not in this pull request's changes, so its suggested change was drafted as a code block: Post on file posts it, without Commit suggestion.").arg(where);
+			}
+		}
+		auto refused = [state] { state(qt::agent_finding_card_state::refused, QStringLiteral("Not drafted: resolve the draft open at that line first.")); };
 		// [[BPR-2325]]. The draft it made is kept with it, so deleting that
 		// draft opens the finding again.
 		auto done = [this, state, said = lines.Said] { state(qt::agent_finding_card_state::drafted, said, ReviewDraft && ReviewDraft->Id.value() <= core::maximum_private_identity ? ReviewDraft->Id.value() : 0U); };
@@ -947,7 +959,13 @@ namespace bpr::app {
 			return;
 		}
 		std::erase(OutdatedFindingDrafts, aFinding.Key);
-		write_finding_draft(now->Draft, core::finding_draft_body(aFinding.Comment.toStdString()), [this, key = aFinding.Key](const bool aChanged) {
+		auto body = core::finding_draft_body(aFinding.Comment.toStdString());
+		// [[BPR-2323]]. Logged once the edit is kept or refused.
+		const auto trace = core::side_chat_trace{ .Item = core::follow_up_subject_kind::suggested_comment, .Apply = core::follow_up_apply::update_draft, .BeforeChars = core::character_count(now->Draft.Draft.Body), .AfterChars = core::character_count(body) };
+		write_finding_draft(now->Draft, std::move(body), [this, key = aFinding.Key, chat = report_side_chat_key(aFinding), trace](const bool aChanged) {
+			auto line    = trace;
+			line.Refusal = aChanged ? core::follow_up_refusal::none : core::follow_up_refusal::target_changed;
+			note_side_chat(core::operation_action::side_chat_update_draft, chat, line);
 			if (Closing || Window == nullptr || Window->report_view() == nullptr) {
 				return;
 			}
@@ -992,7 +1010,13 @@ namespace bpr::app {
 		if (!now || now->Decided.Kind != core::finding_draft_revision_kind::edited) {
 			return;
 		}
-		write_finding_draft(now->Draft, core::finding_draft_body(aRevised), [this, aSession, aOrdinal](const bool aChanged) {
+		auto body = core::finding_draft_body(aRevised);
+		// [[BPR-2323]]. Logged once the edit is kept or refused.
+		const auto trace = core::side_chat_trace{ .Item = core::follow_up_subject_kind::suggested_comment, .Apply = core::follow_up_apply::update_draft, .BeforeChars = core::character_count(now->Draft.Draft.Body), .AfterChars = core::character_count(body) };
+		write_finding_draft(now->Draft, std::move(body), [this, aSession, aOrdinal, trace](const bool aChanged) {
+			auto line    = trace;
+			line.Refusal = aChanged ? core::follow_up_refusal::none : core::follow_up_refusal::target_changed;
+			note_side_chat(core::operation_action::side_chat_update_draft, card_side_chat_key(aSession, aOrdinal), line);
 			if (!aChanged && !Closing && Window != nullptr && Window->agent_tab() != nullptr) {
 				Window->agent_tab()->present_finding_draft_outdated(aSession, aOrdinal, true);
 			}

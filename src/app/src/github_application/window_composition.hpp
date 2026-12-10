@@ -1333,6 +1333,14 @@ namespace bpr::app {
 		void apply_follow_up_edit(std::uint64_t aProposal, core::finding_edit_scope aScope);
 		/// Restore original: the finding's edit is dropped.
 		void restore_finding(const qt::report_draft& aFinding);
+		/// [[BPR-2323]]. The side chat key of a report's finding, as the
+		/// report on screen holds it, and of a finding card.
+		[[nodiscard]] auto        report_side_chat_key(const qt::report_draft& aFinding) const -> std::string;
+		[[nodiscard]] static auto card_side_chat_key(std::uint64_t aSession, std::size_t aOrdinal) -> std::string;
+		/// [[BPR-2323]]. One `agent.side_chat` line about the item `aKey` for
+		/// what the window did outside its chat (Update draft, Restore
+		/// original).
+		void note_side_chat(core::operation_action aAction, const std::string& aKey, const core::side_chat_trace& aTrace) const;
 		/// The draft `aOld` a finding made goes where its comment now goes
 		/// (`aFinding`'s place), with `aBody`: the new draft is made first,
 		/// then the old one is deleted, and the new one joins the review the
