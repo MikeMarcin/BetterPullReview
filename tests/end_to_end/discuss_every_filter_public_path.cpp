@@ -133,6 +133,16 @@ try {
 	std::cout << "DISCUSS_EVERY_FILTER notes tree=" << finder->listed_notes().size() << " cards=" << cards->discuss_notes().size() << '\n';
 	wait_for_state([&] { return finder->listed_notes().size() >= 2U && cards->discuss_notes().size() >= 2U; }, "Tree lists my draft and Local comment, and Cards has them as notes");
 
+	// Renders for the owner's look, when BPR_DISCUSS_EVERY_FILTER_RENDER_ROOT
+	// names a directory.
+	const auto renderRoot = qEnvironmentVariable("BPR_DISCUSS_EVERY_FILTER_RENDER_ROOT");
+	const auto render     = [&](const QString& aName) {
+		settle();
+		if (!renderRoot.isEmpty()) {
+			expect(QDir{ }.mkpath(renderRoot), "render directory");
+			expect(window.grab().save(renderRoot + QLatin1Char{ '/' } + QString::fromStdString(fixture) + QLatin1Char{ '-' } + aName + QStringLiteral(".png")), "rendered");
+		}
+	};
 	// Q3: each a one-line note, the draft in its file's place.
 	const auto noteLines = [&] {
 		auto lines = std::vector<qt::timeline_line>{ };
@@ -161,6 +171,8 @@ try {
 				}
 			}
 			expect(!heads.empty() && heads.back() == draft->Path, "the draft's note stands under its own file's heading");
+			cards->verticalScrollBar()->setValue(std::max(0, draft->Rect.top() - 300));
+			render(QStringLiteral("cards-notes"));
 		}
 		if (local != lines.end() && draft != lines.end()) {
 			expect(local->Path == draft->Path, "both notes stand in their file's place");
@@ -312,6 +324,27 @@ try {
 		return std::pair{ tree, both };
 	};
 
+	if (offFileOffered) {
+		set_button(panel->only_this_file_button(), true);
+		fileChoice->setCurrentIndex(fileChoice->findText(QStringLiteral("Not on a file")));
+		show(core::discuss_layout::cards);
+		render(QStringLiteral("cards-not-on-a-file"));
+		show(core::discuss_layout::list);
+		render(QStringLiteral("tree-not-on-a-file"));
+		show(core::discuss_layout::cards);
+		clear_all();
+	}
+	{
+		auto filters  = finder->filters();
+		filters.State = qt::finder_state::draft;
+		finder->set_filters(std::move(filters));
+		show(core::discuss_layout::cards);
+		render(QStringLiteral("cards-show-draft"));
+		show(core::discuss_layout::list);
+		render(QStringLiteral("tree-show-draft"));
+		show(core::discuss_layout::cards);
+		clear_all();
+	}
 	// AC08: each of the six alone changes what both layouts list.
 	const auto [everyTree, everyCards] = same(combination{ }, "no filter");
 	std::cout << "DISCUSS_EVERY_FILTER " << fixture << " every: tree " << everyTree.size() << ", cards " << everyCards.size() << '\n';
