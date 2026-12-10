@@ -23,7 +23,7 @@ Core tests for the launch decision under both values of MCP servers and for ever
 
 ## Delivery
 
-Built at `a48460167` ("BPR-2565: a check question runs with exactly the
+Built at `e58f14b84` ("BPR-2565: a check question runs with exactly the
 check tools named"); evidence per criterion and what was established for each
 protocol in [RFC-BPR-0143's verification](../../verification/RFC-BPR-0143.md).
 AC01 to AC07 pass on macOS `build/dev`. Frontend-design was loaded before the
@@ -41,7 +41,9 @@ executable sha256
 `--check` passed (`ATTENDED_PULL_REQUEST_OPENED`, fixture agent, no real
 agent program started).
 
-No attended-review session is open yet; the coordinator batches it. The
+The frozen commit is the branch before its rebase onto main
+(`e9b9de616`); the rebase changed no BPR-2565 source beyond the resealed
+manifest pin. No attended-review session is open yet; the coordinator batches it. The
 owner sets Check tools on the Fixture agent (Settings, Edit agent, Launch
 Options) and asks Why did this fail? on shader-lint. Questions, one per
 candidate:
