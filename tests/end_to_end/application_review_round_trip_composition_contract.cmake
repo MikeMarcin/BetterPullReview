@@ -4684,8 +4684,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# through the existing babysitting dispatch to the application host. No
 	# provider, transport or publication change here; the full application
 	# and production mutation-branch pins are unchanged.
+	# [[BPR-2573]] reseal over 9b42a311f (the owner's Reject: "need syntax
+	# highlighting"): window_workbench.cpp's adopt_appearance_settings hands
+	# the replies sheet the appearance profile (qt::replies_sheet::
+	# adopt_appearance), so its code excerpts wear the panes' role colours,
+	# code font and tab stops. Presentation only: the excerpts are classified
+	# through the markdown code host window_construction.cpp already composes.
+	# No provider, grant, transport, mutation or publication change; the full
+	# application and production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "45b2dd91acaf0ba2134782c6ab42eaf574dd34117f1a647ec6e6e059c9b6be81"
+        "94b64361b2c6ba78d2df2f7d652aad7135fbf7daf0a67e5307ab8b5073194a65"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

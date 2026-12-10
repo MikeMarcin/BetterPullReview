@@ -13,6 +13,7 @@
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
+#include "bpr/qt/replies_sheet.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
@@ -568,6 +569,11 @@ namespace bpr::qt {
 		if (TourEditor != nullptr) {
 			TourEditor->set_code_syntax_dispatch(relay);
 		}
+		// [[BPR-2573]]. The replies view's excerpts, built before this was
+		// bound, are asked about now.
+		if (RepliesSheet != nullptr) {
+			RepliesSheet->request_code_syntax();
+		}
 	}
 
 	void workbench_window::set_markdown_permalink_dispatch(std::function<void(std::vector<application::markdown_blob_snippet_request>)> aDispatch)
@@ -635,6 +641,10 @@ namespace bpr::qt {
 		}
 		if (ItemSideChat != nullptr) {
 			ItemSideChat->apply_code_syntax(aSpans);
+		}
+		// [[BPR-2573]]. The code each unsent reply is about.
+		if (RepliesSheet != nullptr) {
+			RepliesSheet->apply_code_syntax(aSpans);
 		}
 	}
 
