@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0143"
 title: "A check question can use the tools I named, so it can read the build it asks about"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-12-07 from the babysit-pr-v1 pack, where it was RFC-DRAFT-0006","inspected_revision":"9054d41629d9adf489dcc04a8e2904d8cebe9ce7","milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"baseline":"1469e64e152b56018158513599ce24921b7406b2"}
 depends_on: ["RFC-BPR-0104", "RFC-BPR-0119", "RFC-BPR-0134"]
 ---

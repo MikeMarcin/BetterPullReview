@@ -74,16 +74,22 @@ unreachable, so nothing past the start report was spent).
 | AC05 | `application_agent_launch_policy` (`test_a_check_tools_start_report_is_read_back`): an extra tool or built-in stops the run at the start report; an unnamed server stops it under strict checks and is named under relaxed; an absent server is a warning and the run answers; a use of an unnamed tool stops it. `application_check_failure_public_path`: `jenkins` absent is in the turn's warnings and answered; `leaky/read_log` stops the run with no answer | pass |
 | AC06 | `core_check_tools`, `application_agent_launch_policy`: the request's `check_tools` field says what the tools are for and that their results are quoted data. Course: with `teamcity/get_build_log` the fixture agent reads build 88's log through it and the answer cites it; with `jenkins` absent the answer says what it could not read | pass |
 | AC07 | Course: the account's GitHub reads do not move across the three questions. BPR passes no server definition (`--mcp-config` absent), no credential and no address; core and storage hold names only | pass |
-| AC08 | Frozen build `bpr-2565-check-tools-v001` (`scripts/freeze_attended_build.py freeze --name bpr-2565-check-tools-v001 --fixture check-failure-v1 --open-pull-request`): exit 0, `CHECK_OK (first head): ATTENDED_PULL_REQUEST_OPENED`, `CHECK_OK fixture agent`, no real agent program started. Root `/Users/jaeger/bpr-2565-check-tools-v001.0ih0k31q`, executable sha256 `a6a240cb6aaf3e3bc44d21ae2bfcb0ede5c9e2ba1ba0d63bc4311a0378c5f487`. Session line: Frozen from 085a6d2ae527 “BPR-2565: record RFC-BPR-0143's verification” (2026-12-09T15:45:07-08:00), HEAD of worktree-agent-a95e7a2e604c81ad4 at freeze. Three Accept/Reject questions (the field, its warning, an answer that read a build); no attended-review session opened yet | built, verdict pending: human-review |
+| AC08 | Frozen build `bpr-2565-check-tools-v001` (`scripts/freeze_attended_build.py freeze --name bpr-2565-check-tools-v001 --fixture check-failure-v1 --open-pull-request`): exit 0, `CHECK_OK (first head): ATTENDED_PULL_REQUEST_OPENED`, `CHECK_OK fixture agent`, no real agent program started. Root `/Users/jaeger/bpr-2565-check-tools-v001.0ih0k31q`, executable sha256 `a6a240cb6aaf3e3bc44d21ae2bfcb0ede5c9e2ba1ba0d63bc4311a0378c5f487`. Session line: Frozen from 085a6d2ae527 “BPR-2565: record RFC-BPR-0143's verification” (2026-12-09T15:45:07-08:00), HEAD of worktree-agent-a95e7a2e604c81ad4 at freeze. Owner accepted the field and an answer that read build 88's log in attended session `2d1c5af48444aeb7841f14035f14d7a3`; the warning, rejected there, was reworked in `417af19e2` and accepted in session `e5ef42388bc4d3a1eb6e80d78c941935` (2026-12-10) | pass |
 
-## Open for the owner
+## Settled with the owner
 
-- **Ask more** ("continues with the same check tools") conflicts with AC04
-  ("a conversation's servers are decided by the MCP servers setting alone")
-  and with "Check tools do not turn MCP on for any conversation". Not built:
-  Ask more promotes the answer to an Agent tab conversation as before, with
-  its MCP servers setting. A choice is parked.
+- **Ask more**: the owner chose an Agent tab turn with the check tools
+  added (session `2d1c5af48444aeb7841f14035f14d7a3`), carded as [[BPR-2604]],
+  which amends AC04 for that case before it is built. Until then Ask more
+  promotes the answer as RFC-BPR-0119 defines.
 - P18 is still Proposed in the decision record; this was built as assigned.
+
+## Closeout ([[BPR-2566]])
+
+On the lane at `593abc37b` (source equal to main at `ef8571d0a`), macOS
+`build/dev`: the dev build and 15 focused tests passed (the list is on
+the card), and `verify_documentation.py` printed `DOCUMENTATION_OK`.
+Amendment A7 is reconciled in RFC-BPR-0104 and RFC-BPR-0119.
 
 ## Runs
 
