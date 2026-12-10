@@ -42,3 +42,13 @@ instead of expecting the old refusal.
 Not run here: the Windows station. The `_WIN32` branch of
 `application_local_draft_self_review_desktop_public_path` has only been
 compiled and run as its POSIX branch on macOS.
+
+## Note (2026-12-09): Windows qualified by BPR-2603
+
+[[BPR-2603]] writes the author's Git and its worktree file port for Windows
+and sets `author_git_qualified` true on every platform, so Fix, Check the
+fix, a finding card's Fix and Ask for a change… now appear on Windows too.
+The rule this card recorded stands for any platform that is not qualified;
+the core's `author_git_unqualified` block and the Qt rule that shows no
+control without a dispatch are unchanged. The self-review course's `_WIN32`
+branch is gone: the course runs whole on Windows.

@@ -228,7 +228,7 @@ RFC's mentions of evidence are void.)
 - A change run records the worktree through the author's own Git before it
   starts, so change runs are qualified where that runner is
   ([RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md):
-  macOS and Linux). Where it is not (Windows), no change run is offered, as
+  macOS, Linux and, since [[BPR-2603]], Windows). Where it is not, no change run is offered, as
   Commit… and Push are not: Fix and Check the fix on a Local comment, a
   finding card's Fix, Ask for a change… and the Edits this worktree grant are
   absent, and the history runs with them. Review my change, Keep local and

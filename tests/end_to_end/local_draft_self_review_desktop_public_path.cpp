@@ -301,22 +301,6 @@ try {
 		   "AC05: the Local comment shows its lines and agent origin");
 	notes->setCurrentRow(0);
 	settle(s.Lanes);
-#if defined(_WIN32)
-	// [[BPR-2588]]. A change run records the worktree through the author's
-	// Git first, and the author's Git runs on POSIX only (RFC-BPR-0114;
-	// installed_author_git.cpp refuses `unavailable` elsewhere, as [[BPR-2586]]
-	// found when Fix was still offered here and always refused). So on Windows
-	// no change run is offered: Fix and Check the fix on the Local comment, a
-	// finding card's Fix, and Ask for a change… with its grant are absent, and
-	// Resolve, the author's own, stays. The rest of the course is POSIX's.
-	expect(page->note_fix_button()->isHidden() && page->note_check_button()->isHidden() && !page->note_resolve_button()->isHidden(),
-		   "on Windows Fix and Check the fix are absent; Resolve stays");
-	expect(s.cards() != nullptr && s.cards()->fix_button(0)->isHidden(), "on Windows a finding card has no Fix");
-	expect(s.chat()->ask_change_button()->isHidden(), "on Windows Ask for a change… is absent");
-	expect(s.Runs.size() == 1U && !s.draft().Notes.front().Fix, "nothing ran");
-	std::cout << "local-draft-self-review-desktop-public-path:skipped (the author's Git runs on POSIX only; no change run is offered there)\n";
-	return EXIT_SUCCESS;
-#else
 	expect(page->note_fix_button()->isEnabled() && !page->note_check_button()->isEnabled() && page->note_resolve_button()->isEnabled(),
 		   "AC01, AC06: Fix is available; Check the fix waits for a Fix");
 	capture(window, QStringLiteral("self-review-local-comments"));
@@ -372,7 +356,6 @@ try {
 		   "AC01: a change run, briefed with the finding verbatim");
 	std::cout << "local-draft-self-review-desktop-public-path:pass\n";
 	return EXIT_SUCCESS;
-#endif
 } catch (const std::exception& aError) {
 	std::cerr << "local-draft-self-review-desktop-public-path:fail " << aError.what() << '\n';
 	return EXIT_FAILURE;

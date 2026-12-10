@@ -3026,6 +3026,7 @@ set_tests_properties(
 if(TARGET Git::Git)
     bpr_add_network_isolated_test(
         NAME application_author_worktree_public_path
+        WINDOWS_UNCONTAINED
         COMMAND
             Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/author_worktree_public_path.py"

@@ -389,7 +389,7 @@ An accepted folder becomes the pull request's worktree: its local draft is
 associated with the pull request, targets the pull request's base, and the
 window shows it in Author. Opening the pull request again offers **Open
 Worktree** instead. Setting a worktree up is available where the author's
-own Git runs (macOS and Linux).
+own Git runs: macOS, Linux and, since [[BPR-2603]], Windows.
 
 Author finds the clone the way agent setup does ([[BPR-2510]]): the clone
 linked for the agent's review of the repository, otherwise the clones in

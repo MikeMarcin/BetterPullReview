@@ -395,6 +395,7 @@ def qt_target_no_github(g: Gate) -> Iterator[str]:
 SOURCE_GLOBS = tuple(f"src/**/*.{suffix}" for suffix in SOURCE_SUFFIXES)
 PLATFORM_WINDOWS_PRIVATE_OBJECT = "src/platform/include/bpr/platform/windows_private_object.hpp"
 PLATFORM_WINDOWS_STANDARD_HANDLES = "src/platform/include/bpr/platform/windows_standard_handles.hpp"
+PLATFORM_WINDOWS_KILL_ON_CLOSE_JOB = "src/platform/include/bpr/platform/windows_kill_on_close_job.hpp"
 
 
 def _owner_cmake(g: Gate, allowed: str, allowed_name: str) -> tuple[str, str]:
@@ -539,6 +540,16 @@ def author_git_catalogue(g: Gate) -> Iterator[str]:
             "core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches, aCommand.PullRequest)",
             "core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create, aCommand.Start)",
             "read_flags(core::worktree_list_arguments())",
+            # [[BPR-2603]] The Windows launch: the platform target's handle
+            # list and kill-on-close job, as the review runner's.
+            "bpr::platform::windows_standard_handles::launch_restriction inheritance",
+            "bpr::platform::windows_kill_on_close_job",
+            "inheritance.place_in_job(job.native())",
+            "inheritance.apply(aArguments->startupInfo, aArguments->flags, aArguments->inheritHandles)",
+            "!inheritance.placed_in_job()",
+            "!job.holds(process.processId())",
+            "job.terminate()",
+            "FILE_FLAG_OPEN_REPARSE_POINT",
         ),
     ):
         yield say(f"The author-Git runner lost its {fragment} boundary")
@@ -546,6 +557,28 @@ def author_git_catalogue(g: Gate) -> Iterator[str]:
         yield say(
             "The author-Git runner may not name a fetch, worktree, clone or pull itself; it runs the core's commands"
         )
+
+
+@rule("arch.platform-kill-on-close-job")
+def platform_kill_on_close_job(g: Gate) -> Iterator[str]:
+    """[[BPR-1265]], [[BPR-2603]] The kill-on-close job both Git runners create
+    their Windows Git in: killed on close, and a child found outside it is
+    terminated, never assigned by process id."""
+    if not g.exists(PLATFORM_WINDOWS_KILL_ON_CLOSE_JOB):
+        return
+    contents = g.read(PLATFORM_WINDOWS_KILL_ON_CLOSE_JOB)
+    for fragment in missing_fragments(
+        contents,
+        (
+            "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE",
+            "::IsProcessInJob(process, Handle, &inside)",
+            "::TerminateProcess(process, 1U)",
+            "::TerminateJobObject(Handle, 1U)",
+        ),
+    ):
+        yield say(f"The platform kill-on-close job lost its {fragment} boundary")
+    if g.m(contents, "AssignProcessToJobObject|#[ \t]*include[ \t]*<Q"):
+        yield say("The platform kill-on-close job assigns no process by id and uses no Qt")
 
 
 @rule("arch.author-worktree-commands")
@@ -622,6 +655,8 @@ effect_owner(
     AGENT_WINDOWS_SUPERVISOR,
     # [[BPR-1115]] The handle list a QProcess launcher applies is built here.
     PLATFORM_WINDOWS_STANDARD_HANDLES,
+    # [[BPR-2603]] The kill-on-close job both Git runners create their Git in.
+    PLATFORM_WINDOWS_KILL_ON_CLOSE_JOB,
 )
 # BPR-0972: cancelling one owned blocking write is not process containment.
 effect_owner(

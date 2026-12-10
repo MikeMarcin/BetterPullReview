@@ -226,6 +226,31 @@ namespace {
 		expect(core::plan_worktree_setup(fork, "/work/engine", std::vector{ both.front() }, "/work").error() == worktree_refusal::base_repository_missing, "a fork's clone with no upstream");
 	}
 
+	/// [[BPR-2603]]. A clone on a Windows drive: Git for Windows lists it as
+	/// `C:/…`, a folder chooser may name it `C:\…`, and both plan, build and
+	/// read the same way a POSIX path does.
+	void test_windows_drive_paths()
+	{
+		const auto request = pull_request();
+		const auto remotes = std::vector<core::git_remote>{ { .Name = "origin", .Url = "git@ghe.example.test:acme/engine.git" } };
+		expect(core::default_worktree_parent("C:/work/engine") == "C:/work" && core::default_worktree_parent("C:\\work\\engine\\") == "C:\\work"
+				   && core::default_worktree_parent("D:/engine") == "D:/" && core::worktree_folder_name("C:\\work\\engine", 128U) == "engine-pr-128",
+			   "beside the clone, named for it, on a drive");
+		const auto plan = core::plan_worktree_setup(request, "C:/work/engine", remotes, "C:/work");
+		expect(plan.has_value() && plan->Path == "C:/work/engine-pr-128" && plan->Add.Arguments.back() == "refs/remotes/origin/agent/search-ranking"
+				   && plan->Add == *core::make_worktree_add_command("C:/work/engine", "C:/work/engine-pr-128", "agent/search-ranking", "origin", true),
+			   "a drive clone is planned from, and the core rebuilds its commands");
+		expect(core::plan_worktree_setup(request, "C:\\work\\engine", remotes, "C:\\work")->Path == "C:\\work\\engine-pr-128", "a backslashed parent joins with a backslash, once");
+		expect(core::plan_worktree_setup(request, "D:/engine", remotes, "D:/")->Path == "D:/engine-pr-128", "the drive's root as a parent joins once");
+		expect(!core::make_worktree_add_command("C:/work/engine", "C:\\work\\..\\x", "agent/search-ranking", "origin", true), "a backslashed .. is refused");
+		expect(!core::make_worktree_add_command("C:/work/engine", "C:/work/x\\", "agent/search-ranking", "origin", true), "a destination ending in a separator is refused");
+		expect(!core::make_worktree_add_command("C:/work/engine", "C:work", "agent/search-ranking", "origin", true), "a drive-relative destination is refused");
+		expect(!core::make_worktree_add_command("C:/work/engine", "\\\\server\\share\\x", "agent/search-ranking", "origin", true), "a network share is not a drive path");
+		const auto listed = core::parse_worktree_list("worktree C:/work/engine\nHEAD " + std::string(40U, 'a') + "\nbranch refs/heads/main\n\n");
+		expect(listed.has_value() && listed->size() == 1U && listed->front().Path == "C:/work/engine", "Git for Windows' listing is read");
+		expect(!core::parse_worktree_list("worktree C:relative\n"), "a drive-relative listing is malformed");
+	}
+
 	/// [[BPR-2510]]. What `git worktree list --porcelain` and the branch
 	/// listing say, read as data.
 	void test_the_listings_are_read()
@@ -440,6 +465,7 @@ auto main() -> int
 	test_the_verdict_on_a_chosen_checkout();
 	test_the_commands_exactly();
 	test_the_plan();
+	test_windows_drive_paths();
 	test_the_listings_are_read();
 	test_the_worktree_is_selected();
 	test_the_verdict_on_found_worktrees();

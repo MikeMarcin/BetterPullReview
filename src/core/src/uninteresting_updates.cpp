@@ -5,6 +5,7 @@
 #include "bpr/core/returning_review.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace bpr::core {

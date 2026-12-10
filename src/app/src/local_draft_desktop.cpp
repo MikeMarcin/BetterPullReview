@@ -38,15 +38,12 @@
 
 namespace bpr::app {
 	namespace {
-		/// The author-Git runner is qualified on macOS and Linux (RFC-BPR-0114).
-		/// Where it is not, Author's worktree set-up and, as [[BPR-2588]] adds,
-		/// every change run are not offered: a change run records the worktree
-		/// through it first, so it could only refuse.
-#if defined(Q_OS_UNIX)
+		/// The author-Git runner is qualified on macOS and Linux (RFC-BPR-0114),
+		/// and on Windows since [[BPR-2603]]. Where it is not, Author's worktree
+		/// set-up and, as [[BPR-2588]] adds, every change run are not offered: a
+		/// change run records the worktree through it first, so it could only
+		/// refuse.
 		constexpr auto author_git_qualified = true;
-#else
-		constexpr auto author_git_qualified = false;
-#endif
 
 		auto random_seed() -> std::array<std::uint8_t, 32>
 		{
