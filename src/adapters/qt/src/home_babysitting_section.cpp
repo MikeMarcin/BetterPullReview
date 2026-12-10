@@ -4,6 +4,9 @@
 // babysitting state and Home's queue.
 #include "bpr/qt/home_babysitting_section.hpp"
 
+#include "agent_card_frame.hpp"
+#include "bpr/qt/feedback_label_controls.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 
 #include <QCheckBox>
@@ -25,6 +28,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTimer>
@@ -33,8 +37,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace bpr::qt {
 	namespace {
@@ -1321,89 +1328,357 @@ namespace bpr::qt {
 
 	// --- RFC-BPR-0144 ([[BPR-2567]]): the status ----------------------------
 
+	namespace {
+		/// The status is one column this wide; its height follows its words.
+		constexpr auto status_width = 520;
+		/// The room at the column's sides, and inside the card what is wrong is
+		/// drawn in.
+		constexpr auto status_inset      = 20;
+		constexpr auto status_card_inset = 14;
+		/// The mark before each thing that is wrong, and the room after it: the
+		/// dot a raised line wears on Home, in the colour of the raise.
+		constexpr auto status_dot     = 8;
+		constexpr auto status_dot_gap = 9;
+		/// The room between a name of where it stands and its value.
+		constexpr auto status_name_gap = 18;
+		/// The most lines of an opened answer shown at once; a longer one
+		/// scrolls inside the card, so the button stays on the screen.
+		constexpr auto status_answer_lines = 12;
+
+		constexpr auto status_wrap = static_cast<int>(Qt::AlignLeft) | static_cast<int>(Qt::AlignTop) | static_cast<int>(Qt::TextWordWrap);
+
+		/// \brief One line of where it stands, drawn as a row of a ledger: its
+		/// name quietly in a column every row shares, then its value.
+		/// \details The core words a line "Checks: 1 passed, 1 failed", and
+		/// that stays its text, so it is read out as the one sentence it is. A
+		/// line without a name ("Not read yet since BetterPullReview started")
+		/// takes the row's whole width.
+		class standing_line final : public QLabel
+		{
+		public:
+			standing_line(const QString& aText, QWidget* const aParent)
+				: QLabel{ aText, aParent }
+			{
+				setTextFormat(Qt::PlainText);
+				setWordWrap(true);
+				const auto split = aText.indexOf(QStringLiteral(": "));
+				Name             = split > 0 ? aText.left(split) : QString{ };
+				Value            = split > 0 ? aText.mid(split + 2) : aText;
+			}
+
+			/// \brief The width its name takes; none for a line without one.
+			[[nodiscard]] auto name_width() const -> int { return Name.isEmpty() ? 0 : fontMetrics().horizontalAdvance(Name); }
+
+			/// \brief Where every row's value starts.
+			void set_value_column(const int aColumn)
+			{
+				Column = aColumn;
+				updateGeometry();
+				update();
+			}
+
+			[[nodiscard]] auto hasHeightForWidth() const -> bool override { return true; }
+			[[nodiscard]] auto heightForWidth(const int aWidth) const -> int override { return value_size(aWidth).height(); }
+			[[nodiscard]] auto sizeHint() const -> QSize override { return QSize{ value_column() + fontMetrics().horizontalAdvance(Value), fontMetrics().lineSpacing() }; }
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return QSize{ value_column() + fontMetrics().averageCharWidth() * 8, fontMetrics().lineSpacing() }; }
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto       painter = QPainter{ this };
+				const auto column  = value_column();
+				if (!Name.isEmpty()) {
+					painter.setPen(palette().color(QPalette::PlaceholderText));
+					painter.drawText(QRect{ 0, 0, column, height() }, static_cast<int>(Qt::AlignLeft) | static_cast<int>(Qt::AlignTop) | static_cast<int>(Qt::TextSingleLine), Name);
+				}
+				painter.setPen(palette().color(QPalette::WindowText));
+				painter.drawText(QRect{ column, 0, std::max(1, width() - column), height() }, status_wrap, Value);
+			}
+
+		private:
+			[[nodiscard]] auto value_column() const -> int { return Name.isEmpty() ? 0 : Column; }
+			[[nodiscard]] auto value_size(const int aWidth) const -> QSize
+			{
+				return fontMetrics().boundingRect(QRect{ 0, 0, std::max(1, aWidth - value_column()), QWIDGETSIZE_MAX }, status_wrap, Value).size();
+			}
+
+			QString Name;
+			QString Value;
+			int     Column = 0;
+		};
+
+		/// \brief An agent's claim and, opened, its answer: set off as a
+		/// quotation by a rule down its left, so what the agent says is never
+		/// read as what was observed.
+		class claim_quote final : public QWidget
+		{
+		public:
+			using QWidget::QWidget;
+
+			/// Where its rule stands: under the first letter of what is wrong.
+			static constexpr auto rule_at = status_dot + status_dot_gap;
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				painter.setRenderHint(QPainter::Antialiasing, true);
+				painter.setPen(Qt::NoPen);
+				painter.setBrush(agent_card::mixed(palette().color(QPalette::Window), palette().color(QPalette::WindowText), 0.32));
+				painter.drawRoundedRect(QRectF{ static_cast<qreal>(rule_at), 0.0, 2.0, static_cast<qreal>(height()) }, 1.0, 1.0);
+			}
+		};
+
+		/// \brief The mark before a thing that is wrong: a dot in the colour of
+		/// the raise, centred on the first line of its words.
+		class raise_dot final : public QWidget
+		{
+		public:
+			raise_dot(const QColor& aColour, const int aLine, QWidget* const aParent)
+				: QWidget{ aParent }
+				, Colour{ aColour }
+			{
+				setFixedSize(status_dot, aLine);
+			}
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				painter.setRenderHint(QPainter::Antialiasing, true);
+				painter.setPen(Qt::NoPen);
+				painter.setBrush(Colour);
+				painter.drawEllipse(QRectF{ 0.0, (height() - status_dot) / 2.0, static_cast<qreal>(status_dot), static_cast<qreal>(status_dot) });
+			}
+
+		private:
+			QColor Colour;
+		};
+
+		/// \brief An opened answer: whole while it is short, and at most
+		/// `status_answer_lines` of it at once when it is long, the rest
+		/// scrolling inside the card.
+		class answer_scroll final : public QScrollArea
+		{
+		public:
+			answer_scroll(QLabel* const aAnswer, QWidget* const aParent)
+				: QScrollArea{ aParent }
+				, Answer{ aAnswer }
+			{
+				setFrameShape(QFrame::NoFrame);
+				setWidgetResizable(true);
+				setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+				// A word wider than the card is cut at its edge; it never gives
+				// the answer a sideways range.
+				aAnswer->setMinimumWidth(1);
+				setWidget(aAnswer);
+				// The card's ground shows through: setWidget fills the answer's.
+				aAnswer->setAutoFillBackground(false);
+				viewport()->setAutoFillBackground(false);
+				auto policy = QSizePolicy{ QSizePolicy::Preferred, QSizePolicy::Preferred };
+				policy.setHeightForWidth(true);
+				setSizePolicy(policy);
+			}
+
+			[[nodiscard]] auto hasHeightForWidth() const -> bool override { return true; }
+			[[nodiscard]] auto heightForWidth(const int aWidth) const -> int override
+			{
+				return std::min(Answer->heightForWidth(aWidth), status_answer_lines * fontMetrics().lineSpacing());
+			}
+			[[nodiscard]] auto sizeHint() const -> QSize override { return QSize{ Answer->sizeHint().width(), heightForWidth(std::max(1, width())) }; }
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return QSize{ 1, fontMetrics().lineSpacing() }; }
+
+		private:
+			QLabel* Answer = nullptr;
+		};
+
+		/// \brief The hairline between the ledger's heading and its rows: the
+		/// window's ground a step toward its ink, as the band's is.
+		[[nodiscard]] auto status_hairline(const QPalette& aPalette) -> QColor
+		{
+			return agent_card::mixed(aPalette.color(QPalette::Window), aPalette.color(QPalette::WindowText), 0.16);
+		}
+
+		class status_rule final : public QWidget
+		{
+		public:
+			explicit status_rule(QWidget* const aParent)
+				: QWidget{ aParent }
+			{
+				setFixedHeight(1);
+			}
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				painter.fillRect(rect(), status_hairline(palette()));
+			}
+		};
+
+		/// \brief The decision's band at the dialog's foot, under a hairline
+		/// and on a ground a step off the window's: what the button will do and
+		/// the button belong together, apart from what was read.
+		class decision_band final : public QWidget
+		{
+		public:
+			using QWidget::QWidget;
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto        painter = QPainter{ this };
+				const auto& colours = palette();
+				const auto  window  = colours.color(QPalette::Window);
+				const auto  ink     = colours.color(QPalette::WindowText);
+				painter.fillRect(rect(), agent_card::mixed(window, ink, 0.045));
+				painter.fillRect(QRect{ 0, 0, width(), 1 }, status_hairline(colours));
+			}
+		};
+
+		/// \brief The look of the card what is wrong is drawn in, by the raise
+		/// the button answers: a failure or a conflict is red, ready is green,
+		/// anything else that waits on me is the attention amber. With no
+		/// raise, something is ready for me and nothing is wrong: the accent.
+		[[nodiscard]] auto callout_look(const core::babysat_status& aStatus) -> agent_card::card_look
+		{
+			if (!aStatus.Raise) {
+				return agent_card::card_look::callout;
+			}
+			const auto is = [raise = *aStatus.Raise](const std::initializer_list<core::babysat_reason> aReasons) { return std::ranges::find(aReasons, raise) != aReasons.end(); };
+			if (is({ core::babysat_reason::failing, core::babysat_reason::did_not_finish, core::babysat_reason::failed_again, core::babysat_reason::failing_last_in_way, core::babysat_reason::conflicts })) {
+				return agent_card::card_look::danger;
+			}
+			return is({ core::babysat_reason::ready }) ? agent_card::card_look::ready : agent_card::card_look::warning;
+		}
+
+		/// \brief The colour of a look, as the dot before what is wrong wears it.
+		/// The accent's is the link ink that reads on the window: a theme's
+		/// own highlight is its selection's fill, too faint for a mark.
+		[[nodiscard]] auto callout_tone(const agent_card::card_look aLook, const QPalette& aPalette) -> QColor
+		{
+			switch (aLook) {
+			case agent_card::card_look::danger:  return agent_card::danger_red(aPalette);
+			case agent_card::card_look::ready:   return agent_card::ready_green(aPalette);
+			case agent_card::card_look::warning: return agent_card::warning_amber(aPalette);
+			case agent_card::card_look::card:
+			case agent_card::card_look::callout:
+			case agent_card::card_look::field:   break;
+			}
+			return readable_link_colour(aPalette);
+		}
+
+		[[nodiscard]] auto demi_bold(QFont aFont) -> QFont
+		{
+			aFont.setWeight(QFont::DemiBold);
+			return aFont;
+		}
+	} // namespace
+
 	babysitting_status_dialog::babysitting_status_dialog(QWidget* const aParent)
 		: QDialog{ aParent }
 	{
 		setObjectName(QStringLiteral("babysittingStatusDialog"));
 		setWindowTitle(QStringLiteral("Babysitting Status"));
-		setMinimumWidth(460);
 		auto* const column = new QVBoxLayout{ this };
-		column->setSpacing(10);
-		Heading = new QLabel{ this };
+		column->setContentsMargins(0, 0, 0, 0);
+		column->setSpacing(0);
+		// As tall as what it shows: it grows when an answer opens and is that
+		// much shorter when it closes.
+		column->setSizeConstraint(QLayout::SetFixedSize);
+
+		// What was read: the pull request, what is wrong, where it stands.
+		auto* const report = new QWidget{ this };
+		report->setFixedWidth(status_width);
+		auto* const page = new QVBoxLayout{ report };
+		page->setContentsMargins(status_inset, 18, status_inset, 18);
+		page->setSpacing(16);
+		column->addWidget(report);
+
+		Heading = new QLabel{ report };
 		Heading->setObjectName(QStringLiteral("babysittingStatusHeading"));
 		Heading->setWordWrap(true);
 		Heading->setTextFormat(Qt::PlainText);
-		auto large = Heading->font();
-		large.setPointSizeF(large.pointSizeF() * 1.15);
-		large.setWeight(QFont::DemiBold);
-		Heading->setFont(large);
 		// The repository under the title, quieter: which pull request, then
 		// where it lives.
-		Where = new QLabel{ this };
+		Where = new QLabel{ report };
 		Where->setObjectName(QStringLiteral("babysittingStatusWhere"));
 		Where->setTextFormat(Qt::PlainText);
+		Where->setWordWrap(true);
 		Where->setForegroundRole(QPalette::PlaceholderText);
 		auto* const named = new QVBoxLayout{ };
-		named->setSpacing(0);
+		named->setSpacing(2);
 		named->addWidget(Heading);
 		named->addWidget(Where);
-		column->addLayout(named);
+		page->addLayout(named);
 
-		const auto title = [this](const QString& aText, const QString& aName) {
-			auto* const label = new QLabel{ aText, this };
-			label->setObjectName(aName);
-			auto bold = label->font();
-			bold.setWeight(QFont::DemiBold);
-			label->setFont(bold);
-			return label;
-		};
-		// What is wrong comes first: it is why the status was opened.
-		WrongTitle = title(QStringLiteral("What is wrong"), QStringLiteral("babysittingStatusWrongTitle"));
-		column->addWidget(WrongTitle);
-		WrongLines = new QVBoxLayout{ };
-		WrongLines->setSpacing(4);
-		WrongLines->setContentsMargins(12, 0, 0, 0);
-		column->addLayout(WrongLines);
-		StandingTitle = title(QStringLiteral("Where it stands"), QStringLiteral("babysittingStatusStandingTitle"));
-		column->addWidget(StandingTitle);
-		StandingLines = new QVBoxLayout{ };
-		StandingLines->setSpacing(2);
-		StandingLines->setContentsMargins(12, 0, 0, 0);
-		column->addLayout(StandingLines);
-		ReadAt = new QLabel{ this };
+		// What is wrong comes first: it is why the status was opened. It is
+		// the one toned thing here, so it needs no title over it.
+		auto* const card = new agent_card::rounded{ agent_card::card_look::warning, report };
+		card->setObjectName(QStringLiteral("babysittingStatusCallout"));
+		card->setAccessibleName(QStringLiteral("What is wrong"));
+		Callout    = card;
+		WrongLines = new QVBoxLayout{ card };
+		WrongLines->setContentsMargins(status_card_inset, 12, status_card_inset, 12);
+		WrongLines->setSpacing(8);
+		page->addWidget(card);
+
+		// Where it stands, headed by when that was read; reading it again is
+		// offered there, beside the time it would change.
+		auto* const ledger = new QVBoxLayout{ };
+		ledger->setSpacing(8);
+		auto* const facts = new QHBoxLayout{ };
+		facts->setSpacing(10);
+		StandingTitle = new QLabel{ QStringLiteral("Where it stands"), report };
+		StandingTitle->setObjectName(QStringLiteral("babysittingStatusStandingTitle"));
+		facts->addWidget(StandingTitle);
+		facts->addStretch(1);
+		ReadAt = new QLabel{ report };
 		ReadAt->setObjectName(QStringLiteral("babysittingStatusRead"));
 		ReadAt->setForegroundRole(QPalette::PlaceholderText);
-		ReadAt->setContentsMargins(12, 0, 0, 0);
-		column->addWidget(ReadAt);
-
-		// The decision: what the button will do, said right above it.
-		auto* const rule = new QFrame{ this };
-		rule->setFrameShape(QFrame::HLine);
-		rule->setFrameShadow(QFrame::Sunken);
-		column->addWidget(rule);
-		Will = new QLabel{ this };
-		Will->setObjectName(QStringLiteral("babysittingStatusWill"));
-		Will->setWordWrap(true);
-		Will->setTextFormat(Qt::PlainText);
-		column->addWidget(Will);
-		auto* const buttons = new QHBoxLayout{ };
-		auto* const close   = new QPushButton{ QStringLiteral("Close"), this };
-		close->setObjectName(QStringLiteral("babysittingStatusClose"));
-		close->setAutoDefault(false);
-		connect(close, &QPushButton::clicked, this, &QDialog::reject);
-		buttons->addWidget(close);
-		buttons->addStretch(1);
-		CheckNow = new QPushButton{ QStringLiteral("Check now"), this };
+		facts->addWidget(ReadAt);
+		CheckNow = new quiet_push_button{ QStringLiteral("Check now"), report };
 		CheckNow->setObjectName(QStringLiteral("babysittingStatusCheckNow"));
 		CheckNow->setAutoDefault(false);
+		CheckNow->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		// As tall as the heading's words and a little more, as the section's
+		// own buttons are: the heading keeps its line.
+		CheckNow->setMaximumHeight(compact_button_height(*CheckNow));
 		CheckNow->setToolTip(QStringLiteral("Read the pull request on GitHub now."));
 		connect(CheckNow, &QPushButton::clicked, this, [this] {
 			if (StatusShown && CheckNowDispatch) {
 				CheckNowDispatch(StatusShown->Ref);
 			}
 		});
-		buttons->addWidget(CheckNow);
-		Primary = new QPushButton{ this };
+		facts->addWidget(CheckNow);
+		ledger->addLayout(facts);
+		ledger->addWidget(new status_rule{ report });
+		StandingLines = new QVBoxLayout{ };
+		StandingLines->setSpacing(6);
+		ledger->addLayout(StandingLines);
+		page->addLayout(ledger);
+
+		// The decision: what the button will do, said right above it, and
+		// the button alone with Close.
+		auto* const band = new decision_band{ this };
+		band->setFixedWidth(status_width);
+		auto* const decision = new QVBoxLayout{ band };
+		decision->setContentsMargins(status_inset, 14, status_inset, 16);
+		decision->setSpacing(12);
+		column->addWidget(band);
+		Will = new QLabel{ band };
+		Will->setObjectName(QStringLiteral("babysittingStatusWill"));
+		Will->setWordWrap(true);
+		Will->setTextFormat(Qt::PlainText);
+		decision->addWidget(Will);
+		// The platform's own order of the two: Close before the button on
+		// macOS, after it on Windows.
+		auto* const buttons = new QDialogButtonBox{ band };
+		auto* const close   = buttons->addButton(QStringLiteral("Close"), QDialogButtonBox::RejectRole);
+		close->setObjectName(QStringLiteral("babysittingStatusClose"));
+		close->setAutoDefault(false);
+		connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+		Primary = buttons->addButton(QString{ }, QDialogButtonBox::AcceptRole);
 		Primary->setObjectName(QStringLiteral("babysittingStatusPrimary"));
 		Primary->setDefault(true);
 		Primary->setAutoDefault(true);
@@ -1412,8 +1687,38 @@ namespace bpr::qt {
 				ButtonDispatch(*StatusShown);
 			}
 		});
-		buttons->addWidget(Primary);
-		column->addLayout(buttons);
+		decision->addWidget(buttons);
+		apply_fonts();
+	}
+
+	void babysitting_status_dialog::apply_fonts()
+	{
+		auto large = font();
+		if (large.pointSizeF() > 0.0) {
+			large.setPointSizeF(large.pointSizeF() * 1.3);
+		} else {
+			large.setPixelSize(static_cast<int>(std::lround(large.pixelSize() * 1.3)));
+		}
+		Heading->setFont(demi_bold(large));
+		StandingTitle->setFont(demi_bold(font()));
+	}
+
+	void babysitting_status_dialog::changeEvent(QEvent* const aEvent)
+	{
+		QDialog::changeEvent(aEvent);
+		if (Primary == nullptr) {
+			return;
+		}
+		// The claim's link, the card's edge and the ledger's column are worked
+		// out from the palette and the font: work them out again.
+		const auto type = aEvent->type();
+		if (type == QEvent::FontChange) {
+			apply_fonts();
+			CheckNow->setMaximumHeight(compact_button_height(*CheckNow));
+		}
+		if (type == QEvent::FontChange || type == QEvent::PaletteChange || type == QEvent::StyleChange) {
+			rebuild();
+		}
 	}
 
 	void babysitting_status_dialog::clear(QVBoxLayout& aLayout)
@@ -1429,66 +1734,159 @@ namespace bpr::qt {
 
 	void babysitting_status_dialog::present(const core::babysat_status& aStatus, const QString& aHeading, const QString& aRead, const bool aPressing)
 	{
-		StatusShown = aStatus;
-		// `aHeading`'s first line names the pull request; the next, where it lives.
-		const auto split = aHeading.indexOf(QLatin1Char{ '\n' });
-		Heading->setText(split < 0 ? aHeading : aHeading.left(split));
-		Where->setText(split < 0 ? QString{ } : aHeading.mid(split + 1));
+		// An answer I opened stays open while the same pull request is shown.
+		if (StatusShown && StatusShown->Ref != aStatus.Ref) {
+			Opened.clear();
+		}
+		StatusShown   = aStatus;
+		HeadingShown  = aHeading;
+		ReadShown     = aRead;
+		PressingShown = aPressing;
+		rebuild();
+		Primary->setFocus();
+	}
+
+	void babysitting_status_dialog::rebuild()
+	{
+		if (!StatusShown) {
+			return;
+		}
+		const auto& status = *StatusShown;
+		// The heading's first line names the pull request; the next, where it lives.
+		const auto split = HeadingShown.indexOf(QLatin1Char{ '\n' });
+		Heading->setText(split < 0 ? HeadingShown : HeadingShown.left(split));
+		Where->setText(split < 0 ? QString{ } : HeadingShown.mid(split + 1));
 		Where->setVisible(split >= 0);
 		clear(*WrongLines);
 		clear(*StandingLines);
-		const auto text = [](const std::string_view aText) { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); };
-		for (const auto& line : aStatus.Wrong) {
-			auto* const label = new QLabel{ this };
-			label->setObjectName(line.Claim ? QStringLiteral("babysittingStatusClaim") : QStringLiteral("babysittingStatusWrong"));
-			label->setWordWrap(true);
-			WrongLines->addWidget(label);
+		WrongLabels.clear();
+		StandingLabels.clear();
+		const auto words = [](const std::string_view aText) { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); };
+
+		auto* const card = static_cast<agent_card::rounded*>(Callout);
+		card->Look       = callout_look(status);
+		const auto tone  = callout_tone(card->Look, palette());
+		card->setVisible(!status.Wrong.empty());
+		card->update();
+		// The link in the text's own colour, underlined, as Home's are: it
+		// reads on the card's ground whatever its tone, light and dark.
+		const auto link = palette().color(QPalette::Active, QPalette::WindowText).name();
+		for (const auto& line : status.Wrong) {
 			if (!line.Claim) {
+				auto* const fact = new QWidget{ card };
+				auto* const row  = new QHBoxLayout{ fact };
+				row->setContentsMargins(0, 0, 0, 0);
+				row->setSpacing(status_dot_gap);
+				auto* const label = new QLabel{ words(line.Text), fact };
+				label->setObjectName(QStringLiteral("babysittingStatusWrong"));
 				label->setTextFormat(Qt::PlainText);
-				label->setText(text(line.Text));
+				label->setWordWrap(true);
+				label->setFont(demi_bold(card->font()));
+				row->addWidget(new raise_dot{ tone, label->fontMetrics().lineSpacing(), fact }, 0, Qt::AlignTop);
+				row->addWidget(label, 1);
+				WrongLines->addWidget(fact);
+				WrongLabels.push_back(label);
 				continue;
 			}
 			// An agent's answer is its claim: said as one, in its own voice,
 			// and opening in full below on request.
-			label->setTextFormat(Qt::RichText);
-			label->setForegroundRole(QPalette::PlaceholderText);
-			// The link in the palette's accent, which reads on light and dark.
-			const auto link = palette().color(QPalette::Highlight).name();
-			label->setText(QStringLiteral("<i>%1</i>%2").arg(text(line.Text).toHtmlEscaped(), line.Full.empty() ? QString{ } : QStringLiteral(" &nbsp;<a href=\"full\" style=\"color:%1\">Read the agent's answer</a>").arg(link)));
-			label->setAccessibleName(QStringLiteral("Agent's claim: %1").arg(text(line.Text)));
-			label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+			auto* const quote = new claim_quote{ card };
+			auto* const said  = new QVBoxLayout{ quote };
+			said->setContentsMargins(claim_quote::rule_at + 12, 1, 0, 2);
+			said->setSpacing(6);
+			auto* const claim = new QLabel{ quote };
+			claim->setObjectName(QStringLiteral("babysittingStatusClaim"));
+			claim->setWordWrap(true);
+			claim->setTextFormat(Qt::RichText);
+			claim->setAccessibleName(QStringLiteral("Agent's claim: %1").arg(words(line.Text)));
+			claim->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+			said->addWidget(claim);
+			WrongLines->addWidget(quote);
+			WrongLabels.push_back(claim);
+			const auto voiced = QStringLiteral("<p style=\"margin-top:0;margin-bottom:0\"><i>%1</i></p>").arg(words(line.Text).toHtmlEscaped());
 			if (line.Full.empty()) {
+				claim->setText(voiced);
 				continue;
 			}
-			auto* const full = new QLabel{ text(line.Full), this };
+			auto* const full = new QLabel{ words(line.Full), quote };
 			full->setObjectName(QStringLiteral("babysittingStatusClaimFull"));
 			full->setTextFormat(Qt::PlainText);
 			full->setWordWrap(true);
+			full->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 			full->setTextInteractionFlags(Qt::TextSelectableByMouse);
-			full->setContentsMargins(12, 0, 0, 0);
-			full->hide();
-			WrongLines->addWidget(full);
-			connect(label, &QLabel::linkActivated, full, [full] { full->setVisible(!full->isVisible()); });
+			auto* const scroll = new answer_scroll{ full, quote };
+			said->addWidget(scroll);
+			WrongLabels.push_back(full);
+			// The link says what a press does now: read it, or put it away.
+			const auto show = [claim, full, scroll, voiced, link](const bool aOpen) {
+				claim->setText(voiced + QStringLiteral("<p style=\"margin-top:5px;margin-bottom:0\"><a href=\"full\" style=\"color:%1\">%2</a></p>").arg(link, aOpen ? QStringLiteral("Hide the agent's answer") : QStringLiteral("Read the agent's answer")));
+				full->setVisible(aOpen);
+				scroll->setVisible(aOpen);
+			};
+			const auto key = line.Text + '\n' + line.Full;
+			show(std::ranges::find(Opened, key) != Opened.end());
+			connect(claim, &QLabel::linkActivated, full, [this, key, show] {
+				const auto found = std::ranges::find(Opened, key);
+				const auto open  = found == Opened.end();
+				if (open) {
+					Opened.push_back(key);
+				} else {
+					Opened.erase(found);
+				}
+				show(open);
+				fit();
+			});
 		}
-		WrongTitle->setVisible(!aStatus.Wrong.empty());
-		for (const auto& line : aStatus.Standing) {
-			auto* const label = new QLabel{ text(line), this };
-			label->setObjectName(QStringLiteral("babysittingStatusStanding"));
-			label->setTextFormat(Qt::PlainText);
-			label->setWordWrap(true);
-			StandingLines->addWidget(label);
+
+		auto rows   = std::vector<standing_line*>{ };
+		auto widest = 0;
+		for (const auto& line : status.Standing) {
+			auto* const row = new standing_line{ words(line), this };
+			row->setObjectName(QStringLiteral("babysittingStatusStanding"));
+			StandingLines->addWidget(row);
+			StandingLabels.push_back(row);
+			rows.push_back(row);
+			widest = std::max(widest, row->name_width());
 		}
-		ReadAt->setText(aRead);
-		ReadAt->setVisible(!aRead.isEmpty());
-		Will->setText(aPressing ? QStringLiteral("Reading GitHub, then sending it once…") : text(aStatus.Will));
-		Primary->setText(text(core::label(aStatus.Button)));
-		Primary->setToolTip(text(aStatus.Will));
-		Primary->setEnabled(!aPressing && static_cast<bool>(ButtonDispatch));
-		// Check now stands beside every other button; it is the button itself
-		// when nothing else is.
-		CheckNow->setVisible(aStatus.Button != core::babysat_button::check_now);
+		for (auto* const row : rows) {
+			row->set_value_column(widest + status_name_gap);
+		}
+		ReadAt->setText(ReadShown);
+		ReadAt->setVisible(!ReadShown.isEmpty());
+		Will->setText(PressingShown ? QStringLiteral("Reading GitHub, then sending it once…") : words(status.Will));
+		Primary->setText(words(core::label(status.Button)));
+		Primary->setToolTip(words(status.Will));
+		Primary->setEnabled(!PressingShown && static_cast<bool>(ButtonDispatch));
+		// Check now stands by the time it was read under every other button;
+		// it is the button itself when nothing else is.
+		CheckNow->setVisible(status.Button != core::babysat_button::check_now);
 		CheckNow->setEnabled(static_cast<bool>(CheckNowDispatch));
-		Primary->setFocus();
+		// A widget added to a shown dialog is shown on the event loop's next
+		// turn, and until then counts for nothing in its layout: show each
+		// now, so the dialog never stands a turn at the height of its old or
+		// its missing lines.
+		for (auto index = 0; index < WrongLines->count(); ++index) {
+			WrongLines->itemAt(index)->widget()->show();
+		}
+		for (auto* const row : rows) {
+			row->show();
+		}
+		fit();
+	}
+
+	void babysitting_status_dialog::fit()
+	{
+		// A layout hears of a changed part one level and one turn of the event
+		// loop at a time, and the dialog would be drawn at each height on the
+		// way. Every part's layout is told now, and the dialog takes the
+		// height of what it shows at once.
+		for (auto* const part : findChildren<QWidget*>()) {
+			if (!part->isHidden()) {
+				part->updateGeometry();
+			}
+		}
+		layout()->invalidate();
+		layout()->activate();
 	}
 
 	void babysitting_status_dialog::set_button_dispatch(std::function<void(const core::babysat_status&)> aDispatch)
@@ -1533,23 +1931,16 @@ namespace bpr::qt {
 
 	auto babysitting_status_dialog::wrong() const -> std::vector<QLabel*>
 	{
-		auto labels = std::vector<QLabel*>{ };
-		for (auto index = 0; index < WrongLines->count(); ++index) {
-			if (auto* const label = qobject_cast<QLabel*>(WrongLines->itemAt(index)->widget())) {
-				labels.push_back(label);
-			}
-		}
-		return labels;
+		return WrongLabels;
 	}
 
 	auto babysitting_status_dialog::standing() const -> std::vector<QLabel*>
 	{
-		auto labels = std::vector<QLabel*>{ };
-		for (auto index = 0; index < StandingLines->count(); ++index) {
-			if (auto* const label = qobject_cast<QLabel*>(StandingLines->itemAt(index)->widget())) {
-				labels.push_back(label);
-			}
-		}
-		return labels;
+		return StandingLabels;
+	}
+
+	auto babysitting_status_dialog::callout() const noexcept -> QWidget*
+	{
+		return Callout;
 	}
 } // namespace bpr::qt

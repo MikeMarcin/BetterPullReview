@@ -190,8 +190,18 @@ namespace bpr::qt {
 	/// \brief RFC-BPR-0144 ([[BPR-2567]]). A babysat pull request's status:
 	/// what is wrong, with an agent's answers marked as its claims and opening
 	/// in full; where it stands; what the button will do; and one primary
-	/// button, beside Check now. It decides nothing: the core assembled the
-	/// status and chose the button, and the dialog reports a press.
+	/// button. It decides nothing: the core assembled the status and chose the
+	/// button, and the dialog reports a press.
+	///
+	/// \details Its three parts are drawn as what they are. What is wrong is
+	/// the one toned card, in the colour of its raise; an agent's claim is set
+	/// off inside it as a quotation, and its answer opens under it. Where it
+	/// stands is a ledger of names and values headed by when it was read, with
+	/// Check now beside that time: reading again is about the facts, not the
+	/// decision. The decision is the band at the foot: what the button will
+	/// do, then that button, alone with Close. The dialog is as tall as what
+	/// it shows and grows when an answer opens; an answer left open stays open
+	/// while the same pull request is presented again (RFC-BPR-0136).
 	class babysitting_status_dialog final : public QDialog
 	{
 	public:
@@ -211,22 +221,40 @@ namespace bpr::qt {
 		/// \brief What is wrong, a label a line; an agent's claim is followed
 		/// by its answer in full, hidden until asked for.
 		[[nodiscard]] auto wrong() const -> std::vector<QLabel*>;
+		/// \brief Where it stands, a label a line. A label's text is the
+		/// core's whole line ("Checks: 2 passed"), which it draws as a name
+		/// and its value.
 		[[nodiscard]] auto standing() const -> std::vector<QLabel*>;
+		/// \brief The card what is wrong is drawn in; hidden when nothing is.
+		[[nodiscard]] auto callout() const noexcept -> QWidget*;
+
+	protected:
+		void changeEvent(QEvent* aEvent) override;
 
 	private:
 		void clear(QVBoxLayout& aLayout);
+		void apply_fonts();
+		void rebuild();
+		void fit();
 
-		std::optional<core::babysat_status>                StatusShown;
-		QLabel*                                            Heading       = nullptr;
-		QLabel*                                            Where         = nullptr;
-		QLabel*                                            WrongTitle    = nullptr;
-		QVBoxLayout*                                       WrongLines    = nullptr;
+		std::optional<core::babysat_status> StatusShown;
+		QString                             HeadingShown;
+		QString                             ReadShown;
+		bool                                PressingShown = false;
+		/// The claims whose answers I opened, of the pull request shown.
+		std::vector<std::string>                           Opened;
+		QLabel*                                            Heading    = nullptr;
+		QLabel*                                            Where      = nullptr;
+		QWidget*                                           Callout    = nullptr;
+		QVBoxLayout*                                       WrongLines = nullptr;
+		std::vector<QLabel*>                               WrongLabels;
 		QLabel*                                            StandingTitle = nullptr;
 		QVBoxLayout*                                       StandingLines = nullptr;
-		QLabel*                                            ReadAt        = nullptr;
-		QLabel*                                            Will          = nullptr;
-		QPushButton*                                       Primary       = nullptr;
-		QPushButton*                                       CheckNow      = nullptr;
+		std::vector<QLabel*>                               StandingLabels;
+		QLabel*                                            ReadAt   = nullptr;
+		QLabel*                                            Will     = nullptr;
+		QPushButton*                                       Primary  = nullptr;
+		QPushButton*                                       CheckNow = nullptr;
 		std::function<void(const core::babysat_status&)>   ButtonDispatch;
 		std::function<void(const core::pull_request_ref&)> CheckNowDispatch;
 	};
