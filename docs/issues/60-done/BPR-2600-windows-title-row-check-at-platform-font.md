@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2600"
 title: "Windows: title row keeps mode names and keys at 1600 with the platform font"
-status: "Backlog"
+status: "Done"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"

@@ -2,13 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2340"
 title: "An inline comment published under load falls back to a file permalink while its comparison is not ready"
-status: "Parked"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2339--BPR-2342--60dd1b567452.json","origin":"BPR-2215 known 0.5.0 intermittent, waived by the owner's standing rule (2026-11-21)","related_cards":["BPR-2215","BPR-1735"]}
-parked_on: "human-review"
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"d67207936","evidence":{"kind":"command","command":"ctest --preset dev -R '^core_filtered_comment$' (test_whole_diff); review_mutation_application_host.cpp and window_review_mutations.cpp read","detail":"The product never falls back to a file permalink because a comparison is loading. Publish needs observe_review_source, which answers nothing unless the selected diff publication is the epoch's current comparison (refused undesignated_target, draft kept); with GitHub's diff lines unread place_whole_diff_comment places nothing and the comment goes natively to its line (core_filtered_comment: 'before the diff is read nothing is placed'). The file comment with a permalink is taken only for a line GitHub's diff, once read, holds outside every hunk: the owner's decision of 2026-10-22, recorded on BPR-1735 and as RFC-BPR-0022 amendment r5. The course's file post came from the course choosing such a line, not from the product."}},{"criterion":"AC2","outcome":"pass","revision":"de142feca","evidence":{"kind":"command","command":"Windows: the row's CTest command and environment run directly (C:\\bpr-winev\\a2581\\ctest_direct.py; the row is WINDOWS_UNCONTAINED, so this is the command CTest runs), 20 runs eight at once, and 20 runs eight at once with BPR_TEST_JITTER_SEED=2340 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3","detail":"Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release). At main 86775024c, eight at once: 19 of 20; run 5 failed 'review.cpp is shown in Review' under the course's own unscaled 20 s wait. Fixed in de142feca (built on the station as c40de4220, the same change before a rebase): the local wait_for goes for bpr::tests::wait_for_state, and wait_until takes the scaled 60 s ceiling. At c40de4220: eight at once 20 of 20 (59.3-59.6 s each) and jittered eight at once 20 of 20 (about 241 s each), each 'inline-publish-cli-consent-tests:pass'. Logs C:\\bpr-winev\\a2581\\evidence\\d-inline1, d-inline3, d-inline4. macOS at d67207936: jittered 20/20, unjittered under load 20/20; the published course alone, jittered: 9/24 before d67207936, 24/24 after."}}]
 ---
 
