@@ -215,6 +215,16 @@ namespace bpr::app {
 		return aApplication.Implementation && aApplication.Implementation->BabysatUpdates ? aApplication.Implementation->BabysatUpdates->stopped() : std::string{ "no reader" };
 	}
 
+	auto detail::github_application_fixture_access::babysat_preparation_stopped(const github_application& aApplication) -> std::string
+	{
+	#if defined(BPR_AGENT_INTEGRATIONS)
+		return aApplication.Implementation && aApplication.Implementation->BabysatPreparation ? aApplication.Implementation->BabysatPreparation->stopped() : std::string{ "no runner" };
+	#else
+		static_cast<void>(aApplication);
+		return "no agent integrations";
+	#endif
+	}
+
 	auto detail::github_application_fixture_access::babysat_updates_waiting(const github_application& aApplication) -> std::size_t
 	{
 		return aApplication.Implementation ? aApplication.Implementation->BabysatUpdatesWaiting.size() : 0U;

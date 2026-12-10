@@ -80,6 +80,7 @@
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/system_tray_notification_sink.hpp"
 #include "gh_cli_transport.hpp"
+#include "github_application/babysat_preparation_runner.hpp"
 #include "github_application/babysat_update_reader.hpp"
 #include "github_application/device_authorization_composition.hpp"
 #include "github_application/github_presentation_projections.hpp"
@@ -310,6 +311,15 @@ namespace bpr::app {
 		void read_babysat_updates();
 		void settle_babysat_update(std::optional<babysat_update_reading> aReading);
 		void settle_waiting_babysat_updates(const application::queue_landing_projection& aProjection);
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). The runs a decided update of a
+		/// reviewed babysat pull request asks for, as the core decides them;
+		/// whether each starts is the babysitting host's admission.
+		void prepare_babysat_update(const babysat_update_reading& aReading);
+#if defined(BPR_AGENT_INTEGRATIONS)
+		/// \brief [[BPR-2562]]. The agent a window composed for babysitting
+		/// to run preparation on, or none.
+		void set_preparation_agent(std::optional<babysat_preparation_agent_context> aAgent);
+#endif
 		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The Settings defaults new
 		/// babysitting takes, on Home & queue.
 		void attach_babysitting_settings(qt::settings_window& aSettings);
@@ -804,8 +814,16 @@ namespace bpr::app {
 		std::unique_ptr<qt::pull_request_activity_notification_sink> BabysittingSink;
 		std::unique_ptr<qt::pull_request_activity_timer>             BabysittingTimer;
 		std::unique_ptr<babysat_local_drafts>                        BabysittingLocal;
-		std::unique_ptr<application::babysitting_host>               Babysitting;
-		QPointer<qt::babysitting_options_form>                       BabysittingDefaults;
+#if defined(BPR_AGENT_INTEGRATIONS)
+		/// RFC-BPR-0141 ([[BPR-2562]]). The preparation runs' machinery, the
+		/// timer that stops one past its time, and the agent a window
+		/// composed for them. They outlive the host.
+		std::optional<babysat_preparation_agent_context> PreparationAgent;
+		std::unique_ptr<babysat_preparation_runner>      BabysatPreparation;
+		std::unique_ptr<qt::pull_request_activity_timer> BabysatPreparationTimer;
+#endif
+		std::unique_ptr<application::babysitting_host> Babysitting;
+		QPointer<qt::babysitting_options_form>         BabysittingDefaults;
 		/// RFC-BPR-0140 ([[BPR-2559]]). Reads a babysat reviewed pull
 		/// request's update with no window open, into the clone the review
 		/// window uses. Made on the first due update; after the babysitting

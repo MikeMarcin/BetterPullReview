@@ -15,6 +15,7 @@
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 
 #include <QJsonDocument>
@@ -24,6 +25,7 @@
 #include <cstdio>
 
 #include <algorithm>
+#include <limits>
 
 namespace bpr::app {
 #if defined(BPR_AGENT_INTEGRATIONS)
@@ -1206,7 +1208,48 @@ namespace bpr::app {
 			claim.Now  = found->second.Now;
 		}
 		ThreadClaims[aThread] = std::move(claim);
-		Window->conversation_panel()->cards()->set_thread_claims(ThreadClaims);
+		auto shown            = PreparedClaims;
+		for (const auto& [thread, pressed] : ThreadClaims) {
+			shown[thread] = pressed;
+		}
+		Window->conversation_panel()->cards()->set_thread_claims(std::move(shown));
+	}
+
+	void github_application::implementation::present_prepared_answers(const core::babysitting_state& aState)
+	{
+		if (Closing || Window == nullptr || !LastAcceptedHandoff || !WindowRead || !WindowRead->accepted_snapshot()) {
+			return;
+		}
+		const auto ref  = queue_observation_for(*LastAcceptedHandoff, *WindowRead->accepted_snapshot()).Ref;
+		const auto head = std::string{ core::canonical_hex(LastAcceptedHandoff->Head).view() };
+		// Every answer waits in the Agent tab; Was this addressed's also
+		// leads its conversation's chip with its claim.
+		const auto runs   = core::babysat_prepared_answers(aState, ref);
+		auto       claims = std::map<std::string, qt::thread_claim>{ };
+		for (const auto& run : runs) {
+			if (run.Kind == core::babysat_preparation_kind::was_addressed) {
+				if (const auto claim = core::read_addressed_claim(run.Answer); claim && !claims.contains(run.Subject)) {
+					claims[run.Subject] = qt::thread_claim{ .Claim = *claim, .Turn = std::numeric_limits<std::size_t>::max() };
+				}
+			}
+		}
+		if (auto* const agentTab = Window->agent_tab(); agentTab != nullptr && agentTab->prepared_answers() != nullptr) {
+			auto* const prepared = agentTab->prepared_answers();
+			prepared->set_discard_dispatch([this](const std::uint64_t aRun) {
+				if (!Closing && Profile != nullptr && Profile->Babysitting != nullptr) {
+					Profile->Babysitting->discard(aRun);
+				}
+			});
+			prepared->present(runs, head);
+		}
+		if (claims != PreparedClaims && Window->conversation_panel() != nullptr) {
+			PreparedClaims = std::move(claims);
+			auto shown     = PreparedClaims;
+			for (const auto& [thread, pressed] : ThreadClaims) {
+				shown[thread] = pressed;
+			}
+			Window->conversation_panel()->cards()->set_thread_claims(std::move(shown));
+		}
 	}
 
 	/// Custom question…: the Agent tab on the narrowest subject the menu

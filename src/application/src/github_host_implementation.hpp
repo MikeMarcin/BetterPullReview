@@ -351,7 +351,7 @@ namespace bpr::application {
 		void observe_attached_read(const std::shared_ptr<github_window_read_host>& aWindow, const bool aFreshSnapshot);
 		void detach_window(const core::bpr_window_context aContext);
 		auto lend_review_authority(const std::shared_ptr<github_window_read_host>& aLender, core::application_session_id aHolder,
-								   std::function<void(lent_review_authority_end)> aRevoked, const accepted_pull_request_handoff* aAccepted)
+								   std::function<void(lent_review_authority_end)> aRevoked, const accepted_pull_request_handoff* aAccepted, bool aBackground = false)
 			-> std::optional<lent_review_authority>;
 		/// \brief [[BPR-2181]]. Ends every live loan \p aEnds selects: revokes
 		/// its lease at once, then posts its holder's callback with \p aCause.

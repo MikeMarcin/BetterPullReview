@@ -6,6 +6,7 @@
 
 #include "agent_card_frame.hpp"
 #include "bpr/qt/feedback_label_controls.hpp"
+#include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "settings_card.hpp"
@@ -1388,6 +1389,126 @@ namespace bpr::qt {
 	auto prepared_answer_mark::discard_button() const noexcept -> QToolButton*
 	{
 		return Discard;
+	}
+
+	// --- RFC-BPR-0141 ([[BPR-2562]]): prepared answers in the Agent tab -----
+
+	namespace {
+		/// The question a prepared answer answers, as its press would ask it.
+		[[nodiscard]] auto prepared_question(const core::babysat_preparation_run& aRun) -> QString
+		{
+			switch (aRun.Kind) {
+			case core::babysat_preparation_kind::what_changed:      return QStringLiteral("What changed since my review");
+			case core::babysat_preparation_kind::was_addressed:     return QStringLiteral("Was this addressed?");
+			case core::babysat_preparation_kind::check_failure:     return QStringLiteral("Why did %1 fail?").arg(text(aRun.Subject));
+			case core::babysat_preparation_kind::evaluate_feedback: return QStringLiteral("Evaluate feedback");
+			}
+			return { };
+		}
+	} // namespace
+
+	prepared_answers_view::prepared_answers_view(QWidget* const aParent)
+		: QWidget{ aParent }
+	{
+		setObjectName(QStringLiteral("preparedAnswers"));
+		Column = new QVBoxLayout{ this };
+		Column->setContentsMargins(0, 0, 0, 0);
+		Column->setSpacing(8);
+		hide();
+	}
+
+	void prepared_answers_view::present(const std::vector<core::babysat_preparation_run>& aRuns, const std::string& aCurrentHead)
+	{
+		const auto same = aRuns.size() == Items.size() && std::ranges::equal(aRuns, Items, [](const core::babysat_preparation_run& aRun, const item& aItem) { return aRun == aItem.Run; });
+		if (same) {
+			for (const auto& kept : Items) {
+				kept.Mark->present(kept.Run, aCurrentHead);
+			}
+			return;
+		}
+		for (auto& kept : Items) {
+			kept.Card->deleteLater();
+		}
+		Items.clear();
+		for (const auto& run : aRuns) {
+			auto  kept = item{ .Run = run };
+			auto* card = new agent_card::rounded{ agent_card::rounded::look::card, this };
+			card->setObjectName(QStringLiteral("preparedAnswer"));
+			auto* const col = new QVBoxLayout{ card };
+			col->setContentsMargins(agent_card::reply_left_margin, 10, agent_card::reply_right_margin, 10);
+			col->setSpacing(6);
+			// What it answers, as the question a press would have asked;
+			// Was this addressed names its conversation's file.
+			auto* const asked = new QLabel{ card };
+			asked->setObjectName(QStringLiteral("preparedAnswerQuestion"));
+			auto bold = asked->font();
+			bold.setBold(true);
+			asked->setFont(bold);
+			asked->setTextFormat(Qt::PlainText);
+			asked->setWordWrap(true);
+			asked->setText(prepared_question(run));
+			col->addWidget(asked);
+			kept.Mark = new prepared_answer_mark{ card };
+			kept.Mark->present(run, aCurrentHead);
+			kept.Mark->set_discard_dispatch([this](const std::uint64_t aRun) {
+				if (DiscardDispatch) {
+					DiscardDispatch(aRun);
+				}
+			});
+			col->addWidget(kept.Mark);
+			kept.Body = new markdown_body_view{ card };
+			kept.Body->setObjectName(QStringLiteral("preparedAnswerBody"));
+			kept.Body->set_body(run.Answer, "prepared-" + std::to_string(run.Id));
+			col->addWidget(kept.Body);
+			kept.AskMore = new quiet_push_button{ QStringLiteral("Ask more"), card };
+			kept.AskMore->setObjectName(QStringLiteral("preparedAnswerAskMore"));
+			kept.AskMore->setFlat(true);
+			col->addWidget(kept.AskMore, 0, Qt::AlignLeft);
+			connect(kept.AskMore, &QPushButton::clicked, this, [this, question = prepared_question(run), answer = text(run.Answer)] {
+				if (AskMoreDispatch) {
+					AskMoreDispatch(question, answer);
+				}
+			});
+			kept.Card = card;
+			Column->addWidget(card);
+			Items.push_back(kept);
+		}
+		setVisible(!Items.empty());
+	}
+
+	void prepared_answers_view::set_discard_dispatch(std::function<void(std::uint64_t)> aDispatch)
+	{
+		DiscardDispatch = std::move(aDispatch);
+	}
+
+	void prepared_answers_view::set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer)> aDispatch)
+	{
+		AskMoreDispatch = std::move(aDispatch);
+	}
+
+	auto prepared_answers_view::run(const std::size_t aIndex) const -> std::uint64_t
+	{
+		return aIndex < Items.size() ? Items[aIndex].Run.Id : 0U;
+	}
+
+	auto prepared_answers_view::question(const std::size_t aIndex) const -> QString
+	{
+		return aIndex < Items.size() ? prepared_question(Items[aIndex].Run) : QString{ };
+	}
+
+	auto prepared_answers_view::answer(const std::size_t aIndex) const -> QString
+	{
+		return aIndex < Items.size() ? text(Items[aIndex].Run.Answer) : QString{ };
+	}
+
+	auto prepared_answers_view::mark(const std::size_t aIndex) const -> prepared_answer_mark*
+	{
+		return aIndex < Items.size() ? Items[aIndex].Mark : nullptr;
+	}
+
+	auto prepared_answers_view::ask_more_button(const std::size_t aIndex) const -> QPushButton*
+	{
+		return aIndex < Items.size() ? Items[aIndex].AskMore : nullptr;
 	}
 
 	// --- RFC-BPR-0144 ([[BPR-2567]]): the status ----------------------------

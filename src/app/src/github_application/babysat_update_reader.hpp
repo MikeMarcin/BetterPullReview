@@ -12,6 +12,7 @@
 #include "bpr/application/profile_epoch_actor_registry.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/babysitting.hpp"
+#include "bpr/core/babysitting_preparation.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/generated_files.hpp"
 #include "bpr/core/profile_window.hpp"
@@ -25,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace bpr::app {
 	/// \brief The profile's ports the reader composes over: the same as a
@@ -69,6 +71,9 @@ namespace bpr::app {
 		std::string                 Base;
 		core::update_classification Classification;
 		core::babysat_update_facts  Facts;
+		/// RFC-BPR-0141 ([[BPR-2562]]). The review conversations Was this
+		/// addressed may be asked about.
+		std::vector<core::babysat_update_conversation> Conversations;
 	};
 
 	/// \brief RFC-BPR-0140 ([[BPR-2559]]). Reads a babysat reviewed pull
@@ -117,13 +122,14 @@ namespace bpr::app {
 
 	private:
 		explicit babysat_update_reader(const babysat_update_reader_ports& aPorts);
-		void observe_read(const application::github_window_read_update& aUpdate);
-		void resolve();
-		void observe_change(const application::returning_change_observation& aObservation);
-		void read_attributes();
-		void read_ledger();
-		void classify();
-		void finish(std::optional<babysat_update_reading> aReading);
+		void               observe_read(const application::github_window_read_update& aUpdate);
+		void               resolve();
+		void               observe_change(const application::returning_change_observation& aObservation);
+		void               read_attributes();
+		void               read_ledger();
+		void               classify();
+		[[nodiscard]] auto conversations() const -> std::vector<core::babysat_update_conversation>;
+		void               finish(std::optional<babysat_update_reading> aReading);
 
 		enum class phase : std::uint8_t {
 			idle,

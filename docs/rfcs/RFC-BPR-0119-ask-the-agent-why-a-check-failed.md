@@ -84,6 +84,10 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 [RFC-BPR-0143](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md) (amendment A7 of the babysit-pr-v1 pack): while the asked agent's Check tools is empty, the first answer is as above, one model call with no tools. With names in it, the first answer is still a fresh run with nothing saved, and may call exactly those servers or tools of the agent's own configuration to read the build the details address names; the brief marks their results, like the provider's summary, as quoted data. BPR still requests no log, passes no credential, sends no request to the details address and reads no server definition. Ask more is unchanged here; the owner's choice that it continues with the check tools is [[BPR-2604]]. Every other obligation here stands; no acceptance criterion is rewritten.
 
+### Amendment (RFC-BPR-0141, recorded 2026-12-10 by [[BPR-2562]]): a babysat pull request's prepared answers
+
+[RFC-BPR-0141](RFC-BPR-0141-babysitting-has-an-agent-prepare-the-answer.md) (amendment [A6](assets/babysit-pr-v1/AMENDMENTS.md#a6-a-preparation-run-starts-without-a-press-at-the-time) of the babysit-pr-v1 pack): That the question is asked from a press stands for the control it describes. Apart from it, on a babysat pull request babysitting may start the same question as a preparation run, within RFC-BPR-0141's budget, unless Agent preparation is off for that pull request; turning Babysit on is the press it originates from. A preparation run is the pressed question's run, read-only, writes nothing to GitHub, and its answer waits in the pull request. Opening, refreshing or returning to a pull request still launches no agent. Every other obligation here stands; no acceptance criterion is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** Ask why it failed is on failed, timed-out, cancelled and action-required check rows and on no other row; a press opens the Agent tab with a chip naming the check and its commit and sends nothing.

@@ -1125,6 +1125,12 @@ namespace bpr::app {
 		std::map<std::string, std::uint64_t>    ChatQueueSeen;
 		void                                    record_thread_claim(const std::string& aThread, core::addressed_claim aClaim, std::size_t aTurn);
 		std::map<std::string, qt::thread_claim> ThreadClaims;
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). The answers babysitting
+		/// prepared for the pull request this window shows: in its Agent tab,
+		/// and Was this addressed's claim on its conversation. A pressed
+		/// answer's claim on the same thread stands over a prepared one.
+		void                                    present_prepared_answers(const core::babysitting_state& aState);
+		std::map<std::string, qt::thread_claim> PreparedClaims;
 		/// RFC-BPR-0125 milestone 3 ([[BPR-2146]]). The profile's suggested
 		/// prompts reach the window.
 		void present_prompt_macros(const application::prompt_macro_projection& aProjection);
@@ -3676,9 +3682,12 @@ namespace bpr::app {
 		decltype(github_profile_runtime::DisableNotificationSelectionWire)& DisableNotificationSelectionWire = Profile->DisableNotificationSelectionWire;
 		decltype(github_profile_runtime::CapturedNotificationDisplays)&     CapturedNotificationDisplays     = Profile->CapturedNotificationDisplays;
 		// RFC-BPR-0138 ([[BPR-2552]]). Babysitting, for courses.
-		decltype(github_profile_runtime::Babysitting)&                  Babysitting                  = Profile->Babysitting;
-		decltype(github_profile_runtime::BabysatUpdates)&               BabysatUpdates               = Profile->BabysatUpdates;
-		decltype(github_profile_runtime::BabysatUpdatesWaiting)&        BabysatUpdatesWaiting        = Profile->BabysatUpdatesWaiting;
+		decltype(github_profile_runtime::Babysitting)&           Babysitting           = Profile->Babysitting;
+		decltype(github_profile_runtime::BabysatUpdates)&        BabysatUpdates        = Profile->BabysatUpdates;
+		decltype(github_profile_runtime::BabysatUpdatesWaiting)& BabysatUpdatesWaiting = Profile->BabysatUpdatesWaiting;
+	#if defined(BPR_AGENT_INTEGRATIONS)
+		decltype(github_profile_runtime::BabysatPreparation)& BabysatPreparation = Profile->BabysatPreparation;
+	#endif
 		decltype(github_profile_runtime::BabysittingTimer)&             BabysittingTimer             = Profile->BabysittingTimer;
 		decltype(github_profile_runtime::BabysittingSink)&              BabysittingSink              = Profile->BabysittingSink;
 		decltype(github_profile_runtime::CapturedBabysatNotifications)& CapturedBabysatNotifications = Profile->CapturedBabysatNotifications;

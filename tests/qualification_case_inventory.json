@@ -64,6 +64,7 @@
       "cases": [
         "test_a_lent_review_authority_is_the_holders_and_ends_when_it_lets_go",
         "test_a_lent_review_authority_follows_the_windows_accepted_revision",
+        "test_a_background_read_is_lent_and_a_window_is_not_lent_as_one",
         "test_a_lent_review_authority_ends_when_the_account_signs_out",
         "test_a_lent_review_authority_ends_when_the_account_changes",
         "test_a_lent_review_authority_ends_when_the_identity_generation_changes",

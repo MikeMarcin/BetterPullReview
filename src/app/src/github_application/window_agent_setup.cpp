@@ -2994,19 +2994,72 @@ namespace bpr::app {
 		}
 		Window->agent_programs()->present(aProjection.Preferences, std::move(found));
 		// RFC-BPR-0141 ([[BPR-2561]]). The agent babysitting would have prepare
-		// answers is the one set up: the preferred entry, or the first. Check
-		// tools are RFC-BPR-0143's and none are named yet.
+		// answers is the one set up: the preferred entry, or the first, with
+		// the check tools named for it (RFC-BPR-0143).
 		if (Profile != nullptr && Profile->Babysitting != nullptr) {
 			const auto& agents = aProjection.Preferences.Agents;
 			const auto  chosen = std::ranges::find(agents, aProjection.Preferences.PreferredAgent, &core::agent_entry::Id);
 			const auto* entry  = chosen != agents.end() ? &*chosen : agents.empty() ? nullptr
 																					: &agents.front();
-			auto        agent  = std::optional<core::babysat_preparation_agent>{ };
+			// [[BPR-2562]]. With no agent added, the installed one the setup
+			// found and the window offers, as a press with none added asks.
+			auto installed        = std::optional<core::agent_entry>{ };
+			auto installedProfile = core::agent_profile_id{ };
+			if (entry == nullptr) {
+				for (const auto& row : aProjection.State.Rows) {
+					const auto composed = std::ranges::find(ComposedAgentProfiles, row.Profile, &core::agent_profile::Id);
+					if (!row.Path.empty() && composed != ComposedAgentProfiles.end()) {
+						installed        = core::agent_entry{ .Name = std::string{ core::plain_name(row.Agent) }, .Protocol = composed->Protocol };
+						installedProfile = row.Profile;
+						entry            = &*installed;
+						break;
+					}
+				}
+			}
+			auto agent = std::optional<core::babysat_preparation_agent>{ };
 			if (entry != nullptr) {
 				agent.emplace();
 				agent->Name        = entry->Name;
 				agent->ReportsCost = core::setup_agent_reports_cost(core::setup_agent_of(entry->Protocol));
+				agent->CheckTools  = entry->CheckTools;
 			}
+	#if defined(BPR_AGENT_INTEGRATIONS)
+			// [[BPR-2562]]. What a preparation run launches on: this window's
+			// agent setup, as values and shared sources, and the settings a
+			// press would ask with.
+			if (entry == nullptr) {
+				Profile->set_preparation_agent(std::nullopt);
+			} else if (!ComposedAgentProfiles.empty()) {
+				auto context            = babysat_preparation_agent_context{ .Seed = agent_stack_seed(), .Entry = *entry, .Profile = installed ? installedProfile : core::entry_profile_id(*entry) };
+				context.Seed.Ledger     = { };
+				context.Seed.Private    = { };
+				auto&       requested   = context.Requested;
+				const auto& preferences = aProjection.Preferences;
+				if (context.Profile == core::claude_stream_json_profile_id) {
+					if (!ClaudeModel.empty()) {
+						requested.Model = ClaudeModel;
+					}
+					if (!preferences.ClaudeEffort.empty()) {
+						requested.Effort = preferences.ClaudeEffort;
+					}
+				}
+				if (context.Profile == core::codex_app_server_profile_id || context.Profile == core::codex_jsonl_profile_id) {
+					if (!preferences.CodexModel.empty()) {
+						requested.Model = preferences.CodexModel;
+					}
+					if (!preferences.CodexEffort.empty()) {
+						requested.Effort = preferences.CodexEffort;
+					}
+				}
+				if (!requested.Model && !entry->Model.empty()) {
+					requested.Model = entry->Model;
+				}
+				if (!requested.Effort && !entry->Effort.empty()) {
+					requested.Effort = entry->Effort;
+				}
+				Profile->set_preparation_agent(std::move(context));
+			}
+	#endif
 			Profile->Babysitting->set_preparation_agent(std::move(agent));
 		}
 		// [[BPR-2254]]. Settings › Agents and the footer say the saved agents

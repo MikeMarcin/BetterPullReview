@@ -33,6 +33,7 @@
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/line_bounded_label.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
@@ -777,6 +778,17 @@ namespace bpr::qt {
 		});
 		ReadyCard->hide();
 		lead->addWidget(ReadyCard);
+		// RFC-BPR-0141 ([[BPR-2562]]). What babysitting prepared waits here,
+		// each answer marked as prepared, until discarded.
+		Prepared = new prepared_answers_view{ content };
+		Prepared->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer) {
+			if (AskMoreDispatch) {
+				AskMoreDispatch(aQuestion, aAnswer);
+			}
+			Composer->setPlaceholderText(tr("Ask more about this answer…"));
+			Composer->setFocus(Qt::OtherFocusReason);
+		});
+		lead->addWidget(Prepared);
 		// Owner look v003: with nothing asked, an icon and a line, as the
 		// agent drawers show it; the suggested prompts wait above the field.
 		EmptyIntro              = new QWidget{ content };

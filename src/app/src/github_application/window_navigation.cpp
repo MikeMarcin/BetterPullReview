@@ -1570,6 +1570,9 @@ DefectThreadNames.reset();
 		Profile->Observers.at(DraftWindow).PresentBabysitting = [this, weak](const application::babysitting_projection& aProjection) {
 			if (!weak.expired() && !Closing && Window) {
 				Window->present_babysitting(aProjection);
+#if defined(BPR_AGENT_INTEGRATIONS)
+				present_prepared_answers(aProjection.State);
+#endif
 			}
 		};
 		Profile->Observers.at(DraftWindow).OpenBabysittingStatus = [this, weak](const core::pull_request_ref& aRef) {

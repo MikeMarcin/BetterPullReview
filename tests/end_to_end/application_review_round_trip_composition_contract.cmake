@@ -3127,6 +3127,8 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/application_startup.cpp"
         "src/github_application/application_startup.hpp"
         "src/github_application/application_windows.cpp"
+        "src/github_application/babysat_preparation_runner.cpp"
+        "src/github_application/babysat_preparation_runner.hpp"
         "src/github_application/babysat_update_reader.cpp"
         "src/github_application/babysat_update_reader.hpp"
         "src/github_application/blob_sources.cpp"
@@ -3137,6 +3139,8 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/defect_identity.hpp"
         "src/github_application/device_authorization_composition.cpp"
         "src/github_application/device_authorization_composition.hpp"
+        "src/github_application/first_answer_launch.cpp"
+        "src/github_application/first_answer_launch.hpp"
         "src/github_application/fixture_appearance_course.cpp"
         "src/github_application/fixture_course_modality.cpp"
         "src/github_application/fixture_course_support.cpp"
@@ -4736,8 +4740,21 @@ function(bpr_verify_app_source_tree app_source_root)
 	# application and production mutation-branch pins are unchanged.
 	# Merged over main at 805d12757: both sides' reseals above.
 	# Merged over main again for the uninteresting-updates landing: resealed.
+	# RFC-BPR-0141 ([[BPR-2562]]) reseal: the profile composes the
+	# babysitting preparation port (babysat_preparation_runner), which reads
+	# a reviewed babysat pull request under the accepted session into the
+	# profile's Git cache, and launches What changed or Was this addressed?
+	# as the press's fresh, tool-free first answer (first_answer_launch,
+	# shared with the window's launch_returning) on a review agent stack of
+	# its own, lent through github_application_host::
+	# lend_background_review_authority. The update reader reports the
+	# conversations; windows hand the profile their agent setup and show the
+	# prepared answers in the Agent tab and as thread claims; Discard goes to
+	# the babysitting host. No GitHub write, grant, transport, mutation or
+	# publication change; the full application and production
+	# mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d0b5990088d453487d968c010e238a5708b56b54e2abb4d43b44fba089293212"
+        "d105452ff59257f5ba50c534f00a0562b63b25e1ef6976c9c02e7422c615c1e2"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

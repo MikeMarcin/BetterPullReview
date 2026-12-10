@@ -149,6 +149,10 @@ The owner, 2026-11-17: "Ideally fetching those historical things doesn't slow do
 
 The owner, 2026-12-08: "Let me mark a pr seen from home too. Right now I'm getting spammed by PRs I've reviewed that get new minor commits I don't care about like merge base." This narrows the owner's 2026-11-16 call that moved Seen off Home ("its dumb to put that on home, I'm going to look at the new commits from within the review"): Home's rows still carry no Seen button, but a queue row's menu offers Mark New Commits Seen, with ⇧⌘U (Ctrl+Shift+U) read by the list, exactly where the review offers Seen (`core::seen_offered`). It sends the review's own queue Seen for the head the row shows; nothing is submitted to GitHub. Whether a push that only merges the base branch should leave the row quiet without a Seen is an open design question, not decided here. Every other obligation here stands; no acceptance criterion is rewritten.
 
+### Amendment (RFC-BPR-0141, recorded 2026-12-10 by [[BPR-2562]]): a babysat pull request's prepared answers
+
+[RFC-BPR-0141](RFC-BPR-0141-babysitting-has-an-agent-prepare-the-answer.md) (amendment [A6](assets/babysit-pr-v1/AMENDMENTS.md#a6-a-preparation-run-starts-without-a-press-at-the-time) of the babysit-pr-v1 pack): "Nothing starts either run but the reviewer's press" stands for the control it describes. Apart from it, on a babysat pull request babysitting may start the same question as a preparation run, within RFC-BPR-0141's budget, unless Agent preparation is off for that pull request; turning Babysit on is the press it originates from. A preparation run is the pressed question's run, read-only, writes nothing to GitHub, and its answer waits in the pull request. Opening, refreshing or returning to a pull request still launches no agent. Every other obligation here stands; no acceptance criterion is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** What changed since my review is offered only when the pull request has commits newer than the reviewer's last review or Seen; a press sends `analyze_latest_upload` with both revisions named in the brief; and the reply's code references open as links.

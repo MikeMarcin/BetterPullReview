@@ -5,6 +5,7 @@
 /// Reads only the review's own objects; it launches nothing until a press.
 
 #include "bpr/application/review_brief.hpp"
+#include "github_application/first_answer_launch.hpp"
 #include "github_application/window_composition.hpp"
 
 #include "bpr/application/diff_line_matcher.hpp"
@@ -630,46 +631,22 @@ namespace bpr::app {
 
 	void github_application::implementation::launch_returning(application::agent_invocation_request& aInvocation, const core::agent_profile_id aProfile)
 	{
-		// RFC-BPR-0101 as amended 2026-11-12: the first answer is a fresh run,
-		// one tool-free call where the agent has the mode (Claude), with its
-		// own built-in prompt as the system prompt. No native session, no
-		// scratch folder, no private run, nothing saved.
-		aInvocation.Path = core::agent_run_path::assistance_first_answer;
-		const auto hook  = aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_latest_upload ? core::writing_hook::review_latest_upload
-			: aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_current_file               ? core::writing_hook::review_explain_file
-			: aInvocation.Context.EntryPoint == core::agent_entry_point::workshop_comment                   ? core::writing_hook::review_suggest_change
-			: aInvocation.Context.EntryPoint == core::agent_entry_point::ask_about_check                    ? core::writing_hook::review_check_failure
-																											: core::writing_hook::review_proposed_fix;
-		auto       text  = std::string{ application::default_writing_hook(hook) };
+		// RFC-BPR-0141 ([[BPR-2562]]): the launch a preparation run of the
+		// same question makes too.
+		auto hooks = std::optional<core::writing_hook_settings>{ };
 		if (Profile && Profile->WorkbenchPreferences) {
 			if (const auto& preferences = Profile->WorkbenchPreferences->accepted(); preferences) {
-				text = std::string{ application::effective_writing_hook(preferences->WritingHooks, hook) };
+				hooks = preferences->WritingHooks;
 			}
 		}
-		aInvocation.SystemInstructions = std::move(text);
-		aInvocation.NativeAgentIdentity.clear();
-		aInvocation.NativeScope.clear();
-		aInvocation.TranscriptReplay = false;
-		aInvocation.SelectedConversation.clear();
-		aInvocation.ScratchFolder  = false;
-		aInvocation.BuildsAndTests = false;
-		auto protocol              = std::optional<core::agent_protocol>{ };
+		auto protocol = std::optional<core::agent_protocol>{ };
 		if (AgentSetup) {
 			const auto agents = AgentSetup->projection().Preferences.Agents;
 			if (const auto* const entry = core::entry_of_profile(agents, aProfile); entry != nullptr) {
 				protocol = entry->Protocol;
 			}
 		}
-		if (aProfile == core::claude_stream_json_profile_id || protocol == core::agent_protocol::claude_stream_json) {
-			aInvocation.WritingOnly = true;
-			aInvocation.PrivateRun.reset();
-			// [[BPR-2295]]. The tool-free answer still has a workspace, and it
-			// keeps borrowing the linked clone the dispatch named: without it a
-			// sparse review's workspace was copied out of a cache that holds
-			// the head and none of its history, and every "Was this
-			// addressed?" stopped at once on the head's missing parent.
-			aInvocation.FrozenFiles.clear();
-		}
+		apply_first_answer_launch(aInvocation, aProfile, protocol, hooks);
 	}
 #endif
 }

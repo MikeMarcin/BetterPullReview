@@ -438,6 +438,27 @@ namespace bpr::app {
 		}
 	}
 
+	/// RFC-BPR-0141 ([[BPR-2562]]). The pull request's review conversations
+	/// on a file, as the update left them: whether I commented in each and
+	/// whether it is resolved. Which lines the update changed is not read;
+	/// whether the file is interesting stands for it.
+	auto babysat_update_reader::conversations() const -> std::vector<core::babysat_update_conversation>
+	{
+		auto found = std::vector<core::babysat_update_conversation>{ };
+		if (Read == nullptr || !Read->accepted_snapshot()) {
+			return found;
+		}
+		const auto& snapshot = *Read->accepted_snapshot();
+		const auto& viewer   = snapshot.Viewer.Login;
+		for (const auto& thread : snapshot.ReviewThreads) {
+			const auto mine = !viewer.empty() && std::ranges::any_of(thread.Comments, [&viewer](const application::github_review_comment_record& aComment) {
+				return !aComment.Deleted && aComment.Author && aComment.Author->Login == viewer;
+			});
+			found.push_back({ .Identity = "review-thread:" + std::string{ thread.Thread.value() }, .Path = thread.Path, .Resolved = thread.Resolved, .Mine = mine });
+		}
+		return found;
+	}
+
 	void babysat_update_reader::classify()
 	{
 		if (Closing || !Target || !Observed) {
@@ -474,7 +495,8 @@ namespace bpr::app {
 					}
 					facts.OnlyMergedBase = mergedBase && classification->uninteresting();
 					Stopped              = "decided";
-					finish(babysat_update_reading{ .Ref = Target->Ref, .Head = Head, .Base = Base, .Classification = std::move(*classification), .Facts = std::move(facts) });
+					finish(babysat_update_reading{
+						.Ref = Target->Ref, .Head = Head, .Base = Base, .Classification = std::move(*classification), .Facts = std::move(facts), .Conversations = conversations() });
 				});
 			});
 		} catch (...) {

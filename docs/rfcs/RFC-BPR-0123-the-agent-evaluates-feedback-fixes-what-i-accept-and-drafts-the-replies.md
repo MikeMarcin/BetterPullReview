@@ -134,6 +134,10 @@ is briefed as RFC-BPR-0115's fix runs are.
 Proposals in this RFC that the owner has not separately confirmed are P03
 to P06 in the [decision record](assets/address-review-feedback-v1/DECISIONS.md#decisions).
 
+### Amendment (RFC-BPR-0141, recorded 2026-12-10 by [[BPR-2562]]): a babysat pull request's prepared answers
+
+[RFC-BPR-0141](RFC-BPR-0141-babysitting-has-an-agent-prepare-the-answer.md) (amendment [A6](assets/babysit-pr-v1/AMENDMENTS.md#a6-a-preparation-run-starts-without-a-press-at-the-time) of the babysit-pr-v1 pack): "None starts without a press" stands for the control it describes. Apart from it, on a babysat pull request babysitting may start the same question as a preparation run, within RFC-BPR-0141's budget, unless Agent preparation is off for that pull request; turning Babysit on is the press it originates from. A preparation run is the pressed question's run, read-only, writes nothing to GitHub, and its answer waits in the pull request. Opening, refreshing or returning to a pull request still launches no agent. Every other obligation here stands; no acceptance criterion is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** Evaluate feedback is a read-only run over the open or selected items, and each item then shows the agent's proposed disposition, reason and, for Fix, plan, marked as the agent's; no disposition changes until the author accepts or chooses one; an item with no returned verdict shows as not evaluated.

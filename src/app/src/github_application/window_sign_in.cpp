@@ -156,6 +156,12 @@ namespace bpr::app {
 			}
 			load_defects();
 			LastAcceptedHandoff = clone_without_smart_git(aHandoff);
+#if defined(BPR_AGENT_INTEGRATIONS)
+			// RFC-BPR-0141 ([[BPR-2562]]). What babysitting prepared for it.
+			if (Profile != nullptr && Profile->Babysitting != nullptr) {
+				present_prepared_answers(Profile->Babysitting->state());
+			}
+#endif
 			// [[BPR-1527]]. This observation retires every workbench
 			// selection. A tab driver that already selected its file is
 			// waiting for retired material and cannot select it again.

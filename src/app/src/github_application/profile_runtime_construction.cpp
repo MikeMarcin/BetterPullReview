@@ -965,11 +965,69 @@ namespace bpr::app {
 			// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). The provider sends the
 			// two acts; the profile's local drafts say whether a merge of the
 			// base would strand unpushed commits.
-			BabysittingLocal = std::make_unique<babysat_local_drafts>(applicationDataRoot, InstalledGit, WorkbenchEffects);
-			Babysitting      = std::make_unique<application::babysitting_host>(
+			BabysittingLocal                                        = std::make_unique<babysat_local_drafts>(applicationDataRoot, InstalledGit, WorkbenchEffects);
+			application::babysat_preparation_port* preparation      = nullptr;
+			application::babysitting_timer_port*   preparationTimer = nullptr;
+#if defined(BPR_AGENT_INTEGRATIONS)
+			// RFC-BPR-0141 ([[BPR-2562]]). Preparation runs, launched with no
+			// window on the profile's own ports, as the pressed question of
+			// their kind; the agent is the one a window composed for them.
+			BabysatPreparation      = std::make_unique<babysat_preparation_runner>(babysat_preparation_runner_sources{
+				.Ports = [this]() -> std::optional<babysat_preparation_runner_ports> {
+					if (Closing || Host == nullptr || Provider == nullptr || !EpochActors || !EpochCatalogs || !EpochEntropy || !EpochClock || AgentWorkspaceNeighbourhood.empty()) {
+						return std::nullopt;
+					}
+					return babysat_preparation_runner_ports{
+						.Host                = *Host,
+						.Reads               = *Provider,
+						.DecisionLane        = DecisionLane,
+						.Actors              = *EpochActors,
+						.Catalogs            = *EpochCatalogs,
+						.Entropy             = *EpochEntropy,
+						.Clock               = *EpochClock,
+						.EpochEffects        = EpochEffects,
+						.AgentEffects        = AgentEffects,
+						.LedgerEffects       = ReviewLedgerStoreEffects,
+						.LedgerFile          = ReviewLedgerFile,
+						.WorkspaceParent     = AgentWorkspaceNeighbourhood,
+						.ApplicationDataRoot = ApplicationDataRoot,
+						.NativeSessions      = NativeAgentSessions.get(),
+						.Log                 = DiagnosticLog,
+						.Insights            = InsightsRecorder,
+						.Profile             = Config.Profile,
+					};
+				},
+				.Agent = [this] { return PreparationAgent; },
+				.Hooks =
+					[this] {
+						if (WorkbenchPreferences) {
+							if (const auto& preferences = WorkbenchPreferences->accepted(); preferences) {
+								return preferences->WritingHooks;
+							}
+						}
+						return core::writing_hook_settings{ };
+					},
+				.Babysat = [this](const core::pull_request_ref& aRef) -> std::optional<core::babysat_pull_request> {
+					if (Babysitting == nullptr) {
+						return std::nullopt;
+					}
+					const auto& state = Babysitting->state();
+					const auto  found = std::ranges::find(state.PullRequests, aRef, &core::babysat_pull_request::Ref);
+					return found == state.PullRequests.end() ? std::nullopt : std::optional{ *found };
+				},
+			});
+			BabysatPreparationTimer = std::make_unique<qt::pull_request_activity_timer>([this] {
+				if (!Closing && Babysitting) {
+					Babysitting->preparation_tick();
+				}
+			});
+			preparation             = BabysatPreparation.get();
+			preparationTimer        = BabysatPreparationTimer.get();
+#endif
+			Babysitting = std::make_unique<application::babysitting_host>(
 				*Provider, *BabysittingStore, WorkbenchEffects, DecisionLane, *BabysittingTimer, *BabysittingSink,
 				[] { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); },
-				BabysittingStore->load(), DiagnosticLog, Provider.get(), BabysittingLocal.get());
+				BabysittingStore->load(), DiagnosticLog, Provider.get(), BabysittingLocal.get(), preparation, preparationTimer);
 			BabysittingSink->set_activation([this] { activate_babysitting(); });
 			Babysitting->set_observer([this] { present_babysitting(); });
 			// RFC-BPR-0141 ([[BPR-2561]]). Every agent run of the profile reaches

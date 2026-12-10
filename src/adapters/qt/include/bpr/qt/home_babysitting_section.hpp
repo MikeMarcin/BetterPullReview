@@ -455,6 +455,49 @@ namespace bpr::qt {
 		quiet_tool_button*                 Discard = nullptr;
 		std::function<void(std::uint64_t)> DiscardDispatch;
 	};
+
+	class markdown_body_view;
+	class quiet_push_button;
+
+	/// \brief RFC-BPR-0141 ([[BPR-2562]]). The answers babysitting prepared
+	/// for the pull request, where they wait in its Agent tab: each under
+	/// what it answers, with its mark (prepared by babysitting, its commit
+	/// and time, whether the head moved since, Discard) and Ask more, which
+	/// continues it as Ask more on a pressed answer does. Hidden with none.
+	class prepared_answers_view final : public QWidget
+	{
+	public:
+		explicit prepared_answers_view(QWidget* aParent = nullptr);
+
+		/// \brief The answers, newest first; `aCurrentHead` is the pull
+		/// request's head as last read.
+		void present(const std::vector<core::babysat_preparation_run>& aRuns, const std::string& aCurrentHead);
+		void set_discard_dispatch(std::function<void(std::uint64_t)> aDispatch);
+		/// \brief Ask more: the question the answer answers, and the answer.
+		void set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer)> aDispatch);
+
+		[[nodiscard]] auto count() const noexcept -> std::size_t { return Items.size(); }
+		[[nodiscard]] auto run(std::size_t aIndex) const -> std::uint64_t;
+		[[nodiscard]] auto question(std::size_t aIndex) const -> QString;
+		[[nodiscard]] auto answer(std::size_t aIndex) const -> QString;
+		[[nodiscard]] auto mark(std::size_t aIndex) const -> prepared_answer_mark*;
+		[[nodiscard]] auto ask_more_button(std::size_t aIndex) const -> QPushButton*;
+
+	private:
+		struct item
+		{
+			core::babysat_preparation_run Run;
+			QWidget*                      Card    = nullptr;
+			prepared_answer_mark*         Mark    = nullptr;
+			markdown_body_view*           Body    = nullptr;
+			quiet_push_button*            AskMore = nullptr;
+		};
+
+		QVBoxLayout*                                        Column = nullptr;
+		std::vector<item>                                   Items;
+		std::function<void(std::uint64_t)>                  DiscardDispatch;
+		std::function<void(const QString&, const QString&)> AskMoreDispatch;
+	};
 } // namespace bpr::qt
 
 #endif

@@ -398,10 +398,35 @@ namespace bpr::app {
 				QueueHost->apply(application::queue_seen_intent{ .Ref = aReading->Ref, .Head = aReading->Head });
 				Babysitting->returning(aReading->Ref, aReading->Head, aReading->Base);
 			}
+			prepare_babysat_update(*aReading);
 		}
 		// The next one, off this answer.
 		DecisionLane.post([this] { read_babysat_updates(); });
 	}
+
+	void github_profile_runtime::prepare_babysat_update(const babysat_update_reading& aReading)
+	{
+		if (Closing || Babysitting == nullptr) {
+			return;
+		}
+		const auto& state = Babysitting->state();
+		const auto  found = std::ranges::find(state.PullRequests, aReading.Ref, &core::babysat_pull_request::Ref);
+		if (found == state.PullRequests.end()) {
+			return;
+		}
+		// A copy: asking may change the state the pull request is read from.
+		const auto pullRequest = *found;
+		for (const auto& request : core::babysat_update_preparations(pullRequest, aReading.Classification, aReading.Head, aReading.Conversations)) {
+			static_cast<void>(Babysitting->prepare(request));
+		}
+	}
+
+#if defined(BPR_AGENT_INTEGRATIONS)
+	void github_profile_runtime::set_preparation_agent(std::optional<babysat_preparation_agent_context> aAgent)
+	{
+		PreparationAgent = std::move(aAgent);
+	}
+#endif
 
 	void github_profile_runtime::settle_waiting_babysat_updates(const application::queue_landing_projection& aProjection)
 	{

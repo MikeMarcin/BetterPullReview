@@ -20,7 +20,10 @@ namespace bpr::core {
 	/// A closed set is the point: an action nobody enumerated cannot be asked
 	/// for, so "every AI action originates from an explicit visible user
 	/// command" is decided here rather than trusted to whatever the adapter
-	/// happens to wire up.
+	/// happens to wire up. A babysat pull request's preparation run
+	/// (RFC-BPR-0141, amendment A6 of the babysit-pr-v1 pack) carries the
+	/// entry point of the pressed control it stands for; turning Babysit on
+	/// is the visible command it originates from.
 	///
 	/// The order is the documented order and is load-bearing only in that the
 	/// last enumerator pins the count below.

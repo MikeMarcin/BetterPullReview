@@ -7724,6 +7724,30 @@ namespace {
 		course.Fixture.Lane.drain();
 	}
 
+	/// RFC-BPR-0141 ([[BPR-2562]]). A babysitting preparation run's own read,
+	/// which is no window, is lent as a window's is; a window's read is not
+	/// lent that way.
+	void test_a_background_read_is_lent_and_a_window_is_not_lent_as_one()
+	{
+		lending_course course;
+		const auto     window = course.open_window(2U, 27U);
+		expect(!course.Fixture.Host.lend_background_review_authority(window, core::application_session_id{ 900 }, { }), "an attached window is not lent as a background read");
+		const auto background = std::make_shared<application::github_window_read_host>(
+			core::bpr_window_context{ core::default_bpr_profile_id, core::bpr_window_id{ 9 }, core::bpr_window_generation{ 1 } },
+			core::application_session_id{ 309 }, course.Fixture.Provider, course.Fixture.Lane, [](const application::github_window_read_update&) { });
+		const auto session = course.Fixture.Host.accepted_profile_session();
+		expect(session.has_value() && background->adopt(*session), "the background read adopts the profile's session");
+		course.read(*background, 27U);
+		expect(!course.Fixture.Host.lend_background_review_authority(background, background->state().ApplicationSession, { }), "no loan to the read's own session");
+		auto lent = course.Fixture.Host.lend_background_review_authority(background, core::application_session_id{ 900 }, { });
+		expect(lent && lent->Lease.live() && lent->Handoff.SmartGit != nullptr && lent->Handoff.ApplicationSession == core::application_session_id{ 900 }
+				   && lent->Handoff.Number == core::pull_request_number{ 27U },
+			   "the background read's pull request is lent in the holder's session with a live lease");
+		course.Fixture.Host.shutdown();
+		course.Fixture.Lane.drain();
+		expect(lent && !lent->Lease.live() && lent->Handoff.SmartGit->revoked(), "the host's shutdown ends the loan");
+	}
+
 	void test_a_lent_review_authority_ends_when_the_account_signs_out()
 	{
 		lending_course course;
@@ -7816,6 +7840,7 @@ auto main() -> int
 	bpr::tests::report_qualification_build();
 	bpr::tests::run_qualification_case("test_a_lent_review_authority_is_the_holders_and_ends_when_it_lets_go", &test_a_lent_review_authority_is_the_holders_and_ends_when_it_lets_go);
 	bpr::tests::run_qualification_case("test_a_lent_review_authority_follows_the_windows_accepted_revision", &test_a_lent_review_authority_follows_the_windows_accepted_revision);
+	bpr::tests::run_qualification_case("test_a_background_read_is_lent_and_a_window_is_not_lent_as_one", &test_a_background_read_is_lent_and_a_window_is_not_lent_as_one);
 	bpr::tests::run_qualification_case("test_a_lent_review_authority_ends_when_the_account_signs_out", &test_a_lent_review_authority_ends_when_the_account_signs_out);
 	bpr::tests::run_qualification_case("test_a_lent_review_authority_ends_when_the_account_changes", &test_a_lent_review_authority_ends_when_the_account_changes);
 	bpr::tests::run_qualification_case("test_a_lent_review_authority_ends_when_the_identity_generation_changes", &test_a_lent_review_authority_ends_when_the_identity_generation_changes);

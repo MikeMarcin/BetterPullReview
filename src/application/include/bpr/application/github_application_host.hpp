@@ -276,6 +276,14 @@ namespace bpr::application {
 												 std::function<void(lent_review_authority_end)>  aRevoked,
 												 const accepted_pull_request_handoff*            aAccepted = nullptr)
 			-> std::optional<lent_review_authority>;
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). Lends, as above, the accepted
+		/// pull request of a read that is no window: a babysitting
+		/// preparation run's own read under this session. Everything above
+		/// holds but attachment; a window's read is refused here.
+		[[nodiscard]] auto lend_background_review_authority(const std::shared_ptr<github_window_read_host>& aLender,
+															core::application_session_id                    aHolder,
+															std::function<void(lent_review_authority_end)>  aRevoked)
+			-> std::optional<lent_review_authority>;
 		/// \brief Retires an explicit attachment before considering the standalone legacy read slot.
 		void detach_window(core::bpr_window_context aWindow);
 		/// \brief Adopts an attached window's accepted read for the host-level projections.

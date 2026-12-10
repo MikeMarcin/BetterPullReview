@@ -75,6 +75,11 @@ namespace bpr::app {
 		if (BabysatUpdates) {
 			BabysatUpdates->shutdown();
 		}
+#if defined(BPR_AGENT_INTEGRATIONS)
+		if (BabysatPreparation) {
+			BabysatPreparation->shutdown();
+		}
+#endif
 		if (InsightsRecorder) {
 			InsightsRecorder->set_agent_runs_observer({ });
 		}
@@ -127,6 +132,13 @@ namespace bpr::app {
 		if (BabysatUpdates && !BabysatUpdates->is_quiescent()) {
 			return;
 		}
+#if defined(BPR_AGENT_INTEGRATIONS)
+		// RFC-BPR-0141 ([[BPR-2562]]). And a preparation run's read and stack.
+		if (BabysatPreparation && !BabysatPreparation->is_quiescent()) {
+			BabysatPreparation->retry_cleanup();
+			return;
+		}
+#endif
 		if (EpochActorsClosed) {
 			return;
 		}
@@ -158,7 +170,11 @@ namespace bpr::app {
 			|| (DevicePersistence && !DevicePersistence->is_quiescent()) || (QueueHost && !QueueHost->is_quiescent()) || (Discovery && !Discovery->is_quiescent())
 			|| (AppearancePreferences && !AppearancePreferences->is_quiescent()) || (WorkbenchPreferences && !WorkbenchPreferences->is_quiescent())
 			|| (ViewFilterMemory && !ViewFilterMemory->quiescent()) || (DiscussPreferences && !DiscussPreferences->quiescent())
-			|| (EpochActors && !EpochActors->is_quiescent()) || (BabysatUpdates && !BabysatUpdates->is_quiescent()) || AgentWorkspaceRecoveryPending.load(std::memory_order_acquire)
+			|| (EpochActors && !EpochActors->is_quiescent()) || (BabysatUpdates && !BabysatUpdates->is_quiescent())
+#if defined(BPR_AGENT_INTEGRATIONS)
+			|| (BabysatPreparation && !BabysatPreparation->is_quiescent())
+#endif
+			|| AgentWorkspaceRecoveryPending.load(std::memory_order_acquire)
 			|| (Images && !Images->quiescent())) {
 			return;
 		}

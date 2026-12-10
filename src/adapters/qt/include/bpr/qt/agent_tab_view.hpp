@@ -68,6 +68,7 @@ class QLayout;
 class QVBoxLayout;
 
 namespace bpr::qt {
+	class prepared_answers_view;
 	class skill_completer;
 	class agent_setup_view;
 	class drawer_empty_state;
@@ -671,6 +672,9 @@ namespace bpr::qt {
 		/// question and answer for the next question here.
 		void               set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer)> aDispatch) { AskMoreDispatch = std::move(aDispatch); }
 		[[nodiscard]] auto turn_claim(std::size_t aTurn) const -> QLabel*;
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). The answers babysitting
+		/// prepared for this pull request, above the conversation.
+		[[nodiscard]] auto prepared_answers() const noexcept -> prepared_answers_view* { return Prepared; }
 		/// \brief [[BPR-2236]]. A report's verdict, above its summary, in its
 		/// tone's colour; hidden when the report gives none.
 		[[nodiscard]] auto turn_verdict(std::size_t aTurn) const -> QLabel*;
@@ -1486,15 +1490,16 @@ namespace bpr::qt {
 		bool          AnswerPending = false;
 		QElapsedTimer Started;
 		/// The last request ended well and nothing has run since.
-		bool               Finished        = false;
-		QWidget*           ReadyCard       = nullptr;
-		QLabel*            ReadyTitle      = nullptr;
-		QLabel*            ReadyText       = nullptr;
-		QLabel*            ReadyGets       = nullptr;
-		QPushButton*       Ask             = nullptr;
-		skill_completer*   SkillCompletion = nullptr;
-		quiet_tool_button* Context         = nullptr;
-		QLabel*            Chips           = nullptr;
+		bool                   Finished        = false;
+		QWidget*               ReadyCard       = nullptr;
+		prepared_answers_view* Prepared        = nullptr;
+		QLabel*                ReadyTitle      = nullptr;
+		QLabel*                ReadyText       = nullptr;
+		QLabel*                ReadyGets       = nullptr;
+		QPushButton*           Ask             = nullptr;
+		skill_completer*       SkillCompletion = nullptr;
+		quiet_tool_button*     Context         = nullptr;
+		QLabel*                Chips           = nullptr;
 		/// [[BPR-1773]]. The conversation chip and what it is now.
 		QWidget*                               ConversationChip  = nullptr;
 		QLabel*                                ConversationText  = nullptr;

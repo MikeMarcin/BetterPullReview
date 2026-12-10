@@ -327,13 +327,17 @@ namespace bpr::application {
 	auto github_application_host::implementation::lend_review_authority(const std::shared_ptr<github_window_read_host>& aLender,
 																		const core::application_session_id              aHolder,
 																		std::function<void(lent_review_authority_end)>  aRevoked,
-																		const accepted_pull_request_handoff*            aAccepted)
+																		const accepted_pull_request_handoff*            aAccepted,
+																		const bool                                      aBackground)
 		-> std::optional<lent_review_authority>
 	{
 		std::erase_if(LentAuthorities, [](const auto& aRecord) { return !aRecord->live(); });
 		const auto session = current_profile_session();
-		const auto lender  = std::ranges::find_if(AttachedWindows, [&aLender](const auto& aSlot) { return aSlot.Host == aLender && !aSlot.Detaching; });
-		if (Closing || !session || !aLender || lender == AttachedWindows.end() || aHolder.value() == 0U || aHolder == State.ApplicationSession
+		const auto lender  = std::ranges::find_if(AttachedWindows, [&aLender](const auto& aSlot) { return aSlot.Host == aLender; });
+		// A window lends while attached; a background read ([[BPR-2562]])
+		// is never one.
+		const auto known = aBackground ? lender == AttachedWindows.end() : lender != AttachedWindows.end() && !lender->Detaching;
+		if (Closing || !session || !aLender || !known || aHolder.value() == 0U || aHolder == State.ApplicationSession
 			|| std::ranges::any_of(AttachedWindows, [aHolder](const auto& aSlot) { return aSlot.Session == aHolder; })
 			|| LentAuthorities.size() >= maximum_lent_review_authorities) {
 			return std::nullopt;
