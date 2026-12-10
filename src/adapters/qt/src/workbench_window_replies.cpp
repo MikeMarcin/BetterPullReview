@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 namespace bpr::qt {
 	namespace {
@@ -52,9 +53,21 @@ namespace bpr::qt {
 
 			void paintEvent(QPaintEvent*) override
 			{
-				QPainter painter{ this };
-				auto     shade = palette().color(QPalette::Window).lightness() < 128 ? QColor{ 0, 0, 0, 120 } : QColor{ 0, 0, 0, 56 };
-				painter.fillRect(rect(), shade);
+				QPainter   painter{ this };
+				const auto night = palette().color(QPalette::Window).lightness() < 128;
+				painter.fillRect(rect(), night ? QColor{ 0, 0, 0, 120 } : QColor{ 0, 0, 0, 56 });
+				if (Sheet == nullptr) {
+					return;
+				}
+				// The sheet's shadow: it hangs over the page, lit from above.
+				painter.setRenderHint(QPainter::Antialiasing, true);
+				painter.setPen(Qt::NoPen);
+				painter.setBrush(QColor{ 0, 0, 0, night ? 14 : 6 });
+				const auto under = QRectF{ Sheet->geometry() };
+				for (auto spread = 2; spread <= 18; spread += 2) {
+					const auto reach = static_cast<qreal>(spread);
+					painter.drawRoundedRect(under.adjusted(-reach * 0.6, 0.0, reach * 0.6, reach), 10.0 + reach, 10.0 + reach);
+				}
 			}
 
 			void mousePressEvent(QMouseEvent* aEvent) override
@@ -64,6 +77,10 @@ namespace bpr::qt {
 				}
 				QWidget::mousePressEvent(aEvent);
 			}
+
+		public:
+			/// The sheet this dims the window for, whose shadow it draws.
+			QWidget* Sheet = nullptr;
 
 		private:
 			QWidget*              Covered = nullptr;
@@ -78,9 +95,23 @@ namespace bpr::qt {
 			return;
 		}
 		// Over the window's centre, above whichever page it shows.
-		RepliesOverlay = new replies_backdrop{ this, centralWidget(), [this] { place_replies(); }, [this] { close_replies(); } };
+		auto* const backdrop = new replies_backdrop{ this, centralWidget(), [this] { place_replies(); }, [this] { close_replies(); } };
+		RepliesOverlay       = backdrop;
 		RepliesOverlay->hide();
-		RepliesSheet = new replies_sheet{ RepliesOverlay };
+		RepliesSheet    = new replies_sheet{ RepliesOverlay };
+		backdrop->Sheet = RepliesSheet;
+		// The excerpts' code is coloured by the window's one highlighter, as
+		// a comment's code is.
+		RepliesSheet->set_code_syntax_dispatch([this](std::vector<application::markdown_code_syntax_request> aRequests) {
+			if (MarkdownCodeDispatch) {
+				MarkdownCodeDispatch(std::move(aRequests));
+			}
+		});
+		RepliesSheet->set_refit([this] {
+			if (replies_open()) {
+				place_replies();
+			}
+		});
 		RepliesSheet->set_dispatch(replies_sheet::dispatch{
 			.Edit     = [this](const core::review_draft_id aDraft, std::string aWords) { act_on_listed_reply(aDraft, std::move(aWords), std::nullopt, false); },
 			.HoldBack = [this](const core::review_draft_id aDraft, const bool aHeld, std::string aWords) { act_on_listed_reply(aDraft, std::move(aWords), aHeld, false); },
@@ -100,9 +131,13 @@ namespace bpr::qt {
 		}
 		const auto area = centralWidget()->geometry();
 		RepliesOverlay->setGeometry(area);
-		// The sheet: a reading column, flush with the top, a margin below.
-		const auto width = std::min(area.width() - 32, 920);
-		RepliesSheet->setGeometry((area.width() - width) / 2, 0, std::max(width, 0), std::max(area.height() - 16, 0));
+		// The sheet: a reading column hung from the top, as long as its
+		// replies and no longer than the window lets it be, the page showing
+		// beside and under it.
+		const auto width  = std::max(std::min(area.width() - 32, 860), 0);
+		const auto height = std::min(RepliesSheet->fitting_height(width), std::max(area.height() - 24, 0));
+		RepliesSheet->setGeometry((area.width() - width) / 2, 0, width, height);
+		RepliesOverlay->update();
 	}
 
 	void workbench_window::set_replies_context(replies_context aContext)

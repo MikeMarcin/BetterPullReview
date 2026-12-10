@@ -9,8 +9,9 @@
 // Each reply is edited where it stands, held back and let go, and discarded;
 // the keyboard walks the replies' words, Hold back and Discard in order, and
 // Escape closes the sheet keeping what was written. Nothing is sent to GitHub
-// and no reply needed a press of its own. With BPR_REPLIES_VIEW_RENDER_ROOT
-// set, the sheet is drawn light and dark for the owner's look.
+// and no reply needed a press of its own. Each reply's code is coloured by the
+// application's own highlighter. With BPR_REPLIES_VIEW_RENDER_ROOT set, the
+// sheet is drawn light and dark for the owner's look.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
@@ -32,7 +33,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTextEdit>
@@ -194,11 +198,38 @@ namespace {
 			expect(card != nullptr && card->isVisible(), aCourse.Name + ": its card is on the sheet");
 			const auto* const raised   = card->findChild<QLabel*>(QStringLiteral("repliesSheetRaisedBy"));
 			const auto* const answered = card->findChild<QLabel*>(QStringLiteral("repliesSheetAnswered"));
-			const auto* const code     = card->findChild<QLabel*>(QStringLiteral("repliesSheetCodeCommented"));
-			expect(raised != nullptr && raised->text() == QString::fromStdString(entry.RaisedBy) && answered != nullptr && answered->isVisible() && code != nullptr,
-				   aCourse.Name + ": the card shows who raised it, the comment answered and the commented line");
+			const auto* const code     = sheet->code_for(entry.Id);
+			expect(raised != nullptr && raised->text() == QString::fromStdString(entry.RaisedBy) && answered != nullptr && answered->isVisible() && code != nullptr && code->isVisible()
+					   && card->isAncestorOf(code),
+				   aCourse.Name + ": the card shows who raised it, the comment answered and the code it is on");
+			expect(code->accessibleDescription().contains(QStringLiteral("Line %1:").arg(*entry.Line)),
+				   aCourse.Name + ": the excerpt holds the commented line: " + code->accessibleDescription().toStdString());
 			expect(sheet->editor_for(entry.Id)->toPlainText() == reply.Words, aCourse.Name + ": its draft beneath, in an editor");
+			// The code is coloured by the application's own highlighter (the
+			// panes' classifier, asked by the file's path), not left plain.
+			const auto draft = entry.Id;
+			wait_for_state([&] { return sheet->coloured_code_tokens_for(draft) > 0U; }, aCourse.Name + ": the code of " + reply.Thread + " wears its syntax colours");
 		}
+		// The sheet ends where its replies end, or where the window does, and
+		// a sheet that shows them all has nothing to scroll to.
+		const auto* const scroll = sheet->findChild<QScrollArea*>(QStringLiteral("repliesSheetScroll"));
+		expect(scroll != nullptr, aCourse.Name + ": the replies scroll");
+		wait_for_state(
+			[&] {
+				const auto most  = window.centralWidget()->height() - 24;
+				const auto whole = sheet->fitting_height(sheet->width());
+				return sheet->height() == std::min(whole, most) && (whole > most || scroll->verticalScrollBar()->maximum() == 0);
+			},
+			aCourse.Name + ": the sheet is as long as its replies");
+		// Nothing on a card asks for more room than the sheet gives it.
+		for (std::size_t index = 0U; index < count; ++index) {
+			const auto* const card = sheet->card_for(view.Entries[index].Id);
+			for (const auto* const part : card->findChildren<QWidget*>()) {
+				expect(!part->isVisibleTo(card) || part->mapTo(card, QPoint{ part->width(), 0 }).x() <= card->width(),
+					   aCourse.Name + ": " + part->objectName().toStdString() + " stays inside its card");
+			}
+		}
+		expect(scroll->horizontalScrollBar()->maximum() == 0, aCourse.Name + ": the sheet has nothing to pan to sideways");
 		expect(sheet->summary() == QStringLiteral("%1 draft replies on #%2: %1 will be sent.").arg(count).arg(window.overview_page()->projection()->Number.value()),
 			   aCourse.Name + ": the head says what will be sent: " + sheet->summary().toStdString());
 		// Light and dark: the replies' words stay readable as the theme changes.
@@ -213,6 +244,10 @@ namespace {
 			const auto& ink   = sheet->editor_for(view.Entries[0].Id)->palette();
 			const auto  apart = std::abs(ink.color(QPalette::Text).lightness() - ink.color(QPalette::Base).lightness());
 			expect(apart > 100, aCourse.Name + ": the reply's words stand out from their field in " + name.toStdString());
+			// The excerpts keep their colours when the theme changes.
+			for (const auto& entry : view.Entries) {
+				expect(sheet->coloured_code_tokens_for(entry.Id) > 0U, aCourse.Name + ": the code of " + entry.Thread + " is coloured in " + name.toStdString());
+			}
 			if (!aRoot.isEmpty()) {
 				expect(window.grab().save(QStringLiteral("%1/%2-sheet-%3.png").arg(aRoot, QString::fromStdString(aCourse.Name), name)), "rendered");
 			}
@@ -235,7 +270,8 @@ namespace {
 			expect(QApplication::focusWidget() == sheet->discard_button_for(first), aCourse.Name + ": then its Discard");
 		}
 		press_tab(window);
-		expect(QApplication::focusWidget() == sheet->editor_for(second), aCourse.Name + ": then the next reply's words");
+		expect(QApplication::focusWidget() == sheet->editor_for(second),
+			   aCourse.Name + ": then the next reply's words, not " + (QApplication::focusWidget() != nullptr ? QApplication::focusWidget()->objectName().toStdString() : std::string{ "nothing" }));
 
 		// ---- Edited where it stands: saved when the keyboard leaves -----------
 		const auto rewritten = aCourse.Replies[1].Words + QStringLiteral(" Edited in the replies view.");

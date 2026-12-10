@@ -519,7 +519,10 @@ authored or one they review. Each reply shows who raised the conversation, its
 file and line, the comment it answers (the latest that is not the viewer's),
 the code that comment is on from the file's patch, and, on the viewer's own
 pull request, the item's disposition; beneath, the draft, editable where it
-stands. **Hold back** keeps a reply a draft that is not sent with the rest
+stands. The code wears the comparison's syntax colours, code font and gutter,
+classified by the same highlighter by the file's path, with the commented
+line marked; a file no definition reads is in plain ink. The sheet is as long
+as its replies, up to the window's height. **Hold back** keeps a reply a draft that is not sent with the rest
 (kept with the draft, so it survives a restart) and **Send with the rest**
 lets it go; **Discard** asks once and deletes it. The sheet is a presentation
 of the draft roster, not a second store. An edit is saved when the keyboard
