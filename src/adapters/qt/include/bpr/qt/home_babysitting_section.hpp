@@ -219,6 +219,23 @@ namespace bpr::qt {
 		bool                  Setting = false;
 	};
 
+	/// \brief RFC-BPR-0140 ([[BPR-2559]]). Settings' Babysitting section on
+	/// Home & queue: Review's card (its title in the header strip), the
+	/// defaults new babysitting takes, and "Babysit every pull request I
+	/// review". Its three switches share one left edge.
+	class babysitting_settings_card final : public QWidget
+	{
+	public:
+		explicit babysitting_settings_card(QWidget* aParent = nullptr);
+
+		[[nodiscard]] auto form() const noexcept -> babysitting_options_form*;
+		[[nodiscard]] auto babysit_reviewed() const noexcept -> QCheckBox*;
+
+	private:
+		babysitting_options_form* Form     = nullptr;
+		QCheckBox*                Reviewed = nullptr;
+	};
+
 	/// \brief Babysitting Options… for one babysat pull request.
 	class babysitting_options_dialog final : public QDialog
 	{

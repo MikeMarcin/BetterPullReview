@@ -14,10 +14,7 @@
 
 #include <QCheckBox>
 #include <QDesktopServices>
-#include <QGroupBox>
-#include <QLabel>
 #include <QUrl>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <limits>
@@ -152,33 +149,26 @@ namespace bpr::app {
 		}
 		// RFC-BPR-0138: what new babysitting takes; Babysitting Options… on a
 		// babysat row changes one pull request's.
-		auto* const group = new QGroupBox{ QStringLiteral("Babysitting") };
-		group->setObjectName(QStringLiteral("babysittingSettingsGroup"));
-		auto* const column = new QVBoxLayout{ group };
-		auto* const lead   = new QLabel{ QStringLiteral("For pull requests I start babysitting. A failed required check, a conflict, a review that asks for changes and a pull request that cannot be read are always told."), group };
-		lead->setWordWrap(true);
-		column->addWidget(lead);
-		BabysittingDefaults = new qt::babysitting_options_form{ group };
-		BabysittingDefaults->setObjectName(QStringLiteral("babysittingDefaultsForm"));
+		auto* const card    = new qt::babysitting_settings_card;
+		BabysittingDefaults = card->form();
 		BabysittingDefaults->set_options(Babysitting->defaults());
 		BabysittingDefaults->set_change_observer([this] {
 			if (!Closing && Babysitting != nullptr && BabysittingDefaults) {
 				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::defaults, .Options = BabysittingDefaults->options() }));
 			}
 		});
-		column->addWidget(BabysittingDefaults);
 		// RFC-BPR-0140 ([[BPR-2559]]). Off by default.
-		auto* const reviewed = new QCheckBox{ QStringLiteral("Babysit every pull request I review"), group };
-		reviewed->setObjectName(QStringLiteral("babysitReviewedCheckBox"));
-		reviewed->setToolTip(QStringLiteral("From the moment you submit a review. When its head moves, a change that holds nothing new to you is marked seen for you. Nothing changes on GitHub."));
+		auto* const reviewed = card->babysit_reviewed();
 		reviewed->setChecked(Babysitting->babysit_reviewed());
-		QObject::connect(reviewed, &QCheckBox::toggled, group, [this](const bool aOn) {
+		QObject::connect(reviewed, &QCheckBox::toggled, card, [this](const bool aOn) {
 			if (!Closing && Babysitting != nullptr) {
 				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::babysit_reviewed, .Reviewed = aOn }));
 			}
 		});
-		column->addWidget(reviewed);
-		aSettings.adopt_panel(qt::settings_page::home_and_queue, group);
+		// Under the page's sentence, above the window's sections.
+		const auto* const page     = aSettings.page_widget(qt::settings_page::home_and_queue);
+		const auto* const sentence = page != nullptr ? page->findChild<QWidget*>(QStringLiteral("reviewsSubtitle"), Qt::FindDirectChildrenOnly) : nullptr;
+		aSettings.adopt_panel_below(qt::settings_page::home_and_queue, card, sentence);
 	}
 
 	void github_profile_runtime::present_diagnostic_export(core::bpr_window_context aContext, core::diagnostic_export_policy aPolicy)

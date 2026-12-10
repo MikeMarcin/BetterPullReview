@@ -6702,6 +6702,15 @@ namespace {
 						static_cast<void>(widget->grab().save(render + QStringLiteral("/setting.png")));
 					}
 				}
+				// The whole Home & queue page, as Settings shows it.
+				window.open_settings(bpr::qt::settings_page::home_and_queue);
+				QCoreApplication::processEvents();
+				if (auto* const shell = window.settings(); shell != nullptr) {
+					shell->resize(shell->size().expandedTo(QSize{ 860, 1180 }));
+					QCoreApplication::processEvents();
+					static_cast<void>(shell->grab().save(render + QStringLiteral("/settings-page.png")));
+					shell->hide();
+				}
 				if (update.Interesting == 0U) {
 					finish(QStringLiteral("ATTENDED_BABYSAT_RENDERED"));
 					return;

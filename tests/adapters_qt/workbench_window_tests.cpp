@@ -35,6 +35,7 @@
 #include "bpr/qt/epoch_history_model.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
@@ -81,6 +82,7 @@
 #include <QFont>
 #include <QFontInfo>
 #include <QFontMetricsF>
+#include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QGuiApplication>
@@ -24689,11 +24691,7 @@ namespace {
 		expect(intents.back().Preferences.Notifications == core::notification_preferences{ }
 				   && intents.back().Preferences.Role == projection.Preferences.Role,
 			   "notification reset leaves queue filters intact");
-		for (auto* button : window.findChildren<QPushButton*>()) {
-			if (button->text() == QStringLiteral("Reset queue defaults")) {
-				button->click();
-			}
-		}
+		window.findChild<QAbstractButton*>(QStringLiteral("resetQueueDefaults"))->click();
 		expect(!intents.back().Preferences.Role && intents.back().Preferences.Notifications.Paused,
 			   "queue reset leaves accepted notification choices intact");
 	}
@@ -26226,6 +26224,48 @@ namespace {
 		window.hide();
 	}
 
+	// RFC-BPR-0140 ([[BPR-2559]]), the owner at the AC09 look: "Ewww why are
+	// those checkmarks misaligned. And it needs the same section headers
+	// styling as the other tabs like Review". Every Home & queue section is
+	// Review's card, and Babysitting's three switches share one left edge.
+	void test_home_and_queue_sections_are_review_cards()
+	{
+		qt::workbench_window window;
+		auto* const          page = window.settings()->page_widget(qt::settings_page::home_and_queue);
+		expect(page->findChildren<QGroupBox*>().isEmpty(), "Home & queue draws no group box");
+		for (const auto& [name, title] : std::array{ std::pair{ "queueDefaultsCard", "Queue defaults" }, std::pair{ "reviewsRulesCard", "Observer rules" }, std::pair{ "reviewsSavedCard", "Saved repositories" } }) {
+			auto* const card   = page->findChild<QFrame*>(QString::fromLatin1(name));
+			auto* const header = page->findChild<QWidget*>(QString::fromLatin1(name) + QStringLiteral("Header"));
+			auto* const label  = page->findChild<QLabel*>(QString::fromLatin1(name).replace(QStringLiteral("Card"), QStringLiteral("Heading")));
+			expect(card != nullptr && card->frameShape() == QFrame::StyledPanel && header != nullptr && header->backgroundRole() == QPalette::Light
+					   && header->autoFillBackground() && card->accessibleName() == QString::fromLatin1(title)
+					   && label != nullptr && label->text() == QString::fromLatin1(title) && header->isAncestorOf(label),
+				   "each section is Review's card, its title in the header strip");
+		}
+		auto* const reset = qobject_cast<QToolButton*>(page->findChild<QWidget*>(QStringLiteral("resetQueueDefaults")));
+		expect(reset != nullptr && page->findChild<QWidget*>(QStringLiteral("queueDefaultsCardHeader"))->isAncestorOf(reset)
+				   && reset->text() == QStringLiteral("Reset") && reset->accessibleName() == QStringLiteral("Reset queue defaults"),
+			   "Queue defaults' Reset is in its header, as Review's are");
+
+		qt::babysitting_settings_card babysitting;
+		babysitting.resize(640, babysitting.sizeHint().height());
+		babysitting.show();
+		process_events();
+		auto* const card = babysitting.findChild<QFrame*>(QStringLiteral("babysittingSettingsCard"));
+		expect(babysitting.objectName() == QStringLiteral("babysittingSettingsGroup") && card != nullptr
+				   && babysitting.findChild<QWidget*>(QStringLiteral("babysittingSettingsCardHeader"))->backgroundRole() == QPalette::Light
+				   && card->accessibleName() == QStringLiteral("Babysitting"),
+			   "Babysitting is Review's card too");
+		const auto  left = [card](const QWidget* const aBox) { return aBox->mapTo(card, QPoint{ 0, 0 }).x(); };
+		auto* const form = babysitting.form();
+		expect(left(form->raise_ready()) == left(form->raise_still_waiting()) && left(form->raise_ready()) == left(babysitting.babysit_reviewed()),
+			   "the three switches start at one left edge");
+		for (auto* const box : { static_cast<QWidget*>(form->raise_ready()), static_cast<QWidget*>(form->raise_still_waiting()), static_cast<QWidget*>(babysitting.babysit_reviewed()) }) {
+			expect(box->testAttribute(Qt::WA_LayoutUsesWidgetRect), "each is laid out by its own rect, whatever the style's inset");
+		}
+		expect(!babysitting.babysit_reviewed()->isChecked(), "Babysit every pull request I review is off by default");
+	}
+
 	// A7 and Decisions (e): the six typed controls are Settings' Queue defaults,
 	// with their reset unchanged.
 	void test_the_six_queue_controls_live_on_settings_queue_defaults()
@@ -26239,16 +26279,10 @@ namespace {
 		window.publish(projection);
 		process_events();
 
-		auto* const page  = window.settings()->page_widget(qt::settings_page::home_and_queue);
-		auto* const group = [page] {
-			for (auto* const box : page->findChildren<QGroupBox*>()) {
-				if (box->title() == QStringLiteral("Queue defaults")) {
-					return box;
-				}
-			}
-			return static_cast<QGroupBox*>(nullptr);
-		}();
-		expect(group != nullptr, "Home & queue has a Queue defaults group");
+		auto* const page = window.settings()->page_widget(qt::settings_page::home_and_queue);
+		// RFC-BPR-0140 ([[BPR-2559]]): the group is Review's card.
+		auto* const group = page->findChild<QFrame*>(QStringLiteral("queueDefaultsCard"));
+		expect(group != nullptr && group->accessibleName() == QStringLiteral("Queue defaults"), "Home & queue has a Queue defaults card");
 		const auto selectors = std::array{ window.queue_role_filter(), window.queue_observer_filter(),
 										   window.queue_bucket_filter(), window.queue_repository_filter(),
 										   window.queue_quiet_filter(), window.queue_sort_selector() };
@@ -26269,11 +26303,7 @@ namespace {
 		expect(intents.size() == 1U && intents.back().Field == application::queue_preference_field::role
 				   && intents.back().Preferences.Role == core::github_role::author,
 			   "a Queue defaults gesture is the same typed profile intent it always was");
-		for (auto* const button : window.findChildren<QPushButton*>()) {
-			if (button->text() == QStringLiteral("Reset queue defaults")) {
-				button->click();
-			}
-		}
+		window.findChild<QAbstractButton*>(QStringLiteral("resetQueueDefaults"))->click();
 		expect(!intents.back().Preferences.Role
 				   && intents.back().Field == application::queue_preference_field::queue_filters
 				   && intents.back().Preferences.Notifications == projection.Preferences.Notifications,
@@ -28221,6 +28251,7 @@ auto main(int argc, char** argv) -> int
 	runCase("test_home_strip_holds_view_and_refresh", &test_home_strip_holds_view_and_refresh);
 	runCase("test_home_view_menu_and_its_gestures", &test_home_view_menu_and_its_gestures);
 	runCase("test_a_published_home_view_is_restored_without_a_second_dispatch", &test_a_published_home_view_is_restored_without_a_second_dispatch);
+	runCase("test_home_and_queue_sections_are_review_cards", &test_home_and_queue_sections_are_review_cards);
 	runCase("test_the_six_queue_controls_live_on_settings_queue_defaults", &test_the_six_queue_controls_live_on_settings_queue_defaults);
 	runCase("test_home_captures_every_accepted_view", &test_home_captures_every_accepted_view);
 	runCase("test_home_composes_the_production_catalog_and_respects_motion_and_width", &test_home_composes_the_production_catalog_and_respects_motion_and_width);

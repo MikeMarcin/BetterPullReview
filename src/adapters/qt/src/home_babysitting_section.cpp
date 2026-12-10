@@ -5,6 +5,7 @@
 #include "bpr/qt/home_babysitting_section.hpp"
 
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "settings_card.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -598,6 +599,14 @@ namespace bpr::qt {
 		WaitDays->setObjectName(QStringLiteral("babysittingWaitDays"));
 		WaitDays->setRange(1, 30);
 		WaitDays->setAccessibleName(QStringLiteral("Waiting time"));
+		// RFC-BPR-0140 ([[BPR-2559]]), the owner at the AC09 look: "why are
+		// those checkmarks misaligned". The macOS style lays a check box out
+		// by a rect inset from its widget, and that inset differs between a
+		// column and a row beside a spin box, so the boxes stood a few
+		// pixels apart. Laid out by their own rects, every box starts at its
+		// layout's edge.
+		RaiseReady->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		RaiseStillWaiting->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 		column->addWidget(RaiseReady);
 		auto* const waiting = new QHBoxLayout{ };
 		waiting->setSpacing(6);
@@ -619,6 +628,45 @@ namespace bpr::qt {
 		connect(RaiseStillWaiting, &QCheckBox::toggled, this, changed);
 		connect(WaitDays, &QSpinBox::valueChanged, this, changed);
 		set_options({ });
+	}
+
+	babysitting_settings_card::babysitting_settings_card(QWidget* const aParent)
+		: QWidget{ aParent }
+	{
+		setObjectName(QStringLiteral("babysittingSettingsGroup"));
+		auto* const outer = new QVBoxLayout{ this };
+		outer->setContentsMargins(0, 0, 0, 0);
+		auto card = detail::make_settings_card(this, QStringLiteral("Babysitting"), QStringLiteral("babysittingSettingsCard"));
+		card.Title->setObjectName(QStringLiteral("babysittingSettingsHeading"));
+		card.Body->setContentsMargins(detail::settings_card_inset, detail::settings_row_inset, detail::settings_card_inset, detail::settings_row_inset);
+		card.Body->setSpacing(6);
+		auto* const body = card.Body->parentWidget();
+		auto* const lead = new QLabel{ QStringLiteral("For pull requests I start babysitting. A failed required check, a conflict, a review that asks for changes and a pull request that cannot be read are always told."), body };
+		lead->setObjectName(QStringLiteral("babysittingSettingsLead"));
+		lead->setWordWrap(true);
+		lead->setTextFormat(Qt::PlainText);
+		card.Body->addWidget(lead);
+		Form = new babysitting_options_form{ body };
+		Form->setObjectName(QStringLiteral("babysittingDefaultsForm"));
+		card.Body->addWidget(Form);
+		// Off by default.
+		Reviewed = new QCheckBox{ QStringLiteral("Babysit every pull request I review"), body };
+		Reviewed->setObjectName(QStringLiteral("babysitReviewedCheckBox"));
+		Reviewed->setToolTip(QStringLiteral("From the moment you submit a review. When its head moves, a change that holds nothing new to you is marked seen for you. Nothing changes on GitHub."));
+		// On the form's edge, as its two boxes are.
+		Reviewed->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		card.Body->addWidget(Reviewed);
+		outer->addWidget(card.Frame);
+	}
+
+	auto babysitting_settings_card::form() const noexcept -> babysitting_options_form*
+	{
+		return Form;
+	}
+
+	auto babysitting_settings_card::babysit_reviewed() const noexcept -> QCheckBox*
+	{
+		return Reviewed;
 	}
 
 	void babysitting_options_form::set_options(const core::babysat_options& aOptions)

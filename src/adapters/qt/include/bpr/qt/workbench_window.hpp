@@ -4370,7 +4370,7 @@ namespace bpr::qt {
 		QCheckBox*                                         NotificationsPaused   = nullptr;
 		QPushButton*                                       NotificationPreview   = nullptr;
 		QPushButton*                                       NotificationReset     = nullptr;
-		QPushButton*                                       QueueDefaultsReset    = nullptr;
+		QAbstractButton*                                   QueueDefaultsReset    = nullptr;
 		QLabel*                                            NotificationStatus    = nullptr;
 		QLineEdit*                                         StorageLocation       = nullptr;
 		QAction*                                           SavedUpdateDrafts     = nullptr;

@@ -4644,8 +4644,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# lane and data root. The babysat update fixture's descriptor, Home row
 	# head and preparation probe are testing-only. Reads only: no grant,
 	# mutation or publication change; the other two digests are unchanged.
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal after the AC09 look: profile_runtime.cpp
+	# adopts the Qt adapter's Babysitting card (Review's card style) under the
+	# Home & queue page's sentence in place of its own group box; main.cpp's
+	# testing-only look also renders the whole Settings page. Presentation
+	# only: no grant, effect, mutation or publication change.
 	set(bpr_expected_production_app_manifest_digest
-        "956b03d892299ac3ce092fa605990648dc6005989896164e00543582a3673afa"
+        "12179dde35deca0916010d5091f9a2ee5619611a144164d475ee27cfd85b7be0"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
