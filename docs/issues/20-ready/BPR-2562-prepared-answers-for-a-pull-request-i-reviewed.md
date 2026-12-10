@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2562"
 title: "Prepared answers for a pull request I reviewed"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0141"]
 depends_on: ["BPR-2559", "BPR-2561"]
 metadata: {"criteria":["AC04","AC08"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0012-prepared-answers-for-a-pull-request-i-reviewed.md"}
