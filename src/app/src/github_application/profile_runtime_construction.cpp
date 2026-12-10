@@ -972,6 +972,18 @@ namespace bpr::app {
 				BabysittingStore->load(), DiagnosticLog, Provider.get(), BabysittingLocal.get());
 			BabysittingSink->set_activation([this] { activate_babysitting(); });
 			Babysitting->set_observer([this] { present_babysitting(); });
+			// RFC-BPR-0141 ([[BPR-2561]]). Every agent run of the profile reaches
+			// the Insights recorder as it starts and ends, so it is the one place
+			// that knows a run I started is active: a preparation run waits for it.
+			if (InsightsRecorder) {
+				InsightsRecorder->set_agent_runs_observer([this](const std::int64_t aActive) {
+					DecisionLane.post([this, aActive] {
+						if (!Closing && Babysitting) {
+							Babysitting->set_user_runs_active(aActive > 0);
+						}
+					});
+				});
+			}
 		}
 #if defined(Q_OS_UNIX) || defined(Q_OS_WIN)
 		// Persistent private neighbourhood on the cache filesystem, outside

@@ -325,7 +325,10 @@ namespace bpr::core {
 		/// before them reads as Off and the system prompt.
 		agent_mcp_servers McpServers = agent_mcp_servers::off;
 		/// RFC-BPR-0132 ([[BPR-2436]]). A file written before it reads as Off.
-		agent_web_search           WebSearch    = agent_web_search::off;
+		agent_web_search WebSearch = agent_web_search::off;
+		/// RFC-BPR-0143 ([[BPR-2565]]). The Check tools names, and nothing
+		/// of any server; a file written before it reads as none.
+		std::vector<std::string>   CheckTools;
 		agent_instruction_delivery Instructions = agent_instruction_delivery::system_prompt;
 		/// [[BPR-2463]]. Written only when it is the deprecated copy, so a
 		/// file without it reads native.
@@ -560,6 +563,8 @@ namespace bpr::core {
 		skills,
 		/// [[BPR-2486]]. The launch profile.
 		launch,
+		/// RFC-BPR-0143 ([[BPR-2565]]). Check tools.
+		check_tools,
 	};
 	[[nodiscard]] auto stable_name(agent_field aField) noexcept -> std::string_view;
 

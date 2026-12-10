@@ -187,7 +187,7 @@ P19 is settled: the owner accepted it on 2026-12-07, asked as its own question (
 
 ## Proposed delivery
 
-[Consent, budget and admission](../issues/10-backlog/BPR-2561-preparation-runs-consent-budget-and-admission.md),
+[Consent, budget and admission](../issues/60-done/BPR-2561-preparation-runs-consent-budget-and-admission.md),
 [answers for a pull request I reviewed](../issues/10-backlog/BPR-2562-prepared-answers-for-a-pull-request-i-reviewed.md),
 [answers for a pull request of mine](../issues/10-backlog/BPR-2563-prepared-answers-for-a-pull-request-of-mine.md)
 and [closeout](../issues/10-backlog/BPR-2564-close-rfc-0141.md) form the fourth

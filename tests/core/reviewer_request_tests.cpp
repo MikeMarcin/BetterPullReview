@@ -1,5 +1,7 @@
 // [[BPR-1804]]. The reviewer picker's transitions and decisions, without Qt
-// or a provider. [[BPR-1809]]: and withdrawing an open request.
+// or a provider. [[BPR-1809]]: and withdrawing an open request. [[BPR-2601]]:
+// someone already on the review is listed first, said so, and a reviewer is
+// asked again only through the offered re-request.
 #include "bpr/core/reviewer_request.hpp"
 
 #include <cstdlib>
@@ -29,6 +31,26 @@ namespace {
 		return { .NodeId = "U_" + aLogin, .Login = aLogin, .Name = aName };
 	}
 
+	[[nodiscard]] auto row_of(const std::vector<core::reviewer_row>& aRows, const std::string_view aLogin) -> const core::reviewer_row&
+	{
+		for (const auto& row : aRows) {
+			if (row.Candidate.Login == aLogin) {
+				return row;
+			}
+		}
+		std::cerr << "FAILED: no row for " << aLogin << '\n';
+		std::exit(EXIT_FAILURE);
+	}
+
+	[[nodiscard]] auto logins(const std::vector<core::reviewer_row>& aRows) -> std::vector<std::string>
+	{
+		auto listed = std::vector<std::string>{ };
+		for (const auto& row : aRows) {
+			listed.push_back(row.Candidate.Login);
+		}
+		return listed;
+	}
+
 	[[nodiscard]] auto answer() -> core::reviewer_search_answer
 	{
 		return {
@@ -44,11 +66,12 @@ namespace {
 	{
 		const auto rows = core::reviewer_rows(answer(), "");
 		expect(rows.size() == 4U, "the author and the second spelling of sam are dropped");
-		expect(rows[0].Candidate.Login == "sam" && rows[0].Candidate.Suggested, "a suggestion leads");
-		expect(rows[1].Candidate.Login == "ana" && !rows[1].Candidate.Suggested, "then GitHub's matches in order");
-		expect(rows[2].Standing == reviewer_standing::requested, "an open request is marked, logins compared without case");
-		expect(rows[3].Standing == reviewer_standing::reviewed, "a submitted review is marked for re-request");
-		expect(rows[1].Standing == reviewer_standing::available, "everyone else may be asked");
+		// [[BPR-2601]]. Who is already on the review leads.
+		expect(logins(rows) == std::vector<std::string>{ "rui", "bea", "sam", "ana" }, "people on the review lead, then suggestions, then GitHub's matches in order");
+		expect(rows[0].Standing == reviewer_standing::requested, "an open request is marked, logins compared without case");
+		expect(rows[1].Standing == reviewer_standing::reviewed, "a submitted review is marked");
+		expect(rows[2].Candidate.Suggested && rows[2].Standing == reviewer_standing::available, "a suggestion leads the people who can be added");
+		expect(!rows[3].Candidate.Suggested && rows[3].Standing == reviewer_standing::available, "everyone else may be asked");
 
 		const auto named = core::reviewer_rows(answer(), "lima");
 		expect(named.size() == 1U && named[0].Candidate.Login == "ana", "a query matches the profile name too");
@@ -62,6 +85,11 @@ namespace {
 		many.Matches.push_back(core::reviewer_candidate{ .NodeId = "", .Login = "ghost" });
 		expect(core::reviewer_rows(many, "").size() == core::maximum_reviewer_rows, "at most thirty people are listed");
 		expect(core::reviewer_rows(many, "ghost").empty(), "a person without a node cannot be asked, so is not listed");
+		many.Requested = { "p45" };
+		many.Reviewed  = { "p49" };
+		const auto cut = core::reviewer_rows(many, "");
+		expect(cut.size() == core::maximum_reviewer_rows && cut[0].Candidate.Login == "p45" && cut[1].Candidate.Login == "p49",
+			   "someone on the review is listed even past the thirtieth match");
 	}
 
 	void test_queries_are_normalized()
@@ -119,20 +147,45 @@ namespace {
 
 		auto done = core::finish_reviewer_request(chose.State, 1U, { .Requested = { "Rui", "ana" }, .Written = true });
 		expect(!done.Pending && done.Notice == reviewer_notice::requested && done.NoticeLogin == "ana", "GitHub's list names them: requested");
-		expect(done.Rows[1].Standing == reviewer_standing::requested, "and the row says so at once");
+		expect(row_of(done.Rows, "ana").Standing == reviewer_standing::requested && done.Rows[0].Candidate.Login == "ana", "and the row says so at once, among the people on the review");
 		expect(core::finish_reviewer_request(done, 1U, { }) == done, "an answer to nothing waiting is dropped");
 
 		auto again = core::choose_reviewer(done, "ana");
-		expect(again.Refusal == reviewer_choice_refusal::already_requested && again.State.Notice == reviewer_notice::already_requested, "an open request is not asked again");
+		expect(again.Refusal == reviewer_choice_refusal::already_requested && again.State.Notice == reviewer_notice::already_requested
+				   && std::holds_alternative<std::monostate>(again.Effect) && again.State.NoticeLogin == "ana" && !again.State.RerequestOffer,
+			   "an open request is not asked again: it is said, and nothing is sent or offered");
 		expect(core::choose_reviewer(done, "nobody").Refusal == reviewer_choice_refusal::unknown, "nor someone not listed");
 		expect(core::choose_reviewer(done, "octo-author").Refusal == reviewer_choice_refusal::unknown, "nor the author");
 		expect(core::choose_reviewer(core::close_reviewer_picker(done), "bea").Refusal == reviewer_choice_refusal::closed, "nor anyone once closed");
 
-		auto              rerequest = core::choose_reviewer(done, "bea");
+		// [[BPR-2601]]. Choosing a reviewer says they reviewed and offers a
+		// re-request; only Request re-review asks again.
+		auto reviewed = core::choose_reviewer(done, "BEA");
+		expect(reviewed.Refusal == reviewer_choice_refusal::already_reviewed && std::holds_alternative<std::monostate>(reviewed.Effect)
+				   && reviewed.State.Notice == reviewer_notice::already_reviewed && reviewed.State.NoticeLogin == "bea"
+				   && reviewed.State.RerequestOffer == std::optional<std::string>{ "bea" } && !reviewed.State.Pending && reviewed.State.Request == 1U,
+			   "a reviewer chosen is said to have reviewed and offered a re-request; nothing is sent");
+		expect(core::rerequest_reviewer(done, "bea").Refusal == reviewer_choice_refusal::not_offered, "a re-request not offered asks nothing");
+		expect(core::rerequest_reviewer(reviewed.State, "sam").Refusal == reviewer_choice_refusal::not_offered, "nor one for someone else");
+		expect(!core::choose_reviewer(reviewed.State, "ana").State.RerequestOffer, "choosing someone else withdraws the offer");
+		expect(!core::type_reviewer_query(reviewed.State, "sam").State.RerequestOffer, "so does a query that no longer lists them");
+		expect(core::type_reviewer_query(reviewed.State, "be").State.RerequestOffer == std::optional<std::string>{ "bea" }, "a query that still lists them keeps it");
+		expect(!core::close_reviewer_picker(reviewed.State).RerequestOffer, "closing forgets it");
+		auto nowRequested = core::accept_reviewer_search(reviewed.State, reviewed.State.Search, [] {
+			auto read      = answer();
+			read.Requested = { "bea" };
+			return read;
+		}());
+		expect(!nowRequested.RerequestOffer, "a read that lists them requested withdraws it");
+		auto              rerequest = core::rerequest_reviewer(reviewed.State, "bea");
 		const auto* const asked     = std::get_if<core::reviewer_request_effect>(&rerequest.Effect);
-		expect(asked != nullptr && asked->Rerequest && asked->Request == 2U, "a reviewer is asked again");
+		expect(asked != nullptr && asked->Rerequest && asked->Request == 2U && asked->NodeId == "U_bea" && !rerequest.State.RerequestOffer, "Request re-review asks again once");
+		expect(core::rerequest_reviewer(rerequest.State, "bea").Refusal == reviewer_choice_refusal::busy, "and not twice");
 		auto re = core::finish_reviewer_request(rerequest.State, 2U, { .Requested = { "bea" }, .Written = true });
 		expect(re.Notice == reviewer_notice::rerequested, "and that is said as a re-request");
+		expect(core::choose_reviewer(re, "bea").Refusal == reviewer_choice_refusal::already_requested, "once asked again they are requested, not offered again");
+		expect(core::rerequest_reviewer(core::close_reviewer_picker(reviewed.State), "bea").Refusal == reviewer_choice_refusal::closed, "a closed picker asks nothing");
+		expect(core::name(reviewer_notice::already_reviewed) == "already_reviewed" && core::name(reviewer_choice_refusal::not_offered) == "not_offered", "names are stable");
 
 		auto dropped = core::finish_reviewer_request(core::choose_reviewer(done, "sam").State, 2U, { .Requested = { "Rui" }, .Written = true });
 		expect(dropped.Notice == reviewer_notice::not_added && dropped.NoticeLogin == "sam", "GitHub answering without them is not added");
@@ -241,7 +294,7 @@ namespace {
 		expect(both != nullptr && both->Login == "rui", "a requested row of the picker is withdrawn too");
 		expect(core::remove_reviewer(opened, "ana", { }).Refusal == reviewer_choice_refusal::not_requested, "an available row is not");
 		auto answered = core::finish_reviewer_request(fromPicker.State, both->Request, { .Requested = { }, .Written = true });
-		expect(answered.Rows[2].Standing == reviewer_standing::available, "the picker's row is available again at once");
+		expect(row_of(answered.Rows, "rui").Standing == reviewer_standing::available, "the picker's row is available again at once");
 
 		auto request = core::choose_reviewer(answered, "ana");
 		expect(!request.State.PendingRemoval, "a request after a removal is a request");

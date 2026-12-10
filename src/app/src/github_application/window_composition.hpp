@@ -1613,6 +1613,9 @@ namespace bpr::app {
 		[[nodiscard]] auto draft_state_reading_now() const -> std::optional<draft_state_reading>;
 
 		void present_draft_state_offer();
+		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Feedback's read: the viewer's
+		/// own pull request's conversations, reviews and checks, or none.
+		void present_feedback_source();
 
 		void observe_draft_state_change();
 

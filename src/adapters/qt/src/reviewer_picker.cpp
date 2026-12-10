@@ -6,12 +6,14 @@
 #include <QAccessible>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPushButton>
 #include <QScreen>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -115,7 +117,7 @@ namespace bpr::qt {
 			}
 			switch (aRow.Standing) {
 			case core::reviewer_standing::requested: return QStringLiteral("Requested");
-			case core::reviewer_standing::reviewed:  return QStringLiteral("Ask again");
+			case core::reviewer_standing::reviewed:  return QStringLiteral("Reviewed");
 			case core::reviewer_standing::available: break;
 			}
 			return { };
@@ -127,8 +129,8 @@ namespace bpr::qt {
 				return QStringLiteral("asking GitHub now");
 			}
 			switch (aRow.Standing) {
-			case core::reviewer_standing::requested: return QStringLiteral("review requested, press Delete to remove the request");
-			case core::reviewer_standing::reviewed:  return QStringLiteral("reviewed, choose to ask again");
+			case core::reviewer_standing::requested: return QStringLiteral("already requested, press Delete to remove the request");
+			case core::reviewer_standing::reviewed:  return QStringLiteral("already reviewed, choose to request a re-review");
 			case core::reviewer_standing::available: break;
 			}
 			return QStringLiteral("can be asked to review");
@@ -165,14 +167,30 @@ namespace bpr::qt {
 		List->installEventFilter(this);
 		List->viewport()->installEventFilter(this);
 		layout->addWidget(List, 1);
+		// [[BPR-2601]]. The line, and beside it the one action it may offer.
+		auto* const line = new QHBoxLayout{ };
+		line->setContentsMargins(2, 0, 0, 0);
+		line->setSpacing(8);
 		Status = new QLabel{ this };
 		Status->setObjectName(QStringLiteral("overviewReviewerStatus"));
 		Status->setWordWrap(true);
 		Status->setForegroundRole(QPalette::PlaceholderText);
 		Status->setTextFormat(Qt::PlainText);
-		layout->addWidget(Status);
+		line->addWidget(Status, 1);
+		Rerequest = new QPushButton{ QStringLiteral("Request re-review"), this };
+		Rerequest->setObjectName(QStringLiteral("overviewReviewerRerequest"));
+		Rerequest->setFocusPolicy(Qt::StrongFocus);
+		Rerequest->setAutoDefault(true);
+		Rerequest->hide();
+		line->addWidget(Rerequest, 0, Qt::AlignVCenter);
+		layout->addLayout(line);
 		setFixedWidth(340);
 		connect(Search, &QLineEdit::textEdited, this, [this](const QString& aText) { dispatch(reviewer_picker_gesture::kind::query, aText.toStdString()); });
+		connect(Rerequest, &QPushButton::clicked, this, [this] {
+			if (!RerequestLogin.empty()) {
+				dispatch(reviewer_picker_gesture::kind::rerequest, RerequestLogin);
+			}
+		});
 		connect(List, &QListWidget::itemClicked, this, [this](QListWidgetItem* const aItem) {
 			if (aItem != nullptr && !aItem->data(heading_role).toBool()) {
 				dispatch(reviewer_picker_gesture::kind::choose, aItem->data(login_role).toString().toStdString());
@@ -202,12 +220,15 @@ namespace bpr::qt {
 		switch (aState.Notice) {
 		case core::reviewer_notice::requested:         return QStringLiteral("Requested a review from %1.").arg(who);
 		case core::reviewer_notice::rerequested:       return QStringLiteral("Asked %1 to review again.").arg(who);
-		case core::reviewer_notice::already_requested: return QStringLiteral("%1 already has a review request.").arg(who);
-		case core::reviewer_notice::not_added:         return QStringLiteral("GitHub did not add %1. Only people with access to this repository can review it.").arg(who);
-		case core::reviewer_notice::busy:              return QStringLiteral("Waiting for GitHub to answer the last request.");
-		case core::reviewer_notice::removed:           return QStringLiteral("Removed the review request for %1.").arg(who);
-		case core::reviewer_notice::not_requested:     return QStringLiteral("%1 has no review request to remove.").arg(who);
-		case core::reviewer_notice::not_removed:       return QStringLiteral("GitHub still lists a review request for %1.").arg(who);
+		case core::reviewer_notice::already_requested: return QStringLiteral("%1 is already requested to review. Nothing was sent.").arg(who);
+		case core::reviewer_notice::already_reviewed:
+			return aState.RerequestOffer ? QStringLiteral("%1 already reviewed this pull request. Nothing was sent.").arg(who)
+										 : QStringLiteral("%1 already reviewed this pull request.").arg(who);
+		case core::reviewer_notice::not_added:     return QStringLiteral("GitHub did not add %1. Only people with access to this repository can review it.").arg(who);
+		case core::reviewer_notice::busy:          return QStringLiteral("Waiting for GitHub to answer the last request.");
+		case core::reviewer_notice::removed:       return QStringLiteral("Removed the review request for %1.").arg(who);
+		case core::reviewer_notice::not_requested: return QStringLiteral("%1 has no review request to remove.").arg(who);
+		case core::reviewer_notice::not_removed:   return QStringLiteral("GitHub still lists a review request for %1.").arg(who);
 		case core::reviewer_notice::failed:
 			switch (aState.NoticeFailure.value_or(core::reviewer_request_failure::connection)) {
 			case core::reviewer_request_failure::refused:
@@ -252,16 +273,23 @@ namespace bpr::qt {
 			item->setFlags(Qt::ItemIsEnabled);
 			item->setData(Qt::AccessibleTextRole, aText);
 		};
-		const auto anySuggested = std::ranges::any_of(aState.Rows, [](const core::reviewer_row& aRow) { return aRow.Candidate.Suggested; });
-		auto       others       = false;
-		auto*      restore      = static_cast<QListWidgetItem*>(nullptr);
-		if (anySuggested) {
-			heading(QStringLiteral("Suggested"));
-		}
+		// [[BPR-2601]]. The core lists who is already on the review first;
+		// then GitHub's suggestions, then everyone else, each under a heading
+		// once more than one group is shown.
+		const auto onReview = [](const core::reviewer_row& aRow) { return aRow.Standing != core::reviewer_standing::available; };
+		const auto group    = [&onReview](const core::reviewer_row& aRow) { return onReview(aRow) ? 0 : aRow.Candidate.Suggested ? 1
+																																 : 2; };
+		const auto anyOn    = std::ranges::any_of(aState.Rows, onReview);
+		const auto anySuggested
+			= std::ranges::any_of(aState.Rows, [&onReview](const core::reviewer_row& aRow) { return !onReview(aRow) && aRow.Candidate.Suggested; });
+		const auto headed  = anyOn || anySuggested;
+		auto       shown   = -1;
+		auto*      restore = static_cast<QListWidgetItem*>(nullptr);
 		for (const auto& row : aState.Rows) {
-			if (anySuggested && !row.Candidate.Suggested && !others) {
-				heading(QStringLiteral("Everyone who can review"));
-				others = true;
+			if (const auto next = group(row); headed && next != shown) {
+				heading(next == 0 ? QStringLiteral("On this review") : next == 1 ? QStringLiteral("Suggested")
+																				 : QStringLiteral("Everyone who can review"));
+				shown = next;
 			}
 			const auto  pending = aState.Pending && core::same_login(*aState.Pending, row.Candidate.Login);
 			auto* const item    = new QListWidgetItem{ List };
@@ -308,6 +336,9 @@ namespace bpr::qt {
 			QAccessible::updateAccessibility(&changed);
 		}
 		Status->setVisible(!words.isEmpty());
+		RerequestLogin = aState.RerequestOffer.value_or(std::string{ });
+		Rerequest->setVisible(aState.RerequestOffer.has_value());
+		Rerequest->setAccessibleName(aState.RerequestOffer ? QStringLiteral("Request a re-review from %1").arg(text(*aState.RerequestOffer)) : QString{ });
 		adjustSize();
 		if (!isVisible()) {
 			Search->setText(text(aState.Query));
@@ -341,6 +372,11 @@ namespace bpr::qt {
 	auto reviewer_picker::status() const noexcept -> QLabel*
 	{
 		return Status;
+	}
+
+	auto reviewer_picker::rerequest_button() const noexcept -> QPushButton*
+	{
+		return Rerequest;
 	}
 
 	auto reviewer_picker::listed_logins() const -> QStringList

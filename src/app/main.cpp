@@ -5180,6 +5180,8 @@ namespace {
 						   << "REVIEWER_REMOVAL_EVIDENCE:" << evidence.ReviewerRemoveOffered << evidence.ReviewerRemovingAtOnce << evidence.ReviewerRemovedOnce
 						   << evidence.ReviewerRemovalNotRepeated << '\n';
 				}
+				// [[BPR-2601]]. A reviewer chosen is offered a re-request first.
+				stream << "REVIEWER_REREQUEST_EVIDENCE:" << evidence.ReviewerRerequestOffered << evidence.ReviewerRerequestAsked << '\n';
 			}
 		}
 		if (aRun.ThreadedReplyProbe && aRun.ThreadedReplyEvidence.DraftOffered) {
@@ -5952,20 +5954,35 @@ namespace {
 			if (!aWindow.showing_local_draft() || !draft || !draft->Association || tabs == nullptr || head.State == bpr::core::feedback_head_state::unobserved) {
 				return false;
 			}
-			auto* const feedback = aWindow.author_feedback_page();
-			auto* const state    = feedback->findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadState"));
-			auto* const detail   = feedback->findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadDetail"));
-			const auto  line     = QStringLiteral("location=%1:pull-request=%2/%3#%4:mode=%5:tab=%6:head=%7:words=%8 | %9")
-									   .arg(text(draft->Worktree.Location), text(draft->Association->Owner), text(draft->Association->Name))
-									   .arg(draft->Association->Number)
-									   .arg(aWindow.current_modality() == bpr::qt::review_modality::author ? QStringLiteral("author") : QStringLiteral("other"))
-									   .arg(tabs->tabText(tabs->currentIndex()))
-									   .arg(QString::fromUtf8(bpr::core::stable_name(head.State).data()))
-									   .arg(state->text(), detail->text().remove(QChar{ 0x200B }).simplified());
+			// [[BPR-2106]]. And its items, each conversation placed or not.
+			const auto& items = aWindow.feedback_shown();
+			if (!items.ThreadsRead || aWindow.feedback_placing()) {
+				return false;
+			}
+			auto places = std::map<std::string, int>{ };
+			for (const auto& placement : aWindow.feedback_placements_shown()) {
+				++places[std::string{ bpr::core::stable_name(placement.State) }];
+			}
+			auto placesText = QString{ };
+			for (const auto& [state, count] : places) {
+				placesText += QStringLiteral("%1%2=%3").arg(placesText.isEmpty() ? QString{ } : QStringLiteral(","), QString::fromStdString(state)).arg(count);
+			}
+			const auto  itemsText = QStringLiteral(":items=%1:awaiting=%2:resolved=%3:places=%4").arg(items.Items.size()).arg(items.Awaiting.size()).arg(items.Resolved).arg(placesText);
+			auto* const feedback  = aWindow.author_feedback_page();
+			auto* const state     = feedback->findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadState"));
+			auto* const detail    = feedback->findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadDetail"));
+			const auto  line      = QStringLiteral("location=%1:pull-request=%2/%3#%4:mode=%5:tab=%6:head=%7:words=%8 | %9")
+										.arg(text(draft->Worktree.Location), text(draft->Association->Owner), text(draft->Association->Name))
+										.arg(draft->Association->Number)
+										.arg(aWindow.current_modality() == bpr::qt::review_modality::author ? QStringLiteral("author") : QStringLiteral("other"))
+										.arg(tabs->tabText(tabs->currentIndex()))
+										.arg(QString::fromUtf8(bpr::core::stable_name(head.State).data()))
+										.arg(state->text(), detail->text().remove(QChar{ 0x200B }).simplified());
 			if (aStage == 23) {
 				aFinish(QStringLiteral("ATTENDED_ADDRESS_FEEDBACK_REOPENED:") + line);
 				return true;
 			}
+			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_ITEMS" << itemsText << '\n';
 			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_OPENED:" << line << '\n';
 			// Again, from the pull request: its draft is associated now, so
 			// it opens on Feedback without asking for a folder.

@@ -18,6 +18,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
@@ -157,9 +158,10 @@ namespace {
 		process_events();
 		expect(panel.discuss() && panel.cards()->feed() && panel.discuss_controls()->isVisibleTo(&panel)
 				   && panel.discuss_controls()->isAncestorOf(panel.filter_unread_button())
-				   && panel.filter_unread_button()->toolButtonStyle() == Qt::ToolButtonIconOnly
+				   && panel.filter_unread_button()->toolButtonStyle() == Qt::ToolButtonTextBesideIcon
+				   && panel.filter_unresolved_button()->toolButtonStyle() == Qt::ToolButtonTextBesideIcon
 				   && panel.cards()->isVisibleTo(&panel) && !panel.view()->isVisibleTo(&panel),
-			   "Discuss shows its scope, file and filter band above the same notes");
+			   "Discuss shows its band, Only new and Hide resolved with their words, above the same notes");
 		expect(panel.discuss_summary()->isVisibleTo(&panel) && panel.discuss_controls()->isAncestorOf(panel.discuss_summary())
 				   && panel.discuss_summary()->text() == QStringLiteral("1 thread, 1 unresolved, 0 new"),
 			   "the band restates the counts, one conversation in the singular");
@@ -847,10 +849,10 @@ namespace {
 		return QRect{ aControl.mapTo(&aBand, QPoint{ 0, 0 }), aControl.size() };
 	}
 
-	/// \brief [[BPR-1337]]. Discuss's top is one band: the scope as two
-	/// segments with the file inside it, Threads' two filter chips, and
-	/// the counts with Clear filters at the right end, every control named;
-	/// the ordinary availability line leaves the counts to say it.
+	/// \brief [[BPR-1337]], RFC-BPR-0146 ([[BPR-2577]]). Discuss's top is one
+	/// band: the quick filters in the profile's order, Filters, a pill for
+	/// each other filter that is on, Clear filters while anything is chosen,
+	/// and the counts at the right end; every chip names whether it is on.
 	void test_discuss_top_is_one_named_band()
 	{
 		auto panel = qt::github_conversation_panel{ };
@@ -869,80 +871,94 @@ namespace {
 		auto* const choice     = panel.findChild<QComboBox*>(QStringLiteral("conversationFileScope"));
 		auto* const unread     = panel.filter_unread_button();
 		auto* const unresolved = panel.filter_unresolved_button();
-		auto* const clear      = panel.findChild<QToolButton*>(QStringLiteral("conversationClearFilters"));
+		auto* const bots       = panel.fold_bots_button();
+		auto* const replies    = panel.filter_replies_button();
+		auto* const mine       = panel.filter_mine_button();
+		auto* const filters    = panel.filters_button();
+		auto* const clear      = panel.clear_filters_button();
 		auto* const summary    = panel.discuss_summary();
-		expect(choice != nullptr && clear != nullptr, "the band holds the file choice and Clear filters");
+		expect(choice != nullptr && clear != nullptr && filters != nullptr, "the band holds the file choice, Filters and Clear filters");
 
-		// Every control keeps its name, and says what it does when hovered.
-		const auto named = std::vector<std::pair<QWidget*, QString>>{
-			{ whole, QStringLiteral("Whole pull request") },
-			{ file, QStringLiteral("Only this file") },
-			{ choice, QStringLiteral("Thread file scope") },
-			{ unread, QStringLiteral("Unread only") },
-			{ unresolved, QStringLiteral("Unresolved only") },
-			{ panel.filter_replies_button(), QStringLiteral("Replies to you") },
-			{ panel.filter_mine_button(), QStringLiteral("Threads you're in") },
-			{ clear, QStringLiteral("Clear filters") },
-			{ panel.clear_listing_button(), QStringLiteral("Show every thread") },
-			{ summary, QStringLiteral("Threads summary") },
-		};
-		for (const auto& [control, name] : named) {
-			expect(control->accessibleName() == name && (control == summary || !control->toolTip().isEmpty()),
-				   "each band control keeps its accessible name and has a tooltip");
-		}
-		auto* const bots    = panel.fold_bots_button();
-		auto* const replies = panel.filter_replies_button();
-		auto* const mine    = panel.filter_mine_button();
-		expect(unread->toolButtonStyle() == Qt::ToolButtonIconOnly && unresolved->toolButtonStyle() == Qt::ToolButtonIconOnly
-				   && clear->toolButtonStyle() == Qt::ToolButtonIconOnly && file->isCheckable() && !whole->isVisibleTo(&panel) && bots->isVisibleTo(&panel) && !bots->isChecked(),
-			   "[[BPR-2171]]: the scope is one toggle, Only this file, and Fold bots sits beside Hide resolved, off");
-
-		// One row at this width: scope, filters, then the counts and Clear at
-		// the right end, every control centred on the same line.
-		expect(whole->isChecked() && !choice->isVisibleTo(&panel), "the whole pull request is in scope and the file choice is hidden");
-		const auto row = in_band(*band, *file).center().y();
-		for (auto* const control : std::vector<QWidget*>{ file, unread, unresolved, bots, mine, replies, summary, clear }) {
+		// A fresh profile's quick filters: Only new, Replies to you, Threads
+		// you're in and Hide resolved, then Filters. Nothing is chosen, so
+		// there is no pill and no Clear filters.
+		expect(panel.quick_filters() == core::default_discuss_quick_filters(), "a fresh profile's quick filters");
+		expect(unread->isVisibleTo(&panel) && replies->isVisibleTo(&panel) && mine->isVisibleTo(&panel) && unresolved->isVisibleTo(&panel) && filters->isVisibleTo(&panel)
+				   && !bots->isVisibleTo(&panel) && !file->isVisibleTo(&panel) && !clear->isVisibleTo(&panel) && !whole->isVisibleTo(&panel),
+			   "the quick filters and Filters show; Hide bots and Only this file are in the menu; Clear waits for a choice");
+		const auto row = in_band(*band, *unread).center().y();
+		for (auto* const control : std::vector<QWidget*>{ unread, replies, mine, unresolved, filters, summary }) {
 			expect(std::abs(in_band(*band, *control).center().y() - row) <= 1, "the band is one row");
 		}
-		expect(in_band(*band, *file).right() < in_band(*band, *unread).left()
-				   && in_band(*band, *unread).right() < in_band(*band, *unresolved).left() && in_band(*band, *unresolved).right() < in_band(*band, *bots).left()
-				   && in_band(*band, *bots).right() < in_band(*band, *mine).left() && in_band(*band, *mine).left() - in_band(*band, *bots).right() <= 8
-				   && in_band(*band, *mine).right() < in_band(*band, *replies).left() && in_band(*band, *replies).left() - in_band(*band, *mine).right() <= 8
-				   && in_band(*band, *replies).right() < in_band(*band, *summary).left() && in_band(*band, *summary).right() < in_band(*band, *clear).left(),
-			   "scope, filters, counts and Clear read left to right");
-		// RFC-BPR-0146 ([[BPR-2576]]). The band is the page's bar, on the
-		// frame List's bar has: it spans the page whatever the column is, so
-		// nothing on it moves when the layout or the scope changes
-		// ([[BPR-2171]]'s "should not move").
-		expect(band->width() == panel.width() && in_band(*band, *file).left() == 14 && in_band(*band, *clear).right() + 1 == band->width() - 14
-				   && in_band(*band, *file).top() == 9,
+		expect(in_band(*band, *unread).right() < in_band(*band, *replies).left() && in_band(*band, *replies).right() < in_band(*band, *mine).left()
+				   && in_band(*band, *mine).right() < in_band(*band, *unresolved).left() && in_band(*band, *unresolved).right() < in_band(*band, *filters).left()
+				   && in_band(*band, *filters).right() < in_band(*band, *summary).left(),
+			   "the quick filters in the profile's order, Filters, then the counts");
+		expect(band->width() == panel.width() && in_band(*band, *unread).left() == 14 && in_band(*band, *summary).right() + 1 <= band->width() - 14
+				   && in_band(*band, *unread).top() == 9,
 			   "the band's chips keep the page's frame: 14 beside them, 9 over them");
-		expect(band->height() <= 50 && file->height() == 30 && unread->height() == 30, "one 30-pixel row of chips in a band under 50 pixels");
+		expect(band->height() <= 50 && unread->height() == 30 && filters->height() == 30, "one 30-pixel row of chips in a band under 50 pixels");
 		expect(summary->text() == QStringLiteral("4 threads, 2 unresolved, 0 new"), "the counts say the whole sentence");
+
+		// AC07: every chip has a tooltip and an accessible name that say
+		// whether it is on.
+		const auto says = [](QWidget* const aChip, const QString& aName, const bool aOn) {
+			const auto state = aOn ? QStringLiteral("on") : QStringLiteral("off");
+			return aChip->accessibleName() == QStringLiteral("%1, %2").arg(aName, state) && aChip->toolTip().endsWith(QStringLiteral(": ") + state);
+		};
+		expect(says(unread, QStringLiteral("Only new"), false) && says(replies, QStringLiteral("Replies to you"), false) && says(mine, QStringLiteral("Threads you're in"), false)
+				   && says(unresolved, QStringLiteral("Hide resolved"), false) && says(bots, QStringLiteral("Hide bots"), false) && says(file, QStringLiteral("Only this file"), false),
+			   "each chip's name and tooltip say it is off");
+		unresolved->click();
+		process_events();
+		expect(says(unresolved, QStringLiteral("Hide resolved"), true) && clear->isVisibleTo(&panel) && in_band(*band, *clear).left() > in_band(*band, *filters).right()
+				   && !clear->accessibleName().isEmpty() && !clear->toolTip().isEmpty(),
+			   "on, Hide resolved says so, and Clear filters follows Filters");
+		expect(filters->accessibleName() == QStringLiteral("Filters, none other on") && !filters->toolTip().isEmpty(), "Filters names how many more are on");
 
 		// The ordinary availability line is said by the counts.
 		expect(!panel.availability_label()->isVisibleTo(&panel) && summary->toolTip().contains(QStringLiteral("2 review threads available.")),
 			   "in Discuss an ordinary availability line moves into the counts' tooltip");
-		panel.set_availability_ordinary(false);
-		process_events();
-		expect(panel.availability_label()->isVisibleTo(&panel), "any other availability line stays shown in Discuss");
-		panel.set_availability_ordinary(true);
 
-		// Only this file: the file is chosen beside the toggle.
+		// A filter that is on and not quick is a pill whose × turns it off.
+		bots->click();
+		process_events();
+		auto* const botsPill = panel.filter_pill(core::discuss_filter::hide_bots);
+		expect(botsPill->isVisibleTo(&panel) && !bots->isVisibleTo(&panel) && in_band(*band, *botsPill).left() > in_band(*band, *filters).right()
+				   && in_band(*band, *botsPill).right() < in_band(*band, *clear).left() && filters->accessibleName() == QStringLiteral("Filters, 1 more filter is on")
+				   && panel.bar_plan().Pills == std::vector{ core::discuss_filter::hide_bots },
+			   "Hide bots on shows its pill after Filters, which counts it");
+		expect(botsPill->accessibleName() == QStringLiteral("Hide bots, on") && panel.filter_pill_off(core::discuss_filter::hide_bots)->accessibleName() == QStringLiteral("Turn off Hide bots"),
+			   "the pill and its × are named");
+		panel.filter_pill_off(core::discuss_filter::hide_bots)->click();
+		process_events();
+		expect(!bots->isChecked() && !botsPill->isVisibleTo(&panel), "its × turns Hide bots off and the pill goes");
+
+		// Only this file, on and not quick: a pill naming the file.
 		file->click();
 		process_events();
-		expect(file->isChecked() && !whole->isChecked() && choice->isVisibleTo(&panel) && in_band(*band, *choice).left() - in_band(*band, *file).right() <= 8,
-			   "Only this file shows the file choice right after it");
-		expect(summary->text().contains(QStringLiteral("pathless")) && summary->toolTip().contains(QStringLiteral("File leaves them out")),
-			   "File says it leaves out what is not on a file");
+		auto* const filePill = panel.filter_pill(core::discuss_filter::file);
+		expect(file->isChecked() && filePill->isVisibleTo(&panel) && filePill->findChild<QLabel*>()->text().startsWith(QStringLiteral("File: ")),
+			   "Only this file on shows a pill with the file's name");
+		panel.filter_pill_off(core::discuss_filter::file)->click();
+		process_events();
+		expect(whole->isChecked() && !file->isChecked() && !filePill->isVisibleTo(&panel), "its × is the whole pull request again");
+
+		// Ticked as quick, Only this file stands on the bar with its chooser.
+		auto quick = core::pin_quick_filter(panel.quick_filters(), core::discuss_filter::file, true);
+		panel.set_quick_filters(quick);
+		process_events();
+		expect(file->isVisibleTo(&panel) && in_band(*band, *file).left() > in_band(*band, *unresolved).right() && in_band(*band, *file).right() < in_band(*band, *filters).left(),
+			   "a quick filter stands where the profile's order puts it");
 		file->click();
 		process_events();
-		expect(whole->isChecked() && !file->isChecked() && !choice->isVisibleTo(&panel), "the toggle off is the whole pull request, and the file choice hides again");
+		expect(choice->isVisibleTo(&panel) && !filePill->isVisibleTo(&panel), "quick and on, its chooser shows and there is no pill");
+		file->click();
+		process_events();
 
-		// The keyboard walks the band in reading order, then the notes. The
-		// scope is one toggle: Space turns it on and off.
+		// The keyboard walks the band in reading order, then the notes.
 		panel.activateWindow();
-		file->setFocus(Qt::TabFocusReason);
+		unread->setFocus(Qt::TabFocusReason);
 		process_events();
 		const auto press = [](const Qt::Key aKey) {
 			QKeyEvent key{ QEvent::KeyPress, aKey, Qt::NoModifier };
@@ -952,35 +968,26 @@ namespace {
 		const auto walk = [&](const std::vector<QWidget*>& aOrder) {
 			for (auto* const next : aOrder) {
 				press(Qt::Key_Tab);
-				expect(QApplication::focusWidget() == next, "Tab walks scope, file, filters and Clear in reading order, then the notes");
+				expect(QApplication::focusWidget() == next, "Tab walks the quick filters, Filters, the pills and Clear in reading order, then the notes");
 			}
 		};
-		walk({ unread, unresolved, bots, mine, replies, clear, panel.cards() });
-		file->setFocus(Qt::TabFocusReason);
-		file->click();
+		walk({ replies, mine, unresolved, file, filters, clear, panel.cards() });
+		// With no quick filter the bar is Filters and the pills.
+		panel.set_quick_filters(core::discuss_quick_filters{ });
 		process_events();
-		expect(file->isChecked() && choice->isVisibleTo(&panel), "on, it shows the file choice");
-		walk({ choice, unread, unresolved, bots, mine, replies, clear, panel.cards() });
-		file->click();
-		process_events();
-		expect(whole->isChecked() && !choice->isVisibleTo(&panel), "off, the whole pull request again");
-		// A drill-down's pill sits between the filters and the counts, and so
-		// does its × in the keyboard's order.
+		expect(!unread->isVisibleTo(&panel) && !replies->isVisibleTo(&panel) && !mine->isVisibleTo(&panel) && !unresolved->isVisibleTo(&panel) && filters->isVisibleTo(&panel)
+				   && panel.filter_pill(core::discuss_filter::hide_resolved)->isVisibleTo(&panel),
+			   "with no quick filter, Filters and a pill for Hide resolved");
+		// A drill-down's pill sits after the filters' pills, and before Clear.
 		panel.list_conversations({ "issue", "left-root" }, QStringLiteral("issue · open · src/left.cpp — 2 threads"), QStringLiteral("Listed from the Overview"));
 		process_events();
 		auto* const pill = panel.findChild<QWidget*>(QStringLiteral("conversationListingRow"));
-		expect(pill->isVisibleTo(&panel) && in_band(*band, *pill).left() > in_band(*band, *replies).right() && in_band(*band, *pill).right() < in_band(*band, *summary).left()
+		expect(pill->isVisibleTo(&panel) && in_band(*band, *pill).left() > in_band(*band, *filters).right() && in_band(*band, *pill).right() < in_band(*band, *summary).left()
 				   && pill->isAncestorOf(panel.listing_caption()) && pill->isAncestorOf(panel.clear_listing_button()),
-			   "the drill-down is a pill after the filters, holding its caption and its ×");
-		unresolved->setFocus(Qt::TabFocusReason);
-		walk({ bots, mine, replies, panel.clear_listing_button(), clear, panel.cards() });
-		// Leaving Discuss and coming back keeps that order.
-		panel.set_discuss(false);
-		panel.set_discuss(true);
-		process_events();
-		file->setFocus(Qt::TabFocusReason);
-		walk({ unread, unresolved, bots, mine, replies, panel.clear_listing_button(), clear, panel.cards() });
+			   "the drill-down is a pill after Filters, holding its caption and its ×");
 		panel.clear_listing_button()->click();
+		process_events();
+		panel.set_quick_filters(core::default_discuss_quick_filters());
 		process_events();
 
 		// Beside the code nothing of the band shows, and the filters are the
@@ -989,6 +996,71 @@ namespace {
 		process_events();
 		expect(!band->isVisibleTo(&panel) && panel.read_tools()->isAncestorOf(unread) && unread->autoRaise() && !unread->icon().isNull(),
 			   "beside the code the filters are the drawer's icons");
+		panel.set_discuss(true);
+		process_events();
+		expect(band->isAncestorOf(unread) && unread->isVisibleTo(&panel) && in_band(*band, *unread).right() < in_band(*band, *replies).left(), "back in Discuss, the chips are the bar's again");
+		panel.close();
+	}
+
+	/// \brief RFC-BPR-0146 ([[BPR-2577]]). The Filters menu: every filter,
+	/// grouped; choosing keeps it open; a pin ticks a quick filter; it ends
+	/// with Clear filters and Edit Quick Filters….
+	void test_filters_menu_chooses_and_pins()
+	{
+		auto panel = qt::github_conversation_panel{ };
+		panel.resize(1400, 900);
+		panel.adopt(two_files(), QStringLiteral("2 review threads available."));
+		panel.set_discuss(true);
+		panel.show();
+		process_events();
+		auto asked  = std::vector<core::discuss_quick_filters>{ };
+		auto edited = 0;
+		panel.set_quick_filters_dispatch([&asked](const core::discuss_quick_filters& aQuick) { asked.push_back(aQuick); });
+		panel.set_edit_quick_filters([&edited] { ++edited; });
+		auto told = std::vector<core::view_filter_choice>{ };
+		panel.set_filter_choice_dispatch([&told](core::filter_view, const core::view_filter_choice aChoice) { told.push_back(aChoice); });
+		panel.filters_button()->click();
+		process_events();
+		auto* const menu = panel.filters_menu();
+		expect(menu != nullptr && menu->isVisible(), "Filters opens its menu");
+		const auto  action = [menu](const QString& aName) { return menu->findChild<QAction*>(aName); };
+		auto* const bots   = action(QStringLiteral("conversationFiltersMenu_hide-bots"));
+		auto* const newer  = action(QStringLiteral("conversationFiltersMenu_only-new"));
+		expect(bots != nullptr && newer != nullptr && action(QStringLiteral("conversationEditQuickFilters")) != nullptr && action(QStringLiteral("conversationFiltersMenuClear")) != nullptr,
+			   "the menu holds each filter, Clear filters and Edit Quick Filters…");
+		auto sections = QStringList{ };
+		for (auto* const one : menu->actions()) {
+			if (one->isSeparator() && !one->text().isEmpty()) {
+				sections << one->text();
+			}
+		}
+		expect(sections == QStringList{ QStringLiteral("Waiting on me"), QStringLiteral("Leave out") }, "grouped as Waiting on me and Leave out, then Label, Show and File");
+		// Choosing keeps the menu open.
+		const auto release = [menu](QAction* const aAction, const QPoint aAt) {
+			QMouseEvent up{ QEvent::MouseButtonRelease, QPointF{ aAt }, menu->mapToGlobal(QPointF{ aAt }), Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
+			QApplication::sendEvent(menu, &up);
+			static_cast<void>(aAction);
+			process_events();
+		};
+		release(bots, menu->actionGeometry(bots).center());
+		expect(menu->isVisible() && panel.fold_bots_button()->isChecked() && bots->isChecked() && !told.empty() && told.back().HideBots,
+			   "choosing Hide bots turns it on, is remembered, and keeps the menu open");
+		expect(panel.filter_pill(core::discuss_filter::hide_bots)->isVisibleTo(&panel), "and shows its pill");
+		// The pin at the row's end ticks the filter as quick.
+		const auto pinAt = panel.filters_menu_pin(core::discuss_filter::hide_bots);
+		expect(!pinAt.isEmpty() && pinAt.left() > menu->actionGeometry(bots).right(), "the pin sits past the row's words and count");
+		release(bots, pinAt.center());
+		expect(menu->isVisible() && !asked.empty() && core::is_quick(asked.back(), core::discuss_filter::hide_bots) && core::is_quick(panel.quick_filters(), core::discuss_filter::hide_bots),
+			   "its pin makes Hide bots quick, asked of the profile and shown at once");
+		expect(panel.fold_bots_button()->isVisibleTo(&panel) && !panel.filter_pill(core::discuss_filter::hide_bots)->isVisibleTo(&panel), "quick, Hide bots is a chip, not a pill");
+		release(newer, panel.filters_menu_pin(core::discuss_filter::only_new).center());
+		expect(!core::is_quick(panel.quick_filters(), core::discuss_filter::only_new) && !panel.filter_unread_button()->isVisibleTo(&panel),
+			   "the pin on a quick filter takes it off the bar");
+		action(QStringLiteral("conversationEditQuickFilters"))->trigger();
+		process_events();
+		expect(edited == 1, "Edit Quick Filters… asks for Settings at the list");
+		menu->close();
+		process_events();
 		panel.close();
 	}
 
@@ -1424,10 +1496,9 @@ namespace {
 		auto* const band = panel.discuss_controls();
 		panel.scope_this_file_button()->click();
 		process_events();
-		const auto controls = std::vector<QWidget*>{ panel.scope_this_file_button(),
-													 panel.findChild<QComboBox*>(QStringLiteral("conversationFileScope")), panel.filter_unread_button(),
-													 panel.filter_unresolved_button(), panel.filter_mine_button(), panel.filter_replies_button(), panel.fold_bots_button(), panel.findChild<QToolButton*>(QStringLiteral("conversationClearFilters")),
-													 panel.discuss_summary() };
+		// [[BPR-2577]]. Only this file is on and not quick: its pill shows.
+		const auto controls = std::vector<QWidget*>{ panel.filter_unread_button(), panel.filter_replies_button(), panel.filter_mine_button(), panel.filter_unresolved_button(),
+													 panel.filters_button(), panel.filter_pill(core::discuss_filter::file), panel.clear_filters_button(), panel.discuss_summary() };
 		auto       rows     = std::set<int>{ };
 		for (auto* const control : controls) {
 			const auto box = in_band(*band, *control);
@@ -1462,10 +1533,10 @@ namespace {
 			const auto  fill  = image.pixelColor(QPoint{ image.width() / 2, 2 });
 			expect(std::abs(fill.lightness() - base.lightness()) <= 2, "the band is drawn in the palette's base");
 			expect((fill.lightness() < 128) == dark, "the band is dark in the dark theme and light in the light one");
-			panel.scope_this_file_button()->setChecked(true);
+			panel.filter_unresolved_button()->setChecked(true);
 			process_events();
-			const auto chosen = panel.scope_this_file_button()->grab().toImage();
-			expect(chosen.pixelColor(QPoint{ 6, chosen.height() / 2 }) != fill, "the chosen scope is filled, not bare");
+			const auto chosen = panel.filter_unresolved_button()->grab().toImage();
+			expect(chosen.pixelColor(QPoint{ 6, chosen.height() / 2 }) != fill, "a chosen chip is filled, not bare");
 			panel.close();
 
 			// The drawer's Only new icon: a ring with a dot, both in its ink.
@@ -1985,7 +2056,7 @@ namespace {
 			// Discuss borrows the panel from Overview and leaves Overview's state.
 			panel.set_discuss(true);
 			process_events();
-			expect(panel.discuss() && !panel.pull_request_conversation() && !unread->isChecked() && panel.scope_this_file_button()->isVisibleTo(&panel) && panel.scope_whole_pull_request_button()->isChecked(),
+			expect(panel.discuss() && !panel.pull_request_conversation() && !unread->isChecked() && panel.filters_button()->isVisibleTo(&panel) && panel.scope_whole_pull_request_button()->isChecked(),
 				   "Discuss takes the panel with its own filters and scope");
 			panel.set_discuss(false);
 			panel.set_pull_request_conversation(true);
@@ -2136,10 +2207,10 @@ namespace {
 		bots->click();
 		bots->click();
 		process_events();
-		expect(told.size() == 2U && told.back().first == core::filter_view::discuss && told.back().second.FoldBots, "pressing Fold bots is told as Discuss's choice, to be remembered");
+		expect(told.size() == 2U && told.back().first == core::filter_view::discuss && told.back().second.HideBots, "pressing Fold bots is told as Discuss's choice, to be remembered");
 		nextPullRequest(std::nullopt);
 		expect(folds(), "entered while it loaded, the next pull request's Discuss folds as the reviewer last chose");
-		nextPullRequest(core::view_filter_choice{ .FoldBots = true });
+		nextPullRequest(core::view_filter_choice{ .HideBots = true });
 		expect(folds(), "and folds still once the window opens it with the remembered Fold bots");
 		nextPullRequest(core::view_filter_choice{ });
 		expect(!bots->isChecked() && !cards->filters().FoldBots && cards->folded_count() == 0U,
@@ -2150,7 +2221,7 @@ namespace {
 		told.clear();
 		panel.clear_filters_button()->click();
 		process_events();
-		expect(!told.empty() && !told.back().second.FoldBots && cards->folded_count() == 0U, "Clear filters turns it off and that is remembered");
+		expect(!told.empty() && !told.back().second.HideBots && cards->folded_count() == 0U, "Clear filters turns it off and that is remembered");
 		bots->click();
 		process_events();
 		expect(folds(), "on again");
@@ -2207,6 +2278,7 @@ auto main(int argc, char** argv) -> int
 	test_contextual_scope_survives_clear_and_refresh();
 	test_a_projected_resolution_changes_one_row_in_place();
 	test_discuss_top_is_one_named_band();
+	test_filters_menu_chooses_and_pins();
 	test_discuss_top_wraps_when_narrow();
 	test_replies_to_you_lists_what_waits();
 	test_threads_youre_in_lists_mine();

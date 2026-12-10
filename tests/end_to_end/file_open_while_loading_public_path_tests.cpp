@@ -256,7 +256,12 @@ try {
 	render(QStringLiteral("loading.png"), 1000);
 	render(QStringLiteral("loading-slow.png"), 5000);
 	if (heldUntilSeen) {
-		delay->GitFetchMilliseconds = 0U;
+		// Let go to a hold of one millisecond, not none: the fixture fails a
+		// clone (--clone-fails) only on its way out of the hold, and on a busy
+		// host the epoch may not have begun the clone before both choices
+		// are named. A clone begun after this point must still pass through
+		// the hold, and fail there, rather than land unheld and show the file.
+		delay->GitFetchMilliseconds = 1U;
 	}
 
 	if (cloneFails) {

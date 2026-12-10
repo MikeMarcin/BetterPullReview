@@ -10,9 +10,11 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -25,10 +27,12 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -499,7 +503,33 @@ namespace bpr::qt {
 		Entries->setShowGrid(false);
 		Entries->setWordWrap(true);
 		Entries->setAccessibleName(QStringLiteral("Activity log, newest first"));
+		// A wrapped message's height follows its column's width, which is only
+		// known once the dialog is laid out.
+		connect(Entries->horizontalHeader(), &QHeaderView::sectionResized, Entries, [this] { Entries->resizeRowsToContents(); });
 		column->addWidget(Entries, 1);
+		// RFC-BPR-0141 AC10. Each preparation run: what it asked, on which agent,
+		// how long it took, what it reported it cost and how it ended.
+		RunsHeading = new QLabel{ QStringLiteral("Agent preparation runs"), this };
+		RunsHeading->setObjectName(QStringLiteral("babysittingRunsHeading"));
+		auto strong = RunsHeading->font();
+		strong.setWeight(QFont::DemiBold);
+		RunsHeading->setFont(strong);
+		column->addWidget(RunsHeading);
+		Runs = new QTableWidget{ 0, 6, this };
+		Runs->setObjectName(QStringLiteral("babysittingRuns"));
+		Runs->setHorizontalHeaderLabels({ QStringLiteral("Started"), QStringLiteral("Question"), QStringLiteral("Agent"), QStringLiteral("Took"), QStringLiteral("Cost"), QStringLiteral("Result") });
+		for (auto section = 0; section < 6; ++section) {
+			Runs->horizontalHeader()->setSectionResizeMode(section, section == 1 ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+		}
+		Runs->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+		Runs->verticalHeader()->hide();
+		Runs->setSelectionMode(QAbstractItemView::NoSelection);
+		Runs->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		Runs->setShowGrid(false);
+		Runs->setAccessibleName(QStringLiteral("Agent preparation runs, newest first"));
+		column->addWidget(Runs);
+		RunsHeading->hide();
+		Runs->hide();
 		auto* const buttons = new QDialogButtonBox{ QDialogButtonBox::Close, this };
 		connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
 		column->addWidget(buttons);
@@ -509,7 +539,8 @@ namespace bpr::qt {
 		resize(520, 460);
 	}
 
-	void babysitting_log_dialog::present(const core::babysat_pull_request& aPullRequest, const QString& aHeading, const std::optional<std::int64_t> aLastLooked)
+	void babysitting_log_dialog::present(const core::babysat_pull_request& aPullRequest, const QString& aHeading, const std::optional<std::int64_t> aLastLooked,
+										 const std::vector<core::babysat_preparation_run>& aRuns, const core::babysat_preparation_budget& aBudget)
 	{
 		Ref = aPullRequest.Ref;
 		Heading->setText(aHeading);
@@ -544,8 +575,22 @@ namespace bpr::qt {
 			const auto role = kind.isEmpty() ? QStringLiteral("lifecycle") : kind.toLower();
 			const auto row  = Entries->rowCount();
 			Entries->insertRow(row);
-			auto* const when    = cell(row, 0, clock_time(entry->At), role);
-			auto* const message = cell(row, 1, (kind.isEmpty() ? QString{ } : kind + QStringLiteral(": ")) + text(entry->Text), role);
+			auto* const when  = cell(row, 0, clock_time(entry->At), role);
+			auto        words = (kind.isEmpty() ? QString{ } : kind + QStringLiteral(": ")) + text(entry->Text);
+			if (entry->Kind == core::babysat_log_kind::raise) {
+				// AC10: the raise's entry names the answers prepared for it.
+				auto named = QStringList{ };
+				for (const auto& run : aRuns) {
+					if (run.Cause == entry->At && run.Outcome == core::babysat_preparation_outcome::answered) {
+						const auto kindWords = core::label(run.Kind);
+						named.push_back(QString::fromUtf8(kindWords.data(), static_cast<qsizetype>(kindWords.size())));
+					}
+				}
+				if (!named.isEmpty()) {
+					words += QStringLiteral("\nPrepared: ") + named.join(QStringLiteral(", "));
+				}
+			}
+			auto* const message = cell(row, 1, words, role);
 			if (entry->Kind == core::babysat_log_kind::raise) {
 				auto font = message->font();
 				font.setWeight(QFont::DemiBold);
@@ -557,7 +602,44 @@ namespace bpr::qt {
 			}
 		}
 		Entries->resizeRowsToContents();
+		Runs->setRowCount(0);
+		for (auto run = aRuns.rbegin(); run != aRuns.rend(); ++run) {
+			const auto row = Runs->rowCount();
+			Runs->insertRow(row);
+			const auto put = [this, row](const int aColumn, const QString& aText) {
+				auto* const item = new QTableWidgetItem{ aText };
+				item->setFlags(Qt::ItemIsEnabled);
+				Runs->setItem(row, aColumn, item);
+			};
+			const auto kindWords = core::label(run->Kind);
+			auto       question  = QString::fromUtf8(kindWords.data(), static_cast<qsizetype>(kindWords.size()));
+			if (!run->Subject.empty()) {
+				question += QStringLiteral(" (%1)").arg(text(run->Subject));
+			}
+			put(0, clock_time(run->StartedAt));
+			put(1, question + QStringLiteral(" about ") + text(core::babysat_short_commit(run->Head)));
+			put(2, text(run->Agent));
+			const auto took = run->EndedAt ? *run->EndedAt - run->StartedAt : std::int64_t{ -1 };
+			put(3, took < 0 ? QStringLiteral("\u2014") : took < 60 ? QStringLiteral("%1 s").arg(took)
+																   : QStringLiteral("%1 min %2 s").arg(took / 60).arg(took % 60));
+			// A cost the agent did not report is not known, never zero.
+			put(4, run->Cost ? text(core::agent_cost_words(*run->Cost)) : QStringLiteral("Not reported"));
+			auto result = text(core::babysat_preparation_outcome_words(run->Outcome, aBudget));
+			if (run->Discarded) {
+				result += QStringLiteral(", discarded");
+			}
+			put(5, result);
+		}
+		RunsHeading->setVisible(!aRuns.empty());
+		Runs->setVisible(!aRuns.empty());
+		if (!aRuns.empty()) {
+			// Six columns of runs need more room than the log alone.
+			resize(std::max(width(), 760), std::max(height(), 600));
+		}
 		show();
+		// Shown, the message column has its width; a row measured before
+		// that is as tall as its text wrapped in a narrower one.
+		QTimer::singleShot(0, Entries, [this] { Entries->resizeRowsToContents(); });
 		raise();
 		activateWindow();
 	}
@@ -572,12 +654,17 @@ namespace bpr::qt {
 		return Entries;
 	}
 
+	auto babysitting_log_dialog::runs() const noexcept -> QTableWidget*
+	{
+		return Runs;
+	}
+
 	auto babysitting_log_dialog::heading() const noexcept -> QLabel*
 	{
 		return Heading;
 	}
 
-	babysitting_options_form::babysitting_options_form(QWidget* const aParent)
+	babysitting_options_form::babysitting_options_form(QWidget* const aParent, const bool aPrepareHere)
 		: QWidget{ aParent }
 	{
 		setObjectName(QStringLiteral("babysittingOptionsForm"));
@@ -605,6 +692,17 @@ namespace bpr::qt {
 		waiting->addWidget(WaitDays);
 		waiting->addStretch(1);
 		column->addLayout(waiting);
+		// RFC-BPR-0141 ([[BPR-2561]]). D07: turning Babysit on is the press, so
+		// preparation is on unless turned off here.
+		Prepare = new QCheckBox{ QStringLiteral("Let an agent prepare answers"), this };
+		Prepare->setObjectName(QStringLiteral("babysittingPrepare"));
+		Prepare->setAccessibleName(QStringLiteral("Agent preparation"));
+		Prepare->setToolTip(QStringLiteral("Agent preparation: while it babysits, the agent you set up may prepare the answer you will want. It reads only."));
+		if (aPrepareHere) {
+			column->addWidget(Prepare);
+		} else {
+			Prepare->hide();
+		}
 		// "1 day", never "1 days".
 		const auto unit = [this] { WaitDays->setSuffix(WaitDays->value() == 1 ? QStringLiteral(" day") : QStringLiteral(" days")); };
 		connect(WaitDays, &QSpinBox::valueChanged, this, unit);
@@ -618,6 +716,7 @@ namespace bpr::qt {
 		connect(RaiseReady, &QCheckBox::toggled, this, changed);
 		connect(RaiseStillWaiting, &QCheckBox::toggled, this, changed);
 		connect(WaitDays, &QSpinBox::valueChanged, this, changed);
+		connect(Prepare, &QCheckBox::toggled, this, changed);
 		set_options({ });
 	}
 
@@ -628,12 +727,16 @@ namespace bpr::qt {
 		RaiseStillWaiting->setChecked(aOptions.RaiseStillWaiting);
 		WaitDays->setValue(static_cast<int>(std::clamp<std::int64_t>((aOptions.WaitSeconds + seconds_per_day - 1) / seconds_per_day, 1, 30)));
 		WaitDays->setEnabled(aOptions.RaiseStillWaiting);
+		Prepare->setChecked(aOptions.Prepare);
 		Setting = false;
 	}
 
 	auto babysitting_options_form::options() const -> core::babysat_options
 	{
-		return { .RaiseReady = RaiseReady->isChecked(), .RaiseStillWaiting = RaiseStillWaiting->isChecked(), .WaitSeconds = static_cast<std::int64_t>(WaitDays->value()) * seconds_per_day };
+		return { .RaiseReady        = RaiseReady->isChecked(),
+				 .RaiseStillWaiting = RaiseStillWaiting->isChecked(),
+				 .WaitSeconds       = static_cast<std::int64_t>(WaitDays->value()) * seconds_per_day,
+				 .Prepare           = Prepare->isChecked() };
 	}
 
 	void babysitting_options_form::set_change_observer(std::function<void()> aObserver)
@@ -654,6 +757,11 @@ namespace bpr::qt {
 	auto babysitting_options_form::wait_days() const noexcept -> QSpinBox*
 	{
 		return WaitDays;
+	}
+
+	auto babysitting_options_form::prepare() const noexcept -> QCheckBox*
+	{
+		return Prepare;
 	}
 
 	namespace {
@@ -741,7 +849,7 @@ namespace bpr::qt {
 		stack->addLayout(headingRow);
 		stack->addSpacing(4);
 
-		Form = new babysitting_options_form{ content };
+		Form = new babysitting_options_form{ content, false };
 		stack->addWidget(Form);
 		// The owner, rejecting "… are always told" on 2026-12-09: "Maybe
 		// something like: Always tell me when there's a failed required check,
@@ -804,6 +912,23 @@ namespace bpr::qt {
 		actsColumn->addLayout(indented(*MergeGrant));
 		stack->addWidget(acts);
 
+		// RFC-BPR-0141 ([[BPR-2561]]). Agent preparation, with what it starts in
+		// the core's words, drawn as a grant is: it is what turning Babysit on
+		// consented to (D07).
+		stack->addSpacing(4);
+		auto* const prepareRule = new QFrame{ content };
+		prepareRule->setFrameShape(QFrame::HLine);
+		prepareRule->setFrameShadow(QFrame::Sunken);
+		stack->addWidget(prepareRule);
+		stack->addSpacing(4);
+		Form->prepare()->setParent(content);
+		Form->prepare()->show();
+		stack->addWidget(Form->prepare());
+		Preparation = new grant_label{ content };
+		Preparation->setObjectName(QStringLiteral("babysittingPreparation"));
+		stack->addLayout(indented(*Preparation));
+		connect(Form->prepare(), &QCheckBox::toggled, this, [this] { show_grants(); });
+
 		connect(Rerun, &QComboBox::currentIndexChanged, this, [this] { show_grants(); });
 		connect(MergeBase, &QCheckBox::toggled, this, [this] { show_grants(); });
 		auto* const buttons = new QDialogButtonBox{ QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this };
@@ -819,12 +944,14 @@ namespace bpr::qt {
 		setTabOrder(Form->raise_still_waiting(), Form->wait_days());
 		setTabOrder(Form->wait_days(), Rerun);
 		setTabOrder(Rerun, MergeBase);
+		setTabOrder(MergeBase, Form->prepare());
 	}
 
-	void babysitting_options_dialog::present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase)
+	void babysitting_options_dialog::present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase, const QString& aPreparation)
 	{
 		Ref  = aRef;
 		Base = aBase;
+		Preparation->setText(aPreparation);
 		// `aHeading` is "#4037 Resize …": the number in the muted ink, the
 		// title elided to the one line that is left.
 		const auto  space    = aHeading.indexOf(QLatin1Char{ ' ' });
@@ -861,6 +988,15 @@ namespace bpr::qt {
 		// control.
 		Rerun->setAccessibleDescription(RerunGrant->isVisibleTo(this) ? RerunGrant->text() : QString{ });
 		MergeBase->setAccessibleDescription(MergeGrant->isVisibleTo(this) ? MergeGrant->text() : QString{ });
+		// With no agent set up the words say why nothing runs, whatever the box says.
+		const auto unset = Preparation->text().startsWith(QStringLiteral("No agent"));
+		Preparation->setVisible(!Preparation->text().isEmpty() && (unset || Form->prepare()->isChecked()));
+		Form->prepare()->setAccessibleDescription(Preparation->isVisibleTo(this) ? Preparation->text() : QString{ });
+	}
+
+	auto babysitting_options_dialog::preparation() const noexcept -> QLabel*
+	{
+		return Preparation;
 	}
 
 	auto babysitting_options_dialog::heading() const noexcept -> QLabel*
@@ -904,5 +1040,204 @@ namespace bpr::qt {
 	auto babysitting_options_dialog::form() const noexcept -> babysitting_options_form*
 	{
 		return Form;
+	}
+
+	// --- RFC-BPR-0141 ([[BPR-2561]]) ---------------------------------------------
+
+	namespace {
+		constexpr auto billionths_per_dollar = 1'000'000'000.0;
+	} // namespace
+
+	babysitting_budget_form::babysitting_budget_form(QWidget* const aParent)
+		: QWidget{ aParent }
+	{
+		setObjectName(QStringLiteral("babysittingBudgetForm"));
+		auto* const form = new QFormLayout{ this };
+		form->setContentsMargins(0, 0, 0, 0);
+		form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
+		const auto count = [this](const QString& aName, const int aMaximum) {
+			auto* const box = new QSpinBox{ this };
+			box->setObjectName(aName);
+			box->setRange(1, aMaximum);
+			box->setSuffix(QStringLiteral(" runs"));
+			return box;
+		};
+		PerPullRequest = count(QStringLiteral("babysittingBudgetPerPullRequest"), 100);
+		PerProfile     = count(QStringLiteral("babysittingBudgetPerProfile"), 500);
+		Spend          = new QDoubleSpinBox{ this };
+		Spend->setObjectName(QStringLiteral("babysittingBudgetSpend"));
+		Spend->setRange(0.0, 1000.0);
+		Spend->setDecimals(2);
+		Spend->setSingleStep(0.5);
+		Spend->setPrefix(QStringLiteral("$"));
+		Minutes = new QSpinBox{ this };
+		Minutes->setObjectName(QStringLiteral("babysittingBudgetMinutes"));
+		Minutes->setRange(1, 60);
+		Minutes->setSuffix(QStringLiteral(" min"));
+		form->addRow(QStringLiteral("Per pull request in 24 hours:"), PerPullRequest);
+		form->addRow(QStringLiteral("For all babysat in 24 hours:"), PerProfile);
+		form->addRow(QStringLiteral("Spend in 24 hours, where reported:"), Spend);
+		form->addRow(QStringLiteral("Stop a run after:"), Minutes);
+		const auto changed = [this] {
+			if (!Setting && Observer) {
+				Observer();
+			}
+		};
+		for (auto* const box : { PerPullRequest, PerProfile, Minutes }) {
+			connect(box, &QSpinBox::valueChanged, this, changed);
+		}
+		connect(Spend, &QDoubleSpinBox::valueChanged, this, changed);
+		set_budget({ });
+	}
+
+	void babysitting_budget_form::set_budget(const core::babysat_preparation_budget& aBudget)
+	{
+		Setting = true;
+		Kept    = aBudget;
+		PerPullRequest->setValue(static_cast<int>(aBudget.PerPullRequest));
+		PerProfile->setValue(static_cast<int>(aBudget.PerProfile));
+		Spend->setValue(static_cast<double>(aBudget.Spend) / billionths_per_dollar);
+		Minutes->setValue(static_cast<int>(std::max<std::int64_t>(1, (aBudget.TimeoutSeconds + 59) / 60)));
+		Setting = false;
+	}
+
+	auto babysitting_budget_form::budget() const -> core::babysat_preparation_budget
+	{
+		auto value           = Kept;
+		value.PerPullRequest = static_cast<std::uint32_t>(PerPullRequest->value());
+		value.PerProfile     = static_cast<std::uint32_t>(PerProfile->value());
+		value.Spend          = static_cast<core::agent_cost>(std::llround(Spend->value() * 100.0)) * 10'000'000ULL;
+		value.TimeoutSeconds = static_cast<std::int64_t>(Minutes->value()) * 60;
+		return value;
+	}
+
+	void babysitting_budget_form::set_change_observer(std::function<void()> aObserver)
+	{
+		Observer = std::move(aObserver);
+	}
+
+	auto babysitting_budget_form::per_pull_request() const noexcept -> QSpinBox*
+	{
+		return PerPullRequest;
+	}
+
+	auto babysitting_budget_form::per_profile() const noexcept -> QSpinBox*
+	{
+		return PerProfile;
+	}
+
+	auto babysitting_budget_form::spend() const noexcept -> QDoubleSpinBox*
+	{
+		return Spend;
+	}
+
+	auto babysitting_budget_form::minutes() const noexcept -> QSpinBox*
+	{
+		return Minutes;
+	}
+
+	babysitting_statement_dialog::babysitting_statement_dialog(QWidget* const aParent)
+		: QDialog{ aParent }
+	{
+		setObjectName(QStringLiteral("babysittingStatementDialog"));
+		setWindowTitle(QStringLiteral("Babysitting"));
+		auto* const column = new QVBoxLayout{ this };
+		column->setContentsMargins(20, 18, 20, 16);
+		column->setSpacing(10);
+		column->setSizeConstraint(QLayout::SetFixedSize);
+		auto* const heading = new QLabel{ QStringLiteral("Babysitting can have an agent prepare answers"), this };
+		heading->setObjectName(QStringLiteral("babysittingStatementHeading"));
+		auto strong = heading->font();
+		strong.setWeight(QFont::DemiBold);
+		heading->setFont(strong);
+		column->addWidget(heading);
+		Statement = new grant_label{ this };
+		Statement->setObjectName(QStringLiteral("babysittingStatement"));
+		Statement->setFixedWidth(options_content_width);
+		column->addWidget(Statement);
+		auto* const buttons = new QDialogButtonBox{ QDialogButtonBox::Ok, this };
+		buttons->button(QDialogButtonBox::Ok)->setDefault(true);
+		connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+		column->addWidget(buttons);
+	}
+
+	void babysitting_statement_dialog::present(const QString& aStatement)
+	{
+		Statement->setText(aStatement);
+		setAccessibleDescription(aStatement);
+		// A window of its own, as Babysitting Options is; nothing waits on it.
+		show();
+		raise();
+		activateWindow();
+	}
+
+	auto babysitting_statement_dialog::statement() const noexcept -> QLabel*
+	{
+		return Statement;
+	}
+
+	prepared_answer_mark::prepared_answer_mark(QWidget* const aParent)
+		: QWidget{ aParent }
+	{
+		setObjectName(QStringLiteral("preparedAnswerMark"));
+		auto* const row = new QHBoxLayout{ this };
+		row->setContentsMargins(0, 0, 0, 0);
+		row->setSpacing(8);
+		auto* const words = new QVBoxLayout{ };
+		words->setSpacing(2);
+		Mark = new QLabel{ this };
+		Mark->setObjectName(QStringLiteral("preparedAnswerMarkWords"));
+		Mark->setTextFormat(Qt::PlainText);
+		Mark->setWordWrap(true);
+		Mark->setForegroundRole(QPalette::PlaceholderText);
+		Moved = new QLabel{ this };
+		Moved->setObjectName(QStringLiteral("preparedAnswerMoved"));
+		Moved->setTextFormat(Qt::PlainText);
+		Moved->setWordWrap(true);
+		words->addWidget(Mark);
+		words->addWidget(Moved);
+		row->addLayout(words, 1);
+		Discard = new quiet_tool_button{ this };
+		Discard->setObjectName(QStringLiteral("preparedAnswerDiscard"));
+		Discard->setText(QStringLiteral("Discard"));
+		Discard->setToolTip(QStringLiteral("Discard this prepared answer"));
+		Discard->setAccessibleName(QStringLiteral("Discard prepared answer"));
+		row->addWidget(Discard, 0, Qt::AlignTop);
+		connect(Discard, &QToolButton::clicked, this, [this] {
+			if (DiscardDispatch && Run != 0U) {
+				DiscardDispatch(Run);
+			}
+		});
+	}
+
+	void prepared_answer_mark::present(const core::babysat_preparation_run& aRun, const std::string& aCurrentHead)
+	{
+		Run = aRun.Id;
+		Mark->setText(text(core::babysat_prepared_mark(aRun)) + QStringLiteral(" at ") + clock_time(aRun.EndedAt.value_or(aRun.StartedAt)));
+		const auto moved = core::babysat_prepared_moved(aRun, aCurrentHead);
+		Moved->setText(text(moved));
+		Moved->setVisible(!moved.empty());
+		Discard->setEnabled(!aRun.Discarded);
+		setVisible(!aRun.Discarded);
+	}
+
+	void prepared_answer_mark::set_discard_dispatch(std::function<void(std::uint64_t)> aDispatch)
+	{
+		DiscardDispatch = std::move(aDispatch);
+	}
+
+	auto prepared_answer_mark::mark() const noexcept -> QLabel*
+	{
+		return Mark;
+	}
+
+	auto prepared_answer_mark::moved() const noexcept -> QLabel*
+	{
+		return Moved;
+	}
+
+	auto prepared_answer_mark::discard_button() const noexcept -> QToolButton*
+	{
+		return Discard;
 	}
 } // namespace bpr::qt

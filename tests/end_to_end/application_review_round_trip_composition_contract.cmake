@@ -2874,8 +2874,14 @@ function(bpr_verify_full_application_digest source_variable)
 	# is the request's. The fixture provider answers a removal and the
 	# reviewer probe's course presses Remove (tests-on only). The production
 	# compose_review_mutation branch is unchanged.
+	# [[BPR-2106]] reseal: github_application.cpp gains
+	# present_feedback_source, which hands the window the viewer's own pull
+	# request's threads, reviews and the Overview's check rows as a
+	# core::feedback_source for Feedback's items; main.cpp's attended
+	# --address-feedback-worktree course prints those items. Read-only: no
+	# provider, grant, admission, mutation branch or publication change.
 	set(bpr_expected_full_application_digest
-        "a7128a7e71ad7d0a61f4dba9b51dadb034c384dd1deca93ae6da861926710272"
+        "21f6427bec04b74447a7f6b0b1e80173f3f2ddab851331d96749faa9a2d1bba4"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4611,8 +4617,40 @@ function(bpr_verify_app_source_tree app_source_root)
 	# in time order, and its render also captures the Babysitting line's menu
 	# and a row shown in Home from it (tests-on only).
 	# Merged over main: both reseals above.
+	# [[BPR-2582]] reseal: window_tours.cpp's tour-place deferral also waits
+	# while the epoch has not yet adopted the accepted pull request's head,
+	# so a stop pressed in that gap no longer opens on the earlier head. No
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
+	# [[BPR-2340]] reseal: window_commit_filter.cpp's shown_github_diff_lines,
+	# which only fixture courses call to choose a line inside GitHub's diff,
+	# answers pending while a file's diff read cannot be asked yet (its
+	# comparison is not ready), not "nothing known"; and the fixture access's
+	# seed_attended_comment_draft (fixture_label_authoring_course.cpp) holds
+	# its draft only once its last change is saved. Tests-on courses only; no
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
+	# [[BPR-2561]] reseal: RFC-BPR-0141's preparation frame. The profile
+	# runtime gives the Insights recorder an observer that tells babysitting
+	# whether a run I started is active (and clears it at shutdown); the
+	# Settings Babysitting group adds the preparation budget form, which
+	# dispatches the host's budget gesture; window_agent_setup.cpp tells
+	# babysitting which agent is set up and whether it reports cost. No agent
+	# run is launched from here, and no grant, provider, transport, mutation
+	# or publication change; the other two digests are unchanged.
+	# [[BPR-2565]] reseal: window_agent_chat.cpp hands the agent entry's
+	# Check tools (names only) to the invocation request, which core gives
+	# only to a check question's first answer on Claude; the fixture access
+	# gains set_agent_check_tools and agent_check_tools (tests-on only). No
+	# grant, provider, transport, mutation or publication change; the other
+	# two digests are unchanged.
+	# [[BPR-2106]] reseal: github_application.cpp, window_read_state.cpp,
+	# window_composition.hpp, local_draft_desktop.cpp and main.cpp change as
+	# the full application digest above says (Feedback's read, dispositions
+	# and placement dispatched to the local draft host). No grant, provider,
+	# transport, mutation or publication change.
 	set(bpr_expected_production_app_manifest_digest
-        "f5c60f50268caf8d615aadfe42ce3c80544067628a9b4831f7d2cb20197f7fe5"
+        "bf1c1a1d5554eaccf692595a59f7d2344b24073f925fb684555a42614231f106"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

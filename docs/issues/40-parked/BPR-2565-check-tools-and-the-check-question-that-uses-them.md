@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2565"
 title: "Check tools and the check question that uses them"
-status: "Backlog"
+status: "Parked"
 rfcs: ["RFC-BPR-0143"]
 depends_on: []
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0017-check-tools-and-the-check-question-that-uses-them.md"}
+parked_on: "human-review"
 ---
 
 # Check tools and the check question that uses them
@@ -20,8 +21,45 @@ The Check tools setting of an agent (names of servers, or of one tool of a serve
 
 Core tests for the launch decision under both values of MCP servers and for every other fresh run path. Launch-rendering tests for each protocol with no name, one server and one tool. Host tests with the fixture agent reporting an extra tool, a missing server, and reading a build log through a named tool. The owner's look (AC08) is an attended review on a frozen tests-on build.
 
-## Draft boundary
+## Delivery
 
-This is proposed work, not a live claim or acceptance record. No baseline,
-implementation revision or passing result has been assigned. Follow the
-[implementation entrypoint](../../rfcs/assets/babysit-pr-v1/IMPLEMENTATION_PROMPT.md).
+Built at `e58f14b84` ("BPR-2565: a check question runs with exactly the
+check tools named"); evidence per criterion and what was established for each
+protocol in [RFC-BPR-0143's verification](../../verification/RFC-BPR-0143.md).
+AC01 to AC07 pass on macOS `build/dev`. Frontend-design was loaded before the
+Qt work.
+
+## Parked on human review
+
+AC08 is the owner's look. Frozen tests-on build `bpr-2565-check-tools-v001`
+(fixture `check-failure-v1`, opened on the pull request, fixture agent only):
+Frozen from 085a6d2ae527 “BPR-2565: record RFC-BPR-0143's verification” (2026-12-09T15:45:07-08:00), HEAD of worktree-agent-a95e7a2e604c81ad4 at freeze.
+Root `/Users/jaeger/bpr-2565-check-tools-v001.0ih0k31q`, launched with
+`python3 /Users/jaeger/bpr-2565-check-tools-v001.0ih0k31q/launch.py`,
+executable sha256
+`a6a240cb6aaf3e3bc44d21ae2bfcb0ede5c9e2ba1ba0d63bc4311a0378c5f487`; its
+`--check` passed (`ATTENDED_PULL_REQUEST_OPENED`, fixture agent, no real
+agent program started).
+
+The frozen commit is the branch before its rebase onto main
+(`e9b9de616`); the rebase changed no BPR-2565 source beyond the resealed
+manifest pin. No attended-review session is open yet; the coordinator batches it. The
+owner sets Check tools on the Fixture agent (Settings, Edit agent, Launch
+Options) and asks Why did this fail? on shader-lint. Questions, one per
+candidate:
+
+1. The Check tools field and where it sits (Launch Options, The agent's own
+   tools): Accept or Reject.
+2. Its warning text under the field: Accept or Reject.
+3. An answer that read build 88's log through `teamcity/get_build_log`:
+   Accept or Reject.
+4. A choice, not built: the RFC says Ask more "continues with the same check
+   tools", but also that check tools "do not turn MCP on for any
+   conversation" and (AC04) that a conversation's servers follow MCP
+   servers alone. Ask more now promotes the answer to an Agent tab
+   conversation as before. A: Ask more is another fresh check-tools run
+   that carries the earlier question and answer. B: Ask more is an Agent tab
+   turn with the check tools added. C: keep it as is; check tools are for
+   the first answer only.
+
+P18 is still Proposed in the decision record; this was built as assigned.

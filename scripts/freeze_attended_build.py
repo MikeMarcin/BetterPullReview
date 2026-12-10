@@ -32,7 +32,10 @@ is rightly absent.
 A look that starts on the pull request's own opening page (its Overview)
 rather than on a file freezes with `--open-pull-request` instead of
 `--open-file`; its launcher passes `--attended-open-pull-request` and waits for
-`ATTENDED_PULL_REQUEST_OPENED` (BPR-1350's look at the Overview heading).
+`ATTENDED_PULL_REQUEST_OPENED` (BPR-1350's look at the Overview heading), or
+for a course that goes on from there, the `ATTENDED_` line `--ready` names
+(BPR-2106's Address feedback look waits for
+`ATTENDED_ADDRESS_FEEDBACK_REOPENED`).
 
 A look that must reach live GitHub (an approval that publishes, a tour
 published on MikeMarcin/BPR-Test) freezes with `--live` instead: the
@@ -741,9 +744,13 @@ def freeze(options: argparse.Namespace) -> int:
     if not options.fixture or not (options.open_file or options.open_pull_request):
         return fail("a fixture look needs --fixture and one of --open-file or --open-pull-request")
     if options.open_pull_request:
-        if options.next_push or options.ready not in (None, OPENED):
-            return fail("--open-pull-request waits for ATTENDED_PULL_REQUEST_OPENED and has no next push")
-        options.ready = OPENED
+        # A course that goes on from the opened pull request (BPR-2106's
+        # Address feedback look ends on ATTENDED_ADDRESS_FEEDBACK_REOPENED)
+        # names its own last line with --ready.
+        if options.next_push or (options.ready is not None and not options.ready.startswith("ATTENDED_")):
+            return fail("--open-pull-request waits for ATTENDED_PULL_REQUEST_OPENED or an ATTENDED_ --ready line, "
+                        "and has no next push")
+        options.ready = options.ready or OPENED
     elif options.ready is None:
         options.ready = "ATTENDED_FILE_SHOWN"
     commit, refusal = frozen_commit(options.commit, options.not_head_because)
@@ -923,7 +930,7 @@ def main() -> int:
                         help="a shell command, run in src before the build, that writes a generated fixture")
     frozen.add_argument("--ready", default=None,
                         help="the line that says the look is ready (ATTENDED_FILE_SHOWN, or with --open-pull-request "
-                             "ATTENDED_PULL_REQUEST_OPENED)")
+                             "ATTENDED_PULL_REQUEST_OPENED unless another ATTENDED_ line is named)")
     frozen.add_argument("--wait", type=int, default=60, help="seconds to wait for it")
     removed = commands.add_parser("remove")
     removed.add_argument("root")

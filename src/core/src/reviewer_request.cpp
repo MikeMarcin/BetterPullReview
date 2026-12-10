@@ -49,6 +49,12 @@ namespace bpr::core {
 		void present_rows(reviewer_picker_state& aState)
 		{
 			aState.Rows = aState.Answer ? reviewer_rows(*aState.Answer, aState.Query) : std::vector<reviewer_row>{ };
+			// [[BPR-2601]]. A re-request is offered only for a listed reviewer.
+			if (aState.RerequestOffer && std::ranges::none_of(aState.Rows, [&](const reviewer_row& aRow) {
+					return aRow.Standing == reviewer_standing::reviewed && same_login(aRow.Candidate.Login, *aState.RerequestOffer);
+				})) {
+				aState.RerequestOffer.reset();
+			}
 		}
 	} // namespace
 
@@ -71,6 +77,8 @@ namespace bpr::core {
 		case reviewer_choice_refusal::unknown:           return "unknown";
 		case reviewer_choice_refusal::already_requested: return "already_requested";
 		case reviewer_choice_refusal::not_requested:     return "not_requested";
+		case reviewer_choice_refusal::already_reviewed:  return "already_reviewed";
+		case reviewer_choice_refusal::not_offered:       return "not_offered";
 		}
 		return "unknown";
 	}
@@ -99,6 +107,7 @@ namespace bpr::core {
 		case reviewer_notice::removed:           return "removed";
 		case reviewer_notice::not_requested:     return "not_requested";
 		case reviewer_notice::not_removed:       return "not_removed";
+		case reviewer_notice::already_reviewed:  return "already_reviewed";
 		}
 		return "unknown";
 	}
@@ -107,7 +116,7 @@ namespace bpr::core {
 	{
 		auto rows = std::vector<reviewer_row>{ };
 		auto add  = [&](const reviewer_candidate& aCandidate, const bool aSuggested) {
-			if (rows.size() >= maximum_reviewer_rows || aCandidate.Login.empty() || aCandidate.NodeId.empty()
+			if (aCandidate.Login.empty() || aCandidate.NodeId.empty()
 				|| same_login(aCandidate.Login, aAnswer.Author) || !matches(aCandidate, aQuery)) {
 				return;
 			}
@@ -129,6 +138,11 @@ namespace bpr::core {
 		}
 		for (const auto& candidate : aAnswer.Matches) {
 			add(candidate, false);
+		}
+		// [[BPR-2601]]. Who is already on the review leads, before the cut.
+		std::ranges::stable_partition(rows, [](const reviewer_row& aRow) { return aRow.Standing != reviewer_standing::available; });
+		if (rows.size() > maximum_reviewer_rows) {
+			rows.resize(maximum_reviewer_rows);
 		}
 		return rows;
 	}
@@ -168,6 +182,7 @@ namespace bpr::core {
 		aState.SearchFailure.reset();
 		aState.Searching = true;
 		++aState.Search;
+		aState.RerequestOffer.reset();
 		if (!aState.Pending) {
 			aState.Notice = reviewer_notice::none;
 			aState.NoticeLogin.clear();
@@ -231,12 +246,54 @@ namespace bpr::core {
 		if (row == aState.Rows.end()) {
 			return refuse(reviewer_choice_refusal::unknown);
 		}
+		aState.NoticeRemoval = false;
+		aState.NoticeLogin   = row->Candidate.Login;
+		aState.NoticeFailure.reset();
+		aState.RerequestOffer.reset();
 		if (row->Standing == reviewer_standing::requested) {
-			aState.Notice      = reviewer_notice::already_requested;
-			aState.NoticeLogin = row->Candidate.Login;
+			aState.Notice = reviewer_notice::already_requested;
+			return refuse(reviewer_choice_refusal::already_requested);
+		}
+		if (row->Standing == reviewer_standing::reviewed) {
+			// [[BPR-2601]]. The owner, 2026-12-09: "Should have probably said
+			// so and asked if I wanted to request a rereview."
+			aState.Notice         = reviewer_notice::already_reviewed;
+			aState.RerequestOffer = row->Candidate.Login;
+			return refuse(reviewer_choice_refusal::already_reviewed);
+		}
+		++aState.Request;
+		aState.Pending        = row->Candidate.Login;
+		aState.PendingRemoval = false;
+		aState.Notice         = reviewer_notice::none;
+		auto effect           = reviewer_request_effect{ .Request = aState.Request, .NodeId = row->Candidate.NodeId, .Login = row->Candidate.Login, .Rerequest = false };
+		return { .State = std::move(aState), .Effect = std::move(effect) };
+	}
+
+	auto rerequest_reviewer(reviewer_picker_state aState, const std::string_view aLogin) -> reviewer_picker_transition
+	{
+		const auto refuse = [&](const reviewer_choice_refusal aRefusal) {
+			return reviewer_picker_transition{ .State = std::move(aState), .Effect = std::monostate{ }, .Refusal = aRefusal };
+		};
+		if (!aState.Open) {
+			return refuse(reviewer_choice_refusal::closed);
+		}
+		if (aState.Pending) {
+			aState.Notice = reviewer_notice::busy;
+			return refuse(reviewer_choice_refusal::busy);
+		}
+		const auto row = std::ranges::find_if(aState.Rows, [aLogin](const reviewer_row& aRow) { return same_login(aRow.Candidate.Login, aLogin); });
+		if (row != aState.Rows.end() && row->Standing == reviewer_standing::requested) {
+			aState.RerequestOffer.reset();
+			aState.Notice        = reviewer_notice::already_requested;
+			aState.NoticeLogin   = row->Candidate.Login;
+			aState.NoticeRemoval = false;
 			aState.NoticeFailure.reset();
 			return refuse(reviewer_choice_refusal::already_requested);
 		}
+		if (!aState.RerequestOffer || !same_login(*aState.RerequestOffer, aLogin) || row == aState.Rows.end() || row->Standing != reviewer_standing::reviewed) {
+			return refuse(reviewer_choice_refusal::not_offered);
+		}
+		aState.RerequestOffer.reset();
 		++aState.Request;
 		aState.Pending        = row->Candidate.Login;
 		aState.PendingRemoval = false;
@@ -244,12 +301,7 @@ namespace bpr::core {
 		aState.Notice         = reviewer_notice::none;
 		aState.NoticeLogin    = row->Candidate.Login;
 		aState.NoticeFailure.reset();
-		auto effect = reviewer_request_effect{
-			.Request   = aState.Request,
-			.NodeId    = row->Candidate.NodeId,
-			.Login     = row->Candidate.Login,
-			.Rerequest = row->Standing == reviewer_standing::reviewed,
-		};
+		auto effect = reviewer_request_effect{ .Request = aState.Request, .NodeId = row->Candidate.NodeId, .Login = row->Candidate.Login, .Rerequest = true };
 		return { .State = std::move(aState), .Effect = std::move(effect) };
 	}
 
@@ -278,6 +330,7 @@ namespace bpr::core {
 		if (login.empty()) {
 			return refuse(reviewer_choice_refusal::not_requested);
 		}
+		aState.RerequestOffer.reset();
 		++aState.Request;
 		aState.Pending        = login;
 		aState.PendingRemoval = true;
@@ -340,6 +393,7 @@ namespace bpr::core {
 		aState.Query.clear();
 		aState.Answer.reset();
 		aState.Rows.clear();
+		aState.RerequestOffer.reset();
 		return aState;
 	}
 

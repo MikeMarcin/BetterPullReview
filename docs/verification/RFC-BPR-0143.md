@@ -1,0 +1,103 @@
+# RFC-BPR-0143 verification
+
+Pack `babysit-pr-v1`, card [[BPR-2565]]. Frontend-design was loaded before
+the Qt work. Debug timings are nongating; nothing below is a timing claim.
+
+## What was established
+
+The card asks to establish, not assume, how each protocol limits a launch to
+named servers or tools of the agent's own configuration. Both were run on a
+scratch configuration with stub MCP servers (no credential; the model API
+unreachable, so nothing past the start report was spent).
+
+- **Claude Code 2.1.319** can. `--settings` with
+  `"allowedMcpServers":[{"serverName":"teamcity"}]` starts only that server.
+  `--agents '{"bpr-check-tools":{…,"tools":["mcp__teamcity__get_build_log"]}}'`
+  with `--agent bpr-check-tools` gives exactly the listed tools and no
+  built-in; a whole-server rule `mcp__teamcity` gives all of that server's
+  tools. A deny rule wins over an allow; `--tools` does not filter MCP
+  tools. The start report (`system/init`) lists `tools` and `mcp_servers`
+  with each server's status before the model is asked.
+- **The owner's launcher wrapper** can drop or replace arguments. When only
+  the last `--settings` counts or `--agent` is dropped, the start report
+  shows the other servers or tools, so the read-back stops the run (AC05).
+  A custom agent gets no writing settings from BPR, so its launcher's other
+  servers may start; they are given no tool.
+- **Codex 0.167.0** cannot without BPR reading definitions: `exec --json`
+  reports no servers or tools at its start; the App Server's
+  `mcpServer/startupStatus/updated` gives names only, and
+  `mcpServerStatus/list` starts every server and exposes its address.
+  Per-server `enabled_tools` and `enabled` need the server names and tool
+  names in Codex's own configuration, which BPR does not read. Codex,
+  Antigravity CLI and the plain-text harness therefore have no Check tools
+  setting, and the dialog says why.
+
+## What was built
+
+- **Core** (`bpr/core/check_tools.hpp`): a name is a server or
+  `server/tool` of letters, digits, `-` and `_` (at most 16, 64 bytes a
+  part, no duplicates, no tool of a server already named whole);
+  `check_tools_for` gives names only to a check question's first answer
+  (`assistance_first_answer` with `ask_about_check`) on Claude's stream JSON;
+  the Claude restrictions (`--tools ""`, a deny list of shell, editing, web
+  and agents, `--allowedTools` rules, the `bpr-check-tools` agent, user
+  setting sources, no slash commands, no session persistence) and the
+  `allowedMcpServers` settings; the brief's statement; and the read-back of
+  the start report. `agent_entry::CheckTools`, refused on a protocol that
+  cannot carry it (`invalid_check_tools`). Exported as `check_tools`, names
+  only, left out when empty.
+- **Storage**: `agent_entry_check_tools` (one row per agent with names,
+  bound to its identity); a profile from before it reads back empty.
+- **Launch**: `build_agent_launch` refuses check tools on any other run or
+  protocol; with them the tool-free restrictions give way to exactly the
+  named tools, no MCP definition is passed, and the request gains a
+  `check_tools` field. The decoder reads the start report back: a tool not
+  named stops the run (relaxed checks too); a server started but not named
+  stops it under strict checks and is named under relaxed ones; a named
+  server absent or not connected is a harness warning and the run goes on; a
+  use of a tool not named stops it.
+- **Qt**: Launch Options › The agent's own tools gains **Check tools**
+  (`agentEntryCheckTools`) with its warning, or, on Codex and the others, the
+  reason in place of the field.
+- **Fixture agent**: its own configuration (`teamcity`, `other`, `leaky`);
+  it starts the servers the settings allow and lists the tools the agent
+  names, except `leaky`, which stands for a launcher that drops the limit.
+
+## Criteria
+
+| Criterion | Evidence | Result |
+|---|---|---|
+| AC01 | `qt_agent_setup_view` (`test_check_tools_setting`): in The agent's own tools on Launch Options, empty for a new agent, warning shown, names kept, an address refused, absent with the reason on Codex. `sqlite_agent_setup_storage`: empty for a carried-over agent, read back after a restart, Codex refused at save, a reused slot's row applies to none. `core_check_tools` (`the_export_carries_names_only`): names only, no server definition, empty left out | pass |
+| AC02 | `application_agent_launch_policy` (`test_a_check_question_runs_with_exactly_its_check_tools`): no name gives `--tools ""`, deny `*`, the empty strict MCP configuration and nothing about tools, identical under Off and own configuration | pass |
+| AC03 | Same test: one server gives `--allowedTools mcp__teamcity` through the `bpr-check-tools` agent, a deny list of shell, web and editing, no MCP definition and `allowedMcpServers` naming only it, identical under either MCP value; one tool gives only that tool | pass |
+| AC04 | `core_check_tools` (`only_the_check_question_carries_them`): every other run path and entry point gets no names; `application_agent_launch_policy`: refused on an Agent tab turn and another first answer | pass |
+| AC05 | `application_agent_launch_policy` (`test_a_check_tools_start_report_is_read_back`): an extra tool or built-in stops the run at the start report; an unnamed server stops it under strict checks and is named under relaxed; an absent server is a warning and the run answers; a use of an unnamed tool stops it. `application_check_failure_public_path`: `jenkins` absent is in the turn's warnings and answered; `leaky/read_log` stops the run with no answer | pass |
+| AC06 | `core_check_tools`, `application_agent_launch_policy`: the request's `check_tools` field says what the tools are for and that their results are quoted data. Course: with `teamcity/get_build_log` the fixture agent reads build 88's log through it and the answer cites it; with `jenkins` absent the answer says what it could not read | pass |
+| AC07 | Course: the account's GitHub reads do not move across the three questions. BPR passes no server definition (`--mcp-config` absent), no credential and no address; core and storage hold names only | pass |
+| AC08 | Frozen build `bpr-2565-check-tools-v001` (`scripts/freeze_attended_build.py freeze --name bpr-2565-check-tools-v001 --fixture check-failure-v1 --open-pull-request`): exit 0, `CHECK_OK (first head): ATTENDED_PULL_REQUEST_OPENED`, `CHECK_OK fixture agent`, no real agent program started. Root `/Users/jaeger/bpr-2565-check-tools-v001.0ih0k31q`, executable sha256 `a6a240cb6aaf3e3bc44d21ae2bfcb0ede5c9e2ba1ba0d63bc4311a0378c5f487`. Session line: Frozen from 085a6d2ae527 “BPR-2565: record RFC-BPR-0143's verification” (2026-12-09T15:45:07-08:00), HEAD of worktree-agent-a95e7a2e604c81ad4 at freeze. Three Accept/Reject questions (the field, its warning, an answer that read a build); no attended-review session opened yet | built, verdict pending: human-review |
+
+## Open for the owner
+
+- **Ask more** ("continues with the same check tools") conflicts with AC04
+  ("a conversation's servers are decided by the MCP servers setting alone")
+  and with "Check tools do not turn MCP on for any conversation". Not built:
+  Ask more promotes the answer to an Agent tab conversation as before, with
+  its MCP servers setting. A choice is parked.
+- P18 is still Proposed in the decision record; this was built as assigned.
+
+## Runs
+
+All on macOS, `build/dev` (Debug, tests on).
+
+- `core_check_tools`, `core_agent_entry`, `core_agent_configuration`,
+  `core_agent_grant`, `core_antigravity_agent`, `core_launch_profile`,
+  `application_agent_launch_policy`, `application_agent_launch`,
+  `application_agent_helper_turn`, `application_writing_delivery`,
+  `application_antigravity_acp_decoder`,
+  `application_agent_program_resolution`, `sqlite_agent_setup_storage`,
+  `qt_agent_setup_view`, `application_check_failure_public_path`: 15 passed.
+- `application_review_round_trip_composition_contract` (production manifest
+  pin resealed, the other two unchanged), `architecture_boundaries`,
+  `test_waits_contract`, `command_correctness_registry_contract`: passed.
+- `coding-format-check` (clang-format 22.1.8): passed.
+  `verify_documentation.py`: `DOCUMENTATION_OK`.

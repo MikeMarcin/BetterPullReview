@@ -1,6 +1,7 @@
 #include "bpr/core/local_draft.hpp"
 
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/feedback_items.hpp"
 #include "bpr/core/returning_review.hpp"
 #include "bpr/core/review_cycle_publication.hpp"
 #include "bpr/core/sha256.hpp"
@@ -93,6 +94,13 @@ namespace bpr::core::detail {
 		std::uint64_t Number = 0;
 		std::string   HeadRef;
 	};
+	/// RFC-BPR-0122 ([[BPR-2106]]). One feedback item's disposition.
+	struct wire_feedback
+	{
+		std::string Item;
+		std::string Disposition;
+		std::string Seen;
+	};
 	struct wire_draft
 	{
 		std::string                     Format;
@@ -121,8 +129,11 @@ namespace bpr::core::detail {
 		std::optional<glz::raw_json> Preparation;
 		std::optional<glz::raw_json> Publication;
 		std::optional<glz::raw_json> Workflow;
-		std::int64_t                 Created = 0;
-		std::int64_t                 Updated = 0;
+		/// Written only when the author chose a disposition, so an older
+		/// draft's record is unchanged.
+		std::optional<std::vector<wire_feedback>> Feedback;
+		std::int64_t                              Created = 0;
+		std::int64_t                              Updated = 0;
 	};
 } // namespace bpr::core::detail
 
@@ -197,7 +208,13 @@ struct glz::meta<bpr::core::detail::wire_draft>
 										 "repository", &value_type::Repository, "worktree", &value_type::Worktree, "branch", &value_type::Branch, "target_remote", &value_type::TargetRemote, "target_host",
 										 &value_type::TargetHost, "target_owner", &value_type::TargetOwner, "target_name", &value_type::TargetName, "target_branch", &value_type::TargetBranch, "target_origin",
 										 &value_type::TargetOrigin, "chain", &value_type::Chain, "candidates", &value_type::Candidates, "notes", &value_type::Notes, "next_note", &value_type::NextNote, "association",
-										 &value_type::Association, "evidence", &value_type::Evidence, "preparation", &value_type::Preparation, "publication", &value_type::Publication, "workflow", &value_type::Workflow, "created", &value_type::Created, "updated", &value_type::Updated);
+										 &value_type::Association, "evidence", &value_type::Evidence, "preparation", &value_type::Preparation, "publication", &value_type::Publication, "workflow", &value_type::Workflow, "feedback", &value_type::Feedback, "created", &value_type::Created, "updated", &value_type::Updated);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_feedback>
+{
+	using value_type            = bpr::core::detail::wire_feedback;
+	static constexpr auto value = object("item", &value_type::Item, "disposition", &value_type::Disposition, "seen", &value_type::Seen);
 };
 
 namespace bpr::core {
@@ -639,7 +656,7 @@ namespace bpr::core {
 			return ordinals.contains(aStop.Source.Candidate)
 				&& std::ranges::all_of(aStop.Earlier, [&ordinals](const local_source_binding& aBinding) { return ordinals.contains(aBinding.Candidate); });
 		});
-		return boundStops && valid(aDraft.Preparation) && (!aDraft.Workflow || valid(*aDraft.Workflow)) && valid(aDraft.Id) && aDraft.Version > 0U && !aDraft.Title.empty() && plain_text(aDraft.Title, maximum_local_draft_title_bytes, false)
+		return boundStops && valid(aDraft.Preparation) && (!aDraft.Workflow || valid(*aDraft.Workflow)) && valid_feedback_dispositions(aDraft.Feedback) && valid(aDraft.Id) && aDraft.Version > 0U && !aDraft.Title.empty() && plain_text(aDraft.Title, maximum_local_draft_title_bytes, false)
 			&& !aDraft.Worktree.Location.empty() && valid_publication_branch(aDraft.Branch) && validTarget && aDraft.Chain.size() <= maximum_local_remote_hops
 			&& !aDraft.Candidates.empty() && aDraft.Candidates.size() <= maximum_local_draft_candidates && aDraft.Notes.size() <= maximum_local_draft_notes
 			&& std::ranges::is_sorted(aDraft.Candidates, { }, &local_draft_candidate::Ordinal);
@@ -1164,6 +1181,12 @@ namespace bpr::core {
 		if (aDraft.Workflow) {
 			wire.Workflow = glz::raw_json{ encode_draft_workflow(*aDraft.Workflow) };
 		}
+		if (!aDraft.Feedback.empty()) {
+			auto& feedback = wire.Feedback.emplace();
+			for (const auto& record : aDraft.Feedback) {
+				feedback.push_back({ .Item = record.Item, .Disposition = std::string{ stable_name(record.Disposition) }, .Seen = record.Seen });
+			}
+		}
 		auto text = std::string{ };
 		if (glz::write_json(wire, text)) {
 			return { };
@@ -1293,6 +1316,15 @@ namespace bpr::core {
 				return std::nullopt;
 			}
 			draft.Workflow = std::move(*workflow);
+		}
+		if (wire.Feedback) {
+			for (auto& record : *wire.Feedback) {
+				const auto disposition = parse_feedback_disposition(record.Disposition);
+				if (!disposition) {
+					return std::nullopt;
+				}
+				draft.Feedback.push_back({ .Item = std::move(record.Item), .Disposition = *disposition, .Seen = std::move(record.Seen) });
+			}
 		}
 		if (failed || !valid(draft)) {
 			return std::nullopt;

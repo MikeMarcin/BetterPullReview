@@ -1023,8 +1023,8 @@ foreach(bpr_settings_scale IN ITEMS 125 150 200)
             TIMEOUT 120
     )
     # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%.
-    # DISABLED: a classified layout defect, the Settings pages' minimums
-    # sized to macOS text; [[BPR-2547]] fixes it and re-enables these rows.
+    # [[BPR-2547]]: the Settings rows, cards and selectors wrap or stack at a
+    # wide font rather than widen the page past the minimum window.
     bpr_add_network_isolated_test(
         NAME qt_settings_window_scale_${bpr_settings_scale}_wide
         COMMAND test_better_pull_review_qt_settings_window_tests
@@ -1035,7 +1035,6 @@ foreach(bpr_settings_scale IN ITEMS 125 150 200)
             ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_settings_scale_whole}.${bpr_settings_scale_fraction};BPR_TEST_FONT_STRETCH=125"
             PASS_REGULAR_EXPRESSION "settings-window-tests:pass"
             TIMEOUT 120
-            DISABLED TRUE
     )
 endforeach()
 
@@ -1614,9 +1613,8 @@ foreach(bpr_title_row_scale IN ITEMS 100 125 200)
     )
     # RFC-BPR-0136 ([[BPR-2540]]). The same row with the platform font
     # stretched to 125% (wide_font_startup.cpp): wider than any platform's.
-    # DISABLED: a classified layout defect, the title row's mode names and
-    # the review bar's words budgeted to macOS text (the six Windows 0.5.5
-    # failures); [[BPR-2546]] fixes it and re-enables these rows.
+    # [[BPR-2546]]: the design's window widths widen with the font
+    # (font_width in the tests); the title row and review bar yield in order.
     bpr_add_network_isolated_test(
         NAME qt_workbench_title_row_scale_${bpr_title_row_scale}_wide
         COMMAND test_better_pull_review_qt_workbench_window_tests --title-row
@@ -1625,7 +1623,6 @@ foreach(bpr_title_row_scale IN ITEMS 100 125 200)
         ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_title_row_whole}.${bpr_title_row_fraction};BPR_EXPECTED_QT_SCALE=${bpr_title_row_whole}.${bpr_title_row_fraction};BPR_TEST_FONT_STRETCH=125"
         PASS_REGULAR_EXPRESSION "workbench-title-row:pass"
         TIMEOUT 120
-        DISABLED TRUE
     )
 endforeach()
 
@@ -1813,11 +1810,9 @@ foreach(bpr_workbench_window_scale IN ITEMS 100 125 200)
             # lets them finish; every other configuration keeps 300 s.
             TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
     )
-    # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%.
-    # DISABLED: classified layout defects, budgets sized to macOS text in the
-    # title row and review bar ([[BPR-2546]]), compact Home ([[BPR-2548]]),
-    # and Compose review's words and the drawer ([[BPR-2549]]); the last of
-    # them to land re-enables these rows.
+    # RFC-BPR-0136 ([[BPR-2540]]). With the platform font stretched to 125%:
+    # the title row and review bar ([[BPR-2546]]), compact Home
+    # ([[BPR-2548]]), Compose review's words and the drawer ([[BPR-2549]]).
     bpr_add_network_isolated_test(
         NAME qt_workbench_window_scale_${bpr_workbench_window_scale}_wide
         COMMAND test_better_pull_review_qt_workbench_window_tests
@@ -1829,7 +1824,6 @@ foreach(bpr_workbench_window_scale IN ITEMS 100 125 200)
                 "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_workbench_window_scale_factor};BPR_EXPECTED_QT_SCALE=${bpr_workbench_window_scale_factor};BPR_TEST_FONT_STRETCH=125;BPR_QT_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/workbench-window-${bpr_workbench_window_scale}-wide.png"
             PASS_REGULAR_EXPRESSION "workbench-window-tests:pass"
             TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
-            DISABLED TRUE
     )
 endforeach()
 
@@ -2666,6 +2660,15 @@ set_tests_properties(qt_review_tour_stop_view PROPERTIES ENVIRONMENT "${bpr_qt_g
 # [[BPR-2013]], [[BPR-2014]], RFC-BPR-0106. The stop at rest and edited, its
 # ring and Accept, and every way of arriving at it. Replaces the Head changed
 # chip's test (BPR-1900 follow-up), whose chip this retires.
+# RFC-BPR-0141 ([[BPR-2561]]). Agent preparation's surfaces; `--render
+# PREFIX` saves each one, light and dark, for an attended look.
+bpr_add_executable(test_babysitting_preparation_widgets babysitting_preparation_widgets_tests.cpp)
+target_link_libraries(test_babysitting_preparation_widgets PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_babysitting_preparation_widgets)
+bpr_enable_warnings(test_babysitting_preparation_widgets)
+bpr_add_network_isolated_test(NAME qt_babysitting_preparation_widgets COMMAND test_babysitting_preparation_widgets)
+set_tests_properties(qt_babysitting_preparation_widgets PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "babysitting-preparation-widgets:pass" TIMEOUT 60)
+
 bpr_add_executable(test_tour_stop_acceptance_card tour_stop_acceptance_card_tests.cpp)
 target_link_libraries(test_tour_stop_acceptance_card PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_tour_stop_acceptance_card)

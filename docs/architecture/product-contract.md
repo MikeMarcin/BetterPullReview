@@ -321,10 +321,14 @@ GitHub's newer text. Blank text is refused; deleting a comment is not offered.
 
 People in Overview's Status drawer has Request review in a signed-in session
 whose connection can request reviewers ([[BPR-1804]]). It opens a people
-search: GitHub's suggested reviewers first, then everyone GitHub lets be asked
-on the repository, narrowed as the query is typed. Each person shows whether a
-request is open, a review is in (choosing them asks again), or neither; the
-author is never listed. Choosing a person asks GitHub once, and the picker
+search: the people already on the review first (a request open or a review
+in, [[BPR-2601]]), then GitHub's suggested reviewers, then everyone GitHub lets
+be asked on the repository, narrowed as the query is typed. Each person shows
+whether they are requested, have reviewed, or neither; the author is never
+listed. Choosing someone already requested says so and sends nothing.
+Choosing someone who has reviewed says so, sends nothing, and offers Request
+re-review beside the picker's line; only that button asks them again.
+Choosing anyone else asks GitHub once, and the picker
 says what GitHub answered, including when GitHub did not add someone who
 cannot review the repository. People then shows the request through the
 ordinary read. Up and Down move through the people from the search field,
@@ -458,8 +462,27 @@ the worktree's branch stands to the pull request: **At the pull request's
 head** or **Ahead of the pull request**, naming the commits, or, when it is
 behind, apart, or lacks the pull request's head, a recovery task naming both
 commits. Nothing moves a branch or fetches to make them agree, and opening
-changes nothing in the worktree. The Feedback tab's items are RFC-BPR-0122's
-next card ([[BPR-2106]]).
+changes nothing in the worktree.
+
+Below that, Feedback lists its **items** ([[BPR-2106]]): one for each
+unresolved review conversation whose latest comment is someone else's, one
+for each submitted review that requested changes or commented with summary
+text, and one for each required check that failed on the head. Each shows who
+raised it and the conversation or summary through the safe Markdown reader.
+Conversations whose latest comment is the author's are listed apart as
+waiting on the reviewer; resolved ones are only counted. An item is named by
+its conversation, review or check, so a refresh keeps it: a conversation
+resolved on GitHub leaves the list, and one the author had replied in or
+chosen a disposition for that gains someone else's comment is marked **New
+reply**. A conversation is placed on the latest candidate only when the lines
+its first comment was written on are there unchanged, at the same place or
+exactly one other (the local draft's line mapping); **Show lines** then opens
+them. Otherwise it says the lines changed, are in more than one place, or that
+the file was deleted, and shows the lines as the reviewer saw them. No place
+is guessed. GitHub's outdated mark is shown where GitHub gives it. Each item
+takes a private **disposition** (Fix, Reply only, Won't change or Already
+addressed; a failed check Fix or Not from this change), kept with the draft
+like a note: choosing one sends nothing to GitHub.
 
 ## Explicit non-goals
 

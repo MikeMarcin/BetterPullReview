@@ -20,6 +20,7 @@ add_library(
         src/author_worktree_dialog.cpp
         src/local_tour_publish_question.cpp
         src/wrapping_row.cpp
+        src/name_controls_row.cpp
         src/popup_palette.cpp
         src/line_bounded_label.cpp
         src/report_tally_view.cpp
@@ -168,6 +169,8 @@ add_library(
         src/conversation_glyphs.cpp
         src/discuss_tree_paint.cpp
         src/discuss_header.cpp
+        src/discuss_filters_menu.cpp
+        src/discuss_quick_filters_editor.cpp
         src/painted_glyph_icon.cpp
         src/progress_mark.cpp
         src/conversation_open_card.cpp

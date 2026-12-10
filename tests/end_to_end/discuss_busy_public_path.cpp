@@ -126,8 +126,11 @@ try {
 	const auto lone = std::ranges::find_if(cards->cards(), [](const qt::thread_card& aCard) { return aCard.Kind == QStringLiteral("PR comment"); });
 	expect(lone != cards->cards().end() && !lone->When.isEmpty(), "a comment outside a review says when");
 	// Only this file: one toggle; the Pull request half is never shown.
+	// [[BPR-2577]]: not a fresh profile's quick filter, so it waits in the
+	// Filters menu.
 	auto* const onlyFile = panel->only_this_file_button();
-	expect(onlyFile != nullptr && onlyFile->text() == QStringLiteral("Only this file") && onlyFile->isVisible() && !onlyFile->isChecked(), "Only this file is one toggle, off on the whole pull request");
+	expect(onlyFile != nullptr && onlyFile->text() == QStringLiteral("Only this file") && !onlyFile->isVisible() && !onlyFile->isChecked() && panel->filters_button()->isVisible(),
+		   "Only this file is one toggle, off on the whole pull request, in the Filters menu");
 	expect(panel->findChild<QToolButton*>(QStringLiteral("conversationScopeWholePullRequest"))->isHidden(), "the Pull request | File choice is gone");
 
 	const auto root   = qEnvironmentVariable("BPR_DISCUSS_RENDER_ROOT");
@@ -160,12 +163,14 @@ try {
 	// Fold bots: off by default, beside Hide resolved; on, each run of bot
 	// comments is one row, and the counts do not change.
 	auto* const bots = panel->fold_bots_button();
-	expect(bots != nullptr && bots->isVisible() && !bots->isChecked() && bots->text() == QStringLiteral("Hide bots"), "Hide bots is a quick filter, off");
+	// [[BPR-2577]]: not a fresh profile's quick filter; on, it shows as a pill.
+	expect(bots != nullptr && !bots->isVisible() && !bots->isChecked() && bots->text() == QStringLiteral("Hide bots"), "Hide bots waits in the Filters menu, off");
 	expect(std::ranges::none_of(lines, [](const qt::timeline_line& aLine) { return aLine.Kind == qt::timeline_line::kind::bots; }), "nothing folds as a bot until asked");
 	bots->click();
 	settle();
 	const auto botRows = std::ranges::count_if(lines, [](const qt::timeline_line& aLine) { return aLine.Kind == qt::timeline_line::kind::bots; });
 	expect(botRows == 2, "each run of bot reports is one row");
+	expect(panel->filter_pill(core::discuss_filter::hide_bots)->isVisible(), "on and not quick, Hide bots shows as a pill");
 	expect(cards->thread_count() == threads && cards->unresolved_count() == unresolved, "folding changes no count");
 	window.resize(1280, 800);
 	settle();
@@ -214,12 +219,12 @@ try {
 			settle();
 		}
 		const auto wholeColumn = cards->column();
-		const auto wholeAt     = onlyFile->mapTo(&window, QPoint{ 0, 0 }).x();
+		const auto wholeAt     = panel->filters_button()->mapTo(&window, QPoint{ 0, 0 }).x();
 		onlyFile->click();
 		settle();
 		wait_for_state([&] { return onlyFile->isChecked() && cards->feed(); }, "Only this file is on");
 		const auto fileColumn = cards->column();
-		const auto fileAt     = onlyFile->mapTo(&window, QPoint{ 0, 0 }).x();
+		const auto fileAt     = panel->filters_button()->mapTo(&window, QPoint{ 0, 0 }).x();
 		const auto edge       = cards->viewport()->mapTo(&window, QPoint{ 0, 0 }).x() + fileColumn.first;
 		std::cout << "ONLY_THIS_FILE " << w << "x" << h << " column=" << fileColumn.first << "+" << fileColumn.second << " whole=" << wholeColumn.first << "+" << wholeColumn.second << " toggle=" << fileAt << " was=" << wholeAt << " edge=" << edge << '\n';
 		expect(fileColumn == wholeColumn && fileColumn.second == readingWidth, "Only this file keeps the centred column");
@@ -228,8 +233,14 @@ try {
 		// edge at every size instead of on the column's.
 		// Owner amendment, 2026-12-09: it is Tree's bar too, Find a thread
 		// first, so Find stands there and the toggle after it.
-		const auto findAt = window.finder()->search_box()->mapTo(&window, QPoint{ 0, 0 }).x();
-		expect(fileAt == wholeAt && findAt == panel->mapTo(&window, QPoint{ 0, 0 }).x() + 14 && findAt < fileAt && edge > 0, "the band keeps the page's edges and its toggle does not move");
+		// RFC-BPR-0146 Stage 2 ([[BPR-2577]]): Only this file waits in the
+		// Filters menu and shows as a pill after Filters. Find may give the
+		// pill room, so Filters never moves right and Find keeps its edge.
+		const auto  findAt   = window.finder()->search_box()->mapTo(&window, QPoint{ 0, 0 }).x();
+		auto* const filePill = panel->filter_pill(core::discuss_filter::file);
+		expect(fileAt <= wholeAt && findAt == panel->mapTo(&window, QPoint{ 0, 0 }).x() + 14 && findAt < fileAt && edge > 0 && filePill->isVisible()
+				   && filePill->mapTo(&window, QPoint{ 0, 0 }).x() > fileAt,
+			   "the band keeps the page's edges, Filters does not move right and the pill follows it");
 		render(QStringLiteral("discuss-only-this-file-%1x%2").arg(w).arg(h), w, h);
 		onlyFile->click();
 		settle();

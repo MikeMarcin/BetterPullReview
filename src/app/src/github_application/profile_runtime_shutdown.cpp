@@ -70,6 +70,9 @@ namespace bpr::app {
 		if (Activity) {
 			Activity->shutdown();
 		}
+		if (InsightsRecorder) {
+			InsightsRecorder->set_agent_runs_observer({ });
+		}
 		if (Babysitting) {
 			Babysitting->shutdown();
 		}

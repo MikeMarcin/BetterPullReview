@@ -38,6 +38,16 @@
 
 namespace bpr::app {
 	namespace {
+		/// The author-Git runner is qualified on macOS and Linux (RFC-BPR-0114).
+		/// Where it is not, Author's worktree set-up and, as [[BPR-2588]] adds,
+		/// every change run are not offered: a change run records the worktree
+		/// through it first, so it could only refuse.
+#if defined(Q_OS_UNIX)
+		constexpr auto author_git_qualified = true;
+#else
+		constexpr auto author_git_qualified = false;
+#endif
+
 		auto random_seed() -> std::array<std::uint8_t, 32>
 		{
 			auto seed = std::array<std::uint8_t, 32>{ };
@@ -261,9 +271,16 @@ namespace bpr::app {
 			.OpenLocalFile     = [this](const std::string& aPath) { Changes->open_file(aPath); },
 			.Save              = [this](const std::string& aPath, std::vector<std::uint8_t> aRead, std::vector<std::uint8_t> aEdited) { Changes->save(aPath, std::move(aRead), std::move(aEdited)); },
 			.CreatePullRequest = [this] { open_publication(); },
-			.FixNote           = [this](const std::uint64_t aNote) { fix_note(aNote); },
-			.CheckFix          = [this](const std::uint64_t aNote) { check_fix(aNote); },
-			.ResolveNote       = [this](const std::uint64_t aNote, const bool aResolved) { Host->resolve_note(aNote, aResolved); },
+			// [[BPR-2588]]. Fix is a change run, and Check the fix asks about
+			// one: neither is offered where the author's Git is not qualified.
+			.FixNote     = author_git_qualified ? std::function<void(std::uint64_t)>{ [this](const std::uint64_t aNote) { fix_note(aNote); } } : nullptr,
+			.CheckFix    = author_git_qualified ? std::function<void(std::uint64_t)>{ [this](const std::uint64_t aNote) { check_fix(aNote); } } : nullptr,
+			.ResolveNote = [this](const std::uint64_t aNote, const bool aResolved) { Host->resolve_note(aNote, aResolved); },
+			// RFC-BPR-0122 ([[BPR-2106]]). Feedback: private dispositions, and
+			// where the conversations are on the candidate.
+			.SetFeedbackDisposition = [this](std::string aItem, const std::optional<core::feedback_disposition> aDisposition,
+											 std::string aSeen) { Host->set_feedback_disposition(std::move(aItem), aDisposition, std::move(aSeen)); },
+			.PlaceFeedback          = [this](std::vector<core::feedback_item_anchor> aAnchors) { Host->place_feedback(std::move(aAnchors)); },
 		});
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
@@ -272,15 +289,12 @@ namespace bpr::app {
 		// Choose Worktree… stood in the Workflow tab wired to nothing: the
 		// window's chooser was never set by any composition. Its gestures go
 		// to this host, which answers every one with a projection.
-		auto services   = application::author_worktree_services{ };
-		services.Store  = [root = aProfileRoot] { return adapters::sqlite::open_local_draft_store(root); };
-		services.Source = Source.get();
-		services.Reader = std::move(worktreeReader);
-#if defined(Q_OS_UNIX)
-		// The author-Git runner is qualified on macOS and Linux.
-		services.AuthorGit = aGitExecutable.empty() ? nullptr : AuthorGit.get();
-#endif
-		services.NewId = [] {
+		auto services      = application::author_worktree_services{ };
+		services.Store     = [root = aProfileRoot] { return adapters::sqlite::open_local_draft_store(root); };
+		services.Source    = Source.get();
+		services.Reader    = std::move(worktreeReader);
+		services.AuthorGit = author_git_qualified && !aGitExecutable.empty() ? AuthorGit.get() : nullptr;
+		services.NewId     = [] {
 			auto bytes = std::array<std::uint8_t, 16>{ };
 			for (auto& byte : bytes) {
 				byte = static_cast<std::uint8_t>(QRandomGenerator::global()->bounded(256U));
@@ -548,8 +562,10 @@ namespace bpr::app {
 		}
 		chat->set_check_state(grants.Scratch, grants.Builds, projection.ChecksAvailable && !projection.Asking,
 							  projection.Asking ? QStringLiteral("A question or a check is with the agent. Plan the next check when it ends.") : QString{ });
-		// RFC-BPR-0115 ([[BPR-2068]]). Change runs, only while the draft is on its own worktree.
-		if (ChangeRuns->projection().Active && projection.AgentAvailable) {
+		// RFC-BPR-0115 ([[BPR-2068]]). Change runs, only while the draft is on
+		// its own worktree, and only where the author's Git is qualified
+		// ([[BPR-2588]]): without Ask, Ask for a change… and the grant are absent.
+		if (author_git_qualified && ChangeRuns->projection().Active && projection.AgentAvailable) {
 			chat->set_change_dispatch({ .Ask    = [this](const QString& aWords) { ask_change(aWords); },
 										.Grant  = [this](const bool aOn) {
 											 const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
@@ -587,7 +603,8 @@ namespace bpr::app {
 											 }
 											 const auto removed = Host->unkeep_local(std::move(sources));
 											 return removed ? *removed : 0U; },
-										 .Fix    = [this](const core::local_finding& aFinding) { start_fix({ .Kind = core::change_run_kind::fix_finding, .Subject = core::fix_subject_of(aFinding), .Path = aFinding.Path, .FirstLine = aFinding.FirstLine, .LastLine = aFinding.LastLine }); },
+										 // [[BPR-2588]]. Without it a finding card's Fix is absent.
+										 .Fix    = author_git_qualified ? std::function<void(const core::local_finding&)>{ [this](const core::local_finding& aFinding) { start_fix({ .Kind = core::change_run_kind::fix_finding, .Subject = core::fix_subject_of(aFinding), .Path = aFinding.Path, .FirstLine = aFinding.FirstLine, .LastLine = aFinding.LastLine }); } } : nullptr,
 										 .Reveal = [this](const core::local_finding& aFinding) {
 											 if (!aFinding.Path.empty()) {
 												 View->reveal(aFinding.Path, aFinding.FirstLine, aFinding.LastLine);
@@ -603,7 +620,7 @@ namespace bpr::app {
 
 	auto local_draft_desktop::change_facts() const -> core::change_run_facts
 	{
-		auto facts = core::change_run_facts{ .LocalDraft = View != nullptr && tour_shown() };
+		auto facts = core::change_run_facts{ .LocalDraft = View != nullptr && tour_shown(), .AuthorGit = author_git_qualified };
 		if (View == nullptr || !View->projection().Draft) {
 			facts.LocalDraft = false;
 			return facts;

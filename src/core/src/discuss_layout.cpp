@@ -124,25 +124,4 @@ namespace bpr::core {
 		}
 		return *aAt > 0U ? std::optional{ *aAt - 1U } : std::nullopt;
 	}
-
-	auto discuss_bar_items() -> std::vector<discuss_bar_item>
-	{
-		return {
-			discuss_bar_item::find,
-			discuss_bar_item::only_this_file,
-			discuss_bar_item::only_new,
-			discuss_bar_item::hide_resolved,
-			discuss_bar_item::hide_bots,
-			discuss_bar_item::threads_you_are_in,
-			discuss_bar_item::replies_to_you,
-			discuss_bar_item::label,
-			discuss_bar_item::show,
-			discuss_bar_item::listing,
-			discuss_bar_item::counts,
-			discuss_bar_item::clear_filters,
-			discuss_bar_item::collapse_all,
-			discuss_bar_item::expand_all,
-			discuss_bar_item::layout,
-		};
-	}
 }

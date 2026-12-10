@@ -1766,18 +1766,64 @@ namespace bpr::application {
 			}
 		}
 
+		/// RFC-BPR-0143 ([[BPR-2565]]) AC05. A check-tools run's init frame
+		/// read against the names: a tool that was not named stops the run
+		/// before the question reaches the model, whatever the run checks; a
+		/// server that started without being named stops it under strict run
+		/// checks and is named under relaxed ones; a named server that is
+		/// not there is recorded, and the run goes on.
+		[[nodiscard]] auto read_check_tools_init(const json_value& aRoot, const std::span<const core::check_tool_name> aNames, const bool aRelaxed, std::string& aRefusal)
+			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
+		{
+			const auto* listed  = member(aRoot, "tools");
+			const auto* servers = member(aRoot, "mcp_servers");
+			if (listed == nullptr || listed->Kind != json_kind::array_value || (servers != nullptr && servers->Kind != json_kind::array_value)) {
+				return std::unexpected(agent_protocol_failure::malformed_frame);
+			}
+			auto tools = std::vector<std::string>{ };
+			for (const auto& tool : listed->Elements) {
+				tools.push_back(tool.Kind == json_kind::string_value ? tool.Text : std::string{ "unnamed" });
+			}
+			auto reported = std::vector<core::check_tools_reported_server>{ };
+			if (servers != nullptr) {
+				for (const auto& server : servers->Elements) {
+					const auto* name   = string_member(server, "name");
+					const auto* status = string_member(server, "status");
+					reported.push_back({ .Name = name == nullptr ? std::string{ } : *name, .Status = status == nullptr ? std::string{ } : *status });
+				}
+			}
+			const auto reading = core::read_check_tools_report(tools, reported, aNames);
+			if (reading.UnnamedTool) {
+				aRefusal = "The agent started with " + reading.UnnamedTool->substr(0U, maximum_agent_tool_activity_bytes) + ", which is not one of its check tools, so the question was not sent.";
+				return std::unexpected(agent_protocol_failure::tool_refused);
+			}
+			auto events = std::vector<agent_protocol_event>{ };
+			for (const auto& server : reading.UnnamedServers) {
+				if (!aRelaxed) {
+					aRefusal = "The agent started the MCP server " + server.substr(0U, maximum_agent_tool_activity_bytes) + ", which is not one of its check tools, so the question was not sent.";
+					return std::unexpected(agent_protocol_failure::tool_refused);
+				}
+				relax(events, relaxed_check::init, "Init", "started the MCP server " + server + ", which gave it no tool");
+			}
+			for (const auto& server : reading.AbsentServers) {
+				events.push_back({ .Kind = agent_protocol_event_kind::harness_warning, .Text = "The check tools server " + server + " is not in the agent's start report; the question went on without it." });
+			}
+			return events;
+		}
+
 		[[nodiscard]] auto decode_claude_frame(
 			const json_value&      aRoot,
 			const std::string_view aFrame,
 			std::uint8_t&          aPhase,
 			bool&                  aSawAssistant,
 			std::string& aSession, bool aWritingOnly, const bool aReadOnly, held_tool_uses* aHeld, const agent_run_checks aChecks, std::vector<std::pair<std::string, std::uint64_t>>& aFrameTurns, const std::uint64_t aNativeTurn, const bool aConnectedNative, bool& aIdentifiedResult,
-			agent_helper_tracking& aHelpers)
+			agent_helper_tracking& aHelpers, const std::span<const core::check_tool_name> aCheckTools, std::string& aRefusal)
 			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
 		{
-			const auto  relaxed = aChecks == agent_run_checks::relaxed;
-			const auto* type    = string_member(aRoot, "type");
-			const auto* session = string_member(aRoot, "session_id");
+			const auto  relaxed    = aChecks == agent_run_checks::relaxed;
+			const auto  checkTools = aWritingOnly && !aCheckTools.empty();
+			const auto* type       = string_member(aRoot, "type");
+			const auto* session    = string_member(aRoot, "session_id");
 			if (type == nullptr) {
 				return std::unexpected(agent_protocol_failure::malformed_frame);
 			}
@@ -1847,7 +1893,13 @@ namespace bpr::application {
 				// [[BPR-1918]]. Relaxed, what a wrapper's settings loaded is
 				// named instead; a missing tool list is still malformed.
 				auto extras = std::vector<agent_protocol_event>{ };
-				if (aWritingOnly && (!empty("tools") || !empty("mcp_servers"))) {
+				if (checkTools) {
+					auto read = read_check_tools_init(aRoot, aCheckTools, relaxed, aRefusal);
+					if (!read) {
+						return std::unexpected(read.error());
+					}
+					extras = std::move(*read);
+				} else if (aWritingOnly && (!empty("tools") || !empty("mcp_servers"))) {
 					const auto* tools = member(aRoot, "tools");
 					if (!relaxed || tools == nullptr || tools->Kind != json_kind::array_value) {
 						return std::unexpected(agent_protocol_failure::malformed_frame);
@@ -1928,7 +1980,9 @@ namespace bpr::application {
 			}
 			// [[BPR-1918]]. Relaxed, a writing run's tool results (user
 			// frames) are read past; a payload is still refused.
-			if (aWritingOnly && (member(aRoot, agent_finding_payload_member) || (*type == "user" && !relaxed))) {
+			// RFC-BPR-0143. A check-tools run's tool results come back as user
+			// frames; they are read past, never the answer.
+			if (aWritingOnly && (member(aRoot, agent_finding_payload_member) || (*type == "user" && !relaxed && !checkTools))) {
 				return std::unexpected(agent_protocol_failure::malformed_frame);
 			}
 			// [[BPR-1375]]. A signed-out Claude answers with a synthetic
@@ -2014,6 +2068,24 @@ namespace bpr::application {
 							++blockIndex;
 							continue;
 						}
+					}
+					// RFC-BPR-0143 ([[BPR-2565]]). A check-tools run uses only
+					// its named tools; each use is named for the turn's
+					// activity, and its result is read past. Any other tool
+					// stops the run, whatever the run checks.
+					if (checkTools && *blockType == "tool_use" && *type == "assistant") {
+						const auto* tool = string_member(block, "name");
+						if (tool == nullptr || !core::check_tool_named(*tool, aCheckTools)) {
+							aRefusal = "The agent asked for " + (tool == nullptr ? std::string{ "an unnamed tool" } : tool->substr(0U, maximum_agent_tool_activity_bytes)) + ", which is not one of its check tools, so the run was stopped.";
+							return std::unexpected(agent_protocol_failure::tool_refused);
+						}
+						events.push_back({ .Kind = agent_protocol_event_kind::tool_activity, .Text = *tool, .Item = tool_use_asked(block, *tool) });
+						++blockIndex;
+						continue;
+					}
+					if (checkTools && *blockType == "tool_result" && *type == "user") {
+						++blockIndex;
+						continue;
 					}
 					if (aWritingOnly && *blockType != "text") {
 						if (!relaxed) {
@@ -2637,7 +2709,8 @@ namespace bpr::application {
 			std::string&                  aTurn,
 			core::agent_runtime_metadata& aMetadata,
 			bool aWritingOnly, const bool aReadOnly, std::vector<std::pair<std::string, std::string>>* aHeld, const agent_run_checks aChecks, const std::uint64_t aTurnResponse, std::vector<std::pair<std::string, std::uint64_t>>& aFrameTurns, const bool aConnectedNative, bool& aIdentifiedResult,
-			agent_helper_tracking& aHelpers, const std::span<const std::string> aExpectedWorkingDirectories, std::string& aReportedWorkingDirectory, const std::string_view aExpectedSkillCommand)
+			agent_helper_tracking& aHelpers, const std::span<const std::string> aExpectedWorkingDirectories, std::string& aReportedWorkingDirectory, const std::string_view aExpectedSkillCommand,
+			const std::span<const core::check_tool_name> aCheckTools, std::string& aRefusal)
 			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
 		{
 			if (aProtocol == core::agent_protocol::external_terminal) {
@@ -2760,7 +2833,7 @@ namespace bpr::application {
 				break;
 			case core::agent_protocol::claude_stream_json:
 				events = decode_claude_frame(
-					*parsed, aFrame, aPhase, aSawAssistant, aSession, aWritingOnly, aReadOnly, aHeld, aChecks, aFrameTurns, aTurnResponse, aConnectedNative, aIdentifiedResult, aHelpers);
+					*parsed, aFrame, aPhase, aSawAssistant, aSession, aWritingOnly, aReadOnly, aHeld, aChecks, aFrameTurns, aTurnResponse, aConnectedNative, aIdentifiedResult, aHelpers, aCheckTools, aRefusal);
 				break;
 			case core::agent_protocol::external_terminal:
 			case core::agent_protocol::antigravity_acp:   break;
@@ -4140,6 +4213,14 @@ namespace bpr::application {
 		if (aOptions.WritingOnly && aProfile.Protocol != core::agent_protocol::claude_stream_json) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
+		// RFC-BPR-0143 ([[BPR-2565]]). Check tools ride only a check question's
+		// fresh, tool-free first answer, on a protocol that can be limited to
+		// them; anything else asking for them is refused, not widened.
+		if (!aOptions.CheckTools.empty()
+			&& (!aOptions.WritingOnly || aOptions.ReadOnlyTools || aOptions.Grant || !core::check_tools_supported(aProfile.Protocol) || aOptions.Path != core::agent_run_path::assistance_first_answer
+				|| aOptions.EntryPoint != core::agent_entry_point::ask_about_check)) {
+			return std::unexpected(agent_launch_failure::invalid_profile);
+		}
 		// RFC-BPR-0131 ([[BPR-2424]]). Antigravity's first release reviews
 		// only: no scratch folder, build, launcher sandbox, tool-free writing or
 		// read-only drafting applies to it (RFC-BPR-0131, deferred).
@@ -4286,7 +4367,12 @@ namespace bpr::application {
 			// [[BPR-2463]], [[BPR-2467]]: the staged folder is the run's one
 			// plugin, each folder one `OPTION=PATH` argument.
 			intent.SkillStage = skillStage.has_value();
-			if (aOptions.WritingOnly) {
+			if (aOptions.WritingOnly && !aOptions.CheckTools.empty()) {
+				// RFC-BPR-0143 ([[BPR-2565]]). Exactly the named tools: no
+				// built-in, one agent whose tools are the names, and only the
+				// named servers started (`claude_check_tools_settings`).
+				intent.Restrictions = core::claude_check_tools_restrictions(aOptions.CheckTools);
+			} else if (aOptions.WritingOnly) {
 				// [[BPR-2138]]. A resumed tool-free conversation (a local
 				// draft's discussion) keeps its session to resume.
 				for (const auto argument : std::span{ claude_writing_restrictions }.first(claude_writing_restrictions.size() - 2U)) {
@@ -4311,8 +4397,9 @@ namespace bpr::application {
 			}
 			// [[BPR-1896]], [[BPR-2259]]. This app's settings on a restricted
 			// run: the hardening part a custom agent's Standard does not send.
+			// RFC-BPR-0143. A check question's names the servers it may start.
 			if (restricted) {
-				intent.WritingSettings = std::string{ claude_writing_settings };
+				intent.WritingSettings = core::claude_check_tools_settings(claude_writing_settings, aOptions.CheckTools);
 			}
 			// [[BPR-2140]]. Inline, never `--append-system-prompt-file`: the
 			// owner's corporate wrapper drops the file form and keeps this one.
@@ -4329,7 +4416,7 @@ namespace bpr::application {
 			// [[BPR-2304]]. The rules the owner's harness audits established
 			// hold for every Claude launch, or it is not started.
 			rendered.Claude = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
-																 .McpOff           = restricted || mcpOff,
+																 .McpOff           = aOptions.CheckTools.empty() && (restricted || mcpOff),
 																 .SkillStage       = skillStage.has_value(),
 																 .SlashCommandsOff = restricted && !skillStage,
 																 .WebSearch        = webSearch };
@@ -4370,6 +4457,11 @@ namespace bpr::application {
 		if ((aProfile.Protocol == core::agent_protocol::codex_jsonl_exec || aProfile.Protocol == core::agent_protocol::codex_app_server) && !aOptions.WritingOnly) {
 			append_field(payload, "helpers", codex_foreground_helpers);
 		}
+		// RFC-BPR-0143 ([[BPR-2565]]) AC06. The agent is told which tools it
+		// has, what they are for, and that what they return is quoted data.
+		if (!aOptions.CheckTools.empty()) {
+			append_field(payload, "check_tools", core::check_tools_instruction(aOptions.CheckTools));
+		}
 		// [[BPR-2007]], [[BPR-2008]]. The agent is told what it was granted.
 		if (aOptions.Grant && !aOptions.Grant->ScratchFolder.empty()) {
 			append_field(payload, "scratch_folder", core::agent_scratch_instruction(aOptions.Grant->ScratchFolder, aOptions.Grant->ScratchFull, aOptions.Grant->ScratchLimitMiB));
@@ -4403,6 +4495,7 @@ namespace bpr::application {
 			request.Environment.emplace_back(claude_writing_environment.first, claude_writing_environment.second);
 		}
 		request.ReadOnlyTools     = aOptions.ReadOnlyTools;
+		request.CheckTools        = aOptions.CheckTools;
 		request.Path              = aOptions.Path;
 		request.WebSearch         = webSearch;
 		request.InstructionsRoute = instructions.empty() ? agent_instructions_route::none
@@ -4775,6 +4868,7 @@ namespace bpr::application {
 		auto       identities     = std::move(NativeFrameTurns);
 		auto       expectedCwd    = std::move(ExpectedWorkingDirectories);
 		auto       expectedSkills = std::move(ExpectedSkillCommand);
+		auto       checkTools     = std::move(CheckTools);
 		auto       reportedCwd    = std::move(ReportedWorkingDirectory);
 		const auto reporting      = ReportActivity;
 		auto       version        = observed_tool_version();
@@ -4788,6 +4882,7 @@ namespace bpr::application {
 		NativeFrameTurns           = std::move(identities);
 		ExpectedWorkingDirectories = std::move(expectedCwd);
 		ExpectedSkillCommand       = std::move(expectedSkills);
+		CheckTools                 = std::move(checkTools);
 		ReportedWorkingDirectory   = std::move(reportedCwd);
 		ReportActivity             = reporting;
 		ToolVersion                = std::move(version);
@@ -5164,7 +5259,7 @@ namespace bpr::application {
 				SawAssistant,
 				RemoteSession,
 				RemoteThread,
-				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers, ExpectedWorkingDirectories, ReportedWorkingDirectory, ExpectedSkillCommand);
+				RemoteTurn, Metadata, WritingOnly, ReadOnlyTools, &HeldTools, Checks, NativeTurn, NativeFrameTurns, ConnectedNative, IdentifiedResult, Helpers, ExpectedWorkingDirectories, ReportedWorkingDirectory, ExpectedSkillCommand, CheckTools, Refusal);
 			if (!decoded) {
 				reject_line(frame);
 				Failed = true;

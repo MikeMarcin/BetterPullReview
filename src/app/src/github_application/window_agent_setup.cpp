@@ -2970,6 +2970,22 @@ namespace bpr::app {
 			found.push_back({ .Agent = row.Agent, .Path = row.Path, .How = row.How });
 		}
 		Window->agent_programs()->present(aProjection.Preferences, std::move(found));
+		// RFC-BPR-0141 ([[BPR-2561]]). The agent babysitting would have prepare
+		// answers is the one set up: the preferred entry, or the first. Check
+		// tools are RFC-BPR-0143's and none are named yet.
+		if (Profile != nullptr && Profile->Babysitting != nullptr) {
+			const auto& agents = aProjection.Preferences.Agents;
+			const auto  chosen = std::ranges::find(agents, aProjection.Preferences.PreferredAgent, &core::agent_entry::Id);
+			const auto* entry  = chosen != agents.end() ? &*chosen : agents.empty() ? nullptr
+																					: &agents.front();
+			auto        agent  = std::optional<core::babysat_preparation_agent>{ };
+			if (entry != nullptr) {
+				agent.emplace();
+				agent->Name        = entry->Name;
+				agent->ReportsCost = core::setup_agent_reports_cost(core::setup_agent_of(entry->Protocol));
+			}
+			Profile->Babysitting->set_preparation_agent(std::move(agent));
+		}
 		// [[BPR-2254]]. Settings › Agents and the footer say the saved agents
 		// could not be read, rather than show an empty list.
 		const auto unreadable = aProjection.SettingsUnreadable ? QString::fromStdString(aProjection.SettingsFile.empty() ? std::string{ "agent-setup.sqlite3" } : aProjection.SettingsFile) : QString{ };

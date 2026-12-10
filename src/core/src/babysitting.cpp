@@ -1,5 +1,7 @@
 #include "bpr/core/babysitting.hpp"
 
+#include "bpr/core/babysitting_preparation.hpp"
+
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -587,6 +589,11 @@ namespace bpr::core {
 		case babysat_reason::merge_base_on:          return "merge_base_on";
 		case babysat_reason::acts_off:               return "acts_off";
 		case babysat_reason::act_unknown:            return "act_unknown";
+		case babysat_reason::preparation_on:         return "preparation_on";
+		case babysat_reason::preparation_off:        return "preparation_off";
+		case babysat_reason::prepared:               return "prepared";
+		case babysat_reason::not_prepared:           return "not_prepared";
+		case babysat_reason::preparation_limit:      return "preparation_limit";
 		}
 		return "unknown";
 	}
@@ -719,6 +726,29 @@ namespace bpr::core {
 		case babysat_reason::merge_base_on: return "Merge the base in: on. " + babysat_merge_grant_words(aBase);
 		case babysat_reason::acts_off:      return names + " turned off" + (aEvent.Count == 0U ? std::string{ } : std::string{ ": the account changed" });
 		case babysat_reason::act_unknown:   return "GitHub's answer was lost: " + names + " is not sent again";
+		// RFC-BPR-0141 ([[BPR-2561]]). `Names`: the kind's words, its subject
+		// and the short commit.
+		case babysat_reason::preparation_on:  return "Agent preparation: on";
+		case babysat_reason::preparation_off: return "Agent preparation: off";
+		case babysat_reason::prepared:
+		case babysat_reason::not_prepared:    {
+			const auto kind    = aEvent.Names.empty() ? std::string{ "An answer" } : aEvent.Names[0];
+			const auto subject = aEvent.Names.size() > 1U && !aEvent.Names[1].empty() ? " (" + aEvent.Names[1] + ")" : std::string{ };
+			const auto head    = aEvent.Names.size() > 2U && !aEvent.Names[2].empty() ? " about " + aEvent.Names[2] : std::string{ };
+			if (aEvent.Reason == babysat_reason::prepared) {
+				return "Agent prepared " + kind + subject + head;
+			}
+			switch (static_cast<babysat_preparation_outcome>(aEvent.Count)) {
+			case babysat_preparation_outcome::timed_out:     return kind + subject + " not prepared: the run ran out of time and was stopped";
+			case babysat_preparation_outcome::usage_limited: return kind + subject + " not prepared: the agent's usage limit was reached";
+			case babysat_preparation_outcome::cancelled:     return kind + subject + " not prepared: cancelled";
+			case babysat_preparation_outcome::running:
+			case babysat_preparation_outcome::answered:
+			case babysat_preparation_outcome::failed:        break;
+			}
+			return kind + subject + " not prepared: the run failed";
+		}
+		case babysat_reason::preparation_limit: return "Agent preparation stopped for now" + (names.empty() ? std::string{ } : ": " + names);
 		}
 		return { };
 	}
@@ -784,7 +814,10 @@ namespace bpr::core {
 
 	auto stop_babysitting(babysitting_state aState, const pull_request_ref& aRef, const std::int64_t aNow) -> babysitting_state
 	{
-		if (auto* pullRequest = find_active(aState, aRef); pullRequest != nullptr) {
+		if (find_active(aState, aRef) != nullptr) {
+			// RFC-BPR-0141 AC09: stopping cancels a preparation run in flight.
+			aState               = cancel_babysat_preparations(std::move(aState), aRef, aNow);
+			auto* pullRequest    = find_active(aState, aRef);
 			pullRequest->EndedAt = aNow;
 			log_lifecycle(*pullRequest, babysat_reason::stopped, aNow);
 		}
@@ -795,6 +828,10 @@ namespace bpr::core {
 	{
 		if (aState.Paused == aPaused) {
 			return aState;
+		}
+		if (aPaused) {
+			// RFC-BPR-0141 AC09: pausing cancels a preparation run in flight.
+			aState = cancel_babysat_preparations(std::move(aState), std::nullopt, aNow);
 		}
 		aState.Paused = aPaused;
 		for (auto& pullRequest : aState.PullRequests) {
@@ -846,7 +883,7 @@ namespace bpr::core {
 		std::erase_if(aState.PullRequests, [aNow](const babysat_pull_request& aPullRequest) {
 			return aPullRequest.EndedAt && aNow - *aPullRequest.EndedAt >= babysat_log_retention_seconds;
 		});
-		return aState;
+		return prune_babysat_preparations(std::move(aState));
 	}
 
 	void append_babysat_log(std::vector<babysat_log_entry>& aLog, const std::span<const babysat_log_entry> aEntries)
@@ -940,6 +977,7 @@ namespace bpr::core {
 		{
 			const auto kind  = aEvent.Decision == babysat_decision::raise ? babysat_log_kind::raise
 				: aEvent.Reason == babysat_reason::rerun_on || aEvent.Reason == babysat_reason::merge_base_on || aEvent.Reason == babysat_reason::acts_off
+					|| aEvent.Reason == babysat_reason::preparation_on || aEvent.Reason == babysat_reason::preparation_off
 				? babysat_log_kind::lifecycle
 				: babysat_log_kind::quiet;
 			const auto entry = babysat_log_entry{ .At = aAt, .Kind = kind, .Reason = aEvent.Reason, .Text = babysat_text(aEvent, aPullRequest.Base) };
@@ -1050,6 +1088,13 @@ namespace bpr::core {
 					  aOptions.MergeBase ? babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::merge_base_on }
 										 : babysat_event{ .Decision = babysat_decision::quiet, .Reason = babysat_reason::acts_off, .Names = { "Merge the base in" } },
 					  aNow);
+		}
+		if (before.Prepare != aOptions.Prepare) {
+			log_event(*pullRequest, { .Decision = babysat_decision::quiet, .Reason = aOptions.Prepare ? babysat_reason::preparation_on : babysat_reason::preparation_off }, aNow);
+			if (!aOptions.Prepare) {
+				// RFC-BPR-0141 AC09: turning it off cancels a run in flight.
+				return cancel_babysat_preparations(std::move(aState), aRef, aNow);
+			}
 		}
 		return aState;
 	}

@@ -93,24 +93,28 @@ namespace bpr::core {
 	auto stable_name(const change_run_block aBlock) noexcept -> std::string_view
 	{
 		switch (aBlock) {
-		case change_run_block::none:                  return "none";
-		case change_run_block::pull_request_review:   return "pull_request_review";
-		case change_run_block::no_worktree:           return "no_worktree";
-		case change_run_block::no_agent:              return "no_agent";
-		case change_run_block::running:               return "running";
-		case change_run_block::asking:                return "asking";
-		case change_run_block::other_branch:          return "other_branch";
-		case change_run_block::unsaved_edits:         return "unsaved_edits";
-		case change_run_block::refresh_pending:       return "refresh_pending";
-		case change_run_block::candidate_uncommitted: return "candidate_uncommitted";
-		case change_run_block::tracked_changes:       return "tracked_changes";
-		case change_run_block::head_not_candidate:    return "head_not_candidate";
+		case change_run_block::none:                   return "none";
+		case change_run_block::pull_request_review:    return "pull_request_review";
+		case change_run_block::no_worktree:            return "no_worktree";
+		case change_run_block::no_agent:               return "no_agent";
+		case change_run_block::running:                return "running";
+		case change_run_block::asking:                 return "asking";
+		case change_run_block::other_branch:           return "other_branch";
+		case change_run_block::unsaved_edits:          return "unsaved_edits";
+		case change_run_block::refresh_pending:        return "refresh_pending";
+		case change_run_block::candidate_uncommitted:  return "candidate_uncommitted";
+		case change_run_block::tracked_changes:        return "tracked_changes";
+		case change_run_block::head_not_candidate:     return "head_not_candidate";
+		case change_run_block::author_git_unqualified: return "author_git_unqualified";
 		}
 		return "none";
 	}
 
 	auto decide_change_run(const change_run_kind aKind, const change_run_facts& aFacts) -> change_run_block
 	{
+		if (!aFacts.AuthorGit) {
+			return change_run_block::author_git_unqualified;
+		}
 		if (!aFacts.LocalDraft) {
 			return change_run_block::pull_request_review;
 		}
@@ -163,6 +167,8 @@ namespace bpr::core {
 		case change_run_block::candidate_uncommitted: return "Commit the candidate's files first: it is not fully committed.";
 		case change_run_block::tracked_changes:       return "Commit or discard the uncommitted changes to tracked files first.";
 		case change_run_block::head_not_candidate:    return "Refresh first: the branch's head is not the candidate's.";
+		case change_run_block::author_git_unqualified:
+			return "An agent cannot change this worktree here: BPR runs your Git only on macOS and Linux.";
 		}
 		return { };
 	}

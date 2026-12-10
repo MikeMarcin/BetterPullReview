@@ -2,9 +2,12 @@
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/discuss_layout_switch.hpp"
+#include "bpr/qt/discuss_quick_filters_editor.hpp"
 #include "bpr/qt/expansion_buttons.hpp"
+#include "bpr/qt/feedback_label_marks.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
+#include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
@@ -12,8 +15,11 @@
 #include <QAccessibleAnnouncementEvent>
 #include <QApplication>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QTextCursor>
+#include <QTimer>
 #include <QWidget>
 
 #include <algorithm>
@@ -106,7 +112,33 @@ namespace bpr::qt {
 		}
 		// Find, Label and Show are Tree's; Cards lists what they leave.
 		ConversationPanel->set_found(Finder->found_threads());
+		const auto& filters = Finder->filters();
+		ConversationPanel->present_discuss_extras(github_conversation_panel::discuss_extras{
+			.Label     = filters.Label.has_value(),
+			.LabelText = filters.Label.has_value() ? feedback_label_text(*filters.Label) : QString{ },
+			.Show      = filters.State != finder_state::all,
+			.ShowText  = finder_state_text(filters.State),
+			.Finding   = !filters.Search.trimmed().isEmpty(),
+		});
 		SyncingDiscussFilters = false;
+	}
+
+	void workbench_window::edit_quick_filters()
+	{
+		open_settings(settings_page::comments);
+		if (QuickFiltersEditor == nullptr) {
+			return;
+		}
+		QuickFiltersEditor->setFocus(Qt::OtherFocusReason);
+		// Shown once Settings has laid its page out.
+		QTimer::singleShot(0, QuickFiltersEditor, [editor = QPointer{ QuickFiltersEditor }] {
+			for (auto* parent = editor != nullptr ? editor->parentWidget() : nullptr; parent != nullptr; parent = parent->parentWidget()) {
+				if (auto* const scroll = qobject_cast<QScrollArea*>(parent); scroll != nullptr) {
+					scroll->ensureWidgetVisible(editor, 24, 24);
+					break;
+				}
+			}
+		});
 	}
 
 	void workbench_window::step_discuss_file(const bool aForward)

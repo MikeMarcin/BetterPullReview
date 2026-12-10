@@ -684,14 +684,8 @@ auto main(int argc, char** argv) -> int
 		auto placement = wait_terms{ };
 		// [[BPR-1245]]. The corner Dif is one status row, 28 pixels
 		// (8790cdc7b); the 40-pixel corner was rejected.
-		// The glance is a one-shot clip of about a second; a loaded station
-		// can spend that settling the corner, so every turn of the wait looks.
-		const auto sawGlance = [&dif, &difComparison] {
-			difComparison = difComparison || (dif != nullptr && dif->current_frame().Clip == qt::dif_index(qt::dif_clip_id::compare_glance));
-		};
-		if (!wait_until_reporting(placement, [&window, &dif, &sawGlance](wait_terms& aTerms) {
+		if (!wait_until_reporting(placement, [&window, &dif](wait_terms& aTerms) {
 				dif = window.dif();
-				sawGlance();
 				return aTerms.require("dif-created", dif != nullptr)
 					&& aTerms.require(
 						"dif-corner", window.dif_corner_slot()->isVisible() && dif->parentWidget() == &window && dif->size() == QSize{ 28, 28 })
@@ -700,7 +694,11 @@ auto main(int argc, char** argv) -> int
 			})) {
 			return fail(*application, "dif-placement", placement.render());
 		}
-		sawGlance();
+		// [[BPR-2581]]. The glance is a one-shot clip of about a second, and
+		// choosing the AI tools cues it synchronously. The Dif records the
+		// start, so a loaded station that spends the second settling the
+		// corner still sees it; no frame is sampled.
+		difComparison = dif->started(qt::dif_clip_id::compare_glance);
 		QThread::msleep(contextual_cue_cooldown_ms);
 		QApplication::processEvents();
 		difPaints = std::make_unique<dif_paint_observation>(*dif);

@@ -137,19 +137,6 @@ namespace {
 }
 
 namespace {
-	/// Owner, 2026-12-09: "the top bar im talking about is the one for cards
-	/// and tree under discuss". One bar, one order, in both layouts.
-	void test_one_bar()
-	{
-		const auto items = discuss_bar_items();
-		expect(items.size() == 15U && items.front() == discuss_bar_item::find && items.back() == discuss_bar_item::layout, "Find first, the layout switch last");
-		const auto at = [&items](const discuss_bar_item aItem) { return std::ranges::find(items, aItem) - items.begin(); };
-		expect(at(discuss_bar_item::collapse_all) + 1 == at(discuss_bar_item::expand_all) && at(discuss_bar_item::expand_all) + 1 == at(discuss_bar_item::layout),
-			   "Collapse all and Expand all stand just before the switch, as Overview has them");
-		expect(at(discuss_bar_item::label) < at(discuss_bar_item::show) && at(discuss_bar_item::only_new) < at(discuss_bar_item::hide_resolved), "the filters in one order");
-		expect(std::set<discuss_bar_item>{ items.begin(), items.end() }.size() == items.size(), "each item once");
-	}
-
 	/// Owner, 2026-12-09: "Looks like cmd+f is free here can probably use that."
 	void test_find_key()
 	{
@@ -161,7 +148,6 @@ namespace {
 
 auto main() -> int
 {
-	test_one_bar();
 	test_find_key();
 	test_layout_gestures();
 	test_find_and_toggle();

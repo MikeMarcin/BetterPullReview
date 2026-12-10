@@ -476,6 +476,7 @@ namespace bpr::qt {
 	void local_draft_parts::set_dispatch(local_draft_dispatch aDispatch)
 	{
 		Dispatch = std::move(aDispatch);
+		present_note_actions();
 	}
 
 	void local_draft_parts::set_comparison_links(std::function<std::optional<local_draft_lines>()> aSelection, std::function<void(const std::string&, std::uint32_t, std::uint32_t)> aReveal)
@@ -489,6 +490,20 @@ namespace bpr::qt {
 			return selection();
 		};
 		RevealInComparison = std::move(aReveal);
+	}
+
+	void local_draft_parts::set_feedback_disposition(std::string aItem, const std::optional<core::feedback_disposition> aDisposition, std::string aSeen)
+	{
+		if (Dispatch.SetFeedbackDisposition) {
+			Dispatch.SetFeedbackDisposition(std::move(aItem), aDisposition, std::move(aSeen));
+		}
+	}
+
+	void local_draft_parts::place_feedback(std::vector<core::feedback_item_anchor> aAnchors)
+	{
+		if (Dispatch.PlaceFeedback) {
+			Dispatch.PlaceFeedback(std::move(aAnchors));
+		}
 	}
 
 	void local_draft_parts::reveal(const std::string& aPath, const std::uint32_t aFirst, const std::uint32_t aLast, const std::uint64_t aCandidate)
@@ -985,6 +1000,10 @@ namespace bpr::qt {
 		NoteResolve->setText(found != nullptr && found->Resolved ? QStringLiteral("Reopen") : QStringLiteral("Resolve"));
 		NoteResolve->setToolTip(found == nullptr ? pick : QStringLiteral("Only you resolve a local comment; the agent's check never does."));
 		const auto fallback = QStringLiteral("Choose an agent in the status bar first.");
+		// [[BPR-2588]]. Where the composition offers no Fix (the author's Git
+		// is not qualified on this platform), Fix and Check the fix are absent.
+		NoteFix->setHidden(!Dispatch.FixNote);
+		NoteCheck->setHidden(!Dispatch.CheckFix);
 		NoteFix->setEnabled(found != nullptr && NoteFixReady && static_cast<bool>(Dispatch.FixNote));
 		NoteFix->setToolTip(found == nullptr    ? pick
 								: !NoteFixReady ? (NoteFixWhy.isEmpty() ? fallback : NoteFixWhy)

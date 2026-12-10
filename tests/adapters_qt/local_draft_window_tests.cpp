@@ -33,6 +33,7 @@
 #include <QTabWidget>
 #include <QToolButton>
 
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -465,6 +466,28 @@ namespace {
 		}
 		std::cout << "workflow-answer-present-while-editing:pass\n";
 	}
+
+	/// [[BPR-2588]]. Fix and Check the fix on a Local comment are change-run
+	/// controls: where the composition gives no dispatch for them (the
+	/// author's Git is not qualified, on Windows) they are absent, not offered
+	/// to refuse. Resolve, the author's own, stays.
+	void fix_is_absent_without_its_dispatch()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1280, 800);
+		window.show();
+		window.present_local_draft(draft_projection());
+		QApplication::processEvents();
+		auto* const parts = window.local_draft();
+		parts->set_dispatch({ .FixNote = [](std::uint64_t) { }, .CheckFix = [](std::uint64_t) { }, .ResolveNote = [](std::uint64_t, bool) { } });
+		QApplication::processEvents();
+		expect(!parts->note_fix_button()->isHidden() && !parts->note_check_button()->isHidden(), "offered, Fix and Check the fix are shown");
+		parts->set_dispatch({ .ResolveNote = [](std::uint64_t, bool) { } });
+		QApplication::processEvents();
+		expect(parts->note_fix_button()->isHidden() && parts->note_check_button()->isHidden(), "without their dispatch, Fix and Check the fix are absent");
+		expect(!parts->notes_page()->findChild<QPushButton*>(QStringLiteral("localDraftNoteResolve"))->isHidden(), "Resolve stays");
+		std::cout << "fix-absent-without-dispatch:pass\n";
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -476,6 +499,7 @@ auto main(int argc, char** argv) -> int
 	an_associated_draft_is_on_github();
 	an_unpublished_drafts_push_is_behind_show_command();
 	a_workflow_answer_stays_while_presented();
+	fix_is_absent_without_its_dispatch();
 	std::cout << "local-draft-window:pass\n";
 	return EXIT_SUCCESS;
 }

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -744,18 +745,33 @@ auto main(int argc, char** argv) -> int
 	{
 		// [[BPR-1590]] v003, accepted: a selected row shows no "Open in
 		// Review" words before its chevron (owner: "fine without that").
+		// [[BPR-2599]]. The words are cut at the chevron however long they
+		// are, so a wide font's words reach the strip before it: what counts
+		// is ink the selection adds where the unselected row has none.
 		const auto before = editor.size();
 		editor.resize(1'000, editor.height());
+		QApplication::processEvents();
+		const auto plain = rowsShown.at(0)->grab().toImage();
 		rowsShown.at(0)->setFocus(Qt::OtherFocusReason);
 		QApplication::processEvents();
 		const auto image = rowsShown.at(0)->grab().toImage();
 		const auto ratio = image.devicePixelRatio();
-		auto       inks  = std::set<QRgb>{ };
-		for (auto x = rowsShown.at(0)->width() - 120; x < rowsShown.at(0)->width() - 30; ++x) {
-			for (auto y = 4; y < rowsShown.at(0)->height() - 4; ++y) {
-				inks.insert(image.pixel(qRound(x * ratio), qRound(y * ratio)));
+		const auto strip = [&](const auto& aVisit) {
+			for (auto x = rowsShown.at(0)->width() - 120; x < rowsShown.at(0)->width() - 30; ++x) {
+				for (auto y = 4; y < rowsShown.at(0)->height() - 4; ++y) {
+					aVisit(qRound(x * ratio), qRound(y * ratio));
+				}
 			}
-		}
+		};
+		auto counts = std::map<QRgb, int>{ };
+		strip([&](const int aX, const int aY) { ++counts[plain.pixel(aX, aY)]; });
+		const auto ground = std::ranges::max_element(counts, { }, [](const auto& aCount) { return aCount.second; })->first;
+		auto       inks   = std::set<QRgb>{ };
+		strip([&](const int aX, const int aY) {
+			if (plain.pixel(aX, aY) == ground) {
+				inks.insert(image.pixel(aX, aY));
+			}
+		});
 		expect(rowsShown.at(0)->width() > 700 && inks.size() <= 2U, "a selected row draws no words before its chevron");
 		editor.resize(before);
 		QApplication::processEvents();

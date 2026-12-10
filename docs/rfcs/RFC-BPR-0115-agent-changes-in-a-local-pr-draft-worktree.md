@@ -225,6 +225,16 @@ RFC's mentions of evidence are void.)
   delete branches or move tags, and BPR's report after the run is the check.
 - The grant is a permission the agent follows, with whatever enforcement the
   agent's own runtime provides. BPR claims no more than that.
+- A change run records the worktree through the author's own Git before it
+  starts, so change runs are qualified where that runner is
+  ([RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md):
+  macOS and Linux). Where it is not (Windows), no change run is offered, as
+  Commit… and Push are not: Fix and Check the fix on a Local comment, a
+  finding card's Fix, Ask for a change… and the Edits this worktree grant are
+  absent, and the history runs with them. Review my change, Keep local and
+  Resolve, which run nothing in the worktree, remain. A change run started
+  there anyway refuses before it reads anything, saying the agent cannot
+  change the worktree on this platform ([[BPR-2588]]).
 
 ### Architecture
 

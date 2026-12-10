@@ -421,6 +421,7 @@ namespace bpr::qt {
 			case core::agent_field::instructions:      return QObject::tr("Instructions");
 			case core::agent_field::skills:            return QObject::tr("Skills");
 			case core::agent_field::launch:            return QObject::tr("Launch profile");
+			case core::agent_field::check_tools:       return QObject::tr("Check tools");
 			}
 			return { };
 		}
@@ -463,6 +464,7 @@ namespace bpr::qt {
 				}
 				return lines.isEmpty() ? QObject::tr("its Standard") : lines.join(QLatin1Char(' '));
 			}
+			case core::agent_field::check_tools: return list(aEntry.CheckTools);
 			}
 			return { };
 		}
@@ -2183,7 +2185,7 @@ namespace bpr::qt {
 			}
 		} else {
 			for (const auto field : { core::agent_field::protocol, core::agent_field::model, core::agent_field::effort, core::agent_field::strict_run_checks, core::agent_field::scratch_starts,
-									  core::agent_field::mcp_servers, core::agent_field::web_search, core::agent_field::instructions, core::agent_field::skills }) {
+									  core::agent_field::mcp_servers, core::agent_field::web_search, core::agent_field::check_tools, core::agent_field::instructions, core::agent_field::skills }) {
 				grid->addWidget(new QLabel{ field_words(field), box }, line, 0, Qt::AlignTop);
 				auto* const value = rich(field_value(after, field).toHtmlEscaped(), box);
 				value->setForegroundRole(QPalette::PlaceholderText);

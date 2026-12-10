@@ -37,6 +37,12 @@ namespace bpr::qt::detail {
 		/// \brief Whether the last item keeps the row's right end.
 		void               set_last_trails(bool aTrails);
 		[[nodiscard]] auto last_trails() const noexcept -> bool { return LastTrails; }
+		/// \brief Whether the items that expand narrow to their minimum before
+		/// the row wraps: one row while the others' hints and the expanding
+		/// items' minimums fit, as a box layout would keep them (RFC-BPR-0136,
+		/// [[BPR-2547]]).
+		void               set_expanders_yield(bool aYield);
+		[[nodiscard]] auto expanders_yield() const noexcept -> bool { return ExpandersYield; }
 		void               addItem(QLayoutItem* aItem) override;
 		[[nodiscard]] auto count() const -> int override;
 		[[nodiscard]] auto itemAt(int aIndex) const -> QLayoutItem* override;
@@ -56,7 +62,8 @@ namespace bpr::qt::detail {
 		QList<QLayoutItem*> Items;
 		int                 HorizontalSpacing;
 		int                 VerticalSpacing;
-		bool                LastTrails = false;
+		bool                LastTrails     = false;
+		bool                ExpandersYield = false;
 	};
 } // namespace bpr::qt::detail
 

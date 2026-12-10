@@ -74,6 +74,10 @@ namespace bpr::core {
 		/// The window shows a local draft; false for a pull request review,
 		/// which can never be given the grant.
 		bool LocalDraft = true;
+		/// [[BPR-2588]]. The author's own Git is qualified on this platform
+		/// (RFC-BPR-0114: macOS and Linux). A change run records the worktree
+		/// through it, so where it is not, no change run is offered.
+		bool AuthorGit = true;
 		/// The author's own worktree is known and readable.
 		bool Worktree = true;
 		/// An agent that can be granted a worktree is chosen.
@@ -116,8 +120,18 @@ namespace bpr::core {
 		candidate_uncommitted,
 		tracked_changes,
 		head_not_candidate,
+		/// [[BPR-2588]]. The author's Git is not qualified on this platform.
+		author_git_unqualified,
 	};
 	[[nodiscard]] auto stable_name(change_run_block aBlock) noexcept -> std::string_view;
+	/// \brief [[BPR-2588]]. Whether the controls that start a change run are
+	/// shown at all. They are absent where the author's Git is not qualified,
+	/// as RFC-BPR-0114's Commit… and Push are; every other block leaves them
+	/// shown and says why they are unavailable.
+	[[nodiscard]] constexpr auto change_run_offered(const change_run_block aBlock) noexcept -> bool
+	{
+		return aBlock != change_run_block::author_git_unqualified;
+	}
 	/// \brief The grant is not decided here: the host asks it once a run may
 	/// otherwise start. Pure.
 	[[nodiscard]] auto decide_change_run(change_run_kind aKind, const change_run_facts& aFacts) -> change_run_block;

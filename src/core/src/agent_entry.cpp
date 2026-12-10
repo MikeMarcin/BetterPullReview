@@ -1,6 +1,7 @@
 #include "bpr/core/agent_entry.hpp"
 
 #include "bpr/core/agent_wrapper.hpp"
+#include "bpr/core/check_tools.hpp"
 
 #include <algorithm>
 #include <array>
@@ -78,6 +79,7 @@ namespace bpr::core {
 		case agent_entry_refusal::settings_unreadable:               return "settings_unreadable";
 		case agent_entry_refusal::invalid_launch_profile:            return "invalid_launch_profile";
 		case agent_entry_refusal::launch_breaks_checks:              return "launch_breaks_checks";
+		case agent_entry_refusal::invalid_check_tools:               return "invalid_check_tools";
 		}
 		return "invalid_name";
 	}
@@ -101,6 +103,7 @@ namespace bpr::core {
 		case agent_entry_refusal::settings_unreadable:               return "Your saved agents couldn't be read, so this change can't be saved.";
 		case agent_entry_refusal::invalid_launch_profile:            return "This agent's launch options say something its command line can't, so they can't be saved.";
 		case agent_entry_refusal::launch_breaks_checks:              return "This agent's command line breaks one of BetterPullReview's launch checks, so it can't be saved. Launch Options names the rule and the argument.";
+		case agent_entry_refusal::invalid_check_tools:               return "Check tools names a server or tool this agent can't be limited to. Name a server, or server/tool, with letters, digits, - and _ only.";
 		}
 		return "That agent cannot be kept.";
 	}
@@ -270,6 +273,9 @@ namespace bpr::core {
 		}
 		if (!web_search_supported(aEntry.Protocol, aEntry.WebSearch)) {
 			return agent_entry_refusal::unsupported_web_search;
+		}
+		if (inspect_check_tools(aEntry.CheckTools, aEntry.Protocol)) {
+			return agent_entry_refusal::invalid_check_tools;
 		}
 		const auto program = entry_settings_program(aEntry.Protocol);
 		if (!aEntry.Model.empty() && (!program || !valid_claude_model(aEntry.Model))) {

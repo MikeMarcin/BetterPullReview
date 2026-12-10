@@ -4,17 +4,26 @@
 // bots, Replies to you and Threads you're in too.
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/conversation_finder.hpp"
+#include "bpr/qt/discuss_quick_filters_editor.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
+#include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMouseEvent>
 #include <QToolButton>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <initializer_list>
 #include <iostream>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -126,7 +135,7 @@ namespace {
 		expect(!first.finder()->filters().HideResolved, "the first window's Tree lists with its own Discuss filters");
 		a->filter_unresolved_button()->click();
 		process_events();
-		expect(memory.Defaults.Threads == hide && memory.Defaults.Discuss == hide && first.finder()->filters().HideResolved && shows(*a, hide),
+		expect(memory.Defaults.Discuss == hide && first.finder()->filters().HideResolved && shows(*a, hide),
 			   "a press on the bar in Tree is remembered, and Tree lists with it");
 		show_list(second);
 		process_events();
@@ -136,7 +145,7 @@ namespace {
 		const auto told = memory.Told;
 		b->filter_unread_button()->setChecked(true);
 		process_events();
-		expect(second.finder()->filters().OnlyNew && memory.Told == told && !memory.Defaults.Threads->OnlyNew, "a filter the window sets changes the window and leaves the memory");
+		expect(second.finder()->filters().OnlyNew && memory.Told == told && !memory.Defaults.Discuss->OnlyNew, "a filter the window sets changes the window and leaves the memory");
 		b->filter_unread_button()->setChecked(false);
 		process_events();
 
@@ -144,14 +153,14 @@ namespace {
 		open_pull_request(second);
 		show_list(second);
 		process_events();
-		expect(second.finder()->filters().HideResolved && !second.finder()->filters().OnlyNew, "Threads opens with the last Threads choice, made in the other window");
+		expect(second.finder()->filters().HideResolved && !second.finder()->filters().OnlyNew, "Tree opens with the last Discuss choice");
 		second.choose_modality(qt::review_modality::discuss);
 		process_events();
 		expect(shows(*b, hide), "Discuss opens with the last Discuss choice");
 		second.choose_modality(qt::review_modality::review);
 		process_events();
 		expect(shows(*b, onlyNew), "Review's Comments opens with the last Review Comments choice, made in the other window");
-		expect(second.view_filters() == core::view_filter_state{ .Discuss = hide, .Threads = hide, .ReviewComments = onlyNew }, "the window's state is the memory it opened with");
+		expect(second.view_filters() == core::view_filter_state{ .Discuss = hide, .ReviewComments = onlyNew }, "the window's state is the memory it opened with");
 
 		// And the first window, never reopened, kept what it had.
 		first.choose_modality(qt::review_modality::discuss);
@@ -199,7 +208,7 @@ namespace {
 		expect(!bots->isChecked(), "a fresh profile opens with Fold bots off");
 		bots->click();
 		process_events();
-		expect(memory.Defaults.Discuss == core::view_filter_choice{ .FoldBots = true } && window.view_filters().Discuss.FoldBots, "pressing Fold bots is remembered as Discuss's choice");
+		expect(memory.Defaults.Discuss == core::view_filter_choice{ .HideBots = true } && window.view_filters().Discuss.HideBots, "pressing Fold bots is remembered as Discuss's choice");
 		other.choose_modality(qt::review_modality::discuss);
 		process_events();
 		expect(!other.conversation_panel()->fold_bots_button()->isChecked(), "a window already open keeps its own");
@@ -208,14 +217,14 @@ namespace {
 		open_pull_request(window);
 		process_events();
 		expect(bots->isChecked() && panel->cards()->filters().FoldBots, "the next pull request opens with Fold bots on, the list folding with it");
-		expect(window.view_filters().Discuss == core::view_filter_choice{ .FoldBots = true }, "the window's state is the memory it opened with");
+		expect(window.view_filters().Discuss == core::view_filter_choice{ .HideBots = true }, "the window's state is the memory it opened with");
 
 		// Review's Comments has no Fold bots: a press there leaves it remembered.
 		window.choose_modality(qt::review_modality::review);
 		process_events();
 		panel->filter_unread_button()->click();
 		process_events();
-		expect(memory.Defaults.Discuss->FoldBots && !memory.Defaults.ReviewComments->FoldBots, "a Review's Comments choice holds no Fold bots and leaves Discuss's");
+		expect(memory.Defaults.Discuss->HideBots && !memory.Defaults.ReviewComments->HideBots, "a Review's Comments choice holds no Fold bots and leaves Discuss's");
 
 		// Another window chooses last: off. The first window's next pull
 		// request takes that.
@@ -225,7 +234,7 @@ namespace {
 		expect(other.conversation_panel()->fold_bots_button()->isChecked(), "the other window's next pull request opens with it on");
 		other.conversation_panel()->fold_bots_button()->click();
 		process_events();
-		expect(!memory.Defaults.Discuss->FoldBots, "turned off there, it is remembered off");
+		expect(!memory.Defaults.Discuss->HideBots, "turned off there, it is remembered off");
 		window.choose_modality(qt::review_modality::discuss);
 		open_pull_request(window);
 		process_events();
@@ -280,15 +289,16 @@ namespace {
 		expect(window.discuss_bar()->isAncestorOf(chip) && !chip->isChecked() && !window.finder()->filters().HideBots, "a fresh profile shows bot threads");
 		chip->click();
 		process_events();
-		expect(memory.Defaults.Threads == core::view_filter_choice{ .HideBots = true } && window.view_filters().Threads.HideBots, "a press is remembered as Threads' choice");
-		expect(memory.Defaults.Discuss == core::view_filter_choice{ .FoldBots = true } && !memory.Defaults.ReviewComments, "and as Discuss's, whose bar it is, and no other view's");
+		// [[BPR-2577]]. One choice for Discuss, whichever layout shows.
+		expect(memory.Defaults.Discuss == core::view_filter_choice{ .HideBots = true } && window.view_filters().Discuss.HideBots && !memory.Defaults.ReviewComments,
+			   "a press is remembered as Discuss's choice, whose bar it is, and no other view's");
 		open_pull_request(window);
 		show_list(window);
 		process_events();
 		expect(chip->isChecked() && window.finder()->filters().HideBots, "the next pull request opens with it on");
 		chip->click();
 		process_events();
-		expect(memory.Defaults.Threads == core::view_filter_choice{ }, "turned off, it is remembered off");
+		expect(memory.Defaults.Discuss == core::view_filter_choice{ }, "turned off, it is remembered off");
 		open_pull_request(window);
 		show_list(window);
 		process_events();
@@ -331,7 +341,243 @@ namespace {
 		agree("after the repository's marks");
 		expect(threads->treats_as_bot("release-helper") && !threads->treats_as_bot("codecov[bot]"), "both take the marks");
 	}
-}
+
+	/// \brief The profile's settings as the composition holds them: a record
+	/// one window asks for is published to every window.
+	struct profile_behaviour
+	{
+		application::review_behaviour_settings Record;
+		std::vector<qt::workbench_window*>     Windows;
+
+		void attach(qt::workbench_window& aWindow)
+		{
+			Windows.push_back(&aWindow);
+			aWindow.set_behaviour_dispatch([this](const application::review_behaviour_settings& aAsked) {
+				Record = aAsked;
+				for (auto* const window : Windows) {
+					window->publish(application::workbench_projection{ .Behaviour = Record });
+				}
+			});
+			aWindow.publish(application::workbench_projection{ .Behaviour = Record });
+		}
+	};
+
+	[[nodiscard]] auto quick_of(std::initializer_list<core::discuss_filter> aFilters) -> core::discuss_quick_filters
+	{
+		auto quick = core::discuss_quick_filters{ };
+		for (const auto filter : aFilters) {
+			quick = core::pin_quick_filter(quick, filter, true);
+		}
+		return quick;
+	}
+
+	/// \brief A pull request with one review thread, so Discuss shows its bar.
+	void open_pull_request_with_a_thread(qt::workbench_window& aWindow)
+	{
+		aWindow.publish(application::github_presentation_update{
+			.PullRequest = application::github_pull_request_projection{
+				.ReviewThreadCount      = 1U,
+				.ReviewThreadsAvailable = true,
+				.Conversations          = {
+					application::github_conversation_projection{
+						.Id       = "bar-thread",
+						.Kind     = application::github_conversation_kind::review_thread,
+						.Body     = "a remark",
+						.Path     = "src/file.cpp",
+						.Line     = 3U,
+						.DiffSide = application::github_conversation_diff_side::right,
+						.AnchorAvailability
+						= application::github_conversation_anchor_availability::current,
+					},
+				},
+			},
+		});
+		process_events();
+	}
+
+	/// \brief The faces the bar shows, left to right.
+	[[nodiscard]] auto bar_faces(qt::workbench_window& aWindow) -> std::vector<core::discuss_filter>
+	{
+		auto* const panel = aWindow.conversation_panel();
+		auto        faces = std::vector<core::discuss_filter>{ };
+		const auto  face  = [&](const core::discuss_filter aFilter) -> QWidget* {
+			switch (aFilter) {
+			case core::discuss_filter::only_new:
+				return panel->filter_unread_button();
+			case core::discuss_filter::replies_to_you:
+				return panel->filter_replies_button();
+			case core::discuss_filter::threads_you_are_in:
+				return panel->filter_mine_button();
+			case core::discuss_filter::hide_resolved:
+				return panel->filter_unresolved_button();
+			case core::discuss_filter::hide_bots:
+				return panel->fold_bots_button();
+			case core::discuss_filter::label:
+				return aWindow.finder()->label_button();
+			case core::discuss_filter::show:
+				return aWindow.finder()->drafts_button();
+			case core::discuss_filter::file:
+				break;
+			}
+			return panel->only_this_file_button();
+		};
+		auto shown = std::vector<std::pair<int, core::discuss_filter>>{ };
+		for (const auto filter : core::every_discuss_filter) {
+			auto* const widget = face(filter);
+			if (widget->isVisibleTo(&aWindow)) {
+				shown.emplace_back(widget->mapTo(panel->discuss_controls(), QPoint{ 0, 0 }).x() + (widget->mapTo(panel->discuss_controls(), QPoint{ 0, 0 }).y() * 10000), filter);
+			}
+		}
+		std::ranges::sort(shown);
+		for (const auto& [at, filter] : shown) {
+			faces.push_back(filter);
+		}
+		return faces;
+	}
+
+	/// \brief RFC-BPR-0146 AC11 ([[BPR-2577]]). Ticking, unticking and
+	/// reordering in Settings changes the quick filters on the bar of every
+	/// open window, in that order; a pin in the Filters menu is the same box;
+	/// a filter that is on and not quick is a pill whose × turns it off; with
+	/// no quick filter the bar is Find, Filters and the pills.
+	void test_quick_filters_are_the_profiles_in_every_window()
+	{
+		auto                 memory    = profile_memory{ };
+		auto                 behaviour = profile_behaviour{ };
+		qt::workbench_window first;
+		qt::workbench_window second;
+		for (auto* const window : { &first, &second }) {
+			memory.attach(*window);
+			behaviour.attach(*window);
+			window->resize(1500, 900);
+			window->show();
+			open_pull_request_with_a_thread(*window);
+			window->choose_modality(qt::review_modality::discuss);
+		}
+		process_events();
+		const auto fresh = std::vector{ core::discuss_filter::only_new, core::discuss_filter::replies_to_you, core::discuss_filter::threads_you_are_in, core::discuss_filter::hide_resolved };
+		expect(bar_faces(first) == fresh && bar_faces(second) == fresh, "a fresh profile's bar: Only new, Replies to you, Threads you're in, Hide resolved");
+		auto* const list = first.quick_filters_editor();
+		expect(list != nullptr && list->quick_filters() == core::default_discuss_quick_filters() && first.settings()->page_widget(qt::settings_page::comments)->isAncestorOf(list),
+			   "Settings › Comments holds the list, showing the profile's quick filters");
+		expect(list->item(0)->data(qt::discuss_quick_filters_editor::filter_role).toInt() == static_cast<int>(core::discuss_filter::only_new) && list->item(4) == list->separator_item()
+				   && !list->separator_item()->isHidden(),
+			   "ticked rows first in the bar's order, then a rule, then the rest");
+
+		// Tick in Settings: every window's bar gains it, at the end.
+		list->item_of(core::discuss_filter::hide_bots)->setCheckState(Qt::Checked);
+		process_events();
+		const auto ticked = std::vector{ core::discuss_filter::only_new, core::discuss_filter::replies_to_you, core::discuss_filter::threads_you_are_in, core::discuss_filter::hide_resolved,
+										 core::discuss_filter::hide_bots };
+		expect(behaviour.Record.QuickFilters == quick_of({ core::discuss_filter::only_new, core::discuss_filter::replies_to_you, core::discuss_filter::threads_you_are_in, core::discuss_filter::hide_resolved, core::discuss_filter::hide_bots }),
+			   "a tick asks the profile for the list with it at the end");
+		expect(bar_faces(first) == ticked && bar_faces(second) == ticked, "both windows' bars gain Hide bots at the end");
+		expect(second.quick_filters_editor()->quick_filters() == behaviour.Record.QuickFilters, "the other window's Settings list shows it too");
+
+		// Reorder with Alt+Up: Hide bots before Hide resolved, everywhere.
+		list->setCurrentItem(list->item_of(core::discuss_filter::hide_bots));
+		QKeyEvent up{ QEvent::KeyPress, Qt::Key_Up, Qt::AltModifier };
+		QApplication::sendEvent(list, &up);
+		process_events();
+		const auto moved = std::vector{ core::discuss_filter::only_new, core::discuss_filter::replies_to_you, core::discuss_filter::threads_you_are_in, core::discuss_filter::hide_bots,
+										core::discuss_filter::hide_resolved };
+		expect(bar_faces(first) == moved && bar_faces(second) == moved, "Alt+Up moves Hide bots before Hide resolved on both bars");
+
+		// Untick in the other window's list.
+		second.quick_filters_editor()->item_of(core::discuss_filter::only_new)->setCheckState(Qt::Unchecked);
+		process_events();
+		const auto unticked = std::vector{ core::discuss_filter::replies_to_you, core::discuss_filter::threads_you_are_in, core::discuss_filter::hide_bots, core::discuss_filter::hide_resolved };
+		expect(bar_faces(first) == unticked && bar_faces(second) == unticked, "an untick in either window takes Only new off both bars");
+
+		// A filter on and not quick is a pill whose × turns it off; only the
+		// window it was chosen in filters.
+		auto* const panel = first.conversation_panel();
+		panel->filter_unread_button()->click();
+		process_events();
+		auto* const pill = panel->filter_pill(core::discuss_filter::only_new);
+		expect(panel->filter_unread_button()->isChecked() && pill->isVisibleTo(&first) && !second.conversation_panel()->filter_pill(core::discuss_filter::only_new)->isVisibleTo(&second),
+			   "Only new, on and not quick, shows as a pill in its window only");
+		panel->filter_pill_off(core::discuss_filter::only_new)->click();
+		process_events();
+		expect(!panel->filter_unread_button()->isChecked() && !pill->isVisibleTo(&first) && !memory.Defaults.Discuss->OnlyNew, "its × turns Only new off, remembered off");
+
+		// A pin in the Filters menu ticks the same box.
+		panel->filters_button()->click();
+		process_events();
+		auto* const menu = panel->filters_menu();
+		expect(menu != nullptr, "Filters opens its menu");
+		const auto  pin = panel->filters_menu_pin(core::discuss_filter::only_new);
+		QMouseEvent release{ QEvent::MouseButtonRelease, QPointF{ pin.center() }, menu->mapToGlobal(QPointF{ pin.center() }), Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
+		QApplication::sendEvent(menu, &release);
+		process_events();
+		expect(core::is_quick(behaviour.Record.QuickFilters, core::discuss_filter::only_new) && list->item_of(core::discuss_filter::only_new)->checkState() == Qt::Checked
+				   && second.conversation_panel()->filter_unread_button()->isVisibleTo(&second),
+			   "the pin asks the profile; Settings and the other window follow");
+		menu->close();
+		process_events();
+
+		// No quick filter: Find, Filters and the pills.
+		behaviour.Record.QuickFilters = core::discuss_quick_filters{ };
+		for (auto* const window : behaviour.Windows) {
+			window->publish(application::workbench_projection{ .Behaviour = behaviour.Record });
+		}
+		process_events();
+		panel->filter_unresolved_button()->click();
+		process_events();
+		expect(bar_faces(first).empty() && first.finder()->search_box()->isVisibleTo(&first) && panel->filters_button()->isVisibleTo(&first)
+				   && panel->filter_pill(core::discuss_filter::hide_resolved)->isVisibleTo(&first),
+			   "with no quick filter the bar is Find, Filters and the pills");
+		first.close();
+		second.close();
+	}
+
+	/// \brief RFC-BPR-0146 AC07 ([[BPR-2577]]). The bar is one row when Find
+	/// at its least width, the filters and the trailing items fit, and two
+	/// otherwise: Find, the counts and the switch above; the filters below.
+	/// No chip is clipped, shrunk or without its words.
+	void test_the_bar_takes_two_rows_when_one_does_not_fit()
+	{
+		auto                 memory    = profile_memory{ };
+		auto                 behaviour = profile_behaviour{ };
+		qt::workbench_window window;
+		memory.attach(window);
+		behaviour.attach(window);
+		window.resize(1600, 900);
+		window.show();
+		open_pull_request_with_a_thread(window);
+		window.choose_modality(qt::review_modality::discuss);
+		process_events();
+		auto* const panel = window.conversation_panel();
+		auto* const band  = panel->discuss_controls();
+		auto* const find  = window.finder()->search_box();
+		const auto  check = [&](const int aWidth) {
+			window.resize(aWidth, 900);
+			process_events();
+			const auto chips = std::vector<QAbstractButton*>{ panel->filter_unread_button(), panel->filter_replies_button(), panel->filter_mine_button(),
+															  panel->filter_unresolved_button(), panel->filters_button() };
+			for (auto* const chip : chips) {
+				const auto box = QRect{ chip->mapTo(band, QPoint{ 0, 0 }), chip->size() };
+				expect(band->rect().contains(box) && chip->width() >= chip->sizeHint().width(), "every chip is whole, at its own width");
+				expect(chip->accessibleName().endsWith(QStringLiteral(", off")) || chip == panel->filters_button(), "every chip's name says whether it is on");
+			}
+			const auto findRow = find->mapTo(band, QPoint{ 0, 0 }).y() + (find->height() / 2);
+			const auto chipRow = panel->filter_unread_button()->mapTo(band, QPoint{ 0, 0 }).y() + (panel->filter_unread_button()->height() / 2);
+			const auto counts  = panel->discuss_summary()->mapTo(band, QPoint{ 0, 0 }).y() + (panel->discuss_summary()->height() / 2);
+			expect(std::abs(counts - findRow) <= 1, "the counts stand on Find's row");
+			return std::pair{ panel->bar_rows(), chipRow > findRow + 4 };
+		};
+		const auto wide = check(1600);
+		expect(wide.first == 1 && !wide.second, "wide, the bar is one row");
+		const auto narrow = check(900);
+		expect(narrow.first == 2 && narrow.second, "narrow, the filters take a second row under Find");
+		// AC07: every width down to 640, each chip whole and named.
+		for (const auto width : { 1440, 1280, 1100, 820, 760, 700, 640 }) {
+			const auto rows = check(width);
+			expect(rows.first == 1 || rows.second, "two rows put the filters under Find");
+		}
+		window.close();
+	}
+} // namespace
 
 auto main(int argc, char** argv) -> int
 {
@@ -342,6 +588,8 @@ auto main(int argc, char** argv) -> int
 	test_replies_and_threads_youre_in_are_remembered_for_the_next_pull_request();
 	test_hide_bot_threads_is_remembered_for_the_next_pull_request();
 	test_discuss_and_threads_classify_the_same_authors();
+	test_quick_filters_are_the_profiles_in_every_window();
+	test_the_bar_takes_two_rows_when_one_does_not_fit();
 	std::cout << "view-filter-memory-window:pass\n";
 	return EXIT_SUCCESS;
 }

@@ -213,14 +213,21 @@ namespace bpr::app {
 		if (WorkbenchHost && !WorkbenchHost->state().Navigation.has_value()) {
 			return true;
 		}
-		switch (EpochHost->state().Status) {
+		const auto& epoch = EpochHost->state();
+		// [[BPR-2582]]. The epoch adopts the accepted pull request on a later
+		// turn of its own. Until then it is still ready on the earlier head,
+		// while the workbench may already list the new head's files: a place
+		// opened in that gap opens on the earlier head.
+		const bool adopting = LastAcceptedHandoff
+			&& (!epoch.AcceptedRevision || epoch.AcceptedRevision->Head != LastAcceptedHandoff->Head);
+		switch (epoch.Status) {
+		case core::epoch_status::inactive:
+		case core::epoch_status::maintaining:
+		case core::epoch_status::ready:           return adopting;
 		case core::epoch_status::loading_catalog:
 		case core::epoch_status::preparing:
 		case core::epoch_status::committing:
 		case core::epoch_status::resolving:       return true;
-		case core::epoch_status::inactive:
-		case core::epoch_status::maintaining:
-		case core::epoch_status::ready:
 		case core::epoch_status::unavailable:
 		case core::epoch_status::failed:
 		case core::epoch_status::cancelled:       return false;

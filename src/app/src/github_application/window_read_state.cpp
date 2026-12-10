@@ -708,6 +708,8 @@ namespace bpr::app {
 								   !context.Receipts.empty());
 		}
 		Window->publish(*PublishedOverview);
+		// RFC-BPR-0122 ([[BPR-2106]]). Feedback follows the read.
+		present_feedback_source();
 #if defined(BPR_AGENT_INTEGRATIONS)
 		// RFC-BPR-0116. What the returning questions offer follows the read.
 		refresh_returning_review();

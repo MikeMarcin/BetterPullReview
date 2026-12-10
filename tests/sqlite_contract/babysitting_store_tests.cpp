@@ -73,6 +73,35 @@ namespace {
 		ended.End               = core::babysat_end::merged;
 		ended.Log               = { { .At = 1'799'500'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::merged, .Text = "Merged; babysitting ended" } };
 		value.PullRequests      = { first, ended };
+		// RFC-BPR-0141 ([[BPR-2561]]): Agent preparation, its default, the
+		// budget, the statement said once and every run round-trip.
+		value.Defaults.Prepare                     = false;
+		value.PullRequests.front().Options.Prepare = false;
+		value.PreparationStated                    = true;
+		value.Budget                               = { .PerPullRequest = 4U, .PerProfile = 12U, .WindowSeconds = 43'200, .Spend = 2'500'000'000ULL, .TimeoutSeconds = 240 };
+		value.NextPreparation                      = 3U;
+		auto answered                              = core::babysat_preparation_run{ };
+		answered.Id                                = 1U;
+		answered.Ref                               = first.Ref;
+		answered.Kind                              = core::babysat_preparation_kind::check_failure;
+		answered.Subject                           = "build-linux";
+		answered.Head                              = memory.Head;
+		answered.Agent                             = "Claude Code";
+		answered.StartedAt                         = 1'800'000'601;
+		answered.EndedAt                           = 1'800'000'640;
+		answered.Outcome                           = core::babysat_preparation_outcome::answered;
+		answered.Cost                              = core::agent_cost{ 123'456'789ULL };
+		answered.Cause                             = 1'800'000'600;
+		answered.Discarded                         = true;
+		auto running                               = core::babysat_preparation_run{ };
+		running.Id                                 = 2U;
+		running.Ref                                = first.Ref;
+		running.Kind                               = core::babysat_preparation_kind::what_changed;
+		running.Subject                            = "update";
+		running.Head                               = memory.Head;
+		running.Agent                              = "Codex";
+		running.StartedAt                          = 1'800'000'650;
+		value.Preparations                         = { answered, running };
 		return value;
 	}
 } // namespace
@@ -88,6 +117,13 @@ try {
 	expect(std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "into its own file under state/v1");
 	expect(adapters::sqlite::load_babysitting(root) == value, "a relaunch reads it back whole: refs, options, memory, log, Pause and defaults");
 
+	tamper(root, "DELETE FROM babysat_prepare; DELETE FROM babysitting_preparation; DELETE FROM preparation_run");
+	const auto earlier = adapters::sqlite::load_babysitting(root);
+	expect(earlier.PullRequests.size() == 2U && earlier.PullRequests.front().Options.Prepare && earlier.Defaults.Prepare && earlier.Preparations.empty()
+			   && earlier.Budget == core::babysat_preparation_budget{ },
+		   "a store written before preparation reads with it on and the proposed budget");
+	expect(adapters::sqlite::store_babysitting(root, value), "it is written again whole");
+
 	auto fewer = value;
 	fewer.PullRequests.pop_back();
 	fewer.Paused = false;
@@ -97,7 +133,7 @@ try {
 	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a pull request whose memory holds a value this build does not know is left out");
 
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
-	tamper(root, "UPDATE babysitting SET version=3");
+	tamper(root, "UPDATE babysitting SET version=4");
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a newer build's store reads as none babysat");
 	expect(!adapters::sqlite::store_babysitting(root, value), "and is not overwritten");
 

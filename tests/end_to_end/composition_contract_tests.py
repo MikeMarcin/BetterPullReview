@@ -228,38 +228,35 @@ def strip_cxx_comments(source: str) -> str:
     A rule about what a translation unit compiles must not trip on prose that
     names the thing it forbids ([[BPR-0821]]). Newlines survive so a caller's
     line numbers and multi-line patterns keep their shape.
+
+    One regular-expression pass rather than a character loop: the tests run
+    it over all of `src/` (over 30 MB), which a Python loop took most of the
+    suite's clock to do on a loaded host.
     """
-    result: list[str] = []
-    index = 0
-    length = len(source)
-    while index < length:
-        character = source[index]
-        following = source[index + 1] if index + 1 < length else ""
-        if character == "/" and following == "/":
-            end = source.find("\n", index)
-            end = length if end == -1 else end
-            result.append(" " * (end - index))
-            index = end
-        elif character == "/" and following == "*":
-            end = source.find("*/", index + 2)
-            end = length if end == -1 else end + 2
-            result.append(re.sub(r"[^\n]", " ", source[index:end]))
-            index = end
-        elif character == '"' or (
-            # A quote after a digit is a C++14 digit separator (`1'024U`),
-            # not the start of a character literal.
-            character == "'" and not (index > 0 and source[index - 1].isalnum())
-        ):
-            end = index + 1
-            while end < length and source[end] != character:
-                end += 2 if source[end] == "\\" else 1
-            end = min(end + 1, length)
-            result.append(source[index:end])
-            index = end
-        else:
-            result.append(character)
-            index += 1
-    return "".join(result)
+    return CXX_COMMENT_OR_LITERAL.sub(_blank_comment, source)
+
+
+# Leftmost first, so a comment opener inside a literal stays literal text and
+# a quote inside a comment is blanked with it. An unterminated comment or
+# literal runs to the end of the source.
+CXX_COMMENT_OR_LITERAL = re.compile(
+    r"//[^\n]*"
+    r"|/\*[^*]*(?:\*(?!/)[^*]*)*(?:\*/)?"
+    r'|"[^"\\]*(?:\\[\s\S]?[^"\\]*)*"?'
+    # A quote after a digit is a C++14 digit separator (`1'024U`), not the
+    # start of a character literal; as before, any letter or digit counts.
+    # The look behind follows the quote so it is only tried at a quote.
+    r"|'(?<![^\W_]')[^'\\]*(?:\\[\s\S]?[^'\\]*)*'?"
+)
+
+
+def _blank_comment(match: re.Match[str]) -> str:
+    text = match.group(0)
+    if text.startswith("//"):
+        return " " * len(text)
+    if text.startswith("/*"):
+        return re.sub(r"[^\n]", " ", text)
+    return text
 
 
 def ninja_build_edges(build_graph: str) -> list[str]:

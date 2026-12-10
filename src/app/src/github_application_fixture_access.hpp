@@ -1288,6 +1288,11 @@ namespace bpr::app::detail {
 		bool ReviewerRemovingAtOnce     = false;
 		bool ReviewerRemovedOnce        = false;
 		bool ReviewerRemovalNotRepeated = false;
+		/// [[BPR-2601]]. Choosing someone who reviewed already asked nothing
+		/// and offered Request re-review, which the picker says beside its
+		/// line; pressing it asked GitHub exactly once.
+		bool ReviewerRerequestOffered = false;
+		bool ReviewerRerequestAsked   = false;
 		/// [[BPR-1852]]. With the draft state served: the title row's chip,
 		/// Overview's chip and banner and Ready for review offered to the
 		/// author of a draft; the chips gone at once on Ready for review, and
@@ -2525,6 +2530,12 @@ namespace bpr::app::detail {
 		/// absent when that host is not composed, distinct from loaded false.
 		[[nodiscard]] static auto agent_conversation_loaded(
 			const github_application& aApplication) -> std::optional<bool>;
+		/// \brief RFC-BPR-0143 ([[BPR-2565]]). Sets the first agent's Check
+		/// tools as Launch Options would save them; false when there is no
+		/// agent to set. The list lands when `agent_check_tools` shows it.
+		[[nodiscard]] static auto set_agent_check_tools(github_application& aApplication, std::vector<std::string> aNames) -> bool;
+		/// \brief RFC-BPR-0143. The first agent's Check tools as saved.
+		[[nodiscard]] static auto agent_check_tools(const github_application& aApplication) -> std::vector<std::string>;
 		/// \brief [[BPR-2040]]. A one-shot late hold on the existing Tour
 		/// effects queue, after its result but before cleanup; release before
 		/// shutdown or thirty seconds. Never present in a distribution build.

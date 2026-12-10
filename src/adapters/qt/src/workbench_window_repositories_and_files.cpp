@@ -342,6 +342,10 @@ namespace bpr::qt {
 			AskedBehaviour.reset();
 			apply_behaviour_controls();
 			apply_label_marks();
+			// [[BPR-2577]]. The profile's quick filters, on every window's bar.
+			if (ConversationPanel != nullptr) {
+				ConversationPanel->set_quick_filters(Behaviour.QuickFilters);
+			}
 			// [[BPR-1089]]. The Overview's chips and where its count starts.
 			if (OverviewPage != nullptr) {
 				OverviewPage->set_label_columns(Behaviour.LabelColumns);

@@ -68,7 +68,8 @@ namespace bpr::core {
 		available,
 		/// A review request is open.
 		requested,
-		/// They reviewed; choosing them asks again (re-request).
+		/// They reviewed. [[BPR-2601]]: choosing them says so and offers a
+		/// re-request; only `rerequest_reviewer` asks again.
 		reviewed,
 	};
 
@@ -85,7 +86,9 @@ namespace bpr::core {
 	/// \brief The rows a search answer gives for a query: GitHub's
 	/// suggestions that match first, then the other matches in GitHub's order,
 	/// each login once (logins compare without ASCII case), never the author,
-	/// at most `maximum_reviewer_rows`.
+	/// at most `maximum_reviewer_rows`. [[BPR-2601]]. The people already on
+	/// the review (requested or reviewed) lead, in that same order, so the
+	/// picker shows them before anyone it could add.
 	[[nodiscard]] auto reviewer_rows(const reviewer_search_answer& aAnswer, std::string_view aQuery) -> std::vector<reviewer_row>;
 
 	/// \brief The query as it is sent: surrounding spaces and one leading `@`
@@ -105,6 +108,11 @@ namespace bpr::core {
 		already_requested,
 		/// [[BPR-1809]]. A removal named someone with no open request.
 		not_requested,
+		/// [[BPR-2601]]. They reviewed already: a re-request is offered
+		/// instead of a plain request.
+		already_reviewed,
+		/// [[BPR-2601]]. A re-request named someone it was not offered for.
+		not_offered,
 	};
 
 	[[nodiscard]] auto name(reviewer_choice_refusal aRefusal) noexcept -> std::string_view;
@@ -145,6 +153,9 @@ namespace bpr::core {
 		not_requested,
 		/// [[BPR-1809]]. GitHub answered but still lists the request.
 		not_removed,
+		/// [[BPR-2601]]. They reviewed already; nothing was sent, and a
+		/// re-request is offered (`reviewer_picker_state::RerequestOffer`).
+		already_reviewed,
 	};
 
 	[[nodiscard]] auto name(reviewer_notice aNotice) noexcept -> std::string_view;
@@ -175,6 +186,10 @@ namespace bpr::core {
 		std::optional<reviewer_request_failure> NoticeFailure;
 		/// [[BPR-1809]]. The notice is about a removal, not a request.
 		bool NoticeRemoval = false;
+		/// [[BPR-2601]]. The reviewer a re-request is offered for, after
+		/// choosing them said they reviewed already. Kept only while the
+		/// picker lists them as reviewed and nothing is waiting.
+		std::optional<std::string> RerequestOffer;
 
 		auto operator==(const reviewer_picker_state&) const -> bool = default;
 	};
@@ -234,8 +249,17 @@ namespace bpr::core {
 	[[nodiscard]] auto fail_reviewer_search(reviewer_picker_state aState, std::uint64_t aSearch, reviewer_request_failure aFailure) -> reviewer_picker_state;
 
 	/// \brief A person was chosen: one request when they may be asked, or a
-	/// refusal in order closed, busy, unknown, already requested.
+	/// refusal in order closed, busy, unknown, already requested, already
+	/// reviewed. [[BPR-2601]]. Someone already requested is said to be on
+	/// the review and nothing is sent; someone who reviewed is said to have
+	/// reviewed and is offered a re-request, nothing sent yet.
 	[[nodiscard]] auto choose_reviewer(reviewer_picker_state aState, std::string_view aLogin) -> reviewer_picker_transition;
+
+	/// \brief [[BPR-2601]]. Request re-review was pressed for `aLogin`: one
+	/// re-request when the picker offers it for them and they are still listed
+	/// as reviewed, or a refusal in order closed, busy, not offered, already
+	/// requested.
+	[[nodiscard]] auto rerequest_reviewer(reviewer_picker_state aState, std::string_view aLogin) -> reviewer_picker_transition;
 
 	/// \brief [[BPR-1809]]. Remove was pressed on `aLogin`, in People's
 	/// roster or on a requested row of the picker; the picker need not be

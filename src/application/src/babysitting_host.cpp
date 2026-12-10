@@ -114,10 +114,22 @@ namespace bpr::application {
 		babysat_local_port*                   Local        = nullptr;
 		std::vector<held_grant>               Grants;
 		std::optional<act_flight>             Acting;
+		/// RFC-BPR-0141 ([[BPR-2561]]). Preparation runs: the port they are
+		/// launched on, its own timer for the time limit, the agent set up,
+		/// whether a run I started is active, the runs waiting to start and
+		/// the one the port holds.
+		babysat_preparation_port*                                                     Preparation      = nullptr;
+		babysitting_timer_port*                                                       PreparationTimer = nullptr;
+		std::optional<core::babysat_preparation_agent>                                Agent;
+		bool                                                                          UserRunsActive = false;
+		std::vector<core::babysat_preparation_request>                                Waiting;
+		std::optional<std::uint64_t>                                                  Launched;
+		std::function<void(const core::babysat_preparation_run&, const std::string&)> AnswerObserver;
 
 		implementation(babysat_read_port& aProvider, babysitting_store_port& aStore, effect_executor& aEffects, decision_executor& aDecisions,
 					   babysitting_timer_port& aTimer, babysitting_sink_port& aSink, babysitting_clock aClock, core::babysitting_state aLoaded,
-					   std::shared_ptr<diagnostic_log_port> aLog, babysat_act_port* aActs, babysat_local_port* aLocal)
+					   std::shared_ptr<diagnostic_log_port> aLog, babysat_act_port* aActs, babysat_local_port* aLocal, babysat_preparation_port* aPreparation,
+					   babysitting_timer_port* aPreparationTimer)
 			: Provider{ aProvider }
 			, Store{ aStore }
 			, Effects{ aEffects }
@@ -129,7 +141,200 @@ namespace bpr::application {
 			, State{ std::move(aLoaded) }
 			, Acts{ aActs }
 			, Local{ aLocal }
-		{ }
+			, Preparation{ aPreparation }
+			, PreparationTimer{ aPreparationTimer }
+		{
+			// A run recorded as running when the application last stopped has
+			// no process now: it was cancelled, and is not asked again.
+			State = core::cancel_babysat_preparations(std::move(State), std::nullopt, now());
+		}
+
+		// --- RFC-BPR-0141: preparation runs ------------------------------------
+
+		[[nodiscard]] auto preparation_facts() const -> core::babysat_preparation_facts
+		{
+			// Without the machinery to launch on, no agent is set up for babysitting.
+			return { .Agent = Preparation != nullptr ? Agent : std::nullopt, .UserRunActive = UserRunsActive };
+		}
+
+		void disarm_preparation()
+		{
+			if (PreparationTimer != nullptr) {
+				PreparationTimer->cancel();
+			}
+		}
+
+		void arm_preparation()
+		{
+			const auto deadline = core::babysat_preparation_deadline(State);
+			if (PreparationTimer == nullptr || !deadline) {
+				return;
+			}
+			PreparationTimer->schedule(seconds(*deadline - now()));
+		}
+
+		/// Launches the run the core just recorded.
+		void launch(const std::uint64_t aRun)
+		{
+			const auto* run = core::find_babysat_preparation(State, aRun);
+			if (run == nullptr || Preparation == nullptr) {
+				return;
+			}
+			auto request       = babysat_preparation_launch{ };
+			request.Run        = run->Id;
+			request.Ref        = run->Ref;
+			request.Kind       = run->Kind;
+			request.Subject    = run->Subject;
+			request.Head       = run->Head;
+			request.EntryPoint = core::babysat_preparation_entry_point(run->Kind);
+			// AC11: only Why the check failed is given check tools, exactly those named.
+			if (run->Kind == core::babysat_preparation_kind::check_failure && Agent) {
+				request.CheckTools = Agent->CheckTools;
+			}
+			Launched = aRun;
+			++Statistics.Prepared;
+			arm_preparation();
+			auto weak = weak_from_this();
+			try {
+				Preparation->prepare(std::move(request), [weak, aRun, decisions = &Decisions](babysat_preparation_answer aAnswer) {
+					if (!weak.lock()) {
+						return;
+					}
+					decisions->post([weak, aRun, answer = std::move(aAnswer)]() mutable {
+						if (const auto live = weak.lock()) {
+							live->finish_preparation(aRun, std::move(answer));
+						}
+					});
+				});
+			} catch (...) {
+				finish_preparation(aRun, { .End = babysat_preparation_end::failed });
+			}
+		}
+
+		void finish_preparation(const std::uint64_t aRun, babysat_preparation_answer aAnswer)
+		{
+			const auto* run = core::find_babysat_preparation(State, aRun);
+			if (Launched != aRun || run == nullptr || run->Outcome != core::babysat_preparation_outcome::running) {
+				// Cancelled, timed out or the host closed: the answer is dropped.
+				++Statistics.PreparationsStale;
+				return;
+			}
+			Launched.reset();
+			disarm_preparation();
+			const auto outcome = aAnswer.End == babysat_preparation_end::answered ? core::babysat_preparation_outcome::answered
+				: aAnswer.End == babysat_preparation_end::usage_limited           ? core::babysat_preparation_outcome::usage_limited
+																				  : core::babysat_preparation_outcome::failed;
+			State              = core::settle_babysat_preparation(std::move(State), aRun, outcome, aAnswer.Cost, now());
+			changed();
+			// AC03: the answer is an agent's claim, handed to where it waits and
+			// read for nothing else.
+			if (outcome == core::babysat_preparation_outcome::answered && AnswerObserver) {
+				if (const auto* settled = core::find_babysat_preparation(State, aRun)) {
+					try {
+						AnswerObserver(*settled, aAnswer.Text);
+					} catch (...) { }
+				}
+			}
+			pump();
+		}
+
+		/// A run the core no longer holds as running (Stop, Pause, the option
+		/// turned off, the time limit) is stopped in the port; waiting runs the
+		/// core now refuses are dropped.
+		void sync_preparations()
+		{
+			if (Launched) {
+				const auto* run = core::find_babysat_preparation(State, *Launched);
+				if (run == nullptr || run->Outcome != core::babysat_preparation_outcome::running) {
+					const auto stopped = *Launched;
+					Launched.reset();
+					disarm_preparation();
+					++Statistics.PreparationsStopped;
+					try {
+						Preparation->cancel(stopped);
+					} catch (...) { }
+				}
+			}
+			pump();
+		}
+
+		/// Starts the next waiting run the core admits; one at a time.
+		void pump()
+		{
+			if (Closing) {
+				return;
+			}
+			const auto time  = now();
+			auto       index = std::size_t{ 0 };
+			while (index < Waiting.size()) {
+				const auto admission = core::admit_babysat_preparation(State, Waiting[index], preparation_facts(), time);
+				if (admission.Refusal != core::babysat_preparation_refusal::none) {
+					refuse(Waiting[index], admission.Refusal);
+					Waiting.erase(Waiting.begin() + static_cast<std::ptrdiff_t>(index));
+					continue;
+				}
+				if (!admission.starts()) {
+					// A run I started, or another preparation run, holds every one.
+					return;
+				}
+				auto request = std::move(Waiting[index]);
+				Waiting.erase(Waiting.begin() + static_cast<std::ptrdiff_t>(index));
+				begin(request);
+				return;
+			}
+		}
+
+		void refuse(const core::babysat_preparation_request& aRequest, const core::babysat_preparation_refusal aRefusal)
+		{
+			auto next = core::note_babysat_preparation_limit(State, aRequest.Ref, aRefusal, now());
+			if (next != State) {
+				State = std::move(next);
+				changed();
+			}
+		}
+
+		void begin(const core::babysat_preparation_request& aRequest)
+		{
+			auto begun = core::begin_babysat_preparation(std::move(State), aRequest, preparation_facts(), now());
+			State      = std::move(begun.State);
+			if (begun.Id == 0U) {
+				return;
+			}
+			changed();
+			launch(begun.Id);
+		}
+
+		auto prepare(const core::babysat_preparation_request& aRequest) -> core::babysat_preparation_admission
+		{
+			if (Closing) {
+				return { .Refusal = core::babysat_preparation_refusal::not_babysat };
+			}
+			const auto admission = core::admit_babysat_preparation(State, aRequest, preparation_facts(), now());
+			if (admission.Refusal != core::babysat_preparation_refusal::none) {
+				refuse(aRequest, admission.Refusal);
+			} else if (admission.starts() && Waiting.empty()) {
+				begin(aRequest);
+			} else if (std::ranges::find(Waiting, aRequest) == Waiting.end()) {
+				Waiting.push_back(aRequest);
+				pump();
+			}
+			return admission;
+		}
+
+		void preparation_tick()
+		{
+			if (Closing) {
+				return;
+			}
+			if (const auto overdue = core::overdue_babysat_preparation(State, now())) {
+				// AC07: a run still going after its time is stopped, and not tried again.
+				State = core::settle_babysat_preparation(std::move(State), *overdue, core::babysat_preparation_outcome::timed_out, std::nullopt, now());
+				changed();
+				sync_preparations();
+				return;
+			}
+			arm_preparation();
+		}
 
 		[[nodiscard]] auto now() const -> std::int64_t
 		{
@@ -690,8 +895,11 @@ namespace bpr::application {
 									   core::babysitting_state              aLoaded,
 									   std::shared_ptr<diagnostic_log_port> aLog,
 									   babysat_act_port*                    aActs,
-									   babysat_local_port*                  aLocal)
-		: Impl{ std::make_shared<implementation>(aProvider, aStore, aEffects, aDecisions, aTimer, aSink, std::move(aClock), std::move(aLoaded), std::move(aLog), aActs, aLocal) }
+									   babysat_local_port*                  aLocal,
+									   babysat_preparation_port*            aPreparation,
+									   babysitting_timer_port*              aPreparationTimer)
+		: Impl{ std::make_shared<implementation>(aProvider, aStore, aEffects, aDecisions, aTimer, aSink, std::move(aClock), std::move(aLoaded), std::move(aLog), aActs, aLocal,
+												 aPreparation, aPreparationTimer) }
 	{ }
 
 	babysitting_host::~babysitting_host()
@@ -754,6 +962,7 @@ namespace bpr::application {
 		impl.State = core::stop_babysitting(std::move(impl.State), aRef, impl.now());
 		impl.sync_grants();
 		impl.changed();
+		impl.sync_preparations();
 		if (!impl.may_read()) {
 			impl.disarm();
 		}
@@ -767,6 +976,7 @@ namespace bpr::application {
 		}
 		impl.State = core::pause_babysitting(std::move(impl.State), aPaused, impl.now());
 		impl.changed();
+		impl.sync_preparations();
 		if (aPaused) {
 			impl.InFlight.reset();
 			impl.disarm();
@@ -798,6 +1008,7 @@ namespace bpr::application {
 		impl.State = std::move(next);
 		impl.sync_grants();
 		impl.changed();
+		impl.sync_preparations();
 	}
 
 	auto babysitting_host::grant(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) const -> babysitting_grant
@@ -826,9 +1037,10 @@ namespace bpr::application {
 		if (impl.Closing) {
 			return;
 		}
-		impl.State = std::move(aState);
+		impl.State = core::cancel_babysat_preparations(std::move(aState), std::nullopt, impl.now());
 		impl.sync_grants();
 		impl.changed();
+		impl.sync_preparations();
 		if (impl.InFlight) {
 			impl.ReadAgain = true;
 		} else {
@@ -853,13 +1065,16 @@ namespace bpr::application {
 		case babysitting_gesture::look:     look(aIntent.Ref, aIntent.Title); break;
 		case babysitting_gesture::options:  set_options(aIntent.Ref, aIntent.Options); break;
 		case babysitting_gesture::defaults: set_defaults(aIntent.Options); break;
+		case babysitting_gesture::stated:   state_preparation(); break;
+		case babysitting_gesture::discard:  discard(aIntent.Run); break;
+		case babysitting_gesture::budget:   set_budget(aIntent.Budget); break;
 		}
 		return std::nullopt;
 	}
 
 	auto babysitting_host::projection() const -> babysitting_projection
 	{
-		return { .State = Impl->State, .RateFloorUntil = Impl->FloorUntil };
+		return { .State = Impl->State, .RateFloorUntil = Impl->FloorUntil, .Agent = Impl->Agent };
 	}
 
 	void babysitting_host::set_observer(std::function<void()> aObserver)
@@ -888,6 +1103,18 @@ namespace bpr::application {
 		impl.Closing = true;
 		impl.Acting.reset();
 		impl.sync_grants();
+		// RFC-BPR-0141: a preparation run in flight is cancelled with the host.
+		impl.Waiting.clear();
+		if (impl.Launched) {
+			try {
+				impl.disarm_preparation();
+				impl.State = core::cancel_babysat_preparations(std::move(impl.State), std::nullopt, impl.now());
+				impl.Preparation->cancel(*impl.Launched);
+				++impl.Statistics.PreparationsStopped;
+			} catch (...) { }
+			impl.Launched.reset();
+			impl.WritePending = true;
+		}
 		// The effect lane runs its writes in order before it closes.
 		if (impl.WritePending) {
 			impl.post_write();
@@ -911,12 +1138,93 @@ namespace bpr::application {
 
 	auto babysitting_host::quiescent() const noexcept -> bool
 	{
-		return !Impl->InFlight && !Impl->Acting && Impl->Writes == 0U && !Impl->WritePending;
+		return !Impl->InFlight && !Impl->Acting && !Impl->Launched && Impl->Writes == 0U && !Impl->WritePending;
 	}
 
 	auto babysitting_host::scheduled() const noexcept -> std::optional<std::uint32_t>
 	{
 		return Impl->Scheduled;
+	}
+
+	void babysitting_host::set_preparation_agent(std::optional<core::babysat_preparation_agent> aAgent)
+	{
+		auto& impl = *Impl;
+		if (impl.Closing || impl.Agent == aAgent) {
+			return;
+		}
+		impl.Agent = std::move(aAgent);
+		if (impl.Observer) {
+			try {
+				impl.Observer();
+			} catch (...) { }
+		}
+		impl.pump();
+	}
+
+	void babysitting_host::set_user_runs_active(const bool aActive)
+	{
+		auto& impl = *Impl;
+		if (impl.UserRunsActive == aActive) {
+			return;
+		}
+		impl.UserRunsActive = aActive;
+		impl.pump();
+	}
+
+	auto babysitting_host::prepare(const core::babysat_preparation_request& aRequest) -> core::babysat_preparation_admission
+	{
+		return Impl->prepare(aRequest);
+	}
+
+	void babysitting_host::preparation_tick()
+	{
+		Impl->preparation_tick();
+	}
+
+	void babysitting_host::set_answer_observer(std::function<void(const core::babysat_preparation_run&, const std::string&)> aObserver)
+	{
+		Impl->AnswerObserver = std::move(aObserver);
+	}
+
+	auto babysitting_host::waiting_preparations() const -> std::vector<core::babysat_preparation_request>
+	{
+		return Impl->Waiting;
+	}
+
+	void babysitting_host::state_preparation()
+	{
+		auto& impl = *Impl;
+		if (impl.Closing || impl.State.PreparationStated) {
+			return;
+		}
+		impl.State = core::state_babysat_preparation(std::move(impl.State));
+		impl.changed();
+	}
+
+	void babysitting_host::discard(const std::uint64_t aRun)
+	{
+		auto& impl = *Impl;
+		auto  next = core::discard_babysat_preparation(impl.State, aRun);
+		if (impl.Closing || next == impl.State) {
+			return;
+		}
+		impl.State = std::move(next);
+		impl.changed();
+	}
+
+	void babysitting_host::set_budget(const core::babysat_preparation_budget& aBudget)
+	{
+		auto& impl = *Impl;
+		auto  next = core::set_babysat_preparation_budget(impl.State, aBudget);
+		if (impl.Closing || next == impl.State) {
+			return;
+		}
+		impl.State = std::move(next);
+		impl.changed();
+		if (impl.Launched) {
+			impl.arm_preparation();
+		}
+		impl.pump();
 	}
 
 	auto babysat_local_commits_of(local_draft_store& aStore, author_git_port* const aGit, const core::pull_request_ref& aRef, const std::string& aHostedHead, const std::stop_token aStop)

@@ -1,5 +1,6 @@
 /// \file
 /// \brief Proves the Settings window places panels and holds no state of its own.
+#include "../support/test_font_stretch.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
@@ -171,6 +172,20 @@ namespace {
 				std::cout << "settings-layout: page=" << index << " mode=" << static_cast<int>(mode)
 						  << " horizontal=" << scroll->horizontalScrollBar()->maximum() << '\n';
 				expect(scroll->horizontalScrollBar()->maximum() == 0, "minimum-size Settings does not require sideways scrolling, including long metadata");
+				// RFC-BPR-0136 ([[BPR-2547]]). A Review or Comments row puts its
+				// controls under its name only when a wide font leaves them no
+				// room beside it: at the platform's font every row is one line.
+				if (bpr::tests::requested_font_stretch() == 0) {
+					for (auto* const line : scroll->widget()->findChildren<QWidget*>()) {
+						if (!line->objectName().endsWith(QStringLiteral("Line")) || !line->isVisible() || line->layout() == nullptr || line->layout()->count() != 2) {
+							continue;
+						}
+						const auto name     = line->layout()->itemAt(0)->geometry();
+						const auto controls = line->layout()->itemAt(1)->geometry();
+						expect(controls.left() > name.right() && controls.top() == name.top(),
+							   "at the platform's font each Review and Comments row keeps its controls beside its name");
+					}
+				}
 				const auto raster = settings->grab();
 				expect(!raster.isNull(), "each live composed page renders");
 				const auto root = qEnvironmentVariable("BPR_SETTINGS_RENDER_ROOT");

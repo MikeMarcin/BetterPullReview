@@ -25,6 +25,10 @@ namespace bpr::qt::detail {
 	{
 	public:
 		settings_card_title(const QString& aText, QWidget* aParent);
+
+		/// \brief The whole title on one line. It wraps (RFC-BPR-0136,
+		/// [[BPR-2547]]) only where its header has no room for that line.
+		[[nodiscard]] auto sizeHint() const -> QSize override;
 	};
 
 	/// \brief One card: a header that names it and carries its Reset, and a body.
