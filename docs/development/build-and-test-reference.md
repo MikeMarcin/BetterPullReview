@@ -155,7 +155,10 @@ build 151 Windows Debug cutoffs at 300 and 60 seconds are the same kind of
 lower-bound evidence. After release 0.6.0 build 155's macOS Debug lane,
 `live_mutation_isolation` takes 900 seconds in Debug (300 otherwise) and
 reads its symbol tables four at a time; its build 155 cutoff at 300 seconds
-is lower-bound evidence too.
+is lower-bound evidence too. On macOS `application_composition_contract`,
+whose nested image is Release in every configuration, takes 3600 seconds
+in Debug (1560 otherwise): build 155 cut its cold nested build off at 1560
+seconds, steadily progressing, and the same cold row then passed in 694.
 
 Every automated terminal prints `PUBLIC_PATH_BUDGET:expired=… budget_ms=…
 elapsed_ms=… stage_ticks=…`, including successful runs. Elapsed time includes

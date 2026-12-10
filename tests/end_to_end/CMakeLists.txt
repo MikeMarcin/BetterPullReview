@@ -1238,7 +1238,16 @@ elseif(APPLE)
     # heavier load, in the 0.2.0 baseline gate and beside other builds. Three
     # times the contended completion, rounded up to a minute, per the run-budget
     # rule in docs/development/build-and-test-reference.md.
-    set_tests_properties(application_composition_contract PROPERTIES TIMEOUT 1560)
+    #
+    # 0.6.0 build 155's Debug lane (de318e4db, 2026-12-09) ran it alone with
+    # a cold nested tree at `--parallel 8` beside other agents' builds: 1150
+    # of the 1695 nested edges were built, steadily, when 1560 s cut it off.
+    # The nested image is Release whatever the outer configuration, so this
+    # is load, not Debug code; under the standing Debug timing policy a
+    # bounded Debug-only watchdog lets the semantic checks finish. The same
+    # cold row, eight jobs wide at load 42-56, then passed in 694 s (main
+    # c6928abdd). Every other configuration keeps 1560 s.
+    set_tests_properties(application_composition_contract PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,3600,1560>")
 elseif(UNIX AND NOT APPLE)
     # [[BPR-1258]]. Alone on Linux (bpr-main-linux: WSL2, 20 cores, GCC 15.2,
     # load about 2, its own build, 2026-10-01) the eight cases passed in 700.4 s,
