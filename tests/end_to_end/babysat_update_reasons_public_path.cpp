@@ -28,6 +28,7 @@
 #include "public_path_poll.hpp"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -122,9 +123,21 @@ namespace {
 			auto application = start(aCourse, *root, app::detail::github_epoch_fixture_phase::single);
 			open(*application, aCourse);
 			expect(access::accepted_head(*application) == first_head, "the first head is served");
-			// Stepped until it leaves pending (RFC-BPR-0136: on state, never on time).
-			bpr::tests::wait_for_state([&] { return access::exercise_babysat_update_preparation(*application) != app::detail::review_progress_push_result::pending; },
-									   "the reviewer's marks and babysitting are prepared", [&] { std::cerr << access::babysat_update_preparation_diagnostic(*application) << '\n'; }, std::chrono::milliseconds{ 120'000 });
+			// Stepped until it leaves pending (RFC-BPR-0136: on state, never on
+			// time), at most every 25 ms: the probe counts its steps' waits in
+			// calls, as the attended look's timer makes them.
+			auto stepped = QElapsedTimer{ };
+			stepped.start();
+			auto step = app::detail::review_progress_push_result::pending;
+			bpr::tests::wait_for_state(
+				[&] {
+					if (stepped.elapsed() >= 25) {
+						stepped.restart();
+						step = access::exercise_babysat_update_preparation(*application);
+					}
+					return step != app::detail::review_progress_push_result::pending;
+				},
+				"the reviewer's marks and babysitting are prepared", [&] { std::cerr << access::babysat_update_preparation_diagnostic(*application) << '\n'; }, std::chrono::milliseconds{ 120'000 });
 			if (access::exercise_babysat_update_preparation(*application) != app::detail::review_progress_push_result::passed) {
 				throw std::runtime_error{ "the reviewer's marks and babysitting:" + access::babysat_update_preparation_diagnostic(*application) };
 			}
