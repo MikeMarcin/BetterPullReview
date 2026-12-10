@@ -4673,8 +4673,19 @@ function(bpr_verify_app_source_tree app_source_root)
 	# [[BPR-2573]] reseal: window_composition.hpp and window_construction.cpp
 	# compose the replies view (above). No grant, provider, transport,
 	# mutation or publication change; the mutation-branch pin is unchanged.
+	# [[BPR-2567]] reseal over 5b3e4c223: RFC-BPR-0144's status.
+	# profile_runtime.hpp gains the window observer OpenBabysittingStatus,
+	# which window_navigation.cpp sets to the window's
+	# open_babysitting_status; profile_runtime.cpp's activate_babysitting
+	# opens a raise's status there before the pull request, and
+	# present_babysitting shows the core's count of raised, unseen babysat
+	# pull requests on the icon and the tray (qt::show_babysat_count), which
+	# profile_runtime_shutdown.cpp clears. Babysitting's pressed writes go
+	# through the existing babysitting dispatch to the application host. No
+	# provider, transport or publication change here; the full application
+	# and production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "984b04ef49514e02c122fbc45cc25996c39b32b20e3a467745ff544e4c30c7b1"
+        "941c6394d8deb00e89e19b308a6705444a6e52752f649f0c87b36c6407c4ad99"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

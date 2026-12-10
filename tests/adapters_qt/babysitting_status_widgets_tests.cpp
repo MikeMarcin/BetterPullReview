@@ -48,8 +48,9 @@ namespace {
 		if (aPrefix.empty()) {
 			return;
 		}
-		const auto native = qEnvironmentVariable("BPR_NATIVE_LOOK") == QStringLiteral("1");
-		const auto saved  = aWidget.palette();
+		const auto native      = qEnvironmentVariable("BPR_NATIVE_LOOK") == QStringLiteral("1");
+		const auto saved       = aWidget.palette();
+		const auto application = QApplication::palette();
 		for (const auto& [suffix, appearance] : { std::pair{ "light", core::appearance_mode::light }, std::pair{ "dark", core::appearance_mode::dark } }) {
 			if (native) {
 				QGuiApplication::styleHints()->setColorScheme(appearance == core::appearance_mode::dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
@@ -57,7 +58,10 @@ namespace {
 			}
 			auto profile = qt::appearance_profile{ };
 			profile.select_mode(appearance);
-			aWidget.setPalette(profile.derive(QApplication::palette()));
+			// The application's too: rich text names palette(text), which is the application's.
+			const auto derived = profile.derive(application);
+			QApplication::setPalette(derived);
+			aWidget.setPalette(derived);
 			if (aPresent) {
 				aPresent();
 			}
@@ -68,6 +72,7 @@ namespace {
 			expect(aWidget.grab().save(QString::fromStdString(aPrefix + aName + "-" + suffix + ".png")), "render saved");
 		}
 		aWidget.setPalette(saved);
+		QApplication::setPalette(application);
 		settle();
 	}
 
@@ -224,9 +229,23 @@ namespace {
 		quiet.Move        = QStringLiteral("Waiting");
 		quiet.Latest      = QStringLiteral("alice approved");
 		quiet.When        = QStringLiteral("1 h");
-		section->set_lines({ raised, quiet });
+		// Before: the same raised line as it was without the button.
+		auto bare   = raised;
+		bare.Button = { };
+		section->set_lines({ bare, quiet });
 		host.resize(640, 80);
 		host.show();
+		settle();
+		expect(section->action_button(0U) == nullptr, "a line given no button shows none");
+		// The line is drawn in the palette it was built under: build it again in each.
+		const auto again = [section](std::vector<qt::home_babysat_line> aLines) {
+			return [section, lines = std::move(aLines)] {
+				section->set_lines({ });
+				section->set_lines(lines);
+			};
+		};
+		render(host, aPrefix, "line-before", again({ bare, quiet }), false);
+		section->set_lines({ raised, quiet });
 		settle();
 		auto* const button = section->action_button(0U);
 		expect(button != nullptr && button->isVisible() && button->text() == QStringLiteral("Rerun") && button->toolTip() == raised.ButtonTip, "AC08: the raised line shows its button, without hover");
@@ -243,7 +262,7 @@ namespace {
 		expect(!section->action_button(0U)->isEnabled(), "a press on its way is not pressed again");
 		section->set_lines({ raised, quiet });
 		settle();
-		render(host, aPrefix, "line-button", { }, false);
+		render(host, aPrefix, "line-button", again({ raised, quiet }), false);
 	}
 } // namespace
 
