@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2573"
 title: "The replies view"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0145"]
 depends_on: ["BPR-2570"]
 metadata: {"criteria":["AC07"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0025-the-replies-view.md"}
