@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2106"
 title: "Feedback items, their placement and dispositions"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0122"]
 depends_on: ["BPR-2105"]
 metadata: {"criteria":["AC04","AC05","AC06","AC07"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0002-feedback-items-placement-and-dispositions.md"}
+parked_on: "human-review"
 ---
 
 # Feedback items, their placement and dispositions
@@ -86,3 +87,16 @@ same `feedback_source` the composition builds from each read.
 
 AC04 to AC06 are met by the core tests and the public path. AC07, the
 owner's look on a frozen build, is parked on human review.
+
+## Parked on human review 2026-12-09
+
+AC07, the owner's look. Frozen build root
+`/Users/jaeger/bpr-2106-feedback-items.mz8084e7` (launch
+`python3 /Users/jaeger/bpr-2106-feedback-items.mz8084e7/launch.py`), its
+launcher's `--check` passed. Frozen from 965fe11de59 "Record BPR-2106's
+implementation and evidence". It serves conversations-v1
+(bpr-fixtures/conversations#418) with a generated worktree one commit ahead
+whose commit rewrites a commented line, and opens Author on Feedback: eleven
+items (ten placed, one lines changed), four waiting on the reviewer, six
+resolved. The attended session is opened by the coordinator; its ID and
+state directory are recorded here when it opens.
