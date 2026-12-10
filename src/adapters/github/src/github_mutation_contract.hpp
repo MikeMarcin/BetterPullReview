@@ -174,6 +174,10 @@ namespace bpr::adapters::github::detail {
 		/// request's branch, `PUT /pulls/{n}/update-branch` naming the head it
 		/// expects; never a rebase.
 		update_pull_request_branch,
+		/// RFC-BPR-0144 ([[BPR-2567]]). REST: the awaited reviewers' review
+		/// requested again, `POST /pulls/{n}/requested_reviewers` with their
+		/// logins, sent once on a press of Ask again.
+		request_reviewers_again,
 	};
 
 	/// \brief [[BPR-1018]]. What a transport demands of one operation's

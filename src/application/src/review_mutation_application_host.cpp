@@ -98,7 +98,7 @@ namespace bpr::application {
 	{
 		// RFC-BPR-0139 AC10. A babysitting grant permits its one act through
 		// the babysitting host and nothing here: it never binds.
-		if (Kind == kind::babysitting || Revoked.load(std::memory_order_acquire)
+		if (Kind == kind::babysitting || Kind == kind::babysitting_press || Revoked.load(std::memory_order_acquire)
 			|| aScope.ApplicationSession.value() == 0U
 			|| aScope.WorkbenchGeneration.value() == 0U
 			// [[BPR-1826]]. A closed or merged pull request's binding binds
@@ -597,6 +597,38 @@ namespace bpr::application {
 		if (aGrant != nullptr) {
 			aGrant->revoke();
 		}
+	}
+
+	review_mutation_execution_authority::review_mutation_execution_authority(core::pull_request_ref aRef, const core::babysat_act_kind aAct, const std::chrono::steady_clock::time_point aExpiresAt) noexcept
+		: BabysatRef{ std::move(aRef) }
+		, BabysatAct{ aAct }
+		, ExpiresAt{ aExpiresAt }
+		, Kind{ kind::babysitting_press }
+	{
+	}
+
+	auto review_mutation_execution_authority::consume_press(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) noexcept -> bool
+	{
+		std::scoped_lock lock{ Mutex };
+		if (Kind != kind::babysitting_press || Revoked.load(std::memory_order_acquire) || BabysatRef != std::optional{ aRef } || BabysatAct != aAct) {
+			return false;
+		}
+		if (std::chrono::steady_clock::now() >= ExpiresAt) {
+			Revoked.store(true, std::memory_order_release);
+			return false;
+		}
+		auto expected = false;
+		return Consumed.compare_exchange_strong(expected, true, std::memory_order_acq_rel, std::memory_order_acquire);
+	}
+
+	auto issue_babysitting_press_grant(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) -> babysitting_grant
+	{
+		return std::shared_ptr<review_mutation_execution_authority>{ new review_mutation_execution_authority{ aRef, aAct, std::chrono::steady_clock::now() + std::chrono::minutes{ 5 } } };
+	}
+
+	auto consume_babysitting_press_grant(const babysitting_grant& aGrant, const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) noexcept -> bool
+	{
+		return aGrant != nullptr && aGrant->consume_press(aRef, aAct);
 	}
 
 	void review_mutation_execution_authority::revoke() noexcept

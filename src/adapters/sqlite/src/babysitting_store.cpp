@@ -21,15 +21,18 @@ namespace bpr::adapters::sqlite {
 		/// RFC-BPR-0141 ([[BPR-2561]]): 3 adds preparation runs, Agent
 		/// preparation and the budget. A build that knows only 2 neither reads
 		/// nor writes a store with them.
-		constexpr std::int64_t Version          = 3;
+		/// RFC-BPR-0144 ([[BPR-2567]]): 4 adds Ask again among the acts and the
+		/// pressed log reasons. A build that knows only 3 neither reads nor
+		/// writes a store with them.
+		constexpr std::int64_t Version          = 4;
 		constexpr std::int64_t last_kind        = static_cast<std::int64_t>(core::babysat_preparation_kind::was_addressed);
 		constexpr std::int64_t last_preparation = static_cast<std::int64_t>(core::babysat_preparation_outcome::cancelled);
 
 		// The largest stored value of each enumeration this build knows.
 		constexpr std::int64_t last_conclusion = static_cast<std::int64_t>(core::babysat_check_conclusion::did_not_finish);
-		constexpr std::int64_t last_reason     = static_cast<std::int64_t>(core::babysat_reason::act_unknown);
+		constexpr std::int64_t last_reason     = static_cast<std::int64_t>(core::babysat_reason::press_not_sent);
 		constexpr std::int64_t last_rerun      = static_cast<std::int64_t>(core::babysat_rerun::any_failed);
-		constexpr std::int64_t last_act_kind   = static_cast<std::int64_t>(core::babysat_act_kind::merge_base);
+		constexpr std::int64_t last_act_kind   = static_cast<std::int64_t>(core::babysat_act_kind::ask_again);
 		constexpr std::int64_t last_outcome    = static_cast<std::int64_t>(core::babysat_act_outcome::lost);
 		constexpr std::int64_t last_refusal    = static_cast<std::int64_t>(core::babysat_act_refusal::no_grant);
 		constexpr std::int64_t last_end        = static_cast<std::int64_t>(core::babysat_end::lost_access);

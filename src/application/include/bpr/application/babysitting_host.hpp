@@ -262,6 +262,9 @@ namespace bpr::application {
 		std::uint64_t Prepared            = 0U;
 		std::uint64_t PreparationsStopped = 0U;
 		std::uint64_t PreparationsStale   = 0U;
+		/// RFC-BPR-0144. Presses taken, and pressed writes sent.
+		std::uint64_t Presses     = 0U;
+		std::uint64_t PressesSent = 0U;
 
 		auto operator<=>(const babysitting_statistics&) const = default;
 	};
@@ -323,6 +326,16 @@ namespace bpr::application {
 		void restore(core::babysitting_state aState);
 		/// \brief The timer fired.
 		void tick();
+		/// \brief RFC-BPR-0144 ([[BPR-2567]]). Check now: the account's
+		/// batched read is sent now, or as soon as the one in flight answers.
+		void check_now();
+		/// \brief A press of Rerun, Merge the base in or Ask again on the
+		/// status: under a one-shot grant of its own, GitHub is read at once,
+		/// the core confirms the write on that read, it is recorded and then
+		/// sent once. False, and nothing done, when the pull request is not
+		/// babysat for the adopted account, the act is not a pressed one, or
+		/// a write is already on its way.
+		[[nodiscard]] auto press(const core::pull_request_ref& aRef, const core::babysat_act& aAct) -> bool;
 
 		// --- RFC-BPR-0141 ([[BPR-2561]]): preparation runs ----------------------
 

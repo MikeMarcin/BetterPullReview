@@ -8,7 +8,13 @@
 // it is sent, recorded before it is sent and sent once; a lost answer is read
 // back and never resent; none is sent paused, stopped, turned off or under
 // another account; and its grant ends with it.
+// RFC-BPR-0144 ([[BPR-2567]]): Rerun, Merge the base in and Ask again, pressed
+// on the status, are each read for, recorded and sent once under a one-shot
+// grant of their own; a lost answer is never followed by a second write; a
+// pressed merge the status said would dismiss an approval is sent; Check now
+// reads at once.
 #include "bpr/application/babysitting_host.hpp"
+#include "bpr/core/babysat_status.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -583,6 +589,136 @@ namespace {
 		expect(test.Acts.Requests.empty() && test.Host->statistics().ActsDeclined == 1U, "a local draft's unpushed commits decline the merge");
 		expect(std::ranges::any_of(test.Sink.Posts, [](const auto& aPost) { return aPost.second.find("not pushed") != std::string::npos; }), "and what it would have prevented is raised, saying why");
 	}
+
+	// --- RFC-BPR-0144: pressed writes -----------------------------------------
+
+	/// The status the window would show for ref(1), from the host's projection.
+	auto status_of(const application::babysitting_host& aHost, const std::int64_t aNow) -> core::babysat_status
+	{
+		const auto projection = aHost.projection();
+		const auto found      = std::ranges::find(projection.Reads, ref(1), &application::babysat_last_read::Ref);
+		const auto read       = found == projection.Reads.end() ? std::optional<core::babysat_read>{ } : std::optional{ found->Read };
+		return core::babysat_status_of(projection.State.PullRequests.front(), read, { }, { }, std::nullopt, aNow);
+	}
+
+	auto newest_log(const application::babysitting_host& aHost) -> std::string
+	{
+		return aHost.state().PullRequests.front().Log.back().Text;
+	}
+
+	void test_a_pressed_rerun_is_read_for_recorded_and_sent_once_under_its_own_grant()
+	{
+		auto test = rig{ };
+		babysitting(test, { });
+		auto timedOut                      = failing_read();
+		timedOut.Checks.front().Conclusion = babysat_check_conclusion::did_not_finish;
+		test.Provider.Script.push_back(answer({ { ref(1), timedOut } }));
+		test.tick(60);
+		const auto shown = status_of(*test.Host, test.Now);
+		expect(shown.Button == core::babysat_button::rerun && shown.Act && shown.Act->Pressed, "the status offers Rerun from the host's last read");
+		expect(test.Acts.Requests.empty() && test.Host->grant(ref(1), core::babysat_act_kind::rerun_check) == nullptr, "babysitting reruns nothing by itself with Rerun checks off");
+
+		// The press: a fresh read, then one write recorded before it is sent.
+		test.Provider.Script.push_back(answer({ { ref(1), timedOut } }));
+		const auto reads = test.Provider.Requests.size();
+		expect(test.Host->press(ref(1), *shown.Act), "the press is taken");
+		expect(test.Host->projection().Pressing == std::optional{ ref(1) }, "the window sees the press under way");
+		test.Lane.drain();
+		expect(test.Provider.Requests.size() == reads + 1U && test.Provider.Requests[reads].PullRequests == std::vector{ ref(1) }, "AC03: GitHub is read just before the write");
+		expect(test.Acts.Requests.size() == 1U && test.Acts.Requests.front().Act == *shown.Act, "AC03: one rerun is sent");
+		expect(test.Acts.RecordedFirst == std::vector{ true }, "recorded and written before it is sent");
+		expect(!test.Host->press(ref(1), *shown.Act), "a second press while the first is on its way is not taken");
+		test.Provider.Script.push_back(answer({ { ref(1), timedOut } }));
+		test.Acts.Held({ .Kind = application::babysat_act_answer_kind::done, .HttpStatus = 201U });
+		test.Lane.drain();
+		expect(test.Host->statistics().PressesSent == 1U && test.Acts.Requests.size() == 1U, "sent once");
+		expect(!test.Host->projection().Pressing, "the press is over");
+		expect(std::ranges::any_of(test.Host->state().PullRequests.front().Log, [](const core::babysat_log_entry& aEntry) { return aEntry.Text == "You pressed Rerun: build-linux"; }),
+			   "the log says I pressed it");
+		expect(test.Provider.Requests.size() == reads + 2U, "and the status follows what GitHub says next");
+	}
+
+	void test_a_pressed_write_after_a_lost_answer_is_never_sent_again()
+	{
+		auto test = rig{ };
+		babysitting(test, { });
+		auto waiting             = quiet_read();
+		waiting.AwaitedReviewers = { "bob" };
+		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
+		test.tick(4 * 24 * 60 * 60);
+		const auto shown = status_of(*test.Host, test.Now);
+		expect(shown.Button == core::babysat_button::ask_again && shown.Act && shown.Act->Reviewers == std::vector<std::string>{ "bob" }, "Still waiting offers Ask again");
+		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
+		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
+		test.Acts.Script.push_back({ .Kind = application::babysat_act_answer_kind::lost });
+		expect(test.Host->press(ref(1), *shown.Act), "Ask again is pressed");
+		test.Lane.drain();
+		expect(test.Acts.Requests.size() == 1U && test.Acts.Requests.front().Act.Kind == core::babysat_act_kind::ask_again, "AC03: one request of bob's review is sent");
+		expect(acts_of(*test.Host).back().Outcome == core::babysat_act_outcome::lost, "its answer was lost");
+		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
+		expect(test.Host->press(ref(1), *shown.Act), "pressed again");
+		test.Lane.drain();
+		expect(test.Acts.Requests.size() == 1U, "AC03: never sent twice after a lost answer");
+		expect(newest_log(*test.Host) == "Ask again: bob not sent: it was done once already", "and the log says why");
+	}
+
+	void test_a_pressed_merge_that_dismisses_an_approval_is_sent()
+	{
+		auto test = rig{ };
+		babysitting(test, { });
+		auto behind               = behind_read();
+		behind.DismissesApprovals = true;
+		behind.Activity           = { { .Id = "r1", .Login = "alice", .Kind = core::babysat_activity_kind::approval, .Mine = false, .Bot = false, .At = start } };
+		test.Provider.Script.push_back(answer({ { ref(1), behind } }));
+		test.tick(60);
+		const auto shown = status_of(*test.Host, test.Now);
+		expect(shown.Button == core::babysat_button::merge_base && shown.Will.ends_with("alice's approval will be dismissed."), "the status says the approval will be dismissed");
+		test.Provider.Script.push_back(answer({ { ref(1), behind } }));
+		test.Provider.Script.push_back(answer({ { ref(1), behind } }));
+		test.Acts.Script.push_back({ .Kind = application::babysat_act_answer_kind::done, .HttpStatus = 202U });
+		expect(test.Host->press(ref(1), *shown.Act), "Merge the base in is pressed");
+		test.Lane.drain();
+		expect(test.Acts.Requests.size() == 1U && test.Acts.Requests.front().Act.Kind == core::babysat_act_kind::merge_base && test.Acts.Requests.front().Act.BaseHead == behind.BaseHead,
+			   "AC03: the pressed merge is sent though an approval will be dismissed");
+		expect(test.Host->grant(ref(1), core::babysat_act_kind::merge_base) == nullptr, "with no babysitting grant: the press was the grant");
+	}
+
+	void test_a_press_is_refused_where_it_has_no_standing()
+	{
+		auto test = rig{ };
+		babysitting(test, { });
+		const auto act = core::babysat_act{ .Kind = core::babysat_act_kind::rerun_check, .Head = quiet_read().Head, .Check = "build-linux", .Rerun = "4242", .Pressed = true };
+		auto       own = act;
+		own.Pressed    = false;
+		expect(!test.Host->press(ref(1), own), "an act that was not pressed is not taken as one");
+		expect(!test.Host->press(ref(2), act), "a pull request that is not babysat");
+		// The read just before shows the check passed: nothing is sent.
+		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
+		expect(test.Host->press(ref(1), act), "taken");
+		test.Lane.drain();
+		expect(test.Acts.Requests.empty() && newest_log(*test.Host) == "Rerun: build-linux not sent: it changed just before", "a press whose facts changed sends nothing and says why");
+		// A failed read sends nothing.
+		auto failed    = answer({ });
+		failed.Failure = core::babysat_read_failure::unreachable;
+		test.Provider.Script.push_back(failed);
+		expect(test.Host->press(ref(1), act), "taken");
+		test.Lane.drain();
+		expect(test.Acts.Requests.empty() && newest_log(*test.Host) == "Rerun: build-linux not sent: GitHub could not be reached", "GitHub could not be read: not sent");
+		test.Host->adopt(std::nullopt);
+		expect(!test.Host->press(ref(1), act), "signed out: not taken");
+	}
+
+	void test_check_now_reads_at_once()
+	{
+		auto test = rig{ };
+		babysitting(test, { });
+		const auto reads = test.Provider.Requests.size();
+		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
+		expect(!test.Host->apply({ .Gesture = application::babysitting_gesture::check_now }), "Check now is taken");
+		test.Lane.drain();
+		expect(test.Provider.Requests.size() == reads + 1U, "AC01: Check now reads the pull request at once");
+		expect(test.Timer.Armed.has_value(), "and the cycle goes on");
+	}
 } // namespace
 
 auto main() -> int
@@ -599,5 +735,10 @@ auto main() -> int
 	test_no_act_when_paused_stopped_or_under_another_account();
 	test_merges_are_limited_per_base_head_and_per_day();
 	test_a_declined_act_raises_why();
+	test_a_pressed_rerun_is_read_for_recorded_and_sent_once_under_its_own_grant();
+	test_a_pressed_write_after_a_lost_answer_is_never_sent_again();
+	test_a_pressed_merge_that_dismisses_an_approval_is_sent();
+	test_a_press_is_refused_where_it_has_no_standing();
+	test_check_now_reads_at_once();
 	return EXIT_SUCCESS;
 }

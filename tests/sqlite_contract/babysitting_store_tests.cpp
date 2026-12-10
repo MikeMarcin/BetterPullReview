@@ -62,10 +62,14 @@ namespace {
 									  .Subject = "bbbbbbb1111111111111111111111111111111111",
 									  .Outcome = core::babysat_act_outcome::refused,
 									  .Why     = core::babysat_act_refusal::head_moved,
-									  .At      = 1'800'000'620 } };
+									  .At      = 1'800'000'620 },
+									// RFC-BPR-0144 ([[BPR-2567]]): a pressed Ask again.
+									{ .Kind = core::babysat_act_kind::ask_again, .Head = memory.Head, .Subject = "bob,carol", .Outcome = core::babysat_act_outcome::lost, .At = 1'800'000'630 } };
 		memory.MergeBlocked     = true;
 		first.Log               = { { .At = 1'800'000'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::started, .Text = "Babysitting started" },
-									{ .At = 1'800'000'600, .Kind = core::babysat_log_kind::raise, .Reason = core::babysat_reason::failing, .Text = "Failing: build-linux" } };
+									{ .At = 1'800'000'600, .Kind = core::babysat_log_kind::raise, .Reason = core::babysat_reason::failing, .Text = "Failing: build-linux" },
+									{ .At = 1'800'000'630, .Kind = core::babysat_log_kind::quiet, .Reason = core::babysat_reason::pressed, .Text = "You pressed Ask again: bob and carol" },
+									{ .At = 1'800'000'640, .Kind = core::babysat_log_kind::quiet, .Reason = core::babysat_reason::press_not_sent, .Text = "Ask again: bob and carol not sent: it was done once already" } };
 		auto ended              = core::babysat_pull_request{ };
 		ended.Ref               = { .Host = "github.com", .Account = "me", .Repository = "octo/widgets", .Number = 12 };
 		ended.StartedAt         = 1'799'000'000;
@@ -133,7 +137,7 @@ try {
 	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a pull request whose memory holds a value this build does not know is left out");
 
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
-	tamper(root, "UPDATE babysitting SET version=4");
+	tamper(root, "UPDATE babysitting SET version=5");
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a newer build's store reads as none babysat");
 	expect(!adapters::sqlite::store_babysitting(root, value), "and is not overwritten");
 

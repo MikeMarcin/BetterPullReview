@@ -2234,6 +2234,15 @@ bpr_enable_warnings(test_better_pull_review_babysitting_acts_core_tests)
 bpr_add_network_isolated_test(NAME core_babysitting_acts COMMAND test_better_pull_review_babysitting_acts_core_tests)
 set_tests_properties(core_babysitting_acts PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-acts-tests:pass")
 
+# RFC-BPR-0144 ([[BPR-2567]]): a babysat pull request's status and its one
+# button, row by row of the table, and the three pressed writes.
+bpr_add_executable(test_better_pull_review_babysat_status_core_tests babysat_status_tests.cpp)
+target_link_libraries(test_better_pull_review_babysat_status_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysat_status_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysat_status_core_tests)
+bpr_add_network_isolated_test(NAME core_babysat_status COMMAND test_better_pull_review_babysat_status_core_tests)
+set_tests_properties(core_babysat_status PROPERTIES PASS_REGULAR_EXPRESSION "babysat-status-tests:pass")
+
 # RFC-BPR-0141 ([[BPR-2561]]): preparation runs' admission, budget and
 # once-per-subject memory, decided by the core with supplied times.
 bpr_add_executable(test_better_pull_review_babysitting_preparation_core_tests babysitting_preparation_tests.cpp)

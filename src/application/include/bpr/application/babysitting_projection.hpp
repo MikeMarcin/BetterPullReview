@@ -8,11 +8,23 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 /// \file
 /// \brief RFC-BPR-0138 ([[BPR-2553]]). What a window shows of babysitting and
 /// the gestures it sends back: no host, provider or Qt type.
 namespace bpr::application {
+	/// \brief RFC-BPR-0144 ([[BPR-2567]]). The last accepted read of one
+	/// babysat pull request since the application started: the facts its
+	/// status is assembled from.
+	struct babysat_last_read
+	{
+		core::pull_request_ref Ref;
+		core::babysat_read     Read;
+
+		auto operator<=>(const babysat_last_read&) const = default;
+	};
+
 	/// \brief RFC-BPR-0138 ([[BPR-2553]]). What a window shows of the
 	/// profile's babysitting: the state, and while the rate floor holds reads
 	/// back, when it lifts.
@@ -23,6 +35,11 @@ namespace bpr::application {
 		/// RFC-BPR-0141 ([[BPR-2561]]). The agent preparation runs would use;
 		/// none while no agent is set up.
 		std::optional<core::babysat_preparation_agent> Agent;
+		/// RFC-BPR-0144 ([[BPR-2567]]). The last read of each babysat pull
+		/// request, sorted by reference; none before its first.
+		std::vector<babysat_last_read> Reads;
+		/// The pull request whose pressed write is being read for or sent.
+		std::optional<core::pull_request_ref> Pressing;
 
 		auto operator<=>(const babysitting_projection&) const = default;
 	};
@@ -49,6 +66,10 @@ namespace bpr::application {
 		discard,
 		/// The Settings budget.
 		budget,
+		/// RFC-BPR-0144 ([[BPR-2567]]). Check now: read the pull requests at once.
+		check_now,
+		/// A pressed Rerun, Merge the base in or Ask again: `Act`.
+		press,
 	};
 
 	struct babysitting_intent
@@ -67,6 +88,8 @@ namespace bpr::application {
 		std::uint64_t Run = 0U;
 		/// For `budget`.
 		core::babysat_preparation_budget Budget;
+		/// For `press`: the write the status's button sends.
+		std::optional<core::babysat_act> Act;
 
 		auto operator<=>(const babysitting_intent&) const = default;
 	};
