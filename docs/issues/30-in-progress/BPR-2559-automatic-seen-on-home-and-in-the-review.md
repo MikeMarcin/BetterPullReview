@@ -93,6 +93,14 @@ Third slice (2026-12-09):
   the first head offscreen and opens the update on Home; the freeze tool's
   `--prepared LINE` runs that first start before every launch.
 
+AC09 look (2026-12-09), waiting on the owner: attended-review session
+`4d4a4ad2b4208634fb311d897f186110`, state
+`~/.mask/attended-review-runs/bpr-babysat-ac09-20261209`, frozen root
+`~/bpr-babysat-ac09.z0xm670i` from `7417b5d1a` (both launches pass their
+`--check`; #32 with `BPR_ATTENDED_BABYSAT_QUIET=1`). Four Accept/Reject
+questions: the surface, P10 (the four reasons), P12 (the automatic Seen)
+and P13 (the setting off by default).
+
 Still to do: the AC09 look's answers, then the closeout in BPR-2560.
 
 ## Draft boundary
