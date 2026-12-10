@@ -63,3 +63,28 @@ candidate:
    the first answer only.
 
 P18 is still Proposed in the decision record; this was built as assigned.
+
+## Owner's verdicts, 2026-12-10
+
+Attended session `2d1c5af48444aeb7841f14035f14d7a3`:
+
+1. The field and where it sits: Accepted.
+2. The warning: Rejected, "The warning is fine in spirit but this message
+   reads like slop, fix the front-end design and simplify with
+   technical-writer."
+3. The answer that read build 88's log: Accepted.
+4. Ask more: B, an Agent tab turn with the check tools added. Carded as
+   [[BPR-2604]] in the backlog; not built here.
+
+Reworked (frontend-design loaded first): the warning is two short sentences
+in the body's ink behind an amber caution triangle, instead of a five-line
+grey paragraph that read as one more explanation:
+
+> A check question can run these while you're away, and they can do
+> anything they allow. Name single read-only tools; their results are
+> treated as untrusted.
+
+The info glyph's text is shorter too. On Codex the reason stays grey and the
+triangle is hidden. `qt_agent_setup_view` checks both. AC08 stays open: the
+new warning is a new look for the owner (one question: the reworked
+warning, Accept or Reject).

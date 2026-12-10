@@ -1758,9 +1758,9 @@ namespace {
 		claude.launch_tab()->click();
 		expect(claude.check_tools()->isVisibleTo(&claude) && claude.check_tools()->text().isEmpty() && claude.entry().CheckTools.empty(), "a new agent's list is empty");
 		const auto warning = claude.check_tools_meaning()->text();
-		expect(claude.check_tools_meaning()->isVisibleTo(&claude) && warning.contains(QStringLiteral("babysitting")) && warning.contains(QStringLiteral("starts or cancels a build"))
-				   && warning.contains(QStringLiteral("name single tools")),
-			   "its warning says naming a tool is a statement it is safe, and how to leave out the ones that write");
+		expect(claude.check_tools_meaning()->isVisibleTo(&claude) && claude.check_tools_caution()->isVisibleTo(&claude) && warning.contains(QStringLiteral("while you're away"))
+				   && warning.contains(QStringLiteral("anything they allow")) && warning.contains(QStringLiteral("Name single read-only tools")) && warning.contains(QStringLiteral("untrusted")),
+			   "its warning, behind a caution mark, says what a named tool can do unattended, how to leave out the ones that write, and that results are untrusted");
 		render_as_shown(claude, QStringLiteral("check-tools-empty"));
 		claude.check_tools()->setText(QStringLiteral("teamcity/get_build_log, jenkins"));
 		expect(claude.entry().CheckTools == std::vector<std::string>{ "teamcity/get_build_log", "jenkins" } && ok(claude), "the names are kept as typed");
@@ -1772,7 +1772,8 @@ namespace {
 
 		auto codex = qt::agent_entry_dialog{ core::preset_agent_entry(core::setup_agent::codex, core::codex_protocol_choice::app_server, { }) };
 		codex.launch_tab()->click();
-		expect(!codex.check_tools()->isVisibleTo(&codex) && codex.check_tools_meaning()->isVisibleTo(&codex) && codex.check_tools_meaning()->text().contains(QStringLiteral("Codex can't")),
+		expect(!codex.check_tools()->isVisibleTo(&codex) && !codex.check_tools_caution()->isVisibleTo(&codex) && codex.check_tools_meaning()->isVisibleTo(&codex)
+				   && codex.check_tools_meaning()->text().contains(QStringLiteral("Codex can't")),
 			   "absent on Codex, with the reason");
 		expect(codex.entry().CheckTools.empty(), "and Codex keeps no names");
 		render_as_shown(codex, QStringLiteral("check-tools-codex"));
