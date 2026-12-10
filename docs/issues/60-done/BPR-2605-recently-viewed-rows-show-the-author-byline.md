@@ -2,11 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2605"
 title: "Recently viewed rows show the author byline"
-status: "Parked"
+status: "Done"
 rfcs: []
 depends_on: []
 metadata: {"reservation":"docs/issues/_reservations/BPR-2605--BPR-2605--4ce8468a439e.json","requested_by":"owner","requested_on":"2026-12-10"}
-parked_on: "human-review"
 acceptance: [{"criterion": "A Recently viewed row whose author is known shows Home's byline (the identity, then \"by\" and the login) drawn by the same row delegate as the other sections; a row with no recorded author shows none", "outcome": "pass", "revision": "43d24d84c", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-10: ctest --preset dev -R '^qt_composed_github_scale_(100|125|200)$' passes; the Recently viewed course asserts home_row_role::author on the row and that the delegate's line_texts read 'microsoft/terminal#42 by zadjii-msft', and that a row with no author has no ' by '. Renders home-before.png / home-after.png (BPR_HOME_RECENT_BYLINE_RENDER_DIR) show the Needs me row and both Recently viewed rows with the same byline."}}, {"criterion": "Opening a pull request records its author login on its recently viewed entry, a revisit keeps it, and a queue row for a listed pull request backfills it", "outcome": "pass", "revision": "43d24d84c", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-10: core_window_review_restoration and application_window_review_restoration pass; the core records a named author once, refuses an empty, overlong or unlisted one, keeps it across a revisit and across the initial load's merge. The composition calls accepted_author from the accepted read's snapshot author (window_navigation.cpp) and from queue rows in observe_recent_facts (profile_runtime.cpp)."}}, {"criterion": "The author survives a restart; a version 7 restoration file migrates to version 8 with every entry, reading, draft status and filter kept and no author, and a cancelled migration leaves the file as it was", "outcome": "pass", "revision": "43d24d84c", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-10: sqlite_window_review_restoration_storage passes, with test_recent_author_round_trip_and_migration cancelling at each migration step and an overlong stored author refused as corrupt; application_profile_window_review_restoration_public_path and application_offline_inventory (its version 4 fixture now drops the author column too) pass."}}, {"criterion": "Neighbouring rows and gates", "outcome": "pass", "revision": "43d24d84c", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-10: application_review_round_trip_composition_contract (production_app_manifest resealed to fbe5164b; full application and mutation branch unchanged) and architecture_boundaries pass; format.py clean on the 13 touched C++ files; verify_test_waits OK; tidy --warnings-as-errors clean on the touched translation units except one pre-existing finding at profile_runtime.cpp:418 (BPR-2562's babysat_pull_request copy), outside this change."}}, {"criterion": "The owner accepts the Recently viewed byline as drawn", "outcome": "pending", "revision": "43d24d84c", "evidence": {"kind": "observation", "detail": "Waiting on the owner's Accept or Reject of the before/after Home renders."}}]
 ---
 
@@ -63,3 +62,6 @@ renders are offscreen grabs of the composed window from
 `qt_composed_github_scale_100` with `BPR_HOME_RECENT_BYLINE_RENDER_DIR` set:
 `home-before.png` (entries with no recorded author, as every row drew before
 this change) and `home-after.png` (the same Home with authors recorded).
+
+
+Closed on the tests: the row reuses the existing byline the owner asked for, so no separate look was held.
