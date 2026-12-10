@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2559"
 title: "The automatic Seen on Home and in the review"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0140"]
 depends_on: ["BPR-2552", "BPR-2553", "BPR-2558"]
 metadata: {"criteria":["AC01","AC06","AC07","AC08","AC09"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0009-automatic-seen-on-home-and-in-the-review.md"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"7b67279a8","evidence":{"kind":"command","command":"ctest --preset dev -R '^(core_babysitting_reviewed|application_babysitting_host|application_babysitting_public_path)$'","detail":"Babysit is offered on a pull request I authored or reviewed and not on one I did neither (the core refuses and says which may be); the setting is off by default; with it off a submitted review starts nothing, with it on it babysits the pull request as reviewed, once. The review submission's publication observer calls babysitting_host::reviewed and records my returning point (88911b6a7). The live submitted review is BPR-2560's course. macOS."}},{"criterion":"AC06","outcome":"pass","revision":"7417b5d1a","evidence":{"kind":"command","command":"ctest --preset dev -R '^(core_babysitting_reviewed|application_babysat_update_reasons_public_path)$'","detail":"With every changed file uninteresting the core marks the new head Seen for me, remembers it with its automatic Seen, the row says why and that it was automatic, and Show as new restores the Seen named before; composed (#32 of babysat-update-v1), the row is Seen at the update's head with no press and the queue's Seen intent alone is applied, so no comment is read. Owner accepted p12-automatic-seen (session 4d4a4ad2b4208634fb311d897f186110). macOS."}},{"criterion":"AC07","outcome":"pass","revision":"7417b5d1a","evidence":{"kind":"command","command":"ctest --preset dev -R '^(core_babysitting_reviewed|application_babysat_update_public_path|application_babysat_update_reasons_public_path)$'","detail":"With some files interesting the row stays in Needs me and says '1 of 5 changed files are new to you'; the update is classified when the head moves, through the review window's clone, before any file is presented; opened, render.cpp keeps Accepted with babysitting's origin and keys.cpp is new. macOS."}},{"criterion":"AC08","outcome":"pass","revision":"7b67279a8","evidence":{"kind":"command","command":"ctest --preset dev -R '^(core_babysitting_reviewed|github_mutation_contract|application_babysat_update_public_path)$'","detail":"A dismissed approval and a request again keep the row in Needs me although every file is uninteresting; the reader is a read host and the decision applies only the local queue Seen intent (no GitHub write on any path); a pull request that is not babysat carries no receipt (babysat_carry_reason is empty), so it reopens file by file as before. macOS."}},{"criterion":"AC09","outcome":"pass","revision":"df1fa9891","evidence":{"kind":"observation","detail":"Owner accepted ac09-surface, p10-four-reasons and p12-automatic-seen in attended session 4d4a4ad2b4208634fb311d897f186110 (frozen from 7417b5d1a, fixture agent only); p13-setting was rejected for the Settings page's look only, fixed in df1fa9891 and accepted as settings-home-queue in session f38c0423c0a434ad53cc662480e5f825 (decision bd43bf9a, no note)."}}]
 ---
 
 # The automatic Seen on Home and in the review
@@ -108,13 +109,14 @@ Babysitting card is the Qt adapter's `babysitting_settings_card`, adopted
 under the page's sentence. The misalignment was partly older: the form's
 two check boxes already stood apart (macOS's layout-item inset differs in a
 row beside a spin box); the added third stood apart again. All three are
-laid out by their widget rects now. Follow-up look, waiting on the owner:
-session `f38c0423c0a434ad53cc662480e5f825`, state
+laid out by their widget rects now. Follow-up look: session `f38c0423c0a434ad53cc662480e5f825`, state
 `~/.mask/attended-review-runs/bpr-babysat-settings-20261209`, frozen root
-`~/bpr-babysat-settings.bq9kta3y` from `df1fa9891`, one Accept/Reject
-question on the corrected page.
+`~/bpr-babysat-settings.bq9kta3y` from `df1fa9891` (removed), one
+Accept/Reject question on the corrected page: **Accept** (2026-12-10,
+decision `bd43bf9a`, no note). Host stopped.
 
-Still to do: that look's answer, then the closeout in BPR-2560.
+Done. The early-read gap (an update read before Home's row is at its head)
+and the live course on BPR-Test are BPR-2560's.
 
 ## Draft boundary
 
