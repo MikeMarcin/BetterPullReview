@@ -1,18 +1,24 @@
 // RFC-BPR-0144 ([[BPR-2567]]). The status dialog and the raised line's button,
 // held to the core's words: what is wrong with an agent's answer shown as its
-// claim and opening in full, where it stands, what the button will do, one
-// primary default button beside Check now, and a raised Babysitting line that
-// carries the button without hover. `--render PREFIX` saves each surface,
-// light and dark, for an attended look.
+// claim and opening in full, where it stands with Check now by the time it was
+// read, what the button will do, one primary default button, and a raised
+// Babysitting line that carries the button without hover. The dialog's own
+// shape is held too: every label whole at its width, the dialog as tall as
+// what it shows, and an opened answer kept open while the same pull request is
+// presented again. `--render PREFIX` saves each surface, light and dark, for
+// an attended look.
 #include "../support/test_expectation.hpp"
 #include "bpr/core/babysat_status.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/home_babysitting_section.hpp"
 
+#include <QAbstractButton>
+#include <QAbstractScrollArea>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QStyleHints>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -68,12 +74,60 @@ namespace {
 			if (aFit) {
 				aWidget.adjustSize();
 			}
+			if (native) {
+				// A window kept off screen is never made active, and the window a
+				// person looks at is: its default button wears its accent.
+				QT_WARNING_PUSH
+				QT_WARNING_DISABLE_DEPRECATED
+				QApplication::setActiveWindow(&aWidget);
+				QT_WARNING_POP
+			}
 			settle();
 			expect(aWidget.grab().save(QString::fromStdString(aPrefix + aName + "-" + suffix + ".png")), "render saved");
 		}
 		aWidget.setPalette(saved);
 		QApplication::setPalette(application);
 		settle();
+	}
+
+	/// Every label the dialog shows is as tall as its words at its width, no
+	/// button is narrower than its words, and nothing is laid outside the dialog.
+	void expect_whole(const QWidget& aDialog, const std::string& aWhen)
+	{
+		for (const auto* const label : aDialog.findChildren<QLabel*>()) {
+			if (!label->isVisible()) {
+				continue;
+			}
+			const auto name = label->objectName().toStdString() + " \"" + label->text().left(24).toStdString() + "\" " + aWhen;
+			expect(!label->wordWrap() || label->height() >= label->heightForWidth(label->width()), "a wrapped label is as tall as its words: " + name);
+			// An answer scrolls inside its card; everything else is inside the dialog.
+			const auto corner = label->mapTo(&aDialog, QPoint{ 0, 0 });
+			expect(label->objectName() == QStringLiteral("babysittingStatusClaimFull") || aDialog.rect().contains(QRect{ corner, label->size() }), "a label is inside the dialog: " + name);
+		}
+		for (const auto* const button : aDialog.findChildren<QAbstractButton*>()) {
+			if (button->isVisible()) {
+				expect(button->width() >= button->sizeHint().width() && aDialog.rect().contains(QRect{ button->mapTo(&aDialog, QPoint{ 0, 0 }), button->size() }),
+					   "a button is as wide as its words, inside the dialog: " + button->text().toStdString() + " " + aWhen);
+			}
+		}
+	}
+
+	/// The dialog's label of that name, looked up in its last presentation.
+	auto wrong_named(const qt::babysitting_status_dialog& aDialog, const QString& aName) -> QLabel*
+	{
+		const auto wrong = aDialog.wrong();
+		const auto found = std::ranges::find_if(wrong, [&](const QLabel* aLine) { return aLine->objectName() == aName; });
+		return found == wrong.end() ? nullptr : *found;
+	}
+
+	/// One line of what is wrong, written by hand.
+	auto wrong_line(std::string aText, const bool aClaim = false, std::string aFull = { }) -> core::babysat_status_line
+	{
+		auto line  = core::babysat_status_line{ };
+		line.Text  = std::move(aText);
+		line.Claim = aClaim;
+		line.Full  = std::move(aFull);
+		return line;
 	}
 
 	auto check(std::string aName, const core::babysat_check_conclusion aConclusion) -> core::babysat_check
@@ -164,13 +218,43 @@ namespace {
 			   "AC01: the agent's answer is shown as its claim");
 		const auto full = std::ranges::find_if(wrong, [](const QLabel* aLine) { return aLine->objectName() == QStringLiteral("babysittingStatusClaimFull"); });
 		expect(full != wrong.end() && (*full)->isHidden() && (*full)->text().startsWith(QStringLiteral("The job failed in npm ci")), "its answer in full is there, closed");
+		expect((*claim)->text().contains(QStringLiteral("Read the agent's answer")), "and the claim offers to read it");
+		expect(dialog.callout()->isVisible() && dialog.callout()->accessibleName() == QStringLiteral("What is wrong"), "what is wrong is the dialog's one card");
+		expect_whole(dialog, "with the answer closed");
+		const auto closed = dialog.height();
 		emit(*claim)->linkActivated(QStringLiteral("full"));
 		settle();
 		expect((*full)->isVisible(), "AC01: and opens in full");
+		expect((*claim)->text().contains(QStringLiteral("Hide the agent's answer")), "the link then says it puts the answer away");
+		expect(dialog.height() > closed, "the dialog grows by the answer it opened: " + std::to_string(dialog.height()) + " after " + std::to_string(closed));
+		expect_whole(dialog, "with the answer open");
 		render(dialog, aPrefix, "status-rerun-open");
+		// RFC-BPR-0136: a later read of the same pull request leaves the answer I opened open.
+		dialog.present(rerun, heading, QStringLiteral("Read 2 min ago"), false);
+		settle();
+		expect(wrong_named(dialog, QStringLiteral("babysittingStatusClaimFull")) != nullptr && wrong_named(dialog, QStringLiteral("babysittingStatusClaimFull"))->isVisible()
+				   && dialog.read_label()->text() == QStringLiteral("Read 2 min ago"),
+			   "an answer I opened stays open when the status is presented again");
+		emit wrong_named(dialog, QStringLiteral("babysittingStatusClaim"))->linkActivated(QStringLiteral("full"));
+		settle();
+		expect(wrong_named(dialog, QStringLiteral("babysittingStatusClaimFull"))->isHidden() && dialog.height() == closed, "and closes again, the dialog as tall as it was: " + std::to_string(dialog.height()) + " after " + std::to_string(closed));
+		emit wrong_named(dialog, QStringLiteral("babysittingStatusClaim"))->linkActivated(QStringLiteral("full"));
+		auto other       = rerun;
+		other.Ref.Number = 18;
+		dialog.present(other, QStringLiteral("#18 Document the cache settings\nocto-org/review-repository"), QStringLiteral("Read just now"), false);
+		settle();
+		expect(wrong_named(dialog, QStringLiteral("babysittingStatusClaimFull"))->isHidden(), "another pull request's answer starts closed");
+		dialog.present(rerun, heading, QStringLiteral("Read 1 min ago"), false);
+		settle();
 		expect(dialog.primary()->text() == QStringLiteral("Rerun") && dialog.primary()->isDefault() && dialog.primary()->isEnabled()
-				   && dialog.will()->text().toStdString() == rerun.Will && dialog.check_now()->isVisible(),
-			   "one primary button, what it will do, and Check now beside it");
+				   && dialog.will()->text().toStdString() == rerun.Will && dialog.check_now()->isVisible() && dialog.check_now()->isEnabled(),
+			   "one primary button, what it will do, and Check now by the time it was read");
+		{
+			const auto standing = dialog.standing();
+			expect(standing.size() == rerun.Standing.size() && std::ranges::equal(standing, rerun.Standing, [](const QLabel* aLine, const std::string& aText) { return aLine->text().toStdString() == aText; }),
+				   "where it stands is the core's lines, each whole in its label's text");
+			expect(std::ranges::all_of(standing, [&](const QLabel* aLine) { return aLine->x() == standing.front()->x() && aLine->width() == standing.front()->width(); }), "drawn as rows of one ledger");
+		}
 		dialog.primary()->click();
 		dialog.check_now()->click();
 		expect(pressed == std::vector{ core::babysat_button::rerun } && checked == 1, "the dialog reports the press and Check now, deciding nothing");
@@ -182,6 +266,7 @@ namespace {
 		settle();
 		expect(dialog.primary()->text() == QStringLiteral("Merge the base in") && dialog.will()->text().endsWith(QStringLiteral("alice's approval will be dismissed.")),
 			   "AC03: what a merge of the base will cost is said before it is pressed");
+		expect_whole(dialog, "for Merge the base in");
 		render(dialog, aPrefix, "status-merge", [&] { dialog.present(merge, heading, QStringLiteral("Read just now"), false); });
 
 		const auto again = waiting();
@@ -194,6 +279,68 @@ namespace {
 		dialog.present(quiet, heading, QStringLiteral("Read just now"), false);
 		settle();
 		expect(dialog.wrong().empty() && dialog.primary()->text() == QStringLiteral("Check now") && dialog.check_now()->isHidden(), "nothing wrong: Check now is the button, once");
+		expect(dialog.callout()->isHidden(), "and the card of what is wrong is not shown");
+		expect_whole(dialog, "with nothing wrong");
+		render(dialog, aPrefix, "status-quiet", [&] { dialog.present(quiet, heading, QStringLiteral("Read just now"), false); });
+
+		// An answer of any length: the dialog shows a part of it and the rest
+		// scrolls inside the card, so the button never leaves the screen.
+		auto lengthy = rerun;
+		for (auto& line : lengthy.Wrong) {
+			for (auto times = 0; line.Claim && times < 60; ++times) {
+				line.Full += " The same job passed on main an hour ago, and nothing in this change touches the install step.";
+			}
+		}
+		dialog.present(lengthy, heading, QStringLiteral("Read 1 min ago"), false);
+		emit wrong_named(dialog, QStringLiteral("babysittingStatusClaim"))->linkActivated(QStringLiteral("full"));
+		settle();
+		const auto* const answer = wrong_named(dialog, QStringLiteral("babysittingStatusClaimFull"));
+		const auto* const scroll = qobject_cast<QAbstractScrollArea*>(answer->parentWidget()->parentWidget());
+		expect(scroll != nullptr && answer->isVisible() && answer->height() > scroll->viewport()->height() && scroll->verticalScrollBar()->maximum() > 0, "a long answer scrolls inside the card");
+		expect(scroll->horizontalScrollBar()->maximum() == 0 && answer->width() <= scroll->viewport()->width(), "and never sideways");
+		expect(dialog.height() <= closed + (13 * answer->fontMetrics().lineSpacing()), "the dialog shows at most twelve lines of it: " + std::to_string(dialog.height()) + " after " + std::to_string(closed));
+		expect_whole(dialog, "with a long answer open");
+
+		// The card's other looks, each status written by hand: the dialog
+		// draws what it is given and decides none of it.
+		auto ready   = quiet;
+		ready.Raised = true;
+		ready.Raise  = core::babysat_reason::ready;
+		ready.Wrong  = { wrong_line("Ready to merge") };
+		ready.Button = core::babysat_button::open_on_github;
+		ready.Will   = "Opens the pull request on GitHub; merging it stays there.";
+		dialog.present(ready, heading, QStringLiteral("Read just now"), false);
+		settle();
+		expect(dialog.callout()->isVisible() && dialog.primary()->text() == QStringLiteral("Open on GitHub"), "ready is said in the card");
+		expect_whole(dialog, "when ready");
+		render(dialog, aPrefix, "status-ready", [&] { dialog.present(ready, heading, QStringLiteral("Read just now"), false); });
+
+		auto proposal            = quiet;
+		proposal.Wrong           = { wrong_line("A proposal is ready: 2 questions need your answer") };
+		proposal.Standing.back() = "Response: a proposal is ready for your decision";
+		proposal.Button          = core::babysat_button::address_feedback;
+		proposal.Will            = "Opens Address feedback on the proposal.";
+		dialog.present(proposal, heading, QStringLiteral("Read 5 min ago"), false);
+		settle();
+		expect(dialog.callout()->isVisible() && dialog.check_now()->isVisible(), "what waits for me with nothing raised is said in the card too");
+		expect_whole(dialog, "with a proposal waiting");
+		render(dialog, aPrefix, "status-proposal", [&] { dialog.present(proposal, heading, QStringLiteral("Read 5 min ago"), false); });
+
+		auto failures   = rerun;
+		failures.Wrong  = { wrong_line("build-windows failed, and also fails on main; it is the last thing in the way"),
+							wrong_line("build-linux failed"),
+							wrong_line("The agent says this change caused it: the cache key now includes the drive letter, which the Linux runner does not have", true,
+									   "The key is built from the absolute path, and on Linux there is no drive letter to strip, so the lookup misses every time."),
+							wrong_line("lint did not finish") };
+		failures.Button = core::babysat_button::fix_failure;
+		failures.Will   = "Opens Fix the failure on build-linux in Address feedback.";
+		dialog.present(failures, heading, QStringLiteral("Read 2 h ago"), false);
+		settle();
+		expect(dialog.wrong().size() == 5U && wrong_named(dialog, QStringLiteral("babysittingStatusClaimFull"))->isHidden(), "several things wrong, a line each, and the claim under the one it is about");
+		expect_whole(dialog, "with several things wrong");
+		render(dialog, aPrefix, "status-failures", [&] { dialog.present(failures, heading, QStringLiteral("Read 2 h ago"), false); });
+		// A press on its way, as the dialog shows it between the press and GitHub's answer.
+		render(dialog, aPrefix, "status-pressing", [&] { dialog.present(rerun, heading, QStringLiteral("Read 1 min ago"), true); });
 	}
 
 	void test_line(const std::string& aPrefix)

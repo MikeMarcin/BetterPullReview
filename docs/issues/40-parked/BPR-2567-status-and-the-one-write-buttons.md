@@ -67,3 +67,38 @@ implementation revision or passing result has been assigned. Follow the
 
 
 Owner verdicts, attended review e1af33f949adb4a57c620481ac3cc65a, 2026-12-10: the raised line's button, Accept. The Babysitting Status dialog layout, Reject: "Can you have a deep worker make it look nicer." A frontend design pass follows.
+
+## Design pass on the status dialog, 2026-12-10
+
+Delivered on `worktree-agent-ae1dd72a36072c110` (19b0b555f), with the
+`frontend-design` skill loaded. The raised line and its button are untouched.
+Only the Qt adapter's dialog and its widget course changed: no core, host or
+`src/app` change, the core's words as they were, and the dialog's accessors
+and presentation call as they were, so the composed course needed no change.
+
+- What is wrong is the dialog's one toned card, in the colour of its raise
+  (red for a failure or a conflict, amber for what waits on me, green for
+  ready, the accent for a proposal with nothing raised), each thing behind
+  the dot a raised line wears on Home. An agent's claim is a quotation under
+  the thing it is about; its answer opens there, and one longer than twelve
+  lines scrolls inside the card. The title "What is wrong" is gone from the
+  face and is the card's accessible name.
+- Where it stands is a ledger: each line keeps the core's whole text and is
+  drawn as a name and its value. Its heading carries when it was read, and
+  Check now moved there from the button row, beside the time it changes.
+- The decision is a band at the foot: what the button will do, then that
+  button, alone with Close in the platform's order.
+- The dialog is one measure wide and as tall as what it shows. It takes its
+  height in the same turn when an answer opens or a later read is presented,
+  and an answer left open stays open while the same pull request is
+  presented again (RFC-BPR-0136).
+
+`qt_babysitting_status_widgets` holds the shape and
+`babysitting_status_widgets --render PREFIX` draws each state, light and
+dark: Rerun closed and opened, Merge the base in, Ask again, and now nothing
+wrong, ready, a proposal waiting, several failures and a press on its way.
+AC01's recorded evidence says "Check now beside it"; at the next recording
+it is "Check now by the time it was read".
+
+Parked on the owner's look at the second design: one Accept or Reject on the
+dialog, from the native renders beside the first design's.
