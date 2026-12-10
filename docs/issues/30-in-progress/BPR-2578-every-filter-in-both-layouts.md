@@ -112,3 +112,16 @@ Verification (dev, Debug):
   `conversation_cards_view.cpp`, `github_conversation_panel.cpp`,
   `workbench_window_discuss_layout.cpp` and
   `workbench_window_central_surface.cpp`.
+
+### The owner's look (AC10), pending
+
+- Frozen: `b3439b1c6359` (tests-on, bot-threads-v1 with the Local comments
+  look; the launcher's `--check` passed, fixture agent only). Root
+  `/Users/jaeger/bpr-2578-every-filter-v001.h3p4d2lq`, launch
+  `python3 /Users/jaeger/bpr-2578-every-filter-v001.h3p4d2lq/launch.py`.
+- Attended session `3e2798fd1ef1d829b53c66279d3981c7`, state
+  `/Users/jaeger/.attended-review-state/bpr-2578-every-filter-v001-2026-12-09`,
+  served over Tailscale; one Accept or Reject question
+  (`bpr-2578-every-filter`), consumed cursor 2. Status: waiting on the owner.
+- Next: on Accept, move the card to `60-done`, mirror on `main`, and land
+  the lane on local `main`; on Reject, the note says what to change.
