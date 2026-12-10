@@ -64,6 +64,7 @@ namespace bpr::qt {
 		// [[BPR-2557]]. The surface too: before the account's check ends it
 		// is shown for the babysat set alone.
 		update_home_surface();
+		refresh_babysitting_status();
 	}
 
 	auto workbench_window::babysat_queue_items() const -> std::vector<core::queue_item>
@@ -170,6 +171,21 @@ namespace bpr::qt {
 		BabysittingSection->set_options_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_options(aRef); });
 		BabysittingSection->set_show_dispatch([this](const core::pull_request_ref& aRef) { show_babysat_in_home(aRef); });
 		BabysittingSection->set_stop_dispatch([this](const core::pull_request_ref& aRef) { stop_babysitting(aRef); });
+		// RFC-BPR-0144 ([[BPR-2567]]). The move word opens the status; the
+		// line's button is the status's. Merge the base in opens the status
+		// first, so what it will cost is read before it is pressed.
+		BabysittingSection->set_status_dispatch([this](const core::pull_request_ref& aRef) { static_cast<void>(open_babysitting_status(aRef)); });
+		BabysittingSection->set_button_dispatch([this](const core::pull_request_ref& aRef) {
+			const auto status = babysat_status_for(aRef);
+			if (!status) {
+				return;
+			}
+			if (status->Button == core::babysat_button::merge_base) {
+				static_cast<void>(open_babysitting_status(aRef));
+				return;
+			}
+			press_babysat_button(*status);
+		});
 		// The owner, 2026-12-08: Pause is the section's, not a row's.
 		BabysittingSection->set_pause_dispatch([this](const bool aPause) {
 			if (BabysittingDispatch) {
@@ -189,6 +205,13 @@ namespace bpr::qt {
 		BabysittingLog       = new babysitting_log_dialog{ this };
 		BabysittingOptions   = new babysitting_options_dialog{ this };
 		BabysittingStatement = new babysitting_statement_dialog{ this };
+		BabysittingStatus    = new babysitting_status_dialog{ this };
+		BabysittingStatus->set_button_dispatch([this](const core::babysat_status& aStatus) { press_babysat_button(aStatus); });
+		BabysittingStatus->set_check_now_dispatch([this](const core::pull_request_ref&) {
+			if (BabysittingDispatch) {
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::check_now }));
+			}
+		});
 		connect(BabysittingOptions, &QDialog::accepted, this, [this] {
 			if (BabysittingDispatch && BabysittingOptions->ref()) {
 				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
@@ -251,6 +274,12 @@ namespace bpr::qt {
 				line.Move = QStringLiteral("Reading");
 			}
 			latest(line, *pullRequest);
+			// RFC-BPR-0144: a raised line carries the status's one button.
+			if (const auto status = babysat_status_for(pullRequest->Ref); status && status->Raised) {
+				line.Button    = text(core::label(status->Button));
+				line.ButtonTip = text(status->Will);
+				line.Pressing  = Babysitting.Pressing == std::optional{ pullRequest->Ref };
+			}
 			lines.push_back(std::move(line));
 		}
 		for (const auto* const pullRequest : ended) {
@@ -371,7 +400,7 @@ namespace bpr::qt {
 			const auto* item   = target ? std::get_if<core::queue_item>(&*target) : nullptr;
 			apply(HomeBabysitAction, item != nullptr ? std::optional<core::queue_item>{ *item } : std::nullopt);
 			const auto on = item != nullptr && core::babysat(Babysitting.State, item->Ref);
-			for (auto* const action : { HomeBabysittingOptions, HomeBabysittingLog }) {
+			for (auto* const action : { HomeBabysittingStatus, HomeBabysittingOptions, HomeBabysittingLog }) {
 				if (action != nullptr) {
 					action->setVisible(on);
 					action->setEnabled(on && dispatchable);
@@ -390,6 +419,9 @@ namespace bpr::qt {
 			apply(BabysitPullRequest, ref ? QueueLanding->item_for(*ref) : std::nullopt);
 			// The Pull Request menu keeps its item, disabled, when it does not apply.
 			BabysitPullRequest->setVisible(true);
+			if (BabysittingStatusPullRequest != nullptr) {
+				BabysittingStatusPullRequest->setEnabled(dispatchable && ref && core::babysat(Babysitting.State, *ref));
+			}
 		}
 		if (BabysittingSection != nullptr) {
 			const auto any = core::babysat_count(Babysitting.State) != 0U;
@@ -414,6 +446,15 @@ namespace bpr::qt {
 			const auto* item   = target ? std::get_if<core::queue_item>(&*target) : nullptr;
 			return item != nullptr && core::babysat(Babysitting.State, item->Ref) ? std::optional{ *item } : std::nullopt;
 		};
+		HomeBabysittingStatus = new QAction{ QStringLiteral("Babysitting Status"), this };
+		HomeBabysittingStatus->setObjectName(QStringLiteral("homeBabysittingStatusAction"));
+		HomeBabysittingStatus->setVisible(false);
+		HomeBabysittingStatus->setStatusTip(QStringLiteral("Show where this pull request stands, what is wrong and its one button."));
+		connect(HomeBabysittingStatus, &QAction::triggered, this, [this, babysatTarget] {
+			if (const auto item = babysatTarget()) {
+				static_cast<void>(open_babysitting_status(item->Ref));
+			}
+		});
 		HomeBabysittingOptions = new QAction{ QStringLiteral("Babysitting Options\u2026"), this };
 		HomeBabysittingOptions->setObjectName(QStringLiteral("homeBabysittingOptionsAction"));
 		HomeBabysittingOptions->setVisible(false);
@@ -439,6 +480,16 @@ namespace bpr::qt {
 		BabysitPullRequest = aMenu.addAction(QStringLiteral("Babysit"));
 		BabysitPullRequest->setObjectName(QStringLiteral("babysitPullRequestAction"));
 		BabysitPullRequest->setEnabled(false);
+		// RFC-BPR-0144 ([[BPR-2567]]). The status of the open babysat pull request.
+		BabysittingStatusPullRequest = aMenu.addAction(QStringLiteral("Babysitting Status"));
+		BabysittingStatusPullRequest->setObjectName(QStringLiteral("babysittingStatusPullRequestAction"));
+		BabysittingStatusPullRequest->setStatusTip(QStringLiteral("Show where this pull request stands, what is wrong and its one button."));
+		BabysittingStatusPullRequest->setEnabled(false);
+		connect(BabysittingStatusPullRequest, &QAction::triggered, this, [this] {
+			if (const auto ref = open_queue_ref()) {
+				static_cast<void>(open_babysitting_status(*ref));
+			}
+		});
 		connect(BabysitPullRequest, &QAction::triggered, this, [this] {
 			const auto ref  = open_queue_ref();
 			const auto item = ref && QueueLanding != nullptr ? QueueLanding->item_for(*ref) : std::nullopt;
@@ -446,5 +497,127 @@ namespace bpr::qt {
 				dispatch_babysit(*item);
 			}
 		});
+	}
+
+	// --- RFC-BPR-0144 ([[BPR-2567]]): the status and its one button ----------
+
+	auto workbench_window::babysitting_status() const noexcept -> babysitting_status_dialog*
+	{
+		return BabysittingStatus;
+	}
+
+	auto workbench_window::babysitting_status_pull_request_action() const noexcept -> QAction*
+	{
+		return BabysittingStatusPullRequest;
+	}
+
+	auto workbench_window::home_babysitting_status_action() const noexcept -> QAction*
+	{
+		return HomeBabysittingStatus;
+	}
+
+	auto workbench_window::babysat_status_for(const core::pull_request_ref& aRef) const -> std::optional<core::babysat_status>
+	{
+		const auto& pullRequests = Babysitting.State.PullRequests;
+		const auto  found        = std::ranges::find_if(pullRequests, [&aRef](const core::babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef && !aPullRequest.EndedAt; });
+		if (found == pullRequests.end()) {
+			return std::nullopt;
+		}
+		const auto read = std::ranges::find(Babysitting.Reads, aRef, &application::babysat_last_read::Ref);
+		const auto item = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
+		const auto move = item ? core::next_move_for(*item) : std::nullopt;
+		const auto now  = (HomeClock ? HomeClock() : std::nullopt).value_or(QDateTime::currentSecsSinceEpoch());
+		// The core assembles the status from what babysitting observed; no
+		// agent runs for it. Prepared answers and the response's stage are the
+		// hand-off's to supply (BPR-2568).
+		auto status = core::babysat_status_of(*found, read == Babysitting.Reads.end() ? std::nullopt : std::optional{ read->Read }, { }, { }, move, now);
+		if (item && !item->Facts.Title.empty()) {
+			status.Title = item->Facts.Title;
+		}
+		return status;
+	}
+
+	auto workbench_window::open_babysitting_status(const core::pull_request_ref& aRef) -> bool
+	{
+		if (BabysittingStatus == nullptr) {
+			build_babysitting_section();
+		}
+		const auto status = babysat_status_for(aRef);
+		if (!status || BabysittingStatus == nullptr) {
+			return false;
+		}
+		BabysittingStatus->setWindowTitle(QStringLiteral("Babysitting Status — #%1").arg(aRef.Number));
+		refresh_babysitting_status();
+		BabysittingStatus->present(*status, QStringLiteral("#%1 %2\n%3").arg(aRef.Number).arg(text(status->Title), named(aRef)), { },
+								   Babysitting.Pressing == std::optional{ aRef });
+		refresh_babysitting_status();
+		BabysittingStatus->show();
+		BabysittingStatus->raise();
+		BabysittingStatus->activateWindow();
+		// Opening the status counts as looking: the count clears.
+		if (BabysittingDispatch) {
+			static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::look, .Ref = aRef, .Title = status->Title }));
+		}
+		return true;
+	}
+
+	void workbench_window::refresh_babysitting_status()
+	{
+		if (BabysittingStatus == nullptr || !BabysittingStatus->status()) {
+			return;
+		}
+		const auto ref    = BabysittingStatus->status()->Ref;
+		const auto status = babysat_status_for(ref);
+		if (!status) {
+			return;
+		}
+		auto read = QString{ };
+		if (status->ReadAt) {
+			const auto now = HomeClock ? HomeClock() : std::nullopt;
+			const auto age = home_babysat_age(*status->ReadAt, now);
+			read           = age == QStringLiteral("now") ? QStringLiteral("Read just now") : QStringLiteral("Read %1 ago").arg(age);
+		}
+		const auto pressing = Babysitting.Pressing == std::optional{ ref };
+		if (*BabysittingStatus->status() == *status && BabysittingStatus->read_label()->text() == read && BabysittingStatus->primary()->isEnabled() == !pressing) {
+			return;
+		}
+		BabysittingStatus->present(*status, QStringLiteral("#%1 %2\n%3").arg(ref.Number).arg(text(status->Title), named(ref)), read, pressing);
+	}
+
+	void workbench_window::press_babysat_button(const core::babysat_status& aStatus)
+	{
+		if (!BabysittingDispatch) {
+			return;
+		}
+		const auto ref = aStatus.Ref;
+		switch (aStatus.Button) {
+		case core::babysat_button::rerun:
+		case core::babysat_button::merge_base:
+		case core::babysat_button::ask_again:
+			// One write, read for, recorded and sent once by the profile's
+			// babysitting under this press's own grant.
+			if (aStatus.Act) {
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::press, .Ref = ref, .Act = aStatus.Act }));
+				statusBar()->showMessage(QStringLiteral("%1 on %2: reading GitHub, then sending it once.").arg(text(core::label(aStatus.Button)), named(ref)), 8000);
+			}
+			break;
+		case core::babysat_button::check_now:
+			static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::check_now }));
+			statusBar()->showMessage(QStringLiteral("Reading %1 on GitHub now.").arg(named(ref)), 6000);
+			break;
+		case core::babysat_button::open_on_github: open_pull_request_page(ref); break;
+		case core::babysat_button::address_feedback:
+		case core::babysat_button::fix_failure:
+		case core::babysat_button::open_conflict:
+			// Address feedback's stage, Fix the failure and the local draft at
+			// Merge target in are the hand-off's (BPR-2568); until then the
+			// press opens the pull request, writing nothing.
+			if (const auto item = QueueLanding != nullptr ? QueueLanding->item_for(ref) : std::nullopt) {
+				open_pull_request_item(*item);
+			}
+			break;
+		}
+		update_babysitting_section();
+		refresh_babysitting_status();
 	}
 } // namespace bpr::qt

@@ -1572,6 +1572,14 @@ DefectThreadNames.reset();
 				Window->present_babysitting(aProjection);
 			}
 		};
+		Profile->Observers.at(DraftWindow).OpenBabysittingStatus = [this, weak](const core::pull_request_ref& aRef) {
+			if (weak.expired() || Closing || !Window || !Window->open_babysitting_status(aRef)) {
+				return false;
+			}
+			Window->raise();
+			Window->activateWindow();
+			return true;
+		};
 		Window->set_babysitting_dispatch([this, weak](const application::babysitting_intent& aIntent) -> std::optional<core::babysit_refusal> {
 			if (weak.expired() || Closing || Profile->Babysitting == nullptr) {
 				return core::babysit_refusal::not_open;

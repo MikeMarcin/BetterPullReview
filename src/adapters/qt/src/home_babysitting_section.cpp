@@ -172,6 +172,15 @@ namespace bpr::qt {
 		// The owner, 2026-12-09: "From a babysit entry I must be able to jump
 		// to that pull request's row in Home", and its menu "also gets Stop
 		// Babysitting".
+		// RFC-BPR-0144 ([[BPR-2567]]). The status first: what is wrong and
+		// its one button.
+		LineStatus = LineMenu->addAction(QStringLiteral("Babysitting Status"));
+		LineStatus->setObjectName(QStringLiteral("homeBabysatLineStatus"));
+		connect(LineStatus, &QAction::triggered, this, [this] {
+			if (MenuRef && StatusDispatch) {
+				StatusDispatch(*MenuRef);
+			}
+		});
 		LineShow = LineMenu->addAction(QStringLiteral("Show in Home"));
 		LineShow->setObjectName(QStringLiteral("homeBabysatLineShow"));
 		LineMenu->addSeparator();
@@ -255,6 +264,9 @@ namespace bpr::qt {
 			Pause->setMaximumHeight(compact_button_height(*Pause));
 			for (const auto& widgets : Widgets) {
 				widgets.Log->setMaximumHeight(compact_button_height(*widgets.Log));
+				if (widgets.Act != nullptr) {
+					widgets.Act->setMaximumHeight(compact_button_height(*widgets.Act));
+				}
 			}
 		}
 	}
@@ -289,11 +301,40 @@ namespace bpr::qt {
 		StopDispatch = std::move(aDispatch);
 	}
 
+	void home_babysitting_section::set_status_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		StatusDispatch = std::move(aDispatch);
+	}
+
+	void home_babysitting_section::set_button_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		ButtonDispatch = std::move(aDispatch);
+	}
+
+	auto home_babysitting_section::action_button(const std::size_t aLine) const -> QToolButton*
+	{
+		return aLine < Widgets.size() ? Widgets[aLine].Act : nullptr;
+	}
+
+	auto home_babysitting_section::move_label(const std::size_t aLine) const -> QLabel*
+	{
+		return aLine < Widgets.size() ? Widgets[aLine].Move : nullptr;
+	}
+
 	auto home_babysitting_section::eventFilter(QObject* const aWatched, QEvent* const aEvent) -> bool
 	{
 		// Double-clicking a line shows its row in Home. The title is a link
 		// that opens the pull request on one click and Log is a button, so
 		// the double click belongs to the rest of the line.
+		// RFC-BPR-0144: one click on the move word opens the status.
+		if (aEvent->type() == QEvent::MouseButtonRelease && StatusDispatch) {
+			for (std::size_t line = 0; line < Widgets.size() && line < Lines.size(); ++line) {
+				if (aWatched == Widgets[line].Move && !Lines[line].Ended) {
+					StatusDispatch(Lines[line].Ref);
+					return true;
+				}
+			}
+		}
 		if (aEvent->type() == QEvent::MouseButtonDblClick) {
 			for (std::size_t line = 0; line < Widgets.size() && line < Lines.size(); ++line) {
 				const auto& widgets = Widgets[line];
@@ -322,6 +363,7 @@ namespace bpr::qt {
 		LineOptions->setEnabled(!Lines[aLine].Ended && static_cast<bool>(OptionsDispatch));
 		LineStop->setEnabled(!Lines[aLine].Ended && static_cast<bool>(StopDispatch));
 		LineLog->setEnabled(static_cast<bool>(LogDispatch));
+		LineStatus->setEnabled(!Lines[aLine].Ended && static_cast<bool>(StatusDispatch));
 		LineMenu->popup(aGlobal);
 		return true;
 	}
@@ -351,6 +393,9 @@ namespace bpr::qt {
 		auto chain = std::vector<QWidget*>{ };
 		for (const auto& widgets : Widgets) {
 			chain.push_back(widgets.Open);
+			if (widgets.Act != nullptr) {
+				chain.push_back(widgets.Act);
+			}
 			chain.push_back(widgets.Log);
 		}
 		return chain;
@@ -360,7 +405,10 @@ namespace bpr::qt {
 	{
 		for (auto& widgets : Widgets) {
 			for (QWidget* const widget : { static_cast<QWidget*>(widgets.Dot), static_cast<QWidget*>(widgets.Open), static_cast<QWidget*>(widgets.Move),
-										   static_cast<QWidget*>(widgets.Note), static_cast<QWidget*>(widgets.When), static_cast<QWidget*>(widgets.Log) }) {
+										   static_cast<QWidget*>(widgets.Note), static_cast<QWidget*>(widgets.When), static_cast<QWidget*>(widgets.Act), static_cast<QWidget*>(widgets.Log) }) {
+				if (widget == nullptr) {
+					continue;
+				}
 				Grid->removeWidget(widget);
 				// Hidden at once: a line drawn before the deferred delete would
 				// lie under its replacement ("alice approved" over its old word).
@@ -405,6 +453,10 @@ namespace bpr::qt {
 
 			widgets.Move = new QLabel{ line.Move, this };
 			widgets.Move->setObjectName(QStringLiteral("homeBabysatMove"));
+			if (!line.Ended) {
+				widgets.Move->setToolTip(QStringLiteral("Show the status of %1: what is wrong and its one button.").arg(line.Number));
+				widgets.Move->setCursor(Qt::PointingHandCursor);
+			}
 			auto bold = widgets.Move->font();
 			bold.setWeight(QFont::DemiBold);
 			widgets.Move->setFont(bold);
@@ -433,6 +485,29 @@ namespace bpr::qt {
 			widgets.When->setObjectName(QStringLiteral("homeBabysatWhen"));
 			widgets.When->setForegroundRole(QPalette::PlaceholderText);
 			widgets.When->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+
+			// RFC-BPR-0144 ([[BPR-2567]]): a raised line shows the status's one
+			// button, always, not on hover.
+			if (!line.Button.isEmpty() && !line.Ended) {
+				auto* const act = new quiet_tool_button{ this };
+				act->set_surface(QPalette::Base);
+				act->setAutoRaise(false);
+				act->set_accented(true);
+				widgets.Act = act;
+				widgets.Act->setObjectName(QStringLiteral("homeBabysatButton"));
+				widgets.Act->setText(line.Button);
+				widgets.Act->setMaximumHeight(compact_button_height(*widgets.Act));
+				widgets.Act->setToolTip(line.ButtonTip);
+				widgets.Act->setAccessibleName(QStringLiteral("%1 %2").arg(line.Button, line.Number));
+				widgets.Act->setAccessibleDescription(line.ButtonTip);
+				widgets.Act->setFocusPolicy(Qt::StrongFocus);
+				widgets.Act->setEnabled(!line.Pressing && static_cast<bool>(ButtonDispatch));
+				connect(widgets.Act, &QToolButton::clicked, this, [this, ref] {
+					if (ButtonDispatch) {
+						ButtonDispatch(ref);
+					}
+				});
+			}
 
 			auto* const log = new quiet_tool_button{ this };
 			// The section's lines sit on the panel's card.
@@ -473,7 +548,10 @@ namespace bpr::qt {
 			Grid->addWidget(widgets.Move, row, 2);
 			Grid->addWidget(widgets.Note, row, 3);
 			Grid->addWidget(widgets.When, row, 4);
-			Grid->addWidget(widgets.Log, row, 5);
+			if (widgets.Act != nullptr) {
+				Grid->addWidget(widgets.Act, row, 5);
+			}
+			Grid->addWidget(widgets.Log, row, 6);
 			Widgets.push_back(widgets);
 			++row;
 		}
@@ -1239,5 +1317,239 @@ namespace bpr::qt {
 	auto prepared_answer_mark::discard_button() const noexcept -> QToolButton*
 	{
 		return Discard;
+	}
+
+	// --- RFC-BPR-0144 ([[BPR-2567]]): the status ----------------------------
+
+	babysitting_status_dialog::babysitting_status_dialog(QWidget* const aParent)
+		: QDialog{ aParent }
+	{
+		setObjectName(QStringLiteral("babysittingStatusDialog"));
+		setWindowTitle(QStringLiteral("Babysitting Status"));
+		setMinimumWidth(460);
+		auto* const column = new QVBoxLayout{ this };
+		column->setSpacing(10);
+		Heading = new QLabel{ this };
+		Heading->setObjectName(QStringLiteral("babysittingStatusHeading"));
+		Heading->setWordWrap(true);
+		Heading->setTextFormat(Qt::PlainText);
+		auto large = Heading->font();
+		large.setPointSizeF(large.pointSizeF() * 1.15);
+		large.setWeight(QFont::DemiBold);
+		Heading->setFont(large);
+		// The repository under the title, quieter: which pull request, then
+		// where it lives.
+		Where = new QLabel{ this };
+		Where->setObjectName(QStringLiteral("babysittingStatusWhere"));
+		Where->setTextFormat(Qt::PlainText);
+		Where->setForegroundRole(QPalette::PlaceholderText);
+		auto* const named = new QVBoxLayout{ };
+		named->setSpacing(0);
+		named->addWidget(Heading);
+		named->addWidget(Where);
+		column->addLayout(named);
+
+		const auto title = [this](const QString& aText, const QString& aName) {
+			auto* const label = new QLabel{ aText, this };
+			label->setObjectName(aName);
+			auto bold = label->font();
+			bold.setWeight(QFont::DemiBold);
+			label->setFont(bold);
+			return label;
+		};
+		// What is wrong comes first: it is why the status was opened.
+		WrongTitle = title(QStringLiteral("What is wrong"), QStringLiteral("babysittingStatusWrongTitle"));
+		column->addWidget(WrongTitle);
+		WrongLines = new QVBoxLayout{ };
+		WrongLines->setSpacing(4);
+		WrongLines->setContentsMargins(12, 0, 0, 0);
+		column->addLayout(WrongLines);
+		StandingTitle = title(QStringLiteral("Where it stands"), QStringLiteral("babysittingStatusStandingTitle"));
+		column->addWidget(StandingTitle);
+		StandingLines = new QVBoxLayout{ };
+		StandingLines->setSpacing(2);
+		StandingLines->setContentsMargins(12, 0, 0, 0);
+		column->addLayout(StandingLines);
+		ReadAt = new QLabel{ this };
+		ReadAt->setObjectName(QStringLiteral("babysittingStatusRead"));
+		ReadAt->setForegroundRole(QPalette::PlaceholderText);
+		ReadAt->setContentsMargins(12, 0, 0, 0);
+		column->addWidget(ReadAt);
+
+		// The decision: what the button will do, said right above it.
+		auto* const rule = new QFrame{ this };
+		rule->setFrameShape(QFrame::HLine);
+		rule->setFrameShadow(QFrame::Sunken);
+		column->addWidget(rule);
+		Will = new QLabel{ this };
+		Will->setObjectName(QStringLiteral("babysittingStatusWill"));
+		Will->setWordWrap(true);
+		Will->setTextFormat(Qt::PlainText);
+		column->addWidget(Will);
+		auto* const buttons = new QHBoxLayout{ };
+		auto* const close   = new QPushButton{ QStringLiteral("Close"), this };
+		close->setObjectName(QStringLiteral("babysittingStatusClose"));
+		close->setAutoDefault(false);
+		connect(close, &QPushButton::clicked, this, &QDialog::reject);
+		buttons->addWidget(close);
+		buttons->addStretch(1);
+		CheckNow = new QPushButton{ QStringLiteral("Check now"), this };
+		CheckNow->setObjectName(QStringLiteral("babysittingStatusCheckNow"));
+		CheckNow->setAutoDefault(false);
+		CheckNow->setToolTip(QStringLiteral("Read the pull request on GitHub now."));
+		connect(CheckNow, &QPushButton::clicked, this, [this] {
+			if (StatusShown && CheckNowDispatch) {
+				CheckNowDispatch(StatusShown->Ref);
+			}
+		});
+		buttons->addWidget(CheckNow);
+		Primary = new QPushButton{ this };
+		Primary->setObjectName(QStringLiteral("babysittingStatusPrimary"));
+		Primary->setDefault(true);
+		Primary->setAutoDefault(true);
+		connect(Primary, &QPushButton::clicked, this, [this] {
+			if (StatusShown && ButtonDispatch) {
+				ButtonDispatch(*StatusShown);
+			}
+		});
+		buttons->addWidget(Primary);
+		column->addLayout(buttons);
+	}
+
+	void babysitting_status_dialog::clear(QVBoxLayout& aLayout)
+	{
+		while (auto* const item = aLayout.takeAt(0)) {
+			if (auto* const widget = item->widget()) {
+				widget->hide();
+				widget->deleteLater();
+			}
+			delete item;
+		}
+	}
+
+	void babysitting_status_dialog::present(const core::babysat_status& aStatus, const QString& aHeading, const QString& aRead, const bool aPressing)
+	{
+		StatusShown = aStatus;
+		// `aHeading`'s first line names the pull request; the next, where it lives.
+		const auto split = aHeading.indexOf(QLatin1Char{ '\n' });
+		Heading->setText(split < 0 ? aHeading : aHeading.left(split));
+		Where->setText(split < 0 ? QString{ } : aHeading.mid(split + 1));
+		Where->setVisible(split >= 0);
+		clear(*WrongLines);
+		clear(*StandingLines);
+		const auto text = [](const std::string_view aText) { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); };
+		for (const auto& line : aStatus.Wrong) {
+			auto* const label = new QLabel{ this };
+			label->setObjectName(line.Claim ? QStringLiteral("babysittingStatusClaim") : QStringLiteral("babysittingStatusWrong"));
+			label->setWordWrap(true);
+			WrongLines->addWidget(label);
+			if (!line.Claim) {
+				label->setTextFormat(Qt::PlainText);
+				label->setText(text(line.Text));
+				continue;
+			}
+			// An agent's answer is its claim: said as one, in its own voice,
+			// and opening in full below on request.
+			label->setTextFormat(Qt::RichText);
+			label->setForegroundRole(QPalette::PlaceholderText);
+			// The link in the palette's accent, which reads on light and dark.
+			const auto link = palette().color(QPalette::Highlight).name();
+			label->setText(QStringLiteral("<i>%1</i>%2").arg(text(line.Text).toHtmlEscaped(), line.Full.empty() ? QString{ } : QStringLiteral(" &nbsp;<a href=\"full\" style=\"color:%1\">Read the agent's answer</a>").arg(link)));
+			label->setAccessibleName(QStringLiteral("Agent's claim: %1").arg(text(line.Text)));
+			label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+			if (line.Full.empty()) {
+				continue;
+			}
+			auto* const full = new QLabel{ text(line.Full), this };
+			full->setObjectName(QStringLiteral("babysittingStatusClaimFull"));
+			full->setTextFormat(Qt::PlainText);
+			full->setWordWrap(true);
+			full->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			full->setContentsMargins(12, 0, 0, 0);
+			full->hide();
+			WrongLines->addWidget(full);
+			connect(label, &QLabel::linkActivated, full, [full] { full->setVisible(!full->isVisible()); });
+		}
+		WrongTitle->setVisible(!aStatus.Wrong.empty());
+		for (const auto& line : aStatus.Standing) {
+			auto* const label = new QLabel{ text(line), this };
+			label->setObjectName(QStringLiteral("babysittingStatusStanding"));
+			label->setTextFormat(Qt::PlainText);
+			label->setWordWrap(true);
+			StandingLines->addWidget(label);
+		}
+		ReadAt->setText(aRead);
+		ReadAt->setVisible(!aRead.isEmpty());
+		Will->setText(aPressing ? QStringLiteral("Reading GitHub, then sending it once…") : text(aStatus.Will));
+		Primary->setText(text(core::label(aStatus.Button)));
+		Primary->setToolTip(text(aStatus.Will));
+		Primary->setEnabled(!aPressing && static_cast<bool>(ButtonDispatch));
+		// Check now stands beside every other button; it is the button itself
+		// when nothing else is.
+		CheckNow->setVisible(aStatus.Button != core::babysat_button::check_now);
+		CheckNow->setEnabled(static_cast<bool>(CheckNowDispatch));
+		Primary->setFocus();
+	}
+
+	void babysitting_status_dialog::set_button_dispatch(std::function<void(const core::babysat_status&)> aDispatch)
+	{
+		ButtonDispatch = std::move(aDispatch);
+	}
+
+	void babysitting_status_dialog::set_check_now_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		CheckNowDispatch = std::move(aDispatch);
+	}
+
+	auto babysitting_status_dialog::status() const noexcept -> const std::optional<core::babysat_status>&
+	{
+		return StatusShown;
+	}
+
+	auto babysitting_status_dialog::heading() const noexcept -> QLabel*
+	{
+		return Heading;
+	}
+
+	auto babysitting_status_dialog::primary() const noexcept -> QPushButton*
+	{
+		return Primary;
+	}
+
+	auto babysitting_status_dialog::check_now() const noexcept -> QPushButton*
+	{
+		return CheckNow;
+	}
+
+	auto babysitting_status_dialog::will() const noexcept -> QLabel*
+	{
+		return Will;
+	}
+
+	auto babysitting_status_dialog::read_label() const noexcept -> QLabel*
+	{
+		return ReadAt;
+	}
+
+	auto babysitting_status_dialog::wrong() const -> std::vector<QLabel*>
+	{
+		auto labels = std::vector<QLabel*>{ };
+		for (auto index = 0; index < WrongLines->count(); ++index) {
+			if (auto* const label = qobject_cast<QLabel*>(WrongLines->itemAt(index)->widget())) {
+				labels.push_back(label);
+			}
+		}
+		return labels;
+	}
+
+	auto babysitting_status_dialog::standing() const -> std::vector<QLabel*>
+	{
+		auto labels = std::vector<QLabel*>{ };
+		for (auto index = 0; index < StandingLines->count(); ++index) {
+			if (auto* const label = qobject_cast<QLabel*>(StandingLines->itemAt(index)->widget())) {
+				labels.push_back(label);
+			}
+		}
+		return labels;
 	}
 } // namespace bpr::qt

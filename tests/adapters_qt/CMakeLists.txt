@@ -2668,6 +2668,14 @@ bpr_enable_hardening(test_babysitting_preparation_widgets)
 bpr_enable_warnings(test_babysitting_preparation_widgets)
 bpr_add_network_isolated_test(NAME qt_babysitting_preparation_widgets COMMAND test_babysitting_preparation_widgets)
 set_tests_properties(qt_babysitting_preparation_widgets PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "babysitting-preparation-widgets:pass" TIMEOUT 60)
+# RFC-BPR-0144 ([[BPR-2567]]). The status dialog and the raised line's
+# button; `--render PREFIX` saves each, light and dark, for an attended look.
+bpr_add_executable(test_babysitting_status_widgets babysitting_status_widgets_tests.cpp)
+target_link_libraries(test_babysitting_status_widgets PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_babysitting_status_widgets)
+bpr_enable_warnings(test_babysitting_status_widgets)
+bpr_add_network_isolated_test(NAME qt_babysitting_status_widgets COMMAND test_babysitting_status_widgets)
+set_tests_properties(qt_babysitting_status_widgets PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "babysitting-status-widgets:pass" TIMEOUT 60)
 
 bpr_add_executable(test_tour_stop_acceptance_card tour_stop_acceptance_card_tests.cpp)
 target_link_libraries(test_tour_stop_acceptance_card PRIVATE BetterPullReview::AdapterQt)

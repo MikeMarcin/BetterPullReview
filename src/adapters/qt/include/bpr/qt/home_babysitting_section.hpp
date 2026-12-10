@@ -1,6 +1,7 @@
 #ifndef BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_HOME_BABYSITTING_SECTION_HPP
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_HOME_BABYSITTING_SECTION_HPP
 
+#include "bpr/core/babysat_status.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
 
@@ -16,6 +17,8 @@
 #include <vector>
 
 class QCheckBox;
+class QPushButton;
+class QVBoxLayout;
 class QDoubleSpinBox;
 class QAction;
 class QComboBox;
@@ -69,6 +72,13 @@ namespace bpr::qt {
 		bool Raised = false;
 		/// Babysitting ended; the line stays while its log is kept.
 		bool Ended = false;
+		/// RFC-BPR-0144 ([[BPR-2567]]). The status's one button while a raise
+		/// stands, shown on the line always, not on hover; empty for none. Its
+		/// tip says what it will do.
+		QString Button;
+		QString ButtonTip;
+		/// A pressed write of this pull request is on its way.
+		bool Pressing = false;
 
 		auto operator==(const home_babysat_line&) const -> bool = default;
 	};
@@ -108,6 +118,15 @@ namespace bpr::qt {
 		/// Babysitting ends it from the line.
 		void set_show_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		void set_stop_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		/// \brief RFC-BPR-0144 ([[BPR-2567]]). The line's move word, and
+		/// Babysitting Status in its menu, open the status; the line's button
+		/// is the status's one button.
+		void set_status_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		void set_button_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		/// \brief The line's button; null for a line with none.
+		[[nodiscard]] auto action_button(std::size_t aLine) const -> QToolButton*;
+		/// \brief The line's move word, which opens the status.
+		[[nodiscard]] auto move_label(std::size_t aLine) const -> QLabel*;
 		/// \brief The owner, 2026-12-08 ([[BPR-2557]]): "Babysitting options
 		/// should be available on the context menu of the row in the
 		/// babysitting section." A line's context menu (right click or the
@@ -141,6 +160,7 @@ namespace bpr::qt {
 			QLabel*      Move = nullptr;
 			QLabel*      Note = nullptr;
 			QLabel*      When = nullptr;
+			QToolButton* Act  = nullptr;
 			QToolButton* Log  = nullptr;
 		};
 
@@ -161,7 +181,54 @@ namespace bpr::qt {
 		QAction*                                           LineStop    = nullptr;
 		std::function<void(const core::pull_request_ref&)> ShowDispatch;
 		std::function<void(const core::pull_request_ref&)> StopDispatch;
+		QAction*                                           LineStatus = nullptr;
+		std::function<void(const core::pull_request_ref&)> StatusDispatch;
+		std::function<void(const core::pull_request_ref&)> ButtonDispatch;
 		std::optional<core::pull_request_ref>              MenuRef;
+	};
+
+	/// \brief RFC-BPR-0144 ([[BPR-2567]]). A babysat pull request's status:
+	/// what is wrong, with an agent's answers marked as its claims and opening
+	/// in full; where it stands; what the button will do; and one primary
+	/// button, beside Check now. It decides nothing: the core assembled the
+	/// status and chose the button, and the dialog reports a press.
+	class babysitting_status_dialog final : public QDialog
+	{
+	public:
+		explicit babysitting_status_dialog(QWidget* aParent = nullptr);
+		/// \brief Shows `aStatus`. `aRead` says when it was last read
+		/// ("Read 2 min ago"); `aPressing` while its write is on its way.
+		void present(const core::babysat_status& aStatus, const QString& aHeading, const QString& aRead, bool aPressing);
+		/// \brief Told the status whose button was pressed.
+		void               set_button_dispatch(std::function<void(const core::babysat_status&)> aDispatch);
+		void               set_check_now_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		[[nodiscard]] auto status() const noexcept -> const std::optional<core::babysat_status>&;
+		[[nodiscard]] auto heading() const noexcept -> QLabel*;
+		[[nodiscard]] auto primary() const noexcept -> QPushButton*;
+		[[nodiscard]] auto check_now() const noexcept -> QPushButton*;
+		[[nodiscard]] auto will() const noexcept -> QLabel*;
+		[[nodiscard]] auto read_label() const noexcept -> QLabel*;
+		/// \brief What is wrong, a label a line; an agent's claim is followed
+		/// by its answer in full, hidden until asked for.
+		[[nodiscard]] auto wrong() const -> std::vector<QLabel*>;
+		[[nodiscard]] auto standing() const -> std::vector<QLabel*>;
+
+	private:
+		void clear(QVBoxLayout& aLayout);
+
+		std::optional<core::babysat_status>                StatusShown;
+		QLabel*                                            Heading       = nullptr;
+		QLabel*                                            Where         = nullptr;
+		QLabel*                                            WrongTitle    = nullptr;
+		QVBoxLayout*                                       WrongLines    = nullptr;
+		QLabel*                                            StandingTitle = nullptr;
+		QVBoxLayout*                                       StandingLines = nullptr;
+		QLabel*                                            ReadAt        = nullptr;
+		QLabel*                                            Will          = nullptr;
+		QPushButton*                                       Primary       = nullptr;
+		QPushButton*                                       CheckNow      = nullptr;
+		std::function<void(const core::babysat_status&)>   ButtonDispatch;
+		std::function<void(const core::pull_request_ref&)> CheckNowDispatch;
 	};
 
 	/// \brief The Babysitting section's collapsed summary: "3 babysat; 1 new

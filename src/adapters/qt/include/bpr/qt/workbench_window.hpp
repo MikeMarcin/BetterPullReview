@@ -24,6 +24,7 @@
 #include "bpr/core/address_feedback.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/babysat_status.hpp"
 #include "bpr/core/chat_expansion.hpp"
 #include "bpr/core/comment_steps.hpp"
 #include "bpr/core/comparison_preparation.hpp"
@@ -156,6 +157,7 @@ namespace bpr::qt {
 	class replies_sheet;
 	class home_babysitting_section;
 	class babysitting_log_dialog;
+	class babysitting_status_dialog;
 	class babysitting_options_dialog;
 	class babysitting_statement_dialog;
 	class discuss_layout_switch;
@@ -1131,6 +1133,17 @@ namespace bpr::qt {
 		void show_babysat_in_home(const core::pull_request_ref& aRef);
 		/// \brief Stop Babysitting from the Babysitting section's line.
 		void stop_babysitting(const core::pull_request_ref& aRef);
+		/// \brief RFC-BPR-0144 ([[BPR-2567]]). Opens a babysat pull request's
+		/// status, which counts as looking at it: from its line on Home, a
+		/// raise's notification and the Pull Request menu. False for a pull
+		/// request that is not babysat.
+		auto               open_babysitting_status(const core::pull_request_ref& aRef) -> bool;
+		[[nodiscard]] auto babysitting_status() const noexcept -> babysitting_status_dialog*;
+		/// \brief The status the core assembles for a babysat pull request now.
+		[[nodiscard]] auto babysat_status_for(const core::pull_request_ref& aRef) const -> std::optional<core::babysat_status>;
+		/// \brief The Pull Request menu's and the Home row menu's Babysitting Status.
+		[[nodiscard]] auto babysitting_status_pull_request_action() const noexcept -> QAction*;
+		[[nodiscard]] auto home_babysitting_status_action() const noexcept -> QAction*;
 		/// \brief [[BPR-0990]]. Where Home's refresh glyph and Home's
 		/// activation go: the profile's discovery, never a provider.
 		void set_queue_discovery_dispatch(workbench_queue_discovery_dispatch aDispatch);
@@ -4502,7 +4515,13 @@ namespace bpr::qt {
 		QAction*                                                                                    BabysitPullRequest     = nullptr;
 		QAction*                                                                                    HomeBabysittingOptions = nullptr;
 		QAction*                                                                                    HomeBabysittingLog     = nullptr;
-		home_babysitting_section*                                                                   BabysittingSection     = nullptr;
+		// RFC-BPR-0144 ([[BPR-2567]]).
+		QAction*                   HomeBabysittingStatus        = nullptr;
+		QAction*                   BabysittingStatusPullRequest = nullptr;
+		babysitting_status_dialog* BabysittingStatus            = nullptr;
+		void                       press_babysat_button(const core::babysat_status& aStatus);
+		void                       refresh_babysitting_status();
+		home_babysitting_section*  BabysittingSection = nullptr;
 		/// [[BPR-2557]]. The section's wait, in the application's one loading look.
 		pending_veil*                 BabysittingVeil      = nullptr;
 		babysitting_log_dialog*       BabysittingLog       = nullptr;
