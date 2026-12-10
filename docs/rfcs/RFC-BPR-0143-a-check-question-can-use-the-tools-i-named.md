@@ -136,5 +136,5 @@ RFC-BPR-0119 defines, and this RFC's criteria do not cover it.
 ## Proposed delivery
 
 [Check tools and the question that uses them](../issues/60-done/BPR-2565-check-tools-and-the-check-question-that-uses-them.md)
-and [closeout](../issues/30-in-progress/BPR-2566-close-rfc-0143.md) form a
+and [closeout](../issues/60-done/BPR-2566-close-rfc-0143.md) form a
 [milestone](plans/babysit-pr-v1/milestone-plan.json) of their own, ahead of prepared answers.
