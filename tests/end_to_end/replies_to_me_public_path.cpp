@@ -17,6 +17,7 @@
 #include "bpr/core/replies_to_me.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/expansion_buttons.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -40,6 +41,7 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -221,17 +223,33 @@ try {
 	expect(waiting().Replies == 9U, "arriving read nothing");
 	render(QStringLiteral("after-discuss-replies-to-you"), true);
 
-	// The keyboard walks only what is listed.
+	// The keyboard walks only what is listed. RFC-BPR-0146 ([[BPR-2576]],
+	// owner amendment 2026-12-09): Cards start expanded and the keys move
+	// post by post, a key landing in an open card choosing its thread, which
+	// reads it. A closed card is one line the keys step over without opening
+	// it, so with every card collapsed Down walks the threads themselves.
 	{
-		auto visited = std::set<std::string>{ };
+		auto* const expandAll   = window.discuss_expansion_buttons()->expand_button();
+		auto* const collapseAll = window.discuss_expansion_buttons()->collapse_button();
+		expect(collapseAll->isEnabled(), "Cards opens with its threads expanded, so Collapse all has work");
+		collapseAll->click();
+		settle();
+		expect(std::ranges::none_of(std::array{ t656, t667, t927, t1080, s438 }, [&](const std::string& aId) { return cards->card_open(aId); }) && waiting().Replies == 9U,
+			   "Collapse all closes the five, and closing reads nothing");
+		// The cursor starts on the first of them; Down stops on the last.
+		auto visited = std::set<std::string>{ cards->current_thread() };
 		for (auto step = 0; step < 7; ++step) {
 			QKeyEvent down{ QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier };
 			QApplication::sendEvent(cards, &down);
 			QApplication::processEvents();
 			visited.insert(cards->current_thread());
 		}
-		expect(visited == std::set<std::string>{ t656, t667, t927, t1080, s438 }, "Down walks the five and wraps among them");
+		expect(visited == std::set<std::string>{ t656, t667, t927, t1080, s438 }, "Down walks the five closed threads and only them");
+		expect(cards->current_thread() == s438, "and stops on the last of them");
 		expect(waiting().Replies == 9U && cards->open_thread_id().empty(), "moving among them reads nothing");
+		expandAll->click();
+		settle();
+		expect(waiting().Replies == 9U, "expanding them again reads nothing");
 	}
 
 	// ---- Resolved: it leaves the list and both counts -----------------------
