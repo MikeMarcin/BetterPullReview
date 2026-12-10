@@ -113,7 +113,7 @@ Verification (dev, Debug):
   `workbench_window_discuss_layout.cpp` and
   `workbench_window_central_surface.cpp`.
 
-### The owner's look (AC10), pending
+### The owner's look (AC10)
 
 - Frozen: `b3439b1c6359` (tests-on, bot-threads-v1 with the Local comments
   look; the launcher's `--check` passed, fixture agent only). Root
@@ -122,6 +122,18 @@ Verification (dev, Debug):
 - Attended session `3e2798fd1ef1d829b53c66279d3981c7`, state
   `/Users/jaeger/.attended-review-state/bpr-2578-every-filter-v001-2026-12-09`,
   served over Tailscale; one Accept or Reject question
-  (`bpr-2578-every-filter`), consumed cursor 2. Status: waiting on the owner.
-- Next: on Accept, move the card to `60-done`, mirror on `main`, and land
-  the lane on local `main`; on Reject, the note says what to change.
+  (`bpr-2578-every-filter`).
+
+## The owner's look, 2026-12-10 (session `3e2798fd…`)
+
+Handed back at event 5. The owner accepted `bpr-2578-every-filter` on the
+frozen build of `b3439b1c6`, with no note (decision `240e982e`).
+
+Released: protection with `resume-development --candidate
+bpr-2578-every-filter` (event 6); the review host (pids 80186 and 80196)
+stopped; the root `/Users/jaeger/bpr-2578-every-filter-v001.h3p4d2lq`
+removed with the freeze tool's `remove`.
+
+The deviations listed in the checkpoint above stand as the owner accepted
+them on this build; [[BPR-2579]]'s closeout carries them into the governing
+text.
