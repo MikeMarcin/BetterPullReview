@@ -2585,6 +2585,7 @@ namespace {
 		auto       last     = readAt();
 		auto       decision = std::string{ };
 		const auto stop     = aOptions.Root / "stop";
+		auto       asked    = std::chrono::steady_clock::now();
 		require([&] {
 			const auto* const pull  = mine();
 			const auto        state = pull != nullptr && pull->Memory.Update ? pull->Memory.Update->Head + (pull->Memory.Update->Seen ? ":seen" : ":open") : std::string{ };
@@ -2592,6 +2593,18 @@ namespace {
 				last     = readAt();
 				decision = state;
 				report("read");
+			}
+			// An update with nothing new waits for Home's row to reach its
+			// head before it is marked Seen; a followed row is read
+			// seldom, so the person presses Refresh, once a minute.
+			if (pull != nullptr && pull->Memory.Update && pull->Memory.Update->Classified && pull->Memory.Update->Interesting == 0U && !pull->Memory.Update->Seen
+				&& std::chrono::steady_clock::now() - asked > std::chrono::seconds{ 60 } && aWindow.queue_refresh_action()->isEnabled()) {
+				asked           = std::chrono::steady_clock::now();
+				const auto item = row();
+				if (!item || item->Facts.Waiting.Head != pull->Memory.Update->Head) {
+					aWindow.queue_refresh_action()->trigger();
+					report("refresh");
+				}
 			}
 			return std::filesystem::exists(stop);
 		},

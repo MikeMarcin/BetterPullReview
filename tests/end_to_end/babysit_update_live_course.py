@@ -32,8 +32,9 @@ in the application starting babysitting. The course:
 3. Merge leg: PREFIX/base moves one commit ahead (a line far from the pull
    request's in carried.txt, and a file of its own) and is merged into the
    head. Babysitting reads the update: every changed file shows the change I
-   accepted. Where Home lists the row at that head, it is marked Seen with no
-   press.
+   accepted. Once Home's row reads that head (the course presses Refresh
+   once a minute, as the followed row is read seldom), it is marked Seen
+   with no press.
 4. Change leg: one real change to later.txt. Babysitting reads it: later.txt
    is new to me, carried.txt is not, and nothing is marked Seen.
 5. Always, even after a failure: Stop Babysitting, close the pull request and
@@ -200,7 +201,7 @@ def main() -> int:
         seen = wait("babysitting to decide the merge", lambda: decided(root, merged), 1500, 15, process)
         if seen.get("group") != "none":
             try:
-                seen = wait("Home's row to settle on the decision", lambda: (lambda e: e if e and (e.get("seen_head") == merged or e.get("row_head") == merged) else None)(decided(root, merged)), 300, 10, process)
+                seen = wait("the update to be marked Seen once Home's row reads it", lambda: (lambda e: e if e and e["update"]["seen"] and e.get("seen_head") == merged else None)(decided(root, merged)), 600, 10, process)
             except RuntimeError as unsettled:
                 evidence["merge"]["unsettled"] = str(unsettled)
         evidence["merge"]["decided"] = seen
