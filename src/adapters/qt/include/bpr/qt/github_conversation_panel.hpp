@@ -303,7 +303,10 @@ namespace bpr::qt {
 		/// and Hide bots as the band has them, Only this file's file, and the
 		/// threads Threads you're in, Replies to you and a count's listing
 		/// leave.
+		/// RFC-BPR-0146 ([[BPR-2578]]): an empty path for Not on a file.
 		[[nodiscard]] auto discuss_file_path() const -> std::optional<QString>;
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). File is on, on Not on a file.
+		[[nodiscard]] auto discuss_not_on_a_file() const -> bool;
 		[[nodiscard]] auto discuss_within() const -> std::optional<std::set<std::string>>;
 		/// \brief What Tree's Find, Label and Show leave, for Cards.
 		void set_found(std::optional<std::set<std::string>> aFound);

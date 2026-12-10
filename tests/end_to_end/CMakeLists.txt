@@ -5413,6 +5413,26 @@ set_tests_properties(application_discuss_busy_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_DISCUSS_RENDER_ROOT=${PROJECT_BINARY_DIR}/discuss-busy-renders" TIMEOUT 180
     PASS_REGULAR_EXPRESSION "DISCUSS_BUSY_PUBLIC_PATH_OK")
 
+# RFC-BPR-0146 Stage 3 ([[BPR-2578]]). Every filter in both layouts: each of
+# Find, Label, Show, Replies to you, Threads you're in and File changes what Tree
+# and Cards list, and under combinations of the bar's filters both list the
+# same conversations, save the bot runs Cards folds; my draft and Local comment
+# are notes in Cards. On conversations-v1 and on bot-threads-v1.
+bpr_add_executable(test_discuss_every_filter_public_path discuss_every_filter_public_path.cpp)
+target_link_libraries(test_discuss_every_filter_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_discuss_every_filter_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_discuss_every_filter_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_discuss_every_filter_public_path)
+bpr_enable_warnings(test_discuss_every_filter_public_path)
+foreach(bpr_every_filter_fixture IN ITEMS conversations-v1 bot-threads-v1)
+    string(REPLACE "-" "_" bpr_every_filter_name "${bpr_every_filter_fixture}")
+    bpr_add_network_isolated_test(NAME application_discuss_every_filter_public_path_${bpr_every_filter_name} WINDOWS_UNCONTAINED
+        COMMAND test_discuss_every_filter_public_path ${bpr_every_filter_fixture})
+    set_tests_properties(application_discuss_every_filter_public_path_${bpr_every_filter_name} PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 600
+        PASS_REGULAR_EXPRESSION "DISCUSS_EVERY_FILTER_PUBLIC_PATH_OK")
+endforeach()
+
 # RFC-BPR-0146 ([[BPR-2576]]). Discuss is one page: List and Cards share the
 # page's ground, the bar's place and height, the switch's place and the column
 # the threads are read in, in every theme; a thread open under its row is drawn

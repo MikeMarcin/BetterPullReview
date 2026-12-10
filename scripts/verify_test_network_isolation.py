@@ -1152,6 +1152,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_discuss_one_page_public_path_scale_100": "unmeasured (registered on macOS)",
     "application_discuss_one_page_public_path_scale_200": "unmeasured (registered on macOS)",
     "application_discuss_one_page_public_path_macos_style": "unmeasured (registered on macOS)",
+    # RFC-BPR-0146 Stage 3 ([[BPR-2578]]).
+    "application_discuss_every_filter_public_path_conversations_v1": "unmeasured (registered on macOS)",
+    "application_discuss_every_filter_public_path_bot_threads_v1": "unmeasured (registered on macOS)",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they
