@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0146"
 title: "Threads becomes a layout of Discuss: one page, one bar, two layouts"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin": {"date": "2026-12-07", "channel": "owner chat", "imported": "2026-12-08 from the discuss-absorbs-threads-v1 draft, where it was RFC-DRAFT-0031 r9"}, "authoring": "author-rfc; frontend-design:frontend-design loaded for the header mockup", "observed_at": "6aed7acd3", "baseline": "fbe8fae301394779ac5e6cf92645ca492f48cd00", "mockup": "docs/design/discuss-absorbs-threads-v1/index.html", "tree_mockup": "docs/design/discuss-tree-rails-v1/index.html (accepted by the owner 2026-12-08)", "milestone_plan": {"id": "discuss-absorbs-threads-v1", "path": "docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"}, "amends": ["RFC-BPR-0028 Modalities and AC-03", "RFC-BPR-0052 document-tab paragraph and AC-06", "docs/ux/workbench-specification.md"], "owner_questions": "Q1, Q2, Q4, Q5, Q6, Q9 and Q10 answered by the owner; Q3, Q7 and Q8 left to the author and decided; none open"}
 depends_on: ["RFC-BPR-0028", "RFC-BPR-0052", "RFC-BPR-0085", "RFC-BPR-0127"]
 ---
@@ -326,7 +326,9 @@ in the menu that lists them (RFC-BPR-0128).
    Overview count's listing has today. Nothing that is filtering is out of
    sight. Filters shows how many of these there are.
 5. Clear filters while anything is chosen; then, trailing, the counts line
-   and the **List | Cards** switch.
+   Collapse all and Expand all, and the **Tree | Cards** switch (List | Cards
+   before the owner amendment of 2026-12-08; the expansion icons since the
+   second owner amendment of 2026-12-09).
 
 **Choosing the quick filters.**
 
@@ -363,10 +365,10 @@ Every control on the bar acts on both layouts and means the same in each:
 
 | Filter | Lists |
 |---|---|
-| Find a thread | Conversations with a matching post, file, person or line. In Cards the list narrows as it does in List. |
+| Find a thread | Conversations with a matching post, file, person or line. In Cards the list narrows as it does in Tree. |
 | Only new, Replies to you, Threads you're in | As Discuss decides them today (`timeline_filters`, `decide_replies_to_me`). |
 | Hide resolved | No resolved thread, in either layout. Cards still folds a file's resolved threads while it is off. |
-| Hide bots | One predicate, `core::bots_alone` over `author_is_bot`. List leaves the conversation out. Cards folds each run to one row that says how many and opens on a press. |
+| Hide bots | One predicate, `core::bots_alone` over `author_is_bot`. Tree leaves the conversation out. Cards folds each run to one row that says how many and opens on a press. |
 | Label, Show | As today's Threads page decides them. In Cards, a draft or local comment is a one-line note in its file's place, labelled as its row is; pressing it goes where its row goes. |
 | File | One file's conversations, or Not on a file. Replaces Only this file and its chooser. |
 
@@ -458,9 +460,9 @@ bring it back.
 | Gesture | Does |
 |---|---|
 | ⌘3, the Discuss segment | Opens Discuss in the layout this window used last. A fresh profile opens Cards (the owner, 2026-12-08: "I think cards is the better default I find myself using discuss more than threads today"). While Discuss shows it does nothing. |
-| ⌘J while Discuss shows | Switches layout, as the List \| Cards switch does: the selection kept in view, the keyboard in the list, and the layout remembered. |
+| ⌘J while Discuss shows | Switches layout, as the Tree \| Cards switch does: the selection kept in view, the keyboard in the list, and the layout remembered. |
 | ⌘F while Discuss shows | Find a thread on Discuss's bar, in either layout (owner amendment, 2026-12-09). |
-| ⌘J elsewhere | Overview or Review: List with the search focused, for a look that does not change the remembered layout. Esc on an empty search returns to the modality it was pressed in. ⌘J again is the switch, to Cards, and remembers it. |
+| ⌘J elsewhere | Overview or Review: Tree with the search focused, for a look that does not change the remembered layout. Esc on an empty search returns to the modality it was pressed in. ⌘J again is the switch, to Cards, and remembers it. |
 | ⌥⌘3, Show in Discuss | From Review: opens Discuss on that thread in the remembered layout. My draft still opens in the composer. |
 | Space or ⇧↩, in Tree | Opens or closes the post under its line (owner amendment, 2026-12-08: a post, not a thread, opens there). |
 | Space, in Cards | Closes the current thread's card if it is open and opens it if not, every time (owner amendment, 2026-12-09). |
@@ -483,7 +485,7 @@ Every entry that lands in Discuss today (an Overview count, Replies to you,
 the Status drawer's new-comments line, a `#pullrequestreview-` link, Compose
 review, Maximize, Next new comment) lands in Cards. Every entry that lands in
 Threads today (the draft roster's rows, Show All/Draft/Local of mine) lands in
-List.
+Tree.
 
 ### The core
 
@@ -506,7 +508,7 @@ List.
   choice, it is taken. Hide bots is on when the choice taken had its own bot
   filter on.
 - A stored or restored Threads modality (a restored window, "Last used")
-  opens Discuss in List. Every other profile, new or carried over, starts
+  opens Discuss in Tree. Every other profile, new or carried over, starts
   with Cards as its remembered layout.
 - An older build reading the newer stored value repairs it as [[BPR-1844]]
   already describes.
@@ -528,23 +530,69 @@ Each stage ships on its own and ends in an owner look.
 2. **One bar.** The merged bar with its quick filters, Filters menu, pills
    and two-row form; the Settings list; one filter state and the carry-over.
 3. **Every filter in both layouts.** Find, Label and Show in Cards; Replies
-   to you, Threads you're in and File in List.
+   to you, Threads you're in and File in Tree.
 
 ### Amendments to adopted text
 
-Adoption replaces these; this draft leaves them untouched.
+Adoption replaces these. Each was carried into its text at closeout
+([[BPR-2579]]), with the owner amendments and the stage deviations below; the
+[product contract](../architecture/product-contract.md) and the
+[system architecture](../architecture/system-architecture.md) say the same.
 
 | Source at `6aed7acd3` | Change |
 |---|---|
-| RFC-BPR-0028, Modalities paragraph (lines 186-197) and AC-03's amendments (lines 339-345) | Three modalities and Author: Overview ⌘1, Review ⌘2, Discuss ⌘3, Author ⌘4. ⌘J opens Discuss's List, and switches List and Cards in Discuss. A dated amendment, as [[BPR-1341]]'s was. |
-| RFC-BPR-0052, document-tab paragraph (line 221) and AC-06 | "Threads" becomes "Discuss in either layout": no tab, the window's comparison underneath. |
-| `docs/ux/workbench-specification.md`: the title-row diagram (line 39), Modalities, Threads beside Discuss, Hide bot threads, Open in Discuss from Threads (replaced by reading a thread under its row), Show in Discuss and back, and the shortcut table (lines 1966-1973) | Rewritten to this RFC. |
-| `core::filter_view::threads`, `view_filter_choice::FoldBots` and `HideBots` ([[BPR-1844]], [[BPR-2492]], [[BPR-2504]]) | As under The core. |
-| Settings › Reviews & queue, in the specification and the settings schema | Gains Quick filters. |
-| Author on Command-5: RFC-BPR-0112 (line 34), RFC-BPR-0133 (line 85), `author_mode.hpp:66-67` | Author is on Command-4. |
+| RFC-BPR-0028, Modalities paragraph (lines 186-197) and AC-03's amendments (lines 339-345) | Three modalities and Author: Overview ⌘1, Review ⌘2, Discuss ⌘3, Author ⌘4. ⌘J opens Discuss's Tree, and switches Tree and Cards in Discuss. A dated amendment, as [[BPR-1341]]'s was. Done at closeout ([[BPR-2579]]). |
+| RFC-BPR-0052, document-tab paragraph (line 221) and AC-06 | "Threads" becomes "Discuss in either layout": no tab, the window's comparison underneath. Done at closeout. |
+| `docs/ux/workbench-specification.md`: the title-row diagram (line 39), Modalities, Threads beside Discuss, Hide bot threads, Open in Discuss from Threads (replaced by reading a thread under its row), Show in Discuss and back, and the shortcut table (lines 1966-1973) | Rewritten to this RFC at closeout: Discuss: one page, Tree and Cards; Hide bots; Reading a post in Tree; Discuss's bar; Quick filters in Settings; Reading width; the shortcut table with ⌘3, ⌘4, ⌘J, ⌘F, the arrows, Space and Return. |
+| `core::filter_view::threads`, `view_filter_choice::FoldBots` and `HideBots` ([[BPR-1844]], [[BPR-2492]], [[BPR-2504]]) | As under The core. Built in [[BPR-2577]]; the system architecture says so since closeout. |
+| Settings › Reviews & queue, in the specification and the settings schema | Gains Quick filters. Built on Settings › Comments, in a Discuss group (the page was renamed before [[BPR-2577]]); workbench settings schema 43, `quick_filters`. |
+| Author on Command-5: RFC-BPR-0112 (line 34), RFC-BPR-0133 (line 85), `author_mode.hpp:66-67` | Author is on Command-4. Done: `author_mode.hpp` in [[BPR-2576]], the two RFCs at closeout. |
 
 Closed cards ([[BPR-1293]], [[BPR-1341]], [[BPR-1356]], [[BPR-1581]],
 [[BPR-1586]], [[BPR-2504]]) keep their text.
+
+### As built: names and deviations the owner accepted
+
+**List is Tree.** The owner amendment of 2026-12-08 renamed the List layout
+Tree. Every "List" in this RFC's older text, its questions and AC01, AC02 and
+AC03 means Tree.
+
+Each stage's look was accepted on a frozen build that had these deviations,
+and the governing text says them:
+
+- **Stage 2** ([[BPR-2577]], accepted in session `40dd34e8…`):
+  - File keeps Only this file and its chooser; Not on a file is the chooser's
+    last choice since Stage 3.
+  - The Quick filters list is on Settings › Comments, in a Discuss group: the
+    Reviews & queue page was renamed before the stage.
+  - The Filters menu shows a count only where the filter's face has one.
+  - The quick filters are not in the portable settings export.
+  - Hide bots writes both stored bits, so an older build reads it.
+  - Clear filters shows only while a filter is on.
+  - On one row Find gives a new pill room, so Filters may move left; it never
+    moves right.
+  - Tree's column follows [[BPR-2597]] (no zoom).
+  - Only new and Hide resolved keep their words on Discuss's bar; beside the
+    code they stay two icons.
+- **Stage 3** ([[BPR-2578]], accepted in session `3e2798fd…`):
+  - Under File with one file chosen, Cards keeps its one-file list (the
+    file's threads beside the code, its drafts as cards for the shown
+    comparison); the notes are drawn in the whole pull request's list and
+    under Not on a file.
+  - Cards keeps the thread that is current listed while filters change, as
+    it did before; Tree does not. AC02's comparison allows that one thread.
+  - A Local comment on the pull request itself is not listed by Tree, as
+    before this RFC, so it is not a note in Cards either.
+  - Cards' notes are pressed, not reached by Cards' arrow keys.
+- **Closeout** ([[BPR-2579]]): the words that still named Threads or List
+  were changed with the governing text. The Discuss segment's tooltip says
+  "as a Tree or as Cards"; the shortcut catalogue's Tree entries are "In
+  Discuss's Tree" and Space's entry names both layouts; the Overview's
+  new-threads link and draft counts and the review sheet's Local comments
+  Show say Discuss's Tree; Reading width's Advanced rows are Discuss's Tree,
+  Discuss's Cards and Reports, and a settings import names Tree width and
+  Cards width. Stored keys (`reading_threads`, `reading_discuss`) and
+  internal `threads` names are unchanged.
 
 ### Questions and answers
 
@@ -676,7 +724,7 @@ has one milestone per stage, each ending in an owner look:
 1. [One page](../issues/60-done/BPR-2576-one-page-discuss-with-list-and-cards-layouts.md)
 2. [One bar](../issues/60-done/BPR-2577-one-bar-quick-filters-filters-menu-and-carry-over.md)
 3. [Every filter in both layouts](../issues/60-done/BPR-2578-every-filter-in-both-layouts.md),
-   then [closeout](../issues/30-in-progress/BPR-2579-close-rfc-0146.md)
+   then [closeout](../issues/60-done/BPR-2579-close-rfc-0146.md)
 
 The owner amendments of 2026-12-09 added [One Discuss bar in Tree and
 Cards](../issues/60-done/BPR-2598-one-discuss-bar-in-tree-and-cards.md),

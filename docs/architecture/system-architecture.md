@@ -350,11 +350,13 @@ fold's key stays while its first member does. A closed note's preview is
 presentation: Qt reads the body through the open card's GitHub-dialect import
 and keeps the first paragraph's words and one word per kind of block.
 
-BPR-1844 remembers the Only new and Hide resolved filters of Discuss, Threads
-and Review's Comments, BPR-2492 Discuss's Fold bots, BPR-2494 its Replies
-to you and Threads you're in and BPR-2504 Threads' Hide bot threads (bits 2,
-3, 4 and 5 of a view's stored value within version 1, so an older build reads
-that view as unknown and repairs it), for the profile, in its own
+BPR-1844 remembers the Only new and Hide resolved filters of Discuss and
+Review's Comments, BPR-2492 and BPR-2504 Discuss's Hide bots, BPR-2494 its
+Replies to you and Threads you're in, and RFC-BPR-0146 Discuss's layout, Tree
+or Cards (bits 2 and 5, 3, 4 and 6 of a view's stored value within version 1,
+so an older build reads that view as unknown and repairs it; Hide bots writes
+both of its bits, so a build with a Threads page reads Fold bots in Discuss),
+for the profile, in its own
 `state/v1/view-filters.sqlite3` (one versioned row, a nullable value per view;
 Reset settings removes it). `core/view_filter_memory.hpp` owns the window's
 filter state, the open and choice transitions, the per-view last-writer-wins
@@ -368,9 +370,36 @@ window reads the memory when it opens a pull request and reports only a
 reviewer's own press; the memory is never pushed into an open window, so
 windows diverge. Until Review's Comments has a remembered choice it opens with
 the Settings first-filter preference, and choosing that preference is
-remembered as Review's Comments' choice. Searches, the Threads label filter,
-Discuss's scope and file, count listings and Overview's Comments are not
-remembered.
+remembered as Review's Comments' choice. Searches, Discuss's Label and Show,
+its scope and file, count listings and Overview's Comments are not
+remembered. The stored row keeps the column a build with a Threads page
+wrote: RFC-BPR-0146 reads it once, so Discuss takes Threads' choice where it
+has none of its own (Hide bots on when that choice's bot filter was), and
+writes it as none. A fresh profile, and one carried over, opens Discuss in
+Cards.
+
+RFC-BPR-0146 makes Threads a layout of Discuss. The core decides the page:
+`core/discuss_layout.hpp` decides ⌘3, ⌘J, the switch, each entry and leaving
+(`decide_discuss_layout`), which threads are open in both layouts
+(`discuss_expansion`, `offer_discuss_expansion`), Next and Previous file in
+Discuss (`step_discuss_file`), where a list scrolls so the line acted on stays
+(`keep_list_row`), and which action holds ⌘F (`decide_find_key`);
+`core/discuss_tree.hpp` shapes a thread's lines and rails
+(`shape_discuss_tree`, iterative, so depth costs memory and never the stack)
+and the cursor's moves in both layouts (`step_discuss_cursor`);
+`core/discuss_bar.hpp` holds the bar's filters, its item order
+(`discuss_bar_items`), the quick filters and their stored text with its
+repair (`read_discuss_quick_filters`), the plan of quick faces, pills and
+Clear filters, and one row or two (`discuss_bar_rows`); and
+`core/discuss_listing.hpp` decides which conversations Discuss lists from the
+bar's filters (`discuss_lists`), so Tree and Cards cannot disagree.
+`workbench_modality`, `author_mode` and `workbench_thread_destination` have
+no `threads`; a route to Discuss carries the layout. The quick filters are a
+workbench setting (schema 43, `quick_filters`), applied to every open window.
+Qt draws: `conversation_finder` is Tree, `conversation_cards_view` is Cards,
+`discuss_tree_paint` paints and hit-tests the rails in both, and the window
+moves the one bar widget to the layout shown
+(`workbench_window_discuss_layout.cpp`).
 
 BPR-1850 posts a desktop notification for new comments, reviews and mentions
 on pull requests the viewer takes part in. The profile's

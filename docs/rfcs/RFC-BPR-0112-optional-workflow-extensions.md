@@ -31,7 +31,8 @@ drawer (look `workflow-v001`: "What the heck happend to my status drawer?")
 and accepted, after two design rounds, design `local-draft-workflow-v2`
 (session `273f0aafcc76fd284605b51649bbdbdf`, all six recommended defaults;
 "we got rid of the notes tab"). The native author workbench of AC07 is
-**Author**, a fifth mode on Command-5, present only when the viewer owns the
+**Author**, a fifth mode on Command-5 (the fourth, on Command-4, since
+RFC-BPR-0146 made Threads a layout of Discuss), present only when the viewer owns the
 pull request or the local draft. Its drawer opens on **Workflow**, the
 author's checklist: a filled mark is something BetterPullReview saw, an
 outlined Reported mark is something a companion reported, who runs each

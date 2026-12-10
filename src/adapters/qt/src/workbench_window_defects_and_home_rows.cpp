@@ -955,11 +955,11 @@ namespace bpr::qt {
 		enter_discuss_list(core::discuss_gesture::list_entry);
 		auto cleared = false;
 		if (!Finder->reveal(aThread, aPost, &cleared)) {
-			statusBar()->showMessage(tr("Discuss's List has no row for this thread."));
+			statusBar()->showMessage(tr("Discuss's Tree has no line for this thread."));
 			return false;
 		}
 		if (cleared) {
-			statusBar()->showMessage(tr("To show this thread, the List cleared its search and filters."));
+			statusBar()->showMessage(tr("To show this thread, Discuss cleared its search and filters."));
 		}
 		return true;
 	}

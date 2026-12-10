@@ -948,6 +948,6 @@ Imported 2026-12-07 from the babysit-pr-v1 pack at the owner's request ("Import 
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0146](RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md) | Threads becomes a layout of Discuss: one page, one bar, two layouts | In Progress | RFC-BPR-0028, RFC-BPR-0052, RFC-BPR-0085, RFC-BPR-0127 |
+| [RFC-BPR-0146](RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md) | Threads becomes a layout of Discuss: one page, one bar, two layouts | Auto-Verified | RFC-BPR-0028, RFC-BPR-0052, RFC-BPR-0085, RFC-BPR-0127 |
 
 Imported 2026-12-08 at the owner's request ("Implement the RFC"), from RFC-DRAFT-0031 r9. The Threads modality is removed; Discuss gets a List layout and a Cards layout under one bar of quick filters, in three stages that each end in the owner's look. It amends RFC-BPR-0028, RFC-BPR-0052 and the workbench specification as it is built. [Import](assets/discuss-absorbs-threads-v1.LIVE_IMPORT.md); [plan](plans/discuss-absorbs-threads-v1/MILESTONES.md), three milestones; cards [[BPR-2576]] to [[BPR-2579]].

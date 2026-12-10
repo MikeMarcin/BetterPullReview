@@ -1017,7 +1017,7 @@ namespace bpr::qt {
 			return std::pair{ row, link };
 		};
 		std::tie(NewThreadsRow, NewThreadsGo) = addLink(QStringLiteral("overviewNewThreads"), QStringLiteral("overviewGoToNewThreads"), QStringLiteral("overviewNewThreadsText"),
-														QStringLiteral("Open Threads with Only new on"));
+														QStringLiteral("Open Discuss's Tree with Only new on"));
 		connect(NewThreadsGo, &QAbstractButton::clicked, this, [this] {
 			if (NewThreadsDispatch) {
 				NewThreadsDispatch();
