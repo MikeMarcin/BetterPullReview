@@ -1510,10 +1510,17 @@ bpr_add_network_isolated_test(
         --object-manifest
         "${bpr_automated_executable_object_manifest}"
 )
+# Its cost is one symbol-table read per manifest binary, and Debug tables are
+# large. 0.6.0 build 155's macOS Debug lane (727 binaries, de318e4db,
+# 2026-12-09, other agents building) was cut off at 300 s with every check
+# unreached; read one at a time the same tree passed in 361 s at load 44-48,
+# and read four at a time in 129 s at load 40-77. Under the standing Debug
+# timing policy a bounded Debug-only watchdog lets the reads finish; every
+# other configuration keeps 300 s.
 set_tests_properties(
     live_mutation_isolation
     PROPERTIES
-        TIMEOUT 300
+        TIMEOUT "$<IF:$<CONFIG:Debug>,900,300>"
 )
 
 bpr_add_network_isolated_test(
