@@ -4649,8 +4649,21 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the full application digest above says (Feedback's read, dispositions
 	# and placement dispatched to the local draft host). No grant, provider,
 	# transport, mutation or publication change.
+	# [[BPR-2602]] reseal over 2373b9b58 (one commit): Update from target
+	# leaves the Agent tab. window_quick_ask.cpp, window_composition.hpp,
+	# window_shutdown.cpp, window_sign_in.cpp, window_agent_setup.cpp and
+	# window_agent_chat.cpp drop the turn that told the review session's agent
+	# to push; Status's press calls local_draft_desktop's shortcut, which opens
+	# the pull request's associated worktree and starts an author change run
+	# there (RFC-BPR-0115). window_tours.cpp passes the run's AuthorGit grant
+	# (Claude rules: the author's Git reads, fetch, merge, add, commit; git
+	# push denied) and the Update from target prompt; window_construction.cpp
+	# republishes Overview when the offer changes. A chosen push goes through
+	# local_changes_host's existing Push after its recheck. No provider,
+	# transport, GitHub mutation or publication path changes; the full
+	# application and production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "bf1c1a1d5554eaccf692595a59f7d2344b24073f925fb684555a42614231f106"
+        "17a14ee07e3ce544658494a9a584946c12f7980cac0657849993bcb3310d311c"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
