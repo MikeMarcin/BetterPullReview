@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2578"
 title: "Every filter in both layouts"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0146"]
 depends_on: ["BPR-2577"]
 metadata: {"criteria":["AC02","AC08","AC10"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0003"}
+acceptance: [{"criterion":"AC02","outcome":"pass","revision":"b3439b1c6","evidence":{"kind":"command","detail":"core_discuss_listing (1024 combinations on bot-threads-v1 as a model) and application_discuss_every_filter_public_path_{conversations,bot_threads}_v1 (67 and 88 combinations through the composed window) pass"}},{"criterion":"AC08","outcome":"pass","revision":"b3439b1c6","evidence":{"kind":"command","detail":"application_discuss_every_filter_public_path_{conversations,bot_threads}_v1: Find, Label, Show, Replies to you, Threads you're in and File each change what both layouts list"}},{"criterion":"AC10","outcome":"pass","revision":"b3439b1c6","evidence":{"kind":"observation","detail":"bpr-2578-every-filter accepted (session 3e2798fd1ef1d829b53c66279d3981c7, decision 240e982e) on the frozen build of b3439b1c6"}}]
 ---
 
 # Every filter in both layouts

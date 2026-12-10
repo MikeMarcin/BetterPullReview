@@ -675,7 +675,7 @@ has one milestone per stage, each ending in an owner look:
 
 1. [One page](../issues/60-done/BPR-2576-one-page-discuss-with-list-and-cards-layouts.md)
 2. [One bar](../issues/60-done/BPR-2577-one-bar-quick-filters-filters-menu-and-carry-over.md)
-3. [Every filter in both layouts](../issues/30-in-progress/BPR-2578-every-filter-in-both-layouts.md),
+3. [Every filter in both layouts](../issues/60-done/BPR-2578-every-filter-in-both-layouts.md),
    then [closeout](../issues/10-backlog/BPR-2579-close-rfc-0146.md)
 
 The owner amendments of 2026-12-09 added [One Discuss bar in Tree and
