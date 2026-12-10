@@ -1978,6 +1978,12 @@ target_link_libraries(test_draft_roster PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_draft_roster)
 bpr_enable_warnings(test_draft_roster)
 bpr_add_network_isolated_test(NAME core_draft_roster COMMAND test_draft_roster)
+bpr_add_executable(test_replies_view replies_view_tests.cpp)
+target_link_libraries(test_replies_view PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_replies_view)
+bpr_enable_warnings(test_replies_view)
+bpr_add_network_isolated_test(NAME core_replies_view COMMAND test_replies_view)
+set_tests_properties(core_replies_view PROPERTIES PASS_REGULAR_EXPRESSION "replies-view-tests:pass")
 
 # [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104. The grant a turn launches with.
 bpr_add_executable(test_better_pull_review_agent_grant_core_tests agent_grant_tests.cpp)

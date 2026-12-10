@@ -164,6 +164,13 @@ namespace bpr::core {
 			result.Refusal = revisioned_draft_refusal::invalid_command;
 			return result;
 		}
+		// [[BPR-2573]]. Holding back is an edit of a reply's own, never with a
+		// change of the thread it answers.
+		if ((aCommand.ChangeHeldBack && (aCommand.Command.Kind != review_draft_command_kind::edit || aCommand.ChangeReplyTarget || !aDraft.Draft.ReplyToThread))
+			|| (!aCommand.ChangeHeldBack && aCommand.HeldBack)) {
+			result.Refusal = revisioned_draft_refusal::invalid_command;
+			return result;
+		}
 		// [[BPR-1745]]. A reply bound to its thread has no line, so it
 		// cannot become a new comment, answer another thread, take a range or
 		// go pending in a review: each would put it on a line it does not have.
@@ -215,6 +222,14 @@ namespace bpr::core {
 		}
 		if (aCommand.ChangePlace) {
 			next.Place = aCommand.Place;
+		}
+		// [[BPR-2573]]. Held back, or let go; a draft that stops being a
+		// reply has nothing to hold back.
+		if (aCommand.ChangeHeldBack) {
+			next.HeldBack = aCommand.HeldBack;
+		}
+		if (!next.ReplyToThread) {
+			next.HeldBack = false;
 		}
 		// [[BPR-1345]]. A reply is anchored by its thread and is never
 		// pending in a review.

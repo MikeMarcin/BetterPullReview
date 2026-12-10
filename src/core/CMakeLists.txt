@@ -179,6 +179,7 @@ add_library(
         src/agent_draft_all.cpp
         src/agent_report_keep.cpp
         src/draft_roster.cpp
+        src/replies_view.cpp
         src/agent_answer_findings.cpp
         src/agent_finding_card_memory.cpp
         src/feedback_conversation.cpp
