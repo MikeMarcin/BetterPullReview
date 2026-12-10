@@ -28,7 +28,15 @@ namespace bpr::application {
 	/// (`cancelled` is a cancellation). Logging never changes what the
 	/// operation does: a null log, an invalid line or a full queue is a
 	/// dropped record and nothing else.
-	void record_operation(diagnostic_log_port* aLog, const core::operation_diagnosis& aDiagnosis, bool aStarted = false) noexcept;
+	/// [[BPR-2323]]. `aSubject`, when not zero, is the line's request
+	/// identity: what an anonymized line names only by its session's label.
+	void record_operation(diagnostic_log_port* aLog, const core::operation_diagnosis& aDiagnosis, bool aStarted = false, std::uint64_t aSubject = 0U) noexcept;
+
+	/// \brief [[BPR-2323]]. The identity a side chat line names its item by:
+	/// a digest of the item's key, never zero, never the key. An anonymized
+	/// line keeps only its session's `request_label` for it, so every line
+	/// about one finding reads as one, and none says which.
+	[[nodiscard]] auto side_chat_subject(std::string_view aKey) noexcept -> std::uint64_t;
 
 	/// \brief Records a safe tour lifecycle line, correlated by the full authority/key digest.
 	void record_tour_publication(diagnostic_log_port*, core::tour_publication_stage, const staged_review_plan*, const staged_publication_result* = nullptr,

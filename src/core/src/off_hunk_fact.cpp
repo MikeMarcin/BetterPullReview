@@ -1,5 +1,7 @@
 #include "bpr/core/off_hunk_fact.hpp"
 
+#include "bpr/core/pull_request_suggestion.hpp"
+
 namespace bpr::core {
 	auto valid_github_server_version(const github_server_product aProduct, const std::string_view aVersion) noexcept -> bool
 	{
@@ -90,6 +92,11 @@ namespace bpr::core {
 			return aFact == off_hunk_creation_capability::supported ? github_comment_route::native_off_hunk : github_comment_route::refused;
 		}
 		return github_comment_route::refused;
+	}
+
+	auto finding_draft_for_route(const std::string_view aBody, const std::string_view aPath, const github_comment_route aRoute) -> std::string
+	{
+		return takes_suggestion(aRoute) ? std::string{ aBody } : suggestion_as_code_block(aBody, aPath);
 	}
 
 	auto holds_review_comment(const github_diff_placement aPlacement, const off_hunk_creation_capability aFact) noexcept -> bool

@@ -5,7 +5,9 @@
 #include "bpr/application/port.hpp"
 #include "bpr/core/agent_context_supplement.hpp"
 #include "bpr/core/agent_follow_up.hpp"
+#include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_run_policy.hpp"
+#include "bpr/core/operation_diagnosis.hpp"
 #include "bpr/core/report_chats.hpp"
 
 #include <cstdint>
@@ -51,6 +53,9 @@ namespace bpr::application {
 		/// What the session records as asked: the question, or the apply
 		/// action's words for a proposal. The host fills it.
 		std::string Asked;
+		/// [[BPR-2323]]. The agent's protocol, which every side chat line
+		/// about the item names from then on; none when not known.
+		std::optional<core::agent_protocol> Protocol;
 	};
 
 	/// \brief Runs one round; blocking, on the agent lane, stoppable. The
@@ -99,7 +104,8 @@ namespace bpr::application {
 		/// \brief [[BPR-2322]]. Where each question, proposal and Use is
 		/// logged (`agent.side_chat`, Standard detail): the item's kind, the
 		/// round, the apply action, the outcome or refusal, the duration and
-		/// the texts' lengths, never their words.
+		/// the texts' lengths, never their words. [[BPR-2323]]: and the
+		/// agent's protocol, with the item named by `side_chat_subject`.
 		void               set_log(std::shared_ptr<diagnostic_log_port> aLog);
 		[[nodiscard]] auto available() const noexcept -> bool;
 		/// \brief Opens the follow-up about `aSubject`: the one already held
@@ -134,6 +140,12 @@ namespace bpr::application {
 		/// written here: the window keeps the edit and moves the draft.
 		auto apply_edit(std::uint64_t aProposal, core::finding_edit_scope aScope) -> core::finding_edit_application;
 		auto discard_edit(std::uint64_t aProposal) -> bool;
+		/// \brief [[BPR-2323]]. Logs one side chat line the window acted on
+		/// outside the chat (`side_chat_update_draft`, `side_chat_restore`)
+		/// about the item `aKey`, held or not: the rounds and the agent
+		/// its follow-up has when one is held, failed with `refused` when
+		/// `aTrace` names a refusal.
+		void note(core::operation_action aAction, const std::string& aKey, core::side_chat_trace aTrace) const noexcept;
 		/// \brief Stops the open follow-up's run, if any.
 		void               stop();
 		[[nodiscard]] auto projection() const noexcept -> const follow_up_projection&;

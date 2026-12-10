@@ -4685,7 +4685,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# provider, transport or publication change here; the full application
 	# and production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "941c6394d8deb00e89e19b308a6705444a6e52752f649f0c87b36c6407c4ad99"
+        "45b2dd91acaf0ba2134782c6ab42eaf574dd34117f1a647ec6e6e059c9b6be81"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

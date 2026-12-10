@@ -35,7 +35,7 @@ namespace bpr::application {
 		return diagnostic_operation::review_mutation;
 	}
 
-	void record_operation(diagnostic_log_port* const aLog, const core::operation_diagnosis& aDiagnosis, const bool aStarted) noexcept
+	void record_operation(diagnostic_log_port* const aLog, const core::operation_diagnosis& aDiagnosis, const bool aStarted, const std::uint64_t aSubject) noexcept
 	{
 		if (aLog == nullptr) {
 			return;
@@ -47,6 +47,7 @@ namespace bpr::application {
 				return;
 			}
 			event.Operation = diagnostic_operation_of(aDiagnosis.Action);
+			event.Request   = aSubject;
 			event.Outcome   = aStarted                                     ? diagnostic_outcome::started
 				: aDiagnosis.Failure == core::operation_failure::none      ? diagnostic_outcome::succeeded
 				: aDiagnosis.Failure == core::operation_failure::cancelled ? diagnostic_outcome::cancelled
@@ -58,6 +59,19 @@ namespace bpr::application {
 		} catch (...) {
 			// A diagnostic that cannot be formed is dropped.
 		}
+	}
+
+	auto side_chat_subject(const std::string_view aKey) noexcept -> std::uint64_t
+	{
+		auto hash = core::sha256_stream{ };
+		hash.update(std::span{ reinterpret_cast<const std::uint8_t*>(aKey.data()), aKey.size() });
+		const auto digest = hash.finish();
+		auto       value  = std::uint64_t{ 0U };
+		for (std::size_t index = 0U; index < sizeof(value); ++index) {
+			value = (value << 8U) | digest[index];
+		}
+		// The top bit set: never zero, and never a request counter's value.
+		return value | (std::uint64_t{ 1U } << 63U);
 	}
 
 	auto tour_stage(const staged_review_operation aOperation) noexcept -> core::tour_publication_stage

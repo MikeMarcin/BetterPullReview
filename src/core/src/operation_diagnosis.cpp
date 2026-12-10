@@ -11,7 +11,7 @@
 
 namespace bpr::core {
 	namespace {
-		constexpr std::array<std::string_view, 90>  action_names{ "agent_status_check", "agent_program_check", "agent_custom_check", "workspace_materialize", "workspace_cleanup", "observe_target", "publish_comment", "reconcile_publication", "repair_publications", "resolve_thread", "unresolve_thread", "add_reaction", "remove_reaction", "edit_description", "edit_comment", "search_reviewers", "request_reviewer", "device_sign_in", "token_renewal", "sign_out", "account_change", "vault_store", "vault_load", "vault_delete", "refresh_store", "refresh_load", "refresh_delete", "update_check", "update_download", "update_verify", "update_refresh", "update_apply",
+		constexpr std::array<std::string_view, 92>  action_names{ "agent_status_check", "agent_program_check", "agent_custom_check", "workspace_materialize", "workspace_cleanup", "observe_target", "publish_comment", "reconcile_publication", "repair_publications", "resolve_thread", "unresolve_thread", "add_reaction", "remove_reaction", "edit_description", "edit_comment", "search_reviewers", "request_reviewer", "device_sign_in", "token_renewal", "sign_out", "account_change", "vault_store", "vault_load", "vault_delete", "refresh_store", "refresh_load", "refresh_delete", "update_check", "update_download", "update_verify", "update_refresh", "update_apply",
 																  // [[BPR-1831]].
 																  "storage_open", "storage_migrate", "storage_read", "storage_write", "storage_statement", "clone_scan", "clone_verify", "clone_load", "source_search", "image_fetch", "avatar_fetch", "notification_deliver", "notification_permission", "notification_activate",
 																  // [[BPR-1830]].
@@ -37,7 +37,7 @@ namespace bpr::core {
 																  // [[BPR-2498]].
 																  "head_fetch",
 																  // [[BPR-2323]].
-																  "side_chat_discard" };
+																  "side_chat_discard", "side_chat_update_draft", "side_chat_restore" };
 		constexpr std::array<std::string_view, 140> failure_names{ "none", "cancelled", "unavailable", "agent_not_found", "program_refused", "no_program_chosen", "not_signed_in", "failed_to_start", "status_unreadable", "timed_out", "workspace_unavailable", "invalid_request", "stale", "cleanup_failed", "copy_failed", "download_failed", "connection_failed", "sign_in_refused", "too_large", "clone_needed", "refused_by_server", "undesignated_target", "target_moved", "stale_head", "unsupported", "target_unavailable", "malformed_response", "incompatible_body", "credential_unavailable", "credential_tool_failed", "unplaceable_line", "refused_not_published", "settled_not_published", "off_hunk_refused", "not_confirmed", "conflict", "authorization_denied", "authorization_expired", "device_flow_disabled", "device_flow_unavailable", "network_unavailable", "certificate_rejected", "redirect_rejected", "response_too_large", "vault_unavailable", "refresh_absent", "refresh_rejected", "transport_failed", "storage_failed", "no_session", "locked", "access_denied", "corrupt", "operation_failed", "allocation_failure", "policy_refused", "access_required", "unauthenticated", "forbidden", "inaccessible", "offline", "rate_limited", "malformed_release", "invalid_version", "unstable_release", "no_compatible_asset", "ambiguous_asset", "invalid_digest", "size_limit", "unsafe_archive", "invalid_bundle", "wrong_architecture", "wrong_signer", "digest_mismatch", "changed_candidate", "busy", "stale_completion", "invalid_progress", "identity_exhausted", "installer_unavailable", "flush_failed", "quit_refused", "recovery_required", "shutdown",
 																   // [[BPR-1831]].
 																   "invalid_path", "invalid_permissions", "schema_mismatch", "integrity_failure", "quota_exceeded", "platform_unsupported", "io_error", "read_only", "constraint", "not_a_database", "cannot_open", "sql_error", "not_a_clone", "no_matching_remote", "scan_failed", "store_unreadable", "search_failed", "resource_limit", "fetch_failed", "blocked", "over_limit", "permission_refused", "unattributable_activation",
@@ -53,7 +53,7 @@ namespace bpr::core {
 
 		constexpr auto tour_stage_names = std::array<std::string_view, 36>{ "preview", "admission", "discovery", "recovery", "publish", "factory", "identity_check", "request_preparation", "baseline_read", "journal", "verification", "terminal", "stop", "list_reviews", "read_review", "list_comments", "create_pending", "update_comment", "update_summary", "submit_comment", "discard_pending", "update_description", "list_issue_comments", "create_issue_comment", "update_issue_comment", "update_pending_comment", "plan_validation", "recovery_open", "lease", "configuration", "binding", "journal_read", "credential_scope", "journal_save", "create_file_comment", "list_file_comments" };
 		constexpr auto tour_state_names = std::array<std::string_view, 9>{ "none", "unavailable", "ready", "staged", "outcome_unknown", "conflict", "published", "description_attention", "partial" };
-		static_assert(action_names.size() == static_cast<std::size_t>(operation_action::side_chat_discard) + 1U);
+		static_assert(action_names.size() == static_cast<std::size_t>(operation_action::side_chat_restore) + 1U);
 		constexpr auto submission_note_names = std::array<std::string_view, 12>{ "none", "pending_comments", "review_lane", "superseded", "retired", "published", "not_published", "outcome_unknown", "wait_expired", "repairing", "repaired", "repair_failed" };
 		static_assert(submission_note_names.size() == static_cast<std::size_t>(review_submission_note::repair_failed) + 1U);
 		static_assert(failure_names.size() == static_cast<std::size_t>(operation_failure::history_missing) + 1U);
@@ -90,6 +90,9 @@ namespace bpr::core {
 		static_assert(side_chat_apply_names.size() == follow_up_apply_count);
 		constexpr auto side_chat_refusal_names = std::array<std::string_view, 12>{ "none", "busy", "empty_question", "not_offered", "too_many_rounds", "stale", "no_proposal", "empty_answer", "unchanged", "too_long", "target_changed", "failed" };
 		static_assert(side_chat_refusal_names.size() == follow_up_refusal_count);
+		// [[BPR-2323]]. `stable_name(agent_protocol)`, in the enum's order.
+		constexpr auto side_chat_agent_names = std::array<std::string_view, 5>{ "codex_app_server", "codex_jsonl_exec", "claude_stream_json", "external_terminal", "antigravity_acp" };
+		static_assert(side_chat_agent_names.size() == agent_protocol_count);
 
 		template <typename TEnum, std::size_t N>
 		[[nodiscard]] auto named(const std::array<std::string_view, N>& aNames, const TEnum aValue) noexcept -> std::string_view
@@ -254,8 +257,8 @@ namespace bpr::core {
 		if (aAction == operation_action::head_fetch) {
 			return operation_diagnosis_family::clone_scan;
 		}
-		// [[BPR-2323]]. Appended after it, a side chat line.
-		if (aAction == operation_action::side_chat_discard) {
+		// [[BPR-2323]]. Appended after it, side chat lines.
+		if (aAction >= operation_action::side_chat_discard) {
 			return operation_diagnosis_family::side_chat;
 		}
 		// [[BPR-2329]]. Appended, but review mutation lines.
@@ -520,6 +523,7 @@ namespace bpr::core {
 		if (aDiagnosis.SideChat) {
 			const auto& trace = *aDiagnosis.SideChat;
 			if (named(side_chat_item_names, trace.Item).empty() || named(side_chat_refusal_names, trace.Refusal).empty() || (trace.Apply && named(side_chat_apply_names, *trace.Apply).empty())
+				|| (trace.Agent && named(side_chat_agent_names, *trace.Agent).empty())
 				|| trace.Apply.has_value() == (aDiagnosis.Action == operation_action::side_chat_ask)
 				|| (trace.Refusal == follow_up_refusal::none) != (aDiagnosis.Failure == operation_failure::none) || aDiagnosis.Count != 0U) {
 				return false;
@@ -638,6 +642,8 @@ namespace bpr::core {
 			text += " answer_chars=" + std::to_string(trace.AnswerChars);
 			text += " before_chars=" + std::to_string(trace.BeforeChars);
 			text += " after_chars=" + std::to_string(trace.AfterChars);
+			text += " agent=";
+			text += trace.Agent ? named(side_chat_agent_names, *trace.Agent) : std::string_view{ "none" };
 		}
 		if (aDiagnosis.TabsDropped) {
 			text += " tabs_dropped=" + std::to_string(*aDiagnosis.TabsDropped);
@@ -805,10 +811,20 @@ namespace bpr::core {
 			const auto answer   = question ? number(aText, "answer_chars") : std::nullopt;
 			const auto before   = answer ? number(aText, "before_chars") : std::nullopt;
 			const auto after    = before ? number(aText, "after_chars") : std::nullopt;
+			// [[BPR-2323]]. The agent, absent from a line written before it.
+			auto agent = std::optional<agent_protocol>{ };
+			if (after && aText == "agent=none") {
+				aText = { };
+			} else if (after && !aText.empty()) {
+				agent = enumerated<agent_protocol>(aText, "agent", side_chat_agent_names);
+				if (!agent) {
+					return std::nullopt;
+				}
+			}
 			if (!after || !aText.empty()) {
 				return std::nullopt;
 			}
-			result.SideChat = side_chat_trace{ .Item = *item, .Round = *round, .Apply = apply, .Refusal = *refusal, .QuestionChars = *question, .AnswerChars = *answer, .BeforeChars = *before, .AfterChars = *after };
+			result.SideChat = side_chat_trace{ .Item = *item, .Round = *round, .Apply = apply, .Refusal = *refusal, .QuestionChars = *question, .AnswerChars = *answer, .BeforeChars = *before, .AfterChars = *after, .Agent = agent };
 		} else if (aText.starts_with("tabs_dropped=")) {
 			// [[BPR-2324]]. The remembered tabs that did not come back.
 			result.TabsDropped = number(aText, "tabs_dropped");

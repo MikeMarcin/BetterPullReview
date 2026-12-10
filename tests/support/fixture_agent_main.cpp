@@ -1308,7 +1308,9 @@ namespace {
 		// line 3, which GitHub attaches no comment to (the header's changes
 		// begin at line 7, so its diff's hunk begins at line 4), and names
 		// line 7, which it does. Its chat's "move it to line 7" is the
-		// owner's case; the second finding is on changed lines.
+		// owner's case; the second finding is on changed lines. [[BPR-2323]]:
+		// the first finding's comment suggests a change to line 3, which
+		// Draft comment drafts as a code block.
 		if (reviews(aRequest) && holds(aRequest, "Review src/engine/renderer.h")) {
 			return "# Review of src/engine/renderer.h\n\n"
 				   "**Verdict:** Ready with comments\n\n"
@@ -1319,7 +1321,7 @@ namespace {
 				   "```bpr-findings\n"
 				   R"({"findings": [{"path": "src/engine/renderer.h", "startLine": 3, "endLine": 3, "severity": "minor", "category": "documentation", "confidence": "medium", )"
 				   R"("claim": "Nothing says which thread may call the renderer.", "evidence": "No comment or assertion names the render thread; resize on line 7 has the same gap.", )"
-				   R"("suggestedComment": "issue (non-blocking): say which thread may call this. `resize` is the call most likely to come from another one."}]})"
+				   R"("suggestedComment": "issue (non-blocking): say which thread may call this. `resize` is the call most likely to come from another one.\n\n```suggestion\n// Call only from the render thread.\n```"}]})"
 				   "\n```\n";
 		}
 		if (reviews(aRequest)) {
