@@ -650,7 +650,7 @@ namespace bpr::qt {
 			, Owner{ aOwner }
 		{
 			setObjectName(QStringLiteral("threadFinderList"));
-			setAccessibleName(QStringLiteral("Conversations in the pull request, as trees, by file"));
+			setAccessibleName(QStringLiteral("Threads in the pull request, as trees, by file"));
 			setFrameShape(QFrame::NoFrame);
 			setSelectionMode(QAbstractItemView::SingleSelection);
 			setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -1245,7 +1245,7 @@ namespace bpr::qt {
 	{
 		setObjectName(QStringLiteral("threadFinder"));
 		setAccessibleName(QStringLiteral("Tree"));
-		setAccessibleDescription(QStringLiteral("Every conversation in the pull request as a tree, one line per post, grouped by file. A click opens a post "
+		setAccessibleDescription(QStringLiteral("Every thread in the pull request as a tree, one line per post, grouped by file. A click opens a post "
 												"under its line; a double click or Return reads it in Review."));
 		setAutoFillBackground(true);
 		setBackgroundRole(discuss_page::ground);
