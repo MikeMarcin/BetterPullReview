@@ -356,6 +356,8 @@ namespace bpr::app {
 				leave_drafts_out_of_review(aDrafts);
 			}
 		});
+		// RFC-BPR-0145 AC07 ([[BPR-2573]]). The replies view's edit, hold back and discard.
+		Window->set_replies_dispatch([this](core::revisioned_review_draft_command aCommand) { change_review_drafts({ std::move(aCommand) }, [](bool) { }); });
 		Window->set_carried_suggestion_dispatch([this](const core::review_draft_id aDraft, const std::uint64_t aRevision) { discard_carried_suggestion(aDraft, aRevision); });
 		Window->set_review_draft_dispatch(
 			[this](core::review_draft_command aCommand) {

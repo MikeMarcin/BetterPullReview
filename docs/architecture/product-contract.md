@@ -509,6 +509,25 @@ takes a private **disposition** (Fix, Reply only, Won't change or Already
 addressed; a failed check Fix or Not from this change), kept with the draft
 like a note: choosing one sends nothing to GitHub.
 
+### The replies view
+
+Every unsent draft reply of the pull request is read together on one
+**Replies** sheet over the window (RFC-BPR-0145 AC07, [[BPR-2573]]; the
+owner's design-round choice B). It opens from Feedback's **Replies** and from
+the Overview's title line (**3 replies**), on a pull request the viewer
+authored or one they review. Each reply shows who raised the conversation, its
+file and line, the comment it answers (the latest that is not the viewer's),
+the code that comment is on from the file's patch, and, on the viewer's own
+pull request, the item's disposition; beneath, the draft, editable where it
+stands. **Hold back** keeps a reply a draft that is not sent with the rest
+(kept with the draft, so it survives a restart) and **Send with the rest**
+lets it go; **Discard** asks once and deletes it. The sheet is a presentation
+of the draft roster, not a second store. An edit is saved when the keyboard
+leaves the reply; Tab walks each reply's words, Hold back and Discard in
+order (where the platform tabs to every control; otherwise the words); Escape
+or Done closes the sheet. Nothing here is sent to GitHub, and no reply needs a
+press of its own to be sent.
+
 ## Discuss: one page for the conversation (RFC-BPR-0146)
 
 The window's modes are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4

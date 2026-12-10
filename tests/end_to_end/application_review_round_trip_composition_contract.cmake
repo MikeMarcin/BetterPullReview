@@ -2880,8 +2880,16 @@ function(bpr_verify_full_application_digest source_variable)
 	# core::feedback_source for Feedback's items; main.cpp's attended
 	# --address-feedback-worktree course prints those items. Read-only: no
 	# provider, grant, admission, mutation branch or publication change.
+	# [[BPR-2573]] reseal: github_application.cpp gains
+	# feedback_threads_now and present_replies_context, which hand the window
+	# the read's conversations, the viewer's login and the files' patches for
+	# the replies view; present_feedback_source uses the same threads.
+	# window_construction.cpp sends the sheet's edit, hold back and discard
+	# through change_review_drafts, the private draft path the drawer uses.
+	# Read-only: no provider, grant, admission, mutation branch or
+	# publication change.
 	set(bpr_expected_full_application_digest
-        "21f6427bec04b74447a7f6b0b1e80173f3f2ddab851331d96749faa9a2d1bba4"
+        "e474056de5a9cbfab76e7a6174cdceecb4eb7db54fda5135c1dbf809d9e89d7e"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4662,8 +4670,11 @@ function(bpr_verify_app_source_tree app_source_root)
 	# local_changes_host's existing Push after its recheck. No provider,
 	# transport, GitHub mutation or publication path changes; the full
 	# application and production mutation-branch pins are unchanged.
+	# [[BPR-2573]] reseal: window_composition.hpp and window_construction.cpp
+	# compose the replies view (above). No grant, provider, transport,
+	# mutation or publication change; the mutation-branch pin is unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "17a14ee07e3ce544658494a9a584946c12f7980cac0657849993bcb3310d311c"
+        "984b04ef49514e02c122fbc45cc25996c39b32b20e3a467745ff544e4c30c7b1"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

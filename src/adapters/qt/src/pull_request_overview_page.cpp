@@ -265,6 +265,18 @@ namespace bpr::qt {
 				AddressFeedbackDispatch();
 			}
 		});
+		// RFC-BPR-0145 AC07 ([[BPR-2573]]). My unsent replies, read together.
+		RepliesButton = new QPushButton{ main };
+		RepliesButton->setObjectName(QStringLiteral("overviewReplies"));
+		RepliesButton->setAccessibleDescription(QStringLiteral("Opens every unsent reply of yours on this pull request in one view; nothing is sent"));
+		RepliesButton->setToolTip(QStringLiteral("Read and edit your unsent replies together. Nothing is sent."));
+		RepliesButton->hide();
+		titleRow->addWidget(RepliesButton, 0, Qt::AlignTop);
+		connect(RepliesButton, &QPushButton::clicked, this, [this] {
+			if (RepliesDispatch) {
+				RepliesDispatch();
+			}
+		});
 		headerLayout->addLayout(titleRow);
 
 		Summary = new QLabel{ main };
@@ -1257,5 +1269,30 @@ namespace bpr::qt {
 	auto pull_request_overview_page::address_feedback_button() const noexcept -> QAbstractButton*
 	{
 		return AddressFeedback;
+	}
+
+	void pull_request_overview_page::set_replies_offered(const std::size_t aReplies)
+	{
+		if (RepliesButton == nullptr) {
+			return;
+		}
+		const auto words = aReplies == 1U ? QStringLiteral("1 reply") : QStringLiteral("%1 replies").arg(aReplies);
+		if (RepliesButton->text() != words) {
+			RepliesButton->setText(words);
+			RepliesButton->setAccessibleName(QStringLiteral("Read your %1").arg(words));
+		}
+		if (RepliesButton->isVisibleTo(this) != (aReplies > 0U)) {
+			RepliesButton->setVisible(aReplies > 0U);
+		}
+	}
+
+	void pull_request_overview_page::set_replies_dispatch(std::function<void()> aDispatch)
+	{
+		RepliesDispatch = std::move(aDispatch);
+	}
+
+	auto pull_request_overview_page::replies_button() const noexcept -> QAbstractButton*
+	{
+		return RepliesButton;
 	}
 }
