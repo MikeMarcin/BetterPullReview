@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2566"
 title: "Verify and close RFC-BPR-0143"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0143"]
 depends_on: ["BPR-2565"]
 closeout_for: ["RFC-BPR-0143"]
