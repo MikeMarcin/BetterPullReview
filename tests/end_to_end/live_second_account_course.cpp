@@ -97,16 +97,23 @@
 //       DIR/acts.jsonl, until DIR/stop appears; then Stop Babysitting. Driven
 //       by `tests/end_to_end/babysit_acts_live_course.py`. The only writes
 //       to GitHub are babysitting's own two acts.
-//   --course babysit-update --root DIR --pull N --path FILE[,FILE...]
-//       RFC-BPR-0140 ([[BPR-2560]]). Turns on Settings' "Babysit every pull
-//       request I review", saves MikeMarcin/BPR-Test, opens #N (another
-//       account's, my review requested), accepts each FILE in Review and
-//       presses Approve: the submitted review starts babysitting. Every
-//       babysat read after that writes the update babysitting decided, the
-//       row's group, its Seen head and Home's note into DIR/update.jsonl,
-//       until DIR/stop appears; then Stop Babysitting. Driven by
-//       `tests/end_to_end/babysit_update_live_course.py`. The only write to
-//       GitHub is the approval.
+//   --course babysit-update --root DIR --pull N --path FILE[,FILE...] --login LOGIN
+//       RFC-BPR-0140 ([[BPR-2560]]). Signs the course's own profile in as
+//       LOGIN (one of gh's accounts; gh's active account is not switched).
+//       LOGIN has reviewed #N on GitHub already (the script approves). Saves
+//       MikeMarcin/BPR-Test, opens #N, follows it (it is neither LOGIN's nor
+//       asked of LOGIN), presses Babysit on its Home row (refreshing Home
+//       until the row has read the review), opens #N again, accepts each FILE
+//       in Review and presses Seen on the commits after that review: my
+//       returning point.
+//       (A tests-on build composes no live review connection, so its own
+//       Approve never reads the pending comments; the fixture course
+//       covers the submitted review starting babysitting.) Every babysat
+//       read after that writes the update babysitting decided, the row's
+//       group, its Seen head and Home's note into DIR/update.jsonl, until
+//       DIR/stop appears; then Stop Babysitting. Driven by
+//       `tests/end_to_end/babysit_update_live_course.py`. It writes nothing
+//       to GitHub.
 //
 //   Every agent course gets the Agent tab ready as a reviewer does
 //   ([[BPR-2089]]): it walks the setup the tab shows (the agent, Keep a clone
@@ -273,6 +280,9 @@ namespace {
 		int              Approve    = 0;
 		std::uint32_t    FirstStop  = 0U;
 		std::uint32_t    SecondStop = 0U;
+		/// The gh account the course's own profile connects; empty: the
+		/// one the setup chooses (gh's active account).
+		std::string Login;
 	};
 
 	auto parse(const QStringList& aArguments) -> options
@@ -291,6 +301,8 @@ namespace {
 				result.Author = value;
 			} else if (key == "--path") {
 				result.Path = value;
+			} else if (key == "--login") {
+				result.Login = value;
 			} else if (key == "--second") {
 				result.Second = value;
 			} else if (key == "--agent") {
@@ -327,9 +339,9 @@ namespace {
 	/// Signs in the way a person does from Home: the account setup's GitHub
 	/// CLI way, connecting the account gh has active, which the setup chooses
 	/// first (RFC-BPR-0032 amendment r1). Returns the login the card shows.
-	auto sign_in(qt::workbench_window& aWindow) -> std::string
+	auto sign_in(qt::workbench_window& aWindow, const std::string& aLogin) -> std::string
 	{
-		auto driver = e2e::account_setup_driver{ aWindow, e2e::account_setup_driver::plan{ } };
+		auto driver = e2e::account_setup_driver{ aWindow, e2e::account_setup_driver::plan{ .Login = aLogin } };
 		driver.begin();
 		// The driver presses Connect on the tick that first shows the accounts
 		// and Start reviewing once connected, so the account step can pass
@@ -2424,22 +2436,11 @@ namespace {
 			<< ",\"author\":" << json_text(journal.Link->Author) << "}\n";
 		say("live-draft-push:pushed-later " + second);
 	}
-	/// RFC-BPR-0140 ([[BPR-2560]]). See the file's header: the setting, a
-	/// review that starts babysitting, then every babysat read reported.
+	/// RFC-BPR-0140 ([[BPR-2560]]). See the file's header: Babysit on a
+	/// pull request I reviewed, my returning point, then every babysat read
+	/// reported.
 	void babysit_update_course(const options& aOptions, qt::workbench_window& aWindow)
 	{
-		// The setting, where a person turns it on.
-		aWindow.open_settings(qt::settings_page::home_and_queue);
-		auto* const reviewed = [&]() -> QCheckBox* {
-			auto* found = static_cast<QCheckBox*>(nullptr);
-			require([&] { found = aWindow.settings() != nullptr ? aWindow.settings()->findChild<QCheckBox*>(QStringLiteral("babysitReviewedCheckBox")) : nullptr; return found != nullptr; }, "Settings shows Babysit every pull request I review", std::chrono::seconds{ 60 });
-			return found;
-		}();
-		say("setting:" + text(reviewed->text()) + " was=" + (reviewed->isChecked() ? "on" : "off"));
-		reviewed->setChecked(true);
-		require([&] { return aWindow.babysitting().State.BabysitReviewed; }, "the setting is on", std::chrono::seconds{ 30 });
-		aWindow.settings()->hide();
-
 		aWindow.open_repository_addition();
 		require([&] { return aWindow.repository_addition_draft()->isVisible() && aWindow.saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card", std::chrono::seconds{ 60 });
 		aWindow.saved_repository_name()->setText(QStringLiteral("MikeMarcin/BPR-Test"));
@@ -2448,10 +2449,69 @@ namespace {
 		add->click();
 		aWindow.settings()->hide();
 
-		// My review: each file accepted, then Approve.
+		const auto mine = [&]() -> const core::babysat_pull_request* {
+			const auto& pulls = aWindow.babysitting().State.PullRequests;
+			const auto  found = std::ranges::find_if(pulls, [&](const core::babysat_pull_request& aPull) { return aPull.Ref.Number == aOptions.Pull && !aPull.EndedAt; });
+			return found != pulls.end() ? &*found : nullptr;
+		};
+		auto       group = std::string{ };
+		const auto row   = [&]() -> std::optional<core::queue_item> {
+			for (const auto& [each, name] : { std::pair{ qt::home_group::needs_you, "needs_you" }, std::pair{ qt::home_group::my_pull_requests, "mine" },
+											  std::pair{ qt::home_group::waiting_on_others, "waiting" }, std::pair{ qt::home_group::following, "following" } }) {
+				auto* const view = aWindow.home_list()->state_view(each);
+				for (auto line = 0; view != nullptr && line < view->model()->rowCount(); ++line) {
+					const auto index = view->model()->index(line, 0);
+					if (index.data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(aOptions.Pull))) {
+						view->setFocus();
+						view->setCurrentIndex(index);
+						QCoreApplication::processEvents();
+						group = name;
+						return aWindow.selected_queue_item();
+					}
+				}
+			}
+			group = "none";
+			return std::nullopt;
+		};
+
+		// My review is on GitHub already (the script approved as me). The
+		// pull request is neither mine nor asked of me, so Home lists it
+		// once I follow it; its row offers Babysit once Home has read my
+		// review, which a Refresh asks for.
 		open_pull(aWindow, aOptions.Pull);
 		require([&] { return aWindow.github_status_text() == "Pull request ready."; }, "the pull request is ready", std::chrono::seconds{ 240 });
 		aWindow.resize(1400, 900);
+		auto* const follow = aWindow.follow_pull_request_action();
+		require([&] { return follow->isEnabled(); }, "Follow is offered", std::chrono::seconds{ 60 });
+		say("follow:" + text(follow->text()));
+		if (QString{ follow->text() }.remove(QLatin1Char{ '&' }) == QStringLiteral("Follow")) {
+			follow->trigger();
+		}
+		aWindow.choose_home(true);
+		auto* const babysit = aWindow.home_babysit_action();
+		const auto  offered = [&] { return row().has_value() && babysit->isEnabled() && babysit->text() == QStringLiteral("Babysit"); };
+		for (auto asked = 0; !offered() && asked < 8; ++asked) {
+			if (wait_for(offered, "Babysit is offered on the pull request I reviewed", std::chrono::seconds{ 60 })) {
+				break;
+			}
+			const auto item = row();
+			say("babysit:waiting queued=" + std::string{ item ? "yes" : "no" } + (item ? " verdict=" + std::to_string(static_cast<int>(item->Facts.MyReview.Verdict)) : std::string{ }) + " group=" + group + "; Refresh");
+			if (aWindow.queue_refresh_action()->isEnabled()) {
+				aWindow.queue_refresh_action()->trigger();
+			}
+		}
+		if (!offered()) {
+			fail("Babysit is not offered on the pull request I reviewed");
+		}
+		say("babysit:offered group=" + group);
+		babysit->trigger();
+		require([&] { const auto* const pull = mine(); return pull != nullptr && pull->Role == core::babysat_role::reviewed; }, "Babysit babysits it as a pull request I reviewed", std::chrono::seconds{ 60 });
+		say("babysit:started role=reviewed");
+
+		open_pull(aWindow, aOptions.Pull);
+		require([&] { return aWindow.github_status_text() == "Pull request ready."; }, "the pull request is ready again", std::chrono::seconds{ 240 });
+		// Each file accepted, then Seen on the commit after my review: my
+		// returning point.
 		aWindow.choose_modality(qt::review_modality::review);
 		auto files = std::vector<std::string>{ };
 		for (const auto& part : QString::fromStdString(aOptions.Path).split(QLatin1Char{ ',' }, Qt::SkipEmptyParts)) {
@@ -2478,44 +2538,15 @@ namespace {
 			require([&] { return aWindow.accept_action()->isChecked(); }, file + " is accepted", std::chrono::seconds{ 60 });
 			say("accepted:" + file);
 		}
-		aWindow.open_review_composition();
-		auto* const review  = aWindow.review_submission_editor_view();
-		auto* const approve = review->findChild<QToolButton*>(QStringLiteral("wholeReviewApprove"));
-		require([&] { return approve != nullptr && approve->isEnabled(); }, "Approve is offered", std::chrono::seconds{ 180 });
-		const auto confirmedBefore = review->confirmed_submissions();
-		approve->click();
-		require([&] { return review->confirmed_submissions() > confirmedBefore || review->status_label()->text().startsWith(QStringLiteral("Not published")); }, "the approval ends", std::chrono::seconds{ 180 });
-		if (review->confirmed_submissions() <= confirmedBefore) {
-			fail("the approval was not published: " + text(review->status_label()->text()));
+		auto* const seen = aWindow.review_seen_action();
+		require([&] { return seen != nullptr && seen->isEnabled(); }, "Seen is offered", std::chrono::seconds{ 60 });
+		if (!seen->isChecked()) {
+			seen->trigger();
 		}
-		const auto mine = [&]() -> const core::babysat_pull_request* {
-			const auto& pulls = aWindow.babysitting().State.PullRequests;
-			const auto  found = std::ranges::find_if(pulls, [&](const core::babysat_pull_request& aPull) { return aPull.Ref.Number == aOptions.Pull && !aPull.EndedAt; });
-			return found != pulls.end() ? &*found : nullptr;
-		};
-		require([&] { const auto* const pull = mine(); return pull != nullptr && pull->Role == core::babysat_role::reviewed && !pull->ReturningHead.empty(); }, "the submitted review starts babysitting, with my returning point", std::chrono::seconds{ 120 });
+		require([&] { const auto* const pull = mine(); return pull != nullptr && !pull->ReturningHead.empty(); }, "Seen sets my returning point", std::chrono::seconds{ 120 });
 		say("babysat:returning=" + mine()->ReturningHead + " base=" + mine()->ReturningBase);
 
 		aWindow.choose_home(true);
-		auto       group = std::string{ };
-		const auto row   = [&]() -> std::optional<core::queue_item> {
-			for (const auto& [each, name] : { std::pair{ qt::home_group::needs_you, "needs_you" }, std::pair{ qt::home_group::my_pull_requests, "mine" },
-											  std::pair{ qt::home_group::waiting_on_others, "waiting" }, std::pair{ qt::home_group::following, "following" } }) {
-				auto* const view = aWindow.home_list()->state_view(each);
-				for (auto line = 0; view != nullptr && line < view->model()->rowCount(); ++line) {
-					const auto index = view->model()->index(line, 0);
-					if (index.data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(aOptions.Pull))) {
-						view->setFocus();
-						view->setCurrentIndex(index);
-						QCoreApplication::processEvents();
-						group = name;
-						return aWindow.selected_queue_item();
-					}
-				}
-			}
-			group = "none";
-			return std::nullopt;
-		};
 		const auto readAt = [&]() -> std::int64_t {
 			const auto* const pull = mine();
 			return pull != nullptr && pull->Memory.LastReadAt ? *pull->Memory.LastReadAt : 0;
@@ -2565,9 +2596,9 @@ namespace {
 			return std::filesystem::exists(stop);
 		},
 				"the operator's stop", std::chrono::seconds{ 3600 });
-		auto* const babysit = aWindow.home_babysit_action();
-		require([&] { row(); return babysit->text() == QStringLiteral("Stop Babysitting"); }, "the row offers Stop Babysitting", std::chrono::seconds{ 60 });
-		babysit->trigger();
+		auto* const stopping = aWindow.home_babysit_action();
+		require([&] { static_cast<void>(row()); return stopping->text() == QStringLiteral("Stop Babysitting"); }, "the row offers Stop Babysitting", std::chrono::seconds{ 60 });
+		stopping->trigger();
 		require([&] { return mine() == nullptr; }, "Stop Babysitting ends it", std::chrono::seconds{ 30 });
 		report("stopped");
 	}
@@ -2630,7 +2661,7 @@ try {
 	owner->show();
 	require([&] { return !owner->windows().empty(); }, "the first window", std::chrono::seconds{ 60 });
 	auto* const window = owner->window(owner->windows().front());
-	const auto  login  = sign_in(*window);
+	const auto  login  = sign_in(*window, chosen.Login);
 	say("login:" + login);
 	if (chosen.Course == "observer") {
 		observer_course(chosen, *window);
