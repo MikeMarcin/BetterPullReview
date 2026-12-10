@@ -270,6 +270,13 @@ every MCP server (about 2.4k tokens a call; kept for safety more than cost).
   MCP. Either way the pull request's checkout's own servers never load
   (the third-round amendment above), and a fresh one-off run (RFC-BPR-0101's
   amendment of 2026-11-12) keeps MCP off whatever the setting says.
+  Amended by [RFC-BPR-0143](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md)
+  (amendment A7 of the babysit-pr-v1 pack): unchanged, except the check
+  question's first answer on an agent whose **Check tools** names servers or
+  tools of its own configuration. That run, still fresh with nothing saved,
+  is given exactly those names and nothing else, under either value of MCP
+  servers. Every other fresh run keeps MCP off, a conversation's servers
+  follow MCP servers alone, and the checkout's own servers never load.
 - The footer picker's tooltip says when MCP servers are on for the agent.
 - The setting is exported with the agent (RFC-BPR-0107).
 - **Argument order.** Claude's options that take several values

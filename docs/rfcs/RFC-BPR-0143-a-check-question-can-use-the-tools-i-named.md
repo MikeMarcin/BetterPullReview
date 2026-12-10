@@ -112,6 +112,16 @@ the [decision record](assets/babysit-pr-v1/DECISIONS.md#decisions).
 
 P19 is settled: the owner accepted it on 2026-12-07, asked as its own question ([import record](assets/babysit-pr-v1.LIVE_IMPORT.md#owner-answers)). One Check tools list serves the pressed and the prepared question. P18 remains Proposed.
 
+## Owner decision at build (2026-12-10)
+
+"Ask more on the answer continues with the same check tools" conflicts with
+AC04, under which a conversation's servers follow MCP servers alone. Asked
+in attended session `2d1c5af48444aeb7841f14035f14d7a3`, the owner chose that
+Ask more is an Agent tab turn with the check tools added. That is
+[[BPR-2604]], which amends AC04 for that case before it is built. Until
+then Ask more promotes the answer to an Agent tab conversation as
+RFC-BPR-0119 defines, and this RFC's criteria do not cover it.
+
 ## Acceptance criteria
 
 - **AC01:** Check tools is in Launch Options under "The agent's own tools", empty for a new and a carried-over agent, absent with a reason on an agent whose protocol cannot limit a launch to named tools, and an export of the agent carries the names and no server definition.

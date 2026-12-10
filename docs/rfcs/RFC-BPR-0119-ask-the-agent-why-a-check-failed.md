@@ -80,6 +80,10 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 [RFC-BPR-0125](RFC-BPR-0125-suggested-prompts-are-editable-macros.md): when this RFC is built, its two prompts are built-in suggested prompts (macros the reviewer can edit, order and turn off), placed about a check, not a new hard-coded list. Every other obligation here stands; no acceptance criterion is rewritten.
 
+### Amendment (RFC-BPR-0143, recorded 2026-12-10 by [[BPR-2566]]): the check question can use the tools I named
+
+[RFC-BPR-0143](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md) (amendment A7 of the babysit-pr-v1 pack): while the asked agent's Check tools is empty, the first answer is as above, one model call with no tools. With names in it, the first answer is still a fresh run with nothing saved, and may call exactly those servers or tools of the agent's own configuration to read the build the details address names; the brief marks their results, like the provider's summary, as quoted data. BPR still requests no log, passes no credential, sends no request to the details address and reads no server definition. Ask more is unchanged here; the owner's choice that it continues with the check tools is [[BPR-2604]]. Every other obligation here stands; no acceptance criterion is rewritten.
+
 ## Acceptance criteria
 
 - **AC01:** Ask why it failed is on failed, timed-out, cancelled and action-required check rows and on no other row; a press opens the Agent tab with a chip naming the check and its commit and sends nothing.
