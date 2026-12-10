@@ -2,14 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2549"
 title: "Wide font: Compose review's words and the drawer width"
-status: "Parked"
+status: "Done"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
-parked_on: "human-review"
 metadata: {"reservation": "docs/issues/_reservations/BPR-2546--BPR-2549--08d711aefc35.json", "origin": "classified under BPR-2540 on 2026-12-07"}
-acceptance: [{"criterion": "The Compose review and drawer checks pass on the _wide rows and the plain rows on macOS; the additional rows pass stretched or each failure is classified", "outcome": "pass", "revision": "15a90337f", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09, ctest --preset dev: qt_workbench_window_scale_{100,125,200} and _wide (enabled here) 6/6 pass, holding the three Compose review checks, 'a splitter drag resizes the drawer', 'the resized width is the width the drawer reopens at' and 'a resized drawer reports exactly the width the host must persist'; qt_compose_review_entry_scale_{100,200} pass plain and with BPR_TEST_FONT_STRETCH=125. The other stretched rows fail and are classified under Resolution."}}, {"criterion": "The owner accepts the Compose review command and the drawer at the wide font", "outcome": "pending", "revision": "15a90337f", "evidence": {"kind": "observation", "detail": "Waiting on an attended look (frozen tests-on build at BPR_TEST_FONT_STRETCH=125), prepared by the coordinator."}}]
+acceptance: [{"criterion": "The Compose review and drawer checks pass on the _wide rows and the plain rows on macOS; the additional rows pass stretched or each failure is classified", "outcome": "pass", "revision": "15a90337f", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09, ctest --preset dev: qt_workbench_window_scale_{100,125,200} and _wide (enabled here) 6/6 pass, holding the three Compose review checks, 'a splitter drag resizes the drawer', 'the resized width is the width the drawer reopens at' and 'a resized drawer reports exactly the width the host must persist'; qt_compose_review_entry_scale_{100,200} pass plain and with BPR_TEST_FONT_STRETCH=125. The other stretched rows fail and are classified under Resolution."}}, {"criterion": "The owner accepts the Compose review command and the drawer at the wide font", "outcome": "pass", "revision": "15a90337f", "evidence": {"kind": "observation", "detail": "Owner Accept in attended session 2d1c5af48444aeb7841f14035f14d7a3 (state /Users/jaeger/.mask/attended-review/owner-pending-20261209-v001), handed back 2026-12-10"}}]
 ---
 
 # BPR-2549: Wide font: Compose review's words and the drawer width
