@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2567"
 title: "Status and the one-write buttons"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0144"]
 depends_on: ["BPR-2553", "BPR-2555", "BPR-2556"]
 metadata: {"criteria":["AC01","AC02","AC03","AC08"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0019-status-and-the-one-write-buttons.md"}

@@ -41,7 +41,7 @@ were untracked in the main checkout and are committed here unchanged.
 | DRAFT-0014 | [BPR-2564](../../issues/10-backlog/BPR-2564-close-rfc-0141.md) (closeout) |
 | DRAFT-0017 | [BPR-2565](../../issues/60-done/BPR-2565-check-tools-and-the-check-question-that-uses-them.md) |
 | DRAFT-0018 | [BPR-2566](../../issues/10-backlog/BPR-2566-close-rfc-0143.md) (closeout) |
-| DRAFT-0019 | [BPR-2567](../../issues/10-backlog/BPR-2567-status-and-the-one-write-buttons.md) |
+| DRAFT-0019 | [BPR-2567](../../issues/30-in-progress/BPR-2567-status-and-the-one-write-buttons.md) |
 | DRAFT-0020 | [BPR-2568](../../issues/10-backlog/BPR-2568-a-raise-hands-the-response-to-address-feedback.md) |
 | DRAFT-0021 | [BPR-2569](../../issues/10-backlog/BPR-2569-close-rfc-0144.md) (closeout) |
 | DRAFT-0022 | [BPR-2570](../../issues/60-done/BPR-2570-design-round-for-the-workflow-and-the-replies-view.md) |
