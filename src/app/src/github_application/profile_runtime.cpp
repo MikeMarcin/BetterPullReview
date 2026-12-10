@@ -371,14 +371,24 @@ namespace bpr::app {
 			return;
 		}
 		if (aReading) {
-			// The update decided is the head the reader read. With no row on
-			// Home there is no Seen to say; the files are still decided, so
-			// the review carries their progress.
+			// The update decided is the head the reader read. Until Home's row
+			// is at that head ([[BPR-2560]]) there is no Seen to say: a row
+			// at the head I reviewed says nothing changed since my review.
+			// The files are decided now, so the review carries their
+			// progress; an update with nothing new waits for the row and is
+			// decided again against it, whose facts (a dismissed approval, a
+			// request again) say whether the Seen is mine.
 			const auto queue        = QueueHost->queue();
 			const auto item         = std::ranges::find(queue, aReading->Ref, &core::queue_item::Ref);
-			auto       read         = item != queue.end() ? *item : core::queue_item{ .Ref = aReading->Ref };
+			const auto atRow        = item != queue.end() && item->Facts.Waiting.Head == aReading->Head;
+			auto       read         = atRow ? *item : core::queue_item{ .Ref = aReading->Ref };
 			read.Facts.Waiting.Head = aReading->Head;
-			if (Babysitting->decide_update(read, aReading->Classification, aReading->Facts) && item != queue.end()) {
+			if (!atRow && aReading->Classification.uninteresting()) {
+				BabysatUpdatesWaiting.insert_or_assign(aReading->Ref, *aReading);
+			} else {
+				BabysatUpdatesWaiting.erase(aReading->Ref);
+			}
+			if (Babysitting->decide_update(read, aReading->Classification, aReading->Facts) && atRow) {
 				// RFC-BPR-0140 AC06. The row's Seen alone: no comment is read.
 				QueueHost->apply(application::queue_seen_intent{ .Ref = aReading->Ref, .Head = aReading->Head });
 				Babysitting->returning(aReading->Ref, aReading->Head, aReading->Base);
@@ -386,6 +396,48 @@ namespace bpr::app {
 		}
 		// The next one, off this answer.
 		DecisionLane.post([this] { read_babysat_updates(); });
+	}
+
+	void github_profile_runtime::settle_waiting_babysat_updates(const application::queue_landing_projection& aProjection)
+	{
+		if (BabysatUpdatesWaiting.empty() || BabysatUpdatesWaitingPosted) {
+			return;
+		}
+		const auto items  = aProjection.UpdatedItem ? std::span<const core::queue_item>{ &*aProjection.UpdatedItem, 1U } : std::span<const core::queue_item>{ aProjection.Items };
+		const auto listed = std::ranges::any_of(items, [this](const core::queue_item& aItem) {
+			const auto waiting = BabysatUpdatesWaiting.find(aItem.Ref);
+			return waiting != BabysatUpdatesWaiting.end() && waiting->second.Head == aItem.Facts.Waiting.Head;
+		});
+		if (!listed) {
+			return;
+		}
+		// Posted, so nothing is applied to the queue while its projection is
+		// delivered; settled once the row is there.
+		BabysatUpdatesWaitingPosted = true;
+		try {
+			DecisionLane.post([this] {
+				BabysatUpdatesWaitingPosted = false;
+				if (Closing || Babysitting == nullptr || QueueHost == nullptr) {
+					return;
+				}
+				const auto queue = QueueHost->queue();
+				auto       ready = std::vector<babysat_update_reading>{ };
+				for (auto each = BabysatUpdatesWaiting.begin(); each != BabysatUpdatesWaiting.end();) {
+					const auto row = std::ranges::find(queue, each->first, &core::queue_item::Ref);
+					if (row != queue.end() && row->Facts.Waiting.Head == each->second.Head) {
+						ready.push_back(std::move(each->second));
+						each = BabysatUpdatesWaiting.erase(each);
+					} else {
+						++each;
+					}
+				}
+				for (auto& reading : ready) {
+					settle_babysat_update(std::move(reading));
+				}
+			});
+		} catch (...) {
+			BabysatUpdatesWaitingPosted = false;
+		}
 	}
 
 	void github_profile_runtime::activate_babysitting()
@@ -586,6 +638,7 @@ namespace bpr::app {
 		}
 
 		observe_recent_drafts(aProjection);
+		settle_waiting_babysat_updates(aProjection);
 
 		// Presentation receives the exact accepted projection before any
 		// notification can activate back into it.

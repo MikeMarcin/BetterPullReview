@@ -2351,6 +2351,8 @@ namespace bpr::app::detail {
 		[[nodiscard]] static auto window_accepted_base(const github_application& aApplication) -> std::string;
 		[[nodiscard]] static auto window_accepted_head(const github_application& aApplication) -> std::string;
 		[[nodiscard]] static auto babysat_update_stopped(const github_application& aApplication) -> std::string;
+		/// \brief [[BPR-2560]]. Updates read before Home lists their pull request.
+		[[nodiscard]] static auto babysat_updates_waiting(const github_application& aApplication) -> std::size_t;
 		[[nodiscard]] static auto queue_items(const github_application& aApplication) -> std::vector<core::queue_item>;
 		/// \brief The open pull request as Home and babysitting name it.
 		[[nodiscard]] static auto open_pull_request_ref(const github_application& aApplication) -> std::optional<core::pull_request_ref>;

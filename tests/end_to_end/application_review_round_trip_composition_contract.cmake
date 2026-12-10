@@ -4697,8 +4697,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# only: no grant, effect, mutation or publication change.
 	# Merged over main at c6b263bf5: both sides' reseals above. The
 	# Babysitting card also holds RFC-BPR-0141's preparation budget form.
+	# RFC-BPR-0140 ([[BPR-2560]]) reseal: profile_runtime.cpp decides a
+	# babysat update read before Home's row is at its head without a Seen,
+	# keeps one with nothing new until a queue projection shows the row at
+	# that head, and decides it again against the row (posted on the
+	# decision lane); window_composition.hpp and the fixture access name the
+	# waiting updates for tests. Reads only: no grant, mutation or
+	# publication change; the other two digests are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "cf8e48debd9cc8aa3cd4f03bb478921dfb4bda74f8dfd87e6bea41bf541f56cc"
+        "79884a2014d096623db08223001b66b0883b8c3fd38dcf3645ee396b13e0c583"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

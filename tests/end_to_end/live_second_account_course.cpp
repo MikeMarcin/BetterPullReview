@@ -97,6 +97,16 @@
 //       DIR/acts.jsonl, until DIR/stop appears; then Stop Babysitting. Driven
 //       by `tests/end_to_end/babysit_acts_live_course.py`. The only writes
 //       to GitHub are babysitting's own two acts.
+//   --course babysit-update --root DIR --pull N --path FILE[,FILE...]
+//       RFC-BPR-0140 ([[BPR-2560]]). Turns on Settings' "Babysit every pull
+//       request I review", saves MikeMarcin/BPR-Test, opens #N (another
+//       account's, my review requested), accepts each FILE in Review and
+//       presses Approve: the submitted review starts babysitting. Every
+//       babysat read after that writes the update babysitting decided, the
+//       row's group, its Seen head and Home's note into DIR/update.jsonl,
+//       until DIR/stop appears; then Stop Babysitting. Driven by
+//       `tests/end_to_end/babysit_update_live_course.py`. The only write to
+//       GitHub is the approval.
 //
 //   Every agent course gets the Agent tab ready as a reviewer does
 //   ([[BPR-2089]]): it walks the setup the tab shows (the agent, Keep a clone
@@ -304,11 +314,11 @@ namespace {
 			}
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
-			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || (result.Course == "live-draft-push" && result.Path.empty())) {
+			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update") && result.Path.empty())) {
 			fail("usage: --course observer|reader|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
 		}
 		return result;
@@ -2414,6 +2424,153 @@ namespace {
 			<< ",\"author\":" << json_text(journal.Link->Author) << "}\n";
 		say("live-draft-push:pushed-later " + second);
 	}
+	/// RFC-BPR-0140 ([[BPR-2560]]). See the file's header: the setting, a
+	/// review that starts babysitting, then every babysat read reported.
+	void babysit_update_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		// The setting, where a person turns it on.
+		aWindow.open_settings(qt::settings_page::home_and_queue);
+		auto* const reviewed = [&]() -> QCheckBox* {
+			auto* found = static_cast<QCheckBox*>(nullptr);
+			require([&] { found = aWindow.settings() != nullptr ? aWindow.settings()->findChild<QCheckBox*>(QStringLiteral("babysitReviewedCheckBox")) : nullptr; return found != nullptr; }, "Settings shows Babysit every pull request I review", std::chrono::seconds{ 60 });
+			return found;
+		}();
+		say("setting:" + text(reviewed->text()) + " was=" + (reviewed->isChecked() ? "on" : "off"));
+		reviewed->setChecked(true);
+		require([&] { return aWindow.babysitting().State.BabysitReviewed; }, "the setting is on", std::chrono::seconds{ 30 });
+		aWindow.settings()->hide();
+
+		aWindow.open_repository_addition();
+		require([&] { return aWindow.repository_addition_draft()->isVisible() && aWindow.saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card", std::chrono::seconds{ 60 });
+		aWindow.saved_repository_name()->setText(QStringLiteral("MikeMarcin/BPR-Test"));
+		auto* const add = aWindow.repository_addition_draft()->findChild<QPushButton*>(QStringLiteral("repositoryAdditionAdd"));
+		require([&] { return add != nullptr && add->isEnabled(); }, "Add is offered", std::chrono::seconds{ 30 });
+		add->click();
+		aWindow.settings()->hide();
+
+		// My review: each file accepted, then Approve.
+		open_pull(aWindow, aOptions.Pull);
+		require([&] { return aWindow.github_status_text() == "Pull request ready."; }, "the pull request is ready", std::chrono::seconds{ 240 });
+		aWindow.resize(1400, 900);
+		aWindow.choose_modality(qt::review_modality::review);
+		auto files = std::vector<std::string>{ };
+		for (const auto& part : QString::fromStdString(aOptions.Path).split(QLatin1Char{ ',' }, Qt::SkipEmptyParts)) {
+			files.push_back(part.toStdString());
+		}
+		for (const auto& file : files) {
+			const auto path  = QString::fromStdString(file);
+			const auto shown = [&] {
+				const auto& context = aWindow.comparison_surface()->current_context();
+				return context.has_value() && context->Key.File == core::file_identity_of(file) && aWindow.accept_action()->isEnabled();
+			};
+			auto asked = 0;
+			while (!shown() && asked < 5) {
+				++asked;
+				require([&] { return aWindow.go_to_file_line(path, 1U, false); }, "open " + file, std::chrono::seconds{ 60 });
+				wait_for(shown, file + " is shown", std::chrono::seconds{ 20 });
+			}
+			if (!shown()) {
+				fail(file + " was never shown");
+			}
+			if (!aWindow.accept_action()->isChecked()) {
+				aWindow.accept_action()->trigger();
+			}
+			require([&] { return aWindow.accept_action()->isChecked(); }, file + " is accepted", std::chrono::seconds{ 60 });
+			say("accepted:" + file);
+		}
+		aWindow.open_review_composition();
+		auto* const review  = aWindow.review_submission_editor_view();
+		auto* const approve = review->findChild<QToolButton*>(QStringLiteral("wholeReviewApprove"));
+		require([&] { return approve != nullptr && approve->isEnabled(); }, "Approve is offered", std::chrono::seconds{ 180 });
+		const auto confirmedBefore = review->confirmed_submissions();
+		approve->click();
+		require([&] { return review->confirmed_submissions() > confirmedBefore || review->status_label()->text().startsWith(QStringLiteral("Not published")); }, "the approval ends", std::chrono::seconds{ 180 });
+		if (review->confirmed_submissions() <= confirmedBefore) {
+			fail("the approval was not published: " + text(review->status_label()->text()));
+		}
+		const auto mine = [&]() -> const core::babysat_pull_request* {
+			const auto& pulls = aWindow.babysitting().State.PullRequests;
+			const auto  found = std::ranges::find_if(pulls, [&](const core::babysat_pull_request& aPull) { return aPull.Ref.Number == aOptions.Pull && !aPull.EndedAt; });
+			return found != pulls.end() ? &*found : nullptr;
+		};
+		require([&] { const auto* const pull = mine(); return pull != nullptr && pull->Role == core::babysat_role::reviewed && !pull->ReturningHead.empty(); }, "the submitted review starts babysitting, with my returning point", std::chrono::seconds{ 120 });
+		say("babysat:returning=" + mine()->ReturningHead + " base=" + mine()->ReturningBase);
+
+		aWindow.choose_home(true);
+		auto       group = std::string{ };
+		const auto row   = [&]() -> std::optional<core::queue_item> {
+			for (const auto& [each, name] : { std::pair{ qt::home_group::needs_you, "needs_you" }, std::pair{ qt::home_group::my_pull_requests, "mine" },
+											  std::pair{ qt::home_group::waiting_on_others, "waiting" }, std::pair{ qt::home_group::following, "following" } }) {
+				auto* const view = aWindow.home_list()->state_view(each);
+				for (auto line = 0; view != nullptr && line < view->model()->rowCount(); ++line) {
+					const auto index = view->model()->index(line, 0);
+					if (index.data(qt::home_row_role::identity).toString().endsWith(QStringLiteral("#%1").arg(aOptions.Pull))) {
+						view->setFocus();
+						view->setCurrentIndex(index);
+						QCoreApplication::processEvents();
+						group = name;
+						return aWindow.selected_queue_item();
+					}
+				}
+			}
+			group = "none";
+			return std::nullopt;
+		};
+		const auto readAt = [&]() -> std::int64_t {
+			const auto* const pull = mine();
+			return pull != nullptr && pull->Memory.LastReadAt ? *pull->Memory.LastReadAt : 0;
+		};
+		auto out    = std::ofstream{ aOptions.Root / "update.jsonl" };
+		auto report = [&](const std::string& aStep) {
+			const auto* const pull = mine();
+			const auto        item = row();
+			auto              line = "{\"step\":" + json_text(aStep) + ",\"read_at\":" + std::to_string(readAt()) + ",\"group\":" + json_text(group);
+			if (item) {
+				line += ",\"row_head\":" + json_text(item->Facts.Waiting.Head) + ",\"seen_head\":" + json_text(item->Facts.SeenHead);
+			}
+			if (pull != nullptr) {
+				line += ",\"head\":" + json_text(pull->Memory.Head) + ",\"returning\":" + json_text(pull->ReturningHead) + ",\"note\":" + json_text(core::babysat_update_note(*pull, pull->Memory.Head));
+				if (pull->Memory.Update) {
+					const auto& update = *pull->Memory.Update;
+					line += ",\"update\":{\"head\":" + json_text(update.Head) + ",\"classified\":" + (update.Classified ? "true" : "false") + ",\"changed\":" + std::to_string(update.Changed)
+						+ ",\"interesting\":" + std::to_string(update.Interesting) + ",\"seen\":" + (update.Seen ? "true" : "false") + ",\"uninteresting\":[";
+					for (std::size_t i = 0; i < update.Uninteresting.size(); ++i) {
+						line += std::string{ i == 0 ? "" : "," } + "[" + json_text(update.Uninteresting[i].Path) + "," + json_text(core::name(update.Uninteresting[i].Reason)) + "]";
+					}
+					line += "]}";
+				}
+				line += ",\"log\":[";
+				for (std::size_t i = 0; i < pull->Log.size(); ++i) {
+					line += std::string{ i == 0 ? "" : "," } + json_text(pull->Log[i].Text);
+				}
+				line += "]";
+			}
+			line += "}";
+			out << line << '\n'
+				<< std::flush;
+			say("update:" + line);
+		};
+		report("reviewed");
+		auto       last     = readAt();
+		auto       decision = std::string{ };
+		const auto stop     = aOptions.Root / "stop";
+		require([&] {
+			const auto* const pull  = mine();
+			const auto        state = pull != nullptr && pull->Memory.Update ? pull->Memory.Update->Head + (pull->Memory.Update->Seen ? ":seen" : ":open") : std::string{ };
+			if (readAt() != last || state != decision) {
+				last     = readAt();
+				decision = state;
+				report("read");
+			}
+			return std::filesystem::exists(stop);
+		},
+				"the operator's stop", std::chrono::seconds{ 3600 });
+		auto* const babysit = aWindow.home_babysit_action();
+		require([&] { row(); return babysit->text() == QStringLiteral("Stop Babysitting"); }, "the row offers Stop Babysitting", std::chrono::seconds{ 60 });
+		babysit->trigger();
+		require([&] { return mine() == nullptr; }, "Stop Babysitting ends it", std::chrono::seconds{ 30 });
+		report("stopped");
+	}
 }
 
 auto main(int argc, char** argv) -> int
@@ -2507,6 +2664,8 @@ try {
 		babysit_course(chosen, *window);
 	} else if (chosen.Course == "babysit-acts") {
 		babysit_acts_course(chosen, *window);
+	} else if (chosen.Course == "babysit-update") {
+		babysit_update_course(chosen, *window);
 	} else {
 		reader_course(chosen, *window);
 	}

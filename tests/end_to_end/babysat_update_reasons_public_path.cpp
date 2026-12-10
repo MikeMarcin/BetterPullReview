@@ -154,17 +154,42 @@ namespace {
 			return found == pulls.end() ? nullptr : &*found;
 		};
 		expect(babysat() != nullptr && babysat()->Role == core::babysat_role::reviewed && babysat()->ReturningHead == first_head, "babysitting and my returning point survive the restart");
-		// Home lists the pull request at its new head first, as a person's
-		// Home does before babysitting's next read.
-		wait([&] { return window.queue_refresh_action()->isEnabled(); }, "Home can refresh");
-		window.queue_refresh_action()->trigger();
 		const auto listed = [&] {
 			const auto items = access::queue_items(*application);
 			return std::ranges::any_of(items, [&](const core::queue_item& aItem) { return aItem.Ref.Repository == ref.Repository && aItem.Ref.Number == ref.Number && aItem.Facts.Waiting.Head == aCourse.Update; });
 		};
-		wait(listed, "Home lists the pull request at its update");
-		timer->setInterval(0);
-		timer->start();
+		const auto home = [&] {
+			wait([&] { return window.queue_refresh_action()->isEnabled(); }, "Home can refresh");
+			window.queue_refresh_action()->trigger();
+			wait(listed, "Home lists the pull request at its update");
+		};
+		if (aCourse.Quiet) {
+			// [[BPR-2560]]. Babysitting reads the update before Home lists the
+			// pull request at it (Home may still show the head I reviewed):
+			// the files are decided with no Seen, the reading
+			// waits for the row, and is decided again against it once Home
+			// lists it.
+			const auto unlisted = [&] { return !listed(); };
+			expect(unlisted(), "Home has not listed the pull request at its update yet");
+			timer->setInterval(0);
+			timer->start();
+			if (!e2e::wait_until_plain([&] { return access::babysat_updates_waiting(*application) == 1U; }, e2e::extended_agent_budget)) {
+				const auto* const pr = babysat();
+				throw std::runtime_error{ "the update read before Home lists it waits for the row (" + access::babysat_update_stopped(*application) + ", listed=" + (unlisted() ? "no" : "yes")
+										  + ", update=" + (pr != nullptr && pr->Memory.Update ? pr->Memory.Update->Head + (pr->Memory.Update->Seen ? " seen" : " not seen") + " interesting=" + std::to_string(pr->Memory.Update->Interesting) : std::string{ "none" })
+										  + ", head=" + (pr != nullptr ? pr->Memory.Head : std::string{ "-" }) + ")" };
+			}
+			expect(babysat() != nullptr && babysat()->Memory.Update.has_value() && babysat()->Memory.Update->Head == aCourse.Update && !babysat()->Memory.Update->Seen,
+				   "the files are decided without the row, and nothing is marked Seen");
+			home();
+			wait([&] { return access::babysat_updates_waiting(*application) == 0U; }, "the row settles the waiting update");
+		} else {
+			// Home lists the pull request at its new head first, as a person's
+			// Home does before babysitting's next read.
+			home();
+			timer->setInterval(0);
+			timer->start();
+		}
 		const auto decided = [&] { return babysat() != nullptr && babysat()->Memory.Update.has_value() && babysat()->Memory.Update->Head == aCourse.Update; };
 		if (!e2e::wait_until_plain(decided, e2e::extended_agent_budget)) {
 			const auto* const pr = babysat();
@@ -191,7 +216,8 @@ namespace {
 		expect(reasons == expected, "a file is uninteresting for each of the four reasons");
 		expect(update.Commits == 2U && !update.OnlyMergedBase, "the update is a merge of the base and one commit");
 		if (aCourse.Quiet) {
-			expect(update.Interesting == 0U && update.Changed == 4U && update.Seen, "an all-uninteresting update is marked Seen without a press");
+			wait([&] { return babysat() != nullptr && babysat()->Memory.Update && babysat()->Memory.Update->Seen; }, "an all-uninteresting update is marked Seen without a press");
+			expect(update.Interesting == 0U && update.Changed == 4U && babysat()->Memory.Update->Seen, "an all-uninteresting update is marked Seen without a press");
 			wait(
 				[&] {
 					const auto items = access::queue_items(*application);

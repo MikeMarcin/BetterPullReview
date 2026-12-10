@@ -306,6 +306,7 @@ namespace bpr::app {
 		/// it decided: an automatic Seen marks no comment read.
 		void read_babysat_updates();
 		void settle_babysat_update(std::optional<babysat_update_reading> aReading);
+		void settle_waiting_babysat_updates(const application::queue_landing_projection& aProjection);
 		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The Settings defaults new
 		/// babysitting takes, on Home & queue.
 		void attach_babysitting_settings(qt::settings_window& aSettings);
@@ -809,6 +810,14 @@ namespace bpr::app {
 		/// not sent again until the head moves.
 		std::unique_ptr<babysat_update_reader>                   BabysatUpdates;
 		std::set<std::pair<core::pull_request_ref, std::string>> BabysatUpdatesTried;
+		/// RFC-BPR-0140 ([[BPR-2560]]). An update with nothing new, read
+		/// before Home's row is at its head: decided at once without a
+		/// Seen, and kept (the latest per pull request) until a queue
+		/// projection holds the row at that head, then decided again against it,
+		/// whose facts (a dismissed approval, a new request) say whether the
+		/// Seen is mine.
+		std::map<core::pull_request_ref, babysat_update_reading> BabysatUpdatesWaiting;
+		bool                                                     BabysatUpdatesWaitingPosted = false;
 #if defined(BPR_AGENT_INTEGRATIONS)
 		/// [[BPR-2181]], RFC-BPR-0126 AC01. The review agent runtimes the
 		/// queue host starts the Agent tab's turns on: one per review session,

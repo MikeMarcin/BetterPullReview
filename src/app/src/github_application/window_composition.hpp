@@ -3668,6 +3668,7 @@ namespace bpr::app {
 		// RFC-BPR-0138 ([[BPR-2552]]). Babysitting, for courses.
 		decltype(github_profile_runtime::Babysitting)&                  Babysitting                  = Profile->Babysitting;
 		decltype(github_profile_runtime::BabysatUpdates)&               BabysatUpdates               = Profile->BabysatUpdates;
+		decltype(github_profile_runtime::BabysatUpdatesWaiting)&        BabysatUpdatesWaiting        = Profile->BabysatUpdatesWaiting;
 		decltype(github_profile_runtime::BabysittingTimer)&             BabysittingTimer             = Profile->BabysittingTimer;
 		decltype(github_profile_runtime::BabysittingSink)&              BabysittingSink              = Profile->BabysittingSink;
 		decltype(github_profile_runtime::CapturedBabysatNotifications)& CapturedBabysatNotifications = Profile->CapturedBabysatNotifications;

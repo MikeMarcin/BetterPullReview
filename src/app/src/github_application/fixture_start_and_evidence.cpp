@@ -215,6 +215,11 @@ namespace bpr::app {
 		return aApplication.Implementation && aApplication.Implementation->BabysatUpdates ? aApplication.Implementation->BabysatUpdates->stopped() : std::string{ "no reader" };
 	}
 
+	auto detail::github_application_fixture_access::babysat_updates_waiting(const github_application& aApplication) -> std::size_t
+	{
+		return aApplication.Implementation ? aApplication.Implementation->BabysatUpdatesWaiting.size() : 0U;
+	}
+
 	auto detail::github_application_fixture_access::queue_items(const github_application& aApplication) -> std::vector<core::queue_item>
 	{
 		return aApplication.Implementation && aApplication.Implementation->QueueHost ? aApplication.Implementation->QueueHost->queue() : std::vector<core::queue_item>{ };
