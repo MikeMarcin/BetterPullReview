@@ -1232,7 +1232,7 @@ namespace bpr::qt {
 			case review_modality::discuss:
 				// RFC-BPR-0146. One page, two layouts: Command-J switches them.
 				return QStringLiteral(
-						   "Read and answer the pull request's threads, as a List or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
+						   "Read and answer the pull request's threads, as a Tree or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
 					.arg(modality_key(review_modality::discuss),
 						 QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText));
 			case review_modality::author:

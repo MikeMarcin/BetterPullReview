@@ -195,7 +195,20 @@ discuss to 3 and conversations to 4"): Discuss is ⌘3 and Conversations ⌘4.
 [[BPR-1295]] builds Overview ⌘1, Review ⌘2 and Discuss ⌘3 and leaves ⌘4 for
 [[BPR-1293]]. Amended 2026-10-08 by the owner ([[BPR-1341]]): Conversations
 is renamed Threads; the Comments drawer keeps its name and Discuss is
-unchanged.
+unchanged. Amended 2026-12-08 by RFC-BPR-0146 (the owner: "Should we merge
+threads into discuss?", then "Let's get rid of cmd3 as toggle and just have
+cmdj toggle"): Threads is no longer a modality but a layout of Discuss. The
+modalities are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4 where it
+is offered (it was ⌘5); ⌘5 is unbound. Discuss has two layouts, Tree (the
+former Threads, every conversation on rails, one line per post) and Cards
+(the former Discuss), under one bar, with one filter state, one search and
+one selection. ⌘3 opens Discuss in the layout the window used last (a fresh
+profile's is Cards) and does not switch it. ⌘J while Discuss shows switches
+between Tree and Cards and remembers the layout; from Overview or Review it
+opens Tree with Find a thread focused, and Esc on an empty search returns to
+the modality it came from, the remembered layout unchanged. A stored or
+restored Threads modality opens Discuss in Tree. The drawers are hidden while
+Discuss shows, in either layout, and ⌘B is disabled there.
 
 **Overview.** A pull request opens on an overview: title, author and branches,
 description, a files table grouped by folder with operation, added and removed
@@ -343,6 +356,11 @@ design rounds.
   conversations to 4"): Discuss is ⌘3 and Conversations ⌘4.
   Amended 2026-10-08 by the owner ([[BPR-1341]]): Conversations is renamed
   Threads, so the fourth modality, ⌘4, is Threads and ⌘J goes to Threads.
+  Amended 2026-12-08 by RFC-BPR-0146: there are three modalities and
+  Author, Overview ⌘1, Review ⌘2, Discuss ⌘3 and Author ⌘4 where offered;
+  Threads is Discuss's Tree layout. ⌘J opens Discuss's Tree from Overview
+  and Review, and switches Tree and Cards while Discuss shows; ⌘3 does not
+  switch them. A stored or restored Threads modality opens Discuss in Tree.
 - AC-04 The overview shows every file with the listed columns from projections
   the host already publishes, plus participants and the since-my-last-review
   summary, and Continue review lands on the first unseen change.

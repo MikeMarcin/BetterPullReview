@@ -23,8 +23,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto surface_name(const core::reading_surface aSurface) -> QString
 		{
 			switch (aSurface) {
-			case core::reading_surface::threads: return QObject::tr("Threads");
-			case core::reading_surface::discuss: return QObject::tr("Discuss");
+			case core::reading_surface::threads: return QObject::tr("Discuss's Tree");
+			case core::reading_surface::discuss: return QObject::tr("Discuss's Cards");
 			case core::reading_surface::reports: return QObject::tr("Reports");
 			}
 			return { };
@@ -86,7 +86,7 @@ namespace bpr::qt {
 		setWindowTitle(tr("Reading width: Advanced"));
 		auto* const layout = new QVBoxLayout{ this };
 		layout->setSpacing(10);
-		auto* const intro = new QLabel{ tr("Threads, Discuss and reports use the Reading width. Give any of them a width of its own."), this };
+		auto* const intro = new QLabel{ tr("Discuss's Tree and Cards and reports use the Reading width. Give any of them a width of its own."), this };
 		intro->setObjectName(QStringLiteral("readingWidthAdvancedIntro"));
 		intro->setWordWrap(true);
 		layout->addWidget(intro);

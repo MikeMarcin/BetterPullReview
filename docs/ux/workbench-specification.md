@@ -36,7 +36,7 @@ authored and directly requested pull requests of the saved repositories
 ## Primary layout
 
 ```text
-┌ Title row: Home | Repositories | Files | name ↗ ······ Overview Review Discuss Threads | Refresh | Comments (n) | Hide drawers | Account | Settings ┐
+┌ Title row: Home | Repositories | Files | name ↗ ······ Overview Review Discuss (Author) | Refresh | Comments (n) | Hide drawers | Account | Settings ┐
 ├ Review bar: ▸ Updates  Comparing …, dates ▾ | File 3 of 40 « » | Changes 3 of 11 ‹ › | progress ▾ │ ◫ ⇄ ···· (● Review · 2 pending │ Finish review) Compose review | Comment ┤
 ├ Updates line, while open: the timeline, full width ┤
 ├──────── file drawer ────────┬──────── comparison workbench ────────┬──── conversation drawer ────┤
@@ -105,12 +105,14 @@ added or removed. The core words it (`core::window_title`); the window sets
 it and its accessible name. No proxy icon or represented file is set: a pull
 request is not a local file and the title bar that would carry one is hidden.
 
-**Modalities** ([[BPR-1295]], owner direction 2026-10-06). The modalities are
-Overview, Review and Discuss, on `Ctrl+1` to `Ctrl+3` (⌘1 to ⌘3), set per
-modality rather than by position, and Threads on `Ctrl+4` (⌘4) since
-[[BPR-1293]]. The owner, 2026-10-06, verbatim: "can we swap discuss to 3 and
-conversations to 4". The strip reads in its keys' order: Overview, Review,
-Discuss, Threads. Read is merged into Review: every path that entered
+**Modalities** ([[BPR-1295]], owner direction 2026-10-06; RFC-BPR-0146,
+2026-12-08). The modalities are Overview, Review and Discuss, on `Ctrl+1` to
+`Ctrl+3` (⌘1 to ⌘3), set per modality rather than by position, and Author on
+`Ctrl+4` (⌘4) where it is offered (RFC-BPR-0112; ⌘5 until RFC-BPR-0146, and
+⌘5 is now unbound). Threads, the fourth modality on ⌘4 from [[BPR-1293]] until
+RFC-BPR-0146, is Discuss's Tree layout. The strip reads in its keys' order:
+Overview, Review, Discuss, and Author where offered. A stored or restored
+Threads modality (a restored window, "Last used") opens Discuss in Tree. Read is merged into Review: every path that entered
 Read (an Overview file row, Open in Review, Resume, a link to a file, a tour)
 enters Review. Review remembers the drawer arrangement it last
 had in the window, hidden drawers included, and applies its preset (Files and
@@ -127,117 +129,188 @@ earlier review) selects the first unseen change's file, as the button did;
 later entries, a started review's restored reading place, a link and a file row
 the reviewer opens are never replaced.
 
-**Threads beside Discuss** ([[BPR-1293]], owner decision 2026-10-06,
-amended by the owner's answers the same day: "Hide drawers" and "just keep
-discuss for now even after 1294"). The modality was built as Conversations;
-the owner renamed it Threads on 2026-10-08 ([[BPR-1341]]: "I'm considering
-rebranding conversations as threads", then "Go ahead"), and the Comments
-drawer and its "Comments (n)" toggle keep their names. Every other visible
-or accessible word for a review thread says thread too ([[BPR-1355]]): the
-drawer's list and its column header ("Threads"), Discuss's counts and file
-scope, the Overview's counts, chips and Label key, Settings' Overview counts
-help, the queue's attention reason and the tour CLI's count summary. Internal
-names, persisted keys, fixture names and GitHub API terms keep
-`conversation`, and the Agent tab's conversations (agent chats) are a
-different thing. Threads is added and
-Discuss is kept: the modalities are Overview, Review, Discuss and Threads, on
-`Ctrl+1` to `Ctrl+4` (⌘1 to ⌘4); Discuss keeps ⌘3 and its behaviour and
-Threads takes ⌘4 (the owner's swap, above). `Ctrl+J` (⌘J) goes straight to Threads from Overview, Review
-or Discuss. The Threads tab provides the same entry; the redundant finder button
-at the top of the Comments drawer was removed at the owner's request ([[BPR-1510]],
-2026-10-14). It puts the finder of
-[prototype v2](../design/BPR-1290-inline-drawer-v2/index.html) in the main
-pane, for navigation only: one row per thread on a file, grouped by
-file, with its line, its first post's label mark, its first words, an avatar
-per post in posting order and its new count, resolved tick or draft lock; a
-row branches only where a post has two or more replies that have replies of
-their own. Search takes words, a person, a file or a line number; the filters
-are Only new, Hide resolved, Hide bot threads and one label. A click on a row or an avatar
-selects it and opens nothing, as everywhere else ([[BPR-1582]]); a double
-click, Return or the row's Review button picks it. Picking a row or an avatar
-enters Review on that file, opens the Comments drawer if it is closed, and opens the
-thread in place at its line with the picked post washed amber and scrolled
-into view. ⌘J again, or Esc on an empty search, returns to where it was
-entered from. [[BPR-1601]] adds pull request comments and review summaries
-under Not on a file, extending the original file-only list ([[BPR-1294]]). The drawers are
-hidden while Threads shows, as Discuss hides them, and nothing changes
-their states: Review comes back with the arrangement it last had, hidden
-drawers included, and Discuss's preset is not applied. Its segment's tooltip
-names both keys ("Find a thread in the pull request (⌘4, ⌘J)"); the
-drawer toggle is named the Comments drawer, so only the modality is called
-Threads. The finder's own words follow: its search reads "Find a thread", its
-filters "Only threads with new replies", "Hide resolved threads" and "Hide bot
-threads with no human comment", and its
-View menu item, on the window and on the empty desktop's menu bar, is Threads. Every other segment's tooltip names
-its key too ("Read the pull request overview, with every drawer closed (⌘1).",
+**Discuss: one page, Tree and Cards** (RFC-BPR-0146; the owner, 2026-12-07:
+"Should we merge threads into discuss? ... perhaps threads is just better as a
+view toggle within discuss instead of a full on modality"). Discuss is the one
+page for the whole pull request's conversation. It has two layouts under one
+bar, with one filter state, one search and one selection:
+
+- **Tree**: every conversation as a tree on rails, one line per post, grouped
+  by file. It is the page that was Threads ([[BPR-1293]], built as
+  Conversations and renamed Threads by [[BPR-1341]]); the switch first named
+  it List.
+- **Cards**: the page that was Discuss, whose open card draws its thread as
+  the same tree, larger, each post in full.
+
+The switch at the bar's right end reads **Tree | Cards**. ⌘3 or the Discuss
+segment opens Discuss in the layout this window used last, and does nothing
+while Discuss shows. ⌘J while Discuss shows switches the layout as the switch
+does: the selected conversation and post stay selected and in view, the
+keyboard stays in the list, and the layout is remembered for the profile with
+Discuss's filters ([[BPR-1844]]'s rules: taken when a window opens a pull
+request, never pushed into an open window). A fresh profile, and one carried
+over from a build with two pages, opens Cards (the owner, 2026-12-08: "I think
+cards is the better default"). ⌘J from Overview or Review opens Tree with Find
+a thread focused, as a look that changes no remembered layout; Esc on an empty
+search ends the look and returns to the modality it was pressed in, and ⌘J
+during it switches to Cards and remembers that. Until the owner's amendment of
+2026-12-08 ("Let's get rid of cmd3 as toggle and just have cmdj toggle") ⌘3
+switched layout. Both layouts hide the drawers and disable ⌘B, as Threads and
+Discuss each did, and Review comes back with the arrangement it last had.
+
+Every entry that landed in Discuss (an Overview count, Replies to you, the
+Status drawer's new-comments line, a `#pullrequestreview-` link, Compose
+review, Maximize, Next new comment) lands in Cards; every entry that landed in
+Threads (the draft roster's rows, Show All, Draft or Local of mine, the
+Overview's new-threads link) lands in Tree. ⌥⌘4 and every Show in Threads item
+are removed.
+
+**Words.** The Comments drawer and its "Comments (n)" toggle keep their names.
+Every other visible or accessible word for a review thread says thread
+([[BPR-1355]]): the drawer's list and its column header ("Threads"), Discuss's
+counts and file scope, the Overview's counts, chips and Label key, Settings'
+Overview counts help, the queue's attention reason and the tour CLI's count
+summary. Internal names, persisted keys, fixture names and GitHub API terms
+keep `conversation` (and `threads` where a stored value or setting key already
+says it), and the Agent tab's conversations (agent chats) are a different
+thing. The Discuss segment's tooltip names both keys ("Read and answer the
+pull request's threads, as a Tree or as Cards (⌘3; ⌘J switches layout, and
+finds a thread from elsewhere)."); every other segment's tooltip names its key
+too ("Read the pull request overview, with every drawer closed (⌘1).",
 [[BPR-1324]]), so a segment that has dropped the key beside its name still
 offers it. The segments drop those keys below 1100 points wide, and on Windows
 below 1300, where the title row also holds the menu control and the caption
 buttons: the whole pull request name, title included, fits at 1280 on every
 platform.
 
-**Hide bot threads** ([[BPR-2504]], the owner, 2026-12-04: "In the threads
-view, I would like to be able to hide bot threads with no human comments as a
-filter option."). A chip with the bot glyph sits right of Hide resolved, off
-until pressed. On, it hides every thread whose every post is a bot's: a single
-post by anyone else keeps the thread. A bot is exactly who Discuss's Fold bots
-folds ([[BPR-2171]]): the core's `author_is_bot`, a GitHub App's account
-(`<name>[bot]`) unless this repository marks the author otherwise, with the
-same marks, so the two views never disagree; `bots_alone` asks it of every
-post. A post whose author GitHub no longer names (a deleted account, shown as
-ghost) is not a bot's, so a bot's thread a deleted account answered stays.
-Its tooltip and accessible name carry the count it hides ("Hide bot threads
-with no human comment (3)"), as Only new's carry the count it shows, and its
-accessible description says what a bot is. It takes focus and Space as the
-other chips do; "Show all threads" on the empty page turns it off with the
-rest, and a link to a thread it hides clears the filters as for any other
-filter. It is remembered for the next pull request as the other Threads
-filters are ([[BPR-1844]]), and a fresh profile shows bot threads. Drafts and
-Local comments are mine and never hidden by it. The fixture `bot-threads-v1`
-holds a pull request with bot-only, answered and human threads for looking at
-it.
+**The tree** (owner amendment, 2026-12-08, accepting the mockup
+[discuss-tree-rails-v1](../design/discuss-tree-rails-v1/index.html): "Okay
+good i accept this lets build it"). A thread's first comment is its line: its
+line number, author, label, first words, "N posts · N new" with a caret, the
+new post's dot and the post's age; every other post has its own line under it
+while the thread is open. A post's replies hang as leaves off its rail, which
+runs down its avatar's column, each joined by a rounded elbow; a straight run
+of single replies hangs off the rail of the post it started from, one step in
+rather than one per reply. The core shapes the lines
+(`core::shape_discuss_tree`); Qt draws and hit-tests them
+(`discuss_tree_paint`), in Tree and in Cards' open card. There is no
+selection fill: the line under the pointer has a quiet ground, and the keys
+show where they are by a two-pixel ring only while they move. Hovering a post
+rings its avatar and every avatar back to the first comment and lights the
+rails between them as one line. A press on a rail folds the post it comes
+from, leaving one elbow down a bead with a plus that says "N replies, N new";
+a press on that stub, or on the rail or elbow that leads to it, unfolds them.
+In Tree the first comment's rail closes the thread; in Cards it folds the
+replies. A closed thread shows the same "⊕ N replies" stub under its line, and
+a press on it or on its rail opens the thread.
 
-**Open in Discuss from Threads** ([[BPR-1356]], the owner, 2026-10-09: "Do
-it"). A double click or Return opens a thread in Review ([[BPR-1582]]: a
-single click only selects). Each thread row also offers Discuss: a small
-**Discuss** button shows at the end of its words on the row under the pointer
-and on the cursor's row, never on a file's header or on my draft, and takes
-the words' room so the people never move. Its tooltip, anchored right below
-it, reads "Open in Discuss (⇧↩)". [[BPR-1582]] (owner decision, 2026-10-17):
-a **Review** button, the same quiet pill, stands just left of it, one pair in
-the menu's order; my draft shows Review alone. Its tooltip reads "Open in
-Review (↩)". A press on either button opens at once; Shift with a double click
-opens in Discuss. The row menu adds, after the two destinations, **Mark as
-Read** for a conversation with new posts or **Mark as Unread** for a read one: Mark
+- **Every thread starts open**, in both layouts, when Discuss is first shown
+  and when a thread arrives (owner amendment, 2026-12-09: "I think both modes
+  need expand all collapse all button and need to start expanded"). Which
+  threads are open is one rule for both layouts (`core::discuss_expansion`):
+  all open or all closed, and the threads the reviewer turned the other way
+  since. **Collapse all** and **Expand all**, Overview's two double-chevron
+  icons and the same control as Overview's folders (`expansion_buttons`),
+  act on both layouts; each is enabled when it would change something
+  (`core::offer_discuss_expansion`). Cards has any number of cards open; the
+  card the reviewer last chose is the current one, and the keys, Reply,
+  editing and the arrival mark are its. A card opened by Expand all is not
+  marked read; choosing it is.
+- **A line reads whole.** A post's name keeps its natural width; only the
+  first words are cut, and the name only when the line has no room for
+  anything else. On a Tree line the label is its Conventional Comments mark
+  (`paint_feedback_mark`, 16 px in the label's colour), with the label's word
+  in its tooltip and accessible name; Cards keeps the word.
+- **A file is a heading**: a band across the reading column with a rule above
+  it, the file's name in the strong weight a size up, its folder and how many
+  threads it holds, with space above it (`discuss_page::paint_file_band`).
+  Comments not on a file stand last, under **Not on a file**.
+- **Keys.** ↑ and ↓ move post by post, through every open thread, and step
+  over a closed thread as one line; ← goes to the post answered (on the first
+  post it closes the thread), → opens a closed thread or goes to its first
+  reply. In Tree Space and ⇧↩ open or close the post under its line, and
+  Return opens it in Review. In Cards Space opens or closes the current card,
+  every time, from wherever the keyboard is in Cards outside a field being
+  typed in or a button, and Return opens the current post's thread in Review
+  (owner amendment, 2026-12-09). One rule decides both layouts' moves
+  (`core::step_discuss_cursor`).
+- **Next file and Previous file stay in Discuss** and step through the files
+  it lists, in its order: with Only this file on, the file chosen becomes the
+  next or previous file; otherwise the list brings that file's heading to its
+  top, and in Tree the keys go to it. File N of M counts those files while
+  Discuss shows; Review's file does not change (`core::step_discuss_file`).
+- **Opening never walks the list.** Opening or closing a post, a thread or a
+  fold leaves the line acted on where it was when the list can scroll; when it
+  cannot, the list moves up, and no space is made above the first line
+  (`core::keep_list_row`). Space under the last line is kept while the line
+  acted on needs it.
+- **Accessibility.** Each line's name says its level, whether its thread is
+  open, a post's reply count and whether it is folded; a fold stub says how
+  many replies it holds; opening, folding, Expand all and Collapse all are
+  announced.
+
+**Hide bots** ([[BPR-2504]], the owner, 2026-12-04: "In the threads view, I
+would like to be able to hide bot threads with no human comments as a filter
+option."; [[BPR-2171]]'s Fold bots; one filter since RFC-BPR-0146 (Q2, the
+owner, 2026-12-08: "fold to one row I guess is fine")). One filter on
+Discuss's bar, with its word. On, Tree leaves out every thread whose every
+post is a bot's (a single post by anyone else keeps the thread), and Cards
+folds each run of bot comments to one row that says how many and opens on a
+press; its tooltip says both. A bot is one predicate for both layouts:
+the core's `author_is_bot`, a GitHub App's account (`<name>[bot]`) unless this
+repository marks the author otherwise, and `bots_alone` asks it of every post.
+A post whose author GitHub no longer names (a deleted account, shown as ghost)
+is not a bot's, so a bot's thread a deleted account answered stays. Its
+accessible description says what a bot is. Drafts and Local comments are mine
+and never hidden by it, and a thread holding my unsent reply stays listed. It
+is remembered for the next pull request with Discuss's other filters
+([[BPR-1844]]), as one stored choice that writes both of the older builds'
+bits, so a build with a Threads page reads it as Fold bots in Discuss; a fresh
+profile shows bots. The fixture `bot-threads-v1` holds a pull request with
+bot-only, answered and human threads, and comments not on a file by a person
+and by a bot.
+
+**Reading a post in Tree** (RFC-BPR-0146, owner amendments of 2026-12-08;
+it replaces [[BPR-1356]]'s Open in Discuss from Threads). One click on a post's
+line, Space or Shift+Return (keypad Enter too) opens that post under its line,
+with its words and **Reply**, **Quote**, **Resolve** and **Open in Review**;
+the same gesture closes it, and opening another closes the first: one post is
+open under its line at a time. The layout stays Tree. Reply and Quote write
+the reply in Cards, at the foot of its thread, Quote with the post quoted:
+they are the only controls on a line that change the layout. A double click or
+Return opens the post in Review ([[BPR-1582]]: a single click does not
+navigate). A comment not on a file has no place in Review, so Return opens it
+under its line. My draft and my Local comment do not open here: they are
+written beside their line, and Return goes there. A post opened this way is
+marked read as opening its card in Cards marks it. The row's Discuss pill and
+Open in Discuss ([[BPR-1356]]) are removed.
+
+A right click on a line, or the menu key or Shift+F10 on the cursor's line,
+opens the line menu: **Open in Review** (the default, drawn bold, ↩) and
+**Open Post** or **Open Thread** (⇧↩; Close when it is open), then, on my
+draft or Local comment, **Make Draft** or **Keep Local**; then **Mark as Read**
+for a conversation with new posts or **Mark as Unread** for a read one: Mark
 as Read is the card's Mark read, and Mark as Unread is the core's
 `mark_conversation_unread`, which moves the seen cursor back so the latest
 post someone else wrote is new again (a thread whose every post is mine
-offers it disabled). No per-thread Copy link or Open on GitHub exists
-elsewhere, so the menu has none; the list selects one row at a time. Shift+Return
-(keypad Enter too) opens the cursor's thread, or the post under the cursor,
-in Discuss. A right click on a row, or the menu key or Shift+F10 on the
-cursor's row, opens the row menu: **Open in Review** (the default, drawn
-bold) and **Open in Discuss**, each showing its key (↩, ⇧↩ on macOS). The
-finder reads those keys itself; the menu's shortcuts are bound to the menu
-and never act from the window, and no window command holds them. In the
-search, the menu key and Shift+F10 keep the field's own menu. Discuss opens
-with the thread's card open at the picked post, washed amber as the Review
-pick is, selected, scrolled into view and holding the keyboard; Review's file
-does not change. The core routes the pick (`route_workbench_thread`): the
-window reports the destination asked for, whether the row is my draft, and
-which of Discuss's filters would hide the thread (File scope on another
-file, Only new on a thread with nothing new, Hide resolved on a resolved
-thread, an Overview count's list that leaves it out, Replies to you on a
-thread with no reply to me that waits, Threads you're in on a thread I never
-posted in). Discuss turns off
-exactly those and no other, and its notice says so: "To show this thread,
-Discuss turned off File scope, Only new and Hide resolved." The notice goes
-when the reviewer changes a filter or picks again. My draft is written beside
-its line and Discuss does not list it, so its menu offers Open in Review
-alone, and Shift+Return on it opens Review and says why in the status bar.
+offers it disabled). The list selects one line at a time. The finder reads
+those keys itself; the menu's shortcuts are bound to the menu and never act
+from the window, and no window command holds them. In the search, the menu key
+and Shift+F10 keep the field's own menu.
+
+The core routes every move between Review and Discuss
+(`route_workbench_thread`): the window reports the destination asked for and
+the layout, whether the target is my draft, and which of Discuss's filters
+would hide the thread (File scope on another file, Only new on a thread with
+nothing new, Hide resolved on a resolved thread, an Overview count's list that
+leaves it out, Replies to you on a thread with no reply to me that waits,
+Threads you're in on a thread I never posted in). Discuss turns off exactly
+those and no other, and its notice says so: "To show this thread, Discuss
+turned off File scope, Only new and Hide resolved." The notice goes when the
+reviewer changes a filter or picks again, and it stands in both layouts.
 
 [[BPR-1601]] adds pull-request comments and review summaries under a final
-**Not on a file** group in Threads, with their new count. These posts carry the
+**Not on a file** group in Tree (Threads when it was built), with their new count. These posts carry the
 same new markers and Mark read/unread actions in Discuss. The Status drawer's
 **N new comments in the conversation** line opens Discuss when pressed
 ([[BPR-2314]]: the line is the action, with no Go to them beside it) and
@@ -262,8 +335,8 @@ the Status drawer and Discuss both show that one decision:
   a press, Return or Space opens Discuss on the whole pull request with
   **Replies to you** on, the list holding the keyboard and no thread opened,
   so arriving reads nothing. With none waiting there is no row.
-- Discuss's band has the chip **Replies to you** after Fold bots, with the same
-  count in blue. On, Discuss lists only the conversations holding such a reply;
+- Discuss's bar has the filter **Replies to you**, a quick filter on a fresh
+  profile, with the same count in blue. On, Discuss lists only the conversations holding such a reply;
   the open thread is kept while it is read, as with Only new. Up, Down and next
   new comment move among what is listed, and next new comment leaves the chip
   on. A press of it is remembered for the next pull request, as Only new and
@@ -286,8 +359,8 @@ that combine. A mention alone does not make a thread mine, nor does a draft or
 a comment of a review still pending on GitHub: none of them is posted. The core
 decides (`decide_posted_in`).
 
-- Discuss's band has the chip **Threads you're in**, a person's head and
-  shoulders and its words, after Fold bots and before Replies to you. It
+- Discuss's bar has the filter **Threads you're in**, a person's head and
+  shoulders and its words, a quick filter on a fresh profile. It
   carries no count; its accessible description says how many threads are mine
   and how many of them are not resolved. On, Discuss lists only my
   conversations, and none of them folds (a resolved one is listed under its
@@ -330,7 +403,7 @@ named by the login as GitHub writes it (an app's with its `[bot]`; logins
 compare without case, and `name` and `name[bot]` are two accounts). A
 thread's menu (More, a right click, the menu key, Shift+F10) offers it for
 the author of the thread's first post, a post's body menu for that post's
-author, and Threads' row menu, as **Mark All from coderabbitai[bot] as Read**,
+author, and Tree's line menu, as **Mark All from coderabbitai[bot] as Read**,
 for the post under the pointer or else the thread's first post. My own posts
 are never new, so nothing offers me. Each is offered disabled, its tooltip
 saying why, until the read state is known or while nothing that author wrote
@@ -352,30 +425,25 @@ the author posts later is new as usual, and nothing is muted. Read state is
 private to the profile's review ledger: nothing reaches GitHub.
 
 
-As built ([[BPR-1293]]): the page is `conversation_finder`, which reads the
-forest the Comments drawer reads, the ledger's read state and [[BPR-1087]]'s
-label lists, and decides nothing. A conversation's label is its root's, as the
-Overview's chips count it; the label menu counts the conversations on a file,
-and a post carrying the chosen label is ringed in its tint while the others
-fade. A row folds its oldest read posts into "+n" past nine; new posts, the
-path to the picked post, the search's and the label's never fold, and "+n"
-unfolds the row. The keyboard is the prototype's: typing goes to the search, Up
-and Down move between rows (Up from the first returns to the search), Left and
-Right walk a row's posts with a preview of each or fold and unfold a file, and
-Return picks; hovering a post's avatar previews it. Entering focuses the search
-with the cursor on the conversation open in Review, its path from the first
-comment to the picked post traced in amber; the search, the filters, the folded
-files and the cursor are kept in the window, in memory only. A pick waits for
-its file's comparison before it opens the thread, so the drawer's notes are that
-file's; the picked post is then brought into view once the code has settled,
-the foot of a thread taller than what is left below its line coming from the
-drawer's own overflow. My unpublished comment is a row with a lock on its
-file's group. Three entries land the same way a pick does: a
-`#discussion_r<id>` link the read identified, the reveal of an inline comment
-just published (Review stays, the thread open at the published post), and
-Previous or Next defect for a thread the drawer does not hold. A
-`#pullrequestreview-` link, an older-pair tab's Show them and the review page's
-preflight rows land where they did.
+As built ([[BPR-1293]], RFC-BPR-0146): Tree is `conversation_finder`, which
+reads the forest the Comments drawer reads, the ledger's read state and
+[[BPR-1087]]'s label lists. Which conversations Discuss lists is one rule for
+both layouts, `core::discuss_lists` over the bar's filters; the words, a
+label's members and the Within set stay facts the host decides, and Cards
+reads Tree's current list while Tree is hidden. A conversation's label is its
+root's, as the Overview's chips count it; the label menu counts the
+conversations on a file, and a post carrying the chosen label is ringed in its
+tint while the others fade. Typing in Tree goes to Find a thread, and Up from
+the first line returns to it. The search, the filters, the open threads and
+the cursor are kept in the window, in memory only. Return on a post waits for
+its file's comparison before it opens the thread in Review, so the drawer's
+notes are that file's; the post is then brought into view once the code has
+settled. Three entries land in Review the same way: a `#discussion_r<id>`
+link the read identified, the reveal of an inline comment just published
+(Review stays, the thread open at the published post), and Previous or Next
+defect for a thread the drawer does not hold. A `#pullrequestreview-` link, an
+older-pair tab's Show them and the review page's preflight rows land where
+they did.
 
 **Open in Review from Discuss** ([[BPR-1383]], [[BPR-1384]], owner request,
 2026-10-10). An open thread has an explicit **Open in Review** button, with
@@ -384,7 +452,7 @@ name. The same action is in the collapsed or open thread's context menu.
 It enters Review on the thread's file, opens the Comments
 drawer and selects its Comments tab. The exact thread opens at its first post
 beside the source line once that file's comparison is ready, using the same
-pending pick as Threads. This also works when the Comments drawer was closed,
+pending pick as Return in Tree. This also works when the Comments drawer was closed,
 Notes was selected, or a different file was shown. The menu keeps PR-wide
 comments disabled with their explanation; since [[BPR-1581]] a thread on a
 file with no current line opens among its file's unplaced threads.
@@ -407,8 +475,8 @@ View menu items for the selected thread: with the keyboard in the code, the
 selected line's thread; otherwise the open thread at its picked post, then
 the drawer's current thread at its selected post, then the selected line's
 (`core::choose_workbench_thread_target`). Both step aside while the keyboard
-types, since Ctrl+Alt is AltGr on Windows. Every move between Threads, Review
-and Discuss goes through the one route (`core::route_workbench_thread`, with
+types, since Ctrl+Alt is AltGr on Windows. Every move between Review and
+Discuss goes through the one route (`core::route_workbench_thread`, with
 the gesture's origin): the thread opens at the post, selected, in view and
 holding the keyboard, Discuss's hiding filters turned off and said as above.
 On arrival the post's amber wash is drawn stronger with an amber ring, held
@@ -422,52 +490,47 @@ resolved card. Only GitHub's own outdated state (`isOutdated`) wears it
 place, or one on the whole file, does not. Hovering the mark says
 "Outdated: this thread's line has changed since it was written", and a
 thread's chip names it outdated. Open in
-Review now opens it among its file's threads without a line, as a Threads
-pick does, saying so in the status bar. A pull request comment or review
+Review now opens it among its file's threads without a line, as Return in
+Tree does, saying so in the status bar. A pull request comment or review
 summary is not on a file: Review has no place for it, so its Open in Review
-is disabled with that reason and ⌥⌘2 leaves Discuss where it is. Discuss lists
-no draft: Show in Discuss on my draft, written or pending, opens it in
-Discuss's composer as Maximize does, and the status bar says so. **Show in
-Threads** ([[BPR-1586]], the owner accepting [[BPR-1581]]: "We should also be
-able to go from rview to show in threads because why not") stands beside
-Show in Discuss in each of those menus, my draft's note included, and **Show
-Thread in Threads** (`Ctrl+Alt+4`, ⌥⌘4, beside ⌘4) does it for the selection:
-Threads opens with the thread's row as the cursor's, at the named post's
-avatar, scrolled into view and holding the keyboard; a search, filter or
-folded file that hides the row is cleared and the status bar says so. A
-comment not on a file has no row, so nothing moves and the status bar says
-why.
+is disabled with that reason and ⌥⌘2 leaves Discuss where it is. Show in
+Discuss opens Discuss in the remembered layout. Show in Discuss on my draft,
+written or pending, opens it in Discuss's composer as Maximize does, and the
+status bar says so. **Show in Threads** and **Show Thread in Threads**
+(⌥⌘4, [[BPR-1586]]) were removed by RFC-BPR-0146: Tree is Discuss, so Show
+in Discuss reaches it.
 
 **Reading width** ([[BPR-1584]], the owner, 2026-10-17: "is it weird that
 threads is seemingly fixed-width"; "We can make that capped width a
 setting"). Threads' rows had been held to 880 pixels, the prototype's measure
-for its drawer-sized frame, where its window-filling frame had none. Threads'
-rows fill the page from its left edge up to the reading width, the people,
-counts and state at the row's right end and the words taking every pixel
-before them. Since [[BPR-2299]] (the owner, 2026-11-19: "I think we can just
-use reading with for everything") the same width is Discuss's centred list,
-which had its own Discuss column setting (680, 820 by default, 1100 or Full
-width; removed, and a store that holds it loads with it ignored), and a report
-tab's centred page, which had been held to 572 pixels. Settings › Review ›
-Reading has **Reading width**: Narrow (720 pixels), Medium (900), **Wide**
-(1100, the default) and Full width, applied at once, with its own reset; until
+for its drawer-sized frame, where its window-filling frame had none. Discuss's
+Tree lines fill the page from its left edge up to the reading width. Since
+[[BPR-2299]] (the owner, 2026-11-19: "I think we can just use reading with for
+everything") the same width is Discuss's Cards, a centred list which had its
+own Discuss column setting (680, 820 by default, 1100 or Full width; removed,
+and a store that holds it loads with it ignored), and a report tab's centred
+page, which had been held to 572 pixels. Settings › Review › Reading has
+**Reading width**: Narrow (720 pixels), Medium (900), **Wide** (1100, the
+default) and Full width, applied at once, with its own reset; until
 [[BPR-2299]] the presets were 960, 1600 and 2560, which mostly never limited
-anything. Its note reads "Threads, Discuss and reports stop at this width on a
-wide screen. The code comparison always uses the whole window." Beside it,
+anything. Its note reads "Discuss and reports stop at this width on a wide
+screen. The code comparison always uses the whole window." Beside it,
 **Advanced…** (the owner: "advanced can set the width per feature including
-to arbitrary custom values") opens a dialog with one row each for Threads,
-Discuss and Reports: Use Reading width (the default, naming the width it is
-now), Narrow, Medium, Wide, Full width or Custom width, a width in logical
-pixels from 720 (Narrow's; the owner: "we probably just use narrow as the
-minimum") to 3840, applied at once; Use Reading width for all takes them
-back, as the group's Reset does. The core holds the vocabulary and the rules
-(`core::reading_surface_limit`, `core::reading_override_of`, which holds a
-width to the bounds wherever it comes from); the profile stores the width
-(workbench settings schema 22, a migrated profile reads Wide) and each
-surface's own (schema 36, `reading_threads`, `reading_discuss` and
-`reading_reports`: 0 follows the Reading width, -1 is the whole page, a width
-below 720 loads as 720). It never applies to the code comparison, the
-Comments drawer's own bounds, the search field or the composer's list.
+to arbitrary custom values") opens a dialog with one row each for Discuss's
+Tree, Discuss's Cards and Reports (Threads and Discuss until RFC-BPR-0146):
+Use Reading width (the default, naming the width it is now), Narrow, Medium,
+Wide, Full width or Custom width, a width in logical pixels from 720
+(Narrow's; the owner: "we probably just use narrow as the minimum") to 3840,
+applied at once; Use Reading width for all takes them back, as the group's
+Reset does. A settings import names them Tree width and Cards width. The core
+holds the vocabulary and the rules (`core::reading_surface_limit`,
+`core::reading_override_of`, which holds a width to the bounds wherever it
+comes from); the profile stores the width (workbench settings schema 22, a
+migrated profile reads Wide) and each surface's own (schema 36,
+`reading_threads` for Tree, `reading_discuss` for Cards and `reading_reports`:
+0 follows the Reading width, -1 is the whole page, a width below 720 loads as
+720). It never applies to the code comparison, the Comments drawer's own
+bounds, the search field or the composer's list.
 **Finishing a review** ([[BPR-1816]], the owner, 2026-10-29: "Finishing a
 review should take you to Home and close that review"). Once GitHub confirms a
 review the reviewer submitted with Comment, Approve or Request changes, the
@@ -696,8 +759,8 @@ Comparison**, and **Make New Tabs Use This Comparison**. Ctrl+Tab and
 Ctrl+Shift+Tab step between tabs on every platform; Cmd-W (Ctrl+W elsewhere)
 closes the active tab, choosing the next neighbour or the previous one at the
 end. Closing the last tab leaves the pull request and its file chooser open.
-Overview, Threads and Discuss show the window's comparison
-(Threads keeps it underneath the finder); Review shows the active tab's. When no tab is open, changing the comparison sets the window's
+Overview and Discuss, in either layout, show the window's comparison
+(Discuss keeps it underneath; RFC-BPR-0146); Review shows the active tab's. When no tab is open, changing the comparison sets the window's
 pair; the first file opened takes that pair. Resume restores the retained tab order, active tab, exact pairs
 and reading positions. Unavailable material stays unavailable on its own tab.
 
@@ -738,8 +801,8 @@ again it reopens exactly that set at the saved widths, or Review's preset when
 nothing is remembered. Opening a drawer by hand while they are hidden, or ⌘2 in
 Review, drops the remembered set; leaving Review and coming back keeps it. The
 core decides it, as it decides every drawer gesture. Overview refuses it with
-its existing reason, and Discuss and Threads disable it, because there
-the conversation or the finder is the page ([[BPR-1293]] for Threads). The icon is a window outline with a column on each side, filled while
+its existing reason, and Discuss disables it in either layout, because there
+the conversation is the page ([[BPR-1293]], RFC-BPR-0146). The icon is a window outline with a column on each side, filled while
 the drawers show and outlined and checked while they are hidden; its tooltip
 names what it hides or brings back with the key ("Show Files and Comments
 (⌘B)").
@@ -1827,8 +1890,9 @@ comparison with no changes, does nothing too. The core decides it: each
 navigation command's projection is enabled with a `Bound` (`at_first_change`,
 `at_last_change`, `at_first_file`, `at_last_file`, `no_open_comparison`,
 `no_changes`, `no_actionable_files`). RFC-BPR-0076 extends all four commands:
-from Overview, Discuss or Threads, a toolbar, View-menu or admitted shortcut
-press enters Review through its normal remembered-drawer entry, even at a bound.
+from Overview or Discuss, a toolbar, View-menu or admitted shortcut
+press enters Review (in Discuss, Previous and Next file stay in Discuss and
+step its files instead, RFC-BPR-0146) through its normal remembered-drawer entry, even at a bound.
 The command resolves the active tab's exact file, pair and reading before taking
 one ordinary step or showing its exact bound; it never steps the other page's
 window comparison and then restores a different tab over it. A bounded command
@@ -1935,8 +1999,8 @@ brings the change back into view, with no bound message. The commands are
 change, in the window and on the empty desktop's bar, and have no review-bar
 button. Unlike the four
 arrows they are disabled in Review where nothing can be reached (no open
-comparison, or one with no changes), the tooltip naming why. From Overview,
-Discuss or Threads they enter Review first, as the arrows do
+comparison, or one with no changes), the tooltip naming why. From Overview
+or Discuss they enter Review first, as the arrows do
 (RFC-BPR-0076), and a Review file without changes shows the three-second
 message. The keys are unbound while the focused widget takes typed text (an
 editable line or multi-line editor, an editable combo box, a spin box, the
@@ -1974,11 +2038,11 @@ never invents enabled state.
 
 | Command | Shortcut |
 |---|---|
-| Previous file ([[BPR-1328]]) | `Ctrl+Alt+Up` (⌥⌘↑) |
-| Next file ([[BPR-1328]]) | `Ctrl+Alt+Down` (⌥⌘↓) |
+| Previous file ([[BPR-1328]]); in Discuss, the previous file it lists (RFC-BPR-0146) | `Ctrl+Alt+Up` (⌥⌘↑) |
+| Next file ([[BPR-1328]]); in Discuss, the next file it lists (RFC-BPR-0146) | `Ctrl+Alt+Down` (⌥⌘↓) |
 | View > Go to header/source ([[BPR-1416]]) | `Alt+O` (⌥O) |
 | View > Go to line… ([[BPR-1948]]) | Physical Control-G on macOS; Ctrl+G on Windows/Linux |
-| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]) | `Ctrl+F` (⌘F) |
+| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]); in Discuss, Find a thread on its bar, in either layout (RFC-BPR-0146). One action holds the key at a time (`core::decide_find_key`) | `Ctrl+F` (⌘F) |
 | Filter Home from one of its lists ([[BPR-1865]]) | `/`, or start typing |
 | View > Find > Next / Previous Match ([[BPR-1422]]) | `F3` / `Shift+F3`; macOS also ⌘G / ⌘⇧G |
 | In the pane Find query ([[BPR-1422]], [[BPR-1503]]) | `Enter` / `Shift+Enter` navigate; `Ctrl+Enter` inserts a newline; `Escape` closes; `Alt+W` (⌥W) toggles Whole Word and `Alt+L` (⌥L) Find in Selection, claimed only while the query has focus; `Alt+C` and `Alt+R` stay Comment and Compose review (owner, 2026-10-14) |
@@ -2007,14 +2071,15 @@ never invents enabled state.
 | Open the drawer's draft in Discuss, and back to the code ([[BPR-1345]] v002; ⌘⇧↩ before) | `Ctrl+Shift+M` (⌘⇧M) |
 | Back from Discuss's composer; leave a drawer draft (kept when written, dropped when empty) | `Esc` |
 | Hide or show every drawer ([[BPR-1295]]) | `Ctrl+B` (⌘B) |
-| Overview, Review, Discuss ([[BPR-1295]]) | `Ctrl+1`, `Ctrl+2`, `Ctrl+3` (⌘1-⌘3) |
-| Threads ([[BPR-1293]], [[BPR-1341]]) | `Ctrl+4` (⌘4) |
-| Find a thread: go to Threads, or back ([[BPR-1293]], [[BPR-1341]]) | `Ctrl+J` (⌘J) |
-| In Threads, open the cursor's thread in Review, or in Discuss ([[BPR-1356]]); a double click, with Shift for Discuss ([[BPR-1582]]) | `Return`; `Shift+Return` (⇧↩) |
-| Show the selected thread in Discuss, from Review ([[BPR-1581]]) | `Ctrl+Alt+3` (⌥⌘3) |
+| Overview, Review, Discuss ([[BPR-1295]]); Discuss opens in the layout this window used last and ⌘3 does not switch it (RFC-BPR-0146) | `Ctrl+1`, `Ctrl+2`, `Ctrl+3` (⌘1-⌘3) |
+| Author, where it is offered (RFC-BPR-0112; ⌘5 until RFC-BPR-0146, and ⌘5 is unbound) | `Ctrl+4` (⌘4) |
+| In Discuss, switch between Tree and Cards and remember it; from Overview or Review, open Discuss's Tree with Find a thread focused, Esc on an empty search returning (RFC-BPR-0146) | `Ctrl+J` (⌘J) |
+| In Discuss, move post by post through every open thread; go to the post answered, or close the thread on its first post; open a closed thread, or go to its first reply (RFC-BPR-0146) | `Up` / `Down`; `Left`; `Right` |
+| In Discuss's Tree, open or close the post under its line; in Cards, open or close the current card (RFC-BPR-0146) | `Space`; in Tree also `Shift+Return` (⇧↩) |
+| In Discuss's Tree, open the post in Review; a double click ([[BPR-1582]]) | `Return` |
+| Show the selected thread in Discuss, from Review, in the remembered layout ([[BPR-1581]]) | `Ctrl+Alt+3` (⌥⌘3) |
 | Show the selected thread in Review, from Discuss ([[BPR-1581]]) | `Ctrl+Alt+2` (⌥⌘2) |
-| Show the selected thread's row in Threads, from Review ([[BPR-1586]]) | `Ctrl+Alt+4` (⌥⌘4) |
-| In Threads' list, the cursor's row menu ([[BPR-1356]]) | `Menu`, `Shift+F10` |
+| In Discuss's Tree, the cursor's line menu ([[BPR-1356]]) | `Menu`, `Shift+F10` |
 | In Finish your review's pending comments: select more; select every comment; copy the selected with their files and lines; the row menu ([[BPR-1719]]) | Shift-click, Cmd-click (Ctrl-click), `Shift+Up` / `Shift+Down`; `Ctrl+A` (⌘A); `Ctrl+C` (⌘C); `Menu`, `Shift+F10` |
 | Zoom In on the comparison's code ([[BPR-1336]]), or on conversations and reports when one has the keyboard or is the page in front (Text zoom) | `Ctrl+=` or `Ctrl++` (⌘= or ⌘+); Ctrl+wheel (⌘-scroll) or pinch out over the code or the text |
 | Zoom Out, as Zoom In ([[BPR-1336]]) | `Ctrl+-` (⌘−); Ctrl+wheel (⌘-scroll) or pinch in over the code or the text |
@@ -2054,7 +2119,7 @@ an accepted catalogue and a supported selected file. Its `Alt+O` (Option+O)
 shortcut works from read-only source, Files and the tab strip. Editable fields
 and composers disable the native menu equivalent while they have focus, keeping
 their ordinary Option/Alt input. Home, local Review Cycles, Overview, Discuss
-and Threads cannot navigate a hidden retained source. The resident desktop menu
+cannot navigate a hidden retained source. The resident desktop menu
 mirrors the item disabled when no window is open.
 
 View > Go to line… opens a compact window-modal dialog for the active tab's
@@ -2115,7 +2180,7 @@ dialogs, Home and other modalities retain their keys. The resident desktop menu
 mirrors all six Find commands disabled.
 
 View > Find in Files (`Cmd+Shift+F` on macOS, `Ctrl+Shift+F` elsewhere) enters
-PR Review from Overview, Discuss or Threads, expands Files and selects its
+PR Review from Overview or Discuss, expands Files and selects its
 Search tab. It seeds from selected source text, then the current pane query,
 then its own retained query. Pane and PR options stay independent. The native
 query and status stay visible; Search Details discloses include/exclude globs,
@@ -2638,7 +2703,7 @@ a key the catalogue lacks, a key that differs, a binding that lost its key or
 a catalogue entry with nothing bound. Keys a widget reads in its own key
 handling (Return in the code, ⌘L in a comment editor, the Find query's ⌥W
 and ⌥L) are catalogue entries too, and the menu items that only show them
-(the code's Add comment, Threads' and Home's row menus) take their keys from
+(the code's Add comment, Discuss's Tree and Home's row menus) take their keys from
 it. No binding object carries those keys, so the enumeration cannot see the
 handlers themselves: a change to such a handler changes its entry by hand.
 
@@ -2886,7 +2951,7 @@ in front, and the core decides them (`core::decide_drawer_tabs`):
   both are the Comments tab's. Beside the tour's tab the Tour tab keeps its
   count of parts with a chat. In Author the document's one tab stands in the
   same row; Author's own Workflow, Tour and Agent are the code's.
-- **Overview, Discuss and Threads** show no document tab: their drawers and
+- **Overview and Discuss** (either layout) show no document tab: their drawers and
   pages are their own, whatever tab is active behind them.
 - **Each context comes back as it was left.** The tab in front beside the
   code (Review's, and Author's own), the report's chat or its list, the tour
@@ -3579,43 +3644,109 @@ historical navigation requires a revision identity and remains separate work;
 an outdated thread is never placed against the current panes by reusing its
 original line.
 
-Discuss borrows the same notes for the centre: every thread of the pull
-request (or of one chosen file) in file order under its path, with Discuss's
-scope, file and Unread and Unresolved filters, each note opening in place as
-it does beside the code.
+Discuss's Cards borrow the same notes for the centre: every thread of the
+pull request (or of one chosen file) in file order under its file's heading,
+with Discuss's bar's filters, each note opening in place as it does beside the
+code.
 
-**Discuss's top is one band** ([[BPR-1337]], owner note 2026-10-08: "The top
-section of discuss could use some beautification"). It is drawn in the language
-of Threads' bar ([[BPR-1293]]): 30-pixel chips with a 7-pixel corner, a
-hairline edge and the signal's soft fill when on, on the panel's base with a
-hairline under the band. From the left: the scope as two segments, **Pull
-request** and **File**, with the file chosen in a menu right after File while
-File is on (hidden otherwise); Only new as a chip with the ring-and-dot glyph
-and the count of threads with new posts in blue; Hide resolved as a chip with
-the struck ring; Fold bots; Threads you're in, with a person's head and
-shoulders and its words ([[BPR-2471]], the band's own item like Replies to
-you); Replies to you, with the reply arrow, its words and
-the count of replies to me that still wait in blue (the band's own item, so a
-narrow band wraps it onto a row of its own); an Overview count's drill-down
-([[BPR-1089]]) as a pill with
-the count's mark, its caption and a ×. At the right end are the counts, in
-semibold numbers with quieter words ("39 threads  27 unresolved"), and
-Clear filters as a funnel icon. The band wraps onto more rows when the list is
-narrow, as it is beside the composer ([[BPR-1212]]). Every filter chip in the band (Only new, Hide resolved, Fold bots,
-Threads you're in and Replies to you) opens the next pull request as the
-reviewer last pressed it ([[BPR-1844]], [[BPR-2492]], [[BPR-2494]]; owner,
-2026-12-03: "same as all other filter options"); the scope, the file and a
-drill-down are not remembered. Every control keeps its
-accessible name ("Whole pull request", "File scope", "Thread file
-scope", "Unread only", "Unresolved only", "Threads you're in", "Replies to you", "Clear filters",
-"Show every thread", "Threads summary") and has a tooltip. The counts' accessible
-text is the whole sentence, with the pathless-content note in File scope. Tab
-walks scope, file, filters, the drill-down's ×, Clear, then the notes. The two
-scope segments are one stop, as radio buttons are: the arrows choose. A focus
-ring shows on keyboard focus only. The availability line's ordinary count
+**Discuss's bar** (RFC-BPR-0146; [[BPR-2577]], [[BPR-2598]]; it grew from
+[[BPR-1337]]'s band, owner note 2026-10-08: "The top section of discuss could
+use some beautification"). Discuss has one bar, one widget that the window
+moves to the top of the layout shown: in Tree and in Cards it has the same
+controls in the same order and places, the same styling and states, so ⌘J
+changes nothing on it (the owner, 2026-12-09: "the top bar im talking about is
+the one for cards and tree under discuss"). Overview's, Review's and Author's
+bars are not it. Left to right (`core::discuss_bar_items`):
+
+1. **Find a thread**: words, a person, a file or a line, with its key's hint
+   (⌘F). Clear (Esc) empties it.
+2. **The quick filters** the reviewer chose, in their order, each with its
+   words and, where it has one, its count: Only new (the ring-and-dot glyph
+   and the count of threads with new posts in blue), Replies to you (the
+   reply arrow and the count of replies to me that still wait), Threads
+   you're in (a person's head and shoulders), Hide resolved (the struck
+   ring), Hide bots, and Label, Show (All, Published, Draft or Local, with
+   their counts) and File as menus. File is **Pull request** and **Only this
+   file**, with the file chosen in a menu right after it, whose last choice is
+   **Not on a file** when something is on no file.
+3. **Filters**: one menu holding every filter, grouped as Waiting on me (Only
+   new, Replies to you, Threads you're in), Leave out (resolved threads, bots),
+   Label, Show and File. Choosing in it keeps it open. Each row has a pin at
+   its end that makes the filter quick or not, and a count where its face has
+   one. It ends with Clear filters and **Edit Quick Filters…**, which opens
+   Settings at the list.
+4. **A pill for each filter that is on and not quick**, with its own × ("Turn
+   off Hide bots"), and an Overview count's drill-down ([[BPR-1089]]) as a
+   pill with the count's mark, its caption and a × ("Show every thread").
+   Filters shows how many of these there are. Nothing that is filtering is out
+   of sight.
+5. **Clear filters** as a funnel icon while anything is chosen; it clears
+   Find, Label and Show too. Then, trailing, the counts in semibold numbers
+   with quieter words ("39 threads  27 unresolved"), **Collapse all** and
+   **Expand all** (Overview's two double-chevron icons), and the **Tree |
+   Cards** switch at the right end.
+
+The bar is one row when it fits with Find at its least width and two rows
+when it does not, decided from the row's measured width
+(`core::discuss_bar_rows`), never by letting a chip shrink or lose its words:
+above, Find, the counts, Collapse all, Expand all and the switch; below, the
+quick filters, Filters, the pills, a drill-down and Clear filters, which row
+wraps again only when it must. On one row Find gives a new pill its room, so
+Filters may move left and never moves right. Chips keep [[BPR-1337]]'s faces:
+30-pixel chips with a 7-pixel corner, a hairline edge, the glyph dimmed when
+off and the signal's soft fill when on; Only new and Hide resolved keep their
+words here, while beside the code they stay two icons. Each chip's tooltip and
+accessible name say whether it is on.
+
+Every control filters both layouts, with one meaning (`core::discuss_lists`
+decides what is listed): Find, Label and Show narrow Cards to the threads Tree
+finds, and Replies to you, Threads you're in and File narrow Tree as they
+narrow Cards. Under any combination both layouts list the same conversations,
+save the runs of bot comments Cards folds under Hide bots. Hide resolved
+leaves resolved threads out of both; with it off Cards still folds a file's
+resolved threads into its heading. In Cards my drafts and Local comments are
+one-line notes in their file's place, after its last thread and under a
+heading of their own when the file has no thread (one on no file comes last),
+labelled as their Tree line is (the dashed tag, Not in review in amber, its
+line, its first words); pressing one goes where Return on its line goes, and
+Cards' arrow keys pass over them. Under Only this file Cards keeps its
+one-file list (the file's threads beside the code, its drafts as cards for
+the shown comparison), and Cards keeps the thread that is current listed while
+filters change, as it always has; Tree does neither. A Local comment on the
+pull request itself is not listed in either layout.
+
+Only new, Hide resolved, Hide bots, Replies to you and Threads you're in open
+the next pull request as the reviewer last pressed them, as one choice for
+Discuss with its layout ([[BPR-1844]], [[BPR-2492]], [[BPR-2494]]; owner,
+2026-12-03: "same as all other filter options"); Find, Label, Show, File and a
+drill-down are not remembered. A profile from a build with a Threads page
+keeps Discuss's remembered filters, takes Threads' where only Threads had a
+choice, and turns Hide bots on when the choice it took had its own bot filter
+on. Every control keeps its accessible name ("Find a thread: words, a person,
+a file or a line", "Whole pull request", "Thread file scope", "Only new",
+"Hide resolved", "Hide bots", "Threads you're in", "Replies to you", "Clear
+filters", "Show every thread", "Threads summary") and has a tooltip. The
+counts' accessible text is the whole sentence, with the pathless-content note
+in File scope. A focus ring shows on keyboard focus only.
+
+**Quick filters in Settings** (RFC-BPR-0146, the owner, 2026-12-07: "Could we
+do something like filters menu but let you select quick filters which also
+show up in the one row bar, maybe as a settings option"). Settings › Comments
+has a Discuss group with **Quick filters**: one list, ticked rows first in the
+bar's order with a grip, a rule, then the rest; drag, or ⌥↑ and ⌥↓, to
+reorder, as the Overview chips list is built. (The RFC named Settings ›
+Reviews & queue, renamed before it was built.) It is a setting of the
+profile: ticking, unticking or reordering changes the bar of every open window
+at once, and it is kept across a relaunch (workbench settings schema 43,
+`quick_filters`, stable filter IDs separated by commas; an unknown or repeated
+ID is dropped and the rest kept, `core::read_discuss_quick_filters`). Which
+filters are on stays each window's own. A fresh profile has Only new, Replies
+to you, Threads you're in and Hide resolved; with none ticked the bar is Find,
+Filters and the pills. The quick filters are not in the portable settings
+export. The availability line's ordinary count
 ("34 review threads available.") moves into the counts' tooltip. Any other
 availability line (threads unavailable, public preview) stays shown above the
-band. Beside the code the filters are the tab row's two icon toggles, drawn as
+bar. Beside the code the filters are the tab row's two icon toggles, drawn as
 Discuss's chips at the size of the row's icon tools (owner, 2026-11-24: "it's
 not obvious when its on or off still, there is a dimmed version for off from
 discuss look to that for inspiration"). Off is an empty hairline box around the
@@ -3640,8 +3771,8 @@ single conversation, I mean to find the right conversation"), moves to a view
 of its own, [[BPR-1293]].
 
 The Treeverse-style map the owner chose on 2026-08-21 ([[BPR-0418]]) was kept
-as a widget, `github_thread_map`, for BPR-1293 to reuse. Threads draws a
-thread's branches as rows instead, as prototype v2 does, so the map was
+as a widget, `github_thread_map`, for BPR-1293 to reuse. Threads (now
+Discuss's Tree) drew a thread's branches as rows instead, as prototype v2 does, so the map was
 not reused and is removed with its tests ([[BPR-1293]]). What it held is kept
 where it applies: the finder lays rows out in pre-order with an explicit stack,
 traces the path from the first comment to the picked post in amber, and an
@@ -3694,7 +3825,7 @@ accessibility, vault, purge or uninstall qualification.
 
 [[BPR-1583]] (owner, 2026-10-17: "It's weird that people have coloured icons
 in Threads but they're not coloured in Overview."). A person, a team or a
-GitHub owner is drawn by one avatar everywhere: Threads and the Comments
+GitHub owner is drawn by one avatar everywhere: Discuss's Tree and the Comments
 drawer's notes and reply faces, the open thread's posts, the reply
 composer's own face, Discuss and the thread finder, Overview's participants
 and review requests, Home's account chips and group headers, and the
@@ -3724,7 +3855,7 @@ Settings account card with its GitHub CLI accounts.
   Overview's rows, 14 px for reply faces, Home's line height, 32 px on the
   account card); the initials are bold at 0.53 of the side for one letter
   and 0.44 for two. Mine carries a one-pixel ring two pixels outside the
-  disc in the placeholder ink, on Threads and Overview alike.
+  disc in the placeholder ink, on Discuss's Tree and Overview alike.
 - Settings › Profiles keeps its neutral letter tile: a profile is not a
   person. On Home a person's colour is the person's own; rows, bands and tags
   keep colour for state.
@@ -3887,7 +4018,7 @@ Where it applies:
   reviewer has already entered). Which parts a first read has shown is the read lane's decision
   (`core::github_loading_readiness`), published by the read host; each pane
   maps its own part. **The Comments drawer
-  (and Discuss, which shows the same panel) and Threads**: thread cards while
+  (and Discuss's Cards, which shows the same panel) and Discuss's Tree**: thread cards while
   the first read runs ([[BPR-2180]]).
 - **The private tour**: stop cards under its head while it loads
   ([[BPR-2180]]).

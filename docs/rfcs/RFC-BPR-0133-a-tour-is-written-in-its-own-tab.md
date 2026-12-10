@@ -82,7 +82,7 @@ Status drawer", "No drawer pans sideways").
   The only authorship rule in the tour's code is Overview's
   (`decide_overview_tour`, `aAuthor`).
 - **Author already exists and already knows.** Author is the fifth mode
-  (Command-5), offered when `core::author_case_of` answers: a local draft, or
+  (Command-5; the fourth, on Command-4, since RFC-BPR-0146), offered when `core::author_case_of` answers: a local draft, or
   an open pull request the signed-in login opened
   ([author_mode.hpp](../../src/core/include/bpr/core/author_mode.hpp)). Its
   drawer is Workflow, Tour, Agent; its Tour tab is the tray's Tour page, the
