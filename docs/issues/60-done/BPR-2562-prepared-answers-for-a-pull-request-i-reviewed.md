@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2562"
 title: "Prepared answers for a pull request I reviewed"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0141"]
 depends_on: ["BPR-2559", "BPR-2561"]
 metadata: {"criteria":["AC04","AC08"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0012-prepared-answers-for-a-pull-request-i-reviewed.md"}
+acceptance: [{"criterion":"AC04","outcome":"pass","revision":"ac405d439","evidence":{"kind":"command","detail":"`core_babysitting_preparation` (`test_a_reviewed_update_asks_on_its_conditions_and_no_other`): an all-uninteresting update asks nothing, What changed once otherwise, Was this addressed for unresolved changed conversations I commented in, a sixth not asked; `application_babysat_preparation_public_path`: a decided update of returning-review-v1 starts What changed and Was this addressed for its two changed conversations, each answered by the stub as the pressed question (`system=1 changes=1`, `system=2 conversation=1`), with nothing written to GitHub and nothing marked Seen or read (dev, macOS)"}},{"criterion":"AC08","outcome":"pass","revision":"ac405d439","evidence":{"kind":"command","detail":"For a pull request I reviewed: the answer appears in the pull request when it arrives, whatever the raise did (`application_babysat_preparation_public_path`: the answers wait in the Agent tab with the prepared mark, the claims on their conversations, Discard removes one; `application_babysitting_preparation_host`: the answer is kept with its run). A reviewed pull request raises only Not watched, which holds for no answer; the held raise led by an answer's word is Why the check failed's, BPR-2563 and the closeout's"}}]
 ---
 
 # Prepared answers for a pull request I reviewed
