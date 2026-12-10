@@ -45,3 +45,23 @@ RFC base: `1469e64e152b56018158513599ce24921b7406b2`.
 | **AC10:** The activity log names the answers prepared for a raise and lists each run with its kind, agent, duration and reported cost. | Pending | Pending | Not implemented |
 | **AC11:** Babysitting options… names the check tools the agent would use; a prepared Why the check failed launches with exactly those and, with none named, with no tools at all; and no other kind of preparation run is given a check tool. | Pending | Pending | Not implemented |
 | **AC12:** On a frozen build with the fixture agent, the owner accepts turning preparation on, a raise led by an answer's word, and the prepared answers where they wait. | Pending | Pending | Not implemented |
+
+## Checkpoint, 2026-12-10 (run babysit-pr-v1-r1)
+
+- Done: BPR-2561 (re-verified at `6425a8bac`) and BPR-2562 (`ac405d439`,
+  finished `deabef736`). Amendment A6's live text is reconciled in
+  RFC-BPR-0116, RFC-BPR-0119, RFC-BPR-0123 and `agent_entry_point`'s
+  comment.
+- Blocked: BPR-2563, so this closeout too. It depends on BPR-2080 (Ask why
+  a check failed, built, parked in `40-parked` for its owner look, AC07)
+  and BPR-2108 (Evaluate feedback, RFC-BPR-0123, in Backlog and not
+  built). Its held raise with the answer's leading word (AC08) and the
+  prepared check question's tools (AC11) come with it.
+- AC12's owner look waits for BPR-2563: the raise led by an answer's word
+  is Why the check failed's. The look freezes a fixture with a babysat
+  pull request of mine with a failed check and a reviewed one with an
+  update, so one build shows turning preparation on, the raise and the
+  answers in the Agent tab and on a conversation.
+- Next action: once BPR-2080 is accepted and BPR-2108 is done, ready and
+  claim BPR-2563. The production port (`babysat_preparation_runner`) ends
+  check_failure and evaluate_feedback runs as failed until then.
