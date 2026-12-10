@@ -2,14 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2602"
 title: "Update from target with agent sends a fetch, merge and push into the Agent tab's review session, which has no network, no remote and no credential, so the agent can only stop and report"
-status: "Parked"
+status: "Backlog"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2602--BPR-2602--fac3e0c790d1.json","kind":"defect","found_by":"owner, 2026-12-09, Update from target with agent on a pull request they authored: the agent stopped before changing anything and reported that it could not reach the remote, that the workspace has no remotes and that it had no credential to push","related_cards":["BPR-2357","BPR-2361","BPR-1751","BPR-2307"],"related_rfcs":["RFC-BPR-0092","RFC-BPR-0129"]}
-acceptance: []
-parked_on: "owner-design-discussion"
+acceptance: [{"criterion": "AC1. Update from target with agent is offered in the Author tab (with the author's worktree) and no longer on Overview or Status; it runs in the author's own worktree as an author change run, not an Agent tab turn", "outcome": "pending", "revision": "01889d886", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC2. No agent turn is told both to push and not to push; the update's contract is the author change-run contract", "outcome": "pending", "revision": "01889d886", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC3. Nothing is ever force-pushed or written to the target, and a head that moved since the press is not pushed over; pushing goes through the Author tab's existing Push", "outcome": "pending", "revision": "01889d886", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC4. A course runs real git fetch and merge against a local bare repository standing in for GitHub, not only the fixture agent's answer", "outcome": "pending", "revision": "01889d886", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC5. Where the author's Git is not qualified (Windows, BPR-2588) the action is absent; core-only, architecture_boundaries and verify_documentation pass", "outcome": "pending", "revision": "01889d886", "evidence": {"kind": "observation", "detail": "Not started."}}]
 ---
 # BPR-2602: Update from target with agent cannot reach GitHub
 
@@ -200,3 +199,8 @@ contains the target, or that the button said why it could not.
 - Updating a pull request the reviewer did not author.
 - Rebasing instead of merging.
 - Agent runs that publish comments or reviews.
+
+
+## Decision
+
+Owner, 2026-12-09: "I think we should move this option into the Author tab and I think we should use the workspace of the author." The update becomes an author change run in the author's own worktree, which has its remotes and the author's Git, and leaves Overview and Status.
