@@ -23,6 +23,8 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QCheckBox>
+#include <QDir>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
@@ -33,11 +35,13 @@
 #include <QTabWidget>
 #include <QToolButton>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -490,6 +494,120 @@ namespace {
 	}
 }
 
+namespace {
+	/// Saves the window to `BPR_LOCAL_DRAFT_RENDER_DIR` when it is set, for
+	/// the owner's look.
+	void capture_render(QWidget& aWindow, const QString& aName)
+	{
+		const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
+		const auto image     = aWindow.grab().toImage();
+		expect(!image.isNull(), "rendered " + aName.toStdString());
+		if (!directory.isEmpty()) {
+			QDir{ }.mkpath(directory);
+			expect(image.save(QDir{ directory }.filePath(aName + QStringLiteral(".png"))), "render saved");
+		}
+	}
+
+	/// [[BPR-2602]], owner 2026-12-09: "I think we should move this option into
+	/// the Author tab and I think we should use the workspace of the author";
+	/// "let's remove it from overview, but we can have status still have a
+	/// shortcut that takes you to author tab and does it". Author's Workflow
+	/// has the Update from target row while the host offers it, just before
+	/// the push row; its Update with Agent is an agent control that starts
+	/// the host's run, disabled with the reason while it cannot start, and
+	/// gone while it runs. Status's shortcut (`start_author_update`) brings
+	/// Author forward on Workflow and starts the same run; with no offer it
+	/// does nothing.
+	void the_update_row_is_in_author()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1600, 900);
+		window.show();
+		QApplication::processEvents();
+		auto* const parts            = window.local_draft();
+		auto* const workflow         = parts->workflow();
+		auto        projected        = draft_projection();
+		projected.Draft->Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		window.show_local_draft(QStringLiteral("Search ranking"));
+		window.present_local_draft(projected);
+		window.present_local_changes(worktree_changes(core::local_push_state::up_to_date));
+		window.choose_modality(qt::review_modality::author);
+		QApplication::processEvents();
+		expect(workflow->findChild<QWidget*>(QStringLiteral("localDraftChecklist_update-from-target")) == nullptr, "no offer: no update row");
+		expect(!window.start_author_update(), "no offer: Status's shortcut does nothing");
+
+		auto starts = 0;
+		window.set_author_update({ .Target = "main", .Enabled = true, .Tip = QStringLiteral("Fixture agent fetches main and merges it. Nothing is pushed."), .Start = [&starts] { ++starts; } });
+		QApplication::processEvents();
+		auto* const row = workflow->findChild<QWidget*>(QStringLiteral("localDraftChecklist_update-from-target"));
+		expect(row != nullptr && row->isVisibleTo(parts->workflow_page()), "offered: Author's Workflow has the update row");
+		const auto said = visible_words(*parts->workflow_page());
+		expect(said.contains(QStringLiteral("Update from main")) && said.contains(QStringLiteral("Merges main here; you push it")), "the row names the target and that nothing is pushed: " + said.toStdString());
+		const auto rows = workflow->action_rows()->findChildren<QWidget*>(QString{ }, Qt::FindDirectChildrenOnly);
+		const auto at   = std::ranges::find(rows, row);
+		expect(at != rows.end() && at + 1 != rows.end() && (*(at + 1))->objectName() == QStringLiteral("localDraftChecklist_push"), "it sits just before the push row");
+		auto* const start = workflow->findChild<QPushButton*>(QStringLiteral("authorUpdateFromTarget"));
+		expect(start != nullptr && start->text() == QStringLiteral("Update with Agent") && start->isEnabled() && qt::agent_run_control(*start), "Update with Agent, an agent control");
+		expect(start->toolTip().contains(QStringLiteral("Nothing is pushed")), "its tooltip says it pushes nothing");
+		start->click();
+		QApplication::processEvents();
+		expect(starts == 1, "the press starts the host's run");
+
+		window.set_author_update({ .Target = "main", .Enabled = false, .Why = QStringLiteral("Commit or discard the uncommitted changes to tracked files first."), .Start = [&starts] { ++starts; } });
+		QApplication::processEvents();
+		auto* const blocked = workflow->findChild<QPushButton*>(QStringLiteral("authorUpdateFromTarget"));
+		expect(blocked != nullptr && !blocked->isEnabled() && blocked->toolTip().startsWith(QStringLiteral("Commit or discard")), "blocked: disabled, saying why");
+		expect(visible_words(*parts->workflow_page()).contains(QStringLiteral("Commit or discard the uncommitted changes")), "and the row says it");
+
+		// Owner, 2026-12-10: "check box is right after you start the merge.
+		// Where the push will show up... like github auto-merge option".
+		auto chosen = std::vector<bool>{ };
+		window.set_author_update({ .Target = "main", .Enabled = false, .Running = true, .Start = [&starts] { ++starts; }, .SetPushWhenDone = [&chosen](const bool aOn) { chosen.push_back(aOn); } });
+		QApplication::processEvents();
+		auto* const box = workflow->findChild<QCheckBox*>(QStringLiteral("authorUpdatePushWhenDone"));
+		expect(box != nullptr && box->isVisibleTo(parts->workflow_page()) && !box->isChecked() && box->text() == QStringLiteral("Push when the merge finishes"),
+			   "running: this run's choice, off, where its push shows up");
+		expect(box->focusPolicy() != Qt::NoFocus && !qt::agent_run_control(*box) && box->toolTip().contains(QStringLiteral("never forces")), "a keyboard control of the author's, not the agent's");
+		auto* const rowWidget = workflow->findChild<QWidget*>(QStringLiteral("localDraftChecklist_update-from-target"));
+		expect(rowWidget != nullptr && rowWidget->isAncestorOf(box), "the choice sits on the update row, just above the push row");
+		box->click();
+		QApplication::processEvents();
+		expect(chosen == std::vector<bool>{ true } && workflow->findChild<QCheckBox*>(QStringLiteral("authorUpdatePushWhenDone")) == box, "turned on while it runs, in place");
+		window.set_author_update({ .Target = "main", .Enabled = false, .Running = true, .Start = [&starts] { ++starts; }, .PushWhenDone = true, .SetPushWhenDone = [&chosen](const bool aOn) { chosen.push_back(aOn); } });
+		QApplication::processEvents();
+		expect(workflow->findChild<QCheckBox*>(QStringLiteral("authorUpdatePushWhenDone")) == box && box->isChecked(), "the host's echo keeps the same box, checked");
+		box->click();
+		QApplication::processEvents();
+		expect(chosen == std::vector<bool>{ true, false }, "and can be turned off again before it ends");
+		capture_render(window, QStringLiteral("update-row-running"));
+		window.set_author_update({ .Target = "main", .Enabled = true, .Start = [&starts] { ++starts; }, .Outcome = QStringLiteral("Merged main. Push it below when you are ready.") });
+		QApplication::processEvents();
+		expect(workflow->findChild<QCheckBox*>(QStringLiteral("authorUpdatePushWhenDone")) == nullptr && visible_words(*parts->workflow_page()).contains(QStringLiteral("Merged main. Push it below")),
+			   "ended: the choice goes and the row says how it ended");
+		capture_render(window, QStringLiteral("update-row-finished"));
+
+		window.set_author_update({ .Target = "main", .Enabled = false, .Running = true, .Start = [&starts] { ++starts; } });
+		QApplication::processEvents();
+		expect(workflow->findChild<QPushButton*>(QStringLiteral("authorUpdateFromTarget")) == nullptr && visible_words(*parts->workflow_page()).contains(QStringLiteral("The agent is merging main in")),
+			   "running: no second press, and the row says the agent is merging");
+		expect(workflow->findChild<QWidget*>(QStringLiteral("localDraftChecklist_update-from-target"))->property("bprMark").toString() == QStringLiteral("in_hand"), "running: in hand");
+
+		// Status's shortcut, from Overview: Author on Workflow, and the run started.
+		window.set_author_update({ .Target = "main", .Enabled = true, .Start = [&starts] { ++starts; } });
+		window.choose_modality(qt::review_modality::overview);
+		QApplication::processEvents();
+		expect(window.current_modality() == qt::review_modality::overview, "Overview shows");
+		expect(window.start_author_update() && starts == 2, "the shortcut starts the same run");
+		QApplication::processEvents();
+		expect(window.current_modality() == qt::review_modality::author && parts->workflow_page()->isVisible(), "and Author shows, on its Workflow tab");
+
+		window.set_author_update({ });
+		QApplication::processEvents();
+		expect(workflow->findChild<QWidget*>(QStringLiteral("localDraftChecklist_update-from-target")) == nullptr && !window.start_author_update() && starts == 2,
+			   "offer withdrawn (no author worktree, Windows): no row and no shortcut");
+	}
+} // namespace
+
 auto main(int argc, char** argv) -> int
 {
 	auto application = QApplication{ argc, argv };
@@ -500,6 +618,7 @@ auto main(int argc, char** argv) -> int
 	an_unpublished_drafts_push_is_behind_show_command();
 	a_workflow_answer_stays_while_presented();
 	fix_is_absent_without_its_dispatch();
+	the_update_row_is_in_author();
 	std::cout << "local-draft-window:pass\n";
 	return EXIT_SUCCESS;
 }

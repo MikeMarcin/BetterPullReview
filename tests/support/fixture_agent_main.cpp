@@ -50,6 +50,13 @@
 // and its result) and its answer cites the log; without it the answer says
 // what it could not read.
 //
+// [[BPR-2602]]. Update from target, the one exception to running nothing: a
+// change run's request to update the branch from its target runs Git for real
+// in its working folder (the author's worktree), as `git rev-parse HEAD`,
+// `git fetch origin TARGET` and `git merge --no-edit FETCH_HEAD`, each a Bash
+// tool call with its output, and stops if the head is not the expected one.
+// It never pushes. A course points `origin` at a local bare repository.
+//
 // [[BPR-2370]]. A side chat round's answer says whether its working folder
 // holds the pull request's `src/engine/renderer.cpp`, the one file it looks for
 // (it reads no file's contents).
@@ -158,6 +165,7 @@
 #include <vector>
 
 #if !defined(_WIN32)
+	#include <sys/wait.h>
 	#include <unistd.h>
 #endif
 
@@ -526,6 +534,115 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2602]]. Update from target, in the author's own worktree (its
+	/// working folder): the one request the fixture answers by running Git
+	/// for real, as an agent given the author's Git would. It reads the head,
+	/// fetches the target branch from `origin` (a course's local bare
+	/// repository standing in for GitHub) and merges it, each as a Bash tool
+	/// call with its output, and never pushes.
+	inline constexpr std::string_view update_request = "Update this branch from its pull request's target branch";
+
+	auto update_outcome() -> std::string&
+	{
+		static auto text = std::string{ };
+		return text;
+	}
+
+	/// Runs `git` with `aArguments` in the working folder: its exit and output.
+	auto run_git(const std::vector<std::string>& aArguments) -> check_step
+	{
+		auto step = check_step{ .Command = "git" };
+		for (const auto& argument : aArguments) {
+			step.Command += " " + argument;
+		}
+#if defined(_WIN32)
+		step.Output = "the fixture agent runs Git only on macOS and Linux";
+		step.Exit   = 1;
+#else
+		int channel[2] = { -1, -1 };
+		if (::pipe(channel) != 0) {
+			step.Output = "no pipe";
+			step.Exit   = 1;
+			return step;
+		}
+		const auto child = ::fork();
+		if (child == 0) {
+			::dup2(channel[1], 1);
+			::dup2(channel[1], 2);
+			::close(channel[0]);
+			::close(channel[1]);
+			auto arguments = std::vector<char*>{ const_cast<char*>("git") };
+			for (const auto& argument : aArguments) {
+				arguments.push_back(const_cast<char*>(argument.c_str()));
+			}
+			arguments.push_back(nullptr);
+			::execvp("git", arguments.data());
+			::_exit(127);
+		}
+		::close(channel[1]);
+		auto buffer = std::array<char, 4096>{ };
+		for (auto read = ::read(channel[0], buffer.data(), buffer.size()); read > 0; read = ::read(channel[0], buffer.data(), buffer.size())) {
+			step.Output.append(buffer.data(), static_cast<std::size_t>(read));
+		}
+		::close(channel[0]);
+		auto status = 0;
+		if (child < 0 || ::waitpid(child, &status, 0) != child) {
+			step.Exit = 1;
+		} else {
+			step.Exit = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+		}
+		while (!step.Output.empty() && (step.Output.back() == '\n' || step.Output.back() == '\r')) {
+			step.Output.pop_back();
+		}
+#endif
+		return step;
+	}
+
+	/// Emits one step as a Bash tool call and its result.
+	void emit_step(const check_step& aStep, const int aIndex)
+	{
+		const auto id = "update-" + std::to_string(aIndex);
+		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-)" << id << R"(","role":"assistant","content":[{"type":"tool_use","id":")" << id
+				  << R"(","name":"Bash","input":{"command":")" << escape(aStep.Command) << R"("}}]}})" << '\n'
+				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":")" << id << R"(","content":")"
+				  << escape(aStep.Output) << R"(","is_error":)" << (aStep.Exit == 0 ? "false" : "true") << "}]}}\n"
+				  << std::flush;
+	}
+
+	void emit_target_update(const std::string& aRequest)
+	{
+		auto       target   = line_after(aRequest, "Target branch: ");
+		const auto expected = line_after(aRequest, "Expected head: ");
+		auto       index    = 0;
+		pause();
+		const auto head = run_git({ "rev-parse", "HEAD" });
+		emit_step(head, ++index);
+		if (target.empty() || head.Exit != 0) {
+			update_outcome() = "I stopped before changing anything: the request named no target branch, or the worktree's head could not be read.";
+			return;
+		}
+		if (!expected.empty() && head.Output != expected) {
+			update_outcome() = "I stopped before changing anything: the branch's head is " + head.Output.substr(0U, 7U) + ", not the expected " + expected.substr(0U, 7U) + ".";
+			return;
+		}
+		pause();
+		const auto fetch = run_git({ "fetch", "--quiet", "origin", target });
+		emit_step(fetch, ++index);
+		if (fetch.Exit != 0) {
+			update_outcome() = "I could not fetch " + target + " from origin, so nothing was merged: " + fetch.Output;
+			return;
+		}
+		pause();
+		const auto merge = run_git({ "merge", "--no-edit", "FETCH_HEAD" });
+		emit_step(merge, ++index);
+		if (merge.Exit != 0) {
+			update_outcome() = "Merging " + target + " stopped on conflicts I left for you to judge; the merge is unfinished. Nothing was pushed.";
+			return;
+		}
+		update_outcome() = holds(merge.Output, "Already up to date") ? "The branch is already up to date with " + target + ". Nothing was pushed."
+																	 : "Merged " + target + " into the branch with a merge commit; there were no conflicts. Nothing was pushed: Push sends it.";
+	}
+
 	auto check_run_answer(const std::string& aRequest, const std::vector<check_step>& aSteps) -> std::string
 	{
 		const auto failed = std::ranges::any_of(aSteps, [](const check_step& aStep) { return aStep.Exit != 0; });
@@ -871,6 +988,10 @@ namespace {
 		}
 		// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim first, on its
 		// own, then the evidence; never that the comment is resolved.
+		// [[BPR-2602]]. What the update's Git did, as it ran it.
+		if (holds(aRequest, update_request)) {
+			return update_outcome().empty() ? std::string{ "I did not run the update." } : update_outcome();
+		}
 		if (holds(aRequest, "Check the fix: was this local comment addressed in this candidate?")) {
 			return "Addressed\n\nThe fixture agent read the candidate that holds the fix: the lines the comment names now do what it asked. This is my claim; you decide whether to resolve it.";
 		}
@@ -1623,7 +1744,9 @@ namespace {
 		read_build_log_through_check_tool(request, aTools);
 		// The slow ask: one read a second, so the footer and the pending
 		// list have a running turn to show.
-		if (holds(aRequest, "bpr-check-report")) {
+		if (holds(aRequest, update_request)) {
+			emit_target_update(aRequest);
+		} else if (holds(aRequest, "bpr-check-report")) {
 			emit_check_run(check_run_steps(aRequest));
 		} else if (slow(aRequest)) {
 			const auto reads = std::ranges::find(aTools, std::string{ "Read" }) != aTools.end();
@@ -1821,6 +1944,9 @@ namespace {
 			emit_skill_reads(skill, results);
 			if (holds(request, "bpr-check-report")) {
 				emit_check_run(check_run_steps(request));
+			}
+			if (holds(request, update_request)) {
+				emit_target_update(request);
 			}
 			const auto helped = helper_turn(request);
 			if (helped) {

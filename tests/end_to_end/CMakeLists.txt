@@ -5670,6 +5670,25 @@ if(TARGET Git::Git)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-tour-publish-desktop"
             PASS_REGULAR_EXPRESSION "local-tour-publish-desktop-public-path:pass"
             TIMEOUT 180)
+        # [[BPR-2602]]. Update from target with agent in Author, and Status's
+        # shortcut to it: an author change run in the author's own worktree,
+        # where the fixture agent runs real `git fetch` and `git merge`
+        # against a local bare repository standing in for GitHub, and
+        # Author's Push sends the merge. Not on Windows, where the author-Git
+        # runner is not qualified and the update is not offered.
+        bpr_add_executable(test_update_from_target_desktop_public_path update_from_target_desktop_public_path.cpp)
+        target_link_libraries(test_update_from_target_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+        target_include_directories(test_update_from_target_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+        target_compile_features(test_update_from_target_desktop_public_path PRIVATE cxx_std_23)
+        bpr_enable_hardening(test_update_from_target_desktop_public_path)
+        bpr_enable_warnings(test_update_from_target_desktop_public_path)
+        add_dependencies(test_update_from_target_desktop_public_path bpr_fixture_agent)
+        bpr_add_network_isolated_test(NAME application_update_from_target_desktop_public_path
+            COMMAND test_update_from_target_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_update_from_target_desktop_public_path PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/update-from-target-desktop"
+            PASS_REGULAR_EXPRESSION "update-from-target-desktop-public-path:pass"
+            TIMEOUT 180)
     endif()
     # RFC-BPR-0112 ([[BPR-2032]], [[BPR-2033]], [[BPR-2034]]): the synthetic
     # organization companion, run as the author's terminal would.

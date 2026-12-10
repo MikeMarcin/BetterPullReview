@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_LOCAL_DRAFT_CHANGE_RUN_HPP
 
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/local_changes.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +39,11 @@ namespace bpr::core {
 		merge_target,
 		squash,
 		rebase,
+		/// [[BPR-2602]], owner 2026-12-09. Update from target with agent: a
+		/// pull request the author opened, in the author's own worktree. A
+		/// history run: it fetches the pull request's target branch and
+		/// merges it in, and never pushes; Author's Push sends the result.
+		update_from_target,
 	};
 	[[nodiscard]] auto stable_name(change_run_kind aKind) noexcept -> std::string_view;
 	/// \brief The control's name: "Fix", "Ask for a change", "Merge target
@@ -46,8 +52,35 @@ namespace bpr::core {
 	/// \brief Whether the run rewrites or extends the branch's history.
 	[[nodiscard]] constexpr auto history_run(const change_run_kind aKind) noexcept -> bool
 	{
-		return aKind == change_run_kind::merge_target || aKind == change_run_kind::squash || aKind == change_run_kind::rebase;
+		return aKind == change_run_kind::merge_target || aKind == change_run_kind::squash || aKind == change_run_kind::rebase || aKind == change_run_kind::update_from_target;
 	}
+
+	// --- Update from target ([[BPR-2602]]) ------------------------------------------
+
+	/// \brief What decides whether Author offers Update from target with agent.
+	struct update_from_target_facts
+	{
+		/// The author's own Git is qualified on this platform ([[BPR-2588]]).
+		bool AuthorGit = false;
+		/// The window shows a pull request the viewer opened, open on GitHub,
+		/// in its author's own worktree (the draft is on GitHub).
+		bool OwnPullRequest = false;
+		/// The worktree's change runs are composed: it is readable, and an
+		/// agent can be asked to change it.
+		bool Worktree = false;
+		/// The pull request's target branch, without `refs/heads/`.
+		std::string TargetRef;
+
+		auto operator<=>(const update_from_target_facts&) const = default;
+	};
+	/// \brief Whether Update from target with agent is offered at all, in
+	/// Author and as Overview Status's shortcut to it. Where it is offered,
+	/// `decide_change_run(update_from_target, …)` says whether it may start
+	/// now and why not. Pure.
+	[[nodiscard]] auto update_from_target_offered(const update_from_target_facts& aFacts) noexcept -> bool;
+	/// \brief The row's and the button's tooltip: what the run does and that
+	/// it pushes nothing.
+	[[nodiscard]] auto update_from_target_tooltip(std::string_view aAgent, std::string_view aTargetRef) -> std::string;
 
 	/// \brief The thread a draft's Changes session keeps its turns under
 	/// (P07): one per draft and agent, bound to the worktree, so it continues
@@ -371,6 +404,44 @@ namespace bpr::core {
 	/// names, never the agent's account of it.
 	[[nodiscard]] auto ref_report_lines(change_run_kind aKind, const change_run_ref_report& aReport) -> std::vector<std::string>;
 
+	/// \brief [[BPR-2602]], owner 2026-12-10: "check box is right after you
+	/// start the merge. Where the push will show up... like github auto-merge
+	/// option". What happens to an update's result once the run ended.
+	enum class update_push_step : std::uint8_t {
+		/// No update ended, or GitHub's branch is not read again yet.
+		none,
+		/// The merge did not finish cleanly (still merging, conflicts or
+		/// uncommitted files left, nothing merged, another ref moved): nothing
+		/// is pushed or offered; the author looks at the worktree.
+		unfinished,
+		/// A clean merge, Push when the merge finishes off: Author's Push row
+		/// offers it and the author presses it.
+		offer,
+		/// A clean merge, the choice on: BetterPullReview presses Author's
+		/// Push for this run, which rechecks GitHub's branch and never forces.
+		push,
+		/// A clean merge, the choice on, but GitHub's branch moved since (the
+		/// push would not be a fast-forward): nothing is pushed, and the row
+		/// says so.
+		refused,
+		/// The push this run chose went to GitHub.
+		pushed,
+		/// The push this run chose ran and did not go; Author's push row
+		/// says why.
+		push_failed,
+	};
+	/// \brief The run left a clean merge: the branch's head moved, it is
+	/// still the draft's branch, no other branch or tag moved, and nothing
+	/// tracked is uncommitted or unmerged. Pure.
+	[[nodiscard]] auto update_settled(const change_run_ref_report& aReport, const local_worktree_status& aStatus) noexcept -> bool;
+	/// \brief The step after an update ended, once GitHub's branch was read
+	/// again (`aPush`). Pure.
+	[[nodiscard]] auto decide_update_push(bool aSettled, bool aPushWhenDone, const local_push_decision& aPush) noexcept -> update_push_step;
+	/// \brief What the update row says about the step; empty for `none`.
+	[[nodiscard]] auto update_push_words(update_push_step aStep, std::string_view aTargetRef) -> std::string;
+	/// \brief The per-run choice's label, beside the running update.
+	inline constexpr std::string_view update_push_when_done_words = "Push when the merge finishes";
+
 	// --- The request ----------------------------------------------------------------------
 
 	/// \brief What one change run is asked to do.
@@ -389,6 +460,15 @@ namespace bpr::core {
 		std::uint32_t LastLine  = 0U;
 		/// Build and run tests is on: the run may build and test here.
 		bool Builds = false;
+		/// [[BPR-2602]]. Update from target: the pull request's number, its
+		/// target repository (`host/owner/name`) and branch, and the head
+		/// GitHub reported, which the worktree's branch must still be at.
+		std::uint64_t PullRequest = 0U;
+		std::string   TargetRepository;
+		std::string   TargetRef;
+		std::string   ExpectedHead;
+		/// Settings → Prompts' Update from target: the author's guidance.
+		std::string Guidance;
 
 		auto operator<=>(const change_run_request_input&) const = default;
 	};
@@ -402,8 +482,14 @@ namespace bpr::core {
 
 		auto operator<=>(const change_run_request&) const = default;
 	};
+	/// \brief The line of an update's message that names the target branch,
+	/// for the fixture agent and a course to read.
+	inline constexpr std::string_view update_target_line = "Target branch: ";
 	/// \brief A fix run is told to change files and to make no commit, push or
 	/// branch change; nothing it is told grants it more than the launch does.
+	/// [[BPR-2602]]. An update from target is told it may fetch the target and
+	/// merge it with the author's Git, and that it pushes nothing: nothing in
+	/// its brief asks for a push.
 	[[nodiscard]] auto compose_change_run_request(const change_run_request_input& aInput) -> change_run_request;
 } // namespace bpr::core
 

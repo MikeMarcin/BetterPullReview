@@ -416,6 +416,31 @@ A remembered worktree is checked before it is reopened: if its folder is gone
 or it is on another branch, the row says so in plain words and the clones are
 looked in again.
 
+### Update from target
+
+With the pull request's worktree open, Author's Workflow has an **Update from
+<target>** row just before the push row, with **Update with Agent**
+([[BPR-2602]], RFC-BPR-0115's owner amendment of 2026-12-09). The press is a
+change run in that worktree: after the change-run grant, the selected agent
+fetches the target branch through the author's own Git and remotes, merges it
+in, resolves conflicts and commits the merge, following Settings → Prompts'
+**Update from target**. It never pushes; the row says "Merges <target> here;
+you push it". While it runs the row shows **Push when the merge finishes**,
+off for each new run and changeable until it ends, where the push will show up,
+as GitHub's auto-merge choice does (owner, 2026-12-10: "check box is right
+after you start the merge. Where the push will show up... like github
+auto-merge option"). When the merge finishes cleanly GitHub's branch is read
+again; with the choice off, Author's **Push** is offered and the author
+presses it; with it on, BetterPullReview presses that same Push for this run.
+Push sends only a fast-forward and never forces: when GitHub's branch moved
+meanwhile nothing is pushed and the row says so. A merge that did not finish
+(conflicts left, uncommitted files, nothing merged) offers no push. Overview offers no update action. When GitHub reports
+a merge conflict, Overview's Status offers **Update from target with agent**
+as a shortcut: it brings Author forward on Workflow and starts the same run.
+The row and the shortcut are absent where the author's Git is not qualified
+(Windows), where the pull request has no worktree of its own yet (Open
+Worktree is not offered), and to anyone but the author.
+
 ### The Unpublished mark on Home
 
 A pull request whose local draft holds something GitHub does not have says

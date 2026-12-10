@@ -723,6 +723,9 @@ namespace bpr::qt {
 		/// \brief [[BPR-2327]]. Resolve on GitHub pressed: open the pull
 		/// request's conflicts page.
 		void set_conflicts_page_dispatch(std::function<void()> aDispatch);
+		/// \brief [[BPR-2602]]. Status's Update from target with agent, beside
+		/// a merge conflict: the shortcut to Author's update. Overview itself
+		/// offers none.
 		void set_update_from_target_dispatch(std::function<void(core::provider_snapshot_id)> aDispatch);
 		/// \brief [[BPR-1589]]. A Status section's header, its disclosure.
 		[[nodiscard]] auto status_section_header(overview_status_section aSection) const noexcept -> drawer_section_header*;
@@ -1137,7 +1140,6 @@ namespace bpr::qt {
 		/// RFC-BPR-0122. Address feedback, after Ready for review.
 		QPushButton*                                    AddressFeedback = nullptr;
 		std::function<void()>                           AddressFeedbackDispatch;
-		QPushButton*                                    UpdateFromTarget        = nullptr;
 		QPushButton*                                    SuggestUpdateFromTarget = nullptr;
 		std::function<void(core::provider_snapshot_id)> UpdateFromTargetDispatch;
 		QLabel*                                         ReadyStatus    = nullptr;

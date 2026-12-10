@@ -244,6 +244,10 @@ namespace bpr::application {
 		/// worktree (`Folder`), under the Edits this worktree grant, never a
 		/// check copy. Its session is the draft's Changes session.
 		bool Change = false;
+		/// [[BPR-2602]], RFC-BPR-0115's history runs. A change run that may
+		/// also run the author's Git in the worktree: fetch, merge and commit,
+		/// never push (`agent_launch_grant::AuthorGit`).
+		bool Git = false;
 		/// The scratch folder limit as set, for the agent's instruction.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
 		/// What the run does as it does it, on the agent lane.

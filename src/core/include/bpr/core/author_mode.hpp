@@ -163,6 +163,10 @@ namespace bpr::core {
 	/// the pull request's branch: the push state Author's Changes tab once
 	/// showed in its own corner, now one row of the Workflow drawer.
 	inline constexpr std::string_view push_checklist_row_id = "push";
+	/// \brief [[BPR-2602]], owner 2026-12-09. The row that offers Update from
+	/// target with agent: an author change run in the author's own worktree,
+	/// before the push row, whose Push sends what it made.
+	inline constexpr std::string_view update_checklist_row_id = "update-from-target";
 
 	/// \brief One row of the author's checklist.
 	struct checklist_row
@@ -225,6 +229,12 @@ namespace bpr::core {
 		/// [[BPR-2508]]. With the author's own worktree: where its branch
 		/// stands against GitHub's, and whether Push can run.
 		std::optional<local_push_decision> Push;
+		/// [[BPR-2602]]. The pull request's target branch when Update from
+		/// target with agent is offered (`update_from_target_offered`); none
+		/// otherwise, and the row is absent.
+		std::optional<std::string> UpdateTarget;
+		/// The update runs now.
+		bool UpdateRunning = false;
 	};
 
 	/// \brief The author's checklist, in order: the workflow's preparation,

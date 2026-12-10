@@ -107,6 +107,34 @@ namespace bpr::qt {
 		present_author_mode();
 	}
 
+	void workbench_window::set_author_update(author_update_offer aOffer)
+	{
+		AuthorUpdate = std::move(aOffer);
+		if (LocalDraft != nullptr && LocalDraft->workflow() != nullptr) {
+			LocalDraft->workflow()->present_update(AuthorUpdate);
+		}
+		present_author_mode();
+	}
+
+	auto workbench_window::start_author_update() -> bool
+	{
+		// [[BPR-2602]], owner 2026-12-09: "status still have a shortcut that
+		// takes you to author tab and does it". The same run, by the same rule.
+		if (AuthorUpdate.Target.empty() || !AuthorUpdate.Start || !author_case() || !LocalDraftShown) {
+			return false;
+		}
+		if (current_modality() != review_modality::author) {
+			choose_modality(review_modality::author);
+		}
+		if (AuthorTabs != nullptr && AuthorTabs->currentIndex() != author_workflow_tab) {
+			AuthorTabs->setCurrentIndex(author_workflow_tab);
+		}
+		if (AuthorUpdate.Enabled) {
+			AuthorUpdate.Start();
+		}
+		return true;
+	}
+
 	void workbench_window::set_author_worktree_dispatch(author_worktree_dispatch aDispatch)
 	{
 		WorktreeDispatch = std::move(aDispatch);
@@ -637,7 +665,10 @@ namespace bpr::qt {
 																 .Branch        = view.Publishing.Branch,
 																 .PullRequest   = pullRequest,
 																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value(),
-																 .Push          = local && LocalDraft->local_projection().Active ? std::optional{ LocalDraft->local_projection().Push } : std::nullopt });
+																 .Push          = local && LocalDraft->local_projection().Active ? std::optional{ LocalDraft->local_projection().Push } : std::nullopt,
+																 // [[BPR-2602]]. The host offers the update only in the author's own worktree.
+																 .UpdateTarget  = local && !AuthorUpdate.Target.empty() ? std::optional{ AuthorUpdate.Target } : std::nullopt,
+																 .UpdateRunning = AuthorUpdate.Running });
 		// RFC-BPR-0133 ([[BPR-2449]]). The Review tour row, under Prepare:
 		// Author always shows one way to the tour's tab.
 		if (TourEditor != nullptr) {

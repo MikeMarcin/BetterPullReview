@@ -266,6 +266,12 @@ namespace bpr::application {
 		/// untrusted project like a pull request's checkout, so its own agent
 		/// settings are not loaded.
 		std::string Worktree;
+		/// [[BPR-2602]], RFC-BPR-0115's history runs. With `Worktree`: the
+		/// author's own Git may run there to fetch, merge and commit, never
+		/// to push. Claude is given those Git commands and refused `git push`.
+		/// A local draft's runs go to an agent that speaks Claude Code's
+		/// stream JSON; Codex's profile is not widened by it.
+		bool AuthorGit = false;
 
 		auto operator<=>(const agent_launch_grant&) const = default;
 	};
@@ -308,6 +314,12 @@ namespace bpr::application {
 	inline constexpr std::array<std::string_view, 22> claude_build_programs = {
 		"cmake", "ctest", "make", "ninja", "meson", "bazel", "npm", "npx", "pnpm", "yarn", "cargo",
 		"go", "gradle", "./gradlew", "mvn", "dotnet", "swift", "xcodebuild", "pytest", "python3 -m pytest", "tox", "just"
+	};
+	/// \brief [[BPR-2602]]. The Git commands a history run's Claude may run in
+	/// the worktree, each as `Bash(git NAME:*)`: reading, fetching, merging
+	/// and committing. Never `push`, which is refused by name.
+	inline constexpr std::array<std::string_view, 11> claude_author_git_commands = {
+		"status", "log", "diff", "show", "remote", "rev-parse", "fetch", "merge", "add", "commit", "ls-remote"
 	};
 	/// \brief [[BPR-2007]]. The interpreters Claude may run a scratch file
 	/// with, each as `Bash(NAME FOLDER/*)`. Review finding 2 (2026-11-11):
