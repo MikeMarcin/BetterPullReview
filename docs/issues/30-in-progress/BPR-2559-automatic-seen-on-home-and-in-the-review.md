@@ -93,15 +93,28 @@ Third slice (2026-12-09):
   the first head offscreen and opens the update on Home; the freeze tool's
   `--prepared LINE` runs that first start before every launch.
 
-AC09 look (2026-12-09), waiting on the owner: attended-review session
+AC09 look (2026-12-09): attended-review session
 `4d4a4ad2b4208634fb311d897f186110`, state
 `~/.mask/attended-review-runs/bpr-babysat-ac09-20261209`, frozen root
-`~/bpr-babysat-ac09.z0xm670i` from `7417b5d1a` (both launches pass their
-`--check`; #32 with `BPR_ATTENDED_BABYSAT_QUIET=1`). Four Accept/Reject
-questions: the surface, P10 (the four reasons), P12 (the automatic Seen)
-and P13 (the setting off by default).
+`~/bpr-babysat-ac09.z0xm670i` from `7417b5d1a` (removed). Handed back: the
+surface, P10 (the four reasons) and P12 (the automatic Seen) Accepted; P13
+Rejected for the Settings page only, off by default accepted: "Ewww why are
+those checkmarks misaligned. And it needs the same section headers styling
+as the other tabs like Review".
 
-Still to do: the AC09 look's answers, then the closeout in BPR-2560.
+The P13 fix (`df1fa9891`): every Home & queue section is Review's card
+(`detail::make_settings_card`), Queue defaults' Reset in its header; the
+Babysitting card is the Qt adapter's `babysitting_settings_card`, adopted
+under the page's sentence. The misalignment was partly older: the form's
+two check boxes already stood apart (macOS's layout-item inset differs in a
+row beside a spin box); the added third stood apart again. All three are
+laid out by their widget rects now. Follow-up look, waiting on the owner:
+session `f38c0423c0a434ad53cc662480e5f825`, state
+`~/.mask/attended-review-runs/bpr-babysat-settings-20261209`, frozen root
+`~/bpr-babysat-settings.bq9kta3y` from `df1fa9891`, one Accept/Reject
+question on the corrected page.
+
+Still to do: that look's answer, then the closeout in BPR-2560.
 
 ## Draft boundary
 
