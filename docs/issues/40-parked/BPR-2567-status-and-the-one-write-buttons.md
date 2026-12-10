@@ -2,10 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2567"
 title: "Status and the one-write buttons"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0144"]
 depends_on: ["BPR-2553", "BPR-2555", "BPR-2556"]
 metadata: {"criteria":["AC01","AC02","AC03","AC08"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0019-status-and-the-one-write-buttons.md"}
+acceptance: [{"criterion": "AC01", "outcome": "pass", "revision": "a84fc5df6", "evidence": {"kind": "command", "detail": "core_babysat_status: the core assembles the status from the babysat read and prepared answers with no agent run: where it stands (move, checks, reviews, branch, response stage), what is wrong with an agent's answer marked as its claim and its full text kept, what the button will do; deterministic for equal inputs. qt_babysitting_status_widgets: the dialog shows the claim in the agent's voice, opening in full on request, one primary default button with its Will line, and Check now beside it. application_babysitting_public_path: the move word, the line menu, the Home row menu and the Pull Request menu open the status of the composed window's babysat pull request, Check now reads at once, and the notification's click opens the status (its Fix the failure opens the pull request). application_babysitting_host test_check_now_reads_at_once."}}, {"criterion": "AC02", "outcome": "pass", "revision": "a84fc5df6", "evidence": {"kind": "command", "detail": "core_babysat_status, one test per row of the button table: did not finish, and failed with an agent saying flaky or unrelated -> Rerun (Open on GitHub where rerun is not offered or permitted); caused or no answer -> Fix the failure; Returned, and a proposal or result waiting -> Address feedback; behind a base that must be merged in -> Merge the base in; conflict -> Open the conflict; Still waiting -> Ask again; Ready -> Open on GitHub; Not watched -> Check now; plus precedence among standing raises."}}, {"criterion": "AC03", "outcome": "pass", "revision": "a84fc5df6", "evidence": {"kind": "command", "detail": "application_babysitting_host: a pressed Rerun is read for just before, recorded and stored before it is sent, sent once under its own one-shot babysitting_press grant (no babysitting grant needed) and read again after; a second press while one is on its way is not taken; Ask again after a lost answer is never sent again and the log says why; a pressed Merge the base in whose status said alice's approval would be dismissed is sent; a press whose facts changed, or a failed read, sends nothing. core_babysat_status: confirm_babysat_press refuses a lost or sent act and unpushed local commits. github_mutation_contract: Ask again is exactly POST /repos/{o}/{r}/pulls/{n}/requested_reviewers with the sorted logins, 201 done, 422 refused, 5xx unknown. sqlite_babysitting_store (version 4) keeps an Ask again record and the pressed log entries. Live on MikeMarcin/BPR-Test (probe PR #206, closed, branch deleted): the endpoint answers a non-collaborator 422, which the contract classifies as refused."}}, {"criterion": "AC08", "outcome": "pass", "revision": "a84fc5df6", "evidence": {"kind": "command", "detail": "application_babysitting_public_path: with a required check failed the raised Babysitting line shows Fix the failure without hover, with its tip and in the focus chain; the count of raised, unseen babysat pull requests is 1 on the application's icon badge and in the tray's tip, and looking clears it. qt_babysitting_status_widgets: a line with nothing raised has no button; a press on its way disables it. The count is drawn on the tray or menu bar item's icon as a disc with the number."}}]
+parked_on: "human-review"
 ---
 
 # Status and the one-write buttons
@@ -19,6 +21,43 @@ The status of a babysat pull request, assembled by the core from observed facts 
 ## Intended verification
 
 Core tests, one per row of the button table. Contract and host tests for the three pressed writes, including a lost answer. Qt tests through the composed window for the status, the row button and the count. Uses the rerun and update-branch mutations of the acts cards and the existing reviewer request.
+
+## Checkpoint, 2026-12-10
+
+Delivered on `worktree-agent-a8bb01f8125ad7388`: f5193eed0 (core, host,
+GitHub, store), fe328807a (Qt and composition), a84fc5df6 (app manifest
+reseal and renders). The Qt work was done with the `frontend-design` skill
+loaded.
+
+- The core: `bpr/core/babysat_status.hpp` (`babysat_status_of`,
+  `babysat_raised_unseen_count`, `confirm_babysat_press`) and Ask again
+  (`babysat_act_kind::ask_again`), the `pressed` and `press_not_sent` log
+  reasons and `decline_babysat_press` in `babysitting.hpp`.
+- The host: `babysitting_host::press` and `check_now`, a one-shot
+  `babysitting_press` grant consumed at send, the last read of each babysat
+  pull request in the projection.
+- GitHub: `request_reviewers_again`, REST POST `requested_reviewers` with the
+  awaited logins. The existing `request_reviews` is GraphQL for one user by
+  node id; the babysat read has logins only, so the REST request is the one
+  that fits.
+- Qt: `babysitting_status_dialog`, the line's button, Babysitting Status on
+  the line, row and Pull Request menus, the count (`qt::show_babysat_count`).
+
+Left for others: prepared answers and the response's stage have no
+production source yet (BPR-2563, BPR-2568), so the window passes none and
+Rerun on an agent's verdict, Address feedback on a waiting proposal and the
+claim lines are exercised by the core and widget tests only. Address
+feedback, Fix the failure and Open the conflict open the pull request until
+BPR-2568 wires them. Whether re-requesting an already pending reviewer
+notifies them again could not be checked live (the test account is not a
+collaborator on BPR-Test).
+
+Parked on the owner's look (the design round the scope asks for first):
+offscreen renders, light and dark, from
+`babysitting_status_widgets --render PREFIX`: the status for Rerun with the
+agent's claim (closed and opened), Merge the base in with the approval it
+dismisses, Ask again; and the raised Babysitting line before and with its
+button.
 
 ## Draft boundary
 
