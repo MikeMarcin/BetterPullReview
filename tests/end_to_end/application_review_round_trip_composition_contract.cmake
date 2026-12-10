@@ -4753,8 +4753,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the babysitting host. No GitHub write, grant, transport, mutation or
 	# publication change; the full application and production
 	# mutation-branch pins are unchanged.
+	# [[BPR-2605]] reseal over 4a2e4279a: window_navigation.cpp's accepted
+	# read records the snapshot's author login with the recently viewed entry
+	# (window_review_restoration_host::accepted_author) and publish_recent
+	# carries it on the entry; profile_runtime.cpp's observe_recent_facts
+	# (was observe_recent_drafts) also takes a queue row's author for a
+	# listed entry. Local restoration state only: no GitHub write, grant,
+	# provider, transport, mutation or publication change; the full
+	# application and production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d105452ff59257f5ba50c534f00a0562b63b25e1ef6976c9c02e7422c615c1e2"
+        "fbe5164b432d8e9de1fd726fcd1dd661e41da13e501d74bf2daf3c4f39cd3695"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

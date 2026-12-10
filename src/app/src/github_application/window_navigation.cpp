@@ -65,7 +65,7 @@ namespace bpr::app {
 			// [[BPR-1365]]. The entry this window is reading, so Home can tell
 			// the open review from a selected row.
 			const auto open = ReadingDestination.has_value() && entry.Destination == *ReadingDestination;
-			projection.Entries.push_back({ entry.Destination, entry.Title, entry.ViewedAt, resumable, open, entry.Draft });
+			projection.Entries.push_back({ entry.Destination, entry.Title, entry.ViewedAt, resumable, open, entry.Draft, entry.Author });
 			map.push_back(index);
 		}
 		RecentIndexMap = std::move(map);
@@ -1326,6 +1326,10 @@ namespace bpr::app {
 				Profile->ReviewRestoration->accepted_read(DraftWindow, destination, std::max<qint64>(0, QDateTime::currentSecsSinceEpoch()));
 				Profile->ReviewRestoration->accepted_title(destination, std::string_view{ snapshot->PullRequest.Title }.substr(0, core::maximum_recent_review_title));
 				Profile->ReviewRestoration->accepted_draft(destination, snapshot->PullRequest.Draft);
+				// [[BPR-2605]]. The author Home's byline names on the row.
+				if (snapshot->PullRequest.Author) {
+					Profile->ReviewRestoration->accepted_author(destination, snapshot->PullRequest.Author->Login);
+				}
 				// [[BPR-1688]]. The destination may be known after its review.
 				retain_filters();
 				// [[BPR-1365]]. Which recent entry is open moved with it.

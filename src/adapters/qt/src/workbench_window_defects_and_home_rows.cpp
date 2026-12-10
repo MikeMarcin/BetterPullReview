@@ -114,6 +114,10 @@ namespace bpr::qt {
 			// Return, since the row itself opens the pull request.
 			item->setData(home_row_role::identity, identity);
 			item->setData(home_row_role::title, QString::fromStdString(aEntry.Title));
+			// [[BPR-2605]]. The queue row's byline: "by" and the author's login,
+			// drawn by the same delegate; an entry recorded before authors were
+			// kept has none until a read names it.
+			item->setData(home_row_role::author, QString::fromStdString(aEntry.Author));
 			item->setData(home_row_role::why, aEntry.Resumable ? QStringLiteral("My reading is saved.") : QStringLiteral("Viewed."));
 			item->setData(home_row_role::state, -1);
 			item->setData(home_row_role::time, viewed);

@@ -5264,8 +5264,30 @@ namespace {
 			"microsoft", "terminal", 77U, "Teach the pane splitter about tabs",
 			1'771'000'000, true));
 		projection.Entries.push_back(recent_entry("qt", "qtbase", 9'001U, { }, 0, false));
+		// [[BPR-2605]]. An entry whose author was recorded, and two whose was not.
+		projection.Entries.front().Author = "zadjii-msft";
 		window.publish(projection);
 		QApplication::processEvents();
+		{
+			// The queue row's byline: the identity, then "by" and the login,
+			// laid out by Home's one row delegate; no byline where no author
+			// was recorded.
+			auto* const delegate = window.home_list()->row_delegate();
+			const auto  lines    = [list, delegate](const int aRow) {
+				auto       option = QStyleOptionViewItem{ };
+				const auto index  = list->model()->index(aRow, 0);
+				option.initFrom(list);
+				option.rect   = list->visualRect(index);
+				option.font   = list->font();
+				option.widget = list;
+				return delegate->line_texts(option, index).join(QString{ });
+			};
+			expect(list->item(0)->data(qt::home_row_role::author).toString() == QStringLiteral("zadjii-msft")
+					   && lines(0).contains(QStringLiteral("microsoft/terminal#42 by zadjii-msft")),
+				   "a Recently viewed row with a recorded author carries the queue row's byline: " + lines(0).toStdString());
+			expect(list->item(1)->data(qt::home_row_role::author).toString().isEmpty() && !lines(1).contains(QStringLiteral(" by ")),
+				   "a row whose author is unknown names none: " + lines(1).toStdString());
+		}
 		expect(list->count() == 3
 				   && list->item(0)->text()
 					   == QStringLiteral("microsoft/terminal#42 — Fix the conpty resize race")
@@ -5722,6 +5744,18 @@ namespace {
 		QApplication::processEvents();
 		expect(queue->selectionModel()->isSelected(row) && selected_rows(*recent) == 0,
 			   "the keyboard's return to the queue selects its current row again, and only it");
+		// [[BPR-2605]]. With BPR_HOME_RECENT_BYLINE_RENDER_DIR set, Home as it
+		// was (no author recorded on a Recently viewed entry) and as it is.
+		if (const auto directory = qEnvironmentVariable("BPR_HOME_RECENT_BYLINE_RENDER_DIR"); !directory.isEmpty()) {
+			expect(window.grab().save(directory + QStringLiteral("/home-before.png")), "the before render is written");
+			auto authored              = projection;
+			authored.Entries[0].Author = "octocat";
+			authored.Entries[1].Author = "zadjii-msft";
+			window.publish(authored);
+			QApplication::processEvents();
+			expect(recent->item(1)->data(qt::home_row_role::author).toString() == QStringLiteral("zadjii-msft"), "the authored entries are shown");
+			expect(window.grab().save(directory + QStringLiteral("/home-after.png")), "the after render is written");
+		}
 		window.hide();
 	}
 

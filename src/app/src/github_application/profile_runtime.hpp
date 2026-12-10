@@ -364,7 +364,7 @@ namespace bpr::app {
 		std::optional<core::bpr_window_context>               Focused;
 		[[nodiscard]] auto                                    current(const core::bpr_window_context& aContext) const noexcept -> bool override;
 		void                                                  publish(const application::queue_landing_projection& aProjection) override;
-		void                                                  observe_recent_drafts(const application::queue_landing_projection& aProjection);
+		void                                                  observe_recent_facts(const application::queue_landing_projection& aProjection);
 		class epoch_contexts final : public application::epoch_window_context_port
 		{
 		public:

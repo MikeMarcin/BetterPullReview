@@ -59,7 +59,7 @@ namespace bpr::core {
 	}
 	auto valid(const window_recent_review& aEntry) noexcept -> bool
 	{
-		return valid(aEntry.Destination) && aEntry.Title.size() <= maximum_recent_review_title && aEntry.ViewedAt >= 0 && (!aEntry.Position || valid(*aEntry.Position))
+		return valid(aEntry.Destination) && aEntry.Title.size() <= maximum_recent_review_title && aEntry.Author.size() <= maximum_recent_review_author && aEntry.ViewedAt >= 0 && (!aEntry.Position || valid(*aEntry.Position))
 			&& (!aEntry.Tabs || valid(*aEntry.Tabs)) && (!aEntry.Filters || valid(*aEntry.Filters));
 	}
 	auto valid(const window_review_filters& aFilters) noexcept -> bool
@@ -259,6 +259,9 @@ namespace bpr::core {
 				if (!current->Draft) {
 					current->Draft = saved.Draft;
 				}
+				if (current->Author.empty()) {
+					current->Author = saved.Author;
+				}
 			}
 			RecentRemovedBeforeLoad.clear();
 		}
@@ -396,6 +399,18 @@ namespace bpr::core {
 		found->Draft = aDraft;
 		return true;
 	}
+	auto window_review_restoration::accepted_author(const window_review_destination& aDestination, std::string_view aAuthor) -> bool
+	{
+		if (aAuthor.empty() || aAuthor.size() > maximum_recent_review_author) {
+			return false;
+		}
+		const auto found = std::ranges::find(Recent, aDestination, &window_recent_review::Destination);
+		if (found == Recent.end() || found->Author == aAuthor) {
+			return false;
+		}
+		found->Author.assign(aAuthor);
+		return true;
+	}
 
 	void window_review_restoration::cancel_restore(bpr_window_context aContext)
 	{
@@ -483,6 +498,7 @@ namespace bpr::core {
 		const auto old   = std::ranges::find(Recent, aDestination, &window_recent_review::Destination);
 		if (old != Recent.end()) {
 			entry.Draft    = old->Draft;
+			entry.Author   = std::move(old->Author);
 			entry.Title    = std::move(old->Title);
 			entry.Position = std::move(old->Position);
 			entry.Tabs     = std::move(old->Tabs);

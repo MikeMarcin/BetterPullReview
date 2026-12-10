@@ -263,7 +263,9 @@ stable window identity, accepted read mode, configured canonical hostname,
 repository owner/name and PR number. BPR-0710's version-two record optionally
 adds the accepted exact comparison anchors and commit OIDs, stable file identity
 and semantic selection. Version-one destinations migrate transactionally without
-inventing a reading position. The core selects one shared startup
+inventing a reading position. BPR-2605's version eight keeps each recently viewed
+entry's author login for Home's byline; older entries migrate with none until
+a read of the pull request or a queue row names it. The core selects one shared startup
 authority in retained focus order; incompatible destinations fail visibly.
 The host loads and coalesces revision-aware writes on the effect lane, flushes
 the latest accepted destinations on Quit and erases explicit Close rows after

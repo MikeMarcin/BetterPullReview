@@ -632,7 +632,7 @@ namespace bpr::app {
 		}
 	}
 
-	void github_profile_runtime::observe_recent_drafts(const application::queue_landing_projection& aProjection)
+	void github_profile_runtime::observe_recent_facts(const application::queue_landing_projection& aProjection)
 	{
 		const auto session   = Host->access_mode() == core::github_access_mode::authenticated ? Host->accepted_profile_session() : std::nullopt;
 		const auto discovery = session ? application::personal_discovery_session_of(*session) : std::nullopt;
@@ -640,8 +640,13 @@ namespace bpr::app {
 			const auto observed = aProjection.UpdatedItem ? std::span<const core::queue_item>{ &*aProjection.UpdatedItem, 1U } : std::span<const core::queue_item>{ aProjection.Items };
 			for (const auto& item : observed) {
 				const auto split = item.Ref.Repository.find('/');
-				if (item.Facts.Draft && item.Ref.Host == discovery->Queue.Host && item.Ref.Account == discovery->Queue.Account && split != std::string::npos && item.Ref.Number > 0 && item.Ref.Number <= core::maximum_pull_request_number) {
-					ReviewRestoration->accepted_draft({ core::github_access_mode::authenticated, item.Ref.Host, { item.Ref.Repository.substr(0, split), item.Ref.Repository.substr(split + 1) }, core::pull_request_number{ static_cast<std::uint32_t>(item.Ref.Number) }, discovery->Viewer.Account }, item.Facts.Draft);
+				if ((item.Facts.Draft || !item.Facts.Author.empty()) && item.Ref.Host == discovery->Queue.Host && item.Ref.Account == discovery->Queue.Account && split != std::string::npos && item.Ref.Number > 0 && item.Ref.Number <= core::maximum_pull_request_number) {
+					const auto destination = core::window_review_destination{ core::github_access_mode::authenticated, item.Ref.Host, { item.Ref.Repository.substr(0, split), item.Ref.Repository.substr(split + 1) }, core::pull_request_number{ static_cast<std::uint32_t>(item.Ref.Number) }, discovery->Viewer.Account };
+					ReviewRestoration->accepted_draft(destination, item.Facts.Draft);
+					// [[BPR-2605]]. A listed pull request the queue also holds
+					// takes its author from there, so a row recorded before
+					// authors were kept gains its byline without being opened.
+					ReviewRestoration->accepted_author(destination, item.Facts.Author);
 				}
 			}
 		}
@@ -671,7 +676,7 @@ namespace bpr::app {
 			}
 		}
 
-		observe_recent_drafts(aProjection);
+		observe_recent_facts(aProjection);
 		settle_waiting_babysat_updates(aProjection);
 
 		// Presentation receives the exact accepted projection before any

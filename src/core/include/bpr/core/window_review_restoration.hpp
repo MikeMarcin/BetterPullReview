@@ -93,6 +93,9 @@ namespace bpr::core {
 	/// [[BPR-0733]]. Bounds of the per-profile recently viewed list.
 	inline constexpr std::size_t maximum_recent_reviews      = 10U;
 	inline constexpr std::size_t maximum_recent_review_title = 512U;
+	/// [[BPR-2605]]. A GitHub login is far shorter; the bound keeps a stored
+	/// author from carrying anything else.
+	inline constexpr std::size_t maximum_recent_review_author = 256U;
 	/// \brief One recently viewed pull request: most recent first, at most one
 	/// entry per destination. The host supplies the clock reading; zero means
 	/// the time is unknown (a migrated row).
@@ -107,8 +110,11 @@ namespace bpr::core {
 		std::optional<window_review_tabs> Tabs  = std::nullopt;
 		std::optional<bool>               Draft = std::nullopt;
 		/// RFC-BPR-0089 ([[BPR-1688]]). The filters Resume brings back.
-		std::optional<window_review_filters> Filters                                               = std::nullopt;
-		auto                                 operator==(const window_recent_review&) const -> bool = default;
+		std::optional<window_review_filters> Filters = std::nullopt;
+		/// [[BPR-2605]]. The pull request's author login, as Home's other rows
+		/// name it; empty while no read of it has been seen (an older row).
+		std::string Author                                                = { };
+		auto        operator==(const window_recent_review&) const -> bool = default;
 	};
 	[[nodiscard]] auto valid(const window_recent_review& aEntry) noexcept -> bool;
 	[[nodiscard]] auto valid_recent_reviews(const std::vector<window_recent_review>& aEntries) noexcept -> bool;
@@ -207,6 +213,9 @@ namespace bpr::core {
 		/// \brief Records the title once a snapshot of a listed destination was seen.
 		[[nodiscard]] auto accepted_title(const window_review_destination& aDestination, std::string_view aTitle) -> bool;
 		[[nodiscard]] auto accepted_draft(const window_review_destination& aDestination, std::optional<bool> aDraft) -> bool;
+		/// \brief [[BPR-2605]]. Records the author login once a read of a
+		/// listed destination named it; an empty or overlong login is refused.
+		[[nodiscard]] auto accepted_author(const window_review_destination& aDestination, std::string_view aAuthor) -> bool;
 		/// \brief A reviewer's removal of one destination from the recently
 		/// viewed list. Its window records are untouched: a window reading it
 		/// still restores there; opening it in another window or navigating
