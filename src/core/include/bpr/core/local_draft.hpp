@@ -4,6 +4,7 @@
 #include "bpr/core/clone_discovery.hpp"
 #include "bpr/core/diff_model.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/feedback_disposition.hpp"
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_draft_tour.hpp"
@@ -484,9 +485,12 @@ namespace bpr::core {
 		std::optional<local_draft_publication> Publication;
 		/// RFC-BPR-0112 ([[BPR-2032]]): the workflow the author selected, and its actions.
 		std::optional<draft_workflow> Workflow;
-		std::int64_t                  Created                               = 0;
-		std::int64_t                  Updated                               = 0;
-		auto                          operator<=>(const local_draft&) const = default;
+		/// RFC-BPR-0122 ([[BPR-2106]]): the author's private disposition of
+		/// each feedback item, by the item's identity, in identity order.
+		std::vector<feedback_disposition_record> Feedback;
+		std::int64_t                             Created                               = 0;
+		std::int64_t                             Updated                               = 0;
+		auto                                     operator<=>(const local_draft&) const = default;
 	};
 	/// \brief Every field within its bound and every identity well formed.
 	[[nodiscard]] auto valid(const local_draft& aDraft) -> bool;

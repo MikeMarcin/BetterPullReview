@@ -2,14 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2546"
 title: "Wide font: the title row and review bar keep their words"
-status: "Parked"
+status: "Done"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
-parked_on: "human-review"
 metadata: {"reservation": "docs/issues/_reservations/BPR-2546--BPR-2549--08d711aefc35.json", "origin": "classified under BPR-2540 on 2026-12-07"}
-acceptance: [{"criterion": "The title-row and review-bar checks pass on the _wide rows and the plain rows on macOS", "outcome": "pass", "revision": "7345cd968", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09, ctest --preset dev: qt_workbench_title_row_scale_{100,125,200} and _wide (re-enabled here) 6/6 pass; qt_workbench_window_scale_{100,125,200} and _wide 6/6 pass (the _wide rows enabled with BPR-2549); qt_local_tour_publish, application_review_tour_publication_*, application_local_tour_publish_desktop_public_path, application_composed_drawer_fit_scale_*, qt_text_zoom* and command_correctness_registry_contract pass. Before: at 125% stretch 25 workbench checks failed, among them every check this card lists and 'in a narrow window Publish… and Close tour keep their words and the title gives way'."}}, {"criterion": "The owner accepts the title row and review bar at the wide font", "outcome": "pending", "revision": "7345cd968", "evidence": {"kind": "observation", "detail": "Waiting on an attended look (frozen tests-on build at BPR_TEST_FONT_STRETCH=125, one Accept/Reject question each for the title row and the review bar), prepared by the coordinator."}}]
+acceptance: [{"criterion": "The title-row and review-bar checks pass on the _wide rows and the plain rows on macOS", "outcome": "pass", "revision": "7345cd968", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09, ctest --preset dev: qt_workbench_title_row_scale_{100,125,200} and _wide (re-enabled here) 6/6 pass; qt_workbench_window_scale_{100,125,200} and _wide 6/6 pass (the _wide rows enabled with BPR-2549); qt_local_tour_publish, application_review_tour_publication_*, application_local_tour_publish_desktop_public_path, application_composed_drawer_fit_scale_*, qt_text_zoom* and command_correctness_registry_contract pass. Before: at 125% stretch 25 workbench checks failed, among them every check this card lists and 'in a narrow window Publish\u2026 and Close tour keep their words and the title gives way'."}}, {"criterion": "The owner accepts the title row and review bar at the wide font", "outcome": "pass", "revision": "7345cd968", "evidence": {"kind": "observation", "detail": "Owner Accept in attended session 2d1c5af48444aeb7841f14035f14d7a3 (state /Users/jaeger/.mask/attended-review/owner-pending-20261209-v001), handed back 2026-12-10"}}]
 ---
 
 # BPR-2546: Wide font: the title row and review bar keep their words

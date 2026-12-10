@@ -239,6 +239,14 @@ int main(int aArgc, char** aArgv)
 	const auto longTab  = access::epoch_refresh_identity(*application).ActiveTab;
 	expect(longTab.has_value(), "active source tab");
 
+	// Owner amendment to RFC-BPR-0146 ([[BPR-2576]], 2026-12-09): "Next file
+	// and previous file shouldn't take me out of discuss." While Discuss
+	// shows, the file commands step Discuss's own files (its course is
+	// application_discuss_one_page_public_path); the change commands still
+	// enter Review.
+	const auto stays_in_discuss = [](const qt::review_modality aModality, const std::size_t aCommand) {
+		return aModality == qt::review_modality::discuss && aCommand < 2U;
+	};
 	if (!cancellationOnly) {
 		// Each entry point shares the action. Physical keys traverse Qt's shortcut
 		// map, while menu activation and toolbar clicks use the same QAction.
@@ -280,6 +288,11 @@ int main(int aArgc, char** aArgv)
 						const auto key = action->shortcut()[0];
 						tests::window_system_key(window, key.key(), key.keyboardModifiers());
 					}
+					if (stays_in_discuss(modality, command)) {
+						settle();
+						expect(window.current_modality() == qt::review_modality::discuss && shown(window, order[1]), "a file command in Discuss stays in Discuss and leaves Review's file as it was");
+						continue;
+					}
 					wait_for_state([&] { return window.current_modality() == qt::review_modality::review && !access::epoch_refresh_identity(*application).TabPending
 											 && (command < 2U ? shown(window, order[command == 0U ? 0U : 2U]) : shown(window, longFile) && group_ordinal(window) == (command == 2U ? beforeGroup - 1U : beforeGroup + 1U)); }, "each real action enters Review and performs exactly one ordinary step");
 					expect(window.comparison_surface()->isAncestorOf(QApplication::focusWidget()), "navigation focuses visible Review content");
@@ -315,6 +328,13 @@ int main(int aArgc, char** aArgv)
 						  << std::flush;
 				observedBound.invalidate();
 				actions[command]->trigger();
+				if (stays_in_discuss(modality, command)) {
+					settle();
+					const auto kept = access::epoch_refresh_identity(*application).ActiveTab;
+					expect(window.current_modality() == qt::review_modality::discuss && kept && before && kept->Id == before->Id && kept->View.File == before->View.File,
+						   "a file command at Review's bound in Discuss stays in Discuss and leaves Review's file as it was");
+					continue;
+				}
 				const auto messages = std::array{ QStringLiteral("First file in this pull request."), QStringLiteral("Last file in this pull request."), QStringLiteral("First change in this file."), QStringLiteral("Last change in this file.") };
 				wait_for_state([&] { return window.current_modality() == qt::review_modality::review && !access::epoch_refresh_identity(*application).TabPending && window.statusBar()->currentMessage() == messages[command]; }, "bound enters Review and displays exact existing explanation");
 				const auto after = access::epoch_refresh_identity(*application).ActiveTab;
@@ -422,11 +442,13 @@ int main(int aArgc, char** aArgv)
 	controls->left_selector()->setCurrentIndex(baseRow);
 	wait_for_state([&] { return access::epoch_refresh_identity(*application).AcceptedComparison == std::optional{ older->View.Comparison } && shown(window, longFile) && !access::epoch_refresh_identity(*application).TabPending; }, "base/base comparison restored for file course");
 
-	// A delayed file command steps once on the old pair; a later file gesture wins.
+	// A delayed file command steps once on the old pair; a later file gesture
+	// wins. Entered from Overview: in Discuss the file commands step
+	// Discuss's own files.
 	open(*application, order[4]);
 	const auto oldPair = access::epoch_refresh_identity(*application).AcceptedComparison;
-	window.choose_modality(qt::review_modality::discuss);
-	wait_for_state([&] { return access::epoch_refresh_identity(*application).AcceptedComparison != oldPair; }, "Discuss restores newer window context");
+	window.choose_modality(qt::review_modality::overview);
+	wait_for_state([&] { return access::epoch_refresh_identity(*application).AcceptedComparison != oldPair; }, "Overview restores newer window context");
 	window.next_file_action()->trigger();
 	wait_for_state([&] { return shown(window, order[5]) && !access::epoch_refresh_identity(*application).TabPending; }, "delayed file navigation steps once after old pair restoration");
 	expect(access::epoch_refresh_identity(*application).AcceptedComparison == oldPair && window.document_tabs()->tabs().front().Pair == sibling.Pair, "file step retains active older pair and sibling");

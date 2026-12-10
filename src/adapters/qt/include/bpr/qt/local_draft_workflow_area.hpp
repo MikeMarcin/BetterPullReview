@@ -16,6 +16,7 @@
 #include <vector>
 
 class QButtonGroup;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPushButton;
@@ -58,6 +59,31 @@ namespace bpr::qt {
 		std::function<void()> Open;
 		/// Use Found Worktree: the only one found at once, or the dialog to choose.
 		std::function<void()> UseFound;
+	};
+
+	/// \brief [[BPR-2602]], owner 2026-12-09. Update from target with agent, as
+	/// the host offers it for the shown pull request's own worktree: the row
+	/// is drawn while `Target` is not empty, its button only with `Start`.
+	struct author_update_offer
+	{
+		/// The pull request's target branch; empty: not offered here.
+		std::string Target;
+		/// It may start now; otherwise `Why` says what to do first.
+		bool    Enabled = false;
+		QString Why;
+		/// What the run does, for the button's tooltip.
+		QString Tip;
+		/// The update runs now.
+		bool                  Running = false;
+		std::function<void()> Start;
+		/// [[BPR-2602]], owner 2026-12-10: "check box is right after you
+		/// start the merge. Where the push will show up... like github
+		/// auto-merge option". This run's choice, shown while it runs and
+		/// changeable until it ends: push the clean merge when it finishes.
+		bool                      PushWhenDone = false;
+		std::function<void(bool)> SetPushWhenDone;
+		/// How the last update ended, and what became of its push.
+		QString Outcome;
 	};
 
 	/// \brief [[BPR-2196]], RFC-BPR-0112. Author's Workflow tab: the author's
@@ -106,6 +132,9 @@ namespace bpr::qt {
 		/// push will do (the author declined BetterPullReview's Git); empty
 		/// otherwise. It stays behind Show command until asked for.
 		void present_manual_push(const QString& aCommand);
+		/// \brief [[BPR-2602]]. The Update from target row's button and state.
+		void               present_update(author_update_offer aOffer);
+		[[nodiscard]] auto update_offer() const noexcept -> const author_update_offer& { return UpdateOffer; }
 
 		[[nodiscard]] auto chooser() const noexcept -> QComboBox* { return Chooser; }
 		[[nodiscard]] auto summary() const noexcept -> QLabel* { return Summary; }
@@ -130,6 +159,9 @@ namespace bpr::qt {
 		std::function<void()>                   PushDispatch;
 		QString                                 ManualPush;
 		bool                                    ManualPushShown = false;
+		author_update_offer                     UpdateOffer;
+		/// This run's Push when the merge finishes, updated in place.
+		QPointer<QCheckBox> UpdatePushBox;
 		/// RFC-BPR-0136 ([[BPR-2539]]). Answers typed into an action that
 		/// waits for one, kept by a rebuild for the same action.
 		std::vector<QPointer<QLineEdit>>              KeptAnswers;

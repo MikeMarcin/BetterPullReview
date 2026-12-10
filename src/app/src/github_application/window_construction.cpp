@@ -187,6 +187,13 @@ namespace bpr::app {
 		// store, says whether its draft's tour is on GitHub yet.
 		DraftDesktop->host().set_pull_request_tours([root = ApplicationDataRoot, profile = DraftWindow.Profile] { return adapters::sqlite::make_review_tour_store(root, profile); });
 		DraftDesktop->host().refresh_home();
+		// [[BPR-2602]]. Overview Status's Update from target shortcut follows
+		// whether Author offers the update in the author's own worktree.
+		DraftDesktop->set_update_observer([this] {
+			if (!Closing && Window) {
+				publish_overview(false);
+			}
+		});
 		// RFC-BPR-0111. Create draft PR acts as this profile's accepted
 		// account through its pull request catalog (a gh connection carries
 		// it). A tests-enabled build creates nothing unless the agent-run live

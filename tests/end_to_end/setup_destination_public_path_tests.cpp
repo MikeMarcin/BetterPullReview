@@ -1207,10 +1207,11 @@ namespace {
 		auto* const layoutSwitch = window.discuss_layout_switch_in(core::discuss_layout::cards);
 		const auto  margins      = [&] { return band->layout()->contentsMargins(); };
 		wait_for_state([&] { return band->isVisible() && band->height() <= 50 && layoutSwitch != nullptr && margins().left() == 14 && margins().right() == 14
-								 && box(window.finder()->search_box()).left() == margins().left() && box(window.finder()->search_box()).right() < box(panel->only_this_file_button()).left()
-								 && band->width() - box(layoutSwitch).right() - 1 == margins().right()
-								 && box(clear).right() < box(layoutSwitch).left() && box(panel->discuss_summary()).right() < box(clear).left(); },
-					   "Discuss's top is one band: Find a thread first, then the scope, the counts, Clear and the layout switch at its right end",
+								 && box(window.finder()->search_box()).left() == margins().left() && box(window.finder()->search_box()).right() < box(panel->filter_unread_button()).left()
+								 && box(panel->filter_unresolved_button()).right() < box(panel->filters_button()).left()
+								 && band->width() - box(layoutSwitch).right() - 1 == margins().right() && !clear->isVisible()
+								 && box(panel->discuss_summary()).right() < box(layoutSwitch).left(); },
+					   "Discuss's top is one band: Find a thread first, then the quick filters and Filters, the counts and the layout switch at its right end",
 					   [&] { std::cerr << "band=" << band->width() << 'x' << band->height() << " margins=" << margins().left() << '/' << margins().right()
 									   << " switch=" << (layoutSwitch != nullptr ? box(layoutSwitch).left() : -1) << '-' << (layoutSwitch != nullptr ? box(layoutSwitch).right() : -1)
 									   << " find=" << box(window.finder()->search_box()).left() << " file=" << box(panel->only_this_file_button()).left() << " clear=" << box(clear).left() << '-' << box(clear).right()
@@ -1280,7 +1281,8 @@ namespace {
 		// too, so at this width the pill may start the next row. After the
 		// filters is in reading order: further right on their row, or below.
 		const auto after = [](const QRect& aLater, const QRect& aEarlier) { return aLater.center().y() > aEarlier.bottom() || (std::abs(aLater.center().y() - aEarlier.center().y()) <= 1 && aLater.left() > aEarlier.right()); };
-		expect(pill != nullptr && pill->isVisible() && after(box(pill), box(panel->filter_unresolved_button())) && after(box(panel->discuss_summary()), box(pill))
+		// [[BPR-2577]]: Clear filters follows the pill, with the filters.
+		expect(pill != nullptr && pill->isVisible() && after(box(pill), box(panel->filter_unresolved_button())) && after(box(clear), box(pill))
 				   && std::abs(box(pill).center().y() - box(clear).center().y()) <= 1,
 			   "the drill-down is a pill in the band's row, after the filters");
 		look("listed");
@@ -1295,8 +1297,8 @@ namespace {
 		wait_for_state([&] { return window.review_sheet_open() && window.review_sheet()->isVisible(); }, "Compose review opens as a sheet over Discuss");
 		expect(window.current_modality() == qt::review_modality::discuss && panel->width() == listWidth && !window.findChild<QWidget*>(QStringLiteral("discussComposer"))->isVisible(),
 			   "the conversations are not narrowed to a list beside a composer");
-		for (auto* const control : std::vector<QWidget*>{ panel->scope_whole_pull_request_button(), panel->scope_this_file_button(), panel->filter_unread_button(),
-														  panel->filter_unresolved_button(), clear, panel->discuss_summary() }) {
+		for (auto* const control : std::vector<QWidget*>{ panel->filters_button(), panel->filter_unread_button(),
+														  panel->filter_unresolved_button(), panel->discuss_summary() }) {
 			expect(band->rect().contains(box(control)) && box(control).right() < panel->width(), "every band control is whole");
 		}
 		look("composer");

@@ -21,21 +21,21 @@
 /// and a reviewer's own choice in a window is remembered for the next one.
 /// A choice is never pushed into another window that is already open.
 ///
-/// What is remembered is Only new and Hide resolved, Discuss's Fold bots
-/// ([[BPR-2492]]), Replies to you and Threads you're in ([[BPR-2494]]; owner,
-/// 2026-12-03: "same as all other filter options"), and Threads' Hide bot
-/// threads ([[BPR-2504]]). RFC-BPR-0146 ([[BPR-2576]]): Discuss's layout,
-/// List or Cards, is remembered with Discuss's filters. A view's search, the
-/// Threads label filter, Discuss's scope and file and an Overview count's
-/// listing name things in one pull request and are not carried to the next.
+/// What is remembered is Only new and Hide resolved, Discuss's Hide bots
+/// ([[BPR-2492]], [[BPR-2504]]), Replies to you and Threads you're in
+/// ([[BPR-2494]]; owner, 2026-12-03: "same as all other filter options").
+/// RFC-BPR-0146 ([[BPR-2576]]): Discuss's layout, Tree or Cards, is
+/// remembered with Discuss's filters. [[BPR-2577]]: Tree and Cards share one
+/// bar, so Discuss has one choice; Threads' own, kept by builds that had a
+/// Threads page, is read once to carry it over and never written again. A
+/// view's search, the label filter, Discuss's scope and file and an Overview
+/// count's listing name things in one pull request and are not carried to the
+/// next.
 namespace bpr::core {
 	/// \brief The views whose filters are remembered.
 	enum class filter_view : std::uint8_t {
-		/// Discuss: every thread in the pull request, in file order.
+		/// Discuss, in either layout: every thread in the pull request.
 		discuss,
-		/// Discuss's List layout (Threads until RFC-BPR-0146), whose bar
-		/// keeps its own filters until [[BPR-2577]] makes one bar.
-		threads,
 		/// Review's Comments, beside the code.
 		review_comments,
 	};
@@ -47,18 +47,16 @@ namespace bpr::core {
 		bool OnlyNew = false;
 		/// Hide resolved threads.
 		bool HideResolved = false;
-		/// [[BPR-2492]]. Fold each run of bot comments to one row. Discuss's
-		/// alone: Threads and Review's Comments have no such filter and never
-		/// choose it.
-		bool FoldBots = false;
 		/// [[BPR-2494]]. Only conversations holding a reply to me that still
 		/// waits. Discuss's alone.
 		bool RepliesToMe = false;
 		/// [[BPR-2494]]. Only conversations I posted in (Threads you're in).
 		/// Discuss's alone.
 		bool Mine = false;
-		/// [[BPR-2504]]. Hide threads no person wrote in (`bots_alone`).
-		/// Threads' alone: Discuss folds bots instead.
+		/// [[BPR-2577]]. Hide bots: Tree leaves out threads no person wrote in
+		/// (`bots_alone`, [[BPR-2504]]) and Cards folds each run of bot
+		/// comments to one row ([[BPR-2492]]). Discuss's alone: Review's
+		/// Comments has no such filter and never chooses it.
 		bool HideBots = false;
 		/// RFC-BPR-0146 ([[BPR-2576]]). Discuss's layout. Discuss's alone,
 		/// and only `choose_discuss_layout` changes it: a filter chosen in
@@ -73,7 +71,6 @@ namespace bpr::core {
 	struct view_filter_defaults
 	{
 		std::optional<view_filter_choice> Discuss;
-		std::optional<view_filter_choice> Threads;
 		std::optional<view_filter_choice> ReviewComments;
 
 		auto operator<=>(const view_filter_defaults&) const = default;
@@ -83,7 +80,6 @@ namespace bpr::core {
 	struct view_filter_state
 	{
 		view_filter_choice Discuss;
-		view_filter_choice Threads;
 		view_filter_choice ReviewComments;
 
 		auto operator<=>(const view_filter_state&) const = default;
@@ -138,12 +134,15 @@ namespace bpr::core {
 	inline constexpr std::int64_t view_filter_memory_version = 1;
 
 	/// \brief One view's choice as stored: bit 0 Only new, bit 1 Hide resolved,
-	/// bit 2 Fold bots, bit 3 Replies to you, bit 4 Threads you're in, bit 5
-	/// Hide bot threads, bit 6 Discuss's List layout.
-	/// \details [[BPR-2492]] added bit 2, [[BPR-2494]] bits 3 and 4,
-	/// [[BPR-2504]] bit 5 and RFC-BPR-0146 bit 6 within version 1: a build before them reads a value
+	/// bits 2 and 5 Hide bots, bit 3 Replies to you, bit 4 Threads you're in,
+	/// bit 6 Discuss's Tree layout.
+	/// \details [[BPR-2492]] added bit 2 (Discuss's Fold bots), [[BPR-2494]]
+	/// bits 3 and 4, [[BPR-2504]] bit 5 (Threads' Hide bot threads) and
+	/// RFC-BPR-0146 bit 6 within version 1: a build before them reads a value
 	/// with them as unknown, leaves only that view unremembered and repairs it
-	/// on its next write.
+	/// on its next write. [[BPR-2577]] made the two bot filters one: it writes
+	/// both bits, so a build with a Threads page reads Fold bots in Discuss,
+	/// and either bit reads as Hide bots.
 	[[nodiscard]] auto stored_view_filter(view_filter_choice aChoice) noexcept -> std::int64_t;
 
 	/// \brief A stored choice, or none for a value no version wrote.
@@ -151,6 +150,9 @@ namespace bpr::core {
 
 	/// \brief The stored row as a store reads it: its version and each view's
 	/// value, none where the view has nothing stored.
+	/// \details `Threads` is the choice a build with a Threads page kept for
+	/// it. It is read only to carry it over ([[BPR-2577]]) and written as
+	/// none.
 	struct stored_view_filter_row
 	{
 		std::int64_t                Version = view_filter_memory_version;
@@ -178,6 +180,9 @@ namespace bpr::core {
 	/// \brief Reads a stored row; none when nothing is stored.
 	/// \details Every value is checked on its own: one view's unknown value
 	/// leaves that view with nothing remembered and the others as stored.
+	/// [[BPR-2577]]: Discuss takes its own remembered choice; where only
+	/// Threads has one, it takes that, in Cards. Hide bots is on when the
+	/// choice taken had its own bot filter on.
 	[[nodiscard]] auto read_view_filter_memory(const std::optional<stored_view_filter_row>& aRow) noexcept -> view_filter_memory_read;
 
 	/// \brief The row this build writes for the memory.

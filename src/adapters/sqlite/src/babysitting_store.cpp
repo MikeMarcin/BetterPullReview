@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sqlite3.h>
@@ -17,7 +18,16 @@ namespace bpr::adapters::sqlite {
 		constexpr std::int64_t ApplicationId = 0x42504253;
 		/// RFC-BPR-0139 ([[BPR-2555]]): 2 adds the acts. A build that knows only
 		/// 1 neither reads nor writes a store with them.
-		constexpr std::int64_t Version = 2;
+		/// RFC-BPR-0141 ([[BPR-2561]]): 3 adds preparation runs, Agent
+		/// preparation and the budget. A build that knows only 2 neither reads
+		/// nor writes a store with them.
+		/// RFC-BPR-0140 ([[BPR-2559]]): 4 adds a pull request's role, its last
+		/// update, the returning point and Babysit every pull request I
+		/// review. A build that knows only 3 would leave those rows behind
+		/// when it rewrites the store, so it neither reads nor writes it.
+		constexpr std::int64_t Version          = 4;
+		constexpr std::int64_t last_kind        = static_cast<std::int64_t>(core::babysat_preparation_kind::was_addressed);
+		constexpr std::int64_t last_preparation = static_cast<std::int64_t>(core::babysat_preparation_outcome::cancelled);
 
 		// The largest stored value of each enumeration this build knows.
 		constexpr std::int64_t last_conclusion    = static_cast<std::int64_t>(core::babysat_check_conclusion::did_not_finish);
@@ -84,7 +94,15 @@ namespace bpr::adapters::sqlite {
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_update_file(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, path TEXT NOT NULL, reason INTEGER NOT NULL,"
 										" PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_returning(babysat INTEGER PRIMARY KEY, head TEXT NOT NULL, base TEXT NOT NULL) STRICT")
-				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysitting_setting(singleton INTEGER PRIMARY KEY CHECK(singleton=1), babysit_reviewed INTEGER NOT NULL) STRICT")) {
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysitting_setting(singleton INTEGER PRIMARY KEY CHECK(singleton=1), babysit_reviewed INTEGER NOT NULL) STRICT")
+				// RFC-BPR-0141 ([[BPR-2561]]). Agent preparation per pull request,
+				// the profile's preparation settings, and every preparation run.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_prepare(babysat INTEGER PRIMARY KEY, prepare INTEGER NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysitting_preparation(singleton INTEGER PRIMARY KEY CHECK(singleton=1), prepare INTEGER NOT NULL, stated INTEGER NOT NULL, next INTEGER NOT NULL,"
+										" per_pull_request INTEGER NOT NULL, per_profile INTEGER NOT NULL, window_seconds INTEGER NOT NULL, spend INTEGER NOT NULL, timeout_seconds INTEGER NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_run(id INTEGER PRIMARY KEY, host TEXT NOT NULL, account TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL,"
+										" kind INTEGER NOT NULL, subject TEXT NOT NULL, head TEXT NOT NULL, agent TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, outcome INTEGER NOT NULL,"
+										" cost INTEGER, cause INTEGER, discarded INTEGER NOT NULL) STRICT")) {
 				return { };
 			}
 			return result;
@@ -301,7 +319,10 @@ namespace bpr::adapters::sqlite {
 					pullRequest.ReturningHead = text(aRow, 0);
 					pullRequest.ReturningBase = text(aRow, 1);
 				});
-				if (!checks || !conditions || !seen || !log || !title || !grant || !acts || !role || !update || !updateFiles || !returning || !known) {
+				const auto prepare       = each(db, "SELECT prepare FROM babysat_prepare WHERE babysat=?1", id, [&](sqlite3_stmt* aRow) {
+					pullRequest.Options.Prepare = integer(aRow, 0) != 0;
+				});
+				if (!checks || !conditions || !seen || !log || !title || !grant || !acts || !role || !update || !updateFiles || !returning || !prepare || !known) {
 					continue;
 				}
 				if (pullRequest.Log.size() > core::maximum_babysat_log_entries) {
@@ -310,6 +331,50 @@ namespace bpr::adapters::sqlite {
 				state.PullRequests.push_back(std::move(pullRequest));
 			}
 			std::ranges::sort(state.PullRequests, { }, &core::babysat_pull_request::Ref);
+			// RFC-BPR-0141 ([[BPR-2561]]).
+			auto settings = detail::prepare(db, "SELECT prepare,stated,next,per_pull_request,per_profile,window_seconds,spend,timeout_seconds FROM babysitting_preparation WHERE singleton=1");
+			if (!settings) {
+				return { };
+			}
+			if (sqlite3_step(settings->Value) == SQLITE_ROW) {
+				auto* const row             = settings->Value;
+				state.Defaults.Prepare      = integer(row, 0) != 0;
+				state.PreparationStated     = integer(row, 1) != 0;
+				state.NextPreparation       = static_cast<std::uint64_t>(std::max<std::int64_t>(integer(row, 2), 1));
+				state.Budget.PerPullRequest = static_cast<std::uint32_t>(std::clamp<std::int64_t>(integer(row, 3), 1, 1000));
+				state.Budget.PerProfile     = static_cast<std::uint32_t>(std::clamp<std::int64_t>(integer(row, 4), 1, 1000));
+				state.Budget.WindowSeconds  = std::max<std::int64_t>(integer(row, 5), 60);
+				state.Budget.Spend          = static_cast<core::agent_cost>(std::max<std::int64_t>(integer(row, 6), 0));
+				state.Budget.TimeoutSeconds = std::max<std::int64_t>(integer(row, 7), 30);
+			}
+			auto runs = detail::prepare(db, "SELECT id,host,account,repository,number,kind,subject,head,agent,started_at,ended_at,outcome,cost,cause,discarded FROM preparation_run ORDER BY id");
+			if (!runs) {
+				return { };
+			}
+			while (sqlite3_step(runs->Value) == SQLITE_ROW) {
+				auto* const row     = runs->Value;
+				const auto  kind    = integer(row, 5);
+				const auto  outcome = integer(row, 11);
+				if (!in_range(kind, last_kind) || !in_range(outcome, last_preparation)) {
+					continue;
+				}
+				const auto cost = optional_integer(row, 12);
+				state.Preparations.push_back({
+					.Id        = static_cast<std::uint64_t>(integer(row, 0)),
+					.Ref       = { .Host = text(row, 1), .Account = text(row, 2), .Repository = text(row, 3), .Number = integer(row, 4) },
+					.Kind      = static_cast<core::babysat_preparation_kind>(kind),
+					.Subject   = text(row, 6),
+					.Head      = text(row, 7),
+					.Agent     = text(row, 8),
+					.StartedAt = integer(row, 9),
+					.EndedAt   = optional_integer(row, 10),
+					.Outcome   = static_cast<core::babysat_preparation_outcome>(outcome),
+					.Cost      = cost && *cost >= 0 ? std::optional<core::agent_cost>{ static_cast<core::agent_cost>(*cost) } : std::nullopt,
+					.Cause     = optional_integer(row, 13),
+					.Discarded = integer(row, 14) != 0,
+				});
+				state.NextPreparation = std::max(state.NextPreparation, state.Preparations.back().Id + 1U);
+			}
 			return state;
 		} catch (...) {
 			return { };
@@ -349,7 +414,7 @@ namespace bpr::adapters::sqlite {
 			}
 			for (const auto* table : { "DELETE FROM babysat", "DELETE FROM babysat_check", "DELETE FROM babysat_condition", "DELETE FROM babysat_seen", "DELETE FROM babysat_log", "DELETE FROM babysat_title",
 									   "DELETE FROM babysat_grant", "DELETE FROM babysat_act", "DELETE FROM babysat_role", "DELETE FROM babysat_update",
-									   "DELETE FROM babysat_returning", "DELETE FROM babysat_update_file" }) {
+									   "DELETE FROM babysat_returning", "DELETE FROM babysat_update_file", "DELETE FROM babysat_prepare", "DELETE FROM preparation_run" }) {
 				if (!detail::execute(db, table)) {
 					return rollback();
 				}
@@ -366,8 +431,9 @@ namespace bpr::adapters::sqlite {
 			auto update     = detail::prepare(db, "INSERT INTO babysat_update VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)");
 			auto returning  = detail::prepare(db, "INSERT INTO babysat_returning VALUES(?1,?2,?3)");
 			auto updateFile = detail::prepare(db, "INSERT INTO babysat_update_file VALUES(?1,?2,?3,?4)");
+			auto prepare    = detail::prepare(db, "INSERT INTO babysat_prepare VALUES(?1,?2)");
 			auto setting    = detail::prepare(db, "INSERT INTO babysitting_setting VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET babysit_reviewed=excluded.babysit_reviewed");
-			if (!row || !check || !condition || !seen || !log || !title || !grant || !act || !role || !update || !returning || !updateFile || !setting) {
+			if (!row || !check || !condition || !seen || !log || !title || !grant || !act || !role || !update || !returning || !updateFile || !prepare || !setting) {
 				return rollback();
 			}
 			sqlite3_bind_int64(setting->Value, 1, aState.BabysitReviewed ? 1 : 0);
@@ -524,6 +590,15 @@ namespace bpr::adapters::sqlite {
 						return rollback();
 					}
 				}
+				{
+					auto* const value = prepare->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					sqlite3_bind_int64(value, 2, pullRequest.Options.Prepare ? 1 : 0);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
 				ordinal = 0;
 				for (const auto& item : memory.Acts) {
 					auto* const value = act->Value;
@@ -539,6 +614,46 @@ namespace bpr::adapters::sqlite {
 					if (sqlite3_step(value) != SQLITE_DONE) {
 						return rollback();
 					}
+				}
+			}
+			// RFC-BPR-0141 ([[BPR-2561]]).
+			auto settings = detail::prepare(db, "INSERT OR REPLACE INTO babysitting_preparation VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8)");
+			auto run      = detail::prepare(db, "INSERT INTO preparation_run VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)");
+			if (!settings || !run) {
+				return rollback();
+			}
+			const auto& budget = aState.Budget;
+			sqlite3_bind_int64(settings->Value, 1, aState.Defaults.Prepare ? 1 : 0);
+			sqlite3_bind_int64(settings->Value, 2, aState.PreparationStated ? 1 : 0);
+			sqlite3_bind_int64(settings->Value, 3, static_cast<std::int64_t>(std::min<std::uint64_t>(aState.NextPreparation, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
+			sqlite3_bind_int64(settings->Value, 4, budget.PerPullRequest);
+			sqlite3_bind_int64(settings->Value, 5, budget.PerProfile);
+			sqlite3_bind_int64(settings->Value, 6, budget.WindowSeconds);
+			sqlite3_bind_int64(settings->Value, 7, static_cast<std::int64_t>(std::min<core::agent_cost>(budget.Spend, core::maximum_agent_cost)));
+			sqlite3_bind_int64(settings->Value, 8, budget.TimeoutSeconds);
+			if (sqlite3_step(settings->Value) != SQLITE_DONE) {
+				return rollback();
+			}
+			for (const auto& item : aState.Preparations) {
+				auto* const value = run->Value;
+				sqlite3_reset(value);
+				sqlite3_bind_int64(value, 1, static_cast<std::int64_t>(std::min<std::uint64_t>(item.Id, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
+				bind_text(value, 2, item.Ref.Host);
+				bind_text(value, 3, item.Ref.Account);
+				bind_text(value, 4, item.Ref.Repository);
+				sqlite3_bind_int64(value, 5, item.Ref.Number);
+				sqlite3_bind_int64(value, 6, static_cast<std::int64_t>(item.Kind));
+				bind_text(value, 7, item.Subject);
+				bind_text(value, 8, item.Head);
+				bind_text(value, 9, item.Agent);
+				sqlite3_bind_int64(value, 10, item.StartedAt);
+				bind_optional(value, 11, item.EndedAt);
+				sqlite3_bind_int64(value, 12, static_cast<std::int64_t>(item.Outcome));
+				bind_optional(value, 13, item.Cost ? std::optional<std::int64_t>{ static_cast<std::int64_t>(std::min<core::agent_cost>(*item.Cost, core::maximum_agent_cost)) } : std::nullopt);
+				bind_optional(value, 14, item.Cause);
+				sqlite3_bind_int64(value, 15, item.Discarded ? 1 : 0);
+				if (sqlite3_step(value) != SQLITE_DONE) {
+					return rollback();
 				}
 			}
 			return detail::execute(db, "COMMIT").has_value() || rollback();

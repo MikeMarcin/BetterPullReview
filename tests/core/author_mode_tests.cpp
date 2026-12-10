@@ -260,6 +260,31 @@ namespace {
 		expect(list.PushOffered && std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::push_checklist_row_id; }),
 			   "a local draft's branch row carries Push; it has no second push row");
 	}
+
+	/// [[BPR-2602]], owner 2026-12-09. Update from target with agent is an
+	/// agent row of Author's checklist, before the push row whose Push sends
+	/// its merge; absent where the host does not offer it.
+	void test_the_update_row()
+	{
+		auto draft        = make_draft();
+		draft.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 7U, .HeadRef = "feature/search" };
+		const auto ahead  = core::local_push_decision{ .State = core::local_push_state::ahead, .Offered = true };
+		auto       list   = core::decide_author_checklist({ .Case = author_case::open_pull_request, .Draft = &draft, .Push = ahead });
+		expect(std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::update_checklist_row_id; }), "not offered: no update row");
+		list               = core::decide_author_checklist({ .Case = author_case::open_pull_request, .Draft = &draft, .Push = ahead, .UpdateTarget = std::string{ "main" } });
+		const auto& update = row(list, core::update_checklist_row_id);
+		expect(update.Task == "Update from main" && update.Runner == core::checklist_runner::agent && update.Mark == checklist_mark::not_yet && update.Section == core::checklist_section::publish,
+			   "offered: an agent row naming the target");
+		const auto at   = std::ranges::find(list.Rows, std::string{ core::update_checklist_row_id }, &core::checklist_row::Id);
+		const auto push = std::ranges::find(list.Rows, std::string{ core::push_checklist_row_id }, &core::checklist_row::Id);
+		expect(at != list.Rows.end() && push != list.Rows.end() && at + 1 == push, "it sits just before the push row");
+		list = core::decide_author_checklist({ .Case = author_case::open_pull_request, .Draft = &draft, .Push = ahead, .UpdateTarget = std::string{ "main" }, .UpdateRunning = true });
+		expect(row(list, core::update_checklist_row_id).Mark == checklist_mark::in_hand, "running: in hand");
+		list = core::decide_author_checklist({ .Case = author_case::local_draft, .Draft = &draft, .UpdateTarget = std::string{ "main" } });
+		expect(std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::update_checklist_row_id; }), "a local draft with no pull request has none");
+		list = core::decide_author_checklist({ .Case = author_case::open_pull_request, .UpdateTarget = std::string{ "main" } });
+		expect(std::ranges::none_of(list.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::update_checklist_row_id; }), "a pull request with no worktree here has none");
+	}
 } // namespace
 
 auto main() -> int
@@ -271,6 +296,7 @@ auto main() -> int
 	test_a_pull_request_without_a_worktree();
 	test_a_draft_on_github();
 	test_the_push_row();
+	test_the_update_row();
 	std::cout << "author-mode-tests:pass\n";
 	return EXIT_SUCCESS;
 }

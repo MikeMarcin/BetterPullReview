@@ -195,7 +195,10 @@ namespace bpr::app {
 		}
 		const auto& draft = implementation->ReviewDraft;
 		if (draft && draft->Body == aBody && draft->State == core::review_draft_state::drafting && editor->body_editor()->toPlainText().toStdString() == aBody) {
-			return result::shown;
+			// [[BPR-2340]]. Held once its last change is saved: Publish
+			// pressed while it is still saving is refused, "still being
+			// saved", which a slow save under load made a course see.
+			return implementation->PrivateDraftCommandPending || implementation->PrivateDraftSelectionPending ? result::pending : result::shown;
 		}
 		if (window->current_modality() != qt::review_modality::review) {
 			window->choose_modality(qt::review_modality::review);

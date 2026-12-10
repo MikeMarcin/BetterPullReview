@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2578"
 title: "Every filter in both layouts"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0146"]
 depends_on: ["BPR-2577"]
 metadata: {"criteria":["AC02","AC08","AC10"],"milestone_plan":{"id":"discuss-absorbs-threads-v1","path":"docs/rfcs/plans/discuss-absorbs-threads-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2576--BPR-2579--0deab1430d0d.json","imported_from":"docs/rfcs/assets/discuss-absorbs-threads-v1/RFC-DRAFT-0031-threads-becomes-a-layout-of-discuss.md","draft_id":"DRAFT-0003"}

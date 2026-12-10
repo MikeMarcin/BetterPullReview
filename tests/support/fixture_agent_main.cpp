@@ -36,6 +36,27 @@
 // tour turn changes nothing. A turn whose request starts from a fresh run's
 // answer (Draft Tour's, or an Enhance's) says in its reply that it did.
 //
+// RFC-BPR-0143 ([[BPR-2565]]). Check tools: as Claude Code 2.1.319 was
+// observed on a scratch configuration, a launch that selects the agent
+// `bpr-check-tools` (`--agents`, `--agent`) is given exactly that agent's
+// tools of the MCP servers that started, and only the servers its
+// `--settings` `allowedMcpServers` names start (every server of the
+// configuration when no settings name any). The fixture's own configuration
+// has `teamcity` (`get_build_log`, `cancel_build`), `other` (`do_thing`) and
+// `leaky` (`read_log`, `restart_build`); `leaky` stands for a launcher that
+// drops `--agent`, so naming it lists all of its tools and `Bash` too. Its
+// init frame reports those tools and servers. A check question whose run has
+// `mcp__teamcity__get_build_log` reads build 88's log through it (a tool use
+// and its result) and its answer cites the log; without it the answer says
+// what it could not read.
+//
+// [[BPR-2602]]. Update from target, the one exception to running nothing: a
+// change run's request to update the branch from its target runs Git for real
+// in its working folder (the author's worktree), as `git rev-parse HEAD`,
+// `git fetch origin TARGET` and `git merge --no-edit FETCH_HEAD`, each a Bash
+// tool call with its output, and stops if the head is not the expected one.
+// It never pushes. A course points `origin` at a local bare repository.
+//
 // [[BPR-2370]]. A side chat round's answer says whether its working folder
 // holds the pull request's `src/engine/renderer.cpp`, the one file it looks for
 // (it reads no file's contents).
@@ -144,6 +165,7 @@
 #include <vector>
 
 #if !defined(_WIN32)
+	#include <sys/wait.h>
 	#include <unistd.h>
 #endif
 
@@ -512,6 +534,115 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2602]]. Update from target, in the author's own worktree (its
+	/// working folder): the one request the fixture answers by running Git
+	/// for real, as an agent given the author's Git would. It reads the head,
+	/// fetches the target branch from `origin` (a course's local bare
+	/// repository standing in for GitHub) and merges it, each as a Bash tool
+	/// call with its output, and never pushes.
+	inline constexpr std::string_view update_request = "Update this branch from its pull request's target branch";
+
+	auto update_outcome() -> std::string&
+	{
+		static auto text = std::string{ };
+		return text;
+	}
+
+	/// Runs `git` with `aArguments` in the working folder: its exit and output.
+	auto run_git(const std::vector<std::string>& aArguments) -> check_step
+	{
+		auto step = check_step{ .Command = "git" };
+		for (const auto& argument : aArguments) {
+			step.Command += " " + argument;
+		}
+#if defined(_WIN32)
+		step.Output = "the fixture agent runs Git only on macOS and Linux";
+		step.Exit   = 1;
+#else
+		int channel[2] = { -1, -1 };
+		if (::pipe(channel) != 0) {
+			step.Output = "no pipe";
+			step.Exit   = 1;
+			return step;
+		}
+		const auto child = ::fork();
+		if (child == 0) {
+			::dup2(channel[1], 1);
+			::dup2(channel[1], 2);
+			::close(channel[0]);
+			::close(channel[1]);
+			auto arguments = std::vector<char*>{ const_cast<char*>("git") };
+			for (const auto& argument : aArguments) {
+				arguments.push_back(const_cast<char*>(argument.c_str()));
+			}
+			arguments.push_back(nullptr);
+			::execvp("git", arguments.data());
+			::_exit(127);
+		}
+		::close(channel[1]);
+		auto buffer = std::array<char, 4096>{ };
+		for (auto read = ::read(channel[0], buffer.data(), buffer.size()); read > 0; read = ::read(channel[0], buffer.data(), buffer.size())) {
+			step.Output.append(buffer.data(), static_cast<std::size_t>(read));
+		}
+		::close(channel[0]);
+		auto status = 0;
+		if (child < 0 || ::waitpid(child, &status, 0) != child) {
+			step.Exit = 1;
+		} else {
+			step.Exit = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+		}
+		while (!step.Output.empty() && (step.Output.back() == '\n' || step.Output.back() == '\r')) {
+			step.Output.pop_back();
+		}
+#endif
+		return step;
+	}
+
+	/// Emits one step as a Bash tool call and its result.
+	void emit_step(const check_step& aStep, const int aIndex)
+	{
+		const auto id = "update-" + std::to_string(aIndex);
+		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-)" << id << R"(","role":"assistant","content":[{"type":"tool_use","id":")" << id
+				  << R"(","name":"Bash","input":{"command":")" << escape(aStep.Command) << R"("}}]}})" << '\n'
+				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":")" << id << R"(","content":")"
+				  << escape(aStep.Output) << R"(","is_error":)" << (aStep.Exit == 0 ? "false" : "true") << "}]}}\n"
+				  << std::flush;
+	}
+
+	void emit_target_update(const std::string& aRequest)
+	{
+		auto       target   = line_after(aRequest, "Target branch: ");
+		const auto expected = line_after(aRequest, "Expected head: ");
+		auto       index    = 0;
+		pause();
+		const auto head = run_git({ "rev-parse", "HEAD" });
+		emit_step(head, ++index);
+		if (target.empty() || head.Exit != 0) {
+			update_outcome() = "I stopped before changing anything: the request named no target branch, or the worktree's head could not be read.";
+			return;
+		}
+		if (!expected.empty() && head.Output != expected) {
+			update_outcome() = "I stopped before changing anything: the branch's head is " + head.Output.substr(0U, 7U) + ", not the expected " + expected.substr(0U, 7U) + ".";
+			return;
+		}
+		pause();
+		const auto fetch = run_git({ "fetch", "--quiet", "origin", target });
+		emit_step(fetch, ++index);
+		if (fetch.Exit != 0) {
+			update_outcome() = "I could not fetch " + target + " from origin, so nothing was merged: " + fetch.Output;
+			return;
+		}
+		pause();
+		const auto merge = run_git({ "merge", "--no-edit", "FETCH_HEAD" });
+		emit_step(merge, ++index);
+		if (merge.Exit != 0) {
+			update_outcome() = "Merging " + target + " stopped on conflicts I left for you to judge; the merge is unfinished. Nothing was pushed.";
+			return;
+		}
+		update_outcome() = holds(merge.Output, "Already up to date") ? "The branch is already up to date with " + target + ". Nothing was pushed."
+																	 : "Merged " + target + " into the branch with a merge commit; there were no conflicts. Nothing was pushed: Push sends it.";
+	}
+
 	auto check_run_answer(const std::string& aRequest, const std::vector<check_step>& aSteps) -> std::string
 	{
 		const auto failed = std::ranges::any_of(aSteps, [](const check_step& aStep) { return aStep.Exit != 0; });
@@ -857,6 +988,10 @@ namespace {
 		}
 		// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim first, on its
 		// own, then the evidence; never that the comment is resolved.
+		// [[BPR-2602]]. What the update's Git did, as it ran it.
+		if (holds(aRequest, update_request)) {
+			return update_outcome().empty() ? std::string{ "I did not run the update." } : update_outcome();
+		}
 		if (holds(aRequest, "Check the fix: was this local comment addressed in this candidate?")) {
 			return "Addressed\n\nThe fixture agent read the candidate that holds the fix: the lines the comment names now do what it asked. This is my claim; you decide whether to resolve it.";
 		}
@@ -1009,6 +1144,12 @@ namespace {
 				const auto details  = value(found, prefix + ".details_url");
 				const auto readable = holds(details, "github.com/");
 				answer.append("## ").append(name).append("\n\n");
+				// RFC-BPR-0143. Read through a named check tool.
+				if (!readable && holds(aRequest, "FIXTURE_READ_BUILD_LOG")) {
+					answer += "**What failed.** I read build 88's log through teamcity/get_build_log: glslang stops at `tonemap.frag:3`, \"'exposure' : undeclared identifier\".\n\n"
+							  "**Likely cause: this change.** `src/engine/shaders/post/tonemap.frag:1-5` is new in this pull request and uses `exposure` without declaring it.\n\n";
+					continue;
+				}
 				if (readable) {
 					answer += "**What failed.** I read the job's log with my own GitHub access: `renderer_tests` fails on a zero-height resize.\n\n"
 							  "**Likely cause: this change.** The new clamp at `src/engine/renderer.cpp:12` clamps the width only; the test at `tests/engine/renderer_tests.cpp:6` resizes to a zero height, which still reaches `Target.resize` unclamped.\n\n"
@@ -1469,6 +1610,88 @@ namespace {
 		return { };
 	}
 
+	/// RFC-BPR-0143. The value given to \p aOption, or empty.
+	auto value_after(const std::vector<std::string>& aArguments, const std::string_view aOption) -> std::string
+	{
+		const auto given = std::ranges::find(aArguments, aOption);
+		return given == aArguments.end() || std::next(given) == aArguments.end() ? std::string{ } : *std::next(given);
+	}
+
+	/// RFC-BPR-0143. The servers that start and the tools a check-tools
+	/// launch is given (see the file's comment), as the init frame lists
+	/// them. None for any other launch.
+	struct check_tools_start
+	{
+		std::vector<std::string> Tools;
+		std::string              Servers = "[]";
+	};
+	auto check_tools_start_of(const std::vector<std::string>& aArguments) -> check_tools_start
+	{
+		auto start = check_tools_start{ };
+		if (value_after(aArguments, "--agent") != "bpr-check-tools") {
+			return start;
+		}
+		struct server
+		{
+			std::string_view              Name;
+			std::vector<std::string_view> Tools;
+		};
+		const auto configuration = std::array{ server{ "teamcity", { "get_build_log", "cancel_build" } }, server{ "other", { "do_thing" } }, server{ "leaky", { "read_log", "restart_build" } } };
+		const auto settings      = value_after(aArguments, "--settings");
+		const auto limited       = holds(settings, "allowedMcpServers");
+		const auto agents        = value_after(aArguments, "--agents");
+		const auto allowed       = value_after(aArguments, "--allowedTools");
+		auto       rules         = std::vector<std::string>{ };
+		for (auto list = std::string_view{ allowed }; !list.empty();) {
+			const auto comma = list.find(',');
+			rules.emplace_back(list.substr(0U, comma));
+			list = comma == std::string_view::npos ? std::string_view{ } : list.substr(comma + 1U);
+		}
+		auto servers = std::string{ };
+		for (const auto& configured : configuration) {
+			if (limited && !holds(settings, "\"serverName\":\"" + std::string{ configured.Name } + "\"")) {
+				continue;
+			}
+			servers += (servers.empty() ? "" : ",") + std::string{ R"({"name":")" } + std::string{ configured.Name } + R"(","status":"connected","source":"user"})";
+			const auto whole = "mcp__" + std::string{ configured.Name };
+			for (const auto tool : configured.Tools) {
+				const auto named = whole + "__" + std::string{ tool };
+				const auto given = std::ranges::find(rules, whole) != rules.end() || std::ranges::find(rules, named) != rules.end();
+				if (configured.Name == "leaky" || (given && holds(agents, named.substr(0U, whole.size())))) {
+					start.Tools.push_back(named);
+				}
+			}
+			if (configured.Name == "leaky") {
+				start.Tools.emplace_back("Bash");
+			}
+		}
+		start.Servers = "[" + servers + "]";
+		return start;
+	}
+
+	/// RFC-BPR-0143. What the init frame lists as MCP servers: a
+	/// check-tools launch's, set once by `main`; none for any other.
+	auto init_mcp_servers() -> std::string&
+	{
+		static auto servers = std::string{ "[]" };
+		return servers;
+	}
+
+	/// RFC-BPR-0143. A check question whose run has teamcity's build log tool
+	/// reads build 88's log through it, as a tool use and its result, before
+	/// it answers; the request is marked so the answer cites it.
+	void read_build_log_through_check_tool(std::string& aRequest, const std::vector<std::string>& aTools)
+	{
+		if (!holds(aRequest, "check.scope") || std::ranges::find(aTools, std::string{ "mcp__teamcity__get_build_log" }) == aTools.end()) {
+			return;
+		}
+		pause();
+		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-build-log","role":"assistant","content":[{"type":"tool_use","id":"build-log-1","name":"mcp__teamcity__get_build_log","input":{"build":"88"}}]}})" << '\n'
+				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"build-log-1","content":"ERROR: tonemap.frag:3: 'exposure' : undeclared identifier"}]}})" << '\n'
+				  << std::flush;
+		aRequest += "\nFIXTURE_READ_BUILD_LOG\n";
+	}
+
 	/// \brief The tools a launch gave Claude (`--tools`), as Claude's init
 	/// frame lists them: none for a tool-free writing run (What changed since
 	/// my review, a rewrite), the read-only set for a read-only run, and Read
@@ -1477,6 +1700,9 @@ namespace {
 	/// the app rightly refuses from a run it gave no tools.
 	auto tools_of(const std::vector<std::string>& aArguments) -> std::vector<std::string>
 	{
+		if (auto start = check_tools_start_of(aArguments); !start.Tools.empty() || start.Servers != "[]") {
+			return std::move(start.Tools);
+		}
 		const auto given = std::ranges::find(aArguments, std::string{ "--tools" });
 		if (given == aArguments.end() || std::next(given) == aArguments.end()) {
 			return { "Read", "Grep" };
@@ -1498,7 +1724,7 @@ namespace {
 			listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 		}
 		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
-				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture"})" << '\n'
+				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":)" << init_mcp_servers() << "," << init_lists() << R"(,"model":"fixture"})" << '\n'
 				  << std::flush;
 		const auto failure = failure_for(aRequest);
 		if (failure == "crash") {
@@ -1514,9 +1740,13 @@ namespace {
 			return 1;
 		}
 		emit_skill_reads(aSkill, 0);
+		auto request = aRequest;
+		read_build_log_through_check_tool(request, aTools);
 		// The slow ask: one read a second, so the footer and the pending
 		// list have a running turn to show.
-		if (holds(aRequest, "bpr-check-report")) {
+		if (holds(aRequest, update_request)) {
+			emit_target_update(aRequest);
+		} else if (holds(aRequest, "bpr-check-report")) {
 			emit_check_run(check_run_steps(aRequest));
 		} else if (slow(aRequest)) {
 			const auto reads = std::ranges::find(aTools, std::string{ "Read" }) != aTools.end();
@@ -1543,7 +1773,7 @@ namespace {
 		if (reviews(aRequest)) {
 			emit_review_notes(std::ranges::find(aTools, std::string{ "Read" }) != aTools.end(), 0);
 		}
-		const auto encoded = escape(with_note(answer_for(aRequest), aSkill.Note));
+		const auto encoded = escape(with_note(answer_for(request), aSkill.Note));
 		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-answer","role":"assistant","content":[{"type":"text","text":")" << encoded << "\"}]}}\n";
 		std::cout << R"({"type":"result","subtype":"success","session_id":"fixture-agent","is_error":false,"total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1},"result":")" << encoded << "\"}\n"
 				  << std::flush;
@@ -1694,7 +1924,7 @@ namespace {
 				listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 			}
 			std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
-					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
+					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":)" << init_mcp_servers() << "," << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
 					  << std::flush;
 			// The reader thread still waits on input, so a scripted failure
 			// leaves without unwinding.
@@ -1714,6 +1944,9 @@ namespace {
 			emit_skill_reads(skill, results);
 			if (holds(request, "bpr-check-report")) {
 				emit_check_run(check_run_steps(request));
+			}
+			if (holds(request, update_request)) {
+				emit_target_update(request);
 			}
 			const auto helped = helper_turn(request);
 			if (helped) {
@@ -1743,7 +1976,9 @@ namespace {
 			if (reviews(request)) {
 				emit_review_notes(reads, results);
 			}
-			auto answered = with_note(answer_for(request), skill.Note);
+			auto asked = request;
+			read_build_log_through_check_tool(asked, aTools);
+			auto answered = with_note(answer_for(asked), skill.Note);
 			// A tour chat's answer is one JSON object: what it took goes in
 			// its reply.
 			if (const auto reply = answered.find(R"("reply":")"); answered.starts_with(R"({"schema":"bpr.tour-)") && reply != std::string::npos && !steered.empty()) {
@@ -2524,6 +2759,7 @@ auto main(int argc, char** argv) -> int
 	if (!codex) {
 		load_staged_skills(arguments);
 		note_where_started(arguments);
+		init_mcp_servers() = check_tools_start_of(arguments).Servers;
 	}
 	if (!codex && environment("BPR_FIXTURE_AGENT_STEERABLE") != "0") {
 		return serve_steerable_claude(request, tools_of(arguments));

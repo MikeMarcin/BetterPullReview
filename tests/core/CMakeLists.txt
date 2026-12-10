@@ -2075,6 +2075,12 @@ target_link_libraries(test_better_pull_review_check_failure_core_tests PRIVATE B
 bpr_enable_hardening(test_better_pull_review_check_failure_core_tests)
 bpr_enable_warnings(test_better_pull_review_check_failure_core_tests)
 bpr_add_network_isolated_test(NAME core_check_failure COMMAND test_better_pull_review_check_failure_core_tests)
+# RFC-BPR-0143 ([[BPR-2565]]). Check tools and the check question's launch.
+bpr_add_executable(test_better_pull_review_check_tools_core_tests check_tools_tests.cpp)
+target_link_libraries(test_better_pull_review_check_tools_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_check_tools_core_tests)
+bpr_enable_warnings(test_better_pull_review_check_tools_core_tests)
+bpr_add_network_isolated_test(NAME core_check_tools COMMAND test_better_pull_review_check_tools_core_tests)
 # RFC-BPR-0125 milestone 1. Suggested prompts as macros: the shipped set,
 # the template scan, conditions, order and the merge.
 # [[BPR-2179]]: surfaces and placements over the prompt library.
@@ -2196,6 +2202,15 @@ bpr_enable_warnings(test_better_pull_review_address_feedback_core_tests)
 bpr_add_network_isolated_test(NAME core_address_feedback COMMAND test_better_pull_review_address_feedback_core_tests)
 set_tests_properties(core_address_feedback PROPERTIES PASS_REGULAR_EXPRESSION "address-feedback-tests:pass")
 
+# RFC-BPR-0122 ([[BPR-2106]]). Feedback items: selection, identity across
+# refreshes, placement on the candidate and private dispositions.
+bpr_add_executable(test_better_pull_review_feedback_items_core_tests feedback_items_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_items_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_items_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_items_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_items COMMAND test_better_pull_review_feedback_items_core_tests)
+set_tests_properties(core_feedback_items PROPERTIES PASS_REGULAR_EXPRESSION "feedback-items-tests:pass")
+
 # RFC-BPR-0138 ([[BPR-2551]]). Babysitting's state and its quiet-or-raise
 # decision, row by row of the table, with no clock, request or Qt.
 bpr_add_executable(test_better_pull_review_babysitting_core_tests babysitting_tests.cpp)
@@ -2220,6 +2235,15 @@ bpr_enable_hardening(test_better_pull_review_babysitting_acts_core_tests)
 bpr_enable_warnings(test_better_pull_review_babysitting_acts_core_tests)
 bpr_add_network_isolated_test(NAME core_babysitting_acts COMMAND test_better_pull_review_babysitting_acts_core_tests)
 set_tests_properties(core_babysitting_acts PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-acts-tests:pass")
+
+# RFC-BPR-0141 ([[BPR-2561]]): preparation runs' admission, budget and
+# once-per-subject memory, decided by the core with supplied times.
+bpr_add_executable(test_better_pull_review_babysitting_preparation_core_tests babysitting_preparation_tests.cpp)
+target_link_libraries(test_better_pull_review_babysitting_preparation_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysitting_preparation_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysitting_preparation_core_tests)
+bpr_add_network_isolated_test(NAME core_babysitting_preparation COMMAND test_better_pull_review_babysitting_preparation_core_tests)
+set_tests_properties(core_babysitting_preparation PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-preparation-tests:pass")
 
 # RFC-BPR-0140 ([[BPR-2558]]). Which files of an update to a reviewed pull
 # request are uninteresting, and the receipts babysitting carries.
@@ -2255,6 +2279,14 @@ bpr_enable_hardening(test_discuss_layout)
 bpr_enable_warnings(test_discuss_layout)
 bpr_add_network_isolated_test(NAME core_discuss_layout COMMAND test_discuss_layout)
 set_tests_properties(core_discuss_layout PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_LAYOUT_OK")
+
+# RFC-BPR-0146 ([[BPR-2577]]). Discuss's one bar: quick filters, pills, rows.
+bpr_add_executable(test_discuss_bar discuss_bar_tests.cpp)
+target_link_libraries(test_discuss_bar PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_discuss_bar)
+bpr_enable_warnings(test_discuss_bar)
+bpr_add_network_isolated_test(NAME core_discuss_bar COMMAND test_discuss_bar)
+set_tests_properties(core_discuss_bar PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_BAR_OK")
 
 bpr_add_executable(test_discuss_tree discuss_tree_tests.cpp)
 target_link_libraries(test_discuss_tree PRIVATE BetterPullReview::Core)

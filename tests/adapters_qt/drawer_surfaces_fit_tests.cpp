@@ -93,6 +93,7 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
+#include <QFrame>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -633,7 +634,9 @@ namespace {
 				open_review(window, profile, width == 280U ? 1'280 : 1'920, width, how);
 				auto* const drawer = window.conversations_drawer();
 				const auto  at     = std::string{ " " } + name + " at " + std::to_string(width) + (how == reached::restored ? " (restored)" : " (dragged)");
-				expect(drawer->isVisible() && drawer->width() == static_cast<int>(width), "the Comments drawer is " + std::to_string(width) + " pixels" + at + " (" + std::to_string(drawer->width()) + ")");
+				// [[BPR-2599]]. Or its floor, which grows with a wider font.
+				const auto wide = std::max(static_cast<int>(width), drawer->minimumWidth());
+				expect(drawer->isVisible() && drawer->width() == wide, "the Comments drawer is " + std::to_string(wide) + " pixels" + at + " (" + std::to_string(drawer->width()) + ")");
 
 				// Comments, with the quiet link to the pull request's
 				// conversation on Overview ([[BPR-1781]]).
@@ -1228,6 +1231,42 @@ namespace {
 								   "Feedback shows the diverged branch's recovery" + at);
 							require_drawer(*drawer, "Author's Feedback with a recovery task" + at);
 							save(window, QStringLiteral("author-feedback-diverged-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+							// RFC-BPR-0122 ([[BPR-2106]]). Its items: a conversation
+							// placed, one whose lines changed, a review, a failed
+							// required check, one waiting on the reviewer.
+							{
+								const auto path   = std::string{ "src/engine/renderer/a-directory-name-long-enough-to-matter/frame_resize_budget.cpp" };
+								auto       source = core::feedback_source{ .Repository = "synthetic-owner/synthetic-repository", .Number = 4096U, .Viewer = "synthetic-author", .Head = std::string(40U, 'e'), .ThreadsRead = true };
+								source.Threads    = {
+									{ .Id = "T1", .Path = path, .Line = 42U, .OriginalLine = 42U, .Posts = { { .Id = "c1", .Author = "synthetic-reviewer", .Body = "issue: The budget is read before the resize settles, so a frame of the old size can still be drawn at the new one." }, { .Id = "c2", .Author = "synthetic-author", .Body = "Good catch. Is reading it after `settle()` enough?" }, { .Id = "c3", .Author = "synthetic-reviewer", .Body = "Yes, after `settle()` it holds." } } },
+									{ .Id = "T2", .Path = path, .Line = 77U, .OriginalLine = 77U, .Outdated = true, .Posts = { { .Id = "c4", .Author = "second-synthetic-reviewer", .Body = "nit: This name says *budget* but holds a deadline." } } },
+									{ .Id = "T3", .Path = path, .Line = 12U, .OriginalLine = 12U, .Posts = { { .Id = "c5", .Author = "synthetic-reviewer", .Body = "question: Why a copy here?" }, { .Id = "c6", .Author = "synthetic-author", .Body = "The caller keeps changing it." } } },
+									{ .Id = "T4", .Path = path, .Line = 5U, .OriginalLine = 5U, .Resolved = true, .Posts = { { .Id = "c7", .Author = "synthetic-reviewer", .Body = "Done." } } },
+								};
+								source.Reviews            = { { .Id = "R1", .Author = "synthetic-reviewer", .Body = "Close. The resize path needs one more look before this goes in.", .Kind = core::feedback_review_kind::changes_requested } };
+								source.Checks             = { { .Name = "build (windows-latest)", .Run = "check:9", .Commit = std::string(40U, 'e'), .Required = true, .Failed = true } };
+								auto placed               = associated;
+								placed.FeedbackPlacements = {
+									{ .Item = "thread:T1", .State = core::feedback_place_state::placed, .Candidate = draft.Candidates.back().Ordinal, .First = 44U, .Last = 44U, .ReviewerFirst = 42U, .ReviewerLast = 42U },
+									{ .Item = "thread:T2", .State = core::feedback_place_state::lines_changed, .Candidate = draft.Candidates.back().Ordinal, .ReviewerFirst = 77U, .ReviewerLast = 77U, .ReviewerLines = "\tconst auto budget = frame_deadline(aClock, aFrames);\n" },
+								};
+								window.set_feedback_source(source);
+								window.present_local_draft(placed);
+								settle();
+								const auto& shown = window.feedback_shown();
+								expect(shown.Items.size() == 4U && shown.Awaiting.size() == 1U && shown.Resolved == 1U && shown.Items[0].NewReply,
+									   "Feedback lists the items, one waiting on the reviewer, one resolved, a new reply marked" + at);
+								auto* const page    = window.author_feedback_page();
+								const auto  cards   = page->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"));
+								const auto  choices = page->findChildren<QComboBox*>(QStringLiteral("workbenchFeedbackDisposition"));
+								expect(cards.size() == 4 && choices.size() == 4 && choices.back()->count() == 3 && choices.front()->count() == 5,
+									   "each item has a disposition: four for a conversation, Fix and Not from this change for a check" + at);
+								expect(page->findChild<QPushButton*>(QStringLiteral("workbenchFeedbackShow")) != nullptr
+										   && page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReviewerLines")) != nullptr,
+									   "a placed item shows its lines; a changed one shows the reviewer's" + at);
+								save(window, QStringLiteral("author-feedback-items-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+								window.set_feedback_source(std::nullopt);
+							}
 							tabs->setCurrentIndex(0);
 							window.present_local_draft(workflow_draft());
 							window.present_local_changes(changes);
@@ -1599,7 +1638,8 @@ namespace {
 				window.agent_panel()->offer_profiles(std::vector{ profile });
 				settle();
 				const auto at = std::string{ " " } + name + " at " + std::to_string(width);
-				expect(drawer->isVisible() && drawer->width() == static_cast<int>(width) && tab->isVisible(), "the Agent tab shows in a drawer of that width" + at);
+				// [[BPR-2599]]. Or at its floor, which grows with a wider font.
+				expect(drawer->isVisible() && drawer->width() == std::max(static_cast<int>(width), drawer->minimumWidth()) && tab->isVisible(), "the Agent tab shows in a drawer of that width" + at);
 				chat->set_dispatch([](const qt::side_chat_intent&) { });
 				tab->set_pinned_conversation_dispatch([](core::agent_continuation) { return false; });
 				tab->set_move_reconcile_dispatch([](core::conversation_reconcile) { return false; });
@@ -1898,7 +1938,11 @@ namespace {
 				settle();
 				drag_conversations_drawer(window, width);
 				const auto at = std::string{ " " } + name + " at " + std::to_string(width) + (enlarged ? ", larger font" : "");
-				expect(window.conversations_drawer()->width() == static_cast<int>(width), "the drawer is dragged to its width" + at);
+				// [[BPR-2599]] (owner, 2026-12-10, A). The drawer's floor grows
+				// with the font, so a larger font stops the drag at that floor.
+				const auto floor = window.conversations_drawer()->minimumWidth();
+				expect(!enlarged || floor > 280, "the drawer's floor grows with the larger font" + at);
+				expect(window.conversations_drawer()->width() == std::max(static_cast<int>(width), floor), "the drawer is dragged to its width, or its floor" + at);
 				save(window, QStringLiteral("agent-answered-turns-%1-%2%3").arg(QString::fromLatin1(name)).arg(width).arg(enlarged ? QStringLiteral("-larger") : QString{ }));
 				require_drawer(*window.conversations_drawer(), "the Agent tab with answered turns" + at);
 			}

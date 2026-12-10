@@ -1238,7 +1238,16 @@ elseif(APPLE)
     # heavier load, in the 0.2.0 baseline gate and beside other builds. Three
     # times the contended completion, rounded up to a minute, per the run-budget
     # rule in docs/development/build-and-test-reference.md.
-    set_tests_properties(application_composition_contract PROPERTIES TIMEOUT 1560)
+    #
+    # 0.6.0 build 155's Debug lane (de318e4db, 2026-12-09) ran it alone with
+    # a cold nested tree at `--parallel 8` beside other agents' builds: 1150
+    # of the 1695 nested edges were built, steadily, when 1560 s cut it off.
+    # The nested image is Release whatever the outer configuration, so this
+    # is load, not Debug code; under the standing Debug timing policy a
+    # bounded Debug-only watchdog lets the semantic checks finish. The same
+    # cold row, eight jobs wide at load 42-56, then passed in 694 s (main
+    # c6928abdd). Every other configuration keeps 1560 s.
+    set_tests_properties(application_composition_contract PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,3600,1560>")
 elseif(UNIX AND NOT APPLE)
     # [[BPR-1258]]. Alone on Linux (bpr-main-linux: WSL2, 20 cores, GCC 15.2,
     # load about 2, its own build, 2026-10-01) the eight cases passed in 700.4 s,
@@ -3026,6 +3035,7 @@ set_tests_properties(
 if(TARGET Git::Git)
     bpr_add_network_isolated_test(
         NAME application_author_worktree_public_path
+        WINDOWS_UNCONTAINED
         COMMAND
             Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/author_worktree_public_path.py"
@@ -5694,6 +5704,25 @@ if(TARGET Git::Git)
         set_tests_properties(application_local_tour_publish_desktop_public_path PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-tour-publish-desktop"
             PASS_REGULAR_EXPRESSION "local-tour-publish-desktop-public-path:pass"
+            TIMEOUT 180)
+        # [[BPR-2602]]. Update from target with agent in Author, and Status's
+        # shortcut to it: an author change run in the author's own worktree,
+        # where the fixture agent runs real `git fetch` and `git merge`
+        # against a local bare repository standing in for GitHub, and
+        # Author's Push sends the merge. Not on Windows, where the author-Git
+        # runner is not qualified and the update is not offered.
+        bpr_add_executable(test_update_from_target_desktop_public_path update_from_target_desktop_public_path.cpp)
+        target_link_libraries(test_update_from_target_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+        target_include_directories(test_update_from_target_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+        target_compile_features(test_update_from_target_desktop_public_path PRIVATE cxx_std_23)
+        bpr_enable_hardening(test_update_from_target_desktop_public_path)
+        bpr_enable_warnings(test_update_from_target_desktop_public_path)
+        add_dependencies(test_update_from_target_desktop_public_path bpr_fixture_agent)
+        bpr_add_network_isolated_test(NAME application_update_from_target_desktop_public_path
+            COMMAND test_update_from_target_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_update_from_target_desktop_public_path PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/update-from-target-desktop"
+            PASS_REGULAR_EXPRESSION "update-from-target-desktop-public-path:pass"
             TIMEOUT 180)
     endif()
     # RFC-BPR-0112 ([[BPR-2032]], [[BPR-2033]], [[BPR-2034]]): the synthetic

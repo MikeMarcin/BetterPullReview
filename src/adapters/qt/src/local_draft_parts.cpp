@@ -492,6 +492,20 @@ namespace bpr::qt {
 		RevealInComparison = std::move(aReveal);
 	}
 
+	void local_draft_parts::set_feedback_disposition(std::string aItem, const std::optional<core::feedback_disposition> aDisposition, std::string aSeen)
+	{
+		if (Dispatch.SetFeedbackDisposition) {
+			Dispatch.SetFeedbackDisposition(std::move(aItem), aDisposition, std::move(aSeen));
+		}
+	}
+
+	void local_draft_parts::place_feedback(std::vector<core::feedback_item_anchor> aAnchors)
+	{
+		if (Dispatch.PlaceFeedback) {
+			Dispatch.PlaceFeedback(std::move(aAnchors));
+		}
+	}
+
 	void local_draft_parts::reveal(const std::string& aPath, const std::uint32_t aFirst, const std::uint32_t aLast, const std::uint64_t aCandidate)
 	{
 		const auto* latest = Projection.Draft ? core::latest_candidate(*Projection.Draft) : nullptr;

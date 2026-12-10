@@ -799,6 +799,8 @@ class ConfiguredManifestTests(unittest.TestCase):
                 # RFC-BPR-0093 measured native loader refusals.
                 "cmake-dll-initialization",
                 "qt-dll-initialization",
+                # [[BPR-2603]]. Python's ctypes extension, measured the same way.
+                "python-dll-initialization",
             },
         )
 

@@ -22,6 +22,7 @@
 /// Every type here is the persisted shape: the SQLite adapter stores it as
 /// it is. Enumerations are stored by value and only ever appended to.
 
+#include "bpr/core/agent_cost.hpp"
 #include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_queue.hpp"
 #include "bpr/core/review_queue_attention.hpp"
@@ -67,6 +68,9 @@ namespace bpr::core {
 	/// this many times in `babysat_merge_window_seconds` for one pull request.
 	inline constexpr std::size_t  maximum_babysat_merges       = 6U;
 	inline constexpr std::int64_t babysat_merge_window_seconds = 24 * 60 * 60;
+	/// \brief RFC-BPR-0141 ([[BPR-2561]]). The profile keeps this many
+	/// preparation runs, newest last.
+	inline constexpr std::size_t maximum_babysat_preparation_runs = 400U;
 
 	/// \brief How one check of the head concluded, as the babysat read says.
 	enum class babysat_check_conclusion : std::uint8_t {
@@ -228,6 +232,11 @@ namespace bpr::core {
 		std::int64_t  WaitSeconds       = babysat_default_wait_seconds;
 		babysat_rerun Rerun             = babysat_rerun::never;
 		bool          MergeBase         = false;
+		/// RFC-BPR-0141 ([[BPR-2561]]). Agent preparation: an agent may
+		/// prepare the answers I will want. On for a newly babysat pull request
+		/// unless the Settings default turns it off for new ones (D07: turning
+		/// Babysit on is the press). Nothing runs while no agent is set up.
+		bool Prepare = true;
 
 		auto operator<=>(const babysat_options&) const = default;
 	};
@@ -298,6 +307,19 @@ namespace bpr::core {
 		acts_off,
 		/// Quiet: an act was sent and GitHub's answer was lost.
 		act_unknown,
+		/// RFC-BPR-0141 ([[BPR-2561]]). Lifecycle: Agent preparation turned
+		/// on or off for the pull request.
+		preparation_on,
+		preparation_off,
+		/// Quiet: an answer was prepared (`Names`: the kind's words, its
+		/// subject and the short commit).
+		prepared,
+		/// Quiet: a preparation run ended without an answer (`Names` as for
+		/// `prepared`; `Count` is a `babysat_preparation_outcome`).
+		not_prepared,
+		/// Quiet: a limit of the budget stopped preparation for now (`Count`
+		/// is a `babysat_preparation_refusal`).
+		preparation_limit,
 		/// RFC-BPR-0140 ([[BPR-2559]]). Quiet: a reviewed pull request's new
 		/// head changed nothing new to me (`Count` changed files).
 		update_uninteresting,
@@ -560,6 +582,89 @@ namespace bpr::core {
 	/// \brief The words of one decision. `aBase` names the base branch.
 	[[nodiscard]] auto babysat_text(const babysat_event& aEvent, std::string_view aBase) -> std::string;
 
+	// --- RFC-BPR-0141: preparation runs ([[BPR-2561]]) -------------------------
+
+	/// \brief The closed set of questions babysitting may have an agent
+	/// prepare. Stored by value: append only.
+	enum class babysat_preparation_kind : std::uint8_t {
+		/// RFC-BPR-0119's Why the check failed, for my pull request.
+		check_failure,
+		/// RFC-BPR-0123's Evaluate feedback, for my pull request with an
+		/// associated local draft.
+		evaluate_feedback,
+		/// RFC-BPR-0116's What changed since my review.
+		what_changed,
+		/// RFC-BPR-0116's Was this addressed?
+		was_addressed,
+	};
+	inline constexpr std::size_t babysat_preparation_kind_count = 4U;
+	static_assert(static_cast<std::size_t>(babysat_preparation_kind::was_addressed) + 1U == babysat_preparation_kind_count,
+				  "babysat_preparation_kind_count must cover every kind");
+
+	/// \brief The budget. Whichever limit is reached first stops preparation
+	/// and babysitting carries on without it. The numbers are the RFC's
+	/// proposals (P15) and are settings.
+	struct babysat_preparation_budget
+	{
+		/// Runs for one pull request in `WindowSeconds`.
+		std::uint32_t PerPullRequest = 6U;
+		/// Runs for the profile in `WindowSeconds`.
+		std::uint32_t PerProfile    = 20U;
+		std::int64_t  WindowSeconds = std::int64_t{ 24 } * 60 * 60;
+		/// Reported spend for the profile in `WindowSeconds`, in billionths
+		/// of a US dollar (`agent_cost`): 5.00 dollars.
+		agent_cost Spend = 5ULL * 1'000'000'000ULL;
+		/// A run not finished in this long is stopped.
+		std::int64_t TimeoutSeconds = std::int64_t{ 5 } * 60;
+
+		auto operator<=>(const babysat_preparation_budget&) const = default;
+	};
+
+	/// \brief How a preparation run ended. Stored by value: append only.
+	enum class babysat_preparation_outcome : std::uint8_t {
+		running,
+		/// The agent answered: a prepared answer waits.
+		answered,
+		failed,
+		/// Not finished in the budget's time, and stopped.
+		timed_out,
+		/// The agent's own usage limit stopped it.
+		usage_limited,
+		/// Stopping or pausing babysitting, or turning Agent preparation off,
+		/// cancelled it in flight.
+		cancelled,
+	};
+
+	/// \brief One preparation run, recorded as started by babysitting. The
+	/// record is also the once-per-subject memory: a kind, subject and head
+	/// that has a record is never asked again, whatever became of the run.
+	struct babysat_preparation_run
+	{
+		/// The profile's identity for the run; never reused.
+		std::uint64_t            Id = 0U;
+		pull_request_ref         Ref;
+		babysat_preparation_kind Kind = babysat_preparation_kind::check_failure;
+		/// What the kind asks about: a check's name, a conversation in its
+		/// state, a round of feedback, an update.
+		std::string Subject;
+		/// The head commit it was asked about.
+		std::string Head;
+		/// The agent as the setup names it ("Claude Code").
+		std::string                 Agent;
+		std::int64_t                StartedAt = 0;
+		std::optional<std::int64_t> EndedAt;
+		babysat_preparation_outcome Outcome = babysat_preparation_outcome::running;
+		/// What the agent reported the run cost; none when it reported none.
+		std::optional<agent_cost> Cost;
+		/// The time of the raise's log entry this run was prepared for; none
+		/// when it was started for no raise.
+		std::optional<std::int64_t> Cause;
+		/// I discarded its answer.
+		bool Discarded = false;
+
+		auto operator<=>(const babysat_preparation_run&) const = default;
+	};
+
 	/// \brief One babysat pull request of the profile.
 	/// \brief RFC-BPR-0140 ([[BPR-2559]]). Why a pull request is babysat.
 	/// Stored by value: append only.
@@ -614,6 +719,17 @@ namespace bpr::core {
 		/// RFC-BPR-0140. Babysit every pull request I review, from the moment
 		/// I submit a review on it (Settings, off by default).
 		bool BabysitReviewed = false;
+		/// RFC-BPR-0141 ([[BPR-2561]]). Every preparation run of the profile,
+		/// oldest first: at most `maximum_babysat_preparation_runs`, and none
+		/// whose pull request's babysitting is gone.
+		std::vector<babysat_preparation_run> Preparations;
+		/// The next run's `Id`.
+		std::uint64_t NextPreparation = 1U;
+		/// What preparation starts was said, once per profile, at its first
+		/// Babysit.
+		bool PreparationStated = false;
+		/// The budget (Settings).
+		babysat_preparation_budget Budget;
 
 		auto operator<=>(const babysitting_state&) const = default;
 	};

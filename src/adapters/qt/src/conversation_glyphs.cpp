@@ -135,6 +135,17 @@ namespace bpr::qt {
 				aPainter.drawRoundedRect(QRectF{ 4.5, 4.5, 15.0, 6.0 }, 1.8, 1.8);
 				aPainter.drawRoundedRect(QRectF{ 4.5, 13.5, 15.0, 6.0 }, 1.8, 1.8);
 				break;
+			case conversation_glyph::filters:
+				aPainter.drawLine(QPointF{ 4.0, 7.0 }, QPointF{ 20.0, 7.0 });
+				aPainter.drawLine(QPointF{ 7.0, 12.0 }, QPointF{ 17.0, 12.0 });
+				aPainter.drawLine(QPointF{ 10.0, 17.0 }, QPointF{ 14.0, 17.0 });
+				break;
+			case conversation_glyph::pin:
+				// The head, its collar, and the needle, leaning as a pin
+				// pressed into a board does.
+				polyline(aPainter, { { 13.5, 3.5 }, { 20.5, 10.5 }, { 18.0, 11.0 }, { 14.5, 14.5 }, { 14.0, 17.5 }, { 6.5, 10.0 }, { 9.5, 9.5 }, { 13.0, 6.0 }, { 13.5, 3.5 } });
+				aPainter.drawLine(QPointF{ 10.2, 13.8 }, QPointF{ 4.0, 20.0 });
+				break;
 			case conversation_glyph::bot:
 				aPainter.drawRoundedRect(QRectF{ 5.0, 8.5, 14.0, 11.0 }, 3.0, 3.0);
 				aPainter.drawLine(QPointF{ 12.0, 8.5 }, QPointF{ 12.0, 5.5 });

@@ -13,6 +13,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
+class QPushButton;
 
 namespace bpr::qt {
 	/// \brief [[BPR-1804]]. What the reviewer picker asks of the composition.
@@ -29,6 +30,9 @@ namespace bpr::qt {
 			/// [[BPR-1809]]. Remove was pressed on the open request of `Text`
 			/// (a login), in the picker or on People's roster.
 			remove,
+			/// [[BPR-2601]]. Request re-review was pressed for `Text` (a login),
+			/// the reviewer the picker offers it for.
+			rerequest,
 			/// The picker was dismissed.
 			close,
 		};
@@ -52,6 +56,9 @@ namespace bpr::qt {
 	/// [[BPR-1809]]. A requested row says Remove under the pointer, and a
 	/// press there withdraws the request; Delete does the same from the list,
 	/// or from the search field when its cursor is at the end.
+	/// [[BPR-2601]]. The people already on the review lead under their own
+	/// heading. Choosing one says so in the line; for a reviewer the line
+	/// offers Request re-review beside it, the only way to ask them again.
 	class reviewer_picker final : public QFrame
 	{
 	public:
@@ -65,6 +72,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto search_field() const noexcept -> QLineEdit*;
 		[[nodiscard]] auto people() const noexcept -> QListWidget*;
 		[[nodiscard]] auto status() const noexcept -> QLabel*;
+		/// \brief [[BPR-2601]]. Request re-review, shown while the core offers it.
+		[[nodiscard]] auto rerequest_button() const noexcept -> QPushButton*;
 		/// \brief The logins listed, in order, headings left out.
 		[[nodiscard]] auto listed_logins() const -> QStringList;
 		/// \brief Moves the highlight `aStep` people, skipping headings.
@@ -87,9 +96,12 @@ namespace bpr::qt {
 		void dispatch(reviewer_picker_gesture::kind aKind, std::string aText = { });
 		void rebuild(const core::reviewer_picker_state& aState);
 
-		QLineEdit*               Search = nullptr;
-		QListWidget*             List   = nullptr;
-		QLabel*                  Status = nullptr;
+		QLineEdit*   Search    = nullptr;
+		QListWidget* List      = nullptr;
+		QLabel*      Status    = nullptr;
+		QPushButton* Rerequest = nullptr;
+		/// [[BPR-2601]]. The login Request re-review names.
+		std::string              RerequestLogin;
 		reviewer_picker_dispatch Dispatch;
 		/// A hide the core asked for is not reported back as a close.
 		bool Presenting = false;

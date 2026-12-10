@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2602"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "update from target with agent cannot reach GitHub",
+  "created": "2026-12-10T04:05:24.939842+00:00",
+  "base": "c380eeeb5ceeee5f2350c87d8b4dd39ae7953824"
+}

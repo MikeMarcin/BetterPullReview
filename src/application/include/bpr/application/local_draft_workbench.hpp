@@ -14,6 +14,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
+#include "bpr/core/feedback_items.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
 #include "bpr/core/local_draft_publication.hpp"
@@ -243,6 +244,10 @@ namespace bpr::application {
 		/// worktree (`Folder`), under the Edits this worktree grant, never a
 		/// check copy. Its session is the draft's Changes session.
 		bool Change = false;
+		/// [[BPR-2602]], RFC-BPR-0115's history runs. A change run that may
+		/// also run the author's Git in the worktree: fetch, merge and commit,
+		/// never push (`agent_launch_grant::AuthorGit`).
+		bool Git = false;
 		/// The scratch folder limit as set, for the agent's instruction.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
 		/// What the run does as it does it, on the agent lane.
@@ -480,6 +485,11 @@ namespace bpr::application {
 		local_draft_publishing_view Publishing;
 		/// RFC-BPR-0112. The selected workflow and its actions.
 		local_draft_workflow_view Workflow;
+		/// RFC-BPR-0122 ([[BPR-2106]]). Where Feedback's conversations are on
+		/// the latest candidate, as last asked (`place_feedback`), with the
+		/// anchors they answer so a changed question is asked again.
+		std::vector<core::feedback_item_anchor> FeedbackAnchors;
+		std::vector<core::feedback_placement>   FeedbackPlacements;
 		/// A write lost to another writer was re-read.
 		bool Reread                                                     = false;
 		bool Busy                                                       = false;
@@ -566,6 +576,16 @@ namespace bpr::application {
 		[[nodiscard]] auto unkeep_local(std::vector<core::local_note_source> aSources) -> std::expected<std::size_t, core::draft_refusal>;
 		/// \brief Only the author resolves a Local comment, or opens it again.
 		void resolve_note(std::uint64_t aNote, bool aResolved);
+		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Chooses, or with none clears,
+		/// a feedback item's private disposition: the draft changes, and
+		/// nothing is sent anywhere.
+		void set_feedback_disposition(std::string aItem, std::optional<core::feedback_disposition> aDisposition, std::string aSeen);
+		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Places each anchor on the
+		/// latest candidate: the reviewer's lines are read from the anchor's
+		/// commit in the worktree's objects, the candidate's from the store
+		/// or its head. Nothing is fetched; an object the worktree lacks
+		/// leaves its item unread.
+		void place_feedback(std::vector<core::feedback_item_anchor> aAnchors);
 		void rename(std::string aTitle);
 		// RFC-BPR-0110: the description and the tour. Nothing here publishes.
 		void save_description(std::string aTitle, std::string aBody);

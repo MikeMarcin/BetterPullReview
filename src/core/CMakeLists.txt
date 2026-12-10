@@ -106,6 +106,7 @@ add_library(
         src/agent_live_turn.cpp
         src/chat_tour_transcript.cpp
         src/view_filter_memory.cpp
+        src/discuss_bar.cpp
         src/discuss_layout.cpp
         src/discuss_tree.cpp
         src/pull_request_activity.cpp
@@ -142,6 +143,8 @@ add_library(
         src/returning_review.cpp
         src/uninteresting_updates.cpp
         src/check_failure.cpp
+        # RFC-BPR-0143. Check tools and the check question that uses them.
+        src/check_tools.cpp
         src/explain_file.cpp
         src/suggest_change.cpp
         src/local_presentation.cpp
@@ -155,7 +158,9 @@ add_library(
         src/author_mode.cpp
         src/author_worktree.cpp
         src/address_feedback.cpp
+        src/feedback_items.cpp
         src/babysitting.cpp
+        src/babysitting_preparation.cpp
         src/local_tour_view.cpp
         src/review_skill.cpp
         src/agent_session.cpp

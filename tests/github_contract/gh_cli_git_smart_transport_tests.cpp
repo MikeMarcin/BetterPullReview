@@ -199,6 +199,9 @@ namespace {
 		std::size_t                                         AbortCalls        = 0U;
 	};
 
+	/// The course's own Git commands, which no runner under test supervises.
+	constexpr int fixture_git_bound_ms = 120000;
+
 	QByteArray git(const std::filesystem::path& aRoot, QStringList aArguments, const QByteArray& aInput = { })
 	{
 		QProcess            process;
@@ -209,10 +212,12 @@ namespace {
 		process.setProcessEnvironment(env);
 		process.setWorkingDirectory(QString::fromStdString(aRoot.string()));
 		process.start("/usr/bin/git", aArguments);
-		expect(process.waitForStarted(5000), "fixture local Git starts");
+		// Bounded for a hang, not for speed: a loaded host may stall Git for
+		// seconds, and CTest's own timeout still ends a course that hangs.
+		expect(process.waitForStarted(fixture_git_bound_ms), "fixture local Git starts");
 		process.write(aInput);
 		process.closeWriteChannel();
-		expect(process.waitForFinished(10000) && process.exitCode() == 0, "fixture local Git succeeds");
+		expect(process.waitForFinished(fixture_git_bound_ms) && process.exitCode() == 0, "fixture local Git succeeds");
 		return process.readAllStandardOutput().trimmed();
 	}
 	void write(const std::filesystem::path& aPath, std::string_view aValue)
@@ -631,7 +636,12 @@ namespace {
 				process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
 				process.setProcessEnvironment(environment);
 				process.start("/usr/bin/git", arguments);
-				if (!process.waitForFinished(30000) || process.exitStatus() != QProcess::NormalExit) {
+				// No deadline of the fake's own: the runner under test
+				// supervises this process group and owns every clone bound
+				// (a minute without progress, thirty in all). A fixture bound
+				// of 30 s killed a slow clone on a loaded host, and Git's
+				// "early EOF" then read as a network failure.
+				if (!process.waitForFinished(-1) || process.exitStatus() != QProcess::NormalExit) {
 					return 7;
 				}
 				return process.exitCode() == 0 ? 0 : 8;
@@ -693,13 +703,15 @@ namespace {
 		QProcess process;
 		process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
 		process.start("/usr/bin/git", aArguments.mid(1));
-		if (!process.waitForStarted(5000)) {
+		// As for the fake's clone: the runner under test owns the deadline of
+		// every Git request it launches, so the stand-in sets none.
+		if (!process.waitForStarted(-1)) {
 			return 2;
 		}
 		const std::string input{ std::istreambuf_iterator<char>{ std::cin }, std::istreambuf_iterator<char>{ } };
 		process.write(QByteArray::fromStdString(input));
 		process.closeWriteChannel();
-		if (!process.waitForFinished(10000)) {
+		if (!process.waitForFinished(-1)) {
 			return 3;
 		}
 		const auto output = process.readAllStandardOutput();
@@ -2146,6 +2158,12 @@ namespace {
 					expect(!stopped && stopped.error().Failure == application::git_smart_transport_failure::cancelled && folderFiles(kept) == unfetched,
 						   "AC3: a cancelled maintenance fetch is a cancel and leaves the kept clone byte-identical");
 					auto stillDelta = (*sparseTransport)->acquire_workspace_delta(application::git_smart_workspace_delta_request{ .Context = sparseContext, .Head = commitOf(head), .Clone = kept }, { });
+					if (!stillDelta) {
+						std::cerr << "still delta failure " << static_cast<int>(stillDelta.error().Failure) << " step " << static_cast<int>(stillDelta.error().Step) << " git "
+								  << static_cast<int>(stillDelta.error().GitError) << '\n';
+					} else if (!*stillDelta) {
+						std::cerr << "still delta succeeded with no delta\n";
+					}
 					expect(stillDelta && *stillDelta, "AC3: after a failed maintenance fetch the question still gets its delta");
 					stillDelta = std::unexpected{ application::git_smart_transport_error{ } };
 					// AC2: a reviewer-linked clone is refused and untouched.

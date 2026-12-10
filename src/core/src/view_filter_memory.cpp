@@ -5,8 +5,6 @@ namespace bpr::core {
 		[[nodiscard]] auto slot(view_filter_state& aState, const filter_view aView) noexcept -> view_filter_choice&
 		{
 			switch (aView) {
-			case filter_view::threads:
-				return aState.Threads;
 			case filter_view::review_comments:
 				return aState.ReviewComments;
 			case filter_view::discuss:
@@ -18,8 +16,6 @@ namespace bpr::core {
 		[[nodiscard]] auto slot(view_filter_defaults& aDefaults, const filter_view aView) noexcept -> std::optional<view_filter_choice>&
 		{
 			switch (aView) {
-			case filter_view::threads:
-				return aDefaults.Threads;
 			case filter_view::review_comments:
 				return aDefaults.ReviewComments;
 			case filter_view::discuss:
@@ -54,8 +50,6 @@ namespace bpr::core {
 	auto filters_of(const view_filter_state& aState, const filter_view aView) noexcept -> view_filter_choice
 	{
 		switch (aView) {
-		case filter_view::threads:
-			return aState.Threads;
 		case filter_view::review_comments:
 			return aState.ReviewComments;
 		case filter_view::discuss:
@@ -68,7 +62,6 @@ namespace bpr::core {
 	{
 		auto state           = view_filter_state{ };
 		state.Discuss        = aDefaults.Discuss.value_or(view_filter_choice{ });
-		state.Threads        = aDefaults.Threads.value_or(view_filter_choice{ });
 		state.ReviewComments = aDefaults.ReviewComments.value_or(aReviewCommentsFirst);
 		return state;
 	}
@@ -113,7 +106,9 @@ namespace bpr::core {
 
 	auto stored_view_filter(const view_filter_choice aChoice) noexcept -> std::int64_t
 	{
-		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0) | (aChoice.FoldBots ? 4 : 0) | (aChoice.RepliesToMe ? 8 : 0) | (aChoice.Mine ? 16 : 0) | (aChoice.HideBots ? 32 : 0)
+		// [[BPR-2577]]. Hide bots writes both bot bits: a build with a Threads
+		// page reads bit 2 as Discuss's Fold bots.
+		return (aChoice.OnlyNew ? 1 : 0) | (aChoice.HideResolved ? 2 : 0) | (aChoice.HideBots ? 4 | 32 : 0) | (aChoice.RepliesToMe ? 8 : 0) | (aChoice.Mine ? 16 : 0)
 			| (aChoice.Layout == discuss_layout::list ? 64 : 0);
 	}
 
@@ -125,10 +120,9 @@ namespace bpr::core {
 		return view_filter_choice{
 			.OnlyNew      = (aStored & 1) != 0,
 			.HideResolved = (aStored & 2) != 0,
-			.FoldBots     = (aStored & 4) != 0,
 			.RepliesToMe  = (aStored & 8) != 0,
 			.Mine         = (aStored & 16) != 0,
-			.HideBots     = (aStored & 32) != 0,
+			.HideBots     = (aStored & (4 | 32)) != 0,
 			.Layout       = (aStored & 64) != 0 ? discuss_layout::list : discuss_layout::cards,
 		};
 	}
@@ -147,8 +141,13 @@ namespace bpr::core {
 			read.Recovered = true;
 			return read;
 		}
-		read.Defaults.Discuss        = read_one(aRow->Discuss, read.Recovered);
-		read.Defaults.Threads        = read_one(aRow->Threads, read.Recovered);
+		read.Defaults.Discuss = read_one(aRow->Discuss, read.Recovered);
+		// [[BPR-2577]]. Where only the Threads page remembered a choice, Discuss
+		// takes it, in Cards: the layout was never Threads' to remember.
+		if (const auto threads = read_one(aRow->Threads, read.Recovered); !read.Defaults.Discuss && threads) {
+			read.Defaults.Discuss         = threads;
+			read.Defaults.Discuss->Layout = discuss_layout::cards;
+		}
 		read.Defaults.ReviewComments = read_one(aRow->ReviewComments, read.Recovered);
 		return read;
 	}
@@ -158,7 +157,7 @@ namespace bpr::core {
 		return {
 			.Version        = view_filter_memory_version,
 			.Discuss        = write_one(aDefaults.Discuss),
-			.Threads        = write_one(aDefaults.Threads),
+			.Threads        = std::nullopt,
 			.ReviewComments = write_one(aDefaults.ReviewComments),
 		};
 	}

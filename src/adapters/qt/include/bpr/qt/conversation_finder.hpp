@@ -530,6 +530,10 @@ namespace bpr::qt {
 		/// \brief The state filter's menu, while it is open.
 		[[nodiscard]] auto state_menu() const noexcept -> QMenu*;
 		[[nodiscard]] auto label_button() const noexcept -> QAbstractButton*;
+		/// \brief [[BPR-2577]]. Fills \p aMenu with the Label menu's or the
+		/// Show menu's choices, for Discuss's Filters menu.
+		void               fill_label_menu(QMenu& aMenu);
+		void               fill_state_menu(QMenu& aMenu);
 		[[nodiscard]] auto list() const noexcept -> QListView*;
 		/// \brief Where a conversation on a file is, named by its root or by
 		/// one of its posts; the root names its first post. Nothing for a

@@ -196,7 +196,6 @@ namespace bpr::app {
 
 	void github_application::implementation::refresh_agent_authority()
 	{
-		schedule_target_update();
 		observe_private_review();
 		if (AgentHost == nullptr || EpochHost == nullptr || Window == nullptr) {
 			return;
@@ -910,6 +909,7 @@ namespace bpr::app {
 		auto checks       = application::agent_run_checks::strict;
 		auto mcpServers   = core::agent_mcp_servers::off;
 		auto webSearch    = core::agent_web_search::off;
+		auto checkTools   = std::vector<std::string>{ };
 		auto instructions = core::agent_instruction_delivery::system_prompt;
 		auto skills       = core::skill_delivery::native;
 		auto triedLaunch  = std::optional<core::launch_profile>{ };
@@ -920,6 +920,9 @@ namespace bpr::app {
 				mcpServers   = entry->McpServers;
 				webSearch    = entry->WebSearch;
 				instructions = entry->Instructions;
+				// RFC-BPR-0143 ([[BPR-2565]]). Held as set; the host gives a
+				// launch only what `core::check_tools_for` decides from it.
+				checkTools = entry->CheckTools;
 				// [[BPR-2463]] (owner, 2026-12-01).
 				skills = entry->Skills;
 				// RFC-BPR-0134 ([[BPR-2485]], AC09). Try this fix: this one
@@ -965,6 +968,7 @@ namespace bpr::app {
 		};
 		invocation.McpServers    = mcpServers;
 		invocation.WebSearch     = webSearch;
+		invocation.CheckTools    = std::move(checkTools);
 		invocation.Instructions  = instructions;
 		invocation.SkillDelivery = skills;
 		invocation.TriedLaunch   = std::move(triedLaunch);

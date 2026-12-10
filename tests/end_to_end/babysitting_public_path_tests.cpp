@@ -26,6 +26,8 @@
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
 
+#include <QDoubleSpinBox>
+
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
@@ -166,6 +168,22 @@ try {
 	expect(babysit->isVisible() && babysit->isEnabled() && babysit->text() == QStringLiteral("Babysit"), "my open pull request offers Babysit");
 	babysit->trigger();
 	expect(core::babysat(host->state(), ref), "Babysit starts babysitting it");
+	// RFC-BPR-0141 ([[BPR-2561]]) AC01. The profile's first Babysit says once
+	// what preparation starts: which questions, with which agent, under what
+	// budget, or why nothing runs; and the pull request has preparation on.
+	{
+		auto* const statement = window->babysitting_statement();
+		wait_for_state([&] { return statement != nullptr && statement->isVisible(); }, "the first Babysit says what preparation starts");
+		const auto words = statement->statement()->text();
+		const auto agent = host->projection().Agent;
+		expect(agent ? words.contains(QString::fromStdString(agent->Name)) && words.contains(QStringLiteral("Why the check failed")) && words.contains(QStringLiteral("6 runs per pull request"))
+					 : words.startsWith(QStringLiteral("No agent is set up")),
+			   "it names the questions, the agent and the budget, or why nothing runs: " + words.toStdString());
+		expect(words.toStdString() == core::babysat_preparation_statement(agent, host->state().Budget), "in the core's words");
+		expect(host->state().PreparationStated, "and it is said once per profile");
+		expect(std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options.Prepare, "a newly babysat pull request has preparation on");
+		statement->accept();
+	}
 	expect(babysit->text() == QStringLiteral("Stop Babysitting") && !window->babysitting_section()->pause_button()->isHidden()
 			   && window->babysitting_section()->pause_button()->text() == QStringLiteral("Pause")
 			   && window->babysitting_section()->pause_button()->accessibleName() == QStringLiteral("Pause Babysitting"),
@@ -287,6 +305,47 @@ try {
 			   "the last-look line sits under the newest entry, across both columns");
 		expect(looked.focusWidget() != table && qobject_cast<QPushButton*>(looked.focusWidget()) != nullptr,
 			   "the log opens with the keyboard on Close, so no cell wears a focus frame");
+		expect(looked.runs()->isHidden(), "with no preparation run there is no run list");
+		// RFC-BPR-0141 ([[BPR-2561]]) AC10: the raise's entry names the answers
+		// prepared for it, and each run is listed with its kind, agent,
+		// duration and reported cost.
+		auto answered      = core::babysat_preparation_run{ };
+		answered.Id        = 1U;
+		answered.Ref       = ref;
+		answered.Subject   = "build-linux";
+		answered.Head      = "aaaaaaa1111111111111111111111111111111111";
+		answered.Agent     = "Fixture agent";
+		answered.StartedAt = 3'005;
+		answered.EndedAt   = 3'047;
+		answered.Outcome   = core::babysat_preparation_outcome::answered;
+		answered.Cost      = core::agent_cost{ 120'000'000ULL };
+		answered.Cause     = 3'000;
+		auto stopped       = answered;
+		stopped.Id         = 2U;
+		stopped.Kind       = core::babysat_preparation_kind::what_changed;
+		stopped.Subject    = { };
+		stopped.StartedAt  = 3'100;
+		stopped.EndedAt    = 3'400;
+		stopped.Outcome    = core::babysat_preparation_outcome::timed_out;
+		stopped.Cost       = std::nullopt;
+		stopped.Cause      = std::nullopt;
+		looked.present(pull, QStringLiteral("#17"), std::int64_t{ 2'500 }, { answered, stopped });
+		expect(table->item(0, 1)->text().contains(QStringLiteral("Prepared: Why the check failed")), "the raise names the answer prepared for it: " + table->item(0, 1)->text().toStdString());
+		auto* const runs = looked.runs();
+		expect(!runs->isHidden() && runs->rowCount() == 2 && runs->item(0, 1)->text().startsWith(QStringLiteral("What changed")) && runs->item(0, 4)->text() == QStringLiteral("Not reported")
+				   && runs->item(0, 5)->text() == QStringLiteral("Stopped after 5 minutes") && runs->item(1, 1)->text() == QStringLiteral("Why the check failed (build-linux) about aaaaaaa")
+				   && runs->item(1, 2)->text() == QStringLiteral("Fixture agent") && runs->item(1, 3)->text() == QStringLiteral("42 s") && runs->item(1, 4)->text() == QStringLiteral("$0.12"),
+			   "each run with its kind, agent, duration and cost, newest first");
+		// AC09: the prepared mark, the moved head and Discard.
+		auto mark      = qt::prepared_answer_mark{ };
+		auto discarded = std::uint64_t{ 0U };
+		mark.set_discard_dispatch([&](const std::uint64_t aRun) { discarded = aRun; });
+		mark.present(answered, answered.Head);
+		expect(mark.mark()->text().startsWith(QStringLiteral("Prepared by babysitting about aaaaaaa at ")) && mark.moved()->isHidden(), "marked as prepared, with its commit and time");
+		mark.present(answered, "ccccccc2222222222222222222222222222222222");
+		expect(!mark.moved()->isHidden() && mark.moved()->text().startsWith(QStringLiteral("The head has moved to ccccccc since")), "it says when the head has moved");
+		mark.discard_button()->click();
+		expect(discarded == 1U, "one press discards it");
 		looked.close();
 	}
 	// The owner, 2026-12-08 ([[BPR-2557]]): "Babysitting options should be
@@ -323,6 +382,16 @@ try {
 	auto* const dialog = window->babysitting_options();
 	wait_for_state([&] { return dialog->isVisible(); }, "Babysitting Options opens");
 	dialog->form()->raise_ready()->setChecked(false);
+	// RFC-BPR-0141 ([[BPR-2561]]) AC01: Agent preparation is on, and the sheet
+	// says what it starts, or why nothing runs.
+	{
+		auto* const prepare = dialog->form()->prepare();
+		expect(prepare->isVisibleTo(dialog) && prepare->isChecked() && prepare->accessibleName() == QStringLiteral("Agent preparation"), "Agent preparation is on in Babysitting Options");
+		expect(dialog->preparation()->isVisibleTo(dialog) && dialog->preparation()->text().toStdString() == core::babysat_preparation_statement(host->projection().Agent, host->state().Budget),
+			   "and says what it starts: " + dialog->preparation()->text().toStdString());
+		prepare->setChecked(false);
+		expect(host->projection().Agent.has_value() == dialog->preparation()->isHidden(), "turned off, the words go unless they say why nothing runs");
+	}
 	// RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]). Both acts are off until
 	// turned on here, and each says what turning it on allows.
 	expect(dialog->rerun()->currentText() == QStringLiteral("Never") && !dialog->merge_base()->isChecked() && dialog->rerun_grant()->isHidden() && dialog->merge_grant()->isHidden(),
@@ -390,9 +459,12 @@ try {
 	}
 	optionsAction->trigger();
 	wait_for_state([&] { return dialog->isVisible(); }, "Babysitting Options opens again");
+	expect(!std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options.Prepare, "OK turns Agent preparation off for this pull request");
 	dialog->rerun()->setCurrentIndex(0);
 	dialog->merge_base()->setChecked(false);
+	dialog->form()->prepare()->setChecked(true);
 	dialog->accept();
+	expect(std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options.Prepare, "and on again");
 	expect(host->grant(ref, core::babysat_act_kind::rerun_check) == nullptr && host->grant(ref, core::babysat_act_kind::merge_base) == nullptr, "turning them off ends both grants");
 	// The Settings defaults are what new babysitting takes.
 	window->open_repository_addition();
@@ -400,6 +472,24 @@ try {
 	expect(defaults != nullptr, "Settings holds the babysitting defaults");
 	defaults->raise_still_waiting()->setChecked(false);
 	expect(!host->defaults().RaiseStillWaiting, "a changed default is kept");
+	// RFC-BPR-0141 ([[BPR-2561]]): a Settings default turns Agent preparation
+	// off for new ones, and the budget's numbers are settings.
+	expect(defaults->prepare()->isVisibleTo(defaults) && defaults->prepare()->isChecked(), "Settings holds Agent preparation for new ones");
+	defaults->prepare()->setChecked(false);
+	expect(!host->defaults().Prepare, "turned off for new ones");
+	defaults->prepare()->setChecked(true);
+	{
+		auto* const budget = static_cast<qt::babysitting_budget_form*>(window->settings()->findChild<QWidget*>(QStringLiteral("babysittingBudgetForm")));
+		expect(budget != nullptr && budget->per_pull_request()->value() == 6 && budget->per_profile()->value() == 20 && budget->minutes()->value() == 5
+				   && budget->spend()->value() == 5.0,
+			   "Settings holds the budget at the proposed numbers");
+		budget->per_pull_request()->setValue(4);
+		budget->spend()->setValue(2.5);
+		expect(host->state().Budget.PerPullRequest == 4U && host->state().Budget.Spend == 2'500'000'000ULL, "a changed number is kept");
+		budget->per_pull_request()->setValue(6);
+		budget->spend()->setValue(5.0);
+		expect(host->state().Budget == core::babysat_preparation_budget{ }, "and put back");
+	}
 	window->settings()->hide();
 	window->choose_home(true);
 	expect(host->statistics().Requests == 2U, "one request per cycle");

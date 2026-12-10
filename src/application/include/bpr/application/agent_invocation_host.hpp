@@ -135,9 +135,14 @@ namespace bpr::application {
 		/// [[BPR-2138]], [[BPR-2139]], [[BPR-2140]] (owner, 2026-11-12). The
 		/// launch path, the agent's MCP servers setting, and a built-in
 		/// prompt's instructions with where they go (`agent_launch_options`).
-		core::agent_run_path             Path       = core::agent_run_path::agent_tab;
-		core::agent_mcp_servers          McpServers = core::agent_mcp_servers::off;
-		core::agent_web_search           WebSearch  = core::agent_web_search::off;
+		core::agent_run_path    Path       = core::agent_run_path::agent_tab;
+		core::agent_mcp_servers McpServers = core::agent_mcp_servers::off;
+		core::agent_web_search  WebSearch  = core::agent_web_search::off;
+		/// RFC-BPR-0143 ([[BPR-2565]]). The agent's Check tools setting, as
+		/// held; the host gives the launch only what
+		/// `core::check_tools_for` decides from it (a check question's first
+		/// answer), and nothing on any other run.
+		std::vector<std::string>         CheckTools;
 		std::string                      SystemInstructions;
 		core::agent_instruction_delivery Instructions = core::agent_instruction_delivery::system_prompt;
 		/// [[BPR-2463]]. The agent's Skills setting; native unless the

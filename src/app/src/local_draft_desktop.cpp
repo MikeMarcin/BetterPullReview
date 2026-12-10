@@ -38,15 +38,12 @@
 
 namespace bpr::app {
 	namespace {
-		/// The author-Git runner is qualified on macOS and Linux (RFC-BPR-0114).
-		/// Where it is not, Author's worktree set-up and, as [[BPR-2588]] adds,
-		/// every change run are not offered: a change run records the worktree
-		/// through it first, so it could only refuse.
-#if defined(Q_OS_UNIX)
+		/// The author-Git runner is qualified on macOS and Linux (RFC-BPR-0114),
+		/// and on Windows since [[BPR-2603]]. Where it is not, Author's worktree
+		/// set-up and, as [[BPR-2588]] adds, every change run are not offered: a
+		/// change run records the worktree through it first, so it could only
+		/// refuse.
 		constexpr auto author_git_qualified = true;
-#else
-		constexpr auto author_git_qualified = false;
-#endif
 
 		auto random_seed() -> std::array<std::uint8_t, 32>
 		{
@@ -276,6 +273,11 @@ namespace bpr::app {
 			.FixNote     = author_git_qualified ? std::function<void(std::uint64_t)>{ [this](const std::uint64_t aNote) { fix_note(aNote); } } : nullptr,
 			.CheckFix    = author_git_qualified ? std::function<void(std::uint64_t)>{ [this](const std::uint64_t aNote) { check_fix(aNote); } } : nullptr,
 			.ResolveNote = [this](const std::uint64_t aNote, const bool aResolved) { Host->resolve_note(aNote, aResolved); },
+			// RFC-BPR-0122 ([[BPR-2106]]). Feedback: private dispositions, and
+			// where the conversations are on the candidate.
+			.SetFeedbackDisposition = [this](std::string aItem, const std::optional<core::feedback_disposition> aDisposition,
+											 std::string aSeen) { Host->set_feedback_disposition(std::move(aItem), aDisposition, std::move(aSeen)); },
+			.PlaceFeedback          = [this](std::vector<core::feedback_item_anchor> aAnchors) { Host->place_feedback(std::move(aAnchors)); },
 		});
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
@@ -637,9 +639,215 @@ namespace bpr::app {
 		return facts;
 	}
 
+	auto local_draft_desktop::update_facts() const -> core::update_from_target_facts
+	{
+		auto facts = core::update_from_target_facts{ .AuthorGit = author_git_qualified };
+		if (Closing || View == nullptr || !View->projection().Draft || !tour_shown()) {
+			return facts;
+		}
+		const auto& projection = View->projection();
+		const auto& draft      = *projection.Draft;
+		facts.OwnPullRequest   = core::draft_on_github(draft) && core::draft_pull_request_number(draft) != 0U;
+		facts.Worktree         = !projection.WorktreeMissing && ChangeRuns->projection().Active && projection.AgentAvailable;
+		facts.TargetRef        = draft.Target.Target.Branch;
+		return facts;
+	}
+
+	auto local_draft_desktop::pull_request_update_facts(const application::author_worktree_projection& aWorktree) const -> core::update_from_target_facts
+	{
+		// The pull request shows, not its draft: the worktree set up for it
+		// (Author's Open Worktree) is where the update would run.
+		auto facts = core::update_from_target_facts{ .AuthorGit = author_git_qualified };
+		if (Closing || !aWorktree.PullRequest) {
+			return facts;
+		}
+		facts.OwnPullRequest = true;
+		facts.Worktree       = aWorktree.Associated.has_value() && aWorktree.Offer.Open && Host->projection().AgentAvailable;
+		facts.TargetRef      = aWorktree.PullRequest->BaseRef;
+		return facts;
+	}
+
+	auto local_draft_desktop::update_from_target_offered() const -> bool
+	{
+		if (tour_shown()) {
+			return core::update_from_target_offered(update_facts());
+		}
+		return Worktrees && core::update_from_target_offered(pull_request_update_facts(Worktrees->projection()));
+	}
+
+	void local_draft_desktop::present_update(const core::change_run_facts& aFacts, const std::optional<agent_choice>& aChoice)
+	{
+		const auto facts   = update_facts();
+		const auto offered = core::update_from_target_offered(facts);
+		note_update_offered(offered);
+		if (!offered) {
+			// A shortcut whose worktree shows without the update is let go.
+			if (ChangeRuns->projection().Active) {
+				UpdatePending = false;
+			}
+			Window.set_author_update({ });
+			return;
+		}
+		const auto block   = core::decide_change_run(core::change_run_kind::update_from_target, aFacts);
+		const auto running = application::running(ChangeRuns->projection()) && ChangeRuns->projection().Kind == core::change_run_kind::update_from_target;
+		const auto name    = aChoice ? aChoice->Name : std::string{ "The agent" };
+		Window.set_author_update({ .Target          = facts.TargetRef,
+								   .Enabled         = block == core::change_run_block::none,
+								   .Why             = QString::fromStdString(core::change_run_block_words(block, aFacts.SourceBranch)),
+								   .Tip             = QString::fromStdString(core::update_from_target_tooltip(name, facts.TargetRef)),
+								   .Running         = running,
+								   .Start           = [this] { update_from_target(); },
+								   .PushWhenDone    = UpdatePushWhenDone,
+								   .SetPushWhenDone = [this](const bool aOn) { UpdatePushWhenDone = aOn; },
+								   .Outcome         = QString::fromStdString(core::update_push_words(UpdateStep, facts.TargetRef)) });
+		if (std::exchange(UpdatePending, false)) {
+			// Status's shortcut opened this worktree: Author shows it and
+			// starts the update, or says why it cannot start yet.
+			QMetaObject::invokeMethod(
+				&Window,
+				[this] {
+					if (!Closing) {
+						static_cast<void>(Window.start_author_update());
+					}
+				},
+				Qt::QueuedConnection);
+		}
+	}
+
+	void local_draft_desktop::note_update_offered(const bool aOffered)
+	{
+		if (std::exchange(UpdateOfferedSeen, aOffered) == aOffered || !UpdateObserver) {
+			return;
+		}
+		QMetaObject::invokeMethod(
+			&Window,
+			[this] {
+				if (!Closing && UpdateObserver) {
+					UpdateObserver();
+				}
+			},
+			Qt::QueuedConnection);
+	}
+
+	void local_draft_desktop::update_from_target_shortcut()
+	{
+		if (Closing || !update_from_target_offered()) {
+			return;
+		}
+		if (tour_shown()) {
+			static_cast<void>(Window.start_author_update());
+			return;
+		}
+		const auto& worktree = Worktrees->projection();
+		UpdatePending        = true;
+		BringForward         = true;
+		Host->resume(*worktree.Associated);
+	}
+
+	void local_draft_desktop::update_from_target()
+	{
+		if (Closing || !tour_shown() || !core::update_from_target_offered(update_facts())) {
+			return;
+		}
+		const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+		if (!choice) {
+			return;
+		}
+		const auto& projection = View->projection();
+		const auto& draft      = *projection.Draft;
+		const auto& target     = draft.Target.Target;
+		auto        repository = target.Repository.Host + "/" + target.Repository.Owner + "/" + target.Repository.Name;
+		if (!target.Remote.empty()) {
+			repository += " (remote " + target.Remote + " in this worktree's clone)";
+		}
+		// A new run: its own choice, off until the author turns it on.
+		UpdatePushWhenDone = false;
+		UpdateAwaitingRead = false;
+		UpdatePushing      = false;
+		UpdatePushStarted  = false;
+		UpdateStep         = core::update_push_step::none;
+		UpdateWatching     = true;
+		start_fix({ .Kind             = core::change_run_kind::update_from_target,
+					.PullRequest      = core::draft_pull_request_number(draft),
+					.TargetRepository = std::move(repository),
+					.TargetRef        = target.Branch,
+					.ExpectedHead     = projection.Head ? std::string{ core::canonical_hex(*projection.Head).view() } : std::string{ },
+					.Guidance         = choice->UpdateFromTarget });
+	}
+
+	void local_draft_desktop::follow_update_end(const application::local_change_projection& aProjection)
+	{
+		if (!UpdateWatching || aProjection.Stage != application::local_change_stage::idle) {
+			return;
+		}
+		UpdateWatching = false;
+		if (aProjection.Ended != core::change_run_kind::update_from_target) {
+			// Declined, refused before it ran, or another run: no result.
+			return;
+		}
+		if (!aProjection.Settled) {
+			UpdateStep = core::update_push_step::unfinished;
+			return;
+		}
+		// A clean merge. GitHub's branch is read again before anything is
+		// offered or pushed: Push's own recheck, the same read as Compare
+		// with GitHub.
+		UpdateAwaitingRead = true;
+		UpdateReadAfter    = Changes->projection().Revision;
+		Changes->check_again();
+	}
+
+	void local_draft_desktop::follow_update_push(const application::local_changes_projection& aProjection)
+	{
+		if (UpdateAwaitingRead && aProjection.Revision > UpdateReadAfter && aProjection.Running == application::local_changes_operation::none) {
+			UpdateAwaitingRead = false;
+			UpdateStep         = core::decide_update_push(true, UpdatePushWhenDone, aProjection.Push);
+			if (UpdateStep == core::update_push_step::none) {
+				// GitHub could not be read: the push row offers to compare.
+				UpdateStep = core::update_push_step::offer;
+			}
+			if (UpdateStep == core::update_push_step::push) {
+				UpdatePushing     = true;
+				UpdatePushStarted = false;
+				QMetaObject::invokeMethod(
+					&Window,
+					[this] {
+						if (!Closing && UpdatePushing) {
+							Changes->push();
+						}
+					},
+					Qt::QueuedConnection);
+			}
+			present_change_state();
+			return;
+		}
+		if (!UpdatePushing) {
+			return;
+		}
+		if (aProjection.Running == application::local_changes_operation::pushing) {
+			UpdatePushStarted = true;
+			return;
+		}
+		if (aProjection.Declined || (!UpdatePushStarted && !aProjection.ConsentNeeded && aProjection.Failure)) {
+			// The one-time question was declined, or Push refused before
+			// running: Author's push row says what to do.
+			UpdatePushing = false;
+			UpdateStep    = aProjection.Declined ? core::update_push_step::offer : core::update_push_step::refused;
+			present_change_state();
+			return;
+		}
+		if (UpdatePushStarted && aProjection.Running == application::local_changes_operation::none) {
+			UpdatePushing = false;
+			UpdateStep    = aProjection.Failure ? core::update_push_step::push_failed : core::update_push_step::pushed;
+			present_change_state();
+		}
+	}
+
 	void local_draft_desktop::present_change_state()
 	{
 		if (!tour_shown()) {
+			note_update_offered(update_from_target_offered());
+			Window.set_author_update({ });
 			return;
 		}
 		auto* const editor = Window.tour_editor();
@@ -653,6 +861,8 @@ namespace bpr::app {
 		facts.Running      = application::running(ChangeRuns->projection());
 		const auto block   = core::decide_change_run(core::change_run_kind::ask_for_change, facts);
 		const auto name    = choice ? choice->Name : std::string{ "The agent" };
+		// [[BPR-2602]]. Author's Update from target row follows the same facts.
+		present_update(facts, choice);
 		editor->side_chat()->set_change_state(granted, block == core::change_run_block::none, QString::fromStdString(core::change_run_block_words(block, facts.SourceBranch)),
 											  QString::fromStdString(core::worktree_grant_tooltip(name, granted)));
 		// RFC-BPR-0115 ([[BPR-2069]]). Fix on a Local comment or a finding is
@@ -765,6 +975,7 @@ namespace bpr::app {
 			Window.present_local_comparison(aProjection.Presented);
 		}
 		ChangeAsked = aProjection.Revision;
+		follow_update_end(aProjection);
 		present_change_state();
 		// The questions are asked once each, after this projection is out.
 		if (aProjection.Stage == application::local_change_stage::granting) {
@@ -1405,6 +1616,7 @@ namespace bpr::app {
 		if (!Closing && View != nullptr) {
 			Window.present_local_changes(aProjection);
 			follow_tour_push(aProjection);
+			follow_update_push(aProjection);
 			// RFC-BPR-0113 AC04. A save is a worktree change: the draft reads
 			// the worktree again with the saved file selected, so Refresh
 			// offers a successor holding the saved bytes.
@@ -1471,6 +1683,11 @@ namespace bpr::app {
 	{
 		if (!Closing) {
 			Window.present_author_worktree(aProjection);
+			// [[BPR-2602]]. A worktree set up for the shown pull request makes
+			// Overview Status's update shortcut available.
+			if (!tour_shown()) {
+				note_update_offered(core::update_from_target_offered(pull_request_update_facts(aProjection)));
+			}
 		}
 	}
 

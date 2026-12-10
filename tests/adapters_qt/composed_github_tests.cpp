@@ -4165,7 +4165,9 @@ namespace {
 			window.publish(layout);
 			QApplication::processEvents();
 			auto* const opened = cards->open_card();
-			expect(drawer->width() == static_cast<int>(width) && opened != nullptr && opened->width() == cards->viewport()->width() - 16,
+			// [[BPR-2599]]. The larger text lifts the narrowest to the drawer's
+			// floor, which grows with the font.
+			expect(drawer->width() == std::max(static_cast<int>(width), drawer->minimumWidth()) && opened != nullptr && opened->width() == cards->viewport()->width() - 16,
 				   "the open thread spans the drawer at its narrowest and widest");
 			expect(window.tray_tabs()->width() >= window.tray_tabs()->sizeHint().width()
 					   && window.conversation_panel()->filter_unread_button()->isVisible()

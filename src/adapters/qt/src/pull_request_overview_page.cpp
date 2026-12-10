@@ -274,13 +274,17 @@ namespace bpr::qt {
 		Summary->setWordWrap(true);
 		Summary->setForegroundRole(QPalette::PlaceholderText);
 		headerLayout->addWidget(Summary);
+		// [[BPR-2602]], owner 2026-12-09: "let's remove it from overview, but
+		// we can have status still have a shortcut that takes you to author
+		// tab and does it". Status's suggestion is the one button: it opens
+		// Author and starts the update there, in the author's own worktree.
 		const auto makeUpdateButton = [this](QWidget* aContainer, const QString& aObjectName, const bool aRequireConflict) {
 			auto* const button = new quiet_push_button{ tr("Update from target with agent"), aContainer };
 			// The chip paints its whole rect, including space Cocoa reserves for a native bezel.
 			button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 			wear_agent_accent(*button, palette());
 			button->setObjectName(aObjectName);
-			button->setToolTip(tr("Ask the agent to merge the target branch and push the updated pull request branch"));
+			button->setToolTip(tr("Open Author and ask the agent to merge the target branch into your worktree. Nothing is pushed until you Push."));
 			button->hide();
 			connect(button, &QPushButton::clicked, this, [this, aRequireConflict] {
 				if (Projection && Projection->UpdateFromTarget && UpdateFromTargetDispatch
@@ -290,8 +294,6 @@ namespace bpr::qt {
 			});
 			return button;
 		};
-		UpdateFromTarget = makeUpdateButton(main, QStringLiteral("overviewUpdateFromTarget"), false);
-		headerLayout->addWidget(UpdateFromTarget, 0, Qt::AlignLeft);
 		// What GitHub said when it refused, under the summary.
 		ReadyStatus = new QLabel{ main };
 		ReadyStatus->setObjectName(QStringLiteral("overviewReadyForReviewStatus"));

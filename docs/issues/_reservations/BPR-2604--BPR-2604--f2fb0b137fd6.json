@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2604"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Ask more on a check answer is an Agent tab turn with the check tools added (BPR-2565 owner choice B)",
+  "created": "2026-12-10T04:49:35.204334+00:00",
+  "base": "156ab3bd5550e815f67fbac8d1d1eed939cfa2fe"
+}

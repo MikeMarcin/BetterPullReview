@@ -2,6 +2,7 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_HOME_BABYSITTING_SECTION_HPP
 
 #include "bpr/core/babysitting.hpp"
+#include "bpr/core/babysitting_preparation.hpp"
 
 #include <QColor>
 #include <QDialog>
@@ -11,9 +12,11 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 class QCheckBox;
+class QDoubleSpinBox;
 class QAction;
 class QComboBox;
 class QEvent;
@@ -184,15 +187,23 @@ namespace bpr::qt {
 		explicit babysitting_log_dialog(QWidget* aParent = nullptr);
 
 		/// \brief Shows this log; `aLastLooked` is when I looked before opening it.
-		void               present(const core::babysat_pull_request& aPullRequest, const QString& aHeading, std::optional<std::int64_t> aLastLooked);
+		/// RFC-BPR-0141 ([[BPR-2561]]): `aRuns` are this babysitting's preparation
+		/// runs. A raise's entry names the answers prepared for it, and a second
+		/// table lists each run with its kind, agent, duration and reported cost.
+		void present(const core::babysat_pull_request& aPullRequest, const QString& aHeading, std::optional<std::int64_t> aLastLooked,
+					 const std::vector<core::babysat_preparation_run>& aRuns = { }, const core::babysat_preparation_budget& aBudget = { });
+		/// \brief The preparation runs, newest first; hidden when there are none.
+		[[nodiscard]] auto runs() const noexcept -> QTableWidget*;
 		[[nodiscard]] auto ref() const noexcept -> const std::optional<core::pull_request_ref>&;
 		[[nodiscard]] auto entries() const noexcept -> QTableWidget*;
 		[[nodiscard]] auto heading() const noexcept -> QLabel*;
 
 	private:
 		std::optional<core::pull_request_ref> Ref;
-		QLabel*                               Heading = nullptr;
-		QTableWidget*                         Entries = nullptr;
+		QLabel*                               Heading     = nullptr;
+		QTableWidget*                         Entries     = nullptr;
+		QLabel*                               RunsHeading = nullptr;
+		QTableWidget*                         Runs        = nullptr;
 	};
 
 	/// \brief What is raised for a babysat pull request, and how long reviewers
@@ -200,7 +211,9 @@ namespace bpr::qt {
 	class babysitting_options_form final : public QWidget
 	{
 	public:
-		explicit babysitting_options_form(QWidget* aParent = nullptr);
+		/// \brief `aPrepareHere` lays Agent preparation out in the form's own
+		/// column; Babysitting Options… lays it out in a section of its own.
+		explicit babysitting_options_form(QWidget* aParent = nullptr, bool aPrepareHere = true);
 
 		void               set_options(const core::babysat_options& aOptions);
 		[[nodiscard]] auto options() const -> core::babysat_options;
@@ -210,30 +223,17 @@ namespace bpr::qt {
 		[[nodiscard]] auto raise_ready() const noexcept -> QCheckBox*;
 		[[nodiscard]] auto raise_still_waiting() const noexcept -> QCheckBox*;
 		[[nodiscard]] auto wait_days() const noexcept -> QSpinBox*;
+		/// \brief RFC-BPR-0141 ([[BPR-2561]]). Agent preparation: on for this
+		/// pull request, or in Settings for new ones.
+		[[nodiscard]] auto prepare() const noexcept -> QCheckBox*;
 
 	private:
+		QCheckBox*            Prepare           = nullptr;
 		QCheckBox*            RaiseReady        = nullptr;
 		QCheckBox*            RaiseStillWaiting = nullptr;
 		QSpinBox*             WaitDays          = nullptr;
 		std::function<void()> Observer;
 		bool                  Setting = false;
-	};
-
-	/// \brief RFC-BPR-0140 ([[BPR-2559]]). Settings' Babysitting section on
-	/// Home & queue: Review's card (its title in the header strip), the
-	/// defaults new babysitting takes, and "Babysit every pull request I
-	/// review". Its three switches share one left edge.
-	class babysitting_settings_card final : public QWidget
-	{
-	public:
-		explicit babysitting_settings_card(QWidget* aParent = nullptr);
-
-		[[nodiscard]] auto form() const noexcept -> babysitting_options_form*;
-		[[nodiscard]] auto babysit_reviewed() const noexcept -> QCheckBox*;
-
-	private:
-		babysitting_options_form* Form     = nullptr;
-		QCheckBox*                Reviewed = nullptr;
 	};
 
 	/// \brief Babysitting Options… for one babysat pull request.
@@ -243,7 +243,10 @@ namespace bpr::qt {
 		explicit babysitting_options_dialog(QWidget* aParent = nullptr);
 
 		/// \brief RFC-BPR-0139. `aBase` names the branch Merge the base in merges.
-		void               present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase = { });
+		/// RFC-BPR-0141 ([[BPR-2561]]). `aPreparation` is what Agent preparation
+		/// starts, in the core's words (`core::babysat_preparation_statement`),
+		/// or why nothing runs.
+		void               present(const core::pull_request_ref& aRef, const QString& aHeading, const core::babysat_options& aOptions, const QString& aBase = { }, const QString& aPreparation = { });
 		[[nodiscard]] auto ref() const noexcept -> const std::optional<core::pull_request_ref>&;
 		[[nodiscard]] auto form() const noexcept -> babysitting_options_form*;
 		/// \brief "Babysitting #4037 Resize …" on one line, the title elided.
@@ -256,18 +259,106 @@ namespace bpr::qt {
 		/// \brief What turning each act on allows, in the core's words; hidden while it is off.
 		[[nodiscard]] auto rerun_grant() const noexcept -> QLabel*;
 		[[nodiscard]] auto merge_grant() const noexcept -> QLabel*;
+		/// \brief What Agent preparation starts, or why nothing runs.
+		[[nodiscard]] auto preparation() const noexcept -> QLabel*;
 
 	private:
 		void show_grants();
 
 		std::optional<core::pull_request_ref> Ref;
 		QString                               Base;
-		QLabel*                               Heading    = nullptr;
-		babysitting_options_form*             Form       = nullptr;
-		QComboBox*                            Rerun      = nullptr;
-		QLabel*                               RerunGrant = nullptr;
-		QCheckBox*                            MergeBase  = nullptr;
-		QLabel*                               MergeGrant = nullptr;
+		QLabel*                               Heading     = nullptr;
+		babysitting_options_form*             Form        = nullptr;
+		QComboBox*                            Rerun       = nullptr;
+		QLabel*                               RerunGrant  = nullptr;
+		QCheckBox*                            MergeBase   = nullptr;
+		QLabel*                               MergeGrant  = nullptr;
+		QLabel*                               Preparation = nullptr;
+	};
+
+	/// \brief RFC-BPR-0141 ([[BPR-2561]]). The preparation budget in Settings:
+	/// runs per pull request and per profile in 24 hours, the spend where the
+	/// agent reports cost, and the minutes a run may take.
+	class babysitting_budget_form final : public QWidget
+	{
+	public:
+		explicit babysitting_budget_form(QWidget* aParent = nullptr);
+
+		void               set_budget(const core::babysat_preparation_budget& aBudget);
+		[[nodiscard]] auto budget() const -> core::babysat_preparation_budget;
+		void               set_change_observer(std::function<void()> aObserver);
+
+		[[nodiscard]] auto per_pull_request() const noexcept -> QSpinBox*;
+		[[nodiscard]] auto per_profile() const noexcept -> QSpinBox*;
+		[[nodiscard]] auto spend() const noexcept -> QDoubleSpinBox*;
+		[[nodiscard]] auto minutes() const noexcept -> QSpinBox*;
+
+	private:
+		QSpinBox*                        PerPullRequest = nullptr;
+		QSpinBox*                        PerProfile     = nullptr;
+		QDoubleSpinBox*                  Spend          = nullptr;
+		QSpinBox*                        Minutes        = nullptr;
+		core::babysat_preparation_budget Kept;
+		std::function<void()>            Observer;
+		bool                             Setting = false;
+	};
+
+	/// \brief RFC-BPR-0140 ([[BPR-2559]]). Settings' Babysitting section on
+	/// Home & queue: Review's card (its title in the header strip), the
+	/// defaults new babysitting takes, and "Babysit every pull request I
+	/// review", then the preparation budget. Its switches share one left edge.
+	class babysitting_settings_card final : public QWidget
+	{
+	public:
+		explicit babysitting_settings_card(QWidget* aParent = nullptr);
+
+		[[nodiscard]] auto form() const noexcept -> babysitting_options_form*;
+		[[nodiscard]] auto babysit_reviewed() const noexcept -> QCheckBox*;
+		/// \brief RFC-BPR-0141's preparation budget.
+		[[nodiscard]] auto budget() const noexcept -> babysitting_budget_form*;
+
+	private:
+		babysitting_options_form* Form     = nullptr;
+		QCheckBox*                Reviewed = nullptr;
+		babysitting_budget_form*  Budget   = nullptr;
+	};
+
+	/// \brief RFC-BPR-0141 AC01. Said once, at the profile's first Babysit:
+	/// which questions may run, with which agent and its check tools, under
+	/// what budget; or, with no agent set up, why nothing runs.
+	class babysitting_statement_dialog final : public QDialog
+	{
+	public:
+		explicit babysitting_statement_dialog(QWidget* aParent = nullptr);
+
+		void               present(const QString& aStatement);
+		[[nodiscard]] auto statement() const noexcept -> QLabel*;
+
+	private:
+		QLabel* Statement = nullptr;
+	};
+
+	/// \brief RFC-BPR-0141 AC09. The mark a prepared answer wears where it
+	/// waits: prepared by babysitting, the commit it was asked about and when,
+	/// that the head has moved since when it has, and Discard.
+	class prepared_answer_mark final : public QWidget
+	{
+	public:
+		explicit prepared_answer_mark(QWidget* aParent = nullptr);
+
+		/// \brief `aCurrentHead` is the pull request's head as last read.
+		void               present(const core::babysat_preparation_run& aRun, const std::string& aCurrentHead);
+		void               set_discard_dispatch(std::function<void(std::uint64_t)> aDispatch);
+		[[nodiscard]] auto mark() const noexcept -> QLabel*;
+		[[nodiscard]] auto moved() const noexcept -> QLabel*;
+		[[nodiscard]] auto discard_button() const noexcept -> QToolButton*;
+
+	private:
+		std::uint64_t                      Run     = 0U;
+		QLabel*                            Mark    = nullptr;
+		QLabel*                            Moved   = nullptr;
+		quiet_tool_button*                 Discard = nullptr;
+		std::function<void(std::uint64_t)> DiscardDispatch;
 	};
 } // namespace bpr::qt
 

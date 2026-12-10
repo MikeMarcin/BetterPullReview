@@ -453,7 +453,7 @@ try {
 		auto* db = static_cast<sqlite3*>(nullptr);
 		expect(sqlite3_open((recipient / "state/v1/agent-setup.sqlite3").string().c_str(), &db) == SQLITE_OK, "the widened profile opens");
 		auto* statement = static_cast<sqlite3_stmt*>(nullptr);
-		expect(sqlite3_prepare_v2(db, "SELECT count(*) FROM prompt_provenance WHERE (hook = 15 AND version = 'comment-labels-v2') OR (hook = 16 AND version = 'review-update-from-target-v1')", -1, &statement, nullptr) == SQLITE_OK
+		expect(sqlite3_prepare_v2(db, "SELECT count(*) FROM prompt_provenance WHERE (hook = 15 AND version = 'comment-labels-v2') OR (hook = 16 AND version = 'review-update-from-target-v2')", -1, &statement, nullptr) == SQLITE_OK
 				   && sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 0) == 2,
 			   "existing provenance retains its identity beside the update prompt");
 		sqlite3_finalize(statement);

@@ -451,9 +451,10 @@ namespace bpr::app {
 	}
 
 	/// \brief [[BPR-1735]]. GitHub's own diff of the file shown, once read:
-	/// none while it is being read, an empty answer when nothing is known
-	/// (no merge base named, a filtered diff, or the read failed). The
-	/// fixture courses that write line comments choose lines by it.
+	/// none while it is being read or cannot be asked yet, an empty answer
+	/// when nothing is known (no merge base named, a filtered diff, or the
+	/// read failed). The fixture courses that write line comments choose
+	/// lines by it.
 	auto github_application::implementation::shown_github_diff_lines() -> std::optional<std::optional<core::line_correspondence>>
 	{
 		if (!whole_diff_commits() || !SelectedDiffPublication || SelectedDiffPublication->Key.Filter) {
@@ -462,8 +463,12 @@ namespace bpr::app {
 		const auto bytes = SelectedDiffPublication->Request.File.CurrentPath.generic_u8string();
 		const auto path  = std::string{ bytes.begin(), bytes.end() };
 		request_github_diff_lines({ path });
+		// [[BPR-2340]]. No entry means the read could not be asked yet: the
+		// comparison is not ready, as after a reread under load. That is
+		// pending, not "nothing known": a course that chose its line then took
+		// one outside GitHub's diff, which then published on the file.
 		const auto found = GitHubDiffLines.find(path);
-		if (found != GitHubDiffLines.end() && !found->second.Answer) {
+		if (found == GitHubDiffLines.end() || !found->second.Answer) {
 			return std::nullopt;
 		}
 		auto       known  = std::optional<core::line_correspondence>{ };

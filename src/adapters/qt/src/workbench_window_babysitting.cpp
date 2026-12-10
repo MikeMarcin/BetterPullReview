@@ -101,6 +101,11 @@ namespace bpr::qt {
 		return BabysittingOptions;
 	}
 
+	auto workbench_window::babysitting_statement() const noexcept -> babysitting_statement_dialog*
+	{
+		return BabysittingStatement;
+	}
+
 	void workbench_window::open_babysitting_log(const core::pull_request_ref& aRef)
 	{
 		const auto& pullRequests = Babysitting.State.PullRequests;
@@ -111,7 +116,8 @@ namespace bpr::qt {
 		const auto item  = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
 		const auto title = item && !item->Facts.Title.empty() ? item->Facts.Title : found->Title;
 		BabysittingLog->setWindowTitle(QStringLiteral("Babysitting Log \u2014 #%1").arg(aRef.Number));
-		BabysittingLog->present(*found, QStringLiteral("#%1 %2\n%3").arg(aRef.Number).arg(text(title), named(aRef)), found->LastLookedAt);
+		BabysittingLog->present(*found, QStringLiteral("#%1 %2\n%3").arg(aRef.Number).arg(text(title), named(aRef)), found->LastLookedAt,
+								core::babysat_preparations_of(Babysitting.State, *found), Babysitting.State.Budget);
 		// Opening the log counts as looking.
 		if (BabysittingDispatch) {
 			static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::look, .Ref = aRef, .Title = title }));
@@ -127,7 +133,8 @@ namespace bpr::qt {
 		}
 		const auto item  = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
 		const auto title = item && !item->Facts.Title.empty() ? item->Facts.Title : found->Title;
-		BabysittingOptions->present(aRef, QStringLiteral("#%1 %2").arg(aRef.Number).arg(text(title)), found->Options, QString::fromStdString(found->Base));
+		BabysittingOptions->present(aRef, QStringLiteral("#%1 %2").arg(aRef.Number).arg(text(title)), found->Options, QString::fromStdString(found->Base),
+									text(core::babysat_preparation_statement(Babysitting.Agent, Babysitting.State.Budget)));
 	}
 
 	void workbench_window::show_babysat_in_home(const core::pull_request_ref& aRef)
@@ -184,8 +191,9 @@ namespace bpr::qt {
 		BabysittingVeil->setObjectName(QStringLiteral("babysittingPendingVeil"));
 		BabysittingVeil->set_placeholder_count(2);
 		BabysittingVeil->set_announces(false);
-		BabysittingLog     = new babysitting_log_dialog{ this };
-		BabysittingOptions = new babysitting_options_dialog{ this };
+		BabysittingLog       = new babysitting_log_dialog{ this };
+		BabysittingOptions   = new babysitting_options_dialog{ this };
+		BabysittingStatement = new babysitting_statement_dialog{ this };
 		connect(BabysittingOptions, &QDialog::accepted, this, [this] {
 			if (BabysittingDispatch && BabysittingOptions->ref()) {
 				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
@@ -322,6 +330,8 @@ namespace bpr::qt {
 			return;
 		}
 		const auto on = core::babysat(Babysitting.State, aItem.Ref);
+		// RFC-BPR-0141 AC01: the profile's first Babysit says once what it starts.
+		const auto stated = Babysitting.State.PreparationStated;
 		// Home lists open pull requests; the core refuses one that is not mine.
 		const auto refusal = BabysittingDispatch(application::babysitting_intent{
 			.Gesture  = on ? application::babysitting_gesture::stop : application::babysitting_gesture::start,
@@ -337,6 +347,10 @@ namespace bpr::qt {
 			statusBar()->showMessage(QStringLiteral("Stopped babysitting %1. Its log is kept for 14 days; nothing changed on GitHub.").arg(named(aItem.Ref)), 8000);
 		} else {
 			statusBar()->showMessage(QStringLiteral("Babysitting %1. It is read now and listed under Babysitting; nothing changes on GitHub.").arg(named(aItem.Ref)), 8000);
+			if (!stated && BabysittingStatement != nullptr) {
+				BabysittingStatement->present(text(core::babysat_preparation_statement(Babysitting.Agent, Babysitting.State.Budget)));
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::stated }));
+			}
 		}
 		update_babysitting_actions();
 	}

@@ -1139,13 +1139,16 @@ namespace {
 		state = core::accept_reviewer_search(state, 1U, reviewer_answer());
 		page.present_reviewer_picker(state);
 		settle();
-		expect(picker->listed_logins() == QStringList{ "samira-o", "bea", "ana-lima", "rui", "ola-dev" }, "suggestions lead, then everyone else, in the core's order");
+		// [[BPR-2601]]. Who is already on the review leads, under its heading.
+		expect(picker->listed_logins() == QStringList{ "bea", "rui", "samira-o", "ana-lima", "ola-dev" },
+			   "people on the review lead, then suggestions, then everyone else, in the core's order");
 		auto* const list = picker->people();
-		expect(list->item(0)->text() == QStringLiteral("Suggested") && list->item(3)->text() == QStringLiteral("Everyone who can review") && list->count() == 7,
-			   "the two groups have their headings");
-		expect(list->item(2)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("bea, Beatriz Nunes, suggested, reviewed, choose to ask again")
-				   && list->item(5)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("rui, review requested, press Delete to remove the request")
-				   && list->item(4)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("ana-lima, Ana Lima, can be asked to review"),
+		expect(list->item(0)->text() == QStringLiteral("On this review") && list->item(3)->text() == QStringLiteral("Suggested")
+				   && list->item(5)->text() == QStringLiteral("Everyone who can review") && list->count() == 8,
+			   "the three groups have their headings");
+		expect(list->item(1)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("bea, Beatriz Nunes, suggested, already reviewed, choose to request a re-review")
+				   && list->item(2)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("rui, already requested, press Delete to remove the request")
+				   && list->item(6)->data(Qt::AccessibleTextRole).toString() == QStringLiteral("ana-lima, Ana Lima, can be asked to review"),
 			   "each row says who they are and where they stand to assistive technology");
 		expect(picker->status()->isHidden() && list->accessibleName() == QStringLiteral("People who can review"), "a full list needs no status line");
 
@@ -1157,13 +1160,52 @@ namespace {
 		expect(list->currentRow() == 4, "and on past the next heading");
 		press(picker->search_field(), Qt::Key_Up);
 		expect(list->currentRow() == 2, "Up comes back past it");
+		press(picker->search_field(), Qt::Key_Up);
 		press(picker->search_field(), Qt::Key_Return);
 		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::choose && gestures.back().Text == "bea", "Return chooses the highlighted person");
 		render_reviewer_picker(page, "people-reviewer-picker-list-light.png");
 
+		expect(!picker->rerequest_button()->isVisible(), "nothing is offered before a reviewer is chosen");
+
+		// [[BPR-2601]]. Choosing a reviewer says so and offers Request
+		// re-review; nothing is asked until that is pressed.
+		const auto reviewed = core::choose_reviewer(state, "bea");
+		page.present_reviewer_picker(reviewed.State);
+		settle();
+		auto* const rerequest = picker->rerequest_button();
+		expect(picker->status()->text() == QStringLiteral("bea already reviewed this pull request. Nothing was sent.") && picker->status()->accessibleName() == picker->status()->text()
+				   && rerequest->isVisible() && rerequest->text() == QStringLiteral("Request re-review")
+				   && rerequest->accessibleName() == QStringLiteral("Request a re-review from bea") && rerequest->focusPolicy() == Qt::StrongFocus,
+			   "a reviewer chosen is said to have reviewed, and Request re-review is offered beside the line, named for them");
+		render_reviewer_picker(page, "people-reviewer-picker-already-reviewed-light.png");
+		gestures.clear();
+		rerequest->click();
+		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::rerequest && gestures.back().Text == "bea",
+			   "Request re-review only hands the composition the re-request");
+		rerequest->setFocus();
+		press(rerequest, Qt::Key_Space, QStringLiteral(" "));
+		expect(gestures.size() == 2U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::rerequest, "and the keyboard presses it too");
+		const auto asking = core::rerequest_reviewer(reviewed.State, "bea");
+		page.present_reviewer_picker(asking.State);
+		settle();
+		expect(!rerequest->isVisible() && picker->status()->text() == QStringLiteral("Asking GitHub for a review from bea…"), "once asked, the offer goes and the wait is said");
+		const auto again = core::finish_reviewer_request(asking.State, asking.State.Request, { .Requested = { "rui", "bea" }, .Written = true });
+		expect(qt::reviewer_picker::status_text(again) == QStringLiteral("Asked bea to review again."), "GitHub's answer is said as a re-request");
+
+		const auto requested = core::choose_reviewer(state, "rui");
+		page.present_reviewer_picker(requested.State);
+		settle();
+		expect(picker->status()->text() == QStringLiteral("rui is already requested to review. Nothing was sent.") && !rerequest->isVisible(),
+			   "someone already requested is said to be, and nothing is offered");
+		render_reviewer_picker(page, "people-reviewer-picker-already-requested-light.png");
+		page.present_reviewer_picker(state);
+		settle();
+		picker->search_field()->setFocus();
+		gestures.clear();
+
 		press(picker->search_field(), Qt::Key_A, QStringLiteral("a"));
 		press(picker->search_field(), Qt::Key_N, QStringLiteral("n"));
-		expect(gestures.size() == 3U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::query && gestures.back().Text == "an", "typing hands the composition the text");
+		expect(gestures.size() == 2U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::query && gestures.back().Text == "an", "typing hands the composition the text");
 
 		auto chose = core::choose_reviewer(core::type_reviewer_query(state, "ana").State, "ana-lima");
 		page.present_reviewer_picker(chose.State);
@@ -3988,7 +4030,7 @@ namespace {
 		auto* const picker = page.reviewer_picker_popup();
 		auto* const list   = picker->people();
 		gestures.clear();
-		list->setCurrentRow(5);
+		list->setCurrentRow(2);
 		press(picker->search_field(), Qt::Key_Delete);
 		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "rui",
 			   "Delete removes the highlighted requested person");
@@ -4355,7 +4397,7 @@ namespace {
 			   "without a conflict, Merge waits for the check and says nothing of conflicts");
 	}
 
-	void test_update_from_target_action_in_overview_and_status()
+	void test_update_from_target_shortcut_in_status_only()
 	{
 		qt::pull_request_overview_page page;
 		page.resize(1'100, 900);
@@ -4370,9 +4412,14 @@ namespace {
 		page.set_replies_to_me({ .Replies = 1U, .Conversations = 1U, .From = { "jiayin" } });
 		page.show();
 		settle();
-		auto* const overview   = page.findChild<QPushButton*>(QStringLiteral("overviewUpdateFromTarget"));
+		// [[BPR-2602]], owner 2026-12-09: "let's remove it from overview, but
+		// we can have status still have a shortcut that takes you to author
+		// tab and does it". Overview has no update action; Status keeps one.
 		auto* const suggestion = page.findChild<QPushButton*>(QStringLiteral("overviewSuggestUpdateFromTarget"));
-		expect(overview && overview->isVisible() && suggestion && suggestion->isVisible(), "the conflict suggestion is visible without opening Merge details");
+		expect(page.findChild<QPushButton*>(QStringLiteral("overviewUpdateFromTarget")) == nullptr, "Overview has no update action");
+		expect(suggestion && suggestion->isVisible(), "the conflict suggestion is visible without opening Merge details");
+		expect(suggestion->toolTip().contains(QStringLiteral("Open Author")) && suggestion->toolTip().contains(QStringLiteral("Nothing is pushed")),
+			   "Status's shortcut says it opens Author and pushes nothing");
 		expect(suggestion->visibleRegion().contains(suggestion->rect()), "the update action fits at the narrowest Status width");
 		expect(page.attention_rows().size() == 4, "the adjacent button adds no extra attention item");
 		// [[BPR-2529]]. The suggestion follows the conflict in the drawer and
@@ -4402,16 +4449,16 @@ namespace {
 		projected.SuggestUpdateFromTarget = false;
 		page.present(projected);
 		settle();
-		expect(overview->isVisible() && suggestion->isHidden(), "a clean author can still update from the Overview");
+		expect(suggestion->isHidden(), "without a conflict Status offers no shortcut; Author's own row remains");
 		suggestion->click();
 		expect(pressed.size() == 1U, "even a programmatic Status press needs a current conflict offer");
-		overview->click();
-		expect(pressed.size() == 2U && pressed.back() == projected.UpdateFromTarget, "the Overview uses the same dispatch");
 		projected.UpdateFromTarget.reset();
+		projected.MergeConflict           = application::overview_merge_conflict{ .Base = "release", .CommandHint = "git merge origin/release" };
+		projected.SuggestUpdateFromTarget = false;
 		page.present(projected);
 		settle();
-		overview->click();
-		expect(overview->isHidden() && suggestion->isHidden() && pressed.size() == 2U, "a reviewer projection refuses both update controls");
+		suggestion->click();
+		expect(suggestion->isHidden() && pressed.size() == 1U, "where Author offers no update (no author worktree, Windows) Status has no shortcut");
 	}
 
 	/// [[BPR-2329]]. Merge's auto-merge line, Enable with a menu of the
@@ -4800,7 +4847,7 @@ auto main(int argc, char** argv) -> int
 	test_status_leads_with_my_role_and_what_needs_attention();
 	test_status_lines_are_their_own_actions();
 	test_merge_shows_the_conflict_and_how_to_resolve_it();
-	test_update_from_target_action_in_overview_and_status();
+	test_update_from_target_shortcut_in_status_only();
 	test_merge_offers_auto_merge();
 	test_conversation_count_is_cleared_with_the_pull_request();
 	test_a_requested_reviewer_moves_people_in_place();

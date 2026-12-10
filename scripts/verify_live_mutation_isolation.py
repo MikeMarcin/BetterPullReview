@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 
 # The only files that may implement `application::review_mutation_port`. The
 # live provider's two files are listed before they exist, on purpose: this is
@@ -97,6 +98,10 @@ CONSTRUCTION_SITE_EXPECTED_COUNTS = {
     "src/adapters/github/src/live_review_mutation_provider.cpp": 1,
     "src/app/src/github_application.cpp": 1,
 }
+
+# Symbol tables read at once. Each is one inspector process and one table in
+# memory; four keep a shared host's memory and cores for its other work.
+INSPECTION_WORKERS = 4
 
 SOURCE_SUFFIXES = (".cpp", ".hpp", ".h", ".cc", ".cxx")
 
@@ -359,48 +364,67 @@ def _check_binaries(
             )
         objects_by_binary = object_manifest_entries(object_manifest)
 
-    control_seen = False
-    inspected = 0
-    for binary in binaries:
+    def inspect(binary: str) -> tuple[str | None, list[str], bool]:
+        """One binary's read failure, forbidden records and control presence.
+
+        Runs on a worker thread; it reduces the table at once, so at most
+        `INSPECTION_WORKERS` tables are held, never the whole manifest's.
+        """
         if inspects_objects():
             objects = objects_by_binary.get(binary)
             if not objects:
-                failures.append(
+                return (
                     f"{object_manifest} records no objects for {binary}, so its "
                     f"symbols were never read and its silence about "
-                    f"{FORBIDDEN_SYMBOL} means nothing"
+                    f"{FORBIDDEN_SYMBOL} means nothing",
+                    [],
+                    False,
                 )
-                continue
             table = object_symbols(objects)
             if table is None:
-                failures.append(
+                return (
                     f"no inspector could read the {len(objects)} objects that "
                     f"composed {pathlib.Path(binary).name}. `dumpbin` is only "
-                    f"on PATH inside a Visual Studio developer environment"
+                    f"on PATH inside a Visual Studio developer environment",
+                    [],
+                    False,
                 )
-                continue
         else:
             table = symbols(binary)
             if table is None:
-                failures.append(f"nm could not read {binary}")
+                return f"nm could not read {binary}", [], False
+        return None, forbidden_symbols_in(table), POSITIVE_CONTROL_SYMBOL in table
+
+    control_seen = False
+    inspected = 0
+    # Each read is an independent inspector process. A Debug tree's tables
+    # are large, and read one after another on a loaded host they outran the
+    # course's budget (0.6.0 build 155); a few at a time keep every binary
+    # read, and the verdicts are taken in manifest order.
+    with ThreadPoolExecutor(max_workers=INSPECTION_WORKERS) as pool:
+        for binary, (unread, forbidden, has_control) in zip(
+            binaries, pool.map(inspect, binaries)
+        ):
+            if unread is not None:
+                failures.append(unread)
                 continue
-        inspected += 1
-        for line in forbidden_symbols_in(table):
-            failures.append(
-                f"{pathlib.Path(binary).name} contains a "
-                f"{FORBIDDEN_SYMBOL} symbol: {line}. A non-production binary "
-                f"that links the live provider can reach GitHub with a "
-                f"mutation"
-            )
-        if POSITIVE_CONTROL_BINARY in pathlib.Path(binary).name:
-            control_seen = True
-            if POSITIVE_CONTROL_SYMBOL not in table:
+            inspected += 1
+            for line in forbidden:
                 failures.append(
-                    f"{pathlib.Path(binary).name} does not contain "
-                    f"{POSITIVE_CONTROL_SYMBOL}. The instrument is not "
-                    f"reading symbols, so its silence about "
-                    f"{FORBIDDEN_SYMBOL} means nothing"
+                    f"{pathlib.Path(binary).name} contains a "
+                    f"{FORBIDDEN_SYMBOL} symbol: {line}. A non-production binary "
+                    f"that links the live provider can reach GitHub with a "
+                    f"mutation"
                 )
+            if POSITIVE_CONTROL_BINARY in pathlib.Path(binary).name:
+                control_seen = True
+                if not has_control:
+                    failures.append(
+                        f"{pathlib.Path(binary).name} does not contain "
+                        f"{POSITIVE_CONTROL_SYMBOL}. The instrument is not "
+                        f"reading symbols, so its silence about "
+                        f"{FORBIDDEN_SYMBOL} means nothing"
+                    )
 
     if not control_seen:
         failures.append(

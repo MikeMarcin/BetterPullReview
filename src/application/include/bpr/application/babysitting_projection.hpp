@@ -2,6 +2,7 @@
 #define BPR_APPLICATION_BABYSITTING_PROJECTION_HPP
 
 #include "bpr/core/babysitting.hpp"
+#include "bpr/core/babysitting_preparation.hpp"
 
 #include <compare>
 #include <cstdint>
@@ -19,6 +20,9 @@ namespace bpr::application {
 	{
 		core::babysitting_state     State;
 		std::optional<std::int64_t> RateFloorUntil;
+		/// RFC-BPR-0141 ([[BPR-2561]]). The agent preparation runs would use;
+		/// none while no agent is set up.
+		std::optional<core::babysat_preparation_agent> Agent;
 
 		auto operator<=>(const babysitting_projection&) const = default;
 	};
@@ -38,6 +42,13 @@ namespace bpr::application {
 		options,
 		/// The Settings defaults new babysitting takes.
 		defaults,
+		/// RFC-BPR-0141 ([[BPR-2561]]). What preparation starts was said at the
+		/// profile's first Babysit.
+		stated,
+		/// Discard one prepared answer.
+		discard,
+		/// The Settings budget.
+		budget,
 		/// RFC-BPR-0140 ([[BPR-2559]]). Show as new on a reviewed row.
 		show_as_new,
 		/// The setting that babysits every pull request I review.
@@ -59,6 +70,10 @@ namespace bpr::application {
 		std::string Title;
 		/// For `options` and `defaults`.
 		core::babysat_options Options;
+		/// For `discard`: the run whose answer is discarded.
+		std::uint64_t Run = 0U;
+		/// For `budget`.
+		core::babysat_preparation_budget Budget;
 
 		auto operator<=>(const babysitting_intent&) const = default;
 	};

@@ -938,20 +938,9 @@ namespace bpr::app {
 		void read_addressed_lines(const std::string& aIdentity, bool aThen);
 		void retry_addressed_lines();
 		void ask_what_changed();
-		/// [[BPR-2361]]. An authored update waiting for this window's Agent setup.
-		struct pending_target_update
-		{
-			core::provider_snapshot_id               Snapshot;
-			std::optional<core::epoch_generation>    Epoch;
-			core::comparison_selection               Selection;
-			std::optional<core::comparison_revision> Comparison;
-		};
-		std::optional<pending_target_update> PendingTargetUpdate;
-		bool                                 TargetUpdateScheduled = false;
-
+		/// [[BPR-2602]]. Overview Status's shortcut to Author's Update from
+		/// target with agent.
 		void               update_pull_request_from_target(core::provider_snapshot_id aOffered);
-		void               schedule_target_update();
-		void               settle_target_update();
 		[[nodiscard]] auto accepted_target_update(core::provider_snapshot_id aOffered) const -> const application::github_pull_request_snapshot*;
 		[[nodiscard]] auto has_update_from_target_authority(const application::github_pull_request_snapshot& aSnapshot) const noexcept -> bool;
 		void               ask_was_addressed(const std::string& aIdentity);
@@ -1613,6 +1602,9 @@ namespace bpr::app {
 		[[nodiscard]] auto draft_state_reading_now() const -> std::optional<draft_state_reading>;
 
 		void present_draft_state_offer();
+		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Feedback's read: the viewer's
+		/// own pull request's conversations, reviews and checks, or none.
+		void present_feedback_source();
 
 		void observe_draft_state_change();
 

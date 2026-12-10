@@ -73,6 +73,9 @@ namespace bpr::app {
 		if (BabysatUpdates) {
 			BabysatUpdates->shutdown();
 		}
+		if (InsightsRecorder) {
+			InsightsRecorder->set_agent_runs_observer({ });
+		}
 		if (Babysitting) {
 			Babysitting->shutdown();
 		}

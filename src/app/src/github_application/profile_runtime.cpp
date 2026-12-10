@@ -165,6 +165,15 @@ namespace bpr::app {
 				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::babysit_reviewed, .Reviewed = aOn }));
 			}
 		});
+		// RFC-BPR-0141 ([[BPR-2561]]). The preparation budget's numbers are
+		// settings (P15).
+		auto* const budget = card->budget();
+		budget->set_budget(Babysitting->state().Budget);
+		budget->set_change_observer([this, form = QPointer<qt::babysitting_budget_form>{ budget }] {
+			if (!Closing && Babysitting != nullptr && form) {
+				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::budget, .Budget = form->budget() }));
+			}
+		});
 		// Under the page's sentence, above the window's sections.
 		const auto* const page     = aSettings.page_widget(qt::settings_page::home_and_queue);
 		const auto* const sentence = page != nullptr ? page->findChild<QWidget*>(QStringLiteral("reviewsSubtitle"), Qt::FindDirectChildrenOnly) : nullptr;

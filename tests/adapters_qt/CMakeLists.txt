@@ -2660,6 +2660,15 @@ set_tests_properties(qt_review_tour_stop_view PROPERTIES ENVIRONMENT "${bpr_qt_g
 # [[BPR-2013]], [[BPR-2014]], RFC-BPR-0106. The stop at rest and edited, its
 # ring and Accept, and every way of arriving at it. Replaces the Head changed
 # chip's test (BPR-1900 follow-up), whose chip this retires.
+# RFC-BPR-0141 ([[BPR-2561]]). Agent preparation's surfaces; `--render
+# PREFIX` saves each one, light and dark, for an attended look.
+bpr_add_executable(test_babysitting_preparation_widgets babysitting_preparation_widgets_tests.cpp)
+target_link_libraries(test_babysitting_preparation_widgets PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_babysitting_preparation_widgets)
+bpr_enable_warnings(test_babysitting_preparation_widgets)
+bpr_add_network_isolated_test(NAME qt_babysitting_preparation_widgets COMMAND test_babysitting_preparation_widgets)
+set_tests_properties(qt_babysitting_preparation_widgets PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "babysitting-preparation-widgets:pass" TIMEOUT 60)
+
 bpr_add_executable(test_tour_stop_acceptance_card tour_stop_acceptance_card_tests.cpp)
 target_link_libraries(test_tour_stop_acceptance_card PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_tour_stop_acceptance_card)

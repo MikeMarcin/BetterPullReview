@@ -18,6 +18,7 @@
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_turn.hpp"
 #include "bpr/core/antigravity_review_scope.hpp"
+#include "bpr/core/check_tools.hpp"
 #include "bpr/core/launch_profile.hpp"
 #include "bpr/core/review_composition.hpp"
 #include "bpr/core/review_round_trip.hpp"
@@ -265,6 +266,12 @@ namespace bpr::application {
 		/// untrusted project like a pull request's checkout, so its own agent
 		/// settings are not loaded.
 		std::string Worktree;
+		/// [[BPR-2602]], RFC-BPR-0115's history runs. With `Worktree`: the
+		/// author's own Git may run there to fetch, merge and commit, never
+		/// to push. Claude is given those Git commands and refused `git push`.
+		/// A local draft's runs go to an agent that speaks Claude Code's
+		/// stream JSON; Codex's profile is not widened by it.
+		bool AuthorGit = false;
 
 		auto operator<=>(const agent_launch_grant&) const = default;
 	};
@@ -307,6 +314,12 @@ namespace bpr::application {
 	inline constexpr std::array<std::string_view, 22> claude_build_programs = {
 		"cmake", "ctest", "make", "ninja", "meson", "bazel", "npm", "npx", "pnpm", "yarn", "cargo",
 		"go", "gradle", "./gradlew", "mvn", "dotnet", "swift", "xcodebuild", "pytest", "python3 -m pytest", "tox", "just"
+	};
+	/// \brief [[BPR-2602]]. The Git commands a history run's Claude may run in
+	/// the worktree, each as `Bash(git NAME:*)`: reading, fetching, merging
+	/// and committing. Never `push`, which is refused by name.
+	inline constexpr std::array<std::string_view, 11> claude_author_git_commands = {
+		"status", "log", "diff", "show", "remote", "rev-parse", "fetch", "merge", "add", "commit", "ls-remote"
 	};
 	/// \brief [[BPR-2007]]. The interpreters Claude may run a scratch file
 	/// with, each as `Bash(NAME FOLDER/*)`. Review finding 2 (2026-11-11):
@@ -368,6 +381,12 @@ namespace bpr::application {
 		/// read-only, Enhance, and fresh one-off runs keep web search off
 		/// whatever it says.
 		core::agent_web_search WebSearch = core::agent_web_search::off;
+		/// RFC-BPR-0143 ([[BPR-2565]]). The tools a check question may use
+		/// (`core::check_tools_for`); empty for every other run. Only with
+		/// `WritingOnly` on Claude's stream JSON: the tool-free restrictions
+		/// give way to exactly these tools, and the init frame is read back
+		/// against them.
+		std::vector<core::check_tool_name> CheckTools;
 		/// [[BPR-2140]], RFC-BPR-0107. A built-in prompt's instructions, kept
 		/// apart from the run's material: Claude's inline
 		/// `--append-system-prompt`, Codex `exec`'s `developer_instructions`,
@@ -516,6 +535,9 @@ namespace bpr::application {
 		/// RFC-BPR-0132 ([[BPR-2437]]). Effective Web search policy for this
 		/// launch (always Off for read-only, writing-only, or fresh runs).
 		core::agent_web_search WebSearch = core::agent_web_search::off;
+		/// RFC-BPR-0143 ([[BPR-2565]]). The check tools this launch was
+		/// limited to; the decoder reads the start report against them.
+		std::vector<core::check_tool_name> CheckTools;
 		/// [[BPR-2140]]. Where the instructions went.
 		agent_instructions_route InstructionsRoute = agent_instructions_route::none;
 		/// [[BPR-1918]]. How the decoder treats what a wrapper can trip.
@@ -1342,6 +1364,10 @@ namespace bpr::application {
 		/// \brief [[BPR-2463]]. The command (`bpr-skills:NAME`) a Claude run
 		/// that stages its skills must list in its first frame; empty: none.
 		void expect_skill_command(std::string aCommand) { ExpectedSkillCommand = std::move(aCommand); }
+		/// \brief RFC-BPR-0143 ([[BPR-2565]]). A writing run limited to
+		/// check tools: its start report may list only these, and its
+		/// answer may use only these. Empty: none, as before.
+		void limit_to_check_tools(std::vector<core::check_tool_name> aNames) { CheckTools = std::move(aNames); }
 		/// \brief [[BPR-2440]]. The working directory reported by the harness's
 		/// init/thread frame, or empty when none was reported.
 		[[nodiscard]] auto reported_working_directory() const noexcept -> const std::string& { return ReportedWorkingDirectory; }
@@ -1510,12 +1536,14 @@ namespace bpr::application {
 		std::vector<std::string>                           AcpSet;
 		std::vector<std::string>                           AcpOpen;
 		std::string                                        Refusal;
-		std::size_t                                        AcpReplayBytes = 0U;
-		std::uint64_t                                      AcpNextRequest = std::uint64_t{ 1U } << 40U;
-		std::uint64_t                                      AcpRequest     = 0U;
-		std::uint32_t                                      AcpMessageItem = 0U;
-		bool                                               AcpCanResume   = false;
-		bool                                               AcpCanLoad     = false;
+		/// RFC-BPR-0143 ([[BPR-2565]]). `limit_to_check_tools`.
+		std::vector<core::check_tool_name> CheckTools;
+		std::size_t                        AcpReplayBytes = 0U;
+		std::uint64_t                      AcpNextRequest = std::uint64_t{ 1U } << 40U;
+		std::uint64_t                      AcpRequest     = 0U;
+		std::uint32_t                      AcpMessageItem = 0U;
+		bool                               AcpCanResume   = false;
+		bool                               AcpCanLoad     = false;
 		/// [[BPR-2426]]. `initialize` advertised `session/close`.
 		bool AcpCanClose      = false;
 		bool AcpLoading       = false;

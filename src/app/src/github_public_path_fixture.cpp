@@ -6556,7 +6556,8 @@ namespace bpr::app::detail {
 
 			// [[BPR-1804]]. Reviewers as GitHub would answer them: a
 			// suggestion, two people who match by login, the requests kept so
-			// far. The core decides before a write; `octo-outsider` is dropped
+			// far. [[BPR-2601]]. The suggestion has reviewed already, as the
+			// pull request's foreign review says. The core decides before a write; `octo-outsider` is dropped
 			// silently, as GitHub drops someone who may not review.
 			auto reviewers(
 				const application::review_reviewer_request& aRequest,
@@ -6576,6 +6577,7 @@ namespace bpr::app::detail {
 					.Author    = "octo-author",
 					.Suggested = { core::reviewer_candidate{ .NodeId = "U_fixture_other", .Login = "fixture-other-reviewer", .Name = "Other Reviewer", .Commenter = true } },
 					.Requested = State->RequestedReviewers,
+					.Reviewed  = { "fixture-other-reviewer" },
 				};
 				for (const auto& [node, login, name] : { std::tuple{ "U_octo_maintainer", "octo-maintainer", "Octo Maintainer" }, std::tuple{ "U_octo_outsider", "octo-outsider", "" } }) {
 					if (std::string_view{ login }.find(query) != std::string_view::npos) {

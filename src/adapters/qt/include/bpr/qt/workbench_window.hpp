@@ -31,6 +31,7 @@
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/drawer_tabs.hpp"
+#include "bpr/core/feedback_items.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
@@ -69,6 +70,7 @@
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_refusal.hpp"
 #include "bpr/qt/home_status_line.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/profile_data_reset_views.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
 #include "bpr/qt/progress_mark.hpp"
@@ -153,6 +155,7 @@ namespace bpr::qt {
 	class home_babysitting_section;
 	class babysitting_log_dialog;
 	class babysitting_options_dialog;
+	class babysitting_statement_dialog;
 	class discuss_layout_switch;
 	class expansion_buttons;
 	class author_description_editor;
@@ -181,6 +184,7 @@ namespace bpr::qt {
 	class identity_avatar_pictures;
 	class feedback_mark_preview;
 	class feedback_label_columns_editor;
+	class discuss_quick_filters_editor;
 	class dif_cue_router;
 	class dif_widget;
 	class home_list;
@@ -1113,6 +1117,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto babysitting_section() const noexcept -> home_babysitting_section*;
 		[[nodiscard]] auto babysitting_log() const noexcept -> babysitting_log_dialog*;
 		[[nodiscard]] auto babysitting_options() const noexcept -> babysitting_options_dialog*;
+		/// \brief RFC-BPR-0141 ([[BPR-2561]]). What preparation starts, said once
+		/// at the profile's first Babysit.
+		[[nodiscard]] auto babysitting_statement() const noexcept -> babysitting_statement_dialog*;
 		/// \brief Opens a babysat pull request's activity log, which counts as
 		/// looking at it.
 		void open_babysitting_log(const core::pull_request_ref& aRef);
@@ -1247,6 +1254,12 @@ namespace bpr::qt {
 		[[nodiscard]] auto workshop_guidance_link() const noexcept -> QToolButton*;
 		/// \brief [[BPR-1088]]. Comment labels › Overview chips.
 		[[nodiscard]] auto label_columns_editor() const noexcept -> feedback_label_columns_editor*;
+		/// \brief [[BPR-2577]]. Settings › Comments › Discuss › Quick filters,
+		/// and what it says when the stored list had to be repaired.
+		[[nodiscard]] auto quick_filters_editor() const noexcept -> discuss_quick_filters_editor* { return QuickFiltersEditor; }
+		[[nodiscard]] auto quick_filters_recovery() const noexcept -> QLabel* { return QuickFiltersRecovery; }
+		/// \brief [[BPR-2577]]. Edit Quick Filters…: Settings at the list.
+		void edit_quick_filters();
 		/// \brief [[BPR-1088]]. What the Overview chips row says when the stored
 		/// list named labels it left out; hidden otherwise.
 		[[nodiscard]] auto label_columns_recovery() const noexcept -> QLabel*;
@@ -1733,6 +1746,15 @@ namespace bpr::qt {
 		/// \brief [[BPR-2460]]. Where the gestures of Author's worktree row,
 		/// its left-drawer ask and the set-up dialog go.
 		void set_author_worktree_dispatch(author_worktree_dispatch aDispatch);
+		/// \brief [[BPR-2602]], owner 2026-12-09. The host's offer of Update
+		/// from target with agent for the shown pull request's own worktree:
+		/// Author's checklist has its row while the offer names a target.
+		void               set_author_update(author_update_offer aOffer);
+		[[nodiscard]] auto author_update() const noexcept -> const author_update_offer& { return AuthorUpdate; }
+		/// \brief [[BPR-2602]]. Overview Status's shortcut: Author, on its
+		/// Workflow tab, with the update started there. False, and nothing
+		/// changes, when Author offers no update.
+		auto start_author_update() -> bool;
 		/// \brief [[BPR-2460]]. The host's word on the shown pull request's
 		/// worktree: the row, the ask and the dialog follow it.
 		void present_author_worktree(const application::author_worktree_projection& aWorktree);
@@ -1752,14 +1774,27 @@ namespace bpr::qt {
 		/// asked for and judged (`core::decide_address_feedback`). Starts no
 		/// agent and sends nothing to GitHub.
 		void address_feedback();
-		/// \brief RFC-BPR-0122. Address feedback pressed on a Home row: its
-		/// prepared draft opens on Feedback, or the pull request opens and its
-		/// worktree is asked for once its head is read.
+		/// \brief RFC-BPR-0122. Address feedback pressed on a Home row: the pull
+		/// request opens, so its conversations are read ([[BPR-2106]]), and once
+		/// its head is read its associated draft opens on Feedback, or its
+		/// worktree is asked for.
 		void               address_feedback_from_home(const core::queue_item& aItem);
 		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
 		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
 		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
 		[[nodiscard]] auto feedback_head_shown() const noexcept -> const core::feedback_head& { return FeedbackHeadShown; }
+		/// \brief RFC-BPR-0122 ([[BPR-2106]]). The accepted read of the
+		/// viewer's own pull request, as Feedback needs it, or none. Feedback
+		/// lists its items when the shown draft is associated with that pull
+		/// request.
+		void set_feedback_source(std::optional<core::feedback_source> aSource);
+		/// \brief RFC-BPR-0122. The items Feedback shows, as the core selected
+		/// them, and where each conversation is on the candidate.
+		[[nodiscard]] auto feedback_shown() const noexcept -> const core::feedback_list& { return FeedbackShown; }
+		[[nodiscard]] auto feedback_placements_shown() const noexcept -> const std::vector<core::feedback_placement>& { return FeedbackPlacementsShown; }
+		/// \brief RFC-BPR-0122. Conversations asked about whose place on the
+		/// candidate has not come back yet.
+		[[nodiscard]] auto feedback_placing() const noexcept -> bool { return FeedbackPlacementsShown.size() < FeedbackAnchorsAsked.size(); }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
@@ -3635,6 +3670,7 @@ namespace bpr::qt {
 		QPushButton*                            AuthorAskChoose   = nullptr;
 		QPushButton*                            AuthorAskOpen     = nullptr;
 		author_worktree_dispatch                WorktreeDispatch;
+		author_update_offer                     AuthorUpdate;
 		author_folder_chooser                   WorktreeFolderChooser;
 		application::author_worktree_projection WorktreeShown;
 		QPointer<author_worktree_dialog>        WorktreeDialog;
@@ -3663,20 +3699,33 @@ namespace bpr::qt {
 		QLabel*                              FeedbackHeadState  = nullptr;
 		QLabel*                              FeedbackHeadDetail = nullptr;
 		QLabel*                              FeedbackItemsNote  = nullptr;
-		core::feedback_head                  FeedbackHeadShown;
-		void                                 build_author_feedback_page();
-		void                                 present_address_feedback_offer();
-		void                                 present_author_feedback();
-		void                                 open_feedback_tab();
-		void                                 follow_address_feedback();
-		[[nodiscard]] auto                   feedback_tab_offered() const -> bool;
-		std::map<QString, review_modality>   ModeLeftIn;
-		QString                              AuthorOpenedFor;
-		QString                              LocalOpenedFor;
-		QString                              AuthorFilePickedFor;
-		QString                              AuthorComparisonPickedFor;
-		bool                                 AuthorPicking  = false;
-		bool                                 AuthorApplying = false;
+		/// RFC-BPR-0122 ([[BPR-2106]]). The read Feedback's items come from,
+		/// the items and placements shown, the anchors last asked about (for
+		/// which candidate), and the list's widgets.
+		std::optional<core::feedback_source>    FeedbackSource;
+		core::feedback_list                     FeedbackShown;
+		std::vector<core::feedback_placement>   FeedbackPlacementsShown;
+		std::vector<core::feedback_item_anchor> FeedbackAnchorsAsked;
+		std::uint64_t                           FeedbackAskedFor = 0U;
+		bool                                    FeedbackBuilt    = false;
+		QLabel*                                 FeedbackCounts   = nullptr;
+		QWidget*                                FeedbackItems    = nullptr;
+		void                                    present_feedback_items();
+		void                                    build_feedback_items(const core::feedback_list& aList);
+		core::feedback_head                     FeedbackHeadShown;
+		void                                    build_author_feedback_page();
+		void                                    present_address_feedback_offer();
+		void                                    present_author_feedback();
+		void                                    open_feedback_tab();
+		void                                    follow_address_feedback();
+		[[nodiscard]] auto                      feedback_tab_offered() const -> bool;
+		std::map<QString, review_modality>      ModeLeftIn;
+		QString                                 AuthorOpenedFor;
+		QString                                 LocalOpenedFor;
+		QString                                 AuthorFilePickedFor;
+		QString                                 AuthorComparisonPickedFor;
+		bool                                    AuthorPicking  = false;
+		bool                                    AuthorApplying = false;
 		/// Author's surface is the one applied.
 		bool AuthorShown = false;
 		/// The centre's Edit page holder and the draft's notice row holder.
@@ -4418,9 +4467,10 @@ namespace bpr::qt {
 		QAction*                  HomeShowAsNew      = nullptr;
 		home_babysitting_section* BabysittingSection = nullptr;
 		/// [[BPR-2557]]. The section's wait, in the application's one loading look.
-		pending_veil*               BabysittingVeil    = nullptr;
-		babysitting_log_dialog*     BabysittingLog     = nullptr;
-		babysitting_options_dialog* BabysittingOptions = nullptr;
+		pending_veil*                 BabysittingVeil      = nullptr;
+		babysitting_log_dialog*       BabysittingLog       = nullptr;
+		babysitting_options_dialog*   BabysittingOptions   = nullptr;
+		babysitting_statement_dialog* BabysittingStatement = nullptr;
 		/// Home's queue as the profile projected it, before babysitting's better facts.
 		std::vector<core::queue_item> QueueSourceItems;
 		void                          build_babysitting_section();
@@ -4547,6 +4597,8 @@ namespace bpr::qt {
 		void                           finish_review_at_home(QString aSaid);
 		QSpinBox*                      CenterRibbonWidth    = nullptr;
 		feedback_label_columns_editor* LabelColumnsEditor   = nullptr;
+		discuss_quick_filters_editor*  QuickFiltersEditor   = nullptr;
+		QLabel*                        QuickFiltersRecovery = nullptr;
 		QLabel*                        LabelColumnsRecovery = nullptr;
 		QToolButton*                   MarkColoursLink      = nullptr;
 		QToolButton*                   WorkshopGuidanceLink = nullptr;

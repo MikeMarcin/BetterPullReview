@@ -106,9 +106,11 @@ namespace bpr::qt {
 			  "Built in: Conventional Comments. Clear the text for plain comments with no label.",
 			  "A Feature. Sent with every request that may write a comment for you to post; a prompt or skill that names /bpr:comment-labels still sends it once. "
 			  "The app recognizes Conventional Comments labels for its label controls and blocker count; a label outside them stays in the text as written." },
-			{ core::writing_hook::review_update_from_target, "Update from target", "Pull request Overview and Status",
-			  "How the agent updates your pull request from its target branch. Add your own instructions to the built-in text or replace it.",
-			  "Sent when you press Update from target with agent. The pull request, target branch and push destination are supplied with each request." },
+			// [[BPR-2602]]. Author's update, in the author's own worktree.
+			{ core::writing_hook::review_update_from_target, "Update from target", "Author, on your own pull request",
+			  "How the agent merges your pull request's target branch into your worktree. Add your own instructions to the built-in text or replace it.",
+			  "Sent when you press Update with Agent in Author, or Update from target with agent in Status. The agent works in your own worktree with your Git: "
+			  "it fetches the target branch and merges it, and pushes nothing. The pull request, target branch and expected head are supplied with each request." },
 			// RFC-BPR-0096, owner continue-at-latest amendment: "a system prompt
 			// to just fix it".
 			{ core::writing_hook::reconcile_move, "Reconcile after an update", "Agent tab, when the pull request was updated under your work",
@@ -769,7 +771,7 @@ namespace bpr::qt {
 		TestButton->setEnabled(!feedback && !suggested && !local && !returning && !style && !update && !reconcile);
 		TestButton->setToolTip(feedback                                                ? tr("Test uses a tour field. Ask the comment workshop to try this guidance.")
 								   : reconcile                                         ? tr("Sent only when the agent reconciles your work after the pull request was updated.")
-								   : update                                            ? tr("This action sends a branch update request from your pull request.")
+								   : update                                            ? tr("Sent only when the agent updates your worktree from the target branch, from Author.")
 								   : suggested                                         ? tr("Test uses a tour field. Ask the agent a question in the Agent tab to try this format.")
 								   : hook == core::writing_hook::review_explain_file   ? tr("Test uses a tour field. Press Explain this file over a file in Review to try this prompt.")
 								   : hook == core::writing_hook::review_suggest_change ? tr("Test uses a tour field. Press Suggest the change on a draft comment to try this prompt.")

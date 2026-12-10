@@ -50,12 +50,13 @@ namespace bpr::core {
 	auto stable_name(const change_run_kind aKind) noexcept -> std::string_view
 	{
 		switch (aKind) {
-		case change_run_kind::fix_note:       return "fix_note";
-		case change_run_kind::fix_finding:    return "fix_finding";
-		case change_run_kind::ask_for_change: return "ask_for_change";
-		case change_run_kind::merge_target:   return "merge_target";
-		case change_run_kind::squash:         return "squash";
-		case change_run_kind::rebase:         return "rebase";
+		case change_run_kind::fix_note:           return "fix_note";
+		case change_run_kind::fix_finding:        return "fix_finding";
+		case change_run_kind::ask_for_change:     return "ask_for_change";
+		case change_run_kind::merge_target:       return "merge_target";
+		case change_run_kind::squash:             return "squash";
+		case change_run_kind::rebase:             return "rebase";
+		case change_run_kind::update_from_target: return "update_from_target";
 		}
 		return "ask_for_change";
 	}
@@ -64,13 +65,65 @@ namespace bpr::core {
 	{
 		switch (aKind) {
 		case change_run_kind::fix_note:
-		case change_run_kind::fix_finding:    return "Fix";
-		case change_run_kind::ask_for_change: return "Ask for a change";
-		case change_run_kind::merge_target:   return "Merge target in";
-		case change_run_kind::squash:         return "Squash commits";
-		case change_run_kind::rebase:         return "Rebase onto target";
+		case change_run_kind::fix_finding:        return "Fix";
+		case change_run_kind::ask_for_change:     return "Ask for a change";
+		case change_run_kind::merge_target:       return "Merge target in";
+		case change_run_kind::squash:             return "Squash commits";
+		case change_run_kind::rebase:             return "Rebase onto target";
+		case change_run_kind::update_from_target: return "Update from target";
 		}
 		return "Ask for a change";
+	}
+
+	auto update_from_target_offered(const update_from_target_facts& aFacts) noexcept -> bool
+	{
+		return aFacts.AuthorGit && aFacts.OwnPullRequest && aFacts.Worktree && !aFacts.TargetRef.empty();
+	}
+
+	auto update_from_target_tooltip(const std::string_view aAgent, const std::string_view aTargetRef) -> std::string
+	{
+		return std::string{ aAgent } + " fetches " + std::string{ aTargetRef } + " and merges it into your worktree's branch, resolving conflicts, with your own Git. "
+			+ "Nothing is pushed: look at the result, then Push it.";
+	}
+
+	auto update_settled(const change_run_ref_report& aReport, const local_worktree_status& aStatus) noexcept -> bool
+	{
+		if (!aReport.HeadMoved || !aReport.HeadAfter || aReport.BranchSwitched || !aReport.Others.empty() || !aStatus.Staged.empty() || has_unmerged(aStatus)) {
+			return false;
+		}
+		return std::ranges::all_of(aStatus.Unstaged, [](const local_status_entry& aEntry) { return aEntry.Status == local_file_status::untracked; });
+	}
+
+	auto decide_update_push(const bool aSettled, const bool aPushWhenDone, const local_push_decision& aPush) noexcept -> update_push_step
+	{
+		if (!aSettled) {
+			return update_push_step::unfinished;
+		}
+		switch (aPush.State) {
+		case local_push_state::unobserved:  return update_push_step::none;
+		case local_push_state::behind:
+		case local_push_state::diverged:
+		case local_push_state::unknown_tip: return aPushWhenDone ? update_push_step::refused : update_push_step::offer;
+		case local_push_state::missing:
+		case local_push_state::ahead:
+		case local_push_state::up_to_date:  break;
+		}
+		return aPushWhenDone && aPush.Offered ? update_push_step::push : update_push_step::offer;
+	}
+
+	auto update_push_words(const update_push_step aStep, const std::string_view aTargetRef) -> std::string
+	{
+		const auto target = std::string{ aTargetRef };
+		switch (aStep) {
+		case update_push_step::none:        return { };
+		case update_push_step::unfinished:  return "The merge of " + target + " did not finish: look at the worktree. Nothing was pushed.";
+		case update_push_step::offer:       return "Merged " + target + ". Push it below when you are ready.";
+		case update_push_step::push:        return "Merged " + target + "; pushing it to GitHub…";
+		case update_push_step::pushed:      return "Merged " + target + " and pushed it.";
+		case update_push_step::push_failed: return "Merged " + target + ", but the push did not go: see the push row below.";
+		case update_push_step::refused:     return "Merged " + target + ", not pushed: the branch on GitHub moved since. Bring its commits in, then push.";
+		}
+		return { };
 	}
 
 	auto worktree_grant_question(const std::string_view aAgent, const std::string_view aWorktree, const bool aBuilds) -> std::string
@@ -449,7 +502,13 @@ namespace bpr::core {
 			request.Instructions += " on branch " + aInput.SourceBranch;
 		}
 		request.Instructions += ". Your working directory is that worktree.\n\n";
-		if (!history_run(aInput.Kind)) {
+		if (aInput.Kind == change_run_kind::update_from_target) {
+			// [[BPR-2602]]. The update's own contract, not the Agent tab's:
+			// fetch and merge with the author's Git, and no push of any kind.
+			request.Instructions += "You may run Git in this worktree to fetch the pull request's target branch and to merge it into the checked-out branch, committing the merge. "
+									"BetterPullReview does not push for you and you must not push: the author looks at the result and sends it with Push. "
+									"Never force, reset, rebase, stash, switch or delete branches, move tags, or write to the target branch. Do not change files outside this worktree.";
+		} else if (!history_run(aInput.Kind)) {
 			request.Instructions += "Change only the files needed to do what is asked. Make no commit, push, branch change, checkout, reset, stash, rebase, merge or tag. "
 									"Do not change files outside this worktree. The author reviews every file you change and keeps or reverts each one.";
 		}
@@ -475,6 +534,26 @@ namespace bpr::core {
 		case change_run_kind::rebase:
 			request.Question = std::string{ change_run_words(aInput.Kind) };
 			request.Text     = std::string{ change_run_words(aInput.Kind) };
+			break;
+		case change_run_kind::update_from_target:
+			request.Question = "Update from " + aInput.TargetRef;
+			request.Text     = "Update this branch from its pull request's target branch: fetch it from the worktree's remote for the target repository and merge it in.\n\n";
+			if (aInput.PullRequest != 0U) {
+				request.Text += "Pull request: #" + std::to_string(aInput.PullRequest) + "\n";
+			}
+			if (!aInput.TargetRepository.empty()) {
+				request.Text += "Target repository: " + aInput.TargetRepository + "\n";
+			}
+			request.Text += std::string{ update_target_line } + aInput.TargetRef + "\n";
+			if (!aInput.SourceBranch.empty()) {
+				request.Text += "Branch: " + aInput.SourceBranch + "\n";
+			}
+			if (!aInput.ExpectedHead.empty()) {
+				request.Text += "Expected head: " + aInput.ExpectedHead + "\n\nIf the branch's head is not the expected head, stop and say so before changing anything.";
+			}
+			if (!aInput.Guidance.empty()) {
+				request.Text += "\n\nUpdate guidance:\n" + aInput.Guidance;
+			}
 			break;
 		}
 		if (aInput.Kind != change_run_kind::ask_for_change && !aInput.Words.empty()) {

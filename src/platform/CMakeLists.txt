@@ -12,6 +12,8 @@
 # share. [[BPR-2118]] adds the durable volume identity: the APFS volume UUID
 # the Git cache manifest, the agent workspace ownership journal and the agent
 # launcher's guard check persist or compare in place of a mount's `st_dev`.
+# [[BPR-2603]] adds the kill-on-close job a Windows Git launch is created in,
+# which the review's Git runner and the author's own Git runner share.
 add_library(better_pull_review_platform INTERFACE)
 add_library(BetterPullReview::Platform ALIAS better_pull_review_platform)
 target_sources(
@@ -22,6 +24,7 @@ target_sources(
         FILES
             "${CMAKE_CURRENT_SOURCE_DIR}/include/bpr/platform/windows_private_object.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/include/bpr/platform/windows_standard_handles.hpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/include/bpr/platform/windows_kill_on_close_job.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/include/bpr/platform/unix_descriptor_sweep.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/include/bpr/platform/windows_sharing_retry.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/include/bpr/platform/durable_volume_identity.hpp"
