@@ -28,7 +28,10 @@ namespace bpr::adapters::sqlite {
 		/// update, the returning point and Babysit every pull request I
 		/// review. A build that knows only 4 would leave those rows behind
 		/// when it rewrites the store, so it neither reads nor writes it.
-		constexpr std::int64_t Version          = 5;
+		/// RFC-BPR-0141 ([[BPR-2562]]): 6 adds each answered run's prepared
+		/// answer. A build that knows only 5 would drop them when it rewrites
+		/// the store, so it neither reads nor writes it.
+		constexpr std::int64_t Version          = 6;
 		constexpr std::int64_t last_kind        = static_cast<std::int64_t>(core::babysat_preparation_kind::was_addressed);
 		constexpr std::int64_t last_preparation = static_cast<std::int64_t>(core::babysat_preparation_outcome::cancelled);
 
@@ -105,7 +108,9 @@ namespace bpr::adapters::sqlite {
 										" per_pull_request INTEGER NOT NULL, per_profile INTEGER NOT NULL, window_seconds INTEGER NOT NULL, spend INTEGER NOT NULL, timeout_seconds INTEGER NOT NULL) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_run(id INTEGER PRIMARY KEY, host TEXT NOT NULL, account TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL,"
 										" kind INTEGER NOT NULL, subject TEXT NOT NULL, head TEXT NOT NULL, agent TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, outcome INTEGER NOT NULL,"
-										" cost INTEGER, cause INTEGER, discarded INTEGER NOT NULL) STRICT")) {
+										" cost INTEGER, cause INTEGER, discarded INTEGER NOT NULL) STRICT")
+				// RFC-BPR-0141 ([[BPR-2562]]). Its own table, so a store written before it opens.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_answer(run INTEGER PRIMARY KEY, answer TEXT NOT NULL) STRICT")) {
 				return { };
 			}
 			return result;
@@ -378,6 +383,18 @@ namespace bpr::adapters::sqlite {
 				});
 				state.NextPreparation = std::max(state.NextPreparation, state.Preparations.back().Id + 1U);
 			}
+			auto answers = detail::prepare(db, "SELECT run,answer FROM preparation_answer ORDER BY run");
+			if (!answers) {
+				return { };
+			}
+			while (sqlite3_step(answers->Value) == SQLITE_ROW) {
+				const auto id    = static_cast<std::uint64_t>(integer(answers->Value, 0));
+				const auto found = std::ranges::find(state.Preparations, id, &core::babysat_preparation_run::Id);
+				if (found != state.Preparations.end()) {
+					auto answer   = text(answers->Value, 1);
+					found->Answer = answer.size() <= core::maximum_babysat_prepared_answer_bytes ? std::move(answer) : std::string{ };
+				}
+			}
 			return state;
 		} catch (...) {
 			return { };
@@ -417,7 +434,8 @@ namespace bpr::adapters::sqlite {
 			}
 			for (const auto* table : { "DELETE FROM babysat", "DELETE FROM babysat_check", "DELETE FROM babysat_condition", "DELETE FROM babysat_seen", "DELETE FROM babysat_log", "DELETE FROM babysat_title",
 									   "DELETE FROM babysat_grant", "DELETE FROM babysat_act", "DELETE FROM babysat_role", "DELETE FROM babysat_update",
-									   "DELETE FROM babysat_returning", "DELETE FROM babysat_update_file", "DELETE FROM babysat_prepare", "DELETE FROM preparation_run" }) {
+									   "DELETE FROM babysat_returning", "DELETE FROM babysat_update_file", "DELETE FROM babysat_prepare", "DELETE FROM preparation_run",
+									   "DELETE FROM preparation_answer" }) {
 				if (!detail::execute(db, table)) {
 					return rollback();
 				}
@@ -622,7 +640,8 @@ namespace bpr::adapters::sqlite {
 			// RFC-BPR-0141 ([[BPR-2561]]).
 			auto settings = detail::prepare(db, "INSERT OR REPLACE INTO babysitting_preparation VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8)");
 			auto run      = detail::prepare(db, "INSERT INTO preparation_run VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)");
-			if (!settings || !run) {
+			auto answer   = detail::prepare(db, "INSERT INTO preparation_answer VALUES(?1,?2)");
+			if (!settings || !run || !answer) {
 				return rollback();
 			}
 			const auto& budget = aState.Budget;
@@ -657,6 +676,14 @@ namespace bpr::adapters::sqlite {
 				sqlite3_bind_int64(value, 15, item.Discarded ? 1 : 0);
 				if (sqlite3_step(value) != SQLITE_DONE) {
 					return rollback();
+				}
+				if (!item.Answer.empty()) {
+					sqlite3_reset(answer->Value);
+					sqlite3_bind_int64(answer->Value, 1, static_cast<std::int64_t>(std::min<std::uint64_t>(item.Id, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
+					bind_text(answer->Value, 2, item.Answer);
+					if (sqlite3_step(answer->Value) != SQLITE_DONE) {
+						return rollback();
+					}
 				}
 			}
 			return detail::execute(db, "COMMIT").has_value() || rollback();

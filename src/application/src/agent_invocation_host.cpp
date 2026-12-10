@@ -346,6 +346,8 @@ namespace bpr::application {
 			/// counted once.
 			std::optional<core::insights_agent_feature> InsightsFeature;
 			std::atomic_bool                            InsightsEnded = false;
+			/// RFC-BPR-0141 ([[BPR-2562]]). Started by babysitting.
+			bool InsightsPrepared = false;
 			/// [[BPR-2007]]. The turn's scratch folder, its key under the
 			/// root, whether it is kept with a native session, and what it
 			/// held when the turn started.
@@ -869,7 +871,8 @@ namespace bpr::application {
 				ActiveInvocation = job;
 				ActiveJobs.store(1U, std::memory_order_release);
 			}
-			job->InsightsFeature = core::insights_agent_feature_of(aRequest.Path, aRequest.Context.EntryPoint, aRequest.Context.WorkshopOperation);
+			job->InsightsFeature  = core::insights_agent_feature_of(aRequest.Path, aRequest.Context.EntryPoint, aRequest.Context.WorkshopOperation);
+			job->InsightsPrepared = aRequest.Prepared;
 			count_insights(*job, core::insights_agent_event{ .Kind = core::insights_agent_event_kind::started });
 			project_session_catalog(agent_session_catalog_projection{
 				.Latest       = job->Identity.Session,
@@ -1887,6 +1890,7 @@ namespace bpr::application {
 				if (!aOwnFeature) {
 					aEvent.Feature = *aInvocation.InsightsFeature;
 				}
+				aEvent.Prepared = aInvocation.InsightsPrepared;
 				observer->record_agent(std::move(aEvent));
 			}
 		}

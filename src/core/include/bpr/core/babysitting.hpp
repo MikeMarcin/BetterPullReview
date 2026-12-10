@@ -71,6 +71,8 @@ namespace bpr::core {
 	/// \brief RFC-BPR-0141 ([[BPR-2561]]). The profile keeps this many
 	/// preparation runs, newest last.
 	inline constexpr std::size_t maximum_babysat_preparation_runs = 400U;
+	/// \brief The longest prepared answer a run keeps; a longer one is cut.
+	inline constexpr std::size_t maximum_babysat_prepared_answer_bytes = 32U * 1024U;
 
 	/// \brief How one check of the head concluded, as the babysat read says.
 	enum class babysat_check_conclusion : std::uint8_t {
@@ -676,6 +678,10 @@ namespace bpr::core {
 		std::optional<std::int64_t> Cause;
 		/// I discarded its answer.
 		bool Discarded = false;
+		/// RFC-BPR-0141 ([[BPR-2562]]). The prepared answer, an agent's claim,
+		/// at most `maximum_babysat_prepared_answer_bytes`; empty until it is
+		/// answered. Shown where it waits and read for nothing else (AC03).
+		std::string Answer;
 
 		auto operator<=>(const babysat_preparation_run&) const = default;
 	};

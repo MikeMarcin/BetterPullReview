@@ -215,6 +215,7 @@ namespace {
 		expect(launch.CheckTools == std::vector<std::string>{ "teamcity" }, "AC11: Why the check failed with exactly the check tools named");
 		expect(test.last().Agent == "Claude Code" && test.last().Outcome == babysat_preparation_outcome::answered, "AC02: recorded as started by babysitting, on its agent");
 		expect(test.Answers.size() == 1U && test.Answers.front().second == "unrelated: the runner lost its network", "the answer goes to where it waits");
+		expect(test.last().Answer == "unrelated: the runner lost its network", "[[BPR-2562]]: and is kept with its run, across a relaunch");
 		test.Agent.Script.push_back(answered());
 		static_cast<void>(test.Host->prepare(ask(1, "update", babysat_preparation_kind::what_changed)));
 		test.Lane.drain();

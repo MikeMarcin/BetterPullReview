@@ -24,9 +24,11 @@
 #include "bpr/core/agent_cost.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/babysitting.hpp"
+#include "bpr/core/uninteresting_updates.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -188,6 +190,15 @@ namespace bpr::core {
 	/// the same limit was noted in the window.
 	[[nodiscard]] auto note_babysat_preparation_limit(babysitting_state aState, const pull_request_ref& aRef, babysat_preparation_refusal aRefusal, std::int64_t aNow) -> babysitting_state;
 
+	/// \brief RFC-BPR-0141 ([[BPR-2562]]). Keeps an answered run's answer,
+	/// cut to `maximum_babysat_prepared_answer_bytes` at a character boundary.
+	/// Nothing for a run that did not answer.
+	[[nodiscard]] auto keep_babysat_prepared_answer(babysitting_state aState, std::uint64_t aId, std::string_view aAnswer) -> babysitting_state;
+
+	/// \brief The answered runs of a pull request whose answers wait there,
+	/// not discarded, newest first: where each is shown with its mark.
+	[[nodiscard]] auto babysat_prepared_answers(const babysitting_state& aState, const pull_request_ref& aRef) -> std::vector<babysat_preparation_run>;
+
 	/// \brief I discarded a prepared answer with one press.
 	[[nodiscard]] auto discard_babysat_preparation(babysitting_state aState, std::uint64_t aId) -> babysitting_state;
 
@@ -206,6 +217,46 @@ namespace bpr::core {
 	/// \brief The answers prepared for the raise logged at `aCause`: the
 	/// kinds' words of its answered runs, "Why the check failed".
 	[[nodiscard]] auto babysat_prepared_for(const babysitting_state& aState, const pull_request_ref& aRef, std::int64_t aCause) -> std::vector<std::string>;
+
+	// --- RFC-BPR-0141 ([[BPR-2562]]): a pull request I reviewed ------------------
+
+	/// \brief The most conversations one update asks Was this addressed about.
+	inline constexpr std::size_t maximum_babysat_addressed_per_update = 5U;
+
+	/// \brief One review conversation of a reviewed pull request, as an update
+	/// left it.
+	struct babysat_update_conversation
+	{
+		/// The conversation's identity in the pull request; the run's subject.
+		std::string Identity;
+		/// The file it is on; empty for one on no file.
+		std::string Path;
+		bool        Resolved = false;
+		/// I commented in it.
+		bool Mine = false;
+		/// Whether the update changed its lines; none when that could not be
+		/// read, and then whether its file is interesting stands for it.
+		std::optional<bool> LinesChanged;
+
+		auto operator<=>(const babysat_update_conversation&) const = default;
+	};
+
+	/// \brief The files an update changed that are new to me, sorted by path:
+	/// every changed file when the classification was not computed.
+	[[nodiscard]] auto babysat_interesting_paths(const update_classification& aClassification) -> std::vector<std::string>;
+
+	/// \brief The preparation runs one classified update of a reviewed babysat
+	/// pull request asks for, in the order they are asked.
+	///
+	/// \details What changed when the update has at least one interesting
+	/// file, then Was this addressed for each unresolved conversation on a
+	/// file that I commented in and whose lines the update changed, at most
+	/// `maximum_babysat_addressed_per_update`, by path and identity. An update
+	/// whose files are all uninteresting asks for nothing. Nothing for a pull
+	/// request that is not babysat as reviewed. Whether a run starts is
+	/// `admit_babysat_preparation`'s: this says only what is due.
+	[[nodiscard]] auto babysat_update_preparations(const babysat_pull_request& aPullRequest, const update_classification& aClassification, std::string_view aHead,
+												   std::span<const babysat_update_conversation> aConversations) -> std::vector<babysat_preparation_request>;
 
 	// --- Words ----------------------------------------------------------------
 

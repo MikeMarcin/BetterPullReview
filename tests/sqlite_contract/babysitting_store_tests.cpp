@@ -119,6 +119,7 @@ namespace {
 		answered.Cost                              = core::agent_cost{ 123'456'789ULL };
 		answered.Cause                             = 1'800'000'600;
 		answered.Discarded                         = true;
+		answered.Answer                            = "**Unrelated.** The failure is in a test this change does not touch.";
 		auto running                               = core::babysat_preparation_run{ };
 		running.Id                                 = 2U;
 		running.Ref                                = first.Ref;
@@ -142,6 +143,12 @@ try {
 	expect(adapters::sqlite::store_babysitting(root, value), "the state is written");
 	expect(std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "into its own file under state/v1");
 	expect(adapters::sqlite::load_babysitting(root) == value, "a relaunch reads it back whole: refs, options, memory, log, Pause and defaults");
+
+	tamper(root, "DROP TABLE preparation_answer");
+	auto unanswered = value;
+	unanswered.Preparations.front().Answer.clear();
+	expect(adapters::sqlite::load_babysitting(root) == unanswered, "a store written before prepared answers opens with none kept");
+	expect(adapters::sqlite::store_babysitting(root, value) && adapters::sqlite::load_babysitting(root) == value, "a prepared answer is kept across a relaunch");
 
 	tamper(root, "DELETE FROM babysat_prepare; DELETE FROM babysitting_preparation; DELETE FROM preparation_run");
 	const auto earlier = adapters::sqlite::load_babysitting(root);
@@ -171,7 +178,7 @@ try {
 	expect(tampered.PullRequests.size() == 1U && tampered.PullRequests.front().Ref.Number == 9, "a pull request whose memory holds a value this build does not know is left out");
 
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
-	tamper(root, "UPDATE babysitting SET version=6");
+	tamper(root, "UPDATE babysitting SET version=7");
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a newer build's store reads as none babysat");
 	expect(!adapters::sqlite::store_babysitting(root, value), "and is not overwritten");
 

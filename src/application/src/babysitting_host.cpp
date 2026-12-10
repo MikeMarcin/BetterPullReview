@@ -232,6 +232,8 @@ namespace bpr::application {
 				: aAnswer.End == babysat_preparation_end::usage_limited           ? core::babysat_preparation_outcome::usage_limited
 																				  : core::babysat_preparation_outcome::failed;
 			State              = core::settle_babysat_preparation(std::move(State), aRun, outcome, aAnswer.Cost, now());
+			// [[BPR-2562]]. The answer waits with its run, for where it is shown.
+			State = core::keep_babysat_prepared_answer(std::move(State), aRun, aAnswer.Text);
 			changed();
 			// AC03: the answer is an agent's claim, handed to where it waits and
 			// read for nothing else.

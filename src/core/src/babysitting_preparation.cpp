@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace bpr::core {
@@ -294,6 +295,35 @@ namespace bpr::core {
 		return aState;
 	}
 
+	auto keep_babysat_prepared_answer(babysitting_state aState, const std::uint64_t aId, const std::string_view aAnswer) -> babysitting_state
+	{
+		const auto found = std::ranges::find(aState.Preparations, aId, &babysat_preparation_run::Id);
+		if (found == aState.Preparations.end() || found->Outcome != babysat_preparation_outcome::answered) {
+			return aState;
+		}
+		auto kept = aAnswer.substr(0U, std::min(aAnswer.size(), maximum_babysat_prepared_answer_bytes));
+		if (kept.size() < aAnswer.size()) {
+			// Not inside a character: back off the continuation bytes and their lead.
+			while (!kept.empty() && (static_cast<unsigned char>(aAnswer[kept.size()]) & 0xC0U) == 0x80U) {
+				kept.remove_suffix(1U);
+			}
+		}
+		found->Answer = std::string{ kept };
+		return aState;
+	}
+
+	auto babysat_prepared_answers(const babysitting_state& aState, const pull_request_ref& aRef) -> std::vector<babysat_preparation_run>
+	{
+		auto answers = std::vector<babysat_preparation_run>{ };
+		for (const auto& run : aState.Preparations) {
+			if (run.Ref == aRef && run.Outcome == babysat_preparation_outcome::answered && !run.Discarded && !run.Answer.empty()) {
+				answers.push_back(run);
+			}
+		}
+		std::ranges::reverse(answers);
+		return answers;
+	}
+
 	auto state_babysat_preparation(babysitting_state aState) -> babysitting_state
 	{
 		aState.PreparationStated = true;
@@ -387,6 +417,52 @@ namespace bpr::core {
 		case babysat_preparation_refusal::spend_limit:        return agent_cost_words(aBudget.Spend) + " spent in " + window;
 		}
 		return { };
+	}
+
+	auto babysat_interesting_paths(const update_classification& aClassification) -> std::vector<std::string>
+	{
+		const auto computed = aClassification.Verdict == update_verdict::computed;
+		auto       paths    = std::vector<std::string>{ };
+		for (const auto& file : aClassification.Files) {
+			if (!computed || (file.Changed && !file.Uninteresting)) {
+				paths.push_back(file.Path);
+			}
+		}
+		std::ranges::sort(paths);
+		paths.erase(std::ranges::unique(paths).begin(), paths.end());
+		return paths;
+	}
+
+	auto babysat_update_preparations(const babysat_pull_request& aPullRequest, const update_classification& aClassification, const std::string_view aHead,
+									 const std::span<const babysat_update_conversation> aConversations) -> std::vector<babysat_preparation_request>
+	{
+		auto requests = std::vector<babysat_preparation_request>{ };
+		// AC04: an update whose files are all uninteresting starts nothing.
+		if (aPullRequest.Role != babysat_role::reviewed || aPullRequest.EndedAt || aHead.empty() || aClassification.uninteresting()) {
+			return requests;
+		}
+		const auto interesting = babysat_interesting_paths(aClassification);
+		requests.push_back({ .Ref     = aPullRequest.Ref,
+							 .Kind    = babysat_preparation_kind::what_changed,
+							 .Subject = aPullRequest.ReturningHead.empty() ? std::string{ "the update" } : "since " + babysat_short_commit(aPullRequest.ReturningHead),
+							 .Head    = std::string{ aHead } });
+		auto asked = std::vector<const babysat_update_conversation*>{ };
+		for (const auto& conversation : aConversations) {
+			const auto changed = conversation.LinesChanged.value_or(std::ranges::binary_search(interesting, conversation.Path));
+			if (!conversation.Resolved && conversation.Mine && changed && !conversation.Path.empty() && !conversation.Identity.empty()) {
+				asked.push_back(&conversation);
+			}
+		}
+		std::ranges::sort(asked, [](const auto* aLeft, const auto* aRight) { return std::tie(aLeft->Path, aLeft->Identity) < std::tie(aRight->Path, aRight->Identity); });
+		asked.erase(std::ranges::unique(asked, [](const auto* aLeft, const auto* aRight) { return aLeft->Identity == aRight->Identity; }).begin(), asked.end());
+		// AC04: a sixth changed conversation in one update is not asked about.
+		if (asked.size() > maximum_babysat_addressed_per_update) {
+			asked.resize(maximum_babysat_addressed_per_update);
+		}
+		for (const auto* conversation : asked) {
+			requests.push_back({ .Ref = aPullRequest.Ref, .Kind = babysat_preparation_kind::was_addressed, .Subject = conversation->Identity, .Head = std::string{ aHead } });
+		}
+		return requests;
 	}
 
 	auto babysat_short_commit(const std::string_view aHead) -> std::string
