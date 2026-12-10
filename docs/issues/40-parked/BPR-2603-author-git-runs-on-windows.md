@@ -2,13 +2,14 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2603"
 title: "The author's own Git runs on Windows"
-status: "Backlog"
+status: "Parked"
 rfcs: ["RFC-BPR-0114", "RFC-BPR-0115"]
 depends_on: []
 priority: "P2"
 platforms: ["win"]
+parked_on: "human-review"
 metadata: {"reservation": "docs/issues/_reservations/BPR-2603--BPR-2603--800fe43a34ca.json", "kind": "feature", "found_by": "owner asked why author Git is hidden on Windows, 2026-12-09", "related_cards": ["BPR-2588", "BPR-2602", "BPR-2460"]}
-acceptance: [{"criterion": "AC1. installed_author_git launches Git on Windows with the review runner's handle restriction and job object, shared rather than copied, no console window, author's environment intact", "outcome": "pending", "revision": "db2ab613a", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC2. The author worktree file port works on Windows: no-follow walk refusing reparse points and hard links, compare-then-replace, sharing retry, Windows path rules", "outcome": "pending", "revision": "db2ab613a", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC3. author_git_qualified is true on Windows; Commit, Push, change runs and Update from target appear there; RFC-BPR-0114/0115 and the product contract updated", "outcome": "pending", "revision": "db2ab613a", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC4. Author worktree, change-run and local-changes contract tests and both local-draft desktop public paths pass on the Windows station", "outcome": "pending", "revision": "db2ab613a", "evidence": {"kind": "observation", "detail": "Not started."}}, {"criterion": "AC5. Live course from Windows on BPR-Test: commit with a hook, push via Git Credential Manager and via ssh; owner-only sign-in/passphrase steps go to a wizard", "outcome": "pending", "revision": "db2ab613a", "evidence": {"kind": "observation", "detail": "Not started."}}]
+acceptance: [{"criterion": "AC1. installed_author_git launches Git on Windows with the review runner's handle restriction and job object, shared rather than copied, no console window, author's environment intact", "outcome": "pass", "revision": "504887685", "evidence": {"kind": "command", "path": "tests/workspace_contract/local_changes_tests.cpp", "detail": "Windows station (JaegAW, MSVC Debug, source bd8178732, same tree): local_changes' windows-launch row passes. A handle the test opens as inheritable is not inherited by Git or its hook. Stopping a commit whose pre-commit hook sleeps ends the whole tree through the job: the hook's held file then opens exclusively, and the file the hook writes after its sleep never appears. The job is src/platform/include/bpr/platform/windows_kill_on_close_job.hpp, which both runners use. git_process_contract passes on Windows and macOS after the move. The launch uses CREATE_NO_WINDOW and CREATE_NEW_PROCESS_GROUP and builds the environment as on POSIX. architecture_boundaries pins the shape of the author runner's Windows launch and of the platform job."}}, {"criterion": "AC2. The author worktree file port works on Windows: no-follow walk refusing reparse points and hard links, compare-then-replace, sharing retry, Windows path rules", "outcome": "pass", "revision": "504887685", "evidence": {"kind": "command", "path": "tests/workspace_contract/local_changes_tests.cpp", "detail": "Windows station, windows-worktree-files row. Junctions are refused for read, write and create, and as the path itself. A hard-linked file is not regular and is neither replaced nor removed. CON, aux.c, com1.txt, a:b, backslashes, a trailing dot or space, drive paths and ../ paths are all outside. A path past MAX_PATH is created, read, written and removed. A non-ASCII name with CRLF bytes is compared on its worktree bytes. Replace uses MoveFileExW inside retry_while_held. The sharing retry has no Windows row of its own: a held-file row needed a fixed sleep, which verify_test_waits refuses."}}, {"criterion": "AC3. author_git_qualified is true on Windows; Commit, Push, change runs and Update from target appear there; RFC-BPR-0114/0115 and the product contract updated", "outcome": "pass", "revision": "504887685", "evidence": {"kind": "observation", "path": "src/app/src/local_draft_desktop.cpp", "detail": "author_git_qualified = true. RFC-BPR-0114, RFC-BPR-0115, docs/architecture/product-contract.md and BPR-2588's note are updated. The _WIN32 branches of both local-draft desktop public paths are removed: they check the controls on Windows as on macOS, and pass on the station."}}, {"criterion": "AC4. Author worktree, change-run and local-changes contract tests and both local-draft desktop public paths pass on the Windows station", "outcome": "pass", "revision": "504887685", "evidence": {"kind": "command", "detail": "Windows station, ctest --preset windows-dev -j 1 over SSH at bd8178732, 9 of 9 pass: core_author_worktree, author_worktree, local_draft_change_run, local_changes, git_process_contract, application_author_worktree_public_path, application_local_draft_desktop_public_path, application_local_draft_author_desktop_public_path and application_local_draft_self_review_desktop_public_path. The four rows that run Git are registered WINDOWS_UNCONTAINED: run contained over SSH, they fail DLL initialization before main. scripts/verify_test_network_isolation.py pins them. macOS dev passes the same rows, plus architecture_boundaries, application_review_round_trip_composition_contract and test_network_isolation_structure_contract."}}, {"criterion": "AC5. Live course from Windows on BPR-Test: commit with a hook, push via Git Credential Manager and via ssh; owner-only sign-in/passphrase steps go to a wizard", "outcome": "pending", "revision": "504887685", "evidence": {"kind": "observation", "detail": "Not run. The station has no working GitHub credential: the gh token is invalid and github.com refuses the station's ssh key. The hook part is covered locally: the pre-commit and pre-push hooks in local_changes run through Git for Windows' sh. The GCM and ssh pushes need the owner to sign in on the Windows machine, so the card is parked on human-review with a wizard outline."}}]
 ---
 
 # BPR-2603: The author's own Git runs on Windows
@@ -86,3 +87,38 @@ So most building blocks are there; the author runner just never adopted them.
   may show whole-file CRLF noise.
 - Path rules: case-insensitivity, 8.3 short names, MAX_PATH without `core.longpaths`.
 - BPR-2602 (Update from target with agent) inherits all of this; it can ship hidden on Windows meanwhile.
+
+## Delivered (2026-12-10)
+
+Commit 504887685 on the lane. The Windows station ran bd8178732, which has
+the same code.
+
+- `src/platform/include/bpr/platform/windows_kill_on_close_job.hpp` holds the
+  kill-on-close job, moved out of `installed_git_process.cpp`. Both runners
+  use it together with `windows_standard_handles::launch_restriction`.
+- `installed_author_git.cpp` has the Windows launch and the Windows worktree
+  file port that AC1 and AC2 describe.
+- `author_worktree.cpp` (core): a worktree folder may be a drive-absolute
+  Windows path. The new folder is joined to its parent with the parent's own
+  separator.
+- The tests found Windows differences that are not defects. Git for Windows
+  lists worktrees with `/`. The set-up dialog quotes a path that contains
+  `\`. `*`, `?` and `:` cannot name a Windows file. The rows now compare
+  folders as paths and use names Windows allows.
+
+## Left for the owner (AC5)
+
+The station cannot reach GitHub as any account, so the live course needs the
+owner at the Windows machine. Wizard outline:
+
+1. A frozen `freeze --live` build on the Windows machine, opened on a scratch
+   clone of MikeMarcin/BPR-Test that has a pre-commit hook writing a file.
+2. In Author, commit a change. The hook runs, and the agent checks for its
+   file.
+3. Push over HTTPS. Git Credential Manager's sign-in window appears and the
+   owner signs in. The agent checks that the branch is on BPR-Test.
+4. Push over ssh with a passphrase-protected key. The passphrase prompt or
+   agent appears and the owner types the passphrase. The agent checks the
+   branch.
+5. The agent removes the branches it made on BPR-Test.
+

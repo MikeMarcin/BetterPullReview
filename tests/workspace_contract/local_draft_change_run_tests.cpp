@@ -230,7 +230,18 @@ namespace {
 
 	void uncaptured_is_asked(course& aCourse)
 	{
+#if defined(_WIN32)
+		// [[BPR-2603]]. A symbolic link needs the privilege or Developer Mode
+		// on Windows; without it this row says so and the course goes on.
+		auto linked = std::error_code{ };
+		std::filesystem::create_symlink("parse.cpp", aCourse.Work / "src" / "link.cpp", linked);
+		if (linked) {
+			std::cout << "uncaptured-is-asked:skipped (this account cannot make a symbolic link: " << linked.message() << ")\n";
+			return;
+		}
+#else
 		std::filesystem::create_symlink("parse.cpp", aCourse.Work / "src" / "link.cpp");
+#endif
 		aCourse.Act     = [](const application::local_draft_agent_run&) { expect(false, "nothing runs once the author declines"); };
 		const auto runs = aCourse.Runs.size();
 		aCourse.ask(core::change_run_kind::ask_for_change, "Anything.");
@@ -294,10 +305,6 @@ auto main(int argc, char** argv) -> int
 		std::cout << "local-draft-change-run:skipped (no Git)\n";
 		return EXIT_SUCCESS;
 	}
-#if defined(_WIN32)
-	static_cast<void>(git);
-	std::cout << "local-draft-change-run:skipped (the course runs on POSIX only)\n";
-#else
 	auto scratch = tests::sqlite_contract::scratch_root{ "local-draft-change-run" };
 	auto root    = std::filesystem::canonical(scratch.path());
 	auto work    = root / "work";
@@ -342,6 +349,5 @@ auto main(int argc, char** argv) -> int
 	expect(!c.Host->granted("fixture"), "the grant is withdrawn from the grant line");
 	c.Host->shutdown();
 	std::cout << "local-draft-change-run:passed\n";
-#endif
 	return EXIT_SUCCESS;
 }

@@ -4397,7 +4397,7 @@ namespace {
 			   "without a conflict, Merge waits for the check and says nothing of conflicts");
 	}
 
-	void test_update_from_target_action_in_overview_and_status()
+	void test_update_from_target_shortcut_in_status_only()
 	{
 		qt::pull_request_overview_page page;
 		page.resize(1'100, 900);
@@ -4412,9 +4412,14 @@ namespace {
 		page.set_replies_to_me({ .Replies = 1U, .Conversations = 1U, .From = { "jiayin" } });
 		page.show();
 		settle();
-		auto* const overview   = page.findChild<QPushButton*>(QStringLiteral("overviewUpdateFromTarget"));
+		// [[BPR-2602]], owner 2026-12-09: "let's remove it from overview, but
+		// we can have status still have a shortcut that takes you to author
+		// tab and does it". Overview has no update action; Status keeps one.
 		auto* const suggestion = page.findChild<QPushButton*>(QStringLiteral("overviewSuggestUpdateFromTarget"));
-		expect(overview && overview->isVisible() && suggestion && suggestion->isVisible(), "the conflict suggestion is visible without opening Merge details");
+		expect(page.findChild<QPushButton*>(QStringLiteral("overviewUpdateFromTarget")) == nullptr, "Overview has no update action");
+		expect(suggestion && suggestion->isVisible(), "the conflict suggestion is visible without opening Merge details");
+		expect(suggestion->toolTip().contains(QStringLiteral("Open Author")) && suggestion->toolTip().contains(QStringLiteral("Nothing is pushed")),
+			   "Status's shortcut says it opens Author and pushes nothing");
 		expect(suggestion->visibleRegion().contains(suggestion->rect()), "the update action fits at the narrowest Status width");
 		expect(page.attention_rows().size() == 4, "the adjacent button adds no extra attention item");
 		// [[BPR-2529]]. The suggestion follows the conflict in the drawer and
@@ -4444,16 +4449,16 @@ namespace {
 		projected.SuggestUpdateFromTarget = false;
 		page.present(projected);
 		settle();
-		expect(overview->isVisible() && suggestion->isHidden(), "a clean author can still update from the Overview");
+		expect(suggestion->isHidden(), "without a conflict Status offers no shortcut; Author's own row remains");
 		suggestion->click();
 		expect(pressed.size() == 1U, "even a programmatic Status press needs a current conflict offer");
-		overview->click();
-		expect(pressed.size() == 2U && pressed.back() == projected.UpdateFromTarget, "the Overview uses the same dispatch");
 		projected.UpdateFromTarget.reset();
+		projected.MergeConflict           = application::overview_merge_conflict{ .Base = "release", .CommandHint = "git merge origin/release" };
+		projected.SuggestUpdateFromTarget = false;
 		page.present(projected);
 		settle();
-		overview->click();
-		expect(overview->isHidden() && suggestion->isHidden() && pressed.size() == 2U, "a reviewer projection refuses both update controls");
+		suggestion->click();
+		expect(suggestion->isHidden() && pressed.size() == 1U, "where Author offers no update (no author worktree, Windows) Status has no shortcut");
 	}
 
 	/// [[BPR-2329]]. Merge's auto-merge line, Enable with a menu of the
@@ -4842,7 +4847,7 @@ auto main(int argc, char** argv) -> int
 	test_status_leads_with_my_role_and_what_needs_attention();
 	test_status_lines_are_their_own_actions();
 	test_merge_shows_the_conflict_and_how_to_resolve_it();
-	test_update_from_target_action_in_overview_and_status();
+	test_update_from_target_shortcut_in_status_only();
 	test_merge_offers_auto_merge();
 	test_conversation_count_is_cleared_with_the_pull_request();
 	test_a_requested_reviewer_moves_people_in_place();

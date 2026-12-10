@@ -17,6 +17,7 @@
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
+#include "bpr/qt/workbench_drawer.hpp"
 
 #include "conversation_glyphs.hpp"
 #include "name_controls_row.hpp"
@@ -5045,7 +5046,9 @@ namespace bpr::qt {
 			Outline->setCurrentRow(row, QItemSelectionModel::ClearAndSelect);
 		}
 	}
-	auto review_tour_editor::minimumSizeHint() const -> QSize { return { 280, 240 }; }
+	// [[BPR-2599]]. The drawer's 280, grown with the font as the drawer's
+	// floor is, here and in the tour's tab.
+	auto review_tour_editor::minimumSizeHint() const -> QSize { return { font_widened_width(*this, 280), 240 }; }
 
 	void review_tour_editor::set_publication_dispatch(std::function<void()> aDispatch) { PublicationDispatch = std::move(aDispatch); }
 	void review_tour_editor::set_excerpt_source(std::function<std::optional<tour_excerpt>(const core::tour_source_range&)> aSource)

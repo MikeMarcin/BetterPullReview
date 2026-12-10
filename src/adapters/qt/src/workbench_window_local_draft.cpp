@@ -328,9 +328,9 @@ namespace bpr::qt {
 		const auto& local = LocalDraft->local_projection();
 		const auto& draft = LocalDraft->projection();
 		LocalChangesShown = local.Active && FileSearchTabs != nullptr && FileSearchTabs->currentIndex() == local_changes_tab();
-		// [[BPR-2215]]. While This update has no file of its own (on Windows it
-		// never has: the author's Git runs on POSIX only), the viewer shows the
-		// draft's proposed diff, not nothing.
+		// [[BPR-2215]]. While This update has no file of its own (as when the
+		// author's Git cannot run), the viewer shows the draft's proposed
+		// diff, not nothing.
 		if (LocalChangesShown && local.File) {
 			present_local_comparison(local.File->Presented);
 		} else {

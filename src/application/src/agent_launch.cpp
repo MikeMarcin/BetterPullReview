@@ -4043,6 +4043,15 @@ namespace bpr::application {
 				if (!aGrant->Worktree.empty()) {
 					rules.push_back("Write(/" + aGrant->Worktree + "/**)");
 					rules.push_back("Edit(/" + aGrant->Worktree + "/**)");
+					// [[BPR-2602]]. A history run's further allowance: the
+					// author's Git to fetch the target, merge and commit. No
+					// push of any kind: `git push` is refused by name.
+					if (aGrant->AuthorGit) {
+						for (const auto command : claude_author_git_commands) {
+							rules.push_back("Bash(git " + std::string{ command } + ":*)");
+						}
+						denials.emplace_back("Bash(git push:*)");
+					}
 				}
 				if (!aGrant->BuildWorkspace.empty()) {
 					for (const auto program : claude_build_programs) {

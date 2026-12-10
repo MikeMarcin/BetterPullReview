@@ -208,6 +208,116 @@ namespace {
 		expect(holds(ask.Instructions, "build and run tests"), "builds when granted");
 		expect(!holds(ask.Instructions, "sandbox"), "never a sandbox");
 	}
+
+	/// [[BPR-2602]], owner 2026-12-10: "check box is right after you start
+	/// the merge. Where the push will show up... like github auto-merge
+	/// option". A clean merge is offered for Push, or pushed when this run
+	/// chose so; a branch that moved on GitHub is never pushed over; a merge
+	/// that did not finish offers nothing.
+	void the_update_push_is_decided()
+	{
+		auto report    = core::change_run_ref_report{ .HeadMoved = true, .HeadBefore = commit('a'), .HeadAfter = commit('b'), .BranchAfter = "feature" };
+		auto clean     = core::local_worktree_status{ .Branch = "feature", .Head = commit('b') };
+		auto untracked = clean;
+		untracked.Unstaged.push_back({ .Path = "notes.txt", .Status = core::local_file_status::untracked });
+		expect(core::update_settled(report, clean) && core::update_settled(report, untracked), "a merge committed on the branch settles; untracked files do not matter");
+		auto conflicted = clean;
+		conflicted.Unstaged.push_back({ .Path = "a.cpp", .Status = core::local_file_status::unmerged });
+		auto staged = clean;
+		staged.Staged.push_back({ .Path = "a.cpp", .Status = core::local_file_status::modified });
+		auto still              = report;
+		still.HeadMoved         = false;
+		auto switched           = report;
+		switched.BranchSwitched = true;
+		auto other              = report;
+		other.Others.push_back({ .Name = "refs/heads/main", .Before = commit('c'), .After = commit('d') });
+		expect(!core::update_settled(report, conflicted) && !core::update_settled(report, staged) && !core::update_settled(still, clean) && !core::update_settled(switched, clean)
+				   && !core::update_settled(other, clean),
+			   "conflicts, uncommitted work, nothing merged, another branch: not settled");
+
+		const auto ahead    = core::local_push_decision{ .State = core::local_push_state::ahead, .Offered = true, .Default = true };
+		const auto diverged = core::local_push_decision{ .State = core::local_push_state::diverged };
+		const auto unread   = core::local_push_decision{ };
+		expect(core::decide_update_push(true, false, ahead) == core::update_push_step::offer, "unchecked: Push is offered and the author presses it");
+		expect(core::decide_update_push(true, true, ahead) == core::update_push_step::push, "checked: this run's merge is pushed");
+		expect(core::decide_update_push(true, true, diverged) == core::update_push_step::refused, "checked, but GitHub's branch moved: refused, never forced");
+		expect(core::decide_update_push(true, false, diverged) == core::update_push_step::offer, "unchecked and moved: Push's own refusal speaks when pressed");
+		expect(core::decide_update_push(true, true, unread) == core::update_push_step::none, "not read yet: nothing decided");
+		expect(core::decide_update_push(false, true, ahead) == core::update_push_step::unfinished, "an unfinished merge pushes nothing, chosen or not");
+		expect(core::update_push_words(core::update_push_step::refused, "main").find("moved") != std::string::npos
+				   && core::update_push_words(core::update_push_step::offer, "main").find("Push") != std::string::npos
+				   && core::update_push_words(core::update_push_step::unfinished, "main").find("Nothing was pushed") != std::string::npos
+				   && core::update_push_words(core::update_push_step::none, "main").empty(),
+			   "the row's words");
+		expect(core::update_push_when_done_words == "Push when the merge finishes", "the choice's label");
+	}
+
+	/// [[BPR-2602]], owner 2026-12-09. Update from target with agent is an
+	/// author change run in the author's own worktree: offered only there and
+	/// where the author's Git is qualified, started under the history runs'
+	/// rules, and briefed to fetch and merge with no push of any kind.
+	void update_from_target_is_decided()
+	{
+		const auto offered = core::update_from_target_facts{ .AuthorGit = true, .OwnPullRequest = true, .Worktree = true, .TargetRef = "main" };
+		expect(core::update_from_target_offered(offered), "a pull request the author opened, in their own worktree, offers the update");
+		auto windows            = offered;
+		windows.AuthorGit       = false;
+		auto reviewer           = offered;
+		reviewer.OwnPullRequest = false;
+		auto noWorktree         = offered;
+		noWorktree.Worktree     = false;
+		auto noTarget           = offered;
+		noTarget.TargetRef.clear();
+		for (const auto& absent : { windows, reviewer, noWorktree, noTarget }) {
+			expect(!core::update_from_target_offered(absent), "absent without the author's Git (Windows), their own pull request, their worktree or a target");
+		}
+		expect(core::update_from_target_offered(offered) == core::update_from_target_offered(offered), "equal facts decide equally");
+		expect(core::history_run(core::change_run_kind::update_from_target), "the update is a history run");
+		expect(core::stable_name(core::change_run_kind::update_from_target) == "update_from_target" && core::change_run_words(core::change_run_kind::update_from_target) == "Update from target",
+			   "its stable name and words");
+
+		// It starts under the history runs' preconditions.
+		auto facts          = core::change_run_facts{ .Branch = "feature", .SourceBranch = "feature" };
+		facts.Head          = core::parse_git_commit_oid(std::string(40U, 'a'));
+		facts.CandidateHead = facts.Head;
+		expect(core::decide_change_run(core::change_run_kind::update_from_target, facts) == core::change_run_block::none, "on the candidate's head, committed, it may start");
+		auto tracked           = facts;
+		tracked.TrackedChanges = true;
+		expect(core::decide_change_run(core::change_run_kind::update_from_target, tracked) == core::change_run_block::tracked_changes, "not over uncommitted tracked changes");
+		auto moved = facts;
+		moved.Head = core::parse_git_commit_oid(std::string(40U, 'b'));
+		expect(core::decide_change_run(core::change_run_kind::update_from_target, moved) == core::change_run_block::head_not_candidate, "not from a head that moved");
+		auto unqualified      = facts;
+		unqualified.AuthorGit = false;
+		expect(!core::change_run_offered(core::decide_change_run(core::change_run_kind::update_from_target, unqualified)), "and not at all where the author's Git is not qualified");
+
+		// AC2. Its contract is the change run's, told once: fetch and merge,
+		// never push. Nothing in it asks for a push.
+		const auto update = core::compose_change_run_request({ .Kind             = core::change_run_kind::update_from_target,
+															   .Title            = "Parser",
+															   .SourceBranch     = "feature",
+															   .PullRequest      = 7U,
+															   .TargetRepository = "github.com/acme/parser",
+															   .TargetRef        = "main",
+															   .ExpectedHead     = std::string(40U, 'a'),
+															   .Guidance         = "TEAM_GUIDANCE" });
+		expect(holds(update.Instructions, "fetch the pull request's target branch and to merge it") && holds(update.Instructions, "you must not push"),
+			   "it may fetch and merge with the author's Git, and must not push");
+		expect(holds(update.Instructions, "Never force") && holds(update.Instructions, "write to the target branch"), "never force or write to the target");
+		expect(!holds(update.Instructions, "Make no commit"), "it is not told a fix run's no-commit rule, which would forbid the merge");
+		for (const auto* const part : { "Push only", "push the resulting", "fast-forward push", "Push the" }) {
+			expect(!holds(update.Instructions, part) && !holds(update.Text, part), "nothing asks it to push");
+		}
+		expect(holds(update.Text, std::string{ core::update_target_line } + "main\n") && holds(update.Text, "Pull request: #7") && holds(update.Text, "github.com/acme/parser")
+				   && holds(update.Text, "Expected head: " + std::string(40U, 'a')) && holds(update.Text, "Update guidance:\nTEAM_GUIDANCE"),
+			   "the binding: pull request, target repository and branch, the expected head, and the author's guidance");
+		expect(update.Question == "Update from main", "the author's turn");
+		expect(update == core::compose_change_run_request({ .Kind = core::change_run_kind::update_from_target, .Title = "Parser", .SourceBranch = "feature", .PullRequest = 7U, .TargetRepository = "github.com/acme/parser", .TargetRef = "main", .ExpectedHead = std::string(40U, 'a'), .Guidance = "TEAM_GUIDANCE" }),
+			   "equal inputs, equal request");
+		expect(core::ref_report_lines(core::change_run_kind::update_from_target, { .HeadMoved = true }).empty() && !core::reports_unasked(core::change_run_kind::update_from_target, { .HeadMoved = true }),
+			   "the merge moving the head is its result, not something unasked");
+		expect(holds(core::update_from_target_tooltip("Claude", "main"), "Nothing is pushed"), "the control says it pushes nothing");
+	}
 } // namespace
 
 auto main() -> int
@@ -219,5 +329,7 @@ auto main() -> int
 	revert_is_decided();
 	moves_are_reported();
 	requests_are_composed();
+	update_from_target_is_decided();
+	the_update_push_is_decided();
 	return EXIT_SUCCESS;
 }

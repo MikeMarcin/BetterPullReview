@@ -231,9 +231,6 @@ namespace bpr::qt {
 			if (DescriptionEdit) {
 				DescriptionEdit->setIcon(conversation_icon(conversation_glyph::edit, palette()));
 			}
-			if (UpdateFromTarget) {
-				apply_agent_accent(*UpdateFromTarget, palette());
-			}
 			if (SuggestUpdateFromTarget) {
 				apply_agent_accent(*SuggestUpdateFromTarget, palette());
 			}
@@ -602,7 +599,6 @@ namespace bpr::qt {
 		}
 		const auto& conflict  = aProjection.MergeConflict;
 		const auto  canUpdate = aProjection.UpdateFromTarget.has_value() && static_cast<bool>(UpdateFromTargetDispatch);
-		UpdateFromTarget->setVisible(canUpdate);
 		SuggestUpdateFromTarget->setVisible(canUpdate && aProjection.SuggestUpdateFromTarget);
 		if (conflict) {
 			ConflictSentence->setText(QStringLiteral("GitHub cannot merge until the conflicts with %1 are resolved.").arg(with_break_opportunities(text(conflict->Base))));

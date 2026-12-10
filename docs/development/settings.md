@@ -478,13 +478,19 @@ commit. BetterPullReview downloads no log and passes no credential; an agent
 that cannot read the log answers from the summary and says so.
 
 **Update from target** controls what the agent does when you press **Update
-from target with agent** on a pull request you authored. Status also offers
-it when GitHub reports a merge conflict. The default asks the agent to fetch
-and merge the pull request's target, resolve conflicts and push to the PR's
-head branch, including a fork. Add project guidance to the built-in text or
-replace it in **System**. Each request includes the current pull request and
-branch details independently of the saved text. The action uses your
-selected agent's existing Git access and permissions.
+with Agent** on Author's **Update from <target>** row, on a pull request you
+authored and opened into its worktree ([[BPR-2602]]). Overview's Status
+offers a shortcut to it when GitHub reports a merge conflict: it opens Author
+and starts the same run. The update is an author change run (RFC-BPR-0115)
+in your own worktree, with your clone's remotes and your Git: the default
+asks the agent to fetch the target branch, merge it, resolve conflicts,
+commit the merge and run focused checks. The agent never pushes; you send
+the result with Author's **Push**, which never forces and is refused when
+GitHub's branch moved. While the update runs, its row's **Push when the merge
+finishes** pushes a clean result for that run only; it is not a setting. Add project guidance to the built-in text
+or replace it in **System**. Each request carries the pull request, target
+branch and expected head independently of the saved text. Where the author's
+Git is not qualified (Windows) the row and the shortcut are absent.
 
 **Reconcile after an update** controls what the agent is told when the pull
 request moved under an Agent tab conversation with your or the agent's work in

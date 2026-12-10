@@ -2427,7 +2427,8 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             "QProcess::SeparateChannels",
             "QProcess::ManagedInputChannel",
             "QProcess::UnixProcessFlag::CreateNewSession",
-            "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE",
+            # [[BPR-2603]] The kill-on-close job is the platform target's.
+            "using windows_job = bpr::platform::windows_kill_on_close_job;",
             "process_support::finish_background_reap",
             "empty_private_directory",
             "class private_input_file final",
@@ -2476,7 +2477,10 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             # found outside it.
             "inheritance.place_in_job(job.native())",
             "!inheritance.placed_in_job()",
-            "IsProcessInJob(",
+            # [[BPR-2603]]. The job is the platform target's, which the
+            # author's own Git runner shares.
+            '#include "bpr/platform/windows_kill_on_close_job.hpp"',
+            "job.holds(",
         ):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, GIT_PROCESS_RUNNER_SOURCE)
@@ -7106,6 +7110,36 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         self.assert_reported(
             "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone or pull",
             {"src/core/src/author_worktree.cpp": 'auto command = "clone";\n'},
+        )
+
+    def test_author_git_runner_keeps_its_windows_launch(self) -> None:
+        # [[BPR-2603]]. The author's Windows Git takes the platform target's
+        # handle list and kill-on-close job, as the review runner's does.
+        runner = (REPOSITORY_ROOT / "src/adapters/git/src/installed_author_git.cpp").read_text(encoding="utf-8")
+        for fragment in (
+            "bpr::platform::windows_standard_handles::launch_restriction inheritance",
+            "inheritance.place_in_job(job.native())",
+            "!job.holds(process.processId())",
+            "FILE_FLAG_OPEN_REPARSE_POINT",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, runner)
+                self.assert_reported(
+                    f"The author-Git runner lost its {fragment} boundary",
+                    {"src/adapters/git/src/installed_author_git.cpp": runner.replace(fragment, "REMOVED")},
+                )
+
+    def test_platform_kill_on_close_job_keeps_its_boundary(self) -> None:
+        # [[BPR-2603]]. The job both Git runners share.
+        path = "src/platform/include/bpr/platform/windows_kill_on_close_job.hpp"
+        job = (REPOSITORY_ROOT / path).read_text(encoding="utf-8")
+        self.assert_reported(
+            "The platform kill-on-close job lost its JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE boundary",
+            {path: job.replace("JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE", "0")},
+        )
+        self.assert_reported(
+            "The platform kill-on-close job assigns no process by id and uses no Qt",
+            {path: job + "\n// AssignProcessToJobObject\n"},
         )
 
     def test_gh_avatar_helper_keeps_its_boundary_and_target(self) -> None:

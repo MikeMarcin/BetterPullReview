@@ -64,6 +64,14 @@ namespace bpr::application {
 		std::uint32_t LastLine  = 0U;
 		/// The Local comment a Fix started from, or zero.
 		std::uint64_t Note = 0U;
+		/// [[BPR-2602]]. Update from target: the pull request, its target
+		/// repository (`host/owner/name`) and branch, the head the branch
+		/// must still be at, and Settings → Prompts' guidance.
+		std::uint64_t PullRequest = 0U;
+		std::string   TargetRepository;
+		std::string   TargetRef;
+		std::string   ExpectedHead;
+		std::string   Guidance;
 	};
 
 	/// \brief What the composition knows that decides a start: the draft's
@@ -120,6 +128,9 @@ namespace bpr::application {
 		std::vector<std::string>      Report;
 		bool                          Unasked = false;
 		std::string                   Answer;
+		/// [[BPR-2602]]. The run ended with nothing failed and left a clean
+		/// merge on the draft's branch (`core::update_settled`).
+		bool Settled = false;
 		/// The run's kind once it ended.
 		std::optional<core::change_run_kind> Ended;
 		/// Why the last press or run did not go as asked.

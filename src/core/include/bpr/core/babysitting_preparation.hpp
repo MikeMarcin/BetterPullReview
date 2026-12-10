@@ -215,10 +215,10 @@ namespace bpr::core {
 	/// an agent, why nothing runs.
 	[[nodiscard]] auto babysat_preparation_statement(const std::optional<babysat_preparation_agent>& aAgent, const babysat_preparation_budget& aBudget) -> std::string;
 
-	/// \brief The budget in words: "At most 6 runs per pull request and 20
-	/// in 24 hours, one at a time, each stopped after 5 minutes, and none once
-	/// they cost $5.00 in 24 hours." Without a reported cost the last clause
-	/// is "the cost is not known, so only the counts apply".
+	/// \brief The budget in words: "Limits: 6 runs per pull request and 20
+	/// in 24 hours, 5 minutes each, $5.00 in 24 hours." Without a reported
+	/// cost the spend is left out and "The cost is not known, so only the run
+	/// limits apply." follows.
 	[[nodiscard]] auto babysat_preparation_budget_words(const babysat_preparation_budget& aBudget, bool aReportsCost) -> std::string;
 
 	/// \brief A refusal as a sentence.

@@ -198,6 +198,16 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # on a real worktree under the test root.
     "local_draft": "profile-root-refused",
     "local_draft_publication": "profile-root-refused",
+    # [[BPR-2603]]. The author's own Git on Windows: these courses ran their
+    # Windows rows for the first time. Measured on JaegAW 2026-12-10, native
+    # Debug, source 09f648254, over SSH (session 0): each passes directly;
+    # contained, the three C++ courses exit 0xc0000142 before printing a line
+    # and the Python course's ctypes import fails DLL initialization. Not
+    # remeasured in an interactive session.
+    "local_draft_change_run": "qt-dll-initialization",
+    "local_changes": "qt-dll-initialization",
+    "author_worktree": "qt-dll-initialization",
+    "application_author_worktree_public_path": "python-dll-initialization",
     "application_local_draft_desktop_public_path": "fixture-git-command-failed",
     "application_local_draft_tour_desktop_public_path": "fixture-git-command-failed",
     "application_local_draft_publication_desktop_public_path": "fixture-git-command-failed",

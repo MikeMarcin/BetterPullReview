@@ -60,3 +60,30 @@ implementation revision or passing result has been assigned. Follow the
 ## AC02 moved
 
 AC02 (a run uses the pressed control's brief, prompt and read-only grants) moved to [[BPR-2562]] on 2026-12-09: no production run can launch until a kind's brief exists, which is that card's work.
+
+## Statement rewritten (owner, 2026-12-10)
+
+The owner rejected the first-Babysit statement in attended session
+`2d1c5af48444aeb7841f14035f14d7a3`: "Too long, too slop. Have
+technical-writer simplify it." `core::babysat_preparation_statement` and
+`babysat_preparation_budget_words` now say the same facts in four short
+sentences: the agent prepares answers to the four questions, it writes
+nothing to GitHub or your files (and which check tools Why the check failed
+can use, when there are any), the limits, and where to turn it off. With
+Claude Code and the default budget:
+
+> While babysitting, Claude Code prepares answers to Why the check failed,
+> Evaluate feedback, What changed and Was this addressed. It writes nothing
+> to GitHub or your files. Limits: 6 runs per pull request and 20 in 24
+> hours, 5 minutes each, $5.00 in 24 hours. Turn this off in Babysitting
+> Options or Settings.
+
+An agent that does not report cost ends the limits with "The cost is not
+known, so only the run limits apply." With no agent: "No agent is set up, so
+babysitting prepares no answers. Set one up in Settings." One at a time is
+no longer said; the queue still holds it (AC05). AC01 and AC06 hold:
+`core_babysitting_preparation` and `qt_babysitting_preparation_widgets`
+pass with the new words. The new words go back to the owner as a new look.
+
+
+The shortened first-Babysit statement: owner Accept, attended review e5ef42388bc4d3a1eb6e80d78c941935, 2026-12-10.

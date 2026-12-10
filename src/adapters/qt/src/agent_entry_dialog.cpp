@@ -6,6 +6,8 @@
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 
+#include "conversation_glyphs.hpp"
+#include "profile_settings_parts.hpp"
 #include "pull_request_overview_support.hpp"
 #include "settings_card.hpp"
 
@@ -31,6 +33,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -214,6 +218,33 @@ namespace bpr::qt {
 			return QFileDialog::getOpenFileName(aParent, aTitle, aStart);
 #endif
 		}
+
+		/// [[BPR-2565]] (owner, 2026-12-10). The caution beside Check tools'
+		/// warning: the platforms' warning triangle in the attention amber,
+		/// one text line tall, so the words read as a warning about the field
+		/// and not as one more line of explanation. The words carry it for a
+		/// screen reader; the mark is not a stop.
+		class caution_mark final : public QWidget
+		{
+		public:
+			explicit caution_mark(QWidget* const aParent)
+				: QWidget{ aParent }
+			{
+				const auto side = QFontMetrics{ font() }.height();
+				setFixedSize(side, side);
+				setFocusPolicy(Qt::NoFocus);
+			}
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto       painter = QPainter{ this };
+				const auto ground  = palette().color(QPalette::Window);
+				const auto inset   = static_cast<qreal>(height()) / 8.0;
+				painter.setRenderHint(QPainter::Antialiasing);
+				paint_conversation_glyph(painter, QRectF{ rect() }.adjusted(inset, inset, -inset, -inset), conversation_glyph::warning, detail::tag_ink(palette(), detail::tag_tone::caution, ground));
+			}
+		};
 
 		/// A quieter line under a row: what a setting then means.
 		/// What a mark on Launch Options and in the test says, in the tones
@@ -861,11 +892,21 @@ namespace bpr::qt {
 			}
 			CheckTools->setText(named.join(QStringLiteral(", ")));
 			add_row(*rows, tools.Frame, QStringLiteral("agentEntryCheckToolsRow"), tr("Check tools"),
-					tr("Servers, or one tool of a server as server/tool, from the agent's own MCP configuration. Ask why it failed runs with exactly these and nothing else, so it can read the build a check's details address names. Empty: the question has no tools. "
-					   "BetterPullReview keeps only the names and never reads a server's definition, address or credentials. MCP servers above is separate: it never adds to these, and these never turn MCP on for a conversation."),
+					tr("Servers, or server/tool for a single tool, from the agent's own MCP configuration. Ask why it failed runs with exactly these, and with none when this is empty. "
+					   "BetterPullReview stores only the names. MCP servers above doesn't change them."),
 					CheckTools);
+			// [[BPR-2565]] (owner, 2026-12-10: "reads like slop"). Two short
+			// sentences behind a caution mark, in the body's ink: what a named
+			// tool can do, and that what it returns is not trusted.
+			auto* const note = new QHBoxLayout{ };
+			note->setContentsMargins(0, 2, 0, 8);
+			note->setSpacing(6);
+			CheckToolsCaution = new caution_mark{ tools.Frame };
+			CheckToolsCaution->setObjectName(QStringLiteral("agentEntryCheckToolsCaution"));
+			note->addWidget(CheckToolsCaution, 0, Qt::AlignTop);
 			CheckToolsMeaning = meaning_label(QString{ }, QStringLiteral("agentEntryCheckToolsMeaning"), tools.Frame);
-			rows->addWidget(CheckToolsMeaning);
+			note->addWidget(CheckToolsMeaning, 1);
+			rows->addLayout(note);
 			connect(CheckTools, &QLineEdit::textChanged, this, [this] {
 				if (!Loading) {
 					settle();
@@ -1192,7 +1233,9 @@ namespace bpr::qt {
 		// cannot limit a launch to named tools.
 		const auto checkTools = core::check_tools_supported(protocol);
 		CheckTools->setVisible(checkTools);
-		CheckToolsMeaning->setText(checkTools ? tr("Naming a tool says it is safe for a check question to use, also one babysitting asks while you're away. BetterPullReview can't tell a tool that reads a build log from one that starts or cancels a build: name single tools to leave out the ones that write.")
+		CheckToolsCaution->setVisible(checkTools);
+		CheckToolsMeaning->setForegroundRole(checkTools ? QPalette::WindowText : QPalette::PlaceholderText);
+		CheckToolsMeaning->setText(checkTools ? tr("A check question can run these while you're away, and they can do anything they allow. Name single read-only tools; their results are treated as untrusted.")
 											  : text_of(core::check_tools_unsupported_reason(protocol)));
 		Instructions->setEnabled(capabilities.SystemPrompt);
 		// [[BPR-2305]]. Codex names the two places by its own words.

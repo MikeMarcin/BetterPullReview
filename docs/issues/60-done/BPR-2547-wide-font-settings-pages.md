@@ -2,14 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2547"
 title: "Wide font: Settings pages fit without sideways scrolling"
-status: "Parked"
+status: "Done"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
-parked_on: "human-review"
 metadata: {"reservation": "docs/issues/_reservations/BPR-2546--BPR-2549--08d711aefc35.json", "origin": "classified under BPR-2540 on 2026-12-07"}
-acceptance: [{"criterion": "qt_settings_window_scale_*_wide and the plain rows pass on macOS", "outcome": "pass", "revision": "06703dc6f", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09: ctest --preset dev -R '^qt_settings_window' -> 7/7 passed (qt_settings_window_scale_{125,150,200} and _wide, re-enabled here; qt_settings_window). Before the change the stretched run scrolled sideways on Home & queue (213 px), Review (236), Comments (132), Appearance (234) and Agents (20). At the platform font every widget of every Settings page has the geometry it had before (a per-widget geometry dump compared old and new), apart from the Appearance type specimen's container height, whose children are unmoved; the new check 'at the platform's font each Review and Comments row keeps its controls beside its name' holds it."}}, {"criterion": "The owner accepts the changed Settings pages at the wide font", "outcome": "pending", "revision": "06703dc6f", "evidence": {"kind": "observation", "detail": "Waiting on an attended look, one Accept/Reject question per changed page (Home & queue, Review, Comments, Appearance, Agents), prepared by the coordinator from renders at BPR_TEST_FONT_STRETCH=125."}}]
+acceptance: [{"criterion": "qt_settings_window_scale_*_wide and the plain rows pass on macOS", "outcome": "pass", "revision": "06703dc6f", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09: ctest --preset dev -R '^qt_settings_window' -> 7/7 passed (qt_settings_window_scale_{125,150,200} and _wide, re-enabled here; qt_settings_window). Before the change the stretched run scrolled sideways on Home & queue (213 px), Review (236), Comments (132), Appearance (234) and Agents (20). At the platform font every widget of every Settings page has the geometry it had before (a per-widget geometry dump compared old and new), apart from the Appearance type specimen's container height, whose children are unmoved; the new check 'at the platform's font each Review and Comments row keeps its controls beside its name' holds it."}}, {"criterion": "The owner accepts the changed Settings pages at the wide font", "outcome": "pass", "revision": "06703dc6f", "evidence": {"kind": "observation", "detail": "Owner Accept in attended session 2d1c5af48444aeb7841f14035f14d7a3 (state /Users/jaeger/.mask/attended-review/owner-pending-20261209-v001), handed back 2026-12-10"}}]
 ---
 
 # BPR-2547: Wide font: Settings pages fit without sideways scrolling

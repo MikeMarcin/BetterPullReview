@@ -1,5 +1,6 @@
 #include "bpr/qt/local_draft_workflow_area.hpp"
 
+#include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 
@@ -9,6 +10,7 @@
 #include "wrapping_row.hpp"
 
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFontDatabase>
 #include <QHBoxLayout>
@@ -273,6 +275,22 @@ namespace bpr::qt {
 			return { };
 		}
 
+		/// [[BPR-2602]]. The Update from target row's words: running, why it
+		/// cannot start, or that it pushes nothing by itself.
+		[[nodiscard]] auto update_state_words(const author_update_offer& aOffer) -> QString
+		{
+			if (aOffer.Running) {
+				return QObject::tr("The agent is merging %1 in…").arg(QString::fromStdString(aOffer.Target));
+			}
+			if (!aOffer.Outcome.isEmpty()) {
+				return aOffer.Outcome;
+			}
+			if (!aOffer.Enabled && !aOffer.Why.isEmpty()) {
+				return aOffer.Why;
+			}
+			return QObject::tr("Merges %1 here; you push it").arg(QString::fromStdString(aOffer.Target));
+		}
+
 		[[nodiscard]] auto short_state(const core::checklist_row& aRow, const application::local_draft_workflow_action_view* aAction) -> QString
 		{
 			switch (aRow.Wait) {
@@ -442,6 +460,21 @@ namespace bpr::qt {
 			ManualPushShown = false;
 		}
 		rebuild();
+	}
+
+	void local_draft_workflow_area::present_update(author_update_offer aOffer)
+	{
+		const auto same = UpdateOffer.Target == aOffer.Target && UpdateOffer.Enabled == aOffer.Enabled && UpdateOffer.Why == aOffer.Why && UpdateOffer.Tip == aOffer.Tip
+			&& UpdateOffer.Running == aOffer.Running && static_cast<bool>(UpdateOffer.Start) == static_cast<bool>(aOffer.Start) && UpdateOffer.Outcome == aOffer.Outcome
+			&& static_cast<bool>(UpdateOffer.SetPushWhenDone) == static_cast<bool>(aOffer.SetPushWhenDone);
+		UpdateOffer = std::move(aOffer);
+		if (!same) {
+			rebuild();
+		} else if (UpdatePushBox != nullptr && UpdatePushBox->isChecked() != UpdateOffer.PushWhenDone) {
+			// The choice alone changed: the box keeps its focus.
+			const auto blocked = QSignalBlocker{ UpdatePushBox };
+			UpdatePushBox->setChecked(UpdateOffer.PushWhenDone);
+		}
 	}
 
 	void local_draft_workflow_area::set_worktree_dispatch(local_draft_worktree_dispatch aDispatch)
@@ -697,8 +730,10 @@ namespace bpr::qt {
 			const auto  tour     = entry.Id == core::tour_checklist_row_id;
 			const auto  worktree = entry.Id == core::worktree_checklist_row_id;
 			const auto  pushRow  = entry.Id == core::push_checklist_row_id;
+			const auto  update   = entry.Id == core::update_checklist_row_id;
 			auto* const state    = label(tour ? tour_state_words(TourRow) : worktree ? author_worktree_state_text(WorktreeShown)
 											 : pushRow                               ? push_state_words(Checklist.Push)
+											 : update                                ? update_state_words(UpdateOffer)
 																					 : short_state(entry, action),
 										 group, QStringLiteral("localDraftWorkflowState"));
 			if (entry.Mark == core::checklist_mark::reported_unmet) {
@@ -725,6 +760,9 @@ namespace bpr::qt {
 			}
 			if (pushRow) {
 				tip << QObject::tr("Your worktree's branch against the pull request's branch on GitHub. Push sends the commits you made here; it never forces.");
+			}
+			if (update) {
+				tip << UpdateOffer.Tip;
 			}
 			if (worktree) {
 				tip << QObject::tr("Author works in a folder where this pull request's branch is checked out. Set one up from a clone you have, or choose one you already made.");
@@ -770,6 +808,40 @@ namespace bpr::qt {
 					button(QObject::tr("Choose Existing…"), QStringLiteral("authorChooseWorktree"), [this] { Worktree.ChooseExisting(); })
 						->setToolTip(QObject::tr("A folder where this pull request's branch is already checked out."));
 				}
+			}
+			// [[BPR-2602]], owner 2026-12-09. Update from target with agent: an
+			// agent control (the accent), in the author's worktree; it pushes
+			// nothing, so the push row below it sends what it made.
+			if (update && UpdateOffer.Start && !UpdateOffer.Running) {
+				auto* const start = button(QObject::tr("Update with Agent"), QStringLiteral("authorUpdateFromTarget"), [this] {
+					if (UpdateOffer.Start && UpdateOffer.Enabled) {
+						UpdateOffer.Start();
+					}
+				});
+				start->setEnabled(UpdateOffer.Enabled);
+				start->setToolTip(UpdateOffer.Enabled ? UpdateOffer.Tip : UpdateOffer.Why);
+				start->setAccessibleDescription(start->toolTip());
+				wear_agent_accent(*start, palette());
+			}
+			// [[BPR-2602]], owner 2026-12-10. While the update runs, this
+			// run's choice stands where its push will show up, as GitHub's
+			// auto-merge does: a plain check box, keyboard reachable, its
+			// words the whole promise. It is the author's control, not the
+			// agent's: no accent.
+			if (update && UpdateOffer.Running && UpdateOffer.SetPushWhenDone) {
+				auto* const box = new QCheckBox{ QString::fromUtf8(core::update_push_when_done_words.data(), static_cast<qsizetype>(core::update_push_when_done_words.size())), group };
+				box->setObjectName(QStringLiteral("authorUpdatePushWhenDone"));
+				box->setChecked(UpdateOffer.PushWhenDone);
+				box->setToolTip(QObject::tr("For this update only: when the merge finishes cleanly, push it to the pull request's branch. The push never forces, and stops if the branch on GitHub moved."));
+				box->setAccessibleDescription(box->toolTip());
+				connect(box, &QCheckBox::toggled, this, [this](const bool aOn) {
+					UpdateOffer.PushWhenDone = aOn;
+					if (UpdateOffer.SetPushWhenDone) {
+						UpdateOffer.SetPushWhenDone(aOn);
+					}
+				});
+				second->addWidget(box);
+				UpdatePushBox = box;
 			}
 			// [[BPR-2508]]. Push, on the push row (a pull request's) or the
 			// branch row (a local draft's), only while commits wait to go;

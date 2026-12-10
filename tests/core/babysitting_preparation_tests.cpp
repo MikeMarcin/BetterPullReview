@@ -315,11 +315,11 @@ namespace {
 	{
 		const auto budget = core::babysat_preparation_budget{ };
 		const auto said   = core::babysat_preparation_statement(core::babysat_preparation_agent{ .Name = "Claude Code", .ReportsCost = true, .CheckTools = { "teamcity" } }, budget);
-		for (const auto* part : { "Claude Code", "Why the check failed", "Evaluate feedback", "What changed", "Was this addressed", "teamcity", "6 runs per pull request", "20 in 24 hours", "one at a time",
-								  "5 minutes", "$5.00", "writes nothing to GitHub" }) {
+		for (const auto* part : { "Claude Code", "Why the check failed", "Evaluate feedback", "What changed", "Was this addressed", "teamcity", "6 runs per pull request", "20 in 24 hours", "5 minutes",
+								  "$5.00", "writes nothing to GitHub", "Turn this off" }) {
 			expect(said.find(part) != std::string::npos, "AC01: the statement says which questions, which agent, its check tools and the budget");
 		}
-		expect(core::babysat_preparation_statement(core::babysat_preparation_agent{ .Name = "Codex" }, budget).find("uses no check tools") != std::string::npos, "with no check tools it says so");
+		expect(core::babysat_preparation_statement(core::babysat_preparation_agent{ .Name = "Codex" }, budget).find("can use") == std::string::npos, "with no check tools it names none");
 		expect(core::babysat_preparation_statement(std::nullopt, budget).starts_with("No agent is set up"), "AC01: with no agent set up the options say why nothing runs");
 		auto state = core::state_babysat_preparation(babysat(1));
 		expect(state.PreparationStated, "said once per profile");

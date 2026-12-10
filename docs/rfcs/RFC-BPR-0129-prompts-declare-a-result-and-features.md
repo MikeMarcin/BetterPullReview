@@ -312,7 +312,7 @@ flow prompt.
 | `flow.review.was-addressed` (`review.proposed-fix`) | Was this addressed? | Thread claims, fixed | None | As above; the old ID's "proposed fix" is not the Feature |
 | `flow.review.explain-file` (`review.explain-file`) | Explain this file | Report, fixed | None | As above |
 | `flow.review.suggest-change` (`review.suggest-change`) | Suggest the change | Line suggestion, fixed | None | As above |
-| `flow.review.update-from-target` (`review.update-from-target`, [[BPR-2357]], added after this table was written) | Update from target with agent | Answer, fixed | None | Shipped; override dropped |
+| `flow.review.update-from-target` (`review.update-from-target`, [[BPR-2357]], added after this table was written) | Update from target with agent | Answer, fixed | None | Shipped; override dropped. Since [[BPR-2602]] an author change run in Author (RFC-BPR-0115), not an Agent tab turn |
 | `flow.agent.reconcile-move` (`agent.reconcile-move`, RFC-BPR-0096 [[BPR-2379]], added after this table was written) | Reconcile after an update (Ask <agent> to reconcile) | Answer, fixed | None | As above |
 | `feature.writing-style`, `feature.comment-labels` ([[BPR-2264]], [[BPR-2270]]) | Writing style; Comment labels | None: editable Features, not prompts | None | Kept as they are: listed under Features in Settings › Prompts, carried in the exchange under these IDs, their overrides kept |
 | `review.skill` | Retired | None | None | Split: method into `flow.agent-tab.question` and the review prompts' text (BPR-2219), rules into the Agent tab contract. An edited copy is dropped (Q1) |

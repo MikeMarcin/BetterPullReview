@@ -70,6 +70,7 @@
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_refusal.hpp"
 #include "bpr/qt/home_status_line.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/profile_data_reset_views.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
 #include "bpr/qt/progress_mark.hpp"
@@ -1744,6 +1745,15 @@ namespace bpr::qt {
 		/// \brief [[BPR-2460]]. Where the gestures of Author's worktree row,
 		/// its left-drawer ask and the set-up dialog go.
 		void set_author_worktree_dispatch(author_worktree_dispatch aDispatch);
+		/// \brief [[BPR-2602]], owner 2026-12-09. The host's offer of Update
+		/// from target with agent for the shown pull request's own worktree:
+		/// Author's checklist has its row while the offer names a target.
+		void               set_author_update(author_update_offer aOffer);
+		[[nodiscard]] auto author_update() const noexcept -> const author_update_offer& { return AuthorUpdate; }
+		/// \brief [[BPR-2602]]. Overview Status's shortcut: Author, on its
+		/// Workflow tab, with the update started there. False, and nothing
+		/// changes, when Author offers no update.
+		auto start_author_update() -> bool;
 		/// \brief [[BPR-2460]]. The host's word on the shown pull request's
 		/// worktree: the row, the ask and the dialog follow it.
 		void present_author_worktree(const application::author_worktree_projection& aWorktree);
@@ -3659,6 +3669,7 @@ namespace bpr::qt {
 		QPushButton*                            AuthorAskChoose   = nullptr;
 		QPushButton*                            AuthorAskOpen     = nullptr;
 		author_worktree_dispatch                WorktreeDispatch;
+		author_update_offer                     AuthorUpdate;
 		author_folder_chooser                   WorktreeFolderChooser;
 		application::author_worktree_projection WorktreeShown;
 		QPointer<author_worktree_dialog>        WorktreeDialog;

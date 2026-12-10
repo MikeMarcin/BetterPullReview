@@ -78,7 +78,13 @@ def run_until(arguments: list[str], root: Path, ready: str) -> tuple[str | None,
     command = [str(APPLICATION), *arguments, "--attended-launch", "--attended-open-pull-request", "--attended-author-worktree",
                "--epoch-fixture-root", str(data), "--epoch-fixture-phase", "single"]
     with log.open("w", encoding="utf-8") as output:
-        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=environment, start_new_session=True)
+        if sys.platform == "win32":
+            # [[BPR-2603]]. Windows has no process group signal: the
+            # application starts in its own group and is ended by handle.
+            process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=environment,
+                                       creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        else:
+            process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=environment, start_new_session=True)
     found = None
     try:
         deadline = time.monotonic() + WAIT_SECONDS
@@ -91,7 +97,10 @@ def run_until(arguments: list[str], root: Path, ready: str) -> tuple[str | None,
                 break
             time.sleep(0.2)
     finally:
-        if process.poll() is None:
+        if process.poll() is None and sys.platform == "win32":
+            process.kill()
+            process.wait(timeout=30)
+        elif process.poll() is None:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -110,6 +119,18 @@ def git(directory: Path, *arguments: str) -> str:
     environment["GIT_CONFIG_GLOBAL"] = os.devnull
     done = subprocess.run([GIT, "-C", str(directory), *arguments], capture_output=True, text=True, env=environment, check=False)
     return done.stdout.strip() if done.returncode == 0 else f"<git failed: {done.stderr.strip()[:200]}>"
+
+
+def listed(path: Path) -> str:
+    """A worktree's folder as the author's Git lists it. [[BPR-2603]]: Git for
+    Windows writes `/`, and the row shows what Git listed."""
+    return path.as_posix() if sys.platform == "win32" else str(path)
+
+
+def quoted(path: Path) -> str:
+    """A folder as the set-up dialog's command shows it. [[BPR-2603]]: a
+    Windows path's `\\` is quoted so the command reads as one argument."""
+    return f"'{path}'" if sys.platform == "win32" else str(path)
 
 
 def test_a_pull_request_read_from_each_host(parent: Path) -> None:
@@ -144,7 +165,7 @@ def test_a_worktree_is_set_up(parent: Path) -> None:
            f"the row shows before anything is pressed: {log[-800:]}")
     plan = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_PLAN:")), "")
     expect(f"fetch --no-tags --no-recurse-submodules origin +refs/heads/{branch}:refs/remotes/origin/{branch}" in plan
-           and f"worktree add -b {branch} {worktree} refs/remotes/origin/{branch}" in plan and "core.hooksPath=/dev/null" in plan,
+           and f"worktree add -b {branch} {quoted(worktree)} refs/remotes/origin/{branch}" in plan and "core.hooksPath=/dev/null" in plan,
            f"the dialog shows the two commands before they run: {plan}")
     expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch={branch}:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github:checked=0"
     # [[BPR-2507]]. on-github: no publication area, Not on GitHub or Create
@@ -175,21 +196,18 @@ def test_a_worktree_is_found(parent: Path) -> None:
 
     line, log = run_until(["--github-fixture", "conversations-v1", "--author-clone-folder", str(local)], parent / "find", "ATTENDED_AUTHOR_WORKTREE_SET_UP")
     found = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_FOUND:")), "")
-    expect(found == f"ATTENDED_AUTHOR_WORKTREE_FOUND:clone={clone}:linked=0:selection=found:basis=tracking_branch:worktree={worktree}:set-up=0:set-up-button=0:button=Use Found Worktree",
+    expect(found == f"ATTENDED_AUTHOR_WORKTREE_FOUND:clone={clone}:linked=0:selection=found:basis=tracking_branch:worktree={listed(worktree)}:set-up=0:set-up-button=0:button=Use Found Worktree",
            f"the row finds the worktree in the clone folder, offers no set-up, and offers to use it at once: {found or log[-800:]}")
     expect(not any(entry.startswith("ATTENDED_AUTHOR_WORKTREE_DIALOG:") for entry in log.splitlines()), "the only one found is used without the dialog")
     loaded = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_LOADED:")), "")
     expect(loaded.startswith("ATTENDED_AUTHOR_WORKTREE_LOADED:left=This update:"), f"the left drawer is on This update, not Search: {loaded or log[-800:]}")
-    expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={worktree}:branch=my-review:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github:checked=0"
+    expected = f"ATTENDED_AUTHOR_WORKTREE_SET_UP:location={listed(worktree)}:branch=my-review:pull-request=github.com/bpr-fixtures/conversations#418:mode=author:publish-steps=on-github:checked=0"
     expect(line == expected, f"the window shows the found worktree's draft, in Author, on GitHub: {line or log[-800:]}")
     expect(git(clone, "worktree", "list", "--porcelain").count("worktree ") == before and not (local / "conversations-pr-418").exists(), "no second worktree is added")
     expect(git(worktree, "rev-parse", "HEAD") == head and git(worktree, "symbolic-ref", "--short", "HEAD") == "my-review", "the found worktree is left as it was")
 
 
 def main() -> int:
-    if sys.platform == "win32":
-        print("AUTHOR_WORKTREE_PUBLIC_PATH_OK (skipped: the author's Git runs on POSIX only)")
-        return 0
     with contained_temporary_directory(prefix="bpr-author-worktree-") as temporary:
         parent = Path(temporary).resolve()
         make_root_private(parent)

@@ -15,7 +15,19 @@
 #include <string_view>
 #include <utility>
 
-#if defined(Q_OS_UNIX)
+#if defined(Q_OS_WIN)
+	#include "bpr/core/review_cycle_workspace.hpp"
+	#include "bpr/platform/windows_kill_on_close_job.hpp"
+	#include "bpr/platform/windows_sharing_retry.hpp"
+	#include "bpr/platform/windows_standard_handles.hpp"
+
+	#include <qt_windows.h>
+
+	#include <limits>
+	#include <optional>
+	#include <string>
+	#include <vector>
+#else
 	#include "bpr/platform/unix_descriptor_sweep.hpp"
 
 	#include <cerrno>
@@ -566,7 +578,6 @@ namespace bpr::adapters::git {
 			[[nodiscard]] auto launch(const std::string& aDirectory, const std::vector<std::string>& aArguments, const QByteArray& aInput, const std::uint64_t aMaximum,
 									  const std::chrono::milliseconds aDeadline, std::stop_token aStop, const bool aCut = false) const -> author_git_result<run_output>
 			{
-#if defined(Q_OS_UNIX)
 				if (Git.empty() || aDirectory.empty() || aStop.stop_requested()) {
 					return std::unexpected{ failure(aStop.stop_requested() ? author_git_failure::cancelled : author_git_failure::unavailable) };
 				}
@@ -575,20 +586,61 @@ namespace bpr::adapters::git {
 					arguments.push_back(qt(argument));
 				}
 				QProcess process;
+#if defined(Q_OS_WIN)
+				process.setProgram(QString::fromStdU16String(Git.u16string()));
+#else
 				process.setProgram(QString::fromStdString(Git.string()));
+#endif
 				process.setArguments(arguments);
 				process.setProcessEnvironment(author_environment());
 				process.setProcessChannelMode(QProcess::SeparateChannels);
 				if (aInput.isNull()) {
 					process.setStandardInputFile(QProcess::nullDevice());
 				}
+#if defined(Q_OS_WIN)
+				// [[BPR-2603]]. The review runner's two Windows rules, shared
+				// through the platform target: Git inherits its three standard
+				// handles and nothing else, and is created inside a kill-on-close
+				// job, so a stop or a deadline ends Git and everything it started
+				// (hooks, a credential helper, ssh), and so does this launch's
+				// end. No console window opens, and Git is its own process group,
+				// the counterparts of the new session a Unix launch starts. The
+				// author's environment (their home, Git Credential Manager) is
+				// the application's, as on Unix.
+				bpr::platform::windows_kill_on_close_job                    job;
+				bpr::platform::windows_standard_handles::launch_restriction inheritance;
+				if (!job.create()) {
+					return std::unexpected{ failure(author_git_failure::start) };
+				}
+				inheritance.place_in_job(job.native());
+				process.setCreateProcessArgumentsModifier([&inheritance](QProcess::CreateProcessArguments* const aArguments) {
+					aArguments->flags |= CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+					inheritance.apply(aArguments->startupInfo, aArguments->flags, aArguments->inheritHandles);
+				});
+				const auto killTree = [&job](QProcess& aChild, const qint64 aGroup) {
+					job.terminate();
+					process_support::kill_process_tree(aChild, aGroup);
+				};
+#else
 				process.setChildProcessModifier([] { bpr::platform::unix_descriptor_sweep::bound(); });
 				process.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors | QProcess::UnixProcessFlag::DisableCoreDumps | QProcess::UnixProcessFlag::ResetSignalHandlers
 												 | QProcess::UnixProcessFlag::CreateNewSession);
+#endif
 				process.start();
 				if (!process.waitForStarted(static_cast<int>(std::min<std::int64_t>(aDeadline.count(), 30'000)))) {
 					return std::unexpected{ failure(author_git_failure::start) };
 				}
+#if defined(Q_OS_WIN)
+				// A list that could not be built never gets here: process
+				// creation refused the start. A child created outside the
+				// restriction or the job all the same must not run.
+				if (!inheritance.placed_in_job() || (process.state() != QProcess::NotRunning && !job.holds(process.processId()))) {
+					job.terminate();
+					process.kill();
+					process.waitForFinished(1'000);
+					return std::unexpected{ failure(author_git_failure::start) };
+				}
+#endif
 				if (!aInput.isNull()) {
 					process.write(aInput);
 					process.closeWriteChannel();
@@ -623,7 +675,12 @@ namespace bpr::adapters::git {
 				}
 				if (stopped) {
 					const auto group = process_support::resolve_process_group(process, 0);
-					if (!process_support::kill_process_group_and_reap(process, group, std::chrono::milliseconds{ 5'000 })) {
+#if defined(Q_OS_WIN)
+					const auto reaped = process_support::kill_process_group_and_reap(process, group, std::chrono::milliseconds{ 5'000 }, killTree);
+#else
+					const auto reaped = process_support::kill_process_group_and_reap(process, group, std::chrono::milliseconds{ 5'000 });
+#endif
+					if (!reaped) {
 						process.kill();
 						process.waitForFinished(1'000);
 					}
@@ -644,16 +701,6 @@ namespace bpr::adapters::git {
 					out.ExitCode = -2;
 				}
 				return out;
-#else
-				static_cast<void>(aDirectory);
-				static_cast<void>(aArguments);
-				static_cast<void>(aInput);
-				static_cast<void>(aMaximum);
-				static_cast<void>(aDeadline);
-				static_cast<void>(aStop);
-				static_cast<void>(aCut);
-				return std::unexpected{ failure(author_git_failure::unavailable) };
-#endif
 			}
 
 			std::filesystem::path Git;
@@ -688,7 +735,269 @@ namespace bpr::adapters::git {
 			return aRecord.substr(position);
 		}
 
-#if defined(Q_OS_UNIX)
+#if defined(Q_OS_WIN)
+		// [[BPR-2603]]. The worktree file port on Windows. The same rules as
+		// the Unix walk, built the way the workspace adapter's Windows reader
+		// opens a chosen root (local_workspace_source.cpp): the root may be
+		// reached through links; beneath it, every component is opened with
+		// `FILE_FLAG_OPEN_REPARSE_POINT` and refused when it is a reparse
+		// point (a symbolic link, a junction, a mount point) or not a
+		// directory. Each directory on the way stays open without delete
+		// sharing until the call ends, so none can be renamed or replaced
+		// while it runs, and the next component is opened by the held
+		// directory's own `\\?\` path, past Win32 path rewriting and
+		// `MAX_PATH`. A file with a second hard link is not a regular file
+		// here. A component Windows would reinterpret (a device name such as
+		// `CON` or `aux.c`, a stream colon, a backslash, a trailing dot or
+		// space) is outside and never opened.
+		class owned_handle final
+		{
+		public:
+			owned_handle() noexcept = default;
+			explicit owned_handle(const HANDLE aValue) noexcept
+				: Value{ aValue }
+			{
+			}
+			owned_handle(const owned_handle&)                    = delete;
+			auto operator=(const owned_handle&) -> owned_handle& = delete;
+			owned_handle(owned_handle&& aOther) noexcept
+				: Value{ std::exchange(aOther.Value, INVALID_HANDLE_VALUE) }
+			{
+			}
+			auto operator=(owned_handle&& aOther) noexcept -> owned_handle&
+			{
+				if (this != &aOther) {
+					reset();
+					Value = std::exchange(aOther.Value, INVALID_HANDLE_VALUE);
+				}
+				return *this;
+			}
+			~owned_handle() { reset(); }
+
+			[[nodiscard]] auto get() const noexcept -> HANDLE { return Value; }
+			[[nodiscard]] auto valid() const noexcept -> bool { return Value != INVALID_HANDLE_VALUE && Value != nullptr; }
+
+			void reset() noexcept
+			{
+				if (valid()) {
+					static_cast<void>(::CloseHandle(Value));
+				}
+				Value = INVALID_HANDLE_VALUE;
+			}
+
+		private:
+			HANDLE Value = INVALID_HANDLE_VALUE;
+		};
+
+		[[nodiscard]] auto wide(const std::string_view aText) -> std::optional<std::wstring>
+		{
+			if (aText.empty() || aText.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+				return std::nullopt;
+			}
+			const auto length = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, aText.data(), static_cast<int>(aText.size()), nullptr, 0);
+			if (length <= 0) {
+				return std::nullopt;
+			}
+			auto text = std::wstring(static_cast<std::size_t>(length), L'\0');
+			if (::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, aText.data(), static_cast<int>(aText.size()), text.data(), length) != length) {
+				return std::nullopt;
+			}
+			return text;
+		}
+
+		/// The `\\?\` path of an open directory.
+		[[nodiscard]] auto final_path(const HANDLE aHandle) -> std::optional<std::wstring>
+		{
+			auto buffer = std::wstring(512, L'\0');
+			for (;;) {
+				const auto length = ::GetFinalPathNameByHandleW(aHandle, buffer.data(), static_cast<DWORD>(buffer.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+				if (length == 0) {
+					return std::nullopt;
+				}
+				if (length < buffer.size()) {
+					buffer.resize(length);
+					return buffer;
+				}
+				buffer.resize(static_cast<std::size_t>(length) + 1U);
+			}
+		}
+
+		struct object_facts
+		{
+			bool          Reparse   = false;
+			bool          Directory = false;
+			DWORD         Links     = 0U;
+			std::uint64_t Size      = 0U;
+
+			[[nodiscard]] auto regular() const noexcept -> bool { return !Reparse && !Directory && Links == 1U; }
+		};
+
+		[[nodiscard]] auto facts_of(const HANDLE aHandle) -> std::optional<object_facts>
+		{
+			FILE_ATTRIBUTE_TAG_INFO tag{ };
+			FILE_STANDARD_INFO      standard{ };
+			if (::GetFileInformationByHandleEx(aHandle, FileAttributeTagInfo, &tag, sizeof(tag)) == 0
+				|| ::GetFileInformationByHandleEx(aHandle, FileStandardInfo, &standard, sizeof(standard)) == 0) {
+				return std::nullopt;
+			}
+			return object_facts{ .Reparse   = (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0U,
+								 .Directory = (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U,
+								 .Links     = standard.NumberOfLinks,
+								 .Size      = standard.EndOfFile.QuadPart < 0 ? 0U : static_cast<std::uint64_t>(standard.EndOfFile.QuadPart) };
+		}
+
+		/// A directory held without delete sharing, so it cannot be renamed
+		/// or replaced while it is open.
+		[[nodiscard]] auto open_directory(const std::wstring& aPath, const bool aNoFollow) -> owned_handle
+		{
+			return owned_handle{ ::CreateFileW(aPath.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+											   FILE_FLAG_BACKUP_SEMANTICS | (aNoFollow ? FILE_FLAG_OPEN_REPARSE_POINT : 0U), nullptr) };
+		}
+
+		[[nodiscard]] auto absent(const DWORD aError) noexcept -> bool { return aError == ERROR_FILE_NOT_FOUND || aError == ERROR_PATH_NOT_FOUND; }
+
+		struct opened_parent
+		{
+			std::vector<owned_handle> Held;
+			std::wstring              Path;
+			std::wstring              Leaf;
+
+			[[nodiscard]] auto child(const std::wstring& aName) const -> std::wstring { return Path + L"\\" + aName; }
+			[[nodiscard]] auto leaf() const -> std::wstring { return child(Leaf); }
+		};
+
+		/// Walks a relative path from the root without following any link.
+		/// \returns The held directories and the last component.
+		[[nodiscard]] auto open_parent(const std::string& aRoot, const std::string& aPath, const bool aMake = false) -> std::expected<opened_parent, application::worktree_file_failure>
+		{
+			if (aPath.empty() || aPath.front() == '/' || aPath.find('\0') != std::string::npos || aPath.find('\\') != std::string::npos) {
+				return std::unexpected{ application::worktree_file_failure::outside };
+			}
+			auto parts = std::vector<std::wstring>{ };
+			for (const auto part : std::views::split(std::string_view{ aPath }, '/')) {
+				const auto name = std::string_view{ part.begin(), part.end() };
+				if (name.empty() || name == "." || name == "..") {
+					return std::unexpected{ application::worktree_file_failure::outside };
+				}
+				const auto portability = core::path_portability(name);
+				auto       text        = wide(name);
+				if (portability.WindowsReservedName || portability.WindowsForbiddenCharacter || portability.TrailingDotOrSpace || !text) {
+					return std::unexpected{ application::worktree_file_failure::outside };
+				}
+				parts.push_back(std::move(*text));
+			}
+			const auto root = wide(aRoot);
+			if (!root) {
+				return std::unexpected{ application::worktree_file_failure::missing };
+			}
+			// The root may be reached through links; nothing beneath it is.
+			auto opened = opened_parent{ };
+			auto first  = open_directory(*root, false);
+			auto path   = first.valid() ? final_path(first.get()) : std::nullopt;
+			if (!path) {
+				return std::unexpected{ application::worktree_file_failure::missing };
+			}
+			opened.Held.push_back(std::move(first));
+			opened.Path = std::move(*path);
+			for (std::size_t index = 0U; index + 1U < parts.size(); ++index) {
+				auto next      = opened.child(parts[index]);
+				auto directory = open_directory(next, true);
+				// [[BPR-2068]]. Restoring a deleted file makes the folders the
+				// run removed with it, each a new folder, never through a link.
+				if (!directory.valid() && aMake && absent(::GetLastError()) && ::CreateDirectoryW(next.c_str(), nullptr) != 0) {
+					directory = open_directory(next, true);
+				}
+				if (!directory.valid()) {
+					return std::unexpected{ application::worktree_file_failure::missing };
+				}
+				const auto facts = facts_of(directory.get());
+				if (!facts || facts->Reparse || !facts->Directory) {
+					return std::unexpected{ application::worktree_file_failure::link };
+				}
+				opened.Held.push_back(std::move(directory));
+				opened.Path = std::move(next);
+			}
+			opened.Leaf = std::move(parts.back());
+			return opened;
+		}
+
+		/// The last component itself, never what it points at, opened after a
+		/// scanner's or indexer's brief hold. `aShare` is what others may do
+		/// while it is open.
+		struct held_file
+		{
+			owned_handle                Handle;
+			std::optional<object_facts> Facts;
+			DWORD                       Error = ERROR_SUCCESS;
+		};
+
+		[[nodiscard]] auto hold(const opened_parent& aParent, const DWORD aAccess, const DWORD aShare) -> held_file
+		{
+			const auto path = aParent.leaf();
+			auto       held = held_file{ };
+			held.Error      = bpr::platform::retry_while_held(bpr::platform::held_errors::sharing_and_lock, [&] {
+				held.Handle = owned_handle{ ::CreateFileW(path.c_str(), aAccess, aShare, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr) };
+				return held.Handle.valid() ? DWORD{ ERROR_SUCCESS } : ::GetLastError();
+			});
+			if (held.Handle.valid()) {
+				held.Facts = facts_of(held.Handle.get());
+			}
+			return held;
+		}
+
+		[[nodiscard]] auto read_all(const HANDLE aFile, const std::uint64_t aMaximum, std::vector<std::uint8_t>& aBytes) -> bool
+		{
+			auto buffer = std::array<std::uint8_t, 65536>{ };
+			while (true) {
+				DWORD count = 0U;
+				if (::ReadFile(aFile, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr) == 0) {
+					return false;
+				}
+				if (count == 0U) {
+					return true;
+				}
+				aBytes.insert(aBytes.end(), buffer.begin(), buffer.begin() + count);
+				if (aBytes.size() > aMaximum) {
+					return false;
+				}
+			}
+		}
+
+		/// A complete new file beside the place: created new, written in
+		/// full and flushed, or removed.
+		[[nodiscard]] auto write_new(const std::wstring& aPath, const std::vector<std::uint8_t>& aBytes) -> bool
+		{
+			static_cast<void>(::DeleteFileW(aPath.c_str()));
+			auto created = owned_handle{ ::CreateFileW(aPath.c_str(), GENERIC_WRITE, 0U, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr) };
+			if (!created.valid()) {
+				return false;
+			}
+			auto written = std::size_t{ 0 };
+			while (written < aBytes.size()) {
+				const auto chunk = static_cast<DWORD>(std::min<std::size_t>(aBytes.size() - written, std::size_t{ 1 } << 20U));
+				DWORD      count = 0U;
+				if (::WriteFile(created.get(), aBytes.data() + written, chunk, &count, nullptr) == 0 || count == 0U) {
+					break;
+				}
+				written += count;
+			}
+			const auto complete = written == aBytes.size() && ::FlushFileBuffers(created.get()) != 0;
+			created.reset();
+			if (!complete) {
+				static_cast<void>(::DeleteFileW(aPath.c_str()));
+			}
+			return complete;
+		}
+
+		/// Moves the new file into its place in one rename: over the old file
+		/// with `aReplace`, otherwise only when nothing is there.
+		[[nodiscard]] auto move_into_place(const std::wstring& aFrom, const std::wstring& aTo, const bool aReplace) -> DWORD
+		{
+			const auto flags = static_cast<DWORD>(MOVEFILE_WRITE_THROUGH) | (aReplace ? static_cast<DWORD>(MOVEFILE_REPLACE_EXISTING) : DWORD{ 0U });
+			return bpr::platform::retry_while_held(aReplace ? bpr::platform::held_errors::sharing_lock_and_access_denied : bpr::platform::held_errors::sharing_and_lock,
+												   [&] { return ::MoveFileExW(aFrom.c_str(), aTo.c_str(), flags) != 0 ? DWORD{ ERROR_SUCCESS } : ::GetLastError(); });
+		}
+#else
 		/// Walks a relative path from the root without following any link.
 		/// \returns The parent directory's descriptor and the last component.
 		[[nodiscard]] auto open_parent(const std::string& aRoot, const std::string& aPath, std::string& aLeaf, const bool aMake = false) -> std::expected<int, application::worktree_file_failure>
@@ -755,7 +1064,7 @@ namespace bpr::adapters::git {
 		public:
 			auto read(const std::string& aRoot, const std::string& aPath, const std::uint64_t aMaximum) -> std::expected<application::worktree_file, application::worktree_file_failure> override
 			{
-#if defined(Q_OS_UNIX)
+#if !defined(Q_OS_WIN)
 				auto leaf   = std::string{ };
 				auto parent = open_parent(aRoot, aPath, leaf);
 				auto file   = application::worktree_file{ };
@@ -794,17 +1103,46 @@ namespace bpr::adapters::git {
 				::close(opened);
 				return file;
 #else
-				static_cast<void>(aRoot);
-				static_cast<void>(aPath);
-				static_cast<void>(aMaximum);
-				return std::unexpected{ application::worktree_file_failure::io };
+				auto parent = open_parent(aRoot, aPath);
+				auto file   = application::worktree_file{ };
+				if (!parent) {
+					if (parent.error() == application::worktree_file_failure::missing) {
+						file.Inside = true;
+						return file;
+					}
+					return std::unexpected{ parent.error() };
+				}
+				file.Inside = true;
+				auto held   = hold(*parent, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
+				if (!held.Handle.valid()) {
+					if (absent(held.Error)) {
+						return file;
+					}
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				if (!held.Facts) {
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				file.Exists  = true;
+				file.Link    = held.Facts->Reparse;
+				file.Regular = held.Facts->regular();
+				if (!file.Regular) {
+					return file;
+				}
+				if (held.Facts->Size > aMaximum) {
+					return std::unexpected{ application::worktree_file_failure::too_large };
+				}
+				if (!read_all(held.Handle.get(), aMaximum, file.Bytes)) {
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				return file;
 #endif
 			}
 
 			auto write(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aExpected, const std::vector<std::uint8_t>& aBytes)
 				-> std::expected<void, application::worktree_file_failure> override
 			{
-#if defined(Q_OS_UNIX)
+#if !defined(Q_OS_WIN)
 				auto leaf   = std::string{ };
 				auto parent = open_parent(aRoot, aPath, leaf);
 				if (!parent) {
@@ -860,11 +1198,38 @@ namespace bpr::adapters::git {
 				closeParent();
 				return { };
 #else
-				static_cast<void>(aRoot);
-				static_cast<void>(aPath);
-				static_cast<void>(aExpected);
-				static_cast<void>(aBytes);
-				return std::unexpected{ application::worktree_file_failure::io };
+				auto parent = open_parent(aRoot, aPath);
+				if (!parent) {
+					return std::unexpected{ parent.error() };
+				}
+				{
+					// The disk still holds what the editor read or last wrote;
+					// nobody writes it while it is compared.
+					auto current = hold(*parent, GENERIC_READ, FILE_SHARE_READ);
+					if (!current.Handle.valid() && absent(current.Error)) {
+						return std::unexpected{ application::worktree_file_failure::not_a_file };
+					}
+					if (!current.Handle.valid()) {
+						return std::unexpected{ application::worktree_file_failure::changed };
+					}
+					if (!current.Facts || !current.Facts->regular()) {
+						return std::unexpected{ application::worktree_file_failure::not_a_file };
+					}
+					auto held = std::vector<std::uint8_t>{ };
+					if (!read_all(current.Handle.get(), aExpected.size() + 1U, held) || held != aExpected) {
+						return std::unexpected{ application::worktree_file_failure::changed };
+					}
+				}
+				// A complete new file beside it, then one rename: the old or the new, never half.
+				const auto temporary = parent->child(L"." + parent->Leaf + L".bpr-save");
+				if (!write_new(temporary, aBytes)) {
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				if (move_into_place(temporary, parent->leaf(), true) != ERROR_SUCCESS) {
+					static_cast<void>(::DeleteFileW(temporary.c_str()));
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				return { };
 #endif
 			}
 
@@ -873,7 +1238,7 @@ namespace bpr::adapters::git {
 			/// never over one.
 			auto create(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aBytes) -> std::expected<void, application::worktree_file_failure> override
 			{
-#if defined(Q_OS_UNIX)
+#if !defined(Q_OS_WIN)
 				auto leaf   = std::string{ };
 				auto parent = open_parent(aRoot, aPath, leaf, true);
 				if (!parent) {
@@ -914,17 +1279,31 @@ namespace bpr::adapters::git {
 				}
 				return { };
 #else
-				static_cast<void>(aRoot);
-				static_cast<void>(aPath);
-				static_cast<void>(aBytes);
-				return std::unexpected{ application::worktree_file_failure::io };
+				auto parent = open_parent(aRoot, aPath, true);
+				if (!parent) {
+					return std::unexpected{ parent.error() };
+				}
+				if (const auto there = hold(*parent, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE); there.Handle.valid() || !absent(there.Error)) {
+					return std::unexpected{ application::worktree_file_failure::changed };
+				}
+				// The rename refuses a name that is taken, as the Unix link does.
+				const auto temporary = parent->child(L"." + parent->Leaf + L".bpr-restore");
+				if (!write_new(temporary, aBytes)) {
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				const auto moved = move_into_place(temporary, parent->leaf(), false);
+				if (moved != ERROR_SUCCESS) {
+					static_cast<void>(::DeleteFileW(temporary.c_str()));
+					return std::unexpected{ moved == ERROR_ALREADY_EXISTS || moved == ERROR_FILE_EXISTS ? application::worktree_file_failure::changed : application::worktree_file_failure::io };
+				}
+				return { };
 #endif
 			}
 
 			/// [[BPR-2068]]. Removes a regular file only while it holds `aExpected`.
 			auto remove(const std::string& aRoot, const std::string& aPath, const std::vector<std::uint8_t>& aExpected) -> std::expected<void, application::worktree_file_failure> override
 			{
-#if defined(Q_OS_UNIX)
+#if !defined(Q_OS_WIN)
 				auto leaf   = std::string{ };
 				auto parent = open_parent(aRoot, aPath, leaf);
 				if (!parent) {
@@ -953,10 +1332,26 @@ namespace bpr::adapters::git {
 				}
 				return { };
 #else
-				static_cast<void>(aRoot);
-				static_cast<void>(aPath);
-				static_cast<void>(aExpected);
-				return std::unexpected{ application::worktree_file_failure::io };
+				auto parent = open_parent(aRoot, aPath);
+				if (!parent) {
+					return std::unexpected{ parent.error() == application::worktree_file_failure::missing ? application::worktree_file_failure::changed : parent.error() };
+				}
+				// Compared and removed through one handle that keeps writers
+				// out: the file removed is the file compared.
+				auto current = hold(*parent, GENERIC_READ | DELETE, FILE_SHARE_READ);
+				if (!current.Handle.valid() || !current.Facts || !current.Facts->regular()) {
+					return std::unexpected{ application::worktree_file_failure::changed };
+				}
+				auto held = std::vector<std::uint8_t>{ };
+				if (!read_all(current.Handle.get(), aExpected.size() + 1U, held) || held != aExpected) {
+					return std::unexpected{ application::worktree_file_failure::changed };
+				}
+				// Its one member, DeleteFile, is also a Windows macro's name.
+				auto disposition = FILE_DISPOSITION_INFO{ TRUE };
+				if (::SetFileInformationByHandle(current.Handle.get(), FileDispositionInfo, &disposition, sizeof(disposition)) == 0) {
+					return std::unexpected{ application::worktree_file_failure::io };
+				}
+				return { };
 #endif
 			}
 		};

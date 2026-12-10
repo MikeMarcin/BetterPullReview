@@ -634,7 +634,9 @@ namespace {
 				open_review(window, profile, width == 280U ? 1'280 : 1'920, width, how);
 				auto* const drawer = window.conversations_drawer();
 				const auto  at     = std::string{ " " } + name + " at " + std::to_string(width) + (how == reached::restored ? " (restored)" : " (dragged)");
-				expect(drawer->isVisible() && drawer->width() == static_cast<int>(width), "the Comments drawer is " + std::to_string(width) + " pixels" + at + " (" + std::to_string(drawer->width()) + ")");
+				// [[BPR-2599]]. Or its floor, which grows with a wider font.
+				const auto wide = std::max(static_cast<int>(width), drawer->minimumWidth());
+				expect(drawer->isVisible() && drawer->width() == wide, "the Comments drawer is " + std::to_string(wide) + " pixels" + at + " (" + std::to_string(drawer->width()) + ")");
 
 				// Comments, with the quiet link to the pull request's
 				// conversation on Overview ([[BPR-1781]]).
@@ -1636,7 +1638,8 @@ namespace {
 				window.agent_panel()->offer_profiles(std::vector{ profile });
 				settle();
 				const auto at = std::string{ " " } + name + " at " + std::to_string(width);
-				expect(drawer->isVisible() && drawer->width() == static_cast<int>(width) && tab->isVisible(), "the Agent tab shows in a drawer of that width" + at);
+				// [[BPR-2599]]. Or at its floor, which grows with a wider font.
+				expect(drawer->isVisible() && drawer->width() == std::max(static_cast<int>(width), drawer->minimumWidth()) && tab->isVisible(), "the Agent tab shows in a drawer of that width" + at);
 				chat->set_dispatch([](const qt::side_chat_intent&) { });
 				tab->set_pinned_conversation_dispatch([](core::agent_continuation) { return false; });
 				tab->set_move_reconcile_dispatch([](core::conversation_reconcile) { return false; });
@@ -1935,7 +1938,11 @@ namespace {
 				settle();
 				drag_conversations_drawer(window, width);
 				const auto at = std::string{ " " } + name + " at " + std::to_string(width) + (enlarged ? ", larger font" : "");
-				expect(window.conversations_drawer()->width() == static_cast<int>(width), "the drawer is dragged to its width" + at);
+				// [[BPR-2599]] (owner, 2026-12-10, A). The drawer's floor grows
+				// with the font, so a larger font stops the drag at that floor.
+				const auto floor = window.conversations_drawer()->minimumWidth();
+				expect(!enlarged || floor > 280, "the drawer's floor grows with the larger font" + at);
+				expect(window.conversations_drawer()->width() == std::max(static_cast<int>(width), floor), "the drawer is dragged to its width, or its floor" + at);
 				save(window, QStringLiteral("agent-answered-turns-%1-%2%3").arg(QString::fromLatin1(name)).arg(width).arg(enlarged ? QStringLiteral("-larger") : QString{ }));
 				require_drawer(*window.conversations_drawer(), "the Agent tab with answered turns" + at);
 			}
