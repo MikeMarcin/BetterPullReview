@@ -36,7 +36,7 @@ were untracked in the main checkout and are committed here unchanged.
 | DRAFT-0009 | [BPR-2559](../../issues/60-done/BPR-2559-automatic-seen-on-home-and-in-the-review.md) |
 | DRAFT-0010 | [BPR-2560](../../issues/60-done/BPR-2560-close-rfc-0140.md) (closeout) |
 | DRAFT-0011 | [BPR-2561](../../issues/60-done/BPR-2561-preparation-runs-consent-budget-and-admission.md) |
-| DRAFT-0012 | [BPR-2562](../../issues/20-ready/BPR-2562-prepared-answers-for-a-pull-request-i-reviewed.md) |
+| DRAFT-0012 | [BPR-2562](../../issues/30-in-progress/BPR-2562-prepared-answers-for-a-pull-request-i-reviewed.md) |
 | DRAFT-0013 | [BPR-2563](../../issues/10-backlog/BPR-2563-prepared-answers-for-a-pull-request-of-mine.md) |
 | DRAFT-0014 | [BPR-2564](../../issues/10-backlog/BPR-2564-close-rfc-0141.md) (closeout) |
 | DRAFT-0017 | [BPR-2565](../../issues/60-done/BPR-2565-check-tools-and-the-check-question-that-uses-them.md) |
