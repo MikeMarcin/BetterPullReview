@@ -91,10 +91,10 @@ owner's look on a frozen build, is parked on human review.
 ## Parked on human review 2026-12-09
 
 AC07, the owner's look. Frozen build root
-`/Users/jaeger/bpr-2106-feedback-items.mz8084e7` (launch
-`python3 /Users/jaeger/bpr-2106-feedback-items.mz8084e7/launch.py`), its
-launcher's `--check` passed. Frozen from 965fe11de59 "Record BPR-2106's
-implementation and evidence". It serves conversations-v1
+`/Users/jaeger/bpr-2106-feedback-items.7gixlep9` (launch
+`python3 /Users/jaeger/bpr-2106-feedback-items.7gixlep9/launch.py`), its
+launcher's `--check` passed. Frozen from 2117ee17a999 "Park BPR-2106 on the
+owner's look at Feedback (AC07)", rebased on main at b167710f3. It serves conversations-v1
 (bpr-fixtures/conversations#418) with a generated worktree one commit ahead
 whose commit rewrites a commented line, and opens Author on Feedback: eleven
 items (ten placed, one lines changed), four waiting on the reviewer, six
