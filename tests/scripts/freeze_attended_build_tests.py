@@ -180,6 +180,108 @@ def launch(root: Path, *arguments: str, homes: Path | None = None) -> subprocess
                           check=False, timeout=120, env=environment)
 
 
+def windows_and_remove(script: str) -> None:
+    """A Windows freeze, and `remove` of a root that failed partway.
+
+    `freeze --live` on Windows configured `app-release` with the jobserver
+    wrapper as its make program; Windows cannot run a `.py` there ("inappropriate
+    file type or format") and configure failed with no compiler set, leaving
+    a root `remove` refused as "not a frozen attended build".
+    """
+    for live in (False, True):
+        plan = freeze.layout("win32", live=live)
+        expect(plan.preset == "windows-qualification-release" and not any("jobserver" in option for option in plan.configure)
+               and plan.build_options == ("--config", "Release", "--parallel", "4")
+               and plan.executable == f"{plan.build}/src/app/Release/better_pull_review.exe"
+               and ("-DBUILD_TESTING=OFF" if live else "-DBUILD_TESTING=ON") in plan.configure,
+               f"a Windows freeze builds the Visual Studio Release tree at four projects, without the wrapper ({live}): {plan!r}")
+        mac = freeze.layout("darwin", live=live)
+        expect(mac.preset == "app-release" and any(option.endswith("/scripts/jobserver_ninja.py") for option in mac.configure)
+               and mac.executable == (freeze.LIVE_EXECUTABLE if live else freeze.EXECUTABLE) and mac.build_options == (),
+               f"a macOS freeze is unchanged: app-release through the jobserver ({live}): {mac!r}")
+    expect(freeze.layout("win32", live=True).build != freeze.layout("win32", live=False).build,
+           "a Windows live tree and a tests-on tree are apart")
+    expect("-DCMAKE_TEST_BUILD_DEPENDS=OFF" in freeze.layout("win32", live=True).configure,
+           "a Windows live freeze is configured as app-release is: no test dependencies")
+
+    live_text = freeze.render_live_launcher(root=Path("C:/r"), title="t", commit="c", platform="win32", runtime_path=["C:/qt/bin", "C:/x"])
+    expect("'build/live/src/app/Release/better_pull_review.exe'" in live_text and "RUNTIME_PATH = ['C:/qt/bin', 'C:/x']" in live_text
+           and 'environment["USERPROFILE"]' in live_text and "taskkill" in live_text and "mklink" in live_text,
+           "the Windows live launcher starts the Release image with its DLL folders, on the root's own profile")
+    tests_text = freeze.render_launcher(root=Path("C:/r"), title="t", commit="c", fixture="f", open_file="a", required=[],
+                                        next_push=False, platform="win32", runtime_path=["C:/qt/bin"])
+    expect("'build/tests/src/app/Release/better_pull_review.exe'" in tests_text and "RUNTIME_PATH = ['C:/qt/bin']" in tests_text
+           and '.cmd").write_text' in tests_text, "the Windows tests-on launcher starts its image and stands in `.cmd` agents")
+    for text in (live_text, tests_text):
+        compile(text, "launch.py", "exec")
+    expect(freeze.launch_command(Path("C:/r/launch.py"), "win32", "C:/Python/python.exe") == '& "C:/Python/python.exe" "C:/r/launch.py"'
+           and freeze.launch_command(Path("/r/launch.py"), "darwin") == "python3 /r/launch.py",
+           "the launch line names the interpreter on Windows and python3 elsewhere")
+
+    with contained_temporary_directory() as scratch:
+        directory = Path(scratch)
+        build = directory / "build"
+        (build / "Release").mkdir(parents=True)
+        qt = directory / "qt"
+        (qt / "lib/cmake/Qt6").mkdir(parents=True)
+        (qt / "bin").mkdir()
+        (build / "CMakeCache.txt").write_text(f"Qt6_DIR:PATH={qt}/lib/cmake/Qt6\n")
+        expect("no Qt6Core.dll" in freeze.windows_runtime_path(build), "a Qt with no DLL is named")
+        (qt / "bin/Qt6Core.dll").write_text("")
+        expect("bpr_xdiff.dll" in freeze.windows_runtime_path(build), "an xdiff that was not built is named")
+        (build / "Release/bpr_xdiff.dll").write_text("")
+        found = freeze.windows_runtime_path(build)
+        expect(found == [str((qt / "bin").resolve()), str((build / "Release").resolve())],
+               f"the Windows DLL folders are Qt's and xdiff's: {found!r}")
+
+        def removed(path: Path) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([sys.executable, script, "remove", str(path)], capture_output=True, text=True, check=False, timeout=60)
+
+        def exported(root: Path) -> Path:
+            (root / "src/scripts").mkdir(parents=True)
+            (root / "src/scripts/freeze_attended_build.py").write_text("")
+            return root
+
+        # The shape of C:\Users\mikem\bpr-2603-live-commit-push.77si51ls.
+        early = exported(directory / "bpr-2603-live-commit-push.77si51ls")
+        (early / "configure.log").write_text("CMake Error: CMAKE_C_COMPILER not set, after EnableLanguage\n")
+        result = removed(early)
+        expect(result.returncode == 0 and "REMOVED:" in result.stdout and not early.exists(),
+               f"a root that failed in configure, before the pending marker, is removed: {result.stdout!r}")
+        pending = exported(directory / "bpr-x.abcdefgh")
+        (pending / freeze.PENDING).write_text("{}\n")
+        (pending / "build.log").write_text("")
+        freeze.set_writable(pending / "src", False)
+        result = removed(pending)
+        expect(result.returncode == 0 and "(unfinished)" in result.stdout and not pending.exists(),
+               f"a root with the pending marker is removed, sealed or not: {result.stdout!r}")
+        finished = directory / "bpr-y.abcdefgh"
+        finished.mkdir()
+        (finished / freeze.MARKER).write_text("{}\n")
+        result = removed(finished)
+        expect(result.returncode == 0 and "(frozen)" in result.stdout and not finished.exists(), f"a frozen root is removed: {result.stdout!r}")
+        refusals = {
+            "a folder with something a freeze never writes": exported(directory / "bpr-z.abcdefgh"),
+            "a folder whose src is not this script's export": directory / "bpr-w.abcdefgh",
+            "a folder not named as a freeze names its root": exported(directory / "checkout"),
+        }
+        (refusals["a folder with something a freeze never writes"] / "notes.txt").write_text("mine")
+        (refusals["a folder whose src is not this script's export"] / "src").mkdir(parents=True)
+        (refusals["a folder whose src is not this script's export"] / "configure.log").write_text("")
+        refusals["a folder that does not exist"] = directory / "absent.abcdefgh"
+        for label, path in refusals.items():
+            result = removed(path)
+            expect(result.returncode == 1 and "REMOVE_REFUSED:" in result.stdout and (path.exists() or label.endswith("not exist")),
+                   f"remove refuses {label}: {result.stdout!r}")
+
+    for live_flag in ([], ["--live"]):
+        look = [] if live_flag else ["--fixture", "conventional-comments-v1", "--open-file", "README.md"]
+        wide = subprocess.run([sys.executable, script, "freeze", *live_flag, "--name", "x", *look, "--jobs", "9"],
+                              capture_output=True, text=True, check=False, timeout=60)
+        expect(wide.returncode == 1 and "FREEZE_FAILED:--jobs is between 1 and 8" in wide.stdout and "FREEZING:" not in wide.stdout,
+               f"a freeze wider than eight jobs is refused before any export ({live_flag}): {wide.stdout!r}")
+
+
 def main() -> int:
     repository = freeze.REPOSITORY
     expect(freeze.fixture_paths(repository, "conventional-comments-v1") == ["tests/fixtures/github/contracts/v1/conventional-comments-v1"],
@@ -383,6 +485,8 @@ def main() -> int:
                and (live / "home/home-was").is_file(),
                f"a check after the owner signed in leaves their home alone: {in_use.stdout!r}")
         freeze.set_writable(directory, True)
+
+    windows_and_remove(script)
 
     if FAILURES:
         for failure in FAILURES:
