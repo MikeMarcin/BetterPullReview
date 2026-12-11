@@ -1364,6 +1364,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         omit_cli_transport: bool = False,
         omit_paths: tuple[str, ...] = (),
         on_disk: bool = False,
+        prefilter: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         files = {
             "CMakeLists.txt": "",
@@ -1442,7 +1443,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         for omitted in omit_paths:
             files.pop(omitted)
 
-        return run_gate("architecture", files, on_disk=on_disk)
+        return run_gate("architecture", files, on_disk=on_disk, prefilter=prefilter)
 
     def assert_failure(
         self,
@@ -4932,6 +4933,31 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                             hostile_surface
                     },
                 )
+
+    def test_process_rule_prefilters_preserve_ordered_findings(self) -> None:
+        alternate = "src/adapters/github/src/alternate.cpp"
+        boundary = "src/adapters/github/src/identifier_boundary.cpp"
+        transport = "src/adapters/github/src/gh_cli_git_smart_transport.cpp"
+        sources = {
+            alternate: 'fork();\nNSTask* task;\n#include <boost/process.hpp>\nsh\t-c\n"/usr/bin/pwsh.exe"\n',
+            boundary: 'safe_fork();\n_wsystematic();\nxsh -c\nsh -child\n',
+            transport: 'auto ref = local_request(root, { scope, "update-ref", "refs/heads/main", hex });\n',
+            "src/adapters/github/src/commented.cpp":
+                "/* WithoutFileLimit; fetch_into_linked_clone(); make_github_cli_managed_clone_process_runner(); */\n",
+        }
+        filtered = self.run_check(sources)
+        unfiltered = self.run_check(sources, prefilter=False)
+        self.assertEqual(filtered.returncode, 1, filtered.stderr)
+        self.assertEqual(filtered.returncode, unfiltered.returncode)
+        self.assertEqual(filtered.stdout, unfiltered.stdout)
+        self.assertEqual(filtered.stderr, unfiltered.stderr)
+        self.assertIn("The GitHub CLI Git transport names a fetched head only by a", filtered.stderr)
+        self.assertNotIn("A workspace delta always keeps the per-file limit", filtered.stderr)
+        self.assertNotIn("may write to a reviewer's linked clone", filtered.stderr)
+        self.assertNotIn("launch on the kept clone's runner", filtered.stderr)
+        prefix = f"Alternate process or shell API is forbidden in {alternate}: "
+        self.assertEqual(filtered.stderr.count(prefix), 3, filtered.stderr)
+        self.assertNotIn(f"Alternate process or shell API is forbidden in {boundary}", filtered.stderr)
 
     def test_designated_live_public_observer_is_the_only_curl_owner(
         self,
