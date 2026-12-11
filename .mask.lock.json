@@ -27,12 +27,12 @@
       "source": "agentskills"
     },
     {
-      "commit": "9c0b7c12a5c09cecb1de9a8e5f21f84221c3ec4b",
+      "commit": "959662f81ace88885ed28718728f74d01f199869",
       "git_object_format": "sha1",
       "id": "cpp-architecture-rules",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/cpp-architecture-rules",
-      "payload_digest": "sha256:97f880ca224122fc117db1994847cb1f4ebbffbc203ca43419762673d159d76f",
+      "payload_digest": "sha256:d9a4ec48fd0ebd62a2efb77b56fad89c24df09fd9783f0b01703b808d1ae96d1",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
