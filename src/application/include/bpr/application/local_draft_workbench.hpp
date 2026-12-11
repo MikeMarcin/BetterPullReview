@@ -14,6 +14,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
+#include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
@@ -191,6 +192,14 @@ namespace bpr::application {
 		/// answer's claim is recorded on it as the agent's claim. Zero for any
 		/// other question.
 		std::uint64_t CheckNote = 0;
+		/// RFC-BPR-0123 ([[BPR-2108]]). Marked quoted data sent after the
+		/// question and kept on no turn.
+		std::string Data;
+		/// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: the items asked
+		/// about, with what was latest on each. The answer's verdicts are kept
+		/// as the draft's evaluation, in the same write as its turns. Empty
+		/// for any other question.
+		std::vector<core::feedback_asked_item> Evaluation;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a
@@ -580,6 +589,10 @@ namespace bpr::application {
 		/// a feedback item's private disposition: the draft changes, and
 		/// nothing is sent anywhere.
 		void set_feedback_disposition(std::string aItem, std::optional<core::feedback_disposition> aDisposition, std::string aSeen);
+		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Accept the evaluation's
+		/// proposals for the items named, of the list shown, in one write.
+		/// Returns how many were accepted.
+		auto accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Places each anchor on the
 		/// latest candidate: the reviewer's lines are read from the anchor's
 		/// commit in the worktree's objects, the candidate's from the store

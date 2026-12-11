@@ -454,6 +454,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # now ends at the Fix's refusal. Re-measured the same day (Release): passes
     # directly; contained, child exit 3 at "FAILED: fixture git command".
     "application_local_draft_self_review_desktop_public_path": "fixture-git-command-failed",
+    # RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on a local draft with the
+    # fixture agent and the build's Git, as its sibling above. Not yet
+    # measured on the Windows station.
+    "application_feedback_evaluation_desktop_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2290]] and [[BPR-2298]] rows main added at bafdd264f, measured
     # contained at 4d26a890d (Release; each passed directly): "QProcess:
     # CreateNamedPipe failed. (Access is denied.)" then "FAILED: start fixture

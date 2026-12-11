@@ -346,6 +346,25 @@ try {
 																	 "BetterPullReview test");
 	expect(selfShipped && selfShipped->find("local-self-review-v1") != std::string::npos, "the shipped one goes with its version");
 
+	// RFC-BPR-0123 ([[BPR-2108]]) AC07. Evaluate feedback is its own prompt:
+	// its edit exports alone under its purpose, and the Self-review's text
+	// is not its.
+	store_hook(sender, core::writing_hook::local_feedback_evaluate, "Propose Needs your answer whenever a name is in question.");
+	const auto evaluateSnapshot = senderStore->load();
+	expect(evaluateSnapshot && evaluateSnapshot->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)] == "Look hardest at error paths.",
+		   "the Self-review keeps its own text");
+	const auto evaluateBytes = application::export_agent_configuration(*evaluateSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "local-draft.feedback-evaluate" } },
+																	   "Evaluate", "BetterPullReview test");
+	expect(evaluateBytes && evaluateBytes->find("Propose Needs your answer whenever a name is in question.") != std::string::npos
+			   && evaluateBytes->find("Look hardest at error paths.") == std::string::npos,
+		   "Evaluate feedback exports alone under its own purpose");
+	const auto evaluateDecoded = core::decode_agent_configuration(*evaluateBytes, application::local_prompts(*store->load()));
+	expect(evaluateDecoded && evaluateDecoded->Prompts.size() == 1U && !evaluateDecoded->Prompts[0].Problem, "and is recognized on import");
+	const auto evaluateShipped = application::export_agent_configuration(*evaluateSnapshot, { },
+																		 std::vector<application::exported_prompt>{ { .Purpose = "local-draft.feedback-evaluate", .BuiltIn = true } },
+																		 "Evaluate", "BetterPullReview test");
+	expect(evaluateShipped && evaluateShipped->find("local-feedback-evaluate-v1") != std::string::npos, "the shipped one goes with its version");
+
 	// [[BPR-2264]]. The Writing style Feature exports under its purpose ID
 	// with its text as written (here naming a skill), and an import applies
 	// it to the recipient's profile, where every request then sends it.

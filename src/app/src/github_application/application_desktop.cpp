@@ -309,16 +309,18 @@ namespace bpr::app {
 			};
 			session->DraftDesktop->set_agent(std::move(runner), &session->TourAgentEffects, [] {
 				return std::optional{ local_draft_desktop::agent_choice{
-					.Identity           = "attended-look-agent",
-					.Name               = "Claude (scripted)",
-					.Profile            = 0U,
-					.Description        = std::string{ application::default_writing_hook(core::writing_hook::local_description) },
-					.DescriptionVersion = std::string{ application::writing_hook_version_of(core::writing_hook::local_description) },
-					.Discussion         = std::string{ application::default_writing_hook(core::writing_hook::local_discussion) },
-					.DiscussionVersion  = std::string{ application::writing_hook_version_of(core::writing_hook::local_discussion) },
-					.CommitMessage      = std::string{ application::default_writing_hook(core::writing_hook::local_commit_message) },
-					.SelfReview         = std::string{ application::default_writing_hook(core::writing_hook::local_self_review) },
-					.SelfReviewVersion  = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
+					.Identity                = "attended-look-agent",
+					.Name                    = "Claude (scripted)",
+					.Profile                 = 0U,
+					.Description             = std::string{ application::default_writing_hook(core::writing_hook::local_description) },
+					.DescriptionVersion      = std::string{ application::writing_hook_version_of(core::writing_hook::local_description) },
+					.Discussion              = std::string{ application::default_writing_hook(core::writing_hook::local_discussion) },
+					.DiscussionVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_discussion) },
+					.CommitMessage           = std::string{ application::default_writing_hook(core::writing_hook::local_commit_message) },
+					.SelfReview              = std::string{ application::default_writing_hook(core::writing_hook::local_self_review) },
+					.SelfReviewVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
+					.FeedbackEvaluate        = std::string{ application::default_writing_hook(core::writing_hook::local_feedback_evaluate) },
+					.FeedbackEvaluateVersion = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_evaluate) },
 				} };
 			});
 			return;

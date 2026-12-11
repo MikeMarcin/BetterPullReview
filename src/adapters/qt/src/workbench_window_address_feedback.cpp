@@ -18,7 +18,9 @@
 /// the conversations waiting on the reviewer, and how many are resolved.
 
 #include "bpr/core/address_feedback.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/local_draft_publication.hpp"
+#include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -48,6 +50,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <string_view>
 #include <variant>
 
@@ -110,12 +113,39 @@ namespace bpr::qt {
 		// RFC-BPR-0145 AC07 ([[BPR-2573]]). Every unsent reply, read together.
 		auto* const countsRow = new QHBoxLayout{ };
 		countsRow->addWidget(FeedbackCounts, 1);
+		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback starts a read-only
+		// run, so it wears the agent accent; while it runs it is Stop.
+		FeedbackEvaluateButton = new QPushButton{ tr("Evaluate feedback"), AuthorFeedbackPage };
+		FeedbackEvaluateButton->setObjectName(QStringLiteral("workbenchFeedbackEvaluate"));
+		wear_agent_accent(*FeedbackEvaluateButton, palette());
+		connect(FeedbackEvaluateButton, &QPushButton::clicked, this, [this] { press_evaluate_feedback(); });
+		countsRow->addWidget(FeedbackEvaluateButton, 0, Qt::AlignTop);
 		FeedbackRepliesButton = new QPushButton{ tr("Replies"), AuthorFeedbackPage };
 		FeedbackRepliesButton->setObjectName(QStringLiteral("workbenchFeedbackReplies"));
 		FeedbackRepliesButton->setToolTip(tr("Read and edit every unsent reply on this pull request together. Nothing is sent."));
 		connect(FeedbackRepliesButton, &QPushButton::clicked, this, [this] { open_replies(); });
 		countsRow->addWidget(FeedbackRepliesButton, 0, Qt::AlignTop);
 		column->addLayout(countsRow);
+		// What the evaluation did, and Accept all.
+		auto* const evaluationRow = new QHBoxLayout{ };
+		FeedbackEvaluationLine    = new QLabel{ AuthorFeedbackPage };
+		FeedbackEvaluationLine->setObjectName(QStringLiteral("workbenchFeedbackEvaluation"));
+		FeedbackEvaluationLine->setTextFormat(Qt::PlainText);
+		FeedbackEvaluationLine->setWordWrap(true);
+		FeedbackEvaluationLine->setForegroundRole(QPalette::PlaceholderText);
+		evaluationRow->addWidget(FeedbackEvaluationLine, 1);
+		FeedbackAcceptAllButton = new QPushButton{ AuthorFeedbackPage };
+		FeedbackAcceptAllButton->setObjectName(QStringLiteral("workbenchFeedbackAcceptAll"));
+		FeedbackAcceptAllButton->setToolTip(tr("Take the agent's proposal as the disposition of every item you have not decided. Items you decided keep yours."));
+		connect(FeedbackAcceptAllButton, &QPushButton::clicked, this, [this] {
+			if (LocalDraft != nullptr && LocalDraft->projection().Draft) {
+				static_cast<void>(LocalDraft->accept_feedback(FeedbackShown, core::accept_all_candidates(LocalDraft->projection().Draft->Evaluation, FeedbackShown)));
+			}
+		});
+		evaluationRow->addWidget(FeedbackAcceptAllButton, 0, Qt::AlignTop);
+		column->addLayout(evaluationRow);
+		FeedbackEvaluationLine->hide();
+		FeedbackAcceptAllButton->hide();
 		auto* const scroll = new QScrollArea{ AuthorFeedbackPage };
 		scroll->setObjectName(QStringLiteral("workbenchFeedbackScroll"));
 		scroll->setWidgetResizable(true);
@@ -442,6 +472,86 @@ namespace bpr::qt {
 			aColumn.addWidget(body);
 		}
 
+		[[nodiscard]] auto verdict_words(const core::feedback_verdict aVerdict) -> QString
+		{
+			switch (aVerdict) {
+			case core::feedback_verdict::fix:                  return workbench_window::tr("Fix");
+			case core::feedback_verdict::reply_only:           return workbench_window::tr("Reply only");
+			case core::feedback_verdict::wont_change:          return workbench_window::tr("Won't change");
+			case core::feedback_verdict::already_addressed:    return workbench_window::tr("Already addressed");
+			case core::feedback_verdict::not_from_this_change: return workbench_window::tr("Not from this change");
+			case core::feedback_verdict::needs_your_answer:    return workbench_window::tr("Needs your answer");
+			}
+			return { };
+		}
+
+		/// RFC-BPR-0123 ([[BPR-2108]]). The agent's proposal on an item, in
+		/// the agent's ink until it is taken: what it proposes, why, its plan
+		/// for a Fix and the lines it cites; Accept takes it as the
+		/// disposition. An item asked about and not answered says so.
+		void add_proposal(QVBoxLayout& aColumn, QWidget& aCard, const core::feedback_item_evaluation& aState, const QString& aAgent, const bool aAcceptable,
+						  std::function<void()> aAccept)
+		{
+			if (aState.State == core::feedback_evaluation_state::not_asked) {
+				return;
+			}
+			if (aState.State == core::feedback_evaluation_state::not_evaluated) {
+				aColumn.addWidget(quiet_label(workbench_window::tr("Not evaluated: %1 proposed nothing for this item.").arg(aAgent), &aCard, QStringLiteral("workbenchFeedbackNotEvaluated")));
+				return;
+			}
+			const auto& proposal = *aState.Proposal;
+			auto* const block    = new QWidget{ &aCard };
+			block->setObjectName(QStringLiteral("workbenchFeedbackProposal"));
+			block->setProperty("bprVerdict", QString::fromUtf8(core::stable_name(proposal.Verdict).data()));
+			auto* const lines = new QVBoxLayout{ block };
+			lines->setContentsMargins(0, 2, 0, 2);
+			lines->setSpacing(2);
+			auto* const head = new QHBoxLayout{ };
+			auto* const lead = new QLabel{ aState.Accepted ? workbench_window::tr("%1 proposed %2. Accepted.").arg(aAgent, verdict_words(proposal.Verdict))
+														   : workbench_window::tr("%1 proposes %2").arg(aAgent, verdict_words(proposal.Verdict)),
+										   block };
+			lead->setObjectName(QStringLiteral("workbenchFeedbackProposalLead"));
+			lead->setTextFormat(Qt::PlainText);
+			lead->setWordWrap(true);
+			auto leadFont = lead->font();
+			leadFont.setWeight(QFont::DemiBold);
+			lead->setFont(leadFont);
+			if (aState.Accepted) {
+				lead->setForegroundRole(QPalette::PlaceholderText);
+			} else {
+				apply_agent_accent(*lead, aCard.palette());
+			}
+			head->addWidget(lead, 1);
+			if (!aState.Accepted && aAcceptable) {
+				auto* const accept = new QPushButton{ workbench_window::tr("Accept"), block };
+				accept->setObjectName(QStringLiteral("workbenchFeedbackAccept"));
+				accept->setToolTip(workbench_window::tr("Take this proposal as your disposition. Nothing is sent to GitHub."));
+				QObject::connect(accept, &QPushButton::clicked, block, [taken = std::move(aAccept)] { taken(); });
+				head->addWidget(accept, 0, Qt::AlignTop);
+			}
+			lines->addLayout(head);
+			if (!proposal.Reason.empty()) {
+				auto* const reason = new QLabel{ QString::fromStdString(proposal.Reason), block };
+				reason->setObjectName(QStringLiteral("workbenchFeedbackProposalReason"));
+				reason->setTextFormat(Qt::PlainText);
+				reason->setWordWrap(true);
+				reason->setTextInteractionFlags(Qt::TextSelectableByMouse);
+				lines->addWidget(reason);
+			}
+			if (!proposal.Plan.empty()) {
+				auto* const plan = new QLabel{ workbench_window::tr("Plan: %1").arg(QString::fromStdString(proposal.Plan)), block };
+				plan->setObjectName(QStringLiteral("workbenchFeedbackProposalPlan"));
+				plan->setTextFormat(Qt::PlainText);
+				plan->setWordWrap(true);
+				plan->setTextInteractionFlags(Qt::TextSelectableByMouse);
+				lines->addWidget(plan);
+			}
+			if (!aState.Current) {
+				lines->addWidget(quiet_label(workbench_window::tr("Someone commented since this was proposed."), block, QStringLiteral("workbenchFeedbackProposalStale")));
+			}
+			aColumn.addWidget(block);
+		}
+
 		/// The reviewer's lines, set as code.
 		[[nodiscard]] auto reviewer_lines(const std::string& aLines, QWidget* aParent) -> QLabel*
 		{
@@ -508,13 +618,93 @@ namespace bpr::qt {
 									+ tr("%n waiting on the reviewer", nullptr, static_cast<int>(list.Awaiting.size())) + QStringLiteral(". ")
 									+ tr("%n resolved", nullptr, static_cast<int>(list.Resolved)) + QStringLiteral("."));
 		}
-		if (FeedbackBuilt && list == FeedbackShown && placements == FeedbackPlacementsShown) {
-			return;
-		}
+		const auto changed      = !FeedbackBuilt || list != FeedbackShown || placements != FeedbackPlacementsShown || draft.Evaluation != FeedbackEvaluationShown;
 		FeedbackShown           = std::move(list);
 		FeedbackPlacementsShown = std::move(placements);
-		FeedbackBuilt           = true;
+		FeedbackEvaluationShown = draft.Evaluation;
+		present_feedback_evaluation(ours);
+		if (!changed) {
+			return;
+		}
+		FeedbackBuilt = true;
 		build_feedback_items(FeedbackShown);
+	}
+
+	void workbench_window::present_feedback_evaluation(const bool aOurs)
+	{
+		if (FeedbackEvaluateButton == nullptr) {
+			return;
+		}
+		const auto& projection = LocalDraft->projection();
+		const auto  offered    = aOurs && LocalDraft->evaluation_offered();
+		const auto  evaluating = projection.Asking && projection.AskingThread == core::local_feedback_thread;
+		FeedbackEvaluateButton->setVisible(offered);
+		if (evaluating) {
+			FeedbackEvaluateButton->setText(tr("Stop"));
+			wear_ordinary_roles(*FeedbackEvaluateButton);
+			FeedbackEvaluateButton->setEnabled(true);
+			FeedbackEvaluateButton->setToolTip(tr("Stop the evaluation. Nothing it proposed so far is kept."));
+		} else {
+			FeedbackEvaluateButton->setText(tr("Evaluate feedback"));
+			wear_agent_accent(*FeedbackEvaluateButton, palette());
+			const auto ready = projection.AgentAvailable && !projection.Asking && !FeedbackShown.Items.empty();
+			FeedbackEvaluateButton->setEnabled(ready);
+			FeedbackEvaluateButton->setToolTip(!projection.AgentAvailable        ? tr("Choose an agent in the status bar to evaluate the feedback. You can decide every item yourself.")
+												   : projection.Asking           ? tr("A question is with the agent. Evaluate the feedback when it ends.")
+												   : FeedbackShown.Items.empty() ? tr("Nothing waits for your answer.")
+																				 : tr("The agent reads each item and the candidate and proposes what to do about it. It changes nothing; you accept or "
+																					  "change each proposal. Nothing is sent to GitHub."));
+		}
+		// What the evaluation did: proposed, not evaluated, accepted.
+		auto words = QString{ };
+		if (evaluating) {
+			words = tr("The agent is evaluating the feedback…");
+		} else if (aOurs && FeedbackEvaluationShown) {
+			auto proposed = 0;
+			auto missing  = 0;
+			auto stale    = 0;
+			for (const auto& item : FeedbackShown.Items) {
+				const auto state = core::evaluation_of(FeedbackEvaluationShown, item);
+				proposed += state.State == core::feedback_evaluation_state::proposed ? 1 : 0;
+				missing += state.State == core::feedback_evaluation_state::not_evaluated ? 1 : 0;
+				stale += state.State != core::feedback_evaluation_state::not_asked && !state.Current ? 1 : 0;
+			}
+			const auto name = QString::fromStdString(FeedbackEvaluationShown->AgentName.empty() ? std::string{ "The agent" } : FeedbackEvaluationShown->AgentName);
+			words           = proposed == 0 ? tr("%1 proposed no disposition.").arg(name)
+				: proposed == 1             ? tr("%1 proposed a disposition for 1 item.").arg(name)
+											: tr("%1 proposed a disposition for %2 items.").arg(name).arg(proposed);
+			if (missing != 0) {
+				words += QStringLiteral(" ") + tr("%n not evaluated.", nullptr, missing);
+			}
+			if (stale != 0) {
+				words += QStringLiteral(" ") + tr("%n changed since.", nullptr, stale);
+			}
+		} else if (!projection.AskFailure.empty() && aOurs) {
+			words = QString::fromStdString(projection.AskFailure);
+		}
+		FeedbackEvaluationLine->setText(words);
+		FeedbackEvaluationLine->setVisible(!words.isEmpty());
+		const auto all = aOurs && !evaluating ? core::accept_all_candidates(FeedbackEvaluationShown, FeedbackShown).size() : std::size_t{ 0U };
+		FeedbackAcceptAllButton->setText(tr("Accept all (%1)").arg(all));
+		FeedbackAcceptAllButton->setVisible(all != 0U);
+	}
+
+	void workbench_window::press_evaluate_feedback()
+	{
+		if (LocalDraft == nullptr) {
+			return;
+		}
+		const auto& projection = LocalDraft->projection();
+		if (projection.Asking && projection.AskingThread == core::local_feedback_thread) {
+			LocalDraft->stop_asking();
+			return;
+		}
+		if (!FeedbackSource || projection.Asking) {
+			return;
+		}
+		if (auto brief = core::brief_feedback_evaluation(*FeedbackSource, FeedbackShown, { })) {
+			LocalDraft->evaluate_feedback(std::move(*brief));
+		}
 	}
 
 	void workbench_window::build_feedback_items(const core::feedback_list& aList)
@@ -599,6 +789,15 @@ namespace bpr::qt {
 			top->addStretch(1);
 			top->addWidget(choice);
 			lines->addLayout(top);
+			{
+				const auto state = core::evaluation_of(FeedbackEvaluationShown, item);
+				const auto agent = QString::fromStdString(FeedbackEvaluationShown && !FeedbackEvaluationShown->AgentName.empty() ? FeedbackEvaluationShown->AgentName : std::string{ "The agent" });
+				add_proposal(*lines, *card, state, agent, state.Proposal && core::disposition_of(state.Proposal->Verdict).has_value(), [this, id = item.Id] {
+					if (LocalDraft != nullptr) {
+						static_cast<void>(LocalDraft->accept_feedback(FeedbackShown, { id }));
+					}
+				});
+			}
 
 			if (item.Kind == core::feedback_item_kind::conversation) {
 				const auto& thread = source.Threads[item.Source];

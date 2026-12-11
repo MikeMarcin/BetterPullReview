@@ -509,6 +509,24 @@ takes a private **disposition** (Fix, Reply only, Won't change or Already
 addressed; a failed check Fix or Not from this change), kept with the draft
 like a note: choosing one sends nothing to GitHub.
 
+**Evaluate feedback** (RFC-BPR-0123, [[BPR-2108]]), in the agent accent beside
+the counts, asks the chosen agent one read-only question about every item: a
+tool-free run over the captured candidate, on the draft's own `feedback`
+conversation, briefed by the built-in prompt `local-draft.feedback-evaluate`
+(Settings › Agents › Built-in prompts, Local drafts) alone. The reviewers' and
+checks' words go after the question as marked quoted data, JSON strings in one
+fenced block, and are kept on no turn; a conversation that instructs the
+agent changes neither the question, the prompt, the run's path nor its grant.
+For each item the agent proposes a disposition or **Needs your answer**, with
+its reason, a plan for Fix and the lines it cites, shown on the item in the
+agent's ink as the agent's. An item asked about and not answered says **Not
+evaluated**; a comment after the evaluation is marked on the proposal. No
+disposition changes until the author presses **Accept** on an item, or
+**Accept all (N)**, which takes the proposal of every item the author has not
+decided and keeps a disposition set by hand. The latest evaluation is kept
+with the draft and a new one replaces it; Stop ends a run and keeps the last.
+The agent resolves nothing, posts nothing and marks nothing Done.
+
 ### The replies view
 
 Every unsent draft reply of the pull request is read together on one

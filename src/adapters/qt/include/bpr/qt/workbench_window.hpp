@@ -32,6 +32,7 @@
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/drawer_tabs.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
@@ -1837,6 +1838,11 @@ namespace bpr::qt {
 		[[nodiscard]] auto replies_shown() const noexcept -> const core::replies_view& { return RepliesShown; }
 		/// \brief Feedback's Replies button.
 		[[nodiscard]] auto feedback_replies_button() const noexcept -> QPushButton* { return FeedbackRepliesButton; }
+		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback (Stop while
+		/// it runs), the line that says what the evaluation did, and Accept all.
+		[[nodiscard]] auto feedback_evaluate_button() const noexcept -> QPushButton* { return FeedbackEvaluateButton; }
+		[[nodiscard]] auto feedback_evaluation_line() const noexcept -> QLabel* { return FeedbackEvaluationLine; }
+		[[nodiscard]] auto feedback_accept_all_button() const noexcept -> QPushButton* { return FeedbackAcceptAllButton; }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
@@ -3951,11 +3957,18 @@ namespace bpr::qt {
 		/// RFC-BPR-0145 AC07 ([[BPR-2573]]). The replies view: what the read
 		/// says, the view shown, the sheet over the window and its backdrop,
 		/// Feedback's button, the dispatch and Discard's question.
-		replies_context                                            RepliesContext;
-		core::replies_view                                         RepliesShown;
-		QWidget*                                                   RepliesOverlay        = nullptr;
-		replies_sheet*                                             RepliesSheet          = nullptr;
-		QPushButton*                                               FeedbackRepliesButton = nullptr;
+		replies_context    RepliesContext;
+		core::replies_view RepliesShown;
+		QWidget*           RepliesOverlay        = nullptr;
+		replies_sheet*     RepliesSheet          = nullptr;
+		QPushButton*       FeedbackRepliesButton = nullptr;
+		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback.
+		QPushButton*                                               FeedbackEvaluateButton  = nullptr;
+		QLabel*                                                    FeedbackEvaluationLine  = nullptr;
+		QPushButton*                                               FeedbackAcceptAllButton = nullptr;
+		std::optional<core::feedback_evaluation>                   FeedbackEvaluationShown;
+		void                                                       present_feedback_evaluation(bool aOurs);
+		void                                                       press_evaluate_feedback();
 		std::function<void(core::revisioned_review_draft_command)> RepliesDispatch;
 		QPointer<destructive_question>                             DiscardListedReply;
 		void                                                       build_replies();

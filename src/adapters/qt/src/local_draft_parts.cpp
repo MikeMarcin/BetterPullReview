@@ -506,6 +506,27 @@ namespace bpr::qt {
 		}
 	}
 
+	auto local_draft_parts::evaluation_offered() const -> bool { return static_cast<bool>(Dispatch.EvaluateFeedback); }
+
+	void local_draft_parts::evaluate_feedback(core::feedback_evaluation_brief aBrief)
+	{
+		if (Dispatch.EvaluateFeedback) {
+			Dispatch.EvaluateFeedback(std::move(aBrief));
+		}
+	}
+
+	auto local_draft_parts::accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t
+	{
+		return Dispatch.AcceptFeedback ? Dispatch.AcceptFeedback(aList, std::move(aItems)) : 0U;
+	}
+
+	void local_draft_parts::stop_asking()
+	{
+		if (Dispatch.StopAsking) {
+			Dispatch.StopAsking();
+		}
+	}
+
 	void local_draft_parts::reveal(const std::string& aPath, const std::uint32_t aFirst, const std::uint32_t aLast, const std::uint64_t aCandidate)
 	{
 		const auto* latest = Projection.Draft ? core::latest_candidate(*Projection.Draft) : nullptr;

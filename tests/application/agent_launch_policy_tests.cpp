@@ -848,6 +848,34 @@ namespace {
 		expect(application::effective_writing_hook(others, hook) == prompt, "edits to the other prompts leave the Self-review unchanged");
 	}
 
+	/// RFC-BPR-0123 ([[BPR-2108]]) AC07. Evaluate feedback has its own
+	/// built-in prompt, `local-draft.feedback-evaluate`, answered as prose;
+	/// an edit to it is the next evaluation's prompt and changes no other,
+	/// and edits to the others leave it alone.
+	void test_evaluate_feedback_has_its_own_prompt()
+	{
+		const auto hook   = core::writing_hook::local_feedback_evaluate;
+		const auto prompt = std::string{ application::default_writing_hook(hook) };
+		expect(!prompt.empty() && application::writing_hook_purpose(hook) == "local-draft.feedback-evaluate"
+				   && application::writing_hook_of_purpose("local-draft.feedback-evaluate") == hook && application::writing_hook_version_of(hook) == "local-feedback-evaluate-v1",
+			   "Evaluate feedback has its own prompt, purpose and version");
+		expect(prompt != application::default_writing_hook(core::writing_hook::local_self_review) && prompt != application::default_writing_hook(core::writing_hook::local_discussion),
+			   "it is neither the Self-review's nor the discussion's prompt");
+		expect(core::result_of_hook(hook) == core::prompt_result::answer, "answered as prose with its block");
+		auto edited                                      = core::writing_hook_settings{ };
+		edited.Overrides[static_cast<std::size_t>(hook)] = "TEAM_EVALUATE";
+		expect(application::effective_writing_hook(edited, hook) == "TEAM_EVALUATE", "the edit is the next evaluation's prompt");
+		for (auto index = std::size_t{ 0U }; index < core::writing_hook_count; ++index) {
+			if (static_cast<core::writing_hook>(index) != hook) {
+				expect(application::effective_writing_hook(edited, static_cast<core::writing_hook>(index)) == application::default_writing_hook(static_cast<core::writing_hook>(index)), "and no other prompt changes");
+			}
+		}
+		auto others                                                                       = core::writing_hook_settings{ };
+		others.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)] = "TEAM_SELF_REVIEW";
+		others.Overrides[static_cast<std::size_t>(core::writing_hook::local_discussion)]  = "TEAM_DISCUSSION";
+		expect(application::effective_writing_hook(others, hook) == prompt, "edits to the other prompts leave Evaluate feedback unchanged");
+	}
+
 	/// [[BPR-2140]]. The writing prompt splits into the instructions and the
 	/// material, and joined they are the prompt as before.
 	void test_the_writing_prompt_splits_into_instructions_and_material()
@@ -1342,6 +1370,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_explain_this_file_is_one_fresh_tool_free_call();
 	test_suggest_the_change_is_one_fresh_tool_free_call();
 	test_self_review_has_its_own_prompt();
+	test_evaluate_feedback_has_its_own_prompt();
 	test_a_check_question_is_one_fresh_tool_free_call();
 	test_a_check_question_runs_with_exactly_its_check_tools();
 	test_a_check_tools_start_report_is_read_back();

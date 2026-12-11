@@ -34,3 +34,45 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 ## Amendment A8 (owner-confirmed 2026-12-07)
 
 Stands. The evaluation must be able to take a further read-only turn from the author's words, for Iterate… on the proposal (P24). Establish, do not assume, whether a further turn of the same session is possible or Iterate… must brief a fresh run with the last proposal and the author's words. Published with the import of [babysit-pr-v1](../../rfcs/assets/babysit-pr-v1.LIVE_IMPORT.md#amendment-a8) and the [plan amendment](../../rfcs/assets/address-review-feedback-v1.LIVE_IMPORT.md#amendment-a8-2026-12-07); the workflow on top of it is [RFC-BPR-0145](../../rfcs/RFC-BPR-0145-addressing-feedback-is-three-decisions.md).
+
+## Implementation 2026-12-10
+
+Built on the lane `claude/rfc-implementation-amendments-d304ae` (core at
+ffc266dff; host, prompt and Qt in the slice that follows it).
+
+- Core (`bpr/core/feedback_evaluation.hpp`, `feedback_evaluation_record.hpp`):
+  the verdicts (each disposition and Needs your answer, which a failed check
+  is not offered), the brief, the answer reader, the evaluation kept with the
+  draft (`local_draft::Evaluation`, an optional wire field, so older drafts
+  encode the same), the per-item state (not asked, not evaluated, proposed,
+  accepted, changed since) and Accept / Accept all as one version each.
+- The brief: the question is the same words whatever the conversations say
+  ("Evaluate the review feedback on this pull request: N items."); the
+  reviewers' and checks' words follow it as JSON strings in one block fenced
+  `bpr-feedback-items`, under a paragraph saying they are quoted data, and
+  are kept on no turn. The answer's `bpr-feedback-evaluation` block is read
+  from the last fence; duplicates, unasked items and verdicts not offered are
+  dropped, and a plan is kept for Fix only.
+- Host: `local_draft_workbench` asks it as a tool-free local question on the
+  draft's own `feedback` conversation, path `address_feedback_run`, over the
+  captured candidate; the answer's prose becomes the turn and the block the
+  evaluation, which replaces the last. No answer keeps the last evaluation.
+- Built-in prompt `local-draft.feedback-evaluate` (`local-feedback-evaluate-v1`,
+  `src/application/resources/review-preparation/local-feedback-evaluate.md`),
+  Settings › Agents › Built-in prompts, Local drafts; workbench settings
+  schema 44 adds its column (and keeps quick filters on the migration from 43).
+- Qt: Evaluate feedback in the agent accent beside the counts (Stop while it
+  runs); a status line with Accept all (N); on each item the proposal, its
+  lead line in the agent's ink naming the agent, the reason, the plan for Fix
+  and Accept, or Not evaluated. `frontend-design:frontend-design` was loaded
+  before the Qt work: no new colours, the accent marks only the agent's.
+
+## A8 finding: a further turn is possible
+
+Established, not assumed. The evaluation is a turn of the draft's own
+`feedback` conversation, a local question like the draft's other threads: the
+next question on that thread resumes the agent's native session by its handle
+and, when the session cannot be resumed, replays the conversation's turns
+(`local_draft_workbench`'s resume path, the same one the change and stop
+threads use). So Iterate… ([[BPR-2571]]) can be a further read-only turn of
+the same session with the author's words, without briefing a fresh run.

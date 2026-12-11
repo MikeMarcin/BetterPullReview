@@ -4761,8 +4761,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# listed entry. Local restoration state only: no GitHub write, grant,
 	# provider, transport, mutation or publication change; the full
 	# application and production mutation-branch pins are unchanged.
+	# [[BPR-2108]] reseal over ffc266dff: local_draft_desktop.cpp/.hpp gain
+	# evaluate_feedback (a read-only local question on the draft's feedback
+	# thread, briefed by the new Evaluate feedback prompt) and the dispatch of
+	# Accept and Stop to the workbench; application_desktop.cpp,
+	# window_tours.cpp and tour_assist.cpp carry the new built-in prompt like
+	# the other local-draft hooks. Local agent question and private draft
+	# state only: no GitHub write, grant, provider, transport, mutation or
+	# publication change; the full application and production
+	# mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "fbe5164b432d8e9de1fd726fcd1dd661e41da13e501d74bf2daf3c4f39cd3695"
+        "fb94a6e664c10462da6574390f517db0713c8688d9cacf3900f72ce43951461d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

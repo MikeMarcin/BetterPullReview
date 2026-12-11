@@ -2,6 +2,7 @@
 
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/local_draft_publication.hpp"
@@ -1371,8 +1372,12 @@ namespace bpr::application {
 			const auto* open       = core::current_conversation(*Projection.Draft, aQuestion.Thread, aQuestion.Agent);
 			const auto  describing = aQuestion.Subject == core::local_subject::title || aQuestion.Subject == core::local_subject::description;
 			const auto  fresh      = describing && Projection.Draft->Preparation.Description.Body.empty() && (open == nullptr || open->Handle.empty());
-			const auto  path       = fresh ? core::agent_run_path::local_description_first_draft : core::agent_run_path::local_draft_discussion;
-			const auto  handle     = fresh || open == nullptr ? std::string{ } : open->Handle;
+			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback runs on its own
+			// path, resumed like the discussion: Iterate… is a further turn.
+			const auto path   = fresh           ? core::agent_run_path::local_description_first_draft
+				: !aQuestion.Evaluation.empty() ? core::agent_run_path::address_feedback_run
+												: core::agent_run_path::local_draft_discussion;
+			const auto handle = fresh || open == nullptr ? std::string{ } : open->Handle;
 			// [[BPR-2154]]. A discussion question is numbered: it runs on a
 			// kept connection of that number, so a message can be steered
 			// into it while it works. A fresh run is never kept.
@@ -1401,7 +1406,8 @@ namespace bpr::application {
 													   .Stop         = question.Stop,
 													   .Text         = question.Text,
 													   .Instructions = question.Instructions,
-													   .Version      = question.Version };
+													   .Version      = question.Version,
+													   .Data         = question.Data };
 					if (!question.LinesPath.empty()) {
 						const auto file = std::ranges::find(out.Files, question.LinesPath, &core::local_file_reading::Path);
 						if (file != out.Files.end() && file->Text) {
@@ -1538,7 +1544,13 @@ namespace bpr::application {
 				}
 				draft = std::move(added->first);
 			}
-			const auto parsed    = core::parse_local_answer(aAnswer.Text);
+			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: the verdicts are
+			// kept as the draft's evaluation, the prose as the agent's turn.
+			auto evaluated = std::optional<core::feedback_evaluation_answer>{ };
+			if (!aQuestion.Evaluation.empty()) {
+				evaluated = core::read_feedback_evaluation(aAnswer.Text, aQuestion.Evaluation);
+			}
+			const auto parsed    = core::parse_local_answer(evaluated ? std::string_view{ evaluated->Prose } : std::string_view{ aAnswer.Text });
 			auto       proposals = std::vector<std::uint64_t>{ };
 			if (!parsed.Proposals.empty()) {
 				auto recorded = core::record_proposals(draft, draft.Version, conversation, aOrdinal, parsed.Proposals, aFiles, aQuestion.AgentName, aQuestion.Version, now);
@@ -1560,6 +1572,21 @@ namespace bpr::application {
 			}
 			if (!action.empty()) {
 				reply->first = settle_agent_action(std::move(reply->first), action, true, parsed.Prose);
+			}
+			if (evaluated) {
+				const auto round = reply->first.Evaluation ? reply->first.Evaluation->Round + 1U : std::uint64_t{ 1U };
+				auto       kept  = core::record_feedback_evaluation(reply->first, reply->first.Version,
+																	core::feedback_evaluation{ .Round     = round,
+																							   .Candidate = aOrdinal,
+																							   .Agent     = aQuestion.Agent,
+																							   .AgentName = aQuestion.AgentName.substr(0U, core::maximum_feedback_agent_name_bytes),
+																							   .Asked     = aQuestion.Evaluation,
+																							   .Proposals = std::move(evaluated->Proposals),
+																							   .At        = now },
+																	now);
+				if (kept) {
+					reply->first = std::move(*kept);
+				}
 			}
 			// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim the answer
 			// leads with is kept on the Local comment as the agent's claim. It
@@ -2341,6 +2368,24 @@ namespace bpr::application {
 		if (self.Projection.Draft) {
 			self.write(core::set_feedback_disposition(*self.Projection.Draft, self.Projection.Draft->Version, std::move(aItem), aDisposition, std::move(aSeen), self.Now()));
 		}
+	}
+
+	auto local_draft_workbench::accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t
+	{
+		auto& self = *Implementation;
+		if (!self.Projection.Draft) {
+			return 0U;
+		}
+		auto accepted = core::accept_feedback_proposals(*self.Projection.Draft, self.Projection.Draft->Version, aList, aItems, self.Now());
+		if (!accepted) {
+			self.write(std::unexpected{ accepted.error() });
+			return 0U;
+		}
+		const auto count = accepted->second;
+		if (count != 0U) {
+			self.write(std::move(accepted->first));
+		}
+		return count;
 	}
 
 	void local_draft_workbench::place_feedback(std::vector<core::feedback_item_anchor> aAnchors)

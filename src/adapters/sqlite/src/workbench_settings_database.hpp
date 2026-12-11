@@ -115,7 +115,9 @@ namespace bpr::adapters::sqlite::detail {
 	/// empty (the shipped text) for a migrated row.
 	/// Forty-three since RFC-BPR-0146 ([[BPR-2577]]): Discuss's quick
 	/// filters, a fresh profile's four for a migrated row.
-	inline constexpr std::int64_t workbench_settings_schema_version = 43;
+	/// Forty-four since RFC-BPR-0123 ([[BPR-2108]]): Evaluate feedback's
+	/// prompt, empty (the shipped text) for a migrated row.
+	inline constexpr std::int64_t workbench_settings_schema_version = 44;
 
 	/// \brief Owns the durable workbench layout database.
 	///

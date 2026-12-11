@@ -98,6 +98,8 @@ namespace bpr::app {
 		case core::writing_hook::review_check_failure: return "review-check-failure";
 		// RFC-BPR-0115 ([[BPR-2069]]).
 		case core::writing_hook::local_self_review: return "local-self-review";
+		// RFC-BPR-0123 ([[BPR-2108]]).
+		case core::writing_hook::local_feedback_evaluate: return "local-feedback-evaluate";
 		}
 		return "outline";
 	}

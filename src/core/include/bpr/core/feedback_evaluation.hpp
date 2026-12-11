@@ -73,6 +73,9 @@ namespace bpr::core {
 		std::vector<feedback_asked_item> Asked;
 		auto                             operator<=>(const feedback_evaluation_brief&) const = default;
 	};
+	/// \brief The run's details its turn keeps: the prompt's source (built-in
+	/// or the author's own) and version.
+	[[nodiscard]] auto feedback_evaluation_details(bool aBuiltIn, std::string_view aVersion) -> std::string;
 	/// \brief The brief for the items of `aList` named in `aSelected`, or for
 	/// every item when it is empty. None when no item is left to ask about.
 	[[nodiscard]] auto brief_feedback_evaluation(const feedback_source& aSource, const feedback_list& aList, std::span<const std::string> aSelected)

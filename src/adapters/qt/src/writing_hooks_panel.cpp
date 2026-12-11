@@ -127,6 +127,10 @@ namespace bpr::qt {
 			{ core::writing_hook::local_self_review, "Self-review", "Local drafts, Review my change",
 			  "What the agent is told when you ask it to review your own change before anyone else sees it.",
 			  "Sent with Review my change. The agent reads the candidate and changes nothing; each finding becomes a card you can keep as a local comment or fix." },
+			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback's own prompt.
+			{ core::writing_hook::local_feedback_evaluate, "Evaluate feedback", "Local drafts, Address feedback",
+			  "What the agent is told when you ask it to evaluate the review feedback on your pull request.",
+			  "Sent with Evaluate feedback. The reviewers' comments go with it as quoted data; the agent changes nothing and proposes a disposition for each item, which you accept or change." },
 		} };
 
 		[[nodiscard]] auto facts_of(const core::writing_hook aHook) -> const prompt_facts& { return facts[static_cast<std::size_t>(aHook)]; }
@@ -270,7 +274,7 @@ namespace bpr::qt {
 		// review skill stays last under its heading.
 		static_cast<void>(make_header(Hook, tr("Local drafts")));
 		for (const auto hook : { core::writing_hook::local_description, core::writing_hook::local_discussion, core::writing_hook::local_commit_message, core::writing_hook::local_run_check,
-								 core::writing_hook::local_self_review }) {
+								 core::writing_hook::local_self_review, core::writing_hook::local_feedback_evaluate }) {
 			auto* const item = new QListWidgetItem{ tr(facts_of(hook).Name), Hook };
 			item->setData(hook_role, static_cast<int>(hook));
 			item->setData(usage_role, tr(facts_of(hook).Where));
@@ -760,7 +764,7 @@ namespace bpr::qt {
 		const bool suggested = hook == core::writing_hook::suggested_comment;
 		// RFC-BPR-0110 The local-authoring prompts are tried in a local draft.
 		const bool local = hook == core::writing_hook::local_description || hook == core::writing_hook::local_discussion || hook == core::writing_hook::local_commit_message
-			|| hook == core::writing_hook::local_run_check || hook == core::writing_hook::local_self_review;
+			|| hook == core::writing_hook::local_run_check || hook == core::writing_hook::local_self_review || hook == core::writing_hook::local_feedback_evaluate;
 		// RFC-BPR-0116. The returning questions are tried on a returning pull request.
 		const bool returning = returning_hook(hook);
 		// [[BPR-2264]] The Writing style rides on every request: any of them tries it.
@@ -769,19 +773,20 @@ namespace bpr::qt {
 		const bool update    = hook == core::writing_hook::review_update_from_target;
 		const bool reconcile = hook == core::writing_hook::reconcile_move;
 		TestButton->setEnabled(!feedback && !suggested && !local && !returning && !style && !update && !reconcile);
-		TestButton->setToolTip(feedback                                                ? tr("Test uses a tour field. Ask the comment workshop to try this guidance.")
-								   : reconcile                                         ? tr("Sent only when the agent reconciles your work after the pull request was updated.")
-								   : update                                            ? tr("Sent only when the agent updates your worktree from the target branch, from Author.")
-								   : suggested                                         ? tr("Test uses a tour field. Ask the agent a question in the Agent tab to try this format.")
-								   : hook == core::writing_hook::review_explain_file   ? tr("Test uses a tour field. Press Explain this file over a file in Review to try this prompt.")
-								   : hook == core::writing_hook::review_suggest_change ? tr("Test uses a tour field. Press Suggest the change on a draft comment to try this prompt.")
-								   : hook == core::writing_hook::review_check_failure  ? tr("Test uses a tour field. Press Ask why it failed on a failed check in Overview to try this prompt.")
-								   : returning                                         ? tr("Test uses a tour field. Ask it on a pull request with commits since your review to try this prompt.")
-								   : hook == core::writing_hook::local_self_review     ? tr("Test uses a tour field. Press Review my change in a local draft to try this prompt.")
-								   : local                                             ? tr("Test uses a tour field. Ask in a local draft's conversation to try this prompt.")
-								   : hook == core::writing_hook::comment_labels        ? tr("Test uses a tour field. Ask the agent for a review to try these labels.")
-								   : style                                             ? tr("Test uses a tour field. Ask the agent anything to try this style.")
-																					   : tr("Runs the saved prompt on a sample passage. Nothing is inserted or published."));
+		TestButton->setToolTip(feedback                                                  ? tr("Test uses a tour field. Ask the comment workshop to try this guidance.")
+								   : reconcile                                           ? tr("Sent only when the agent reconciles your work after the pull request was updated.")
+								   : update                                              ? tr("Sent only when the agent updates your worktree from the target branch, from Author.")
+								   : suggested                                           ? tr("Test uses a tour field. Ask the agent a question in the Agent tab to try this format.")
+								   : hook == core::writing_hook::review_explain_file     ? tr("Test uses a tour field. Press Explain this file over a file in Review to try this prompt.")
+								   : hook == core::writing_hook::review_suggest_change   ? tr("Test uses a tour field. Press Suggest the change on a draft comment to try this prompt.")
+								   : hook == core::writing_hook::review_check_failure    ? tr("Test uses a tour field. Press Ask why it failed on a failed check in Overview to try this prompt.")
+								   : returning                                           ? tr("Test uses a tour field. Ask it on a pull request with commits since your review to try this prompt.")
+								   : hook == core::writing_hook::local_self_review       ? tr("Test uses a tour field. Press Review my change in a local draft to try this prompt.")
+								   : hook == core::writing_hook::local_feedback_evaluate ? tr("Test uses a tour field. Press Evaluate feedback on Feedback in a local draft to try this prompt.")
+								   : local                                               ? tr("Test uses a tour field. Ask in a local draft's conversation to try this prompt.")
+								   : hook == core::writing_hook::comment_labels          ? tr("Test uses a tour field. Ask the agent for a review to try these labels.")
+								   : style                                               ? tr("Test uses a tour field. Ask the agent anything to try this style.")
+																						 : tr("Runs the saved prompt on a sample passage. Nothing is inserted or published."));
 		refresh_state();
 		refresh_rows();
 	}

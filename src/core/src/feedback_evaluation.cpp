@@ -330,6 +330,11 @@ namespace bpr::core {
 		return evaluation;
 	}
 
+	auto feedback_evaluation_details(const bool aBuiltIn, const std::string_view aVersion) -> std::string
+	{
+		return aBuiltIn ? "Evaluate feedback prompt: built-in, " + std::string{ aVersion } : "Evaluate feedback prompt: your own (the built-in is " + std::string{ aVersion } + ")";
+	}
+
 	auto brief_feedback_evaluation(const feedback_source& aSource, const feedback_list& aList, const std::span<const std::string> aSelected) -> std::optional<feedback_evaluation_brief>
 	{
 		auto quoted = detail::wire_quoted{ .Repository = aSource.Repository, .Number = aSource.Number, .Author = aSource.Viewer };

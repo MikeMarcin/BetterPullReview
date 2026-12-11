@@ -8,6 +8,7 @@
 #include "bpr/adapters/workspace/local_workspace_source.hpp"
 #include "bpr/application/syntax_classification_application_host.hpp"
 #include "bpr/core/diff_line_matcher.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft_publication.hpp"
@@ -278,6 +279,10 @@ namespace bpr::app {
 			.SetFeedbackDisposition = [this](std::string aItem, const std::optional<core::feedback_disposition> aDisposition,
 											 std::string aSeen) { Host->set_feedback_disposition(std::move(aItem), aDisposition, std::move(aSeen)); },
 			.PlaceFeedback          = [this](std::vector<core::feedback_item_anchor> aAnchors) { Host->place_feedback(std::move(aAnchors)); },
+			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback, Accept and Stop.
+			.EvaluateFeedback = [this](core::feedback_evaluation_brief aBrief) { evaluate_feedback(std::move(aBrief)); },
+			.AcceptFeedback   = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
+			.StopAsking       = [this] { Host->stop_asking(); },
 		});
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
@@ -931,6 +936,23 @@ namespace bpr::app {
 			question.LastLine  = decided->LastLine;
 		}
 		ask_local(std::move(question));
+	}
+
+	void local_draft_desktop::evaluate_feedback(core::feedback_evaluation_brief aBrief)
+	{
+		const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+		if (!choice || View == nullptr || !View->projection().Draft) {
+			return;
+		}
+		// RFC-BPR-0123 ([[BPR-2108]]). Its own conversation and prompt; the
+		// reviewers' words go as quoted data, kept on no turn.
+		ask_local({ .Thread       = std::string{ core::local_feedback_thread },
+					.Text         = std::move(aBrief.Question),
+					.Instructions = choice->FeedbackEvaluate,
+					.Version      = choice->FeedbackEvaluateVersion,
+					.Brief        = core::feedback_evaluation_details(choice->FeedbackEvaluateBuiltIn, choice->FeedbackEvaluateVersion),
+					.Data         = std::move(aBrief.Data),
+					.Evaluation   = std::move(aBrief.Asked) });
 	}
 
 	void local_draft_desktop::review_change()

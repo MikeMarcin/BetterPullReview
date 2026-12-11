@@ -2568,6 +2568,7 @@ namespace bpr::qt {
 		case core::writing_hook::reconcile_move: // RFC-BPR-0096 Nor the reconcile prompt.
 		case core::writing_hook::review_check_failure: // RFC-BPR-0119 Nor Why a check failed.
 		case core::writing_hook::local_self_review: // RFC-BPR-0115 Nor Self-review.
+		case core::writing_hook::local_feedback_evaluate: // RFC-BPR-0123 Nor Evaluate feedback.
 		case core::writing_hook::comment_labels: // [[BPR-2270]] Nor the Comment labels Feature.
 			return false;
 		}

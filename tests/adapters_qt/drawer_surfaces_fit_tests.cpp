@@ -1265,6 +1265,34 @@ namespace {
 										   && page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReviewerLines")) != nullptr,
 									   "a placed item shows its lines; a changed one shows the reviewer's" + at);
 								save(window, QStringLiteral("author-feedback-items-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+								// RFC-BPR-0123 ([[BPR-2108]]). Evaluated: a Fix with its plan,
+								// Needs your answer, Not from this change, one item not
+								// evaluated, and Accept all for the undecided.
+								{
+									auto evaluated           = placed;
+									auto withProposals       = draft;
+									withProposals.Evaluation = core::feedback_evaluation{
+										.Candidate = draft.Candidates.back().Ordinal,
+										.Agent     = "synthetic-agent",
+										.AgentName = "Synthetic agent with a long display name",
+										.Asked     = { { .Item = "check:build (windows-latest)", .Seen = "check:9" }, { .Item = "review:R1", .Seen = "R1" }, { .Item = "thread:T1", .Seen = "c3" }, { .Item = "thread:T2", .Seen = "c4" } },
+										.Proposals = { { .Item = "check:build (windows-latest)", .Verdict = core::feedback_verdict::not_from_this_change, .Reason = "The same job fails on the target branch's last three runs, before this change." },
+													   { .Item = "thread:T1", .Verdict = core::feedback_verdict::fix, .Reason = "The budget is read before settle(), so the first frame after a resize can use the old size.", .Plan = "Read frame_budget() after settle() in resize_frame(), and add a resize test that draws one frame." },
+													   { .Item = "thread:T2", .Verdict = core::feedback_verdict::needs_your_answer, .Reason = "Renaming it is a choice about the public name; only you can say whether callers outside this change use it." } },
+										.At        = 1
+									};
+									evaluated.Draft = withProposals;
+									window.present_local_draft(evaluated);
+									settle();
+									const auto proposals = page->findChildren<QWidget*>(QStringLiteral("workbenchFeedbackProposal"));
+									expect(proposals.size() == 3 && page->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackNotEvaluated")).size() == 1,
+										   "three proposals and one item not evaluated" + at);
+									expect(page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackAccept")).size() == 2, "Accept on each proposed disposition, none on Needs your answer" + at);
+									expect(window.feedback_accept_all_button()->isVisibleTo(drawer) && window.feedback_accept_all_button()->text() == QStringLiteral("Accept all (2)"),
+										   "Accept all counts the undecided items" + at);
+									require_drawer(*drawer, "Author's Feedback with the agent's proposals" + at);
+									save(window, QStringLiteral("author-feedback-evaluated-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+								}
 								window.set_feedback_source(std::nullopt);
 							}
 							tabs->setCurrentIndex(0);

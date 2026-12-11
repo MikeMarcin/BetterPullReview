@@ -86,8 +86,10 @@ namespace bpr::core {
 											 review_update_from_target,
 											 reconcile_move,
 											 review_check_failure,
-											 local_self_review };
-	inline constexpr std::size_t writing_hook_count = 20;
+											 local_self_review,
+											 // RFC-BPR-0123 ([[BPR-2108]]).
+											 local_feedback_evaluate };
+	inline constexpr std::size_t writing_hook_count = 21;
 	/// \brief [[BPR-2051]] Whether the hook is one of the Enhance prompts.
 	[[nodiscard]] constexpr auto enhance_hook(const writing_hook aHook) noexcept -> bool { return aHook >= writing_hook::enhance_stop && aHook <= writing_hook::enhance_writing; }
 	/// \brief The review-preparation hooks, `outline` and `comment`. [[BPR-2274]]

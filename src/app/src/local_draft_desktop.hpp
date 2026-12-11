@@ -10,6 +10,7 @@
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/workspace_source_port.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/local_tour_view.hpp"
 #include "bpr/qt/local_tour_publish_question.hpp"
@@ -138,6 +139,11 @@ namespace bpr::app {
 			std::string SelfReview;
 			std::string SelfReviewVersion;
 			bool        SelfReviewBuiltIn = true;
+			/// RFC-BPR-0123 ([[BPR-2108]]): `local-draft.feedback-evaluate`'s
+			/// effective text and version, and whether it is the built-in.
+			std::string FeedbackEvaluate;
+			std::string FeedbackEvaluateVersion;
+			bool        FeedbackEvaluateBuiltIn = true;
 			/// [[BPR-2602]]. `review-update-from-target`'s effective text:
 			/// the guidance an Update from target run is briefed with.
 			std::string UpdateFromTarget;
@@ -417,6 +423,8 @@ namespace bpr::app {
 		// RFC-BPR-0115 ([[BPR-2069]]). Review my change, its finding cards,
 		// Fix on a note or finding, and Check the fix.
 		void review_change();
+		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on Feedback.
+		void evaluate_feedback(core::feedback_evaluation_brief aBrief);
 		void start_fix(application::local_change_ask aAsk);
 		void fix_note(std::uint64_t aNote);
 		void check_fix(std::uint64_t aNote);
