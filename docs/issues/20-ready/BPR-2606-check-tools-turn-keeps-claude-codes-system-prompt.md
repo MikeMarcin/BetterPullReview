@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2606"
 title: "Remove the check tools: check questions and Ask more launch the agent like any Agent tab turn"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0143"]
 depends_on: ["BPR-2604"]
 priority: "P2"
