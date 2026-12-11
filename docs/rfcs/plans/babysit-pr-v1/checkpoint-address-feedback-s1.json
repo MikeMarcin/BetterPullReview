@@ -1,0 +1,126 @@
+{
+ "schema": "implement-rfc.milestone-checkpoint.v1",
+ "run_id": "babysit-pr-v1-r1",
+ "segment_id": "address-feedback-s1",
+ "mandate_revision": "2026-12-07-import-mandate",
+ "selection": {
+  "schema": "implement-rfc.strategy-selection.v1",
+  "strategy": "coordinator-implementer",
+  "topology_id": "coordinator-implementer",
+  "recipe_revision": "2",
+  "recipe_fingerprint": "sha256:156a60db5e737d0d9ff4c106b4303ec18c9151e57b137d07a5b26e872b70103d",
+  "routing": {},
+  "requirement_profile": "coordinator-implementer",
+  "owners": {
+   "engineering": "implementer",
+   "bookkeeping": "implementer",
+   "product_edits": "implementer"
+  },
+  "delegation": "recipe",
+  "instruction_paths": [
+   "references/engineering-contract.md",
+   "references/strategies/coordinator-implementer.md"
+  ],
+  "configuration_complete": true,
+  "missing_routes": [],
+  "host_load": "not_verified"
+ },
+ "target": "RFC-BPR-0145",
+ "binding": {
+  "plan_id": "babysit-pr-v1",
+  "plan_path": "docs/rfcs/plans/babysit-pr-v1/milestone-plan.json",
+  "milestone_id": "address-feedback",
+  "definition_fingerprint": "sha256:01076a2b5b50b426a8f499ba6d218763c853a30ee353af227be884a6f497204b",
+  "obligations": [
+   {
+    "id": "BPR-2570:*",
+    "source": "BPR-2570",
+    "selector": null,
+    "source_fingerprint": "sha256:d72fbd55c463b8ed4d814a32fa28a1e409772686e09f2c2c0a5971a58db148aa"
+   },
+   {
+    "id": "BPR-2571:*",
+    "source": "BPR-2571",
+    "selector": null,
+    "source_fingerprint": "sha256:570dc1aef06dfb18cb7bd3b20614a06144ec9d0389780dc197cec13a500cd7a2"
+   },
+   {
+    "id": "BPR-2572:*",
+    "source": "BPR-2572",
+    "selector": null,
+    "source_fingerprint": "sha256:4ab6244f25a61afd5349c2e611b6ac46b290359c8eedea4082bebaf406cee39c"
+   },
+   {
+    "id": "BPR-2573:*",
+    "source": "BPR-2573",
+    "selector": null,
+    "source_fingerprint": "sha256:724b962fc3491caddb1c627e5fca667d2d4c771417137f915017da4eab022571"
+   },
+   {
+    "id": "BPR-2574:*",
+    "source": "BPR-2574",
+    "selector": null,
+    "source_fingerprint": "sha256:e000b03eb3c96d7e9ca5a12ba4cbb2aa9928f512bea8434fc250c71eb38d0f93"
+   },
+   {
+    "id": "BPR-2575:*",
+    "source": "BPR-2575",
+    "selector": null,
+    "source_fingerprint": "sha256:b7330c37b2eadd8073dfcfa6e002d1fe634467ad981efbc22403016f0a41e984"
+   }
+  ],
+  "obligation_fingerprint": "sha256:8e881bc64475c9ac80a066ecec69dfa2decf1a358cbd19d188844d0ffd339826",
+  "exit_criteria": [
+   {
+    "id": "address-feedback:exit:1",
+    "text": "With a current evaluation and an associated worktree, Address feedback, Implement and Push and post replies are the only presses needed to publish a response, and no dialog or question appears between them."
+   },
+   {
+    "id": "address-feedback:exit:2",
+    "text": "Iterate takes my words on the proposal and on the result, any number of rounds, and keeps what I set or edited by hand."
+   },
+   {
+    "id": "address-feedback:exit:3",
+    "text": "Every drafted reply is an ordinary draft reply, and the replies view the owner chose shows all of them with what each answers, editable in place, with hold back and no approval per reply."
+   },
+   {
+    "id": "address-feedback:exit:4",
+    "text": "The third press makes the commit through my own Git, pushes without force, posts the replies after the hosted head is observed, and sends nothing twice; nothing reaches GitHub before it."
+   },
+   {
+    "id": "address-feedback:exit:5",
+    "text": "The workflow publishes a response prepared entirely by hand, and every tool of the adopted route still works inside its stage."
+   },
+   {
+    "id": "address-feedback:exit:6",
+    "text": "The live text of RFC-BPR-0122, 0123 and 0124 and the plan address-review-feedback-v1 are reconciled with amendment A8."
+   }
+  ],
+  "prerequisite_fingerprint": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "structural": "valid",
+  "references": "resolved",
+  "semantic_coverage": "unknown",
+  "diagnostics": [],
+  "diagnostics_truncated": false
+ },
+ "target_milestones": [
+  "watch-and-raise",
+  "mechanical-acts",
+  "uninteresting-updates",
+  "check-tools",
+  "prepared-answers",
+  "address-feedback",
+  "one-write-buttons",
+  "raise-to-decision"
+ ],
+ "repository_state": {
+  "source_root": "/Users/jaeger/Documents/GitHub/BetterPullReview/.claude/worktrees/rfc-implementation-amendments-d304ae",
+  "workflow_root": "/Users/jaeger/Documents/GitHub/BetterPullReview/.claude/worktrees/rfc-implementation-amendments-d304ae",
+  "source_common_dir": "/Users/jaeger/Documents/GitHub/BetterPullReview/.git",
+  "workflow_common_dir": "/Users/jaeger/Documents/GitHub/BetterPullReview/.git",
+  "source_branch": "claude/rfc-implementation-amendments-d304ae",
+  "source_revision": "8bf8b2ca8b379e7a49adbd70a3b79248431b7d6a",
+  "workflow_branch": "claude/rfc-implementation-amendments-d304ae",
+  "workflow_revision": "8bf8b2ca8b379e7a49adbd70a3b79248431b7d6a"
+ }
+}
