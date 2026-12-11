@@ -4798,7 +4798,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# Agent launch only: no GitHub write, grant, provider, transport,
 	# mutation or publication change.
 	set(bpr_expected_production_app_manifest_digest
-        "986ff2c163d13e5752a5834024feea2d97124af35ff6f09d797e5c2df038d8a5"
+        "3fa6c71b99386800d2579d4ab416742bfbc2d34cf0aae0437e8de65a83df8fdf"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
