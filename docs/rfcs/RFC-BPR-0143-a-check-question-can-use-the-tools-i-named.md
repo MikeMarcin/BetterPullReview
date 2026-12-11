@@ -8,6 +8,37 @@ depends_on: ["RFC-BPR-0104", "RFC-BPR-0119", "RFC-BPR-0134"]
 
 # A check question can use the tools I named, so it can read the build it asks about
 
+## Withdrawn (2026-12-10, [[BPR-2606]])
+
+**Superseded.** Check tools were built ([[BPR-2565]], [[BPR-2604]]) and
+then removed on the owner's call. The owner, 2026-12-10, on the trade-off
+[[BPR-2604]] had to make (a limited agent whose prompt replaced Claude
+Code's own system prompt): "if we can't do it easily, reliably, and cheaply
+then just let the agent launch normally. The only reason we were trying to
+disable MCP is for cost." Asked how far to go, the owner chose to remove
+the check tools and keep the agent's **MCP servers** setting (Off, or the
+agent's own configuration) as the one cost control.
+
+What holds now, in place of everything below:
+
+- There is no Check tools setting in Launch Options or Babysitting
+  options. A list an earlier build stored (in the agent setup, or in an
+  exported file's `check_tools`) is dropped on read without error.
+- The check question's first answer, pressed or prepared, is
+  [RFC-BPR-0119](RFC-BPR-0119-ask-the-agent-why-a-check-failed.md)'s
+  fresh call with no tools, as AC02 below described it with an empty list.
+- Ask more on a check answer stays offered. It continues as an ordinary
+  Agent tab turn carrying the question and the answer: Claude Code's own
+  system prompt, no agent of BetterPullReview's selected, and the agent's
+  own MCP servers loading exactly when its MCP servers setting says so. To
+  let the agent read the build through a server of its own, set MCP servers
+  to the agent's own configuration and press Ask more.
+- No start report is read back against named tools, and nothing stops a
+  run for a tool that was not named.
+
+The acceptance criteria below are kept as the record of what was built and
+verified; none of them describes current behaviour except AC02 and AC07.
+
 ## Problem and grounded current behavior
 
 The owner, on reading this pack: "by default we're turning off MCP in our

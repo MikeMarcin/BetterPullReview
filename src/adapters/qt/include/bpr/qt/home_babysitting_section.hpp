@@ -419,7 +419,7 @@ namespace bpr::qt {
 	};
 
 	/// \brief RFC-BPR-0141 AC01. Said once, at the profile's first Babysit:
-	/// which questions may run, with which agent and its check tools, under
+	/// which questions may run, with which agent, under
 	/// what budget; or, with no agent set up, why nothing runs.
 	class babysitting_statement_dialog final : public QDialog
 	{

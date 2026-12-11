@@ -169,10 +169,6 @@ namespace bpr::application {
 		/// The pressed control's entry point: the same brief, built-in prompt
 		/// and read-only grants (AC02). None where that control is not built.
 		std::optional<core::agent_entry_point> EntryPoint;
-		/// RFC-BPR-0143 (AC11). The check tools a Why the check failed is
-		/// launched with: exactly those named for the agent; empty for every
-		/// other kind.
-		std::vector<std::string> CheckTools;
 
 		auto operator<=>(const babysat_preparation_launch&) const = default;
 	};

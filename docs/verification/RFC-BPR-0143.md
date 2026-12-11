@@ -1,5 +1,7 @@
 # RFC-BPR-0143 verification
 
+**Superseded (2026-12-10, [[BPR-2606]]).** Check tools were removed on the owner's call; this record describes what was built and verified before the removal, not current behaviour. The rows it names (`core_check_tools`, the check-tools tests of `application_agent_launch_policy`, `qt_agent_setup_view` and `sqlite_agent_setup_storage`, and the check-tools course of `application_check_failure_public_path`) are deleted or replaced; [[BPR-2606]] records their replacements.
+
 Pack `babysit-pr-v1`, card [[BPR-2565]]. Frontend-design was loaded before
 the Qt work. Debug timings are nongating; nothing below is a timing claim.
 

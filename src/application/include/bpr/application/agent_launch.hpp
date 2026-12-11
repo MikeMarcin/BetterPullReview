@@ -18,7 +18,6 @@
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/agent_turn.hpp"
 #include "bpr/core/antigravity_review_scope.hpp"
-#include "bpr/core/check_tools.hpp"
 #include "bpr/core/launch_profile.hpp"
 #include "bpr/core/review_composition.hpp"
 #include "bpr/core/review_round_trip.hpp"
@@ -381,15 +380,6 @@ namespace bpr::application {
 		/// read-only, Enhance, and fresh one-off runs keep web search off
 		/// whatever it says.
 		core::agent_web_search WebSearch = core::agent_web_search::off;
-		/// RFC-BPR-0143 ([[BPR-2565]]). The tools a check question may use
-		/// (`core::check_tools_for`); empty for every other run. Only with
-		/// `WritingOnly` on Claude's stream JSON: the tool-free restrictions
-		/// give way to exactly these tools, and the init frame is read back
-		/// against them. AC09 ([[BPR-2604]]): or on an Agent tab turn of the
-		/// conversation Ask more on a check answer continued, which keeps the
-		/// Agent tab's own tools and gains exactly these
-		/// (`core::claude_check_tools_turn_restrictions`).
-		std::vector<core::check_tool_name> CheckTools;
 		/// [[BPR-2140]], RFC-BPR-0107. A built-in prompt's instructions, kept
 		/// apart from the run's material: Claude's inline
 		/// `--append-system-prompt`, Codex `exec`'s `developer_instructions`,
@@ -538,9 +528,6 @@ namespace bpr::application {
 		/// RFC-BPR-0132 ([[BPR-2437]]). Effective Web search policy for this
 		/// launch (always Off for read-only, writing-only, or fresh runs).
 		core::agent_web_search WebSearch = core::agent_web_search::off;
-		/// RFC-BPR-0143 ([[BPR-2565]]). The check tools this launch was
-		/// limited to; the decoder reads the start report against them.
-		std::vector<core::check_tool_name> CheckTools;
 		/// [[BPR-2140]]. Where the instructions went.
 		agent_instructions_route InstructionsRoute = agent_instructions_route::none;
 		/// [[BPR-1918]]. How the decoder treats what a wrapper can trip.
@@ -1367,12 +1354,6 @@ namespace bpr::application {
 		/// \brief [[BPR-2463]]. The command (`bpr-skills:NAME`) a Claude run
 		/// that stages its skills must list in its first frame; empty: none.
 		void expect_skill_command(std::string aCommand) { ExpectedSkillCommand = std::move(aCommand); }
-		/// \brief RFC-BPR-0143 ([[BPR-2565]]). A writing run limited to
-		/// check tools: its start report may list only these, and its
-		/// answer may use only these. Empty: none, as before. AC09
-		/// ([[BPR-2604]]): on an Agent tab turn, the same of its MCP tools;
-		/// its built-ins are the Agent tab's own.
-		void limit_to_check_tools(std::vector<core::check_tool_name> aNames) { CheckTools = std::move(aNames); }
 		/// \brief [[BPR-2440]]. The working directory reported by the harness's
 		/// init/thread frame, or empty when none was reported.
 		[[nodiscard]] auto reported_working_directory() const noexcept -> const std::string& { return ReportedWorkingDirectory; }
@@ -1541,14 +1522,12 @@ namespace bpr::application {
 		std::vector<std::string>                           AcpSet;
 		std::vector<std::string>                           AcpOpen;
 		std::string                                        Refusal;
-		/// RFC-BPR-0143 ([[BPR-2565]]). `limit_to_check_tools`.
-		std::vector<core::check_tool_name> CheckTools;
-		std::size_t                        AcpReplayBytes = 0U;
-		std::uint64_t                      AcpNextRequest = std::uint64_t{ 1U } << 40U;
-		std::uint64_t                      AcpRequest     = 0U;
-		std::uint32_t                      AcpMessageItem = 0U;
-		bool                               AcpCanResume   = false;
-		bool                               AcpCanLoad     = false;
+		std::size_t                                        AcpReplayBytes = 0U;
+		std::uint64_t                                      AcpNextRequest = std::uint64_t{ 1U } << 40U;
+		std::uint64_t                                      AcpRequest     = 0U;
+		std::uint32_t                                      AcpMessageItem = 0U;
+		bool                                               AcpCanResume   = false;
+		bool                                               AcpCanLoad     = false;
 		/// [[BPR-2426]]. `initialize` advertised `session/close`.
 		bool AcpCanClose      = false;
 		bool AcpLoading       = false;

@@ -2176,11 +2176,10 @@ namespace bpr::app {
 		bind_agent_placement();
 		tab->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer, const bool aCheckAnswer) {
 			AskMoreSeed = std::pair{ aQuestion.toStdString(), aAnswer.toStdString() };
-			// RFC-BPR-0143 AC09 ([[BPR-2604]], owner's choice B). Ask more on a
-			// check answer continues in the Agent tab's conversation with the
-			// check tools added: the check's chip goes, so the next question is
+			// [[BPR-2604]], [[BPR-2606]]. Ask more on a check answer continues
+			// as an ordinary Agent tab turn, its MCP servers as the agent's
+			// setting says: the check's chip goes, so the next question is
 			// that conversation's turn and not another check question.
-			CheckToolsConversation = core::note_ask_more(std::move(CheckToolsConversation), aCheckAnswer);
 			if (aCheckAnswer) {
 				dismiss_asked_conversation();
 			}
@@ -3002,8 +3001,7 @@ namespace bpr::app {
 		}
 		Window->agent_programs()->present(aProjection.Preferences, std::move(found));
 		// RFC-BPR-0141 ([[BPR-2561]]). The agent babysitting would have prepare
-		// answers is the one set up: the preferred entry, or the first, with
-		// the check tools named for it (RFC-BPR-0143).
+		// answers is the one set up: the preferred entry, or the first.
 		if (Profile != nullptr && Profile->Babysitting != nullptr) {
 			const auto& agents = aProjection.Preferences.Agents;
 			const auto  chosen = std::ranges::find(agents, aProjection.Preferences.PreferredAgent, &core::agent_entry::Id);
@@ -3029,7 +3027,6 @@ namespace bpr::app {
 				agent.emplace();
 				agent->Name        = entry->Name;
 				agent->ReportsCost = core::setup_agent_reports_cost(core::setup_agent_of(entry->Protocol));
-				agent->CheckTools  = entry->CheckTools;
 			}
 	#if defined(BPR_AGENT_INTEGRATIONS)
 			// [[BPR-2562]]. What a preparation run launches on: this window's

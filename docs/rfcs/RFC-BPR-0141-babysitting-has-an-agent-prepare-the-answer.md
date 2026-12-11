@@ -74,10 +74,10 @@ an agent is set up, and that press is the visible command these runs
 originate from.
 
 - The first time Babysit is turned on in a profile, it says once what that
-  starts: which questions may run, with which agent, which
-  [check tools](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md)
-  that agent would use, and the budget below. Babysitting options… shows the
-  same for each pull request.
+  starts: which questions may run, with which agent, and the budget below.
+  Babysitting options… shows the same for each pull request. (Check tools,
+  which it once named too, are withdrawn: [[BPR-2606]],
+  [RFC-BPR-0143](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md).)
 - **Agent preparation** in Babysitting options… turns it off for one
   pull request, and a setting turns it off for new ones.
 - Stopping or pausing babysitting, or turning the option off, stops the
@@ -89,7 +89,7 @@ originate from.
 
 | Kind | For | Started when | The answer |
 |---|---|---|---|
-| Why the check failed | My pull request | A required check's failure is about to be raised | RFC-BPR-0119's answer, led by one of: caused by this change, unrelated, flaky, stale base, cannot tell. It uses the agent's check tools, where it has any |
+| Why the check failed | My pull request | A required check's failure is about to be raised | RFC-BPR-0119's answer, led by one of: caused by this change, unrelated, flaky, stale base, cannot tell. A fresh call with no tools, as when pressed |
 | Evaluate feedback | My pull request with an associated local draft | A round of feedback ends | RFC-BPR-0123's proposals, one per item, on the Feedback tab |
 | What changed | A pull request I reviewed | An update has at least one interesting file | RFC-BPR-0116's answer, about the interesting files |
 | Was this addressed | A pull request I reviewed | An update changes the lines of an unresolved conversation I commented in; at most 5 conversations per update | RFC-BPR-0116's answer, led by one of its four words |
@@ -99,10 +99,13 @@ gets no feedback evaluation; its raise says feedback is waiting, as without
 an agent.
 
 A check that a build server outside GitHub reports carries one line and an
-address, so Why the check failed can read the build only through check
-tools. Without them its answer is "cannot tell" and says what it could not
-read. Check tools I named are the one way a preparation run reaches
-anything outside BetterPullReview.
+address, so a prepared Why the check failed cannot read the build: its
+answer is "cannot tell" and says what it could not read. Ask more on that
+answer continues as an Agent tab turn, which loads the agent's own MCP
+servers when its MCP servers setting says so. Check tools, once the way a
+preparation run reached a build server, are withdrawn (owner, 2026-12-10,
+[[BPR-2606]]): no preparation run reaches anything outside
+BetterPullReview.
 
 ### The budget
 
@@ -182,7 +185,7 @@ P19 is settled: the owner accepted it on 2026-12-07, asked as its own question (
 - **AC08:** A raise with a run is delivered within 3 minutes of its cause, leading with the answer's first word when the answer arrived in time and with no other answer text; an answer that arrives later appears in the pull request.
 - **AC09:** A prepared answer is marked as prepared by babysitting with its commit and time, says when the head has moved since, is discarded with one press, and stopping, pausing or turning the option off cancels a run in flight.
 - **AC10:** The activity log names the answers prepared for a raise and lists each run with its kind, agent, duration and reported cost.
-- **AC11:** Babysitting options… names the check tools the agent would use; a prepared Why the check failed launches with exactly those and, with none named, with no tools at all; and no other kind of preparation run is given a check tool.
+- **AC11:** (amended 2026-12-10, [[BPR-2606]]: check tools withdrawn) Babysitting options… names no check tools; a prepared Why the check failed launches with no tools at all, and no kind of preparation run is given a tool of the agent's MCP configuration.
 - **AC12:** On a frozen build with the fixture agent, the owner accepts turning preparation on, a raise led by an answer's word, and the prepared answers where they wait.
 
 ## Proposed delivery

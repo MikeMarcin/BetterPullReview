@@ -151,7 +151,7 @@
         "test_a_retained_slot_does_not_survive_a_failure_or_a_shutdown",
         "test_sign_out_and_account_change_diagnostics"
       ],
-      "source_sha256": "7b8dd03dc1cb4a3b308678b0e6fa8afe45004a65c69f8c02af7c6e205eb02b6a"
+      "source_sha256": "77f322eeecc28b875086bb4e9bda11c4f32947963defbe4a05ae04d81ce9a542"
     },
     {
       "name": "qt_composed_inline_drawer_scale_100",
@@ -160,7 +160,7 @@
         "test_inline_drawer_follows_the_code_and_opens_threads_in_place",
         "test_a_suggestion_reads_against_the_compared_lines"
       ],
-      "source_sha256": "2813255c6c8a2db144a2743cc5ac752821b41c87776ca32443a2aa5fdb5da159"
+      "source_sha256": "0216a6b2080ce2d6ee9802f61ab329cc110df8dd4aca59f39b80ff0734a0370e"
     }
   ],
   "build_report_sha256": "9f3e1a252c099819d2a7f694fff03c4d2da7496f6952eb459395a79f4941c984"

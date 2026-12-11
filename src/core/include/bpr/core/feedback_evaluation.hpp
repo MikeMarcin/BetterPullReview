@@ -138,6 +138,26 @@ namespace bpr::core {
 	[[nodiscard]] auto set_feedback_answer(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::string_view aItem, std::string_view aText, std::int64_t aNow)
 		-> std::expected<local_draft, draft_refusal>;
 
+	// --- Code references in the agent's words ----------------------------------------
+
+	/// \brief [[BPR-2607]]. One `path:line` or `path:first-last` in a reason or
+	/// a plan, at its byte offset and length, and the candidate's lines it
+	/// names.
+	struct feedback_text_reference
+	{
+		std::size_t             At     = 0U;
+		std::size_t             Length = 0U;
+		feedback_code_reference Lines;
+		auto                    operator<=>(const feedback_text_reference&) const = default;
+	};
+	/// \brief The code references in `aText` that name a file `aCandidate`
+	/// changes and still has, in text order. A path is one or more of
+	/// `A-Z a-z 0-9 _ . / -` whose last part has an extension; a line is
+	/// one-based, and a range's end before its start is its start. A path
+	/// right after `:` (a URL's host and port) is no reference. At most
+	/// `maximum_feedback_references` per text.
+	[[nodiscard]] auto references_in(std::string_view aText, const local_draft_candidate& aCandidate) -> std::vector<feedback_text_reference>;
+
 	// --- On an item -------------------------------------------------------------------
 
 	enum class feedback_evaluation_state : std::uint8_t {

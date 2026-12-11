@@ -194,11 +194,7 @@ namespace bpr::application {
 			request.Subject    = run->Subject;
 			request.Head       = run->Head;
 			request.EntryPoint = core::babysat_preparation_entry_point(run->Kind);
-			// AC11: only Why the check failed is given check tools, exactly those named.
-			if (run->Kind == core::babysat_preparation_kind::check_failure && Agent) {
-				request.CheckTools = Agent->CheckTools;
-			}
-			Launched = aRun;
+			Launched           = aRun;
 			++Statistics.Prepared;
 			arm_preparation();
 			auto weak = weak_from_this();

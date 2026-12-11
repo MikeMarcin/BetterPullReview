@@ -1253,8 +1253,8 @@ namespace bpr::qt {
 			/// RFC-BPR-0118. The file Suggest the change asked about; empty
 			/// for every other turn.
 			QString SuggestChange;
-			/// RFC-BPR-0143 AC09 ([[BPR-2604]]). A check question's fresh first
-			/// answer: Ask more continues it with the check tools.
+			/// [[BPR-2604]], [[BPR-2606]]. A check question's fresh first
+			/// answer: Ask more continues it as an Agent tab turn.
 			bool Check = false;
 			/// The turn asked where a comment GitHub cannot attach goes.
 			bool             PlaceComment = false;

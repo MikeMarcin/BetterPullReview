@@ -9,7 +9,6 @@
 #include "bpr/core/agent_finding_card_memory.hpp"
 #include "bpr/core/agent_session_management.hpp"
 #include "bpr/core/agent_turn.hpp"
-#include "bpr/core/check_tools.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/review_composition.hpp"
 #include "bpr/core/review_preparation.hpp"
@@ -500,16 +499,9 @@ namespace bpr::adapters::sqlite {
 									"parts TEXT NOT NULL CHECK(length(CAST(parts AS BLOB)) <= 1024),"
 									"forms TEXT NOT NULL CHECK(length(CAST(forms AS BLOB)) <= 1024),"
 									"yours TEXT NOT NULL CHECK(length(CAST(yours AS BLOB)) <= 70000)) STRICT")
-				// RFC-BPR-0143 ([[BPR-2565]]). Each added agent's Check tools,
-				// one name a line, keyed to the entry's incarnation as its
-				// launch profile is. Names only: no server's definition. An
-				// agent with no row (a new one, and every one carried over)
-				// has none; a row this build cannot take leaves it with none.
-				|| !detail::execute(db,
-									"CREATE TABLE IF NOT EXISTS agent_entry_check_tools("
-									"id INTEGER PRIMARY KEY CHECK(id BETWEEN 1 AND 64),"
-									"identity TEXT NOT NULL CHECK(length(CAST(identity AS BLOB)) <= 64),"
-									"names TEXT NOT NULL CHECK(length(CAST(names AS BLOB)) BETWEEN 1 AND 2100)) STRICT")
+				// [[BPR-2606]]. Check tools (RFC-BPR-0143) are withdrawn: the
+				// names an earlier build kept per agent go, unread.
+				|| !detail::execute(db, "DROP TABLE IF EXISTS agent_entry_check_tools")
 				// RFC-BPR-0134 ([[BPR-2484]]). Each added agent's kept Test this
 				// agent result: the profile it tested (the columns above, and
 				// its Delivery), the version the agent reported and when. Keyed
@@ -1562,27 +1554,6 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 			if (committed) {
-				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_check_tools").has_value();
-			}
-			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
-				const auto& entry = aPreferences.Agents[index];
-				if (entry.CheckTools.empty()) {
-					continue;
-				}
-				auto row  = detail::prepare(aDatabase, "INSERT INTO agent_entry_check_tools VALUES(?1,?2,?3)");
-				committed = row.has_value();
-				if (committed) {
-					sqlite3_bind_int64(row->Value, 1, entry.Id);
-					bind_text(row->Value, 2, entry.Identity);
-					auto names = std::string{ };
-					for (const auto& name : entry.CheckTools) {
-						names += (names.empty() ? "" : "\n") + name;
-					}
-					bind_text(row->Value, 3, names);
-					committed = sqlite3_step(row->Value) == SQLITE_DONE;
-				}
-			}
-			if (committed) {
 				committed = detail::execute(aDatabase, "DELETE FROM agent_entry_launch_test").has_value();
 			}
 			for (std::size_t index = 0U; committed && index < aPreferences.Agents.size(); ++index) {
@@ -2131,25 +2102,6 @@ namespace bpr::adapters::sqlite {
 									untested.push_back(entry.Id);
 								} else if (core::launch_profile_differs(*candidate.Launch)) {
 									entry.Launch = std::move(candidate.Launch);
-								}
-							}
-						}
-					}
-					// RFC-BPR-0143 ([[BPR-2565]]). Each agent's Check tools; a row
-					// the entry may not hold leaves it with none, and never
-					// refuses the list.
-					if (auto tools = detail::prepare(store->Database.get(), "SELECT id,identity,names FROM agent_entry_check_tools"); tools) {
-						while (sqlite3_step(tools->Value) == SQLITE_ROW) {
-							const auto id       = sqlite3_column_int64(tools->Value, 0);
-							const auto identity = column_text(tools->Value, 1).value_or(std::string{ });
-							for (auto& entry : loaded.Agents) {
-								if (entry.Id != id || entry.Identity != identity) {
-									continue;
-								}
-								auto candidate       = entry;
-								candidate.CheckTools = core::split_check_tools_text(column_text(tools->Value, 2).value_or(std::string{ }));
-								if (!core::inspect_agent_entry(candidate)) {
-									entry.CheckTools = std::move(candidate.CheckTools);
 								}
 							}
 						}

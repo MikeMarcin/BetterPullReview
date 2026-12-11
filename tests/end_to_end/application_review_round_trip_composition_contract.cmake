@@ -4788,7 +4788,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# reads. Local saved-server state only: no GitHub write, grant, provider,
 	# transport, mutation or publication change; the full application and
 	# production mutation-branch pins are unchanged.
-	# RFC-BPR-0123 ([[BPR-2109]], [[BPR-2110]]) reseal over 986ff2c16:
+	# [[BPR-2606]] reseal over 95de9839d: check tools removed (owner, 2026-12-10). The
+	# window no longer keeps core::check_tools_conversation or hands an
+	# entry's Check tools to the invocation request (window_composition.hpp,
+	# window_agent_chat.cpp, window_construction.cpp, window_explain_file.cpp,
+	# window_agent_setup.cpp, babysat_preparation_runner.cpp); Ask more on a
+	# check answer still takes the check's chip away; the fixture access
+	# loses set_agent_check_tools and agent_check_tools (tests-on only).
+	# Agent launch only: no GitHub write, grant, provider, transport,
+	# mutation or publication change.
+	# RFC-BPR-0123 ([[BPR-2109]], [[BPR-2110]]) reseal over 3fa6c71b9:
 	# local_draft_desktop composes Fix accepted items as a change run and
 	# Draft replies as a read-only local question; the window's drafted
 	# replies are kept as private thread-bound drafts in one store
@@ -4798,7 +4807,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# mutation. No new GitHub write, grant, provider or transport; the full
 	# application and production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "c7fe36bd7d0050e8406a5fa63ffc8b11a69e0584e9d0c86c9352c61d18bbca2e"
+        "32b59abfca3a66a41540a5a1968d6b9fc967441ecf7ac4f6a4159c9d305e626c"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

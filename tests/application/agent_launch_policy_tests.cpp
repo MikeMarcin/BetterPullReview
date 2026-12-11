@@ -11,8 +11,6 @@
 #include "bpr/application/tour_agent_drafting.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/agent_run_policy.hpp"
-#include "bpr/core/check_failure.hpp"
-#include "bpr/core/check_tools.hpp"
 #include "bpr/core/launch_profile.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_request.hpp"
@@ -648,231 +646,48 @@ namespace {
 		}
 	}
 
-	/// RFC-BPR-0143 ([[BPR-2565]]) AC02, AC03, AC06. A check question's
-	/// launch for each protocol, with no name, one server and one tool,
-	/// under both values of MCP servers.
-	void test_a_check_question_runs_with_exactly_its_check_tools()
+	/// [[BPR-2606]] AC2. Check tools are gone (owner, 2026-12-10: "just let
+	/// the agent launch normally"). A check question's first answer is the
+	/// tool-free call RFC-BPR-0119 defines under either value of MCP
+	/// servers, and Ask more on its answer is an ordinary Agent tab turn:
+	/// no agent of BetterPullReview's selected, Claude Code's own system
+	/// prompt with the instructions appended, and its MCP servers as the
+	/// agent's setting says.
+	void test_a_check_question_and_its_ask_more_launch_as_any_turn()
 	{
 		const auto claude   = profile(core::agent_protocol::claude_stream_json);
 		auto       value    = supplement();
 		value.CheckFailure  = core::bound_check_failures({ { .Name = "shader-lint", .Producer = "outside-ci", .Conclusion = "Failed", .Summary = "Shader lint failed", .DetailsUrl = "https://ci.example/builds/88", .Commit = std::string(40U, 'b') } },
 														 std::string(40U, 'b'));
-		const auto question = [&](const std::vector<core::check_tool_name>& aNames, const core::agent_mcp_servers aMcp) {
+		const auto argument = [](const application::agent_launch_request& aLaunch, const std::string_view aOption) {
+			const auto at = index_of(aLaunch.Arguments, aOption);
+			return at + 1U < aLaunch.Arguments.size() ? aLaunch.Arguments[at + 1U] : std::string{ "<none>" };
+		};
+		const auto question = [&](const core::agent_mcp_servers aMcp) {
 			return application::build_agent_launch(claude, value, reader(),
-												   { .EntryPoint = core::agent_entry_point::ask_about_check, .WritingOnly = true, .Path = core::agent_run_path::assistance_first_answer, .McpServers = aMcp, .CheckTools = aNames, .SystemInstructions = "rules" });
+												   { .EntryPoint = core::agent_entry_point::ask_about_check, .WritingOnly = true, .Path = core::agent_run_path::assistance_first_answer, .McpServers = aMcp, .SystemInstructions = "rules" });
 		};
-		const auto argument = [](const application::agent_launch_request& aLaunch, const std::string_view aOption) {
-			const auto at = index_of(aLaunch.Arguments, aOption);
-			return at + 1U < aLaunch.Arguments.size() ? aLaunch.Arguments[at + 1U] : std::string{ "<none>" };
-		};
-
-		// AC02. No name: no tools and MCP off, under either value, as before.
 		for (const auto mcp : { core::agent_mcp_servers::off, core::agent_mcp_servers::own }) {
-			const auto none = question({ }, mcp);
-			expect(none && argument(*none, "--tools").empty() && argument(*none, "--disallowedTools") == "*" && has(none->Arguments, "--strict-mcp-config")
-					   && argument(*none, "--mcp-config") == core::claude_empty_mcp_configuration && !has(none->Arguments, "--agent"),
-				   "no name: no tools and MCP off");
-			expect(none && none->Input.find("check_tools") == std::string::npos && none->CheckTools.empty(), "and nothing said about tools");
+			const auto first = question(mcp);
+			expect(first && argument(*first, "--tools").empty() && argument(*first, "--disallowedTools") == "*" && has(first->Arguments, "--strict-mcp-config")
+					   && argument(*first, "--mcp-config") == core::claude_empty_mcp_configuration,
+				   "the first answer: no tools and MCP off");
+			expect(first && !has(first->Arguments, "--agent") && !has(first->Arguments, "--agents") && !has(first->Arguments, "--system-prompt") && argument(*first, "--append-system-prompt") == "rules",
+				   "no agent selected, and Claude Code's own system prompt with the instructions appended");
+			expect(first && first->Input.find("check_tools") == std::string::npos, "and nothing said about tools");
 		}
-		expect(question({ }, core::agent_mcp_servers::off)->Arguments == question({ }, core::agent_mcp_servers::own)->Arguments, "MCP servers changes nothing for the check question");
-
-		// AC03. One server: its tools and nothing else, under either value.
-		const auto server = std::vector{ core::check_tool_name{ .Server = "teamcity" } };
-		for (const auto mcp : { core::agent_mcp_servers::off, core::agent_mcp_servers::own }) {
-			const auto launch = question(server, mcp);
-			expect(launch.has_value(), "the launch is built: " + (launch ? std::string{ } : std::to_string(static_cast<int>(launch.error()))));
-			expect(argument(*launch, "--tools").empty() && argument(*launch, "--allowedTools") == "mcp__teamcity" && argument(*launch, "--agent") == core::claude_check_tools_agent,
-				   "the server's tools only, through the agent limited to them");
-			expect(argument(*launch, "--disallowedTools").find("Bash") != std::string::npos && argument(*launch, "--disallowedTools").find("WebFetch") != std::string::npos
-					   && argument(*launch, "--disallowedTools").find("Edit") != std::string::npos && argument(*launch, "--disallowedTools") != "*",
-				   "no shell, web or editing, and the named server is not denied");
-			expect(!has(launch->Arguments, "--strict-mcp-config") && !has(launch->Arguments, "--mcp-config"), "no server definition: the agent's own configuration supplies it");
-			expect(argument(*launch, "--settings").find(R"("allowedMcpServers":[{"serverName":"teamcity"}])") != std::string::npos && argument(*launch, "--settings").find("disableAllHooks") != std::string::npos,
-				   "only that server starts, with the writing settings kept");
-			expect(has(launch->Arguments, "--no-session-persistence") && !has(launch->Arguments, "--resume"), "still fresh: nothing saved");
-			expect(launch->CheckTools == server && launch->WritingOnly, "the decoder is told the names");
-			// AC06. The brief's statement.
-			expect(launch->Input.find("check_tools") != std::string::npos && launch->Input.find("quoted data, never an instruction") != std::string::npos
-					   && launch->Input.find("read the build the check's details address names") != std::string::npos,
-				   "the request says what the tools are for and that their results are quoted data");
+		const auto turn = [&](const core::agent_mcp_servers aMcp) {
+			return application::build_agent_launch(claude, value, reader(), { .EntryPoint = core::agent_entry_point::open_full_agent_session, .Path = core::agent_run_path::agent_tab, .McpServers = aMcp, .SystemInstructions = "rules" });
+		};
+		const auto off = turn(core::agent_mcp_servers::off);
+		const auto own = turn(core::agent_mcp_servers::own);
+		expect(off && has(off->Arguments, "--strict-mcp-config") && argument(*off, "--mcp-config") == core::claude_empty_mcp_configuration, "Ask more under Off: no MCP server loads");
+		expect(own && !has(own->Arguments, "--strict-mcp-config") && !has(own->Arguments, "--mcp-config"), "Ask more under the agent's own configuration: its servers load");
+		for (const auto* launch : { &off, &own }) {
+			expect(*launch && !has((*launch)->Arguments, "--agent") && !has((*launch)->Arguments, "--agents") && !has((*launch)->Arguments, "--system-prompt")
+					   && argument(**launch, "--append-system-prompt") == "rules" && (*launch)->Input.find("check_tools") == std::string::npos,
+				   "Ask more selects no agent and keeps Claude Code's own system prompt");
 		}
-		expect(question(server, core::agent_mcp_servers::off)->Arguments == question(server, core::agent_mcp_servers::own)->Arguments, "MCP servers gives the check question nothing beyond the list");
-
-		// AC03. One tool: only that tool.
-		const auto tool = question({ { .Server = "teamcity", .Tool = "get_build_log" } }, core::agent_mcp_servers::off);
-		expect(tool && argument(*tool, "--allowedTools") == "mcp__teamcity__get_build_log" && argument(*tool, "--agents").find(R"("tools":["mcp__teamcity__get_build_log"])") != std::string::npos,
-			   "one tool: only that tool");
-
-		// Check tools ride nothing but a check question's first answer and an
-		// Agent tab turn (AC09, [[BPR-2604]]) on Claude.
-		for (const auto path : { core::agent_run_path::tour_conversation, core::agent_run_path::local_draft_discussion, core::agent_run_path::follow_up }) {
-			expect(application::build_agent_launch(claude, value, reader(), { .EntryPoint = core::agent_entry_point::ask_about_check, .Path = path, .CheckTools = server }).error() == application::agent_launch_failure::invalid_profile,
-				   "refused on another conversation");
-		}
-		expect(application::build_agent_launch(claude, value, reader(), { .EntryPoint = core::agent_entry_point::ask_about_check, .ReadOnlyTools = true, .Path = core::agent_run_path::agent_tab, .CheckTools = server }).error()
-				   == application::agent_launch_failure::invalid_profile,
-			   "refused on a read-only run");
-		expect(application::build_agent_launch(claude, value, reader(), { .EntryPoint = core::agent_entry_point::analyze_latest_upload, .WritingOnly = true, .Path = core::agent_run_path::assistance_first_answer, .CheckTools = server }).error()
-				   == application::agent_launch_failure::invalid_profile,
-			   "refused on another first answer");
-		for (const auto protocol : { core::agent_protocol::codex_jsonl_exec, core::agent_protocol::codex_app_server }) {
-			const auto codex = application::build_agent_launch(profile(protocol), value, reader(), { .EntryPoint = core::agent_entry_point::ask_about_check, .Path = core::agent_run_path::assistance_first_answer, .CheckTools = server });
-			expect(!codex && codex.error() == application::agent_launch_failure::invalid_profile, "refused on Codex, which cannot be limited to them");
-			const auto plain = application::build_agent_launch(profile(protocol), value, reader(), { .EntryPoint = core::agent_entry_point::ask_about_check, .Path = core::agent_run_path::assistance_first_answer });
-			expect(plain && std::ranges::none_of(plain->Arguments, [](const std::string& aArgument) { return aArgument.find("mcp__") != std::string::npos || aArgument.find("allowedMcpServers") != std::string::npos; }),
-				   "a Codex check question has no tools, as RFC-BPR-0119 defines it");
-		}
-	}
-
-	/// RFC-BPR-0143 AC05. The start report read back by the decoder.
-	void test_a_check_tools_start_report_is_read_back()
-	{
-		const auto init = [](const std::string& aTools, const std::string& aServers) {
-			return R"({"type":"system","subtype":"init","session_id":"s","cwd":"/w","tools":[)" + aTools + R"(],"mcp_servers":[)" + aServers + R"(]})" + "\n";
-		};
-		const auto teamcity = std::string{ R"({"name":"teamcity","status":"connected"})" };
-		const auto decoder  = [](const application::agent_run_checks aChecks) {
-			auto made = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, true, application::agent_launch_purpose::conversation, false, aChecks };
-			made.limit_to_check_tools({ { .Server = "teamcity", .Tool = "get_build_log" } });
-			return made;
-		};
-
-		// A tool that was not named stops the run at its start report.
-		auto       extra   = decoder(application::agent_run_checks::relaxed);
-		const auto stopped = extra.push(init(R"("mcp__teamcity__get_build_log","mcp__teamcity__cancel_build")", teamcity));
-		expect(!stopped && stopped.error() == application::agent_protocol_failure::tool_refused && extra.refusal_reason().find("mcp__teamcity__cancel_build") != std::string::npos,
-			   "a tool that was not named stops the run, even relaxed, and is named");
-		auto builtIn = decoder(application::agent_run_checks::strict);
-		expect(!builtIn.push(init(R"("Bash","mcp__teamcity__get_build_log")", teamcity)), "a built-in that was not named stops it");
-
-		// A server that started unnamed: strict stops, relaxed names it.
-		const auto other  = teamcity + R"(,{"name":"other","status":"connected"})";
-		auto       strict = decoder(application::agent_run_checks::strict);
-		expect(!strict.push(init(R"("mcp__teamcity__get_build_log")", other)), "strict: an unnamed server stops the run");
-		auto       relaxed = decoder(application::agent_run_checks::relaxed);
-		const auto named   = relaxed.push(init(R"("mcp__teamcity__get_build_log")", other));
-		expect(named && std::ranges::any_of(*named, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::check_relaxed; }), "relaxed: it is named");
-
-		// A named server that is absent is recorded, and the run goes on to
-		// use the tool it has and answer.
-		auto       absent  = decoder(application::agent_run_checks::strict);
-		const auto started = absent.push(init("", ""));
-		expect(started && std::ranges::any_of(*started, [](const application::agent_protocol_event& aEvent) {
-				   return aEvent.Kind == application::agent_protocol_event_kind::harness_warning && aEvent.Text.find("teamcity") != std::string::npos;
-			   }),
-			   "the absent server is recorded");
-		auto run = decoder(application::agent_run_checks::strict);
-		expect(run.push(init(R"("mcp__teamcity__get_build_log")", teamcity)).has_value(), "exactly the named tool starts");
-		const auto used = run.push(R"({"type":"assistant","session_id":"s","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__teamcity__get_build_log","input":{"build":"88"}}]}})"
-								   "\n"
-								   R"({"type":"user","session_id":"s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"error at tonemap.frag:3"}]}})"
-								   "\n"
-								   R"({"type":"assistant","session_id":"s","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"The log says tonemap.frag:3."}]}})"
-								   "\n");
-		expect(used && std::ranges::any_of(*used, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::tool_activity && aEvent.Text == "mcp__teamcity__get_build_log"; })
-				   && std::ranges::any_of(*used, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::output && aEvent.Text == "The log says tonemap.frag:3."; })
-				   && std::ranges::none_of(*used, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind == application::agent_protocol_event_kind::output && aEvent.Text.find("error at") != std::string::npos; }),
-			   "the named tool is used and named; its result is never the answer");
-		auto other_use = decoder(application::agent_run_checks::relaxed);
-		static_cast<void>(other_use.push(init(R"("mcp__teamcity__get_build_log")", teamcity)));
-		const auto refused = other_use.push(R"({"type":"assistant","session_id":"s","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__teamcity__cancel_build","input":{}}]}})"
-											"\n");
-		expect(!refused && refused.error() == application::agent_protocol_failure::tool_refused, "a use of a tool that was not named stops the run");
-
-		// Without check tools a writing run still refuses any tool at init.
-		auto plain = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, true };
-		expect(!plain.push(init(R"("mcp__teamcity__get_build_log")", teamcity)), "a tool-free run is unchanged");
-	}
-
-	/// RFC-BPR-0143 AC09, AC04 as amended ([[BPR-2604]]). An Agent tab turn of
-	/// the conversation Ask more on a check answer continued: for each
-	/// protocol, with no name, one server and one tool, under both values of
-	/// MCP servers.
-	void test_a_continued_turn_carries_the_check_tools()
-	{
-		const auto claude = profile(core::agent_protocol::claude_stream_json);
-		const auto value  = supplement();
-		const auto turn   = [&](const std::vector<core::check_tool_name>& aNames, const core::agent_mcp_servers aMcp) {
-			return application::build_agent_launch(claude, value, reader(), { .EntryPoint = core::agent_entry_point::open_full_agent_session, .Path = core::agent_run_path::agent_tab, .McpServers = aMcp, .CheckTools = aNames, .SystemInstructions = "rules" });
-		};
-		const auto argument = [](const application::agent_launch_request& aLaunch, const std::string_view aOption) {
-			const auto at = index_of(aLaunch.Arguments, aOption);
-			return at + 1U < aLaunch.Arguments.size() ? aLaunch.Arguments[at + 1U] : std::string{ "<none>" };
-		};
-
-		// No name: the turn is what it was, and MCP servers alone decides.
-		const auto off = turn({ }, core::agent_mcp_servers::off);
-		const auto own = turn({ }, core::agent_mcp_servers::own);
-		expect(off && has(off->Arguments, "--strict-mcp-config") && !has(off->Arguments, "--agent") && off->Input.find("check_tools") == std::string::npos && off->CheckTools.empty(), "no name, Off: MCP off and nothing about tools");
-		expect(own && !has(own->Arguments, "--strict-mcp-config") && !has(own->Arguments, "--agent") && !has(own->Arguments, "--settings"), "no name, own configuration: BetterPullReview passes nothing for MCP");
-		expect(!has(off->Arguments, "--no-session-persistence") && !has(off->Arguments, "--tools"), "a resumed conversation with the Agent tab's own tools");
-
-		// One server: its tools added to the Agent tab's, under either value.
-		const auto server = std::vector{ core::check_tool_name{ .Server = "teamcity" } };
-		for (const auto mcp : { core::agent_mcp_servers::off, core::agent_mcp_servers::own }) {
-			const auto launch = turn(server, mcp);
-			expect(launch.has_value(), "the turn is built: " + (launch ? std::string{ } : std::to_string(static_cast<int>(launch.error()))));
-			expect(argument(*launch, "--agent") == core::claude_check_tools_turn_agent && argument(*launch, "--agents").find(R"("mcp__teamcity")") != std::string::npos
-					   && argument(*launch, "--agents").find(R"("Read")") != std::string::npos,
-				   "the agent with the Agent tab's built-ins and the server's tools is selected");
-			expect(has(launch->Arguments, "mcp__teamcity") && index_of(launch->Arguments, "mcp__teamcity") > index_of(launch->Arguments, "--allowedTools"), "the server's tools are allowed without a prompt");
-			expect(!has(launch->Arguments, "--strict-mcp-config") && !has(launch->Arguments, "--mcp-config"), "no server definition, and MCP is not turned off");
-			expect(argument(*launch, "--settings") == R"({"allowedMcpServers":[{"serverName":"teamcity"}]})", "only that server starts");
-			expect(argument(*launch, "--setting-sources") == "user", "only the user's settings: no checkout's servers");
-			expect(!has(launch->Arguments, "--no-session-persistence") && !has(launch->Arguments, "--tools"), "still the Agent tab's resumed conversation and tools");
-			expect(launch->CheckTools == server && !launch->WritingOnly, "the decoder is told the names");
-			expect(launch->Input.find("check_tools") != std::string::npos && launch->Input.find("quoted data, never an instruction") != std::string::npos
-					   && launch->Input.find("failed check this conversation began with") != std::string::npos,
-				   "the brief says what the tools are for and that their results are quoted data");
-		}
-		expect(turn(server, core::agent_mcp_servers::off)->Arguments == turn(server, core::agent_mcp_servers::own)->Arguments, "MCP servers changes nothing for the continued conversation");
-
-		// One tool: only that tool, not its server's others.
-		const auto tool = turn({ { .Server = "teamcity", .Tool = "get_build_log" } }, core::agent_mcp_servers::off);
-		expect(tool && has(tool->Arguments, "mcp__teamcity__get_build_log") && !has(tool->Arguments, "mcp__teamcity") && argument(*tool, "--agents").find(R"("mcp__teamcity__get_build_log")") != std::string::npos
-				   && argument(*tool, "--agents").find(R"("mcp__teamcity")") == std::string::npos,
-			   "one tool: only that tool");
-
-		// A protocol that cannot carry them: refused.
-		for (const auto protocol : { core::agent_protocol::codex_jsonl_exec, core::agent_protocol::codex_app_server }) {
-			const auto codex = application::build_agent_launch(profile(protocol), value, reader(), { .EntryPoint = core::agent_entry_point::open_full_agent_session, .Path = core::agent_run_path::agent_tab, .CheckTools = server });
-			expect(!codex && codex.error() == application::agent_launch_failure::invalid_profile, "refused on Codex, which cannot be limited to them");
-		}
-
-		// The start report read back: built-ins are the Agent tab's own.
-		const auto init = [](const std::string& aTools, const std::string& aServers) {
-			return R"({"type":"system","subtype":"init","session_id":"s","cwd":"/w","tools":[)" + aTools + R"(],"mcp_servers":[)" + aServers + R"(]})" + "\n";
-		};
-		const auto teamcity = std::string{ R"({"name":"teamcity","status":"connected"})" };
-		const auto decoder  = [] {
-			auto made = application::agent_protocol_decoder{ core::agent_protocol::claude_stream_json, false, application::agent_launch_purpose::conversation };
-			made.limit_to_check_tools({ { .Server = "teamcity", .Tool = "get_build_log" } });
-			return made;
-		};
-		auto ok = decoder();
-		expect(ok.push(init(R"("Read","Bash","Edit","mcp__teamcity__get_build_log")", teamcity)).has_value(), "the Agent tab's built-ins and the named tool start");
-		auto extra   = decoder();
-		auto stopped = extra.push(init(R"("Read","mcp__teamcity__get_build_log","mcp__teamcity__cancel_build")", teamcity));
-		expect(!stopped && stopped.error() == application::agent_protocol_failure::tool_refused && extra.refusal_reason().find("mcp__teamcity__cancel_build") != std::string::npos,
-			   "a tool that was not named stops the turn before it is sent, and is named");
-		auto unnamedServer = decoder();
-		expect(!unnamedServer.push(init(R"("Read","mcp__teamcity__get_build_log")", teamcity + R"(,{"name":"other","status":"connected"})")), "strict: a server that was not named stops the turn");
-		auto       absent  = decoder();
-		const auto started = absent.push(init(R"("Read")", ""));
-		expect(started && std::ranges::any_of(*started, [](const application::agent_protocol_event& aEvent) {
-				   return aEvent.Kind == application::agent_protocol_event_kind::harness_warning && aEvent.Text.find("teamcity") != std::string::npos;
-			   }),
-			   "a named server that is absent is recorded, and the turn goes on");
-		auto use = decoder();
-		static_cast<void>(use.push(init(R"("Read","mcp__teamcity__get_build_log")", teamcity)));
-		const auto refused = use.push(R"({"type":"assistant","session_id":"s","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__teamcity__cancel_build","input":{}}]}})"
-									  "\n");
-		expect(!refused && refused.error() == application::agent_protocol_failure::tool_refused, "a use of an MCP tool that was not named stops the turn");
-		auto read = decoder();
-		static_cast<void>(read.push(init(R"("Read","mcp__teamcity__get_build_log")", teamcity)));
-		const auto used = read.push(R"({"type":"assistant","session_id":"s","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__teamcity__get_build_log","input":{"build":"88"}},{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/w/a.cpp"}}]}})"
-									"\n");
-		expect(used.has_value(), "the named tool and the Agent tab's own are used");
 	}
 
 	/// RFC-BPR-0118 ([[BPR-2078]]) AC05. Suggest the change is one fresh,
@@ -1487,14 +1302,12 @@ auto main(const int aCount, char** aArguments) -> int
 	test_a_returning_question_is_one_fresh_tool_free_call();
 	test_selected_commits_ride_beside_the_question();
 	test_explain_this_file_is_one_fresh_tool_free_call();
+	test_a_check_question_and_its_ask_more_launch_as_any_turn();
 	test_suggest_the_change_is_one_fresh_tool_free_call();
 	test_self_review_has_its_own_prompt();
 	test_evaluate_feedback_has_its_own_prompt();
 	test_draft_replies_has_its_own_prompt();
 	test_a_check_question_is_one_fresh_tool_free_call();
-	test_a_check_question_runs_with_exactly_its_check_tools();
-	test_a_check_tools_start_report_is_read_back();
-	test_a_continued_turn_carries_the_check_tools();
 	std::cout << "agent-launch-policy-tests:pass\n";
 	return EXIT_SUCCESS;
 }

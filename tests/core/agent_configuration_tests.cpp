@@ -723,6 +723,16 @@ void test_web_search_shares()
 		local);
 	expect(extraField && extraField->Agents.size() == 1U && !extraField->Agents[0].Problem && extraField->Agents[0].Agent.WebSearch == core::agent_web_search::search_only,
 		   "unknown field on an agent object is skipped");
+	// [[BPR-2606]] AC1. A file an earlier build exported with Check tools
+	// (RFC-BPR-0143, withdrawn) still reads; the names are dropped, and an
+	// export never writes them.
+	const auto checkTools = core::decode_agent_configuration(
+		R"({"format":"bpr.profile-settings","version":4,"exported_by":"x","agents":[{"id":"c","name":"C","protocol":"claude_stream_json","program_name":"c","arguments":[],"check_arguments":[],"model":"","effort":"","strict_run_checks":true,"scratch_starts":true,"builds_and_tests":false,"mcp_servers":"own","web_search":"off","check_tools":["teamcity/get_build_log","jenkins"],"instructions":"system-prompt"}],"prompts":[]})",
+		local);
+	expect(checkTools && checkTools->Agents.size() == 1U && !checkTools->Agents[0].Problem && checkTools->Agents[0].Agent.McpServers == core::agent_mcp_servers::own,
+		   "a stored check_tools list is dropped on read without error");
+	const auto rewritten = core::encode_agent_configuration(core::agent_configuration{ .Label = "x", .Agents = { checkTools->Agents[0].Agent } });
+	expect(rewritten && rewritten->find("check_tools") == std::string::npos, "and is never written");
 	// Unsupported per-protocol values are refused at item validation.
 	const auto badProtocolCombo = core::decode_agent_configuration(
 		R"({"format":"bpr.profile-settings","version":4,"exported_by":"x","agents":[

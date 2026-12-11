@@ -74,9 +74,9 @@ namespace {
 		settle();
 	}
 
-	auto claude() -> core::babysat_preparation_agent { return { .Name = "Claude Code", .ReportsCost = true, .CheckTools = { } }; }
+	auto claude() -> core::babysat_preparation_agent { return { .Name = "Claude Code", .ReportsCost = true }; }
 
-	auto codex() -> core::babysat_preparation_agent { return { .Name = "Codex", .ReportsCost = false, .CheckTools = { } }; }
+	auto codex() -> core::babysat_preparation_agent { return { .Name = "Codex", .ReportsCost = false }; }
 
 	auto run(const std::uint64_t aId, const core::babysat_preparation_kind aKind, std::string aSubject, const std::int64_t aStarted, const std::int64_t aEnded,
 			 const core::babysat_preparation_outcome aOutcome, std::optional<core::agent_cost> aCost, std::optional<std::int64_t> aCause) -> core::babysat_preparation_run
@@ -248,9 +248,10 @@ namespace {
 		expect(gone == 1U, "AC09: one press discards it");
 	}
 
-	/// RFC-BPR-0143 AC09 ([[BPR-2604]]). Ask more on a prepared answer says
-	/// whether it answers a failed check, so its conversation carries the
-	/// check tools; another prepared answer's does not.
+	/// [[BPR-2604]], [[BPR-2606]]. Ask more on a prepared answer says whether
+	/// it answers a failed check, so the window takes the check's chip away
+	/// and the next question is an Agent tab turn; another prepared answer's
+	/// does not.
 	void test_prepared_ask_more()
 	{
 		auto view      = qt::prepared_answers_view{ };

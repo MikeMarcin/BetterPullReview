@@ -49,11 +49,6 @@ namespace bpr::adapters::agent::detail {
 				if (Request.SkillStage) {
 					Decoder.expect_skill_command(Request.SkillStage->Command);
 				}
-				// RFC-BPR-0143 ([[BPR-2565]]). A check question limited to
-				// its check tools is read back against them.
-				if (!Request.CheckTools.empty()) {
-					Decoder.limit_to_check_tools(Request.CheckTools);
-				}
 				if (Request.NativeConnected) {
 					Decoder.continue_native(Request.NativeHandle, Request.NativeTurn);
 					AppServerPhase = IsAppServer ? 2U : 0U;

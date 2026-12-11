@@ -43,7 +43,7 @@ RFC base: `1469e64e152b56018158513599ce24921b7406b2`.
 | **AC08:** A raise with a run is delivered within 3 minutes of its cause, leading with the answer's first word when the answer arrived in time and with no other answer text; an answer that arrives later appears in the pull request. | Pending | Pending | Not implemented |
 | **AC09:** A prepared answer is marked as prepared by babysitting with its commit and time, says when the head has moved since, is discarded with one press, and stopping, pausing or turning the option off cancels a run in flight. | Pending | Pending | Not implemented |
 | **AC10:** The activity log names the answers prepared for a raise and lists each run with its kind, agent, duration and reported cost. | Pending | Pending | Not implemented |
-| **AC11:** Babysitting options… names the check tools the agent would use; a prepared Why the check failed launches with exactly those and, with none named, with no tools at all; and no other kind of preparation run is given a check tool. | Pending | Pending | Not implemented |
+| **AC11:** (amended 2026-12-10, [[BPR-2606]]: check tools withdrawn) Babysitting options… names no check tools; a prepared Why the check failed launches with no tools at all, and no kind of preparation run is given a tool of the agent's MCP configuration. | Pending | Pending | Not implemented |
 | **AC12:** On a frozen build with the fixture agent, the owner accepts turning preparation on, a raise led by an answer's word, and the prepared answers where they wait. | Pending | Pending | Not implemented |
 
 ## Checkpoint, 2026-12-10 (run babysit-pr-v1-r1)

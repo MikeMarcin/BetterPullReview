@@ -72,7 +72,6 @@
 #include "bpr/core/agent_session.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/auto_merge.hpp"
-#include "bpr/core/check_tools.hpp"
 #include "bpr/core/commit_filter.hpp"
 #include "bpr/core/comparison_preparation.hpp"
 #include "bpr/core/conversation_mutation_lifecycle.hpp"
@@ -2898,14 +2897,7 @@ namespace bpr::app {
 		/// [[BPR-2138]]. Ask more on a returning answer: the question and the
 		/// answer the next Agent tab turn opens with.
 		std::optional<std::pair<std::string, std::string>> AskMoreSeed;
-		/// RFC-BPR-0143 AC09 ([[BPR-2604]]). Which Agent tab conversation
-		/// Ask more on a check answer continued, as core keeps it; whether
-		/// the seed was just put in a turn; whether the running Agent tab
-		/// turn carries the check tools.
-		core::check_tools_conversation    CheckToolsConversation;
-		bool                              AskMoreSeedSent    = false;
-		bool                              CheckToolsTurnSent = false;
-		std::optional<core::file_receipt> ReviewLedgerReceipt;
+		std::optional<core::file_receipt>                  ReviewLedgerReceipt;
 		/// [[BPR-0647]]. The update rows the epoch host published, for the overview.
 		application::epoch_row_ledger                   EpochRows;
 		bool                                            ReviewLedgerAvailable = false;

@@ -1,6 +1,6 @@
 {
   "schema": "bpr.workbench-cases.v1",
-  "source_sha256": "d635c90d4a6e54cef3243a2f72f67c9ba5b234c92ffa2272bf8a98c755a34ed5",
+  "source_sha256": "dbcc5607e49e595f71c894fe32c3ac3fbe4d3c67677ab71c8ea07455d44d8c47",
   "baseline_source_sha256": "494549614119eb58a6236503e29b5a64b0e6649b4f1dfed6a7106d1a27510b91",
   "preconditions": "Each row retains its own QApplication lifetime, original case order, fresh widgets and its original scale. NDEBUG and MSVC iterator diagnostics are configuration preconditions, never interchangeable evidence. The default has no NDEBUG branch and no asserted latency budget; 100ms is exclusive --conversation-reveal only.",
   "selector_cases": {
@@ -306,6 +306,7 @@
       "test_home_strip_holds_view_and_refresh",
       "test_home_view_menu_and_its_gestures",
       "test_a_published_home_view_is_restored_without_a_second_dispatch",
+      "test_home_and_queue_sections_are_review_cards",
       "test_the_six_queue_controls_live_on_settings_queue_defaults",
       "test_home_captures_every_accepted_view",
       "test_home_composes_the_production_catalog_and_respects_motion_and_width",
