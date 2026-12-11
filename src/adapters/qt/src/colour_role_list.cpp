@@ -2,9 +2,12 @@
 
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
+#include "magnifier_icon.hpp"
 
+#include <QAction>
 #include <QColorDialog>
 #include <QDialog>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -149,6 +152,11 @@ namespace bpr::qt {
 		Filter->setPlaceholderText(QStringLiteral("Filter roles"));
 		Filter->setAccessibleName(QStringLiteral("Filter roles"));
 		Filter->setClearButtonEnabled(true);
+		// [[BPR-2039]]. The magnifier Settings' search wears, so the field reads
+		// as a search by its shape and not only by its placeholder's words.
+		FilterIcon = Filter->addAction(QIcon{ }, QLineEdit::LeadingPosition);
+		FilterIcon->setObjectName(QStringLiteral("appearanceColourFilterIcon"));
+		refresh_filter_icon();
 
 		Well = new QScrollArea{ this };
 		Well->setObjectName(QStringLiteral("appearanceColourWell"));
@@ -520,6 +528,23 @@ namespace bpr::qt {
 		// Opening Appearance is what makes the rows worth building.
 		ensure_rows();
 		QWidget::showEvent(aEvent);
+	}
+
+	void colour_role_list::changeEvent(QEvent* const aEvent)
+	{
+		QWidget::changeEvent(aEvent);
+		if (aEvent->type() == QEvent::PaletteChange) {
+			refresh_filter_icon();
+		}
+	}
+
+	void colour_role_list::refresh_filter_icon()
+	{
+		// The list's own palette, which the field inherits: Qt tells this widget
+		// of a change before its children, so the field's is still the old one.
+		if (FilterIcon != nullptr) {
+			FilterIcon->setIcon(detail::magnifier_icon(palette().color(QPalette::Active, QPalette::PlaceholderText)));
+		}
 	}
 
 	auto colour_role_list::colour_of(const core::appearance_role aRole) const

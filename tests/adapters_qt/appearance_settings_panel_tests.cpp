@@ -20,21 +20,27 @@
 
 #include <QAbstractButton>
 #include <QAccessible>
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
 #include <QGroupBox>
+#include <QIcon>
+#include <QImage>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QPalette>
 #include <QPixmap>
+#include <QPoint>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSize>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QToolTip>
@@ -1559,6 +1565,98 @@ namespace {
 		}
 	}
 
+	/// \brief [[BPR-2039]]. The ink the magnifier is drawn in: the colour of
+	/// its most opaque pixel, or an invalid colour when nothing is drawn.
+	[[nodiscard]] auto magnifier_ink(const QAction& aIcon) -> QColor
+	{
+		const auto image = aIcon.icon().pixmap(QSize{ 16, 16 }, 2.0).toImage();
+		auto       ink   = QColor{ };
+		for (auto y = 0; y < image.height(); ++y) {
+			for (auto x = 0; x < image.width(); ++x) {
+				const auto pixel = image.pixelColor(x, y);
+				if (pixel.alpha() > (ink.isValid() ? ink.alpha() : 0)) {
+					ink = pixel;
+				}
+			}
+		}
+		return ink;
+	}
+
+	/// \brief [[BPR-2039]]. The owner, on Colours for Dark: "The description
+	/// and filter box kind of blend together, took me a second to find the
+	/// filter." The field stands a card gap below the description, not on it,
+	/// and leads with the magnifier Settings' search wears, drawn in the
+	/// theme's placeholder ink and redrawn when the theme changes.
+	void test_the_colours_filter_stands_apart()
+	{
+		for (const auto mode : { core::appearance_mode::light, core::appearance_mode::dark, core::appearance_mode::high_contrast_light, core::appearance_mode::high_contrast_dark }) {
+			auto panel   = qt::appearance_settings_panel{ };
+			auto profile = qt::appearance_profile{ };
+			static_cast<void>(profile.select_mode(mode));
+			panel.adopt(profile.settings(), profile.palette());
+			profile.apply_to(panel);
+			panel.adopt_appearance(profile);
+			show(panel);
+			auto* const card     = panel.findChild<QWidget*>(QStringLiteral("appearanceColoursCard"));
+			auto* const subtitle = panel.colours_subtitle();
+			auto* const filter   = panel.colours()->filter_field();
+			expect(card != nullptr && subtitle != nullptr && filter != nullptr, "the Colours card holds its description and filter");
+			const auto descriptionBottom = subtitle->mapTo(card, QPoint{ 0, subtitle->height() }).y();
+			const auto fieldTop          = filter->mapTo(card, QPoint{ 0, 0 }).y();
+			std::cout << "bpr-2039 description-to-filter gap=" << (fieldTop - descriptionBottom) << '\n';
+			expect(fieldTop - descriptionBottom >= 12, "the filter stands a card gap below the description, not on it");
+			expect(filter->accessibleName() == QStringLiteral("Filter roles") && filter->placeholderText() == QStringLiteral("Filter roles"),
+				   "the field keeps its name and placeholder");
+			auto* const icon = filter->findChild<QAction*>(QStringLiteral("appearanceColourFilterIcon"));
+			expect(icon != nullptr && filter->actions().contains(icon), "the filter leads with a magnifier");
+			const auto ink      = magnifier_ink(*icon);
+			const auto expected = filter->palette().color(QPalette::Active, QPalette::PlaceholderText);
+			std::cout << "bpr-2039 magnifier ink=" << ink.name(QColor::HexArgb).toStdString() << " placeholder=" << expected.name(QColor::HexArgb).toStdString() << '\n';
+			expect(ink.isValid() && ink.rgb() == expected.rgb(), "the magnifier is drawn in the theme's placeholder ink");
+			panel.hide();
+		}
+
+		// And it is redrawn when the theme changes under it.
+		auto panel   = qt::appearance_settings_panel{ };
+		auto profile = qt::appearance_profile{ };
+		static_cast<void>(profile.select_mode(core::appearance_mode::light));
+		profile.apply_to(panel);
+		show(panel);
+		static_cast<void>(profile.select_mode(core::appearance_mode::dark));
+		profile.apply_to(panel);
+		auto* const filter = panel.colours()->filter_field();
+		auto* const icon   = filter->findChild<QAction*>(QStringLiteral("appearanceColourFilterIcon"));
+		expect(icon != nullptr && magnifier_ink(*icon).rgb() == filter->palette().color(QPalette::Active, QPalette::PlaceholderText).rgb(),
+			   "a theme change redraws the magnifier in the new placeholder ink");
+		panel.hide();
+	}
+
+	/// \brief [[BPR-2039]]. The Colours card in Light, Dark and both
+	/// high-contrast variants, for the owner's look at its filter field.
+	/// Written only when `BPR_COLOURS_FILTER_CAPTURE_DIR` names a directory.
+	void test_colours_filter_design_captures()
+	{
+		const auto directory = qEnvironmentVariable("BPR_COLOURS_FILTER_CAPTURE_DIR");
+		if (directory.isEmpty()) {
+			return;
+		}
+		for (const auto mode : { core::appearance_mode::light, core::appearance_mode::dark, core::appearance_mode::high_contrast_light, core::appearance_mode::high_contrast_dark }) {
+			auto panel   = qt::appearance_settings_panel{ };
+			auto profile = qt::appearance_profile{ };
+			static_cast<void>(profile.select_mode(mode));
+			panel.adopt(profile.settings(), profile.palette());
+			profile.apply_to(panel);
+			panel.adopt_appearance(profile);
+			show(panel);
+			auto* const card = panel.findChild<QWidget*>(QStringLiteral("appearanceColoursCard"));
+			expect(card != nullptr, "the Colours card is composed");
+			const auto name = core::stable_name(mode);
+			const auto tag  = QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
+			expect(capture_2x(*card).save(QStringLiteral("%1/colours-card-%2.png").arg(directory, tag), "PNG"), "the Colours card capture is written");
+			panel.hide();
+		}
+	}
+
 	void test_the_profile_supplies_what_only_it_knows()
 	{
 		auto panel   = qt::appearance_settings_panel{ };
@@ -1598,6 +1696,12 @@ auto main(int argc, char** argv) -> int
 		std::cout << "appearance-settings-panel-buttons:pass\n";
 		return EXIT_SUCCESS;
 	}
+	if (argc > 1 && std::string_view{ argv[1] } == "--colours-filter-captures") {
+		test_colours_filter_design_captures();
+		test_the_colours_filter_stands_apart();
+		std::cout << "appearance-settings-panel-colours-filter:pass\n";
+		return EXIT_SUCCESS;
+	}
 	test_the_tiles_are_the_mode_control();
 	test_the_type_rows_are_one_line_each();
 	test_every_consequence_is_reachable_three_ways();
@@ -1623,6 +1727,8 @@ auto main(int argc, char** argv) -> int
 	test_known_namespaces_field_edits_and_validates();
 	test_known_namespaces_design_captures();
 	test_avatar_style_row_offers_and_shows();
+	test_the_colours_filter_stands_apart();
+	test_colours_filter_design_captures();
 	std::cout << "appearance-settings-panel-tests:pass\n";
 	return EXIT_SUCCESS;
 }
