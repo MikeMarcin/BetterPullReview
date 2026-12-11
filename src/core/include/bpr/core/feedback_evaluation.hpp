@@ -1,0 +1,136 @@
+#ifndef BPR_SRC_CORE_INCLUDE_BPR_CORE_FEEDBACK_EVALUATION_HPP
+#define BPR_SRC_CORE_INCLUDE_BPR_CORE_FEEDBACK_EVALUATION_HPP
+
+/// \file
+/// \brief RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: the agent's
+/// proposed disposition, reason and plan for each feedback item, kept with
+/// the local draft as the agent's until the author accepts one.
+///
+/// \details Evaluate feedback is one read-only question of the draft, of the
+/// kind RFC-BPR-0110 defines, on its own conversation (`local_feedback_thread`),
+/// so a later Iterate… (RFC-BPR-0145) is a further turn of the same session:
+/// resumed by the agent's handle, or, when it cannot be, replayed from that
+/// conversation's turns. The reviewers' words go with the question as marked
+/// quoted data, encoded as JSON strings inside one fenced block, so nothing a
+/// reviewer wrote can close the block or reach the question; the question,
+/// the instructions, the run's path and its grant are the same whatever the
+/// conversations say (AC02).
+///
+/// The answer ends with one `bpr-feedback-evaluation` block. Each verdict
+/// that names an item the question asked about, with a disposition offered
+/// for that item's kind or Needs your answer, becomes a proposal; anything
+/// else is dropped, and an asked item with no proposal shows as not
+/// evaluated (AC01). Nothing here changes a disposition: only Accept does,
+/// item by item or for every undecided item at once, and a disposition the
+/// author set by hand is kept. Nothing here reads a file, runs an agent or
+/// talks to GitHub.
+
+#include "bpr/core/feedback_disposition.hpp"
+#include "bpr/core/feedback_evaluation_record.hpp"
+#include "bpr/core/feedback_items.hpp"
+#include "bpr/core/local_draft.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace bpr::core {
+	/// \brief The draft conversation Evaluate feedback and its Iterate… use.
+	inline constexpr std::string_view local_feedback_thread = "feedback";
+
+	/// \brief The control's name. It starts a run, so it wears the agent accent.
+	inline constexpr std::string_view evaluate_feedback_words = "Evaluate feedback";
+
+	[[nodiscard]] auto stable_name(feedback_verdict aVerdict) noexcept -> std::string_view;
+	[[nodiscard]] auto parse_feedback_verdict(std::string_view aName) noexcept -> std::optional<feedback_verdict>;
+	/// \brief The disposition a verdict proposes; none for Needs your answer.
+	[[nodiscard]] auto disposition_of(feedback_verdict aVerdict) noexcept -> std::optional<feedback_disposition>;
+	/// \brief Whether the agent may propose `aVerdict` for an item of `aKind`:
+	/// a disposition the item offers, or Needs your answer on a conversation
+	/// or a review (a failed check has no one to answer).
+	[[nodiscard]] auto verdict_offered(feedback_item_kind aKind, feedback_verdict aVerdict) noexcept -> bool;
+
+	/// \brief Every bound held, every identity well formed and named once,
+	/// in identity order, and every proposal one of an asked item.
+	[[nodiscard]] auto valid(const feedback_evaluation& aEvaluation) -> bool;
+	[[nodiscard]] auto encode_feedback_evaluation(const feedback_evaluation& aEvaluation) -> std::string;
+	[[nodiscard]] auto decode_feedback_evaluation(std::string_view aText) -> std::optional<feedback_evaluation>;
+
+	// --- The question -----------------------------------------------------------------
+
+	/// \brief What Evaluate feedback asks, as the author's turn shows it, and
+	/// the quoted data that goes with it but is not kept on the turn.
+	struct feedback_evaluation_brief
+	{
+		std::string                      Question;
+		std::string                      Data;
+		std::vector<feedback_asked_item> Asked;
+		auto                             operator<=>(const feedback_evaluation_brief&) const = default;
+	};
+	/// \brief The brief for the items of `aList` named in `aSelected`, or for
+	/// every item when it is empty. None when no item is left to ask about.
+	[[nodiscard]] auto brief_feedback_evaluation(const feedback_source& aSource, const feedback_list& aList, std::span<const std::string> aSelected)
+		-> std::optional<feedback_evaluation_brief>;
+
+	// --- The answer -------------------------------------------------------------------
+
+	/// \brief An answer, read: its prose without the block, and the proposals
+	/// it made for asked items, in identity order.
+	struct feedback_evaluation_answer
+	{
+		std::string                    Prose;
+		std::vector<feedback_proposal> Proposals;
+		/// A block was there and could not be read.
+		bool Malformed                                            = false;
+		auto operator<=>(const feedback_evaluation_answer&) const = default;
+	};
+	[[nodiscard]] auto read_feedback_evaluation(std::string_view aAnswer, std::span<const feedback_asked_item> aAsked) -> feedback_evaluation_answer;
+
+	/// \brief Keep an evaluation on the draft, in place of any earlier one.
+	/// Refused as `invalid` when it is not `valid`, `stale` against another version.
+	[[nodiscard]] auto record_feedback_evaluation(const local_draft& aDraft, std::uint64_t aExpectedVersion, feedback_evaluation aEvaluation, std::int64_t aNow)
+		-> std::expected<local_draft, draft_refusal>;
+
+	// --- On an item -------------------------------------------------------------------
+
+	enum class feedback_evaluation_state : std::uint8_t {
+		/// No evaluation asked about it.
+		not_asked,
+		/// Asked about, and the answer proposed nothing for it.
+		not_evaluated,
+		proposed,
+	};
+	[[nodiscard]] auto stable_name(feedback_evaluation_state aState) noexcept -> std::string_view;
+
+	/// \brief What the draft's evaluation says of one item.
+	struct feedback_item_evaluation
+	{
+		feedback_evaluation_state        State = feedback_evaluation_state::not_asked;
+		std::optional<feedback_proposal> Proposal;
+		/// Nothing came on the item since it was asked about.
+		bool Current = false;
+		/// The item's disposition is the one proposed.
+		bool Accepted                                           = false;
+		auto operator<=>(const feedback_item_evaluation&) const = default;
+	};
+	[[nodiscard]] auto evaluation_of(const std::optional<feedback_evaluation>& aEvaluation, const feedback_item& aItem) -> feedback_item_evaluation;
+
+	/// \brief The items Accept all would decide: each listed item with no
+	/// disposition whose proposal is a disposition, in the list's order.
+	[[nodiscard]] auto accept_all_candidates(const std::optional<feedback_evaluation>& aEvaluation, const feedback_list& aList) -> std::vector<std::string>;
+
+	/// \brief Accept the proposals of the items named, as their dispositions,
+	/// with what is latest on each now. An item not listed, with no proposal,
+	/// or proposed Needs your answer is passed over. Returns the draft and how
+	/// many were accepted; refused as `stale` against another version.
+	[[nodiscard]] auto accept_feedback_proposals(const local_draft& aDraft, std::uint64_t aExpectedVersion, const feedback_list& aList, std::span<const std::string> aItems,
+												 std::int64_t aNow) -> std::expected<std::pair<local_draft, std::size_t>, draft_refusal>;
+} // namespace bpr::core
+
+#endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_FEEDBACK_EVALUATION_HPP

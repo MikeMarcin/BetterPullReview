@@ -5,6 +5,7 @@
 #include "bpr/core/diff_model.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/feedback_disposition.hpp"
+#include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/git_objects.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_draft_tour.hpp"
@@ -488,9 +489,12 @@ namespace bpr::core {
 		/// RFC-BPR-0122 ([[BPR-2106]]): the author's private disposition of
 		/// each feedback item, by the item's identity, in identity order.
 		std::vector<feedback_disposition_record> Feedback;
-		std::int64_t                             Created                               = 0;
-		std::int64_t                             Updated                               = 0;
-		auto                                     operator<=>(const local_draft&) const = default;
+		/// RFC-BPR-0123 ([[BPR-2108]]): the agent's latest evaluation of the
+		/// feedback, its proposals kept as the agent's until accepted.
+		std::optional<feedback_evaluation> Evaluation;
+		std::int64_t                       Created                               = 0;
+		std::int64_t                       Updated                               = 0;
+		auto                               operator<=>(const local_draft&) const = default;
 	};
 	/// \brief Every field within its bound and every identity well formed.
 	[[nodiscard]] auto valid(const local_draft& aDraft) -> bool;
