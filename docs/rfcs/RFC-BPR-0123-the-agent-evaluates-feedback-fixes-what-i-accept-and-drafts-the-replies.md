@@ -152,7 +152,7 @@ to P06 in the [decision record](assets/address-review-feedback-v1/DECISIONS.md#d
 
 ## Proposed delivery
 
-[Evaluate feedback](../issues/30-in-progress/BPR-2108-evaluate-feedback.md),
+[Evaluate feedback](../issues/60-done/BPR-2108-evaluate-feedback.md),
 [Fix accepted items](../issues/10-backlog/BPR-2109-fix-accepted-items-in-one-run.md),
 [Draft replies](../issues/10-backlog/BPR-2110-draft-replies-and-the-commit-reference-check.md)
 and [closeout](../issues/10-backlog/BPR-2111-close-rfc-0123.md) form the
