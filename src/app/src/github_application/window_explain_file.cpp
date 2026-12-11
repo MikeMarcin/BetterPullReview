@@ -270,6 +270,8 @@ namespace bpr::app {
 		tab->reveal_turn(aTurn);
 		if (const auto answer = tab->turn_answer(aTurn); !answer.isEmpty()) {
 			AskMoreSeed = std::pair{ tab->turn_question(aTurn).toStdString(), answer.toStdString() };
+			// RFC-BPR-0143 AC09. Not a check answer: no check tools.
+			CheckToolsConversation = core::note_ask_more(std::move(CheckToolsConversation), false);
 		}
 	}
 #endif

@@ -690,6 +690,8 @@ namespace bpr::app {
 			}
 			observation.ChatMessage = seeded + observation.ChatMessage;
 			AskMoreSeed.reset();
+			// RFC-BPR-0143 AC09. The turn it rides decides the check tools.
+			AskMoreSeedSent = true;
 		}
 		observation.CurrentDraft = current_agent_draft_observation();
 		// [[BPR-1752]], RFC-BPR-0092. A review request carries the
@@ -1085,6 +1087,16 @@ namespace bpr::app {
 			}
 		}
 		invocation.Path = core::agent_run_path::agent_tab;
+		// RFC-BPR-0143 AC04 as amended, AC09 ([[BPR-2604]], owner's choice B).
+		// Core decides whether this Agent tab turn belongs to the conversation
+		// Ask more on a check answer opened or continued; only that one's
+		// launches carry the agent's Check tools.
+		if (!returning) {
+			auto decided                    = core::decide_check_tools_turn(std::move(CheckToolsConversation), AgentNativeHistory.Selected, std::exchange(AskMoreSeedSent, false));
+			CheckToolsConversation          = std::move(decided.State);
+			invocation.ContinuesCheckAnswer = decided.Carries;
+			CheckToolsTurnSent              = decided.Carries;
+		}
 		if (returning) {
 			launch_returning(invocation, aProfile);
 		} else if (!grant_agent_turn(invocation)) {

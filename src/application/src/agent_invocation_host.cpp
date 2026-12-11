@@ -1474,7 +1474,7 @@ namespace bpr::application {
 				options.Path               = aRequest.Path;
 				options.McpServers         = aRequest.McpServers;
 				options.WebSearch          = aRequest.WebSearch;
-				options.CheckTools         = core::check_tools_for(aRequest.Path, aRequest.Context.EntryPoint, aProfile.Protocol, aRequest.CheckTools);
+				options.CheckTools         = core::check_tools_for(aRequest.Path, aRequest.Context.EntryPoint, aProfile.Protocol, aRequest.CheckTools, aRequest.ContinuesCheckAnswer);
 				options.SystemInstructions = aRequest.SystemInstructions;
 				options.Instructions       = aRequest.Instructions;
 				options.SkillDelivery      = aRequest.SkillDelivery;

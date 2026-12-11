@@ -31,6 +31,11 @@
 ///   turn's activity, and the answer says what it could not read; a tool
 ///   that was not named (`leaky`, a launcher that drops the limit) stops the
 ///   run before anything is answered.
+/// - AC09 ([[BPR-2604]]): Ask more on the answer that read the build
+///   continues in the Agent tab's conversation with the question and the
+///   answer; that turn and the conversation's next read the build again
+///   through the named tool; a tool that was not named in a turn's start
+///   report stops it.
 ///
 ///     check_failure_public_path
 #include "../../src/app/src/github_application_fixture_access.hpp"
@@ -45,6 +50,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QMenu>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTreeWidget>
@@ -237,6 +243,52 @@ auto main(int argc, char** argv) -> int
 		expect(tab->turn_outcome(read) == core::agent_turn_outcome::answered && cited.find("I read build 88's log through teamcity/get_build_log") != std::string::npos && cited.find("tonemap.frag:3") != std::string::npos,
 			   "the answer cites the log it read through the named tool:\n" + cited);
 		render(window, QStringLiteral("check-tools-answer"));
+
+		// RFC-BPR-0143 AC09 ([[BPR-2604]], owner's choice B). Ask more on that
+		// answer continues in the Agent tab's conversation with the question
+		// and the answer, and the conversation's launches carry the tool.
+		auto* const more = tab->turn_ask_more_button(read);
+		expect(more != nullptr && more->isVisible(), "Ask more is offered on the check's answer");
+		more->click();
+		QApplication::processEvents();
+		expect(tab->conversation_chip()->isHidden(), "Ask more takes the check's chip away: the next question is the conversation's");
+		// A question the reviewer types, as they would after Ask more.
+		const auto type = [&](const QString& aQuestion) {
+			tab->question_editor()->setPlainText(aQuestion);
+			wait([&] { return tab->ask_button()->isEnabled(); }, "Ask is enabled for the typed question");
+			tab->ask_button()->click();
+		};
+		const auto continued = tab->turn_count();
+		type(QStringLiteral("Which line failed?"));
+		if (!e2e::wait_until_plain([&] { return tab->turn_count() == continued + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(continued).has_value() && access::agent_invocation_evidence(*application).Quiescent; },
+								   e2e::extended_agent_budget)) {
+			throw std::runtime_error{ "Ask more's question is answered (turns " + std::to_string(tab->turn_count()) + " of " + std::to_string(continued + 1U) + ", status: " + window.agent_panel()->status_text().toStdString()
+									  + ", refusal: " + tab->send_refusal_text().toStdString() + ")" };
+		}
+		const auto again = tab->turn_answer(continued).toStdString();
+		expect(tab->turn_outcome(continued) == core::agent_turn_outcome::answered && again.find("I read build 88's log again through teamcity/get_build_log") != std::string::npos
+				   && again.find("I started from the earlier answer") != std::string::npos,
+			   "the turn carried the earlier question and answer, and read the build through the named tool:\n" + again);
+		expect(!tab->turn_about(continued).contains(QStringLiteral("shader-lint")), "it is the conversation's turn, not another check question");
+		render(window, QStringLiteral("check-tools-ask-more"));
+		// The conversation's next turn carries the tool too.
+		const auto next = tab->turn_count();
+		type(QStringLiteral("Is that the only error?"));
+		wait([&] { return tab->turn_count() == next + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(next).has_value() && access::agent_invocation_evidence(*application).Quiescent; },
+			 "the conversation's next question is answered");
+		const auto later = tab->turn_answer(next).toStdString();
+		expect(tab->turn_outcome(next) == core::agent_turn_outcome::answered && later.find("I read build 88's log again through teamcity/get_build_log") != std::string::npos
+				   && later.find("I started from the earlier answer") == std::string::npos,
+			   "a later turn of that conversation reads the build again, with no seed:\n" + later + "\n" + tab->turn_footer(next).toStdString() + "\n" + window.agent_panel()->status_text().toStdString());
+		// AC09: a tool that was not named in its start report stops the turn.
+		expect(access::set_agent_check_tools(*application, { "leaky/read_log" }), "Check tools now name a server whose launcher drops the limit");
+		wait([&] { return access::agent_check_tools(*application) == std::vector<std::string>{ "leaky/read_log" }; }, "Check tools saved");
+		const auto leakyTurn = tab->turn_count();
+		type(QStringLiteral("Read it once more."));
+		wait([&] { return tab->turn_count() == leakyTurn + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(leakyTurn).has_value() && access::agent_invocation_evidence(*application).Quiescent; },
+			 "the leaky turn ends");
+		const auto leakySaid = (tab->turn_answer(leakyTurn) + QLatin1Char('\n') + tab->turn_footer(leakyTurn) + QLatin1Char('\n') + window.agent_panel()->status_text()).toStdString();
+		expect(tab->turn_outcome(leakyTurn) != core::agent_turn_outcome::answered && leakySaid.find("I read build 88's log") == std::string::npos, "the turn is stopped before anything is answered:\n" + leakySaid);
 
 		// AC05: a named server that is absent is recorded; the run goes on.
 		const auto missing = ask_with({ "jenkins" }, "an absent server");

@@ -4761,8 +4761,18 @@ function(bpr_verify_app_source_tree app_source_root)
 	# listed entry. Local restoration state only: no GitHub write, grant,
 	# provider, transport, mutation or publication change; the full
 	# application and production mutation-branch pins are unchanged.
+	# [[BPR-2604]] reseal over 8bf8b2ca8: RFC-BPR-0143 AC09. The window
+	# keeps core::check_tools_conversation (window_composition.hpp); Ask more
+	# notes whether the answer was a check's and takes the check's chip away
+	# (window_agent_setup.cpp, window_explain_file.cpp); an Agent tab turn
+	# asks core::decide_check_tools_turn and sets the request's
+	# ContinuesCheckAnswer (window_agent_chat.cpp); the turn's result settles
+	# the conversation it ran in (window_construction.cpp). Agent launch
+	# only: no GitHub write, grant, provider, transport, mutation or
+	# publication change; the full application and production
+	# mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "fbe5164b432d8e9de1fd726fcd1dd661e41da13e501d74bf2daf3c4f39cd3695"
+        "6dde2d25e38167d217be9b4247c25da66cca3860619378669ba1d7b2f792eab2"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -385,7 +385,10 @@ namespace bpr::application {
 		/// (`core::check_tools_for`); empty for every other run. Only with
 		/// `WritingOnly` on Claude's stream JSON: the tool-free restrictions
 		/// give way to exactly these tools, and the init frame is read back
-		/// against them.
+		/// against them. AC09 ([[BPR-2604]]): or on an Agent tab turn of the
+		/// conversation Ask more on a check answer continued, which keeps the
+		/// Agent tab's own tools and gains exactly these
+		/// (`core::claude_check_tools_turn_restrictions`).
 		std::vector<core::check_tool_name> CheckTools;
 		/// [[BPR-2140]], RFC-BPR-0107. A built-in prompt's instructions, kept
 		/// apart from the run's material: Claude's inline
@@ -1366,7 +1369,9 @@ namespace bpr::application {
 		void expect_skill_command(std::string aCommand) { ExpectedSkillCommand = std::move(aCommand); }
 		/// \brief RFC-BPR-0143 ([[BPR-2565]]). A writing run limited to
 		/// check tools: its start report may list only these, and its
-		/// answer may use only these. Empty: none, as before.
+		/// answer may use only these. Empty: none, as before. AC09
+		/// ([[BPR-2604]]): on an Agent tab turn, the same of its MCP tools;
+		/// its built-ins are the Agent tab's own.
 		void limit_to_check_tools(std::vector<core::check_tool_name> aNames) { CheckTools = std::move(aNames); }
 		/// \brief [[BPR-2440]]. The working directory reported by the harness's
 		/// init/thread frame, or empty when none was reported.

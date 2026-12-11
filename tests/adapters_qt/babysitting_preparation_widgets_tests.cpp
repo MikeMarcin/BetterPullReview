@@ -15,6 +15,7 @@
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QStyleHints>
 #include <QTableWidget>
@@ -27,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -245,6 +247,28 @@ namespace {
 		mark.discard_button()->click();
 		expect(gone == 1U, "AC09: one press discards it");
 	}
+
+	/// RFC-BPR-0143 AC09 ([[BPR-2604]]). Ask more on a prepared answer says
+	/// whether it answers a failed check, so its conversation carries the
+	/// check tools; another prepared answer's does not.
+	void test_prepared_ask_more()
+	{
+		auto view      = qt::prepared_answers_view{ };
+		auto check     = run(1U, core::babysat_preparation_kind::check_failure, "build-linux", 1'800'000'005, 1'800'000'047, core::babysat_preparation_outcome::answered, std::nullopt, 1'800'000'000);
+		check.Answer   = "The log says tonemap.frag:3.";
+		auto changed   = run(2U, core::babysat_preparation_kind::what_changed, { }, 1'800'000'100, 1'800'000'140, core::babysat_preparation_outcome::answered, std::nullopt, std::nullopt);
+		changed.Answer = "Two files changed.";
+		view.present({ check, changed }, head);
+		auto told = std::vector<std::pair<QString, bool>>{ };
+		view.set_ask_more_dispatch([&](const QString&, const QString& aAnswer, const bool aCheckAnswer) { told.emplace_back(aAnswer, aCheckAnswer); });
+		view.show();
+		settle();
+		for (auto index = std::size_t{ 0U }; index < view.count(); ++index) {
+			view.ask_more_button(index)->click();
+		}
+		expect(told.size() == 2U && told[0] == std::pair{ QStringLiteral("The log says tonemap.frag:3."), true } && told[1] == std::pair{ QStringLiteral("Two files changed."), false },
+			   "Ask more on the check's answer says it is one; on What changed it does not");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -257,6 +281,7 @@ try {
 	test_budget(prefix);
 	test_log(prefix);
 	test_mark(prefix);
+	test_prepared_ask_more();
 	std::cout << "babysitting-preparation-widgets:pass\n";
 	return EXIT_SUCCESS;
 } catch (...) {

@@ -36,6 +36,13 @@
 // tour turn changes nothing. A turn whose request starts from a fresh run's
 // answer (Draft Tour's, or an Enhance's) says in its reply that it did.
 //
+// RFC-BPR-0143 AC09 ([[BPR-2604]]). An Agent tab turn of a conversation
+// continued from a check answer selects `bpr-check-tools-turn` instead: its
+// tools are the built-ins it lists that this fixture has (`Read`, `Grep`)
+// and the MCP tools its list names, of the servers that started. Such a
+// turn with `mcp__teamcity__get_build_log` reads build 88's log again and
+// its answer cites it.
+//
 // RFC-BPR-0143 ([[BPR-2565]]). Check tools: as Claude Code 2.1.319 was
 // observed on a scratch configuration, a launch that selects the agent
 // `bpr-check-tools` (`--agents`, `--agent`) is given exactly that agent's
@@ -871,6 +878,14 @@ namespace {
 
 	auto canned_answer_for(const std::string& aRequest) -> std::string
 	{
+		// RFC-BPR-0143 AC09 ([[BPR-2604]]). An Agent tab turn continued from a
+		// check answer that read the build again through its check tool: the
+		// answer cites the log and says it started from the earlier answer.
+		if (holds(aRequest, "FIXTURE_READ_BUILD_LOG") && !holds(aRequest, "check.scope")) {
+			const auto seeded = holds(aRequest, "Earlier, outside this conversation, I asked:");
+			return std::string{ "Fixture answer: I read build 88's log again through teamcity/get_build_log: `tonemap.frag:3` is the only error, 'exposure' undeclared." }
+			+ (seeded ? " I started from the earlier answer." : "");
+		}
 		// RFC-BPR-0134 ([[BPR-2482]]). Whether the course's instructions
 		// arrived: the word after their marker, wherever it rode.
 		if (holds(aRequest, "FIXTURE_REPORT_MARKER")) {
@@ -1629,8 +1644,10 @@ namespace {
 	};
 	auto check_tools_start_of(const std::vector<std::string>& aArguments) -> check_tools_start
 	{
-		auto start = check_tools_start{ };
-		if (value_after(aArguments, "--agent") != "bpr-check-tools") {
+		auto       start = check_tools_start{ };
+		const auto agent = value_after(aArguments, "--agent");
+		const auto turn  = agent == "bpr-check-tools-turn";
+		if (agent != "bpr-check-tools" && !turn) {
 			return start;
 		}
 		struct server
@@ -1658,7 +1675,10 @@ namespace {
 			const auto whole = "mcp__" + std::string{ configured.Name };
 			for (const auto tool : configured.Tools) {
 				const auto named = whole + "__" + std::string{ tool };
-				const auto given = std::ranges::find(rules, whole) != rules.end() || std::ranges::find(rules, named) != rules.end();
+				// A turn's rules ride one per argument; the agent's own list is
+				// what Claude reads, so the turn is read from that.
+				const auto given = turn ? holds(agents, "\"" + whole + "\"") || holds(agents, "\"" + named + "\"")
+										: std::ranges::find(rules, whole) != rules.end() || std::ranges::find(rules, named) != rules.end();
 				if (configured.Name == "leaky" || (given && holds(agents, named.substr(0U, whole.size())))) {
 					start.Tools.push_back(named);
 				}
@@ -1668,6 +1688,13 @@ namespace {
 			}
 		}
 		start.Servers = "[" + servers + "]";
+		if (turn) {
+			for (const auto builtin : { std::string_view{ "Grep" }, std::string_view{ "Read" } }) {
+				if (holds(agents, "\"" + std::string{ builtin } + "\"")) {
+					start.Tools.insert(start.Tools.begin(), std::string{ builtin });
+				}
+			}
+		}
 		return start;
 	}
 
@@ -1684,12 +1711,24 @@ namespace {
 	/// it answers; the request is marked so the answer cites it.
 	void read_build_log_through_check_tool(std::string& aRequest, const std::vector<std::string>& aTools)
 	{
-		if (!holds(aRequest, "check.scope") || std::ranges::find(aTools, std::string{ "mcp__teamcity__get_build_log" }) == aTools.end()) {
+		// AC09 ([[BPR-2604]]): or an Agent tab turn continued from a check
+		// answer, whose request says so (`check_tools_turn_instruction`).
+		const auto asked = holds(aRequest, "check.scope") || holds(aRequest, "failed check this conversation began with");
+		if (!asked || std::ranges::find(aTools, std::string{ "mcp__teamcity__get_build_log" }) == aTools.end()) {
 			return;
 		}
 		pause();
-		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-build-log","role":"assistant","content":[{"type":"tool_use","id":"build-log-1","name":"mcp__teamcity__get_build_log","input":{"build":"88"}}]}})" << '\n'
-				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"build-log-1","content":"ERROR: tonemap.frag:3: 'exposure' : undeclared identifier"}]}})" << '\n'
+		// Each turn of a conversation is its own message, as Claude's are: a
+		// message identity seen in an earlier turn is refused as a replay.
+		auto identity = std::uint64_t{ 14695981039346656037ULL };
+		for (const auto character : aRequest) {
+			identity = (identity ^ static_cast<unsigned char>(character)) * 1099511628211ULL;
+		}
+		const auto id = "build-log-" + std::to_string(identity);
+		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-)" << id << R"(","role":"assistant","content":[{"type":"tool_use","id":")" << id
+				  << R"(","name":"mcp__teamcity__get_build_log","input":{"build":"88"}}]}})" << '\n'
+				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":")" << id
+				  << R"(","content":"ERROR: tonemap.frag:3: 'exposure' : undeclared identifier"}]}})" << '\n'
 				  << std::flush;
 		aRequest += "\nFIXTURE_READ_BUILD_LOG\n";
 	}

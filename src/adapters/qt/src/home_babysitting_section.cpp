@@ -1464,9 +1464,9 @@ namespace bpr::qt {
 			kept.AskMore->setObjectName(QStringLiteral("preparedAnswerAskMore"));
 			kept.AskMore->setFlat(true);
 			col->addWidget(kept.AskMore, 0, Qt::AlignLeft);
-			connect(kept.AskMore, &QPushButton::clicked, this, [this, question = prepared_question(run), answer = text(run.Answer)] {
+			connect(kept.AskMore, &QPushButton::clicked, this, [this, question = prepared_question(run), answer = text(run.Answer), check = run.Kind == core::babysat_preparation_kind::check_failure] {
 				if (AskMoreDispatch) {
-					AskMoreDispatch(question, answer);
+					AskMoreDispatch(question, answer, check);
 				}
 			});
 			kept.Card = card;
@@ -1481,7 +1481,7 @@ namespace bpr::qt {
 		DiscardDispatch = std::move(aDispatch);
 	}
 
-	void prepared_answers_view::set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer)> aDispatch)
+	void prepared_answers_view::set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer, bool aCheckAnswer)> aDispatch)
 	{
 		AskMoreDispatch = std::move(aDispatch);
 	}

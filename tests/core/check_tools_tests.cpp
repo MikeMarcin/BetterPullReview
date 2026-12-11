@@ -206,12 +206,90 @@ namespace {
 		const auto none = core::encode_agent_configuration(core::agent_configuration{ .Label = "x", .Agents = { core::portable_agent_of(entry, "claude") } });
 		expect(none.has_value() && none->find("check_tools") == std::string::npos, "an empty list is left out, as a file written before it");
 	}
+
+	/// AC09, AC04 as amended ([[BPR-2604]]). Only the Agent tab conversation
+	/// Ask more on a check answer opened or continued carries the names; every
+	/// other conversation's servers follow MCP servers alone.
+	void a_conversation_continued_from_a_check_answer_carries_them()
+	{
+		const auto claude  = core::agent_protocol::claude_stream_json;
+		const auto setting = names({ "teamcity/get_build_log" });
+		const auto one     = std::vector{ core::check_tool_name{ .Server = "teamcity", .Tool = "get_build_log" } };
+		for (auto entry = std::size_t{ 0U }; entry < core::agent_entry_point_count; ++entry) {
+			const auto point = static_cast<core::agent_entry_point>(entry);
+			expect(core::check_tools_for(core::agent_run_path::agent_tab, point, claude, setting, true) == one, "an Agent tab turn continued from a check answer carries the names, whatever its entry point");
+			expect(core::check_tools_for(core::agent_run_path::agent_tab, point, claude, setting, false).empty(), "any other Agent tab turn carries none");
+		}
+		expect(core::check_tools_for(core::agent_run_path::agent_tab, core::agent_entry_point::open_full_agent_session, claude, { }, true).empty(), "with Check tools empty, the turn is what it was");
+		expect(core::check_tools_for(core::agent_run_path::agent_tab, core::agent_entry_point::open_full_agent_session, core::agent_protocol::codex_app_server, setting, true).empty(), "a protocol that cannot limit carries none");
+		for (auto path = std::size_t{ 0U }; path < core::agent_run_path_count; ++path) {
+			const auto run = static_cast<core::agent_run_path>(path);
+			if (run == core::agent_run_path::agent_tab || run == core::agent_run_path::assistance_first_answer) {
+				continue;
+			}
+			expect(core::check_tools_for(run, core::agent_entry_point::ask_about_check, claude, setting, true).empty(), std::string{ "no other path is widened: " } + std::string{ core::stable_name(run) });
+		}
+
+		// Ask more on a check answer, then the turn that opens with it in
+		// conversation "c1": it carries the tools and marks c1.
+		auto state = core::note_ask_more({ }, true);
+		expect(state.SeedFromCheck, "the seed is a check answer's");
+		auto turn = core::decide_check_tools_turn(state, "c1", true);
+		expect(turn.Carries && turn.State.Conversation == "c1" && !turn.State.SeedFromCheck, "the seeded turn carries them and marks its conversation");
+		state = core::settle_check_tools_turn(turn.State, turn.Carries, "c1");
+		// The next turns of c1 carry them, unseeded.
+		turn = core::decide_check_tools_turn(state, "c1", false);
+		expect(turn.Carries, "a later turn of that conversation carries them");
+		// Another conversation, or a new one, does not.
+		expect(!core::decide_check_tools_turn(state, "c2", false).Carries, "another conversation carries none");
+		expect(!core::decide_check_tools_turn(state, "", false).Carries, "a new conversation carries none");
+		// Ask more on another kind of answer seeds a turn without them.
+		auto other = core::note_ask_more(state, false);
+		turn       = core::decide_check_tools_turn(other, "c2", true);
+		expect(!turn.Carries && turn.State.Conversation == "c1", "Ask more on another answer carries none and leaves c1 marked");
+		// A seeded check turn that starts a conversation learns it from its result.
+		turn = core::decide_check_tools_turn(core::note_ask_more({ }, true), "", true);
+		expect(turn.Carries && turn.State.Conversation.empty(), "a new conversation's identity is not yet known");
+		state = core::settle_check_tools_turn(turn.State, true, "c3");
+		expect(state.Conversation == "c3" && core::decide_check_tools_turn(state, "c3", false).Carries, "the result names it, and its next turn carries them");
+		expect(core::settle_check_tools_turn(state, false, "c9").Conversation == "c3", "a turn without them marks nothing");
+		// A held seed not yet sent: an unseeded turn does not consume it.
+		turn = core::decide_check_tools_turn(core::note_ask_more({ }, true), "c4", false);
+		expect(!turn.Carries && turn.State.SeedFromCheck, "an unseeded turn leaves the seed held");
+	}
+
+	/// AC09. Claude's additions on a continued turn, and its read-back.
+	void a_continued_turn_keeps_the_agent_tabs_own_tools()
+	{
+		expect(core::claude_check_tools_turn_restrictions({ }).empty(), "no name: the turn is what it was");
+		const auto one   = std::vector{ core::check_tool_name{ .Server = "teamcity", .Tool = "get_build_log" } };
+		const auto added = core::claude_check_tools_turn_restrictions(one);
+		expect(added.size() == 4U && added[0] == "--agents" && added[2] == "--agent" && added[3] == core::claude_check_tools_turn_agent, "one agent, selected");
+		expect(added[1].find(R"("mcp__teamcity__get_build_log")") != std::string::npos && added[1].find(R"("Read")") != std::string::npos && added[1].find(R"("Bash")") != std::string::npos, "its tools: the Agent tab's built-ins and the one named tool");
+		expect(added[1].find(R"("mcp__teamcity")") == std::string::npos && added[1].find(R"("Task")") == std::string::npos && added[1].find(R"("Agent")") == std::string::npos && added[1].find("ToolSearch") == std::string::npos,
+			   "not the whole server, no helper and no tool search");
+		expect(core::claude_check_tools_turn_restrictions(std::vector{ core::check_tool_name{ .Server = "teamcity" } })[1].find(R"("mcp__teamcity")") != std::string::npos, "a whole server: its rule");
+		const auto instruction = core::check_tools_turn_instruction(one);
+		expect(instruction.find("teamcity/get_build_log") != std::string::npos && instruction.find("quoted data") != std::string::npos && instruction.find("failed check this conversation began with") != std::string::npos,
+			   "the brief names the tool, what it is for, and marks its results as quoted data");
+
+		const auto connected = std::vector{ core::check_tools_reported_server{ .Name = "teamcity", .Status = "connected" } };
+		const auto builtins  = std::vector<std::string>{ "Read", "Bash", "Edit", "mcp__teamcity__get_build_log" };
+		expect(core::read_check_tools_turn_report(builtins, connected, one) == core::check_tools_reading{ }, "the Agent tab's built-ins are its own; the named tool is there");
+		const auto sibling = std::vector<std::string>{ "Read", "mcp__teamcity__get_build_log", "mcp__teamcity__cancel_build" };
+		expect(core::read_check_tools_turn_report(sibling, connected, one).UnnamedTool == std::optional<std::string>{ "mcp__teamcity__cancel_build" }, "a tool that was not named stops the turn");
+		const auto absent = core::read_check_tools_turn_report(std::vector<std::string>{ "Read" }, { }, one);
+		expect(absent.AbsentServers == std::vector<std::string>{ "teamcity" } && !absent.UnnamedTool, "a named server that is absent is recorded");
+		expect(core::check_tools_mcp_tool("mcp__x__y") && !core::check_tools_mcp_tool("Read"), "an MCP tool is told from a built-in");
+	}
 } // namespace
 
 auto main() -> int
 {
 	names_are_servers_or_one_tool();
 	only_the_check_question_carries_them();
+	a_conversation_continued_from_a_check_answer_carries_them();
+	a_continued_turn_keeps_the_agent_tabs_own_tools();
 	claude_is_limited_to_the_names();
 	the_start_report_is_read_back();
 	the_brief_says_what_the_tools_are_for();
