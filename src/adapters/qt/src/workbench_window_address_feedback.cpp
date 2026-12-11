@@ -218,22 +218,27 @@ namespace bpr::qt {
 			}
 		});
 		evaluationRow->addWidget(FeedbackAcceptAllButton, 0, Qt::AlignTop);
-		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix
-		// for every fixed item: each starts the agent, so each wears its accent.
+		column->addLayout(evaluationRow);
+		// RFC-BPR-0123 ([[BPR-2109]], [[BPR-2110]]). Fix accepted items, Check
+		// the fix for every fixed item and Draft replies: each starts the
+		// agent, so each wears its accent. The drawer is narrow, so they stand
+		// one under another at their own width rather than squeeze the line.
+		auto* const runs = new QVBoxLayout{ };
+		runs->setSpacing(4);
 		FeedbackFixButton = new QPushButton{ AuthorFeedbackPage };
 		FeedbackFixButton->setObjectName(QStringLiteral("workbenchFeedbackFixAccepted"));
 		connect(FeedbackFixButton, &QPushButton::clicked, this, [this] { fix_feedback({ }); });
-		evaluationRow->addWidget(FeedbackFixButton, 0, Qt::AlignTop);
+		runs->addWidget(FeedbackFixButton, 0, Qt::AlignLeft);
 		FeedbackCheckAllButton = new QPushButton{ AuthorFeedbackPage };
 		FeedbackCheckAllButton->setObjectName(QStringLiteral("workbenchFeedbackCheckAll"));
 		connect(FeedbackCheckAllButton, &QPushButton::clicked, this, [this] { check_feedback({ }); });
-		evaluationRow->addWidget(FeedbackCheckAllButton, 0, Qt::AlignTop);
+		runs->addWidget(FeedbackCheckAllButton, 0, Qt::AlignLeft);
 		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies asks the agent too.
 		FeedbackDraftRepliesButton = new QPushButton{ AuthorFeedbackPage };
 		FeedbackDraftRepliesButton->setObjectName(QStringLiteral("workbenchFeedbackDraftReplies"));
 		connect(FeedbackDraftRepliesButton, &QPushButton::clicked, this, [this] { draft_feedback_replies({ }); });
-		evaluationRow->addWidget(FeedbackDraftRepliesButton, 0, Qt::AlignTop);
-		column->addLayout(evaluationRow);
+		runs->addWidget(FeedbackDraftRepliesButton, 0, Qt::AlignLeft);
+		column->addLayout(runs);
 		FeedbackDraftRepliesButton->hide();
 		FeedbackEvaluationLine->hide();
 		FeedbackAcceptAllButton->hide();
