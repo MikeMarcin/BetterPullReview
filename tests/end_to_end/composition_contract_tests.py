@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 from contextlib import nullcontext
 import json
 import os
@@ -130,6 +131,17 @@ SNIPPET_INCLUDE_ARGUMENTS = (
     f"-I{REPOSITORY_ROOT / 'src/core/include'}",
 )
 
+# Every snippet is its own translation unit in its own compiler process, and
+# none reads what another wrote. MSVC spends five to eight seconds parsing the
+# application headers for one syntax-only check, so one after another a test's
+# checks took 101 s of this row's 180 s limit on an idle Windows station and
+# timed out in a full suite (BPR-2583). They run side by side instead.
+SNIPPET_COMPILE_JOBS = 4
+# One child of a side-by-side batch only bounds a hang and names the child
+# that hung; the row's own limit bounds the work. On a loaded machine one
+# header parse among four has taken more than 30 s on macOS.
+SIDE_BY_SIDE_CHILD_TIMEOUT_SECONDS = 120
+
 
 def msvc_compiler() -> bool:
     return Path(ARGUMENTS.cxx).name.lower() in {"cl", "cl.exe"}
@@ -170,9 +182,23 @@ def compile_snippet(
         check=False,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=SIDE_BY_SIDE_CHILD_TIMEOUT_SECONDS,
     )
 
+
+def compile_snippets(
+    temporary_root: Path,
+    snippets: dict[str, str],
+) -> dict[str, subprocess.CompletedProcess[str]]:
+    """Compile each named snippet separately and return every result by name."""
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=min(SNIPPET_COMPILE_JOBS, len(snippets))
+    ) as pool:
+        pending = {
+            name: pool.submit(compile_snippet, temporary_root, name, source)
+            for name, source in snippets.items()
+        }
+        return {name: future.result() for name, future in pending.items()}
 
 def diagnostic_messages(
     completed: subprocess.CompletedProcess[str],
@@ -545,144 +571,137 @@ class CompositionContractTests(unittest.TestCase):
     def test_production_mutation_authority_issuers_are_language_sealed(self) -> None:
         with contained_temporary_directory() as temporary_directory:
             temporary_root = Path(temporary_directory)
-            production_baseline = compile_snippet(
+            compiled = compile_snippets(
                 temporary_root,
-                "production-baseline",
-                (
-                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                    '#include "bpr/application/epoch_application_host.hpp"\n'
-                    "int main() { return 0; }\n"
-                ),
+                {
+                    "production-baseline": (
+                        '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                        '#include "bpr/application/epoch_application_host.hpp"\n'
+                        "int main() { return 0; }\n"
+                    ),
+                    "testing-baseline": (
+                        "#define BPR_APPLICATION_TESTING 1\n"
+                        '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                        '#include "bpr/application/epoch_application_host.hpp"\n'
+                        "void test_issuers_are_declared() {\n"
+                        "  auto endpoint = "
+                        "bpr::application::make_workbench_selected_diff_endpoint_for_testing(\n"
+                        "    {}, bpr::core::diff_side::right, {}, {});\n"
+                        "  auto grant = bpr::application::make_review_mutation_testing_grant(\n"
+                        "    {}, {}, {}, {});\n"
+                        "  auto one_shot = "
+                        "bpr::application::make_review_mutation_one_shot_testing_grant(\n"
+                        "    {}, std::chrono::steady_clock::now());\n"
+                        "  static_cast<void>(endpoint);\n"
+                        "  static_cast<void>(grant);\n"
+                        "  static_cast<void>(one_shot);\n"
+                        "}\n"
+                    ),
+                    "hostile-endpoint": (
+                        '#include "bpr/application/workbench_runtime_ports.hpp"\n'
+                        "auto hostile_endpoint(\n"
+                        "  bpr::application::workbench_selected_diff_request request) {\n"
+                        "  return bpr::application::workbench_selected_diff_endpoint{\n"
+                        "    request, bpr::core::diff_side::right, {}, {}};\n"
+                        "}\n"
+                    ),
+                    "hostile-grant": (
+                        '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                        "namespace bpr::application {\n"
+                        "auto make_review_mutation_testing_grant(\n"
+                        "  core::application_session_id, core::request_generation,\n"
+                        "  core::review_mutation_target, core::github_account_id)\n"
+                        "  -> review_mutation_execution_grant {\n"
+                        "  return review_mutation_execution_grant{\n"
+                        "    new review_mutation_execution_authority{\n"
+                        "      review_mutation_execution_scope{}}};\n"
+                        "}\n"
+                        "}\n"
+                    ),
+                    "hostile-grant-call": (
+                        '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                        "void hostile_grant_call() {\n"
+                        "  auto grant = "
+                        "bpr::application::make_review_mutation_testing_grant(\n"
+                        "    {}, {}, {}, {});\n"
+                        "  static_cast<void>(grant);\n"
+                        "}\n"
+                    ),
+                    "hostile-attended-authority": (
+                        '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                        "auto hostile_attended_authority() {\n"
+                        "  return bpr::application::review_mutation_execution_grant{\n"
+                        "    new bpr::application::review_mutation_execution_authority{\n"
+                        "      std::chrono::steady_clock::now()}};\n"
+                        "}\n"
+                    ),
+                    "hostile-bootstrap-definition": (
+                        '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                        "namespace bpr::application {\n"
+                        "class designated_review_authority_bootstrap final {\n"
+                        "public:\n"
+                        "  static auto mint() {\n"
+                        "    return review_mutation_execution_grant{\n"
+                        "      new review_mutation_execution_authority{\n"
+                        "        std::chrono::steady_clock::now()}};\n"
+                        "  }\n"
+                        "};\n"
+                        "}\n"
+                    ),
+                    "hostile-one-shot-factory-call": (
+                        '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                        "void hostile_one_shot_factory_call() {\n"
+                        "  auto grant = bpr::application::"
+                        "make_review_mutation_one_shot_testing_grant(\n"
+                        "    {}, std::chrono::steady_clock::now());\n"
+                        "  static_cast<void>(grant);\n"
+                        "}\n"
+                    ),
+                },
             )
+            production_baseline = compiled["production-baseline"]
             self.assertEqual(
                 production_baseline.returncode,
                 0,
                 production_baseline.stdout + production_baseline.stderr,
             )
 
-            testing_baseline = compile_snippet(
-                temporary_root,
-                "testing-baseline",
-                (
-                    "#define BPR_APPLICATION_TESTING 1\n"
-                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                    '#include "bpr/application/epoch_application_host.hpp"\n'
-                    "void test_issuers_are_declared() {\n"
-                    "  auto endpoint = "
-                    "bpr::application::make_workbench_selected_diff_endpoint_for_testing(\n"
-                    "    {}, bpr::core::diff_side::right, {}, {});\n"
-                    "  auto grant = bpr::application::make_review_mutation_testing_grant(\n"
-                    "    {}, {}, {}, {});\n"
-                    "  auto one_shot = "
-                    "bpr::application::make_review_mutation_one_shot_testing_grant(\n"
-                    "    {}, std::chrono::steady_clock::now());\n"
-                    "  static_cast<void>(endpoint);\n"
-                    "  static_cast<void>(grant);\n"
-                    "  static_cast<void>(one_shot);\n"
-                    "}\n"
-                ),
-            )
+            testing_baseline = compiled["testing-baseline"]
             self.assertEqual(
                 testing_baseline.returncode,
                 0,
                 testing_baseline.stdout + testing_baseline.stderr,
             )
 
-            hostile_endpoint = compile_snippet(
-                temporary_root,
-                "hostile-endpoint",
-                (
-                    '#include "bpr/application/workbench_runtime_ports.hpp"\n'
-                    "auto hostile_endpoint(\n"
-                    "  bpr::application::workbench_selected_diff_request request) {\n"
-                    "  return bpr::application::workbench_selected_diff_endpoint{\n"
-                    "    request, bpr::core::diff_side::right, {}, {}};\n"
-                    "}\n"
-                ),
-            )
+            hostile_endpoint = compiled["hostile-endpoint"]
             self.assert_language_sealed(
                 hostile_endpoint,
                 "workbench_selected_diff_endpoint",
                 ACCESS_CONTROLLED,
             )
 
-            hostile_grant = compile_snippet(
-                temporary_root,
-                "hostile-grant",
-                (
-                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                    "namespace bpr::application {\n"
-                    "auto make_review_mutation_testing_grant(\n"
-                    "  core::application_session_id, core::request_generation,\n"
-                    "  core::review_mutation_target, core::github_account_id)\n"
-                    "  -> review_mutation_execution_grant {\n"
-                    "  return review_mutation_execution_grant{\n"
-                    "    new review_mutation_execution_authority{\n"
-                    "      review_mutation_execution_scope{}}};\n"
-                    "}\n"
-                    "}\n"
-                ),
-            )
+            hostile_grant = compiled["hostile-grant"]
             self.assert_language_sealed(
                 hostile_grant,
                 "review_mutation_execution_authority",
                 UNCONSTRUCTIBLE,
             )
 
-            hostile_grant_call = compile_snippet(
-                temporary_root,
-                "hostile-grant-call",
-                (
-                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                    "void hostile_grant_call() {\n"
-                    "  auto grant = "
-                    "bpr::application::make_review_mutation_testing_grant(\n"
-                    "    {}, {}, {}, {});\n"
-                    "  static_cast<void>(grant);\n"
-                    "}\n"
-                ),
-            )
+            hostile_grant_call = compiled["hostile-grant-call"]
             self.assert_language_sealed(
                 hostile_grant_call,
                 "make_review_mutation_testing_grant",
                 UNDECLARED,
             )
 
-            hostile_attended_authority = compile_snippet(
-                temporary_root,
-                "hostile-attended-authority",
-                (
-                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                    "auto hostile_attended_authority() {\n"
-                    "  return bpr::application::review_mutation_execution_grant{\n"
-                    "    new bpr::application::review_mutation_execution_authority{\n"
-                    "      std::chrono::steady_clock::now()}};\n"
-                    "}\n"
-                ),
-            )
+            hostile_attended_authority = compiled["hostile-attended-authority"]
             self.assert_language_sealed(
                 hostile_attended_authority,
                 "review_mutation_execution_authority",
                 UNCONSTRUCTIBLE,
             )
 
-            hostile_bootstrap_definition = compile_snippet(
-                temporary_root,
-                "hostile-bootstrap-definition",
-                (
-                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                    "namespace bpr::application {\n"
-                    "class designated_review_authority_bootstrap final {\n"
-                    "public:\n"
-                    "  static auto mint() {\n"
-                    "    return review_mutation_execution_grant{\n"
-                    "      new review_mutation_execution_authority{\n"
-                    "        std::chrono::steady_clock::now()}};\n"
-                    "  }\n"
-                    "};\n"
-                    "}\n"
-                ),
-            )
+            hostile_bootstrap_definition = compiled["hostile-bootstrap-definition"]
             self.assert_language_sealed(
                 hostile_bootstrap_definition,
                 (
@@ -692,19 +711,7 @@ class CompositionContractTests(unittest.TestCase):
                 REDEFINED,
             )
 
-            hostile_one_shot_factory_call = compile_snippet(
-                temporary_root,
-                "hostile-one-shot-factory-call",
-                (
-                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                    "void hostile_one_shot_factory_call() {\n"
-                    "  auto grant = bpr::application::"
-                    "make_review_mutation_one_shot_testing_grant(\n"
-                    "    {}, std::chrono::steady_clock::now());\n"
-                    "  static_cast<void>(grant);\n"
-                    "}\n"
-                ),
-            )
+            hostile_one_shot_factory_call = compiled["hostile-one-shot-factory-call"]
             self.assert_language_sealed(
                 hostile_one_shot_factory_call,
                 "make_review_mutation_one_shot_testing_grant",
@@ -713,32 +720,36 @@ class CompositionContractTests(unittest.TestCase):
 
     def test_whole_review_authority_is_distinct_and_test_factory_is_private(self) -> None:
         header = '#include "bpr/application/review_submission_application_host.hpp"\n'
+        # Both testing overloads, each named by its typed third argument: a
+        # braced `{}` there is ambiguous between the request and the staged plan.
+        factory_calls = (
+            'auto fixture() { return bpr::application::make_review_submission_testing_grant('
+            '{}, {}, bpr::application::review_submission_request{}); }\n'
+            'auto staged() { return bpr::application::make_review_submission_testing_grant('
+            '{}, {}, bpr::application::staged_review_plan{}); }\n')
+        private_header = (REPOSITORY_ROOT / "src/application/src/review_submission_execution_authority.hpp").as_posix()
         with contained_temporary_directory() as temporary_directory:
             root = Path(temporary_directory)
-            baseline = compile_snippet(root, "whole-review-baseline", header +
-                '#include "bpr/application/review_mutation_application_host.hpp"\n'
-                '#include <type_traits>\n'
-                'static_assert(!std::is_convertible_v<bpr::application::review_mutation_execution_grant, '
-                'bpr::application::review_submission_execution_grant>);\n'
-                'int main() { return 0; }\n')
+            compiled = compile_snippets(root, {
+                "whole-review-baseline": header +
+                    '#include "bpr/application/review_mutation_application_host.hpp"\n'
+                    '#include <type_traits>\n'
+                    'static_assert(!std::is_convertible_v<bpr::application::review_mutation_execution_grant, '
+                    'bpr::application::review_submission_execution_grant>);\n'
+                    'int main() { return 0; }\n',
+                "whole-review-test-declaration": '#define BPR_APPLICATION_TESTING 1\n' + header + factory_calls,
+                "whole-review-forbidden-test-factory": header + factory_calls,
+                "whole-review-forbidden-construction": f'#include "{private_header}"\n' +
+                    'auto fixture() { return new bpr::application::review_submission_execution_authority{'
+                    '{}, {}, {}, std::chrono::steady_clock::time_point{}}; }\n',
+            })
+            baseline = compiled["whole-review-baseline"]
             self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
-            # Both testing overloads, each named by its typed third argument: a
-            # braced `{}` there is ambiguous between the request and the staged plan.
-            factory_calls = (
-                'auto fixture() { return bpr::application::make_review_submission_testing_grant('
-                '{}, {}, bpr::application::review_submission_request{}); }\n'
-                'auto staged() { return bpr::application::make_review_submission_testing_grant('
-                '{}, {}, bpr::application::staged_review_plan{}); }\n')
-            testing = compile_snippet(root, "whole-review-test-declaration",
-                '#define BPR_APPLICATION_TESTING 1\n' + header + factory_calls)
+            testing = compiled["whole-review-test-declaration"]
             self.assertEqual(testing.returncode, 0, testing.stdout + testing.stderr)
-            forbidden_factory = compile_snippet(root, "whole-review-forbidden-test-factory", header + factory_calls)
+            forbidden_factory = compiled["whole-review-forbidden-test-factory"]
             self.assert_language_sealed(forbidden_factory, "make_review_submission_testing_grant", UNDECLARED)
-            private_header = (REPOSITORY_ROOT / "src/application/src/review_submission_execution_authority.hpp").as_posix()
-            construction = compile_snippet(root, "whole-review-forbidden-construction",
-                f'#include "{private_header}"\n' +
-                'auto fixture() { return new bpr::application::review_submission_execution_authority{'
-                '{}, {}, {}, std::chrono::steady_clock::time_point{}}; }\n')
+            construction = compiled["whole-review-forbidden-construction"]
             self.assert_language_sealed(construction, "review_submission_execution_authority", ACCESS_CONTROLLED)
 
     def test_build_edges_keep_compiles_and_drop_only_regeneration(self) -> None:
@@ -794,11 +805,19 @@ class CompositionContractTests(unittest.TestCase):
         with contained_temporary_directory() as temporary_directory:
             temporary_root = Path(temporary_directory)
 
-            compiles = compile_snippet(
+            compiled = compile_snippets(
                 temporary_root,
-                "seal-control-compiles",
-                header + "int main() { return 0; }\n",
+                {
+                    "seal-control-compiles": header + "int main() { return 0; }\n",
+                    "seal-control-typo": header + "int main() { retrun 0; }\n",
+                    "seal-control-unrelated": header
+                    + "namespace bpr::application {\n"
+                    + "auto unrelated() -> review_mutation_execution_grant;\n"
+                    + "}\n"
+                    + "int main() { retrun 0; }\n",
+                },
             )
+            compiles = compiled["seal-control-compiles"]
             self.assertEqual(
                 compiles.returncode,
                 0,
@@ -807,11 +826,7 @@ class CompositionContractTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.assert_language_sealed(compiles, sealed, UNCONSTRUCTIBLE)
 
-            typo = compile_snippet(
-                temporary_root,
-                "seal-control-typo",
-                header + "int main() { retrun 0; }\n",
-            )
+            typo = compiled["seal-control-typo"]
             self.assertNotEqual(
                 typo.returncode,
                 0,
@@ -822,15 +837,7 @@ class CompositionContractTests(unittest.TestCase):
 
             # The reason must be checked against the diagnostic that names the
             # entity, not against the output as a whole.
-            unrelated = compile_snippet(
-                temporary_root,
-                "seal-control-unrelated",
-                header
-                + "namespace bpr::application {\n"
-                + "auto unrelated() -> review_mutation_execution_grant;\n"
-                + "}\n"
-                + "int main() { retrun 0; }\n",
-            )
+            unrelated = compiled["seal-control-unrelated"]
             self.assertNotEqual(
                 unrelated.returncode,
                 0,
@@ -1185,34 +1192,8 @@ class CompositionContractTests(unittest.TestCase):
                     check=False,
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=SIDE_BY_SIDE_CHILD_TIMEOUT_SECONDS,
                 )
-
-            baseline = verify(baseline_path)
-            self.assertEqual(
-                baseline.returncode,
-                0,
-                baseline.stdout + baseline.stderr,
-            )
-            self.assertIn(
-                "ASYNC_MUTATION_HOST_INVENTORY_OK",
-                baseline.stdout + baseline.stderr,
-            )
-
-            for name, hostile_source in hostile_sources.items():
-                with self.subTest(hostile=name):
-                    hostile_path = temporary_root / f"{name}.cpp"
-                    hostile_path.write_text(hostile_source, encoding="utf-8")
-                    hostile = verify(hostile_path)
-                    self.assertNotEqual(
-                        hostile.returncode,
-                        0,
-                        hostile.stdout + hostile.stderr,
-                    )
-                    self.assertRegex(
-                        hostile.stdout + hostile.stderr,
-                        r"(full LF-normalized|concrete provider bypasses|literal inventory)",
-                    )
 
             app_tree_attacks = {
                 "second-app-generic-port": (
@@ -1266,23 +1247,80 @@ class CompositionContractTests(unittest.TestCase):
                 "review_mutation_port",
                 app_tree_attacks["worker-include-fragment"][2],
             )
+
+            hostile_paths: dict[str, Path] = {}
+            for name, hostile_source in hostile_sources.items():
+                hostile_path = temporary_root / f"{name}.cpp"
+                hostile_path.write_text(hostile_source, encoding="utf-8")
+                hostile_paths[name] = hostile_path
+            hostile_app_roots: dict[str, Path] = {}
             for name, (
                 relative_path,
                 placement,
                 fragment,
             ) in app_tree_attacks.items():
+                hostile_app_root = temporary_root / name
+                shutil.copytree(REPOSITORY_ROOT / "src/app", hostile_app_root)
+                hostile_app_source = hostile_app_root / relative_path
+                original = hostile_app_source.read_text(encoding="utf-8")
+                hostile_app_source.write_text(
+                    fragment + original
+                    if placement == "prepend"
+                    else original + fragment,
+                    encoding="utf-8",
+                )
+                hostile_app_roots[name] = hostile_app_root
+
+            # Each verification is its own `cmake -P` over files nothing else
+            # writes, so they run side by side like the snippet compiles
+            # (BPR-2583). Every result is in before the first assertion, so no
+            # run outlives the temporary root.
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=SNIPPET_COMPILE_JOBS
+            ) as pool:
+                pending_baseline = pool.submit(verify, baseline_path)
+                pending_hostile = {
+                    name: pool.submit(verify, path)
+                    for name, path in hostile_paths.items()
+                }
+                pending_hostile_app = {
+                    name: pool.submit(verify, baseline_path, root)
+                    for name, root in hostile_app_roots.items()
+                }
+                baseline = pending_baseline.result()
+                hostile_results = {
+                    name: future.result()
+                    for name, future in pending_hostile.items()
+                }
+                hostile_app_results = {
+                    name: future.result()
+                    for name, future in pending_hostile_app.items()
+                }
+
+            self.assertEqual(
+                baseline.returncode,
+                0,
+                baseline.stdout + baseline.stderr,
+            )
+            self.assertIn(
+                "ASYNC_MUTATION_HOST_INVENTORY_OK",
+                baseline.stdout + baseline.stderr,
+            )
+
+            for name, hostile in hostile_results.items():
                 with self.subTest(hostile=name):
-                    hostile_app_root = temporary_root / name
-                    shutil.copytree(REPOSITORY_ROOT / "src/app", hostile_app_root)
-                    hostile_app_source = hostile_app_root / relative_path
-                    original = hostile_app_source.read_text(encoding="utf-8")
-                    hostile_app_source.write_text(
-                        fragment + original
-                        if placement == "prepend"
-                        else original + fragment,
-                        encoding="utf-8",
+                    self.assertNotEqual(
+                        hostile.returncode,
+                        0,
+                        hostile.stdout + hostile.stderr,
                     )
-                    hostile_app = verify(baseline_path, hostile_app_root)
+                    self.assertRegex(
+                        hostile.stdout + hostile.stderr,
+                        r"(full LF-normalized|concrete provider bypasses|literal inventory)",
+                    )
+
+            for name, hostile_app in hostile_app_results.items():
+                with self.subTest(hostile=name):
                     self.assertNotEqual(
                         hostile_app.returncode,
                         0,
