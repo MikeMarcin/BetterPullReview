@@ -131,3 +131,22 @@ it as a local draft in the composed desktop):
 
 Cleanup: #194 closed and the branch deleted by the course (`state: closed`
 confirmed afterwards). `X-RateLimit-Remaining` 4995 before, 4936 after.
+
+## Windows live course (2026-12-11, [[BPR-2603]] AC5)
+
+`tests/end_to_end/author_git_live_course.py` at `bd5af597f`, driving
+`local_changes --live` (`local_changes_host` through the installed
+author-Git runner) on a fresh clone of `MikeMarcin/BPR-Test` with a
+pre-commit and a pre-push hook that each record the shell that ran them.
+
+| Where | Git | Credential | Branch | Result |
+|---|---|---|---|---|
+| Windows station (JaegAW, `windows-dev` Debug, over SSH) | 2.55.0.windows.3, `C:/Program Files/Git/cmd/git.exe` | The owner's token, piped over SSH standard input into a credential helper set only in the course's environment; nothing written to the Credential Manager or a configuration file | `bpr-winauthor-20261211-225630-79e7d1` | Pass: Check Again read `missing` and offered the exact push; Commit ran the pre-commit hook and Push the pre-push hook, both under `MINGW64_NT-10.0-26300` (Git for Windows' sh); after Push the line read `up_to_date` and `git ls-remote` gave `cfd67ae45257`, the clone's HEAD; the branch was deleted |
+| macOS (dev, Debug) | 2.50.1 (Apple Git-155) | The owner's own helper (`gh auth git-credential`) | `bpr-winauthor-20261211-224559-a8397b` | Pass: the same, hooks under `Darwin`, GitHub's tip `aad1ee03bb8c` equal to the head; the branch was deleted |
+
+Afterwards `matching-refs/heads/bpr-winauthor` on BPR-Test was empty, the
+station's `cmdkey /list` held no GitHub entry and no course root was left.
+`X-RateLimit-Remaining` 4985 before the Windows run and 4983 after both
+checks. Not covered: Git Credential Manager answering with its own sign-in
+window, and a push over ssh with a passphrase-protected key. Both need the
+owner at the Windows machine (BPR-2603's wizard).
