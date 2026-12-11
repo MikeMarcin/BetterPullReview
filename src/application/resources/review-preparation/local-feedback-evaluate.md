@@ -34,6 +34,16 @@ candidate's version. Do not propose Already addressed or Won't change on a
 guess; when you cannot tell, propose Needs your answer and say what you could
 not verify.
 
+When the question asks you to revise your evaluation, the author's words
+in the question are theirs to you: follow them. A second block, fenced
+`bpr-feedback-rounds`, quotes your last proposal, the words the author gave
+in earlier rounds, their answers to items only they could decide, the
+dispositions they set themselves, and, under `about`, the items this round's
+words are about (none: the whole proposal). Revise what their words call for,
+keep the rest unless an item changed, and give a verdict for every item again,
+including items that arrived since. Never propose against a disposition the
+author set; their choice stands.
+
 Start with a short summary for the author: how many items, what most needs
 them. Then end the answer with one block fenced `bpr-feedback-evaluation`
 holding every verdict, as JSON:

@@ -34,6 +34,7 @@
 #include "bpr/core/drawer_tabs.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_items.hpp"
+#include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
@@ -1838,10 +1839,28 @@ namespace bpr::qt {
 		[[nodiscard]] auto replies_shown() const noexcept -> const core::replies_view& { return RepliesShown; }
 		/// \brief Feedback's Replies button.
 		[[nodiscard]] auto feedback_replies_button() const noexcept -> QPushButton* { return FeedbackRepliesButton; }
-		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback (Stop while
-		/// it runs), the line that says what the evaluation did, and Accept all.
-		[[nodiscard]] auto feedback_evaluate_button() const noexcept -> QPushButton* { return FeedbackEvaluateButton; }
+		/// \brief RFC-BPR-0123 ([[BPR-2108]]). The line that says what the
+		/// evaluation did, and Accept all.
 		[[nodiscard]] auto feedback_evaluation_line() const noexcept -> QLabel* { return FeedbackEvaluationLine; }
+		/// \brief RFC-BPR-0145 ([[BPR-2571]]). The workflow's stages and their
+		/// decisions: Address feedback (Fix the failure; an agent control while
+		/// it starts Evaluate feedback) with Without an agent in its menu;
+		/// Iterate… and Implement on the proposal; Stop while the agent works;
+		/// Iterate…'s one-line field and what it is about.
+		[[nodiscard]] auto feedback_stage_shown() const noexcept -> core::feedback_stage { return FeedbackStageShown; }
+		[[nodiscard]] auto feedback_stages_label() const noexcept -> QLabel* { return FeedbackStages; }
+		[[nodiscard]] auto feedback_address_button() const noexcept -> QToolButton* { return FeedbackAddressButton; }
+		[[nodiscard]] auto feedback_without_agent_action() const noexcept -> QAction* { return FeedbackWithoutAgentAction; }
+		[[nodiscard]] auto feedback_iterate_button() const noexcept -> QPushButton* { return FeedbackIterateButton; }
+		[[nodiscard]] auto feedback_implement_button() const noexcept -> QPushButton* { return FeedbackImplementButton; }
+		[[nodiscard]] auto feedback_stop_button() const noexcept -> QPushButton* { return FeedbackStopButton; }
+		[[nodiscard]] auto feedback_iterate_field() const noexcept -> QLineEdit* { return FeedbackIterateField; }
+		[[nodiscard]] auto feedback_iterate_about() const noexcept -> QLabel* { return FeedbackIterateAbout; }
+		[[nodiscard]] auto feedback_selected() const noexcept -> const std::vector<std::string>& { return FeedbackSelected; }
+		/// \brief Select or clear an item for Iterate…, as clicking its card does.
+		void toggle_feedback_selection(const std::string& aItem);
+		/// \brief Pull Request › Address Feedback Without an Agent.
+		[[nodiscard]] auto address_feedback_plain_action() const noexcept -> QAction* { return AddressFeedbackPlainAction; }
 		[[nodiscard]] auto feedback_accept_all_button() const noexcept -> QPushButton* { return FeedbackAcceptAllButton; }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
@@ -3963,12 +3982,30 @@ namespace bpr::qt {
 		replies_sheet*     RepliesSheet          = nullptr;
 		QPushButton*       FeedbackRepliesButton = nullptr;
 		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback.
-		QPushButton*                                               FeedbackEvaluateButton  = nullptr;
-		QLabel*                                                    FeedbackEvaluationLine  = nullptr;
-		QPushButton*                                               FeedbackAcceptAllButton = nullptr;
-		std::optional<core::feedback_evaluation>                   FeedbackEvaluationShown;
-		void                                                       present_feedback_evaluation(bool aOurs);
-		void                                                       press_evaluate_feedback();
+		QLabel*                                  FeedbackEvaluationLine  = nullptr;
+		QPushButton*                             FeedbackAcceptAllButton = nullptr;
+		std::optional<core::feedback_evaluation> FeedbackEvaluationShown;
+		void                                     present_feedback_evaluation(bool aOurs);
+		// RFC-BPR-0145 ([[BPR-2571]]). The stages and their decisions.
+		QLabel*                  FeedbackStages             = nullptr;
+		QToolButton*             FeedbackAddressButton      = nullptr;
+		QAction*                 FeedbackWithoutAgentAction = nullptr;
+		QPushButton*             FeedbackIterateButton      = nullptr;
+		QPushButton*             FeedbackImplementButton    = nullptr;
+		QPushButton*             FeedbackStopButton         = nullptr;
+		QWidget*                 FeedbackIterateRow         = nullptr;
+		QLineEdit*               FeedbackIterateField       = nullptr;
+		QLabel*                  FeedbackIterateAbout       = nullptr;
+		QAction*                 AddressFeedbackPlainAction = nullptr;
+		core::feedback_stage     FeedbackStageShown         = core::feedback_stage::feedback;
+		bool                     FeedbackOurs               = false;
+		std::vector<std::string> FeedbackSelected;
+		/// A press of Address feedback from Home, the header or the menu,
+		/// waiting for the items to be read: whether it may start the agent.
+		std::optional<bool>                                        FeedbackPressWaiting;
+		void                                                       press_address_feedback(bool aWithoutAgent);
+		void                                                       send_feedback_iteration();
+		void                                                       present_feedback_stage(bool aOurs);
 		std::function<void(core::revisioned_review_draft_command)> RepliesDispatch;
 		QPointer<destructive_question>                             DiscardListedReply;
 		void                                                       build_replies();

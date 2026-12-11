@@ -527,6 +527,30 @@ decided and keeps a disposition set by hand. The latest evaluation is kept
 with the draft and a new one replaces it; Stop ends a run and keeps the last.
 The agent resolves nothing, posts nothing and marks nothing Done.
 
+Feedback is a workflow of four **stages** (RFC-BPR-0145, [[BPR-2571]]): The
+feedback, The proposal, Changes and replies, Published. A strip at the top
+marks the current one and holds its decision. The core decides the stage
+from what exists: changes not pushed or draft replies not sent put it at
+Changes and replies; otherwise an evaluation current for some item at The
+proposal; otherwise The feedback. It is not a mode. At The feedback the
+decision is **Address feedback** (**Fix the failure** when the only items are
+failed required checks): with no current evaluation and an agent set up it
+starts Evaluate feedback and is drawn in the agent accent; its menu's
+**Without an Agent**, or no agent, opens the items and starts nothing. A press
+from Home, the pull request's header or Pull Request › Address Feedback is
+decided the same way once the items are read; Pull Request › Address Feedback
+Without an Agent never starts one. An evaluation prepared beforehand is
+current, so the press opens on the proposal. The proposal's only stage
+buttons are **Implement** and **Iterate…**. An item proposed Needs your answer
+has a one-line place to answer, kept with the evaluation. Iterate… opens a
+one-line field under the strip, never a dialog; clicking an item's card (or
+Space on it) makes the words about the selected items. Return sends them as a
+further read-only turn of the evaluation's conversation: my words are the
+question, and the last proposal, my earlier words and answers and the
+dispositions I set go as quoted data with the reviewers'. The revision
+replaces the proposal, marks **Changed** where it differs from the round
+before, and leaves every disposition as it was.
+
 ### The replies view
 
 Every unsent draft reply of the pull request is read together on one

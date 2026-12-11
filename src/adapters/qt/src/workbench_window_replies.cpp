@@ -181,6 +181,10 @@ namespace bpr::qt {
 		}
 		RepliesShown = std::move(view);
 		RepliesSheet->present(RepliesShown, RepliesContext.Number);
+		// RFC-BPR-0145 ([[BPR-2571]]). Unsent replies move Feedback's stage.
+		if (FeedbackStages != nullptr && LocalDraft != nullptr && LocalDraftShown) {
+			present_feedback_stage(FeedbackOurs);
+		}
 	}
 
 	void workbench_window::open_replies()

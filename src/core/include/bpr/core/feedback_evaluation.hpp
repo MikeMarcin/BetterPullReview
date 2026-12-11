@@ -71,7 +71,10 @@ namespace bpr::core {
 		std::string                      Question;
 		std::string                      Data;
 		std::vector<feedback_asked_item> Asked;
-		auto                             operator<=>(const feedback_evaluation_brief&) const = default;
+		/// RFC-BPR-0145 ([[BPR-2571]]). An Iterate… round's words, kept with
+		/// the evaluation it leads to. Empty for a first evaluation.
+		std::string Words;
+		auto        operator<=>(const feedback_evaluation_brief&) const = default;
 	};
 	/// \brief The run's details its turn keeps: the prompt's source (built-in
 	/// or the author's own) and version.
@@ -80,6 +83,17 @@ namespace bpr::core {
 	/// every item when it is empty. None when no item is left to ask about.
 	[[nodiscard]] auto brief_feedback_evaluation(const feedback_source& aSource, const feedback_list& aList, std::span<const std::string> aSelected)
 		-> std::optional<feedback_evaluation_brief>;
+
+	/// \brief RFC-BPR-0145 ([[BPR-2571]]) AC03. Iterate… on the proposal: a
+	/// further read-only turn of the evaluation's conversation that asks for a
+	/// revision of `aEvaluation` with the author's words, about the items named
+	/// in `aSelected` or the whole proposal. Every listed item is asked again,
+	/// so items that arrived since are covered. The reviewers' words, the last
+	/// proposal and the author's earlier rounds and answers go as marked quoted
+	/// data; this round's words are the author's question. None when the words
+	/// are empty or past their bound, or no item is left.
+	[[nodiscard]] auto brief_feedback_iteration(const feedback_source& aSource, const feedback_list& aList, const feedback_evaluation& aEvaluation, std::string_view aWords,
+												std::span<const std::string> aSelected) -> std::optional<feedback_evaluation_brief>;
 
 	// --- The answer -------------------------------------------------------------------
 
@@ -97,7 +111,17 @@ namespace bpr::core {
 
 	/// \brief Keep an evaluation on the draft, in place of any earlier one.
 	/// Refused as `invalid` when it is not `valid`, `stale` against another version.
-	[[nodiscard]] auto record_feedback_evaluation(const local_draft& aDraft, std::uint64_t aExpectedVersion, feedback_evaluation aEvaluation, std::int64_t aNow)
+	/// RFC-BPR-0145 ([[BPR-2571]]). A later round carries the earlier one on:
+	/// its round is one more, the earlier proposals are kept as `Before`, the
+	/// earlier words gain `aWords`, and answers to items still asked are kept.
+	[[nodiscard]] auto record_feedback_evaluation(const local_draft& aDraft, std::uint64_t aExpectedVersion, feedback_evaluation aEvaluation, std::int64_t aNow,
+												  std::string_view aWords = { }) -> std::expected<local_draft, draft_refusal>;
+
+	/// \brief RFC-BPR-0145 ([[BPR-2571]]) AC02. The author's answer to an item
+	/// the evaluation proposed Needs your answer; empty text takes it back.
+	/// Refused as `invalid` for any other item or text past its bound, `stale`
+	/// against another version.
+	[[nodiscard]] auto set_feedback_answer(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::string_view aItem, std::string_view aText, std::int64_t aNow)
 		-> std::expected<local_draft, draft_refusal>;
 
 	// --- On an item -------------------------------------------------------------------
@@ -119,8 +143,13 @@ namespace bpr::core {
 		/// Nothing came on the item since it was asked about.
 		bool Current = false;
 		/// The item's disposition is the one proposed.
-		bool Accepted                                           = false;
-		auto operator<=>(const feedback_item_evaluation&) const = default;
+		bool Accepted = false;
+		/// RFC-BPR-0145 ([[BPR-2571]]) AC03. A later round proposed something
+		/// other than the round before it did for this item.
+		bool Revised = false;
+		/// The author's answer, for Needs your answer.
+		std::string Answer;
+		auto        operator<=>(const feedback_item_evaluation&) const = default;
 	};
 	[[nodiscard]] auto evaluation_of(const std::optional<feedback_evaluation>& aEvaluation, const feedback_item& aItem) -> feedback_item_evaluation;
 

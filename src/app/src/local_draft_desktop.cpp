@@ -282,6 +282,7 @@ namespace bpr::app {
 			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback, Accept and Stop.
 			.EvaluateFeedback = [this](core::feedback_evaluation_brief aBrief) { evaluate_feedback(std::move(aBrief)); },
 			.AcceptFeedback   = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
+			.AnswerFeedback   = [this](std::string aItem, std::string aText) { Host->answer_feedback(std::move(aItem), std::move(aText)); },
 			.StopAsking       = [this] { Host->stop_asking(); },
 		});
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
@@ -946,13 +947,14 @@ namespace bpr::app {
 		}
 		// RFC-BPR-0123 ([[BPR-2108]]). Its own conversation and prompt; the
 		// reviewers' words go as quoted data, kept on no turn.
-		ask_local({ .Thread       = std::string{ core::local_feedback_thread },
-					.Text         = std::move(aBrief.Question),
-					.Instructions = choice->FeedbackEvaluate,
-					.Version      = choice->FeedbackEvaluateVersion,
-					.Brief        = core::feedback_evaluation_details(choice->FeedbackEvaluateBuiltIn, choice->FeedbackEvaluateVersion),
-					.Data         = std::move(aBrief.Data),
-					.Evaluation   = std::move(aBrief.Asked) });
+		ask_local({ .Thread          = std::string{ core::local_feedback_thread },
+					.Text            = std::move(aBrief.Question),
+					.Instructions    = choice->FeedbackEvaluate,
+					.Version         = choice->FeedbackEvaluateVersion,
+					.Brief           = core::feedback_evaluation_details(choice->FeedbackEvaluateBuiltIn, choice->FeedbackEvaluateVersion),
+					.Data            = std::move(aBrief.Data),
+					.Evaluation      = std::move(aBrief.Asked),
+					.EvaluationWords = std::move(aBrief.Words) });
 	}
 
 	void local_draft_desktop::review_change()

@@ -55,3 +55,50 @@ BPR-2114 and BPR-2575 last. BPR-2113 is outside this milestone and still
 needs the owner's Accept or Reject on P09 before it is readied. Four
 unbuilt operations make this several rounds; reported to the coordinator
 before claiming.
+
+## Implementation (2026-12-10)
+
+Established, as the card asked: an evaluation can take a further turn.
+It is a turn on the draft's `feedback` conversation, resumed by handle with
+a replay fallback (the A8 finding on BPR-2108), so Iterate… sends a further
+read-only turn of the same session rather than briefing a fresh run.
+
+- Core. `feedback_workflow.hpp` decides the stage from what exists
+  (`decide_feedback_stage`: unpushed changes or unsent replies, else a
+  current evaluation, else The feedback; Published waits for BPR-2574),
+  whether an evaluation is current for some item (`evaluation_current`),
+  what a press does (`decide_feedback_press`: evaluate only with no current
+  evaluation, an agent set up, items to answer and not Without an agent), and
+  the decision's name (`Fix the failure` when every item is a failed
+  required check). `feedback_evaluation` keeps my words per round, the round
+  before's proposals (`Before`, which marks Changed) and my answers to items
+  proposed Needs your answer (`set_feedback_answer`).
+  `brief_feedback_iteration` makes my words the question and quotes the last
+  proposal, my earlier words and answers, the dispositions I set and the
+  selected items in a `bpr-feedback-rounds` block after the reviewers'
+  `bpr-feedback-items`. Tests: `core_feedback_workflow`,
+  `core_feedback_evaluation`.
+- Qt. The Feedback tab's strip of four stages, the current one bold and the
+  ones behind ticked; the stage's decision under it at the right: Address
+  feedback (a menu button, agent accent when it starts Evaluate feedback,
+  menu item Without an Agent), Iterate… and Implement on the proposal
+  (Implement disabled until BPR-2109), Stop while the agent works.
+  Iterate… opens a one-line field, never a dialog; a click or Space on a
+  card selects it for the words. Needs your answer has an inline answer
+  field; a revised proposal shows Changed. Pull Request › Address Feedback
+  Without an Agent; a press from Home, the header or the menu is decided
+  once the items are read. The Evaluate feedback button of BPR-2108 is
+  replaced by the strip's decision.
+- Course: `application_feedback_evaluation_desktop_public_path` now also
+  covers AC01 (the strip, Address feedback as an agent control, Without an
+  agent starting nothing, a prepared evaluation reopening on the proposal
+  with no run), AC02 (only Implement and Iterate…, the answer field), AC03
+  (Iterate… about a selected item as a further read-only turn with the same
+  path, grant, folder and instructions; my words the question, the
+  reviewers' text and my earlier rounds and answers quoted data; the
+  revision replacing the proposal with Changed marked and every disposition
+  kept; a turn with no block and a turn with no answer), AC10 (Fix the
+  failure with its two dispositions) and AC13 (no run without a press).
+- Not covered by a course: the header and Home presses reach the same
+  decision through `FeedbackPressWaiting`; the signed-out course shows no
+  pull request, so those two entries are exercised only by their code path.

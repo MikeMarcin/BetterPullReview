@@ -981,7 +981,10 @@ namespace {
 		// failed check: Not from this change), leaving the last item out when
 		// there are three or more, so a course and a look see every state. It
 		// reads nothing and changes nothing.
-		if (holds(aRequest, "Evaluate the review feedback on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+		// RFC-BPR-0145 ([[BPR-2571]]). Iterate…'s revision answers every item,
+		// the first with another verdict, so a course sees what changed.
+		if (holds(aRequest, "review feedback on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+			const auto revising = holds(aRequest, "Revise your evaluation of the review feedback");
 			// The request is the stream-JSON line: its quotes come escaped.
 			auto data = std::string{ };
 			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
@@ -989,6 +992,10 @@ namespace {
 					continue;
 				}
 				data += aRequest[index];
+			}
+			// Not the rounds' block, which names items too.
+			if (const auto rounds = data.find("```bpr-feedback-rounds"); rounds != std::string::npos) {
+				data.resize(rounds);
 			}
 			auto items = std::vector<std::pair<std::string, std::string>>{ };
 			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
@@ -1002,17 +1009,18 @@ namespace {
 				items.emplace_back(data.substr(start, end - start), data.substr(kind + 8U, kindEnd - kind - 8U));
 			}
 			constexpr auto verdicts = std::array{ "fix", "reply_only", "wont_change", "already_addressed", "needs_your_answer" };
-			const auto     answered = items.size() >= 3U ? items.size() - 1U : items.size();
+			const auto     answered = revising || items.size() < 3U ? items.size() : items.size() - 1U;
 			auto           block    = std::string{ };
 			for (std::size_t index = 0U; index < answered; ++index) {
 				const auto& [item, kind] = items[index];
 				const auto check         = kind == "failed_check";
-				const auto verdict       = check ? (index % 2U == 0U ? "fix" : "not_from_this_change") : verdicts[index % verdicts.size()];
+				const auto turn          = revising && index == 0U ? index + 1U : index;
+				const auto verdict       = check ? (turn % 2U == 0U ? "fix" : "not_from_this_change") : verdicts[turn % verdicts.size()];
 				block += std::string{ block.empty() ? "" : ",\n" } + "{\"item\": \"" + item + "\", \"disposition\": \"" + verdict
 					+ "\", \"reason\": \"Fixture reason for " + item + ".\"" + (std::string_view{ verdict } == "fix" ? ", \"plan\": \"Fixture plan: change the line the comment names.\"" : "") + "}";
 			}
-			return "I read " + std::to_string(items.size()) + " items and proposed a disposition for " + std::to_string(answered)
-				+ ". The one I left out needs more than I could verify.\n\n```bpr-feedback-evaluation\n{\"items\": [\n" + block + "\n]}\n```";
+			return std::string{ revising ? "Revised as you asked. " : "" } + "I read " + std::to_string(items.size()) + " items and proposed a disposition for " + std::to_string(answered)
+				+ (answered == items.size() ? std::string{ "." } : std::string{ ". The one I left out needs more than I could verify." }) + "\n\n```bpr-feedback-evaluation\n{\"items\": [\n" + block + "\n]}\n```";
 		}
 		// RFC-BPR-0115 ([[BPR-2069]]). A local draft's Review my change: a
 		// short summary and three findings on the first lines of the first

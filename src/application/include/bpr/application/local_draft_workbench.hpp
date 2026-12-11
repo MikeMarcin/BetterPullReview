@@ -200,6 +200,9 @@ namespace bpr::application {
 		/// as the draft's evaluation, in the same write as its turns. Empty
 		/// for any other question.
 		std::vector<core::feedback_asked_item> Evaluation;
+		/// RFC-BPR-0145 ([[BPR-2571]]). An Iterate… round's words, kept with
+		/// the revised evaluation. Empty for a first evaluation.
+		std::string EvaluationWords;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a
@@ -593,6 +596,9 @@ namespace bpr::application {
 		/// proposals for the items named, of the list shown, in one write.
 		/// Returns how many were accepted.
 		auto accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
+		/// \brief RFC-BPR-0145 ([[BPR-2571]]) AC02. The author's answer to an
+		/// item the evaluation proposed Needs your answer; empty takes it back.
+		void answer_feedback(std::string aItem, std::string aText);
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Places each anchor on the
 		/// latest candidate: the reviewer's lines are read from the anchor's
 		/// commit in the worktree's objects, the candidate's from the store

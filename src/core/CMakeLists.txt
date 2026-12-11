@@ -160,6 +160,7 @@ add_library(
         src/author_worktree.cpp
         src/address_feedback.cpp
         src/feedback_evaluation.cpp
+        src/feedback_workflow.cpp
         src/feedback_items.cpp
         src/babysat_status.cpp
         src/babysitting.cpp

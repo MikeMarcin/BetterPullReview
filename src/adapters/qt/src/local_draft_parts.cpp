@@ -515,6 +515,13 @@ namespace bpr::qt {
 		}
 	}
 
+	void local_draft_parts::answer_feedback(std::string aItem, std::string aText)
+	{
+		if (Dispatch.AnswerFeedback) {
+			Dispatch.AnswerFeedback(std::move(aItem), std::move(aText));
+		}
+	}
+
 	auto local_draft_parts::accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t
 	{
 		return Dispatch.AcceptFeedback ? Dispatch.AcceptFeedback(aList, std::move(aItems)) : 0U;

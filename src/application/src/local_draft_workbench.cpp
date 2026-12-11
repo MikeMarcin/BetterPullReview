@@ -1583,7 +1583,7 @@ namespace bpr::application {
 																							   .Asked     = aQuestion.Evaluation,
 																							   .Proposals = std::move(evaluated->Proposals),
 																							   .At        = now },
-																	now);
+																	now, aQuestion.EvaluationWords);
 				if (kept) {
 					reply->first = std::move(*kept);
 				}
@@ -2386,6 +2386,22 @@ namespace bpr::application {
 			self.write(std::move(accepted->first));
 		}
 		return count;
+	}
+
+	void local_draft_workbench::answer_feedback(std::string aItem, std::string aText)
+	{
+		auto& self = *Implementation;
+		if (!self.Projection.Draft) {
+			return;
+		}
+		auto answered = core::set_feedback_answer(*self.Projection.Draft, self.Projection.Draft->Version, aItem, aText, self.Now());
+		if (!answered) {
+			self.write(std::unexpected{ answered.error() });
+			return;
+		}
+		if (answered->Version != self.Projection.Draft->Version) {
+			self.write(std::move(*answered));
+		}
 	}
 
 	void local_draft_workbench::place_feedback(std::vector<core::feedback_item_anchor> aAnchors)

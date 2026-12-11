@@ -86,7 +86,9 @@ namespace bpr::qt {
 		/// absent.
 		std::function<void(core::feedback_evaluation_brief)>                             EvaluateFeedback;
 		std::function<std::size_t(const core::feedback_list&, std::vector<std::string>)> AcceptFeedback;
-		std::function<void()>                                                            StopAsking;
+		/// RFC-BPR-0145 ([[BPR-2571]]). An answer to Needs your answer.
+		std::function<void(std::string, std::string)> AnswerFeedback;
+		std::function<void()>                         StopAsking;
 	};
 
 	/// \brief [[BPR-2196]]. What the window decided for Author, through the core.
@@ -215,6 +217,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto evaluation_offered() const -> bool;
 		void               evaluate_feedback(core::feedback_evaluation_brief aBrief);
 		auto               accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
+		void               answer_feedback(std::string aItem, std::string aText);
 		void               stop_asking();
 		/// \brief The lines selected in the window's comparison of the latest
 		/// candidate, for a tour stop.

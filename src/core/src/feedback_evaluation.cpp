@@ -29,6 +29,11 @@ namespace bpr::core::detail {
 		std::string Item;
 		std::string Seen;
 	};
+	struct wire_evaluation_answer
+	{
+		std::string Item;
+		std::string Text;
+	};
 	struct wire_evaluation
 	{
 		std::uint64_t                         Round     = 0U;
@@ -38,6 +43,11 @@ namespace bpr::core::detail {
 		std::vector<wire_evaluation_asked>    Asked;
 		std::vector<wire_evaluation_proposal> Proposals;
 		std::int64_t                          At = 0;
+		/// [[BPR-2571]]. Absent when empty, so a first evaluation encodes as
+		/// it did before.
+		std::optional<std::vector<std::string>>              Words;
+		std::optional<std::vector<wire_evaluation_proposal>> Before;
+		std::optional<std::vector<wire_evaluation_answer>>   Answers;
 	};
 
 	// --- The quoted data the question carries ----------------------------------------
@@ -87,6 +97,29 @@ namespace bpr::core::detail {
 	{
 		std::vector<wire_answer_item> items;
 	};
+
+	// --- An Iterate… round's quoted data ---------------------------------------------
+	struct wire_round_proposal
+	{
+		std::string Item;
+		std::string Disposition;
+		std::string Reason;
+		std::string Plan;
+	};
+	struct wire_round_decided
+	{
+		std::string Item;
+		std::string Disposition;
+	};
+	struct wire_rounds
+	{
+		std::uint64_t                       Round = 0U;
+		std::vector<wire_round_proposal>    Proposals;
+		std::vector<std::string>            EarlierWords;
+		std::vector<wire_evaluation_answer> Answers;
+		std::vector<wire_round_decided>     Decided;
+		std::vector<std::string>            About;
+	};
 } // namespace bpr::core::detail
 
 template <>
@@ -109,11 +142,37 @@ struct glz::meta<bpr::core::detail::wire_evaluation_asked>
 	static constexpr auto value = object("item", &value_type::Item, "seen", &value_type::Seen);
 };
 template <>
+struct glz::meta<bpr::core::detail::wire_evaluation_answer>
+{
+	using value_type            = bpr::core::detail::wire_evaluation_answer;
+	static constexpr auto value = object("item", &value_type::Item, "text", &value_type::Text);
+};
+template <>
 struct glz::meta<bpr::core::detail::wire_evaluation>
 {
 	using value_type            = bpr::core::detail::wire_evaluation;
 	static constexpr auto value = object("round", &value_type::Round, "candidate", &value_type::Candidate, "agent", &value_type::Agent, "agent_name", &value_type::AgentName, "asked",
-										 &value_type::Asked, "proposals", &value_type::Proposals, "at", &value_type::At);
+										 &value_type::Asked, "proposals", &value_type::Proposals, "at", &value_type::At, "words", &value_type::Words, "before", &value_type::Before,
+										 "answers", &value_type::Answers);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_round_proposal>
+{
+	using value_type            = bpr::core::detail::wire_round_proposal;
+	static constexpr auto value = object("item", &value_type::Item, "disposition", &value_type::Disposition, "reason", &value_type::Reason, "plan", &value_type::Plan);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_round_decided>
+{
+	using value_type            = bpr::core::detail::wire_round_decided;
+	static constexpr auto value = object("item", &value_type::Item, "disposition", &value_type::Disposition);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_rounds>
+{
+	using value_type            = bpr::core::detail::wire_rounds;
+	static constexpr auto value = object("round", &value_type::Round, "lastProposal", &value_type::Proposals, "earlierWords", &value_type::EarlierWords, "answers", &value_type::Answers,
+										 "decidedByAuthor", &value_type::Decided, "about", &value_type::About);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_quoted_comment>
@@ -208,6 +267,33 @@ namespace bpr::core {
 			return out;
 		}
 
+		[[nodiscard]] auto sorted_unique(const std::span<const feedback_proposal> aProposals) -> bool
+		{
+			return std::ranges::adjacent_find(aProposals, [](const feedback_proposal& aLeft, const feedback_proposal& aRight) { return aLeft.Item >= aRight.Item; }) == aProposals.end();
+		}
+
+		[[nodiscard]] auto to_wire(const feedback_proposal& aProposal) -> detail::wire_evaluation_proposal
+		{
+			auto out = detail::wire_evaluation_proposal{ .Item = aProposal.Item, .Verdict = std::string{ stable_name(aProposal.Verdict) }, .Reason = aProposal.Reason, .Plan = aProposal.Plan };
+			for (const auto& reference : aProposal.References) {
+				out.References.push_back({ .Path = reference.Path, .First = reference.First, .Last = reference.Last });
+			}
+			return out;
+		}
+
+		[[nodiscard]] auto from_wire(detail::wire_evaluation_proposal& aProposal) -> std::optional<feedback_proposal>
+		{
+			const auto verdict = parse_feedback_verdict(aProposal.Verdict);
+			if (!verdict) {
+				return std::nullopt;
+			}
+			auto out = feedback_proposal{ .Item = std::move(aProposal.Item), .Verdict = *verdict, .Reason = std::move(aProposal.Reason), .Plan = std::move(aProposal.Plan) };
+			for (auto& reference : aProposal.References) {
+				out.References.push_back({ .Path = std::move(reference.Path), .First = reference.First, .Last = reference.Last });
+			}
+			return out;
+		}
+
 		[[nodiscard]] auto review_state(const feedback_review_kind aKind) -> std::string
 		{
 			switch (aKind) {
@@ -276,9 +362,23 @@ namespace bpr::core {
 			|| !std::ranges::all_of(aEvaluation.Asked, [](const feedback_asked_item& aItem) { return identity_ok(aItem.Item) && text_ok(aItem.Seen, maximum_feedback_identity_bytes); })) {
 			return false;
 		}
-		const auto proposed = std::ranges::adjacent_find(aEvaluation.Proposals, [](const feedback_proposal& aLeft, const feedback_proposal& aRight) { return aLeft.Item >= aRight.Item; });
-		return proposed == aEvaluation.Proposals.end() && std::ranges::all_of(aEvaluation.Proposals, [&aEvaluation](const feedback_proposal& aProposal) {
-				   return proposal_ok(aProposal) && by_item(aEvaluation.Asked, aProposal.Item) != nullptr;
+		if (!sorted_unique(aEvaluation.Proposals) || !std::ranges::all_of(aEvaluation.Proposals, [&aEvaluation](const feedback_proposal& aProposal) {
+				return proposal_ok(aProposal) && by_item(aEvaluation.Asked, aProposal.Item) != nullptr;
+			})) {
+			return false;
+		}
+		// [[BPR-2571]]. The rounds that led here.
+		if (aEvaluation.Words.size() > maximum_feedback_rounds || aEvaluation.Words.size() >= aEvaluation.Round
+			|| !std::ranges::all_of(aEvaluation.Words, [](const std::string& aWords) { return !aWords.empty() && text_ok(aWords, maximum_feedback_words_bytes); })) {
+			return false;
+		}
+		if ((aEvaluation.Round == 1U && !aEvaluation.Before.empty()) || aEvaluation.Before.size() > maximum_feedback_dispositions || !sorted_unique(aEvaluation.Before)
+			|| !std::ranges::all_of(aEvaluation.Before, proposal_ok)) {
+			return false;
+		}
+		const auto answered = std::ranges::adjacent_find(aEvaluation.Answers, [](const feedback_item_answer& aLeft, const feedback_item_answer& aRight) { return aLeft.Item >= aRight.Item; });
+		return answered == aEvaluation.Answers.end() && std::ranges::all_of(aEvaluation.Answers, [&aEvaluation](const feedback_item_answer& aAnswer) {
+				   return by_item(aEvaluation.Asked, aAnswer.Item) != nullptr && !aAnswer.Text.empty() && text_ok(aAnswer.Text, maximum_feedback_answer_bytes);
 			   });
 	}
 
@@ -292,9 +392,21 @@ namespace bpr::core {
 			wire.Asked.push_back({ .Item = asked.Item, .Seen = asked.Seen });
 		}
 		for (const auto& proposal : aEvaluation.Proposals) {
-			auto& out = wire.Proposals.emplace_back(detail::wire_evaluation_proposal{ .Item = proposal.Item, .Verdict = std::string{ stable_name(proposal.Verdict) }, .Reason = proposal.Reason, .Plan = proposal.Plan });
-			for (const auto& reference : proposal.References) {
-				out.References.push_back({ .Path = reference.Path, .First = reference.First, .Last = reference.Last });
+			wire.Proposals.push_back(to_wire(proposal));
+		}
+		if (!aEvaluation.Words.empty()) {
+			wire.Words = aEvaluation.Words;
+		}
+		if (!aEvaluation.Before.empty()) {
+			wire.Before.emplace();
+			for (const auto& proposal : aEvaluation.Before) {
+				wire.Before->push_back(to_wire(proposal));
+			}
+		}
+		if (!aEvaluation.Answers.empty()) {
+			wire.Answers.emplace();
+			for (const auto& answer : aEvaluation.Answers) {
+				wire.Answers->push_back({ .Item = answer.Item, .Text = answer.Text });
 			}
 		}
 		auto text = std::string{ };
@@ -315,13 +427,36 @@ namespace bpr::core {
 			evaluation.Asked.push_back({ .Item = std::move(asked.Item), .Seen = std::move(asked.Seen) });
 		}
 		for (auto& proposal : wire.Proposals) {
-			const auto verdict = parse_feedback_verdict(proposal.Verdict);
-			if (!verdict) {
+			auto read = from_wire(proposal);
+			if (!read) {
 				return std::nullopt;
 			}
-			auto& out = evaluation.Proposals.emplace_back(feedback_proposal{ .Item = std::move(proposal.Item), .Verdict = *verdict, .Reason = std::move(proposal.Reason), .Plan = std::move(proposal.Plan) });
-			for (auto& reference : proposal.References) {
-				out.References.push_back({ .Path = std::move(reference.Path), .First = reference.First, .Last = reference.Last });
+			evaluation.Proposals.push_back(std::move(*read));
+		}
+		if (wire.Words) {
+			if (wire.Words->empty()) {
+				return std::nullopt;
+			}
+			evaluation.Words = std::move(*wire.Words);
+		}
+		if (wire.Before) {
+			if (wire.Before->empty()) {
+				return std::nullopt;
+			}
+			for (auto& proposal : *wire.Before) {
+				auto read = from_wire(proposal);
+				if (!read) {
+					return std::nullopt;
+				}
+				evaluation.Before.push_back(std::move(*read));
+			}
+		}
+		if (wire.Answers) {
+			if (wire.Answers->empty()) {
+				return std::nullopt;
+			}
+			for (auto& answer : *wire.Answers) {
+				evaluation.Answers.push_back({ .Item = std::move(answer.Item), .Text = std::move(answer.Text) });
 			}
 		}
 		if (!valid(evaluation)) {
@@ -455,11 +590,34 @@ namespace bpr::core {
 		return answer;
 	}
 
-	auto record_feedback_evaluation(const local_draft& aDraft, const std::uint64_t aExpectedVersion, feedback_evaluation aEvaluation, const std::int64_t aNow)
-		-> std::expected<local_draft, draft_refusal>
+	auto record_feedback_evaluation(const local_draft& aDraft, const std::uint64_t aExpectedVersion, feedback_evaluation aEvaluation, const std::int64_t aNow,
+									const std::string_view aWords) -> std::expected<local_draft, draft_refusal>
 	{
 		if (aDraft.Version != aExpectedVersion) {
 			return std::unexpected{ draft_refusal::stale };
+		}
+		// [[BPR-2571]]. A later round: the earlier proposal is what changed is
+		// measured against, the author's words and answers carry on.
+		aEvaluation.Words.clear();
+		aEvaluation.Before.clear();
+		aEvaluation.Answers.clear();
+		if (const auto& earlier = aDraft.Evaluation) {
+			aEvaluation.Round  = earlier->Round + 1U;
+			aEvaluation.Before = earlier->Proposals;
+			aEvaluation.Words  = earlier->Words;
+			for (const auto& answer : earlier->Answers) {
+				if (by_item(aEvaluation.Asked, answer.Item) != nullptr) {
+					aEvaluation.Answers.push_back(answer);
+				}
+			}
+		} else {
+			aEvaluation.Round = 1U;
+		}
+		if (const auto words = trimmed(aWords); !words.empty() && aEvaluation.Round > 1U) {
+			aEvaluation.Words.push_back(words);
+		}
+		if (aEvaluation.Words.size() > maximum_feedback_rounds) {
+			aEvaluation.Words.erase(aEvaluation.Words.begin(), aEvaluation.Words.end() - static_cast<std::ptrdiff_t>(maximum_feedback_rounds));
 		}
 		if (!valid(aEvaluation)) {
 			return std::unexpected{ draft_refusal::invalid };
@@ -469,6 +627,87 @@ namespace bpr::core {
 		draft.Updated    = std::max(draft.Updated, aNow);
 		draft.Evaluation = std::move(aEvaluation);
 		return draft;
+	}
+
+	auto set_feedback_answer(const local_draft& aDraft, const std::uint64_t aExpectedVersion, const std::string_view aItem, const std::string_view aText, const std::int64_t aNow)
+		-> std::expected<local_draft, draft_refusal>
+	{
+		if (aDraft.Version != aExpectedVersion) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		const auto text = trimmed(aText);
+		if (!aDraft.Evaluation || !text_ok(text, maximum_feedback_answer_bytes)) {
+			return std::unexpected{ draft_refusal::invalid };
+		}
+		const auto* const proposal = proposal_for(*aDraft.Evaluation, aItem);
+		if (proposal == nullptr || proposal->Verdict != feedback_verdict::needs_your_answer) {
+			return std::unexpected{ draft_refusal::invalid };
+		}
+		auto       draft   = aDraft;
+		auto&      answers = draft.Evaluation->Answers;
+		const auto at      = std::ranges::lower_bound(answers, aItem, std::less<>{ }, &feedback_item_answer::Item);
+		const auto has     = at != answers.end() && at->Item == aItem;
+		if (text.empty()) {
+			if (!has) {
+				return aDraft;
+			}
+			answers.erase(at);
+		} else if (has) {
+			if (at->Text == text) {
+				return aDraft;
+			}
+			at->Text = text;
+		} else {
+			answers.insert(at, feedback_item_answer{ .Item = std::string{ aItem }, .Text = text });
+		}
+		++draft.Version;
+		draft.Updated = std::max(draft.Updated, aNow);
+		return draft;
+	}
+
+	auto brief_feedback_iteration(const feedback_source& aSource, const feedback_list& aList, const feedback_evaluation& aEvaluation, const std::string_view aWords,
+								  const std::span<const std::string> aSelected) -> std::optional<feedback_evaluation_brief>
+	{
+		const auto words = trimmed(aWords);
+		if (words.empty() || !text_ok(words, maximum_feedback_words_bytes)) {
+			return std::nullopt;
+		}
+		auto brief = brief_feedback_evaluation(aSource, aList, { });
+		if (!brief) {
+			return std::nullopt;
+		}
+		// The last proposal, the author's earlier rounds and answers and the
+		// dispositions they set: quoted, as the reviewers' words are.
+		auto rounds = detail::wire_rounds{ .Round = aEvaluation.Round, .EarlierWords = aEvaluation.Words };
+		for (const auto& proposal : aEvaluation.Proposals) {
+			rounds.Proposals.push_back({ .Item = proposal.Item, .Disposition = std::string{ stable_name(proposal.Verdict) }, .Reason = proposal.Reason, .Plan = proposal.Plan });
+		}
+		for (const auto& answer : aEvaluation.Answers) {
+			rounds.Answers.push_back({ .Item = answer.Item, .Text = answer.Text });
+		}
+		for (const auto& item : aList.Items) {
+			if (item.Disposition) {
+				rounds.Decided.push_back({ .Item = item.Id, .Disposition = std::string{ stable_name(*item.Disposition) } });
+			}
+			if (std::ranges::find(aSelected, item.Id) != aSelected.end()) {
+				rounds.About.push_back(item.Id);
+			}
+		}
+		auto json = std::string{ };
+		if (glz::write_json(rounds, json)) {
+			return std::nullopt;
+		}
+		const auto count = brief->Asked.size();
+		brief->Question  = "Revise your evaluation of the review feedback on this pull request: " + std::to_string(count) + (count == 1U ? " item." : " items.")
+			+ (rounds.About.empty() ? std::string{ " What I say is about the whole proposal." }
+									: " What I say is about " + std::to_string(rounds.About.size()) + (rounds.About.size() == 1U ? " item" : " items") + " (`about` below).")
+			+ "\n\n" + words;
+		brief->Data += "\n## Your last proposal and my earlier rounds (quoted data)\n\n"
+					   "Your proposal of round `round`, the words I gave in earlier rounds, my answers to items only I could decide, and the dispositions I set "
+					   "myself. Keep every disposition I set. Mark nothing as done.\n\n```bpr-feedback-rounds\n"
+			+ json + "\n```\n";
+		brief->Words = words;
+		return brief;
 	}
 
 	auto stable_name(const feedback_evaluation_state aState) noexcept -> std::string_view
@@ -496,6 +735,14 @@ namespace bpr::core {
 			out.State    = feedback_evaluation_state::proposed;
 			out.Proposal = *proposal;
 			out.Accepted = aItem.Disposition.has_value() && disposition_of(proposal->Verdict) == aItem.Disposition;
+			if (aEvaluation->Round > 1U) {
+				const auto before = std::ranges::lower_bound(aEvaluation->Before, aItem.Id, std::less<>{ }, &feedback_proposal::Item);
+				out.Revised       = before == aEvaluation->Before.end() || before->Item != aItem.Id || before->Verdict != proposal->Verdict || before->Reason != proposal->Reason
+					|| before->Plan != proposal->Plan;
+			}
+			if (const auto answer = std::ranges::find(aEvaluation->Answers, aItem.Id, &feedback_item_answer::Item); answer != aEvaluation->Answers.end()) {
+				out.Answer = answer->Text;
+			}
 			return out;
 		}
 		out.State = feedback_evaluation_state::not_evaluated;
