@@ -167,10 +167,41 @@ namespace {
 			const auto items = access::queue_items(*application);
 			return std::ranges::any_of(items, [&](const core::queue_item& aItem) { return aItem.Ref.Repository == ref.Repository && aItem.Ref.Number == ref.Number && aItem.Facts.Waiting.Head == aCourse.Update; });
 		};
+		// What Home holds and how its reads went, for a wait on the listing
+		// that runs out.
+		const auto homeState = [&] {
+			auto rows = std::string{ };
+			for (const auto& item : access::queue_items(*application)) {
+				rows += " " + item.Ref.Repository + "#" + std::to_string(item.Ref.Number) + "@" + item.Facts.Waiting.Head;
+			}
+			const auto  discovery = access::personal_discovery_evidence(*application);
+			const auto& counts    = discovery.Statistics;
+			return "rows:" + rows + ", refresh enabled=" + (window.queue_refresh_action()->isEnabled() ? "yes" : "no") + ", discovery refreshes=" + std::to_string(counts.Refreshes)
+				+ " submitted=" + std::to_string(counts.Submitted) + " answered=" + std::to_string(counts.Answered) + " failed=" + std::to_string(counts.Failed)
+				+ " state=" + std::to_string(static_cast<int>(discovery.Status.State)) + " problem=" + std::to_string(static_cast<int>(discovery.Status.Problem));
+		};
+		// Home's own first read of the added repository has ended, its
+		// search having enrolled the pull request (without its head).
+		const auto enrolled = [&] {
+			const auto discovery = access::personal_discovery_evidence(*application);
+			const auto settled   = discovery.Status.State == application::queue_discovery_state::current || discovery.Status.State == application::queue_discovery_state::partial;
+			const auto items     = access::queue_items(*application);
+			return settled && discovery.Statistics.Refreshes >= 1U
+				&& std::ranges::any_of(items, [&](const core::queue_item& aItem) { return aItem.Ref.Repository == ref.Repository && aItem.Ref.Number == ref.Number; });
+		};
 		const auto home = [&] {
+			// Refresh reads the enrolled row's head. Pressed before the added
+			// repository reaches discovery it reads nothing, and Home's own
+			// first read then only enrolls the row: on Windows the course got
+			// here that early.
+			if (!e2e::wait_until_plain(enrolled, e2e::extended_agent_budget)) {
+				throw std::runtime_error{ "Home reads the added repository (" + homeState() + ")" };
+			}
 			wait([&] { return window.queue_refresh_action()->isEnabled(); }, "Home can refresh");
 			window.queue_refresh_action()->trigger();
-			wait(listed, "Home lists the pull request at its update");
+			if (!e2e::wait_until_plain(listed, e2e::extended_agent_budget)) {
+				throw std::runtime_error{ "Home lists the pull request at its update (" + homeState() + ")" };
+			}
 		};
 		if (aCourse.Quiet) {
 			// [[BPR-2560]]. Babysitting reads the update before Home lists the
