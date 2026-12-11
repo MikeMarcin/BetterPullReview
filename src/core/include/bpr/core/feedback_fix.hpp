@@ -86,7 +86,8 @@ namespace bpr::core {
 	/// \brief The brief for the items named in `aItems` whose disposition is
 	/// Fix, or for every such item when it is empty: the reviewers' words,
 	/// the plan the evaluation proposed for each and the author's answers.
-	/// None when no item is left.
+	/// None when no item is left. RFC-BPR-0145 ([[BPR-2572]]): an item named
+	/// in `aItems` that has no disposition and that I answered goes too.
 	[[nodiscard]] auto brief_feedback_fix(const feedback_source& aSource, const feedback_list& aList, const std::optional<feedback_evaluation>& aEvaluation,
 										  std::span<const std::string> aItems) -> std::optional<feedback_fix_brief>;
 
@@ -106,8 +107,12 @@ namespace bpr::core {
 	/// and items not asked this time keep theirs. `aAfter` is the latest
 	/// candidate's ordinal now. Refused as `stale` against another version,
 	/// `invalid` past a bound.
+	/// RFC-BPR-0145 ([[BPR-2572]]). With `aWords`, the run was Iterate… on the
+	/// result: the words are kept as the latest round's, and an item the run
+	/// did not report on keeps its earlier report.
 	[[nodiscard]] auto record_feedback_fix(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::span<const feedback_fix_item> aItems, std::uint64_t aAfter,
-										   std::string_view aAgent, std::string_view aAgentName, std::int64_t aNow) -> std::expected<local_draft, draft_refusal>;
+										   std::string_view aAgent, std::string_view aAgentName, std::int64_t aNow, std::optional<std::string_view> aWords = std::nullopt)
+		-> std::expected<local_draft, draft_refusal>;
 
 	/// \brief What the draft's fix report says of one item, or none.
 	[[nodiscard]] auto fix_of(const local_draft& aDraft, std::string_view aItem) -> const feedback_fix_item*;

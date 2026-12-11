@@ -158,8 +158,42 @@ namespace bpr::core {
 		std::string   AgentName;
 		/// Every item reported on, in identity order.
 		std::vector<feedback_fix_item> Items;
-		std::int64_t                   At                                            = 0;
-		auto                           operator<=>(const feedback_fix_record&) const = default;
+		std::int64_t                   At = 0;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The author's words for each Iterate…
+		/// on the result, oldest first (the latest `maximum_feedback_rounds`),
+		/// and the run that took the latest of them: a report from that run
+		/// is what changed since the round before.
+		std::vector<std::string> Words;
+		std::uint64_t            WordsRun                                      = 0U;
+		auto                     operator<=>(const feedback_fix_record&) const = default;
+	};
+
+	// --- RFC-BPR-0145 ([[BPR-2572]]): the replies the agent drafted ------------------------
+
+	/// \brief One reply as the agent drafted it, kept so the draft that holds
+	/// it can be told apart from one the author has since edited.
+	struct feedback_reply_drafted
+	{
+		std::string Item;
+		/// The conversation it answers, or empty for a review's reply (a pull
+		/// request comment).
+		std::string Thread;
+		std::string Body;
+		/// The round that drafted it, and whether it replaced an earlier
+		/// reply the agent drafted for the item (a redraft).
+		std::uint64_t Round                                            = 0U;
+		bool          Redrafted                                        = false;
+		auto          operator<=>(const feedback_reply_drafted&) const = default;
+	};
+
+	/// \brief Every reply the agent drafted, the latest per item, in identity
+	/// order, and how many rounds drafted.
+	struct feedback_replies_record
+	{
+		std::uint64_t                       Round = 0U;
+		std::vector<feedback_reply_drafted> Items;
+		std::int64_t                        At                                                = 0;
+		auto                                operator<=>(const feedback_replies_record&) const = default;
 	};
 } // namespace bpr::core
 

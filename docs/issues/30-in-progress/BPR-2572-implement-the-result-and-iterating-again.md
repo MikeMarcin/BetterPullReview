@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2572"
 title: "Implement, the result and iterating again"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0145"]
 depends_on: ["BPR-2571", "BPR-2068", "BPR-2109", "BPR-2110"]
 metadata: {"criteria":["AC04","AC05","AC06"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0024-implement-the-result-and-iterating-again.md"}

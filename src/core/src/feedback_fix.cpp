@@ -29,6 +29,9 @@ namespace bpr::core::detail {
 		std::string                AgentName;
 		std::vector<wire_fix_item> Items;
 		std::int64_t               At = 0;
+		/// RFC-BPR-0145 ([[BPR-2572]]). Written only once the result was iterated on.
+		std::optional<std::vector<std::string>> Words;
+		std::optional<std::uint64_t>            WordsRun;
 	};
 
 	// --- The answers' blocks ------------------------------------------------------------
@@ -82,7 +85,7 @@ struct glz::meta<bpr::core::detail::wire_fix>
 {
 	using value_type            = bpr::core::detail::wire_fix;
 	static constexpr auto value = object("run", &value_type::Run, "after", &value_type::After, "agent", &value_type::Agent, "agent_name", &value_type::AgentName, "items", &value_type::Items,
-										 "at", &value_type::At);
+										 "at", &value_type::At, "words", &value_type::Words, "words_run", &value_type::WordsRun);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_fix_plan>
@@ -234,7 +237,9 @@ namespace bpr::core {
 		return text_ok(aRecord.Agent, maximum_feedback_agent_name_bytes) && text_ok(aRecord.AgentName, maximum_feedback_agent_name_bytes)
 			&& aRecord.Items.size() <= maximum_feedback_dispositions && std::ranges::all_of(aRecord.Items, item_ok)
 			&& std::ranges::adjacent_find(aRecord.Items, [](const feedback_fix_item& aLeft, const feedback_fix_item& aRight) { return aLeft.Item >= aRight.Item; }) == aRecord.Items.end()
-			&& std::ranges::all_of(aRecord.Items, [&aRecord](const feedback_fix_item& aItem) { return aItem.Run <= aRecord.Run; });
+			&& std::ranges::all_of(aRecord.Items, [&aRecord](const feedback_fix_item& aItem) { return aItem.Run <= aRecord.Run; })
+			&& aRecord.Words.size() <= maximum_feedback_rounds && std::ranges::all_of(aRecord.Words, [](const std::string& aWords) { return text_ok(aWords, maximum_feedback_words_bytes); })
+			&& aRecord.WordsRun <= aRecord.Run && (aRecord.WordsRun == 0U) == aRecord.Words.empty();
 	}
 
 	auto encode_feedback_fix(const feedback_fix_record& aRecord) -> std::string
@@ -243,6 +248,10 @@ namespace bpr::core {
 			return { };
 		}
 		auto wire = detail::wire_fix{ .Run = aRecord.Run, .After = aRecord.After, .Agent = aRecord.Agent, .AgentName = aRecord.AgentName, .At = aRecord.At };
+		if (!aRecord.Words.empty()) {
+			wire.Words    = aRecord.Words;
+			wire.WordsRun = aRecord.WordsRun;
+		}
 		for (const auto& item : aRecord.Items) {
 			auto out = detail::wire_fix_item{ .Item = item.Item, .Outcome = std::string{ stable_name(item.Outcome) }, .Run = item.Run, .Files = item.Files, .Summary = item.Summary };
 			if (item.Claim) {
@@ -266,6 +275,13 @@ namespace bpr::core {
 			return std::nullopt;
 		}
 		auto record = feedback_fix_record{ .Run = wire.Run, .After = wire.After, .Agent = std::move(wire.Agent), .AgentName = std::move(wire.AgentName), .At = wire.At };
+		if (wire.Words) {
+			if (wire.Words->empty()) {
+				return std::nullopt;
+			}
+			record.Words    = std::move(*wire.Words);
+			record.WordsRun = wire.WordsRun.value_or(0U);
+		}
 		for (auto& item : wire.Items) {
 			const auto outcome = parse_outcome(item.Outcome);
 			if (!outcome) {
@@ -343,9 +359,13 @@ namespace bpr::core {
 		-> std::optional<feedback_fix_brief>
 	{
 		auto fixing = std::vector<std::string>{ };
-		for (const auto& item : feedback_fix_candidates(aList)) {
-			if (aItems.empty() || std::ranges::find(aItems, item) != aItems.end()) {
-				fixing.push_back(item);
+		for (const auto& item : aList.Items) {
+			const auto named = std::ranges::find(aItems, item.Id) != aItems.end();
+			// RFC-BPR-0145 ([[BPR-2572]]). An item only I could decide goes,
+			// when named, with my answer: it has no disposition yet.
+			const auto answered = named && !item.Disposition && aEvaluation && std::ranges::find(aEvaluation->Answers, item.Id, &feedback_item_answer::Item) != aEvaluation->Answers.end();
+			if ((item.Disposition == std::optional{ feedback_disposition::fix } && (aItems.empty() || named)) || answered) {
+				fixing.push_back(item.Id);
 			}
 		}
 		if (fixing.empty()) {
@@ -433,7 +453,8 @@ namespace bpr::core {
 	}
 
 	auto record_feedback_fix(const local_draft& aDraft, const std::uint64_t aExpectedVersion, const std::span<const feedback_fix_item> aItems, const std::uint64_t aAfter,
-							 const std::string_view aAgent, const std::string_view aAgentName, const std::int64_t aNow) -> std::expected<local_draft, draft_refusal>
+							 const std::string_view aAgent, const std::string_view aAgentName, const std::int64_t aNow, const std::optional<std::string_view> aWords)
+		-> std::expected<local_draft, draft_refusal>
 	{
 		if (aDraft.Version != aExpectedVersion) {
 			return std::unexpected{ draft_refusal::stale };
@@ -444,7 +465,19 @@ namespace bpr::core {
 		record.Agent     = std::string{ aAgent };
 		record.AgentName = std::string{ aAgentName.substr(0U, std::min(aAgentName.size(), maximum_feedback_agent_name_bytes)) };
 		record.At        = aNow;
+		if (aWords) {
+			// RFC-BPR-0145 ([[BPR-2572]]). A further round on the result: my
+			// words are kept, and an item it said nothing of keeps its report.
+			record.Words.push_back(bounded(std::string{ *aWords }, maximum_feedback_words_bytes));
+			if (record.Words.size() > maximum_feedback_rounds) {
+				record.Words.erase(record.Words.begin(), record.Words.end() - static_cast<std::ptrdiff_t>(maximum_feedback_rounds));
+			}
+			record.WordsRun = record.Run;
+		}
 		for (const auto& reported : aItems) {
+			if (aWords && reported.Outcome == feedback_fix_outcome::not_reported) {
+				continue;
+			}
 			auto item = reported;
 			item.Run  = record.Run;
 			item.Claim.reset();

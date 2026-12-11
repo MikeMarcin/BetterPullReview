@@ -19,6 +19,7 @@
 
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
+#include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 
 #include <cstddef>
@@ -64,18 +65,26 @@ namespace bpr::core {
 		std::string Body;
 		auto        operator<=>(const feedback_drafted_reply&) const = default;
 	};
+	/// \brief RFC-BPR-0145 ([[BPR-2572]]). The longest commit subject or
+	/// description the drafting run's answer may fill the commit box with.
+	inline constexpr std::size_t maximum_feedback_commit_bytes = 8192U;
+
 	struct feedback_reply_answer
 	{
 		std::string                         Prose;
 		std::vector<feedback_drafted_reply> Replies;
-		bool                                Malformed                                       = false;
-		auto                                operator<=>(const feedback_reply_answer&) const = default;
+		bool                                Malformed = false;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The commit subject and description
+		/// the agent drafted for the changes, when it was asked and gave one.
+		std::optional<commit_message_suggestion> Commit;
+		auto                                     operator<=>(const feedback_reply_answer&) const = default;
 	};
 	/// \brief The answer's `bpr-feedback-replies` block: one reply per asked
 	/// item, in the order asked, each placed on its conversation
 	/// (`thread:<id>`) or as a pull request comment (`review:<id>`). An
 	/// unasked item, a check, a second reply, an empty or oversized body is
-	/// dropped.
+	/// dropped. Its `commit`, when it has a subject, is the commit's words;
+	/// with changes not yet committed the brief asks for them.
 	[[nodiscard]] auto read_feedback_replies(std::string_view aAnswer, std::span<const feedback_asked_item> aAsked) -> feedback_reply_answer;
 
 	// --- The commit reference check (AC06) ---------------------------------------------

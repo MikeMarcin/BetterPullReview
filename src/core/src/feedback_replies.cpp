@@ -23,9 +23,16 @@ namespace bpr::core::detail {
 		std::string Item;
 		std::string Body;
 	};
+	struct wire_reply_commit
+	{
+		std::string Subject;
+		std::string Description;
+	};
 	struct wire_reply_answer
 	{
 		std::vector<wire_reply_answer_item> Replies;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The commit the changes would be.
+		std::optional<wire_reply_commit> Commit;
 	};
 } // namespace bpr::core::detail
 
@@ -47,7 +54,13 @@ template <>
 struct glz::meta<bpr::core::detail::wire_reply_answer>
 {
 	using value_type            = bpr::core::detail::wire_reply_answer;
-	static constexpr auto value = object("replies", &value_type::Replies);
+	static constexpr auto value = object("replies", &value_type::Replies, "commit", &value_type::Commit);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_reply_commit>
+{
+	using value_type            = bpr::core::detail::wire_reply_commit;
+	static constexpr auto value = object("subject", &value_type::Subject, "description", &value_type::Description);
 };
 
 namespace bpr::core {
@@ -137,6 +150,13 @@ namespace bpr::core {
 			+ "\n## What was done for each item (quoted data)\n\nThe fix run's own account of each item, as its claim, and what the author answered when only they "
 			  "could decide.\n\n```bpr-feedback-done\n"
 			+ json + "\n```\n";
+		// RFC-BPR-0145 ([[BPR-2572]]). With changes to commit, the commit's
+		// words too: they wait in the commit box, and nothing is committed.
+		if (aDraft.FeedbackFix
+			&& std::ranges::any_of(aDraft.FeedbackFix->Items, [](const feedback_fix_item& aItem) { return aItem.Outcome == feedback_fix_outcome::changed; })) {
+			brief.Data += "\nThe changes are not committed yet. In the same block, add \"commit\": {\"subject\": \"<a commit subject for the changes, at most 72 "
+						  "characters>\", \"description\": \"<what the commit changes and why, in a few lines>\"}. Commit nothing.\n";
+		}
 		return brief;
 	}
 
@@ -153,6 +173,23 @@ namespace bpr::core {
 		if (glz::read<answer_options>(wire, *split.Block)) {
 			out.Malformed = true;
 			return out;
+		}
+		if (wire.Commit) {
+			auto subject = wire.Commit->Subject;
+			if (const auto end = subject.find('\n'); end != std::string::npos) {
+				subject.resize(end);
+			}
+			while (!subject.empty() && (subject.back() == ' ' || subject.back() == '\r')) {
+				subject.pop_back();
+			}
+			auto description = wire.Commit->Description;
+			while (!description.empty() && (description.back() == '\n' || description.back() == ' ')) {
+				description.pop_back();
+			}
+			if (!subject.empty() && subject.size() <= maximum_feedback_commit_bytes && description.size() <= maximum_feedback_commit_bytes && utf8::valid(subject)
+				&& utf8::valid(description)) {
+				out.Commit = commit_message_suggestion{ .Subject = std::move(subject), .Description = std::move(description) };
+			}
 		}
 		constexpr auto thread = std::string_view{ "thread:" };
 		constexpr auto review = std::string_view{ "review:" };

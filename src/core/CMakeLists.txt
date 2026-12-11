@@ -160,6 +160,7 @@ add_library(
         src/feedback_evaluation.cpp
         src/feedback_fix.cpp
         src/feedback_replies.cpp
+        src/feedback_result.cpp
         src/feedback_workflow.cpp
         src/feedback_items.cpp
         src/babysat_status.cpp

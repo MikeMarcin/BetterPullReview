@@ -495,9 +495,12 @@ namespace bpr::core {
 		/// RFC-BPR-0123 ([[BPR-2109]]): what the fix runs reported per item,
 		/// kept as the agent's claim.
 		std::optional<feedback_fix_record> FeedbackFix;
-		std::int64_t                       Created                               = 0;
-		std::int64_t                       Updated                               = 0;
-		auto                               operator<=>(const local_draft&) const = default;
+		/// RFC-BPR-0145 ([[BPR-2572]]): the replies the agent drafted, the
+		/// latest per item, so a reply I edited is told from one it wrote.
+		std::optional<feedback_replies_record> FeedbackReplies;
+		std::int64_t                           Created                               = 0;
+		std::int64_t                           Updated                               = 0;
+		auto                                   operator<=>(const local_draft&) const = default;
 	};
 	/// \brief Every field within its bound and every identity well formed.
 	[[nodiscard]] auto valid(const local_draft& aDraft) -> bool;

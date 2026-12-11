@@ -4,6 +4,7 @@
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_items.hpp"
+#include "bpr/core/feedback_result.hpp"
 #include "bpr/core/returning_review.hpp"
 #include "bpr/core/review_cycle_publication.hpp"
 #include "bpr/core/sha256.hpp"
@@ -139,6 +140,8 @@ namespace bpr::core::detail {
 		std::optional<glz::raw_json> Evaluation;
 		/// RFC-BPR-0123 ([[BPR-2109]]). Written only once a fix run reported.
 		std::optional<glz::raw_json> FeedbackFix;
+		/// RFC-BPR-0145 ([[BPR-2572]]). Written only once the agent drafted a reply.
+		std::optional<glz::raw_json> FeedbackReplies;
 		std::int64_t                 Created = 0;
 		std::int64_t                 Updated = 0;
 	};
@@ -215,7 +218,7 @@ struct glz::meta<bpr::core::detail::wire_draft>
 										 "repository", &value_type::Repository, "worktree", &value_type::Worktree, "branch", &value_type::Branch, "target_remote", &value_type::TargetRemote, "target_host",
 										 &value_type::TargetHost, "target_owner", &value_type::TargetOwner, "target_name", &value_type::TargetName, "target_branch", &value_type::TargetBranch, "target_origin",
 										 &value_type::TargetOrigin, "chain", &value_type::Chain, "candidates", &value_type::Candidates, "notes", &value_type::Notes, "next_note", &value_type::NextNote, "association",
-										 &value_type::Association, "evidence", &value_type::Evidence, "preparation", &value_type::Preparation, "publication", &value_type::Publication, "workflow", &value_type::Workflow, "feedback", &value_type::Feedback, "evaluation", &value_type::Evaluation, "feedback_fix", &value_type::FeedbackFix, "created", &value_type::Created, "updated", &value_type::Updated);
+										 &value_type::Association, "evidence", &value_type::Evidence, "preparation", &value_type::Preparation, "publication", &value_type::Publication, "workflow", &value_type::Workflow, "feedback", &value_type::Feedback, "evaluation", &value_type::Evaluation, "feedback_fix", &value_type::FeedbackFix, "feedback_replies", &value_type::FeedbackReplies, "created", &value_type::Created, "updated", &value_type::Updated);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_feedback>
@@ -663,7 +666,7 @@ namespace bpr::core {
 			return ordinals.contains(aStop.Source.Candidate)
 				&& std::ranges::all_of(aStop.Earlier, [&ordinals](const local_source_binding& aBinding) { return ordinals.contains(aBinding.Candidate); });
 		});
-		return boundStops && valid(aDraft.Preparation) && (!aDraft.Workflow || valid(*aDraft.Workflow)) && valid_feedback_dispositions(aDraft.Feedback) && (!aDraft.Evaluation || valid(*aDraft.Evaluation)) && (!aDraft.FeedbackFix || valid(*aDraft.FeedbackFix)) && valid(aDraft.Id) && aDraft.Version > 0U && !aDraft.Title.empty() && plain_text(aDraft.Title, maximum_local_draft_title_bytes, false)
+		return boundStops && valid(aDraft.Preparation) && (!aDraft.Workflow || valid(*aDraft.Workflow)) && valid_feedback_dispositions(aDraft.Feedback) && (!aDraft.Evaluation || valid(*aDraft.Evaluation)) && (!aDraft.FeedbackFix || valid(*aDraft.FeedbackFix)) && (!aDraft.FeedbackReplies || valid(*aDraft.FeedbackReplies)) && valid(aDraft.Id) && aDraft.Version > 0U && !aDraft.Title.empty() && plain_text(aDraft.Title, maximum_local_draft_title_bytes, false)
 			&& !aDraft.Worktree.Location.empty() && valid_publication_branch(aDraft.Branch) && validTarget && aDraft.Chain.size() <= maximum_local_remote_hops
 			&& !aDraft.Candidates.empty() && aDraft.Candidates.size() <= maximum_local_draft_candidates && aDraft.Notes.size() <= maximum_local_draft_notes
 			&& std::ranges::is_sorted(aDraft.Candidates, { }, &local_draft_candidate::Ordinal);
@@ -1208,6 +1211,13 @@ namespace bpr::core {
 			}
 			wire.FeedbackFix = glz::raw_json{ std::move(fix) };
 		}
+		if (aDraft.FeedbackReplies) {
+			auto replies = encode_feedback_replies(*aDraft.FeedbackReplies);
+			if (replies.empty()) {
+				return { };
+			}
+			wire.FeedbackReplies = glz::raw_json{ std::move(replies) };
+		}
 		auto text = std::string{ };
 		if (glz::write_json(wire, text)) {
 			return { };
@@ -1360,6 +1370,13 @@ namespace bpr::core {
 				return std::nullopt;
 			}
 			draft.FeedbackFix = std::move(*fix);
+		}
+		if (wire.FeedbackReplies) {
+			auto replies = decode_feedback_replies(wire.FeedbackReplies->str);
+			if (!replies) {
+				return std::nullopt;
+			}
+			draft.FeedbackReplies = std::move(*replies);
 		}
 		if (failed || !valid(draft)) {
 			return std::nullopt;

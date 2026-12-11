@@ -427,6 +427,27 @@ namespace bpr::core {
 		return paths;
 	}
 
+	auto hand_edited(const std::span<const run_change> aEarlier, const recorded_worktree& aRecorded) -> std::vector<std::string>
+	{
+		auto paths = std::vector<std::string>{ };
+		for (const auto& change : aEarlier) {
+			if (change.State == run_change_state::reverted) {
+				continue;
+			}
+			// Only an uncommitted file's bytes are recorded; one committed
+			// since, or put back to the head, is not the author's edit here.
+			const auto found = std::ranges::lower_bound(aRecorded.Files, change.Path, std::less<>{ }, &recorded_file::Path);
+			if (found == aRecorded.Files.end() || found->Path != change.Path) {
+				continue;
+			}
+			if (found->Bytes != change.After) {
+				paths.push_back(change.Path);
+			}
+		}
+		std::ranges::sort(paths);
+		return paths;
+	}
+
 	auto report_ref_changes(const recorded_worktree& aRecorded, const std::string_view aSourceBranch, const std::string_view aBranchAfter, const std::optional<git_commit_oid>& aHeadAfter,
 							const std::span<const worktree_ref> aRefsAfter) -> change_run_ref_report
 	{
