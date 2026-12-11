@@ -159,4 +159,4 @@ conversation's servers still follow MCP servers alone. AC09 covers it.
 and [closeout](../issues/60-done/BPR-2566-close-rfc-0143.md) form a
 [milestone](plans/babysit-pr-v1/milestone-plan.json) of their own, ahead of prepared answers.
 Ask more on a check answer (AC04 as amended, AC09) is
-[Ask more on a check answer keeps the check tools](../issues/30-in-progress/BPR-2604-ask-more-on-a-check-answer-keeps-the-check-tools.md).
+[Ask more on a check answer keeps the check tools](../issues/60-done/BPR-2604-ask-more-on-a-check-answer-keeps-the-check-tools.md).
