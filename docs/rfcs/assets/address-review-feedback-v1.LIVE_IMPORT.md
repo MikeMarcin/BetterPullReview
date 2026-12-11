@@ -24,7 +24,7 @@ with their provisional IDs.
 | DRAFT-0003 | [BPR-2107](../../issues/10-backlog/BPR-2107-close-rfc-0122.md) (closeout) |
 | DRAFT-0004 | [BPR-2108](../../issues/60-done/BPR-2108-evaluate-feedback.md) |
 | DRAFT-0005 | [BPR-2109](../../issues/60-done/BPR-2109-fix-accepted-items-in-one-run.md) |
-| DRAFT-0006 | [BPR-2110](../../issues/40-parked/BPR-2110-draft-replies-and-the-commit-reference-check.md) |
+| DRAFT-0006 | [BPR-2110](../../issues/60-done/BPR-2110-draft-replies-and-the-commit-reference-check.md) |
 | DRAFT-0007 | [BPR-2111](../../issues/10-backlog/BPR-2111-close-rfc-0123.md) (closeout) |
 | DRAFT-0008 | [BPR-2112](../../issues/10-backlog/BPR-2112-publish-response-in-order.md) |
 | DRAFT-0009 | [BPR-2113](../../issues/10-backlog/BPR-2113-home-reads-waiting-after-a-response.md) |
