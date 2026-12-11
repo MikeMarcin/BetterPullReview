@@ -510,16 +510,21 @@ addressed; a failed check Fix or Not from this change), kept with the draft
 like a note: choosing one sends nothing to GitHub.
 
 **Evaluate feedback** (RFC-BPR-0123, [[BPR-2108]]), in the agent accent beside
-the counts, asks the chosen agent one read-only question about every item: a
-tool-free run over the captured candidate, on the draft's own `feedback`
-conversation, briefed by the built-in prompt `local-draft.feedback-evaluate`
+the counts, asks the chosen agent one read-only question about every item, or
+only the items the author selected ([[BPR-2607]]: an item's leading **Select**
+box, or a click on its card; the press then says **Evaluate N selected**, and
+the selection was for that press): a tool-free run over the captured
+candidate, on the draft's own `feedback` conversation, briefed by the built-in prompt `local-draft.feedback-evaluate`
 (Settings › Agents › Built-in prompts, Local drafts) alone. The reviewers' and
 checks' words go after the question as marked quoted data, JSON strings in one
 fenced block, and are kept on no turn; a conversation that instructs the
 agent changes neither the question, the prompt, the run's path nor its grant.
 For each item the agent proposes a disposition or **Needs your answer**, with
 its reason, a plan for Fix and the lines it cites, shown on the item in the
-agent's ink as the agent's. An item asked about and not answered says **Not
+agent's ink as the agent's. A `path:line` or `path:first-last` in the reason or
+plan that names a file the candidate changes is a link that opens those lines
+of the candidate ([[BPR-2607]]); the link names its place in a list, never an
+address. An item asked about and not answered says **Not
 evaluated**; a comment after the evaluation is marked on the proposal. No
 disposition changes until the author presses **Accept** on an item, or
 **Accept all (N)**, which takes the proposal of every item the author has not

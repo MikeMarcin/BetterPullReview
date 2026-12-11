@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
+#include <optional>
 #include <utility>
 
 namespace bpr::core::detail {
@@ -708,6 +710,84 @@ namespace bpr::core {
 			+ json + "\n```\n";
 		brief->Words = words;
 		return brief;
+	}
+
+	namespace {
+		[[nodiscard]] constexpr auto path_byte(const char aByte) noexcept -> bool
+		{
+			return (aByte >= 'A' && aByte <= 'Z') || (aByte >= 'a' && aByte <= 'z') || (aByte >= '0' && aByte <= '9') || aByte == '_' || aByte == '.' || aByte == '/' || aByte == '-';
+		}
+
+		[[nodiscard]] constexpr auto digit(const char aByte) noexcept -> bool { return aByte >= '0' && aByte <= '9'; }
+
+		/// A line number at `aAt`: its value and the byte after it. None
+		/// past `std::uint32_t` or for zero.
+		[[nodiscard]] auto line_at(const std::string_view aText, std::size_t aAt) -> std::optional<std::pair<std::uint32_t, std::size_t>>
+		{
+			auto value = std::uint64_t{ 0U };
+			auto end   = aAt;
+			while (end < aText.size() && digit(aText[end])) {
+				value = value * 10U + static_cast<std::uint64_t>(aText[end] - '0');
+				if (value > std::numeric_limits<std::uint32_t>::max()) {
+					return std::nullopt;
+				}
+				++end;
+			}
+			if (end == aAt || value == 0U) {
+				return std::nullopt;
+			}
+			return std::pair{ static_cast<std::uint32_t>(value), end };
+		}
+
+		/// The last part of the path has an extension: a `.` with something
+		/// after it, not leading the part.
+		[[nodiscard]] auto has_extension(const std::string_view aPath) -> bool
+		{
+			const auto slash = aPath.rfind('/');
+			const auto part  = slash == std::string_view::npos ? aPath : aPath.substr(slash + 1U);
+			const auto dot   = part.rfind('.');
+			return dot != std::string_view::npos && dot != 0U && dot + 1U < part.size();
+		}
+	} // namespace
+
+	auto references_in(const std::string_view aText, const local_draft_candidate& aCandidate) -> std::vector<feedback_text_reference>
+	{
+		auto out = std::vector<feedback_text_reference>{ };
+		auto at  = std::size_t{ 0U };
+		while (out.size() < maximum_feedback_references) {
+			const auto colon = aText.find(':', at);
+			if (colon == std::string_view::npos) {
+				break;
+			}
+			at         = colon + 1U;
+			auto start = colon;
+			while (start > 0U && path_byte(aText[start - 1U])) {
+				--start;
+			}
+			const auto path = aText.substr(start, colon - start);
+			if (path.empty() || (start > 0U && aText[start - 1U] == ':') || !has_extension(path)) {
+				continue;
+			}
+			const auto first = line_at(aText, colon + 1U);
+			if (!first) {
+				continue;
+			}
+			auto last = first->first;
+			auto end  = first->second;
+			if (end + 1U < aText.size() && aText[end] == '-') {
+				if (const auto through = line_at(aText, end + 1U)) {
+					last = std::max(first->first, through->first);
+					end  = through->second;
+				}
+			}
+			at                 = end;
+			const auto changed = std::ranges::find(aCandidate.Changes, path, &draft_path_change::Path);
+			if (changed == aCandidate.Changes.end() || !changed->Right) {
+				continue;
+			}
+			out.push_back({ .At = start, .Length = end - start, .Lines = { .Path = std::string{ path }, .First = first->first, .Last = last } });
+		}
+		return out;
 	}
 
 	auto stable_name(const feedback_evaluation_state aState) noexcept -> std::string_view

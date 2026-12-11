@@ -90,6 +90,7 @@
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
@@ -1277,13 +1278,22 @@ namespace {
 										.AgentName = "Synthetic agent with a long display name",
 										.Asked     = { { .Item = "check:build (windows-latest)", .Seen = "check:9" }, { .Item = "review:R1", .Seen = "R1" }, { .Item = "thread:T1", .Seen = "c3" }, { .Item = "thread:T2", .Seen = "c4" } },
 										.Proposals = { { .Item = "check:build (windows-latest)", .Verdict = core::feedback_verdict::not_from_this_change, .Reason = "The same job fails on the target branch's last three runs, before this change." },
-													   { .Item = "thread:T1", .Verdict = core::feedback_verdict::fix, .Reason = "The budget is read before settle(), so the first frame after a resize can use the old size.", .Plan = "Read frame_budget() after settle() in resize_frame(), and add a resize test that draws one frame." },
+													   { .Item = "thread:T1", .Verdict = core::feedback_verdict::fix, .Reason = "The budget is read before settle() at " + path + ":44, so the first frame after a resize can use the old size.", .Plan = "Read frame_budget() after settle() in resize_frame() (" + path + ":44-46), and add a resize test that draws one frame." },
 													   { .Item = "thread:T2", .Verdict = core::feedback_verdict::needs_your_answer, .Reason = "Renaming it is a choice about the public name; only you can say whether callers outside this change use it." } },
 										.At        = 1
 									};
 									evaluated.Draft = withProposals;
+									// [[BPR-2607]]. Offered Evaluate feedback: each card has its
+									// Select box, and the long path the reason cites is a link.
+									auto offered             = qt::local_draft_dispatch{ };
+									offered.EvaluateFeedback = [](core::feedback_evaluation_brief) { };
+									window.local_draft()->set_dispatch(std::move(offered));
 									window.present_local_draft(evaluated);
 									settle();
+									expect(page->findChildren<QCheckBox*>(QStringLiteral("workbenchFeedbackSelect")).size() == 4, "each item has a Select box" + at);
+									const auto linked = page->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackProposalReason"));
+									expect(std::ranges::count_if(linked, [](const QLabel* aLabel) { return aLabel->property("bprCodeReferences").toInt() == 1; }) == 1,
+										   "the reason's code reference is a link" + at);
 									const auto proposals = page->findChildren<QWidget*>(QStringLiteral("workbenchFeedbackProposal"));
 									expect(proposals.size() == 3 && page->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackNotEvaluated")).size() == 1,
 										   "three proposals and one item not evaluated" + at);
@@ -1292,6 +1302,7 @@ namespace {
 										   "Accept all counts the undecided items" + at);
 									require_drawer(*drawer, "Author's Feedback with the agent's proposals" + at);
 									save(window, QStringLiteral("author-feedback-evaluated-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+									window.local_draft()->set_dispatch({ });
 								}
 								window.set_feedback_source(std::nullopt);
 							}

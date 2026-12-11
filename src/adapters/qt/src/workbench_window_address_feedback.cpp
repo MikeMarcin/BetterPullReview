@@ -32,6 +32,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
 #include <QFileDialog>
@@ -574,6 +575,11 @@ namespace bpr::qt {
 			ink.setColor(QPalette::WindowText, aSelected ? aCard.palette().color(QPalette::Highlight) : QApplication::palette(&aCard).color(QPalette::WindowText));
 			aCard.setPalette(ink);
 			aCard.setAccessibleDescription(aSelected ? workbench_window::tr("Selected: Iterate… is about it") : QString{ });
+			// [[BPR-2607]]. Its Select box says the same.
+			for (auto* const box : aCard.findChildren<QCheckBox*>(QStringLiteral("workbenchFeedbackSelect"))) {
+				const QSignalBlocker quiet{ box };
+				box->setChecked(aSelected);
+			}
 		}
 
 		/// A click on a card, or Space on it, selects it for Iterate….
@@ -617,12 +623,58 @@ namespace bpr::qt {
 			return { };
 		}
 
+		/// [[BPR-2607]]. Opens lines of the candidate.
+		using open_lines = std::function<void(const core::feedback_code_reference&)>;
+
+		/// [[BPR-2607]]. The agent's words as a label, each code reference the
+		/// core finds in them (`core::references_in`) a link that opens those
+		/// lines of the candidate. A link names its place in the label's own
+		/// list, never an address, and nothing else in the words is markup.
+		[[nodiscard]] auto linked_words(const QString& aLead, const std::string& aText, const core::local_draft_candidate* aCandidate, QWidget* aParent, const QString& aName,
+										const open_lines& aOpen) -> QLabel*
+		{
+			auto        references = aCandidate == nullptr ? std::vector<core::feedback_text_reference>{ } : core::references_in(aText, *aCandidate);
+			auto* const label      = new QLabel{ aParent };
+			label->setObjectName(aName);
+			label->setWordWrap(true);
+			if (references.empty()) {
+				label->setTextFormat(Qt::PlainText);
+				label->setText(aLead + QString::fromStdString(aText));
+				label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+				return label;
+			}
+			auto html = aLead.toHtmlEscaped();
+			auto at   = std::size_t{ 0U };
+			for (std::size_t index = 0U; index < references.size(); ++index) {
+				const auto& reference = references[index];
+				html += QString::fromUtf8(aText.data() + at, static_cast<qsizetype>(reference.At - at)).toHtmlEscaped();
+				html += QStringLiteral("<a href=\"%1\">%2</a>").arg(index).arg(QString::fromUtf8(aText.data() + reference.At, static_cast<qsizetype>(reference.Length)).toHtmlEscaped());
+				at = reference.At + reference.Length;
+			}
+			html += QString::fromUtf8(aText.data() + at, static_cast<qsizetype>(aText.size() - at)).toHtmlEscaped();
+			html.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+			label->setTextFormat(Qt::RichText);
+			label->setText(html);
+			label->setOpenExternalLinks(false);
+			label->setTextInteractionFlags(Qt::TextBrowserInteraction);
+			label->setProperty("bprCodeReferences", static_cast<int>(references.size()));
+			QObject::connect(label, &QLabel::linkActivated, label, [cited = std::move(references), aOpen](const QString& aLink) {
+				auto       known = false;
+				const auto index = aLink.toULongLong(&known);
+				if (known && index < cited.size() && aOpen) {
+					aOpen(cited[static_cast<std::size_t>(index)].Lines);
+				}
+			});
+			return label;
+		}
+
 		/// RFC-BPR-0123 ([[BPR-2108]]). The agent's proposal on an item, in
 		/// the agent's ink until it is taken: what it proposes, why, its plan
 		/// for a Fix and the lines it cites; Accept takes it as the
 		/// disposition. An item asked about and not answered says so.
+		/// [[BPR-2607]]: a code reference in the reason or plan opens its lines.
 		void add_proposal(QVBoxLayout& aColumn, QWidget& aCard, const core::feedback_item_evaluation& aState, const QString& aAgent, const bool aAcceptable,
-						  std::function<void()> aAccept, std::function<void(std::string)> aAnswer)
+						  std::function<void()> aAccept, std::function<void(std::string)> aAnswer, const core::local_draft_candidate* const aCandidate, const open_lines& aOpen)
 		{
 			if (aState.State == core::feedback_evaluation_state::not_asked) {
 				return;
@@ -674,20 +726,10 @@ namespace bpr::qt {
 			}
 			lines->addLayout(head);
 			if (!proposal.Reason.empty()) {
-				auto* const reason = new QLabel{ QString::fromStdString(proposal.Reason), block };
-				reason->setObjectName(QStringLiteral("workbenchFeedbackProposalReason"));
-				reason->setTextFormat(Qt::PlainText);
-				reason->setWordWrap(true);
-				reason->setTextInteractionFlags(Qt::TextSelectableByMouse);
-				lines->addWidget(reason);
+				lines->addWidget(linked_words({ }, proposal.Reason, aCandidate, block, QStringLiteral("workbenchFeedbackProposalReason"), aOpen));
 			}
 			if (!proposal.Plan.empty()) {
-				auto* const plan = new QLabel{ workbench_window::tr("Plan: %1").arg(QString::fromStdString(proposal.Plan)), block };
-				plan->setObjectName(QStringLiteral("workbenchFeedbackProposalPlan"));
-				plan->setTextFormat(Qt::PlainText);
-				plan->setWordWrap(true);
-				plan->setTextInteractionFlags(Qt::TextSelectableByMouse);
-				lines->addWidget(plan);
+				lines->addWidget(linked_words(workbench_window::tr("Plan: "), proposal.Plan, aCandidate, block, QStringLiteral("workbenchFeedbackProposalPlan"), aOpen));
 			}
 			// RFC-BPR-0145 AC02. Only the author can decide it: a place to answer.
 			if (proposal.Verdict == core::feedback_verdict::needs_your_answer) {
@@ -775,10 +817,14 @@ namespace bpr::qt {
 									+ tr("%n waiting on the reviewer", nullptr, static_cast<int>(list.Awaiting.size())) + QStringLiteral(". ")
 									+ tr("%n resolved", nullptr, static_cast<int>(list.Resolved)) + QStringLiteral("."));
 		}
-		const auto changed      = !FeedbackBuilt || list != FeedbackShown || placements != FeedbackPlacementsShown || draft.Evaluation != FeedbackEvaluationShown;
+		// [[BPR-2607]]. A card has its Select box while an agent can be asked.
+		const auto selectable = ours && LocalDraft->evaluation_offered();
+		const auto changed    = !FeedbackBuilt || list != FeedbackShown || placements != FeedbackPlacementsShown || draft.Evaluation != FeedbackEvaluationShown
+			|| selectable != FeedbackSelectable;
 		FeedbackShown           = std::move(list);
 		FeedbackPlacementsShown = std::move(placements);
 		FeedbackEvaluationShown = draft.Evaluation;
+		FeedbackSelectable      = selectable;
 		// Selections of items no longer listed are dropped.
 		std::erase_if(FeedbackSelected, [this](const std::string& aItem) { return std::ranges::find(FeedbackShown.Items, aItem, &core::feedback_item::Id) == FeedbackShown.Items.end(); });
 		present_feedback_evaluation(ours);
@@ -874,7 +920,14 @@ namespace bpr::qt {
 		FeedbackAddressButton->setEnabled(items && !projection.Asking);
 		if (press == core::feedback_press::evaluate) {
 			wear_agent_accent(*FeedbackAddressButton, palette());
-			FeedbackAddressButton->setToolTip(tr("The agent reads each item and the candidate and proposes what to do about it. It changes nothing and sends nothing."));
+			// [[BPR-2607]]. With items selected, it evaluates those alone.
+			if (!FeedbackSelected.empty()) {
+				FeedbackAddressButton->setText(tr("Evaluate %n selected", nullptr, static_cast<int>(FeedbackSelected.size())));
+			}
+			FeedbackAddressButton->setToolTip(FeedbackSelected.empty()
+												  ? tr("The agent reads each item and the candidate and proposes what to do about it. It changes nothing and sends nothing. Select items to "
+													   "evaluate only those.")
+												  : tr("The agent reads the items you selected and the candidate and proposes what to do about each. It changes nothing and sends nothing."));
 		} else {
 			wear_ordinary_roles(*FeedbackAddressButton);
 			FeedbackAddressButton->setToolTip(!agent ? tr("No agent is set up: decide each item yourself. Choose an agent in the status bar to have one propose.")
@@ -911,7 +964,13 @@ namespace bpr::qt {
 		if (core::decide_feedback_press(FeedbackStageShown, current, agent, !FeedbackShown.Items.empty(), aWithoutAgent) != core::feedback_press::evaluate) {
 			return;
 		}
-		if (auto brief = core::brief_feedback_evaluation(*FeedbackSource, FeedbackShown, { })) {
+		// RFC-BPR-0123 AC01 ([[BPR-2607]]): the selected items, or every open one.
+		if (auto brief = core::brief_feedback_evaluation(*FeedbackSource, FeedbackShown, FeedbackSelected)) {
+			// As Iterate… does, the selection was for this press.
+			FeedbackSelected.clear();
+			for (auto* const card : FeedbackItems->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"), Qt::FindDirectChildrenOnly)) {
+				show_feedback_selected(*card, false);
+			}
 			LocalDraft->evaluate_feedback(std::move(*brief));
 		}
 	}
@@ -965,6 +1024,7 @@ namespace bpr::qt {
 			return;
 		}
 		const auto& source  = *FeedbackSource;
+		const auto* latest  = LocalDraft != nullptr && LocalDraft->projection().Draft ? core::latest_candidate(*LocalDraft->projection().Draft) : nullptr;
 		const auto  newInk  = palette().color(QPalette::Highlight);
 		const auto  placeOf = [this](const std::string& aItem) -> const core::feedback_placement* {
 			const auto found = std::ranges::find(FeedbackPlacementsShown, aItem, &core::feedback_placement::Item);
@@ -998,7 +1058,28 @@ namespace bpr::qt {
 			auto headingFont = heading->font();
 			headingFont.setWeight(QFont::DemiBold);
 			heading->setFont(headingFont);
-			lines->addWidget(heading);
+			// [[BPR-2607]]. The selection's visible control leads the title,
+			// as a list's does: a click on the card selects it too. Selected,
+			// Iterate… is about it, and a first evaluation asks about it alone.
+			if (FeedbackSelectable) {
+				auto* const headRow = new QHBoxLayout{ };
+				auto* const select  = new QCheckBox{ card };
+				select->setObjectName(QStringLiteral("workbenchFeedbackSelect"));
+				select->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
+				select->setAccessibleName(tr("Select %1").arg(title));
+				select->setToolTip(tr("Select items to have the agent evaluate, or iterate on, only those. With none selected it is about every item."));
+				select->setChecked(std::ranges::find(FeedbackSelected, item.Id) != FeedbackSelected.end());
+				connect(select, &QCheckBox::toggled, this, [this, id = item.Id](const bool aOn) {
+					if (aOn != (std::ranges::find(FeedbackSelected, id) != FeedbackSelected.end())) {
+						toggle_feedback_selection(id);
+					}
+				});
+				headRow->addWidget(select, 0, Qt::AlignTop);
+				headRow->addWidget(heading, 1);
+				lines->addLayout(headRow);
+			} else {
+				lines->addWidget(heading);
+			}
 			if (item.NewReply) {
 				// The one emphasis of a card: someone answered since.
 				auto* const mark = new QLabel{ item.Kind == core::feedback_item_kind::failed_check ? tr("Failed again") : tr("New reply"), card };
@@ -1045,7 +1126,11 @@ namespace bpr::qt {
 						if (LocalDraft != nullptr) {
 							LocalDraft->answer_feedback(id, std::move(aText));
 						}
-					});
+					},
+					latest, [this](const core::feedback_code_reference& aLines) {
+						if (LocalDraft != nullptr) {
+							LocalDraft->reveal(aLines.Path, aLines.First, aLines.Last);
+						} });
 			}
 
 			if (item.Kind == core::feedback_item_kind::conversation) {

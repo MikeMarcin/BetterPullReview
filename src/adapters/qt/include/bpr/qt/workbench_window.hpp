@@ -1857,7 +1857,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_iterate_field() const noexcept -> QLineEdit* { return FeedbackIterateField; }
 		[[nodiscard]] auto feedback_iterate_about() const noexcept -> QLabel* { return FeedbackIterateAbout; }
 		[[nodiscard]] auto feedback_selected() const noexcept -> const std::vector<std::string>& { return FeedbackSelected; }
-		/// \brief Select or clear an item for Iterate…, as clicking its card does.
+		/// \brief Select or clear an item for Iterate…, or for a first
+		/// evaluation ([[BPR-2607]]), as clicking its card or its Select box does.
 		void toggle_feedback_selection(const std::string& aItem);
 		/// \brief Pull Request › Address Feedback Without an Agent.
 		[[nodiscard]] auto address_feedback_plain_action() const noexcept -> QAction* { return AddressFeedbackPlainAction; }
@@ -4000,6 +4001,9 @@ namespace bpr::qt {
 		core::feedback_stage     FeedbackStageShown         = core::feedback_stage::feedback;
 		bool                     FeedbackOurs               = false;
 		std::vector<std::string> FeedbackSelected;
+		/// [[BPR-2607]]. The cards were built with Select boxes (while an
+		/// agent can be asked).
+		bool FeedbackSelectable = false;
 		/// A press of Address feedback from Home, the header or the menu,
 		/// waiting for the items to be read: whether it may start the agent.
 		std::optional<bool>                                        FeedbackPressWaiting;

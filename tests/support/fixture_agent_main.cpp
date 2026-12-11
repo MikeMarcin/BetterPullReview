@@ -997,7 +997,17 @@ namespace {
 			if (const auto rounds = data.find("```bpr-feedback-rounds"); rounds != std::string::npos) {
 				data.resize(rounds);
 			}
-			auto items = std::vector<std::pair<std::string, std::string>>{ };
+			// [[BPR-2607]]. A conversation's reason cites its own lines as
+			// `path:line`, and a Fix's plan `path:line-line`, so a course and a
+			// look see code references in the agent's words.
+			struct quoted_item
+			{
+				std::string Id;
+				std::string Kind;
+				std::string Cited;
+				std::string Range;
+			};
+			auto items = std::vector<quoted_item>{ };
 			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
 				const auto start = at + 9U;
 				const auto end   = data.find('"', start);
@@ -1006,18 +1016,36 @@ namespace {
 					break;
 				}
 				const auto kindEnd = data.find('"', kind + 8U);
-				items.emplace_back(data.substr(start, end - start), data.substr(kind + 8U, kindEnd - kind - 8U));
+				auto       entry   = quoted_item{ .Id = data.substr(start, end - start), .Kind = data.substr(kind + 8U, kindEnd - kind - 8U) };
+				const auto next    = data.find("{\"item\":\"", kindEnd);
+				const auto path    = data.find("\"path\":\"", kindEnd);
+				const auto line    = data.find("\"line\":", kindEnd);
+				if (path != std::string::npos && line != std::string::npos && path < next && line < next) {
+					const auto pathEnd = data.find('"', path + 8U);
+					auto       number  = std::size_t{ 0U };
+					for (auto digit = line + 7U; digit < data.size() && data[digit] >= '0' && data[digit] <= '9'; ++digit) {
+						number = number * 10U + static_cast<std::size_t>(data[digit] - '0');
+					}
+					if (pathEnd != std::string::npos && pathEnd > path + 8U && number != 0U) {
+						const auto file = data.substr(path + 8U, pathEnd - path - 8U);
+						entry.Cited     = file + ":" + std::to_string(number);
+						entry.Range     = file + ":" + std::to_string(number) + "-" + std::to_string(number + 1U);
+					}
+				}
+				items.push_back(std::move(entry));
 			}
 			constexpr auto verdicts = std::array{ "fix", "reply_only", "wont_change", "already_addressed", "needs_your_answer" };
 			const auto     answered = revising || items.size() < 3U ? items.size() : items.size() - 1U;
 			auto           block    = std::string{ };
 			for (std::size_t index = 0U; index < answered; ++index) {
-				const auto& [item, kind] = items[index];
-				const auto check         = kind == "failed_check";
-				const auto turn          = revising && index == 0U ? index + 1U : index;
-				const auto verdict       = check ? (turn % 2U == 0U ? "fix" : "not_from_this_change") : verdicts[turn % verdicts.size()];
-				block += std::string{ block.empty() ? "" : ",\n" } + "{\"item\": \"" + item + "\", \"disposition\": \"" + verdict
-					+ "\", \"reason\": \"Fixture reason for " + item + ".\"" + (std::string_view{ verdict } == "fix" ? ", \"plan\": \"Fixture plan: change the line the comment names.\"" : "") + "}";
+				const auto& entry   = items[index];
+				const auto  check   = entry.Kind == "failed_check";
+				const auto  turn    = revising && index == 0U ? index + 1U : index;
+				const auto  verdict = check ? (turn % 2U == 0U ? "fix" : "not_from_this_change") : verdicts[turn % verdicts.size()];
+				const auto  reason  = entry.Cited.empty() ? "Fixture reason for " + entry.Id + "." : "Fixture reason for " + entry.Id + ": see " + entry.Cited + ".";
+				const auto  plan    = entry.Range.empty() ? std::string{ "Fixture plan: change the line the comment names." } : "Fixture plan: change " + entry.Range + ".";
+				block += std::string{ block.empty() ? "" : ",\n" } + "{\"item\": \"" + entry.Id + "\", \"disposition\": \"" + verdict + "\", \"reason\": \"" + reason + "\""
+					+ (std::string_view{ verdict } == "fix" ? ", \"plan\": \"" + plan + "\"" : std::string{ }) + "}";
 			}
 			return std::string{ revising ? "Revised as you asked. " : "" } + "I read " + std::to_string(items.size()) + " items and proposed a disposition for " + std::to_string(answered)
 				+ (answered == items.size() ? std::string{ "." } : std::string{ ". The one I left out needs more than I could verify." }) + "\n\n```bpr-feedback-evaluation\n{\"items\": [\n" + block + "\n]}\n```";

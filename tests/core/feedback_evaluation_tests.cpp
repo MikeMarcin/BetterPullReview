@@ -125,6 +125,42 @@ namespace {
 		expect(request && request->Text.find(brief->Question) < request->Text.find("```bpr-feedback-items"), "the quoted data follows the question");
 		expect(request->Text.find("pull request #7 on octo/app") != std::string::npos && request->Text.find("No pull request exists yet") == std::string::npos,
 			   "an associated draft is named as its pull request");
+
+		// [[BPR-2607]] AC4. A further evaluation whose session cannot be
+		// resumed replays the earlier turns, which keep no quoted data; its
+		// own question still carries the reviewers' words, after the replay.
+		const auto earlier  = core::local_conversation{ .Id     = 1U,
+														.Thread = std::string{ core::local_feedback_thread },
+														.Turns  = { { .Author = true, .Text = brief->Question }, { .Author = false, .Text = "Two to fix." } } };
+		const auto replayed = core::compose_local_request(
+			associated, { .Thread = std::string{ core::local_feedback_thread }, .Text = brief->Question, .Instructions = "Evaluate.", .Data = brief->Data }, &earlier, { });
+		expect(replayed && !replayed->Resumed && replayed->Replayed == 2U, "the further turn replays the conversation");
+		const auto replay = replayed->Text.find("## Earlier in this conversation");
+		const auto quoted = replayed->Text.find("```bpr-feedback-items");
+		expect(replay != std::string::npos && quoted != std::string::npos && replay < quoted && replayed->Text.find("Rename this.") > quoted,
+			   "AC4: a replayed further turn still carries the reviewers' quoted words, after the replay");
+	}
+
+	/// [[BPR-2607]]. Code references in the agent's words: only files the
+	/// candidate changes and still has, at their byte offsets.
+	void test_references()
+	{
+		const auto  made      = draft();
+		const auto* candidate = core::latest_candidate(made);
+		expect(candidate != nullptr, "a candidate");
+		const auto text  = std::string{ "See a.txt:3 and a.txt:4-2, not b.txt:5, https://a.txt:443, a.txt:0, a.txt: or a.txt:99999999999." };
+		const auto found = core::references_in(text, *candidate);
+		expect(found.size() == 2U, "two references to a changed file");
+		expect(text.substr(found[0].At, found[0].Length) == "a.txt:3" && found[0].Lines == core::feedback_code_reference{ .Path = "a.txt", .First = 3U, .Last = 3U }, "one line");
+		expect(text.substr(found[1].At, found[1].Length) == "a.txt:4-2" && found[1].Lines.First == 4U && found[1].Lines.Last == 4U, "a range's end before its start is its start");
+		const auto range = core::references_in("Change a.txt:1-4.", *candidate);
+		expect(range.size() == 1U && range[0].Lines.Last == 4U && range[0].Length == 9U, "a range, without the sentence's full stop");
+		expect(core::references_in("A Makefile:3 or .gitignore:2 has no extension.", *candidate).empty(), "a path needs an extension");
+		auto many = std::string{ };
+		for (int index = 0; index < 20; ++index) {
+			many += "a.txt:1 ";
+		}
+		expect(core::references_in(many, *candidate).size() == core::maximum_feedback_references, "bounded per text");
 	}
 
 	auto answer(const std::string_view aItems) -> std::string
@@ -223,6 +259,7 @@ int main()
 	test_verdicts();
 	test_brief();
 	test_answer();
+	test_references();
 	test_record_and_accept();
 	std::cout << "feedback-evaluation-tests:pass\n";
 	return EXIT_SUCCESS;
