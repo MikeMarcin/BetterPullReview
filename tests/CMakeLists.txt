@@ -1611,8 +1611,19 @@ bpr_add_network_isolated_test(NAME test_runtime_root_contract
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_runtime_root_tests.py")
 set_tests_properties(test_runtime_root_contract PROPERTIES TIMEOUT 30)
 
+# Its fixtures configure with the Ninja generator, which resolves ninja even
+# for a project that builds nothing. Visual Studio carries one that its own
+# environment puts on PATH; a plain shell does not, so the course is handed
+# the program and the build's own CMake and CTest.
+find_program(BPR_TEST_NINJA NAMES ninja
+    HINTS "${CMAKE_GENERATOR_INSTANCE}/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja")
+set(bpr_command_registry_tools --cmake "${CMAKE_COMMAND}" --ctest "${CMAKE_CTEST_COMMAND}")
+if(BPR_TEST_NINJA)
+    list(APPEND bpr_command_registry_tools --ninja "${BPR_TEST_NINJA}")
+endif()
 bpr_add_network_isolated_test(NAME command_correctness_registry_contract
-    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/command_correctness_registry_tests.py")
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/command_correctness_registry_tests.py"
+        ${bpr_command_registry_tools})
 # The qualification case inventory is bound to its sources' hashes; run it so
 # a changed host or drawer source cannot leave it stale unnoticed.
 bpr_add_network_isolated_test(NAME qualification_case_inventory_contract

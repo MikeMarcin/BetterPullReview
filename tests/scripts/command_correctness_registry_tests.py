@@ -17,6 +17,25 @@ from contained_temporary_support import ContainedTemporaryDirectory
 import run_test_suite as suite
 import workbench_case_inventory as inventory
 
+# The fixture projects only configure, but CMake's Ninja generator still
+# resolves its build program at configure time. The registration names the
+# build's own CMake, CTest and a Ninja it found, so the course does not depend
+# on what PATH holds: a Windows shell without the Visual Studio environment has
+# no ninja on PATH, and the configure failed before the fixture was read.
+TOOLS = {"--cmake": "cmake", "--ctest": "ctest", "--ninja": None}
+for _flag in list(TOOLS):
+    if _flag in sys.argv:
+        _at = sys.argv.index(_flag)
+        TOOLS[_flag] = sys.argv[_at + 1]
+        del sys.argv[_at : _at + 2]
+
+
+def configure_command(root, build, configuration):
+    command = [TOOLS["--cmake"], "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={configuration}"]
+    if TOOLS["--ninja"]:
+        command.append(f"-DCMAKE_MAKE_PROGRAM={TOOLS['--ninja']}")
+    return [*command, "-S", str(root), "-B", str(build)]
+
 
 class RegistryTests(unittest.TestCase):
     def current_workbench_fixture(self):
@@ -157,10 +176,10 @@ set_tests_properties(one PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 set_property(TEST one PROPERTY BPR_LOGICAL_COMMAND "worker;--correctness")
 ''')
             build = root / "build"
-            configured = subprocess.run(["cmake", "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={configuration}", "-S", str(root), "-B", str(build)], capture_output=True, text=True)
+            configured = subprocess.run(configure_command(root, build, configuration), capture_output=True, text=True)
             if configured.returncode:
                 return configured, None
-            manifest = subprocess.run(["ctest", "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True, check=True)
+            manifest = subprocess.run([TOOLS["--ctest"], "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True, check=True)
             return configured, json.loads(manifest.stdout)["tests"][0]
 
     def test_python_driver_binds_source_binary_configuration_and_private_output(self):
@@ -249,10 +268,10 @@ set_tests_properties(overridden PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscree
 add_test(NAME headless COMMAND worker)
 ''')
                 build = root / "build"
-                configured = subprocess.run(["cmake", "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={configuration}", "-S", str(root), "-B", str(build)], capture_output=True, text=True)
+                configured = subprocess.run(configure_command(root, build, configuration), capture_output=True, text=True)
                 self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
                 self.assertIn("not a default-serial test: gone", configured.stdout)
-                manifest = json.loads(subprocess.run(["ctest", "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True, check=True).stdout)
+                manifest = json.loads(subprocess.run([TOOLS["--ctest"], "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True, check=True).stdout)
                 rows = {row["name"]: {prop["name"]: prop["value"] for prop in row["properties"]} for row in manifest["tests"]}
                 def serial(name): return bool(rows[name].get("RUN_SERIAL", False))
                 def labels(name): return rows[name].get("LABELS", [])
