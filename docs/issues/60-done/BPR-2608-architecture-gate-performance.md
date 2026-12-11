@@ -21,3 +21,12 @@ the goal. Keep the pinned engine and the behavior established by
 - **AC02** Findings keep their text and order. The gate keeps its source
   coverage, lexer behavior, prefilter control, exit codes and pinned engine
   integrity checks.
+
+The paired contract replay alternated all 187 original cases between two
+isolated Python 3.15.0 workers using the same pinned engine, test module and
+fixture snapshot at `6d6d9c8d1`. Both workers passed all cases and their
+final rule coverage checks. Summed case execution fell from 221.751 to 191.799
+seconds elapsed (13.5%) and from 182.129 to 160.024 CPU seconds. The timing
+covers case execution within each worker. A disposable run with the same
+consumer rules and the AgentSkills engine at `349281dc` measured a median
+production gate time of 8.464 seconds over five launches.
