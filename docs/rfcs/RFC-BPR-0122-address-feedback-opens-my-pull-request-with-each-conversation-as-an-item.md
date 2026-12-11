@@ -34,7 +34,7 @@ Earlier wording of the amended criteria:
 
 [BPR-2105](../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md)
 is Done and stands; its control gains the behaviour of the first row through
-[BPR-2571](../issues/20-ready/BPR-2571-the-stages-address-feedback-and-the-proposal.md).
+[BPR-2571](../issues/30-in-progress/BPR-2571-the-stages-address-feedback-and-the-proposal.md).
 
 ## Problem and grounded current behavior
 

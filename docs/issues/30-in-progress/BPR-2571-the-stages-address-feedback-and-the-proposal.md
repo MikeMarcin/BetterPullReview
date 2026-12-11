@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2571"
 title: "The stages, Address feedback and the proposal"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0145"]
 depends_on: ["BPR-2570", "BPR-2106", "BPR-2108"]
 metadata: {"criteria":["AC01","AC02","AC03","AC10","AC13"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0023-the-stages-address-feedback-and-the-proposal.md"}
