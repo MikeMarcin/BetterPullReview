@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2609"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Reopening the pull request already open in this window returns to it without reloading",
+  "created": "2026-12-11T17:03:09.648072+00:00",
+  "base": "d88c99c72d8e1304ffbc0b4beff15216976aefbf"
+}
