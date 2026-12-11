@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2607"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Evaluate feedback: per-item Select and code-reference links",
+  "created": "2026-12-11T05:35:29.623433+00:00",
+  "base": "50c2bbf65d4a7aad96856bb44192fd2e191960a2"
+}
