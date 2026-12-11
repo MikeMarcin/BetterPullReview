@@ -66,12 +66,12 @@
       "source": "agentskills"
     },
     {
-      "commit": "68e77b8ffc6440236f745334c73ff25eedf02c13",
+      "commit": "ce9b17ad1eaf9847148313c52466fc2b0e42da79",
       "git_object_format": "sha1",
       "id": "implement-rfc",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/implement-rfc",
-      "payload_digest": "sha256:bb763afa469a4066df10998343355188a20a06afce0830e24b92f9ce4b8a8095",
+      "payload_digest": "sha256:72b571ce9dfed1a5c9e0e8f53d383ef37f1790252b0287da8d57cd16e92554cf",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
@@ -131,12 +131,12 @@
       "source": "agentskills"
     },
     {
-      "commit": "68e77b8ffc6440236f745334c73ff25eedf02c13",
+      "commit": "ce9b17ad1eaf9847148313c52466fc2b0e42da79",
       "git_object_format": "sha1",
       "id": "writing-for-agents",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/writing-for-agents",
-      "payload_digest": "sha256:39b2f0c710b51253d5ed55e38964cc9381f5d6e412cb86e2a8c8f3e52897ff33",
+      "payload_digest": "sha256:97757ef3ffe2871ff8b23c8ea7106bb29c1b4f79d2a8e650c2db19bb59aa877a",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
