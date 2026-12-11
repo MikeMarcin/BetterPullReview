@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2109"
 title: "Fix accepted items in one run"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0123"]
 depends_on: ["BPR-2108", "BPR-2068"]
 metadata: {"criteria":["AC02","AC03","AC04","AC08"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0005-fix-accepted-items-in-one-run.md"}
