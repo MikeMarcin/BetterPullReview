@@ -2,10 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2110"
 title: "Draft replies and the commit reference check"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0123"]
 depends_on: ["BPR-2108"]
 metadata: {"criteria":["AC02","AC05","AC06","AC07","AC08","AC09"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0006-draft-replies-and-the-commit-reference-check.md"}
+parked_on: "human-review"
+acceptance: [{"criterion":"AC02","outcome":"pass","revision":"f2ce697af","evidence":{"kind":"command","detail":"core_feedback_replies and application_feedback_fix_desktop_public_path: the replies brief has a fixed question, the reviewers' words and the fix outcome are quoted data, and a hostile conversation changes neither question nor path."}},{"criterion":"AC05","outcome":"pass","revision":"f2ce697af","evidence":{"kind":"command","detail":"application_reply_draft_survival drafted_feedback_replies (one transaction, kept after restart) and the desktop course (thread replies drafted unsent, review reply into the comment composer)."}},{"criterion":"AC06","outcome":"pass","revision":"f2ce697af","evidence":{"kind":"command","detail":"core_feedback_replies: a commit on the branch passes; one on another branch and an unknown one are refused with the commit named. Composition refuses publishing such a reply. Batch posting is BPR-2574's."}},{"criterion":"AC07","outcome":"pass","revision":"f2ce697af","evidence":{"kind":"command","detail":"application_agent_launch_policy test_draft_replies_has_its_own_prompt, application_writing_delivery, sqlite_workbench_settings_storage (schema 45 migration from 44), qt_settings_window (Draft replies listed)."}},{"criterion":"AC08","outcome":"pass","revision":"f2ce697af","evidence":{"kind":"command","detail":"Fixture agent drafts a reply per disposition in application_feedback_fix_desktop_public_path; Implement chains the replies after the kept fix."}},{"criterion":"AC09","outcome":"pending","revision":"f2ce697af","evidence":{"kind":"freeform","detail":"Owner look on frozen build bpr-2110-fix-and-replies-v001.3pxohfq1, attended-review session b8f3c8c847a1019e8081ce72ced76a74."}}]
 ---
 
 # Draft replies and the commit reference check
@@ -71,7 +73,8 @@ Built on the lane `claude/rfc-implementation-amendments-d304ae`.
   schema 45 adds its column; the agent-setup hook tables widen to 21.
 - Implement (RFC-BPR-0145 A8) drafts the replies once the fix run's report
   is kept; with nothing to fix it drafts the replies alone.
-- Qt: Draft replies (N) in the agent accent on Feedback's evaluation row.
+- Qt: Fix accepted items, Check all fixes and Draft replies (N), each in the
+  agent accent, stand one under another below the evaluation line.
   `frontend-design:frontend-design` was loaded before the Qt work: no new
   colours or style sheets.
 
@@ -81,3 +84,16 @@ replies kept in one transaction and restored after a restart),
 `application_feedback_fix_desktop_public_path` (Implement drafts the replies
 through the fixture agent; Draft replies by hand with a hostile
 conversation), the prompt and settings tests.
+
+## Owner look (AC09), 2026-12-11
+
+Parked human-pending on the owner's look. Frozen build
+`/Users/jaeger/bpr-2110-fix-and-replies-v001.3pxohfq1` from f2ce697afbb4
+("Stack the Feedback tab's agent buttons under the evaluation line"), on
+`conversations-v1` pull request #418 with a worktree on its branch and the
+fixture agent; its `--check` reached
+`ATTENDED_ADDRESS_FEEDBACK_REOPENED` on Feedback. Attended-review session
+`b8f3c8c847a1019e8081ce72ced76a74`, state
+`/Users/jaeger/attended-review-state/bpr-2110-ac09-v001`, served on loopback.
+Three Accept/Reject questions: the evaluated items, the batch fix's changes
+with their attribution, and the drafted replies.
