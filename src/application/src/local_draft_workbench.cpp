@@ -3,6 +3,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/local_draft_publication.hpp"
@@ -1374,9 +1375,9 @@ namespace bpr::application {
 			const auto  fresh      = describing && Projection.Draft->Preparation.Description.Body.empty() && (open == nullptr || open->Handle.empty());
 			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback runs on its own
 			// path, resumed like the discussion: Iterate… is a further turn.
-			const auto path   = fresh           ? core::agent_run_path::local_description_first_draft
-				: !aQuestion.Evaluation.empty() ? core::agent_run_path::address_feedback_run
-												: core::agent_run_path::local_draft_discussion;
+			const auto path   = fresh                                                                                     ? core::agent_run_path::local_description_first_draft
+				: !aQuestion.Evaluation.empty() || !aQuestion.FeedbackCheck.empty() || !aQuestion.FeedbackReplies.empty() ? core::agent_run_path::address_feedback_run
+																														  : core::agent_run_path::local_draft_discussion;
 			const auto handle = fresh || open == nullptr ? std::string{ } : open->Handle;
 			// [[BPR-2154]]. A discussion question is numbered: it runs on a
 			// kept connection of that number, so a message can be steered
@@ -1550,7 +1551,25 @@ namespace bpr::application {
 			if (!aQuestion.Evaluation.empty()) {
 				evaluated = core::read_feedback_evaluation(aAnswer.Text, aQuestion.Evaluation);
 			}
-			const auto parsed    = core::parse_local_answer(evaluated ? std::string_view{ evaluated->Prose } : std::string_view{ aAnswer.Text });
+			// RFC-BPR-0123 ([[BPR-2109]]). Check the fix: each claim is kept on
+			// its item's report, the prose as the agent's turn.
+			auto claims = std::optional<core::feedback_check_answer>{ };
+			if (!aQuestion.FeedbackCheck.empty()) {
+				claims = core::read_feedback_check(aAnswer.Text, aQuestion.FeedbackCheck);
+			}
+			// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: the replies go to the
+			// pull request's own drafts through the projection, the prose is
+			// the agent's turn.
+			auto replies = std::optional<core::feedback_reply_answer>{ };
+			if (!aQuestion.FeedbackReplies.empty()) {
+				replies                = core::read_feedback_replies(aAnswer.Text, aQuestion.FeedbackReplies);
+				view.DraftedReplies    = replies->Replies;
+				view.DraftedRepliesRun = aRun;
+			}
+			const auto parsed    = core::parse_local_answer(evaluated     ? std::string_view{ evaluated->Prose }
+																: claims  ? std::string_view{ claims->Prose }
+																: replies ? std::string_view{ replies->Prose }
+																		  : std::string_view{ aAnswer.Text });
 			auto       proposals = std::vector<std::uint64_t>{ };
 			if (!parsed.Proposals.empty()) {
 				auto recorded = core::record_proposals(draft, draft.Version, conversation, aOrdinal, parsed.Proposals, aFiles, aQuestion.AgentName, aQuestion.Version, now);
@@ -1586,6 +1605,11 @@ namespace bpr::application {
 																	now, aQuestion.EvaluationWords);
 				if (kept) {
 					reply->first = std::move(*kept);
+				}
+			}
+			if (claims && !claims->Items.empty()) {
+				if (auto claimed = core::record_feedback_check(reply->first, reply->first.Version, claims->Items, aOrdinal, now); claimed) {
+					reply->first = std::move(*claimed);
 				}
 			}
 			// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim the answer
@@ -2274,7 +2298,7 @@ namespace bpr::application {
 	}
 
 	void local_draft_workbench::record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle,
-													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote)
+													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote, std::vector<core::feedback_fix_item> aFeedbackFix)
 	{
 		auto& self = *Implementation;
 		if (!self.Projection.Draft || aAgent.empty()) {
@@ -2302,6 +2326,14 @@ namespace bpr::application {
 		auto draft = std::move(answered->first);
 		if (aFixedNote != 0U) {
 			if (auto fixed = core::record_note_fix(draft, draft.Version, aFixedNote, now); fixed) {
+				draft = std::move(*fixed);
+			}
+		}
+		// RFC-BPR-0123 ([[BPR-2109]]). The feedback fix's report, as the
+		// agent's claim; a later candidate holds the fix.
+		if (!aFeedbackFix.empty()) {
+			const auto* const latest = core::latest_candidate(draft);
+			if (auto fixed = core::record_feedback_fix(draft, draft.Version, aFeedbackFix, latest != nullptr ? latest->Ordinal : 0U, aAgent, aAgentName, now); fixed) {
 				draft = std::move(*fixed);
 			}
 		}

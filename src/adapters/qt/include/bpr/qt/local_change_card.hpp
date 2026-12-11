@@ -26,6 +26,8 @@ namespace bpr::qt {
 		std::function<void(const std::string&)> Keep;
 		std::function<void(const std::string&)> Revert;
 		std::function<void(const std::string&)> Show;
+		/// RFC-BPR-0123 ([[BPR-2109]]). Stop the run, where an owner offers it.
+		std::function<void()> Stop;
 	};
 
 	class local_change_card final : public QFrame
@@ -33,6 +35,10 @@ namespace bpr::qt {
 	public:
 		explicit local_change_card(QWidget* aParent = nullptr);
 		void set_dispatch(local_change_card_dispatch aDispatch);
+		/// \brief RFC-BPR-0123 ([[BPR-2109]]). Under each file, the words the
+		/// owner gives for it: the items the agent attributes it to, as its
+		/// claim, or that it is attributed to none. Empty words show nothing.
+		void set_attribution(std::function<QString(const std::string&)> aWords);
 		/// \brief Shows the run's state; hidden while there is no run or change to show.
 		void present(const application::local_change_projection& aProjection);
 
@@ -41,11 +47,12 @@ namespace bpr::qt {
 		[[nodiscard]] auto button(const std::string& aPath, bool aKeep) const -> QPushButton*;
 
 	private:
-		void                       rebuild(const application::local_change_projection& aProjection);
-		local_change_card_dispatch Dispatch;
-		QLabel*                    Title = nullptr;
-		QVBoxLayout*               Rows  = nullptr;
-		QWidget*                   Body  = nullptr;
+		void                                       rebuild(const application::local_change_projection& aProjection);
+		local_change_card_dispatch                 Dispatch;
+		std::function<QString(const std::string&)> Attribution;
+		QLabel*                                    Title = nullptr;
+		QVBoxLayout*                               Rows  = nullptr;
+		QWidget*                                   Body  = nullptr;
 	};
 }
 

@@ -11,6 +11,7 @@
 #include "bpr/application/port.hpp"
 #include "bpr/application/workspace_source_port.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/local_tour_view.hpp"
 #include "bpr/qt/local_tour_publish_question.hpp"
@@ -144,6 +145,10 @@ namespace bpr::app {
 			std::string FeedbackEvaluate;
 			std::string FeedbackEvaluateVersion;
 			bool        FeedbackEvaluateBuiltIn = true;
+			/// RFC-BPR-0123 ([[BPR-2110]]): `local-draft.feedback-reply`'s.
+			std::string FeedbackReply;
+			std::string FeedbackReplyVersion;
+			bool        FeedbackReplyBuiltIn = true;
 			/// [[BPR-2602]]. `review-update-from-target`'s effective text:
 			/// the guidance an Update from target run is briefed with.
 			std::string UpdateFromTarget;
@@ -425,10 +430,19 @@ namespace bpr::app {
 		void review_change();
 		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on Feedback.
 		void evaluate_feedback(core::feedback_evaluation_brief aBrief);
-		void start_fix(application::local_change_ask aAsk);
-		void fix_note(std::uint64_t aNote);
-		void check_fix(std::uint64_t aNote);
-		auto keep_findings(core::tour_agent_run_id aRun, const std::vector<core::local_finding>& aFindings, const std::vector<std::uint32_t>& aOrdinals)
+		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items as a change run, its
+		// report per item kept with the Changes session's turns; Check the fix.
+		void                                   fix_feedback(core::feedback_fix_brief aBrief);
+		void                                   check_feedback(core::feedback_check_question aQuestion);
+		std::vector<core::feedback_asked_item> FeedbackFixAsked;
+		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies, and the answer's run
+		// whose replies went to the window.
+		void          draft_replies(core::feedback_reply_brief aBrief);
+		std::uint64_t DraftedRepliesSeen = 0U;
+		void          start_fix(application::local_change_ask aAsk);
+		void          fix_note(std::uint64_t aNote);
+		void          check_fix(std::uint64_t aNote);
+		auto          keep_findings(core::tour_agent_run_id aRun, const std::vector<core::local_finding>& aFindings, const std::vector<std::uint32_t>& aOrdinals)
 			-> std::expected<std::size_t, QString>;
 		[[nodiscard]] auto               change_facts() const -> core::change_run_facts;
 		std::unique_ptr<worker_executor> CommitAgentLane;

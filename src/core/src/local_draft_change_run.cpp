@@ -57,6 +57,7 @@ namespace bpr::core {
 		case change_run_kind::squash:             return "squash";
 		case change_run_kind::rebase:             return "rebase";
 		case change_run_kind::update_from_target: return "update_from_target";
+		case change_run_kind::fix_feedback:       return "fix_feedback";
 		}
 		return "ask_for_change";
 	}
@@ -65,7 +66,8 @@ namespace bpr::core {
 	{
 		switch (aKind) {
 		case change_run_kind::fix_note:
-		case change_run_kind::fix_finding:        return "Fix";
+		case change_run_kind::fix_finding:
+		case change_run_kind::fix_feedback:       return "Fix";
 		case change_run_kind::ask_for_change:     return "Ask for a change";
 		case change_run_kind::merge_target:       return "Merge target in";
 		case change_run_kind::squash:             return "Squash commits";
@@ -524,6 +526,12 @@ namespace bpr::core {
 		case change_run_kind::fix_finding:
 			request.Question = "Fix: " + aInput.Subject;
 			request.Text     = "Fix this finding on " + subject_place(aInput) + ":\n\n" + aInput.Subject;
+			break;
+		case change_run_kind::fix_feedback:
+			// RFC-BPR-0123 AC02. The question is the same whatever the
+			// conversations say; their words follow it as quoted data.
+			request.Question = aInput.Subject;
+			request.Text     = aInput.Subject + "\n\n" + aInput.Data;
 			break;
 		case change_run_kind::ask_for_change:
 			request.Question = aInput.Words;

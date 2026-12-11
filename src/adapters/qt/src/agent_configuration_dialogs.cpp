@@ -510,6 +510,7 @@ namespace bpr::qt {
 		case core::writing_hook::review_check_failure:      return QObject::tr("Why a check failed");
 		case core::writing_hook::local_self_review:         return QObject::tr("Self-review");
 		case core::writing_hook::local_feedback_evaluate:   return QObject::tr("Evaluate feedback");
+		case core::writing_hook::local_feedback_reply:      return QObject::tr("Draft replies");
 		case core::writing_hook::comment_labels:            return QObject::tr("Comment labels");
 		}
 		return text_of(aPurpose);

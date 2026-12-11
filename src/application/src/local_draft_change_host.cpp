@@ -1,5 +1,7 @@
 #include "bpr/application/local_draft_change_host.hpp"
 
+#include "bpr/core/feedback_fix.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -301,7 +303,8 @@ namespace bpr::application {
 																	 .TargetRepository = Ask->TargetRepository,
 																	 .TargetRef        = Ask->TargetRef,
 																	 .ExpectedHead     = Ask->ExpectedHead,
-																	 .Guidance         = Ask->Guidance });
+																	 .Guidance         = Ask->Guidance,
+																	 .Data             = Ask->Data });
 			Projection.Stage    = local_change_stage::running;
 			Projection.Question = request.Question;
 			Projection.Activity.reset();
@@ -415,8 +418,10 @@ namespace bpr::application {
 														 .Kind       = kind,
 														 .Note       = aSelf.Ask->Note };
 					aSelf.settle(std::move(aObserved.Failure));
-					aSelf.Projection.Ended   = kind;
-					aSelf.Projection.Answer  = turn.Answer;
+					aSelf.Projection.Ended = kind;
+					// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix's account without
+					// its report block; the turn keeps the whole answer for the report.
+					aSelf.Projection.Answer  = kind == core::change_run_kind::fix_feedback ? core::read_feedback_fix(turn.Answer, { }).Prose : turn.Answer;
 					aSelf.Projection.Changes = std::move(aObserved.Changes);
 					// [[BPR-2602]]. A history run's changes are commits on the
 					// branch: writing a file's old bytes back would not undo

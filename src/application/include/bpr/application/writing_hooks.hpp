@@ -180,6 +180,9 @@ namespace bpr::application {
 	/// \brief RFC-BPR-0123 ([[BPR-2108]]). Version of the prompt Evaluate
 	/// feedback sends, `resources/review-preparation/local-feedback-evaluate.md`.
 	inline constexpr std::string_view local_feedback_evaluate_hook_version = "local-feedback-evaluate-v1";
+	/// \brief RFC-BPR-0123 ([[BPR-2110]]). Version of the prompt Draft replies
+	/// sends, `resources/review-preparation/local-feedback-reply.md`.
+	inline constexpr std::string_view local_feedback_reply_hook_version = "local-feedback-reply-v1";
 	[[nodiscard]] auto                default_reconcile_prompt() -> std::string_view;
 	/// \brief The profile's override of Ask <agent> to reconcile's prompt, or
 	/// the shipped one.

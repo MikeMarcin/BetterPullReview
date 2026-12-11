@@ -563,7 +563,13 @@ commit; its answer fills the fields for you to edit and commits nothing.
 reviews the candidate read-only, verifies each finding against its lines,
 says what it could not verify and ends with findings you can keep as Local
 comments or Fix. The run's details name the prompt as built-in with its
-version or as your own. Editing it changes no other prompt. Each
+version or as your own. Editing it changes no other prompt.
+**Draft replies** (`local-draft.feedback-reply`, RFC-BPR-0123) is sent only
+with **Draft replies** on a local draft's Feedback: the reviewers' words and
+what was done for each item reach the agent as quoted data, and it writes one
+draft reply per item that has a disposition, naming no commit. The drafts
+wait in the pull request's replies for you to edit; nothing is posted.
+Editing it changes no other prompt. Each
 has **Reset to built-in**, and all of them are in Export Profile Settings… and
 Import Profile Settings… ([Profiles](#profiles)), each as its own item.
 

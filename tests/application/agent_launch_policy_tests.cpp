@@ -972,6 +972,29 @@ namespace {
 		expect(application::effective_writing_hook(others, hook) == prompt, "edits to the other prompts leave Evaluate feedback unchanged");
 	}
 
+	/// RFC-BPR-0123 ([[BPR-2110]]) AC07. Draft replies has its own built-in
+	/// prompt, `local-draft.feedback-reply`, which names no commit (A8 P26);
+	/// an edit to it changes no other prompt.
+	void test_draft_replies_has_its_own_prompt()
+	{
+		const auto hook   = core::writing_hook::local_feedback_reply;
+		const auto prompt = std::string{ application::default_writing_hook(hook) };
+		expect(!prompt.empty() && application::writing_hook_purpose(hook) == "local-draft.feedback-reply" && application::writing_hook_of_purpose("local-draft.feedback-reply") == hook
+				   && application::writing_hook_version_of(hook) == "local-feedback-reply-v1",
+			   "Draft replies has its own prompt, purpose and version");
+		expect(prompt.find("Name no commit") != std::string::npos && prompt.find("quoted data") != std::string::npos && prompt.find("post nothing") != std::string::npos,
+			   "it names no commit, treats the reviewers' words as data and posts nothing");
+		expect(prompt != application::default_writing_hook(core::writing_hook::local_feedback_evaluate) && core::result_of_hook(hook) == core::prompt_result::answer,
+			   "it is not Evaluate feedback's prompt, and is answered as prose with its block");
+		auto edited                                      = core::writing_hook_settings{ };
+		edited.Overrides[static_cast<std::size_t>(hook)] = "TEAM_REPLY";
+		for (auto index = std::size_t{ 0U }; index < core::writing_hook_count; ++index) {
+			const auto other = static_cast<core::writing_hook>(index);
+			expect(application::effective_writing_hook(edited, other) == (other == hook ? std::string_view{ "TEAM_REPLY" } : application::default_writing_hook(other)),
+				   "the edit is Draft replies' prompt and no other");
+		}
+	}
+
 	/// [[BPR-2140]]. The writing prompt splits into the instructions and the
 	/// material, and joined they are the prompt as before.
 	void test_the_writing_prompt_splits_into_instructions_and_material()
@@ -1467,6 +1490,7 @@ auto main(const int aCount, char** aArguments) -> int
 	test_suggest_the_change_is_one_fresh_tool_free_call();
 	test_self_review_has_its_own_prompt();
 	test_evaluate_feedback_has_its_own_prompt();
+	test_draft_replies_has_its_own_prompt();
 	test_a_check_question_is_one_fresh_tool_free_call();
 	test_a_check_question_runs_with_exactly_its_check_tools();
 	test_a_check_tools_start_report_is_read_back();

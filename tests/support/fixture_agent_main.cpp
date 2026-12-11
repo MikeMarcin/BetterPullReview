@@ -975,6 +975,122 @@ namespace {
 			}
 			return answer;
 		}
+		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items, in its working
+		// folder (the author's worktree): every item but the last of three or
+		// more is fixed by a line appended to the file it is on (an item with
+		// no file goes to the first item's file, so one file is claimed by
+		// two items), the last could not be fixed, and `fixture-notes.txt` is
+		// changed for no item. It commits nothing.
+		if (holds(aRequest, "Fix the review feedback accepted on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+			auto data = std::string{ };
+			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
+				if (aRequest[index] == '\\' && index + 1U < aRequest.size() && aRequest[index + 1U] == '"') {
+					continue;
+				}
+				data += aRequest[index];
+			}
+			if (const auto plans = data.find("```bpr-feedback-plans"); plans != std::string::npos) {
+				data.resize(plans);
+			}
+			auto items = std::vector<std::pair<std::string, std::string>>{ };
+			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
+				const auto start = at + 9U;
+				const auto end   = data.find('"', start);
+				if (end == std::string::npos) {
+					break;
+				}
+				const auto next = data.find("{\"item\":\"", end);
+				const auto path = data.find("\"path\":\"", end);
+				auto       file = std::string{ };
+				if (path != std::string::npos && (next == std::string::npos || path < next)) {
+					file = data.substr(path + 8U, data.find('"', path + 8U) - path - 8U);
+				}
+				items.emplace_back(data.substr(start, end - start), file);
+			}
+			auto fallback = std::string{ "FEEDBACK.md" };
+			for (const auto& item : items) {
+				if (!item.second.empty()) {
+					fallback = item.second;
+					break;
+				}
+			}
+			const auto fixed = items.size() < 3U ? items.size() : items.size() - 1U;
+			auto       block = std::string{ };
+			for (std::size_t index = 0U; index < items.size(); ++index) {
+				const auto& [item, path] = items[index];
+				if (index >= fixed) {
+					block.append(block.empty() ? "" : ",\n").append("{\"item\": \"").append(item).append("\", \"fixed\": false, \"reason\": \"The fixture agent could not reproduce what ").append(item).append(" describes.\"}");
+					continue;
+				}
+				const auto file = path.empty() ? fallback : path;
+				auto       out  = std::ofstream{ std::filesystem::current_path() / file, std::ios::app };
+				out << "// Fixed for " << item << " by the fixture agent.\n";
+				block.append(block.empty() ? "" : ",\n").append("{\"item\": \"").append(item).append("\", \"fixed\": true, \"files\": [\"").append(file).append("\"], \"summary\": \"Changed ").append(file).append(" as the reviewer asked.\"}");
+			}
+			{
+				auto out = std::ofstream{ std::filesystem::current_path() / "fixture-notes.txt", std::ios::app };
+				out << "Notes the fixture agent kept while fixing.\n";
+			}
+			return "I fixed " + std::to_string(fixed) + " of " + std::to_string(items.size()) + " items and left notes in fixture-notes.txt.\n\n```bpr-feedback-fix\n{\"items\": [\n" + block + "\n]}\n```";
+		}
+		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: one reply per item of
+		// the quoted data, saying what its disposition was, naming no commit.
+		// It reads nothing and changes nothing.
+		if (holds(aRequest, "Draft a reply to the review feedback on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+			auto data = std::string{ };
+			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
+				if (aRequest[index] == '\\' && index + 1U < aRequest.size() && aRequest[index + 1U] == '"') {
+					continue;
+				}
+				data += aRequest[index];
+			}
+			if (const auto done = data.find("```bpr-feedback-done"); done != std::string::npos) {
+				data.resize(done);
+			}
+			auto block = std::string{ };
+			auto count = 0;
+			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
+				const auto start = at + 9U;
+				const auto end   = data.find('"', start);
+				if (end == std::string::npos) {
+					break;
+				}
+				const auto item = data.substr(start, end - start);
+				const auto next = data.find("{\"item\":\"", end);
+				const auto pick = data.find("\"dispositions\":[\"", end);
+				auto       said = std::string{ "reply_only" };
+				if (pick != std::string::npos && (next == std::string::npos || pick < next)) {
+					said = data.substr(pick + 17U, data.find('"', pick + 17U) - pick - 17U);
+				}
+				const auto body = said == "fix"   ? "Fixed as you asked: the change is in this pull request now."
+					: said == "wont_change"       ? "I am keeping this as it is: it matches how the rest of the file works."
+					: said == "already_addressed" ? "This is already handled where the change reads it."
+												  : "Good question: the fixture agent answers it here.";
+				block += std::string{ block.empty() ? "" : ",\n" } + "{\"item\": \"" + item + "\", \"body\": \"" + body + "\"}";
+				++count;
+			}
+			return "I drafted " + std::to_string(count) + " replies. Edit them before you send them.\n\n```bpr-feedback-replies\n{\"replies\": [\n" + block + "\n]}\n```";
+		}
+		// RFC-BPR-0123 ([[BPR-2109]]). Check the fix on feedback: addressed,
+		// for every item the run reported.
+		if (holds(aRequest, "Check the fix: was the review feedback addressed in this candidate?")) {
+			const auto report = aRequest.find("bpr-feedback-fix-report");
+			auto       block  = std::string{ };
+			auto       seen   = std::vector<std::string>{ };
+			for (auto at = aRequest.find("item", report == std::string::npos ? 0U : report); report != std::string::npos && at != std::string::npos; at = aRequest.find("item", at + 4U)) {
+				const auto open = aRequest.find_first_not_of("\\\": ", at + 4U);
+				if (open == std::string::npos || aRequest.compare(open, 7U, "thread:") != 0 && aRequest.compare(open, 7U, "review:") != 0 && aRequest.compare(open, 6U, "check:") != 0) {
+					continue;
+				}
+				const auto close = aRequest.find_first_of("\\\"", open);
+				const auto item  = aRequest.substr(open, close - open);
+				if (std::ranges::find(seen, item) == seen.end()) {
+					seen.push_back(item);
+					block += std::string{ block.empty() ? "" : ", " } + "{\"item\": \"" + item + "\", \"claim\": \"addressed\", \"evidence\": \"The fixture agent read the lines the fix changed.\"}";
+				}
+			}
+			return "Addressed, each of them, as far as I can read the candidate. This is my claim; you decide what to resolve.\n\n```bpr-feedback-check\n{\"items\": [" + block + "]}\n```";
+		}
 		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: a short summary and
 		// one verdict per item of the quoted data, in turn Fix (with a plan),
 		// Reply only, Won't change, Already addressed and Needs your answer (a

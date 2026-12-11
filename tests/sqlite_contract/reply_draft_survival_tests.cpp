@@ -375,6 +375,34 @@ namespace {
 		const auto old = f.Store->load_draft(id);
 		expect(old && old->Draft.Draft.State == review_draft_state::discarded && old->Binding == earlier, "the earlier head's copy is discarded, on its own binding");
 	}
+
+	/// RFC-BPR-0123 ([[BPR-2110]]). Draft replies' answer: a thread-bound
+	/// reply with its words for each conversation, in one transaction; a
+	/// conversation that already has an unsent reply keeps it and takes none,
+	/// and the drafts survive a restart.
+	void drafted_feedback_replies()
+	{
+		fixture    f;
+		const auto id = write_thread_reply(f);
+		{
+			auto       host = review_composition_application_host{ *f.Store };
+			const auto made = host.draft_thread_replies(f.Binding, { { std::string{ outdated_thread }, "A second reply." }, { "PRRT_live_1", "Renamed it to count." }, { "PRRT_live_2", "The loop keeps the order stable." }, { "PRRT_live_1", "Twice." } });
+			expect(made && made->records().size() == 2U, "one reply per conversation that has none");
+		}
+		f.reopen();
+		composition app(f);
+		const auto  drafts = app.drafts();
+		const auto  bound  = [&](const std::string_view aThread) {
+			return std::ranges::count_if(drafts, [&](const review_comment_draft& aDraft) {
+				return thread_bound_reply(aDraft) && aDraft.ReplyToThread == std::optional<std::string>{ std::string{ aThread } };
+			});
+		};
+		const auto live = std::ranges::find_if(drafts, [](const review_comment_draft& aDraft) { return aDraft.ReplyToThread == std::optional<std::string>{ "PRRT_live_1" }; });
+		expect(bound(outdated_thread) == 1 && bound("PRRT_live_1") == 1 && bound("PRRT_live_2") == 1, "each conversation has one unsent reply");
+		expect(live != drafts.end() && live->Body == "Renamed it to count." && live->State == review_draft_state::drafting, "with the drafted words, unsent, after a restart");
+		const auto kept = std::ranges::find(drafts, id, &review_comment_draft::Id);
+		expect(kept != drafts.end() && kept->Body == outdated_words, "the reply already written keeps its words");
+	}
 }
 
 int main()
@@ -390,6 +418,7 @@ int main()
 	run("thread resolved", thread_resolved);
 	run("outdated thread reply restart", outdated_reply_restart);
 	run("outdated thread reply head change", outdated_reply_head_change);
+	run("drafted feedback replies", drafted_feedback_replies);
 	if (Failures != 0) {
 		std::cerr << Failures << " expectations failed\n";
 		return 1;

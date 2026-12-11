@@ -16,6 +16,7 @@
 #include "bpr/core/agent_steering.hpp"
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
+#include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
 #include "bpr/core/local_draft_publication.hpp"
@@ -203,6 +204,15 @@ namespace bpr::application {
 		/// RFC-BPR-0145 ([[BPR-2571]]). An Iterate… round's words, kept with
 		/// the revised evaluation. Empty for a first evaluation.
 		std::string EvaluationWords;
+		/// RFC-BPR-0123 ([[BPR-2109]]). Check the fix on feedback items: the
+		/// items asked about; the answer's claims are kept on their reports.
+		/// Empty for any other question.
+		std::vector<std::string> FeedbackCheck;
+		/// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: the items asked
+		/// about. The answer's replies are published
+		/// (`local_draft_workbench_projection::DraftedReplies`) for the pull
+		/// request's own drafts; nothing is posted. Empty for any other question.
+		std::vector<core::feedback_asked_item> FeedbackReplies;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a
@@ -502,6 +512,11 @@ namespace bpr::application {
 		/// anchors they answer so a changed question is asked again.
 		std::vector<core::feedback_item_anchor> FeedbackAnchors;
 		std::vector<core::feedback_placement>   FeedbackPlacements;
+		/// RFC-BPR-0123 ([[BPR-2110]]). The replies the last Draft replies
+		/// answer drafted, and that answer's run: a new run is new replies for
+		/// the composition to keep as the pull request's drafts.
+		std::vector<core::feedback_drafted_reply> DraftedReplies;
+		std::uint64_t                             DraftedRepliesRun = 0;
 		/// A write lost to another writer was re-read.
 		bool Reread                                                     = false;
 		bool Busy                                                       = false;
@@ -575,8 +590,10 @@ namespace bpr::application {
 		/// RFC-BPR-0115 ([[BPR-2069]]): a Fix on a Local comment
 		/// (`aFixedNote`) is recorded on it in the same write, so the next
 		/// candidate captured holds it.
+		/// RFC-BPR-0123 ([[BPR-2109]]): a feedback fix run's report per item
+		/// (`aFeedbackFix`) is kept as the draft's fix report in the same write.
 		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost,
-								 std::uint64_t aFixedNote = 0U);
+								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { });
 		void remove_note(std::uint64_t aNote);
 		/// \brief RFC-BPR-0115 ([[BPR-2069]]). Keep local or Keep all local:
 		/// the findings become Local comments of agent origin in one write.

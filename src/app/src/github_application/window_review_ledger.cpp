@@ -7,6 +7,7 @@
 #include "bpr/application/private_review_store.hpp"
 #include "bpr/core/anonymous_read_policy.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/insights.hpp"
 #include "bpr/core/private_review.hpp"
 #include "bpr/core/private_thread_lineage.hpp"
@@ -19,6 +20,7 @@
 
 #include <QDesktopServices>
 #include <QModelIndex>
+#include <QStatusBar>
 #include <QVariant>
 #include <QWidget>
 
@@ -456,6 +458,22 @@ namespace bpr::app {
 		if (aCommand.Kind != core::review_draft_command_kind::begin_publish) {
 			return;
 		}
+		// RFC-BPR-0123 AC06 ([[BPR-2110]]). A reply naming a commit that is
+		// not on the pull request's branch is refused, with the commit named.
+		if (ReviewDraft->ReplyToThread && WindowRead && WindowRead->accepted_snapshot()) {
+			const auto& snapshot = *WindowRead->accepted_snapshot();
+			auto        branch   = std::vector<std::string>{ };
+			for (const auto& commit : snapshot.Commits) {
+				branch.emplace_back(commit.Oid.value());
+			}
+			branch.emplace_back(snapshot.PullRequest.HeadOid.value());
+			if (const auto refusal = core::reply_commit_refusal(core::check_reply_commits(ReviewDraft->Body, branch, branch), snapshot.PullRequest.HeadRef)) {
+				complete_shared_draft(false, { }, aPriorOutcome == core::review_publication_outcome::indeterminate);
+				editor->present(core::revisioned_review_draft{ *ReviewDraft, ReviewDraftRevision, DraftScope });
+				Window->statusBar()->showMessage(QString::fromStdString(*refusal), 10000);
+				return;
+			}
+		}
 		auto proposal = core::propose_publication(
 			*ReviewDraft, core::review_disposition::comment);
 		if (proposal && PrivateReview && PrivateDraftsReady && !ReviewDraft->ReplyToThread) {
@@ -474,7 +492,9 @@ namespace bpr::app {
 		// resolution: a thread belongs to the pull request, not a commit.
 		auto threadReply = std::optional<application::review_mutation_thread_reply_binding>{ };
 		if (core::thread_bound_reply(*ReviewDraft)) {
-			threadReply = thread_reply_binding_of(*ReviewDraft->ReplyToThread);
+			// RFC-BPR-0123 ([[BPR-2110]]). Draft replies binds a reply to a
+			// thread that is not outdated too; it goes by the thread the same way.
+			threadReply = thread_reply_binding_of(*ReviewDraft->ReplyToThread, true);
 			if (!threadReply) {
 				complete_shared_draft(false, { }, aPriorOutcome == core::review_publication_outcome::indeterminate);
 				editor->present(core::revisioned_review_draft{ *ReviewDraft, ReviewDraftRevision, DraftScope });

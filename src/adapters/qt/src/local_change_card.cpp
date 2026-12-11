@@ -118,6 +118,11 @@ namespace bpr::qt {
 		Dispatch = std::move(aDispatch);
 	}
 
+	void local_change_card::set_attribution(std::function<QString(const std::string&)> aWords)
+	{
+		Attribution = std::move(aWords);
+	}
+
 	auto local_change_card::button(const std::string& aPath, const bool aKeep) const -> QPushButton*
 	{
 		const auto name = (aKeep ? QStringLiteral("localChangeKeep:") : QStringLiteral("localChangeRevert:")) + from(aPath);
@@ -223,6 +228,16 @@ namespace bpr::qt {
 				layout->addWidget(line(change.State == core::run_change_state::kept ? tr("Kept") : tr("Reverted"), row, QStringLiteral("localChangeState:") + from(change.Path)));
 			}
 			Rows->addWidget(row);
+			// RFC-BPR-0123 AC04. The items the agent says the file is for.
+			if (Attribution) {
+				if (const auto words = Attribution(change.Path); !words.isEmpty()) {
+					auto* const claimed = line(words, Body, QStringLiteral("localChangeAttribution:") + from(change.Path));
+					claimed->setForegroundRole(QPalette::PlaceholderText);
+					claimed->setContentsMargins(fontMetrics().horizontalAdvance(QStringLiteral("M  ")), 0, 0, 0);
+					claimed->setToolTip(tr("The agent's claim of which items this file is for."));
+					Rows->addWidget(claimed);
+				}
+			}
 			if (aProjection.RevertPath == change.Path && !aProjection.RevertRefusal.empty()) {
 				Rows->addWidget(line(from(aProjection.RevertRefusal), Body, QStringLiteral("localChangeRefusal")));
 			}

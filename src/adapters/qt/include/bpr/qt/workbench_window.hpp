@@ -33,7 +33,9 @@
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/drawer_tabs.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_items.hpp"
+#include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
@@ -74,6 +76,7 @@
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_refusal.hpp"
 #include "bpr/qt/home_status_line.hpp"
+#include "bpr/qt/local_change_card.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/profile_data_reset_views.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
@@ -1862,6 +1865,36 @@ namespace bpr::qt {
 		/// \brief Pull Request › Address Feedback Without an Agent.
 		[[nodiscard]] auto address_feedback_plain_action() const noexcept -> QAction* { return AddressFeedbackPlainAction; }
 		[[nodiscard]] auto feedback_accept_all_button() const noexcept -> QPushButton* { return FeedbackAcceptAllButton; }
+		/// \brief RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items: the
+		/// composition's change run as it stands, whether a fix run may start
+		/// now and why not. Feedback shows the run's changes with the items
+		/// the agent attributes each file to, each item's report, Fix on an
+		/// item decided Fix, Check the fix per item and for every fixed item.
+		void present_feedback_fix(const application::local_change_projection& aProjection, bool aAvailable, const QString& aWhy);
+		/// \brief Keep, Revert and Show on Feedback's copy of the run's changes.
+		void               set_feedback_change_dispatch(local_change_card_dispatch aDispatch);
+		[[nodiscard]] auto feedback_fix_button() const noexcept -> QPushButton* { return FeedbackFixButton; }
+		[[nodiscard]] auto feedback_check_all_button() const noexcept -> QPushButton* { return FeedbackCheckAllButton; }
+		[[nodiscard]] auto feedback_change_card() const noexcept -> local_change_card* { return FeedbackChangeCard; }
+		/// \brief Implement: the proposal accepted as shown, then the fix run,
+		/// then Draft replies once the run's report is kept (RFC-BPR-0145 A8).
+		void implement_feedback();
+		/// \brief RFC-BPR-0123 ([[BPR-2110]]). Draft replies: one read-only
+		/// question for every item with a disposition and no reply yet (or the
+		/// items named). Its answer comes back through
+		/// `feedback_replies_drafted`.
+		void               draft_feedback_replies(std::vector<std::string> aItems);
+		[[nodiscard]] auto feedback_draft_replies_button() const noexcept -> QPushButton* { return FeedbackDraftRepliesButton; }
+		/// \brief The items that have a reply: unsent in this pull request's
+		/// drafts or the author's last word in the conversation, and the
+		/// reviews whose reply was written in the pull request's comment.
+		[[nodiscard]] auto feedback_answered() const -> std::vector<std::string>;
+		/// \brief The replies Draft replies' answer drafted: conversations'
+		/// go to the pull request's own unsent replies through the dispatch,
+		/// a review's into the pull request's comment, unsent. Nothing is posted.
+		void feedback_replies_drafted(std::vector<core::feedback_drafted_reply> aReplies);
+		using feedback_reply_dispatch = std::function<void(std::vector<std::pair<std::string, std::string>>, std::function<void(std::optional<std::size_t>)>)>;
+		void set_feedback_reply_dispatch(feedback_reply_dispatch aDispatch);
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
@@ -3986,6 +4019,25 @@ namespace bpr::qt {
 		QPushButton*                             FeedbackAcceptAllButton = nullptr;
 		std::optional<core::feedback_evaluation> FeedbackEvaluationShown;
 		void                                     present_feedback_evaluation(bool aOurs);
+		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix.
+		QPushButton*                             FeedbackFixButton      = nullptr;
+		QPushButton*                             FeedbackCheckAllButton = nullptr;
+		local_change_card*                       FeedbackChangeCard     = nullptr;
+		local_change_card_dispatch               FeedbackChangeDispatch;
+		application::local_change_projection     FeedbackFixShown;
+		bool                                     FeedbackFixAvailable = false;
+		QString                                  FeedbackFixWhy;
+		std::optional<core::feedback_fix_record> FeedbackFixRecordShown;
+		void                                     fix_feedback(std::vector<std::string> aItems);
+		void                                     check_feedback(std::vector<std::string> aItems);
+		void                                     present_feedback_fix_controls();
+		[[nodiscard]] auto                       feedback_item_words(const std::string& aItem) const -> QString;
+		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies, and Implement's wait for
+		// its fix run's report (the record's run before it started).
+		QPushButton*                 FeedbackDraftRepliesButton = nullptr;
+		feedback_reply_dispatch      FeedbackReplyDispatch;
+		std::optional<std::uint64_t> FeedbackImplementPending;
+		std::vector<std::string>     FeedbackReviewsAnswered;
 		// RFC-BPR-0145 ([[BPR-2571]]). The stages and their decisions.
 		QLabel*                  FeedbackStages             = nullptr;
 		QToolButton*             FeedbackAddressButton      = nullptr;

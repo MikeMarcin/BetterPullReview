@@ -383,10 +383,12 @@ namespace bpr::app {
 	/// \brief [[BPR-1745]]. Where GitHub answers a reply bound to
 	/// an outdated thread: the thread's path and the commit its first
 	/// comment was written on, from the accepted snapshot.
-	auto github_application::implementation::thread_reply_binding_of(const std::string_view aThread) const -> std::optional<application::review_mutation_thread_reply_binding>
+	auto github_application::implementation::thread_reply_binding_of(const std::string_view aThread, const bool aAnyRoute) const
+		-> std::optional<application::review_mutation_thread_reply_binding>
 	{
 		const auto* const thread = accepted_thread("review-thread:" + std::string{ aThread });
-		if (thread == nullptr || core::decide_thread_reply(thread_reply_facts_of(*thread)).Route != core::thread_reply_route::on_thread) {
+		const auto        route  = thread == nullptr ? core::thread_reply_route::refused : core::decide_thread_reply(thread_reply_facts_of(*thread)).Route;
+		if (route == core::thread_reply_route::refused || (!aAnyRoute && route != core::thread_reply_route::on_thread)) {
 			return std::nullopt;
 		}
 		const auto root = std::ranges::find_if(thread->Comments, [](const application::github_review_comment_record& aComment) { return !aComment.ReplyTo.has_value(); });
@@ -895,6 +897,28 @@ namespace bpr::app {
 
 	/// [[BPR-1345]]. Changes several drafts in one durable write, then
 	/// presents them; answers whether every change was accepted.
+	void github_application::implementation::draft_feedback_replies(std::vector<std::pair<std::string, std::string>> aReplies, std::function<void(std::optional<std::size_t>)> aDone)
+	{
+		if (Closing || !SharedDrafts || !PrivateReview || !PrivateDraftsReady) {
+			aDone(std::nullopt);
+			return;
+		}
+		std::erase_if(aReplies, [this](const auto& aReply) { return !thread_reply_binding_of(aReply.first, true); });
+		if (aReplies.empty()) {
+			aDone(std::size_t{ 0U });
+			return;
+		}
+		const auto owner = SharedDrafts;
+		PrivateReview->draft_thread_replies(std::move(aReplies), [this, owner, done = std::move(aDone)](auto aCommit) {
+			if (Closing || !owner || owner != SharedDrafts || !aCommit || !owner->adopt(owner->authority(), *aCommit)) {
+				done(std::nullopt);
+				return;
+			}
+			present_saved_drafts();
+			done(aCommit->records().size());
+		});
+	}
+
 	void github_application::implementation::change_review_drafts(std::vector<core::revisioned_review_draft_command> aCommands, std::function<void(bool)> aDone)
 	{
 		if (aCommands.empty()) {

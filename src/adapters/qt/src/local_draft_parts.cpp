@@ -527,6 +527,31 @@ namespace bpr::qt {
 		return Dispatch.AcceptFeedback ? Dispatch.AcceptFeedback(aList, std::move(aItems)) : 0U;
 	}
 
+	auto local_draft_parts::feedback_fix_offered() const -> bool { return static_cast<bool>(Dispatch.FixFeedback); }
+
+	void local_draft_parts::fix_feedback(core::feedback_fix_brief aBrief)
+	{
+		if (Dispatch.FixFeedback) {
+			Dispatch.FixFeedback(std::move(aBrief));
+		}
+	}
+
+	void local_draft_parts::check_feedback(core::feedback_check_question aQuestion)
+	{
+		if (Dispatch.CheckFeedback) {
+			Dispatch.CheckFeedback(std::move(aQuestion));
+		}
+	}
+
+	auto local_draft_parts::feedback_replies_offered() const -> bool { return static_cast<bool>(Dispatch.DraftReplies); }
+
+	void local_draft_parts::draft_replies(core::feedback_reply_brief aBrief)
+	{
+		if (Dispatch.DraftReplies) {
+			Dispatch.DraftReplies(std::move(aBrief));
+		}
+	}
+
 	void local_draft_parts::stop_asking()
 	{
 		if (Dispatch.StopAsking) {

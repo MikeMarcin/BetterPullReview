@@ -1412,6 +1412,9 @@ namespace bpr::app {
 				.FeedbackEvaluate        = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_feedback_evaluate) },
 				.FeedbackEvaluateVersion = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_evaluate) },
 				.FeedbackEvaluateBuiltIn = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_feedback_evaluate)].empty(),
+				.FeedbackReply           = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_feedback_reply) },
+				.FeedbackReplyVersion    = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_reply) },
+				.FeedbackReplyBuiltIn    = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_feedback_reply)].empty(),
 				// [[BPR-2602]]. Settings → Prompts' Update from target.
 				.UpdateFromTarget = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::review_update_from_target) },
 			};

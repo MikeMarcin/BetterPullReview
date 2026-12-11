@@ -9,6 +9,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -100,6 +101,65 @@ namespace bpr::core {
 		/// identity order; carried into the next round.
 		std::vector<feedback_item_answer> Answers;
 		auto                              operator<=>(const feedback_evaluation&) const = default;
+	};
+
+	// --- RFC-BPR-0123 ([[BPR-2109]]): Fix accepted items ----------------------------------
+
+	/// \brief Bounds of the fix run's report.
+	inline constexpr std::size_t maximum_feedback_fix_text_bytes  = 4096U;
+	inline constexpr std::size_t maximum_feedback_fix_files       = 64U;
+	inline constexpr std::size_t maximum_feedback_fix_claim_bytes = 4096U;
+
+	/// \brief What the run reported for one item it was asked to fix.
+	enum class feedback_fix_outcome : std::uint8_t {
+		/// It changed files for the item.
+		changed,
+		/// It could not, and said why.
+		could_not,
+		/// The answer said nothing of it.
+		not_reported,
+	};
+
+	/// \brief Check the fix's claim for one item, as the agent's.
+	enum class feedback_check_claim : std::uint8_t {
+		addressed,
+		partly,
+		not_addressed,
+	};
+
+	/// \brief One item of the fix report: the agent's account, kept as its claim.
+	struct feedback_fix_item
+	{
+		std::string          Item;
+		feedback_fix_outcome Outcome = feedback_fix_outcome::not_reported;
+		/// The run that last reported on it.
+		std::uint64_t Run = 0U;
+		/// The files the agent says it changed for the item, as it named them.
+		std::vector<std::string> Files;
+		/// What it did, or why it could not.
+		std::string Summary;
+		/// The last Check the fix: its claim, what it said, and the candidate it read.
+		std::optional<feedback_check_claim> Claim;
+		std::string                         Evidence;
+		std::uint64_t                       Checked                                     = 0U;
+		auto                                operator<=>(const feedback_fix_item&) const = default;
+	};
+
+	/// \brief The draft's fix report: every item a fix run was asked to fix,
+	/// the last report on each kept until another run reports on it.
+	struct feedback_fix_record
+	{
+		/// How many fix runs reported, the latest being this number.
+		std::uint64_t Run = 0U;
+		/// The draft's latest candidate when the latest run ended: a later
+		/// candidate holds the fix, and Check the fix reads it.
+		std::uint64_t After = 0U;
+		std::string   Agent;
+		std::string   AgentName;
+		/// Every item reported on, in identity order.
+		std::vector<feedback_fix_item> Items;
+		std::int64_t                   At                                            = 0;
+		auto                           operator<=>(const feedback_fix_record&) const = default;
 	};
 } // namespace bpr::core
 

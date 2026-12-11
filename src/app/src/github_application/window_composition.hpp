@@ -1400,7 +1400,10 @@ namespace bpr::app {
 
 		[[nodiscard]] auto thread_reply_facts_of(const application::github_review_thread_record& aThread) const -> core::thread_reply_facts;
 
-		[[nodiscard]] auto thread_reply_binding_of(const std::string_view aThread) const -> std::optional<application::review_mutation_thread_reply_binding>;
+		/// RFC-BPR-0123 ([[BPR-2110]]): `aAnyRoute` takes a thread whose reply
+		/// could go on its line too: a reply Draft replies made is bound to
+		/// its thread wherever the thread is.
+		[[nodiscard]] auto thread_reply_binding_of(std::string_view aThread, bool aAnyRoute = false) const -> std::optional<application::review_mutation_thread_reply_binding>;
 
 		void begin_thread_bound_reply(const std::string& aIdentity);
 
@@ -1438,6 +1441,11 @@ namespace bpr::app {
 		[[nodiscard]] auto start_review_on_shown_draft() -> bool;
 
 		void change_review_drafts(std::vector<core::revisioned_review_draft_command> aCommands, std::function<void(bool)> aDone);
+		/// \brief RFC-BPR-0123 ([[BPR-2110]]). Draft replies' answer: a
+		/// thread-bound reply with its words for each conversation that has
+		/// no unsent reply, kept privately like any reply. `aDone` has how
+		/// many were made, or none when they could not be kept. Nothing is sent.
+		void draft_feedback_replies(std::vector<std::pair<std::string, std::string>> aReplies, std::function<void(std::optional<std::size_t>)> aDone);
 
 		void hold_review_comments(const application::review_submission_request& aRequest, std::function<void(bool)> aDone);
 

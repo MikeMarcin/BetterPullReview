@@ -458,6 +458,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # fixture agent and the build's Git, as its sibling above. Not yet
     # measured on the Windows station.
     "application_feedback_evaluation_desktop_public_path": "unmeasured (registered on macOS)",
+    # RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items in the draft's own
+    # worktree with the fixture agent and the build's Git. Not yet measured
+    # on the Windows station.
+    "application_feedback_fix_desktop_public_path": "unmeasured (registered on macOS)",
     # RFC-BPR-0140 ([[BPR-2559]]) and RFC-BPR-0141 ([[BPR-2562]]). A babysat
     # reviewed pull request's update read in the background, its four
     # reasons, and its prepared answers launched with no window. Registered

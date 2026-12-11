@@ -100,6 +100,8 @@ namespace bpr::app {
 		case core::writing_hook::local_self_review: return "local-self-review";
 		// RFC-BPR-0123 ([[BPR-2108]]).
 		case core::writing_hook::local_feedback_evaluate: return "local-feedback-evaluate";
+		// RFC-BPR-0123 ([[BPR-2110]]).
+		case core::writing_hook::local_feedback_reply: return "local-feedback-reply";
 		}
 		return "outline";
 	}

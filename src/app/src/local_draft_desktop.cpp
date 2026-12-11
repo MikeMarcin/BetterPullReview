@@ -284,7 +284,16 @@ namespace bpr::app {
 			.AcceptFeedback   = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
 			.AnswerFeedback   = [this](std::string aItem, std::string aText) { Host->answer_feedback(std::move(aItem), std::move(aText)); },
 			.StopAsking       = [this] { Host->stop_asking(); },
+			// RFC-BPR-0123 ([[BPR-2109]]). Fix is a change run: not offered
+			// where the author's Git is not qualified ([[BPR-2588]]).
+			.FixFeedback   = author_git_qualified ? std::function<void(core::feedback_fix_brief)>{ [this](core::feedback_fix_brief aBrief) { fix_feedback(std::move(aBrief)); } } : nullptr,
+			.CheckFeedback = [this](core::feedback_check_question aQuestion) { check_feedback(std::move(aQuestion)); },
+			.DraftReplies  = [this](core::feedback_reply_brief aBrief) { draft_replies(std::move(aBrief)); },
 		});
+		Window.set_feedback_change_dispatch({ .Keep   = [this](const std::string& aPath) { ChangeRuns->keep(aPath); },
+											  .Revert = [this](const std::string& aPath) { ChangeRuns->revert(aPath); },
+											  .Show   = [this](const std::string& aPath) { ChangeRuns->show(aPath); },
+											  .Stop   = [this] { ChangeRuns->stop(); } });
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
 		Window.set_leave_guard([this](std::function<void()> aThen) { return Closing || View == nullptr || View->settle_unsaved_edits({ }, std::move(aThen)); });
@@ -360,6 +369,11 @@ namespace bpr::app {
 		Window.present_local_draft(aProjection);
 		follow_author_state(aProjection);
 		present_tour();
+		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies' answer: its replies
+		// go to the pull request's own drafts, once.
+		if (aProjection.DraftedRepliesRun != 0U && std::exchange(DraftedRepliesSeen, aProjection.DraftedRepliesRun) != aProjection.DraftedRepliesRun) {
+			Window.feedback_replies_drafted(aProjection.DraftedReplies);
+		}
 		// RFC-BPR-0126 Q2 ([[BPR-2154]]). A question's start and end, for the
 		// discussion's queue: its next message goes only once this one ended.
 		if (aProjection.Asking != AskingSeen) {
@@ -882,6 +896,11 @@ namespace bpr::app {
 		for (auto* const cards : editor->side_chat()->finding_cards()) {
 			cards->refresh(fix == core::change_run_block::none, fixWhy);
 		}
+		// RFC-BPR-0123 ([[BPR-2109]]). Feedback's fix run follows the same facts.
+		const auto feedbackFix = core::decide_change_run(core::change_run_kind::fix_feedback, facts);
+		Window.present_feedback_fix(ChangeRuns->projection(), feedbackFix == core::change_run_block::none && choice.has_value(),
+									feedbackFix == core::change_run_block::none ? (choice ? QString{ } : QStringLiteral("Choose an agent in the status bar to fix items."))
+																				: QString::fromStdString(core::change_run_block_words(feedbackFix, facts.SourceBranch)));
 	}
 
 	void local_draft_desktop::ask_change(const QString& aWords)
@@ -955,6 +974,43 @@ namespace bpr::app {
 					.Data            = std::move(aBrief.Data),
 					.Evaluation      = std::move(aBrief.Asked),
 					.EvaluationWords = std::move(aBrief.Words) });
+	}
+
+	void local_draft_desktop::fix_feedback(core::feedback_fix_brief aBrief)
+	{
+		if (!tour_shown() || aBrief.Asked.empty()) {
+			return;
+		}
+		FeedbackFixAsked = std::move(aBrief.Asked);
+		start_fix({ .Kind = core::change_run_kind::fix_feedback, .Subject = std::move(aBrief.Question), .Data = std::move(aBrief.Data) });
+	}
+
+	void local_draft_desktop::check_feedback(core::feedback_check_question aQuestion)
+	{
+		if (!tour_shown() || aQuestion.Items.empty() || Host->projection().Asking) {
+			return;
+		}
+		// A read-only question on the feedback's own conversation, about the
+		// latest candidate, which holds the fix.
+		ask_local({ .Thread = std::string{ core::local_feedback_thread }, .Text = std::move(aQuestion.Question), .Data = std::move(aQuestion.Data), .FeedbackCheck = std::move(aQuestion.Items) });
+	}
+
+	void local_draft_desktop::draft_replies(core::feedback_reply_brief aBrief)
+	{
+		const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+		if (!choice || !tour_shown() || aBrief.Asked.empty() || Host->projection().Asking) {
+			return;
+		}
+		// RFC-BPR-0123 ([[BPR-2110]]). On the feedback's own conversation,
+		// with its own prompt; the reviewers' words and what was done go as
+		// quoted data, kept on no turn.
+		ask_local({ .Thread          = std::string{ core::local_feedback_thread },
+					.Text            = std::move(aBrief.Question),
+					.Instructions    = choice->FeedbackReply,
+					.Version         = choice->FeedbackReplyVersion,
+					.Brief           = core::feedback_reply_details(choice->FeedbackReplyBuiltIn, choice->FeedbackReplyVersion),
+					.Data            = std::move(aBrief.Data),
+					.FeedbackReplies = std::move(aBrief.Asked) });
 	}
 
 	void local_draft_desktop::review_change()
@@ -1034,6 +1090,14 @@ namespace bpr::app {
 		if (!Closing) {
 			// RFC-BPR-0115 ([[BPR-2069]]). A Fix on a Local comment is recorded
 			// on it with the turns: the next candidate captured holds its result.
+			// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix's report per item, in
+			// the same write; the turn keeps its prose.
+			if (aTurn.Kind == core::change_run_kind::fix_feedback) {
+				auto read = core::read_feedback_fix(aTurn.Answer, FeedbackFixAsked);
+				FeedbackFixAsked.clear();
+				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items));
+				return;
+			}
 			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note);
 		}
 	}

@@ -492,6 +492,9 @@ namespace bpr::core {
 		/// RFC-BPR-0123 ([[BPR-2108]]): the agent's latest evaluation of the
 		/// feedback, its proposals kept as the agent's until accepted.
 		std::optional<feedback_evaluation> Evaluation;
+		/// RFC-BPR-0123 ([[BPR-2109]]): what the fix runs reported per item,
+		/// kept as the agent's claim.
+		std::optional<feedback_fix_record> FeedbackFix;
 		std::int64_t                       Created                               = 0;
 		std::int64_t                       Updated                               = 0;
 		auto                               operator<=>(const local_draft&) const = default;

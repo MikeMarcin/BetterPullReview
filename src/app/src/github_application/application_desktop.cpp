@@ -321,6 +321,8 @@ namespace bpr::app {
 					.SelfReviewVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
 					.FeedbackEvaluate        = std::string{ application::default_writing_hook(core::writing_hook::local_feedback_evaluate) },
 					.FeedbackEvaluateVersion = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_evaluate) },
+					.FeedbackReply           = std::string{ application::default_writing_hook(core::writing_hook::local_feedback_reply) },
+					.FeedbackReplyVersion    = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_reply) },
 				} };
 			});
 			return;

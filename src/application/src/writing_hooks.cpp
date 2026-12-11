@@ -37,6 +37,7 @@ namespace bpr::application {
 		case core::writing_hook::review_check_failure:      return review_check_failure_hook_version;
 		case core::writing_hook::local_self_review:         return local_self_review_hook_version;
 		case core::writing_hook::local_feedback_evaluate:   return local_feedback_evaluate_hook_version;
+		case core::writing_hook::local_feedback_reply:      return local_feedback_reply_hook_version;
 		case core::writing_hook::comment_labels:            return comment_labels_hook_version;
 		case core::writing_hook::comment:                   return tour_stop_comment_hook_version;
 		case core::writing_hook::outline:                   return writing_hook_version;
@@ -75,6 +76,8 @@ namespace bpr::application {
 			"local-draft.self-review",
 			// RFC-BPR-0123 ([[BPR-2108]]).
 			"local-draft.feedback-evaluate",
+			// RFC-BPR-0123 ([[BPR-2110]]).
+			"local-draft.feedback-reply",
 		};
 	}
 	auto writing_hook_purpose(const core::writing_hook aHook) noexcept -> std::string_view

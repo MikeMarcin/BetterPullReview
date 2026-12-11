@@ -41,7 +41,9 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/review-check
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/local-self-review.md" WRITING_LOCAL_SELF_REVIEW)
 # RFC-BPR-0123 ([[BPR-2108]]): Evaluate feedback.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/local-feedback-evaluate.md" WRITING_LOCAL_FEEDBACK_EVALUATE)
-foreach(resource IN ITEMS application-contract application-contract-rewrite application-contract-outline tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move review-check-failure local-self-review local-feedback-evaluate)
+# RFC-BPR-0123 ([[BPR-2110]]): Draft replies' prompt.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/local-feedback-reply.md" WRITING_LOCAL_FEEDBACK_REPLY)
+foreach(resource IN ITEMS application-contract application-contract-rewrite application-contract-outline tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move review-check-failure local-self-review local-feedback-evaluate local-feedback-reply)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/${resource}.md")
 endforeach()
 configure_file(resources/writing_hooks_data.hpp.in writing_hooks_data.hpp @ONLY)

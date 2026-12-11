@@ -581,7 +581,7 @@ namespace bpr::adapters::sqlite {
 				// SHA-256 is `text_digest`: a row for other text says nothing.
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS prompt_provenance("
-									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 20),"
+									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 21),"
 									"text_digest BLOB NOT NULL CHECK(length(text_digest)=32),"
 									"version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) BETWEEN 1 AND 64)) STRICT")
 				// [[BPR-2016]]. An import's hooks before it, kept while the
@@ -589,7 +589,7 @@ namespace bpr::adapters::sqlite {
 				// crash between them is undone at the next start.
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS configuration_import_journal("
-									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 20),"
+									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 21),"
 									"revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
 									"text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) <= 8192)) STRICT")
 				// [[BPR-2032]], RFC-BPR-0112. The profile's optional workflows,
@@ -710,19 +710,20 @@ namespace bpr::adapters::sqlite {
 			// RFC-BPR-0119 ([[BPR-2080]]). Widen 0 to 17 in place too.
 			// RFC-BPR-0115 ([[BPR-2069]]). Widen 0 to 18 in place too.
 			// RFC-BPR-0123 ([[BPR-2108]]). Widen 0 to 19 in place too.
-			static_assert(core::writing_hook_count == 21U, "the hook tables' check names the last hook");
+			// RFC-BPR-0123 ([[BPR-2110]]). Widen 0 to 20 in place too.
+			static_assert(core::writing_hook_count == 22U, "the hook tables' check names the last hook");
 			for (const auto& [table, definition, columns] : std::array{
 					 std::tuple{ std::string_view{ "prompt_provenance" },
-								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 20),text_digest BLOB NOT NULL CHECK(length(text_digest)=32),"
+								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 21),text_digest BLOB NOT NULL CHECK(length(text_digest)=32),"
 												   "version TEXT NOT NULL CHECK(length(CAST(version AS BLOB)) BETWEEN 1 AND 64)" },
 								 std::string_view{ "text_digest,version" } },
 					 std::tuple{ std::string_view{ "configuration_import_journal" },
-								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 20),revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
+								 std::string_view{ "hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 21),revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
 												   "text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) <= 8192)" },
 								 std::string_view{ "revision_after,text" } } }) {
 				auto query = std::string{ "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" };
 				query += table;
-				query += "' AND sql NOT LIKE '%hook >= 0 AND hook <= 20)%'";
+				query += "' AND sql NOT LIKE '%hook >= 0 AND hook <= 21)%'";
 				const auto narrow = detail::scalar_integer(db, query);
 				if (!narrow) {
 					return { };
@@ -753,7 +754,7 @@ namespace bpr::adapters::sqlite {
 				};
 				auto rename = statement("ALTER TABLE ", " RENAME TO narrow_", { });
 				rename += table;
-				const auto previous = detail::scalar_integer(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" + std::string{ table } + "' AND (sql LIKE '%hook >= 0 AND hook <= 15)%' OR sql LIKE '%hook >= 0 AND hook <= 16)%' OR sql LIKE '%hook >= 0 AND hook <= 17)%' OR sql LIKE '%hook >= 0 AND hook <= 18)%' OR sql LIKE '%hook >= 0 AND hook <= 19)%')");
+				const auto previous = detail::scalar_integer(db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='" + std::string{ table } + "' AND (sql LIKE '%hook >= 0 AND hook <= 15)%' OR sql LIKE '%hook >= 0 AND hook <= 16)%' OR sql LIKE '%hook >= 0 AND hook <= 17)%' OR sql LIKE '%hook >= 0 AND hook <= 18)%' OR sql LIKE '%hook >= 0 AND hook <= 19)%' OR sql LIKE '%hook >= 0 AND hook <= 20)%')");
 				if (!previous) {
 					static_cast<void>(detail::execute(db, "ROLLBACK"));
 					return { };

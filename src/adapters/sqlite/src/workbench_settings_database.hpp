@@ -117,7 +117,8 @@ namespace bpr::adapters::sqlite::detail {
 	/// filters, a fresh profile's four for a migrated row.
 	/// Forty-four since RFC-BPR-0123 ([[BPR-2108]]): Evaluate feedback's
 	/// prompt, empty (the shipped text) for a migrated row.
-	inline constexpr std::int64_t workbench_settings_schema_version = 44;
+	/// Forty-five since RFC-BPR-0123 ([[BPR-2110]]): Draft replies' prompt.
+	inline constexpr std::int64_t workbench_settings_schema_version = 45;
 
 	/// \brief Owns the durable workbench layout database.
 	///

@@ -184,6 +184,8 @@ namespace bpr::qt {
 		// RFC-BPR-0145 ([[BPR-2571]]). Unsent replies move Feedback's stage.
 		if (FeedbackStages != nullptr && LocalDraft != nullptr && LocalDraftShown) {
 			present_feedback_stage(FeedbackOurs);
+			// RFC-BPR-0123 ([[BPR-2110]]). And what Draft replies counts.
+			present_feedback_fix_controls();
 		}
 	}
 

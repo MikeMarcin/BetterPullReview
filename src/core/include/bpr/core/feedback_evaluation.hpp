@@ -64,6 +64,20 @@ namespace bpr::core {
 
 	// --- The question -----------------------------------------------------------------
 
+	/// \brief The items named in `aSelected` (every item when it is empty) as
+	/// marked quoted data, and what was latest on each. With `aChosen`, each
+	/// item carries the disposition the author chose ([[BPR-2109]],
+	/// [[BPR-2110]]); otherwise what the agent may propose. None when no item
+	/// is left.
+	struct feedback_quoted_items
+	{
+		std::string                      Data;
+		std::vector<feedback_asked_item> Asked;
+		auto                             operator<=>(const feedback_quoted_items&) const = default;
+	};
+	[[nodiscard]] auto quote_feedback_items(const feedback_source& aSource, const feedback_list& aList, std::span<const std::string> aSelected, bool aChosen)
+		-> std::optional<feedback_quoted_items>;
+
 	/// \brief What Evaluate feedback asks, as the author's turn shows it, and
 	/// the quoted data that goes with it but is not kept on the turn.
 	struct feedback_evaluation_brief

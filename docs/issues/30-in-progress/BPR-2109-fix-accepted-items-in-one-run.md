@@ -34,3 +34,42 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 ## Amendment A8 (owner-confirmed 2026-12-07)
 
 Stands as the operation Implement starts; it keeps its own press as a tool (P21). Published with the import of [babysit-pr-v1](../../rfcs/assets/babysit-pr-v1.LIVE_IMPORT.md#amendment-a8) and the [plan amendment](../../rfcs/assets/address-review-feedback-v1.LIVE_IMPORT.md#amendment-a8-2026-12-07); the workflow on top of it is [RFC-BPR-0145](../../rfcs/RFC-BPR-0145-addressing-feedback-is-three-decisions.md).
+
+## Implementation 2026-12-10
+
+Built on the lane `claude/rfc-implementation-amendments-d304ae`.
+
+- Core (`bpr/core/feedback_fix.hpp`, records in
+  `feedback_evaluation_record.hpp`): the candidates (every item decided Fix),
+  `with_proposals_accepted` for Implement, the brief, the answer reader, the
+  report kept with the draft (`local_draft::FeedbackFix`, an optional wire
+  field `feedback_fix`, so older drafts encode the same), attribution per
+  changed file, and Check the fix per item and for every fixed item.
+- The brief (AC02): the question is the same words whatever the
+  conversations say ("Fix the review feedback accepted on this pull request:
+  N items."); the reviewers' words, the chosen dispositions and the
+  evaluation's plans follow as marked quoted data (`bpr-feedback-items`,
+  `bpr-feedback-plans`), sent after the author's turn and kept on no turn.
+  `quote_feedback_items` is shared with Evaluate feedback's brief.
+- The run (AC03): `change_run_kind::fix_feedback` through RFC-BPR-0115's
+  change host, under its grant and fix-run rules (Make no commit); the
+  report is kept in the same draft write as the Changes session's turns,
+  with the latest candidate's ordinal, so Check the fix is offered only on a
+  candidate after the fix.
+- Attribution (AC04): Feedback shows the run's changes on its own
+  `local_change_card` with each file's items as the agent's claim ("For …,
+  the agent says.") and "Attributed to no item." for a file no item names;
+  each item shows changed, could not with the reason, or not reported.
+- Implement (RFC-BPR-0145) is enabled: it takes the proposal as shown in one
+  write and briefs the run from the same list.
+- Qt: Fix accepted items (N), Check all fixes (N), and on each item Fix /
+  Fix again and Check the fix, all in the agent accent; the report and the
+  check's claim in the agent's ink. `frontend-design:frontend-design` was
+  loaded before the Qt work: no new colours or style sheets.
+- AC08: nothing commits, resolves, posts or marks an item Done; the course
+  asserts that no run is a Git run and HEAD does not move.
+
+Verification: `core_feedback_fix`, `application_feedback_fix_desktop_public_path`
+(real window and local-draft composition, real Git worktree, the fixture
+agent fixing in the worktree), with the evaluation and workflow courses as
+regressions.

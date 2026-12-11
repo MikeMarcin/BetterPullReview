@@ -131,6 +131,10 @@ namespace bpr::qt {
 			{ core::writing_hook::local_feedback_evaluate, "Evaluate feedback", "Local drafts, Address feedback",
 			  "What the agent is told when you ask it to evaluate the review feedback on your pull request.",
 			  "Sent with Evaluate feedback. The reviewers' comments go with it as quoted data; the agent changes nothing and proposes a disposition for each item, which you accept or change." },
+			// RFC-BPR-0123 ([[BPR-2110]]). Draft replies' own prompt.
+			{ core::writing_hook::local_feedback_reply, "Draft replies", "Local drafts, Address feedback",
+			  "What the agent is told when you ask it to draft replies to the review feedback on your pull request.",
+			  "Sent with Draft replies. The reviewers' comments and what was done for each go with it as quoted data; the agent writes one draft reply per item, which you edit before anything is posted." },
 		} };
 
 		[[nodiscard]] auto facts_of(const core::writing_hook aHook) -> const prompt_facts& { return facts[static_cast<std::size_t>(aHook)]; }
@@ -274,7 +278,7 @@ namespace bpr::qt {
 		// review skill stays last under its heading.
 		static_cast<void>(make_header(Hook, tr("Local drafts")));
 		for (const auto hook : { core::writing_hook::local_description, core::writing_hook::local_discussion, core::writing_hook::local_commit_message, core::writing_hook::local_run_check,
-								 core::writing_hook::local_self_review, core::writing_hook::local_feedback_evaluate }) {
+								 core::writing_hook::local_self_review, core::writing_hook::local_feedback_evaluate, core::writing_hook::local_feedback_reply }) {
 			auto* const item = new QListWidgetItem{ tr(facts_of(hook).Name), Hook };
 			item->setData(hook_role, static_cast<int>(hook));
 			item->setData(usage_role, tr(facts_of(hook).Where));
@@ -764,7 +768,8 @@ namespace bpr::qt {
 		const bool suggested = hook == core::writing_hook::suggested_comment;
 		// RFC-BPR-0110 The local-authoring prompts are tried in a local draft.
 		const bool local = hook == core::writing_hook::local_description || hook == core::writing_hook::local_discussion || hook == core::writing_hook::local_commit_message
-			|| hook == core::writing_hook::local_run_check || hook == core::writing_hook::local_self_review || hook == core::writing_hook::local_feedback_evaluate;
+			|| hook == core::writing_hook::local_run_check || hook == core::writing_hook::local_self_review || hook == core::writing_hook::local_feedback_evaluate
+			|| hook == core::writing_hook::local_feedback_reply;
 		// RFC-BPR-0116. The returning questions are tried on a returning pull request.
 		const bool returning = returning_hook(hook);
 		// [[BPR-2264]] The Writing style rides on every request: any of them tries it.
@@ -783,6 +788,7 @@ namespace bpr::qt {
 								   : returning                                           ? tr("Test uses a tour field. Ask it on a pull request with commits since your review to try this prompt.")
 								   : hook == core::writing_hook::local_self_review       ? tr("Test uses a tour field. Press Review my change in a local draft to try this prompt.")
 								   : hook == core::writing_hook::local_feedback_evaluate ? tr("Test uses a tour field. Press Evaluate feedback on Feedback in a local draft to try this prompt.")
+								   : hook == core::writing_hook::local_feedback_reply    ? tr("Test uses a tour field. Press Draft replies on Feedback in a local draft to try this prompt.")
 								   : local                                               ? tr("Test uses a tour field. Ask in a local draft's conversation to try this prompt.")
 								   : hook == core::writing_hook::comment_labels          ? tr("Test uses a tour field. Ask the agent for a review to try these labels.")
 								   : style                                               ? tr("Test uses a tour field. Ask the agent anything to try this style.")

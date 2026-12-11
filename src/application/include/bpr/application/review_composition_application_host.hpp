@@ -78,6 +78,11 @@ namespace bpr::application {
 		/// comparison. It has no line, so it needs no semantic index.
 		/// \details The commit carries only the draft opened.
 		[[nodiscard]] auto select_thread_reply(const core::private_review_binding&, std::string aThread) -> private_run_result<durable_draft_commit>;
+		/// \brief RFC-BPR-0123 ([[BPR-2110]]). Draft replies' answer: one
+		/// thread-bound reply per thread, with its words, in one transaction.
+		/// A thread that already has an unsent reply on this head keeps it and
+		/// takes none. The commit carries the drafts made.
+		[[nodiscard]] auto draft_thread_replies(const core::private_review_binding&, std::vector<std::pair<std::string, std::string>> aReplies) -> private_run_result<durable_draft_commit>;
 		/// \brief [[BPR-1745]]. Carries every unsent thread-bound reply
 		/// written on another head of this pull request to the bound one, in
 		/// one transaction: a new draft with the same words under the binding,

@@ -4788,8 +4788,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# reads. Local saved-server state only: no GitHub write, grant, provider,
 	# transport, mutation or publication change; the full application and
 	# production mutation-branch pins are unchanged.
+	# RFC-BPR-0123 ([[BPR-2109]], [[BPR-2110]]) reseal over 986ff2c16:
+	# local_draft_desktop composes Fix accepted items as a change run and
+	# Draft replies as a read-only local question; the window's drafted
+	# replies are kept as private thread-bound drafts in one store
+	# transaction (private_review_workflow::draft_thread_replies); a
+	# thread-bound reply is published by its thread whatever its route, and
+	# a reply naming a commit not on the pull request is refused before any
+	# mutation. No new GitHub write, grant, provider or transport; the full
+	# application and production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "986ff2c163d13e5752a5834024feea2d97124af35ff6f09d797e5c2df038d8a5"
+        "c7fe36bd7d0050e8406a5fa63ffc8b11a69e0584e9d0c86c9352c61d18bbca2e"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

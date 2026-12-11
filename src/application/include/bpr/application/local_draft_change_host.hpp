@@ -72,6 +72,10 @@ namespace bpr::application {
 		std::string   TargetRef;
 		std::string   ExpectedHead;
 		std::string   Guidance;
+		/// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix: the answer's form and
+		/// the marked quoted data, sent after `Subject` (the question) and kept
+		/// on no turn.
+		std::string Data;
 	};
 
 	/// \brief What the composition knows that decides a start: the draft's

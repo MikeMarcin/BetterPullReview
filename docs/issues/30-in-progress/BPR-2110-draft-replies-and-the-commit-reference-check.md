@@ -34,3 +34,50 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 ## Amendment A8 (owner-confirmed 2026-12-07)
 
 Stands as the operation Implement starts. Replies are drafted before the commit exists and name none; the core adds the commit at posting (P26). The commit reference check stands. Published with the import of [babysit-pr-v1](../../rfcs/assets/babysit-pr-v1.LIVE_IMPORT.md#amendment-a8) and the [plan amendment](../../rfcs/assets/address-review-feedback-v1.LIVE_IMPORT.md#amendment-a8-2026-12-07); the workflow on top of it is [RFC-BPR-0145](../../rfcs/RFC-BPR-0145-addressing-feedback-is-three-decisions.md).
+
+## Implementation 2026-12-10
+
+Built on the lane `claude/rfc-implementation-amendments-d304ae`.
+
+- Core (`bpr/core/feedback_replies.hpp`): the candidates (an item with a
+  disposition, not a failed check, and no reply drafted or sent; Needs your
+  answer has no disposition, so it has none), the brief, the
+  `bpr-feedback-replies` answer reader (a conversation's reply by
+  `thread:<id>`, a review's as a pull request comment), and the commit
+  reference check (`commits_named`, `check_reply_commits`,
+  `reply_commit_refusal`).
+- The brief (AC02, A8 P26): the question is the same words whatever the
+  conversations say ("Draft a reply to the review feedback on this pull
+  request: N items."); the reviewers' words and dispositions
+  (`bpr-feedback-items`) and what was done for each item, the fix run's
+  claim and the author's answers (`bpr-feedback-done`), follow as marked
+  quoted data. It tells the agent to name no commit.
+- Host: a read-only local question on the draft's `feedback` conversation,
+  path `address_feedback_run`; the answer's replies are published on the
+  workbench projection (`DraftedReplies`, by run) and the prose is the turn.
+  The composition keeps each conversation's reply as a thread-bound private
+  draft (`review_composition_application_host::draft_thread_replies`, one
+  transaction; a thread that already has an unsent reply keeps it), and a
+  review's reply goes into the pull request's comment composer, unsent
+  (AC05). A thread-bound reply is now published by its thread whether or not
+  the thread is outdated.
+- AC06: sending a reply that names a commit not among the pull request's
+  commits is refused with the commit named. Batch posting is BPR-2574's and
+  must apply the same check.
+- AC07: built-in prompt `local-draft.feedback-reply`
+  (`local-feedback-reply-v1`,
+  `src/application/resources/review-preparation/local-feedback-reply.md`),
+  Settings › Agents › Built-in prompts, Local drafts; workbench settings
+  schema 45 adds its column; the agent-setup hook tables widen to 21.
+- Implement (RFC-BPR-0145 A8) drafts the replies once the fix run's report
+  is kept; with nothing to fix it drafts the replies alone.
+- Qt: Draft replies (N) in the agent accent on Feedback's evaluation row.
+  `frontend-design:frontend-design` was loaded before the Qt work: no new
+  colours or style sheets.
+
+Verification: `core_feedback_replies` (brief, answer, and the commit check on
+the branch, on another branch and unknown), `reply_draft_survival` (drafted
+replies kept in one transaction and restored after a restart),
+`application_feedback_fix_desktop_public_path` (Implement drafts the replies
+through the fixture agent; Draft replies by hand with a hostile
+conversation), the prompt and settings tests.

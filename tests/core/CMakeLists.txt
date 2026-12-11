@@ -2234,6 +2234,22 @@ bpr_enable_warnings(test_better_pull_review_feedback_workflow_core_tests)
 bpr_add_network_isolated_test(NAME core_feedback_workflow COMMAND test_better_pull_review_feedback_workflow_core_tests)
 set_tests_properties(core_feedback_workflow PROPERTIES PASS_REGULAR_EXPRESSION "feedback-workflow-tests:pass")
 
+# RFC-BPR-0123 ([[BPR-2109]]): Fix accepted items' brief, report, attribution and Check the fix.
+bpr_add_executable(test_better_pull_review_feedback_fix_core_tests feedback_fix_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_fix_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_fix_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_fix_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_fix COMMAND test_better_pull_review_feedback_fix_core_tests)
+set_tests_properties(core_feedback_fix PROPERTIES PASS_REGULAR_EXPRESSION "feedback-fix-tests:pass")
+
+# RFC-BPR-0123 ([[BPR-2110]]): Draft replies' brief and answer, and the commit reference check.
+bpr_add_executable(test_better_pull_review_feedback_replies_core_tests feedback_replies_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_replies_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_replies_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_replies_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_replies COMMAND test_better_pull_review_feedback_replies_core_tests)
+set_tests_properties(core_feedback_replies PROPERTIES PASS_REGULAR_EXPRESSION "feedback-replies-tests:pass")
+
 # RFC-BPR-0138 ([[BPR-2551]]). Babysitting's state and its quiet-or-raise
 # decision, row by row of the table, with no clock, request or Qt.
 bpr_add_executable(test_better_pull_review_babysitting_core_tests babysitting_tests.cpp)

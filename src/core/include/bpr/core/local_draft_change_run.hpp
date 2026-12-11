@@ -44,6 +44,9 @@ namespace bpr::core {
 		/// history run: it fetches the pull request's target branch and
 		/// merges it in, and never pushes; Author's Push sends the result.
 		update_from_target,
+		/// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items, or one feedback
+		/// item's Fix: a fix run over the items whose disposition is Fix.
+		fix_feedback,
 	};
 	[[nodiscard]] auto stable_name(change_run_kind aKind) noexcept -> std::string_view;
 	/// \brief The control's name: "Fix", "Ask for a change", "Merge target
@@ -469,6 +472,9 @@ namespace bpr::core {
 		std::string   ExpectedHead;
 		/// Settings → Prompts' Update from target: the author's guidance.
 		std::string Guidance;
+		/// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix: the answer's form and
+		/// the marked quoted data, sent after the question and kept on no turn.
+		std::string Data;
 
 		auto operator<=>(const change_run_request_input&) const = default;
 	};

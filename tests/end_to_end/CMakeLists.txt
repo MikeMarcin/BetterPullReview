@@ -5742,6 +5742,23 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-evaluation-desktop"
         PASS_REGULAR_EXPRESSION "feedback-evaluation-desktop-public-path:(pass|skipped)"
         TIMEOUT 180)
+    # RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix.
+    bpr_add_executable(test_feedback_fix_desktop_public_path feedback_fix_desktop_public_path.cpp)
+    target_link_libraries(test_feedback_fix_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_feedback_fix_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    target_compile_features(test_feedback_fix_desktop_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_feedback_fix_desktop_public_path)
+    if(WIN32)
+        target_link_libraries(test_feedback_fix_desktop_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_feedback_fix_desktop_public_path)
+    add_dependencies(test_feedback_fix_desktop_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_feedback_fix_desktop_public_path WINDOWS_UNCONTAINED
+        COMMAND test_feedback_fix_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_feedback_fix_desktop_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-fix-desktop"
+        PASS_REGULAR_EXPRESSION "feedback-fix-desktop-public-path:(pass|skipped)"
+        TIMEOUT 240)
     # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
     bpr_add_executable(test_local_draft_publication_desktop_public_path local_draft_publication_desktop_public_path.cpp)
     target_link_libraries(test_local_draft_publication_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)

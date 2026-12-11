@@ -268,11 +268,12 @@ namespace bpr::core {
 		// RFC-BPR-0115 ([[BPR-2069]]). Review my change: prose, then the
 		// bpr-findings block its cards are made from.
 		case writing_hook::local_self_review: return prompt_result::findings_report;
-		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: prose, then the
-		// bpr-feedback-evaluation block its own prompt defines.
-		case writing_hook::local_feedback_evaluate: return prompt_result::answer;
 		// The comment workshop, the typed question's comment style, and the
-		// two update runs answer in words.
+		// two update runs answer in words. RFC-BPR-0123 ([[BPR-2108]],
+		// [[BPR-2110]]): Evaluate feedback and Draft replies answer in prose,
+		// then the block their own prompts define.
+		case writing_hook::local_feedback_evaluate:
+		case writing_hook::local_feedback_reply:
 		case writing_hook::feedback:
 		case writing_hook::suggested_comment:
 		case writing_hook::review_update_from_target:

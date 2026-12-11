@@ -84,7 +84,7 @@ namespace bpr::adapters::sqlite::detail {
 		/// filters, fifty-five.
 		/// RFC-BPR-0123 ([[BPR-2108]]): version forty-four's Evaluate feedback
 		/// prompt, fifty-six.
-		constexpr std::size_t MaximumTableColumns = 56U;
+		constexpr std::size_t MaximumTableColumns = 57U;
 
 		/// \brief Writes the layout table's definition under one name.
 		///
@@ -273,7 +273,10 @@ namespace bpr::adapters::sqlite::detail {
 				  "quick_filters TEXT NOT NULL DEFAULT 'only-new,replies-to-you,threads-you-are-in,hide-resolved' CHECK(length(CAST(quick_filters AS BLOB)) <= 256),"
 				  // RFC-BPR-0123 ([[BPR-2108]]). Schema version 44: Evaluate
 				  // feedback's prompt.
-				  "writing_local_feedback_evaluate TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_local_feedback_evaluate AS BLOB)) <= 8192)) STRICT";
+				  "writing_local_feedback_evaluate TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_local_feedback_evaluate AS BLOB)) <= 8192),"
+				  // RFC-BPR-0123 ([[BPR-2110]]). Schema version 45: Draft
+				  // replies' prompt.
+				  "writing_local_feedback_reply TEXT NOT NULL DEFAULT '' CHECK(length(CAST(writing_local_feedback_reply AS BLOB)) <= 8192)) STRICT";
 		}
 
 		static_assert(core::maximum_feedback_label_columns_text == 256U);
@@ -308,13 +311,14 @@ namespace bpr::adapters::sqlite::detail {
 				: aHook == static_cast<std::size_t>(core::writing_hook::review_check_failure)      ? 51
 				: aHook == static_cast<std::size_t>(core::writing_hook::local_self_review)         ? 52
 				: aHook == static_cast<std::size_t>(core::writing_hook::local_feedback_evaluate)   ? 54
+				: aHook == static_cast<std::size_t>(core::writing_hook::local_feedback_reply)      ? 55
 																								   : static_cast<int>(31 + aHook - static_cast<std::size_t>(core::writing_hook::enhance_stop));
 		}
 		/// \brief The retired column of the note's own Enhance prompt.
 		constexpr int retired_enhance_note_column = 33;
 		/// \brief [[BPR-2274]]. The retired columns of the tour's Problem and Solution prompts.
 		constexpr auto retired_brief_columns = std::array{ 15, 16 };
-		static_assert(core::writing_hook_count == core::review_preparation_hook_count + 19U, "a new hook needs its own column");
+		static_assert(core::writing_hook_count == core::review_preparation_hook_count + 20U, "a new hook needs its own column");
 		/// \brief Version twenty-seven folds the note's Enhance prompt into the
 		/// one Enhance writing prompt: a profile that changed only the note's
 		/// keeps that text for every surface, one that changed the comment's
@@ -517,6 +521,7 @@ namespace bpr::adapters::sqlite::detail {
 				: aVersion <= 41                       ? ",writing_local_self_review"
 				: aVersion <= 42                       ? ",quick_filters"
 				: aVersion <= 43                       ? ",writing_local_feedback_evaluate"
+				: aVersion <= 44                       ? ",writing_local_feedback_reply"
 													   : "";
 			if (!cut.empty()) {
 				sql.resize(sql.find(cut));
@@ -547,7 +552,7 @@ namespace bpr::adapters::sqlite::detail {
 				+ (aVersion >= 6 ? ",drawer_controls" : "") + (aVersion >= 7 ? ",one_pane" : "")
 				+ (aVersion >= 11 ? ",writing_revision,writing_problem,writing_solution,writing_outline,writing_stop" : "")
 				+ (aVersion >= 12 ? ",feedback_marks" : "") + (aVersion >= 13 ? ",label_helper,overview_counts,label_columns" : "")
-				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "") + (aVersion >= 41 ? ",writing_check_failure" : "") + (aVersion >= 42 ? ",writing_local_self_review" : "") + (aVersion >= 43 ? ",quick_filters" : "");
+				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "") + (aVersion >= 41 ? ",writing_check_failure" : "") + (aVersion >= 42 ? ",writing_local_self_review" : "") + (aVersion >= 43 ? ",quick_filters" : "") + (aVersion >= 44 ? ",writing_local_feedback_evaluate" : "");
 			std::vector<std::string> statements;
 			if (aVersion >= 5) {
 				statements.emplace_back("ALTER TABLE workbench_preferences RENAME TO workbench_layout");
@@ -962,7 +967,7 @@ namespace bpr::adapters::sqlite::detail {
 			// quick filters, so forty-two is rebuilt too.
 			// RFC-BPR-0123 ([[BPR-2108]]): version forty-four adds Evaluate
 			// feedback's prompt, so forty-three is rebuilt too.
-			if (*current < 0 || *current > 43) {
+			if (*current < 0 || *current > 44) {
 				rollback();
 				return std::unexpected(failure::schema_mismatch);
 			}
@@ -1315,8 +1320,8 @@ namespace bpr::adapters::sqlite::detail {
 			"label_helper, overview_counts, label_columns, claude_wrapper, writing_feedback, line_details, claude_model, center_ribbon_width, markdown_images, reading_width, finish_review,"
 			"writing_enhance_stop, writing_enhance_draft, writing_enhance_note, writing_suggestion_format, writing_local_description, writing_local_discussion, writing_local_commit_message,"
 			"writing_review_latest_upload, writing_review_proposed_fix, writing_review_explain_file, writing_review_suggest_change, writing_local_run_check, writing_style, writing_label_convention,"
-			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review, quick_filters, writing_local_feedback_evaluate) "
-			"VALUES(1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55) "
+			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review, quick_filters, writing_local_feedback_evaluate, writing_local_feedback_reply) "
+			"VALUES(1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56) "
 			"ON CONFLICT(singleton) DO UPDATE SET "
 			"files_state = excluded.files_state,"
 			"conversations_state = excluded.conversations_state,"
@@ -1344,7 +1349,8 @@ namespace bpr::adapters::sqlite::detail {
 			"writing_local_run_check = excluded.writing_local_run_check, writing_style = excluded.writing_style, writing_label_convention = excluded.writing_label_convention,"
 			"reading_threads = excluded.reading_threads, reading_discuss = excluded.reading_discuss, reading_reports = excluded.reading_reports,"
 			"others_drafts = excluded.others_drafts, writing_update_from_target = excluded.writing_update_from_target, writing_reconcile_move = excluded.writing_reconcile_move,"
-			"writing_check_failure = excluded.writing_check_failure, writing_local_self_review = excluded.writing_local_self_review, quick_filters = excluded.quick_filters, writing_local_feedback_evaluate = excluded.writing_local_feedback_evaluate");
+			"writing_check_failure = excluded.writing_check_failure, writing_local_self_review = excluded.writing_local_self_review, quick_filters = excluded.quick_filters, writing_local_feedback_evaluate = excluded.writing_local_feedback_evaluate,"
+			"writing_local_feedback_reply = excluded.writing_local_feedback_reply");
 		if (!statement) {
 			return std::unexpected(statement.error());
 		}
@@ -1702,7 +1708,7 @@ namespace bpr::adapters::sqlite::detail {
 			"label_helper, overview_counts, label_columns, claude_wrapper, writing_feedback, line_details, claude_model, center_ribbon_width, markdown_images, reading_width, finish_review,"
 			"writing_enhance_stop, writing_enhance_draft, writing_enhance_note, writing_suggestion_format, writing_local_description, writing_local_discussion, writing_local_commit_message,"
 			"writing_review_latest_upload, writing_review_proposed_fix, writing_review_explain_file, writing_review_suggest_change, writing_local_run_check, writing_style, writing_label_convention,"
-			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review, quick_filters, writing_local_feedback_evaluate "
+			"reading_threads, reading_discuss, reading_reports, others_drafts, writing_update_from_target, writing_reconcile_move, writing_check_failure, writing_local_self_review, quick_filters, writing_local_feedback_evaluate, writing_local_feedback_reply "
 			"FROM workbench_preferences WHERE singleton = 1");
 		if (!statement) {
 			return std::unexpected(statement.error());

@@ -235,6 +235,40 @@ namespace bpr::application {
 			return result;
 		});
 	}
+	auto review_composition_application_host::draft_thread_replies(const core::private_review_binding& aBinding, std::vector<std::pair<std::string, std::string>> aReplies)
+		-> private_run_result<durable_draft_commit>
+	{
+		return attempt([&] {
+			const auto f = take(Store.frontier());
+			require(f.Scope == aBinding.Scope && f.NextIdentity != 0 && aBinding.Comparison.has_value(), core::private_review_refusal::bounds);
+			auto records = take(Store.list_drafts());
+			std::erase_if(records, [&](const auto& aRecord) { return aRecord.Binding.Revision.HeadOid != aBinding.Revision.HeadOid; });
+			auto drafts = std::vector<review_comment_draft>{ };
+			for (const auto& record : records) {
+				drafts.push_back(record.Draft.Draft);
+			}
+			durable_draft_commit result;
+			result.Scope = f.Scope;
+			auto write   = private_store_write{ .ExpectedNextIdentity = f.NextIdentity };
+			auto next    = f.NextIdentity;
+			auto taken   = std::set<std::string>{ };
+			for (auto& [thread, body] : aReplies) {
+				require(!thread.empty() && thread.size() <= core::maximum_shared_draft_reply_bytes, core::private_review_refusal::bounds);
+				if (core::reopen_thread_reply(drafts, thread) || !taken.insert(thread).second) {
+					continue;
+				}
+				require(next < maximum_private_identity, core::private_review_refusal::bounds);
+				private_draft_record record{ aBinding,
+											 { { core::review_draft_id{ next++ }, core::thread_reply_anchor(*aBinding.Comparison), std::move(body), core::review_draft_state::drafting, thread }, 1, { }, { } } };
+				result.Records.push_back(record);
+				write.Drafts.push_back({ std::move(record), 0 });
+			}
+			if (!write.Drafts.empty()) {
+				take(Store.commit(write));
+			}
+			return result;
+		});
+	}
 	auto review_composition_application_host::carry_thread_replies(const core::private_review_binding& aBinding) -> private_run_result<durable_draft_commit>
 	{
 		return attempt([&] {
