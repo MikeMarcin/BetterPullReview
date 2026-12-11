@@ -205,8 +205,11 @@ namespace {
 			std::cout << label << "head=" << (pr != nullptr ? pr->Memory.Head : "-") << " stopped=" << access::babysat_update_stopped(*application) << '\n';
 			throw std::runtime_error{ "the update is read and decided with no press" };
 		}
-		const auto& update  = *babysat()->Memory.Update;
-		auto        reasons = std::map<std::string, std::string>{ };
+		// A copy: the reference into babysitting's state would dangle once a
+		// wait below lets the state be replaced (MSVC's checked build aborts
+		// on it; GCC and Clang read freed memory silently).
+		const auto update  = *babysat()->Memory.Update;
+		auto       reasons = std::map<std::string, std::string>{ };
 		for (const auto& file : update.Uninteresting) {
 			reasons[file.Path] = std::string{ core::name(file.Reason) };
 		}
