@@ -1,0 +1,73 @@
+---
+schema: "implement-rfc.card.v1"
+id: "BPR-2583"
+title: "Composition source contract times out on Windows"
+status: "Parked"
+parked_on: "human-review"
+rfcs: []
+depends_on: []
+priority: "P2"
+platforms: ["windows"]
+metadata: {"reservation": "docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json", "origin": "full Windows suites on 2026-12-08, recorded on BPR-2525", "waits_for": "a signed-in desktop session on the Windows station, so the two full suites can run"}
+acceptance: [{"criterion": "AC1. Measured solo and under load on Windows; the work is reduced so the row fits its 180 s limit", "outcome": "pass", "revision": "eea2c4dd7", "evidence": {"kind": "command", "path": "tests/end_to_end/composition_contract_tests.py", "detail": "Windows station JaegAW over SSH, MSVC 14.51 cl, the row's seven methods run by its own command (python composition_contract_tests.py --cmake --cxx cl.exe ...). Before (8bf8b2ca8): solo 101.4 s; four copies at once 99.2-99.9 s; twelve copies at once 134.0-139.1 s. After (eea2c4dd7): solo 35.5 s twice; four copies at once 47.2-48.6 s; twelve copies at once (48 compilers on 20 logical processors) 113.4-124.1 s. All passed. The 2026-12-08 suites measured the row at 158.9 s and at the 180 s timeout. macOS (dev, sandboxed command, load average about 60): passes in 53 s. The limit stays 180 s."}}, {"criterion": "AC2. Two full Windows suites pass the row", "outcome": "pending", "revision": "eea2c4dd7", "evidence": {"kind": "observation", "detail": "Not run. Nobody is signed in to the station's desktop, so the suite's sandboxed and Qt rows cannot start over SSH (0xc0000142, BPR-2205). Needs the owner to sign in on JaegAW; an agent then runs run_test_suite.py --profile comprehensive twice and records this row's time in each."}}]
+---
+
+# BPR-2583: Composition source contract times out on Windows
+
+## Finding
+
+`application_composition_source_contract` timed out at 180 s in one full Windows Release suite.
+
+## Acceptance
+
+- AC1. Measured solo and in the suite on Windows; the time limit is raised with the measurement recorded, or the work is reduced.
+- AC2. Two full Windows suites pass.
+
+## Cause
+
+The row is a Python `unittest` suite (`tests/end_to_end/composition_contract_tests.py`),
+not a CMake script. Fifteen of its checks are language-seal snippets, each compiled
+syntax-only against the application headers in its own compiler process, and they ran
+one after another. MSVC spends 5.5 to 7.8 s on one such check on the station (an empty
+translation unit takes 0.03 s and `<vector>`, `<string>` and `<chrono>` 1.2 s; the rest is
+the application and core headers). The three compiling tests took 43.4, 21.2 and 15.3 s
+of the 101 s solo run; the asynchronous mutation inventory's twelve `cmake -P` checks
+took 10.1 s. A full suite stretched that to 158.9 s in one run and past 180 s in the other.
+
+## Change
+
+A test's snippets now compile four at a time (`compile_snippets`,
+`SNIPPET_COMPILE_JOBS`), and the inventory's `cmake -P` checks run the same way. Every
+result is collected before the first assertion, so the snippets, the assertions and
+their order are unchanged, and no child outlives the temporary root. The per-child
+bound for these children rose from 30 s to 120 s
+(`SIDE_BY_SIDE_CHILD_TIMEOUT_SECONDS`): on a Mac at load average 65 one header parse among
+four took more than 30 s. It still names a hung child; the row's 180 s bounds the work.
+
+## Evidence
+
+Station JaegAW (`ssh aito-main-win`), Windows 11 x64, MSVC 14.51.36231, Python 3.14.
+The row's methods run by its own command without the network sandbox, from a plain clone
+of the commit, with no build tree: none of these methods reads one.
+
+| Run | Before (8bf8b2ca8) | After (eea2c4dd7) |
+|---|---|---|
+| Solo | 101.4 s | 35.5 s, 35.5 s |
+| Four copies at once | 99.2-99.9 s | 47.2-48.6 s |
+| Twelve copies at once | 134.0-139.1 s | 113.4-124.1 s |
+
+Twelve copies of the new row run 48 compilers on 20 logical processors, so they gain least
+there; every run passed. After the change the slowest method solo is 13.3 s.
+
+macOS, the row's sandboxed command from the dev tree at a load average near 60: passes
+in 53 s. `tests/scripts/test_suite_runner_tests.py`, which loads the module, passes.
+
+Logs: `C:\bpr-winev\a2583\evidence\` (`solo1`, `after-solo1`, `after-solo2`,
+`before-load4-*`, `after-load4-*`, `before-load12-*`, `after-load12-*`).
+
+## Waiting on
+
+AC2 needs two full Windows suites, and those need a signed-in desktop on the station:
+nobody is signed in, so the sandboxed and Qt rows cannot start over SSH. Once the owner
+signs in, an agent runs `scripts/run_test_suite.py --profile comprehensive` twice and
+records this row's time from each `timings.json`.
