@@ -2174,8 +2174,16 @@ namespace bpr::app {
 		bind_suggest_change();
 		// A comment GitHub cannot attach: Ask the agent to place it.
 		bind_agent_placement();
-		tab->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer) {
+		tab->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer, const bool aCheckAnswer) {
 			AskMoreSeed = std::pair{ aQuestion.toStdString(), aAnswer.toStdString() };
+			// RFC-BPR-0143 AC09 ([[BPR-2604]], owner's choice B). Ask more on a
+			// check answer continues in the Agent tab's conversation with the
+			// check tools added: the check's chip goes, so the next question is
+			// that conversation's turn and not another check question.
+			CheckToolsConversation = core::note_ask_more(std::move(CheckToolsConversation), aCheckAnswer);
+			if (aCheckAnswer) {
+				dismiss_asked_conversation();
+			}
 		});
 		tab->set_conversation_dismiss([this] { dismiss_asked_conversation(); });
 		tab->set_answer_draft_target([this] { return decide_answer_draft(); });

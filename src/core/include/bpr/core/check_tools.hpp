@@ -5,6 +5,7 @@
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -114,7 +115,53 @@ namespace bpr::core {
 	/// \details The agent's MCP servers setting plays no part: it neither
 	/// adds to the list nor takes from it, and the list never turns MCP on
 	/// for any other run (`mcp_servers_for` still decides those).
-	[[nodiscard]] auto check_tools_for(agent_run_path aPath, agent_entry_point aEntryPoint, agent_protocol aProtocol, std::span<const std::string> aSetting) -> std::vector<check_tool_name>;
+	///
+	/// RFC-BPR-0143 AC04 as amended, AC09 ([[BPR-2604]], owner's choice B
+	/// of 2026-12-10): an Agent tab turn (`agent_run_path::agent_tab`) of the
+	/// conversation Ask more on a check answer opened or continued
+	/// (\p aContinuesCheckAnswer, decided by `decide_check_tools_turn`) is
+	/// given the same names, whatever its entry point. Every other
+	/// conversation gets none.
+	[[nodiscard]] auto check_tools_for(agent_run_path aPath, agent_entry_point aEntryPoint, agent_protocol aProtocol, std::span<const std::string> aSetting, bool aContinuesCheckAnswer = false) -> std::vector<check_tool_name>;
+
+	/// \brief RFC-BPR-0143 AC04 as amended, AC09 ([[BPR-2604]]). Which
+	/// Agent tab conversation carries check tools: compact state the host
+	/// keeps per window and passes through the three transitions below.
+	struct check_tools_conversation
+	{
+		/// The Ask more seed held for the next Agent tab question came from
+		/// the answer to a check question, pressed or prepared.
+		bool SeedFromCheck = false;
+		/// The native conversation Ask more on a check answer opened or
+		/// continued; empty: none (yet).
+		std::string Conversation;
+
+		auto operator<=>(const check_tools_conversation&) const = default;
+	};
+	/// \brief Ask more was pressed on an answer; \p aCheckAnswer: the answer
+	/// to a check question. Replaces whatever seed was held before.
+	[[nodiscard]] auto note_ask_more(check_tools_conversation aState, bool aCheckAnswer) -> check_tools_conversation;
+	/// \brief What `decide_check_tools_turn` decided for one turn.
+	struct check_tools_turn
+	{
+		check_tools_conversation State;
+		/// The turn's launch carries the agent's Check tools
+		/// (`check_tools_for`'s \p aContinuesCheckAnswer).
+		bool Carries = false;
+
+		auto operator<=>(const check_tools_turn&) const = default;
+	};
+	/// \brief One Agent tab turn about to be sent. \p aConversation: the
+	/// native conversation it continues (empty when it starts one);
+	/// \p aSeedConsumed: it opens with the held Ask more seed. The turn that
+	/// consumes a check answer's seed carries the tools and marks its
+	/// conversation; a later turn carries them only in that conversation.
+	[[nodiscard]] auto decide_check_tools_turn(check_tools_conversation aState, std::string_view aConversation, bool aSeedConsumed) -> check_tools_turn;
+	/// \brief A turn ended; \p aCarried: it carried the tools;
+	/// \p aConversation: the native conversation it ran in, as its result
+	/// names it (empty: none). A carrying turn that started a conversation
+	/// marks the one it started.
+	[[nodiscard]] auto settle_check_tools_turn(check_tools_conversation aState, bool aCarried, std::string_view aConversation) -> check_tools_conversation;
 
 	/// \brief Claude's permission rule and tool name for \p aName: `mcp__S`
 	/// for a whole server, `mcp__S__T` for one tool.
@@ -139,6 +186,38 @@ namespace bpr::core {
 	/// they are, that they are there to read the build the check's details
 	/// address names, and that what they return is quoted data.
 	[[nodiscard]] auto check_tools_instruction(std::span<const check_tool_name> aNames) -> std::string;
+
+	/// \brief AC09 ([[BPR-2604]]). The agent an Agent tab turn of a
+	/// conversation continued from a check answer defines and selects.
+	inline constexpr std::string_view claude_check_tools_turn_agent = "bpr-check-tools-turn";
+	/// \brief The built-in tools that agent keeps: the Agent tab's own,
+	/// which the turn's permission rules still govern as for any turn.
+	/// Helpers (`Task`, `Agent`) and `ToolSearch` are left out: a helper is
+	/// given every tool of each server that started, and `ToolSearch` loads
+	/// tools by name. Claude ignores a name it does not have.
+	inline constexpr std::array<std::string_view, 13> claude_check_tools_turn_builtins = { "Read", "Glob", "Grep", "LS", "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "TodoWrite", "WebSearch", "WebFetch", "Skill" };
+	/// \brief AC09. What an Agent tab turn adds to its launch to carry
+	/// \p aNames: one agent whose tools are the built-ins above and the
+	/// names' rules, selected. Empty for an empty list. The rules join the
+	/// turn's `--allowedTools`; the servers its `--settings` start are
+	/// `claude_check_tools_settings`'s.
+	///
+	/// \details Established 2026-12-10 against Claude Code 2.1.319 on a
+	/// scratch configuration (two stub servers, no sign-in, the API
+	/// unreachable): a deny rule cannot leave one tool of a server (deny wins
+	/// over allow, and the server's other tool names are not known), and
+	/// `--tools` does not filter MCP tools, so a selected agent's `tools` is
+	/// the one way to give one tool of a server and not its siblings. The
+	/// agent's prompt takes the place of Claude Code's own system prompt;
+	/// the Agent tab's instructions still follow it
+	/// (`--append-system-prompt`).
+	[[nodiscard]] auto claude_check_tools_turn_restrictions(std::span<const check_tool_name> aNames) -> std::vector<std::string>;
+	/// \brief AC09. What an Agent tab turn's request tells the agent about
+	/// its check tools: which they are, what they are for, and that what they
+	/// return is quoted data.
+	[[nodiscard]] auto check_tools_turn_instruction(std::span<const check_tool_name> aNames) -> std::string;
+	/// \brief Whether \p aReported names a tool of an MCP server (`mcp__`).
+	[[nodiscard]] auto check_tools_mcp_tool(std::string_view aReported) noexcept -> bool;
 
 	/// \brief Whether \p aReported, a tool name from the agent's start
 	/// report, is one of \p aNames.
@@ -174,6 +253,10 @@ namespace bpr::core {
 	/// \brief Reads \p aTools and \p aServers, as the agent reported them at
 	/// its start, against \p aNames. Pure.
 	[[nodiscard]] auto read_check_tools_report(std::span<const std::string> aTools, std::span<const check_tools_reported_server> aServers, std::span<const check_tool_name> aNames) -> check_tools_reading;
+	/// \brief AC09. An Agent tab turn's start report read against
+	/// \p aNames: as `read_check_tools_report`, except that a built-in tool
+	/// (one not of an MCP server) is the Agent tab's own and is not counted.
+	[[nodiscard]] auto read_check_tools_turn_report(std::span<const std::string> aTools, std::span<const check_tools_reported_server> aServers, std::span<const check_tool_name> aNames) -> check_tools_reading;
 } // namespace bpr::core
 
 #endif

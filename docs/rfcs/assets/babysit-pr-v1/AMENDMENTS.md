@@ -127,10 +127,12 @@ and P19.
 |---|---|
 | Every fresh one-off run keeps MCP off. | Unchanged, except the check question on an agent that has Check tools: it is given exactly the named tools and nothing else. |
 | The check question's first answer is one model call with no tools. | Unchanged while the agent's Check tools is empty. With names in it, the first answer is still a fresh run with nothing saved, and may call those tools. |
+| A conversation's MCP servers follow the agent's MCP servers setting alone. | Unchanged, except the Agent tab conversation that Ask more on a check answer opened or continued: its launches are given exactly the agent's Check tools as the first answer's is, whatever MCP servers says (owner's choice B, 2026-12-10, [[BPR-2604]]). |
 
 Preserved: MCP servers stays Off by default and keeps its two values; the
 pull request's checkout's servers never load; BPR downloads no log and
-passes no credential; and every other fresh run stays tool-less.
+passes no credential; every other fresh run stays tool-less; and every
+other conversation's servers follow MCP servers alone.
 
 ## A8. Address feedback becomes a workflow of three decisions
 

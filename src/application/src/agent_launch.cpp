@@ -1772,7 +1772,7 @@ namespace bpr::application {
 		/// server that started without being named stops it under strict run
 		/// checks and is named under relaxed ones; a named server that is
 		/// not there is recorded, and the run goes on.
-		[[nodiscard]] auto read_check_tools_init(const json_value& aRoot, const std::span<const core::check_tool_name> aNames, const bool aRelaxed, std::string& aRefusal)
+		[[nodiscard]] auto read_check_tools_init(const json_value& aRoot, const std::span<const core::check_tool_name> aNames, const bool aRelaxed, const bool aTurn, std::string& aRefusal)
 			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
 		{
 			const auto* listed  = member(aRoot, "tools");
@@ -1792,7 +1792,8 @@ namespace bpr::application {
 					reported.push_back({ .Name = name == nullptr ? std::string{ } : *name, .Status = status == nullptr ? std::string{ } : *status });
 				}
 			}
-			const auto reading = core::read_check_tools_report(tools, reported, aNames);
+			// AC09 ([[BPR-2604]]). An Agent tab turn's built-ins are its own.
+			const auto reading = aTurn ? core::read_check_tools_turn_report(tools, reported, aNames) : core::read_check_tools_report(tools, reported, aNames);
 			if (reading.UnnamedTool) {
 				aRefusal = "The agent started with " + reading.UnnamedTool->substr(0U, maximum_agent_tool_activity_bytes) + ", which is not one of its check tools, so the question was not sent.";
 				return std::unexpected(agent_protocol_failure::tool_refused);
@@ -1820,10 +1821,13 @@ namespace bpr::application {
 			agent_helper_tracking& aHelpers, const std::span<const core::check_tool_name> aCheckTools, std::string& aRefusal)
 			-> std::expected<std::vector<agent_protocol_event>, agent_protocol_failure>
 		{
-			const auto  relaxed    = aChecks == agent_run_checks::relaxed;
-			const auto  checkTools = aWritingOnly && !aCheckTools.empty();
-			const auto* type       = string_member(aRoot, "type");
-			const auto* session    = string_member(aRoot, "session_id");
+			const auto relaxed    = aChecks == agent_run_checks::relaxed;
+			const auto checkTools = aWritingOnly && !aCheckTools.empty();
+			// RFC-BPR-0143 AC09 ([[BPR-2604]]). An Agent tab turn of a
+			// conversation continued from a check answer.
+			const auto  checkTurn = !aWritingOnly && !aCheckTools.empty();
+			const auto* type      = string_member(aRoot, "type");
+			const auto* session   = string_member(aRoot, "session_id");
 			if (type == nullptr) {
 				return std::unexpected(agent_protocol_failure::malformed_frame);
 			}
@@ -1893,8 +1897,8 @@ namespace bpr::application {
 				// [[BPR-1918]]. Relaxed, what a wrapper's settings loaded is
 				// named instead; a missing tool list is still malformed.
 				auto extras = std::vector<agent_protocol_event>{ };
-				if (checkTools) {
-					auto read = read_check_tools_init(aRoot, aCheckTools, relaxed, aRefusal);
+				if (checkTools || checkTurn) {
+					auto read = read_check_tools_init(aRoot, aCheckTools, relaxed, checkTurn, aRefusal);
 					if (!read) {
 						return std::unexpected(read.error());
 					}
@@ -2086,6 +2090,16 @@ namespace bpr::application {
 					if (checkTools && *blockType == "tool_result" && *type == "user") {
 						++blockIndex;
 						continue;
+					}
+					// AC09 ([[BPR-2604]]). A turn continued from a check answer
+					// may use any of the Agent tab's own tools, and of the MCP
+					// servers' only the named ones; any other stops it.
+					if (checkTurn && *blockType == "tool_use" && *type == "assistant") {
+						const auto* tool = string_member(block, "name");
+						if (tool != nullptr && core::check_tools_mcp_tool(*tool) && !core::check_tool_named(*tool, aCheckTools)) {
+							aRefusal = "The agent asked for " + tool->substr(0U, maximum_agent_tool_activity_bytes) + ", which is not one of its check tools, so the turn was stopped.";
+							return std::unexpected(agent_protocol_failure::tool_refused);
+						}
 					}
 					if (aWritingOnly && *blockType != "text") {
 						if (!relaxed) {
@@ -4225,9 +4239,12 @@ namespace bpr::application {
 		// RFC-BPR-0143 ([[BPR-2565]]). Check tools ride only a check question's
 		// fresh, tool-free first answer, on a protocol that can be limited to
 		// them; anything else asking for them is refused, not widened.
-		if (!aOptions.CheckTools.empty()
-			&& (!aOptions.WritingOnly || aOptions.ReadOnlyTools || aOptions.Grant || !core::check_tools_supported(aProfile.Protocol) || aOptions.Path != core::agent_run_path::assistance_first_answer
-				|| aOptions.EntryPoint != core::agent_entry_point::ask_about_check)) {
+		// AC09 ([[BPR-2604]]): and an Agent tab turn of the conversation Ask
+		// more on a check answer continued, which core decided upstream.
+		const auto checkFirstAnswer = aOptions.WritingOnly && !aOptions.ReadOnlyTools && !aOptions.Grant && aOptions.Path == core::agent_run_path::assistance_first_answer
+			&& aOptions.EntryPoint == core::agent_entry_point::ask_about_check;
+		const auto checkTurn = !aOptions.WritingOnly && !aOptions.ReadOnlyTools && aOptions.Path == core::agent_run_path::agent_tab;
+		if (!aOptions.CheckTools.empty() && (!core::check_tools_supported(aProfile.Protocol) || (!checkFirstAnswer && !checkTurn))) {
 			return std::unexpected(agent_launch_failure::invalid_profile);
 		}
 		// RFC-BPR-0131 ([[BPR-2424]]). Antigravity's first release reviews
@@ -4403,6 +4420,20 @@ namespace bpr::application {
 				// The restrictions already carry an empty strict MCP set.
 				intent.McpOff = mcpOff;
 				intent.Fresh  = fresh;
+				// RFC-BPR-0143 AC09 ([[BPR-2604]]). A conversation continued
+				// from a check answer: the Agent tab's own tools and exactly
+				// the named ones, whatever MCP servers says. Only the named
+				// servers start (`claude_check_tools_settings`), only the
+				// user's settings are read (no checkout's servers), and the
+				// rules join the turn's allow list.
+				if (!aOptions.CheckTools.empty()) {
+					intent.Restrictions = core::claude_check_tools_turn_restrictions(aOptions.CheckTools);
+					for (const auto& name : aOptions.CheckTools) {
+						intent.AllowedTools.push_back(core::claude_check_tool_rule(name));
+					}
+					intent.McpOff          = false;
+					intent.WritingSettings = core::claude_check_tools_settings("{}", aOptions.CheckTools);
+				}
 			}
 			// [[BPR-1896]], [[BPR-2259]]. This app's settings on a restricted
 			// run: the hardening part a custom agent's Standard does not send.
@@ -4421,10 +4452,10 @@ namespace bpr::application {
 			// trust dialog under `-p` and loads the working folder's
 			// settings: only the user's are read there. A restricted run
 			// names the same source in its restrictions ([[BPR-2242]]).
-			intent.UserSettingsOnly = !aOptions.PullRequestCheckout.empty() && !restricted;
+			intent.UserSettingsOnly = (!aOptions.PullRequestCheckout.empty() || !aOptions.CheckTools.empty()) && !restricted;
 			// [[BPR-2304]]. The rules the owner's harness audits established
 			// hold for every Claude launch, or it is not started.
-			rendered.Claude = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty(),
+			rendered.Claude = core::claude_argument_expectation{ .UserSettingsOnly = restricted || !aOptions.PullRequestCheckout.empty() || !aOptions.CheckTools.empty(),
 																 .McpOff           = aOptions.CheckTools.empty() && (restricted || mcpOff),
 																 .SkillStage       = skillStage.has_value(),
 																 .SlashCommandsOff = restricted && !skillStage,
@@ -4469,7 +4500,7 @@ namespace bpr::application {
 		// RFC-BPR-0143 ([[BPR-2565]]) AC06. The agent is told which tools it
 		// has, what they are for, and that what they return is quoted data.
 		if (!aOptions.CheckTools.empty()) {
-			append_field(payload, "check_tools", core::check_tools_instruction(aOptions.CheckTools));
+			append_field(payload, "check_tools", aOptions.WritingOnly ? core::check_tools_instruction(aOptions.CheckTools) : core::check_tools_turn_instruction(aOptions.CheckTools));
 		}
 		// [[BPR-2007]], [[BPR-2008]]. The agent is told what it was granted.
 		if (aOptions.Grant && !aOptions.Grant->ScratchFolder.empty()) {

@@ -5,6 +5,7 @@
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/resident_filter.hpp"
+#include "magnifier_icon.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -24,8 +25,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
-#include <QPen>
-#include <QPixmap>
 #include <QPoint>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -448,31 +447,6 @@ namespace bpr::qt {
 				return { std::max(0, option.rect.width()), height };
 			}
 		};
-
-		/// \brief A magnifier for the search field, drawn in `aInk` at the
-		/// sizes and scales the field may ask for.
-		[[nodiscard]] auto magnifier_icon(const QColor& aInk) -> QIcon
-		{
-			auto icon = QIcon{ };
-			for (const auto logical : { 14, 16 }) {
-				for (const auto scale : { 1.0, 1.25, 1.5, 2.0 }) {
-					auto pixmap = QPixmap{ QSize{ logical, logical } * scale };
-					pixmap.setDevicePixelRatio(scale);
-					pixmap.fill(Qt::transparent);
-					auto painter = QPainter{ &pixmap };
-					painter.setRenderHint(QPainter::Antialiasing, true);
-					const auto unit = logical / 16.0;
-					auto       pen  = QPen{ aInk, 1.5 * unit };
-					pen.setCapStyle(Qt::RoundCap);
-					painter.setPen(pen);
-					painter.drawEllipse(QPointF{ 6.75 * unit, 6.75 * unit }, 4.5 * unit, 4.5 * unit);
-					painter.drawLine(QPointF{ 10.2 * unit, 10.2 * unit }, QPointF{ 13.75 * unit, 13.75 * unit });
-					painter.end();
-					icon.addPixmap(pixmap);
-				}
-			}
-			return icon;
-		}
 	} // namespace
 
 	auto settings_page_title(const settings_page aPage) -> QString
@@ -894,7 +868,7 @@ namespace bpr::qt {
 	void settings_window::refresh_search_icon()
 	{
 		if (SearchIcon != nullptr) {
-			SearchIcon->setIcon(magnifier_icon(palette().color(QPalette::Active, QPalette::PlaceholderText)));
+			SearchIcon->setIcon(detail::magnifier_icon(palette().color(QPalette::Active, QPalette::PlaceholderText)));
 		}
 	}
 

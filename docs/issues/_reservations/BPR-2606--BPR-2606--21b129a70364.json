@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2606"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Check-tools turn keeps Claude Code's system prompt",
+  "created": "2026-12-11T04:50:18.429665+00:00",
+  "base": "d21d3d966f5d2c3d28c9b6c126bf372a01fca06d"
+}

@@ -719,6 +719,11 @@ namespace bpr::qt {
 		ColoursSubtitle->setWordWrap(true);
 		ColoursSubtitle->setForegroundRole(QPalette::PlaceholderText);
 		colours.Body->addWidget(ColoursSubtitle);
+		// [[BPR-2039]]. The description belongs to the card's title and the
+		// filter to the list, so a card gap stands between them. Set flush, the
+		// field read as one more line of grey description (owner, on Colours
+		// for Dark: "took me a second to find the filter").
+		colours.Body->addSpacing(column_gap);
 		Colours = new colour_role_list{ colours.Frame };
 		Colours->set_dispatch(
 			[this](

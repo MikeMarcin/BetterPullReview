@@ -473,8 +473,9 @@ namespace bpr::qt {
 		/// request's head as last read.
 		void present(const std::vector<core::babysat_preparation_run>& aRuns, const std::string& aCurrentHead);
 		void set_discard_dispatch(std::function<void(std::uint64_t)> aDispatch);
-		/// \brief Ask more: the question the answer answers, and the answer.
-		void set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer)> aDispatch);
+		/// \brief Ask more: the question the answer answers, the answer, and
+		/// whether it answers a failed check (RFC-BPR-0143 AC09).
+		void set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer, bool aCheckAnswer)> aDispatch);
 
 		[[nodiscard]] auto count() const noexcept -> std::size_t { return Items.size(); }
 		[[nodiscard]] auto run(std::size_t aIndex) const -> std::uint64_t;
@@ -493,10 +494,10 @@ namespace bpr::qt {
 			quiet_push_button*            AskMore = nullptr;
 		};
 
-		QVBoxLayout*                                        Column = nullptr;
-		std::vector<item>                                   Items;
-		std::function<void(std::uint64_t)>                  DiscardDispatch;
-		std::function<void(const QString&, const QString&)> AskMoreDispatch;
+		QVBoxLayout*                                              Column = nullptr;
+		std::vector<item>                                         Items;
+		std::function<void(std::uint64_t)>                        DiscardDispatch;
+		std::function<void(const QString&, const QString&, bool)> AskMoreDispatch;
 	};
 } // namespace bpr::qt
 

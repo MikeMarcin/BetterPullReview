@@ -4761,8 +4761,18 @@ function(bpr_verify_app_source_tree app_source_root)
 	# listed entry. Local restoration state only: no GitHub write, grant,
 	# provider, transport, mutation or publication change; the full
 	# application and production mutation-branch pins are unchanged.
-	# [[BPR-2108]] reseal over ffc266dff: local_draft_desktop.cpp/.hpp gain
-	# evaluate_feedback (a read-only local question on the draft's feedback
+	# [[BPR-2604]] reseal over 8bf8b2ca8: RFC-BPR-0143 AC09. The window
+	# keeps core::check_tools_conversation (window_composition.hpp); Ask more
+	# notes whether the answer was a check's and takes the check's chip away
+	# (window_agent_setup.cpp, window_explain_file.cpp); an Agent tab turn
+	# asks core::decide_check_tools_turn and sets the request's
+	# ContinuesCheckAnswer (window_agent_chat.cpp); the turn's result settles
+	# the conversation it ran in (window_construction.cpp). Agent launch
+	# only: no GitHub write, grant, provider, transport, mutation or
+	# publication change; the full application and production
+	# mutation-branch pins are unchanged.
+	# [[BPR-2108]] reseal over 25bf40bc7 (merged with [[BPR-2604]]'s):
+	# local_draft_desktop.cpp/.hpp gain evaluate_feedback (a read-only local question on the draft's feedback
 	# thread, briefed by the new Evaluate feedback prompt) and the dispatch of
 	# Accept and Stop to the workbench; application_desktop.cpp,
 	# window_tours.cpp and tour_assist.cpp carry the new built-in prompt like
@@ -4771,7 +4781,7 @@ function(bpr_verify_app_source_tree app_source_root)
 	# publication change; the full application and production
 	# mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "fb94a6e664c10462da6574390f517db0713c8688d9cacf3900f72ce43951461d"
+        "978164c593523153d26778eafa073426f23cbc598c7971995be7d9cc95726b62"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

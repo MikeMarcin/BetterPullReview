@@ -73,14 +73,30 @@ the pressed question and the prepared one alike.
   read back its tools and MCP servers. A tool that was not named stops the
   run before the question is sent. A named server that is absent is
   recorded, and the run goes on with what is there.
-- Ask more on the answer continues with the same check tools.
+- Ask more on the answer continues it as a turn in the Agent tab's
+  conversation, carrying the question and the answer, with the check tools
+  added to that conversation's launches (owner, 2026-12-10; see below).
 - With an empty list the question runs exactly as RFC-BPR-0119 defines it
   today, and an agent that cannot read the build says so in its answer.
 
 The agent's MCP servers setting is unchanged and separate. Check tools do
-not turn MCP on for any conversation, and setting MCP servers to the agent's
-own configuration gives the check question nothing beyond the list. Every
-other fresh run keeps MCP off.
+not turn MCP on for any other conversation, and setting MCP servers to the
+agent's own configuration gives the check question nothing beyond the list.
+Every other fresh run keeps MCP off.
+
+### Ask more on a check answer
+
+Ask more on the answer to a check question, pressed or prepared, continues
+in the Agent tab's conversation, as Ask more on a fresh answer does, and
+that conversation's launches are given the agent's Check tools as the first
+answer's launch is: a whole server named gives that server's tools, one tool
+named gives only that tool, no other server of the agent's starts, and none
+of the pull request's checkout's servers load, whatever MCP servers says.
+The Agent tab's own tools are otherwise as they are for any turn of that
+agent. The start report of each such turn is read back as the first
+answer's is, and the brief marks the tools' results as quoted data. Only a
+conversation continued from a check answer carries them; a new conversation
+does not.
 
 An agent whose protocol cannot limit a launch to named tools has no Check
 tools setting, and says why.
@@ -114,27 +130,33 @@ P19 is settled: the owner accepted it on 2026-12-07, asked as its own question (
 
 ## Owner decision at build (2026-12-10)
 
-"Ask more on the answer continues with the same check tools" conflicts with
-AC04, under which a conversation's servers follow MCP servers alone. Asked
-in attended session `2d1c5af48444aeb7841f14035f14d7a3`, the owner chose that
-Ask more is an Agent tab turn with the check tools added. That is
-[[BPR-2604]], which amends AC04 for that case before it is built. Until
-then Ask more promotes the answer to an Agent tab conversation as
-RFC-BPR-0119 defines, and this RFC's criteria do not cover it.
+"Ask more on the answer continues with the same check tools" conflicted
+with AC04, under which a conversation's servers follow MCP servers alone.
+Asked in attended session `2d1c5af48444aeb7841f14035f14d7a3` (recorded on
+[[BPR-2565]], question 4, and on [[BPR-2604]]), the owner chose B: Ask more
+is an Agent tab turn with the check tools added. The alternatives not
+chosen were A, a fresh check-tools run carrying the earlier question and
+answer, and C, check tools for the first answer only. AC04 is amended for
+that one case (2026-12-10, [[BPR-2604]]): the conversation Ask more on a
+check answer opens or continues carries the check tools, and every other
+conversation's servers still follow MCP servers alone. AC09 covers it.
 
 ## Acceptance criteria
 
 - **AC01:** Check tools is in Launch Options under "The agent's own tools", empty for a new and a carried-over agent, absent with a reason on an agent whose protocol cannot limit a launch to named tools, and an export of the agent carries the names and no server definition.
 - **AC02:** With an empty list, the check question launches with no tools and MCP off under either value of the agent's MCP servers setting, exactly as before this RFC.
 - **AC03:** With one server named, the check question's launch makes that server's tools available and no editing, shell, web or other server, under either value of the MCP servers setting; with one tool named, only that tool.
-- **AC04:** No other fresh run loads an MCP server whatever Check tools holds, and a conversation's servers are decided by the MCP servers setting alone.
+- **AC04:** (amended 2026-12-10, [[BPR-2604]], owner's choice B in session `2d1c5af48444aeb7841f14035f14d7a3`) No other fresh run loads an MCP server whatever Check tools holds, and a conversation's servers are decided by the MCP servers setting alone, except the Agent tab conversation that Ask more on a check answer opened or continued, whose launches carry the check tools as AC09 says.
 - **AC05:** A start report showing a tool that was not named stops the run before the question is sent; a named server that is absent is recorded and the run continues.
 - **AC06:** The brief marks the provider's summary and the tools' results as quoted data; with a fixture agent that reads a build log through a named tool the answer cites it, and without one the answer says what it could not read.
 - **AC07:** BPR sends no request to a check's details address, passes no credential for a build server, and reads no MCP definition of the agent's.
 - **AC08:** On a frozen build with the fixture agent, the owner accepts the Check tools setting, its warning and an answer that read a build.
+- **AC09:** (added 2026-12-10, [[BPR-2604]]) Ask more on a check answer, pressed or prepared, continues as a turn in the Agent tab's conversation carrying the question and the answer; that conversation's launches make the agent's Check tools available as AC03 says for the first answer, under either value of MCP servers, with the Agent tab's own tools otherwise unchanged; each turn's start report is read back as AC05 says and its brief marks the tools' results as quoted data; with Check tools empty, or on a protocol that cannot carry them, the turn is what it was before.
 
 ## Proposed delivery
 
 [Check tools and the question that uses them](../issues/60-done/BPR-2565-check-tools-and-the-check-question-that-uses-them.md)
 and [closeout](../issues/60-done/BPR-2566-close-rfc-0143.md) form a
 [milestone](plans/babysit-pr-v1/milestone-plan.json) of their own, ahead of prepared answers.
+Ask more on a check answer (AC04 as amended, AC09) is
+[Ask more on a check answer keeps the check tools](../issues/60-done/BPR-2604-ask-more-on-a-check-answer-keeps-the-check-tools.md).
