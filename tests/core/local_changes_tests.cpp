@@ -140,6 +140,18 @@ namespace {
 		conflicted.Unstaged.push_back({ .Path = "b", .Status = core::local_file_status::unmerged });
 		expect(core::decide_commit(conflicted, { .Subject = "x" }, false).error() == core::local_commit_refusal::unmerged, "unmerged");
 
+		// [[BPR-2112]]. Only these paths: each must have a change to take, staged or not;
+		// other changes, staged or not, are left as they are.
+		{
+			const auto mixed = status({ staged }, { { .Path = "src/b.cpp", .Status = core::local_file_status::modified }, { .Path = "notes.txt", .Status = core::local_file_status::untracked } });
+			const auto only  = core::decide_commit(mixed, { .Subject = "Fix", .Only = { "src/b.cpp", "notes.txt", "src/b.cpp" } }, false);
+			expect(only && only->Files == 2U && only->Only == std::vector<std::string>{ "notes.txt", "src/b.cpp" }, "only the named paths, once each, in order");
+			expect(core::decide_commit(mixed, { .Subject = "Fix", .Only = { "src/c.cpp" } }, false).error() == core::local_commit_refusal::not_changed, "a path with no change is refused");
+			expect(core::decide_commit(mixed, { .Subject = "Fix", .Amend = true, .Only = { "src/b.cpp" } }, false).error() == core::local_commit_refusal::not_changed, "no amend of named paths");
+			expect(core::decide_commit(status({ }, { { .Path = "src/b.cpp", .Status = core::local_file_status::modified } }), { .Subject = "Fix", .Only = { "src/b.cpp" } }, false).has_value(),
+				   "nothing staged is no refusal when the paths are named");
+		}
+
 		// Amend: a reword needs nothing staged, and only while GitHub lacks the commit.
 		expect(core::decide_commit(clean, { .Subject = "Reword", .Amend = true }, false).has_value(), "amend with nothing staged rewords");
 		expect(core::decide_commit(clean, { .Subject = "Reword", .Amend = true }, true).error() == core::local_commit_refusal::amend_pushed, "amend refused once pushed");

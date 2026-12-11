@@ -431,6 +431,14 @@ namespace bpr::adapters::git {
 				if (aPlan.Amend) {
 					arguments.emplace_back("--amend");
 				}
+				if (!aPlan.Only.empty()) {
+					// [[BPR-2112]]. These paths alone, as they are on disk:
+					// what else is staged stays staged. Paths are literal.
+					arguments.insert(arguments.begin(), "--literal-pathspecs");
+					arguments.emplace_back("--only");
+					arguments.emplace_back("--");
+					arguments.insert(arguments.end(), aPlan.Only.begin(), aPlan.Only.end());
+				}
 				return expect_success(launch(aWorktree, arguments, QByteArray::fromStdString(aPlan.Message), 1024U * 1024U, Deadlines.Hooks, aStop, true));
 			}
 

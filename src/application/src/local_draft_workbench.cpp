@@ -4,6 +4,7 @@
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_response.hpp"
 #include "bpr/core/feedback_result.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
@@ -432,6 +433,28 @@ namespace bpr::application {
 		{
 		}
 
+		/// RFC-BPR-0124 ([[BPR-2112]]). A response's steps come faster than
+		/// a write completes: the latest waits for the write before it.
+		std::optional<core::feedback_response_record> ResponseQueued;
+		bool                                          ResponseWriting = false;
+
+		void write_response(core::feedback_response_record aRecord)
+		{
+			if (!Projection.Draft || Projection.Draft->FeedbackResponse == aRecord) {
+				return;
+			}
+			if (ResponseWriting) {
+				ResponseQueued = std::move(aRecord);
+				return;
+			}
+			auto changed = core::record_feedback_response(*Projection.Draft, Projection.Draft->Version, std::move(aRecord), Now());
+			if (!changed) {
+				return;
+			}
+			ResponseWriting = true;
+			write(std::move(changed));
+		}
+
 		// --- effect lane ---------------------------------------------------
 
 		[[nodiscard]] auto store() -> local_draft_store*
@@ -786,6 +809,11 @@ namespace bpr::application {
 				open_first_file();
 			}
 			refresh_home();
+			if (std::exchange(ResponseWriting, false) && ResponseQueued) {
+				auto queued = std::move(*ResponseQueued);
+				ResponseQueued.reset();
+				write_response(std::move(queued));
+			}
 		}
 
 		// --- RFC-BPR-0112: optional workflows -------------------------------
@@ -2443,6 +2471,11 @@ namespace bpr::application {
 		if (answered->Version != self.Projection.Draft->Version) {
 			self.write(std::move(*answered));
 		}
+	}
+
+	void local_draft_workbench::record_feedback_response(core::feedback_response_record aRecord)
+	{
+		Implementation->write_response(std::move(aRecord));
 	}
 
 	void local_draft_workbench::place_feedback(std::vector<core::feedback_item_anchor> aAnchors)

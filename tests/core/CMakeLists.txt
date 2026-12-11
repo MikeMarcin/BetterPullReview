@@ -2253,6 +2253,15 @@ bpr_enable_warnings(test_better_pull_review_feedback_result_core_tests)
 bpr_add_network_isolated_test(NAME core_feedback_result COMMAND test_better_pull_review_feedback_result_core_tests)
 set_tests_properties(core_feedback_result PROPERTIES PASS_REGULAR_EXPRESSION "feedback-result-tests:pass")
 
+# RFC-BPR-0124 ([[BPR-2112]]): Publish the response, in order: the plan, the
+# steps of one press, failures, a lost answer, resuming and Done items.
+bpr_add_executable(test_better_pull_review_feedback_response_core_tests feedback_response_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_response_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_response_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_response_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_response COMMAND test_better_pull_review_feedback_response_core_tests)
+set_tests_properties(core_feedback_response PROPERTIES PASS_REGULAR_EXPRESSION "feedback-response-tests:pass")
+
 # RFC-BPR-0138 ([[BPR-2551]]). Babysitting's state and its quiet-or-raise
 # decision, row by row of the table, with no clock, request or Qt.
 bpr_add_executable(test_better_pull_review_babysitting_core_tests babysitting_tests.cpp)

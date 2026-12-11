@@ -649,6 +649,13 @@ namespace bpr::application {
 		}
 		self.with_consent([&self, accepted = std::move(*decided)] {
 			self.write(local_changes_operation::committing, [plan = accepted](implementation& aSelf, const local_changes_subject& aSubject, std::stop_token aStop) {
+				// [[BPR-2112]]. A commit of named paths alone adds them first,
+				// so a file the run created or removed is taken too.
+				if (!plan.Only.empty()) {
+					if (auto staged = aSelf.Git.stage_paths(aSubject.Worktree, plan.Only, aStop); !staged) {
+						return staged;
+					}
+				}
 				return aSelf.Git.commit(aSubject.Worktree, plan, aStop);
 			});
 		});
