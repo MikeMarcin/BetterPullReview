@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2608"
 title: "Speed up the architecture gate and its contract"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
