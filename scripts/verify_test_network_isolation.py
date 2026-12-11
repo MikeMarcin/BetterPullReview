@@ -145,6 +145,8 @@ WINDOWS_UNCONTAINED_LABEL = "bpr_windows_uncontained"
 # exits and observations are in
 # docs/verification/release-v050-windows-containment.md.
 WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
+    # [[BPR-2609]]. Reopening the shown pull request from Home reads nothing.
+    "application_home_reopen_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2151]], [[BPR-2153]], [[BPR-2181]]. The queue and steer public
     # paths, registered on macOS without their pins until now.
     "application_agent_steer_sent_public_path": "unmeasured (registered on macOS)",

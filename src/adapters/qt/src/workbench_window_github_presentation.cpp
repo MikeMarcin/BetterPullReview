@@ -993,7 +993,7 @@ namespace bpr::qt {
 		if (aNewWindow) {
 			request_review_window(item.Ref);
 		} else {
-			open_pull_request_item(item);
+			open_home_item(item);
 		}
 	}
 

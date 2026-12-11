@@ -23,8 +23,8 @@ cmake_minimum_required(VERSION 4.4.2)
 #           published on GitHub's acceptance. The window then reads the pull
 #           request again by itself, keeping Review, the file and its selected
 #           line, and a note held open survives such a reread (BPR-1475).
-#           Home, then the pull request's Recently viewed row, reads it again
-#           (BPR-1472; BPR-1475: every reopen reads fresh).
+#           Home, then the pull request's Recently viewed row, goes back to
+#           it as it was left and reads nothing (BPR-1472; BPR-2609).
 # refused   The server refuses the review (422): the draft stays pending with
 #           its text; Discard review, confirmed, deletes it and closes the
 #           page (v002).

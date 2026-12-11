@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 
 namespace bpr::core {
 	/// \brief How long a read may take before Home says which step it is on and
@@ -158,6 +159,54 @@ namespace bpr::core {
 	[[nodiscard]] auto decide_home_open_presence(
 		const std::optional<home_open_state>& aState,
 		const home_open_facts&                aFacts) noexcept -> home_open_presence;
+
+	/// \brief [[BPR-2609]]. What a Home gesture naming one pull request does.
+	enum class home_reopen : std::uint8_t {
+		/// Another pull request: the ordinary open, which reads it.
+		read,
+		/// The pull request already being opened: its page, asking nothing again.
+		opening,
+		/// The review this window shows: back to it as it was, reading nothing.
+		shown,
+		/// As `shown`, and Home's row has observed a head the shown read has
+		/// not: the window says so, and Refresh reads it. Nothing is read.
+		shown_moved,
+	};
+
+	/// \brief [[BPR-2609]]. What the window knows when a Home row is opened.
+	struct home_reopen_facts
+	{
+		/// The pull request the row names.
+		repository_locator  Repository;
+		pull_request_number Number;
+		/// The row names exactly the review this window shows, loaded, behind
+		/// Home or in front: a queue row by its exact host, account,
+		/// repository and number; a Recently viewed row by the application's
+		/// mark of the entry this window is reading.
+		bool Shown = false;
+		/// The head the shown read holds; empty when unknown.
+		std::string ShownHead;
+		/// The head Home's row last observed; empty when unknown, as on a
+		/// Recently viewed row.
+		std::string RowHead;
+
+		auto operator<=>(const home_reopen_facts&) const = default;
+	};
+
+	/// \brief [[BPR-2609]]. Decides whether a Home gesture reads the pull
+	/// request or goes back to the one this window already has.
+	///
+	/// \details The owner, 2026-12-11: "Can we make it so that if you open a
+	/// PR on home that is already opened in that window it just goes back to
+	/// it instead of reloading it from scratch". Opening the review this
+	/// window shows returns to it with its modality, file, scroll, selection
+	/// and drafts, and reads nothing; this replaces [[BPR-1475]]'s read per
+	/// reopen for Home's rows. A head Home has seen move is said, not read:
+	/// Refresh takes it in place. The pull request already being opened is
+	/// [[BPR-1357]]'s: nothing is asked again. Anything else reads.
+	[[nodiscard]] auto decide_home_reopen(
+		const std::optional<home_open_state>& aState,
+		const home_reopen_facts&              aFacts) noexcept -> home_reopen;
 
 	/// \brief [[BPR-1679]]. Whether Home's own loading gives way to the reads
 	/// the profile's windows are waiting for.

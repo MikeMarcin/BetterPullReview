@@ -774,7 +774,7 @@ namespace bpr::qt {
 		// The built-in state colours until the composition hands over the
 		// profile it resolved.
 		HomeList->set_state_colours(home_state_colours_for(appearance_profile{ }));
-		HomeList->set_open_dispatch([this](const core::queue_item& aItem) { open_pull_request_item(aItem); });
+		HomeList->set_open_dispatch([this](const core::queue_item& aItem) { open_home_item(aItem); });
 		// [[BPR-1357]]. Cancel or Retry on the row being opened.
 		HomeList->set_open_action_dispatch([this] { dispatch_home_open_action(); });
 		// [[BPR-1338]]. Open on GitHub from a queue row: its icon names the row

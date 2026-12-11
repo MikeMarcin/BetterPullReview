@@ -584,6 +584,14 @@ try {
 		window->choose_home(true);
 		QApplication::processEvents();
 		expect(window->showing_home(), "each appearance starts on Home");
+		// [[BPR-2609]]. The review the last appearance opened is closed, so
+		// the row opens #17 afresh: a row of the review this window shows
+		// goes back to it and reads nothing.
+		if (window->home_action_returns()) {
+			window->close_review();
+			wait_for_state([&] { return !window->home_action_returns() && window->session_panel()->status() != core::github_status::pull_request_ready; },
+						   "the open review closes before the next appearance");
+		}
 
 		// [[BPR-1381]]. Where Home's list begins: nothing Home says or offers
 		// may move it under the pointer.

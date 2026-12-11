@@ -3372,6 +3372,13 @@ namespace bpr::qt {
 		void dispatch_queue_rule(application::queue_rule_action aAction);
 		void update_queue_rule_actions();
 		void open_pull_request_item(const core::queue_item& aItem);
+		/// \brief [[BPR-2609]]. A Home row's Open: back to the review this
+		/// window shows when the row names it, otherwise the ordinary open.
+		void open_home_item(const core::queue_item& aItem);
+		/// \brief [[BPR-2609]]. Goes back to the review a Home gesture names
+		/// when the core decides it is this window's, saying a moved head;
+		/// false when the gesture should read.
+		[[nodiscard]] auto return_from_home(const core::home_reopen_facts& aFacts) -> bool;
 		/// \brief [[BPR-1338]]. What Open on GitHub names now: on Home the row
 		/// last made current, elsewhere the open pull request.
 		[[nodiscard]] auto pull_request_page_target() const -> std::optional<application::pull_request_page_intent>;

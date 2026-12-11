@@ -166,7 +166,7 @@ namespace bpr::qt {
 		BabysittingSection->set_open_dispatch([this](const core::pull_request_ref& aRef) {
 			const auto item = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
 			if (item) {
-				open_pull_request_item(*item);
+				open_home_item(*item);
 			} else {
 				// Ended and no longer on Home: its log is what is left to read.
 				open_babysitting_log(aRef);
@@ -640,7 +640,7 @@ namespace bpr::qt {
 			// Merge target in are the hand-off's (BPR-2568); until then the
 			// press opens the pull request, writing nothing.
 			if (const auto item = QueueLanding != nullptr ? QueueLanding->item_for(ref) : std::nullopt) {
-				open_pull_request_item(*item);
+				open_home_item(*item);
 			}
 			break;
 		}

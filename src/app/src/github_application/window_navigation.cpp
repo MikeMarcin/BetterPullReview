@@ -244,9 +244,9 @@ namespace bpr::app {
 		const auto& destination = recent[index].Destination;
 		retire_setup_effects();
 		cancel_restoration(true);
-		// [[BPR-1475]]. Even the pull request this window already shows is
-		// read fresh: the owner chose a read per reopen over a stale view
-		// (2026-10-13), replacing BPR-0987's reuse here.
+		// [[BPR-1475]]. What reaches here is read fresh. [[BPR-2609]]: the
+		// row of the review this window shows does not reach here; the window
+		// goes back to it as it was left (owner, 2026-12-11).
 		SetupDestination->submit("https://" + destination.Hostname + "/" + destination.Repository.Owner + "/" + destination.Repository.Name + "/pull/" + std::to_string(destination.Number.value()));
 	}
 

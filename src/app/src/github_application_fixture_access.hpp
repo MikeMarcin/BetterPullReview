@@ -1720,8 +1720,9 @@ namespace bpr::app::detail {
 		/// open in the drawer, with its words.
 		bool NoteKept = false;
 		/// [[BPR-1472]]. Home, then the pull request's Recently viewed row,
-		/// read it again (BPR-1475: every reopen reads fresh).
-		bool ReopenedFresh = false;
+		/// went back to the review as it was left, in Review on the same
+		/// selection, and read nothing ([[BPR-2609]]).
+		bool ReopenedAsLeft = false;
 		// `refused`.
 		/// A refused review left its draft pending, with its text.
 		bool RefusedKept = false;

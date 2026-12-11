@@ -115,6 +115,20 @@ namespace bpr::core {
 		return home_open_presence{ .Page = shown, .Active = shown };
 	}
 
+	auto decide_home_reopen(
+		const std::optional<home_open_state>& aState,
+		const home_reopen_facts&              aFacts) noexcept -> home_reopen
+	{
+		if (home_open_in_flight(aState, aFacts.Repository, aFacts.Number)) {
+			return home_reopen::opening;
+		}
+		if (!aFacts.Shown) {
+			return home_reopen::read;
+		}
+		const auto moved = !aFacts.ShownHead.empty() && !aFacts.RowHead.empty() && aFacts.ShownHead != aFacts.RowHead;
+		return moved ? home_reopen::shown_moved : home_reopen::shown;
+	}
+
 	auto home_loading_yields(const std::span<const github_state> aLanes, const bool aDiscoveryBeside) noexcept -> bool
 	{
 		return !aDiscoveryBeside && std::ranges::any_of(aLanes, [](const github_state& aLane) { return aLane.PendingPullRequest.has_value(); });

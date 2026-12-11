@@ -4806,8 +4806,13 @@ function(bpr_verify_app_source_tree app_source_root)
 	# a reply naming a commit not on the pull request is refused before any
 	# mutation. No new GitHub write, grant, provider or transport; the full
 	# application and production mutation-branch pins are unchanged.
+	# [[BPR-2609]] reseal over d88c99c72: only a comment in
+	# window_navigation.cpp's open_recent changes (a Home row of the review
+	# the window shows no longer reaches it; the window goes back instead).
+	# The tests-on start-review course expects that return. No code path,
+	# provider, grant, admission, mutation branch or publication change.
 	set(bpr_expected_production_app_manifest_digest
-        "32b59abfca3a66a41540a5a1968d6b9fc967441ecf7ac4f6a4159c9d305e626c"
+        "2f35a4352587fd68f3c4aced9bda32e0869f1ed01fe57a0cbac486314de645fb"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
