@@ -125,7 +125,7 @@ PENDING = ".frozen-attended-build.pending.json"
 TESTS_ONLY_OPTION = b"github-fixture"
 
 LAUNCHER = '''#!/usr/bin/env python3
-"""Open the frozen build for the owner's look: {title}.
+r"""Open the frozen build for the owner's look: {title}.
 
 {commit}
 Made by scripts/freeze_attended_build.py. Starts the fixture pull request {fixture} signed in, {opens},
@@ -518,7 +518,7 @@ if __name__ == "__main__":
 '''
 
 LIVE_LAUNCHER = '''#!/usr/bin/env python3
-"""Open the frozen live build: {title}.
+r"""Open the frozen live build: {title}.
 
 {commit}
 Made by scripts/freeze_attended_build.py with tests off, so it reaches live GitHub. It keeps its own profile in {root}/home: sign in there
@@ -861,7 +861,7 @@ def render_launcher(*, root: Path, title: str, commit: str, fixture: str, open_f
 
 
 def git(*arguments: str) -> str:
-    return subprocess.run(["git", "-C", str(REPOSITORY), *arguments], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(REPOSITORY), *arguments], check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
 
 def fail(reason: str) -> int:
@@ -958,7 +958,7 @@ def export(commit: str, parent: Path, name: str, record: dict[str, str]) -> tupl
     """Creates the root, marks it as a freeze in progress, and exports `commit`
     into its `src`. Returns the root, the source and whether the export held."""
     root = Path(tempfile.mkdtemp(prefix=f"{name}.", dir=str(parent)))
-    (root / PENDING).write_text(json.dumps(record, indent=1) + "\n")
+    (root / PENDING).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     source = root / "src"
     source.mkdir()
     print(f"FREEZING:{root} from {commit}", flush=True)
@@ -971,12 +971,12 @@ def export(commit: str, parent: Path, name: str, record: dict[str, str]) -> tupl
 def configure_and_build(plan: Layout, root: Path, source: Path, targets: list[str]) -> str:
     """Configures and builds `plan` in `source`; an empty string, or why not."""
     configure = [option.replace("{source}", str(source)) for option in plan.configure]
-    with (root / "configure.log").open("w") as log:
+    with (root / "configure.log").open("w", encoding="utf-8") as log:
         configured = subprocess.run(["cmake", "--preset", plan.preset, "-B", plan.build, *configure],
                                     cwd=str(source), stdout=log, stderr=subprocess.STDOUT, check=False)
     if configured.returncode != 0:
         return f"configure failed; see {root / 'configure.log'}"
-    with (root / "build.log").open("w") as log:
+    with (root / "build.log").open("w", encoding="utf-8") as log:
         built = subprocess.run(["cmake", "--build", plan.build, *plan.build_options, "--target", "app_better_pull_review", *targets],
                                cwd=str(source), stdout=log, stderr=subprocess.STDOUT, check=False)
     if built.returncode != 0:
@@ -1024,7 +1024,7 @@ def freeze(options: argparse.Namespace) -> int:
     # generated here, inside the root, at the path the binary was compiled
     # to read, before anything checks for it.
     for command in options.generate:
-        with (root / "generate.log").open("a") as log:
+        with (root / "generate.log").open("a", encoding="utf-8") as log:
             log.write(f"$ {command}\n")
             log.flush()
             generated = subprocess.run(command, shell=True, cwd=str(source), stdout=log, stderr=subprocess.STDOUT, check=False)
@@ -1056,17 +1056,17 @@ def freeze(options: argparse.Namespace) -> int:
     launcher.write_text(render_launcher(root=root, title=options.title, commit=session_line(record), fixture=options.fixture,
                                         open_file=options.open_file, required=required, next_push=options.next_push,
                                         extra=options.argument, ready=options.ready, wait=options.wait, prepared=options.prepared,
-                                        runtime_path=folders))
+                                        runtime_path=folders), encoding="utf-8")
     launcher.chmod(0o755)
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
     (root / MARKER).write_text(json.dumps({
         **record, "fixture": options.fixture, "open_file": options.open_file,
         "required": required, "next_push": options.next_push, "executable_sha256": digest,
-    }, indent=1) + "\n")
+    }, indent=1) + "\n", encoding="utf-8")
     (root / PENDING).unlink()
 
     # The freeze-time check: the launcher's own preflight and its own launch.
-    checked = subprocess.run([sys.executable, str(launcher), "--check"], check=False, capture_output=True, text=True)
+    checked = run_check(launcher)
     print(checked.stdout, end="")
     # [[BPR-2239]]. The check's own errors, which were dropped.
     for line in checked.stderr.splitlines():
@@ -1077,6 +1077,15 @@ def freeze(options: argparse.Namespace) -> int:
     set_writable(source, False)
     report(record, digest, root, launcher)
     return 0
+
+
+def run_check(launcher: Path) -> subprocess.CompletedProcess[str]:
+    """Runs the launcher's own `--check`. Its output (the session line's
+    quotes, the fixture agent's footer) is UTF-8 on every platform: a
+    Windows pipe would otherwise carry the locale's code page."""
+    environment = dict(os.environ, PYTHONIOENCODING="utf-8")
+    return subprocess.run([sys.executable, str(launcher), "--check"], check=False, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env=environment)
 
 
 def launch_command(launcher: Path, platform: str | None = None, interpreter: str | None = None) -> str:
@@ -1118,17 +1127,17 @@ def freeze_live(options: argparse.Namespace) -> int:
         return fail(folders)
     launcher = root / "launch.py"
     launcher.write_text(render_live_launcher(root=root, title=options.title, commit=session_line(record), extra=options.argument,
-                                             wait=options.wait, runtime_path=folders))
+                                             wait=options.wait, runtime_path=folders), encoding="utf-8")
     launcher.chmod(0o755)
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
-    (root / MARKER).write_text(json.dumps({**record, "live": True, "executable_sha256": digest}, indent=1) + "\n")
+    (root / MARKER).write_text(json.dumps({**record, "live": True, "executable_sha256": digest}, indent=1) + "\n", encoding="utf-8")
     (root / PENDING).unlink()
     # Sealed before the check, so the check starts what the owner will: the
     # build is fixed and the application can write nothing into it (a launch
     # before the seal left an update control folder there that the seal then
     # made unusable). The home the owner signs in to stays writable.
     set_writable(source, False)
-    checked = subprocess.run([sys.executable, str(launcher), "--check"], check=False, capture_output=True, text=True)
+    checked = run_check(launcher)
     print(checked.stdout, end="")
     for line in checked.stderr.splitlines():
         print(f"CHECK_STDERR| {line}")
@@ -1235,6 +1244,9 @@ def main() -> int:
     removed = commands.add_parser("remove")
     removed.add_argument("root")
     options = parser.parse_args()
+    # The session line quotes a commit subject; a Windows code page may not
+    # hold every character of it.
+    sys.stdout.reconfigure(errors="replace")
     if options.command == "freeze":
         return freeze(options)
     return remove(options.root)

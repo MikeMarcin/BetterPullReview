@@ -180,6 +180,9 @@ def launch(root: Path, *arguments: str, homes: Path | None = None) -> subprocess
                           check=False, timeout=120, env=environment)
 
 
+WINDOWS_ROOT = Path("C:\\Users\\mikem\\bpr-x.abcdefgh")
+
+
 def windows_and_remove(script: str) -> None:
     """A Windows freeze, and `remove` of a root that failed partway.
 
@@ -204,16 +207,21 @@ def windows_and_remove(script: str) -> None:
     expect("-DCMAKE_TEST_BUILD_DEPENDS=OFF" in freeze.layout("win32", live=True).configure,
            "a Windows live freeze is configured as app-release is: no test dependencies")
 
-    live_text = freeze.render_live_launcher(root=Path("C:/r"), title="t", commit="c", platform="win32", runtime_path=["C:/qt/bin", "C:/x"])
+    live_text = freeze.render_live_launcher(root=WINDOWS_ROOT, title="t", commit="c", platform="win32", runtime_path=["C:/qt/bin", "C:/x"])
     expect("'build/live/src/app/Release/better_pull_review.exe'" in live_text and "RUNTIME_PATH = ['C:/qt/bin', 'C:/x']" in live_text
            and 'environment["USERPROFILE"]' in live_text and "taskkill" in live_text and "mklink" in live_text,
            "the Windows live launcher starts the Release image with its DLL folders, on the root's own profile")
-    tests_text = freeze.render_launcher(root=Path("C:/r"), title="t", commit="c", fixture="f", open_file="a", required=[],
-                                        next_push=False, platform="win32", runtime_path=["C:/qt/bin"])
+    tests_text = freeze.render_launcher(root=WINDOWS_ROOT, title="t", commit="c", fixture="f", open_file="a", required=[],
+                                        next_push=True, platform="win32", runtime_path=["C:/qt/bin"])
     expect("'build/tests/src/app/Release/better_pull_review.exe'" in tests_text and "RUNTIME_PATH = ['C:/qt/bin']" in tests_text
            and '.cmd").write_text' in tests_text, "the Windows tests-on launcher starts its image and stands in `.cmd` agents")
+    # The first Windows launcher named its root in its docstring, and
+    # `C:\Users` there is a broken \U escape: the check died in a SyntaxError.
     for text in (live_text, tests_text):
-        compile(text, "launch.py", "exec")
+        try:
+            compile(text, "launch.py", "exec")
+        except SyntaxError as error:
+            expect(False, f"a launcher rendered for a Windows root compiles: {error}")
     expect(freeze.launch_command(Path("C:/r/launch.py"), "win32", "C:/Python/python.exe") == '& "C:/Python/python.exe" "C:/r/launch.py"'
            and freeze.launch_command(Path("/r/launch.py"), "darwin") == "python3 /r/launch.py",
            "the launch line names the interpreter on Windows and python3 elsewhere")
@@ -453,7 +461,7 @@ def main() -> int:
                f"a build sealed over a launch's update folder is refused: {checked.stdout!r}")
         source = (repository / "scripts/freeze_attended_build.py").read_text()
         live_freeze = source[source.index("def freeze_live("):source.index("def remove(")]
-        expect(live_freeze.index("set_writable(source, False)") < live_freeze.index('"--check"'),
+        expect(live_freeze.index("set_writable(source, False)") < live_freeze.index("run_check(launcher)"),
                "a live freeze seals the build before its check, so the check starts what the owner will")
         expect("CFFIXED_USER_HOME" in (live / "launch.py").read_text() and "--github-fixture" not in (live / "launch.py").read_text(),
                "the live launcher gives the application its own home and passes no fixture")
