@@ -42,6 +42,9 @@ namespace bpr::core {
 		bool Evaluated = false;
 		/// The worktree's branch has commits GitHub does not.
 		bool Unpushed = false;
+		/// A fix run says it changed something for a listed item
+		/// (`fix_reported`): changes in the worktree, not yet committed.
+		bool Fixed = false;
 		/// Draft replies on the pull request not yet sent.
 		std::size_t UnsentReplies = 0U;
 		/// The last response was published and nothing new has come since.
@@ -52,6 +55,12 @@ namespace bpr::core {
 	/// current proposal; then a published response; otherwise the items.
 	[[nodiscard]] auto decide_feedback_stage(const feedback_stage_facts& aFacts) noexcept -> feedback_stage;
 
+	/// \brief [[BPR-2607]]. The draft's fix report says a run changed
+	/// something for an item still listed. Feedback then stands at Changes
+	/// and replies without waiting for a reply to be drafted or a commit to be
+	/// made. An item that leaves the list (answered, resolved, a check that
+	/// passes) takes its report's claim with it.
+	[[nodiscard]] auto fix_reported(const std::optional<feedback_fix_record>& aFix, const feedback_list& aList) -> bool;
 	/// \brief An evaluation is current when it was made for the latest comment
 	/// of at least one listed item. Items that came since show as not yet
 	/// evaluated, and the next round covers them.

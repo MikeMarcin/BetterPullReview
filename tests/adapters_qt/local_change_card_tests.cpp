@@ -83,7 +83,7 @@ namespace {
 		card.present(projection);
 		card.show();
 		settle();
-		expect(card.isVisible() && card.title()->text() == QStringLiteral("The run changed 4 file(s)"), "the card counts the run's changes");
+		expect(card.isVisible() && card.title()->text() == QStringLiteral("The run changed 4 files"), "the card counts the run's changes");
 		expect(label(card, QStringLiteral("localChangeQuestion")) != nullptr && label(card, QStringLiteral("localChangeQuestion"))->text().contains(QStringLiteral("Rename the frame counter.")), "what was asked");
 		const auto* const claim = label(card, QStringLiteral("localChangeClaim"));
 		expect(claim != nullptr && claim->text().startsWith(QStringLiteral("The agent says: ")) && claim->toolTip().contains(QStringLiteral("agent's own account")), "the agent's account is its claim");

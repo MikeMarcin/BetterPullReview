@@ -14,7 +14,6 @@
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QApplication>
-#include <QComboBox>
 #include <QDir>
 #include <QFrame>
 #include <QJsonDocument>
@@ -69,14 +68,30 @@ namespace {
 		}
 	}
 
-	void capture(QWidget& aWidget, const QString& aName)
+	/// The window as it stands and, beside it, Feedback's own column
+	/// (`<name>-feedback.png`), into `BPR_LOCAL_DRAFT_RENDER_DIR`. A look
+	/// (`BPR_FEEDBACK_LOOK_HEIGHT`) draws the active window, as a person's is.
+	void capture(qt::workbench_window& aWindow, const QString& aName)
 	{
 		const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
-		const auto image     = aWidget.grab().toImage();
+		if (qEnvironmentVariableIsSet("BPR_FEEDBACK_LOOK_HEIGHT")) {
+			QT_WARNING_PUSH
+			QT_WARNING_DISABLE_DEPRECATED
+			QApplication::setActiveWindow(&aWindow);
+			QT_WARNING_POP
+			QApplication::processEvents();
+		}
+		const auto image = aWindow.grab().toImage();
 		expect(!image.isNull(), "rendered window");
 		if (!directory.isEmpty()) {
 			QDir{ }.mkpath(directory);
 			expect(image.save(QDir{ directory }.filePath(aName + QStringLiteral(".png"))), "render saved");
+			if (auto* const feedback = aWindow.author_feedback_page(); feedback != nullptr && feedback->isVisible()) {
+				const auto scale = image.devicePixelRatio();
+				const auto place = QRect{ feedback->mapTo(&aWindow, QPoint{ 0, 0 }), feedback->size() };
+				const auto part  = image.copy(QRect{ place.topLeft() * scale, place.size() * scale });
+				expect(part.save(QDir{ directory }.filePath(aName + QStringLiteral("-feedback.png"))), "Feedback's column saved");
+			}
 		}
 		std::cout << "RENDER " << aName.toStdString() << ' ' << image.width() << 'x' << image.height() << '\n';
 	}
@@ -168,7 +183,8 @@ namespace {
 		session(const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const std::filesystem::path& aWorktree, const QString& aAgent)
 		{
 			Window = std::make_unique<qt::workbench_window>();
-			Window->resize(1280, 860);
+			// A look may ask for a taller window, so more of Feedback's column shows.
+			Window->resize(1280, std::max(860, qEnvironmentVariableIntValue("BPR_FEEDBACK_LOOK_HEIGHT")));
 			Window->show();
 			Drafts = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ }, &Lanes);
 			Drafts->set_change_questions([](const std::string&) { return true; }, [](const std::string&) { return true; });
@@ -355,7 +371,29 @@ try {
 	}
 	expect(std::ranges::count(reports, QStringLiteral("changed")) == 2 && std::ranges::count(reports, QStringLiteral("could_not")) == 1, "AC04: each item shows changed or could not");
 	expect(!feedback->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackFixSummary")).isEmpty(), "with what it did or why not");
+	// [[BPR-2607]]. The fix reported, Feedback stands at Changes and replies,
+	// and each conversation's unsent reply is on its own card in words.
+	expect(window.feedback_stage_shown() == core::feedback_stage::changes_and_replies && window.feedback_stages_label()->text() == QStringLiteral("Changes and replies"),
+		   "a reported fix moves Feedback to Changes and replies");
+	auto drafted = QStringList{ };
+	for (auto* const body : feedback->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackReplyBody"))) {
+		if (body->isVisibleTo(feedback)) {
+			drafted.append(body->text());
+		}
+	}
+	expect(drafted.size() == 2 && static_cast<std::size_t>(drafted.size()) == window.replies_shown().Entries.size()
+			   && std::ranges::any_of(drafted, [](const QString& aBody) { return aBody.startsWith(QStringLiteral("Fixed as you asked")); }),
+		   "each conversation's drafted reply shows on its card, unsent");
+	expect(window.feedback_replies_button()->isVisibleTo(feedback) && window.feedback_replies_button()->text() == QStringLiteral("Replies (2)"), "Replies counts the conversations' replies");
 	capture(window, QStringLiteral("feedback-fixed"));
+	// The drafted replies read together, as Replies shows them.
+	if (window.feedback_replies_button()->isEnabled()) {
+		window.feedback_replies_button()->click();
+		settle(s.Lanes);
+		capture(window, QStringLiteral("feedback-replies-sheet"));
+		window.close_replies();
+		settle(s.Lanes);
+	}
 
 	// RFC-BPR-0115's Revert stands: the file the run created goes.
 	card->button("fixture-notes.txt", false)->click();

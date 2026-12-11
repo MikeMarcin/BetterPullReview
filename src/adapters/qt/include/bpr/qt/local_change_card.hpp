@@ -9,7 +9,9 @@
 #include <string>
 
 class QLabel;
+class QPaintEvent;
 class QPushButton;
+class QScrollArea;
 class QVBoxLayout;
 
 /// \file
@@ -43,16 +45,25 @@ namespace bpr::qt {
 		void present(const application::local_change_projection& aProjection);
 
 		[[nodiscard]] auto title() const noexcept -> QLabel* { return Title; }
+		/// \brief [[BPR-2607]]. Whether the rows scroll inside a bounded
+		/// height of their own, as in a chat whose composer must stay where
+		/// it is. A page that scrolls as a whole turns it off: the card is
+		/// then as tall as its rows and holds no scroll of its own.
+		void set_bounded(bool aBounded);
 		/// \brief The Keep or Revert button of one file's row, or null.
 		[[nodiscard]] auto button(const std::string& aPath, bool aKeep) const -> QPushButton*;
+
+	protected:
+		void paintEvent(QPaintEvent* aEvent) override;
 
 	private:
 		void                                       rebuild(const application::local_change_projection& aProjection);
 		local_change_card_dispatch                 Dispatch;
 		std::function<QString(const std::string&)> Attribution;
-		QLabel*                                    Title = nullptr;
-		QVBoxLayout*                               Rows  = nullptr;
-		QWidget*                                   Body  = nullptr;
+		QLabel*                                    Title  = nullptr;
+		QVBoxLayout*                               Rows   = nullptr;
+		QWidget*                                   Body   = nullptr;
+		QScrollArea*                               Scroll = nullptr;
 	};
 }
 

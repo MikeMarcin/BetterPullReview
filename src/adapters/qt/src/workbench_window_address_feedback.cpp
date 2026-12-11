@@ -16,7 +16,16 @@
 /// required check failed on the head, with its place on the candidate (only
 /// where its lines are unchanged) and the author's private disposition; then
 /// the conversations waiting on the reviewer, and how many are resolved.
+///
+/// [[BPR-2607]]. The tab is drawn in the drawer's own vocabulary
+/// (RFC-BPR-0085) from `feedback_parts`: a head that says where things stand,
+/// the items as the Comments drawer's cards in a list that scrolls, and a
+/// foot that holds what can be decided now. A card reads downward as the item
+/// happened: who raised it and where, their words, what the agent proposes
+/// (dashed until taken), what a fix run says it did, and the reply waiting
+/// to be sent.
 
+#include "agent_card_frame.hpp"
 #include "bpr/core/address_feedback.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
@@ -24,19 +33,22 @@
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
+#include "bpr/qt/bundled_code_font.hpp"
+#include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/workbench_window.hpp"
+#include "feedback_parts.hpp"
 #include "workbench_window_support.hpp"
+#include "wrapping_row.hpp"
 
 #include <QAction>
 #include <QApplication>
-#include <QCheckBox>
-#include <QComboBox>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFontDatabase>
@@ -49,6 +61,7 @@
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -70,6 +83,14 @@ namespace bpr::qt {
 		{
 			return aMark.Owner + "/" + aMark.Name == aRepository && static_cast<std::int64_t>(aMark.Number) == aNumber;
 		}
+
+		/// \p aFont a step smaller, for what stands beside the words a card
+		/// is read for. Relative, so it follows the interface's size.
+		[[nodiscard]] auto smaller_font(QFont aFont) -> QFont
+		{
+			aFont.setPointSizeF(aFont.pointSizeF() * 0.92);
+			return aFont;
+		}
 	} // namespace
 
 	void workbench_window::build_author_feedback_page()
@@ -85,169 +106,91 @@ namespace bpr::qt {
 		AuthorFeedbackPage = new QWidget{ TrayPages };
 		AuthorFeedbackPage->setObjectName(QStringLiteral("workbenchAuthorFeedback"));
 		AuthorFeedbackPage->setAccessibleName(tr("Feedback"));
+		// [[BPR-2607]]. The page is drawn in the drawer's own vocabulary
+		// (RFC-BPR-0085), in the frame Finish your review has: a head that
+		// says where things stand, the items in a list that scrolls, and a
+		// foot that holds what can be decided now. Nothing is a column of
+		// buttons, and no line is drawn to say there is none of something.
 		auto* const column = new QVBoxLayout{ AuthorFeedbackPage };
-		column->setContentsMargins(12, 12, 12, 12);
-		column->setSpacing(6);
-		FeedbackHeading = new QLabel{ AuthorFeedbackPage };
-		FeedbackHeading->setObjectName(QStringLiteral("workbenchFeedbackHeading"));
-		FeedbackHeading->setTextFormat(Qt::PlainText);
-		FeedbackHeading->setForegroundRole(QPalette::PlaceholderText);
-		column->addWidget(FeedbackHeading);
-		// RFC-BPR-0145 ([[BPR-2571]]). The four stages, the current one
-		// marked, and its decision at the right; Iterate… opens a one-line
-		// field under them, never a dialog.
+		column->setContentsMargins(0, 0, 0, 0);
+		column->setSpacing(0);
+		auto* const head = new QWidget{ AuthorFeedbackPage };
+		head->setObjectName(QStringLiteral("workbenchFeedbackHead"));
+		auto* const standing = new QVBoxLayout{ head };
+		standing->setContentsMargins(14, 10, 14, 10);
+		standing->setSpacing(3);
+		// RFC-BPR-0145 ([[BPR-2571]]). The stage: a rail of the four, and the
+		// name of the one Feedback stands at. The pull request's number is
+		// quiet at the row's end.
 		{
-			auto* const strip = new QHBoxLayout{ };
-			FeedbackStages    = new QLabel{ AuthorFeedbackPage };
+			auto* const row = new QHBoxLayout{ };
+			row->setSpacing(8);
+			auto* const rail = new feedback_parts::stage_rail{ head };
+			rail->setObjectName(QStringLiteral("workbenchFeedbackStageRail"));
+			FeedbackStageRail = rail;
+			row->addWidget(rail, 0, Qt::AlignVCenter);
+			FeedbackStages = new QLabel{ head };
 			FeedbackStages->setObjectName(QStringLiteral("workbenchFeedbackStages"));
-			FeedbackStages->setTextFormat(Qt::RichText);
-			FeedbackStages->setWordWrap(true);
-			column->addWidget(FeedbackStages);
-			strip->addStretch(1);
-			FeedbackAddressButton = new QToolButton{ AuthorFeedbackPage };
-			FeedbackAddressButton->setObjectName(QStringLiteral("workbenchFeedbackAddress"));
-			FeedbackAddressButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-			FeedbackAddressButton->setPopupMode(QToolButton::MenuButtonPopup);
-			auto* const menu           = new QMenu{ FeedbackAddressButton };
-			FeedbackWithoutAgentAction = menu->addAction(tr("Without an Agent"));
-			FeedbackWithoutAgentAction->setObjectName(QStringLiteral("workbenchFeedbackWithoutAgent"));
-			FeedbackWithoutAgentAction->setStatusTip(tr("Decide each item yourself; no agent starts"));
-			FeedbackAddressButton->setMenu(menu);
-			connect(FeedbackAddressButton, &QToolButton::clicked, this, [this] { press_address_feedback(false); });
-			connect(FeedbackWithoutAgentAction, &QAction::triggered, this, [this] { press_address_feedback(true); });
-			strip->addWidget(FeedbackAddressButton, 0, Qt::AlignTop);
-			FeedbackIterateButton = new QPushButton{ tr("Iterate…"), AuthorFeedbackPage };
-			FeedbackIterateButton->setObjectName(QStringLiteral("workbenchFeedbackIterate"));
-			FeedbackIterateButton->setFlat(true);
-			connect(FeedbackIterateButton, &QPushButton::clicked, this, [this] {
-				FeedbackIterateRow->setVisible(!FeedbackIterateRow->isVisible());
-				if (FeedbackIterateRow->isVisible()) {
-					FeedbackIterateField->setFocus(Qt::OtherFocusReason);
-				}
-			});
-			strip->addWidget(FeedbackIterateButton, 0, Qt::AlignTop);
-			FeedbackImplementButton = new QPushButton{ tr("Implement"), AuthorFeedbackPage };
-			FeedbackImplementButton->setObjectName(QStringLiteral("workbenchFeedbackImplement"));
-			FeedbackImplementButton->setDefault(true);
-			connect(FeedbackImplementButton, &QPushButton::clicked, this, [this] { implement_feedback(); });
-			strip->addWidget(FeedbackImplementButton, 0, Qt::AlignTop);
-			FeedbackStopButton = new QPushButton{ tr("Stop"), AuthorFeedbackPage };
-			FeedbackStopButton->setObjectName(QStringLiteral("workbenchFeedbackStop"));
-			FeedbackStopButton->setToolTip(tr("Stop the agent. The last proposal stays as it was."));
-			connect(FeedbackStopButton, &QPushButton::clicked, this, [this] {
-				// [[BPR-2109]]. A fix run stops where it is; a question ends.
-				if (application::running(FeedbackFixShown) && FeedbackChangeDispatch.Stop) {
-					FeedbackChangeDispatch.Stop();
-				} else if (LocalDraft != nullptr) {
-					LocalDraft->stop_asking();
-				}
-			});
-			strip->addWidget(FeedbackStopButton, 0, Qt::AlignTop);
-			column->addLayout(strip);
-			FeedbackIterateRow = new QWidget{ AuthorFeedbackPage };
-			FeedbackIterateRow->setObjectName(QStringLiteral("workbenchFeedbackIterateRow"));
-			auto* const iterate = new QVBoxLayout{ FeedbackIterateRow };
-			iterate->setContentsMargins(0, 0, 0, 0);
-			iterate->setSpacing(2);
-			FeedbackIterateField = new QLineEdit{ FeedbackIterateRow };
-			FeedbackIterateField->setObjectName(QStringLiteral("workbenchFeedbackIterateField"));
-			FeedbackIterateField->setAccessibleName(tr("What to change in the proposal"));
-			FeedbackIterateField->setPlaceholderText(tr("Say what to change in the proposal"));
-			FeedbackIterateField->setMaxLength(static_cast<int>(core::maximum_feedback_words_bytes / 4U));
-			connect(FeedbackIterateField, &QLineEdit::returnPressed, this, [this] { send_feedback_iteration(); });
-			iterate->addWidget(FeedbackIterateField);
-			FeedbackIterateAbout = new QLabel{ FeedbackIterateRow };
-			FeedbackIterateAbout->setObjectName(QStringLiteral("workbenchFeedbackIterateAbout"));
-			FeedbackIterateAbout->setTextFormat(Qt::PlainText);
-			FeedbackIterateAbout->setWordWrap(true);
-			FeedbackIterateAbout->setForegroundRole(QPalette::PlaceholderText);
-			iterate->addWidget(FeedbackIterateAbout);
-			column->addWidget(FeedbackIterateRow);
-			FeedbackIterateRow->hide();
+			FeedbackStages->setTextFormat(Qt::PlainText);
+			auto stageFont = FeedbackStages->font();
+			stageFont.setWeight(QFont::DemiBold);
+			FeedbackStages->setFont(stageFont);
+			row->addWidget(FeedbackStages, 0, Qt::AlignVCenter);
+			row->addStretch(1);
+			FeedbackHeading = new QLabel{ head };
+			FeedbackHeading->setObjectName(QStringLiteral("workbenchFeedbackHeading"));
+			FeedbackHeading->setTextFormat(Qt::PlainText);
+			FeedbackHeading->setForegroundRole(QPalette::PlaceholderText);
+			row->addWidget(FeedbackHeading, 0, Qt::AlignVCenter);
+			standing->addLayout(row);
 		}
-		// The one emphasis on the page: where the worktree stands.
-		FeedbackHeadState = new QLabel{ AuthorFeedbackPage };
-		FeedbackHeadState->setObjectName(QStringLiteral("workbenchFeedbackHeadState"));
-		FeedbackHeadState->setTextFormat(Qt::PlainText);
-		FeedbackHeadState->setWordWrap(true);
-		auto stateFont = FeedbackHeadState->font();
-		stateFont.setWeight(QFont::DemiBold);
-		FeedbackHeadState->setFont(stateFont);
-		column->addWidget(FeedbackHeadState);
-		FeedbackHeadDetail = new QLabel{ AuthorFeedbackPage };
-		FeedbackHeadDetail->setObjectName(QStringLiteral("workbenchFeedbackHeadDetail"));
-		FeedbackHeadDetail->setTextFormat(Qt::PlainText);
-		FeedbackHeadDetail->setWordWrap(true);
-		FeedbackHeadDetail->setTextInteractionFlags(Qt::TextSelectableByMouse);
-		column->addWidget(FeedbackHeadDetail);
-		column->addSpacing(6);
-		FeedbackItemsNote = new QLabel{ tr("Nothing you do here is sent to GitHub until you publish it, and no agent starts unless you ask one."), AuthorFeedbackPage };
-		FeedbackItemsNote->setObjectName(QStringLiteral("workbenchFeedbackNote"));
-		FeedbackItemsNote->setTextFormat(Qt::PlainText);
-		FeedbackItemsNote->setWordWrap(true);
-		FeedbackItemsNote->setForegroundRole(QPalette::PlaceholderText);
-		column->addWidget(FeedbackItemsNote);
-		// [[BPR-2106]]. How many there are, then the items, scrolling.
-		FeedbackCounts = new QLabel{ AuthorFeedbackPage };
+		// [[BPR-2106]]. How many there are; a count of none is not said.
+		FeedbackCounts = new QLabel{ head };
 		FeedbackCounts->setObjectName(QStringLiteral("workbenchFeedbackCounts"));
 		FeedbackCounts->setTextFormat(Qt::PlainText);
 		FeedbackCounts->setWordWrap(true);
-		// RFC-BPR-0145 AC07 ([[BPR-2573]]). Every unsent reply, read together.
-		auto* const countsRow = new QHBoxLayout{ };
-		countsRow->addWidget(FeedbackCounts, 1);
-		FeedbackRepliesButton = new QPushButton{ tr("Replies"), AuthorFeedbackPage };
-		FeedbackRepliesButton->setObjectName(QStringLiteral("workbenchFeedbackReplies"));
-		FeedbackRepliesButton->setToolTip(tr("Read and edit every unsent reply on this pull request together. Nothing is sent."));
-		connect(FeedbackRepliesButton, &QPushButton::clicked, this, [this] { open_replies(); });
-		countsRow->addWidget(FeedbackRepliesButton, 0, Qt::AlignTop);
-		column->addLayout(countsRow);
-		// What the evaluation did, and Accept all.
-		auto* const evaluationRow = new QHBoxLayout{ };
-		FeedbackEvaluationLine    = new QLabel{ AuthorFeedbackPage };
+		standing->addWidget(FeedbackCounts);
+		// What the evaluation did.
+		FeedbackEvaluationLine = new QLabel{ head };
 		FeedbackEvaluationLine->setObjectName(QStringLiteral("workbenchFeedbackEvaluation"));
 		FeedbackEvaluationLine->setTextFormat(Qt::PlainText);
 		FeedbackEvaluationLine->setWordWrap(true);
 		FeedbackEvaluationLine->setForegroundRole(QPalette::PlaceholderText);
-		evaluationRow->addWidget(FeedbackEvaluationLine, 1);
-		FeedbackAcceptAllButton = new QPushButton{ AuthorFeedbackPage };
-		FeedbackAcceptAllButton->setObjectName(QStringLiteral("workbenchFeedbackAcceptAll"));
-		FeedbackAcceptAllButton->setToolTip(tr("Take the agent's proposal as the disposition of every item you have not decided. Items you decided keep yours."));
-		connect(FeedbackAcceptAllButton, &QPushButton::clicked, this, [this] {
-			if (LocalDraft != nullptr && LocalDraft->projection().Draft) {
-				static_cast<void>(LocalDraft->accept_feedback(FeedbackShown, core::accept_all_candidates(LocalDraft->projection().Draft->Evaluation, FeedbackShown)));
-			}
-		});
-		evaluationRow->addWidget(FeedbackAcceptAllButton, 0, Qt::AlignTop);
-		column->addLayout(evaluationRow);
-		// RFC-BPR-0123 ([[BPR-2109]], [[BPR-2110]]). Fix accepted items, Check
-		// the fix for every fixed item and Draft replies: each starts the
-		// agent, so each wears its accent. The drawer is narrow, so they stand
-		// one under another at their own width rather than squeeze the line.
-		auto* const runs = new QVBoxLayout{ };
-		runs->setSpacing(4);
-		FeedbackFixButton = new QPushButton{ AuthorFeedbackPage };
-		FeedbackFixButton->setObjectName(QStringLiteral("workbenchFeedbackFixAccepted"));
-		connect(FeedbackFixButton, &QPushButton::clicked, this, [this] { fix_feedback({ }); });
-		runs->addWidget(FeedbackFixButton, 0, Qt::AlignLeft);
-		FeedbackCheckAllButton = new QPushButton{ AuthorFeedbackPage };
-		FeedbackCheckAllButton->setObjectName(QStringLiteral("workbenchFeedbackCheckAll"));
-		connect(FeedbackCheckAllButton, &QPushButton::clicked, this, [this] { check_feedback({ }); });
-		runs->addWidget(FeedbackCheckAllButton, 0, Qt::AlignLeft);
-		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies asks the agent too.
-		FeedbackDraftRepliesButton = new QPushButton{ AuthorFeedbackPage };
-		FeedbackDraftRepliesButton->setObjectName(QStringLiteral("workbenchFeedbackDraftReplies"));
-		connect(FeedbackDraftRepliesButton, &QPushButton::clicked, this, [this] { draft_feedback_replies({ }); });
-		runs->addWidget(FeedbackDraftRepliesButton, 0, Qt::AlignLeft);
-		column->addLayout(runs);
-		FeedbackDraftRepliesButton->hide();
+		standing->addWidget(FeedbackEvaluationLine);
 		FeedbackEvaluationLine->hide();
-		FeedbackAcceptAllButton->hide();
-		FeedbackFixButton->hide();
-		FeedbackCheckAllButton->hide();
+		// Where the worktree stands: quiet while it is only a label, the
+		// danger ink when it is a task (`present_author_feedback`).
+		FeedbackHeadState = new QLabel{ head };
+		FeedbackHeadState->setObjectName(QStringLiteral("workbenchFeedbackHeadState"));
+		FeedbackHeadState->setTextFormat(Qt::PlainText);
+		FeedbackHeadState->setWordWrap(true);
+		standing->addWidget(FeedbackHeadState);
+		FeedbackHeadDetail = new QLabel{ head };
+		FeedbackHeadDetail->setObjectName(QStringLiteral("workbenchFeedbackHeadDetail"));
+		FeedbackHeadDetail->setTextFormat(Qt::PlainText);
+		FeedbackHeadDetail->setWordWrap(true);
+		FeedbackHeadDetail->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		standing->addWidget(FeedbackHeadDetail);
+		column->addWidget(head);
+		column->addWidget(new feedback_parts::hairline{ AuthorFeedbackPage });
+
+		// The list: the fix run's changes, then the items.
+		auto* const scroll = new QScrollArea{ AuthorFeedbackPage };
+		scroll->setObjectName(QStringLiteral("workbenchFeedbackScroll"));
+		scroll->setWidgetResizable(true);
+		scroll->setFrameShape(QFrame::NoFrame);
+		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		auto* const content = new QWidget{ scroll };
+		content->setObjectName(QStringLiteral("workbenchFeedbackContent"));
+		auto* const list = new QVBoxLayout{ content };
+		list->setContentsMargins(4, 6, 4, 6);
+		list->setSpacing(6);
 		// The fix run's changes, each file with the items the agent says it
-		// is for (AC04); Keep and Revert as RFC-BPR-0115 defines.
-		FeedbackChangeCard = new local_change_card{ AuthorFeedbackPage };
+		// is for (AC04); Keep and Revert as RFC-BPR-0115 defines. The page
+		// scrolls, so the card holds no scroll of its own.
+		FeedbackChangeCard = new local_change_card{ content };
 		FeedbackChangeCard->setObjectName(QStringLiteral("workbenchFeedbackChanges"));
+		FeedbackChangeCard->set_bounded(false);
 		FeedbackChangeCard->set_dispatch({ .Keep =
 											   [this](const std::string& aPath) {
 												   if (FeedbackChangeDispatch.Keep) {
@@ -284,20 +227,150 @@ namespace bpr::qt {
 			}
 			return tr("For %1, the agent says.").arg(names.join(QStringLiteral("; ")));
 		});
-		column->addWidget(FeedbackChangeCard);
+		{
+			// Beside the items' own words, not against the list's edge.
+			auto* const inset = new QHBoxLayout{ };
+			inset->setContentsMargins(6, 2, 6, 2);
+			inset->addWidget(FeedbackChangeCard);
+			list->addLayout(inset);
+		}
 		FeedbackChangeCard->hide();
-		auto* const scroll = new QScrollArea{ AuthorFeedbackPage };
-		scroll->setObjectName(QStringLiteral("workbenchFeedbackScroll"));
-		scroll->setWidgetResizable(true);
-		scroll->setFrameShape(QFrame::NoFrame);
-		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-		FeedbackItems = new QWidget{ scroll };
+		FeedbackItems = new QWidget{ content };
 		FeedbackItems->setObjectName(QStringLiteral("workbenchFeedbackItems"));
 		auto* const items = new QVBoxLayout{ FeedbackItems };
-		items->setContentsMargins(0, 4, 0, 4);
-		items->setSpacing(8);
-		scroll->setWidget(FeedbackItems);
+		items->setContentsMargins(0, 0, 0, 0);
+		items->setSpacing(2);
+		list->addWidget(FeedbackItems, 1);
+		scroll->setWidget(content);
 		column->addWidget(scroll, 1);
+		column->addWidget(new feedback_parts::hairline{ AuthorFeedbackPage });
+
+		// The foot: Iterate…'s field when it is open, the promise, and one
+		// row of what can be done now that ends in the stage's decision.
+		auto* const foot = new QWidget{ AuthorFeedbackPage };
+		foot->setObjectName(QStringLiteral("workbenchFeedbackFoot"));
+		auto* const deciding = new QVBoxLayout{ foot };
+		deciding->setContentsMargins(14, 8, 14, 10);
+		deciding->setSpacing(6);
+		{
+			// Iterate… opens a one-line field here, never a dialog.
+			FeedbackIterateRow = new QWidget{ foot };
+			FeedbackIterateRow->setObjectName(QStringLiteral("workbenchFeedbackIterateRow"));
+			auto* const iterate = new QVBoxLayout{ FeedbackIterateRow };
+			iterate->setContentsMargins(0, 0, 0, 0);
+			iterate->setSpacing(2);
+			FeedbackIterateField = new QLineEdit{ FeedbackIterateRow };
+			FeedbackIterateField->setObjectName(QStringLiteral("workbenchFeedbackIterateField"));
+			FeedbackIterateField->setAccessibleName(tr("What to change in the proposal"));
+			FeedbackIterateField->setPlaceholderText(tr("Say what to change in the proposal"));
+			FeedbackIterateField->setMaxLength(static_cast<int>(core::maximum_feedback_words_bytes / 4U));
+			connect(FeedbackIterateField, &QLineEdit::returnPressed, this, [this] { send_feedback_iteration(); });
+			iterate->addWidget(FeedbackIterateField);
+			FeedbackIterateAbout = new QLabel{ FeedbackIterateRow };
+			FeedbackIterateAbout->setObjectName(QStringLiteral("workbenchFeedbackIterateAbout"));
+			FeedbackIterateAbout->setTextFormat(Qt::PlainText);
+			FeedbackIterateAbout->setWordWrap(true);
+			FeedbackIterateAbout->setForegroundRole(QPalette::PlaceholderText);
+			iterate->addWidget(FeedbackIterateAbout);
+			deciding->addWidget(FeedbackIterateRow);
+			FeedbackIterateRow->hide();
+		}
+		FeedbackItemsNote = new QLabel{ tr("Nothing here is sent to GitHub until you publish it."), foot };
+		FeedbackItemsNote->setObjectName(QStringLiteral("workbenchFeedbackNote"));
+		FeedbackItemsNote->setTextFormat(Qt::PlainText);
+		FeedbackItemsNote->setWordWrap(true);
+		FeedbackItemsNote->setForegroundRole(QPalette::PlaceholderText);
+		FeedbackItemsNote->setFont(smaller_font(FeedbackItemsNote->font()));
+		deciding->addWidget(FeedbackItemsNote);
+		auto* const tools = new QWidget{ foot };
+		tools->setObjectName(QStringLiteral("workbenchFeedbackTools"));
+		auto* const row = new detail::wrapping_row{ tools, 6, 6 };
+		row->setContentsMargins(0, 0, 0, 0);
+		row->set_last_trails(true);
+		deciding->addWidget(tools);
+		// Accept all takes every proposal; it starts nothing.
+		FeedbackAcceptAllButton = new quiet_push_button{ tools };
+		FeedbackAcceptAllButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		FeedbackAcceptAllButton->setObjectName(QStringLiteral("workbenchFeedbackAcceptAll"));
+		FeedbackAcceptAllButton->setToolTip(tr("Take the agent's proposal as the disposition of every item you have not decided. Items you decided keep yours."));
+		connect(FeedbackAcceptAllButton, &QPushButton::clicked, this, [this] {
+			if (LocalDraft != nullptr && LocalDraft->projection().Draft) {
+				static_cast<void>(LocalDraft->accept_feedback(FeedbackShown, core::accept_all_candidates(LocalDraft->projection().Draft->Evaluation, FeedbackShown)));
+			}
+		});
+		row->addWidget(FeedbackAcceptAllButton);
+		// RFC-BPR-0123 ([[BPR-2109]], [[BPR-2110]]). Fix accepted items, Check
+		// the fix for every fixed item and Draft replies: each starts the
+		// agent, so each wears its accent. They share the foot's row and wrap
+		// with it; none stands under another in a column of its own.
+		FeedbackFixButton = new quiet_push_button{ tools };
+		FeedbackFixButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		FeedbackFixButton->setObjectName(QStringLiteral("workbenchFeedbackFixAccepted"));
+		connect(FeedbackFixButton, &QPushButton::clicked, this, [this] { fix_feedback({ }); });
+		row->addWidget(FeedbackFixButton);
+		FeedbackCheckAllButton = new quiet_push_button{ tools };
+		FeedbackCheckAllButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		FeedbackCheckAllButton->setObjectName(QStringLiteral("workbenchFeedbackCheckAll"));
+		connect(FeedbackCheckAllButton, &QPushButton::clicked, this, [this] { check_feedback({ }); });
+		row->addWidget(FeedbackCheckAllButton);
+		FeedbackDraftRepliesButton = new quiet_push_button{ tools };
+		FeedbackDraftRepliesButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		FeedbackDraftRepliesButton->setObjectName(QStringLiteral("workbenchFeedbackDraftReplies"));
+		connect(FeedbackDraftRepliesButton, &QPushButton::clicked, this, [this] { draft_feedback_replies({ }); });
+		row->addWidget(FeedbackDraftRepliesButton);
+		FeedbackIterateButton = new quiet_push_button{ tr("Iterate…"), tools };
+		FeedbackIterateButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		FeedbackIterateButton->setObjectName(QStringLiteral("workbenchFeedbackIterate"));
+		connect(FeedbackIterateButton, &QPushButton::clicked, this, [this] {
+			FeedbackIterateRow->setVisible(!FeedbackIterateRow->isVisible());
+			if (FeedbackIterateRow->isVisible()) {
+				FeedbackIterateField->setFocus(Qt::OtherFocusReason);
+			}
+		});
+		row->addWidget(FeedbackIterateButton);
+		// RFC-BPR-0145 AC07 ([[BPR-2573]]). Every unsent reply, read together;
+		// shown once there is one.
+		FeedbackRepliesButton = new quiet_push_button{ tr("Replies"), tools };
+		FeedbackRepliesButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		FeedbackRepliesButton->setObjectName(QStringLiteral("workbenchFeedbackReplies"));
+		FeedbackRepliesButton->setToolTip(tr("Read and edit every unsent reply on this pull request together. Nothing is sent."));
+		connect(FeedbackRepliesButton, &QPushButton::clicked, this, [this] { open_replies(); });
+		row->addWidget(FeedbackRepliesButton);
+		// The stage's decision ends the row: while the agent works, only Stop.
+		FeedbackStopButton = new quiet_push_button{ tr("Stop"), tools };
+		FeedbackStopButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		FeedbackStopButton->setObjectName(QStringLiteral("workbenchFeedbackStop"));
+		FeedbackStopButton->setToolTip(tr("Stop the agent. The last proposal stays as it was."));
+		connect(FeedbackStopButton, &QPushButton::clicked, this, [this] {
+			// [[BPR-2109]]. A fix run stops where it is; a question ends.
+			if (application::running(FeedbackFixShown) && FeedbackChangeDispatch.Stop) {
+				FeedbackChangeDispatch.Stop();
+			} else if (LocalDraft != nullptr) {
+				LocalDraft->stop_asking();
+			}
+		});
+		row->addWidget(FeedbackStopButton);
+		FeedbackAddressButton = new feedback_parts::decision_menu_button{ tools };
+		FeedbackAddressButton->setObjectName(QStringLiteral("workbenchFeedbackAddress"));
+		auto* const menu           = new QMenu{ FeedbackAddressButton };
+		FeedbackWithoutAgentAction = menu->addAction(tr("Without an Agent"));
+		FeedbackWithoutAgentAction->setObjectName(QStringLiteral("workbenchFeedbackWithoutAgent"));
+		FeedbackWithoutAgentAction->setStatusTip(tr("Decide each item yourself; no agent starts"));
+		FeedbackAddressButton->setMenu(menu);
+		connect(FeedbackAddressButton, &QToolButton::clicked, this, [this] { press_address_feedback(false); });
+		connect(FeedbackWithoutAgentAction, &QAction::triggered, this, [this] { press_address_feedback(true); });
+		row->addWidget(FeedbackAddressButton);
+		FeedbackImplementButton = new feedback_parts::decision_button{ tr("Implement"), tools };
+		FeedbackImplementButton->setObjectName(QStringLiteral("workbenchFeedbackImplement"));
+		FeedbackImplementButton->setDefault(true);
+		connect(FeedbackImplementButton, &QPushButton::clicked, this, [this] { implement_feedback(); });
+		row->addWidget(FeedbackImplementButton);
+		FeedbackAcceptAllButton->hide();
+		FeedbackFixButton->hide();
+		FeedbackCheckAllButton->hide();
+		FeedbackDraftRepliesButton->hide();
+		FeedbackRepliesButton->hide();
+		column->addWidget(foot);
 		TrayPages->addWidget(AuthorFeedbackPage);
 
 		// Pull Request > Address Feedback, beside the author's other actions on it.
@@ -522,17 +595,25 @@ namespace bpr::qt {
 		}
 		FeedbackHeadShown = head;
 		const auto number = draft.Association ? draft.Association->Number : std::uint64_t{ 0U };
-		FeedbackHeading->setText(number == 0U ? tr("Feedback") : tr("Feedback on #%1").arg(number));
+		FeedbackHeading->setText(number == 0U ? QString{ } : tr("#%1").arg(number));
+		FeedbackHeading->setAccessibleName(number == 0U ? tr("Feedback") : tr("Feedback on pull request #%1").arg(number));
+		FeedbackHeading->setToolTip(FeedbackHeading->accessibleName());
 		const auto words = feedback_head_words_of(head, QString::fromStdString(draft.Branch));
 		FeedbackHeadState->setText(words.State);
 		FeedbackHeadDetail->setText(author_worktree_wrappable(words.Detail));
 		FeedbackHeadDetail->setVisible(!words.Detail.isEmpty());
-		// A recovery task in the danger ink; a label in the ordinary one.
+		// A recovery task in the danger ink, its steps in the words' own;
+		// a label is quiet, since nothing is asked.
 		auto statePalette = palette();
+		auto stateFont    = FeedbackCounts->font();
 		if (head.recovery()) {
-			statePalette.setColor(QPalette::WindowText, palette().color(QPalette::Window).lightness() < 128 ? QColor{ 248, 81, 73 } : QColor{ 207, 34, 46 });
+			statePalette.setColor(QPalette::WindowText, agent_card::danger_red(palette()));
+			stateFont.setWeight(QFont::DemiBold);
 		}
 		FeedbackHeadState->setPalette(statePalette);
+		FeedbackHeadState->setFont(stateFont);
+		FeedbackHeadState->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
+		FeedbackHeadDetail->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
 		present_feedback_items();
 		// Feedback's dispositions show on the replies.
 		present_replies();
@@ -541,18 +622,6 @@ namespace bpr::qt {
 	// --- RFC-BPR-0122 ([[BPR-2106]]): the items ---------------------------------
 
 	namespace {
-		[[nodiscard]] auto disposition_words(const core::feedback_disposition aDisposition) -> QString
-		{
-			switch (aDisposition) {
-			case core::feedback_disposition::fix:                  return workbench_window::tr("Fix");
-			case core::feedback_disposition::reply_only:           return workbench_window::tr("Reply only");
-			case core::feedback_disposition::wont_change:          return workbench_window::tr("Won't change");
-			case core::feedback_disposition::already_addressed:    return workbench_window::tr("Already addressed");
-			case core::feedback_disposition::not_from_this_change: return workbench_window::tr("Not from this change");
-			}
-			return { };
-		}
-
 		[[nodiscard]] auto login_words(const std::string& aLogin) -> QString
 		{
 			return aLogin.empty() ? workbench_window::tr("Someone") : QStringLiteral("@") + QString::fromStdString(aLogin);
@@ -574,55 +643,71 @@ namespace bpr::qt {
 			return label;
 		}
 
-		/// A body as tall as its text at its width, or at the page's before
-		/// it is laid out.
-		void fit_body(markdown_body_view& aBody)
-		{
-			const auto* const page  = aBody.window();
-			const auto        guess = (aBody.parentWidget() != nullptr && aBody.parentWidget()->width() > 40 ? aBody.parentWidget()->width() : (page != nullptr ? page->width() / 3 : 360)) - 20;
-			const auto        width = aBody.isVisible() && aBody.width() > 16 ? aBody.width() : guess;
-			aBody.setFixedHeight(aBody.heightForWidth(std::max(1, width)));
-		}
-
-		/// Fits every post body among the items.
-		void fit_bodies(QWidget& aItems)
-		{
-			for (auto* const widget : aItems.findChildren<QWidget*>(QStringLiteral("workbenchFeedbackPostBody"))) {
-				fit_body(*static_cast<markdown_body_view*>(widget));
-			}
-		}
-
-		/// Fits every body of the items again when their width changes.
-		class feedback_body_fitter final : public QObject
+		/// A post's body in a card's column, as tall as its text at whatever
+		/// width the column gives it. The height is the layout's own answer
+		/// for a width, never a height fixed after the body was resized: the
+		/// list's scroll bar narrows every body once the items are laid out,
+		/// and the list then has its true height in the same pass.
+		class body_host final : public QWidget
 		{
 		public:
-			explicit feedback_body_fitter(QWidget* aItems)
-				: QObject(aItems)
+			body_host(markdown_body_view* aBody, QWidget* aParent)
+				: QWidget{ aParent }
+				, Body{ aBody }
 			{
-				aItems->installEventFilter(this);
+				Body->setParent(this);
+				auto policy = QSizePolicy{ QSizePolicy::Ignored, QSizePolicy::Preferred };
+				policy.setHeightForWidth(true);
+				setSizePolicy(policy);
+				Body->set_height_observer([this] { updateGeometry(); });
 			}
+
+			[[nodiscard]] auto hasHeightForWidth() const -> bool override { return true; }
+			[[nodiscard]] auto heightForWidth(const int aWidth) const -> int override { return Body->heightForWidth(std::max(1, aWidth)); }
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { 0, heightForWidth(width() > 16 ? width() : 240) }; }
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return { 0, 0 }; }
 
 		protected:
-			auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override
-			{
-				if (aEvent->type() == QEvent::Resize) {
-					fit_bodies(*static_cast<QWidget*>(aWatched));
-				}
-				return QObject::eventFilter(aWatched, aEvent);
-			}
+			void resizeEvent(QResizeEvent* /*aEvent*/) override { Body->setGeometry(rect()); }
+
+		private:
+			markdown_body_view* Body;
 		};
 
-		/// One comment or summary, as Comments renders it: its author, then
-		/// its body through the safe Markdown reader.
-		void add_post(QVBoxLayout& aColumn, QWidget* aParent, const std::string& aAuthor, const std::string& aBody, const std::string& aIdentity)
+		/// A word beside a card's words: a step smaller, in `aInk` when given.
+		[[nodiscard]] auto mark_label(const QString& aText, QWidget* aParent, const QString& aName, const QColor& aInk = { }) -> QLabel*
 		{
-			auto* const author = new QLabel{ login_words(aAuthor), aParent };
-			author->setObjectName(QStringLiteral("workbenchFeedbackPostAuthor"));
-			author->setTextFormat(Qt::PlainText);
-			auto font = author->font();
-			font.setWeight(QFont::DemiBold);
-			author->setFont(font);
-			aColumn.addWidget(author);
+			auto* const mark = new QLabel{ aText, aParent };
+			mark->setObjectName(aName);
+			mark->setTextFormat(Qt::PlainText);
+			auto font = smaller_font(mark->font());
+			if (aInk.isValid()) {
+				font.setWeight(QFont::DemiBold);
+				auto ink = mark->palette();
+				ink.setColor(QPalette::WindowText, aInk);
+				mark->setPalette(ink);
+			} else {
+				mark->setForegroundRole(QPalette::PlaceholderText);
+			}
+			mark->setFont(font);
+			return mark;
+		}
+
+		/// One comment or summary, as Comments renders it: its body through
+		/// the safe Markdown reader, under its author when the card's head
+		/// does not already name them.
+		void add_post(QVBoxLayout& aColumn, QWidget* aParent, const std::string& aAuthor, const std::string& aBody, const std::string& aIdentity, const bool aNamed)
+		{
+			if (aNamed) {
+				auto* const author = new QLabel{ login_words(aAuthor), aParent };
+				author->setObjectName(QStringLiteral("workbenchFeedbackPostAuthor"));
+				author->setTextFormat(Qt::PlainText);
+				auto font = smaller_font(author->font());
+				font.setWeight(QFont::DemiBold);
+				author->setFont(font);
+				author->setForegroundRole(QPalette::PlaceholderText);
+				aColumn.addWidget(author);
+			}
 			auto* const body = new markdown_body_view{ aParent };
 			body->setObjectName(QStringLiteral("workbenchFeedbackPostBody"));
 			body->set_in_place(true);
@@ -631,31 +716,54 @@ namespace bpr::qt {
 			body->setSizePolicy(policy);
 			body->setMinimumWidth(0);
 			// In place, as tall as its text at the card's width; the page scrolls.
-			body->set_height_observer([body] { fit_body(*body); });
+			auto* const host = new body_host{ body, aParent };
 			body->set_body(aBody, "feedback-" + aIdentity);
-			aColumn.addWidget(body);
+			aColumn.addWidget(host);
 		}
 
-		/// RFC-BPR-0145 ([[BPR-2571]]). A card selected for Iterate… is drawn
-		/// with a heavier frame in the selection's ink.
-		void show_feedback_selected(QFrame& aCard, const bool aSelected)
+		/// RFC-BPR-0145 ([[BPR-2571]]), [[BPR-2607]]. A selected card is the
+		/// drawer's card open where you write: lifted onto the panel with the
+		/// blue edge, its face turned to a tick. That is the selection's one
+		/// sign.
+		void show_feedback_selected(drawer_card& aCard, const bool aSelected)
 		{
 			aCard.setProperty("bprSelected", aSelected);
-			aCard.setFrameShape(aSelected ? QFrame::Box : QFrame::StyledPanel);
-			aCard.setFrameShadow(aSelected ? QFrame::Plain : QFrame::Raised);
-			aCard.setLineWidth(aSelected ? 2 : 1);
-			auto ink = aCard.palette();
-			ink.setColor(QPalette::WindowText, aSelected ? aCard.palette().color(QPalette::Highlight) : QApplication::palette(&aCard).color(QPalette::WindowText));
-			aCard.setPalette(ink);
+			aCard.set_colours({ .Writing = feedback_parts::new_ink(aCard.palette()) });
+			aCard.set_state(aSelected ? drawer_card_state::writing : drawer_card_state::closed);
 			aCard.setAccessibleDescription(aSelected ? workbench_window::tr("Selected: Iterate… is about it") : QString{ });
-			// [[BPR-2607]]. Its Select box says the same.
-			for (auto* const box : aCard.findChildren<QCheckBox*>(QStringLiteral("workbenchFeedbackSelect"))) {
-				const QSignalBlocker quiet{ box };
-				box->setChecked(aSelected);
+			for (auto* const face : aCard.findChildren<QAbstractButton*>(QStringLiteral("workbenchFeedbackSelect"))) {
+				const QSignalBlocker quiet{ face };
+				face->setChecked(aSelected);
 			}
 		}
 
-		/// A click on a card, or Space on it, selects it for Iterate….
+		/// Every item's card on the page.
+		[[nodiscard]] auto feedback_cards(const QWidget& aItems) -> std::vector<drawer_card*>
+		{
+			auto cards = std::vector<drawer_card*>{ };
+			for (auto* const card : aItems.findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"), Qt::FindDirectChildrenOnly)) {
+				cards.push_back(static_cast<drawer_card*>(card));
+			}
+			return cards;
+		}
+
+		/// The rule between two items is not drawn beside a selected card,
+		/// whose own edge already parts it from its neighbour.
+		void show_feedback_rules(const QWidget& aItems)
+		{
+			const auto* const column = aItems.layout();
+			const auto        lifted = [column](const int aIndex) {
+				const auto* const item = aIndex >= 0 && aIndex < column->count() ? column->itemAt(aIndex) : nullptr;
+				return item != nullptr && item->widget() != nullptr && item->widget()->property("bprSelected").toBool();
+			};
+			for (auto index = 0; index < column->count(); ++index) {
+				if (auto* const widget = column->itemAt(index)->widget(); widget != nullptr && widget->objectName() == QStringLiteral("workbenchFeedbackRule")) {
+					static_cast<feedback_parts::hairline*>(widget)->set_drawn(!lifted(index - 1) && !lifted(index + 1));
+				}
+			}
+		}
+
+		/// A click on a card's own ground selects it, as its face does.
 		class feedback_card_selector final : public QObject
 		{
 		public:
@@ -667,14 +775,8 @@ namespace bpr::qt {
 		protected:
 			auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override
 			{
-				const auto item = aWatched->property("bprFeedbackItem").toString().toStdString();
 				if (aEvent->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent*>(aEvent)->button() == Qt::LeftButton) {
-					Toggle(item);
-					return false;
-				}
-				if (aEvent->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(aEvent)->key() == Qt::Key_Space) {
-					Toggle(item);
-					return true;
+					Toggle(aWatched->property("bprFeedbackItem").toString().toStdString());
 				}
 				return false;
 			}
@@ -682,6 +784,33 @@ namespace bpr::qt {
 		private:
 			std::function<void(std::string)> Toggle;
 		};
+
+		/// RFC-BPR-0123 ([[BPR-2110]]), [[BPR-2607]]. Each item's own reply,
+		/// where it waits: a conversation's unsent reply in words on its
+		/// card, a review's in the pull request's comment box.
+		void show_feedback_replies(const QWidget& aItems, const core::replies_view& aReplies, const std::vector<std::string>& aReviews)
+		{
+			for (auto* const block : aItems.findChildren<QWidget*>(QStringLiteral("workbenchFeedbackReply"))) {
+				const auto item  = block->property("bprFeedbackItem").toString().toStdString();
+				const auto found = std::ranges::find_if(aReplies.Entries, [&item](const core::reply_view_entry& aEntry) { return "thread:" + aEntry.Thread == item; });
+				if (found == aReplies.Entries.end()) {
+					block->hide();
+					continue;
+				}
+				if (auto* const lead = block->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReplyLead")); lead != nullptr) {
+					lead->setText(found->HeldBack ? workbench_window::tr("Your reply, held back") : workbench_window::tr("Your reply, unsent"));
+				}
+				if (auto* const body = block->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReplyBody")); body != nullptr) {
+					const auto words = QString::fromStdString(found->Body).trimmed();
+					body->setText(words);
+					body->setVisible(!words.isEmpty());
+				}
+				block->show();
+			}
+			for (auto* const line : aItems.findChildren<QLabel*>(QStringLiteral("workbenchFeedbackReplyElsewhere"))) {
+				line->setVisible(std::ranges::find(aReviews, line->property("bprFeedbackItem").toString().toStdString()) != aReviews.end());
+			}
+		}
 
 		[[nodiscard]] auto verdict_words(const core::feedback_verdict aVerdict) -> QString
 		{
@@ -699,10 +828,55 @@ namespace bpr::qt {
 		/// [[BPR-2607]]. Opens lines of the candidate.
 		using open_lines = std::function<void(const core::feedback_code_reference&)>;
 
+		/// The agent's words, able to wrap at the drawer's edge without being
+		/// cut where they need not be. A word of up to `whole` characters
+		/// stays whole, so `src/parser.cpp:3` goes to the next line as one
+		/// piece. A longer one, a path or a long name, may break after a
+		/// folder, after a separator once a run is long, and anywhere once a
+		/// run is as long as a whole word may be.
+		[[nodiscard]] auto wrappable_words(const QString& aWords) -> QString
+		{
+			constexpr auto whole   = qsizetype{ 20 };
+			constexpr auto longRun = qsizetype{ 12 };
+			auto           out     = QString{ };
+			out.reserve(aWords.size() + aWords.size() / 8);
+			auto at = qsizetype{ 0 };
+			while (at < aWords.size()) {
+				auto end = at;
+				while (end < aWords.size() && !aWords[end].isSpace()) {
+					++end;
+				}
+				if (end - at <= whole) {
+					out.append(QStringView{ aWords }.mid(at, end - at));
+				} else {
+					auto run = qsizetype{ 0 };
+					for (auto index = at; index < end; ++index) {
+						const auto character = aWords[index];
+						out.append(character);
+						++run;
+						const auto folder    = character == QLatin1Char{ '/' };
+						const auto separator = character == QLatin1Char{ '_' } || character == QLatin1Char{ '-' } || character == QLatin1Char{ '.' } || character == QLatin1Char{ ':' };
+						if ((folder || (separator && run >= longRun) || run >= whole) && index + 1 < end) {
+							out.append(QChar{ 0x200B });
+							run = 0;
+						}
+					}
+				}
+				while (end < aWords.size() && aWords[end].isSpace()) {
+					out.append(aWords[end]);
+					++end;
+				}
+				at = end;
+			}
+			return out;
+		}
+
 		/// [[BPR-2607]]. The agent's words as a label, each code reference the
 		/// core finds in them (`core::references_in`) a link that opens those
 		/// lines of the candidate. A link names its place in the label's own
-		/// list, never an address, and nothing else in the words is markup.
+		/// list, never an address, and nothing else in the words is markup. A
+		/// reference is set as the code it names, in the link's ink without
+		/// the underline that cut a sentence in two.
 		[[nodiscard]] auto linked_words(const QString& aLead, const std::string& aText, const core::local_draft_candidate* aCandidate, QWidget* aParent, const QString& aName,
 										const open_lines& aOpen) -> QLabel*
 		{
@@ -710,22 +884,36 @@ namespace bpr::qt {
 			auto* const label      = new QLabel{ aParent };
 			label->setObjectName(aName);
 			label->setWordWrap(true);
+			// A label is laid out no narrower than its longest unbroken word,
+			// so one long path would widen the drawer.
+			const auto words = [](const std::string_view aWords) { return wrappable_words(QString::fromUtf8(aWords.data(), static_cast<qsizetype>(aWords.size()))); };
 			if (references.empty()) {
 				label->setTextFormat(Qt::PlainText);
-				label->setText(aLead + QString::fromStdString(aText));
+				label->setText(aLead + words(aText));
 				label->setTextInteractionFlags(Qt::TextSelectableByMouse);
 				return label;
 			}
-			auto html = aLead.toHtmlEscaped();
-			auto at   = std::size_t{ 0U };
+			const auto text   = std::string_view{ aText };
+			const auto family = bundled_code_font_available() ? bundled_code_font_family() : QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+			// Code is set a little smaller than the words it stands in, as it is everywhere a face of even width sits in a sentence.
+			const auto points = label->font().pointSizeF() * 0.9;
+			const auto size   = points > 0.0 ? QStringLiteral(" font-size: %1pt;").arg(points, 0, 'f', 1) : QString{ };
+			auto       html   = aLead.toHtmlEscaped();
+			auto       at     = std::size_t{ 0U };
 			for (std::size_t index = 0U; index < references.size(); ++index) {
 				const auto& reference = references[index];
-				html += QString::fromUtf8(aText.data() + at, static_cast<qsizetype>(reference.At - at)).toHtmlEscaped();
-				html += QStringLiteral("<a href=\"%1\">%2</a>").arg(index).arg(QString::fromUtf8(aText.data() + reference.At, static_cast<qsizetype>(reference.Length)).toHtmlEscaped());
+				html += words(text.substr(at, reference.At - at)).toHtmlEscaped();
+				html += QStringLiteral("<a href=\"%1\" style=\"text-decoration: none; font-family: '%3';%4\">%2</a>")
+							.arg(index)
+							.arg(words(text.substr(reference.At, reference.Length)).toHtmlEscaped(), family.toHtmlEscaped(), size);
 				at = reference.At + reference.Length;
 			}
-			html += QString::fromUtf8(aText.data() + at, static_cast<qsizetype>(aText.size() - at)).toHtmlEscaped();
+			html += words(text.substr(at)).toHtmlEscaped();
 			html.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+			// A link reads on the window in every palette.
+			auto colours = label->palette();
+			colours.setColor(QPalette::Link, feedback_parts::link_ink(colours));
+			label->setPalette(colours);
 			label->setTextFormat(Qt::RichText);
 			label->setText(html);
 			label->setOpenExternalLinks(false);
@@ -741,11 +929,29 @@ namespace bpr::qt {
 			return label;
 		}
 
-		/// RFC-BPR-0123 ([[BPR-2108]]). The agent's proposal on an item, in
-		/// the agent's ink until it is taken: what it proposes, why, its plan
-		/// for a Fix and the lines it cites; Accept takes it as the
-		/// disposition. An item asked about and not answered says so.
-		/// [[BPR-2607]]: a code reference in the reason or plan opens its lines.
+		/// The Agent tab's spark, in the agent's accent: whose words follow.
+		[[nodiscard]] auto agent_spark(QWidget* aParent, const QColor& aInk) -> QLabel*
+		{
+			auto* const spark = new QLabel{ aParent };
+			spark->setObjectName(QStringLiteral("workbenchFeedbackAgentSpark"));
+			auto inked = aParent->palette();
+			inked.setColor(QPalette::ButtonText, aInk);
+			const auto side = spark->fontMetrics().ascent() + 2;
+			spark->setPixmap(drawer_icon(drawer_glyph::agent, inked).pixmap(QSize{ side, side }, aParent->devicePixelRatioF()));
+			spark->setFixedSize(side, spark->fontMetrics().height());
+			spark->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+			return spark;
+		}
+
+		/// RFC-BPR-0123 ([[BPR-2108]]). The agent's proposal on an item: what
+		/// it proposes, why, its plan for a Fix and the lines it cites; Accept
+		/// takes it as the disposition. An item asked about and not answered
+		/// says so.
+		/// [[BPR-2607]]. Until it is taken it is the agent's, so it stands in
+		/// a dashed box in the agent's accent, the one thing on the card
+		/// waiting for the author. Taken, it loses its box and stands beside
+		/// a rule; one only the author can answer is in the attention amber.
+		/// A code reference in the reason or plan opens its lines.
 		void add_proposal(QVBoxLayout& aColumn, QWidget& aCard, const core::feedback_item_evaluation& aState, const QString& aAgent, const bool aAcceptable,
 						  std::function<void()> aAccept, std::function<void(std::string)> aAnswer, const core::local_draft_candidate* const aCandidate, const open_lines& aOpen)
 		{
@@ -757,41 +963,45 @@ namespace bpr::qt {
 				return;
 			}
 			const auto& proposal = *aState.Proposal;
-			auto* const block    = new QWidget{ &aCard };
+			const auto  asks     = proposal.Verdict == core::feedback_verdict::needs_your_answer;
+			const auto  look     = aState.Accepted ? feedback_parts::note_look::taken : asks ? feedback_parts::note_look::attention
+																							 : feedback_parts::note_look::agent;
+			auto* const block    = new feedback_parts::note{ look, &aCard };
 			block->setObjectName(QStringLiteral("workbenchFeedbackProposal"));
 			block->setProperty("bprVerdict", QString::fromUtf8(core::stable_name(proposal.Verdict).data()));
 			auto* const lines = new QVBoxLayout{ block };
-			lines->setContentsMargins(0, 2, 0, 2);
-			lines->setSpacing(2);
+			lines->setContentsMargins(0, 0, 0, 0);
+			lines->setSpacing(3);
 			auto* const head = new QHBoxLayout{ };
+			head->setSpacing(6);
+			const auto  ink  = asks ? agent_card::warning_ink(aCard.palette()) : agent_accent(aCard.palette());
 			auto* const lead = new QLabel{ aState.Accepted ? workbench_window::tr("%1 proposed %2. Accepted.").arg(aAgent, verdict_words(proposal.Verdict))
 														   : workbench_window::tr("%1 proposes %2").arg(aAgent, verdict_words(proposal.Verdict)),
 										   block };
 			lead->setObjectName(QStringLiteral("workbenchFeedbackProposalLead"));
 			lead->setTextFormat(Qt::PlainText);
 			lead->setWordWrap(true);
-			auto leadFont = lead->font();
-			leadFont.setWeight(QFont::DemiBold);
-			lead->setFont(leadFont);
 			if (aState.Accepted) {
 				lead->setForegroundRole(QPalette::PlaceholderText);
 			} else {
-				apply_agent_accent(*lead, aCard.palette());
+				auto leadFont = lead->font();
+				leadFont.setWeight(QFont::DemiBold);
+				lead->setFont(leadFont);
+				auto inked = lead->palette();
+				inked.setColor(QPalette::WindowText, ink);
+				lead->setPalette(inked);
+				head->addWidget(agent_spark(block, ink), 0, Qt::AlignTop);
 			}
 			head->addWidget(lead, 1);
 			// RFC-BPR-0145 AC03. What this round changed.
 			if (aState.Revised) {
-				auto* const changed = new QLabel{ workbench_window::tr("Changed"), block };
-				changed->setObjectName(QStringLiteral("workbenchFeedbackProposalChanged"));
+				auto* const changed = mark_label(workbench_window::tr("Changed"), block, QStringLiteral("workbenchFeedbackProposalChanged"), feedback_parts::new_ink(aCard.palette()));
 				changed->setToolTip(workbench_window::tr("The agent proposed something else for this item in the round before."));
-				auto ink = changed->palette();
-				ink.setColor(QPalette::WindowText, aCard.palette().color(QPalette::Highlight));
-				changed->setPalette(ink);
-				changed->setFont(leadFont);
 				head->addWidget(changed, 0, Qt::AlignTop);
 			}
 			if (!aState.Accepted && aAcceptable) {
-				auto* const accept = new QPushButton{ workbench_window::tr("Accept"), block };
+				auto* const accept = new quiet_push_button{ workbench_window::tr("Accept"), block };
+				accept->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 				accept->setObjectName(QStringLiteral("workbenchFeedbackAccept"));
 				accept->setToolTip(workbench_window::tr("Take this proposal as your disposition. Nothing is sent to GitHub."));
 				QObject::connect(accept, &QPushButton::clicked, block, [taken = std::move(aAccept)] { taken(); });
@@ -805,7 +1015,7 @@ namespace bpr::qt {
 				lines->addWidget(linked_words(workbench_window::tr("Plan: "), proposal.Plan, aCandidate, block, QStringLiteral("workbenchFeedbackProposalPlan"), aOpen));
 			}
 			// RFC-BPR-0145 AC02. Only the author can decide it: a place to answer.
-			if (proposal.Verdict == core::feedback_verdict::needs_your_answer) {
+			if (asks) {
 				auto* const answer = new QLineEdit{ QString::fromStdString(aState.Answer), block };
 				answer->setObjectName(QStringLiteral("workbenchFeedbackAnswer"));
 				answer->setAccessibleName(workbench_window::tr("Your answer"));
@@ -822,6 +1032,56 @@ namespace bpr::qt {
 				lines->addWidget(quiet_label(workbench_window::tr("Someone commented since this was proposed."), block, QStringLiteral("workbenchFeedbackProposalStale")));
 			}
 			aColumn.addWidget(block);
+		}
+
+		/// RFC-BPR-0123 ([[BPR-2110]]), [[BPR-2607]]. Where an item's reply
+		/// shows once one is drafted (`show_feedback_replies`): the author's
+		/// own words, not yet sent, so in the dashed box a draft comment
+		/// wears; Edit opens them among every unsent reply. A review's reply
+		/// is not here to read: one line says it is in the comment box.
+		void add_reply_place(QVBoxLayout& aColumn, QWidget& aCard, const core::feedback_item& aItem, std::function<void()> aOpen)
+		{
+			const auto id = QString::fromStdString(aItem.Id);
+			if (aItem.Kind == core::feedback_item_kind::review) {
+				auto* const line = quiet_label(workbench_window::tr("Your reply is in the pull request's comment box, unsent."), &aCard, QStringLiteral("workbenchFeedbackReplyElsewhere"));
+				line->setProperty("bprFeedbackItem", id);
+				aColumn.addWidget(line);
+				line->hide();
+				return;
+			}
+			if (aItem.Kind != core::feedback_item_kind::conversation) {
+				return;
+			}
+			auto* const block = new feedback_parts::note{ feedback_parts::note_look::unsent, &aCard };
+			block->setObjectName(QStringLiteral("workbenchFeedbackReply"));
+			block->setProperty("bprFeedbackItem", id);
+			auto* const lines = new QVBoxLayout{ block };
+			lines->setContentsMargins(0, 0, 0, 0);
+			lines->setSpacing(3);
+			auto* const head = new QHBoxLayout{ };
+			head->setSpacing(6);
+			auto* const lead = mark_label(workbench_window::tr("Your reply, unsent"), block, QStringLiteral("workbenchFeedbackReplyLead"));
+			auto        font = lead->font();
+			font.setWeight(QFont::DemiBold);
+			lead->setFont(font);
+			lead->setWordWrap(true);
+			head->addWidget(lead, 1);
+			auto* const edit = new quiet_push_button{ workbench_window::tr("Edit"), block };
+			edit->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			edit->setObjectName(QStringLiteral("workbenchFeedbackReplyOpen"));
+			edit->setAccessibleName(workbench_window::tr("Edit this reply in Replies"));
+			edit->setToolTip(workbench_window::tr("Read and edit it with every unsent reply on this pull request. Nothing is sent."));
+			QObject::connect(edit, &QPushButton::clicked, block, [open = std::move(aOpen)] { open(); });
+			head->addWidget(edit, 0, Qt::AlignTop);
+			lines->addLayout(head);
+			auto* const body = new QLabel{ block };
+			body->setObjectName(QStringLiteral("workbenchFeedbackReplyBody"));
+			body->setTextFormat(Qt::PlainText);
+			body->setWordWrap(true);
+			body->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			lines->addWidget(body);
+			aColumn.addWidget(block);
+			block->hide();
 		}
 
 		/// The reviewer's lines, set as code.
@@ -886,11 +1146,20 @@ namespace bpr::qt {
 		} else if (!list.ThreadsRead) {
 			FeedbackCounts->setText(tr("GitHub did not give this read the review conversations; reviews and checks are listed."));
 		} else {
-			FeedbackCounts->setText(tr("%n to answer", nullptr, static_cast<int>(list.Items.size())) + QStringLiteral(". ")
-									+ tr("%n waiting on the reviewer", nullptr, static_cast<int>(list.Awaiting.size())) + QStringLiteral(". ")
-									+ tr("%n resolved", nullptr, static_cast<int>(list.Resolved)) + QStringLiteral("."));
+			// One line, and only what there is: a count of none is not said.
+			auto counts = QStringList{ };
+			if (!list.Items.empty()) {
+				counts.append(tr("%1 to answer").arg(list.Items.size()));
+			}
+			if (!list.Awaiting.empty()) {
+				counts.append(tr("%1 waiting on the reviewer").arg(list.Awaiting.size()));
+			}
+			if (list.Resolved != 0U) {
+				counts.append(tr("%1 resolved").arg(list.Resolved));
+			}
+			FeedbackCounts->setText(counts.isEmpty() ? tr("Nothing to answer.") : counts.join(QStringLiteral(", ")) + QStringLiteral("."));
 		}
-		// [[BPR-2607]]. A card has its Select box while an agent can be asked.
+		// [[BPR-2607]]. A card's face selects while an agent can be asked.
 		const auto selectable = ours && LocalDraft->evaluation_offered();
 		const auto changed    = !FeedbackBuilt || list != FeedbackShown || placements != FeedbackPlacementsShown || draft.Evaluation != FeedbackEvaluationShown
 			|| selectable != FeedbackSelectable || draft.FeedbackFix != FeedbackFixRecordShown;
@@ -967,21 +1236,26 @@ namespace bpr::qt {
 		const auto& local      = LocalDraft->local_projection();
 		const auto  unpushed   = local.Push.State == core::local_push_state::ahead;
 		// The stage, from what exists ([[BPR-2571]]); nothing here is a mode.
-		FeedbackStageShown = core::decide_feedback_stage({ .Evaluated = current, .Unpushed = unpushed, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U } });
-		auto strip         = QString{ };
-		for (const auto stage : { core::feedback_stage::feedback, core::feedback_stage::proposal, core::feedback_stage::changes_and_replies, core::feedback_stage::published }) {
-			// A stage's name never breaks; the strip wraps between stages.
-			const auto words = QString::fromUtf8(core::stage_words(stage).data()).toHtmlEscaped().replace(QLatin1Char(' '), QStringLiteral("&nbsp;"));
-			if (!strip.isEmpty()) {
-				strip += QStringLiteral("&nbsp; › ");
-			}
-			// Done, here, still to come: no colour of its own.
-			strip += stage == FeedbackStageShown ? QStringLiteral("<b>%1</b>").arg(words) : stage < FeedbackStageShown ? QStringLiteral("✓&nbsp;%1").arg(words)
-																													   : words;
+		// [[BPR-2607]]. A fix the run reports is a change before any reply is drafted.
+		const auto fixed   = aOurs && projection.Draft && core::fix_reported(projection.Draft->FeedbackFix, FeedbackShown);
+		FeedbackStageShown = core::decide_feedback_stage({ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U } });
+		// The rail shows where the stage is among the four; its name is said
+		// once, beside it, and the others in its tooltip.
+		const auto stages = { core::feedback_stage::feedback, core::feedback_stage::proposal, core::feedback_stage::changes_and_replies, core::feedback_stage::published };
+		auto       named  = QStringList{ };
+		for (const auto stage : stages) {
+			const auto words = QString::fromUtf8(core::stage_words(stage).data());
+			named.append(stage == FeedbackStageShown ? tr("%1 (here)").arg(words) : stage < FeedbackStageShown ? tr("%1 (done)").arg(words)
+																											   : words);
 		}
-		FeedbackStages->setText(strip);
+		static_cast<feedback_parts::stage_rail*>(FeedbackStageRail)->set_stage(static_cast<int>(FeedbackStageShown), static_cast<int>(stages.size()));
+		FeedbackStages->setText(QString::fromUtf8(core::stage_words(FeedbackStageShown).data()));
 		FeedbackStages->setAccessibleName(tr("Stage: %1").arg(QString::fromUtf8(core::stage_words(FeedbackStageShown).data())));
+		FeedbackStages->setToolTip(named.join(QStringLiteral(", ")) + QStringLiteral("."));
 		FeedbackStages->setVisible(aOurs);
+		FeedbackStageRail->setVisible(aOurs);
+		FeedbackStageRail->setToolTip(FeedbackStages->toolTip());
+		FeedbackHeading->setVisible(aOurs);
 
 		// The stage's decision; while the agent works, only Stop.
 		const auto agent    = projection.AgentAvailable && LocalDraft->evaluation_offered();
@@ -1022,8 +1296,9 @@ namespace bpr::qt {
 		FeedbackImplementButton->setToolTip(!LocalDraft->feedback_fix_offered() ? tr("Implementing needs your own Git and an agent. Decide and fix each item yourself.")
 												: !FeedbackFixAvailable         ? FeedbackFixWhy
 												: fixes.empty()                 ? tr("Take every proposal as shown. Nothing is proposed to fix.")
-																				: tr("Take every proposal as shown and have the agent fix the %n item(s) to fix in your worktree. It makes no commit and sends nothing.",
-																					 nullptr, static_cast<int>(fixes.size())));
+												: fixes.size() == 1U            ? tr("Take every proposal as shown and have the agent fix the 1 item to fix in your worktree. It makes no commit and sends nothing.")
+																				: tr("Take every proposal as shown and have the agent fix the %1 items to fix in your worktree. It makes no commit and sends nothing.")
+																					  .arg(fixes.size()));
 		if (!fixes.empty()) {
 			wear_agent_accent(*FeedbackImplementButton, palette());
 		} else {
@@ -1033,7 +1308,7 @@ namespace bpr::qt {
 			FeedbackIterateRow->hide();
 		}
 		const auto selected = static_cast<int>(FeedbackSelected.size());
-		FeedbackIterateAbout->setText(selected == 0       ? tr("About the whole proposal. Return sends it; click an item to make it about that item.")
+		FeedbackIterateAbout->setText(selected == 0       ? tr("About the whole proposal. Return sends it; select an item to make it about that item.")
 										  : selected == 1 ? tr("About the 1 selected item. Return sends it.")
 														  : tr("About the %1 selected items. Return sends it.").arg(selected));
 	}
@@ -1056,9 +1331,10 @@ namespace bpr::qt {
 		if (auto brief = core::brief_feedback_evaluation(*FeedbackSource, FeedbackShown, FeedbackSelected)) {
 			// As Iterate… does, the selection was for this press.
 			FeedbackSelected.clear();
-			for (auto* const card : FeedbackItems->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"), Qt::FindDirectChildrenOnly)) {
+			for (auto* const card : feedback_cards(*FeedbackItems)) {
 				show_feedback_selected(*card, false);
 			}
+			show_feedback_rules(*FeedbackItems);
 			LocalDraft->evaluate_feedback(std::move(*brief));
 		}
 	}
@@ -1088,9 +1364,10 @@ namespace bpr::qt {
 		} else {
 			FeedbackSelected.push_back(aItem);
 		}
-		for (auto* const card : FeedbackItems->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"), Qt::FindDirectChildrenOnly)) {
+		for (auto* const card : feedback_cards(*FeedbackItems)) {
 			show_feedback_selected(*card, std::ranges::find(FeedbackSelected, card->property("bprFeedbackItem").toString().toStdString()) != FeedbackSelected.end());
 		}
+		show_feedback_rules(*FeedbackItems);
 		present_feedback_stage(FeedbackOurs);
 	}
 
@@ -1113,93 +1390,197 @@ namespace bpr::qt {
 		}
 		const auto& source  = *FeedbackSource;
 		const auto* latest  = LocalDraft != nullptr && LocalDraft->projection().Draft ? core::latest_candidate(*LocalDraft->projection().Draft) : nullptr;
-		const auto  newInk  = palette().color(QPalette::Highlight);
+		const auto  newInk  = feedback_parts::new_ink(palette());
 		const auto  placeOf = [this](const std::string& aItem) -> const core::feedback_placement* {
 			const auto found = std::ranges::find(FeedbackPlacementsShown, aItem, &core::feedback_placement::Item);
 			return found == FeedbackPlacementsShown.end() ? nullptr : &*found;
 		};
+		auto first = true;
 		for (const auto& item : aList.Items) {
-			auto* const card = new QFrame{ FeedbackItems };
+			// A hairline between two items, as between the lines of a ledger.
+			if (!first) {
+				auto* const rule = new feedback_parts::hairline{ FeedbackItems, 10 };
+				rule->setObjectName(QStringLiteral("workbenchFeedbackRule"));
+				column->addWidget(rule);
+			}
+			first = false;
+			// [[BPR-2607]]. An item is the Comments drawer's card: a flat note
+			// led by the face of who raised it, read downward as it happened
+			// (their words, what the agent proposes, what was done, the reply).
+			auto* const card = new drawer_card{ FeedbackItems };
 			card->setObjectName(QStringLiteral("workbenchFeedbackItem"));
 			card->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
-			card->setFocusPolicy(Qt::StrongFocus);
-			card->installEventFilter(new feedback_card_selector{ card, [this](std::string aItem) { toggle_feedback_selection(aItem); } });
-			show_feedback_selected(*card, std::ranges::find(FeedbackSelected, item.Id) != FeedbackSelected.end());
 			auto* const lines = new QVBoxLayout{ card };
-			lines->setContentsMargins(10, 8, 10, 10);
-			lines->setSpacing(4);
-			// Who raised it and what it is; under it its marks and the
-			// disposition, so a narrow tray wraps the title, never the card.
-			auto* const top   = new QHBoxLayout{ };
-			auto        title = QString{ };
-			switch (item.Kind) {
-			case core::feedback_item_kind::conversation:
-				title = tr("%1 on %2").arg(login_words(item.RaisedBy), QString::fromStdString(item.Path) + (item.Line ? QStringLiteral(":%1").arg(*item.Line) : QString{ }));
-				break;
-			case core::feedback_item_kind::review:       title = tr("%1's review").arg(login_words(item.RaisedBy)); break;
-			case core::feedback_item_kind::failed_check: title = tr("%1 failed on the head").arg(QString::fromStdString(source.Checks[item.Source].Name)); break;
+			lines->setContentsMargins(10, 9, 10, 11);
+			lines->setSpacing(6);
+			const auto        title     = feedback_item_words(item.Id);
+			const auto        selected  = std::ranges::find(FeedbackSelected, item.Id) != FeedbackSelected.end();
+			const auto* const thread    = item.Kind == core::feedback_item_kind::conversation ? &source.Threads[item.Source] : nullptr;
+			const auto* const placement = thread != nullptr && !thread->FileLevel && !thread->LeftSide ? placeOf(item.Id) : nullptr;
+			const auto        placed    = placement != nullptr && placement->State == core::feedback_place_state::placed;
+
+			// The head: the face, which is the item's Select; who and where;
+			// and at the row's end the disposition, as the replies sheet's pill.
+			auto* const head    = new QWidget{ card };
+			auto* const headRow = new detail::wrapping_row{ head, 8, 4 };
+			headRow->setContentsMargins(0, 0, 0, 0);
+			headRow->set_last_trails(true);
+			headRow->set_expanders_yield(true);
+			auto* const who = new QWidget{ head };
+			who->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+			auto* const whoRow = new QHBoxLayout{ who };
+			whoRow->setContentsMargins(0, 0, 0, 0);
+			whoRow->setSpacing(8);
+			auto* const face = new feedback_parts::select_face{ who };
+			face->setObjectName(QStringLiteral("workbenchFeedbackSelect"));
+			face->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
+			if (item.Kind == core::feedback_item_kind::failed_check) {
+				face->set_failed_check();
+			} else {
+				face->set_person(QString::fromStdString(item.RaisedBy));
 			}
-			auto* const heading = new QLabel{ title, card };
-			heading->setObjectName(QStringLiteral("workbenchFeedbackItemTitle"));
-			heading->setTextFormat(Qt::PlainText);
-			heading->setWordWrap(true);
-			auto headingFont = heading->font();
-			headingFont.setWeight(QFont::DemiBold);
-			heading->setFont(headingFont);
-			// [[BPR-2607]]. The selection's visible control leads the title,
-			// as a list's does: a click on the card selects it too. Selected,
-			// Iterate… is about it, and a first evaluation asks about it alone.
+			// A press selects while an agent can be asked: selected, Iterate…
+			// is about the item, and a first evaluation asks about it alone.
+			face->set_selects(FeedbackSelectable);
 			if (FeedbackSelectable) {
-				auto* const headRow = new QHBoxLayout{ };
-				auto* const select  = new QCheckBox{ card };
-				select->setObjectName(QStringLiteral("workbenchFeedbackSelect"));
-				select->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
-				select->setAccessibleName(tr("Select %1").arg(title));
-				select->setToolTip(tr("Select items to have the agent evaluate, or iterate on, only those. With none selected it is about every item."));
-				select->setChecked(std::ranges::find(FeedbackSelected, item.Id) != FeedbackSelected.end());
-				connect(select, &QCheckBox::toggled, this, [this, id = item.Id](const bool aOn) {
+				face->setAccessibleName(tr("Select %1").arg(title));
+				face->setToolTip(tr("Select items to have the agent evaluate, or iterate on, only those. With none selected it is about every item."));
+				connect(face, &QAbstractButton::toggled, this, [this, id = item.Id](const bool aOn) {
 					if (aOn != (std::ranges::find(FeedbackSelected, id) != FeedbackSelected.end())) {
 						toggle_feedback_selection(id);
 					}
 				});
-				headRow->addWidget(select, 0, Qt::AlignTop);
-				headRow->addWidget(heading, 1);
-				lines->addLayout(headRow);
-			} else {
-				lines->addWidget(heading);
+				card->installEventFilter(new feedback_card_selector{ card, [this](std::string aItem) { toggle_feedback_selection(aItem); } });
 			}
+			whoRow->addWidget(face, 0, Qt::AlignTop);
+			auto* const naming = new QVBoxLayout{ };
+			naming->setContentsMargins(0, 0, 0, 0);
+			naming->setSpacing(1);
+			auto name = QString{ };
+			switch (item.Kind) {
+			case core::feedback_item_kind::conversation:
+			case core::feedback_item_kind::review:       name = item.RaisedBy.empty() ? tr("Someone") : QString::fromStdString(item.RaisedBy); break;
+			case core::feedback_item_kind::failed_check: name = QString::fromStdString(source.Checks[item.Source].Name); break;
+			}
+			auto* const heading = new QLabel{ name, who };
+			heading->setObjectName(QStringLiteral("workbenchFeedbackItemTitle"));
+			heading->setTextFormat(Qt::PlainText);
+			heading->setWordWrap(true);
+			heading->setAccessibleName(title);
+			auto headingFont = heading->font();
+			headingFont.setWeight(QFont::DemiBold);
+			heading->setFont(headingFont);
+			naming->addWidget(heading);
+			// Under the name, where it is. A conversation whose lines are found
+			// in the candidate opens them from its place ([[BPR-2314]]: the
+			// line is its own action, no button beside it).
+			auto* const where    = new QWidget{ who };
+			auto* const whereRow = new detail::wrapping_row{ where, 8, 1 };
+			whereRow->setContentsMargins(0, 0, 0, 0);
+			auto* const place = new feedback_parts::place_link{ where };
+			place->setFont(smaller_font(place->font()));
+			switch (item.Kind) {
+			case core::feedback_item_kind::conversation: place->setText(QString::fromStdString(item.Path) + (item.Line ? QStringLiteral(":%1").arg(*item.Line) : QString{ })); break;
+			case core::feedback_item_kind::review:
+				place->setText(source.Reviews[item.Source].Kind == core::feedback_review_kind::changes_requested ? tr("Review, changes requested") : tr("Review, commented"));
+				break;
+			case core::feedback_item_kind::failed_check: place->setText(tr("Required check, failed on the head")); break;
+			}
+			if (placed) {
+				const auto show = placement->First == placement->Last ? tr("Show line %1 in the candidate").arg(placement->First)
+																	  : tr("Show lines %1–%2 in the candidate").arg(placement->First).arg(placement->Last);
+				place->setObjectName(QStringLiteral("workbenchFeedbackShow"));
+				place->set_opens(true);
+				place->setAccessibleName(show);
+				place->setToolTip(show);
+				connect(place, &QAbstractButton::clicked, this, [this, path = thread->Path, start = placement->First, end = placement->Last] {
+					if (LocalDraft != nullptr) {
+						LocalDraft->reveal(path, start, end);
+					}
+				});
+			} else {
+				place->setObjectName(QStringLiteral("workbenchFeedbackWhere"));
+				place->setToolTip(place->text());
+			}
+			whereRow->addWidget(place);
 			if (item.NewReply) {
 				// The one emphasis of a card: someone answered since.
-				auto* const mark = new QLabel{ item.Kind == core::feedback_item_kind::failed_check ? tr("Failed again") : tr("New reply"), card };
-				mark->setObjectName(QStringLiteral("workbenchFeedbackNewReply"));
-				auto markPalette = mark->palette();
-				markPalette.setColor(QPalette::WindowText, newInk);
-				mark->setPalette(markPalette);
-				mark->setFont(headingFont);
-				top->addWidget(mark);
+				whereRow->addWidget(mark_label(item.Kind == core::feedback_item_kind::failed_check ? tr("Failed again") : tr("New reply"), where, QStringLiteral("workbenchFeedbackNewReply"), newInk));
 			}
 			if (item.Outdated) {
-				top->addWidget(quiet_label(tr("Outdated"), card, QStringLiteral("workbenchFeedbackOutdated")));
+				whereRow->addWidget(mark_label(tr("Outdated"), where, QStringLiteral("workbenchFeedbackOutdated")));
 			}
-			auto* const choice = new QComboBox{ card };
+			naming->addWidget(where);
+			whoRow->addLayout(naming, 1);
+			headRow->addWidget(who);
+			auto* const choice = new feedback_parts::disposition_pill{ head };
 			choice->setObjectName(QStringLiteral("workbenchFeedbackDisposition"));
-			choice->setAccessibleName(tr("Disposition"));
+			choice->set_disposition(item.Disposition);
+			choice->setAccessibleName(tr("Disposition: %1").arg(choice->text()));
 			choice->setToolTip(tr("Your plan for this item. It is kept with your draft; nothing is sent to GitHub."));
-			choice->addItem(tr("Not decided"));
-			for (const auto disposition : core::dispositions_for(item.Kind)) {
-				choice->addItem(disposition_words(disposition), QString::fromUtf8(core::stable_name(disposition).data()));
-				if (item.Disposition == std::optional{ disposition }) {
-					choice->setCurrentIndex(choice->count() - 1);
+			{
+				auto* const menu  = new QMenu{ choice };
+				const auto  offer = [this, menu, &item](const QString& aWords, const std::optional<core::feedback_disposition> aDisposition) {
+					auto* const action = menu->addAction(aWords);
+					action->setCheckable(true);
+					action->setChecked(item.Disposition == aDisposition);
+					action->setData(aDisposition ? QString::fromUtf8(core::stable_name(*aDisposition).data()) : QString{ });
+					connect(action, &QAction::triggered, this, [this, id = item.Id, seen = item.Latest, aDisposition] {
+						if (LocalDraft != nullptr) {
+							LocalDraft->set_feedback_disposition(id, aDisposition, seen);
+						}
+					});
+				};
+				offer(tr("Not decided"), std::nullopt);
+				for (const auto disposition : core::dispositions_for(item.Kind)) {
+					offer(feedback_parts::disposition_words(disposition), disposition);
 				}
+				choice->setMenu(menu);
 			}
-			connect(choice, &QComboBox::activated, this, [this, id = item.Id, seen = item.Latest, choice](const int aIndex) {
-				if (LocalDraft != nullptr) {
-					LocalDraft->set_feedback_disposition(id, core::parse_feedback_disposition(choice->itemData(aIndex).toString().toStdString()), seen);
+			headRow->addWidget(choice);
+			lines->addWidget(head);
+
+			// What they said.
+			if (thread != nullptr) {
+				auto named = false;
+				for (const auto& post : thread->Posts) {
+					if (!post.Deleted) {
+						// The head names who began it; anyone after is named.
+						add_post(*lines, card, post.Author, post.Body, post.Id, named || post.Author != item.RaisedBy);
+						named = true;
+					}
 				}
-			});
-			top->addStretch(1);
-			top->addWidget(choice);
-			lines->addLayout(top);
+				// Its place on the candidate when the head cannot open it: why.
+				if (thread->FileLevel) {
+					lines->addWidget(quiet_label(tr("On the file as a whole."), card, QStringLiteral("workbenchFeedbackPlace")));
+				} else if (thread->LeftSide) {
+					lines->addWidget(quiet_label(tr("On lines the pull request removes; they have no place in the candidate."), card, QStringLiteral("workbenchFeedbackPlace")));
+				} else if (placement == nullptr) {
+					lines->addWidget(quiet_label(core::feedback_item_anchor_of(*thread, source.Head) ? tr("Finding these lines in the candidate…")
+																									 : tr("GitHub no longer places these lines, and the read did not name the commit they were on."),
+												 card, QStringLiteral("workbenchFeedbackPlace")));
+				} else if (!placed) {
+					auto words = QString{ };
+					switch (placement->State) {
+					case core::feedback_place_state::lines_changed: words = tr("These lines changed since the comment. The reviewer saw:"); break;
+					case core::feedback_place_state::ambiguous:     words = tr("These lines are now in more than one place, so none is chosen. The reviewer saw:"); break;
+					case core::feedback_place_state::file_removed:  words = tr("The candidate deletes this file. The reviewer saw:"); break;
+					case core::feedback_place_state::unread:        words = tr("The lines the reviewer saw could not be read from your worktree."); break;
+					case core::feedback_place_state::placed:        break;
+					}
+					lines->addWidget(quiet_label(words, card, QStringLiteral("workbenchFeedbackPlace")));
+					if (!placement->ReviewerLines.empty()) {
+						lines->addWidget(reviewer_lines(placement->ReviewerLines, card));
+					}
+				}
+			} else if (item.Kind == core::feedback_item_kind::review) {
+				const auto& review = source.Reviews[item.Source];
+				add_post(*lines, card, review.Author, review.Body, review.Id, false);
+			} else {
+				lines->addWidget(quiet_label(tr("It has no reply: fix it, or mark it as not from this change."), card, QStringLiteral("workbenchFeedbackPlace")));
+			}
+
+			// What the agent proposes.
 			{
 				const auto state = core::evaluation_of(FeedbackEvaluationShown, item);
 				const auto agent = QString::fromStdString(FeedbackEvaluationShown && !FeedbackEvaluationShown->AgentName.empty() ? FeedbackEvaluationShown->AgentName : std::string{ "The agent" });
@@ -1224,11 +1605,20 @@ namespace bpr::qt {
 			// RFC-BPR-0123 ([[BPR-2109]]) AC04. What the fix run says it did
 			// for the item, as its claim; an item's own Fix; Check the fix.
 			{
-				const auto* const fix   = core::fix_of(*LocalDraft->projection().Draft, item.Id);
-				const auto        agent = QString::fromStdString(LocalDraft->projection().Draft->FeedbackFix && !LocalDraft->projection().Draft->FeedbackFix->AgentName.empty()
-																	 ? LocalDraft->projection().Draft->FeedbackFix->AgentName
-																	 : std::string{ "The agent" });
-				if (fix != nullptr) {
+				const auto* const fix       = core::fix_of(*LocalDraft->projection().Draft, item.Id);
+				const auto        agent     = QString::fromStdString(LocalDraft->projection().Draft->FeedbackFix && !LocalDraft->projection().Draft->FeedbackFix->AgentName.empty()
+																		 ? LocalDraft->projection().Draft->FeedbackFix->AgentName
+																		 : std::string{ "The agent" });
+				const auto        fixable   = LocalDraft->feedback_fix_offered() && item.Disposition == std::optional{ core::feedback_disposition::fix };
+				const auto        checkable = LocalDraft->feedback_fix_offered() && fix != nullptr && fix->Outcome == core::feedback_fix_outcome::changed;
+				// A report is past, with nothing to accept: beside a rule, no box.
+				auto* const report = fix != nullptr ? new feedback_parts::note{ feedback_parts::note_look::taken, card } : nullptr;
+				auto*       told   = lines;
+				if (report != nullptr) {
+					report->setObjectName(QStringLiteral("workbenchFeedbackFix"));
+					told = new QVBoxLayout{ report };
+					told->setContentsMargins(0, 0, 0, 0);
+					told->setSpacing(3);
 					auto words = QString{ };
 					switch (fix->Outcome) {
 					case core::feedback_fix_outcome::changed: {
@@ -1242,33 +1632,36 @@ namespace bpr::qt {
 					case core::feedback_fix_outcome::could_not:    words = tr("%1 could not fix this.").arg(agent); break;
 					case core::feedback_fix_outcome::not_reported: words = tr("%1 said nothing of this item.").arg(agent); break;
 					}
-					auto* const lead = new QLabel{ words, card };
+					auto* const lead = new QLabel{ words, report };
 					lead->setObjectName(QStringLiteral("workbenchFeedbackFixReport"));
 					lead->setProperty("bprOutcome", QString::fromUtf8(core::stable_name(fix->Outcome).data()));
 					lead->setTextFormat(Qt::PlainText);
 					lead->setWordWrap(true);
 					lead->setTextInteractionFlags(Qt::TextSelectableByMouse);
 					apply_agent_accent(*lead, card->palette());
-					lines->addWidget(lead);
+					told->addWidget(lead);
 					if (!fix->Summary.empty()) {
-						auto* const said = new QLabel{ fix->Outcome == core::feedback_fix_outcome::could_not ? tr("Why: %1").arg(QString::fromStdString(fix->Summary)) : QString::fromStdString(fix->Summary), card };
+						auto* const said = new QLabel{ fix->Outcome == core::feedback_fix_outcome::could_not ? tr("Why: %1").arg(QString::fromStdString(fix->Summary)) : QString::fromStdString(fix->Summary), report };
 						said->setObjectName(QStringLiteral("workbenchFeedbackFixSummary"));
 						said->setTextFormat(Qt::PlainText);
 						said->setWordWrap(true);
 						said->setTextInteractionFlags(Qt::TextSelectableByMouse);
-						lines->addWidget(said);
+						told->addWidget(said);
 					}
 					if (fix->Claim) {
-						lines->addWidget(quiet_label(tr("Check the fix: %1, the agent claims. %2").arg(QString::fromUtf8(core::check_claim_words(*fix->Claim).data()), QString::fromStdString(fix->Evidence)).trimmed(),
-													 card, QStringLiteral("workbenchFeedbackCheckClaim")));
+						told->addWidget(quiet_label(tr("Check the fix: %1, the agent claims. %2").arg(QString::fromUtf8(core::check_claim_words(*fix->Claim).data()), QString::fromStdString(fix->Evidence)).trimmed(),
+													report, QStringLiteral("workbenchFeedbackCheckClaim")));
 					}
+					lines->addWidget(report);
 				}
-				const auto fixable   = LocalDraft->feedback_fix_offered() && item.Disposition == std::optional{ core::feedback_disposition::fix };
-				const auto checkable = LocalDraft->feedback_fix_offered() && fix != nullptr && fix->Outcome == core::feedback_fix_outcome::changed;
 				if (fixable || checkable) {
-					auto* const row = new QHBoxLayout{ };
+					auto* const holder = report != nullptr ? static_cast<QWidget*>(report) : card;
+					auto* const tools  = new QWidget{ holder };
+					auto* const row    = new detail::wrapping_row{ tools, 6, 4 };
+					row->setContentsMargins(0, 2, 0, 0);
 					if (fixable) {
-						auto* const button = new QPushButton{ fix != nullptr ? tr("Fix again") : tr("Fix"), card };
+						auto* const button = new quiet_push_button{ fix != nullptr ? tr("Fix again") : tr("Fix"), tools };
+						button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 						button->setObjectName(QStringLiteral("workbenchFeedbackItemFix"));
 						button->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
 						wear_agent_accent(*button, palette());
@@ -1276,95 +1669,49 @@ namespace bpr::qt {
 						row->addWidget(button);
 					}
 					if (checkable) {
-						auto* const button = new QPushButton{ tr("Check the fix"), card };
+						auto* const button = new quiet_push_button{ tr("Check the fix"), tools };
+						button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 						button->setObjectName(QStringLiteral("workbenchFeedbackItemCheck"));
 						button->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
 						wear_agent_accent(*button, palette());
 						connect(button, &QPushButton::clicked, this, [this, id = item.Id] { check_feedback({ id }); });
 						row->addWidget(button);
 					}
-					row->addStretch(1);
-					lines->addLayout(row);
+					told->addWidget(tools);
 				}
 			}
 
-			if (item.Kind == core::feedback_item_kind::conversation) {
-				const auto& thread = source.Threads[item.Source];
-				// Its place on the candidate, or why there is none.
-				if (thread.FileLevel) {
-					lines->addWidget(quiet_label(tr("On the file as a whole."), card, QStringLiteral("workbenchFeedbackPlace")));
-				} else if (thread.LeftSide) {
-					lines->addWidget(quiet_label(tr("On lines the pull request removes; they have no place in the candidate."), card, QStringLiteral("workbenchFeedbackPlace")));
-				} else if (const auto* const placement = placeOf(item.Id); placement == nullptr) {
-					lines->addWidget(quiet_label(core::feedback_item_anchor_of(thread, source.Head) ? tr("Finding these lines in the candidate…")
-																									: tr("GitHub no longer places these lines, and the read did not name the commit they were on."),
-												 card, QStringLiteral("workbenchFeedbackPlace")));
-				} else if (placement->State == core::feedback_place_state::placed) {
-					auto* const show = new QPushButton{ placement->First == placement->Last ? tr("Show line %1 in the candidate").arg(placement->First)
-																							: tr("Show lines %1–%2 in the candidate").arg(placement->First).arg(placement->Last),
-														card };
-					show->setObjectName(QStringLiteral("workbenchFeedbackShow"));
-					show->setFlat(true);
-					show->setCursor(Qt::PointingHandCursor);
-					connect(show, &QPushButton::clicked, this, [this, path = thread.Path, first = placement->First, last = placement->Last] {
-						if (LocalDraft != nullptr) {
-							LocalDraft->reveal(path, first, last);
-						}
-					});
-					lines->addWidget(show, 0, Qt::AlignLeft);
-				} else {
-					auto words = QString{ };
-					switch (placement->State) {
-					case core::feedback_place_state::lines_changed: words = tr("These lines changed since the comment. The reviewer saw:"); break;
-					case core::feedback_place_state::ambiguous:     words = tr("These lines are now in more than one place, so none is chosen. The reviewer saw:"); break;
-					case core::feedback_place_state::file_removed:  words = tr("The candidate deletes this file. The reviewer saw:"); break;
-					case core::feedback_place_state::unread:        words = tr("The lines the reviewer saw could not be read from your worktree."); break;
-					case core::feedback_place_state::placed:        break;
-					}
-					lines->addWidget(quiet_label(words, card, QStringLiteral("workbenchFeedbackPlace")));
-					if (!placement->ReviewerLines.empty()) {
-						lines->addWidget(reviewer_lines(placement->ReviewerLines, card));
-					}
-				}
-				for (const auto& post : thread.Posts) {
-					if (!post.Deleted) {
-						add_post(*lines, card, post.Author, post.Body, post.Id);
-					}
-				}
-			} else if (item.Kind == core::feedback_item_kind::review) {
-				const auto& review = source.Reviews[item.Source];
-				lines->addWidget(quiet_label(review.Kind == core::feedback_review_kind::changes_requested ? tr("Requested changes.") : tr("Commented."), card,
-											 QStringLiteral("workbenchFeedbackPlace")));
-				add_post(*lines, card, review.Author, review.Body, review.Id);
-			} else {
-				lines->addWidget(quiet_label(tr("A required check. It has no reply: fix it, or mark it as not from this change."), card, QStringLiteral("workbenchFeedbackPlace")));
-			}
+			// RFC-BPR-0123 ([[BPR-2110]]). The reply, once one is drafted.
+			add_reply_place(*lines, *card, item, [this] { open_replies(); });
+			show_feedback_selected(*card, selected);
 			column->addWidget(card);
 		}
 		if (!aList.Awaiting.empty()) {
-			column->addSpacing(8);
-			auto* const heading = new QLabel{ tr("Waiting on the reviewer"), FeedbackItems };
-			heading->setObjectName(QStringLiteral("workbenchFeedbackAwaitingHeading"));
-			auto font = heading->font();
+			if (!first) {
+				auto* const rule = new feedback_parts::hairline{ FeedbackItems, 10 };
+				rule->setObjectName(QStringLiteral("workbenchFeedbackRule"));
+				column->addWidget(rule);
+			}
+			auto* const waiting = new QWidget{ FeedbackItems };
+			waiting->setObjectName(QStringLiteral("workbenchFeedbackAwaitingPart"));
+			auto* const told = new QVBoxLayout{ waiting };
+			told->setContentsMargins(10, 9, 10, 9);
+			told->setSpacing(3);
+			auto* const heading = mark_label(tr("Waiting on the reviewer"), waiting, QStringLiteral("workbenchFeedbackAwaitingHeading"));
+			auto        font    = heading->font();
 			font.setWeight(QFont::DemiBold);
 			heading->setFont(font);
-			column->addWidget(heading);
+			heading->setToolTip(tr("Your reply is the latest on each."));
+			told->addWidget(heading);
 			for (const auto& item : aList.Awaiting) {
-				column->addWidget(quiet_label(tr("%1 on %2: your reply is the latest.")
-												  .arg(login_words(item.RaisedBy), QString::fromStdString(item.Path) + (item.Line ? QStringLiteral(":%1").arg(*item.Line) : QString{ })),
-											  FeedbackItems, QStringLiteral("workbenchFeedbackAwaiting")));
+				told->addWidget(quiet_label(tr("%1 on %2").arg(login_words(item.RaisedBy), author_worktree_wrappable(QString::fromStdString(item.Path) + (item.Line ? QStringLiteral(":%1").arg(*item.Line) : QString{ }))),
+											waiting, QStringLiteral("workbenchFeedbackAwaiting")));
 			}
+			column->addWidget(waiting);
 		}
 		column->addStretch(1);
-		if (!FeedbackItems->property("bprFeedbackFitted").toBool()) {
-			FeedbackItems->setProperty("bprFeedbackFitted", true);
-			new feedback_body_fitter{ FeedbackItems };
-		}
+		show_feedback_rules(*FeedbackItems);
 		present_feedback_fix_controls();
-		// Laid out: each body at the width it was given.
-		QTimer::singleShot(0, FeedbackItems, [items = FeedbackItems] {
-			fit_bodies(*items);
-		});
 	}
 
 	// --- RFC-BPR-0123 ([[BPR-2109]]): Fix accepted items and Check the fix ----------------
@@ -1458,6 +1805,8 @@ namespace bpr::qt {
 				FeedbackImplementPending.reset();
 			}
 		}
+		// Each item's own reply, where it waits.
+		show_feedback_replies(*FeedbackItems, FeedbackOurs ? RepliesShown : core::replies_view{ }, FeedbackReviewsAnswered);
 		// Each item's own Fix and Check the fix.
 		for (auto* const button : FeedbackItems->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemFix"))) {
 			button->setEnabled(FeedbackFixAvailable && !asking);
@@ -1558,11 +1907,21 @@ namespace bpr::qt {
 		} else {
 			reviews.clear();
 		}
+		// Said as it is: how many, and where each kind waits. Replies counts
+		// the conversations' alone, so the two are told apart.
 		const auto said = [this, written = static_cast<int>(reviews.size())](const std::size_t aThreads) {
-			const auto total = static_cast<int>(aThreads) + written;
-			statusBar()->showMessage(total == 0 ? tr("The agent drafted no reply.")
-												: tr("%n reply(s) drafted. They wait unsent in this pull request's replies.", nullptr, total),
-									 8000);
+			const auto kept  = static_cast<int>(aThreads);
+			const auto total = kept + written;
+			auto       words = tr("The agent drafted no reply.");
+			if (total != 0 && written == 0) {
+				words = kept == 1 ? tr("1 reply drafted. It waits unsent in Replies.") : tr("%1 replies drafted. They wait unsent in Replies.").arg(kept);
+			} else if (total != 0 && kept == 0) {
+				words = written == 1 ? tr("1 reply drafted. It waits unsent in the pull request's comment box.")
+									 : tr("%1 replies drafted. They wait unsent in the pull request's comment box.").arg(written);
+			} else if (total != 0) {
+				words = tr("%1 replies drafted: %2 in Replies, %3 in the pull request's comment box. None is sent.").arg(total).arg(kept).arg(written);
+			}
+			statusBar()->showMessage(words, 8000);
 			present_feedback_fix_controls();
 		};
 		if (threads.empty() || !FeedbackReplyDispatch) {

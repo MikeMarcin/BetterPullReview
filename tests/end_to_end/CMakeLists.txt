@@ -5727,6 +5727,10 @@ if(TARGET Git::Git)
         TIMEOUT 180)
     # RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on Feedback.
     bpr_add_executable(test_feedback_evaluation_desktop_public_path feedback_evaluation_desktop_public_path.cpp)
+    if(APPLE)
+        # A look of Feedback is drawn by Cocoa, kept off the screen (BPR_NATIVE_LOOK=1).
+        target_sources(test_feedback_evaluation_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    endif()
     target_link_libraries(test_feedback_evaluation_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
     target_include_directories(test_feedback_evaluation_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
     target_compile_features(test_feedback_evaluation_desktop_public_path PRIVATE cxx_std_23)
@@ -5744,6 +5748,10 @@ if(TARGET Git::Git)
         TIMEOUT 180)
     # RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix.
     bpr_add_executable(test_feedback_fix_desktop_public_path feedback_fix_desktop_public_path.cpp)
+    if(APPLE)
+        # A look of Feedback is drawn by Cocoa, kept off the screen (BPR_NATIVE_LOOK=1).
+        target_sources(test_feedback_fix_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    endif()
     target_link_libraries(test_feedback_fix_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
     target_include_directories(test_feedback_fix_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
     target_compile_features(test_feedback_fix_desktop_public_path PRIVATE cxx_std_23)

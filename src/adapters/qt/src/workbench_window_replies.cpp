@@ -175,6 +175,8 @@ namespace bpr::qt {
 		if (FeedbackRepliesButton != nullptr) {
 			FeedbackRepliesButton->setText(count == 0U ? tr("Replies") : tr("Replies (%1)").arg(count));
 			FeedbackRepliesButton->setEnabled(count > 0U || replies_open());
+			// [[BPR-2607]]. Not drawn to say there is none.
+			FeedbackRepliesButton->setVisible(count > 0U || replies_open());
 		}
 		if (view == RepliesShown && RepliesSheet->shown() == view) {
 			return;

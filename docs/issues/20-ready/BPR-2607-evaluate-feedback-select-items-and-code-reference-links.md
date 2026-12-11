@@ -89,4 +89,89 @@ attach the same data when its session cannot be resumed.
 The owner rejected the Select box and links as they look and asked for a
 deeper frontend design of the Feedback page, open to modelling it on the
 Submit review window, the pull review report document or the comments
-drawer. A design pass is under way; the behaviour (AC1–AC4) stays.
+drawer. The behaviour (AC1–AC4) stays; the look is redone below.
+
+## Design (2026-12-11)
+
+Direction: the Comments drawer, with the frame of Finish your review. The
+`frontend-design` skill was loaded first.
+
+Why it was rejected, as the renders show it. The page was built from stock
+widgets (framed boxes, a check box, a combo box, native buttons) inside a
+drawer whose other tabs follow RFC-BPR-0085. Seven lines of status and
+buttons stood above the first item. Each card put its controls and the
+agent's proposal above the reviewer's own words, and showed a selection three
+ways. The page counted things there were none of, and the agent's buttons
+stood in a column.
+
+What it is now. One page in three parts:
+
+- **Head.** Where things stand: a four-segment rail and the stage's name, one
+  counts line that leaves out what there is none of ("4 to answer, 1 waiting
+  on the reviewer."), what the evaluation did, and the branch's state (quiet
+  as a label, the danger ink as a recovery task). No caption or purpose
+  paragraph (principle 1).
+- **List.** Each item is the Comments drawer's card, flat until it is
+  selected, read downward as it happened:
+  1. who raised it, with their **face as the Select control** (it turns to a
+     tick, and the card lifts with the writing blue edge: one sign of
+     selection, not three); under the name its place, which is itself the way
+     to its lines in the candidate; at the row's end the **disposition as the
+     replies sheet's pill**, pressed to choose another;
+  2. the reviewer's words;
+  3. the agent's proposal in a **dashed box in the agent accent** until it is
+     taken (principle 3), then beside a quiet rule; Needs your answer in the
+     attention amber with its field;
+  4. what a fix run says it did, beside a rule, with Fix again and Check the
+     fix;
+  5. the **reply, unsent**, in the dashed box a draft comment wears, in its
+     own words, with Edit opening Replies; a review's reply says it waits in
+     the comment box.
+  The fix run's card (request, the agent's answer, changed files with Keep
+  and Revert, and which items each file is for) leads the list at Changes and
+  replies and scrolls with it.
+- **Foot.** One line of promise and one row of what can be done now, ending
+  in the stage's one filled decision (Address feedback, Evaluate N selected,
+  Implement, Stop). Accept all, Fix accepted items, Check all fixes, Draft
+  replies, Iterate… and Replies are quiet chips in that row and wrap with it;
+  each shows only when it has something to do.
+
+Code references in a reason or plan are set as code in the link's ink with no
+underline, so a sentence is not cut in two by a blue rule. The link's ink is
+moved toward the text's only as far as it must to read on the window, so a
+dark palette that leaves Qt's own blue still shows it.
+
+At the drawer's narrowest (280 px) nothing pans or is cut: the agent's words
+break at path separators, as the head's branch names already did, and a post's
+body takes its height from the layout for the width it is given, so the list
+has its true height in the pass that shows its scroll bar.
+
+Why this one. Feedback is a drawer tab about conversations, so the drawer's
+own card is what an item already is, and the replies sheet already draws the
+same item with the same pill. Finish your review gives the head, list and
+foot. The report document was not used: it is a page read once, and Feedback
+is a list worked through item by item.
+
+The three BPR-2110 AC09 surfaces are part of this page, not separate ones:
+the evaluated items with Accept and Accept all (list step 3 and the foot),
+the run after Fix accepted items (the run card and list step 4), and a drafted
+reply per item (list step 5). Their known faults are fixed here:
+
+- The stage moves to Changes and replies when a fix run reports a change for
+  a listed item (`core::fix_reported`, a new fact of
+  `decide_feedback_stage`), not only once a reply exists.
+- Counts are said as they are: "2 replies drafted. They wait unsent in
+  Replies.", "The run changed 2 files", and, with a review's reply, how many
+  are in Replies and how many in the comment box.
+- The agent's buttons are a row in the foot.
+
+Behaviour kept: AC1 (the face is the Select; with any selected the press
+reads Evaluate N selected), AC2 (links open the candidate's lines), AC3 and
+AC4. `application_feedback_evaluation_desktop_public_path`,
+`application_feedback_fix_desktop_public_path` and
+`qt_drawer_surfaces_fit_scale_{100,125,200}` check the new parts; the fit
+course also runs `drawer_principle_violations` over the page and measures a
+state with a fix reported.
+
+The owner's look is pending: BPR-2110's AC09 build (`f2ce697af`) shows the
+old layout and no longer shows what would be judged.

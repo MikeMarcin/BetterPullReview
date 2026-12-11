@@ -27,6 +27,7 @@ add_library(
         src/application_menu_wording.cpp
         src/workbench_window_author_mode.cpp
         src/workbench_window_address_feedback.cpp
+        src/feedback_parts.cpp
         src/workbench_window_replies.cpp
         src/replies_sheet.cpp
         src/author_description_editor.cpp

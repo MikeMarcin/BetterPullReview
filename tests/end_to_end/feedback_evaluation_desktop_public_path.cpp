@@ -12,9 +12,8 @@
 #include "local_draft_desktop.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
+#include <QAbstractButton>
 #include <QApplication>
-#include <QCheckBox>
-#include <QComboBox>
 #include <QDir>
 #include <QFrame>
 #include <QJsonDocument>
@@ -22,6 +21,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QProcess>
 #include <QPushButton>
 #include <QTabBar>
@@ -81,14 +81,30 @@ namespace {
 		}
 	}
 
-	void capture(QWidget& aWidget, const QString& aName)
+	/// The window as it stands and, beside it, Feedback's own column
+	/// (`<name>-feedback.png`), into `BPR_LOCAL_DRAFT_RENDER_DIR`. A look
+	/// (`BPR_FEEDBACK_LOOK_HEIGHT`) draws the active window, as a person's is.
+	void capture(qt::workbench_window& aWindow, const QString& aName)
 	{
 		const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
-		const auto image     = aWidget.grab().toImage();
+		if (qEnvironmentVariableIsSet("BPR_FEEDBACK_LOOK_HEIGHT")) {
+			QT_WARNING_PUSH
+			QT_WARNING_DISABLE_DEPRECATED
+			QApplication::setActiveWindow(&aWindow);
+			QT_WARNING_POP
+			QApplication::processEvents();
+		}
+		const auto image = aWindow.grab().toImage();
 		expect(!image.isNull(), "rendered window");
 		if (!directory.isEmpty()) {
 			QDir{ }.mkpath(directory);
 			expect(image.save(QDir{ directory }.filePath(aName + QStringLiteral(".png"))), "render saved");
+			if (auto* const feedback = aWindow.author_feedback_page(); feedback != nullptr && feedback->isVisible()) {
+				const auto scale = image.devicePixelRatio();
+				const auto place = QRect{ feedback->mapTo(&aWindow, QPoint{ 0, 0 }), feedback->size() };
+				const auto part  = image.copy(QRect{ place.topLeft() * scale, place.size() * scale });
+				expect(part.save(QDir{ directory }.filePath(aName + QStringLiteral("-feedback.png"))), "Feedback's column saved");
+			}
 		}
 		std::cout << "RENDER " << aName.toStdString() << ' ' << image.width() << 'x' << image.height() << '\n';
 	}
@@ -176,7 +192,8 @@ namespace {
 		session(const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const std::filesystem::path& aWorktree, const QString& aAgent)
 		{
 			Window = std::make_unique<qt::workbench_window>();
-			Window->resize(1280, 860);
+			// A look may ask for a taller window, so more of Feedback's column shows.
+			Window->resize(1280, std::max(860, qEnvironmentVariableIntValue("BPR_FEEDBACK_LOOK_HEIGHT")));
 			Window->show();
 			Drafts = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ }, &Lanes);
 			Drafts->set_folder_chooser([chosen = QString::fromStdString(aWorktree.string())] { return chosen; });
@@ -334,10 +351,13 @@ try {
 	for (auto* const label : feedback->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackProposalPlan"))) {
 		plan = plan == nullptr && label->property("bprCodeReferences").toInt() == 1 ? label : plan;
 	}
-	expect(reason != nullptr && reason->textFormat() == Qt::RichText && reason->text().contains(QStringLiteral("<a href=\"0\">src/parser.cpp:"))
-			   && !reason->text().contains(QStringLiteral("://")) && !reason->openExternalLinks(),
+	// The words as read: a path carries zero-width breaks at its separators,
+	// so it wraps at the drawer's edge.
+	const auto read = [](const QLabel* aLabel) { return aLabel->text().remove(QChar{ 0x200B }); };
+	expect(reason != nullptr && reason->textFormat() == Qt::RichText && read(reason).contains(QStringLiteral("<a href=\"0\"")) && read(reason).contains(QStringLiteral(">src/parser.cpp:"))
+			   && !read(reason).contains(QStringLiteral("://")) && !reason->openExternalLinks(),
 		   "AC2: the reason's code reference is a link naming its place in a list");
-	expect(plan != nullptr && plan->text().contains(QStringLiteral("<a href=\"0\">src/parser.cpp:")), "AC2: the plan's line range is a link");
+	expect(plan != nullptr && read(plan).contains(QStringLiteral("<a href=\"0\"")) && read(plan).contains(QStringLiteral(">src/parser.cpp:")), "AC2: the plan's line range is a link");
 	const auto plainReasons = feedback->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackProposalReason"));
 	expect(std::ranges::any_of(plainReasons, [](const QLabel* aLabel) { return aLabel->textFormat() == Qt::PlainText; }), "a reason with no code reference stays plain text");
 	Q_EMIT plan->linkActivated(QStringLiteral("0"));
@@ -346,7 +366,7 @@ try {
 		   "AC2: the link opens the candidate at the file it names");
 	const auto revealed = page->selected_lines();
 	expect(revealed && revealed->Path == "src/parser.cpp" && revealed->Last == revealed->First + 1U
-			   && plan->text().contains(QStringLiteral("src/parser.cpp:%1-%2</a>").arg(revealed->First).arg(revealed->Last)),
+			   && read(plan).contains(QStringLiteral("src/parser.cpp:%1-%2</a>").arg(revealed->First).arg(revealed->Last)),
 		   "AC2: the link selects the lines it names");
 	window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
 	settle(s.Lanes);
@@ -392,8 +412,10 @@ try {
 		return static_cast<QFrame*>(nullptr);
 	}();
 	expect(card != nullptr, "the first conversation's card");
-	auto space = QKeyEvent{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier };
-	QCoreApplication::sendEvent(card, &space);
+	// [[BPR-2607]]. Its face is its Select: a press selects the card.
+	auto* const face = card->findChild<QAbstractButton*>(QStringLiteral("workbenchFeedbackSelect"));
+	expect(face != nullptr && face->isCheckable() && face->accessibleName().startsWith(QStringLiteral("Select ")), "the card's face is its Select");
+	face->click();
 	settle(s.Lanes);
 	expect(window.feedback_selected() == std::vector<std::string>{ "thread:T1" } && window.feedback_iterate_about()->text().contains(QStringLiteral("1 selected item")),
 		   "a card selected for Iterate…");
@@ -468,9 +490,9 @@ try {
 	failing.Checks.front().Run = "run-2";
 	window.set_feedback_source(failing);
 	settle(s.Lanes);
-	const auto choices = feedback->findChildren<QComboBox*>(QStringLiteral("workbenchFeedbackDisposition"));
+	const auto choices = feedback->findChildren<QToolButton*>(QStringLiteral("workbenchFeedbackDisposition"));
 	expect(window.feedback_stage_shown() == core::feedback_stage::feedback && address->isVisibleTo(feedback) && address->text() == QStringLiteral("Fix the failure")
-			   && choices.size() == 1 && choices.front()->count() == 3,
+			   && choices.size() == 1 && choices.front()->menu()->actions().size() == 3,
 		   "AC10: Fix the failure, with Fix and Not from this change");
 	capture(window, QStringLiteral("feedback-fix-the-failure"));
 
@@ -499,23 +521,33 @@ try {
 	grown.Checks.front().Run = "run-3";
 	window.set_feedback_source(grown);
 	settle(s.Lanes);
-	const auto box = [&](const QString& aItem) -> QCheckBox* {
-		for (auto* const found : feedback->findChildren<QCheckBox*>(QStringLiteral("workbenchFeedbackSelect"))) {
+	const auto box = [&](const QString& aItem) -> QAbstractButton* {
+		for (auto* const found : feedback->findChildren<QAbstractButton*>(QStringLiteral("workbenchFeedbackSelect"))) {
 			if (found->property("bprFeedbackItem").toString() == aItem && found->isVisibleTo(feedback)) {
 				return found;
 			}
 		}
 		return nullptr;
 	};
-	const auto boxes = feedback->findChildren<QCheckBox*>(QStringLiteral("workbenchFeedbackSelect"));
+	const auto boxes = feedback->findChildren<QAbstractButton*>(QStringLiteral("workbenchFeedbackSelect"));
 	expect(window.feedback_stage_shown() == core::feedback_stage::feedback && address->isVisibleTo(feedback) && window.feedback_shown().Items.size() == 5U && boxes.size() == 5
-			   && std::ranges::none_of(boxes, &QCheckBox::isChecked) && window.feedback_selected().empty(),
-		   "AC1: every item has a Select box, none selected");
-	auto* const threeCard = box(QStringLiteral("thread:T3"))->parentWidget();
-	auto        spaceOn   = QKeyEvent{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier };
-	QCoreApplication::sendEvent(threeCard, &spaceOn);
+			   && std::ranges::all_of(boxes, &QAbstractButton::isCheckable) && std::ranges::none_of(boxes, &QAbstractButton::isChecked) && window.feedback_selected().empty(),
+		   "AC1: every item's face is its Select, none selected");
+	// The card the face stands on; Space on the face selects it.
+	const auto cardOf = [](QWidget* aPart) {
+		while (aPart != nullptr && aPart->objectName() != QStringLiteral("workbenchFeedbackItem")) {
+			aPart = aPart->parentWidget();
+		}
+		return aPart;
+	};
+	auto spaceDown = QKeyEvent{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier };
+	auto spaceUp   = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier };
+	QCoreApplication::sendEvent(box(QStringLiteral("thread:T3")), &spaceDown);
+	QCoreApplication::sendEvent(box(QStringLiteral("thread:T3")), &spaceUp);
 	settle(s.Lanes);
-	expect(box(QStringLiteral("thread:T3"))->isChecked() && threeCard->property("bprSelected").toBool(), "a card's selection shows on its Select box");
+	auto* const threeCard = cardOf(box(QStringLiteral("thread:T3")));
+	expect(box(QStringLiteral("thread:T3"))->isChecked() && threeCard != nullptr && threeCard->property("bprSelected").toBool() && window.feedback_selected() == std::vector<std::string>{ "thread:T3" },
+		   "a selection shows on the item's face and its card");
 	box(QStringLiteral("review:R2"))->click();
 	settle(s.Lanes);
 	expect(window.feedback_selected() == std::vector<std::string>{ "thread:T3", "review:R2" } && address->text() == QStringLiteral("Evaluate 2 selected") && address->isEnabled()
@@ -532,7 +564,7 @@ try {
 			   && selectedRun.Prompt.find("\"item\":\"thread:T1\"") == std::string::npos && selectedRun.Prompt.find("\"item\":\"check:build\"") == std::string::npos,
 		   "AC1: the selected items alone are asked about");
 	expect(s.draft().Evaluation && s.draft().Evaluation->Asked.size() == 2U && window.feedback_selected().empty()
-			   && std::ranges::none_of(feedback->findChildren<QCheckBox*>(QStringLiteral("workbenchFeedbackSelect")), &QCheckBox::isChecked),
+			   && std::ranges::none_of(feedback->findChildren<QAbstractButton*>(QStringLiteral("workbenchFeedbackSelect")), &QAbstractButton::isChecked),
 		   "AC1: the evaluation covers the selected items, and the selection was for that press");
 	expect(window.feedback_stage_shown() == core::feedback_stage::proposal && feedback->findChildren<QWidget*>(QStringLiteral("workbenchFeedbackProposal")).size() == 2,
 		   "the selected items' proposals; the first press, with none selected, asked about every open item");

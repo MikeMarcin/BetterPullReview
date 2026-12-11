@@ -4053,9 +4053,11 @@ namespace bpr::qt {
 		core::feedback_stage     FeedbackStageShown         = core::feedback_stage::feedback;
 		bool                     FeedbackOurs               = false;
 		std::vector<std::string> FeedbackSelected;
-		/// [[BPR-2607]]. The cards were built with Select boxes (while an
-		/// agent can be asked).
+		/// [[BPR-2607]]. The cards were built with a face that selects
+		/// (while an agent can be asked).
 		bool FeedbackSelectable = false;
+		/// [[BPR-2607]]. The stage's rail, beside its name.
+		QWidget* FeedbackStageRail = nullptr;
 		/// A press of Address feedback from Home, the header or the menu,
 		/// waiting for the items to be read: whether it may start the agent.
 		std::optional<bool>                                        FeedbackPressWaiting;

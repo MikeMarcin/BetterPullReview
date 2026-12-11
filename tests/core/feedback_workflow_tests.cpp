@@ -101,6 +101,16 @@ namespace {
 		expect(core::decide_feedback_stage(facts{ .Evaluated = true }) == feedback_stage::proposal, "a current evaluation: the proposal");
 		expect(core::decide_feedback_stage(facts{ .Evaluated = true, .Unpushed = true }) == feedback_stage::changes_and_replies, "changes not pushed: changes and replies");
 		expect(core::decide_feedback_stage(facts{ .UnsentReplies = 2U }) == feedback_stage::changes_and_replies, "draft replies not sent: changes and replies");
+		// [[BPR-2607]]. A fix run's changes are changes before any reply is drafted.
+		expect(core::decide_feedback_stage(facts{ .Evaluated = true, .Fixed = true }) == feedback_stage::changes_and_replies, "a fix reported, no reply yet: changes and replies");
+		auto list = core::feedback_list{ };
+		list.Items.push_back(core::feedback_item{ .Id = "thread:T1" });
+		auto fix = core::feedback_fix_record{ .Run = 1U };
+		fix.Items.push_back(core::feedback_fix_item{ .Item = "thread:T1", .Outcome = core::feedback_fix_outcome::could_not });
+		fix.Items.push_back(core::feedback_fix_item{ .Item = "thread:T9", .Outcome = core::feedback_fix_outcome::changed });
+		expect(!core::fix_reported(std::nullopt, list) && !core::fix_reported(std::optional{ fix }, list), "no report, a fix that could not be made, a fixed item no longer listed: nothing fixed");
+		fix.Items.front().Outcome = core::feedback_fix_outcome::changed;
+		expect(core::fix_reported(std::optional{ fix }, list), "a listed item the run says it changed: fixed");
 		expect(core::decide_feedback_stage(facts{ .Published = true }) == feedback_stage::published, "published, nothing new: published");
 		expect(core::decide_feedback_stage(facts{ .Evaluated = true, .Published = true }) == feedback_stage::proposal, "a newer proposal comes before what was published");
 		expect(core::decide_feedback_stage(facts{ .Evaluated = true }) == core::decide_feedback_stage(facts{ .Evaluated = true }), "the same facts, the same stage");

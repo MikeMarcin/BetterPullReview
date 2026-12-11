@@ -29,7 +29,7 @@ namespace bpr::core {
 
 	auto decide_feedback_stage(const feedback_stage_facts& aFacts) noexcept -> feedback_stage
 	{
-		if (aFacts.Unpushed || aFacts.UnsentReplies != 0U) {
+		if (aFacts.Unpushed || aFacts.Fixed || aFacts.UnsentReplies != 0U) {
 			return feedback_stage::changes_and_replies;
 		}
 		if (aFacts.Evaluated) {
@@ -39,6 +39,13 @@ namespace bpr::core {
 			return feedback_stage::published;
 		}
 		return feedback_stage::feedback;
+	}
+
+	auto fix_reported(const std::optional<feedback_fix_record>& aFix, const feedback_list& aList) -> bool
+	{
+		return aFix && std::ranges::any_of(aFix->Items, [&aList](const feedback_fix_item& aItem) {
+				   return aItem.Outcome == feedback_fix_outcome::changed && std::ranges::find(aList.Items, aItem.Item, &feedback_item::Id) != aList.Items.end();
+			   });
 	}
 
 	auto evaluation_current(const std::optional<feedback_evaluation>& aEvaluation, const feedback_list& aList) -> bool

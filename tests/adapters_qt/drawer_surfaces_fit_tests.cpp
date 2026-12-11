@@ -90,7 +90,6 @@
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <QApplication>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
@@ -98,6 +97,7 @@
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -1257,14 +1257,22 @@ namespace {
 								const auto& shown = window.feedback_shown();
 								expect(shown.Items.size() == 4U && shown.Awaiting.size() == 1U && shown.Resolved == 1U && shown.Items[0].NewReply,
 									   "Feedback lists the items, one waiting on the reviewer, one resolved, a new reply marked" + at);
-								auto* const page    = window.author_feedback_page();
-								const auto  cards   = page->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"));
-								const auto  choices = page->findChildren<QComboBox*>(QStringLiteral("workbenchFeedbackDisposition"));
-								expect(cards.size() == 4 && choices.size() == 4 && choices.back()->count() == 3 && choices.front()->count() == 5,
+								auto* const page  = window.author_feedback_page();
+								const auto  cards = page->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"));
+								// [[BPR-2607]]. The disposition is a pill that opens its choices.
+								const auto choices = page->findChildren<QToolButton*>(QStringLiteral("workbenchFeedbackDisposition"));
+								expect(cards.size() == 4 && choices.size() == 4 && choices.back()->menu()->actions().size() == 3 && choices.front()->menu()->actions().size() == 5,
 									   "each item has a disposition: four for a conversation, Fix and Not from this change for a check" + at);
-								expect(page->findChild<QPushButton*>(QStringLiteral("workbenchFeedbackShow")) != nullptr
+								expect(page->findChild<QAbstractButton*>(QStringLiteral("workbenchFeedbackShow")) != nullptr
 										   && page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReviewerLines")) != nullptr,
-									   "a placed item shows its lines; a changed one shows the reviewer's" + at);
+									   "a placed item's place opens its lines; a changed one shows the reviewer's" + at);
+								// The page keeps RFC-BPR-0085's principles: no column of
+								// buttons, no style sheet, no line saying there is none.
+								const auto principles = qt::drawer_principles{ };
+								expect(page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackCounts"))->text() == QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved."),
+									   "the counts are one line" + at);
+								require_whole(*page, "Author's Feedback with its items" + at, &principles);
+								require_drawer(*drawer, "Author's Feedback with its items" + at);
 								save(window, QStringLiteral("author-feedback-items-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 								// RFC-BPR-0123 ([[BPR-2108]]). Evaluated: a Fix with its plan,
 								// Needs your answer, Not from this change, one item not
@@ -1290,7 +1298,9 @@ namespace {
 									window.local_draft()->set_dispatch(std::move(offered));
 									window.present_local_draft(evaluated);
 									settle();
-									expect(page->findChildren<QCheckBox*>(QStringLiteral("workbenchFeedbackSelect")).size() == 4, "each item has a Select box" + at);
+									const auto faces = page->findChildren<QAbstractButton*>(QStringLiteral("workbenchFeedbackSelect"));
+									expect(faces.size() == 4 && std::ranges::all_of(faces, [](const QAbstractButton* aFace) { return aFace->isCheckable() && aFace->focusPolicy() != Qt::NoFocus; }),
+										   "each item's face is its Select" + at);
 									const auto linked = page->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackProposalReason"));
 									expect(std::ranges::count_if(linked, [](const QLabel* aLabel) { return aLabel->property("bprCodeReferences").toInt() == 1; }) == 1,
 										   "the reason's code reference is a link" + at);
@@ -1300,8 +1310,31 @@ namespace {
 									expect(page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackAccept")).size() == 2, "Accept on each proposed disposition, none on Needs your answer" + at);
 									expect(window.feedback_accept_all_button()->isVisibleTo(drawer) && window.feedback_accept_all_button()->text() == QStringLiteral("Accept all (2)"),
 										   "Accept all counts the undecided items" + at);
+									require_whole(*page, "Author's Feedback with the agent's proposals" + at, &principles);
 									require_drawer(*drawer, "Author's Feedback with the agent's proposals" + at);
 									save(window, QStringLiteral("author-feedback-evaluated-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+									// [[BPR-2607]], RFC-BPR-0123 ([[BPR-2109]]). A fix the run
+									// reports for the item decided Fix: its report stands on
+									// the card, and the stage is Changes and replies before
+									// any reply is drafted.
+									auto fixed        = withProposals;
+									fixed.Feedback    = { { .Item = "thread:T1", .Disposition = core::feedback_disposition::fix, .Seen = "c3" } };
+									fixed.FeedbackFix = core::feedback_fix_record{
+										.Run       = 1U,
+										.After     = draft.Candidates.back().Ordinal,
+										.Agent     = "synthetic-agent",
+										.AgentName = "Synthetic agent with a long display name",
+										.Items     = { { .Item = "thread:T1", .Outcome = core::feedback_fix_outcome::changed, .Run = 1U, .Files = { path }, .Summary = "Reads the budget after settle(), so the first frame after a resize uses the new size." } },
+										.At        = 2
+									};
+									evaluated.Draft = fixed;
+									window.present_local_draft(evaluated);
+									settle();
+									expect(window.feedback_stage_shown() == core::feedback_stage::changes_and_replies, "a fix reported moves Feedback to Changes and replies" + at);
+									expect(page->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackFixReport")).size() == 1, "the fixed item says what the run reports" + at);
+									require_whole(*page, "Author's Feedback with a fix reported" + at, &principles);
+									require_drawer(*drawer, "Author's Feedback with a fix reported" + at);
+									save(window, QStringLiteral("author-feedback-fixed-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 									window.local_draft()->set_dispatch({ });
 								}
 								window.set_feedback_source(std::nullopt);

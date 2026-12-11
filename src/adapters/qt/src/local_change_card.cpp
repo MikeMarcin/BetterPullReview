@@ -1,11 +1,15 @@
 #include "bpr/qt/local_change_card.hpp"
 
+#include "agent_card_frame.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
+
+#include <QEnterEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QStyleOptionButton>
-#include <QStylePainter>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -40,31 +44,61 @@ namespace bpr::qt {
 
 		/// A file's row: its letter and path, shortened in the middle when the
 		/// column is narrow, with the whole path as its tooltip.
+		/// [[BPR-2607]]. It is a line that is itself its action, drawn as the
+		/// drawer draws one: the letter quiet, the path in the words' ink,
+		/// underlined under the pointer and on the keyboard's focus.
 		class path_button final : public QPushButton
 		{
 		public:
-			using QPushButton::QPushButton;
+			path_button(const QString& aLetter, const QString& aPath, QWidget* const aParent)
+				: QPushButton{ aLetter + QStringLiteral("  ") + aPath, aParent }
+				, Letter{ aLetter }
+				, Path{ aPath }
+			{
+				setFlat(true);
+				setCursor(Qt::PointingHandCursor);
+				setAttribute(Qt::WA_Hover, true);
+				// A push button grows only; this one shortens its path instead.
+				setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+			}
 
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { fontMetrics().horizontalAdvance(text()) + 4, fontMetrics().height() + 6 }; }
 			[[nodiscard]] auto minimumSizeHint() const -> QSize override
 			{
-				auto option = QStyleOptionButton{ };
-				initStyleOption(&option);
-				option.text        = text().left(4) + QStringLiteral("…");
-				const auto content = QSize{ fontMetrics().horizontalAdvance(option.text), fontMetrics().height() };
-				return style()->sizeFromContents(QStyle::CT_PushButton, &option, content, this);
+				return { fontMetrics().horizontalAdvance(text().left(4) + QStringLiteral("…")) + 4, fontMetrics().height() + 6 };
 			}
 
 		protected:
 			void paintEvent(QPaintEvent* const aEvent) override
 			{
 				static_cast<void>(aEvent);
-				auto painter = QStylePainter{ this };
-				auto option  = QStyleOptionButton{ };
-				initStyleOption(&option);
-				const auto room = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this).width();
-				option.text     = fontMetrics().elidedText(text(), Qt::ElideMiddle, std::max(0, room));
-				painter.drawControl(QStyle::CE_PushButton, option);
+				auto       painter = QPainter{ this };
+				const auto metrics = fontMetrics();
+				const auto lead    = metrics.horizontalAdvance(Letter + QStringLiteral("  "));
+				const auto over    = isEnabled() && (underMouse() || hasFocus() || isDown());
+				painter.setPen(palette().color(QPalette::Active, QPalette::PlaceholderText));
+				painter.drawText(QRect{ 2, 0, lead, height() }, Qt::AlignVCenter | Qt::AlignLeft, Letter);
+				auto face = font();
+				face.setUnderline(over);
+				painter.setFont(face);
+				painter.setPen(palette().color(QPalette::Active, QPalette::WindowText));
+				const auto room = std::max(0, width() - lead - 4);
+				painter.drawText(QRect{ 2 + lead, 0, room, height() }, Qt::AlignVCenter | Qt::AlignLeft, metrics.elidedText(Path, Qt::ElideMiddle, room));
 			}
+			void enterEvent(QEnterEvent* const aEvent) override
+			{
+				update();
+				QPushButton::enterEvent(aEvent);
+			}
+			void leaveEvent(QEvent* const aEvent) override
+			{
+				update();
+				QPushButton::leaveEvent(aEvent);
+			}
+
+		private:
+			QString Letter;
+			QString Path;
 		};
 
 		auto kind_words(const core::run_change_kind aKind) -> QString
@@ -82,35 +116,65 @@ namespace bpr::qt {
 		: QFrame{ aParent }
 	{
 		setObjectName(QStringLiteral("localChangeCard"));
-		setFrameShape(QFrame::StyledPanel);
-		setAutoFillBackground(true);
-		setBackgroundRole(QPalette::Base);
+		// [[BPR-2607]]. The rounded card the Agent tab and every chat notice
+		// are drawn as, not the platform's panel.
+		setFrameShape(QFrame::NoFrame);
 		auto* const column = new QVBoxLayout{ this };
 		column->setContentsMargins(12, 10, 12, 10);
 		column->setSpacing(6);
 		Title     = line({ }, this, QStringLiteral("localChangeTitle"));
 		auto bold = Title->font();
-		bold.setBold(true);
+		bold.setWeight(QFont::DemiBold);
 		Title->setFont(bold);
 		column->addWidget(Title);
 		// The rows scroll inside a bounded height: a run may change many
 		// files, and the chat's composer stays where it is.
 		auto* const scroll = new QScrollArea{ this };
+		Scroll             = scroll;
 		scroll->setObjectName(QStringLiteral("localChangeScroll"));
 		scroll->setFrameShape(QFrame::NoFrame);
 		scroll->setWidgetResizable(true);
 		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-		scroll->setBackgroundRole(QPalette::Base);
 		scroll->setMaximumHeight(fontMetrics().height() * 14);
+		// The card's own ground shows through its rows.
+		scroll->viewport()->setAutoFillBackground(false);
 		Body = new QWidget{ scroll };
-		Body->setBackgroundRole(QPalette::Base);
 		Rows = new QVBoxLayout{ Body };
 		Rows->setContentsMargins(0, 0, 0, 0);
 		Rows->setSpacing(4);
 		Rows->setAlignment(Qt::AlignTop);
 		scroll->setWidget(Body);
+		// A scroll area fills the widget it is given; the card's ground shows instead.
+		Body->setAutoFillBackground(false);
 		column->addWidget(scroll);
 		hide();
+	}
+
+	void local_change_card::set_bounded(const bool aBounded)
+	{
+		auto* const column = static_cast<QVBoxLayout*>(layout());
+		if (aBounded == (Scroll->widget() == Body)) {
+			return;
+		}
+		if (aBounded) {
+			column->removeWidget(Body);
+			Scroll->setWidget(Body);
+			Body->setAutoFillBackground(false);
+			Scroll->show();
+		} else {
+			Scroll->takeWidget();
+			Body->setParent(this);
+			Body->setAutoFillBackground(false);
+			column->addWidget(Body);
+			Body->show();
+			Scroll->hide();
+		}
+	}
+
+	void local_change_card::paintEvent(QPaintEvent* const aEvent)
+	{
+		static_cast<void>(aEvent);
+		agent_card::paint_card(*this, agent_card::card_look::card);
 	}
 
 	void local_change_card::set_dispatch(local_change_card_dispatch aDispatch)
@@ -141,7 +205,8 @@ namespace bpr::qt {
 			Title->setText(stage == application::local_change_stage::observing ? tr("Reading what the run changed…") : tr("The agent is changing this worktree…"));
 		} else {
 			const auto count = static_cast<int>(aProjection.Changes.size());
-			Title->setText(count == 0 ? tr("The run changed no file") : tr("The run changed %n file(s)", nullptr, count));
+			Title->setText(count == 0 ? tr("The run changed no file") : count == 1 ? tr("The run changed 1 file")
+																				   : tr("The run changed %1 files").arg(count));
 		}
 		rebuild(aProjection);
 	}
@@ -159,7 +224,10 @@ namespace bpr::qt {
 			delete item;
 		}
 		if (!aProjection.Question.empty()) {
-			Rows->addWidget(line(tr("Asked: %1").arg(from(aProjection.Question)), Body, QStringLiteral("localChangeQuestion")));
+			// What was asked is the author's own, read once: quiet beside what came of it.
+			auto* const asked = line(tr("Asked: %1").arg(from(aProjection.Question)), Body, QStringLiteral("localChangeQuestion"));
+			asked->setForegroundRole(QPalette::PlaceholderText);
+			Rows->addWidget(asked);
 		}
 		if (application::running(aProjection)) {
 			return;
@@ -183,14 +251,10 @@ namespace bpr::qt {
 			auto* const layout = new QHBoxLayout{ row };
 			layout->setContentsMargins(0, 0, 0, 0);
 			layout->setSpacing(6);
-			auto* const path = new path_button{ letter(change.Kind) + QStringLiteral("  ") + from(change.Path), row };
+			auto* const path = new path_button{ letter(change.Kind), from(change.Path), row };
 			path->setToolTip(from(change.Path));
-			// A push button grows only; this one shortens its path instead.
-			path->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-			path->setFlat(true);
 			path->setObjectName(QStringLiteral("localChangeFile:") + from(change.Path));
 			path->setAccessibleName(tr("%1, %2. Show its difference").arg(from(change.Path), kind_words(change.Kind)));
-			path->setStyleSheet(QStringLiteral("text-align: left"));
 			connect(path, &QPushButton::clicked, this, [this, file = change.Path] {
 				if (Dispatch.Show) {
 					Dispatch.Show(file);
@@ -198,7 +262,9 @@ namespace bpr::qt {
 			});
 			layout->addWidget(path, 1);
 			if (change.State == core::run_change_state::pending) {
-				auto* const keep = new QPushButton{ tr("Keep"), row };
+				auto* const keep = new quiet_push_button{ tr("Keep"), row };
+				// Laid out by the rect it paints, so neither chip stands over the other.
+				keep->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 				keep->setObjectName(QStringLiteral("localChangeKeep:") + from(change.Path));
 				keep->setToolTip(tr("Select this file for the next candidate. Refresh to capture it."));
 				keep->setEnabled(!application::running(aProjection));
@@ -210,7 +276,9 @@ namespace bpr::qt {
 				layout->addWidget(keep);
 			}
 			if (change.State != core::run_change_state::reverted) {
-				auto* const revert = new QPushButton{ tr("Revert"), row };
+				auto* const revert = new quiet_push_button{ tr("Revert"), row };
+				// Laid out by the rect it paints, so neither chip stands over the other.
+				revert->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 				revert->setObjectName(QStringLiteral("localChangeRevert:") + from(change.Path));
 				revert->setEnabled(change.Revertible && !application::running(aProjection));
 				revert->setToolTip(!change.Revertible                                  ? from(core::revert_refusal_words(core::revert_refusal::not_recorded))
@@ -225,7 +293,17 @@ namespace bpr::qt {
 				layout->addWidget(revert);
 			}
 			if (change.State != core::run_change_state::pending) {
-				layout->addWidget(line(change.State == core::run_change_state::kept ? tr("Kept") : tr("Reverted"), row, QStringLiteral("localChangeState:") + from(change.Path)));
+				auto* const state = line(change.State == core::run_change_state::kept ? tr("Kept") : tr("Reverted"), row, QStringLiteral("localChangeState:") + from(change.Path));
+				state->setWordWrap(false);
+				// Kept is done, and green means only that; reverted is quiet.
+				if (change.State == core::run_change_state::kept) {
+					auto ink = state->palette();
+					ink.setColor(QPalette::WindowText, agent_card::ready_green(palette()));
+					state->setPalette(ink);
+				} else {
+					state->setForegroundRole(QPalette::PlaceholderText);
+				}
+				layout->addWidget(state);
 			}
 			Rows->addWidget(row);
 			// RFC-BPR-0123 AC04. The items the agent says the file is for.
