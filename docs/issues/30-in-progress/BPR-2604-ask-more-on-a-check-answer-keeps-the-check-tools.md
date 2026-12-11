@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2604"
 title: "Ask more on a check answer is an Agent tab turn with the check tools added"
-status: "Backlog"
+status: "In Progress"
 rfcs: ["RFC-BPR-0143"]
 depends_on: ["BPR-2565"]
 priority: "P2"
