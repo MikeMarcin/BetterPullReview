@@ -431,16 +431,15 @@ namespace bpr::core {
 	{
 		auto paths = std::vector<std::string>{ };
 		for (const auto& change : aEarlier) {
-			if (change.State == run_change_state::reverted) {
-				continue;
-			}
 			// Only an uncommitted file's bytes are recorded; one committed
 			// since, or put back to the head, is not the author's edit here.
 			const auto found = std::ranges::lower_bound(aRecorded.Files, change.Path, std::less<>{ }, &recorded_file::Path);
 			if (found == aRecorded.Files.end() || found->Path != change.Path) {
 				continue;
 			}
-			if (found->Bytes != change.After) {
+			// A reverted file holds what was there before the run until the
+			// author edits it again.
+			if (found->Bytes != (change.State == run_change_state::reverted ? change.Before : change.After)) {
 				paths.push_back(change.Path);
 			}
 		}

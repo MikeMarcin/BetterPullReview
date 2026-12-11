@@ -203,6 +203,10 @@ namespace bpr::application {
 		void save(std::string aPath, std::vector<std::uint8_t> aRead, std::vector<std::uint8_t> aEdited);
 		void set_agent(local_commit_message_runner aRunner, effect_executor* aLane);
 		void suggest_message(local_commit_message_agent aAgent);
+		/// \brief RFC-BPR-0145 ([[BPR-2572]]). Words another run drafted for the
+		/// commit (Implement's replies run): the fields take them as an
+		/// editable suggestion, as they take the footer agent's. Commits nothing.
+		void offer_message(core::commit_message_suggestion aSuggestion);
 		/// \brief Stops the running operation; what happened is then observed.
 		void stop();
 

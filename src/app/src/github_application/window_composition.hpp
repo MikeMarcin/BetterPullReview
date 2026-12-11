@@ -1444,7 +1444,7 @@ namespace bpr::app {
 		/// thread-bound reply with its words for each conversation that has
 		/// no unsent reply, kept privately like any reply. `aDone` has how
 		/// many were made, or none when they could not be kept. Nothing is sent.
-		void draft_feedback_replies(std::vector<std::pair<std::string, std::string>> aReplies, std::function<void(std::optional<std::size_t>)> aDone);
+		void draft_feedback_replies(std::vector<std::pair<std::string, std::string>> aReplies, bool aReplace, std::function<void(std::optional<std::size_t>)> aDone);
 
 		void hold_review_comments(const application::review_submission_request& aRequest, std::function<void(bool)> aDone);
 

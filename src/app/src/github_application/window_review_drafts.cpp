@@ -897,7 +897,7 @@ namespace bpr::app {
 
 	/// [[BPR-1345]]. Changes several drafts in one durable write, then
 	/// presents them; answers whether every change was accepted.
-	void github_application::implementation::draft_feedback_replies(std::vector<std::pair<std::string, std::string>> aReplies, std::function<void(std::optional<std::size_t>)> aDone)
+	void github_application::implementation::draft_feedback_replies(std::vector<std::pair<std::string, std::string>> aReplies, const bool aReplace, std::function<void(std::optional<std::size_t>)> aDone)
 	{
 		if (Closing || !SharedDrafts || !PrivateReview || !PrivateDraftsReady) {
 			aDone(std::nullopt);
@@ -909,7 +909,7 @@ namespace bpr::app {
 			return;
 		}
 		const auto owner = SharedDrafts;
-		PrivateReview->draft_thread_replies(std::move(aReplies), [this, owner, done = std::move(aDone)](auto aCommit) {
+		PrivateReview->draft_thread_replies(std::move(aReplies), aReplace, [this, owner, done = std::move(aDone)](auto aCommit) {
 			if (Closing || !owner || owner != SharedDrafts || !aCommit || !owner->adopt(owner->authority(), *aCommit)) {
 				done(std::nullopt);
 				return;

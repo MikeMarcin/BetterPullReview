@@ -368,8 +368,9 @@ namespace bpr::core {
 	[[nodiscard]] auto kept_paths(std::span<const run_change> aChanges) -> std::vector<std::string>;
 	/// \brief RFC-BPR-0145 ([[BPR-2572]]). The files an earlier run changed
 	/// that the author has edited since: recorded before the next run, they
-	/// no longer hold what that run left. A reverted file, and one no longer
-	/// uncommitted, is not among them. Sorted. Pure.
+	/// no longer hold what that run left, or for a reverted file what the
+	/// revert put back. One no longer uncommitted is not among them. Sorted.
+	/// Pure.
 	[[nodiscard]] auto hand_edited(std::span<const run_change> aEarlier, const recorded_worktree& aRecorded) -> std::vector<std::string>;
 
 	// --- What else moved ------------------------------------------------------------------

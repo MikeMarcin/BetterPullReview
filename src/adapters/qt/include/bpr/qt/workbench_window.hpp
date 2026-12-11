@@ -1894,7 +1894,9 @@ namespace bpr::qt {
 		/// go to the pull request's own unsent replies through the dispatch,
 		/// a review's into the pull request's comment, unsent. Nothing is posted.
 		void feedback_replies_drafted(std::vector<core::feedback_drafted_reply> aReplies);
-		using feedback_reply_dispatch = std::function<void(std::vector<std::pair<std::string, std::string>>, std::function<void(std::optional<std::size_t>)>)>;
+		/// RFC-BPR-0145 ([[BPR-2572]]). With replace, a redraft: an unsent
+		/// reply takes the new words in place of its own.
+		using feedback_reply_dispatch = std::function<void(std::vector<std::pair<std::string, std::string>>, bool, std::function<void(std::optional<std::size_t>)>)>;
 		void set_feedback_reply_dispatch(feedback_reply_dispatch aDispatch);
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
@@ -4045,7 +4047,20 @@ namespace bpr::qt {
 		QPushButton*                 FeedbackDraftRepliesButton = nullptr;
 		feedback_reply_dispatch      FeedbackReplyDispatch;
 		std::optional<std::uint64_t> FeedbackImplementPending;
-		std::vector<std::string>     FeedbackReviewsAnswered;
+		// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result waits for its
+		// run's report (the record's run before it started) and the items I
+		// selected, then redrafts the replies it affected; a redraft's
+		// replies take the place of the agent's earlier ones.
+		struct feedback_redraft
+		{
+			std::uint64_t            Run = 0U;
+			std::vector<std::string> Selected;
+		};
+		std::optional<feedback_redraft> FeedbackRedraftPending;
+		bool                            FeedbackRepliesReplace = false;
+		void                            iterate_feedback_result();
+		void                            redraft_feedback_replies(const std::vector<std::string>& aSelected);
+		std::vector<std::string>        FeedbackReviewsAnswered;
 		// RFC-BPR-0145 ([[BPR-2571]]). The stages and their decisions.
 		QLabel*                  FeedbackStages             = nullptr;
 		QToolButton*             FeedbackAddressButton      = nullptr;

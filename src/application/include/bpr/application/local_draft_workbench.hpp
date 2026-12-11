@@ -516,7 +516,10 @@ namespace bpr::application {
 		/// answer drafted, and that answer's run: a new run is new replies for
 		/// the composition to keep as the pull request's drafts.
 		std::vector<core::feedback_drafted_reply> DraftedReplies;
-		std::uint64_t                             DraftedRepliesRun = 0;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The commit's words that answer gave,
+		/// for the commit box.
+		std::optional<core::commit_message_suggestion> DraftedCommit;
+		std::uint64_t                                  DraftedRepliesRun = 0;
 		/// A write lost to another writer was re-read.
 		bool Reread                                                     = false;
 		bool Busy                                                       = false;
@@ -592,8 +595,10 @@ namespace bpr::application {
 		/// candidate captured holds it.
 		/// RFC-BPR-0123 ([[BPR-2109]]): a feedback fix run's report per item
 		/// (`aFeedbackFix`) is kept as the draft's fix report in the same write.
+		/// RFC-BPR-0145 ([[BPR-2572]]): with `aFeedbackWords`, the run was
+		/// Iterate… on the result, and the words are kept with the report.
 		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost,
-								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { });
+								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { }, std::optional<std::string> aFeedbackWords = std::nullopt);
 		void remove_note(std::uint64_t aNote);
 		/// \brief RFC-BPR-0115 ([[BPR-2069]]). Keep local or Keep all local:
 		/// the findings become Local comments of agent origin in one write.

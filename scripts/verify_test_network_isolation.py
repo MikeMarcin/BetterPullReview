@@ -464,6 +464,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # worktree with the fixture agent and the build's Git. Pinned as
     # measured with the babysitting rows below (2026-12-11, SSH session 0).
     "application_feedback_fix_desktop_public_path": "qt-dll-initialization",
+    # RFC-BPR-0145 ([[BPR-2572]]). Implement's result and Iterate… on it, as
+    # its fix sibling above; classified like it, not yet measured on Windows.
+    "application_feedback_result_desktop_public_path": "qt-dll-initialization",
     # RFC-BPR-0140 ([[BPR-2559]]) and RFC-BPR-0141 ([[BPR-2562]]). A babysat
     # reviewed pull request's update read in the background, its four
     # reasons, and its prepared answers launched with no window. Registered

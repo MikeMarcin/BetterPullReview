@@ -273,7 +273,7 @@ try {
 	// request's own drafts, which this course keeps.
 	auto kept = std::vector<std::pair<std::string, std::string>>{ };
 	window.set_replies_context({ .Number = 7U, .Viewer = "author", .Threads = source(false).Threads });
-	window.set_feedback_reply_dispatch([&kept, &window](std::vector<std::pair<std::string, std::string>> aReplies, std::function<void(std::optional<std::size_t>)> aDone) {
+	window.set_feedback_reply_dispatch([&kept, &window](std::vector<std::pair<std::string, std::string>> aReplies, bool, std::function<void(std::optional<std::size_t>)> aDone) {
 		const auto made = aReplies.size();
 		kept.insert(kept.end(), aReplies.begin(), aReplies.end());
 		// As the composition does: the drafts join the pull request's roster.

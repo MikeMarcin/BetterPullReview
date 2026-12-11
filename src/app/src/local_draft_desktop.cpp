@@ -372,6 +372,10 @@ namespace bpr::app {
 		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies' answer: its replies
 		// go to the pull request's own drafts, once.
 		if (aProjection.DraftedRepliesRun != 0U && std::exchange(DraftedRepliesSeen, aProjection.DraftedRepliesRun) != aProjection.DraftedRepliesRun) {
+			// RFC-BPR-0145 ([[BPR-2572]]). The commit's words wait in the commit box.
+			if (aProjection.DraftedCommit) {
+				Changes->offer_message(*aProjection.DraftedCommit);
+			}
 			Window.feedback_replies_drafted(aProjection.DraftedReplies);
 		}
 		// RFC-BPR-0126 Q2 ([[BPR-2154]]). A question's start and end, for the
@@ -982,7 +986,15 @@ namespace bpr::app {
 			return;
 		}
 		FeedbackFixAsked = std::move(aBrief.Asked);
-		start_fix({ .Kind = core::change_run_kind::fix_feedback, .Subject = std::move(aBrief.Question), .Data = std::move(aBrief.Data) });
+		// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result: a further turn
+		// of the same Changes session that leaves what I edited by hand.
+		FeedbackFixWords     = aBrief.Words;
+		const auto iterating = aBrief.Words.has_value();
+		start_fix({ .Kind           = core::change_run_kind::fix_feedback,
+					.Subject        = std::move(aBrief.Question),
+					.Data           = std::move(aBrief.Data),
+					.LeaveHandEdits = iterating,
+					.Chosen         = std::move(aBrief.Chosen) });
 	}
 
 	void local_draft_desktop::check_feedback(core::feedback_check_question aQuestion)
@@ -1095,7 +1107,7 @@ namespace bpr::app {
 			if (aTurn.Kind == core::change_run_kind::fix_feedback) {
 				auto read = core::read_feedback_fix(aTurn.Answer, FeedbackFixAsked);
 				FeedbackFixAsked.clear();
-				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items));
+				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items), std::exchange(FeedbackFixWords, std::nullopt));
 				return;
 			}
 			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note);

@@ -30,6 +30,7 @@
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/feedback_result.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
@@ -191,6 +192,9 @@ namespace bpr::qt {
 		FeedbackChangeCard = new local_change_card{ content };
 		FeedbackChangeCard->setObjectName(QStringLiteral("workbenchFeedbackChanges"));
 		FeedbackChangeCard->set_bounded(false);
+		// RFC-BPR-0145 AC05 ([[BPR-2572]]). No file needs a press: one not
+		// reverted goes with the response.
+		FeedbackChangeCard->set_kept_unless_reverted(true);
 		FeedbackChangeCard->set_dispatch({ .Keep =
 											   [this](const std::string& aPath) {
 												   if (FeedbackChangeDispatch.Keep) {
@@ -343,6 +347,10 @@ namespace bpr::qt {
 		FeedbackStopButton->setToolTip(tr("Stop the agent. The last proposal stays as it was."));
 		connect(FeedbackStopButton, &QPushButton::clicked, this, [this] {
 			// [[BPR-2109]]. A fix run stops where it is; a question ends.
+			// RFC-BPR-0145 ([[BPR-2572]]). Stop ends Implement and Iterate…
+			// where they are: nothing is drafted after a stopped run.
+			FeedbackImplementPending.reset();
+			FeedbackRedraftPending.reset();
 			if (application::running(FeedbackFixShown) && FeedbackChangeDispatch.Stop) {
 				FeedbackChangeDispatch.Stop();
 			} else if (LocalDraft != nullptr) {
@@ -788,7 +796,10 @@ namespace bpr::qt {
 		/// RFC-BPR-0123 ([[BPR-2110]]), [[BPR-2607]]. Each item's own reply,
 		/// where it waits: a conversation's unsent reply in words on its
 		/// card, a review's in the pull request's comment box.
-		void show_feedback_replies(const QWidget& aItems, const core::replies_view& aReplies, const std::vector<std::string>& aReviews)
+		/// RFC-BPR-0145 AC06 ([[BPR-2572]]): a reply is marked as the agent's
+		/// while its words are the ones the agent drafted, and a redraft of
+		/// the latest round is marked as what changed.
+		void show_feedback_replies(const QWidget& aItems, const core::replies_view& aReplies, const std::vector<std::string>& aReviews, const core::local_draft* const aDraft)
 		{
 			for (auto* const block : aItems.findChildren<QWidget*>(QStringLiteral("workbenchFeedbackReply"))) {
 				const auto item  = block->property("bprFeedbackItem").toString().toStdString();
@@ -797,8 +808,16 @@ namespace bpr::qt {
 					block->hide();
 					continue;
 				}
+				const auto agent = aDraft != nullptr && core::agent_drafted(*aDraft, item, found->Body);
 				if (auto* const lead = block->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReplyLead")); lead != nullptr) {
-					lead->setText(found->HeldBack ? workbench_window::tr("Your reply, held back") : workbench_window::tr("Your reply, unsent"));
+					lead->setText(agent ? (found->HeldBack ? workbench_window::tr("Drafted by the agent, held back") : workbench_window::tr("Drafted by the agent, unsent"))
+										: (found->HeldBack ? workbench_window::tr("Your reply, held back") : workbench_window::tr("Your reply, unsent")));
+					lead->setToolTip(agent ? workbench_window::tr("The agent's words until you edit them. Nothing is sent.") : QString{ });
+				}
+				block->setProperty("bprAgentDrafted", agent);
+				if (auto* const changed = block->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReplyChanged")); changed != nullptr) {
+					const auto* const drafted = aDraft != nullptr ? core::drafted_reply_of(*aDraft, item) : nullptr;
+					changed->setVisible(agent && drafted != nullptr && drafted->Redrafted && drafted->Round == aDraft->FeedbackReplies->Round);
 				}
 				if (auto* const body = block->findChild<QLabel*>(QStringLiteral("workbenchFeedbackReplyBody")); body != nullptr) {
 					const auto words = QString::fromStdString(found->Body).trimmed();
@@ -1066,6 +1085,11 @@ namespace bpr::qt {
 			lead->setFont(font);
 			lead->setWordWrap(true);
 			head->addWidget(lead, 1);
+			// RFC-BPR-0145 AC05 ([[BPR-2572]]). Redrafted in the latest round.
+			auto* const changed = mark_label(workbench_window::tr("Changed"), block, QStringLiteral("workbenchFeedbackReplyChanged"), feedback_parts::new_ink(aCard.palette()));
+			changed->setToolTip(workbench_window::tr("The agent drafted this reply again in the last round."));
+			changed->hide();
+			head->addWidget(changed, 0, Qt::AlignTop);
 			auto* const edit = new quiet_push_button{ workbench_window::tr("Edit"), block };
 			edit->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 			edit->setObjectName(QStringLiteral("workbenchFeedbackReplyOpen"));
@@ -1283,10 +1307,21 @@ namespace bpr::qt {
 													 : tr("Decide each item yourself."));
 		}
 		FeedbackWithoutAgentAction->setEnabled(items);
-		FeedbackIterateButton->setVisible(proposal);
-		FeedbackIterateButton->setEnabled(agent && !projection.Asking);
-		FeedbackIterateButton->setToolTip(agent ? tr("Say what to change, about the whole proposal or the items you selected. The agent revises it; nothing else changes.")
-												: tr("Choose an agent in the status bar to iterate on the proposal."));
+		// RFC-BPR-0145 AC05 ([[BPR-2572]]). On the result, Iterate… is a further
+		// turn of the Changes session over the changes already there.
+		const auto result = aOurs && !evaluating && FeedbackStageShown == core::feedback_stage::changes_and_replies && LocalDraft->feedback_fix_offered()
+			&& projection.Draft && projection.Draft->FeedbackFix.has_value();
+		const auto iterating = proposal || result;
+		FeedbackIterateButton->setVisible(iterating);
+		FeedbackIterateButton->setEnabled(result ? FeedbackFixAvailable && !projection.Asking : agent && !projection.Asking);
+		FeedbackIterateButton->setToolTip(result      ? (FeedbackFixAvailable ? tr("Say what to change, about the whole result or the items you selected. The agent changes your worktree "
+																				   "again on top of what is there and redrafts the replies it affected. Files and replies you edited "
+																				   "stay as you left them unless you select their items.")
+																			  : FeedbackFixWhy)
+											  : agent ? tr("Say what to change, about the whole proposal or the items you selected. The agent revises it; nothing else changes.")
+													  : tr("Choose an agent in the status bar to iterate on the proposal."));
+		FeedbackIterateField->setAccessibleName(result ? tr("What to change in the result") : tr("What to change in the proposal"));
+		FeedbackIterateField->setPlaceholderText(result ? tr("Say what to change in the result") : tr("Say what to change in the proposal"));
 		FeedbackImplementButton->setVisible(proposal);
 		// RFC-BPR-0145 AC04 ([[BPR-2109]]). The proposal as shown, accepted,
 		// then one fix run over the items to fix. No question between.
@@ -1304,11 +1339,12 @@ namespace bpr::qt {
 		} else {
 			wear_ordinary_roles(*FeedbackImplementButton);
 		}
-		if (!proposal && FeedbackIterateRow->isVisible()) {
+		if (!iterating && FeedbackIterateRow->isVisible()) {
 			FeedbackIterateRow->hide();
 		}
 		const auto selected = static_cast<int>(FeedbackSelected.size());
-		FeedbackIterateAbout->setText(selected == 0       ? tr("About the whole proposal. Return sends it; select an item to make it about that item.")
+		FeedbackIterateAbout->setText(selected == 0       ? (result ? tr("About the whole result. Return sends it; select an item to make it about that item, its files and its reply.")
+																	: tr("About the whole proposal. Return sends it; select an item to make it about that item."))
 										  : selected == 1 ? tr("About the 1 selected item. Return sends it.")
 														  : tr("About the %1 selected items. Return sends it.").arg(selected));
 	}
@@ -1341,6 +1377,10 @@ namespace bpr::qt {
 
 	void workbench_window::send_feedback_iteration()
 	{
+		if (FeedbackStageShown == core::feedback_stage::changes_and_replies) {
+			iterate_feedback_result();
+			return;
+		}
 		if (LocalDraft == nullptr || !FeedbackSource || !FeedbackEvaluationShown || LocalDraft->projection().Asking) {
 			return;
 		}
@@ -1396,6 +1436,42 @@ namespace bpr::qt {
 			return found == FeedbackPlacementsShown.end() ? nullptr : &*found;
 		};
 		auto first = true;
+		// RFC-BPR-0145 AC04, AC05 ([[BPR-2572]]). Once Implement ran, what was
+		// not done leads the list: what the run could not fix and why, what it
+		// said nothing of, and what waits for my answer. None of it asks.
+		if (LocalDraft != nullptr && LocalDraft->projection().Draft && LocalDraft->projection().Draft->FeedbackFix) {
+			if (const auto missed = core::feedback_not_done_items(*LocalDraft->projection().Draft, aList); !missed.empty()) {
+				auto* const part = new QWidget{ FeedbackItems };
+				part->setObjectName(QStringLiteral("workbenchFeedbackNotDone"));
+				auto* const told = new QVBoxLayout{ part };
+				told->setContentsMargins(10, 9, 10, 9);
+				told->setSpacing(3);
+				auto* const heading = mark_label(tr("Not done"), part, QStringLiteral("workbenchFeedbackNotDoneHeading"));
+				auto        font    = heading->font();
+				font.setWeight(QFont::DemiBold);
+				heading->setFont(font);
+				heading->setToolTip(tr("What the response leaves undone. Nothing here asks for an answer."));
+				told->addWidget(heading);
+				for (const auto& entry : missed) {
+					const auto who   = feedback_item_words(entry.Item);
+					const auto why   = QString::fromStdString(entry.Why).trimmed();
+					auto       words = QString{ };
+					switch (entry.Kind) {
+					case core::feedback_not_done_kind::could_not:
+						words = why.isEmpty() ? tr("%1: the agent could not fix it.").arg(who) : tr("%1: the agent could not fix it. %2").arg(who, why);
+						break;
+					case core::feedback_not_done_kind::not_reported:       words = tr("%1: the agent said nothing of it.").arg(who); break;
+					case core::feedback_not_done_kind::waiting_for_answer: words = tr("%1: waits for your answer.").arg(who); break;
+					}
+					auto* const line = quiet_label(words, part, QStringLiteral("workbenchFeedbackNotDoneItem"));
+					line->setProperty("bprFeedbackItem", QString::fromStdString(entry.Item));
+					line->setProperty("bprKind", QString::fromUtf8(core::stable_name(entry.Kind).data()));
+					told->addWidget(line);
+				}
+				column->addWidget(part);
+				first = false;
+			}
+		}
 		for (const auto& item : aList.Items) {
 			// A hairline between two items, as between the lines of a ledger.
 			if (!first) {
@@ -1639,7 +1715,19 @@ namespace bpr::qt {
 					lead->setWordWrap(true);
 					lead->setTextInteractionFlags(Qt::TextSelectableByMouse);
 					apply_agent_accent(*lead, card->palette());
-					told->addWidget(lead);
+					// RFC-BPR-0145 AC05 ([[BPR-2572]]). What the last round on
+					// the result changed for this item.
+					if (core::feedback_changed_since(*LocalDraft->projection().Draft, item.Id) && LocalDraft->projection().Draft->FeedbackFix->WordsRun == fix->Run) {
+						auto* const said = new QHBoxLayout{ };
+						said->setSpacing(6);
+						said->addWidget(lead, 1);
+						auto* const changed = mark_label(tr("Changed"), report, QStringLiteral("workbenchFeedbackFixChanged"), feedback_parts::new_ink(card->palette()));
+						changed->setToolTip(tr("The agent changed this in the last round."));
+						said->addWidget(changed, 0, Qt::AlignTop);
+						told->addLayout(said);
+					} else {
+						told->addWidget(lead);
+					}
 					if (!fix->Summary.empty()) {
 						auto* const said = new QLabel{ fix->Outcome == core::feedback_fix_outcome::could_not ? tr("Why: %1").arg(QString::fromStdString(fix->Summary)) : QString::fromStdString(fix->Summary), report };
 						said->setObjectName(QStringLiteral("workbenchFeedbackFixSummary"));
@@ -1805,8 +1893,20 @@ namespace bpr::qt {
 				FeedbackImplementPending.reset();
 			}
 		}
-		// Each item's own reply, where it waits.
-		show_feedback_replies(*FeedbackItems, FeedbackOurs ? RepliesShown : core::replies_view{ }, FeedbackReviewsAnswered);
+		// RFC-BPR-0145 AC05 ([[BPR-2572]]). Iterate… on the result: once its
+		// report is kept, the replies it affected are drafted again.
+		if (FeedbackRedraftPending && !application::running(FeedbackFixShown) && !LocalDraft->projection().Asking) {
+			const auto run = draft.FeedbackFix ? draft.FeedbackFix->Run : std::uint64_t{ 0U };
+			if (run > FeedbackRedraftPending->Run) {
+				const auto selected = std::move(FeedbackRedraftPending->Selected);
+				FeedbackRedraftPending.reset();
+				redraft_feedback_replies(selected);
+			} else if (FeedbackFixShown.Ended == std::optional{ core::change_run_kind::fix_feedback } && !FeedbackFixShown.Failure.empty()) {
+				FeedbackRedraftPending.reset();
+			}
+		}
+		// Each item's own reply, where it waits, and whose words they are.
+		show_feedback_replies(*FeedbackItems, FeedbackOurs ? RepliesShown : core::replies_view{ }, FeedbackReviewsAnswered, &draft);
 		// Each item's own Fix and Check the fix.
 		for (auto* const button : FeedbackItems->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemFix"))) {
 			button->setEnabled(FeedbackFixAvailable && !asking);
@@ -1848,7 +1948,61 @@ namespace bpr::qt {
 			LocalDraft->fix_feedback(std::move(*brief));
 		} else if (auto replies = core::brief_feedback_replies(*FeedbackSource, list, *LocalDraft->projection().Draft, feedback_answered(), { })) {
 			// Nothing to fix: the replies alone.
+			FeedbackRepliesReplace = false;
 			LocalDraft->draft_replies(std::move(*replies));
+		}
+	}
+
+	void workbench_window::iterate_feedback_result()
+	{
+		if (LocalDraft == nullptr || !FeedbackSource || !LocalDraft->projection().Draft || !FeedbackFixAvailable || LocalDraft->projection().Asking || application::running(FeedbackFixShown)) {
+			return;
+		}
+		const auto& draft = *LocalDraft->projection().Draft;
+		auto        brief = core::brief_feedback_result_iteration(*FeedbackSource, FeedbackShown, draft, FeedbackIterateField->text().toStdString(), FeedbackSelected);
+		if (!brief) {
+			return;
+		}
+		FeedbackIterateField->clear();
+		FeedbackIterateRow->hide();
+		FeedbackRedraftPending = feedback_redraft{ .Run = draft.FeedbackFix ? draft.FeedbackFix->Run : std::uint64_t{ 0U }, .Selected = FeedbackSelected };
+		// As on the proposal, the selection was for this round.
+		FeedbackSelected.clear();
+		for (auto* const card : feedback_cards(*FeedbackItems)) {
+			show_feedback_selected(*card, false);
+		}
+		show_feedback_rules(*FeedbackItems);
+		LocalDraft->fix_feedback(std::move(*brief));
+	}
+
+	void workbench_window::redraft_feedback_replies(const std::vector<std::string>& aSelected)
+	{
+		if (LocalDraft == nullptr || !FeedbackSource || !LocalDraft->projection().Draft || LocalDraft->projection().Asking) {
+			return;
+		}
+		const auto& draft   = *LocalDraft->projection().Draft;
+		auto        current = std::vector<core::feedback_current_reply>{ };
+		for (const auto& entry : RepliesShown.Entries) {
+			current.push_back({ .Item = "thread:" + entry.Thread, .Body = entry.Body });
+		}
+		// A review's reply waits in the comment box: it is the agent's while
+		// the box still holds the words the agent drafted.
+		auto* const composer = ConversationPanel != nullptr ? ConversationPanel->new_comment_editor() : nullptr;
+		for (const auto& review : FeedbackReviewsAnswered) {
+			const auto* const drafted = core::drafted_reply_of(draft, review);
+			const auto        held    = drafted != nullptr && composer != nullptr && composer->toPlainText().contains(QString::fromStdString(drafted->Body));
+			current.push_back({ .Item = review, .Body = held ? drafted->Body : std::string{ "\n" } });
+		}
+		const auto again    = core::feedback_redraft_items(draft, FeedbackShown, current, aSelected);
+		auto       answered = std::vector<std::string>{ };
+		for (const auto& item : FeedbackShown.Items) {
+			if (std::ranges::find(again, item.Id) == again.end()) {
+				answered.push_back(item.Id);
+			}
+		}
+		if (auto brief = core::brief_feedback_replies(*FeedbackSource, FeedbackShown, draft, answered, { })) {
+			FeedbackRepliesReplace = true;
+			LocalDraft->draft_replies(std::move(*brief));
 		}
 	}
 
@@ -1876,6 +2030,7 @@ namespace bpr::qt {
 			return;
 		}
 		if (auto brief = core::brief_feedback_replies(*FeedbackSource, FeedbackShown, *LocalDraft->projection().Draft, feedback_answered(), aItems)) {
+			FeedbackRepliesReplace = false;
 			LocalDraft->draft_replies(std::move(*brief));
 		}
 	}
@@ -1890,7 +2045,23 @@ namespace bpr::qt {
 		auto threads = std::vector<std::pair<std::string, std::string>>{ };
 		auto review  = QString{ };
 		auto reviews = std::vector<std::string>{ };
+		// RFC-BPR-0145 ([[BPR-2572]]). A redraft's words take the place of the
+		// agent's earlier ones; a reply I edited was not asked for again.
+		const auto replace = std::exchange(FeedbackRepliesReplace, false);
+		auto*      box     = ConversationPanel != nullptr ? ConversationPanel->new_comment_editor() : nullptr;
 		for (auto& reply : aReplies) {
+			if (replace && reply.Thread.empty() && box != nullptr && !box->isReadOnly() && LocalDraft != nullptr && LocalDraft->projection().Draft) {
+				// The earlier words in the comment box are the agent's own: the
+				// new words go where they were.
+				if (const auto* const earlier = core::drafted_reply_of(*LocalDraft->projection().Draft, reply.Item); earlier != nullptr && earlier->Body != reply.Body) {
+					auto text = box->toPlainText();
+					if (const auto at = text.indexOf(QString::fromStdString(earlier->Body)); at >= 0) {
+						text.replace(at, static_cast<int>(QString::fromStdString(earlier->Body).size()), QString::fromStdString(reply.Body));
+						box->setPlainText(text);
+						continue;
+					}
+				}
+			}
 			if (!reply.Thread.empty()) {
 				threads.emplace_back(std::move(reply.Thread), std::move(reply.Body));
 				continue;
@@ -1928,7 +2099,7 @@ namespace bpr::qt {
 			said(0U);
 			return;
 		}
-		FeedbackReplyDispatch(std::move(threads), [this, said](const std::optional<std::size_t> aMade) {
+		FeedbackReplyDispatch(std::move(threads), replace, [this, said](const std::optional<std::size_t> aMade) {
 			if (!aMade) {
 				statusBar()->showMessage(tr("The replies could not be kept as drafts. Nothing was sent."), 8000);
 				return;

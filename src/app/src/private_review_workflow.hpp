@@ -51,7 +51,7 @@ namespace bpr::app {
 		/// RFC-BPR-0123 ([[BPR-2110]]). Draft replies' answer: a
 		/// thread-bound reply with its words for each thread that has none
 		/// unsent, in one transaction. Nothing is sent.
-		void draft_thread_replies(std::vector<std::pair<std::string, std::string>>, draft_completion);
+		void draft_thread_replies(std::vector<std::pair<std::string, std::string>>, bool aReplace, draft_completion);
 		void change_draft(core::revisioned_review_draft_command, draft_completion);
 		void materialize_draft(core::revisioned_review_draft, core::revisioned_review_draft_command, draft_completion);
 		/// [[BPR-1345]]. Every command in one store transaction, or none.

@@ -787,6 +787,16 @@ namespace bpr::application {
 			self.AgentLane);
 	}
 
+	void local_changes_host::offer_message(core::commit_message_suggestion aSuggestion)
+	{
+		auto& self                 = *Implementation;
+		self.Projection.Suggestion = std::move(aSuggestion);
+		++self.Projection.SuggestionRevision;
+		if (self.Projection.Active) {
+			self.publish();
+		}
+	}
+
 	void local_changes_host::stop()
 	{
 		auto& self = *Implementation;

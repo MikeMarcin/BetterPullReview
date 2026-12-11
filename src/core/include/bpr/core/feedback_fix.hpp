@@ -81,7 +81,13 @@ namespace bpr::core {
 		/// The answer's form, then the marked quoted data.
 		std::string                      Data;
 		std::vector<feedback_asked_item> Asked;
-		auto                             operator<=>(const feedback_fix_brief&) const = default;
+		/// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result: my words,
+		/// kept with the report, and the files I chose by selecting their
+		/// items, which the round may change though I edited them by hand.
+		/// None for Implement, Fix accepted items and an item's own Fix.
+		std::optional<std::string> Words;
+		std::vector<std::string>   Chosen;
+		auto                       operator<=>(const feedback_fix_brief&) const = default;
 	};
 	/// \brief The brief for the items named in `aItems` whose disposition is
 	/// Fix, or for every such item when it is empty: the reviewers' words,

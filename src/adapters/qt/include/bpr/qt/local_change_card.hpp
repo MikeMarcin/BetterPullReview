@@ -50,6 +50,10 @@ namespace bpr::qt {
 		/// it is. A page that scrolls as a whole turns it off: the card is
 		/// then as tall as its rows and holds no scroll of its own.
 		void set_bounded(bool aBounded);
+		/// \brief RFC-BPR-0145 ([[BPR-2572]]). A file not reverted counts as
+		/// kept: no file needs a press, so a file neither kept nor reverted
+		/// reads Kept and offers Revert alone.
+		void set_kept_unless_reverted(bool aKept);
 		/// \brief The Keep or Revert button of one file's row, or null.
 		[[nodiscard]] auto button(const std::string& aPath, bool aKeep) const -> QPushButton*;
 
@@ -60,10 +64,11 @@ namespace bpr::qt {
 		void                                       rebuild(const application::local_change_projection& aProjection);
 		local_change_card_dispatch                 Dispatch;
 		std::function<QString(const std::string&)> Attribution;
-		QLabel*                                    Title  = nullptr;
-		QVBoxLayout*                               Rows   = nullptr;
-		QWidget*                                   Body   = nullptr;
-		QScrollArea*                               Scroll = nullptr;
+		QLabel*                                    Title              = nullptr;
+		QVBoxLayout*                               Rows               = nullptr;
+		QWidget*                                   Body               = nullptr;
+		QScrollArea*                               Scroll             = nullptr;
+		bool                                       KeptUnlessReverted = false;
 	};
 }
 

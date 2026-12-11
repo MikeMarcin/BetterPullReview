@@ -435,6 +435,8 @@ namespace bpr::app {
 		void                                   fix_feedback(core::feedback_fix_brief aBrief);
 		void                                   check_feedback(core::feedback_check_question aQuestion);
 		std::vector<core::feedback_asked_item> FeedbackFixAsked;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The words of an Iterate… on the result running now.
+		std::optional<std::string> FeedbackFixWords;
 		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies, and the answer's run
 		// whose replies went to the window.
 		void          draft_replies(core::feedback_reply_brief aBrief);

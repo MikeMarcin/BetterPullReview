@@ -254,6 +254,8 @@ namespace bpr::core {
 		}
 		auto brief       = feedback_fix_brief{ };
 		brief.Asked      = std::move(quoted->Asked);
+		brief.Words      = words;
+		brief.Chosen     = feedback_chosen_files(aDraft, aSelected);
 		brief.Question   = std::move(words);
 		const auto count = brief.Asked.size();
 		brief.Data       = "This is a further round on the changes already in this worktree for the review feedback on this pull request. The author's words above say what to "

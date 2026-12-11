@@ -4,6 +4,7 @@
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_result.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/local_draft_publication.hpp"
@@ -1564,6 +1565,7 @@ namespace bpr::application {
 			if (!aQuestion.FeedbackReplies.empty()) {
 				replies                = core::read_feedback_replies(aAnswer.Text, aQuestion.FeedbackReplies);
 				view.DraftedReplies    = replies->Replies;
+				view.DraftedCommit     = replies->Commit;
 				view.DraftedRepliesRun = aRun;
 			}
 			const auto parsed    = core::parse_local_answer(evaluated     ? std::string_view{ evaluated->Prose }
@@ -1610,6 +1612,13 @@ namespace bpr::application {
 			if (claims && !claims->Items.empty()) {
 				if (auto claimed = core::record_feedback_check(reply->first, reply->first.Version, claims->Items, aOrdinal, now); claimed) {
 					reply->first = std::move(*claimed);
+				}
+			}
+			// RFC-BPR-0145 ([[BPR-2572]]). The replies as the agent drafted
+			// them, so one I edit is told from one it wrote.
+			if (replies && !replies->Replies.empty()) {
+				if (auto drafted = core::record_feedback_replies(reply->first, reply->first.Version, replies->Replies, now); drafted) {
+					reply->first = std::move(*drafted);
 				}
 			}
 			// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim the answer
@@ -2298,7 +2307,7 @@ namespace bpr::application {
 	}
 
 	void local_draft_workbench::record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle,
-													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote, std::vector<core::feedback_fix_item> aFeedbackFix)
+													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote, std::vector<core::feedback_fix_item> aFeedbackFix, std::optional<std::string> aFeedbackWords)
 	{
 		auto& self = *Implementation;
 		if (!self.Projection.Draft || aAgent.empty()) {
@@ -2333,7 +2342,7 @@ namespace bpr::application {
 		// agent's claim; a later candidate holds the fix.
 		if (!aFeedbackFix.empty()) {
 			const auto* const latest = core::latest_candidate(draft);
-			if (auto fixed = core::record_feedback_fix(draft, draft.Version, aFeedbackFix, latest != nullptr ? latest->Ordinal : 0U, aAgent, aAgentName, now); fixed) {
+			if (auto fixed = core::record_feedback_fix(draft, draft.Version, aFeedbackFix, latest != nullptr ? latest->Ordinal : 0U, aAgent, aAgentName, now, aFeedbackWords ? std::optional<std::string_view>{ *aFeedbackWords } : std::nullopt); fixed) {
 				draft = std::move(*fixed);
 			}
 		}

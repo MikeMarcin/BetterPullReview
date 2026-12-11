@@ -815,17 +815,17 @@ namespace bpr::app {
 		},
 			 std::move(aCompletion));
 	}
-	void private_review_workflow::draft_thread_replies(std::vector<std::pair<std::string, std::string>> aReplies, draft_completion aCompletion)
+	void private_review_workflow::draft_thread_replies(std::vector<std::pair<std::string, std::string>> aReplies, const bool aReplace, draft_completion aCompletion)
 	{
 		if (!Binding || !Binding->Comparison) {
 			aCompletion(std::unexpected(application::private_run_error{ .Policy = core::private_review_refusal::invalid_target }));
 			return;
 		}
-		post([binding = *Binding, replies = std::move(aReplies)](context& aContext) mutable {
+		post([binding = *Binding, replies = std::move(aReplies), aReplace](context& aContext) mutable {
 			result                                           output;
 			application::review_composition_application_host host(*aContext.Store);
 			static_cast<void>(host.carry_thread_replies(binding));
-			output.Drafts  = accepted(host.draft_thread_replies(binding, std::move(replies)));
+			output.Drafts  = accepted(host.draft_thread_replies(binding, std::move(replies), aReplace));
 			output.Refresh = false;
 			return output;
 		},

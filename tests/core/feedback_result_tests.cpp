@@ -175,7 +175,7 @@ namespace {
 		const auto list = list_of(d);
 		expect(!core::brief_feedback_result_iteration(source(), list, d, "  \n", { }), "no words: no round");
 		const auto brief = core::brief_feedback_result_iteration(source(), list, d, "Use a named constant, not a literal.", { });
-		expect(brief && brief->Question == "Use a named constant, not a literal." && brief->Asked.size() == 2U, "AC05: my words are the question; about every item to fix");
+		expect(brief && brief->Question == "Use a named constant, not a literal." && brief->Asked.size() == 2U && brief->Words == brief->Question && brief->Chosen.empty(), "AC05: my words are the question; about every item to fix");
 		expect(brief->Data.find("```bpr-feedback-items") != std::string::npos && brief->Data.find("Rename this.") > brief->Data.find("```bpr-feedback-items")
 				   && brief->Data.find("Renamed it.") > brief->Data.find(core::feedback_result_fence),
 			   "the reviewers' words and the result so far are quoted data");
@@ -237,10 +237,12 @@ namespace {
 		auto       b       = core::run_change{ .Path = "b.txt", .Before = bytes("b"), .After = bytes("b run") };
 		auto       c       = core::run_change{ .Path = "c.txt", .Before = bytes("c"), .After = bytes("c run"), .State = core::run_change_state::reverted };
 		auto       d       = core::run_change{ .Path = "d.txt", .Before = bytes("d"), .After = bytes("d run") };
-		const auto earlier = std::vector<core::run_change>{ a, b, c, d };
+		auto       e       = core::run_change{ .Path = "e.txt", .Before = bytes("e"), .After = bytes("e run"), .State = core::run_change_state::reverted };
+		const auto earlier = std::vector<core::run_change>{ a, b, c, d, e };
 		auto       record  = core::recorded_worktree{ .Branch = "feature" };
-		record.Files       = { { .Path = "a.txt", .Bytes = bytes("a run") }, { .Path = "b.txt", .Bytes = bytes("b mine") }, { .Path = "c.txt", .Bytes = bytes("c mine") } };
-		expect(core::hand_edited(earlier, record) == std::vector<std::string>{ "b.txt" }, "only a file that no longer holds what the run left; reverted and committed ones are not");
+		record.Files       = { { .Path = "a.txt", .Bytes = bytes("a run") }, { .Path = "b.txt", .Bytes = bytes("b mine") }, { .Path = "c.txt", .Bytes = bytes("c mine") }, { .Path = "e.txt", .Bytes = bytes("e") } };
+		expect(core::hand_edited(earlier, record) == std::vector<std::string>{ "b.txt", "c.txt" },
+			   "a file that no longer holds what the run left, or what its revert put back; a committed one and an untouched revert are not");
 	}
 } // namespace
 

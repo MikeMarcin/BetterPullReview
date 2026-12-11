@@ -171,6 +171,11 @@ namespace bpr::qt {
 		}
 	}
 
+	void local_change_card::set_kept_unless_reverted(const bool aKept)
+	{
+		KeptUnlessReverted = aKept;
+	}
+
 	void local_change_card::paintEvent(QPaintEvent* const aEvent)
 	{
 		static_cast<void>(aEvent);
@@ -261,7 +266,10 @@ namespace bpr::qt {
 				}
 			});
 			layout->addWidget(path, 1);
-			if (change.State == core::run_change_state::pending) {
+			// RFC-BPR-0145 ([[BPR-2572]]). Where nothing needs a press, a file
+			// not reverted is kept already.
+			const auto state = KeptUnlessReverted && change.State == core::run_change_state::pending ? core::run_change_state::kept : change.State;
+			if (state == core::run_change_state::pending) {
 				auto* const keep = new quiet_push_button{ tr("Keep"), row };
 				// Laid out by the rect it paints, so neither chip stands over the other.
 				keep->setAttribute(Qt::WA_LayoutUsesWidgetRect);
@@ -292,18 +300,21 @@ namespace bpr::qt {
 				});
 				layout->addWidget(revert);
 			}
-			if (change.State != core::run_change_state::pending) {
-				auto* const state = line(change.State == core::run_change_state::kept ? tr("Kept") : tr("Reverted"), row, QStringLiteral("localChangeState:") + from(change.Path));
-				state->setWordWrap(false);
-				// Kept is done, and green means only that; reverted is quiet.
-				if (change.State == core::run_change_state::kept) {
-					auto ink = state->palette();
-					ink.setColor(QPalette::WindowText, agent_card::ready_green(palette()));
-					state->setPalette(ink);
-				} else {
-					state->setForegroundRole(QPalette::PlaceholderText);
+			if (state != core::run_change_state::pending) {
+				auto* const told = line(state == core::run_change_state::kept ? tr("Kept") : tr("Reverted"), row, QStringLiteral("localChangeState:") + from(change.Path));
+				told->setWordWrap(false);
+				if (state == core::run_change_state::kept && change.State == core::run_change_state::pending) {
+					told->setToolTip(tr("It goes with your response unless you revert it."));
 				}
-				layout->addWidget(state);
+				// Kept is done, and green means only that; reverted is quiet.
+				if (state == core::run_change_state::kept) {
+					auto ink = told->palette();
+					ink.setColor(QPalette::WindowText, agent_card::ready_green(palette()));
+					told->setPalette(ink);
+				} else {
+					told->setForegroundRole(QPalette::PlaceholderText);
+				}
+				layout->addWidget(told);
 			}
 			Rows->addWidget(row);
 			// RFC-BPR-0123 AC04. The items the agent says the file is for.

@@ -76,6 +76,12 @@ namespace bpr::application {
 		/// the marked quoted data, sent after `Subject` (the question) and kept
 		/// on no turn.
 		std::string Data;
+		/// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result: a file the
+		/// last run changed that the author edited since, and that is not
+		/// among `Chosen`, is named to the run as one to leave, and put back
+		/// as the author left it if the run changes it anyway.
+		bool                     LeaveHandEdits = false;
+		std::vector<std::string> Chosen;
 	};
 
 	/// \brief What the composition knows that decides a start: the draft's
@@ -142,6 +148,9 @@ namespace bpr::application {
 		/// The last Revert refused, and why.
 		std::string RevertPath;
 		std::string RevertRefusal;
+		/// RFC-BPR-0145 ([[BPR-2572]]). Files the author edited by hand that
+		/// the run was told to leave, sorted.
+		std::vector<std::string> Left;
 		/// The change shown, as the viewer reads it.
 		std::string                               Shown;
 		std::shared_ptr<const local_presentation> Presented;

@@ -1,6 +1,7 @@
 #include "bpr/application/local_draft_change_host.hpp"
 
 #include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_result.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -117,6 +118,9 @@ namespace bpr::application {
 		std::optional<local_change_ask>        Ask;
 		local_change_agent                     Agent;
 		std::optional<core::recorded_worktree> Recorded;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The last run's changes, as they were
+		/// when a run that leaves hand edits was pressed.
+		std::vector<core::run_change> Earlier;
 
 		void publish()
 		{
@@ -186,6 +190,7 @@ namespace bpr::application {
 			Projection.RevertPath.clear();
 			Projection.RevertRefusal.clear();
 			Projection.Kind = aAsk.Kind;
+			Earlier         = aAsk.LeaveHandEdits ? Projection.Changes : std::vector<core::run_change>{ };
 			Ask             = std::move(aAsk);
 			Agent           = std::move(aAgent);
 			// The first change run for this draft and agent asks.
@@ -222,6 +227,7 @@ namespace bpr::application {
 		{
 			Projection.Stage = local_change_stage::recording;
 			Projection.Changes.clear();
+			Projection.Left.clear();
 			Projection.Report.clear();
 			Projection.Unasked = false;
 			Projection.Settled = false;
@@ -290,6 +296,15 @@ namespace bpr::application {
 				publish();
 				return;
 			}
+			// RFC-BPR-0145 ([[BPR-2572]]). What I edited by hand since the last
+			// run, and did not choose, the run is told to leave.
+			if (Ask->LeaveHandEdits) {
+				auto left = core::hand_edited(Earlier, *Recorded);
+				std::erase_if(left, [this](const std::string& aPath) { return std::ranges::find(Ask->Chosen, aPath) != Ask->Chosen.end(); });
+				Ask->Data += core::feedback_leave_data(left);
+				Projection.Left = std::move(left);
+			}
+			Earlier.clear();
 			const auto request  = core::compose_change_run_request({ .Kind             = Ask->Kind,
 																	 .Title            = Projection.Subject.Title,
 																	 .SourceBranch     = Projection.Subject.SourceBranch,
@@ -434,8 +449,22 @@ namespace bpr::application {
 					aSelf.Projection.Report  = core::ref_report_lines(kind, aObserved.Report);
 					aSelf.Projection.Unasked = core::reports_unasked(kind, aObserved.Report);
 					aSelf.Projection.Settled = aSelf.Projection.Failure.empty() && aObserved.Settled;
+					// RFC-BPR-0145 ([[BPR-2572]]). A file I edited by hand and did
+					// not choose is left as I left it: if the run changed it anyway,
+					// what was recorded before the run (my version) goes back.
+					auto putBack = std::vector<std::string>{ };
+					for (const auto& path : aSelf.Projection.Left) {
+						const auto found = std::ranges::find(aSelf.Projection.Changes, path, &core::run_change::Path);
+						if (found != aSelf.Projection.Changes.end() && found->Revertible) {
+							putBack.push_back(path);
+							aSelf.Projection.Report.push_back("Left as you edited it: " + path + ". The run changed it, so your version is put back.");
+						}
+					}
 					aSelf.Port.record(turn);
 					aSelf.publish();
+					for (const auto& path : putBack) {
+						aSelf.revert(path);
+					}
 				});
 		}
 

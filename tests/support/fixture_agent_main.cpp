@@ -952,7 +952,13 @@ namespace {
 		// no file goes to the first item's file, so one file is claimed by
 		// two items), the last could not be fixed, and `fixture-notes.txt` is
 		// changed for no item. It commits nothing.
-		if (holds(aRequest, "Fix the review feedback accepted on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+		// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result is the same run
+		// with the author's words for its question: it appends a revised line
+		// for each item and says "Revised", so a course sees the round. Like a
+		// first fix it keeps notes in `fixture-notes.txt`, whether or not it
+		// was told to leave that file.
+		const auto revising = holds(aRequest, "```bpr-feedback-result");
+		if ((holds(aRequest, "Fix the review feedback accepted on this pull request:") || revising) && holds(aRequest, "```bpr-feedback-items")) {
 			auto data = std::string{ };
 			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
 				if (aRequest[index] == '\\' && index + 1U < aRequest.size() && aRequest[index + 1U] == '"') {
@@ -962,6 +968,9 @@ namespace {
 			}
 			if (const auto plans = data.find("```bpr-feedback-plans"); plans != std::string::npos) {
 				data.resize(plans);
+			}
+			if (const auto result = data.find("```bpr-feedback-result"); result != std::string::npos) {
+				data.resize(result);
 			}
 			auto items = std::vector<std::pair<std::string, std::string>>{ };
 			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
@@ -995,8 +1004,8 @@ namespace {
 				}
 				const auto file = path.empty() ? fallback : path;
 				auto       out  = std::ofstream{ std::filesystem::current_path() / file, std::ios::app };
-				out << "// Fixed for " << item << " by the fixture agent.\n";
-				block.append(block.empty() ? "" : ",\n").append("{\"item\": \"").append(item).append("\", \"fixed\": true, \"files\": [\"").append(file).append("\"], \"summary\": \"Changed ").append(file).append(" as the reviewer asked.\"}");
+				out << (revising ? "// Revised for " : "// Fixed for ") << item << " by the fixture agent.\n";
+				block.append(block.empty() ? "" : ",\n").append("{\"item\": \"").append(item).append("\", \"fixed\": true, \"files\": [\"").append(file).append(revising ? "\"], \"summary\": \"Revised " : "\"], \"summary\": \"Changed ").append(file).append(" as the reviewer asked.\"}");
 			}
 			{
 				auto out = std::ofstream{ std::filesystem::current_path() / "fixture-notes.txt", std::ios::app };
@@ -1015,8 +1024,12 @@ namespace {
 				}
 				data += aRequest[index];
 			}
-			if (const auto done = data.find("```bpr-feedback-done"); done != std::string::npos) {
-				data.resize(done);
+			// RFC-BPR-0145 ([[BPR-2572]]). What was done for each item, to say
+			// "Revised" for an item a round on the result changed again.
+			auto done = std::string{ };
+			if (const auto at = data.find("```bpr-feedback-done"); at != std::string::npos) {
+				done = data.substr(at);
+				data.resize(at);
 			}
 			auto block = std::string{ };
 			auto count = 0;
@@ -1033,14 +1046,27 @@ namespace {
 				if (pick != std::string::npos && (next == std::string::npos || pick < next)) {
 					said = data.substr(pick + 17U, data.find('"', pick + 17U) - pick - 17U);
 				}
-				const auto body = said == "fix"   ? "Fixed as you asked: the change is in this pull request now."
-					: said == "wont_change"       ? "I am keeping this as it is: it matches how the rest of the file works."
-					: said == "already_addressed" ? "This is already handled where the change reads it."
-												  : "Good question: the fixture agent answers it here.";
+				auto revised = false;
+				if (const auto entry = done.find("{\"item\":\"" + item + "\""); entry != std::string::npos) {
+					const auto after = done.find("{\"item\":\"", entry + 1U);
+					const auto word  = done.find("Revised ", entry);
+					revised          = word != std::string::npos && (after == std::string::npos || word < after);
+				}
+				const auto body = said == "fix" && revised ? "Revised as you asked: the change in this pull request now names the constant."
+					: said == "fix"                        ? "Fixed as you asked: the change is in this pull request now."
+					: said == "wont_change"                ? "I am keeping this as it is: it matches how the rest of the file works."
+					: said == "already_addressed"          ? "This is already handled where the change reads it."
+														   : "Good question: the fixture agent answers it here.";
 				block += std::string{ block.empty() ? "" : ",\n" } + "{\"item\": \"" + item + "\", \"body\": \"" + body + "\"}";
 				++count;
 			}
-			return "I drafted " + std::to_string(count) + " replies. Edit them before you send them.\n\n```bpr-feedback-replies\n{\"replies\": [\n" + block + "\n]}\n```";
+			// RFC-BPR-0145 ([[BPR-2572]]). Asked for the commit's words, it gives them.
+			const auto commit = holds(aRequest, "add \\\"commit\\\"") || holds(aRequest, "add \"commit\"")
+				? std::string{ ",\n\"commit\": {\"subject\": \"Address the review feedback on the parser\", \"description\": \"Answers the conversations the reviewer "
+							   "raised.\\nWritten by the fixture agent.\"}" }
+				: std::string{ };
+			return "I drafted " + std::to_string(count) + " replies. Edit them before you send them.\n\n```bpr-feedback-replies\n{\"replies\": [\n" + block + "\n]" + commit
+				+ "}\n```";
 		}
 		// RFC-BPR-0123 ([[BPR-2109]]). Check the fix on feedback: addressed,
 		// for every item the run reported.
