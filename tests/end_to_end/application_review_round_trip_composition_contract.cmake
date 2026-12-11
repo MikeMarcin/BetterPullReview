@@ -4780,8 +4780,16 @@ function(bpr_verify_app_source_tree app_source_root)
 	# state only: no GitHub write, grant, provider, transport, mutation or
 	# publication change; the full application and production
 	# mutation-branch pins are unchanged.
+	# [[BPR-2228]] reseal over 427003420: window_account_setup.cpp holds the
+	# account setup's Enterprise server add while the queue restores and
+	# submits it from synchronize_setup_servers (window_sign_in.cpp) once the
+	# queue is ready, instead of answering it unavailable; profile_runtime's
+	# test-only queue store wrapper runs a course's gate before the restore
+	# reads. Local saved-server state only: no GitHub write, grant, provider,
+	# transport, mutation or publication change; the full application and
+	# production mutation-branch pins are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "978164c593523153d26778eafa073426f23cbc598c7971995be7d9cc95726b62"
+        "986ff2c163d13e5752a5834024feea2d97124af35ff6f09d797e5c2df038d8a5"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -822,8 +822,9 @@ namespace bpr::app {
 			Window->add_setup_profile(option);
 		}
 		// RFC-BPR-0032 amendment r1. A server the account setup asked for now
-		// has its profile.
+		// has its profile; one that waited for the queue to restore is added.
 		settle_account_setup_server(false);
+		submit_account_setup_server();
 		if (const auto pending = SetupDestination->pending(); pending && pending->Stage == core::setup_destination_stage::add_server) {
 			SetupDestination->configured(pending->Request);
 			if (SetupDestination->pending() && SetupDestination->pending()->Stage != core::setup_destination_stage::add_server) {

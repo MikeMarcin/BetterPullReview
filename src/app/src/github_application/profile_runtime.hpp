@@ -717,6 +717,8 @@ namespace bpr::app {
 #if defined(BPR_BUILD_TESTING)
 		/// [[BPR-2249]]. Set, the queue store refuses one-record writes.
 		std::shared_ptr<std::atomic<bool>> QueueStoreRefusesForTesting = std::make_shared<std::atomic<bool>>(false);
+		/// [[BPR-2228]]. Runs before the queue restore reads the store.
+		std::function<void(std::stop_token)> BeforeQueueRestoreForTesting;
 #endif
 		std::unique_ptr<composition_queue_refresh> QueueRefresh;
 		// [[BPR-0990]]. The profile's one discovery scheduler and its clock.

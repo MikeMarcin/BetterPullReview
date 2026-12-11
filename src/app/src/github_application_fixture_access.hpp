@@ -668,6 +668,9 @@ namespace bpr::app::detail {
 		std::function<void(std::stop_token)> BeforeReviewRequests, BeforeBranchRules;
 		/// BPR-1514: controls the remembered connection validation on the fixture transport.
 		std::function<void(std::stop_token)> BeforeViewerIdentity;
+		/// [[BPR-2228]]. Test-owned gate before the profile's queue restore
+		/// reads its store, so a course can act while the queue restores.
+		std::function<void(std::stop_token)> BeforeQueueRestore;
 		/// [[BPR-0922]]. Refuses exactly the first valid smart-Git acquisition.
 		/// The next application course is served normally, making the boundary
 		/// and the supported path independently observable.

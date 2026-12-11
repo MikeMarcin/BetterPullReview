@@ -2130,6 +2130,7 @@ namespace bpr::app {
 		void               answer_account_setup_cli(const std::vector<adapters::github::detail::gh_cli_inventory_account>* aDiscovered, qt::github_cli_discovery_state aFailure);
 		void               observe_account_setup_projection(const application::account_setup_projection& aProjection);
 		void               settle_account_setup_server(bool aFailed);
+		void               submit_account_setup_server();
 		void               begin_account_setup_for(const adapters::github::validated_github_host_profile& aProfile);
 		[[nodiscard]] auto native_enterprise_profile(const std::string& aHostname) const -> std::optional<core::host_profile_id>;
 		void               prepare_enterprise_server(std::uint64_t aRequest, const std::string& aHostname) override;
@@ -2605,6 +2606,9 @@ namespace bpr::app {
 		/// runs then: one checked meanwhile was answered failed.
 		bool                                                 AccountSetupCliDeferred = false;
 		std::optional<std::pair<std::uint64_t, std::string>> AccountSetupServerRequest;
+		/// [[BPR-2228]]. Its add was handed to the queue; until then it waits
+		/// for the queue to finish restoring.
+		bool AccountSetupServerSubmitted = false;
 		/// The token the setup's field handed over, held only until its enroll.
 		std::optional<application::github_credential_material> AccountSetupToken;
 		/// The window's account when the setup opened, and the setup's last phase.

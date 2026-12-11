@@ -90,13 +90,18 @@ namespace bpr::app {
 		class refusable_queue_store final : public application::queue_enrollment_store_port
 		{
 		public:
-			refusable_queue_store(std::unique_ptr<application::queue_enrollment_store_port> aStore, std::shared_ptr<std::atomic<bool>> aRefuse)
+			refusable_queue_store(std::unique_ptr<application::queue_enrollment_store_port> aStore, std::shared_ptr<std::atomic<bool>> aRefuse,
+								  std::function<void(std::stop_token)> aBeforeLoad)
 				: Store{ std::move(aStore) }
 				, Refuse{ std::move(aRefuse) }
+				, BeforeLoad{ std::move(aBeforeLoad) }
 			{
 			}
 			[[nodiscard]] auto load(std::stop_token aStop) -> std::expected<application::durable_queue_state, application::queue_store_failure> override
 			{
+				if (BeforeLoad) {
+					BeforeLoad(aStop);
+				}
 				return Store->load(std::move(aStop));
 			}
 			[[nodiscard]] auto apply_rule_change(const application::queue_rule_intent& aIntent, std::span<const application::enrollment_record> aEnrollments, std::stop_token aStop)
@@ -135,6 +140,7 @@ namespace bpr::app {
 		private:
 			std::unique_ptr<application::queue_enrollment_store_port> Store;
 			std::shared_ptr<std::atomic<bool>>                        Refuse;
+			std::function<void(std::stop_token)>                      BeforeLoad;
 		};
 	} // namespace
 #endif
@@ -321,6 +327,8 @@ namespace bpr::app {
 			AttendedWindowBrowser      = aFixtureOptions.AttendedWindowBrowser;
 			AttendedAgentSearch        = aFixtureOptions.AttendedAgentSearch;
 			FixtureAgentSession        = aFixtureOptions.FixtureAgentSession;
+			// [[BPR-2228]]. A course's gate before the queue restore reads.
+			BeforeQueueRestoreForTesting = aFixtureOptions.BeforeQueueRestore;
 	#if defined(BPR_FIXTURE_AGENT_DIRECTORY)
 			// [[BPR-2177]] (owner, 2026-11-14: "we need a fixture agent for
 			// testing"). A person's session on a tests-on build runs the
@@ -816,7 +824,7 @@ namespace bpr::app {
 			.StorageRoot = applicationDataRoot,
 		});
 #if defined(BPR_BUILD_TESTING)
-		QueueStore = std::make_unique<refusable_queue_store>(std::move(QueueStore), QueueStoreRefusesForTesting);
+		QueueStore = std::make_unique<refusable_queue_store>(std::move(QueueStore), QueueStoreRefusesForTesting, BeforeQueueRestoreForTesting);
 #endif
 		QueueRefresh = std::make_unique<composition_queue_refresh>();
 		QueueHost    = std::make_unique<application::review_queue_application_host>(
