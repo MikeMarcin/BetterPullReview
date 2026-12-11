@@ -4788,6 +4788,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# reads. Local saved-server state only: no GitHub write, grant, provider,
 	# transport, mutation or publication change; the full application and
 	# production mutation-branch pins are unchanged.
+	# [[BPR-2606]] reseal over 95de9839d: check tools removed (owner, 2026-12-10). The
+	# window no longer keeps core::check_tools_conversation or hands an
+	# entry's Check tools to the invocation request (window_composition.hpp,
+	# window_agent_chat.cpp, window_construction.cpp, window_explain_file.cpp,
+	# window_agent_setup.cpp, babysat_preparation_runner.cpp); Ask more on a
+	# check answer still takes the check's chip away; the fixture access
+	# loses set_agent_check_tools and agent_check_tools (tests-on only).
+	# Agent launch only: no GitHub write, grant, provider, transport,
+	# mutation or publication change.
 	set(bpr_expected_production_app_manifest_digest
         "986ff2c163d13e5752a5834024feea2d97124af35ff6f09d797e5c2df038d8a5"
 	)

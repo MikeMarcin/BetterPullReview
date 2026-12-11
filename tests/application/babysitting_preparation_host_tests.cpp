@@ -165,7 +165,7 @@ namespace {
 
 	auto claude() -> core::babysat_preparation_agent
 	{
-		return { .Name = "Claude Code", .ReportsCost = true, .CheckTools = { "teamcity" } };
+		return { .Name = "Claude Code", .ReportsCost = true };
 	}
 
 	struct rig
@@ -212,15 +212,13 @@ namespace {
 		expect(test.Agent.Launches.size() == 1U, "launched once");
 		const auto& launch = test.Agent.Launches.front();
 		expect(launch.EntryPoint == core::agent_entry_point::ask_about_check, "AC02: as the pressed control of its kind");
-		expect(launch.CheckTools == std::vector<std::string>{ "teamcity" }, "AC11: Why the check failed with exactly the check tools named");
 		expect(test.last().Agent == "Claude Code" && test.last().Outcome == babysat_preparation_outcome::answered, "AC02: recorded as started by babysitting, on its agent");
 		expect(test.Answers.size() == 1U && test.Answers.front().second == "unrelated: the runner lost its network", "the answer goes to where it waits");
 		expect(test.last().Answer == "unrelated: the runner lost its network", "[[BPR-2562]]: and is kept with its run, across a relaunch");
 		test.Agent.Script.push_back(answered());
 		static_cast<void>(test.Host->prepare(ask(1, "update", babysat_preparation_kind::what_changed)));
 		test.Lane.drain();
-		expect(test.Agent.Launches.back().CheckTools.empty() && test.Agent.Launches.back().EntryPoint == core::agent_entry_point::analyze_latest_upload,
-			   "AC11: no other kind is given a check tool");
+		expect(test.Agent.Launches.back().EntryPoint == core::agent_entry_point::analyze_latest_upload, "AC02: What changed as its pressed control");
 	}
 
 	void test_agent_preparation_off_starts_nothing()

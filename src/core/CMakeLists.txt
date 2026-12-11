@@ -144,8 +144,6 @@ add_library(
         src/returning_review.cpp
         src/uninteresting_updates.cpp
         src/check_failure.cpp
-        # RFC-BPR-0143. Check tools and the check question that uses them.
-        src/check_tools.cpp
         src/explain_file.cpp
         src/suggest_change.cpp
         src/local_presentation.cpp

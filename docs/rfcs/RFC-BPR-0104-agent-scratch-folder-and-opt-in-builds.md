@@ -277,6 +277,10 @@ every MCP server (about 2.4k tokens a call; kept for safety more than cost).
   is given exactly those names and nothing else, under either value of MCP
   servers. Every other fresh run keeps MCP off, a conversation's servers
   follow MCP servers alone, and the checkout's own servers never load.
+  That amendment is withdrawn (2026-12-10, [[BPR-2606]]): Check tools are
+  removed, the check question's first answer keeps MCP off like every
+  other fresh run, and Ask more on its answer is a conversation whose
+  servers follow MCP servers alone.
 - The footer picker's tooltip says when MCP servers are on for the agent.
 - The setting is exported with the agent (RFC-BPR-0107).
 - **Argument order.** Claude's options that take several values

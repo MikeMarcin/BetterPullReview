@@ -57,9 +57,6 @@ namespace bpr::core {
 		/// As the setup names it: "Claude Code".
 		std::string Name;
 		bool        ReportsCost = false;
-		/// RFC-BPR-0143. The check tools a prepared Why the check failed would
-		/// use: exactly those named, or none.
-		std::vector<std::string> CheckTools;
 
 		auto operator<=>(const babysat_preparation_agent&) const = default;
 	};
@@ -262,7 +259,7 @@ namespace bpr::core {
 
 	/// \brief What turning Babysit on starts, said once at the profile's first
 	/// Babysit and shown again in Babysitting Options…: which questions may
-	/// run, with which agent and its check tools, under what budget; without
+	/// run, with which agent, under what budget; without
 	/// an agent, why nothing runs.
 	[[nodiscard]] auto babysat_preparation_statement(const std::optional<babysat_preparation_agent>& aAgent, const babysat_preparation_budget& aBudget) -> std::string;
 

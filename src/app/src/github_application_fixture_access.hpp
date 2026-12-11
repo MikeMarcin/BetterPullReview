@@ -2573,12 +2573,6 @@ namespace bpr::app::detail {
 		/// absent when that host is not composed, distinct from loaded false.
 		[[nodiscard]] static auto agent_conversation_loaded(
 			const github_application& aApplication) -> std::optional<bool>;
-		/// \brief RFC-BPR-0143 ([[BPR-2565]]). Sets the first agent's Check
-		/// tools as Launch Options would save them; false when there is no
-		/// agent to set. The list lands when `agent_check_tools` shows it.
-		[[nodiscard]] static auto set_agent_check_tools(github_application& aApplication, std::vector<std::string> aNames) -> bool;
-		/// \brief RFC-BPR-0143. The first agent's Check tools as saved.
-		[[nodiscard]] static auto agent_check_tools(const github_application& aApplication) -> std::vector<std::string>;
 		/// \brief [[BPR-2040]]. A one-shot late hold on the existing Tour
 		/// effects queue, after its result but before cleanup; release before
 		/// shutdown or thirty seconds. Never present in a distribution build.

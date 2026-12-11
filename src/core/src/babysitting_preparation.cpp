@@ -393,13 +393,8 @@ namespace bpr::core {
 		if (!aAgent) {
 			return "No agent is set up, so babysitting prepares no answers. Set one up in Settings.";
 		}
-		auto tools = std::string{ };
-		for (const auto& tool : aAgent->CheckTools) {
-			tools += (tools.empty() ? "" : ", ") + tool;
-		}
-		return "While babysitting, " + aAgent->Name + " prepares answers to Why the check failed, Evaluate feedback, What changed and Was this addressed. It writes nothing to GitHub or your files"
-			+ (tools.empty() ? std::string{ "." } : "; Why the check failed can use " + tools + ".") + " " + babysat_preparation_budget_words(aBudget, aAgent->ReportsCost)
-			+ " Turn this off in Babysitting Options or Settings.";
+		return "While babysitting, " + aAgent->Name + " prepares answers to Why the check failed, Evaluate feedback, What changed and Was this addressed. It writes nothing to GitHub or your files. "
+			+ babysat_preparation_budget_words(aBudget, aAgent->ReportsCost) + " Turn this off in Babysitting Options or Settings.";
 	}
 
 	auto explanation(const babysat_preparation_refusal aRefusal, const babysat_preparation_budget& aBudget) -> std::string

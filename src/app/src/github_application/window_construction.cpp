@@ -928,9 +928,6 @@ namespace bpr::app {
 						AgentNativeHistory.Selected = aResult.Conversation;
 						AgentNativeHistory.Replay   = false;
 					}
-					// RFC-BPR-0143 AC09 ([[BPR-2604]]). A turn that carried the
-					// check tools marks the conversation it ran in.
-					CheckToolsConversation = core::settle_check_tools_turn(std::move(CheckToolsConversation), std::exchange(CheckToolsTurnSent, false), aResult.Conversation);
 					settle_comment_workshop(
 						aIdentity.Session.Id, aResult.Outcome);
 					Window->finish_dif_invocation(aIdentity, aResult.Outcome);

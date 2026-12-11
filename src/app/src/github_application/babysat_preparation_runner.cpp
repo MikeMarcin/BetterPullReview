@@ -560,7 +560,6 @@ namespace bpr::app {
 			};
 			invocation.McpServers    = entry.McpServers;
 			invocation.WebSearch     = entry.WebSearch;
-			invocation.CheckTools    = Launch.CheckTools;
 			invocation.Instructions  = entry.Instructions;
 			invocation.SkillDelivery = entry.Skills;
 			invocation.Prepared      = true;

@@ -138,15 +138,6 @@ namespace bpr::application {
 		core::agent_run_path    Path       = core::agent_run_path::agent_tab;
 		core::agent_mcp_servers McpServers = core::agent_mcp_servers::off;
 		core::agent_web_search  WebSearch  = core::agent_web_search::off;
-		/// RFC-BPR-0143 ([[BPR-2565]]). The agent's Check tools setting, as
-		/// held; the host gives the launch only what
-		/// `core::check_tools_for` decides from it (a check question's first
-		/// answer), and nothing on any other run.
-		std::vector<std::string> CheckTools;
-		/// RFC-BPR-0143 AC09 ([[BPR-2604]]). This Agent tab turn belongs to
-		/// the conversation Ask more on a check answer opened or continued
-		/// (`core::decide_check_tools_turn`): its launch carries `CheckTools`.
-		bool ContinuesCheckAnswer = false;
 		/// RFC-BPR-0141 ([[BPR-2562]]). Started by babysitting, not by a press:
 		/// Insights records it so, and it never holds up a preparation run.
 		bool                             Prepared = false;

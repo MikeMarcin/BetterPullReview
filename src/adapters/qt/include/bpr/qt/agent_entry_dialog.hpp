@@ -125,14 +125,6 @@ namespace bpr::qt {
 		[[nodiscard]] auto mcp_servers() const noexcept -> segmented_choice* { return McpServers; }
 		/// [[BPR-2438]], RFC-BPR-0132. Per-agent web search setting.
 		[[nodiscard]] auto web_search() const noexcept -> segmented_choice* { return WebSearch; }
-		/// RFC-BPR-0143 ([[BPR-2565]]). Check tools: the names, hidden on an
-		/// agent whose protocol cannot limit a launch to them, and the line
-		/// under them that warns what naming one means, or says why there is
-		/// no setting.
-		[[nodiscard]] auto check_tools() const noexcept -> QLineEdit* { return CheckTools; }
-		[[nodiscard]] auto check_tools_meaning() const noexcept -> QLabel* { return CheckToolsMeaning; }
-		/// [[BPR-2565]]. The caution mark beside the warning, hidden with it.
-		[[nodiscard]] auto check_tools_caution() const noexcept -> QWidget* { return CheckToolsCaution; }
 		[[nodiscard]] auto instructions() const noexcept -> QComboBox* { return Instructions; }
 		/// [[BPR-2463]]. How a skill a prompt names reaches this agent, and
 		/// the line under it that says what this kind of agent does.
@@ -272,9 +264,6 @@ namespace bpr::qt {
 		QCheckBox*            ScratchStarts          = nullptr;
 		segmented_choice*     McpServers             = nullptr;
 		segmented_choice*     WebSearch              = nullptr;
-		QLineEdit*            CheckTools             = nullptr;
-		QLabel*               CheckToolsMeaning      = nullptr;
-		QWidget*              CheckToolsCaution      = nullptr;
 		QComboBox*            Instructions           = nullptr;
 		QComboBox*            Skills                 = nullptr;
 		QLabel*               SkillsMeaning          = nullptr;
