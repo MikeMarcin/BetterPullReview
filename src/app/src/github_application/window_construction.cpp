@@ -369,6 +369,8 @@ namespace bpr::app {
 		Window->set_feedback_reply_dispatch([this](std::vector<std::pair<std::string, std::string>> aReplies, const bool aReplace, std::function<void(std::optional<std::size_t>)> aDone) {
 			draft_feedback_replies(std::move(aReplies), aReplace, std::move(aDone));
 		});
+		// RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub steps.
+		bind_feedback_response();
 		Window->set_carried_suggestion_dispatch([this](const core::review_draft_id aDraft, const std::uint64_t aRevision) { discard_carried_suggestion(aDraft, aRevision); });
 		Window->set_review_draft_dispatch(
 			[this](core::review_draft_command aCommand) {

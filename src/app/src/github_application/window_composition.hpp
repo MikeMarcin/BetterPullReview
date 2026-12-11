@@ -1629,6 +1629,37 @@ namespace bpr::app {
 		void               present_feedback_source();
 		void               present_replies_context();
 		[[nodiscard]] auto feedback_threads_now() const -> std::vector<core::feedback_thread_input>;
+		/// \brief RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub
+		/// steps, through the pull request's own paths: GitHub's head read
+		/// until it is the commit pushed, a reply posted as the replies path
+		/// posts one, a resolution, a review request, and a read before
+		/// resuming. Each answers the window once.
+		void               bind_feedback_response();
+		void               observe_feedback_response();
+		void               post_response_reply(core::response_step aStep, std::string aText, qt::workbench_window::feedback_response_answer aAnswer);
+		void               send_response_reply(core::review_draft_id aDraft);
+		[[nodiscard]] auto finish_response_reply(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aOutcome) -> bool;
+		void               request_for_response(const std::string& aLogin, qt::workbench_window::feedback_response_answer aAnswer);
+		struct response_observation
+		{
+			std::string                                    Head;
+			std::optional<core::provider_snapshot_id>      Asked;
+			std::uint32_t                                  Rereads = 0U;
+			qt::workbench_window::feedback_response_answer Answer;
+		};
+		struct response_reply_pending
+		{
+			core::review_draft_id                                       Draft;
+			std::string                                                 Thread;
+			std::string                                                 Text;
+			std::optional<application::review_mutation_request_context> Context;
+			qt::workbench_window::feedback_response_answer              Answer;
+		};
+		std::optional<response_observation>                                                                                 ResponseObservation;
+		std::vector<std::pair<core::feedback_response_record, std::function<void(std::optional<core::response_observed>)>>> ResponseReads;
+		std::optional<response_reply_pending>                                                                               ResponseReply;
+		std::map<std::string, qt::workbench_window::feedback_response_answer>                                               ResponseResolutions;
+		std::map<std::uint64_t, qt::workbench_window::feedback_response_answer>                                             ResponseRequests;
 
 		void observe_draft_state_change();
 
@@ -1712,7 +1743,8 @@ namespace bpr::app {
 
 		void publish(
 			const application::review_mutation_terminal& aTerminal) override;
-		void finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome);
+		void               finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome);
+		[[nodiscard]] auto publish_review_request(application::review_mutation_publication_request aRequest) -> application::review_mutation_request_context;
 		/// \brief RFC-BPR-0140 ([[BPR-2559]]). The open pull request's
 		/// accepted head, shown against its merge base, is my returning point:
 		/// I reviewed it (`aReviewed`, which with the setting on babysits it)

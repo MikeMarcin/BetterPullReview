@@ -526,16 +526,7 @@ namespace bpr::app {
 			request.Selection    = *SelectedSemanticSelection;
 			request.SelectedDiff = *SelectedDiffPublication;
 		}
-		auto grant = review_mutation_gesture_grant(
-			request,
-			[&request](const core::application_session_id           aSession,
-					   const core::request_generation               aGeneration,
-					   application::review_mutation_target_binding  aTarget,
-					   application::review_mutation_acting_identity aActor) {
-				return application::detail::review_mutation_user_authority_issuer::issue(
-					aSession, aGeneration, std::move(aTarget), std::move(aActor), request);
-			});
-		const auto context = ReviewMutationHost->publish(std::move(request), std::move(grant));
+		const auto context = publish_review_request(std::move(request));
 		if (context.Request.value() == 0U) {
 			complete_shared_draft(false, { }, aPriorOutcome == core::review_publication_outcome::indeterminate);
 			editor->present(core::revisioned_review_draft{ *ReviewDraft, ReviewDraftRevision, DraftScope });
@@ -828,8 +819,30 @@ namespace bpr::app {
 		Profile->Babysitting->returning(observed.Ref, head, std::string{ core::canonical_hex(LastAcceptedHandoff->Base).view() });
 	}
 
+	/// \brief The one publication of a draft to GitHub: the gesture's grant,
+	/// issued for exactly this request, and the mutation host's publish. The
+	/// editor's Publish and Push and post replies' replies ([[BPR-2112]]) both
+	/// come here.
+	auto github_application::implementation::publish_review_request(application::review_mutation_publication_request aRequest) -> application::review_mutation_request_context
+	{
+		auto grant = review_mutation_gesture_grant(
+			aRequest,
+			[&aRequest](const core::application_session_id           aSession,
+						const core::request_generation               aGeneration,
+						application::review_mutation_target_binding  aTarget,
+						application::review_mutation_acting_identity aActor) {
+				return application::detail::review_mutation_user_authority_issuer::issue(
+					aSession, aGeneration, std::move(aTarget), std::move(aActor), aRequest);
+			});
+		return ReviewMutationHost->publish(std::move(aRequest), std::move(grant));
+	}
+
 	void github_application::implementation::finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome)
 	{
+		// RFC-BPR-0124 ([[BPR-2112]]). A reply Push and post replies posted.
+		if (!Closing && finish_response_reply(aTerminal, aPublicationOutcome)) {
+			return;
+		}
 
 		if (Closing
 			|| PendingReviewMutation != std::optional{ aTerminal.Context }) {

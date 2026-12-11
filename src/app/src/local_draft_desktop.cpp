@@ -294,6 +294,12 @@ namespace bpr::app {
 											  .Revert = [this](const std::string& aPath) { ChangeRuns->revert(aPath); },
 											  .Show   = [this](const std::string& aPath) { ChangeRuns->show(aPath); },
 											  .Stop   = [this] { ChangeRuns->stop(); } });
+		// RFC-BPR-0124 ([[BPR-2112]]). Push and post replies commits and
+		// pushes through the worktree's own host, and keeps its steps on the draft.
+		Window.set_feedback_response_local({ .Commit     = [this](core::local_commit_request aRequest) { Changes->commit(std::move(aRequest)); },
+											 .Push       = [this] { Changes->push(); },
+											 .CheckAgain = [this] { Changes->check_again(); },
+											 .Record     = [this](core::feedback_response_record aRecord) { Host->record_feedback_response(std::move(aRecord)); } });
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
 		Window.set_leave_guard([this](std::function<void()> aThen) { return Closing || View == nullptr || View->settle_unsaved_edits({ }, std::move(aThen)); });

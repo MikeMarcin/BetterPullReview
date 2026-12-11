@@ -2888,8 +2888,17 @@ function(bpr_verify_full_application_digest source_variable)
 	# through change_review_drafts, the private draft path the drawer uses.
 	# Read-only: no provider, grant, admission, mutation branch or
 	# publication change.
+	# [[BPR-2112]] reseal: github_application.cpp and the new
+	# window_feedback_response.cpp compose Push and post replies' GitHub steps
+	# through the pull request's own paths: a reread until GitHub's head is the
+	# pushed commit; each reply through the existing thread-bound reply
+	# publication (ReviewMutationHost->publish with the gesture grant, the
+	# commit-reference check, begin/complete/fail publish); a resolution and a
+	# review request with the grants Resolve and People already issue; and a
+	# read of the accepted snapshot before resuming. No new provider, grant
+	# kind, admission or mutation branch.
 	set(bpr_expected_full_application_digest
-        "e474056de5a9cbfab76e7a6174cdceecb4eb7db54fda5135c1dbf809d9e89d7e"
+        "643e095b37f7f8cae6c99a324fc22d16c499a1b3c7f325989ecd2cdc20d41e75"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -3010,6 +3019,7 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/window_defects.cpp"
         "src/github_application/window_device_authorization.cpp"
         "src/github_application/window_explain_file.cpp"
+        "src/github_application/window_feedback_response.cpp"
         "src/github_application/window_follow_up.cpp"
         "src/github_application/window_github_reads.cpp"
         "src/github_application/window_local_comments.cpp"
@@ -3205,6 +3215,7 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/window_defects.cpp"
         "src/github_application/window_device_authorization.cpp"
         "src/github_application/window_explain_file.cpp"
+        "src/github_application/window_feedback_response.cpp"
         "src/github_application/window_follow_up.cpp"
         "src/github_application/window_github_reads.cpp"
         "src/github_application/window_local_comments.cpp"
@@ -4818,8 +4829,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# passes Iterate… words to the fix record, leaves hand-edited files and
 	# offers the drafted commit's words to the commit box. Nothing commits,
 	# pushes or posts; no new GitHub write, grant, provider or transport.
+	# [[BPR-2112]] reseal: window_feedback_response.cpp joins the production
+	# sources (Push and post replies' GitHub steps, as above);
+	# window_construction.cpp binds them; window_review_ledger.cpp's one
+	# publication site moves into publish_review_request (the same gesture
+	# grant and ReviewMutationHost->publish, still one of each), which the
+	# editor's Publish and the response's replies share, and routes a
+	# reply's terminal to the response that posted it; local_draft_desktop.cpp
+	# maps the response's commit, push and Check Again to the worktree's own
+	# Git host. The production mutation branch is unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "b65211d7159bc1d0d46582ab5c4299d836c3b4805135407a97c5b702a5fcba98"
+        "ad3e318f789973acc955ed4b191344282b458ca3d810533f65fa0c300a7a6fa0"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

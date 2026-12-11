@@ -5820,6 +5820,27 @@ if(TARGET Git::Git)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-tour-publish-desktop"
             PASS_REGULAR_EXPRESSION "local-tour-publish-desktop-public-path:pass"
             TIMEOUT 180)
+        # RFC-BPR-0124 as amended by A8 ([[BPR-2112]]). Push and post
+        # replies from Feedback's result: the author's own commit and push to
+        # a local bare repository standing in for GitHub, then the replies,
+        # resolutions and review requests in order, through a course-held
+        # GitHub. Not on Windows, where the author-Git runner is not qualified.
+        bpr_add_executable(test_feedback_response_desktop_public_path feedback_response_desktop_public_path.cpp)
+        if(APPLE)
+            target_sources(test_feedback_response_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+        endif()
+        target_link_libraries(test_feedback_response_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+        target_include_directories(test_feedback_response_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+        target_compile_features(test_feedback_response_desktop_public_path PRIVATE cxx_std_23)
+        bpr_enable_hardening(test_feedback_response_desktop_public_path)
+        bpr_enable_warnings(test_feedback_response_desktop_public_path)
+        add_dependencies(test_feedback_response_desktop_public_path bpr_fixture_agent)
+        bpr_add_network_isolated_test(NAME application_feedback_response_desktop_public_path
+            COMMAND test_feedback_response_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_feedback_response_desktop_public_path PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-response-desktop"
+            PASS_REGULAR_EXPRESSION "feedback-response-desktop-public-path:(pass|skipped)"
+            TIMEOUT 240)
         # [[BPR-2602]]. Update from target with agent in Author, and Status's
         # shortcut to it: an author change run in the author's own worktree,
         # where the fixture agent runs real `git fetch` and `git merge`

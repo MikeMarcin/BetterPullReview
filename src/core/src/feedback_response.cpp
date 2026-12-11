@@ -511,24 +511,34 @@ namespace bpr::core {
 
 	// --- After publishing -------------------------------------------------------------------
 
-	auto response_done(const local_draft& aDraft, const feedback_item& aItem) -> bool
-	{
-		if (!aDraft.FeedbackResponse || aItem.NewReply) {
-			return false;
+	namespace {
+		/// `aAwaiting`: the read lists the item as waiting on the reviewer,
+		/// its latest comment the author's (the reply posted).
+		auto done_as(const local_draft& aDraft, const feedback_item& aItem, const bool aAwaiting) -> bool
+		{
+			if (!aDraft.FeedbackResponse || aItem.NewReply) {
+				return false;
+			}
+			// Read again, the conversation ends with the reply posted (it waits
+			// on the reviewer); before that read, nothing is newer than what
+			// was seen.
+			return std::ranges::any_of(aDraft.FeedbackResponse->Steps, [&aItem, aAwaiting](const response_step& aStep) {
+				return aStep.Kind == response_step_kind::reply && aStep.State == response_step_state::done && aStep.Subject == aItem.Id
+					&& (aAwaiting || aStep.Seen.empty() || aStep.Seen == aItem.Latest);
+			});
 		}
-		return std::ranges::any_of(aDraft.FeedbackResponse->Steps, [&aItem](const response_step& aStep) {
-			return aStep.Kind == response_step_kind::reply && aStep.State == response_step_state::done && aStep.Subject == aItem.Id && (aStep.Seen.empty() || aStep.Seen == aItem.Latest);
-		});
-	}
+	} // namespace
+
+	auto response_done(const local_draft& aDraft, const feedback_item& aItem) -> bool { return done_as(aDraft, aItem, false); }
 
 	auto apply_feedback_response(feedback_list aList, const local_draft& aDraft) -> feedback_list
 	{
 		if (!aDraft.FeedbackResponse) {
 			return aList;
 		}
-		const auto take = [&aList, &aDraft](std::vector<feedback_item>& aFrom) {
+		const auto take = [&aList, &aDraft](std::vector<feedback_item>& aFrom, const bool aAwaiting) {
 			for (auto item = aFrom.begin(); item != aFrom.end();) {
-				if (response_done(aDraft, *item)) {
+				if (done_as(aDraft, *item, aAwaiting)) {
 					aList.Done.push_back(std::move(*item));
 					item = aFrom.erase(item);
 				} else {
@@ -536,8 +546,8 @@ namespace bpr::core {
 				}
 			}
 		};
-		take(aList.Items);
-		take(aList.Awaiting);
+		take(aList.Items, false);
+		take(aList.Awaiting, true);
 		return aList;
 	}
 
@@ -545,19 +555,19 @@ namespace bpr::core {
 
 	auto valid(const feedback_response_record& aRecord) -> bool
 	{
-		const auto commit_ok = [](const response_commit& aCommit) {
-			const auto path_ok = [](const std::string& aPath) { return !aPath.empty() && text_ok(aPath, maximum_feedback_identity_bytes); };
+		const auto commitOk = [](const response_commit& aCommit) {
+			const auto pathOk = [](const std::string& aPath) { return !aPath.empty() && text_ok(aPath, maximum_feedback_identity_bytes); };
 			return text_ok(aCommit.Subject, maximum_response_why_bytes) && text_ok(aCommit.Description, maximum_response_reply_bytes) && !aCommit.Files.empty()
-				&& aCommit.Files.size() <= maximum_response_files && aCommit.LeftOut.size() <= maximum_response_files && std::ranges::all_of(aCommit.Files, path_ok)
-				&& std::ranges::all_of(aCommit.LeftOut, path_ok);
+				&& aCommit.Files.size() <= maximum_response_files && aCommit.LeftOut.size() <= maximum_response_files && std::ranges::all_of(aCommit.Files, pathOk)
+				&& std::ranges::all_of(aCommit.LeftOut, pathOk);
 		};
-		const auto step_ok = [](const response_step& aStep) {
+		const auto stepOk = [](const response_step& aStep) {
 			return text_ok(aStep.Subject, maximum_feedback_identity_bytes) && text_ok(aStep.Thread, maximum_feedback_identity_bytes) && text_ok(aStep.Text, maximum_response_reply_bytes)
 				&& text_ok(aStep.Seen, maximum_feedback_identity_bytes) && text_ok(aStep.Why, maximum_response_why_bytes)
 				&& (aStep.Kind != response_step_kind::reply || (feedback_item_kind_of(aStep.Subject) == feedback_item_kind::conversation && aStep.Draft != 0U));
 		};
-		return text_ok(aRecord.Plan, 64U) && text_ok(aRecord.Branch, maximum_feedback_identity_bytes) && text_ok(aRecord.Made, 64U) && (!aRecord.Commit || commit_ok(*aRecord.Commit))
-			&& aRecord.Steps.size() <= maximum_response_steps && std::ranges::all_of(aRecord.Steps, step_ok);
+		return text_ok(aRecord.Plan, 64U) && text_ok(aRecord.Branch, maximum_feedback_identity_bytes) && text_ok(aRecord.Made, 64U) && (!aRecord.Commit || commitOk(*aRecord.Commit))
+			&& aRecord.Steps.size() <= maximum_response_steps && std::ranges::all_of(aRecord.Steps, stepOk);
 	}
 
 	auto encode_feedback_response(const feedback_response_record& aRecord) -> std::string

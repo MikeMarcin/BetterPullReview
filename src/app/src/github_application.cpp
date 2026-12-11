@@ -1301,6 +1301,7 @@ namespace bpr::app {
 		const auto reading = draft_state_reading_now();
 		if (!reading || !core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft })) {
 			Window->set_feedback_source(std::nullopt);
+			observe_feedback_response();
 			return;
 		}
 		const auto& snapshot = *WindowRead->accepted_snapshot();
@@ -1327,6 +1328,8 @@ namespace bpr::app {
 			}
 		}
 		Window->set_feedback_source(std::move(source));
+		// RFC-BPR-0124 ([[BPR-2112]]). A step waiting on GitHub's read.
+		observe_feedback_response();
 	}
 
 	void github_application::implementation::present_draft_state_offer()
@@ -1778,6 +1781,17 @@ namespace bpr::app {
 			present_reviewer_picker();
 			return;
 		}
+		// RFC-BPR-0124 ([[BPR-2112]]). A review request Push and post replies made.
+		if (const auto asked = ResponseRequests.find(key); asked != ResponseRequests.end()) {
+			auto answer = std::move(asked->second);
+			ResponseRequests.erase(asked);
+			if (aTerminal.Result.has_value()) {
+				answer(core::response_outcome::done, { });
+			} else {
+				answer(core::response_outcome::failed, std::string{ "GitHub refused the request (" } + std::string{ application::name(aTerminal.Result.error()) } + ")");
+			}
+			return;
+		}
 		const auto found = PendingReviewerRequests.find(key);
 		if (found == PendingReviewerRequests.end()) {
 			return;
@@ -1957,6 +1971,13 @@ namespace bpr::app {
 												{ aTerminal.Context.Request, aTerminal.Context.Session, aTerminal.Context.Generation },
 												{ .Subject = "review-thread:" + aTerminal.Request.Thread, .Add = aTerminal.Request.Resolve }, aTerminal.Result.has_value())) {
 			return;
+		}
+		// RFC-BPR-0124 ([[BPR-2112]]). A resolution Push and post replies made.
+		if (const auto asked = ResponseResolutions.find(aTerminal.Request.Thread); asked != ResponseResolutions.end() && aTerminal.Request.Resolve) {
+			auto answer = std::move(asked->second);
+			ResponseResolutions.erase(asked);
+			answer(aTerminal.Result.has_value() ? core::response_outcome::done : core::response_outcome::failed,
+				   aTerminal.Result.has_value() ? std::string{ } : thread_resolution_failure_text(aTerminal.Result.error(), true).toStdString());
 		}
 		present_conversation_state();
 		auto* const panel = Window->conversation_panel();

@@ -302,6 +302,9 @@ namespace bpr::qt {
 		}
 		const auto previousEdit = LocalDraft->edit_document();
 		LocalDraft->present_local(aProjection);
+		// RFC-BPR-0124 ([[BPR-2112]]). A response's commit, push or read of
+		// GitHub's branch ends here, whatever the window shows.
+		follow_feedback_response_local();
 		if (!LocalDraftShown) {
 			return;
 		}

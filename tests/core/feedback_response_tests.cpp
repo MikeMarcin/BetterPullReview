@@ -294,6 +294,14 @@ namespace {
 		expect(std::ranges::find(list.Done, "thread:T1", &core::feedback_item::Id) != list.Done.end(), "T1, whose reply was posted, is Done");
 		expect(std::ranges::find(list.Items, "thread:T1", &core::feedback_item::Id) == list.Items.end(), "and not an item");
 		expect(std::ranges::find(list.Items, "thread:T3", &core::feedback_item::Id) != list.Items.end(), "T3, held back, is still an item");
+		// Read again after posting, the conversation ends with my reply: it waits
+		// on the reviewer, and is still Done.
+		auto posted = held.Source;
+		posted.Threads[0].Posts.push_back({ .Id = "c9", .Author = "me", .Body = "Renamed it." });
+		const auto reread = core::apply_feedback_response(core::select_feedback_items(posted, kept.Feedback), kept);
+		expect(std::ranges::find(reread.Done, "thread:T1", &core::feedback_item::Id) != reread.Done.end()
+				   && std::ranges::find(reread.Awaiting, "thread:T1", &core::feedback_item::Id) == reread.Awaiting.end(),
+			   "read again, T1 ends with my reply and is Done");
 		auto again = held.Source;
 		again.Threads[0].Posts.push_back({ .Id = "c9", .Author = "me", .Body = "Renamed it." });
 		again.Threads[0].Posts.push_back({ .Id = "c10", .Author = "rev", .Body = "Not quite." });

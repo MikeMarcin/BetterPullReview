@@ -36,6 +36,7 @@
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/feedback_response.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
@@ -1898,6 +1899,52 @@ namespace bpr::qt {
 		/// reply takes the new words in place of its own.
 		using feedback_reply_dispatch = std::function<void(std::vector<std::pair<std::string, std::string>>, bool, std::function<void(std::optional<std::size_t>)>)>;
 		void set_feedback_reply_dispatch(feedback_reply_dispatch aDispatch);
+		/// \brief RFC-BPR-0124 as amended by A8 ([[BPR-2112]]). Push and post
+		/// replies: the result page is the exact plan, and one press carries
+		/// it out in order. The author's own Git makes the commit and the push
+		/// through the worktree's host; the response is kept on the draft.
+		struct feedback_response_local
+		{
+			std::function<void(core::local_commit_request)>     Commit;
+			std::function<void()>                               Push;
+			std::function<void()>                               CheckAgain;
+			std::function<void(core::feedback_response_record)> Record;
+		};
+		void set_feedback_response_local(feedback_response_local aDispatch);
+		/// \brief Each GitHub step answers once: done, failed (known not to
+		/// have happened) or unknown (the answer was lost), with why.
+		using feedback_response_answer = std::function<void(core::response_outcome, std::string)>;
+		/// \brief The pull request's own GitHub paths: GitHub's head read
+		/// until it is the commit pushed; a reply posted through the existing
+		/// reply path (the step, and its words as posted); a resolution; a
+		/// review request; and a read of what GitHub has, before resuming.
+		struct feedback_response_github
+		{
+			std::function<void(std::string, feedback_response_answer)>                      Observe;
+			std::function<void(core::response_step, std::string, feedback_response_answer)> Reply;
+			std::function<void(std::string, feedback_response_answer)>                      Resolve;
+			std::function<void(std::string, feedback_response_answer)>                      Request;
+			/// The read finds, for the response it is given, each reply already
+			/// in its conversation, each conversation resolved and each review
+			/// requested; none when GitHub could not be read.
+			std::function<void(const core::feedback_response_record&, std::function<void(std::optional<core::response_observed>)>)> Read;
+		};
+		void set_feedback_response_github(feedback_response_github aDispatch);
+		/// \brief The press: a new response from the plan shown, or the
+		/// remainder of a stopped one.
+		void publish_feedback_response();
+		/// \brief The plan as the page shows it now; none off the stage.
+		[[nodiscard]] auto feedback_response_plan() const -> std::optional<core::response_plan>;
+		/// \brief The response pressed, as it stands.
+		[[nodiscard]] auto feedback_response_shown() const noexcept -> const std::optional<core::feedback_response_record>& { return FeedbackResponse; }
+		[[nodiscard]] auto feedback_respond_button() const noexcept -> QPushButton* { return FeedbackRespondButton; }
+		[[nodiscard]] auto feedback_response_part() const noexcept -> QWidget* { return FeedbackResponsePart; }
+		[[nodiscard]] auto feedback_response_subject() const noexcept -> QLineEdit* { return FeedbackResponseSubject; }
+		[[nodiscard]] auto feedback_response_description() const noexcept -> QPlainTextEdit* { return FeedbackResponseDescription; }
+		/// \brief A tick box of the plan: `resolve:<thread>` or `request:<login>`.
+		[[nodiscard]] auto feedback_response_tick(const std::string& aName) const -> QCheckBox*;
+		/// \brief The words the page says about the response (what failed, what to do).
+		[[nodiscard]] auto feedback_response_note() const noexcept -> QLabel* { return FeedbackResponseNote; }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
@@ -4057,10 +4104,53 @@ namespace bpr::qt {
 			std::vector<std::string> Selected;
 		};
 		std::optional<feedback_redraft> FeedbackRedraftPending;
-		bool                            FeedbackRepliesReplace = false;
-		void                            iterate_feedback_result();
-		void                            redraft_feedback_replies(const std::vector<std::string>& aSelected);
-		std::vector<std::string>        FeedbackReviewsAnswered;
+		// RFC-BPR-0124 ([[BPR-2112]]). The response: its part on the result
+		// page, the press, the dispatches, the response pressed and the
+		// author's ticks and commit words.
+		enum class feedback_response_phase : std::uint8_t {
+			none,
+			committing,
+			pushing,
+			checking,
+			github,
+		};
+		QWidget*                                      FeedbackResponsePart        = nullptr;
+		QLabel*                                       FeedbackResponseHeading     = nullptr;
+		QWidget*                                      FeedbackResponseCommit      = nullptr;
+		QLineEdit*                                    FeedbackResponseSubject     = nullptr;
+		QPlainTextEdit*                               FeedbackResponseDescription = nullptr;
+		QLabel*                                       FeedbackResponseFiles       = nullptr;
+		QLabel*                                       FeedbackResponsePush        = nullptr;
+		QWidget*                                      FeedbackResponseLines       = nullptr;
+		QLabel*                                       FeedbackResponseNote        = nullptr;
+		QPushButton*                                  FeedbackRespondButton       = nullptr;
+		feedback_response_local                       FeedbackResponseLocal;
+		feedback_response_github                      FeedbackResponseGitHub;
+		std::optional<core::feedback_response_record> FeedbackResponse;
+		std::vector<std::string>                      FeedbackResolveTicked;
+		std::optional<std::vector<std::string>>       FeedbackRerequestTicked;
+		std::uint64_t                                 FeedbackResponseSuggestion  = 0U;
+		bool                                          FeedbackResponseWordsEdited = false;
+		feedback_response_phase                       FeedbackResponsePhase       = feedback_response_phase::none;
+		bool                                          FeedbackResponseLocalRan    = false;
+		std::optional<core::git_commit_oid>           FeedbackResponseHeadBefore;
+		bool                                          FeedbackResponseNewPress = false;
+		QString                                       FeedbackResponseWords;
+		std::string                                   FeedbackResponseLinesShown;
+		void                                          build_feedback_response(QVBoxLayout& aList, QWidget& aContent);
+		void                                          present_feedback_response();
+		void                                          advance_feedback_response();
+		void                                          run_feedback_response_step(std::size_t aStep);
+		void                                          perform_feedback_response_step(std::size_t aStep, bool aChecked);
+		std::string                                   FeedbackResponseDraft;
+		void                                          settle_feedback_response(std::size_t aStep, core::response_outcome aOutcome, std::string aWhy, std::string aMade = { });
+		void                                          follow_feedback_response_local();
+		[[nodiscard]] auto                            feedback_response_answer_for(std::size_t aStep) -> feedback_response_answer;
+		[[nodiscard]] auto                            feedback_run_files() const -> std::vector<std::string>;
+		bool                                          FeedbackRepliesReplace = false;
+		void                                          iterate_feedback_result();
+		void                                          redraft_feedback_replies(const std::vector<std::string>& aSelected);
+		std::vector<std::string>                      FeedbackReviewsAnswered;
 		// RFC-BPR-0145 ([[BPR-2571]]). The stages and their decisions.
 		QLabel*                  FeedbackStages             = nullptr;
 		QToolButton*             FeedbackAddressButton      = nullptr;

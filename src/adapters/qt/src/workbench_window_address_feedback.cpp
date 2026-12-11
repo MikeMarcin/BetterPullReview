@@ -238,6 +238,9 @@ namespace bpr::qt {
 			inset->addWidget(FeedbackChangeCard);
 			list->addLayout(inset);
 		}
+		// RFC-BPR-0124 ([[BPR-2112]]). What one press of Push and post
+		// replies sends, and each step once pressed.
+		build_feedback_response(*list, *content);
 		FeedbackChangeCard->hide();
 		FeedbackItems = new QWidget{ content };
 		FeedbackItems->setObjectName(QStringLiteral("workbenchFeedbackItems"));
@@ -373,6 +376,12 @@ namespace bpr::qt {
 		FeedbackImplementButton->setDefault(true);
 		connect(FeedbackImplementButton, &QPushButton::clicked, this, [this] { implement_feedback(); });
 		row->addWidget(FeedbackImplementButton);
+		// RFC-BPR-0124 ([[BPR-2112]]). The third decision.
+		FeedbackRespondButton = new feedback_parts::decision_button{ tr("Push and post replies"), tools };
+		FeedbackRespondButton->setObjectName(QStringLiteral("workbenchFeedbackRespond"));
+		connect(FeedbackRespondButton, &QPushButton::clicked, this, [this] { publish_feedback_response(); });
+		row->addWidget(FeedbackRespondButton);
+		FeedbackRespondButton->hide();
 		FeedbackAcceptAllButton->hide();
 		FeedbackFixButton->hide();
 		FeedbackCheckAllButton->hide();
@@ -1141,6 +1150,11 @@ namespace bpr::qt {
 		const auto ours = FeedbackSource && draft.Association && FeedbackSource->Number == draft.Association->Number
 			&& same_repository(FeedbackSource->Repository, draft.Association->Owner + "/" + draft.Association->Name);
 		auto list = ours ? core::select_feedback_items(*FeedbackSource, draft.Feedback) : core::feedback_list{ };
+		// RFC-BPR-0124 AC06 ([[BPR-2112]]). An item whose reply the response
+		// posted is Done until the reviewer comments again.
+		if (ours) {
+			list = core::apply_feedback_response(std::move(list), draft);
+		}
 		// Where the conversations are on the latest candidate: asked once per
 		// question and candidate; the answer comes back through the projection.
 		auto anchors = std::vector<core::feedback_item_anchor>{ };
@@ -1177,6 +1191,9 @@ namespace bpr::qt {
 			}
 			if (!list.Awaiting.empty()) {
 				counts.append(tr("%1 waiting on the reviewer").arg(list.Awaiting.size()));
+			}
+			if (!list.Done.empty()) {
+				counts.append(tr("%1 done").arg(list.Done.size()));
 			}
 			if (list.Resolved != 0U) {
 				counts.append(tr("%1 resolved").arg(list.Resolved));
@@ -1261,8 +1278,11 @@ namespace bpr::qt {
 		const auto  unpushed   = local.Push.State == core::local_push_state::ahead;
 		// The stage, from what exists ([[BPR-2571]]); nothing here is a mode.
 		// [[BPR-2607]]. A fix the run reports is a change before any reply is drafted.
-		const auto fixed   = aOurs && projection.Draft && core::fix_reported(projection.Draft->FeedbackFix, FeedbackShown);
-		FeedbackStageShown = core::decide_feedback_stage({ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U } });
+		const auto fixed = aOurs && projection.Draft && core::fix_reported(projection.Draft->FeedbackFix, FeedbackShown);
+		// RFC-BPR-0124 ([[BPR-2112]]). A response published, with nothing come since.
+		const auto published = aOurs && FeedbackResponse && core::response_standing_of(*FeedbackResponse) == core::response_standing::published;
+		FeedbackStageShown   = core::decide_feedback_stage(
+			{ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U }, .Published = published });
 		// The rail shows where the stage is among the four; its name is said
 		// once, beside it, and the others in its tooltip.
 		const auto stages = { core::feedback_stage::feedback, core::feedback_stage::proposal, core::feedback_stage::changes_and_replies, core::feedback_stage::published };
@@ -1339,6 +1359,7 @@ namespace bpr::qt {
 		} else {
 			wear_ordinary_roles(*FeedbackImplementButton);
 		}
+		present_feedback_response();
 		if (!iterating && FeedbackIterateRow->isVisible()) {
 			FeedbackIterateRow->hide();
 		}
@@ -1806,8 +1827,14 @@ namespace bpr::qt {
 
 	auto workbench_window::feedback_item_words(const std::string& aItem) const -> QString
 	{
-		const auto found = std::ranges::find(FeedbackShown.Items, aItem, &core::feedback_item::Id);
-		if (found == FeedbackShown.Items.end()) {
+		// [[BPR-2112]]. An item waiting on the reviewer, or Done, is named too.
+		const core::feedback_item* found = nullptr;
+		for (const auto* const items : { &FeedbackShown.Items, &FeedbackShown.Awaiting, &FeedbackShown.Done }) {
+			if (const auto at = std::ranges::find(*items, aItem, &core::feedback_item::Id); found == nullptr && at != items->end()) {
+				found = &*at;
+			}
+		}
+		if (found == nullptr) {
 			return QString::fromStdString(aItem);
 		}
 		switch (found->Kind) {
