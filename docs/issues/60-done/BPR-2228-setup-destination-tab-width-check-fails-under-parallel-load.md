@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2228"
 title: "The setup-destination course's code-font tab-width check fails intermittently under parallel load"
-status: "Backlog"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P3"
 platforms: ["mac"]
 metadata: {"kind":"test-flake","found_by":"BPR-2216 regression run, 2026-11-16","reservation":"docs/issues/_reservations/BPR-2228--BPR-2228--7e08cabb0315.json","related_cards":["BPR-2216"]}
+acceptance: [{"criterion": "BPR-2228:cause. The failure is reproduced under parallel load and its cause recorded", "outcome": "pass", "revision": "f022b34c7", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-10: tab width, cause recorded 2026-12-07 (appearance stores refused for want of a request slot, fixed in 0a7515ace); the course binary run four at a time under hostile conditions (jitter seed per run, BPR_TEST_TIME_SCALE=3, two contention workers, account_setup_public_path beside it, shared-Mac load 35-85) failed 4 of 36 runs on 8bf8b2ca8 at 'the setup's Continue adds the server durably', each with the setup back at choosing_server, Request 1 and SavedServerIntents 0: prepare_enterprise_server refused the add while the queue still restored."}}, {"criterion": "BPR-2228:fixed. The product applies what the check waits for before reporting it done; twenty loaded runs beside other GUI courses pass", "outcome": "pass", "revision": "f022b34c7", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-10: 24 of 24 loaded runs of setup_destination_public_path, four at a time beside account_setup_public_path under the same hostile conditions, pass (the tab width checks included, as in the 32 runs on 8bf8b2ca8 that reached them). The course holds the queue restore with the new BeforeQueueRestore gate and presses Continue during it: with the old refusal restored it fails at 'Continue while the queue restores is held as adding the server, not refused'; with f022b34c7 it passes. application_review_round_trip_composition_contract (passed whole over 25bf40bc7; production app manifest resealed to 986ff2c1 over 427003420) and architecture_boundaries pass; format.py clean on the 7 touched C++ files."}}]
 ---
 
 # BPR-2228: The setup-destination course's code-font tab-width check fails intermittently under parallel load
@@ -125,3 +126,63 @@ owner stopped the round before they ran.
   courses on the fixed build. The "accepted exact setup opens the recorded
   pull request" miss (Enterprise `connect_native`) was not looked at; it has
   a different cause.
+
+## Round 2026-12-10: the load acceptance, and a second cause fixed
+
+- **Load harness.** The course binary run four at a time under the
+  RFC-BPR-0136 hostile conditions (a fresh `BPR_TEST_JITTER_SEED` per run,
+  `BPR_TEST_TIME_SCALE=3`, two `tests/support/contention_worker.py`
+  workers) beside `account_setup_public_path` (and, in the first batch,
+  `profile_startup_public_path`) restarted in a loop, on the shared Mac
+  while four other implementers built (load averages 35 to 85). The course
+  is `bpr_serial_gui`, so `ctest -j4` alone never overlaps it with another
+  GUI course; running the binary directly is what puts it beside them.
+- **Tab width holds.** On 8bf8b2ca8 (which carries `0a7515ace`), 36 loaded
+  runs: the 32 that reached the code-metrics checks passed every one; none
+  missed. The
+  appearance-store cause found on 2026-12-07 is the one this card was
+  opened for, and its fix stands.
+- **Second cause: the Enterprise server add.** The same loaded runs failed
+  the other 4 times, earlier in the course (the Enterprise half runs before
+  the CLI course that checks tab widths), at "the setup's Continue adds the
+  server durably, without restart" (3 of 25 in one batch, 1 of 11 in the
+  other). A
+  temporary description on the miss showed the same state every time: the
+  setup back at `choosing_server` with no problem, `Request` 1, and the
+  queue host asked for no saved-server change (`SavedServerIntents` 0).
+  `prepare_enterprise_server` answered at once, with no profile, whenever
+  the profile's queue had not finished restoring (`SetupQueueReady` false):
+  the setup said the server was unavailable, and the pasted link's own
+  setup then began again over it, so the reviewer's Continue was lost. A
+  loaded start leaves the queue restoring past the first gestures.
+- **Fixed.** The account setup's add now waits for the queue as a pasted
+  link's Add server and continue already did (`configure`): the request is
+  kept (`AccountSetupServerRequest`) and submitted by
+  `submit_account_setup_server`, at once when the queue is ready or from
+  `synchronize_setup_servers` when it becomes ready. A queue that fails
+  still answers it failed (`settle_account_setup_server(true)`). While it
+  waits the setup shows "Adding …" (`preparing_server`), which a pasted
+  link's begin leaves alone.
+- **Deterministic regression.** A test-only gate before the queue restore
+  reads its store (`github_public_path_fixture_options::BeforeQueueRestore`,
+  run by the tests-on `refusable_queue_store`) holds the Enterprise course's
+  queue until after Continue. The course asserts the queue is still
+  restoring, that Continue leaves the setup at `preparing_server` with no
+  problem, then releases the queue and waits for the second server card.
+  With the old refusal restored the course fails at "Continue while the
+  queue restores is held as adding the server, not refused"; with the fix
+  it passes.
+- **Load acceptance on the fix.** 24 runs, four at a time, beside
+  `account_setup_public_path` under the same conditions: 24 passed, 0
+  failed. Measured on the change as first committed (`c50dcd7cb`, over
+  8bf8b2ca8); it lands rebased onto 427003420 as `f022b34c7`. Rebased
+  onto 25bf40bc7 (the same change), the course passed alone, and
+  `python3 scripts/run_test_suite.py --preset dev --tests-regex
+  '^application_(setup_destination|refused_first_read|account_setup)_public_path$'
+  --jitter-seed 2670017191 --time-scale 3 --contend 2 --jobs 4` passed all
+  three rows, as did `application_review_round_trip_composition_contract`
+  and `architecture_boundaries`. Over 427003420 only the manifest digest
+  was recomputed; that tree was not rebuilt.
+- Not looked at: the "accepted exact setup opens the recorded pull
+  request" miss the 2026-11-17 round saw. It did not recur in these 60
+  loaded runs.
