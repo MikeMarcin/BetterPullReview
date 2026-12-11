@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2608"
+  ],
+  "reserve_for": "architecture-gate-performance",
+  "purpose": "Improve architecture gate and contract performance",
+  "created": "2026-12-11T06:31:48.489724+00:00",
+  "base": "2f49700bd8d1f5eef42004afac63e499442f3e5e"
+}
