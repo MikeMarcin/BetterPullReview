@@ -527,7 +527,11 @@ architecture`, the same checker as the `core_dependency_boundary` and
 `architecture_boundaries` rows. Its engine is the MASK-pinned
 `cpp-architecture-rules` skill under `.agents/skills`; when it is missing or
 not the version `.mask.lock.json` pins, the gate exits 2 and says to run
-`mask repair`. A rule's table lives in `scripts/architecture_boundaries/`;
+`mask repair`. The Windows test container cannot read the MASK store that
+deployment links into, so a Windows configure copies the verified deployment
+to `architecture-engine/` in the build tree and the boundary rows read that
+copy; it stands in only while the link still names what was copied, and a
+new pin or `mask repair` needs a fresh configure. A rule's table lives in `scripts/architecture_boundaries/`;
 [`tests/AGENTS.md`](../../tests/AGENTS.md) says what a new rule needs.
 The documentation gate checks required files and that every relative link
 resolves; run it without a pipe, because `| tail` reports the pipe's exit

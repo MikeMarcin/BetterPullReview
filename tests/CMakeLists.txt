@@ -194,6 +194,45 @@ bpr_add_designated_live_mutation_test()
 # table (scripts/architecture_boundaries) on the MASK-pinned engine
 # cpp-architecture-rules. Without that engine, or at a version other than
 # .mask.lock.json pins, the gate exits 2 and names `mask repair`.
+#
+# The Windows AppContainer reads the checkout but not the MASK store under the
+# user's profile that the deployed link points into, and this build does not
+# widen that profile's ACLs. Configure, which runs uncontained, copies the
+# verified deployment into the build tree the container already reads, and
+# the rows that load the engine name that copy. The gate reads it only while
+# the deployment's link still names what was copied and the copy is the
+# pinned payload, so a missing or changed deployment still refuses. macOS and
+# Linux contain only the network, so their rows read the deployment itself.
+set(bpr_architecture_engine_stage_environment "")
+if(BPR_AUTOMATED_TEST_ISOLATION_BACKEND STREQUAL "windows-appcontainer")
+    set(bpr_architecture_engine_stage "${CMAKE_BINARY_DIR}/architecture-engine")
+    get_target_property(bpr_architecture_engine_python Python3::Interpreter IMPORTED_LOCATION)
+    execute_process(
+        COMMAND
+            "${bpr_architecture_engine_python}" -I -B
+            "${PROJECT_SOURCE_DIR}/scripts/verify_architecture_boundaries.py"
+            --stage-engine
+            "${bpr_architecture_engine_stage}"
+        RESULT_VARIABLE bpr_architecture_engine_stage_result
+        OUTPUT_VARIABLE bpr_architecture_engine_stage_log
+        ERROR_VARIABLE bpr_architecture_engine_stage_log
+    )
+    if(NOT bpr_architecture_engine_stage_result EQUAL 0)
+        # Not fatal: the boundary rows then refuse at test time and name
+        # `mask repair`, as they do anywhere the engine is missing.
+        message(WARNING "${bpr_architecture_engine_stage_log}")
+    endif()
+    # A new pin reconfigures, which restages.
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/.mask.lock.json"
+    )
+    set(
+        bpr_architecture_engine_stage_environment
+        "BPR_ARCHITECTURE_ENGINE_STAGE=set:${bpr_architecture_engine_stage}"
+    )
+endif()
 bpr_add_network_isolated_test(
     NAME core_dependency_boundary
     COMMAND
@@ -240,6 +279,23 @@ bpr_add_network_isolated_test(
         Python3::Interpreter
         "${PROJECT_SOURCE_DIR}/tests/scripts/verify_architecture_boundaries_tests.py"
 )
+
+if(bpr_architecture_engine_stage_environment)
+    foreach(
+        bpr_engine_row
+        core_dependency_boundary
+        core_boundary_contract
+        architecture_boundaries
+        architecture_boundary_contract
+        architecture_boundary_entry_contract
+    )
+        set_property(
+            TEST "${bpr_engine_row}"
+            APPEND
+            PROPERTY ENVIRONMENT_MODIFICATION "${bpr_architecture_engine_stage_environment}"
+        )
+    endforeach()
+endif()
 
 # The rules' CMake regex dialect against vectors the real cmake produced.
 bpr_add_network_isolated_test(

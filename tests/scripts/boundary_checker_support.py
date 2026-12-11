@@ -19,7 +19,9 @@ stripping (``boundary_legacy_views.py``), and the contract's comment and
 literal cases must then fail.
 
 The checker needs Python 3.13 and the pinned cpp-architecture-rules skill
-deployed under ``.agents/skills`` (``mask repair``).
+deployed under ``.agents/skills`` (``mask repair``), or, inside the Windows
+test container, the build tree's staged copy of that deployment
+(``verify_architecture_boundaries.py --stage-engine``).
 """
 
 from __future__ import annotations
@@ -37,7 +39,6 @@ sys.path.insert(0, str(REPOSITORY_ROOT))
 from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
 
 ENTRY = REPOSITORY_ROOT / "scripts" / "verify_architecture_boundaries.py"
-ENGINE_SCRIPTS = REPOSITORY_ROOT / ".agents" / "skills" / "cpp-architecture-rules" / "scripts"
 ALWAYS_PASS = "always-pass"
 LEGACY_VIEWS = "legacy-views"
 
@@ -87,14 +88,16 @@ def _views_for_this_run() -> Iterator[None]:
 def _rule_sets():
     if sys.version_info < (3, 13):
         raise RuntimeError(f"the Python boundary checker needs Python 3.13 or newer; this is {sys.version.split()[0]}")
-    for path in (str(REPOSITORY_ROOT / "scripts"), str(ENGINE_SCRIPTS)):
-        if path not in sys.path:
-            sys.path.insert(0, path)
-    from verify_architecture_boundaries import engine_problem
+    if str(REPOSITORY_ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
+    from verify_architecture_boundaries import chosen_engine, engine_problem
 
-    problem = engine_problem()
+    engine = chosen_engine()
+    problem = engine_problem(engine)
     if problem is not None:
         raise RuntimeError(f"{problem}; run `mask repair`")
+    if str(engine / "scripts") not in sys.path:
+        sys.path.insert(0, str(engine / "scripts"))
     from architecture_boundaries import GATES
     from cpp_architecture_rules import harness
 

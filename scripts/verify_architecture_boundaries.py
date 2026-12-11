@@ -14,6 +14,18 @@ a dev-link to edited sources or a copy all refuse the same way.
 A gate whose port is unfinished refuses to run (exit 2) unless
 ``--allow-partial-port`` is given, so a partial table can never stand in for
 the gate.
+
+The Windows test boundary is an AppContainer that reads the checkout but not
+the MASK store the deployed link points into. Configure therefore runs
+
+    python3 scripts/verify_architecture_boundaries.py --stage-engine DIR
+
+uncontained, which copies the verified deployment into the build tree and
+records the checkout and the link it came from, and the contained rows name
+DIR in ``BPR_ARCHITECTURE_ENGINE_STAGE``. That copy is read only when the
+deployment itself cannot be, the link still exists and still names what was
+staged, and the copy is the payload the lock pins; otherwise the gate refuses
+as it would without the copy.
 """
 
 import sys
@@ -40,13 +52,16 @@ if sys.version_info < MINIMUM_PYTHON:
 import hashlib
 import json
 import os
+import shutil
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 ENGINE_SKILL = "cpp-architecture-rules"
 ENGINE_ROOT = REPOSITORY_ROOT / ".agents" / "skills" / ENGINE_SKILL
-ENGINE_SCRIPTS = ENGINE_ROOT / "scripts"
 LOCK = REPOSITORY_ROOT / ".mask.lock.json"
 PARTIAL_PORT_FLAG = "--allow-partial-port"
+STAGE_FLAG = "--stage-engine"
+STAGE_VARIABLE = "BPR_ARCHITECTURE_ENGINE_STAGE"
+STAGE_RECORD = "stage.json"
 
 
 def payload_digest(root: Path) -> str:
@@ -88,11 +103,86 @@ def locked_digest(lock: Path) -> str | None:
     return None
 
 
-def engine_problem(engine_root: Path = ENGINE_ROOT, lock: Path = LOCK) -> str | None:
-    """Why the deployed engine cannot run this gate, or None."""
-    where = f".agents/skills/{ENGINE_SKILL} in {engine_root.parents[2]}"
-    if not (engine_root / "scripts" / "cpp_architecture_rules" / "__init__.py").is_file():
-        return f"the {ENGINE_SKILL} skill is not deployed at {where}"
+def _deployed(engine_root: Path) -> bool:
+    return (engine_root / "scripts" / "cpp_architecture_rules" / "__init__.py").is_file()
+
+
+def _same_path(left: str, right: str) -> bool:
+    return os.path.normcase(os.path.normpath(left)) == os.path.normcase(os.path.normpath(right))
+
+
+def _link_target(path: Path) -> str | None:
+    try:
+        return os.readlink(path)
+    except (OSError, ValueError):
+        return None
+
+
+def staged_engine(
+    stage: str | None,
+    deployed: Path = ENGINE_ROOT,
+    repository_root: Path = REPOSITORY_ROOT,
+) -> tuple[Path | None, str | None]:
+    """The build tree's copy of the engine when it may stand in for
+    ``deployed``, else None and why not (None when no stage was named)."""
+    if not stage:
+        return None, None
+    record_path = Path(stage) / STAGE_RECORD
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, f"{record_path} is missing or unreadable"
+    if not isinstance(record, dict):
+        return None, f"{record_path} is not a stage record"
+    staged_root = record.get("repository_root")
+    if not isinstance(staged_root, str) or not _same_path(staged_root, str(repository_root)):
+        return None, f"it was staged for {staged_root!r}, not {repository_root}"
+    target = _link_target(deployed)
+    if target is None:
+        return None, "the deployment it was staged from is gone"
+    staged_target = record.get("deployment")
+    if not isinstance(staged_target, str) or staged_target != target:
+        return None, (
+            f"it was staged from {staged_target!r} and the deployment now links to "
+            f"{target!r}; configure again to restage it"
+        )
+    return Path(stage) / ENGINE_SKILL, None
+
+
+def chosen_engine(
+    deployed: Path = ENGINE_ROOT,
+    repository_root: Path = REPOSITORY_ROOT,
+    environment: dict[str, str] | None = None,
+) -> Path:
+    """The engine this run reads: the deployment when it can be read, else
+    the build tree's staged copy of that same deployment when one applies."""
+    if _deployed(deployed):
+        return deployed
+    stage = (os.environ if environment is None else environment).get(STAGE_VARIABLE)
+    staged, _ = staged_engine(stage, deployed, repository_root)
+    return staged if staged is not None else deployed
+
+
+def engine_problem(
+    engine_root: Path | None = None,
+    lock: Path = LOCK,
+    deployed: Path = ENGINE_ROOT,
+) -> str | None:
+    """Why the engine (by default the one ``chosen_engine()`` picks) cannot run
+    this gate, or None."""
+    if engine_root is None:
+        engine_root = chosen_engine(deployed, deployed.parents[2])
+    if engine_root == deployed:
+        where = f".agents/skills/{ENGINE_SKILL} in {deployed.parents[2]}"
+    else:
+        where = f"{engine_root}, staged from .agents/skills/{ENGINE_SKILL} in {deployed.parents[2]}"
+    if not _deployed(engine_root):
+        if engine_root == deployed and os.path.lexists(deployed):
+            problem = f"the {ENGINE_SKILL} skill at {where} cannot be read here"
+        else:
+            problem = f"the {ENGINE_SKILL} skill is not deployed at {where}"
+        _, unused = staged_engine(os.environ.get(STAGE_VARIABLE), deployed, deployed.parents[2])
+        return problem if unused is None else f"{problem} (its build-tree copy is not used: {unused})"
     expected = locked_digest(lock)
     if expected is None:
         return f"{lock.name} pins no {ENGINE_SKILL} payload"
@@ -108,15 +198,91 @@ def engine_problem(engine_root: Path = ENGINE_ROOT, lock: Path = LOCK) -> str | 
     return None
 
 
+def _remove_tree(path: Path) -> None:
+    def writable(function, name, _error) -> None:
+        os.chmod(name, 0o700)
+        function(name)
+
+    shutil.rmtree(path, onexc=writable)
+
+
+def stage_engine(
+    destination: Path,
+    deployed: Path = ENGINE_ROOT,
+    lock: Path = LOCK,
+    repository_root: Path = REPOSITORY_ROOT,
+) -> str | None:
+    """Copy the verified deployment to ``destination`` for runs that cannot
+    read the deployment's target, or say why not. Any earlier stage there is
+    removed first, so a refusal leaves no copy to fall back on."""
+    record_path = destination / STAGE_RECORD
+    if destination.exists():
+        if not record_path.is_file() and any(destination.iterdir()):
+            return f"{destination} exists and is not an engine stage; refusing to replace it"
+        _remove_tree(destination)
+    partial = destination.with_name(destination.name + ".partial")
+    if partial.exists():
+        _remove_tree(partial)
+    problem = engine_problem(deployed, lock, deployed)
+    if problem is not None:
+        return problem
+    target = _link_target(deployed)
+    if target is None:
+        # A deployment that is not a link lies inside the checkout, which
+        # every run that reads the checkout can read; nothing to stage.
+        return None
+    for directory, directories, names in os.walk(deployed):
+        directories[:] = [name for name in directories if name != "__pycache__"]
+        for name in names:
+            if name.endswith((".pyc", ".pyo")):
+                continue
+            source = Path(directory) / name
+            copy = partial / ENGINE_SKILL / source.relative_to(deployed)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            # Bytes and the executable bit only: a store payload is read-only,
+            # and a copy that kept that could not be restaged.
+            copy.write_bytes(source.read_bytes())
+            copy.chmod(0o755 if source.stat().st_mode & 0o111 else 0o644)
+    problem = engine_problem(partial / ENGINE_SKILL, lock, deployed)
+    if problem is not None:
+        return f"the staged copy does not verify: {problem}"
+    record = {"repository_root": str(repository_root), "deployment": target}
+    (partial / STAGE_RECORD).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    partial.rename(destination)
+    return None
+
+
+def _stage_main(argv: list[str]) -> int:
+    if len(argv) != 2 or argv[0] != STAGE_FLAG:
+        sys.stderr.write(f"usage: verify_architecture_boundaries.py {STAGE_FLAG} DIRECTORY\n")
+        return 2
+    destination = Path(argv[1]).absolute()
+    problem = stage_engine(destination)
+    if problem is not None:
+        sys.stderr.write(
+            f"verify_architecture_boundaries.py: {problem}; run `mask repair` in "
+            f"{REPOSITORY_ROOT}. Nothing is staged at {destination}.\n"
+        )
+        return 2
+    if (destination / STAGE_RECORD).is_file():
+        print(f"verify_architecture_boundaries.py: staged {ENGINE_SKILL} at {destination}")
+    else:
+        print(f"verify_architecture_boundaries.py: {ENGINE_SKILL} is deployed in the checkout; nothing to stage")
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    problem = engine_problem()
+    if STAGE_FLAG in argv:
+        return _stage_main(argv)
+    engine = chosen_engine()
+    problem = engine_problem(engine)
     if problem is not None:
         sys.stderr.write(
             f"verify_architecture_boundaries.py: {problem}; run `mask repair` in "
             f"{REPOSITORY_ROOT}. The gate cannot run without it.\n"
         )
         return 2
-    sys.path.insert(0, str(ENGINE_SCRIPTS))
+    sys.path.insert(0, str(engine / "scripts"))
     sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
     from architecture_boundaries import GATES, UNPORTED
     from cpp_architecture_rules import cli
