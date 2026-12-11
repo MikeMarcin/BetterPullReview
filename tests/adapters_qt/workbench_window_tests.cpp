@@ -23887,9 +23887,14 @@ namespace {
 			tests::wait_for_state([&] { return reading_of(document, opening).Lines > 0; }, "the tour's tab shows the stop's explanation" + pane);
 			// The tab fits its margins on a resize or a font change, not when
 			// a scroll bar left over from loading goes: a step out and back
-			// fits them to the room the page has now.
+			// fits them to the room the page has now. Where a scroll bar takes
+			// room (Windows; not macOS's overlay bars) a narrow tab whose page
+			// nearly fits is bistable: shown, the bar narrows the column and the
+			// page grows to need it; hidden, the page fits without it. Which one
+			// the tab keeps depends on the zoom it came from, so Actual Size is
+			// reached from 67% here as on the way back below: the same room.
 			const auto loadedPoints = reading_of(document, opening).Points;
-			for (const auto percent : { 110U, core::actual_text_zoom_percent }) {
+			for (const auto percent : { 67U, core::actual_text_zoom_percent }) {
 				ui.ZoomPercent = percent;
 				window.adopt_text_zoom(ui);
 				tests::wait_for_state([&] { return std::abs(reading_of(document, opening).Points - loadedPoints * percent / 100.0) < 0.05; }, "the tour's tab settles at " + std::to_string(percent) + "%" + pane);
@@ -25599,13 +25604,16 @@ namespace {
 		// Mark New Commits Seen and [[BPR-2553]]'s Babysitting actions precede
 		// Ignore; Mark New Commits Seen shows only while the core
 		// offers Seen on the row; this row, never reviewed, has nothing to see.
+		// [[BPR-2567]]'s Babysitting Status leads the babysat row's actions and
+		// [[BPR-2559]]'s Show as New follows them; this row is not babysat.
 		auto* const markSeen = window.home_mark_seen_action();
-		expect(items.size() == 15 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
+		expect(items.size() == 17 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
 				   && !items[3]->isVisible() && items[4] == preparation && !preparation->isVisible() && items[5]->isSeparator() && items[6] == page
-				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == window.home_babysit_action() && items[10] == window.home_babysitting_options_action() && items[11] == window.home_babysitting_log_action()
-				   && items[12] == ignore && items[13]->isSeparator() && items[14] == drop
-				   && menu->defaultAction() == open,
-			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), the three Babysitting actions, Ignore, then Remove from Recently Viewed");
+				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == window.home_babysit_action()
+				   && items[10] == window.home_babysitting_status_action() && !items[10]->isVisible() && items[11] == window.home_babysitting_options_action()
+				   && items[12] == window.home_babysitting_log_action() && items[13] == window.home_show_as_new_action() && !items[13]->isVisible() && items[14] == ignore
+				   && items[15]->isSeparator() && items[16] == drop && menu->defaultAction() == open,
+			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), Babysit, Babysitting Status, Options and Log, Show as New (hidden here), Ignore, then Remove from Recently Viewed");
 		expect(ignore->isVisible() && ignore->isEnabled() && ignore->text() == QStringLiteral("Ignore") && ignore->shortcut().isEmpty(),
 			   "on a queue row Ignore is offered, and its Delete is the list's, never the window's");
 		expect(open->text() == QStringLiteral("Open Review") && fresh->text() == QStringLiteral("Open Review in New Window") && open->isEnabled() && fresh->isEnabled()

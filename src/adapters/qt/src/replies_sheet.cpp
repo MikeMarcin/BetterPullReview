@@ -714,7 +714,7 @@ namespace bpr::qt {
 		CardColumn = new QVBoxLayout{ Cards };
 		CardColumn->setContentsMargins(20, 16, 20, 20);
 		CardColumn->setSpacing(12);
-		Empty = quiet(tr("No draft replies on this pull request. A reply you write in a conversation shows here, ready to read with the rest."), Cards,
+		Empty = quiet(tr("No draft replies on this pull request. A reply you write in a thread shows here, ready to read with the rest."), Cards,
 					  QStringLiteral("repliesSheetEmpty"));
 		Empty->setWordWrap(true);
 		CardColumn->addWidget(Empty);
