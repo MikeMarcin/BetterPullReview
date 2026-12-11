@@ -458,6 +458,16 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # fixture agent and the build's Git, as its sibling above. Not yet
     # measured on the Windows station.
     "application_feedback_evaluation_desktop_public_path": "unmeasured (registered on macOS)",
+    # RFC-BPR-0140 ([[BPR-2559]]) and RFC-BPR-0141 ([[BPR-2562]]). A babysat
+    # reviewed pull request's update read in the background, its four
+    # reasons, and its prepared answers launched with no window. Registered
+    # without an entry; not yet measured on the Windows station.
+    "application_babysat_preparation_public_path": "unmeasured (registered on macOS)",
+    "application_babysat_update_public_path": "unmeasured (registered on macOS)",
+    "application_babysat_update_reasons_public_path": "unmeasured (registered on macOS)",
+    # RFC-BPR-0145 AC07 ([[BPR-2573]]). The Replies sheet. Registered without
+    # an entry; not yet measured on the Windows station.
+    "application_replies_view_public_path": "unmeasured (registered on macOS)",
     # [[BPR-2290]] and [[BPR-2298]] rows main added at bafdd264f, measured
     # contained at 4d26a890d (Release; each passed directly): "QProcess:
     # CreateNamedPipe failed. (Access is denied.)" then "FAILED: start fixture
