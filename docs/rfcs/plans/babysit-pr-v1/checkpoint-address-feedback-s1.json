@@ -42,7 +42,7 @@
     "id": "BPR-2571:*",
     "source": "BPR-2571",
     "selector": null,
-    "source_fingerprint": "sha256:570dc1aef06dfb18cb7bd3b20614a06144ec9d0389780dc197cec13a500cd7a2"
+    "source_fingerprint": "sha256:b60cecdba6c3c0cac88b8a33ca5d7cf2ec106ea064949f4d150631966e1f14fa"
    },
    {
     "id": "BPR-2572:*",
@@ -69,7 +69,7 @@
     "source_fingerprint": "sha256:b7330c37b2eadd8073dfcfa6e002d1fe634467ad981efbc22403016f0a41e984"
    }
   ],
-  "obligation_fingerprint": "sha256:8e881bc64475c9ac80a066ecec69dfa2decf1a358cbd19d188844d0ffd339826",
+  "obligation_fingerprint": "sha256:814850a9753e71e3fd97e60234604d2923f8328c241606d7f9c46d6911912daa",
   "exit_criteria": [
    {
     "id": "address-feedback:exit:1",
@@ -119,8 +119,8 @@
   "source_common_dir": "/Users/jaeger/Documents/GitHub/BetterPullReview/.git",
   "workflow_common_dir": "/Users/jaeger/Documents/GitHub/BetterPullReview/.git",
   "source_branch": "claude/rfc-implementation-amendments-d304ae",
-  "source_revision": "8bf8b2ca8b379e7a49adbd70a3b79248431b7d6a",
+  "source_revision": "d327ba217ca04d25c480dd106df18f956d1498c4",
   "workflow_branch": "claude/rfc-implementation-amendments-d304ae",
-  "workflow_revision": "8bf8b2ca8b379e7a49adbd70a3b79248431b7d6a"
+  "workflow_revision": "d327ba217ca04d25c480dd106df18f956d1498c4"
  }
 }
