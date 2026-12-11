@@ -455,23 +455,23 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # directly; contained, child exit 3 at "FAILED: fixture git command".
     "application_local_draft_self_review_desktop_public_path": "fixture-git-command-failed",
     # RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on a local draft with the
-    # fixture agent and the build's Git, as its sibling above. Not yet
-    # measured on the Windows station.
-    "application_feedback_evaluation_desktop_public_path": "unmeasured (registered on macOS)",
+    # fixture agent and the build's Git, as its sibling above. Pinned as
+    # measured with the babysitting rows below (2026-12-11, SSH session 0).
+    "application_feedback_evaluation_desktop_public_path": "qt-dll-initialization",
     # RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items in the draft's own
-    # worktree with the fixture agent and the build's Git. Not yet measured
-    # on the Windows station.
-    "application_feedback_fix_desktop_public_path": "unmeasured (registered on macOS)",
+    # worktree with the fixture agent and the build's Git. Pinned as
+    # measured with the babysitting rows below (2026-12-11, SSH session 0).
+    "application_feedback_fix_desktop_public_path": "qt-dll-initialization",
     # RFC-BPR-0140 ([[BPR-2559]]) and RFC-BPR-0141 ([[BPR-2562]]). A babysat
     # reviewed pull request's update read in the background, its four
     # reasons, and its prepared answers launched with no window. Registered
-    # without an entry; not yet measured on the Windows station.
-    "application_babysat_preparation_public_path": "unmeasured (registered on macOS)",
-    "application_babysat_update_public_path": "unmeasured (registered on macOS)",
-    "application_babysat_update_reasons_public_path": "unmeasured (registered on macOS)",
+    # without an entry; pinned as measured with the babysitting rows below (2026-12-11, SSH session 0).
+    "application_babysat_preparation_public_path": "qt-dll-initialization",
+    "application_babysat_update_public_path": "qt-dll-initialization",
+    "application_babysat_update_reasons_public_path": "qt-dll-initialization",
     # RFC-BPR-0145 AC07 ([[BPR-2573]]). The Replies sheet. Registered without
-    # an entry; not yet measured on the Windows station.
-    "application_replies_view_public_path": "unmeasured (registered on macOS)",
+    # an entry; pinned as measured with the babysitting rows below (2026-12-11, SSH session 0).
+    "application_replies_view_public_path": "qt-dll-initialization",
     # [[BPR-2290]] and [[BPR-2298]] rows main added at bafdd264f, measured
     # contained at 4d26a890d (Release; each passed directly): "QProcess:
     # CreateNamedPipe failed. (Access is denied.)" then "FAILED: start fixture
@@ -1171,18 +1171,31 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_threads_im_in_public_path": "private-course-root-refused",
     # RFC-BPR-0138 ([[BPR-2552]], [[BPR-2553]]). Registered on macOS by the
     # babysitting milestone; the pins were missing until [[BPR-2557]].
-    "sqlite_babysitting_store": "unmeasured (registered on macOS)",
-    "application_babysitting_public_path": "unmeasured (registered on macOS)",
-    "application_babysitting_startup": "unmeasured (registered on macOS)",
+    # The store was measured on the Windows station on 2026-12-11 (Release,
+    # source 976955e40, SSH session 0): it passes directly
+    # ("babysitting-store:pass"); behind the AppContainer launcher, with every
+    # configured property kept, it exits 1 at "FAILED: the state is written".
+    # The application rows here, the babysat and Replies rows and the two
+    # Feedback desktop rows were measured in the same run, as [[BPR-2603]]
+    # measured its rows: each passes directly (except
+    # application_babysat_update_reasons_public_path, which fails directly
+    # at "Home lists the pull request at its update" in that session) and
+    # contained exits 0xC0000142 before printing a line. In session 0 every
+    # Qt-linked image does that, as ctest.exe and cmake.exe do; in the
+    # interactive session the launcher starts Qt images (qt_agent_report_view
+    # passes contained there). Not remeasured in an interactive session.
+    "sqlite_babysitting_store": "babysitting-store-predicate-failed",
+    "application_babysitting_public_path": "qt-dll-initialization",
+    "application_babysitting_startup": "qt-dll-initialization",
     # RFC-BPR-0146 Stage 1 ([[BPR-2576]]). The one-page Discuss courses were
     # registered on macOS without their pins until the 0.6.0 macOS release
     # qualification found them.
-    "application_discuss_one_page_public_path_scale_100": "unmeasured (registered on macOS)",
-    "application_discuss_one_page_public_path_scale_200": "unmeasured (registered on macOS)",
+    "application_discuss_one_page_public_path_scale_100": "qt-dll-initialization",
+    "application_discuss_one_page_public_path_scale_200": "qt-dll-initialization",
     "application_discuss_one_page_public_path_macos_style": "unmeasured (registered on macOS)",
     # RFC-BPR-0146 Stage 3 ([[BPR-2578]]).
-    "application_discuss_every_filter_public_path_conversations_v1": "unmeasured (registered on macOS)",
-    "application_discuss_every_filter_public_path_bot_threads_v1": "unmeasured (registered on macOS)",
+    "application_discuss_every_filter_public_path_conversations_v1": "qt-dll-initialization",
+    "application_discuss_every_filter_public_path_bot_threads_v1": "qt-dll-initialization",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they
@@ -2480,7 +2493,13 @@ def main() -> int:
         check=False,
     )
     if shown.returncode != 0:
-        failures.append(f"ctest manifest failed: {shown.stderr.strip()}")
+        # The exit names a failure that prints nothing: inside an
+        # AppContainer started from a non-interactive (SSH or service)
+        # session, ctest.exe stops at 0xC0000142 before its first line.
+        failures.append(
+            f"ctest manifest failed with exit {shown.returncode} "
+            f"(0x{shown.returncode & 0xFFFFFFFF:08X}): {shown.stderr.strip()}"
+        )
         manifest: dict[str, Any] = {"tests": []}
     else:
         try:

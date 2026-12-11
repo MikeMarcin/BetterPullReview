@@ -801,6 +801,9 @@ class ConfiguredManifestTests(unittest.TestCase):
                 "qt-dll-initialization",
                 # [[BPR-2603]]. Python's ctypes extension, measured the same way.
                 "python-dll-initialization",
+                # The babysitting store's first contained predicate,
+                # "the state is written", measured 2026-12-11.
+                "babysitting-store-predicate-failed",
             },
         )
 
