@@ -318,6 +318,10 @@ namespace bpr::qt {
 
 	private:
 		void place_menu_button();
+		/// A scroll bar that takes room (Windows, Fusion) stands in the
+		/// page's right margin, so the column keeps its width whether the
+		/// page needs the bar or not.
+		void fit_gutter();
 		void fit_body();
 		/// The page's rows are arranged for a width (`report_page_fit`): at a
 		/// new width the page is drawn again when the width crossed one its
