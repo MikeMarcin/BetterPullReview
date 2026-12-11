@@ -1129,7 +1129,7 @@ record for both.
 ### Warning classes every compiler treats as errors
 
 `cmake/Warnings.cmake` is the one enforcement point: `bpr_enable_warnings`
-gives every first-party target `/W4 /permissive- /WX` on MSVC and
+gives every first-party target `/W4 /permissive- /WX /utf-8` on MSVC and
 `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror` elsewhere.
 Two classes are worth naming because one compiler used to catch them alone.
 A local that hides an earlier local or a parameter is MSVC's C4456, and since

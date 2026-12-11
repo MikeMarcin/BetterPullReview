@@ -13,7 +13,13 @@ endif()
 
 function(bpr_enable_warnings target)
     if(MSVC)
-        target_compile_options("${target}" PRIVATE /W4 /permissive- /WX)
+        # /utf-8: the source is UTF-8 and so is every narrow string the code
+        # builds, as on the clang hosts. Without it cl reads and encodes in the
+        # system code page, and a target that links no Qt (which adds -utf-8
+        # to its own consumers) turned " · " into the single byte 0xB7:
+        # the babysitting notification's body, read back as UTF-8, showed a
+        # replacement character where its middle dot was.
+        target_compile_options("${target}" PRIVATE /W4 /permissive- /WX /utf-8)
         return()
     endif()
 

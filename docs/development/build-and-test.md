@@ -600,7 +600,7 @@ anyway but labels the result advisory; it is not a gate verdict.
 
 ### Warnings are errors
 
-`cmake/Warnings.cmake` gives every first-party target `/W4 /permissive- /WX`
+`cmake/Warnings.cmake` gives every first-party target `/W4 /permissive- /WX /utf-8`
 on MSVC and `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror`
 elsewhere, plus shadowing checks on Clang and GCC. Code that compiles cleanly
 on macOS can still fail on Windows; fix the code, never narrow a flag. See
