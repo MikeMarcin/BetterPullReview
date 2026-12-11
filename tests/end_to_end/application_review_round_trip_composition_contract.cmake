@@ -4811,8 +4811,15 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the window shows no longer reaches it; the window goes back instead).
 	# The tests-on start-review course expects that return. No code path,
 	# provider, grant, admission, mutation branch or publication change.
+	# [[BPR-2572]] reseal over 4bad7faa8: the feedback reply dispatch takes a
+	# replace flag (window_construction.cpp, window_review_drafts.cpp,
+	# private_review_workflow.cpp), so a redraft edits the agent's unsent
+	# reply in place through draft_thread_replies; local_draft_desktop.cpp
+	# passes Iterate… words to the fix record, leaves hand-edited files and
+	# offers the drafted commit's words to the commit box. Nothing commits,
+	# pushes or posts; no new GitHub write, grant, provider or transport.
 	set(bpr_expected_production_app_manifest_digest
-        "2f35a4352587fd68f3c4aced9bda32e0869f1ed01fe57a0cbac486314de645fb"
+        "b65211d7159bc1d0d46582ab5c4299d836c3b4805135407a97c5b702a5fcba98"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
