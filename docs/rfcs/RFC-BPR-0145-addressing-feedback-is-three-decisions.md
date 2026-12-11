@@ -275,7 +275,7 @@ P21, P22 and P24 to P27 are settled: the owner accepted each on 2026-12-07, aske
 
 [The design round](../issues/60-done/BPR-2570-design-round-for-the-workflow-and-the-replies-view.md),
 [the stages, Address feedback and the proposal](../issues/60-done/BPR-2571-the-stages-address-feedback-and-the-proposal.md),
-[Implement and the result](../issues/10-backlog/BPR-2572-implement-the-result-and-iterating-again.md),
+[Implement and the result](../issues/60-done/BPR-2572-implement-the-result-and-iterating-again.md),
 [the replies view](../issues/60-done/BPR-2573-the-replies-view.md),
 [Push and post replies](../issues/10-backlog/BPR-2574-push-and-post-replies.md) and
 [closeout](../issues/10-backlog/BPR-2575-close-rfc-0145.md) form a

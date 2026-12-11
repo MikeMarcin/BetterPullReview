@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2572"
 title: "Implement, the result and iterating again"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0145"]
 depends_on: ["BPR-2571", "BPR-2068", "BPR-2109", "BPR-2110"]
 metadata: {"criteria":["AC04","AC05","AC06"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0024-implement-the-result-and-iterating-again.md"}
+acceptance: [{"criterion":"AC04","outcome":"pass","revision":"51c52aa02a9cf734c4ff39417d27b6da08d71fe5","evidence":{"kind":"command","detail":"core_feedback_result (implement_items, commit words, not done); application_feedback_result_desktop_public_path: Stop while the run works ends Implement with no reply drafted; the next press accepts the proposal as shown and runs one change run over the four Fix items (Make no commit; the unanswered Needs your answer item untouched and absent), then one read-only drafting run for every item with a disposition and the commit subject and description, which wait in the commit box; the check the run could not fix is listed under Not done with its reason; HEAD unchanged."}},{"criterion":"AC05","outcome":"pass","revision":"51c52aa02a9cf734c4ff39417d27b6da08d71fe5","evidence":{"kind":"command","detail":"core_feedback_result (iteration brief, redraft items, changed since, hand_edited); application_feedback_result_desktop_public_path: the change card shows each file with its attribution, Kept without a press and Revert as its one choice; Not done and the replies are on the result; two Iterate… rounds after hand edits to fixture-notes.txt and to T2's reply are further turns of the same Changes session (same handle, conversation and grant) on top of the existing changes; the edited file is named to leave and put back when the run changes it; only the affected agent replies are redrafted, the edited reply is left until T2 is selected in round two, then its file and reply are the round's; Changed marks what each round reported or redrafted."}},{"criterion":"AC06","outcome":"pass","revision":"51c52aa02a9cf734c4ff39417d27b6da08d71fe5","evidence":{"kind":"command","detail":"application_feedback_result_desktop_public_path: each drafted conversation reply is an ordinary unsent draft through the pull request's reply dispatch and reads Drafted by the agent, unsent until edited, then Your reply, unsent; the review summary R1's reply goes to the pull request comment box (BPR-2110 path, application_feedback_fix_desktop_public_path); application_reply_draft_survival passes."}}]
 ---
 
 # Implement, the result and iterating again
@@ -65,3 +66,16 @@ for [[BPR-2574]] to clear on publication.
 Limits: files are chosen through their items (selecting an item chooses the
 files its report names). Hand-edit protection covers the last run's files
 within a session; it is not kept across a restart.
+
+## Verification (2026-12-11)
+
+At 51c52aa02 on 4bad7faa8: core_feedback_{result,fix,replies,workflow,evaluation,items},
+core_local_draft, core_local_draft_change_run, core_local_draft_tour,
+application_feedback_{result,fix,evaluation}_desktop_public_path,
+application_reply_draft_survival, qt_local_change_card,
+qt_drawer_surfaces_fit_scale_{100,125,200}, architecture_boundaries,
+test_network_isolation_manifest and
+application_review_round_trip_composition_contract (resealed) pass;
+`verify_test_waits.py` passes. No criterion asks for a human judgement; no
+owner look was opened. The course's renders (`feedback-result*.png` in its
+`BPR_LOCAL_DRAFT_RENDER_DIR`) show the result and both rounds.
