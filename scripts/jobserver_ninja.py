@@ -27,10 +27,9 @@ SIGKILL included.
 
 Passed straight through, without lock or token: `--version`, `-t` tools
 (CMake runs `-t restat` and `-t recompact` while regenerating inside a locked
-build), `-n` dry runs and `-h`; a Ninja nested inside a jobserver job
-(MAKEFLAGS already names one), which must not take a second token from the
-pool its parent draws on; and a Ninja run inside a build that already holds
-its directory's lock ($BPR_BUILD_LOCK_HELD).
+build), `-n` dry runs and `-h`. An inherited jobserver already pays for the
+first job, so it needs no second token. The directory lock is independent:
+only recursion into the same locked tree ($BPR_BUILD_LOCK_HELD) reuses it.
 
 The real Ninja is $BPR_NINJA or the first `ninja` on PATH that is not this
 file. Runs on Python 3.9 and newer.
@@ -173,14 +172,19 @@ def main() -> int:
     arguments = sys.argv[1:]
     environment = dict(os.environ)
     nested = "--jobserver-auth=" in environment.get("MAKEFLAGS", "")
-    if nested or PASS_THROUGH.intersection(arguments):
+    if PASS_THROUGH.intersection(arguments):
         os.execv(ninja, [ninja, *arguments])
 
+    if "--jobserver-auth=fifo:" in environment.get("MAKEFLAGS", ""):
+        arguments = without_jobs(arguments)[0]
     directory = build_directory(arguments)
     if not directory.is_dir() or environment.get(HELD_VARIABLE) == str(directory):
         os.execv(ninja, [ninja, *arguments])
     lock = lock_build_directory(directory, arguments)
     os.environ[HELD_VARIABLE] = environment[HELD_VARIABLE] = str(directory)
+
+    if nested:
+        os.execv(ninja, [ninja, *arguments])
 
     paths = build_jobserver.Paths()
     fd = token = lease = None
