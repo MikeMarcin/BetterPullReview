@@ -1017,9 +1017,13 @@ namespace bpr::application {
 		}
 		// RFC-BPR-0139: the babysitting grant ends when the profile's account
 		// changes; signing out alone ends nothing.
-		if (aSession && impl.Account && (aSession->Queue.Host != impl.Account->Queue.Host || aSession->Queue.Account != impl.Account->Queue.Account)) {
-			impl.State = core::end_babysat_grants(std::move(impl.State), aSession->Queue.Host, aSession->Queue.Account, impl.now());
-			impl.changed();
+		if (aSession) {
+			// The saved options outlive a signed-out interval and a restart.
+			auto reconciled = core::end_babysat_grants(impl.State, aSession->Queue.Host, aSession->Queue.Account, impl.now());
+			if (reconciled != impl.State) {
+				impl.State = std::move(reconciled);
+				impl.changed();
+			}
 		}
 		impl.Account = std::move(aSession);
 		impl.land();

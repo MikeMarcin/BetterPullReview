@@ -553,6 +553,33 @@ namespace {
 		}
 	}
 
+	void test_grants_after_sign_out()
+	{
+		auto test         = rig{ };
+		auto options      = core::babysat_options{ };
+		options.Rerun     = core::babysat_rerun::any_failed;
+		options.MergeBase = true;
+		babysitting(test, options);
+		test.Host->adopt(std::nullopt);
+		test.Host->adopt(session(3U));
+		test.Lane.drain();
+		expect(test.Host->grant(ref(1), core::babysat_act_kind::rerun_check) != nullptr, "signing straight back in keeps permission");
+		test.Host->adopt(std::nullopt);
+		auto other                = session(4U);
+		other.Queue.Account       = "someone-else";
+		other.Queue.ViewerAccount = core::github_account_id{ 79U };
+		other.Context.Account     = core::github_account_id{ 79U };
+		test.Host->adopt(other);
+		test.Lane.drain();
+		const auto& saved = test.Host->state().PullRequests.front().Options;
+		expect(!saved.MergeBase && saved.Rerun == core::babysat_rerun::never, "a different account retires both saved permissions");
+		test.Host->adopt(std::nullopt);
+		test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+		test.Host->adopt(session(5U));
+		test.Lane.drain();
+		expect(test.Host->grant(ref(1), core::babysat_act_kind::rerun_check) == nullptr && test.Acts.Requests.empty(), "returning after a switch issues no new grant or action");
+	}
+
 	void test_merges_are_limited_per_base_head_and_per_day()
 	{
 		auto test         = rig{ };
@@ -771,6 +798,7 @@ auto main() -> int
 	test_a_rerun_is_read_for_recorded_and_sent_once();
 	test_a_lost_answer_is_read_back_and_never_resent();
 	test_no_act_when_paused_stopped_or_under_another_account();
+	test_grants_after_sign_out();
 	test_merges_are_limited_per_base_head_and_per_day();
 	test_a_declined_act_raises_why();
 	test_a_reviewed_pull_request_decides_its_update();
