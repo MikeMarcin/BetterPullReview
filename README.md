@@ -37,7 +37,8 @@ Tested on Windows 11 and Ubuntu 26.04 (WSL2). Other Windows and Linux versions
 may work but are untested.
 
 On macOS, open the DMG and copy the app to `~/Applications`. On Windows, run
-the per-machine MSI installer. On Ubuntu, follow the
+the MSI installer and choose **Just me** (the default for a new installation)
+or **Everyone**. On Ubuntu, follow the
 [signature verification steps](docs/development/release-packages.md#check-signatures)
 before installing the DEB with your package manager.
 
