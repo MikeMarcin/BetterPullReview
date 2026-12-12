@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2610"
 title: "Keep local commits on the draft branch"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0114"]
 depends_on: []
 priority: "P1"
