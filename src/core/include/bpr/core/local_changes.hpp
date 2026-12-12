@@ -103,11 +103,13 @@ namespace bpr::core {
 	/// zero-based half-open line ranges on each side.
 	struct local_change_hunk
 	{
-		std::uint32_t LeftBegin                                   = 0U;
-		std::uint32_t LeftEnd                                     = 0U;
-		std::uint32_t RightBegin                                  = 0U;
-		std::uint32_t RightEnd                                    = 0U;
-		auto          operator<=>(const local_change_hunk&) const = default;
+		std::uint32_t LeftBegin  = 0U;
+		std::uint32_t LeftEnd    = 0U;
+		std::uint32_t RightBegin = 0U;
+		std::uint32_t RightEnd   = 0U;
+		/// The path and both byte sequences that the author saw.
+		file_comparison_digest Material;
+		auto                   operator<=>(const local_change_hunk&) const = default;
 	};
 	/// \brief The changes of a comparison, in order.
 	[[nodiscard]] auto change_hunks(const computed_material_diff& aDiff) -> std::vector<local_change_hunk>;

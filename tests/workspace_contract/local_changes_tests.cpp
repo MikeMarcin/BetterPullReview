@@ -150,7 +150,16 @@ namespace {
 		expect(file && file->Path == "src/port.cpp" && file->Diff, "the file's Uncommitted comparison");
 		expect(file->Bands.size() == 2U && file->Bands[0].Stage && file->Bands[1].Stage && !file->Bands[0].Staged, "two unstaged changes");
 		expect(!file->EditRefusal && !file->Disk.empty(), "the file is editable");
-		const auto second = *file->Bands[1].Stage;
+		const auto second   = *file->Bands[1].Stage;
+		const auto path     = aCourse.Work / "src" / "port.cpp";
+		const auto original = read_file(path);
+		auto       changed  = original;
+		changed.replace(changed.find("return value;"), 13U, "return other;");
+		write_file(path, changed);
+		aCourse.Host->stage_change("src/port.cpp", second);
+		aCourse.drain();
+		expect(aCourse.view().Failure && aCourse.out(aCourse.Work, { "diff", "--cached", "--name-only" }) == "docs/ports.md", "matching offsets cannot stage unseen bytes");
+		write_file(path, original);
 		aCourse.Host->stage_change("src/port.cpp", second);
 		aCourse.drain();
 		const auto cached = aCourse.out(aCourse.Work, { "diff", "--cached", "--no-color", "-U0", "--", "src/port.cpp" });

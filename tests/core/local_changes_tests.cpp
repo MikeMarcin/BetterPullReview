@@ -52,9 +52,12 @@ namespace {
 		const auto diff     = compare(index, worktree);
 		const auto hunks    = core::change_hunks(diff);
 		expect(hunks.size() == 2U, "two changes");
-		expect(hunks[0] == core::local_change_hunk{ 1U, 2U, 1U, 2U }, "the first change replaces line 2");
-		expect(hunks[1] == core::local_change_hunk{ 7U, 7U, 7U, 8U }, "the second adds a last line");
+		expect(hunks[0] == core::local_change_hunk{ 1U, 2U, 1U, 2U, diff.Alignment.Key.Comparison }, "the first change replaces line 2");
+		expect(hunks[1] == core::local_change_hunk{ 7U, 7U, 7U, 8U, diff.Alignment.Key.Comparison }, "the second adds a last line");
 
+		const auto replaced = compare(index, "one\nNEW\nthree\nfour\nfive\nsix\nseven\neight\n");
+		expect(core::apply_change(replaced, hunks[0]).error() == core::local_stage_refusal::stale, "same range now holds different text");
+		expect(core::revert_change(replaced, hunks[0]).error() == core::local_stage_refusal::stale, "a changed index also invalidates unstage");
 		const auto first = core::apply_change(diff, hunks[0]);
 		expect(first && text(*first) == "one\nTWO\nthree\nfour\nfive\nsix\nseven\n", "staging the first change takes only it");
 		const auto second = core::apply_change(diff, hunks[1]);
@@ -70,7 +73,7 @@ namespace {
 		const auto counts = core::line_counts(diff);
 		expect(counts.Added == 2U && counts.Removed == 1U, "line counts");
 
-		const auto stale = core::apply_change(diff, core::local_change_hunk{ 3U, 4U, 3U, 4U });
+		const auto stale = core::apply_change(diff, core::local_change_hunk{ 3U, 4U, 3U, 4U, { } });
 		expect(!stale && stale.error() == core::local_stage_refusal::stale, "a change that is not one of the file's is refused as stale");
 	}
 

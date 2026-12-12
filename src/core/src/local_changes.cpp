@@ -295,7 +295,7 @@ namespace bpr::core {
 				continue;
 			}
 			if (!open) {
-				hunks.push_back({ .LeftBegin = segment.Left.Begin, .LeftEnd = segment.Left.End, .RightBegin = segment.Right.Begin, .RightEnd = segment.Right.End });
+				hunks.push_back({ .LeftBegin = segment.Left.Begin, .LeftEnd = segment.Left.End, .RightBegin = segment.Right.Begin, .RightEnd = segment.Right.End, .Material = aDiff.Alignment.Key.Comparison });
 				open = true;
 				continue;
 			}
