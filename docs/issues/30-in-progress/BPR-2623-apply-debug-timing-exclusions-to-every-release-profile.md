@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2623"
 title: "Apply Debug timing exclusions to every release profile"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0038"]
 depends_on: []
 priority: "P2"
