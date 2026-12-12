@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2612"
 title: "Retire babysitting permissions across account changes"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0139"]
 depends_on: []
 priority: "P1"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2610--BPR-2626--a84724a6da73.json","review":"75e0879dd","finding":"A3"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"8d9e3b2189b0ce43cfcb0a98de60c1f8f5d96ec9","evidence":{"kind":"command","detail":"macOS dev CTest passed application_babysitting_host including sign-out and same-account return, an intervening account, and both automatic actions."}}]
 ---
 
 # Retire babysitting permissions across account changes
