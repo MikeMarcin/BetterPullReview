@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2615"
 title: "Verify the pull request head on Resume"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0124"]
 depends_on: []
 priority: "P1"
