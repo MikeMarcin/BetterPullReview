@@ -1930,6 +1930,9 @@ namespace bpr::qt {
 			std::function<void(const core::feedback_response_record&, std::function<void(std::optional<core::response_observed>)>)> Read;
 		};
 		void set_feedback_response_github(feedback_response_github aDispatch);
+		/// \brief The GitHub steps as bound: what the press calls, for a
+		/// course that drives the application's own steps.
+		[[nodiscard]] auto feedback_response_github_bound() const noexcept -> const feedback_response_github& { return FeedbackResponseGitHub; }
 		/// \brief The press: a new response from the plan shown, or the
 		/// remainder of a stopped one.
 		void publish_feedback_response();

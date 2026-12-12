@@ -1070,6 +1070,9 @@ namespace bpr::application {
 		/// held to the thread: its path and the commit it was written on, the
 		/// designated target and actor. No line, selection or source is read,
 		/// and none is published: GitHub takes the reply by the thread alone.
+		/// RFC-BPR-0123 and RFC-BPR-0124 ([[BPR-2112]]). Draft replies binds
+		/// a reply to a thread that is not outdated too, so the thread may have
+		/// been written on the head.
 		[[nodiscard]] auto validate_thread_reply(
 			const review_mutation_publication_request& aRequest) const
 			-> std::expected<validated_publication, review_mutation_failure>
@@ -1081,9 +1084,7 @@ namespace bpr::application {
 				return std::unexpected(review_mutation_failure::unsupported);
 			}
 			const auto& thread = *aRequest.ThreadReply;
-			// A thread written on the head is not outdated: it has a line.
-			if (!thread.OriginalCommit.valid() || thread.OriginalCommit == Coordinator.designated().ExpectedHead
-				|| thread.OriginalCommit.algorithm() != Coordinator.designated().ExpectedHead.algorithm()) {
+			if (!thread.OriginalCommit.valid() || thread.OriginalCommit.algorithm() != Coordinator.designated().ExpectedHead.algorithm()) {
 				return std::unexpected(review_mutation_failure::unsupported);
 			}
 			auto path = portable_path_text(std::filesystem::path{ thread.Path, std::filesystem::path::generic_format });

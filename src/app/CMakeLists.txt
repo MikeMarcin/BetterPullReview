@@ -155,6 +155,7 @@ if(BPR_BUILD_QT)
             src/github_application/fixture_course_support.cpp
             src/github_application/fixture_defect_course.cpp
             src/github_application/fixture_effect_holds_and_agent_evidence.cpp
+            src/github_application/fixture_feedback_response_course.cpp
             src/github_application/fixture_label_authoring_course.cpp
             src/github_application/fixture_reply_and_draft_courses.cpp
             src/github_application/fixture_review_ledger_course.cpp
@@ -586,6 +587,7 @@ if(BPR_BUILD_QT)
 		src/app/src/github_application/fixture_course_support.hpp
 		src/app/src/github_application/fixture_defect_course.cpp
 		src/app/src/github_application/fixture_effect_holds_and_agent_evidence.cpp
+		src/app/src/github_application/fixture_feedback_response_course.cpp
 		src/app/src/github_application/fixture_label_authoring_course.cpp
 		src/app/src/github_application/fixture_reply_and_draft_courses.cpp
 		src/app/src/github_application/fixture_review_ledger_course.cpp

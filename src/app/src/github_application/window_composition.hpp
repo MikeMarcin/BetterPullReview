@@ -1634,8 +1634,13 @@ namespace bpr::app {
 		/// until it is the commit pushed, a reply posted as the replies path
 		/// posts one, a resolution, a review request, and a read before
 		/// resuming. Each answers the window once.
-		void               bind_feedback_response();
-		void               observe_feedback_response();
+		void bind_feedback_response();
+		void observe_feedback_response();
+		/// A reply's draft settled as GitHub answered, published or unsent
+		/// again; asked again when a newer read took the draft store's turn
+		/// first, a bounded number of times.
+		[[nodiscard]] auto resolved_on_github(bool aRead, const std::string& aIdentity) const -> bool;
+		void               settle_response_draft(core::review_draft_id aDraft, bool aPublished, std::uint32_t aAttempts);
 		void               post_response_reply(core::response_step aStep, std::string aText, qt::workbench_window::feedback_response_answer aAnswer);
 		void               send_response_reply(core::review_draft_id aDraft);
 		[[nodiscard]] auto finish_response_reply(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aOutcome) -> bool;
@@ -2717,6 +2722,7 @@ namespace bpr::app {
 		std::optional<label_authoring_probe_state>       LabelAuthoringProbe;
 		std::optional<published_file_switch_probe_state> PublishedFileSwitchProbe;
 		std::optional<reply_draft_probe_state>           ReplyDraftProbe;
+		std::optional<feedback_response_probe_state>     FeedbackResponseProbe;
 		std::optional<refresh_pick_probe_state>          RefreshPickProbe;
 		std::optional<draft_delete_probe_state>          DraftDeleteProbe;
 		std::optional<start_review_probe_state>          StartReviewProbe;

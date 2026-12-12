@@ -750,9 +750,6 @@ namespace {
 		auto unbound        = reply;
 		unbound.ThreadReply = std::nullopt;
 		refused(unbound, "the thread-bound anchor without the thread's binding");
-		auto current                        = reply;
-		current.ThreadReply->OriginalCommit = live_target().Semantic.ExpectedHead;
-		refused(current, "a thread written on the head is not outdated");
 		auto lined            = reply;
 		lined.Proposal.Anchor = publication_request().Proposal.Anchor;
 		refused(lined, "the thread's binding with a reply on a line");
@@ -773,6 +770,20 @@ namespace {
 				   && submitted.IdempotencyKey == application::idempotency_key_for(reply.Proposal, submitted.Target)
 				   && projection.Published.back().Result.has_value(),
 			   "it reaches the provider naming its thread, on the thread's path and the commit it was written on, under its idempotency key");
+		// [[BPR-2112]]. A thread written on the head is answered by the
+		// thread the same way: Draft replies binds such replies too.
+		auto current                        = reply;
+		current.Proposal.Draft              = core::review_draft_id{ 78U };
+		current.Proposal.ReplyToThread      = "PRRT_current_1";
+		current.ThreadReply->OriginalCommit = live_target().Semantic.ExpectedHead;
+		static_cast<void>(host.publish(current));
+		expect(effects.pending() == 1U, "a thread written on the head is admitted by the thread");
+		effects.run_next();
+		decisions.run_next();
+		expect(observed->Submitted.size() == 2U && observed->Submitted.back().LiveBinding.has_value()
+				   && observed->Submitted.back().LiveBinding->Anchor.Commit == live_target().Semantic.ExpectedHead
+				   && application::thread_bound_binding(observed->Submitted.back().LiveBinding->Anchor),
+			   "it reaches the provider bound to its thread on the head");
 		host.shutdown();
 	}
 

@@ -2827,6 +2827,38 @@ bpr_bound_automated_run(
     RESERVE_MS 5000
 )
 
+# RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub steps through the
+# composed application: observe, replies (refused, lost, read before
+# resuming, posted), resolve and review request. The course reads the pull
+# request again a dozen times (six of them the observation that never sees
+# its head), each read a few dozen effects; under the hostile profile's
+# jitter (up to 200 ms per effect, completion and commit) that outgrows the
+# fixture rows' 40 s, so it has its own budget.
+set(bpr_feedback_response_budget_ms 150000)
+bpr_add_network_isolated_test(
+    NAME application_feedback_response_contract
+    WINDOWS_UNCONTAINED
+    COMMAND
+        "${CMAKE_COMMAND}"
+        "-DBPR_APPLICATION=$<TARGET_FILE:app_better_pull_review>"
+        "-DBPR_RUN_BUDGET_MS=${bpr_feedback_response_budget_ms}"
+        -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/application_feedback_response_contract.cmake"
+)
+set_tests_properties(
+    application_feedback_response_contract
+    PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}"
+        PASS_REGULAR_EXPRESSION "FEEDBACK_RESPONSE_CONTRACT_OK"
+)
+bpr_bound_automated_run(
+    application_feedback_response_contract
+    TIMEOUT 210
+    BUDGET_MS ${bpr_feedback_response_budget_ms}
+    RUNS 1
+    RESERVE_MS 5000
+)
+
 # [[BPR-1345]]. Start a review: pending drafts sent with the review as its
 # line comments, kept across a restart, refused, lost and reconciled; v002
 # adds the owner's discard flow (`again`).
@@ -5300,6 +5332,19 @@ bpr_add_network_isolated_test(NAME application_dependable_session_public_path WI
 set_tests_properties(application_dependable_session_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
     PASS_REGULAR_EXPRESSION "dependable-session-public-path:pass")
+
+# RFC-BPR-0124 AC08 ([[BPR-2112]]). Approve on another pull request, in a
+# second window, completes while Push and post replies' reply step runs.
+bpr_add_executable(test_feedback_response_across_windows_public_path feedback_response_across_windows_public_path_tests.cpp)
+target_link_libraries(test_feedback_response_across_windows_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+target_compile_definitions(test_feedback_response_across_windows_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_feedback_response_across_windows_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_feedback_response_across_windows_public_path)
+bpr_enable_warnings(test_feedback_response_across_windows_public_path)
+bpr_add_network_isolated_test(NAME application_feedback_response_across_windows_public_path WINDOWS_UNCONTAINED COMMAND test_feedback_response_across_windows_public_path)
+set_tests_properties(application_feedback_response_across_windows_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "feedback-response-across-windows-public-path:pass")
 
 # [[BPR-1865]]. Home's fuzzy filter through the composed application: Command-F,
 # a number, a title word, an author, nothing, Escape twice, typing from the

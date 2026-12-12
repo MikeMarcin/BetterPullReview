@@ -178,22 +178,204 @@ The renders are `feedback-response-*.png` in the course's
 
 The Qt work loaded `frontend-design:frontend-design` first.
 
+## Implementation (2026-12-11, second round)
+
+The app's GitHub steps are now pressed through by a fixture course, across
+two windows, and live on `MikeMarcin/BPR-Test`. Pressing through them found
+two defects that stopped a reply on a conversation that is not outdated. Both
+are fixed:
+
+- **The application host refused it.** `validate_thread_reply` in
+  `review_mutation_application_host.cpp` admitted a thread-bound reply only
+  when the thread was written on a commit other than the head ([[BPR-1745]]:
+  outdated threads only). Draft replies ([[BPR-2110]]) binds every reply to
+  its thread, outdated or not, and so does this card's reply step. A reply
+  to a conversation written on the head was refused as `unsupported` before
+  GitHub was asked. The host now admits it.
+- **The session refused GitHub's answer.** GitHub answers a reply on a
+  current conversation on the thread's line, on the head (BPR-Test#220:
+  `line` 1, `commit` the head). The session's two checks
+  (`reply_observation` and `thread_comment_observation`) required no line
+  and the thread's own commit. So the reply was written but read back as not
+  ours (`undesignated_target`), and a resume could have sent it again. Both
+  checks now accept a line when the commit is the head. An answer with no
+  line keeps the thread's own commit. A line on any other commit is still
+  never confirmed.
+
+Smaller changes in `window_feedback_response.cpp`:
+
+- **Resolve** asks with the connection's thread capability, as the
+  conversation's own Resolve does. It used to pass an unknown capability,
+  which is refused before GitHub is asked.
+- **Resolved** means resolved as read, or resolved by this window's Resolve
+  and confirmed by GitHub since (`resolved_on_github`). A read can land
+  before the resolution it follows. Resolve again then answers done without
+  asking, and the read before resuming counts it.
+- **A reply's draft is settled with retries**
+  (`settle_response_draft`). The draft is published, unsent again, or, after a
+  lost answer the read found, begun and published. A newer read can take the
+  draft store's turn first. The change is then asked again, at most four
+  times. Under jitter, a single attempt left a found reply as an unsent
+  draft.
+
+**Fixture GitHub.** `ThreadOriginalCommits` gives each recorded thread comment
+the commit it was written on, as GitHub does. `stage_reply_refusal` and
+`stage_reply_answer_lost` refuse the next reply, or write it and lose the
+answer.
+
+**Courses.**
+
+- `--feedback-response-course` (`fixture_feedback_response_course.cpp`,
+  row `application_feedback_response_contract`). It presses the window's own
+  bound `feedback_response_github`, the dispatch its press calls, over the
+  `github-com` fixture. Two replies are drafted as Feedback drafts them.
+- `feedback_response_across_windows_public_path_tests.cpp` (row
+  `application_feedback_response_across_windows_public_path`) covers AC08
+  across windows.
+- `tests/scripts/feedback_response_live_course.py` is the live course. It
+  drives `cli_reply_live_course --response` and `--response-again`: the
+  response's GitHub steps in the press's order through one application
+  host, over the app's own gh path.
+
+The tests-on app cannot run its own steps live. Without a fixture it
+composes no mutation host, and `verify_live_mutation_isolation.py` keeps the
+live provider out of every test binary. So the live course runs the same
+host and session the app composes, not the window.
+
+## Verification (2026-12-11, second round)
+
+Branch `worktree-agent-a5fe5a64ff6b2d0c5`.
+
+**`application_feedback_response_contract` passes**
+(`FEEDBACK_RESPONSE_EVIDENCE:1111111111`). In order:
+
+- Observe answers done at once for the head GitHub shows. For a head GitHub
+  does not show, it reads the pull request again six times, then fails:
+  "GitHub does not show the commit pushed; nothing was posted".
+- A reply whose words differ from the press's is refused ("the reply changed
+  since you pressed"), and GitHub is not asked.
+- A refused reply fails with GitHub's refusal. One submission is made and
+  nothing is written. The draft is an unsent reply again.
+- A reply written but with its answer lost reads unknown. GitHub has it.
+- The read before resuming finds that reply in its conversation, and not the
+  other one. It marks the draft published and sends nothing.
+- The fixed item's reply is posted once, bound to PRRT_fixture_3, and ends
+  `Fixed in <head>.`. Its draft is published.
+- Resolve resolves PRRT_fixture_1 once. Asked again, it answers done with no
+  second resolution.
+- Re-request review asks for octo-reviewer once. A login with no review
+  fails without asking ("@nobody-reviewed has not reviewed this pull
+  request"). Asked again, it answers done and nothing is written: the session
+  reads first, and the request is open.
+- The last read finds both replies and the resolution. GitHub received
+  exactly two replies.
+
+**`application_feedback_response_across_windows_public_path` passes (AC08
+across windows).** One profile has two windows.
+
+- The second window opens #18 and offers Approve.
+- The first opens #17 and compares review.cpp. Its reply on review.cpp's
+  conversation is drafted, and the reply step is sent through the window's
+  own dispatch.
+- GitHub writes the reply, and the answer is held on #17's window.
+- Approve on #18 is then sent once and confirmed while #17's reply step is
+  still running (`review-completed-while-publishing=1`).
+- Released, the reply step answers done, its draft is no longer unsent, and
+  GitHub received one reply and one review.
+
+**Live on `MikeMarcin/BPR-Test` (#221, 2026-12-11), passed.**
+
+- The owner made a branch, a file and the pull request.
+- The test account (`MikeMarcinTest`, its token per command, never
+  `gh auth switch`) requested changes, with comments on lines 1 and 3.
+- The owner pushed a fix to line 3, and the driver read until GitHub's head
+  was the pushed commit (2 reads).
+- `--response` then ran as the owner:
+  - The fixed item's reply, ending `Fixed in <head>.`, was posted on the
+    outdated line-3 conversation.
+  - The other reply was posted on the current line-1 conversation. Each was
+    written once and confirmed, and its journal record is `succeeded` and
+    thread-bound.
+  - Resolve resolved the first conversation.
+  - Re-request review asked for MikeMarcinTest (`written=1`).
+- `--response-again`, a new process over the same journal, answered both
+  replies from the journal as duplicates. Nothing was written.
+- Read back: each reply once, by the owner. The first conversation is
+  resolved and the other is not, and MikeMarcinTest is requested.
+- The driver closed the pull request and deleted its branch.
+- Three earlier runs stopped and cleaned up the same way:
+  - #218: wrong tool path.
+  - #219: the tool built the old modes' requests before choosing a mode.
+  - #220: found the session defect above.
+- All four pull requests are closed, and no `bpr-feedback-response-course/`
+  branch remains.
+- `X-RateLimit-Remaining` went from 4996 to 4953, against a floor of 500.
+
+**Unchanged rows that share the changed paths also pass:**
+
+- `application_feedback_response_desktop_public_path`;
+- `application_feedback_result_desktop_public_path`;
+- `application_feedback_fix_desktop_public_path`;
+- `application_threaded_reply_contract`;
+- `application_reply_draft_contract`;
+- `application_review_mutation_application_host` (a thread written on the
+  head is now admitted by the thread);
+- `live_review_mutation_provider` (a current thread's reply answered on its
+  line, on the head, is confirmed; one answered on a line of another commit
+  is not);
+- `live_review_mutation_outdated_reply_recovery`.
+
+**Gates:**
+
+- `architecture_boundaries` and `test_network_isolation_manifest` pass.
+- `application_review_round_trip_composition_contract` passes, with the
+  production manifest digest resealed and the mutation branch unchanged.
+- `verify_test_waits.py` and the clang-format 22 check on the changed files
+  pass.
+
+**Hostile, jitter seed 2112.**
+
+- The across-windows row passed under `--jitter-seed 2112 --time-scale 3
+  --contend 2`.
+- The fixture contract ran out of the fixture rows' fixed 40 s budget under
+  jitter. Every step it reached was correct. It reads the pull request about
+  a dozen times, so it now has its own 150 s budget. Two real races were
+  then found and fixed: the draft settling and the Resolve read above.
+  It then passed under `--jitter-seed 2112` (54 s of its 150 s), and the
+  rows above passed again unjittered.
+
 ## Open
 
 - **BPR-2066 is parked on human-review.** BPR-2066 (Push) is a dependency of
   this card. Until it is Done, this card stays in Backlog.
-- **The app's GitHub steps have no composed course yet.** These are the
-  observe, reply, resolve, request and read steps in
-  `window_feedback_response.cpp`. They are compiled, pass the composition
-  contract, and are wired as described above. But no GitHub-fixture course
-  presses through them, and no live course has run them on
-  `MikeMarcin/BPR-Test`. Both are still owed; this card's intended
-  verification asks for them.
-- **AC08 is proved only within one window.** The proof is a gesture answered
-  while a step waits. No course yet shows a review of another pull request
-  completing while a response publishes.
-- **AC09 is the owner's look on a frozen build.** Three questions, each
-  Accept or Reject:
-  1. The result page as the preview (`feedback-response-plan`).
-  2. A completed response (`feedback-response-published`).
-  3. A failed push (`feedback-response-push-refused`).
+- **The read does not see a review request in this composition.**
+  `application::requested_reviewer_logins` reads the accepted snapshot's
+  review requests. In the fixture course, the snapshot read after a request
+  did not list it. A resumed request costs nothing: the session reads first
+  and sends nothing for an open request, so nothing is written twice. Live,
+  the driver's own read found the request.
+- **AC09 is the owner's look on a frozen build.** It is not opened. Each
+  question is Accept or Reject, and each gets its own short session. The
+  surfaces are rendered by `application_feedback_response_desktop_public_path`
+  as `feedback-response-<name>.png` in its `BPR_LOCAL_DRAFT_RENDER_DIR` (the
+  page) and `-feedback.png` (Feedback's tab). Those renders are the before and
+  after for each question.
+  1. `feedback-response-plan`: "Feedback's result page is the preview. It
+     shows the commit's subject and description, its files and what is left
+     out, the push, each reply as it will be posted (held-back ones marked),
+     and the Resolve and Re-request boxes. Accept as it is?"
+  2. `feedback-response-published`: "After Push and post replies, each step
+     reads done, and the posted items are Done. Accept as it is?"
+  3. `feedback-response-push-refused`: "GitHub's branch moved on, so the push
+     is refused and never forced. The commit is made and nothing is posted,
+     and Resume is offered. Accept as it is?"
+
+  The freeze still needs a launch that opens the build on a pull request
+  whose Feedback result page holds a response plan. That means a worktree
+  whose branch lives in a local bare repository answering GitHub's address,
+  with the fixture agent's run done, as the desktop course builds it. No
+  attended flag opens that today. The closest is `--address-feedback-worktree`
+  (BPR-2105), which stops at Address feedback. That launch (a `--generate`
+  that makes the worktree, and an `ATTENDED_` ready line on the result page)
+  is owed before `scripts/freeze_attended_build.py freeze` can run these
+  three looks.

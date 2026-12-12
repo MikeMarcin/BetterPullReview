@@ -1788,7 +1788,7 @@ namespace {
 		return reply;
 	}
 
-	[[nodiscard]] auto outdated_reply_response(const bool aWithLine = false) -> github_mutation_wire_completion
+	[[nodiscard]] auto outdated_reply_response(const bool aWithLine = false, const std::optional<core::git_commit_oid>& aOn = std::nullopt) -> github_mutation_wire_completion
 	{
 		return github_mutation_wire_success{
 			.Response = {
@@ -1797,7 +1797,7 @@ namespace {
 									   "\"id\":\"PRRC_reply_45\",\"databaseId\":45,\"body\":\"Please rename this.\","
 									   "\"path\":\"fixture/review.txt\",\"line\":" }
 					+ (aWithLine ? "13" : "null") + ",\"commit\":{\"oid\":\""
-					+ std::string{ core::canonical_hex(outdated_commit()).view() }
+					+ std::string{ core::canonical_hex(aOn.value_or(outdated_commit())).view() }
 					+ "\"},\"author\":{\"login\":\"fixture-reviewer\"},\"viewerDidAuthor\":true,"
 					+ designated_pull_request_json() + "}}}}",
 			},
@@ -1805,16 +1805,18 @@ namespace {
 	}
 
 	// The outdated thread: its root by someone else and our replies, all
-	// with no line, on the commit the thread was written on.
-	[[nodiscard]] auto outdated_thread_comments(const std::vector<std::size_t>& aOurReplies) -> github_mutation_wire_completion
+	// with no line, on the commit the thread was written on. [[BPR-2112]].
+	// Or a current thread's, on line 13 of the head.
+	[[nodiscard]] auto outdated_thread_comments(const std::vector<std::size_t>& aOurReplies, const std::optional<core::git_commit_oid>& aCurrentOn = std::nullopt) -> github_mutation_wire_completion
 	{
-		const auto commit = "{\"oid\":\"" + std::string{ core::canonical_hex(outdated_commit()).view() } + "\"}";
+		const auto commit = "{\"oid\":\"" + std::string{ core::canonical_hex(aCurrentOn.value_or(outdated_commit())).view() } + "\"}";
+		const auto line   = std::string{ aCurrentOn ? "13" : "null" };
 		auto       nodes  = "{\"id\":\"PRRC_fixture_40\",\"fullDatabaseId\":\"40\",\"body\":\"Root comment.\","
-							"\"path\":\"fixture/review.txt\",\"line\":null,\"commit\":"
-			+ commit + ",\"viewerDidAuthor\":false,\"author\":{\"login\":\"someone-else\",\"databaseId\":23,\"id\":\"MDQ6VXNlcjIz\"}}";
+							"\"path\":\"fixture/review.txt\",\"line\":"
+			+ line + ",\"commit\":" + commit + ",\"viewerDidAuthor\":false,\"author\":{\"login\":\"someone-else\",\"databaseId\":23,\"id\":\"MDQ6VXNlcjIz\"}}";
 		for (const auto reply : aOurReplies) {
 			nodes += ",{\"id\":\"PRRC_reply_" + std::to_string(reply) + "\",\"fullDatabaseId\":\"" + std::to_string(reply)
-				+ "\",\"body\":\"Please rename this.\",\"path\":\"fixture/review.txt\",\"line\":null,\"commit\":" + commit
+				+ "\",\"body\":\"Please rename this.\",\"path\":\"fixture/review.txt\",\"line\":" + line + ",\"commit\":" + commit
 				+ ",\"viewerDidAuthor\":true,\"author\":{\"login\":\"fixture-reviewer\",\"databaseId\":22,\"id\":\"MDQ6VXNlcjIy\"}}";
 		}
 		return github_mutation_wire_success{
@@ -1904,6 +1906,35 @@ namespace {
 			const auto found      = state->Records.find(thread_bound_reply_request().IdempotencyKey);
 			expect(!submission.Result.has_value() && found != state->Records.end() && found->second.State == application::review_mutation_recovery_state::unresolved,
 				   "a thread-bound reply answered on a line is never confirmed");
+		}
+		// [[BPR-2112]]. A reply bound to a thread that is not outdated is
+		// answered on the thread's line, on the head, and found there again.
+		{
+			const auto head      = target().Semantic.ExpectedHead;
+			auto       transport = fake_transport{ };
+			transport.answer(graphql("ObserveThread"), thread_observation_response(true));
+			transport.answer(graphql("ObserveThreadComments"), outdated_thread_comments({ }, head));
+			transport.answer(viewer_get(), viewer_response());
+			transport.answer(pull_request_get(), target_response());
+			transport.answer(graphql("ReplyToThread"), outdated_reply_response(true, head));
+			transport.answer(graphql("ObserveThreadComments"), outdated_thread_comments({ 45U }, head));
+			auto       session    = review_mutation_session{ transport, configuration(), mutation_lease(), make_recovery() };
+			const auto submission = session.submit_and_reconcile(thread_bound_reply_request(), { });
+			expect(submission.Result.has_value() && !submission.Result->Duplicate && submission.Result->ServerCommentId == "PRRC_reply_45" && submission.MutationAttempted,
+				   "a current thread's reply answered on its line, on the head, is confirmed");
+		}
+		{
+			auto transport = fake_transport{ };
+			transport.answer(graphql("ObserveThread"), thread_observation_response(true));
+			transport.answer(graphql("ObserveThreadComments"), outdated_thread_comments({ }, commit(0x77U)));
+			transport.answer(viewer_get(), viewer_response());
+			transport.answer(pull_request_get(), target_response());
+			transport.answer(graphql("ReplyToThread"), outdated_reply_response(true, commit(0x77U)));
+			transport.answer(graphql("ObserveThreadComments"), outdated_thread_comments({ 45U }, commit(0x77U)));
+			auto       state      = std::make_shared<fake_recovery_state>();
+			auto       session    = review_mutation_session{ transport, configuration(), mutation_lease(), make_recovery(state) };
+			const auto submission = session.submit_and_reconcile(thread_bound_reply_request(), { });
+			expect(!submission.Result.has_value(), "a thread-bound reply answered on a line of another commit is never confirmed");
 		}
 		{
 			auto transport = fake_transport{ };

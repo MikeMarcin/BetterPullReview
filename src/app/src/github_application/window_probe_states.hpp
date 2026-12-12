@@ -10,10 +10,12 @@
 #include "bpr/core/diff_model.hpp"
 #include "bpr/core/diff_semantics.hpp"
 #include "bpr/core/diff_transition.hpp"
+#include "bpr/core/feedback_response.hpp"
 #include "bpr/core/github_model.hpp"
 #include "bpr/core/model.hpp"
 #include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_round_trip.hpp"
+#include "bpr/core/revisioned_review_draft.hpp"
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -22,10 +24,12 @@
 #include <QString>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(BPR_BUILD_TESTING)
@@ -538,6 +542,48 @@ namespace bpr::app {
 		std::string                                       Diagnostic;
 		std::optional<QScopeGuard<std::function<void()>>> PrivateEffectsHold;
 		bool                                              HeldDiscard = false;
+	};
+
+	/// RFC-BPR-0124 ([[BPR-2112]]). The course through Push and post
+	/// replies' GitHub steps.
+	struct feedback_response_probe_state
+	{
+		enum class phase : std::uint8_t {
+			awaiting_file,
+			drafting,
+			observing_head,
+			observing_other,
+			changed,
+			refusing,
+			losing,
+			reading_first,
+			posting,
+			resolving,
+			requesting,
+			requesting_stranger,
+			reading_all,
+			resolving_again,
+			requesting_again,
+			passed,
+			failed,
+		};
+		/// What a step's answer, or a read, said; filled when it arrives.
+		struct answers
+		{
+			std::optional<std::pair<core::response_outcome, std::string>> Answer;
+			std::optional<std::optional<core::response_observed>>         Read;
+		};
+		detail::feedback_response_probe_evidence     Evidence;
+		detail::review_mutation_fixture_evidence     Before;
+		detail::review_mutation_fixture_evidence     AtStep;
+		std::shared_ptr<answers>                     Box   = std::make_shared<answers>();
+		bool                                         Asked = false;
+		std::optional<core::revisioned_review_draft> First;
+		std::optional<core::revisioned_review_draft> Third;
+		std::string                                  Head;
+		detail::fixture_probe_wait                   Wait;
+		phase                                        Phase = phase::awaiting_file;
+		std::string                                  Diagnostic;
 	};
 
 	// [[BPR-1478]]. The course in which a reread lands just after the

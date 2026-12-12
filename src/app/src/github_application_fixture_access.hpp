@@ -811,6 +811,10 @@ namespace bpr::app::detail {
 		/// [[BPR-1804]]. The fixture's mutation provider searches reviewers
 		/// and requests reviews; off, no course offers Request review.
 		bool RequestsReviewers = false;
+		/// [[BPR-2112]]. Each recorded review-thread comment without an
+		/// `originalCommit` reads as written on the answer's head, as GitHub
+		/// gives every comment one, so a reply can be bound to its thread.
+		bool ThreadOriginalCommits = false;
 		/// [[BPR-1852]]. The fixture names the viewer the pull request's
 		/// author, reads it as a draft, and its mutation provider changes the
 		/// draft state; off, no course offers Ready for review.
@@ -1554,6 +1558,53 @@ namespace bpr::app::detail {
 		bool NothingSent = false;
 
 		auto operator<=>(const reply_draft_probe_evidence&) const = default;
+	};
+
+	/// \brief RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub
+	/// steps, through the composed application over the `github-com`
+	/// fixture: the window's own `feedback_response_github` dispatch (the one
+	/// its press calls), with two replies drafted as Feedback drafts them
+	/// (`feedback_replies_drafted`).
+	enum class feedback_response_probe_result {
+		pending,
+		passed,
+		failed,
+	};
+
+	struct feedback_response_probe_evidence
+	{
+		/// Observe answers done at once for the head GitHub shows, and for
+		/// another head reads the pull request again and fails, posting
+		/// nothing.
+		bool Observed = false;
+		/// Two replies are drafted on `PRRT_fixture_1` and `PRRT_fixture_3`
+		/// through Feedback's dispatch, unsent.
+		bool Drafted = false;
+		/// A reply whose draft changed since the press is refused; GitHub is
+		/// not asked.
+		bool Changed = false;
+		/// A reply GitHub refuses fails with GitHub's words, writes nothing,
+		/// and its draft is an unsent reply again.
+		bool Refused = false;
+		/// A reply whose answer is lost reads unknown; GitHub has it.
+		bool Lost = false;
+		/// The read before resuming finds that reply on GitHub and marks its
+		/// draft published, so it is never sent again.
+		bool ReadFirst = false;
+		/// A fixed item's reply is posted once, bound to its thread, ending
+		/// `Fixed in <commit>.`, and its draft is published.
+		bool Posted = false;
+		/// Resolve resolves the conversation; asked again, it answers done
+		/// without a second resolution.
+		bool Resolved = false;
+		/// Re-request review asks GitHub once for the reviewer; a login with
+		/// no review fails without asking.
+		bool Requested = false;
+		/// The last read finds both replies, the resolution and the request;
+		/// GitHub received exactly two replies.
+		bool ReadAll = false;
+
+		auto operator<=>(const feedback_response_probe_evidence&) const = default;
 	};
 
 	/// [[BPR-1478]]. A reread of the shown pull request lands just after the
@@ -2777,6 +2828,11 @@ namespace bpr::app::detail {
 			-> reply_draft_probe_evidence;
 		[[nodiscard]] static auto reply_draft_diagnostic(const github_application& aApplication)
 			-> std::string;
+		/// \brief RFC-BPR-0124 ([[BPR-2112]]). One tick of the course through
+		/// Push and post replies' GitHub steps.
+		[[nodiscard]] static auto exercise_feedback_response(github_application& aApplication) -> feedback_response_probe_result;
+		[[nodiscard]] static auto feedback_response_evidence(const github_application& aApplication) -> feedback_response_probe_evidence;
+		[[nodiscard]] static auto feedback_response_diagnostic(const github_application& aApplication) -> std::string;
 		/// \brief [[BPR-1478]]. One tick of the course in which a reread lands
 		/// just after the reviewer picks another file.
 		[[nodiscard]] static auto exercise_refresh_pick(github_application& aApplication, refresh_pick_course aCourse)

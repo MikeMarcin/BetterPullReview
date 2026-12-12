@@ -375,6 +375,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_home_return_public_path": "private-desktop-root-refused",
     # [[RFC-BPR-0105]]. The dependable-session course, on the same fixture desktop root.
     "application_dependable_session_public_path": "private-desktop-root-refused",
+    # [[BPR-2112]]. The dependable session course's shape: the same private
+    # desktop root; pinned by that shape, not yet measured contained on Windows.
+    "application_feedback_response_across_windows_public_path": "private-desktop-root-refused",
     # [[BPR-1865]]. Home's filter, same public-path fixture desktop root.
     "application_home_filter_public_path": "private-desktop-root-refused",
     # [[RFC-BPR-0098]]. Home's next moves, same public-path fixture desktop root.
@@ -761,6 +764,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_review_behaviour_contract": "dos-volume-name",
     "application_saved_server_contract": "dos-volume-name",
     "application_threaded_reply_contract": "dos-volume-name",
+    # [[BPR-2112]]. The threaded-reply contract's shape over the same fixture;
+    # pinned by that shape, not yet measured contained on Windows.
+    "application_feedback_response_contract": "dos-volume-name",
     "application_appearance_theme_customization_contract": "dos-volume-name",
     "application_appearance_older_theme_contract": "owner-private-acl-denied",
     "application_fixture_verdict_contract": "dos-volume-name",

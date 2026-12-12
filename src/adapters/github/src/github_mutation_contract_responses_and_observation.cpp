@@ -733,16 +733,19 @@ namespace bpr::adapters::github::detail {
 			// line, and is ours on the thread's own path and commit; the thread
 			// observed is already the one asked for, so its side says nothing
 			// more. A reply on a line keeps every check it had.
-			const auto threadBound = application::thread_bound_binding(binding.Anchor);
+			// RFC-BPR-0123 and RFC-BPR-0124 ([[BPR-2112]]). A reply bound to a
+			// thread that is not outdated has the thread's line, on the head.
+			const auto threadBound     = application::thread_bound_binding(binding.Anchor);
+			const auto onCurrentThread = threadBound && aComment.Line.has_value();
 			if (!databaseId.has_value() || *databaseId == 0U || !commit.has_value()
-				|| (threadBound ? aComment.Line.has_value() : !aComment.Line.has_value()) || !author.has_value()
+				|| (!threadBound && !aComment.Line.has_value()) || !author.has_value()
 				|| !author->DatabaseId.has_value() || *author->DatabaseId == 0U
 				|| !author->Id.has_value()) {
 				return failed(review_mutation_contract_failure::identity_mismatch);
 			}
 			const auto expectedSide = binding.Anchor.Semantic.Side == core::diff_side::left ? "LEFT" : "RIGHT";
 			const auto semanticLine = threadBound ? binding.Anchor.Semantic.Line : static_cast<std::uint32_t>(*aComment.Line - 1U);
-			if (aComment.Path != binding.Anchor.Path || *commit != binding.Anchor.Commit
+			if (aComment.Path != binding.Anchor.Path || *commit != (onCurrentThread ? binding.Target.Semantic.ExpectedHead : binding.Anchor.Commit)
 				|| (!threadBound && aDiffSide != expectedSide) || semanticLine != binding.Anchor.Semantic.Line
 				|| aComment.Body != aExpected.Proposal.Body || !aComment.ViewerDidAuthor
 				|| *author->DatabaseId != binding.ActingIdentity.DatabaseId

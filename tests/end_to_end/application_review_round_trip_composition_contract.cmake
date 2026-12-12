@@ -2961,6 +2961,7 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/fixture_course_support.hpp"
         "src/github_application/fixture_defect_course.cpp"
         "src/github_application/fixture_effect_holds_and_agent_evidence.cpp"
+        "src/github_application/fixture_feedback_response_course.cpp"
         "src/github_application/fixture_label_authoring_course.cpp"
         "src/github_application/fixture_reply_and_draft_courses.cpp"
         "src/github_application/fixture_review_ledger_course.cpp"
@@ -3157,6 +3158,7 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/fixture_course_support.hpp"
         "src/github_application/fixture_defect_course.cpp"
         "src/github_application/fixture_effect_holds_and_agent_evidence.cpp"
+        "src/github_application/fixture_feedback_response_course.cpp"
         "src/github_application/fixture_label_authoring_course.cpp"
         "src/github_application/fixture_reply_and_draft_courses.cpp"
         "src/github_application/fixture_review_ledger_course.cpp"
@@ -4838,8 +4840,21 @@ function(bpr_verify_app_source_tree app_source_root)
 	# reply's terminal to the response that posted it; local_draft_desktop.cpp
 	# maps the response's commit, push and Check Again to the worktree's own
 	# Git host. The production mutation branch is unchanged.
+	# [[BPR-2112]] reseal: fixture_feedback_response_course.cpp joins the
+	# sources (the tests-on `--feedback-response-course`, which presses the
+	# window's own bound GitHub steps over the github-com fixture; empty in a
+	# production build); main.cpp parses and reports it; the fixture serves
+	# a staged reply refusal and a lost reply answer, and the commit each
+	# recorded thread comment was written on; window_feedback_response.cpp's
+	# Resolve step asks with the connection's thread capability, as the
+	# conversation's own Resolve does, rather than an unknown one; a reply's
+	# draft is settled with bounded retries when a newer read takes the
+	# draft store's turn; a conversation this window resolved, confirmed
+	# since, counts as resolved before a read shows it. No new GitHub
+	# write, grant, provider or transport; the production mutation branch
+	# is unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "ad3e318f789973acc955ed4b191344282b458ca3d810533f65fa0c300a7a6fa0"
+        "d97770502b9e192583e70c20849fcbb1077845fa027e7950b64f4ffe4f1896d4"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

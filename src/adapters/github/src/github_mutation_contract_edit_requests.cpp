@@ -965,18 +965,24 @@ namespace bpr::adapters::github::detail {
 			// (live on BPR-Test#133, 2026-10-22). A line in that answer is not
 			// the reply asked for; neither is a missing one for a reply on a
 			// line.
+			// RFC-BPR-0123 and RFC-BPR-0124 ([[BPR-2112]]). A reply bound to a
+			// thread that is not outdated is answered on the thread's line, on
+			// the head (live on BPR-Test#220, 2026-12-11): that is the reply
+			// asked for too.
 			const auto threadBound = application::thread_bound_binding(binding.Anchor);
 			if (aComment.Id.empty() || aComment.DatabaseId == 0U || !commit
 				|| (aComment.Line.has_value() && (*aComment.Line == 0U || *aComment.Line > maximumGithubLine))) {
 				return failed(review_mutation_contract_failure::malformed_response);
 			}
-			if (threadBound ? aComment.Line.has_value() : !aComment.Line.has_value()) {
+			const auto onCurrentThread = threadBound && aComment.Line.has_value();
+			if (!threadBound && !aComment.Line.has_value()) {
 				return failed(review_mutation_contract_failure::identity_mismatch);
 			}
-			const auto semanticLine = threadBound ? binding.Anchor.Semantic.Line : static_cast<std::uint32_t>(*aComment.Line - 1U);
+			const auto  semanticLine = threadBound ? binding.Anchor.Semantic.Line : static_cast<std::uint32_t>(*aComment.Line - 1U);
+			const auto& answeredOn   = onCurrentThread ? binding.Target.Semantic.ExpectedHead : binding.Anchor.Commit;
 			// [[BPR-0879]]. The thread identity was free; the pull request the
 			// server says it answered is not.
-			if (aComment.Path != binding.Anchor.Path || *commit != binding.Anchor.Commit
+			if (aComment.Path != binding.Anchor.Path || *commit != answeredOn
 				|| semanticLine != binding.Anchor.Semantic.Line
 				|| aComment.Body != aExpected.Proposal.Body || !aComment.ViewerDidAuthor
 				|| aComment.Author.Login != binding.ActingIdentity.Login

@@ -2529,6 +2529,7 @@ namespace bpr::app::detail {
 			bool                                             RepeatSessions          = false;
 			bool                                             RepeatSetupBootstrap    = false;
 			bool                                             LargeReviewForeignPosts = false;
+			bool                                             ThreadOriginalCommits   = false;
 			bool                                             ReviewTourCourse        = false;
 			bool                                             AuthorsPublishedTour    = false;
 			std::shared_ptr<review_submission_fixture_state> PublishedTour;
@@ -2653,7 +2654,11 @@ namespace bpr::app::detail {
 			std::optional<application::github_pull_request_state> PullRequestState;
 			std::vector<std::string>                              RequestedReviewers;
 			/// [[BPR-1849]]. GitHub refuses the next review request, writing nothing.
-			bool                       RefuseNextReviewerRequest = false;
+			bool RefuseNextReviewerRequest = false;
+			/// [[BPR-2112]]. GitHub refuses the next thread reply, or writes it
+			/// and its answer is lost.
+			bool                       RefuseNextReply = false;
+			bool                       LoseNextReply   = false;
 			std::optional<std::string> Description;
 
 			// [[BPR-0990]]. The repository's open pull requests discovery
@@ -3499,7 +3504,8 @@ namespace bpr::app::detail {
 			const std::string&                                                    aBody,
 			const std::map<std::string, fixture_recording_state::thread_overlay>& aOverlays,
 			const bool                                                            aForeignPosts,
-			const std::vector<QJsonObject>&                                       aCreated)
+			const std::vector<QJsonObject>&                                       aCreated,
+			const bool                                                            aOriginalCommits = false)
 			-> std::string
 		{
 			auto document = QJsonDocument::fromJson(QByteArray::fromStdString(aBody));
@@ -3516,8 +3522,25 @@ namespace bpr::app::detail {
 			if (!pullRequest.contains(QStringLiteral("reviewThreads"))) {
 				return aBody;
 			}
+			const auto head = pullRequest.value(QStringLiteral("headRefOid"));
 			for (auto index = 0; index < nodes.size(); ++index) {
 				auto node = nodes.at(index).toObject();
+				// [[BPR-2112]]. GitHub names the commit every comment was
+				// written on; the recording left it out.
+				if (aOriginalCommits && head.isString()) {
+					auto comments = node.value(QStringLiteral("comments")).toObject();
+					auto posts    = comments.value(QStringLiteral("nodes")).toArray();
+					for (auto entry = posts.begin(); entry != posts.end(); ++entry) {
+						auto post = entry->toObject();
+						if (!post.contains(QStringLiteral("originalCommit"))) {
+							post.insert(QStringLiteral("originalCommit"), QJsonObject{ { QStringLiteral("oid"), head } });
+							*entry = post;
+						}
+					}
+					comments.insert(QStringLiteral("nodes"), posts);
+					node.insert(QStringLiteral("comments"), comments);
+					nodes.replace(index, node);
+				}
 				if (aForeignPosts) {
 					auto comments = node.value(QStringLiteral("comments")).toObject();
 					auto posts    = comments.value(QStringLiteral("nodes")).toArray();
@@ -4615,8 +4638,8 @@ namespace bpr::app::detail {
 					response->Body = QJsonDocument{ search }.toJson(QJsonDocument::Compact).toStdString();
 				}
 				if (aRequest.Wire.Operation == read_operation::list_review_threads
-					&& (!State->ThreadOverlays.empty() || State->LargeReviewForeignPosts || !State->CreatedReviewThreads.empty())) {
-					response->Body = overlay_review_threads(response->Body, State->ThreadOverlays, State->LargeReviewForeignPosts, State->CreatedReviewThreads);
+					&& (!State->ThreadOverlays.empty() || State->LargeReviewForeignPosts || !State->CreatedReviewThreads.empty() || State->ThreadOriginalCommits)) {
+					response->Body = overlay_review_threads(response->Body, State->ThreadOverlays, State->LargeReviewForeignPosts, State->CreatedReviewThreads, State->ThreadOriginalCommits);
 				}
 				return github_wire_success{
 					.Correlation = aRequest.Correlation,
@@ -6357,6 +6380,13 @@ namespace bpr::app::detail {
 				if ((RealPublication || aRequest.Proposal.Durable) && !aRequest.Proposal.ReplyToThread) {
 					return submit_publication(aRequest);
 				}
+				// [[BPR-2112]]. A staged refusal of a thread reply writes nothing.
+				if (aRequest.Proposal.ReplyToThread.has_value() && State != nullptr) {
+					const std::scoped_lock lock{ State->Mutex };
+					if (std::exchange(State->RefuseNextReply, false)) {
+						return std::unexpected{ application::review_mutation_failure::refused_by_server };
+					}
+				}
 				const auto known = Identifiers.find(aRequest.IdempotencyKey);
 				if (known != Identifiers.end()) {
 					Evidence.DuplicateReturned = true;
@@ -6396,6 +6426,14 @@ namespace bpr::app::detail {
 					return std::unexpected{
 						application::review_mutation_failure::unavailable
 					};
+				}
+				// [[BPR-2112]]. Written, and the answer lost.
+				if (aRequest.Proposal.ReplyToThread.has_value() && State != nullptr) {
+					const std::scoped_lock lock{ State->Mutex };
+					if (std::exchange(State->LoseNextReply, false)) {
+						Evidence.LostResult = true;
+						return std::unexpected{ application::review_mutation_failure::unavailable };
+					}
 				}
 				return application::review_mutation_receipt{
 					.ServerCommentId = std::move(identifier),
@@ -6869,16 +6907,17 @@ namespace bpr::app::detail {
 			Recording->RepeatReads          = aOptions.RepeatReadSessions || aOptions.LoseFirstReviewMutationResult;
 			// [[BPR-1741]]. Two others gave the first thread's first post
 			// a thumbs up.
-			Recording->ReactionsServed    = aOptions.ServesReactions;
-			Recording->DescriptionServed  = aOptions.EditsDescription;
-			Recording->ViewerAuthors      = aOptions.ViewerAuthors;
-			Recording->ForkHeadRepository = aOptions.ForkHeadRepository;
-			Recording->PullRequestAuthor  = aOptions.PullRequestAuthor;
-			Recording->CommentsEditable   = aOptions.EditsComments;
-			Recording->ReviewersServed    = aOptions.RequestsReviewers;
-			Recording->DraftStateServed   = aOptions.ChangesDraftState;
-			Recording->ServedAsDraft      = aOptions.ServesDraft;
-			Recording->PullRequestState   = aOptions.PullRequestState;
+			Recording->ReactionsServed       = aOptions.ServesReactions;
+			Recording->DescriptionServed     = aOptions.EditsDescription;
+			Recording->ViewerAuthors         = aOptions.ViewerAuthors;
+			Recording->ForkHeadRepository    = aOptions.ForkHeadRepository;
+			Recording->PullRequestAuthor     = aOptions.PullRequestAuthor;
+			Recording->CommentsEditable      = aOptions.EditsComments;
+			Recording->ReviewersServed       = aOptions.RequestsReviewers;
+			Recording->ThreadOriginalCommits = aOptions.ThreadOriginalCommits;
+			Recording->DraftStateServed      = aOptions.ChangesDraftState;
+			Recording->ServedAsDraft         = aOptions.ServesDraft;
+			Recording->PullRequestState      = aOptions.PullRequestState;
 			if (aOptions.ServesReactions) {
 				Recording->Reactions["PRRC_fixture_1"] = core::reaction_summary{
 					.ViewerCanReact = true,
@@ -7283,6 +7322,18 @@ namespace bpr::app::detail {
 	{
 		const std::scoped_lock lock{ Implementation->Recording->Mutex };
 		Implementation->Recording->RefuseNextReviewerRequest = true;
+	}
+
+	void github_public_path_fixture_components::stage_reply_refusal()
+	{
+		const std::scoped_lock lock{ Implementation->Recording->Mutex };
+		Implementation->Recording->RefuseNextReply = true;
+	}
+
+	void github_public_path_fixture_components::stage_reply_answer_lost()
+	{
+		const std::scoped_lock lock{ Implementation->Recording->Mutex };
+		Implementation->Recording->LoseNextReply = true;
 	}
 
 	void github_public_path_fixture_components::stage_server_description(std::string aBody)

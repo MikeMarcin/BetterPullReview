@@ -245,6 +245,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "published-file-switch-timing", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "start-review-course", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "reply-draft-course", .TakesValue = true },
+		bpr::app::command_line_option{ .Name = "feedback-response-course" },
 		bpr::app::command_line_option{ .Name = "refresh-pick-course", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "draft-delete-course", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "device-authorization-browser-absent" },
@@ -1413,6 +1414,11 @@ namespace {
 		bool                                                ReplyDraftPassed = false;
 		bpr::app::detail::reply_draft_probe_evidence        ReplyDraftEvidence;
 		std::string                                         ReplyDraftDiagnostic;
+		// RFC-BPR-0124 ([[BPR-2112]]). `--feedback-response-course`.
+		bool                                               FeedbackResponseCourse = false;
+		bool                                               FeedbackResponsePassed = false;
+		bpr::app::detail::feedback_response_probe_evidence FeedbackResponseEvidence;
+		std::string                                        FeedbackResponseDiagnostic;
 		// [[BPR-1478]]. `--refresh-pick-course refresh|reread`.
 		std::optional<bpr::app::detail::refresh_pick_course> RefreshPickCourse;
 		bool                                                 RefreshPickPassed = false;
@@ -5225,6 +5231,13 @@ namespace {
 				   << evidence.Acted << evidence.NothingSent << '\n';
 			stream << "REPLY_DRAFT_DIAGNOSTIC:" << QString::fromStdString(aRun.ReplyDraftDiagnostic) << '\n';
 		}
+		if (aRun.FeedbackResponseCourse) {
+			const auto& evidence = aRun.FeedbackResponseEvidence;
+			stream << (aRun.FeedbackResponsePassed ? "FEEDBACK_RESPONSE_OK\n" : "FEEDBACK_RESPONSE_FAILED\n")
+				   << "FEEDBACK_RESPONSE_EVIDENCE:" << evidence.Observed << evidence.Drafted << evidence.Changed << evidence.Refused << evidence.Lost << evidence.ReadFirst
+				   << evidence.Posted << evidence.Resolved << evidence.Requested << evidence.ReadAll << '\n';
+			stream << "FEEDBACK_RESPONSE_DIAGNOSTIC:" << QString::fromStdString(aRun.FeedbackResponseDiagnostic) << '\n';
+		}
 		if (aRun.RefreshPickCourse.has_value()) {
 			const auto& evidence = aRun.RefreshPickEvidence;
 			stream << (aRun.RefreshPickPassed ? "REFRESH_PICK_OK\n" : "REFRESH_PICK_FAILED\n")
@@ -5345,6 +5358,7 @@ namespace {
 			&& !aRun.LabelAuthoringProbe && !aRun.PublishedFileSwitchProbe
 			&& !aRun.StartReviewCourse.has_value()
 			&& !aRun.ReplyDraftCourse.has_value()
+			&& !aRun.FeedbackResponseCourse
 			&& !aRun.RefreshPickCourse.has_value()
 			&& !aRun.DraftDeleteCourse.has_value()
 			&& !aRun.ReviewProgressPushProbe.has_value()
@@ -10436,6 +10450,27 @@ namespace {
 		transition_to_shutdown(aApplication, aRun);
 	}
 
+	// RFC-BPR-0124 ([[BPR-2112]]). One tick of the Push and post replies
+	// course through the application's own GitHub steps.
+	void advance_feedback_response_course(
+		bpr::app::github_application& aApplication,
+		automated_run&                aRun)
+	{
+		const auto result               = bpr::app::detail::github_application_fixture_access::exercise_feedback_response(aApplication);
+		aRun.FeedbackResponseDiagnostic = bpr::app::detail::github_application_fixture_access::feedback_response_diagnostic(aApplication);
+		if (result == bpr::app::detail::feedback_response_probe_result::pending) {
+			return;
+		}
+		aRun.FeedbackResponseEvidence = bpr::app::detail::github_application_fixture_access::feedback_response_evidence(aApplication);
+		aRun.FeedbackResponsePassed   = result == bpr::app::detail::feedback_response_probe_result::passed;
+		if (!aRun.FeedbackResponsePassed) {
+			fail_automated_run(aApplication, aRun);
+			return;
+		}
+		aRun.PresentationPassed = true;
+		transition_to_shutdown(aApplication, aRun);
+	}
+
 	// [[BPR-1345]]. One tick of the start-a-review course.
 	void advance_start_review_course(
 		bpr::app::github_application& aApplication,
@@ -11404,6 +11439,10 @@ namespace {
 				}
 				if (aRun->ReplyDraftCourse.has_value()) {
 					advance_reply_draft_course(aApplication, *aRun);
+					break;
+				}
+				if (aRun->FeedbackResponseCourse) {
+					advance_feedback_response_course(aApplication, *aRun);
 					break;
 				}
 				if (aRun->RefreshPickCourse.has_value()) {
@@ -13610,7 +13649,13 @@ auto main(int argc, char** argv) -> int
 			}
 			return std::nullopt;
 		}();
-		fixtureOptions.RepeatReadSessions    = fixtureOptions.RepeatReadSessions || replyDraftCourse.has_value();
+		// RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub steps:
+		// read again, replies, resolutions and review requests.
+		const auto feedbackResponseCourse    = launch.has("--feedback-response-course");
+		fixtureOptions.RepeatReadSessions    = fixtureOptions.RepeatReadSessions || replyDraftCourse.has_value() || feedbackResponseCourse;
+		fixtureOptions.ResolvesThreads       = fixtureOptions.ResolvesThreads || feedbackResponseCourse;
+		fixtureOptions.RequestsReviewers     = fixtureOptions.RequestsReviewers || feedbackResponseCourse;
+		fixtureOptions.ThreadOriginalCommits = fixtureOptions.ThreadOriginalCommits || feedbackResponseCourse;
 		fixtureOptions.SuppressDeviceBrowser = launch.has("--device-authorization-browser-absent");
 		// [[BPR-0526]] construction cut. The window still mounts the device
 		// sign-in panel; composition adopts neither of its edges, so it is
@@ -15201,6 +15246,7 @@ auto main(int argc, char** argv) -> int
 									: startReviewCourse == std::optional<std::string_view>{ "restored" }                                                                                                                                                                  ? std::optional{ bpr::app::detail::start_review_course::restored }
 																																																																		  : std::nullopt,
 								.ReplyDraftCourse                = replyDraftCourse,
+								.FeedbackResponseCourse          = feedbackResponseCourse,
 								.RefreshPickCourse               = refreshPickCourse,
 								.DraftDeleteCourse               = draftDeleteCourse,
 								.ReviewProgressPushProbe         = reviewProgressPushProbe == std::optional<std::string_view>{ "before" } ? std::optional{ bpr::app::detail::review_progress_push_course::before } : reviewProgressPushProbe == std::optional<std::string_view>{ "after" } ? std::optional{ bpr::app::detail::review_progress_push_course::after }

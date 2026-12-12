@@ -16,6 +16,7 @@
 #include "github_application/window_composition.hpp"
 
 #include "bpr/application/pull_request_overview.hpp"
+#include "bpr/core/conversation_reactions.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_response.hpp"
 #include "review_mutation_execution_authority.hpp"
@@ -30,7 +31,19 @@ namespace bpr::app {
 
 		/// How many reads the observation waits through for GitHub's head.
 		constexpr auto response_rereads = std::uint32_t{ 6U };
+		/// How many times a reply's draft is settled when a newer read takes
+		/// the draft store's turn.
+		constexpr auto response_settle_attempts = std::uint32_t{ 4U };
 	} // namespace
+
+	// A conversation is resolved on GitHub when the read says so, or when
+	// GitHub answered this window's Resolve after that read (confirmed, not
+	// still waiting): a read can land before the resolution it follows.
+	auto github_application::implementation::resolved_on_github(const bool aRead, const std::string& aIdentity) const -> bool
+	{
+		const auto projected = core::project_thread_resolution(aRead, ConversationOverlay, aIdentity);
+		return aRead || (projected.Resolved && !projected.Pending);
+	}
 
 	void github_application::implementation::bind_feedback_response()
 	{
@@ -53,12 +66,22 @@ namespace bpr::app {
 			.Resolve =
 				[this](const std::string& aThread, answer aAnswer) {
 					const auto identity = "review-thread:" + aThread;
-					if (const auto* const thread = accepted_thread(identity); thread != nullptr && thread->Resolved) {
+					// Resolved as read, or as GitHub answered this window's
+					// Resolve since: nothing is asked again.
+					if (const auto* const thread = accepted_thread(identity); thread != nullptr && resolved_on_github(thread->Resolved, identity)) {
 						aAnswer(core::response_outcome::done, { });
 						return;
 					}
 					ResponseResolutions.insert_or_assign(aThread, std::move(aAnswer));
-					resolve_review_thread({ .Identity = identity, .Resolve = true, .Resolved = false, .Capability = core::github_capability_state::unknown });
+					// As the conversation's own Resolve asks: supported when
+					// this window's connection resolves threads, as its card
+					// offers it (an unknown capability is refused before
+					// GitHub is asked).
+					const auto resolves = ReviewMutationHost != nullptr && ReviewMutationHost->capabilities().ResolvesThreads;
+					resolve_review_thread({ .Identity   = identity,
+											.Resolve    = true,
+											.Resolved   = false,
+											.Capability = resolves ? core::github_capability_state::supported : core::github_capability_state::unknown });
 					// Refused before GitHub was asked: said at once.
 					if (!core::resolution_in_flight(ConversationOverlay, identity)) {
 						if (const auto found = ResponseResolutions.find(aThread); found != ResponseResolutions.end()) {
@@ -103,29 +126,6 @@ namespace bpr::app {
 				failed(core::response_outcome::failed, "GitHub does not show the commit pushed; nothing was posted");
 			}
 		}
-		// A reply GitHub has whose answer was lost is still an unsent draft
-		// here: it is marked published, so it is never sent again.
-		const auto retire = [this](const core::review_draft_id aDraft) {
-			const auto held = SharedDrafts ? SharedDrafts->read(DraftConsumer, aDraft) : application::shared_draft_result{ };
-			if (!held.Accepted || held.Accepted->Draft.State != core::review_draft_state::drafting) {
-				return;
-			}
-			auto begin             = core::revisioned_review_draft_command{ };
-			begin.Command          = core::review_draft_command{ .Id = aDraft, .Kind = core::review_draft_command_kind::begin_publish };
-			begin.ExpectedRevision = held.Accepted->Revision;
-			begin.Scope            = held.Accepted->Scope;
-			change_review_drafts({ std::move(begin) }, [this, aDraft](const bool aBegun) {
-				const auto publishing = aBegun && SharedDrafts ? SharedDrafts->read(DraftConsumer, aDraft) : application::shared_draft_result{ };
-				if (!publishing.Accepted || publishing.Accepted->Draft.State != core::review_draft_state::publishing) {
-					return;
-				}
-				auto done             = core::revisioned_review_draft_command{ };
-				done.Command          = core::review_draft_command{ .Id = aDraft, .Kind = core::review_draft_command_kind::complete_publish };
-				done.ExpectedRevision = publishing.Accepted->Revision;
-				done.Scope            = publishing.Accepted->Scope;
-				change_review_drafts({ std::move(done) }, [](bool) { });
-			});
-		};
 		if (!ResponseReads.empty()) {
 			const auto reading = draft_state_reading_now();
 			auto       reads   = std::exchange(ResponseReads, { });
@@ -133,7 +133,7 @@ namespace bpr::app {
 				auto observed      = core::response_observed{ };
 				observed.Requested = application::requested_reviewer_logins(snapshot);
 				for (const auto& thread : feedback_threads_now()) {
-					if (thread.Resolved) {
+					if (resolved_on_github(thread.Resolved, "review-thread:" + thread.Id)) {
 						observed.Resolved.push_back(thread.Id);
 					}
 				}
@@ -149,12 +149,41 @@ namespace bpr::app {
 							return aComment.Author && aComment.Author->Login == reading->Viewer && (aComment.Body == posted || aComment.Body == step.Text);
 						})) {
 						observed.Replied.push_back(step.Subject);
-						retire(core::review_draft_id{ step.Draft });
+						settle_response_draft(core::review_draft_id{ step.Draft }, true, response_settle_attempts);
 					}
 				}
 				read(std::move(observed));
 			}
 		}
+	}
+
+	// A reply's draft settled as GitHub answered: published (a reply posted,
+	// or one the read found on GitHub whose answer was lost, so it is never
+	// sent again), or an unsent draft again. A newer read can take the draft
+	// store's turn first (the change then answers false); it is asked again,
+	// a bounded number of times.
+	void github_application::implementation::settle_response_draft(const core::review_draft_id aDraft, const bool aPublished, const std::uint32_t aAttempts)
+	{
+		const auto held = !Closing && SharedDrafts ? SharedDrafts->read(DraftConsumer, aDraft) : application::shared_draft_result{ };
+		if (!held.Accepted || aAttempts == 0U) {
+			return;
+		}
+		const auto state = held.Accepted->Draft.State;
+		// Unsent and asked to publish: begun first, completed on the next turn.
+		const auto begin = aPublished && state == core::review_draft_state::drafting;
+		if (state != core::review_draft_state::publishing && !begin) {
+			return;
+		}
+		auto command             = core::revisioned_review_draft_command{ };
+		command.Command          = core::review_draft_command{ .Id   = aDraft,
+															   .Kind = begin    ? core::review_draft_command_kind::begin_publish
+																   : aPublished ? core::review_draft_command_kind::complete_publish
+																				: core::review_draft_command_kind::fail_publish };
+		command.ExpectedRevision = held.Accepted->Revision;
+		command.Scope            = held.Accepted->Scope;
+		change_review_drafts({ std::move(command) }, [this, aDraft, aPublished, aAttempts, begin](const bool aChanged) {
+			settle_response_draft(aDraft, aPublished, aChanged && begin ? aAttempts : aAttempts - 1U);
+		});
 	}
 
 	void github_application::implementation::post_response_reply(core::response_step aStep, std::string aText, answer aAnswer)
@@ -233,13 +262,7 @@ namespace bpr::app {
 			const auto publishing = SharedDrafts->read(DraftConsumer, aDraft);
 			// Not sent after all: the draft is an unsent reply again.
 			const auto abandon = [this, aDraft, fail](std::string aWhy) {
-				if (const auto again = SharedDrafts->read(DraftConsumer, aDraft); again.Accepted && again.Accepted->Draft.State == core::review_draft_state::publishing) {
-					auto back             = core::revisioned_review_draft_command{ };
-					back.Command          = core::review_draft_command{ .Id = aDraft, .Kind = core::review_draft_command_kind::fail_publish };
-					back.ExpectedRevision = again.Accepted->Revision;
-					back.Scope            = again.Accepted->Scope;
-					change_review_drafts({ std::move(back) }, [](bool) { });
-				}
+				settle_response_draft(aDraft, false, response_settle_attempts);
 				fail(core::response_outcome::failed, std::move(aWhy));
 			};
 			auto       proposal  = publishing.Accepted ? core::propose_publication(publishing.Accepted->Draft, core::review_disposition::comment) : std::nullopt;
@@ -283,13 +306,7 @@ namespace bpr::app {
 		const auto unknown   = !published && aOutcome == core::review_publication_outcome::indeterminate;
 		// The draft is published, or back to an unsent draft: a lost answer
 		// is read on GitHub before anything is sent again.
-		if (const auto read = SharedDrafts ? SharedDrafts->read(DraftConsumer, pending.Draft) : application::shared_draft_result{ }; read.Accepted) {
-			auto settle             = core::revisioned_review_draft_command{ };
-			settle.Command          = core::review_draft_command{ .Id = pending.Draft, .Kind = published ? core::review_draft_command_kind::complete_publish : core::review_draft_command_kind::fail_publish };
-			settle.ExpectedRevision = read.Accepted->Revision;
-			settle.Scope            = read.Accepted->Scope;
-			change_review_drafts({ std::move(settle) }, [](bool) { });
-		}
+		settle_response_draft(pending.Draft, published, response_settle_attempts);
 		if (published) {
 			reread_after_publication();
 			pending.Answer(core::response_outcome::done, { });
