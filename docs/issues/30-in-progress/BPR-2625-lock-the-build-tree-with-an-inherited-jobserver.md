@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2625"
 title: "Lock the build tree with an inherited jobserver"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
