@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2616"
 title: "Stop publication on a new reviewer comment"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0145"]
 depends_on: []
 priority: "P1"
