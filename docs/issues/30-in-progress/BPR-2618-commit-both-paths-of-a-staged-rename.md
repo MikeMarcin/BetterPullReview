@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2618"
 title: "Commit both paths of a staged rename"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0124"]
 depends_on: []
 priority: "P2"
