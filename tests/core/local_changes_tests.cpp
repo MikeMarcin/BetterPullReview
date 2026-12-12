@@ -200,6 +200,9 @@ namespace {
 
 		const auto command = core::make_push_command("/work/repo", "git@github.com:owner/repo.git", "fix/port-parsing");
 		expect(command.has_value(), "a push command");
+		const auto pinned = core::make_push_command("/work/repo", command->Url, command->Branch, "published", commit('a'));
+		expect(pinned && pinned->Arguments.back() == std::string(40U, 'a') + ":refs/heads/published" && pinned->Source == commit('a'), "the approved commit, never a movable source branch");
+		expect(!core::make_push_command("/work/repo", command->Url, command->Branch, "published", core::git_commit_oid{ }), "an invalid commit cannot form a push");
 		expect(command->Arguments == std::vector<std::string>{ "push", "--no-follow-tags", "git@github.com:owner/repo.git", "refs/heads/fix/port-parsing:refs/heads/fix/port-parsing" },
 			   "the push names the branch on both sides, never forced");
 		expect(command->Text == "git push --no-follow-tags git@github.com:owner/repo.git refs/heads/fix/port-parsing:refs/heads/fix/port-parsing", "the shown command is the run one");

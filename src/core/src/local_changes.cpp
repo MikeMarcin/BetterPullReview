@@ -503,7 +503,7 @@ namespace bpr::core {
 		return "unobserved";
 	}
 
-	auto make_push_command(const std::string_view aDirectory, const std::string_view aUrl, const std::string_view aBranch, const std::string_view aDestination)
+	auto make_push_command(const std::string_view aDirectory, const std::string_view aUrl, const std::string_view aBranch, const std::string_view aDestination, const std::optional<git_commit_oid> aSource)
 		-> std::optional<local_push_command>
 	{
 		const auto destination = aDestination.empty() ? aBranch : aDestination;
@@ -511,12 +511,17 @@ namespace bpr::core {
 			|| std::ranges::any_of(aUrl, [](const char aByte) { return static_cast<unsigned char>(aByte) <= 0x20U; })) {
 			return std::nullopt;
 		}
-		const auto refspec = "refs/heads/" + std::string{ aBranch } + ":refs/heads/" + std::string{ destination };
+		if (aSource && !aSource->valid()) {
+			return std::nullopt;
+		}
+		const auto source  = aSource ? std::string{ canonical_hex(*aSource).view() } : "refs/heads/" + std::string{ aBranch };
+		const auto refspec = source + ":refs/heads/" + std::string{ destination };
 		auto       command = local_push_command{
 			.Directory   = std::string{ aDirectory },
 			.Url         = std::string{ aUrl },
 			.Branch      = std::string{ aBranch },
 			.Destination = std::string{ destination },
+			.Source      = aSource,
 			.Arguments   = { "push", "--no-follow-tags", std::string{ aUrl }, refspec },
 			.Text        = { },
 		};

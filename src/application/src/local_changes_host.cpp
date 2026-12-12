@@ -687,7 +687,7 @@ namespace bpr::application {
 		});
 	}
 
-	void local_changes_host::push()
+	void local_changes_host::push(const std::optional<core::git_commit_oid> aApproved)
 	{
 		auto& self = *Implementation;
 		if (!self.Projection.Command || !self.Projection.Excluded.empty()) {
@@ -703,9 +703,28 @@ namespace bpr::application {
 			}
 			return;
 		}
-		self.with_consent([&self, command = *self.Projection.Command] {
+		auto command = *self.Projection.Command;
+		if (aApproved) {
+			const auto pinned = core::make_push_command(command.Directory, command.Url, command.Branch, command.Destination, aApproved);
+			if (!pinned || self.Projection.Status.Head != aApproved || self.Projection.Status.Branch != command.Branch) {
+				self.Projection.Failure = local_changes_failure{ .Operation = local_changes_operation::pushing, .Failure = author_git_failure::failed, .RefusedBeforeRunning = true };
+				self.publish();
+				return;
+			}
+			command = *pinned;
+		}
+		self.with_consent([&self, command] {
 			self.write(
-				local_changes_operation::pushing, [command](implementation& aSelf, const local_changes_subject&, std::stop_token aStop) { return aSelf.Git.push(command, aStop); }, true);
+				local_changes_operation::pushing, [command](implementation& aSelf, const local_changes_subject&, std::stop_token aStop) -> author_git_result<void> {
+					if (command.Source) {
+						const auto status = aSelf.Git.status(command.Directory, aStop);
+						if (!status || status->Head != command.Source || status->Branch != command.Branch) {
+							return std::unexpected{ author_git_error{ .Failure = author_git_failure::failed, .Message = "The branch changed. Review the new commits before pushing." } };
+						}
+					}
+					return aSelf.Git.push(command, aStop);
+				},
+				true);
 		});
 	}
 

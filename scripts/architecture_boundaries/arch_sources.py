@@ -535,7 +535,7 @@ def author_git_catalogue(g: Gate) -> Iterator[str]:
             "CreateNewSession",
             "unix_descriptor_sweep::bound()",
             "kill_process_group_and_reap",
-            "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination)",
+            "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination, aCommand.Source)",
             "*rebuilt != aCommand",
             "core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches, aCommand.PullRequest)",
             "core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create, aCommand.Start)",

@@ -449,7 +449,7 @@ namespace bpr::adapters::git {
 				// branch: never forced, no tags, no delete, one plain branch.
 				// Words inside the URL or branch ("salesforce", "enforce")
 				// are not options and do not refuse it.
-				if (const auto rebuilt = core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination); !rebuilt || *rebuilt != aCommand) {
+				if (const auto rebuilt = core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination, aCommand.Source); !rebuilt || *rebuilt != aCommand) {
 					return std::unexpected{ failure(author_git_failure::malformed) };
 				}
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Hooks, aStop, true));

@@ -191,7 +191,7 @@ namespace bpr::application {
 		void stage_change(std::string aPath, core::local_change_hunk aChange);
 		void unstage_change(std::string aPath, core::local_change_hunk aChange);
 		void commit(core::local_commit_request aRequest);
-		void push();
+		void push(std::optional<core::git_commit_oid> aApproved = std::nullopt);
 		/// \brief Reads GitHub's branch through the author's Git.
 		void check_again();
 		/// \brief The one-time question's answer; a yes is remembered for the subject.
