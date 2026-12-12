@@ -80,11 +80,10 @@ namespace bpr::application {
 	{
 		if (Dependencies.Store != nullptr && Dependencies.Effects != nullptr && Dependencies.DecisionLane != nullptr) {
 			// The serial lane keeps every earlier write of the session ahead of
-			// this one; its verdict comes back to the decision lane.
-			show(aSession);
-			notify_waiting();
+			// this one. Post before showing it so a subscriber's next
+			// edit cannot enter the store ahead of this one.
 			try {
-				Dependencies.Effects->post([store = Dependencies.Store, lane = Dependencies.DecisionLane, alive = std::weak_ptr<bool>{ Alive }, aSession, queue = Queues[aSession], then = std::move(aThen)] {
+				Dependencies.Effects->post([store = Dependencies.Store, lane = Dependencies.DecisionLane, alive = std::weak_ptr<bool>{ Alive }, aSession, queue = Queues[aSession], then = aThen] {
 					const auto kept = store->store(aSession, queue);
 					try {
 						lane->post([alive, then, kept] {
@@ -101,7 +100,10 @@ namespace bpr::application {
 				// A closed lane takes no more writes: nothing was kept, so
 				// nothing may be written to an agent.
 				aThen(false);
+				return;
 			}
+			show(aSession);
+			notify_waiting();
 			return;
 		}
 		const auto kept = Dependencies.Store == nullptr || Dependencies.Store->store(aSession, Queues[aSession]);
@@ -179,6 +181,10 @@ namespace bpr::application {
 			return;
 		}
 		auto& queue = Queues[aSession];
+		if (const auto pending = PendingEdits.find(aSession); pending != PendingEdits.end()) {
+			pending->second.Drain = true;
+			return;
+		}
 		if (Sending.contains(aSession)) {
 			return;
 		}
@@ -272,43 +278,97 @@ namespace bpr::application {
 		return refused;
 	}
 
+	auto agent_queue_host::save_edit(const std::string& aSession, core::agent_queue aPrevious, const bool aDrain) -> core::queue_refusal
+	{
+		auto& queue = Queues[aSession];
+		if (!Dependencies.Store || !Dependencies.Effects || !Dependencies.DecisionLane) {
+			// Never acknowledge a save without a way to observe its result.
+			const auto kept = !Dependencies.Store || (!Dependencies.Effects && Dependencies.Store->store(aSession, queue));
+			if (!kept) {
+				core::refuse_queue_edit(queue, std::move(aPrevious));
+			}
+			show(aSession);
+			notify_waiting();
+			if (kept && aDrain) {
+				drain(aSession);
+			}
+			return kept ? core::queue_refusal::none : core::queue_refusal::not_saved;
+		}
+
+		auto& pending = PendingEdits.try_emplace(aSession, std::move(aPrevious)).first->second;
+		pending.Last  = queue.Revision;
+		pending.Drain = pending.Drain || aDrain;
+		commit_then(aSession, [this, aSession, written = queue](const bool aKept) {
+			auto found = PendingEdits.find(aSession);
+			if (found == PendingEdits.end()) {
+				return;
+			}
+			if (written.Revision != found->second.Last) {
+				// The later snapshot includes this edit. Its verdict will
+				// decide what the windows see if the store is still down.
+				if (aKept) {
+					found->second.Saved = written;
+				}
+				return;
+			}
+			auto edits = std::move(found->second);
+			PendingEdits.erase(found);
+			if (!aKept) {
+				auto& current = Queues[aSession];
+				if (current.Revision == written.Revision) {
+					core::refuse_queue_edit(current, std::move(edits.Saved));
+				} else {
+					core::pause(current, core::queue_pause::not_saved);
+				}
+				show(aSession);
+				notify_waiting();
+			} else if (edits.Drain) {
+				drain(aSession);
+			}
+		});
+		return core::queue_refusal::none;
+	}
+
 	auto agent_queue_host::withdraw(const std::string& aSession, const std::uint64_t aId, const std::optional<std::uint64_t> aSeen) -> core::queue_refusal
 	{
-		auto&      queue   = Queues[aSession];
-		const auto refused = core::withdraw(queue, aId, aSeen.value_or(queue.Revision));
+		auto&      queue    = Queues[aSession];
+		auto       previous = queue;
+		const auto refused  = core::withdraw(queue, aId, aSeen.value_or(queue.Revision));
 		if (refused == core::queue_refusal::none) {
-			commit(aSession);
+			return save_edit(aSession, std::move(previous));
 		}
 		return refused;
 	}
 
 	auto agent_queue_host::reorder(const std::string& aSession, const std::uint64_t aId, const int aBy, const std::optional<std::uint64_t> aSeen) -> core::queue_refusal
 	{
-		auto&      queue   = Queues[aSession];
-		const auto refused = core::reorder(queue, aId, aBy, aSeen.value_or(queue.Revision));
+		auto&      queue    = Queues[aSession];
+		auto       previous = queue;
+		const auto refused  = core::reorder(queue, aId, aBy, aSeen.value_or(queue.Revision));
 		if (refused == core::queue_refusal::none) {
-			commit(aSession);
+			return save_edit(aSession, std::move(previous));
 		}
 		return refused;
 	}
 
 	auto agent_queue_host::hold(const std::string& aSession, const std::uint64_t aId, const std::optional<std::uint64_t> aSeen) -> core::queue_refusal
 	{
-		auto&      queue   = Queues[aSession];
-		const auto refused = core::hold(queue, aId, aSeen.value_or(queue.Revision));
+		auto&      queue    = Queues[aSession];
+		auto       previous = queue;
+		const auto refused  = core::hold(queue, aId, aSeen.value_or(queue.Revision));
 		if (refused == core::queue_refusal::none) {
-			commit(aSession);
+			return save_edit(aSession, std::move(previous));
 		}
 		return refused;
 	}
 
 	auto agent_queue_host::release_hold(const std::string& aSession, const std::uint64_t aId, std::optional<std::string> aText) -> core::queue_refusal
 	{
-		auto&      queue   = Queues[aSession];
-		const auto refused = core::release_hold(queue, aId, std::move(aText), queue.Revision);
+		auto&      queue    = Queues[aSession];
+		auto       previous = queue;
+		const auto refused  = core::release_hold(queue, aId, std::move(aText), queue.Revision);
 		if (refused == core::queue_refusal::none) {
-			commit(aSession);
-			drain(aSession);
+			return save_edit(aSession, std::move(previous), true);
 		}
 		return refused;
 	}
@@ -319,6 +379,8 @@ namespace bpr::application {
 		commit(aSession);
 	}
 
+	// Resume claims the next message immediately. Its own durable claim
+	// already gates delivery. Pause affects the messages after that claim.
 	auto agent_queue_host::resume(const std::string& aSession, const std::optional<std::uint64_t> aSeen) -> core::queue_refusal
 	{
 		auto&      queue   = Queues[aSession];
@@ -458,10 +520,10 @@ namespace bpr::application {
 		if (found == Queues.end()) {
 			return core::queue_refusal::unknown_entry;
 		}
-		const auto refused = core::discard_uncertain(found->second, aId, aSeen.value_or(found->second.Revision));
+		auto       previous = found->second;
+		const auto refused  = core::discard_uncertain(found->second, aId, aSeen.value_or(found->second.Revision));
 		if (refused == core::queue_refusal::none) {
-			commit(aSession);
-			drain(aSession);
+			return save_edit(aSession, std::move(previous), true);
 		}
 		return refused;
 	}

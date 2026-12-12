@@ -165,6 +165,7 @@ namespace bpr::core {
 		case queue_pause::restarted:        return "restarted";
 		case queue_pause::delivery_unknown: return "delivery-unknown";
 		case queue_pause::changed_target:   return "changed-target";
+		case queue_pause::not_saved:        return "not-saved";
 		case queue_pause::lost_access:      return "lost-access";
 		}
 		return "unknown";
@@ -311,6 +312,19 @@ namespace bpr::core {
 		found->Held = false;
 		++aQueue.Revision;
 		return queue_refusal::none;
+	}
+
+	void refuse_queue_edit(agent_queue& aQueue, agent_queue aSaved)
+	{
+		for (auto& entry : aSaved.Entries) {
+			if (entry.Held) {
+				const auto edited = find(aQueue, entry.Id);
+				entry.Held        = edited != aQueue.Entries.end() && edited->Held;
+			}
+		}
+		aSaved.Revision = aQueue.Revision + 1U;
+		aSaved.Paused   = queue_pause::not_saved;
+		aQueue          = std::move(aSaved);
 	}
 
 	void pause(agent_queue& aQueue, const queue_pause aWhy)

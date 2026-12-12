@@ -194,6 +194,8 @@ namespace bpr::core {
 		/// [[BPR-2181]]. The review's authority ended: the account or its
 		/// identity changed, or the pull request became unreadable.
 		lost_access,
+		/// A queue edit could not be saved. Do not send restored messages.
+		not_saved,
 	};
 	[[nodiscard]] auto stable_name(queue_pause aPause) noexcept -> std::string_view;
 
@@ -241,7 +243,10 @@ namespace bpr::core {
 	/// \brief Save (with the new text) or Cancel (none) lifts the hold; the
 	/// queue continues by itself unless paused for another reason.
 	[[nodiscard]] auto release_hold(agent_queue& aQueue, std::uint64_t aId, std::optional<std::string> aText, std::uint64_t aFrom) -> queue_refusal;
-	void               pause(agent_queue& aQueue, queue_pause aWhy);
+	/// \brief Pause at the last saved contents. An editor closed while saving
+	/// does not keep its message locked, even when its new text was refused.
+	void refuse_queue_edit(agent_queue& aQueue, agent_queue aSaved);
+	void pause(agent_queue& aQueue, queue_pause aWhy);
 	/// \brief Resume queue: never through an edit hold or unresolved delivery.
 	[[nodiscard]] auto resume(agent_queue& aQueue, std::uint64_t aFrom) -> queue_refusal;
 
