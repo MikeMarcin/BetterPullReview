@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2617"
 title: "Recover Feedback between publication steps"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0124"]
 depends_on: []
 priority: "P2"
