@@ -90,7 +90,7 @@ namespace bpr::application {
 		local_changes_operation Operation = local_changes_operation::none;
 		author_git_failure      Failure   = author_git_failure::failed;
 		std::string             Message;
-		/// The push was refused before anything ran: GitHub has commits the branch lacks.
+		/// The requested Git operation was refused before it ran.
 		bool RefusedBeforeRunning                           = false;
 		bool operator==(const local_changes_failure&) const = default;
 	};

@@ -397,7 +397,7 @@ namespace bpr::application {
 			Projection.NotPushedAvailable = Projection.Hosted.Tip.has_value() && Projection.Hosted.TipKnown;
 			Projection.Push               = core::decide_push(Projection.Status, Projection.Hosted);
 			Projection.HeadOnHost         = core::head_on_host(Projection.Status, Projection.Hosted);
-			Projection.AmendOffered       = core::amend_offered(Projection.Status, Projection.HeadOnHost);
+			Projection.AmendOffered       = Projection.Status.Branch == Projection.Subject.Branch && core::amend_offered(Projection.Status, Projection.HeadOnHost);
 			Projection.Command            = Url.empty() ? std::nullopt : core::make_push_command(Projection.Subject.Worktree, Url, Projection.Subject.Branch, Projection.Subject.HostedBranch);
 			if (aFound.Failure) {
 				Projection.Failure = aFound.Failure;
@@ -643,17 +643,43 @@ namespace bpr::application {
 		if (!self.Projection.Excluded.empty()) {
 			return;
 		}
-		auto decided = core::decide_commit(self.Projection.Status, aRequest, self.Projection.HeadOnHost);
+		auto decided = core::decide_commit(self.Projection.Status, aRequest, self.Projection.HeadOnHost, self.Projection.Subject.Branch);
 		if (!decided) {
+			if (decided.error() == core::local_commit_refusal::wrong_branch) {
+				self.Projection.Failure = local_changes_failure{ .Operation = local_changes_operation::committing, .Failure = author_git_failure::failed, .Message = "Check out the draft branch before committing.", .RefusedBeforeRunning = true };
+				self.publish();
+			}
 			return;
 		}
-		self.with_consent([&self, accepted = std::move(*decided)] {
-			self.write(local_changes_operation::committing, [plan = accepted](implementation& aSelf, const local_changes_subject& aSubject, std::stop_token aStop) {
+		self.with_consent([&self, accepted = std::move(*decided), expected = self.Projection.Status] {
+			self.write(local_changes_operation::committing, [plan = accepted, expected](implementation& aSelf, const local_changes_subject& aSubject, std::stop_token aStop) -> author_git_result<void> {
+				const auto current = aSelf.Git.status(aSubject.Worktree, aStop);
+				if (!current) {
+					return std::unexpected{ current.error() };
+				}
+				const auto samePath = [](const core::local_status_entry& aLeft, const core::local_status_entry& aRight) {
+					return aLeft.Path == aRight.Path && aLeft.Original == aRight.Original && aLeft.Status == aRight.Status;
+				};
+				if (current->Branch != aSubject.Branch || current->Head != expected.Head
+					|| !std::ranges::equal(current->Staged, expected.Staged, samePath)
+					|| (!plan.Only.empty() && !std::ranges::equal(current->Unstaged, expected.Unstaged, samePath))) {
+					return std::unexpected{ author_git_error{ .Failure = author_git_failure::failed, .Message = "The checkout changed. Check the branch and staged files before committing." } };
+				}
 				// [[BPR-2112]]. A commit of named paths alone adds them first,
 				// so a file the run created or removed is taken too.
 				if (!plan.Only.empty()) {
-					if (auto staged = aSelf.Git.stage_paths(aSubject.Worktree, plan.Only, aStop); !staged) {
-						return staged;
+					// Already staged deletions (including rename sources) no
+					// longer exist in either the worktree or index.
+					auto add = std::vector<std::string>{ };
+					for (const auto& entry : current->Unstaged) {
+						if (std::ranges::binary_search(plan.Only, entry.Path)) {
+							add.push_back(entry.Path);
+						}
+					}
+					if (!add.empty()) {
+						if (auto staged = aSelf.Git.stage_paths(aSubject.Worktree, add, aStop); !staged) {
+							return staged;
+						}
 					}
 				}
 				return aSelf.Git.commit(aSubject.Worktree, plan, aStop);

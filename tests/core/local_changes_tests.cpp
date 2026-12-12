@@ -134,6 +134,13 @@ namespace {
 
 		const auto plan = core::decide_commit(one, { .Subject = "Test leading zeros", .Description = "" }, false);
 		expect(plan && plan->Files == 1U && plan->Message == "Test leading zeros\n" && !plan->Amend, "Commit 1 File");
+		expect(core::decide_commit(one, { .Subject = "x" }, false, "another").error() == core::local_commit_refusal::wrong_branch, "a different branch cannot take the draft commit");
+		const auto renamed = status({ { .Path = "new", .Original = "old", .Status = core::local_file_status::renamed } }, { });
+		expect(core::uncommitted_paths(renamed) == std::vector<std::string>{ "new", "old" }, "the preview names both sides of a rename");
+		expect(!core::decide_commit(renamed, { .Subject = "x", .Only = { "new" } }, false), "a partial selection cannot split a rename");
+		auto recreated = renamed;
+		recreated.Unstaged.push_back({ .Path = "old", .Status = core::local_file_status::added });
+		expect(!core::decide_commit(recreated, { .Subject = "x", .Only = { "old", "new" } }, false), "a recreated source cannot join the rename");
 		expect(core::decide_commit(clean, { .Subject = "x" }, false).error() == core::local_commit_refusal::nothing_staged, "nothing staged");
 		expect(core::decide_commit(one, { .Subject = "  " }, false).error() == core::local_commit_refusal::no_subject, "no subject");
 		auto detached   = one;

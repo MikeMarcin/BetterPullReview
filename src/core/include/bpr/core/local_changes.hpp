@@ -74,6 +74,8 @@ namespace bpr::core {
 	[[nodiscard]] auto has_unmerged(const local_worktree_status& aStatus) noexcept -> bool;
 	/// \brief The distinct paths with any uncommitted change, staged or not.
 	[[nodiscard]] auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>;
+	/// \brief A selected rename includes the deletion of the old path.
+	[[nodiscard]] auto include_rename_sources(const local_worktree_status& aStatus, std::vector<std::string> aPaths) -> std::vector<std::string>;
 	/// \brief Sorts both lists by path and drops exact duplicates, so equal
 	/// observations present equally.
 	[[nodiscard]] auto normalized(local_worktree_status aStatus) -> local_worktree_status;
@@ -184,6 +186,7 @@ namespace bpr::core {
 		not_changed,
 		no_subject,
 		detached,
+		wrong_branch,
 		/// Amend needs a commit to amend.
 		unborn,
 		unmerged,
@@ -208,7 +211,7 @@ namespace bpr::core {
 	[[nodiscard]] auto commit_message(std::string_view aSubject, std::string_view aDescription) -> std::string;
 	/// \brief Commit N Files: offered when the request can run, with the exact
 	/// message. `aHeadOnHost` says the last commit is reachable from GitHub.
-	[[nodiscard]] auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, bool aHeadOnHost)
+	[[nodiscard]] auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, bool aHeadOnHost, std::string_view aDraftBranch = { })
 		-> std::expected<local_commit_plan, local_commit_refusal>;
 	/// \brief Amend is offered: there is a last commit and GitHub does not have it.
 	[[nodiscard]] auto amend_offered(const local_worktree_status& aStatus, bool aHeadOnHost) noexcept -> bool;

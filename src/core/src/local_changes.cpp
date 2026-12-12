@@ -216,6 +216,18 @@ namespace bpr::core {
 		return std::ranges::any_of(aStatus.Staged, unmerged) || std::ranges::any_of(aStatus.Unstaged, unmerged);
 	}
 
+	auto include_rename_sources(const local_worktree_status& aStatus, std::vector<std::string> aPaths) -> std::vector<std::string>
+	{
+		for (const auto& entry : aStatus.Staged) {
+			if (entry.Status == local_file_status::renamed && !entry.Original.empty() && std::ranges::find(aPaths, entry.Path) != aPaths.end()) {
+				aPaths.push_back(entry.Original);
+			}
+		}
+		std::ranges::sort(aPaths);
+		aPaths.erase(std::ranges::unique(aPaths).begin(), aPaths.end());
+		return aPaths;
+	}
+
 	auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>
 	{
 		auto paths = std::set<std::string>{ };
@@ -225,7 +237,7 @@ namespace bpr::core {
 		for (const auto& entry : aStatus.Unstaged) {
 			paths.insert(entry.Path);
 		}
-		return { paths.begin(), paths.end() };
+		return include_rename_sources(aStatus, { paths.begin(), paths.end() });
 	}
 
 	auto normalized(local_worktree_status aStatus) -> local_worktree_status
@@ -391,6 +403,7 @@ namespace bpr::core {
 		case local_commit_refusal::nothing_staged: return "nothing_staged";
 		case local_commit_refusal::not_changed:    return "not_changed";
 		case local_commit_refusal::no_subject:     return "no_subject";
+		case local_commit_refusal::wrong_branch:   return "wrong_branch";
 		case local_commit_refusal::detached:       return "detached";
 		case local_commit_refusal::unborn:         return "unborn";
 		case local_commit_refusal::unmerged:       return "unmerged";
@@ -422,11 +435,14 @@ namespace bpr::core {
 		return aStatus.Head.has_value() && !aStatus.Branch.empty() && !aHeadOnHost;
 	}
 
-	auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, const bool aHeadOnHost)
+	auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, const bool aHeadOnHost, const std::string_view aDraftBranch)
 		-> std::expected<local_commit_plan, local_commit_refusal>
 	{
 		if (aStatus.Branch.empty()) {
 			return std::unexpected{ local_commit_refusal::detached };
+		}
+		if (!aDraftBranch.empty() && aStatus.Branch != aDraftBranch) {
+			return std::unexpected{ local_commit_refusal::wrong_branch };
 		}
 		if (has_unmerged(aStatus)) {
 			return std::unexpected{ local_commit_refusal::unmerged };
@@ -443,6 +459,18 @@ namespace bpr::core {
 		if (!only.empty()) {
 			// [[BPR-2112]]. Exactly these paths, each with a change to take.
 			const auto changed = uncommitted_paths(aStatus);
+			// A new rename since the preview must not silently broaden it. A
+			// recreated source would commit unrelated content at the old name.
+			for (const auto& entry : aStatus.Staged) {
+				if (entry.Status != local_file_status::renamed) {
+					continue;
+				}
+				const auto oldName = std::ranges::binary_search(only, entry.Original);
+				const auto newName = std::ranges::binary_search(only, entry.Path);
+				if (oldName != newName || (oldName && std::ranges::find(aStatus.Unstaged, entry.Original, &local_status_entry::Path) != aStatus.Unstaged.end())) {
+					return std::unexpected{ local_commit_refusal::not_changed };
+				}
+			}
 			if (aRequest.Amend || std::ranges::any_of(only, [&changed](const std::string& aPath) { return aPath.empty() || std::ranges::find(changed, aPath) == changed.end(); })) {
 				return std::unexpected{ local_commit_refusal::not_changed };
 			}

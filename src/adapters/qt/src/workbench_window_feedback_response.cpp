@@ -209,7 +209,7 @@ namespace bpr::qt {
 		}
 		const auto subject     = FeedbackResponseSubject != nullptr ? FeedbackResponseSubject->text().toStdString() : std::string{ };
 		const auto description = FeedbackResponseDescription != nullptr ? FeedbackResponseDescription->toPlainText().toStdString() : std::string{ };
-		const auto run         = feedback_run_files();
+		const auto run         = core::include_rename_sources(local.Status, feedback_run_files());
 		const auto uncommitted = core::uncommitted_paths(local.Status);
 		const auto branch      = local.Subject.HostedBranch.empty() ? local.Subject.Branch : local.Subject.HostedBranch;
 		const auto ahead       = local.Push.State == core::local_push_state::ahead || local.Push.State == core::local_push_state::missing ? local.Hosted.Ahead : 0U;
