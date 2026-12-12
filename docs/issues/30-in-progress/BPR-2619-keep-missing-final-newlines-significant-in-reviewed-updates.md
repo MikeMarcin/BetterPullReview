@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2619"
 title: "Keep missing final newlines significant in reviewed updates"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0140"]
 depends_on: []
 priority: "P2"
