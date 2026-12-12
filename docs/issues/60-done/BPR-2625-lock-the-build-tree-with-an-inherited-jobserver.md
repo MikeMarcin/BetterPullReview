@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2625"
 title: "Lock the build tree with an inherited jobserver"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2610--BPR-2626--a84724a6da73.json","review":"75e0879dd","finding":"T5"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"94e40a4edf222fb48311778ff6ff6972228b437c","evidence":{"kind":"command","detail":"macOS dev CTest passed test_suite_runner_contract with an inherited FIFO, both job count forms, a fake Ninja checking the live tree lock, and recursion inside a held lock."}}]
 ---
 
 # Lock the build tree with an inherited jobserver
