@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2614"
 title: "Bind the Feedback push to the approved commit"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0124"]
 depends_on: []
 priority: "P1"
