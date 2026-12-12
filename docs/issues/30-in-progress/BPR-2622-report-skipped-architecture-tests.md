@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2622"
 title: "Report skipped architecture tests"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0135"]
 depends_on: []
 priority: "P2"
