@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2613"
 title: "Reconcile only attempted response replies"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0124"]
 depends_on: []
 priority: "P1"
