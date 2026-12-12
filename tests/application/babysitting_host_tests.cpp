@@ -586,10 +586,10 @@ namespace {
 		auto options      = core::babysat_options{ };
 		options.MergeBase = true;
 		babysitting(test, options);
-		auto       base    = 0;
-		const auto head_of = [](const int aN) { return std::string(40U, static_cast<char>('a' + (aN % 6))) + std::to_string(aN); };
+		auto       base   = 0;
+		const auto headOf = [](const int aN) { return std::string(40U, static_cast<char>('a' + (aN % 6))) + std::to_string(aN); };
 		for (; base < 8; ++base) {
-			auto read = behind_read(head_of(base));
+			auto read = behind_read(headOf(base));
 			read.Head = "c" + std::to_string(base);
 			test.Provider.Script.push_back(answer({ { ref(1), read } }));
 			test.Provider.Script.push_back(answer({ { ref(1), read } }));
