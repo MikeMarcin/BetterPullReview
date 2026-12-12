@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2618"
 title: "Commit both paths of a staged rename"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0124"]
 depends_on: []
 priority: "P2"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2610--BPR-2626--a84724a6da73.json","review":"75e0879dd","finding":"A9"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"78de04a0c56a778a53ccb882353c0075311ce525","evidence":{"kind":"command","detail":"macOS dev CTest passed core_local_changes and local_changes. The real Git fixture inspects the named commit tree and staged index after git mv. The old path disappears and an unrelated staged file stays staged. Partial and recreated-source selections are refused."}}]
 ---
 
 # Commit both paths of a staged rename
