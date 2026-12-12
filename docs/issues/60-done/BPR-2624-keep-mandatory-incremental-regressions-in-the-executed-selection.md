@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2624"
 title: "Keep mandatory incremental regressions in the executed selection"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0038"]
 depends_on: []
 priority: "P2"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2610--BPR-2626--a84724a6da73.json","review":"75e0879dd","finding":"T4"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"46c7e76001f2581242657828d45e755620a923b7","evidence":{"kind":"command","detail":"macOS dev CTest passed test_suite_runner_contract with a real small CTest preset. Narrowing out one or all required incremental rows refuses the run, and a diagnostic filter names only executed regressions and actual omissions."}}]
 ---
 
 # Keep mandatory incremental regressions in the executed selection
