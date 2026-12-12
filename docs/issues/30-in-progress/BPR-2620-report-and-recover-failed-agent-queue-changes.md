@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2620"
 title: "Report and recover failed agent queue changes"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0126"]
 depends_on: []
 priority: "P2"
