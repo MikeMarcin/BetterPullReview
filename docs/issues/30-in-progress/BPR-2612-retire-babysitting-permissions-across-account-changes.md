@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2612"
 title: "Retire babysitting permissions across account changes"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0139"]
 depends_on: []
 priority: "P1"
