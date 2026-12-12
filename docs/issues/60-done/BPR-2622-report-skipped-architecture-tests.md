@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2622"
 title: "Report skipped architecture tests"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0135"]
 depends_on: []
 priority: "P2"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2610--BPR-2626--a84724a6da73.json","review":"75e0879dd","finding":"T2"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"addb57971e6e615c74095e04c40f7acf90857f3b","evidence":{"kind":"command","detail":"macOS dev CTest passed architecture_boundary_entry_contract and skip_report_contract with the shared skip reporter."}}]
 ---
 
 # Report skipped architecture tests
