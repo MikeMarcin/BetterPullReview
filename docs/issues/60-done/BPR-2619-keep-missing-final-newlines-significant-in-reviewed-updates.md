@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2619"
 title: "Keep missing final newlines significant in reviewed updates"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0140"]
 depends_on: []
 priority: "P2"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2610--BPR-2626--a84724a6da73.json","review":"75e0879dd","finding":"A10"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"e0cde3e1a345851432de484cae07c1d38eb0c0cb","evidence":{"kind":"command","detail":"macOS dev CTest passed core_uninteresting_updates. Both directions of absent versus LF and CRLF reopen changes for exact and normalized comparison."}}]
 ---
 
 # Keep missing final newlines significant in reviewed updates
