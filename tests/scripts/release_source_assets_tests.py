@@ -797,7 +797,8 @@ python3() {
                         self.assertNotIn("--change-scope", row)
                     for row in rows[8:]:
                         self.assertIn("--heavy-group device-lifecycle", row)
-                    self.assertEqual("--tests-regex" in rows[9], profile == "comprehensive")
+                    for position in (6, 7, 8, 9):
+                        self.assertEqual("--omit-debug-timings" in rows[position], position in (7, 9))
 
     def test_build_failure_stops_without_running_suites_or_later_builds(self):
         phases = ("configure-release", "build-release", "configure-debug", "build-debug", "configure-distribution", "build-distribution")

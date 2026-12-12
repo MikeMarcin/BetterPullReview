@@ -62,6 +62,8 @@ def print_report(report: dict) -> None:
     if selection:
         print(f"Profile: {selection['requested']} -> {selection['effective']}; selected {len(selection['selected'])}/{selection['configured_count']} configured rows")
         print("Declared change scopes: " + ", ".join(selection["change_scopes"]))
+        for name in selection.get("omitted_debug_timings", []):
+            print(f"Dedicated Debug timing omitted: {name}")
         for group in selection.get("omitted_heavy", []):
             print(f"Heavy obligation NOT RUN: {group['id']} ({len(group['tests'])} rows): {group['claim']}")
         for blocker in selection.get("known_release_blockers", []):
@@ -277,10 +279,10 @@ def suite_lock(path: Path):
 
 def run_suite(preset: str, jobs: int, output: Path, ctest: str = "ctest", root: Path = ROOT, tests_regex: str | None = None,
               profile: str = "comprehensive", heavy_groups: list[str] | None = None, change_scopes: list[str] | None = None,
-              include_tests_regex: str | None = None, failures_first: Path | None = None, stress: dict | None = None) -> int:
+              include_tests_regex: str | None = None, failures_first: Path | None = None, stress: dict | None = None, omit_debug_timings: bool = False) -> int:
     with suite_lock(root / "build/.test-suite.lock"):
         return run_locked_suite(preset, jobs, output, ctest, root, tests_regex, profile, heavy_groups, change_scopes, include_tests_regex, failures_first,
-                                stress)
+                                stress, omit_debug_timings)
 
 
 def select_profile(names: list[str], profile: str, heavy_groups: list[str] | None, change_scopes: list[str] | None, root: Path = ROOT) -> dict:
@@ -623,9 +625,55 @@ def run_failure_first_batches(ctest: str, preset: str, jobs: int, root: Path, ou
     return result, code
 
 
+# Only dedicated timing courses. Mixed functional and resource courses stay.
+DEBUG_TIMINGS = frozenset({
+    "application_large_review_history", "application_large_review_launch",
+    "application_large_review_responsiveness", "application_large_review_active_work",
+    "application_large_review_pathological", "application_large_review_prepared_open",
+    "core_diff_compute_benchmark", "application_source_pr_search_performance",
+})
+
+
+def final_selection(selection: dict, manifest: dict, include_tests_regex: str | None, tests_regex: str | None,
+                    omit_debug_timings: bool, root: Path) -> list[str]:
+    """Apply all filters before accounting for focused and heavy obligations."""
+    all_names = [test["name"] for test in manifest["tests"]]
+    included = [name for name in all_names if include_tests_regex is not None and re.search(include_tests_regex, name)]
+    if include_tests_regex is not None and not included:
+        raise ValueError("The requested focused regression inclusion matched no tests")
+    if "incremental" in selection["change_scopes"] and not included:
+        raise ValueError("Incremental qualification requires explicit --include-tests-regex patch regressions")
+    included_names = set(selection["selected"]) | set(included)
+    selection["selected"] = [name for name in all_names if name in included_names]
+    expected = [name for name in selection["selected"] if tests_regex is None or re.search(tests_regex, name)]
+    if selection["requested"] == "hostile":
+        # RFC-BPR-0136. A row DISABLED as a classified defect (each names its
+        # remedy card in tests/) is left out and listed, not run as a skip.
+        disabled = disabled_rows(manifest)
+        selection["excluded_disabled"] = [name for name in expected if name in disabled]
+        expected = [name for name in expected if name not in disabled]
+    if omit_debug_timings or selection["requested"] == "debug-residual":
+        selection["omitted_debug_timings"] = [name for name in all_names if name in DEBUG_TIMINGS]
+        expected = [name for name in expected if name not in DEBUG_TIMINGS]
+    executed = set(expected)
+    missing = set(included) - executed
+    if "incremental" in selection["change_scopes"] and missing:
+        raise ValueError("Incremental selection drops required regressions: " + ", ".join(sorted(missing)))
+    selection["focused_regressions"] = [name for name in included if name in executed]
+    if selection["requested"] in {"normal", "heavy", "debug-residual", "comprehensive"} and selection["definition_sha256"]:
+        groups = json.loads((root / "tests/release_test_profiles.json").read_text())["groups"]
+        omitted = set(all_names) - executed
+        selection["omitted_heavy"] = [{**group, "tests": [name for name in group["tests"] if name in omitted]}
+                                      for group in groups if omitted.intersection(group["tests"])]
+    if not expected:
+        raise ValueError("The selected CTest preset contains no tests")
+    selection["selected"] = expected
+    return expected
+
+
 def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Path, tests_regex: str | None = None,
                      profile: str = "comprehensive", heavy_groups: list[str] | None = None, change_scopes: list[str] | None = None,
-                     include_tests_regex: str | None = None, failures_first: Path | None = None, stress: dict | None = None) -> int:
+                     include_tests_regex: str | None = None, failures_first: Path | None = None, stress: dict | None = None, omit_debug_timings: bool = False) -> int:
     if sys.flags.optimize or os.environ.get("PYTHONOPTIMIZE"):
         raise ValueError("Qualification requires Python assertions enabled (no -O/PYTHONOPTIMIZE)")
     if profile == "risk-preflight" and (tests_regex is not None or failures_first is not None):
@@ -636,7 +684,7 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
                               check=True, text=True, capture_output=True)
     selected = json.loads(manifest.stdout)
     validate_schedule(selected)
-    if profile == "debug-residual":
+    if profile == "debug-residual" or omit_debug_timings:
         validate_native_configuration(selected)
     if profile == "risk-preflight":
         modes = {row.get("config") for row in selected["tests"]}
@@ -645,25 +693,7 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
         validate_native_configuration(selected, next(iter(modes)), "Risk preflight")
     all_names = [test["name"] for test in selected["tests"]]
     selection = select_profile(all_names, profile, heavy_groups, change_scopes, root)
-    included = [name for name in all_names if include_tests_regex is not None and re.search(include_tests_regex, name)]
-    if include_tests_regex is not None and not included:
-        raise ValueError("The requested focused regression inclusion matched no tests")
-    if "incremental" in (change_scopes or []) and not included:
-        raise ValueError("Incremental qualification requires explicit --include-tests-regex patch regressions")
-    included_names = set(selection["selected"]) | set(included)
-    selection["selected"] = [name for name in all_names if name in included_names]
-    for group in selection["omitted_heavy"]:
-        group["tests"] = [name for name in group["tests"] if name not in included]
-    selection["omitted_heavy"] = [group for group in selection["omitted_heavy"] if group["tests"]]
-    expected = [name for name in selection["selected"] if tests_regex is None or re.search(tests_regex, name)]
-    if profile == "hostile":
-        # RFC-BPR-0136. A row DISABLED as a classified defect (each names its
-        # remedy card in tests/) is left out and listed, not run as a skip.
-        disabled = disabled_rows(selected)
-        selection["excluded_disabled"] = [name for name in expected if name in disabled]
-        expected = [name for name in expected if name not in disabled]
-    if not expected:
-        raise ValueError("The selected CTest preset contains no tests")
+    expected = final_selection(selection, selected, include_tests_regex, tests_regex, omit_debug_timings, root)
     priority = failure_priority(selected, expected, preset, failures_first) if failures_first is not None else None
     if priority is not None:
         selection["failure_priority"] = priority
@@ -676,7 +706,7 @@ def run_locked_suite(preset: str, jobs: int, output: Path, ctest: str, root: Pat
         conditions = stress_conditions(given.get("time_scale"), given.get("contend"), given.get("jitter_seed"), given.get("font_stretch"),
                                        selection.get("conditions") if profile == "hostile" else None)
         selection["stress"] = {key: value for key, value in conditions.items() if key != "environment"}
-    selection.update(selected=expected, selection_regex=tests_regex, focused_regression_regex=include_tests_regex, focused_regressions=included,
+    selection.update(selected=expected, selection_regex=tests_regex, focused_regression_regex=include_tests_regex,
                      omitted=sorted(set(all_names) - set(expected)), manifest_sha256=hashlib.sha256(manifest.stdout.encode()).hexdigest())
     (output / "selection.json").write_text(json.dumps(selection, indent=2) + "\n", encoding="utf-8")
     print(f"Admitted profile {selection['requested']} -> {selection['effective']}: {len(expected)}/{len(all_names)} rows; {len(selection['omitted'])} omitted (not qualified)", flush=True)
@@ -805,6 +835,7 @@ def main() -> int:
     parser.add_argument("--preset", default="dev")
     parser.add_argument("--jobs", type=int, default=4, help="Bounded CTest concurrency; exclusive courses stay serial; only audited correctness may overlap")
     parser.add_argument("--output-dir", type=Path, help="New directory for this run's log, JUnit and timing report")
+    parser.add_argument("--omit-debug-timings", action="store_true", help="Apply the dedicated timing exclusions to native Debug release qualification")
     parser.add_argument("--tests-regex", help="Bounded selection from the validated preset; the existing tooling preflight still runs")
     parser.add_argument("--profile", choices=list(PROFILES), default="comprehensive",
                         help="Normal release checks, named heavy obligations, every configured row (default), early risk discovery only, "
@@ -849,7 +880,7 @@ def main() -> int:
     if not args.phase_ledger:
         return run_suite(args.preset, args.jobs, output.resolve(), tests_regex=args.tests_regex,
                          profile=args.profile, heavy_groups=args.heavy_group, change_scopes=args.change_scope, include_tests_regex=args.include_tests_regex, failures_first=args.failures_first,
-                         stress=stress)
+                         stress=stress, omit_debug_timings=args.omit_debug_timings)
     import release_phase_ledger as ledger
     context = json.loads(args.phase_context.read_text(encoding="utf-8"))
     context.update(preset=args.preset, jobs=args.jobs, output=str(output.resolve()), selection_regex=args.tests_regex,
@@ -861,7 +892,7 @@ def main() -> int:
     try:
         code = run_suite(args.preset, args.jobs, output.resolve(), tests_regex=args.tests_regex,
                          profile=args.profile, heavy_groups=args.heavy_group, change_scopes=args.change_scope, include_tests_regex=args.include_tests_regex, failures_first=args.failures_first,
-                         stress=stress)
+                         stress=stress, omit_debug_timings=args.omit_debug_timings)
     except Exception as error:
         ledger.finish(args.phase_ledger, identity, outcome="refused", seconds=time.monotonic() - started, exit_code=None,
                       detail=str(error), results={"reports": {}, "diagnostic_note": "Output existed before this attempt; not attributed"}

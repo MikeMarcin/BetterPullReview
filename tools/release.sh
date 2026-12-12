@@ -736,7 +736,7 @@ if [[ "${SKIP_TESTS}" == "0" ]]; then
     python3 scripts/run_test_suite.py --preset qualification-release --profile risk-preflight "${PREFLIGHT_ARGUMENTS[@]}" || PREFLIGHT_STATUS=$?
     # Collect Debug discovery even when Release failed; never start long suites
     # until both results are reconciled. Keep each mode's native ledger exit.
-    python3 scripts/run_test_suite.py --preset dev --profile risk-preflight "${PREFLIGHT_ARGUMENTS[@]}" || {
+    python3 scripts/run_test_suite.py --preset dev --profile risk-preflight "${PREFLIGHT_ARGUMENTS[@]}" --omit-debug-timings || {
         status=$?
         if [[ "${PREFLIGHT_STATUS}" == 0 ]]; then PREFLIGHT_STATUS="${status}"; fi
     }
@@ -754,10 +754,8 @@ if [[ "${SKIP_TESTS}" == "0" ]]; then
     if [[ -n "${DEBUG_FAILURES_FIRST}" ]]; then DEBUG_TEST_ARGUMENTS+=(--failures-first "${DEBUG_FAILURES_FIRST}"); fi
     if [[ "${TEST_PROFILE}" == comprehensive ]]; then
         DEBUG_PROFILE=comprehensive
-        # The standing owner policy omits only these dedicated Debug timing
-        # courses. Mixed functional courses retain their actual results.
-        DEBUG_TEST_ARGUMENTS+=(--tests-regex '^(?!(application_large_review_(history|launch|responsiveness|active_work|pathological|prepared_open)|core_diff_compute_benchmark|application_source_pr_search_performance)$).*')
     fi
+    DEBUG_TEST_ARGUMENTS+=(--omit-debug-timings)
     python3 scripts/run_test_suite.py --preset dev --profile "${DEBUG_PROFILE}" "${DEBUG_TEST_ARGUMENTS[@]}"
 else
     log "Skipping tests"

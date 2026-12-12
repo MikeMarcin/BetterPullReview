@@ -227,6 +227,24 @@ if name == 'cleanup': (root/'fixture').unlink()
             with self.subTest(profile=profile, groups=groups, scopes=scopes), self.assertRaises(ValueError):
                 suite.select_profile(names, profile, groups, scopes)
 
+    def test_debug_release_filters_after_scope_expansion_and_focused_inclusion(self):
+        definition = json.loads((ROOT / "tests/release_test_profiles.json").read_text())
+        names = list(dict.fromkeys(definition["debug_baseline"] + [name for group in definition["groups"] for name in group["tests"]]))
+        manifest = {"tests": [{"name": name} for name in names]}
+        self.assertEqual(len(suite.DEBUG_TIMINGS), 8)
+        for profile, scope in (("debug-residual", "storage"), ("debug-residual", "broad"), ("comprehensive", "routine")):
+            with self.subTest(profile=profile, scope=scope):
+                selected = suite.select_profile(names, profile, [], [scope])
+                original = set(selected["selected"])
+                rows = suite.final_selection(selected, manifest, "^core_diff_compute_benchmark$", None, profile == "comprehensive", ROOT)
+                self.assertEqual(set(rows), original - suite.DEBUG_TIMINGS)
+                self.assertEqual(set(selected["omitted_debug_timings"]), suite.DEBUG_TIMINGS)
+                self.assertEqual(selected["focused_regressions"], [])
+                self.assertTrue(set(definition["debug_baseline"]).issubset(rows))
+                self.assertTrue(suite.DEBUG_TIMINGS.issubset({name for group in selected["omitted_heavy"] for name in group["tests"]}))
+        release = suite.select_profile(names, "comprehensive", [], [])
+        self.assertEqual(suite.final_selection(release, manifest, None, None, False, ROOT), names)
+
     def test_hostile_conditions_are_explicit_bounded_and_never_shorten_a_wait(self):
         # RFC-BPR-0136 ([[BPR-2538]], [[BPR-2541]]).
         defaults = {"jitter": "run-seed", "time_scale": 3, "contend": 2, "font_stretch": 125}
@@ -391,6 +409,16 @@ if name == 'cleanup': (root/'fixture').unlink()
                 self.assertEqual(suite.run_suite("fixture", 1, root / "incremental", root=root, profile="normal", change_scopes=["incremental"], include_tests_regex="^diagnostic_context_age$"), 0)
             self.assertEqual((root / "diagnostic_context_age.runs").read_text(), "run\nrun\n")
             self.assertEqual((root / "new_unclassified_row.runs").read_text(), "run\nrun\n")
+            for index, included in enumerate(("^diagnostic_context_age$", ".*")):
+                with self.subTest(included=included), self.assertRaisesRegex(ValueError, "drops required regressions"):
+                    suite.run_suite("fixture", 1, root / f"filtered-{index}", root=root, profile="normal",
+                                    change_scopes=["incremental"], include_tests_regex=included, tests_regex="^new_unclassified_row$")
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(suite.run_suite("fixture", 1, root / "narrowed", root=root, profile="normal",
+                    change_scopes=["routine"], include_tests_regex=".*", tests_regex="^new_unclassified_row$"), 0)
+            narrowed = json.loads((root / "narrowed/selection.json").read_text())
+            self.assertEqual(narrowed["focused_regressions"], ["new_unclassified_row"])
+            self.assertEqual(narrowed["omitted_heavy"][0]["tests"], ["diagnostic_context_age"])
             for inclusion in (None, "^missing$"):
                 with self.subTest(inclusion=inclusion), self.assertRaises(ValueError):
                     suite.run_suite("fixture", 1, root / ("refused-" + str(inclusion is None)), root=root,
