@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2621"
 title: "Refuse release publication when remote checks fail"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0038"]
 depends_on: []
 priority: "P1"
