@@ -54,6 +54,15 @@ namespace {
 	/// and a one-line difference.
 	void a_merge_of_the_base_keeps_the_shown_change()
 	{
+		for (const auto policy : { core::line_ending_policy::exact, core::line_ending_policy::normalize }) {
+			const auto check = [policy](const std::string& aBefore, const std::string& aAfter) {
+				return one({ .Path = "a.cpp", .EarlierBase = "old\n", .EarlierHead = aBefore, .CurrentBase = "old\n", .CurrentHead = aAfter }, { .LineEndings = policy });
+			};
+			for (const auto* const ended : { "new\n", "new\r\n" }) {
+				expect(!check(ended, "new").Uninteresting && !check("new", ended).Uninteresting, "a changed final terminator reopens the change in either direction");
+			}
+			expect(check("new\n", "new\r\n").Uninteresting.has_value() == (policy == core::line_ending_policy::normalize), "only normalized LF and CRLF are equivalent");
+		}
 		const auto merged = one({ .Path = "src/a.cpp", .EarlierBase = std::string{ Base }, .EarlierHead = std::string{ Head }, .CurrentBase = std::string{ MergedBase }, .CurrentHead = std::string{ MergedHead } });
 		expect(merged.Changed && merged.Uninteresting == reason::same_shown_change, "the base touched the file; its own change is line for line the one reviewed");
 

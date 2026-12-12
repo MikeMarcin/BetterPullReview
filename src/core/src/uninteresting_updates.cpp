@@ -33,7 +33,7 @@ namespace bpr::core {
 			const auto content = std::span<const std::uint8_t>{ aDocument.Bytes }.subspan(static_cast<std::size_t>(aLine.Content.Begin),
 																						  static_cast<std::size_t>(aLine.Content.End - aLine.Content.Begin));
 			auto       text    = std::vector<std::uint8_t>{ };
-			text.reserve(content.size() + 1U);
+			text.reserve(content.size() + 2U);
 			std::ranges::copy_if(content, std::back_inserter(text), [&aOptions](const std::uint8_t aByte) { return aOptions.Whitespace != whitespace_policy::ignore_all || !blank(aByte); });
 			if (aOptions.Whitespace == whitespace_policy::ignore_trailing) {
 				while (!text.empty() && blank(text.back())) {
@@ -42,6 +42,9 @@ namespace bpr::core {
 			}
 			if (aOptions.LineEndings == line_ending_policy::exact && aLine.Ending == text_line_ending::crlf) {
 				text.push_back('\r');
+			}
+			if (aLine.Ending != text_line_ending::none) {
+				text.push_back('\n');
 			}
 			return text;
 		}
