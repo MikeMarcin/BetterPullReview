@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2611"
 title: "Reject stale Stage Change and Unstage Change actions"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0114"]
 depends_on: []
 priority: "P1"
