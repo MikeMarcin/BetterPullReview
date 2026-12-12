@@ -578,6 +578,8 @@ namespace bpr::app {
 		detail::review_mutation_fixture_evidence     AtStep;
 		std::shared_ptr<answers>                     Box   = std::make_shared<answers>();
 		bool                                         Asked = false;
+		std::string                                  FirstSeen;
+		std::string                                  ThirdSeen;
 		std::optional<core::revisioned_review_draft> First;
 		std::optional<core::revisioned_review_draft> Third;
 		std::string                                  Head;

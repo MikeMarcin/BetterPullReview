@@ -623,7 +623,7 @@ namespace bpr::application {
 		void answer_feedback(std::string aItem, std::string aText);
 		/// \brief RFC-BPR-0124 ([[BPR-2112]]). Keeps the response being
 		/// published, step by step, so a stopped one resumes with what remains.
-		void record_feedback_response(core::feedback_response_record aRecord);
+		void record_feedback_response(core::feedback_response_record aRecord, std::function<void(bool)> aSaved = { });
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Places each anchor on the
 		/// latest candidate: the reviewer's lines are read from the anchor's
 		/// commit in the worktree's objects, the candidate's from the store

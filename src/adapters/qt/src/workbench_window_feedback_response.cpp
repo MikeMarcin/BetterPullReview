@@ -223,6 +223,7 @@ namespace bpr::qt {
 											  .Uncommitted = uncommitted,
 											  .Branch      = branch,
 											  .Unpushed    = ahead,
+											  .Head        = local.Status.Head ? hex(*local.Status.Head) : std::string{ },
 											  .Resolve     = FeedbackResolveTicked,
 											  .Rerequest   = FeedbackRerequestTicked ? &*FeedbackRerequestTicked : nullptr });
 	}
@@ -445,16 +446,29 @@ namespace bpr::qt {
 		FeedbackResponseWords.clear();
 		if (standing == core::response_standing::stopped && !FeedbackResponseNewPress) {
 			// Resume: what a read of GitHub and the worktree finds done is not sent again.
-			auto resume = [self = QPointer<workbench_window>{ this }](std::optional<core::response_observed> aRead) {
-				if (self.isNull() || !self->FeedbackResponse || self->LocalDraft == nullptr) {
+			auto resume = [self = QPointer<workbench_window>{ this }, draft = FeedbackResponseDraft, pressed = *FeedbackResponse](std::optional<core::response_observed> aRead) {
+				if (self.isNull() || self->FeedbackResponseDraft != draft || self->FeedbackResponse != pressed || self->LocalDraft == nullptr) {
 					return;
 				}
 				auto        observed = aRead.value_or(core::response_observed{ });
 				const auto& local    = self->LocalDraft->local_projection();
-				observed.HeadOnHost  = observed.HeadOnHost || pushed_now(local);
+				const auto& record   = *self->FeedbackResponse;
+				const auto& branch   = local.Subject.HostedBranch.empty() ? local.Subject.Branch : local.Subject.HostedBranch;
+				const auto& expected = record.Made.empty() ? record.Head : record.Made;
+				if (record.Branch != branch || (!expected.empty() && (!local.Status.Head || hex(*local.Status.Head) != expected))) {
+					self->FeedbackResponseWords    = tr("The branch changed. Review the new plan before sending.");
+					self->FeedbackResponseNewPress = true;
+					self->present_feedback_response();
+					return;
+				}
 				observed.Drafts.clear();
 				for (const auto& entry : self->RepliesShown.Entries) {
-					observed.Drafts.emplace_back(entry.Id.value(), entry.Body);
+					observed.Drafts.push_back({ .Thread = entry.Thread, .Draft = entry.Id.value(), .Revision = entry.Revision, .Body = entry.Body, .HeldBack = entry.HeldBack });
+				}
+				if (!aRead && self->FeedbackResponseGitHub.Read) {
+					self->FeedbackResponseWords = tr("GitHub could not be read. Try Resume again.");
+					self->present_feedback_response();
+					return;
 				}
 				const auto read   = aRead.has_value() || !core::response_needs_read(*self->FeedbackResponse);
 				auto       result = core::resume_feedback_response(*self->FeedbackResponse, read ? std::optional{ observed } : std::nullopt);
@@ -469,9 +483,6 @@ namespace bpr::qt {
 					return;
 				}
 				self->FeedbackResponse = std::move(*result);
-				if (self->FeedbackResponseLocal.Record) {
-					self->FeedbackResponseLocal.Record(*self->FeedbackResponse);
-				}
 				self->advance_feedback_response();
 			};
 			if (FeedbackResponseGitHub.Read) {
@@ -491,9 +502,6 @@ namespace bpr::qt {
 		}
 		FeedbackResponseNewPress = false;
 		FeedbackResponse         = core::begin_feedback_response(*plan, QDateTime::currentMSecsSinceEpoch());
-		if (FeedbackResponseLocal.Record) {
-			FeedbackResponseLocal.Record(*FeedbackResponse);
-		}
 		advance_feedback_response();
 	}
 
@@ -505,6 +513,9 @@ namespace bpr::qt {
 		if (const auto next = core::next_response_step(*FeedbackResponse)) {
 			run_feedback_response_step(*next);
 			return;
+		}
+		if (FeedbackResponseLocal.Record) {
+			FeedbackResponseLocal.Record(*FeedbackResponse, { });
 		}
 		if (core::response_standing_of(*FeedbackResponse) == core::response_standing::published) {
 			FeedbackResolveTicked.clear();
@@ -535,11 +546,22 @@ namespace bpr::qt {
 	void workbench_window::run_feedback_response_step(const std::size_t aStep)
 	{
 		FeedbackResponse = core::start_response_step(std::move(*FeedbackResponse), aStep);
-		if (FeedbackResponseLocal.Record) {
-			FeedbackResponseLocal.Record(*FeedbackResponse);
-		}
 		present_feedback_response();
-		perform_feedback_response_step(aStep, false);
+		if (!FeedbackResponseLocal.Record) {
+			settle_feedback_response(aStep, core::response_outcome::failed, tr("The response could not be saved.").toStdString());
+			return;
+		}
+		// Journal the running step before starting any Git or GitHub effect.
+		FeedbackResponseLocal.Record(*FeedbackResponse, [self = QPointer<workbench_window>{ this }, aStep, draft = FeedbackResponseDraft, record = *FeedbackResponse](bool aSaved) {
+			if (!self || self->FeedbackResponseDraft != draft || self->FeedbackResponse != record) {
+				return;
+			}
+			if (!aSaved) {
+				self->settle_feedback_response(aStep, core::response_outcome::failed, tr("The response could not be saved.").toStdString());
+				return;
+			}
+			self->perform_feedback_response_step(aStep, false);
+		});
 	}
 
 	void workbench_window::perform_feedback_response_step(const std::size_t aStep, const bool aChecked)
@@ -551,14 +573,28 @@ namespace bpr::qt {
 			FeedbackResponsePhase    = aPhase;
 			FeedbackResponseLocalRan = false;
 		};
+		if (step.Kind == core::response_step_kind::push || step.Kind == core::response_step_kind::observe) {
+			if (!local.Status.Head || local.Status.Branch != local.Subject.Branch || hex(*local.Status.Head) != core::response_head(*FeedbackResponse)) {
+				FeedbackResponseNewPress = true;
+				FeedbackResponseWords    = tr("The branch changed. Review the new plan before sending.");
+				fail(FeedbackResponseWords);
+				return;
+			}
+		}
 		switch (step.Kind) {
 		case core::response_step_kind::commit: {
+			if (!FeedbackResponse->Head.empty() && (!local.Status.Head || hex(*local.Status.Head) != FeedbackResponse->Head)) {
+				FeedbackResponseNewPress = true;
+				FeedbackResponseWords    = tr("The branch changed. Review the new plan before sending.");
+				fail(FeedbackResponseWords);
+				return;
+			}
 			if (!FeedbackResponseLocal.Commit || !FeedbackResponse->Commit) {
 				fail(tr("Your own Git is not set up for this worktree."));
 				return;
 			}
 			auto request = core::local_commit_request{ .Subject = FeedbackResponse->Commit->Subject, .Description = FeedbackResponse->Commit->Description, .Only = FeedbackResponse->Commit->Files };
-			if (const auto decided = core::decide_commit(local.Status, request, local.HeadOnHost); !decided) {
+			if (const auto decided = core::decide_commit(local.Status, request, local.HeadOnHost, local.Subject.Branch); !decided) {
 				fail(decided.error() == core::local_commit_refusal::no_subject ? tr("the commit has no subject")
 						 : decided.error() == core::local_commit_refusal::not_changed
 						 ? tr("a file to commit has no change now")
@@ -575,7 +611,7 @@ namespace bpr::qt {
 				settle_feedback_response(aStep, core::response_outcome::done, { });
 			} else if (local.Push.Offered && FeedbackResponseLocal.Push) {
 				begin(feedback_response_phase::pushing);
-				FeedbackResponseLocal.Push();
+				FeedbackResponseLocal.Push(*local.Status.Head);
 			} else if (!aChecked && FeedbackResponseLocal.CheckAgain) {
 				// Decided on GitHub's branch as it is now, never on an older read.
 				begin(feedback_response_phase::checking);
@@ -601,10 +637,16 @@ namespace bpr::qt {
 				begin(feedback_response_phase::github);
 				FeedbackResponseGitHub.Observe(hex(*local.Status.Head), feedback_response_answer_for(aStep));
 			} else {
-				settle_feedback_response(aStep, core::response_outcome::done, { });
+				fail(tr("The pull request head could not be confirmed."));
 			}
 			return;
 		case core::response_step_kind::reply:
+			if (!FeedbackSource || !core::response_thread_current(step, FeedbackSource->Threads)) {
+				FeedbackResponseNewPress = true;
+				FeedbackResponseWords    = tr("The conversation changed. Review the new comment before sending.");
+				fail(FeedbackResponseWords);
+				return;
+			}
 			if (!FeedbackResponseGitHub.Reply) {
 				fail(tr("sign in to GitHub to post replies"));
 				return;
@@ -638,9 +680,6 @@ namespace bpr::qt {
 		}
 		FeedbackResponsePhase = feedback_response_phase::none;
 		FeedbackResponse      = core::settle_response_step(std::move(*FeedbackResponse), aStep, aOutcome, std::move(aWhy), std::move(aMade));
-		if (FeedbackResponseLocal.Record) {
-			FeedbackResponseLocal.Record(*FeedbackResponse);
-		}
 		advance_feedback_response();
 	}
 
@@ -664,6 +703,13 @@ namespace bpr::qt {
 			settle_feedback_response(step, core::response_outcome::failed, tr("you chose to run Git yourself; nothing was sent").toStdString());
 			return;
 		}
+		const auto rejected = local.Failure && local.Failure->RefusedBeforeRunning
+			&& ((FeedbackResponsePhase == feedback_response_phase::committing && local.Failure->Operation == application::local_changes_operation::committing)
+				|| (FeedbackResponsePhase == feedback_response_phase::pushing && local.Failure->Operation == application::local_changes_operation::pushing));
+		if (!FeedbackResponseLocalRan && rejected) {
+			settle_feedback_response(step, core::response_outcome::failed, tr("The checkout changed. Review the branch and try again.").toStdString());
+			return;
+		}
 		if (!FeedbackResponseLocalRan) {
 			// The one-time question, or the press not yet taken up.
 			return;
@@ -680,7 +726,11 @@ namespace bpr::qt {
 			}
 			return;
 		case feedback_response_phase::pushing:
-			if (local.Failure && local.Failure->Operation == application::local_changes_operation::pushing) {
+			if (local.Status.Head && hex(*local.Status.Head) != core::response_head(*FeedbackResponse)) {
+				FeedbackResponseNewPress = true;
+				FeedbackResponseWords    = tr("The branch changed. Review the new plan before sending.");
+				settle_feedback_response(step, core::response_outcome::failed, FeedbackResponseWords.toStdString());
+			} else if (local.Failure && local.Failure->Operation == application::local_changes_operation::pushing) {
 				settle_feedback_response(step, core::response_outcome::failed,
 										 local.Failure->RefusedBeforeRunning  ? tr("GitHub has commits this branch does not, so nothing was pushed or posted").toStdString()
 											 : local.Failure->Message.empty() ? tr("the push failed").toStdString()

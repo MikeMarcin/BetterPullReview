@@ -1640,7 +1640,7 @@ namespace bpr::app {
 		/// again; asked again when a newer read took the draft store's turn
 		/// first, a bounded number of times.
 		[[nodiscard]] auto resolved_on_github(bool aRead, const std::string& aIdentity) const -> bool;
-		void               settle_response_draft(core::review_draft_id aDraft, bool aPublished, std::uint32_t aAttempts);
+		void               settle_response_draft(core::review_draft_id aDraft, std::uint64_t aRevision, bool aPublished, std::uint32_t aAttempts);
 		void               post_response_reply(core::response_step aStep, std::string aText, qt::workbench_window::feedback_response_answer aAnswer);
 		void               send_response_reply(core::review_draft_id aDraft);
 		[[nodiscard]] auto finish_response_reply(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aOutcome) -> bool;
@@ -1655,16 +1655,23 @@ namespace bpr::app {
 		struct response_reply_pending
 		{
 			core::review_draft_id                                       Draft;
-			std::string                                                 Thread;
+			core::response_step                                         Step;
 			std::string                                                 Text;
+			std::uint64_t                                               Revision;
 			std::optional<application::review_mutation_request_context> Context;
 			qt::workbench_window::feedback_response_answer              Answer;
 		};
-		std::optional<response_observation>                                                                                 ResponseObservation;
-		std::vector<std::pair<core::feedback_response_record, std::function<void(std::optional<core::response_observed>)>>> ResponseReads;
-		std::optional<response_reply_pending>                                                                               ResponseReply;
-		std::map<std::string, qt::workbench_window::feedback_response_answer>                                               ResponseResolutions;
-		std::map<std::uint64_t, qt::workbench_window::feedback_response_answer>                                             ResponseRequests;
+		std::optional<response_observation> ResponseObservation;
+		struct response_read
+		{
+			core::feedback_response_record                              Record;
+			std::function<void(std::optional<core::response_observed>)> Answer;
+			core::provider_snapshot_id                                  Asked;
+		};
+		std::vector<response_read>                                              ResponseReads;
+		std::optional<response_reply_pending>                                   ResponseReply;
+		std::map<std::string, qt::workbench_window::feedback_response_answer>   ResponseResolutions;
+		std::map<std::uint64_t, qt::workbench_window::feedback_response_answer> ResponseRequests;
 
 		void observe_draft_state_change();
 

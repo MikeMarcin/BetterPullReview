@@ -34,6 +34,7 @@
 #include <expected>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <variant>
 
 #if defined(BPR_BUILD_TESTING)
@@ -1437,6 +1438,18 @@ DefectThreadNames.reset();
 				Profile->yield_discovery();
 				Host->observe_attached_read(WindowRead, aUpdate.Transition.AcceptedSnapshot.has_value());
 				observe_restoration_read(aUpdate);
+				// A failed reread cannot confirm a head or a lost answer.
+				if (!WindowRead->state().PendingPullRequest && aUpdate.Transition.Status
+					&& (aUpdate.Transition.Status->Status == core::github_status::pull_request_failed || aUpdate.Transition.Status->Status == core::github_status::pull_request_cancelled)) {
+					if (ResponseObservation) {
+						auto failed = std::move(ResponseObservation->Answer);
+						ResponseObservation.reset();
+						failed(core::response_outcome::failed, "the pull request head could not be confirmed");
+					}
+					for (auto& pending : std::exchange(ResponseReads, { })) {
+						pending.Answer(std::nullopt);
+					}
+				}
 				// [[BPR-2476]]. Home counts what the cards show as new.
 				if (aUpdate.Presentation.PullRequest) {
 					publish_overview();

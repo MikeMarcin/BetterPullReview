@@ -1905,10 +1905,10 @@ namespace bpr::qt {
 		/// through the worktree's host; the response is kept on the draft.
 		struct feedback_response_local
 		{
-			std::function<void(core::local_commit_request)>     Commit;
-			std::function<void()>                               Push;
-			std::function<void()>                               CheckAgain;
-			std::function<void(core::feedback_response_record)> Record;
+			std::function<void(core::local_commit_request)>                                Commit;
+			std::function<void(core::git_commit_oid)>                                      Push;
+			std::function<void()>                                                          CheckAgain;
+			std::function<void(core::feedback_response_record, std::function<void(bool)>)> Record;
 		};
 		void set_feedback_response_local(feedback_response_local aDispatch);
 		/// \brief Each GitHub step answers once: done, failed (known not to

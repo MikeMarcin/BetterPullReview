@@ -433,26 +433,24 @@ namespace bpr::application {
 		{
 		}
 
-		/// RFC-BPR-0124 ([[BPR-2112]]). A response's steps come faster than
-		/// a write completes: the latest waits for the write before it.
-		std::optional<core::feedback_response_record> ResponseQueued;
-		bool                                          ResponseWriting = false;
-
-		void write_response(core::feedback_response_record aRecord)
+		/// RFC-BPR-0124 ([[BPR-2112]]). Each effect waits for its running
+		/// step to reach the store, including the prefix already completed.
+		void write_response(core::feedback_response_record aRecord, std::function<void(bool)> aSaved)
 		{
 			if (!Projection.Draft || Projection.Draft->FeedbackResponse == aRecord) {
-				return;
-			}
-			if (ResponseWriting) {
-				ResponseQueued = std::move(aRecord);
+				if (aSaved) {
+					aSaved(Projection.Draft.has_value());
+				}
 				return;
 			}
 			auto changed = core::record_feedback_response(*Projection.Draft, Projection.Draft->Version, std::move(aRecord), Now());
 			if (!changed) {
+				if (aSaved) {
+					aSaved(false);
+				}
 				return;
 			}
-			ResponseWriting = true;
-			write(std::move(changed));
+			write(std::move(changed), { }, std::move(aSaved));
 		}
 
 		// --- effect lane ---------------------------------------------------
@@ -764,7 +762,7 @@ namespace bpr::application {
 
 		/// Writes a changed draft: the version read is the one replaced. A
 		/// lost race re-reads and shows the stored draft.
-		void write(std::expected<core::local_draft, core::draft_refusal> aChanged, std::vector<local_draft_object> aObjects = { })
+		void write(std::expected<core::local_draft, core::draft_refusal> aChanged, std::vector<local_draft_object> aObjects = { }, std::function<void(bool)> aSaved = { })
 		{
 			if (!aChanged || !Projection.Draft) {
 				publish();
@@ -785,7 +783,13 @@ namespace bpr::application {
 					auto current = stored->find(draft.Id);
 					return { written, current ? std::optional{ std::move(*current) } : std::nullopt };
 				},
-				[](implementation& aSelf, std::pair<local_draft_store_result<void>, std::optional<core::local_draft>> aResult) { aSelf.stored(std::move(aResult)); });
+				[saved = std::move(aSaved)](implementation& aSelf, std::pair<local_draft_store_result<void>, std::optional<core::local_draft>> aResult) {
+					const auto kept = aResult.first.has_value();
+					aSelf.stored(std::move(aResult));
+					if (saved) {
+						saved(kept);
+					}
+				});
 		}
 
 		/// What a write left in the store, shown.
@@ -809,11 +813,6 @@ namespace bpr::application {
 				open_first_file();
 			}
 			refresh_home();
-			if (std::exchange(ResponseWriting, false) && ResponseQueued) {
-				auto queued = std::move(*ResponseQueued);
-				ResponseQueued.reset();
-				write_response(std::move(queued));
-			}
 		}
 
 		// --- RFC-BPR-0112: optional workflows -------------------------------
@@ -2473,9 +2472,9 @@ namespace bpr::application {
 		}
 	}
 
-	void local_draft_workbench::record_feedback_response(core::feedback_response_record aRecord)
+	void local_draft_workbench::record_feedback_response(core::feedback_response_record aRecord, std::function<void(bool)> aSaved)
 	{
-		Implementation->write_response(std::move(aRecord));
+		Implementation->write_response(std::move(aRecord), std::move(aSaved));
 	}
 
 	void local_draft_workbench::place_feedback(std::vector<core::feedback_item_anchor> aAnchors)

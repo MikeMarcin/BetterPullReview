@@ -152,8 +152,14 @@ namespace {
 		expect(identity.size() == 64U, "the identity is a digest");
 		expect(identity == core::feedback_response_identity(core::plan_feedback_response(held.facts())), "equal facts give an equal identity");
 
-		const auto differs         = [&identity](const core::response_plan& aPlan, const std::string_view aWhat) { expect(core::feedback_response_identity(aPlan) != identity, aWhat); };
-		auto       edited          = held;
+		const auto differs     = [&identity](const core::response_plan& aPlan, const std::string_view aWhat) { expect(core::feedback_response_identity(aPlan) != identity, aWhat); };
+		auto       changedHead = plan;
+		changedHead.Head       = made;
+		differs(changedHead, "the approved local tip changes the plan");
+		auto changedThread                 = plan;
+		changedThread.Replies.front().Seen = "a-new-comment";
+		differs(changedThread, "a later reviewer comment changes the plan");
+		auto edited                = held;
 		edited.Replies[0].Body     = "Renamed it to count.";
 		edited.Replies[0].Revision = 4U;
 		differs(core::plan_feedback_response(edited.facts()), "an edited reply needs a new press");
@@ -249,7 +255,7 @@ namespace {
 		expect(!core::response_needs_read(record), "a known failure needs no read");
 
 		// Resuming sends only the remainder.
-		auto observed = core::response_observed{ .HeadOnHost = true, .Drafts = { { 12U, "I could not; it needs a design." } } };
+		auto observed = core::response_observed{ .PullRequestHead = made, .Drafts = { { .Thread = "T2", .Draft = 12U, .Revision = 9U, .Body = "I could not; it needs a design." } } };
 		auto resumed  = core::resume_feedback_response(record, observed);
 		expect(resumed.has_value(), "a stopped response resumes");
 		expect(resumed->Steps[3].State == response_step_state::done && resumed->Steps[0].State == response_step_state::done, "what was done stays done");
@@ -265,17 +271,45 @@ namespace {
 		expect(record.Steps[3].Unknown && core::response_needs_read(record), "a lost answer must be read");
 		expect(core::resume_feedback_response(record, std::nullopt).error() == core::response_resume_refusal::read_first, "nothing is sent again before GitHub is read");
 
+		const auto& step  = record.Steps[3];
+		auto        read  = source();
+		auto&       posts = read.Threads.front().Posts;
+		const auto  sent  = core::response_reply_text(step.Text, step.Fixed, record.Made);
+		posts.insert(posts.begin(), core::feedback_post_input{ .Id = "old", .Author = "me", .Body = sent });
+		expect(core::response_thread_current(step, read.Threads) && !core::observed_response_reply(step, read.Threads, "me", made), "earlier identical words do not acknowledge a later attempt");
+		posts.push_back({ .Id = "next", .Author = "me", .Body = step.Text });
+		expect(!core::response_thread_current(step, read.Threads) && !core::observed_response_reply(step, read.Threads, "me", made), "a fixed reply must include its authorized commit");
+		posts.back().Body = sent;
+		expect(core::observed_response_reply(step, read.Threads, "me", made) && !core::observed_response_reply(step, read.Threads, "other", made), "only a new matching comment by the viewer counts");
+		auto waiting  = step;
+		waiting.State = response_step_state::not_run;
+		expect(!core::observed_response_reply(waiting, read.Threads, "me", made), "an unattempted reply is never settled by a read");
+		posts.back().Deleted = true;
+		expect(!core::observed_response_reply(step, read.Threads, "me", made), "deleted comments cannot settle an attempt");
 		// GitHub has it: it is done and not sent twice.
-		const auto drafts = std::vector<std::pair<std::uint64_t, std::string>>{ { 11U, "Renamed it.\n" }, { 12U, "I could not; it needs a design." } };
-		auto       had    = core::resume_feedback_response(record, core::response_observed{ .HeadOnHost = true, .Replied = { "thread:T1" }, .Drafts = drafts });
+		const auto drafts = std::vector<core::response_reply_input>{ { .Thread = "T1", .Draft = 11U, .Revision = 9U, .Body = "Renamed it.\n" }, { .Thread = "T2", .Draft = 12U, .Revision = 9U, .Body = "I could not; it needs a design." } };
+		auto       had    = core::resume_feedback_response(record, core::response_observed{ .PullRequestHead = made, .Replied = { "thread:T1" }, .Drafts = drafts });
 		expect(had.has_value() && had->Steps[3].State == response_step_state::done, "a reply GitHub has is done");
 		expect(core::next_response_step(*had) == std::optional<std::size_t>{ 4U }, "and the next reply is the next to send");
+		auto moved = core::resume_feedback_response(record, core::response_observed{ .PullRequestHead = head, .Replied = { "thread:T1", "thread:T2" }, .Drafts = drafts });
+		expect(moved && core::next_response_step(*moved) == 2U && moved->Steps[4].State == response_step_state::waiting, "a different PR tip requires observation and a historical match cannot skip an unattempted reply");
 		// GitHub does not have it: it is sent once more.
-		auto lacked = core::resume_feedback_response(record, core::response_observed{ .HeadOnHost = true, .Drafts = drafts });
+		auto lacked = core::resume_feedback_response(record, core::response_observed{ .PullRequestHead = made, .Drafts = drafts });
 		expect(lacked.has_value() && core::next_response_step(*lacked) == std::optional<std::size_t>{ 3U }, "a reply GitHub lacks is sent");
 
+		auto updated         = drafts;
+		updated.front().Body = sent;
+		const auto retry     = core::resume_feedback_response(record, core::response_observed{ .PullRequestHead = made, .Drafts = updated });
+		expect(retry && retry->Steps[3].Revision == 9U && core::response_reply_text(retry->Steps[3].Text, retry->Steps[3].Fixed, made) == sent, "retry binds the current revision without duplicating the suffix");
+		updated.front().HeldBack = true;
+		expect(!core::resume_feedback_response(record, core::response_observed{ .PullRequestHead = made, .Drafts = updated }), "a reply held back since approval stays unsent");
+		auto unsent             = record;
+		unsent.Steps[3].Unknown = false;
+		updated                 = drafts;
+		updated.front().Body    = "edited now";
+		expect(!core::resume_feedback_response(unsent, core::response_observed{ .PullRequestHead = made, .Replied = { "thread:T1" }, .Drafts = updated }), "an older matching comment cannot settle an edited unsent draft");
 		// A reply edited since the press needs a new press.
-		const auto edited = core::resume_feedback_response(record, core::response_observed{ .HeadOnHost = true, .Drafts = { { 11U, "Renamed it to count." }, { 12U, "I could not; it needs a design." } } });
+		const auto edited = core::resume_feedback_response(record, core::response_observed{ .PullRequestHead = made, .Drafts = { { .Thread = "T1", .Draft = 11U, .Revision = 9U, .Body = "Renamed it to count." }, { .Thread = "T2", .Draft = 12U, .Revision = 9U, .Body = "I could not; it needs a design." } } });
 		expect(!edited && edited.error() == core::response_resume_refusal::changed, "an edit after the press needs a new press");
 		expect(core::resume_feedback_response(pressed(), std::nullopt).error() == core::response_resume_refusal::nothing, "a running response is not resumed");
 	}
@@ -311,6 +345,15 @@ namespace {
 		// The record survives the draft's codec; a step cut off reads as unknown.
 		const auto decoded = core::decode_local_draft(core::encode_local_draft(kept));
 		expect(decoded.has_value() && decoded->FeedbackResponse == kept.FeedbackResponse, "the response round-trips with the draft");
+		for (auto count = std::size_t{ 0U }; count < 7U; ++count) {
+			const auto partial  = run(pressed(), count);
+			const auto reopened = core::decode_feedback_response(core::encode_feedback_response(partial));
+			expect(reopened && core::response_standing_of(*reopened) == core::response_standing::stopped && !core::next_response_step(*reopened)
+					   && reopened->Steps[count].State == response_step_state::failed && !reopened->Steps[count].Unknown,
+				   "a saved prefix requires explicit resume, with the next step known unsent");
+			const auto resumed = core::resume_feedback_response(*reopened, core::response_observed{ .PullRequestHead = count >= 3U ? made : head, .Drafts = { { .Thread = "T1", .Draft = 11U, .Revision = 9U, .Body = "Renamed it.\n" }, { .Thread = "T2", .Draft = 12U, .Revision = 9U, .Body = "I could not; it needs a design." } } });
+			expect(resumed && core::next_response_step(*resumed) == count, "resume preserves the completed prefix");
+		}
 		auto cut      = core::start_response_step(pressed(), 0U);
 		auto cutDraft = core::record_feedback_response(held.Draft, held.Draft.Version, cut, 600);
 		expect(cutDraft.has_value(), "a running response is kept");

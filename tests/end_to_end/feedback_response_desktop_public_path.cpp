@@ -307,6 +307,8 @@ namespace {
 		std::vector<std::string>                                      Requested;
 		std::set<std::string>                                         Refuse;
 		std::set<std::string>                                         Lose;
+		bool                                                          RejectObservation = false;
+		std::string                                                   Confirmed;
 		bool                                                          Hold = false;
 		std::optional<qt::workbench_window::feedback_response_answer> Held;
 		std::size_t                                                   Reads = 0U;
@@ -349,7 +351,10 @@ namespace {
 				.Observe =
 					[this](const std::string& aHead, qt::workbench_window::feedback_response_answer aAnswer) {
 						Calls.emplace_back("observe", head());
-						answer(std::move(aAnswer), aHead == head() ? core::response_outcome::done : core::response_outcome::failed, "GitHub's head differs");
+						if (!RejectObservation && aHead == head()) {
+							Confirmed = aHead;
+						}
+						answer(std::move(aAnswer), !RejectObservation && aHead == head() ? core::response_outcome::done : core::response_outcome::failed, "GitHub's head differs");
 					},
 				.Reply =
 					[this](const core::response_step& aStep, const std::string& aText, qt::workbench_window::feedback_response_answer aAnswer) {
@@ -384,7 +389,7 @@ namespace {
 				.Read =
 					[this](const core::feedback_response_record& aRecord, const std::function<void(std::optional<core::response_observed>)>& aRead) {
 						++Reads;
-						auto observed = core::response_observed{ .Resolved = Resolved, .Requested = Requested };
+						auto observed = core::response_observed{ .PullRequestHead = Confirmed, .Resolved = Resolved, .Requested = Requested };
 						for (const auto& step : aRecord.Steps) {
 							if (step.Kind == core::response_step_kind::reply && std::ranges::find(Posted, step.Thread, &std::pair<std::string, std::string>::first) != Posted.end()) {
 								observed.Replied.push_back(step.Subject);
@@ -451,10 +456,16 @@ namespace {
 	}
 }
 
-auto main(int aArgc, char** aArgv) -> int
-try {
-	QApplication app{ aArgc, aArgv };
-	const auto   git = tests::workspace_contract::git_from(aArgc, aArgv);
+enum class interruption {
+	journal_failure,
+	new_commit,
+	new_comment,
+	unchanged,
+};
+
+static auto course(int aArgc, char** aArgv, const interruption aCase) -> int
+{
+	const auto git = tests::workspace_contract::git_from(aArgc, aArgv);
 	if (!git || aArgc < 5) {
 		std::cout << "feedback-response-desktop-public-path:skipped (no Git or fixture agent)\n";
 		return EXIT_SUCCESS;
@@ -581,6 +592,27 @@ try {
 
 	const auto headBefore = trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch));
 
+	if (aCase == interruption::journal_failure) {
+		auto committed = false;
+		auto saved     = std::function<void(bool)>{ };
+		window.set_feedback_response_local({
+			.Commit = [&](core::local_commit_request) { committed = true; },
+			.Record = [&](const core::feedback_response_record& aRecord, std::function<void(bool)> aSaved) {
+				if (aSaved) {
+					expect(aRecord.Steps.front().State == core::response_step_state::running, "the record describes the effect about to start");
+					saved = std::move(aSaved);
+				} },
+		});
+		respond->click();
+		settle(s.Lanes);
+		expect(saved && !committed && github.Calls.empty(), "the press waits for durable storage");
+		saved(false);
+		settle(s.Lanes);
+		expect(!committed && github.Calls.empty() && standing(window) == core::response_standing::stopped, "a refused journal save starts nothing and leaves a retry");
+		window.set_feedback_response_local({ });
+		return EXIT_SUCCESS;
+	}
+
 	// AC03: a hook that refuses the commit: nothing is pushed or posted.
 	const auto hook = worktree / ".git" / "hooks" / "pre-commit";
 	write_file(hook, "#!/bin/sh\necho 'The course refuses this commit.' >&2\nexit 1\n");
@@ -624,6 +656,61 @@ try {
 	// GitHub's branch back where it was, as when the other push is undone.
 	(*git)(hosted, { "update-ref", "refs/heads/feature/tokens", pushedBefore });
 
+	if (aCase == interruption::new_commit) {
+		commit(*git, worktree, "extra.txt", "outside the preview\n", "a later commit");
+		const auto reads = github.Reads;
+		respond->click();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return github.Reads > reads && standing(window) == core::response_standing::stopped && respond->text() != QStringLiteral("Resume");
+			},
+			"a different local tip stops publication", [&] { print_steps(*feedback); });
+		expect(github.head() == pushedBefore && github.Calls.empty(), "Resume cannot push a later commit or send replies");
+		return EXIT_SUCCESS;
+	}
+	if (aCase == interruption::new_comment) {
+		github.Hold = true;
+		respond->click();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return github.Held.has_value();
+			},
+			"the head observation is pending", [&] { print_steps(*feedback); });
+		expect(s.draft().FeedbackResponse && s.draft().FeedbackResponse->Steps[2].State == core::response_step_state::running,
+			   "the running observation and completed push are saved before the answer");
+		auto newer = source();
+		newer.Threads.at(1).Posts.push_back({ .Id = "new-reviewer-post", .Author = "reviewer", .Body = "Please hold off." });
+		window.set_feedback_source(newer);
+		window.set_replies_context({ .Number = 7U, .Viewer = "author", .Threads = newer.Threads });
+		settle(s.Lanes);
+		github.release();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return standing(window) != core::response_standing::running;
+			},
+			"a changed conversation stops the response", [&] { print_steps(*feedback); });
+		expect(standing(window) == core::response_standing::stopped && github.Posted.empty() && github.Calls.size() == 1U,
+			   "a newer reviewer comment leaves every draft unsent");
+		return EXIT_SUCCESS;
+	}
+	// A matching branch never substitutes for an accepted PR observation.
+	github.RejectObservation = true;
+	for (auto attempt = std::size_t{ 1U }; attempt <= 2U; ++attempt) {
+		respond->click();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return standing(window) == core::response_standing::stopped && github.Calls.size() >= attempt;
+			},
+			"the PR head must be observed on each retry", [&] { print_steps(*feedback); });
+		expect(github.head() == made && github.Posted.empty() && github.Calls.size() == attempt && github.Calls.back().first == "observe",
+			   "a failed PR observation blocks all replies even after a successful push");
+	}
+	github.RejectObservation = false;
+	github.Calls.clear();
 	// AC02, AC04: resumed, the push and the replies in order; GitHub refuses T4.
 	github.Refuse = { "T4" };
 	respond->click();
@@ -710,6 +797,17 @@ try {
 			return respond->isVisibleTo(feedback) && respond->text() == QStringLiteral("Post replies");
 		},
 		"Post replies, with nothing to push", [&] { std::cout << "BUTTON " << respond->text().toStdString() << " visible=" << respond->isVisibleTo(feedback) << '\n'; });
+	return EXIT_SUCCESS;
+}
+
+auto main(int aArgc, char** aArgv) -> int
+try {
+	QApplication app{ aArgc, aArgv };
+	for (const auto scenario : { interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
+		if (course(aArgc, aArgv, scenario) != EXIT_SUCCESS) {
+			return EXIT_FAILURE;
+		}
+	}
 	std::cout << "feedback-response-desktop-public-path:pass\n";
 	return EXIT_SUCCESS;
 } catch (const std::exception& aError) {

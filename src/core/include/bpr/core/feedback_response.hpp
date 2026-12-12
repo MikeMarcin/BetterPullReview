@@ -82,7 +82,9 @@ namespace bpr::core {
 		std::optional<response_commit> Commit;
 		std::string                    Branch;
 		/// Commits already on the branch that GitHub does not have.
-		std::uint32_t                Unpushed = 0U;
+		std::uint32_t Unpushed = 0U;
+		/// Current local tip, also bound when there is no new commit.
+		std::string                  Head;
 		std::vector<response_reply>  Replies;
 		std::vector<response_choice> Resolve;
 		std::vector<response_choice> Rerequest;
@@ -104,6 +106,8 @@ namespace bpr::core {
 		std::span<const std::string> Uncommitted;
 		std::string_view             Branch;
 		std::uint32_t                Unpushed = 0U;
+		/// Current local tip, in full canonical hexadecimal form.
+		std::string_view Head;
 		/// The conversations the author ticked to resolve.
 		std::span<const std::string> Resolve;
 		/// The reviewers the author ticked; none takes the default.
@@ -181,22 +185,31 @@ namespace bpr::core {
 	/// \brief A step's answer was lost: GitHub must be read before resuming.
 	[[nodiscard]] auto response_needs_read(const feedback_response_record& aRecord) noexcept -> bool;
 
+	/// \brief The commit the response must push and observe.
+	[[nodiscard]] auto response_head(const feedback_response_record& aRecord) noexcept -> std::string_view;
+	/// \brief Only a reply with an uncertain outcome can be reconciled from history.
+	[[nodiscard]] auto response_reply_pending_read(const response_step& aStep) noexcept -> bool;
+	/// \brief A newly read reviewer comment invalidates an approved reply.
+	[[nodiscard]] auto response_thread_current(const response_step& aStep, std::span<const feedback_thread_input> aThreads) noexcept -> bool;
+
+	/// \brief Match only a new comment after the approved conversation baseline.
+	[[nodiscard]] auto observed_response_reply(const response_step& aStep, std::span<const feedback_thread_input> aThreads, std::string_view aViewer, std::string_view aMade) -> bool;
 	/// \brief What a read of GitHub and of the worktree found, for resuming.
 	struct response_observed
 	{
-		/// The hosted head equals the local head, which holds the commit made.
-		bool HeadOnHost = false;
+		/// Exact PR tip from a newly accepted read. A Git remote alone cannot supply it.
+		std::string PullRequestHead;
 		/// The items whose reply GitHub has: the author's comment holding the
 		/// step's words is in the conversation.
 		std::vector<std::string> Replied;
 		std::vector<std::string> Resolved;
 		/// Reviewers whose review is requested now.
 		std::vector<std::string> Requested;
-		/// Each unsent reply draft as it stands now: identity and words. A
+		/// Each unsent draft, with its revision, thread and hold state. A
 		/// reply whose draft is gone or whose words changed since the press
 		/// (other than by the commit the press added) cannot be resumed.
-		std::vector<std::pair<std::uint64_t, std::string>> Drafts;
-		auto                                               operator<=>(const response_observed&) const = default;
+		std::vector<response_reply_input> Drafts;
+		auto                              operator<=>(const response_observed&) const = default;
 	};
 
 	enum class response_resume_refusal : std::uint8_t {
