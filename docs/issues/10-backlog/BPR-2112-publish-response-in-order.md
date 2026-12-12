@@ -379,3 +379,7 @@ across windows).** One profile has two windows.
   that makes the worktree, and an `ATTENDED_` ready line on the result page)
   is owed before `scripts/freeze_attended_build.py freeze` can run these
   three looks.
+
+## Owner decision (2026-12-12)
+
+Accepted: replies (Push and post replies, and Draft replies) may go to current conversations as well as outdated ones. This loosens BPR-1745's "outdated conversations only" rule. A reply read back on any commit other than the head or the conversation's own is still refused.
