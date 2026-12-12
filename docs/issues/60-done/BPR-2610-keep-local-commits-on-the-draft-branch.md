@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2610"
 title: "Keep local commits on the draft branch"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0114"]
 depends_on: []
 priority: "P1"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2610--BPR-2626--a84724a6da73.json","review":"75e0879dd","finding":"A1"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"78de04a0c56a778a53ccb882353c0075311ce525","evidence":{"kind":"command","detail":"macOS dev CTest passed core_local_changes and local_changes. Real Git refused a branch switch during consent, an amend after refreshing the other branch, and a new commit on the same branch while consent waited. The approved branch remained intact."}}]
 ---
 
 # Keep local commits on the draft branch
