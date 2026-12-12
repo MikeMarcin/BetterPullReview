@@ -223,8 +223,9 @@ else:
         count = sum(call[:3] == ["gh", "repo", "view"] for call in calls)
         states = os.environ.get("FIXTURE_VISIBILITY", "PRIVATE").split(",")
         print(os.environ.get("FIXTURE_REPOSITORY", "MikeMarcin/BetterPullReview") + "\\t" + states[min(count - 1, len(states) - 1)])
-    if args[:2] == ["release", "view"] and not pathlib.Path({str(self.root / "created")!r}).exists(): sys.exit(1)
-    if args[:2] == ["release", "create"]: pathlib.Path({str(self.root / "created")!r}).touch()
+    created = pathlib.Path({str(self.root / "created")!r})
+    if args[:2] == ["api", "--paginate"] and created.exists(): print(created.read_text())
+    if args[:2] == ["release", "create"]: created.write_text(args[2])
 '''
         for name in ("git", "gh"):
             path = fake_bin / name

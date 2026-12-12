@@ -321,12 +321,19 @@ if [[ ${#MANIFEST_ARGS[@]} -gt 0 ]]; then
 fi
 
 repository_guard
-git -C "${ROOT_DIR}" rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null && \
+if git -C "${ROOT_DIR}" rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null; then
     fail "Local tag already exists: ${TAG}"
-[[ -z "$(git -C "${ROOT_DIR}" ls-remote --tags origin "refs/tags/${TAG}")" ]] || \
-    fail "Remote tag already exists: ${TAG}"
-gh release view "${TAG}" --repo "${EXPECTED_REPOSITORY}" >/dev/null 2>&1 && \
-    fail "GitHub release already exists: ${TAG}"
+elif [[ $? != 1 ]]; then
+    fail "Could not check local tags"
+fi
+remote_tag="$(git -C "${ROOT_DIR}" ls-remote --tags origin "refs/tags/${TAG}")" || fail "Could not check remote tags"
+[[ -z "${remote_tag}" ]] || fail "Remote tag already exists: ${TAG}"
+# A failed single-release lookup cannot distinguish absence from a failed
+# request. Require a successful listing, including drafts and later pages.
+release_tags="$(gh api --paginate "repos/${EXPECTED_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')" || fail "Could not check GitHub releases"
+while IFS= read -r existing_tag; do
+    [[ "${existing_tag}" != "${TAG}" ]] || fail "GitHub release already exists: ${TAG}"
+done <<< "${release_tags}"
 
 if [[ "${DRY_RUN}" == "1" ]]; then
     printf 'Release preflight passed for %s at %s (repository visibility: %s)\n' "${TAG}" "$(git -C "${ROOT_DIR}" rev-parse HEAD)" "${EXPECTED_VISIBILITY}"
