@@ -1088,7 +1088,7 @@ namespace bpr::application {
 				if (std::ranges::find(aSaved, forgotten) != aSaved.end()) {
 					continue;
 				}
-				for (const auto [requested, assigned] : { std::pair{ false, false }, std::pair{ true, false }, std::pair{ false, true } }) {
+				for (const auto& [requested, assigned] : { std::pair{ false, false }, std::pair{ true, false }, std::pair{ false, true } }) {
 					auto withdrawn = Enrollments.observe_discovery(queue_discovery_answer{
 						.Session    = queue_session_id{ .Host = forgotten.Host, .Account = forgotten.Account },
 						.Repository = forgotten.Repository,
