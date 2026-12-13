@@ -122,7 +122,7 @@ def frozen_root(directory: Path, name: str, *, required: list[str], next_push: b
                 extra: list[str] | None = None, ready: str = "ATTENDED_FILE_SHOWN",
                 open_file: str | None = "src/engine/renderer.cpp", fixture_agent: bool = True) -> Path:
     root = directory / name
-    executable = root / "src" / freeze.EXECUTABLE
+    executable = root / "src" / freeze.layout(sys.platform, live=False).executable
     executable.parent.mkdir(parents=True)
     # [[BPR-2177]]. The build's fixture agent, which the executable names.
     executable.write_text(stand_in + ("# names /fixture-agent\n" if fixture_agent else ""))
@@ -202,6 +202,11 @@ def windows_and_remove(script: str) -> None:
         expect(mac.preset == "app-release" and any(option.endswith("/scripts/jobserver_ninja.py") for option in mac.configure)
                and mac.executable == (freeze.LIVE_EXECUTABLE if live else freeze.EXECUTABLE) and mac.build_options == (),
                f"a macOS freeze is unchanged: app-release through the jobserver ({live}): {mac!r}")
+    linux = freeze.layout("linux", live=False)
+    expect(linux.executable == "build/app-release-tests/src/app/better_pull_review"
+           and "-DBUILD_TESTING=ON" in linux.configure
+           and any(option.endswith("/scripts/jobserver_ninja.py") for option in linux.configure),
+           f"the Linux fixture launcher needs the native executable in the tests-on tree: {linux!r}")
     expect(freeze.layout("win32", live=True).build != freeze.layout("win32", live=False).build,
            "a Windows live tree and a tests-on tree are apart")
     expect("-DCMAKE_TEST_BUILD_DEPENDS=OFF" in freeze.layout("win32", live=True).configure,

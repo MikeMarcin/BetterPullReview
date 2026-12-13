@@ -780,7 +780,10 @@ def layout(platform: str, *, live: bool, jobs: int = WINDOWS_JOBS) -> Layout:
         return Layout(preset="windows-qualification-release", build=build, executable=f"{build}/{WINDOWS_IMAGE}",
                       configure=(testing, *(("-DCMAKE_TEST_BUILD_DEPENDS=OFF",) if live else ())),
                       build_options=("--config", "Release", "--parallel", str(jobs)))
-    return Layout(preset="app-release", build=LIVE_BUILD if live else BUILD, executable=LIVE_EXECUTABLE if live else EXECUTABLE,
+    # Linux has a plain tests-on executable. The live launcher requires
+    # platform-specific profile isolation, which this fixture path never uses.
+    fixture_image = f"{BUILD}/src/app/better_pull_review" if platform.startswith("linux") else EXECUTABLE
+    return Layout(preset="app-release", build=LIVE_BUILD if live else BUILD, executable=LIVE_EXECUTABLE if live else fixture_image,
                   configure=(testing, "-DCMAKE_MAKE_PROGRAM={source}/scripts/jobserver_ninja.py"), build_options=())
 
 
