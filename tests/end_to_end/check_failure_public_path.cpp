@@ -25,10 +25,14 @@
 ///
 ///     check_failure_public_path
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "bpr/adapters/sqlite/local_draft_store.hpp"
+#include "bpr/application/babysitting_host.hpp"
+#include "bpr/core/babysat_author_preparation.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -40,7 +44,9 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTreeWidget>
+#include <atomic>
 
 #include <algorithm>
 #include <cstdlib>
@@ -89,11 +95,84 @@ namespace {
 		QApplication::processEvents();
 		static_cast<void>(aWidget.grab().save(root + QLatin1Char('/') + aName + QStringLiteral(".png")));
 	}
+
+	/// [[BPR-2563]]. Exercise the production preparation port with the same
+	/// provider reports as the press. A baseline passes then fails on the timer.
+	/// The host tests supply the ten-minute interval for the second question.
+	void prepared_answers(app::github_application& aApplication, const std::filesystem::path& aRoot, const std::string& aHead, std::atomic<bool>& aFailed, const bool aLook = false)
+	{
+		auto* const host = access::babysitting(aApplication);
+		const auto  ref  = access::open_pull_request_ref(aApplication);
+		expect(host && ref, "authored preparation needs a profile and pull request");
+		wait([&] { return host->projection().Agent.has_value(); }, "the profile knows the fixture agent");
+		const auto before = access::review_mutation_evidence(aApplication);
+		expect(!host->start(*ref, true, true), "babysitting starts on my pull request");
+		const auto prepare = [&](const core::babysat_preparation_kind aKind, const std::string& aSubject) {
+			const auto count     = host->state().Preparations.size();
+			const auto admission = host->prepare({ .Ref = *ref, .Kind = aKind, .Subject = aSubject, .Head = aHead });
+			expect(admission.Refusal == core::babysat_preparation_refusal::none, "a preparation is admitted");
+			wait([&] { return host->state().Preparations.size() > count && host->state().Preparations.back().Outcome != core::babysat_preparation_outcome::running; }, "the preparation finishes");
+			const auto run = host->state().Preparations.back();
+			expect(run.Outcome == core::babysat_preparation_outcome::answered, aSubject + " stopped: " + access::babysat_preparation_stopped(aApplication));
+			return run;
+		};
+		wait([&] { return host->statistics().Reads >= 1U && host->quiescent(); }, "the authored baseline completed");
+		expect(access::babysat_notifications(aApplication).empty() && host->state().Preparations.empty(), "the baseline starts no preparation");
+		aFailed.store(true);
+		auto* timer = access::babysitting_timer(aApplication);
+		expect(timer != nullptr, "the authored read has a timer");
+		timer->setInterval(0);
+		timer->start();
+		wait([&] { return !access::babysat_notifications(aApplication).empty() && host->quiescent(); }, "a failed check raises once");
+		const auto posted = access::babysat_notifications(aApplication);
+		expect(host->state().Preparations.size() == 1U, "only the raised failure is prepared: " + posted.front().second);
+		const auto check = host->state().Preparations.front();
+		expect(check.Outcome == core::babysat_preparation_outcome::answered, "the check was answered: " + access::babysat_preparation_stopped(aApplication));
+		expect(posted.size() == 1U && posted.front().second == "build-linux failed. Agent: caused by this change. \u00b7 " + ref->Repository, "only the verdict reaches the notification: " + posted.front().second + " answer: " + check.Answer);
+		std::cout << "PREPARED_NOTIFICATION " << posted.front().first << " / " << posted.front().second << std::endl;
+		expect(core::babysat_check_verdict(check.Answer) == "caused by this change" && check.Answer.contains("build-linux"), "one raised check, quoted summary, no tools or MCP: " + check.Answer);
+
+		if (aLook) {
+			auto* const prepared = aApplication.window().agent_tab()->prepared_answers();
+			wait([&] { return prepared && prepared->count() == 1U && prepared->mark(0U)->isVisible(); }, "the answer waits on the Agent tab");
+			render(aApplication.window(), QStringLiteral("prepared-check"));
+			return;
+		}
+		const auto outside = prepare(core::babysat_preparation_kind::check_failure, "shader-lint");
+		expect(core::babysat_check_verdict(outside.Answer) == "cannot tell" && outside.Answer.contains("external build log"), "no external log is read");
+		auto created = core::create_local_draft({ }, { std::string(32U, '1') }, { .Location = "/work/feature", .Repository = { .Volume = 1, .ObjectLow = 10 }, .Worktree = { .Volume = 1, .ObjectLow = 11 } },
+												"feature/search", { .Target = { .Remote = "origin", .Repository = { .Host = "github.com", .Owner = "bpr-fixtures", .Name = "nested-folders" }, .Branch = "main" } }, { },
+												{ .Head = *core::parse_git_commit_oid(std::string(40U, 'a')), .TargetTip = *core::parse_git_commit_oid(std::string(40U, 'b')), .Base = *core::parse_git_commit_oid(std::string(40U, 'c')), .Changes = { { .Path = "a.txt", .Change = core::draft_change::added, .Right = core::draft_side{ .Mode = 0100644, .Object = *core::parse_git_entry_oid(std::string(40U, '1')) } } } },
+												100);
+		expect(created.has_value(), "a draft is created");
+
+		created->Association = core::local_draft_association{ .Host = ref->Host, .Owner = "bpr-fixtures", .Name = "nested-folders", .Number = 21U, .HeadRef = "feature/search" };
+		auto store           = adapters::sqlite::open_local_draft_store(aRoot);
+		expect(store && store->put(*created, std::nullopt, { }).has_value(), "associated draft with a private candidate");
+		const auto evaluation = prepare(core::babysat_preparation_kind::evaluate_feedback, "feedback round 1");
+		const auto runs       = core::babysat_prepared_answers(host->state(), *ref);
+		const auto shown      = core::babysat_evaluation(*created, runs);
+		expect(shown && !shown->Evaluation.Proposals.empty() && shown->Run.Id == evaluation.Id, "the prepared evaluation proposes on the original items: " + evaluation.Answer);
+		const auto stored = store->find(created->Id);
+		expect(stored && stored->Feedback.empty() && !stored->Evaluation && stored->Version == created->Version, "no disposition, evaluation, or turn was written to the draft");
+		auto other = *created;
+		other.Candidates.back().Ordinal++;
+		expect(!core::babysat_evaluation(other, runs), "another candidate cannot adopt the proposals");
+		auto* const prepared = aApplication.window().agent_tab()->prepared_answers();
+		wait([&] { return prepared && prepared->count() == 3U; }, "prepared answers wait in the pull request");
+		host->discard(evaluation.Id);
+		expect(!core::babysat_evaluation(*created, core::babysat_prepared_answers(host->state(), *ref)), "discard removes unaccepted proposals");
+		const auto after = access::review_mutation_evidence(aApplication);
+		expect(after.Submissions == before.Submissions && after.TargetObservations == before.TargetObservations && after.StoredComments == before.StoredComments, "neither answer writes to GitHub");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
 {
-	qputenv("QT_QPA_PLATFORM", qEnvironmentVariableIsSet("QT_QPA_PLATFORM") ? qgetenv("QT_QPA_PLATFORM") : QByteArray{ "offscreen" });
+	const auto look = argc >= 7 && std::string_view{ argv[5] } == "--attended-preparation" && std::string_view{ argv[6] } == "check";
+	if (!look && !qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+		qputenv("QT_QPA_PLATFORM", QByteArray{ "offscreen" });
+	}
 	QApplication  qtApplication{ argc, argv };
 	QTemporaryDir data;
 	auto          dataRoot = e2e::private_data_root(data);
@@ -103,10 +182,16 @@ auto main(int argc, char** argv) -> int
 	}
 	std::unique_ptr<app::github_application> application;
 	try {
-		auto options                = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
-		options.FixtureAgentSession = true;
-		auto terminal               = false;
-		auto startup                = access::start(app::detail::github_public_path_fixture::check_failure_v1, std::move(options), [&](auto aResult) {
+		auto options                        = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
+		auto failed                         = std::make_shared<std::atomic<bool>>(false);
+		options.CaptureBabysatNotifications = true;
+		options.FixtureAgentSession         = true;
+		options.PullRequestAuthor           = bpr::application::github_actor_record{ .Actor = bpr::application::github_actor_id{ "U_fixture_jiayin" }, .Login = "jiayin" };
+		options.RepeatReadSessions          = true;
+		options.PersonalDiscovery           = app::detail::github_personal_discovery_fixture{ };
+		options.PersonalDiscovery->OpenPullRequests.push_back({ .Number = 21U, .Author = "jiayin", .CheckFailed = failed, .BabysatHead = "b20cb443428212543f5911e091a0ffeb407d23cf" });
+		auto terminal = false;
+		auto startup  = access::start(app::detail::github_public_path_fixture::check_failure_v1, std::move(options), [&](auto aResult) {
 			terminal = true;
 			if (aResult) {
 				application = std::move(*aResult);
@@ -131,7 +216,19 @@ auto main(int argc, char** argv) -> int
 		if (!e2e::wait_until_plain([&] { return page->projection().has_value() && list->topLevelItemCount() == 5; }, e2e::extended_agent_budget)) {
 			throw std::runtime_error{ listed() };
 		}
-		auto* const tab    = window.agent_tab();
+		auto* const tab = window.agent_tab();
+		if (look) {
+			window.open_agent_question();
+			wait([&] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; }, "the fixture agent is ready");
+			prepared_answers(*application, *dataRoot, "b20cb443428212543f5911e091a0ffeb407d23cf", *failed, true);
+			std::cout << "ATTENDED_PREPARATION_check" << std::endl;
+			if (argc == 7) {
+				return QApplication::exec();
+			}
+			application->begin_shutdown();
+			wait([&] { return application->status().ShutdownComplete; }, "shutdown");
+			return argc == 8 && std::string_view{ argv[7] } == "--check" ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
 		auto* const checks = page->status_section_header(qt::overview_status_section::checks);
 		wait([&] { return checks->isVisible() && checks->isEnabled(); }, "Overview opens with Checks in the Status drawer");
 		if (!checks->isChecked()) {
@@ -241,6 +338,7 @@ auto main(int argc, char** argv) -> int
 		expect(followed && followed->EntryPoint != core::agent_entry_point::ask_about_check && (!followed->Question || followed->Question->Subject != core::agent_question_subject::check),
 			   "it is an Agent tab turn, not another check question");
 		render(window, QStringLiteral("check-failure-ask-more"));
+		prepared_answers(*application, *dataRoot, every->Head, *failed);
 
 		application->begin_shutdown();
 		wait([&] { return application->status().ShutdownComplete; }, "shutdown");

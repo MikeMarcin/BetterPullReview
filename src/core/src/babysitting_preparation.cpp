@@ -1,4 +1,7 @@
 #include "bpr/core/babysitting_preparation.hpp"
+#include "bpr/core/babysat_author_preparation.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_items.hpp"
 
 #include <algorithm>
 #include <span>
@@ -54,6 +57,90 @@ namespace bpr::core {
 			return std::to_string(aCount) + (aCount == 1U ? " run" : " runs");
 		}
 	} // namespace
+
+	auto babysat_evaluation(const local_draft& aDraft, std::span<const babysat_preparation_run> aAnswers) -> std::optional<babysat_feedback_preview>
+	{
+		const auto* candidate = latest_candidate(aDraft);
+		if (!candidate || !aDraft.Association) {
+			return std::nullopt;
+		}
+		const babysat_preparation_run* latest = nullptr;
+		for (const auto& run : aAnswers) {
+			if (run.Kind != babysat_preparation_kind::evaluate_feedback || run.Outcome != babysat_preparation_outcome::answered || !run.Feedback || run.Discarded || !run.EndedAt
+				|| run.Feedback->Draft != aDraft.Id.Value || run.Feedback->Candidate != candidate->Ordinal || run.Ref.Number <= 0
+				|| (latest && latest->Id >= run.Id) || (aDraft.Evaluation && aDraft.Evaluation->At >= run.StartedAt)) {
+				continue;
+			}
+			if (feedback_belongs_to({ .Host = run.Ref.Host, .Repository = run.Ref.Repository, .Number = static_cast<std::uint64_t>(run.Ref.Number) }, *aDraft.Association)) {
+				latest = &run;
+			}
+		}
+		if (!latest) {
+			return std::nullopt;
+		}
+		const auto& run        = *latest;
+		auto        parsed     = read_feedback_evaluation(run.Answer, run.Feedback->Asked);
+		auto        evaluation = feedback_evaluation{ .Candidate = candidate->Ordinal, .Agent = "babysitting:" + std::to_string(run.Id), .AgentName = run.Agent, .Asked = run.Feedback->Asked, .Proposals = std::move(parsed.Proposals), .At = *run.EndedAt };
+		if (!valid(evaluation)) {
+			return std::nullopt;
+		}
+		return babysat_feedback_preview{ .Evaluation = std::move(evaluation), .Run = run };
+	}
+
+	auto babysat_check_question(const babysat_pull_request& aPullRequest, const babysat_event& aEvent, const std::int64_t aNow) -> std::optional<babysat_preparation_request>
+	{
+		if (aPullRequest.Role != babysat_role::authored || !aPullRequest.Options.Prepare || aPullRequest.EndedAt || aEvent.Decision != babysat_decision::raise || aEvent.Names.size() != 1U || aPullRequest.Memory.Head.empty()) {
+			return std::nullopt;
+		}
+		if (aEvent.Reason != babysat_reason::failing && aEvent.Reason != babysat_reason::failed_again && aEvent.Reason != babysat_reason::did_not_finish && aEvent.Reason != babysat_reason::failing_last_in_way) {
+			return std::nullopt;
+		}
+		const auto& name = aEvent.Names.front();
+		if (name.empty() || !std::ranges::any_of(aPullRequest.Memory.Checks, [&](const babysat_check& aCheck) {
+				return aCheck.Name == name && aCheck.Required.value_or(true) && babysat_check_failed(aCheck.Conclusion);
+			})) {
+			return std::nullopt;
+		}
+		return babysat_preparation_request{ .Ref = aPullRequest.Ref, .Kind = babysat_preparation_kind::check_failure, .Subject = name, .Head = aPullRequest.Memory.Head, .Cause = aNow };
+	}
+
+	auto babysat_round_question(const babysat_pull_request& aPullRequest, const std::int64_t aNow) -> std::optional<babysat_preparation_request>
+	{
+		const auto& memory = aPullRequest.Memory;
+		if (aPullRequest.Role != babysat_role::authored || !aPullRequest.Options.Prepare || aPullRequest.EndedAt || !memory.RoundRaised || memory.Head.empty() || !memory.RoundLastAt || *memory.RoundLastAt < 0 || aNow < *memory.RoundLastAt || aNow - *memory.RoundLastAt < babysat_round_quiet_seconds) {
+			return std::nullopt;
+		}
+		// A baseline remembers the existing round as raised to suppress
+		// old notifications. Only a real Returned log entry is a cause.
+		const auto raised = std::ranges::find_if(aPullRequest.Log.rbegin(), aPullRequest.Log.rend(), [](const babysat_log_entry& aEntry) {
+			return aEntry.Reason == babysat_reason::new_head || (aEntry.Kind == babysat_log_kind::raise && aEntry.Reason == babysat_reason::returned);
+		});
+		if (raised == aPullRequest.Log.rend() || raised->Reason == babysat_reason::new_head) {
+			return std::nullopt;
+		}
+		return babysat_preparation_request{ .Ref = aPullRequest.Ref, .Kind = babysat_preparation_kind::evaluate_feedback, .Subject = "feedback round " + std::to_string(*memory.RoundLastAt), .Head = memory.Head, .Cause = raised->At };
+	}
+
+	auto babysat_check_verdict(std::string_view aAnswer) noexcept -> std::string_view
+	{
+		const auto first = aAnswer.find_first_not_of(" \r\n\t*");
+		if (first == std::string_view::npos) {
+			return { };
+		}
+		aAnswer.remove_prefix(first);
+		for (const std::string_view word : { "caused by this change", "unrelated", "flaky", "stale base", "cannot tell" }) {
+			if (aAnswer.size() < word.size() || (aAnswer.size() > word.size() && !std::string_view{ "* \t\r\n.,:;!-" }.contains(aAnswer[word.size()]))) {
+				continue;
+			}
+			const auto matches = std::ranges::equal(aAnswer.substr(0U, word.size()), word, [](const char aLetter, const char aExpected) {
+				return aLetter == aExpected || (aLetter >= 'A' && aLetter <= 'Z' && aLetter - 'A' + 'a' == aExpected);
+			});
+			if (matches) {
+				return word;
+			}
+		}
+		return { };
+	}
 
 	auto label(const babysat_preparation_kind aKind) noexcept -> std::string_view
 	{
@@ -295,7 +382,7 @@ namespace bpr::core {
 		return aState;
 	}
 
-	auto keep_babysat_prepared_answer(babysitting_state aState, const std::uint64_t aId, const std::string_view aAnswer) -> babysitting_state
+	auto keep_babysat_prepared_answer(babysitting_state aState, const std::uint64_t aId, const std::string_view aAnswer, std::optional<babysat_prepared_feedback> aFeedback) -> babysitting_state
 	{
 		const auto found = std::ranges::find(aState.Preparations, aId, &babysat_preparation_run::Id);
 		if (found == aState.Preparations.end() || found->Outcome != babysat_preparation_outcome::answered) {
@@ -309,6 +396,9 @@ namespace bpr::core {
 			}
 		}
 		found->Answer = std::string{ kept };
+		if (found->Kind == babysat_preparation_kind::evaluate_feedback && kept.size() == aAnswer.size()) {
+			found->Feedback = std::move(aFeedback);
+		}
 		return aState;
 	}
 

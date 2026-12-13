@@ -56,6 +56,7 @@ namespace bpr::app {
 	{
 	public:
 		babysat_local_drafts(std::filesystem::path aRoot, std::filesystem::path aGit, application::effect_executor& aEffects);
+		void associated_draft(const core::pull_request_ref& aRef, std::function<void(bool)> aCompletion) override;
 		void local_commits(const core::pull_request_ref& aRef, const std::string& aHostedHead, std::function<void(core::babysat_local_commits)> aCompletion) override;
 
 	private:

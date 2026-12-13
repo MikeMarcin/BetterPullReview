@@ -162,6 +162,7 @@ namespace bpr::qt {
 	class compose_review_sheet;
 	class replies_sheet;
 	class home_babysitting_section;
+	class prepared_answer_mark;
 	class babysitting_log_dialog;
 	class babysitting_status_dialog;
 	class babysitting_options_dialog;
@@ -1808,7 +1809,8 @@ namespace bpr::qt {
 		/// viewer's own pull request, as Feedback needs it, or none. Feedback
 		/// lists its items when the shown draft is associated with that pull
 		/// request.
-		void set_feedback_source(std::optional<core::feedback_source> aSource);
+		[[nodiscard]] auto feedback_prepared_mark() const noexcept -> prepared_answer_mark* { return FeedbackPrepared; }
+		void               set_feedback_source(std::optional<core::feedback_source> aSource);
 		/// \brief RFC-BPR-0122. The items Feedback shows, as the core selected
 		/// them, and where each conversation is on the candidate.
 		[[nodiscard]] auto feedback_shown() const noexcept -> const core::feedback_list& { return FeedbackShown; }
@@ -4075,6 +4077,7 @@ namespace bpr::qt {
 		replies_sheet*     RepliesSheet          = nullptr;
 		QPushButton*       FeedbackRepliesButton = nullptr;
 		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback.
+		prepared_answer_mark*                    FeedbackPrepared        = nullptr;
 		QLabel*                                  FeedbackEvaluationLine  = nullptr;
 		QPushButton*                             FeedbackAcceptAllButton = nullptr;
 		std::optional<core::feedback_evaluation> FeedbackEvaluationShown;

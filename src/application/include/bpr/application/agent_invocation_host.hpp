@@ -140,7 +140,11 @@ namespace bpr::application {
 		core::agent_web_search  WebSearch  = core::agent_web_search::off;
 		/// RFC-BPR-0141 ([[BPR-2562]]). Started by babysitting, not by a press:
 		/// Insights records it so, and it never holds up a preparation run.
-		bool                             Prepared = false;
+		bool Prepared = false;
+		/// [[BPR-2563]]. An already bounded, quoted Evaluate feedback
+		/// question on a private candidate. Only for a fresh tool-free
+		/// preparation on the Address feedback path.
+		std::string                      PreparedFeedbackPrompt;
 		std::string                      SystemInstructions;
 		core::agent_instruction_delivery Instructions = core::agent_instruction_delivery::system_prompt;
 		/// [[BPR-2463]]. The agent's Skills setting; native unless the

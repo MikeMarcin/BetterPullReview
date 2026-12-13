@@ -3,16 +3,22 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "bpr/adapters/sqlite/local_draft_store.hpp"
+#include "bpr/application/babysat_feedback.hpp"
 #include "bpr/application/manual_executor.hpp"
+#include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
 #include "local_draft_fixture_remote.hpp"
 #include "local_draft_open_diagnostic.hpp"
+#include <QDateTime>
+#include <QTimer>
 
 #include <QAbstractButton>
 #include <QAction>
@@ -338,6 +344,57 @@ try {
 	window.set_feedback_source(source(false));
 	settle(s.Lanes);
 	expect(window.feedback_shown().Items.size() == 4U, "the associated host restores its items");
+
+	// [[BPR-2563]]. A prepared evaluation appears on the associated
+	// candidate only. Discard removes it without a local write.
+	{
+		const auto before = s.draft();
+		auto       store  = adapters::sqlite::open_local_draft_store(profileRoot.path());
+		expect(store != nullptr, "private draft store");
+		auto       read     = source(false);
+		auto       ref      = core::pull_request_ref{ .Host = read.Host, .Account = read.Viewer, .Repository = read.Repository, .Number = 7 };
+		const auto hook     = core::writing_hook::local_feedback_evaluate;
+		const auto question = application::prepare_babysat_feedback(*store, ref, read, std::string{ application::default_writing_hook(hook) }, std::string{ application::writing_hook_version_of(hook) });
+		expect(question.has_value(), "the prepared question reads the associated candidate");
+		const auto answer = run_fixture(agent, { .Prompt = question->Request.Text, .Instructions = question->Request.Instructions });
+		expect(answer.Answered, "the fixture agent answered");
+		const auto  now  = QDateTime::currentSecsSinceEpoch();
+		const auto  run  = core::babysat_preparation_run{ .Id = 1U, .Ref = ref, .Kind = core::babysat_preparation_kind::evaluate_feedback, .Head = read.Head, .Agent = "Fixture agent", .StartedAt = now - 4, .EndedAt = now, .Outcome = core::babysat_preparation_outcome::answered, .Answer = answer.Text, .Feedback = question->Binding };
+		auto* const mark = window.feedback_prepared_mark();
+		expect(mark != nullptr, "Feedback has a prepared answer mark");
+		mark->set_discard_dispatch([&s](const std::uint64_t aRun) {
+			expect(aRun == 1U, "discard names the prepared evaluation");
+			s.Drafts->host().set_prepared_feedback({ });
+		});
+		s.Drafts->host().set_prepared_feedback({ run });
+		settle(s.Lanes);
+		expect(s.draft().Evaluation && !s.draft().Evaluation->Proposals.empty() && mark->isVisible() && mark->mark()->text().contains(QStringLiteral("Prepared by babysitting")) && s.draft().Feedback.empty(), "proposals wait unaccepted on Feedback");
+		const auto stored = store->find(before.Id);
+		expect(stored && !stored->Evaluation && stored->Version == before.Version && stored->Feedback.empty(), "presentation changed no stored draft");
+		capture(window, QStringLiteral("prepared-feedback"));
+		if (aArgc >= 7 && std::string_view{ aArgv[5] } == "--attended-preparation" && std::string_view{ aArgv[6] } == "items") {
+			if (aArgc == 8 && std::string_view{ aArgv[7] } == "--check") {
+				expect(s.Drafts->host().accept_feedback(window.feedback_shown(), { "thread:T1" }) == 1U, "accept one prepared proposal");
+				settle(s.Lanes);
+				expect(mark->isVisible() && s.draft().Feedback.size() == 1U, "the remaining proposals are still a preview");
+				mark->discard_button()->click();
+				settle(s.Lanes);
+				const auto kept = store->find(before.Id);
+				expect(kept && kept->Feedback.size() == 1U && !kept->Evaluation && !s.draft().Evaluation, "discard retains only the accepted disposition");
+				std::cout << "ATTENDED_FEEDBACK_items" << std::endl;
+				return EXIT_SUCCESS;
+			}
+			auto pump = QTimer{ };
+			QObject::connect(&pump, &QTimer::timeout, &app, [&s] { s.Lanes.drain(); });
+			pump.start(25);
+			std::cout << "ATTENDED_FEEDBACK_items" << std::endl;
+			return QApplication::exec();
+		}
+		mark->discard_button()->click();
+		settle(s.Lanes);
+		expect(!mark->isVisible(), "discard removes the preparation mark");
+		expect(!s.draft().Evaluation && s.draft().Feedback.empty() && s.draft().Version == before.Version, "discard restores the untouched draft");
+	}
 
 	// A disposition the author set by hand before any evaluation.
 	auto* const feedback = window.author_feedback_page();

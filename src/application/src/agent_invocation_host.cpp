@@ -670,6 +670,10 @@ namespace bpr::application {
 				project_refuse("profile_unknown");
 				return;
 			}
+			if (!aRequest.PreparedFeedbackPrompt.empty() && (!aRequest.Prepared || !aRequest.WritingOnly || aRequest.Path != core::agent_run_path::address_feedback_run || aRequest.McpServers != core::agent_mcp_servers::off || aRequest.WebSearch != core::agent_web_search::off)) {
+				project_refuse("stale_or_mismatched_agent_context");
+				return;
+			}
 			if (aRequest.WritingOnly && (profile->Protocol != core::agent_protocol::claude_stream_json || aRequest.ExistingCheckoutChosen || aRequest.ContinuedSession)) {
 				project_refuse("selected_agent_has_no_qualified_writing_protocol");
 				return;
@@ -1576,6 +1580,13 @@ namespace bpr::application {
 						options.Grant      = grant;
 						aInvocation->Grant = grant;
 					}
+				}
+				if (!aRequest.PreparedFeedbackPrompt.empty()) {
+					// The press sends just the candidate question. No
+					// transcript, review context, or other private material.
+					framed.emplace();
+					framed->Session = aSupplement.Session;
+					framed->Message = aRequest.PreparedFeedbackPrompt;
 				}
 				auto launch = build_agent_launch(aProfile, framed ? *framed : aSupplement, Environment, options);
 				options.PrivateSources.clear();

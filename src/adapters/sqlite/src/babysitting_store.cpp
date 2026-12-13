@@ -1,5 +1,6 @@
 #include "bpr/adapters/sqlite/babysitting_store.hpp"
 
+#include "bpr/core/feedback_disposition.hpp"
 #include "sqlite_connection.hpp"
 #include "storage_internal.hpp"
 
@@ -31,7 +32,9 @@ namespace bpr::adapters::sqlite {
 		/// RFC-BPR-0141 ([[BPR-2562]]): 6 adds each answered run's prepared
 		/// answer. A build that knows only 5 would drop them when it rewrites
 		/// the store, so it neither reads nor writes it.
-		constexpr std::int64_t Version          = 6;
+		/// [[BPR-2563]]. Version 7 keeps the question's candidate and item
+		/// revisions alongside its answer. Older writers cannot drop them.
+		constexpr std::int64_t Version          = 7;
 		constexpr std::int64_t last_kind        = static_cast<std::int64_t>(core::babysat_preparation_kind::was_addressed);
 		constexpr std::int64_t last_preparation = static_cast<std::int64_t>(core::babysat_preparation_outcome::cancelled);
 
@@ -112,7 +115,8 @@ namespace bpr::adapters::sqlite {
 										" kind INTEGER NOT NULL, subject TEXT NOT NULL, head TEXT NOT NULL, agent TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, outcome INTEGER NOT NULL,"
 										" cost INTEGER, cause INTEGER, discarded INTEGER NOT NULL) STRICT")
 				// RFC-BPR-0141 ([[BPR-2562]]). Its own table, so a store written before it opens.
-				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_answer(run INTEGER PRIMARY KEY, answer TEXT NOT NULL) STRICT")) {
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_answer(run INTEGER PRIMARY KEY, answer TEXT NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_feedback(run INTEGER NOT NULL, draft TEXT NOT NULL, candidate INTEGER NOT NULL, item TEXT NOT NULL, seen TEXT NOT NULL, PRIMARY KEY(run,item)) STRICT")) {
 				return { };
 			}
 			return result;
@@ -400,6 +404,28 @@ namespace bpr::adapters::sqlite {
 					found->Answer = answer.size() <= core::maximum_babysat_prepared_answer_bytes ? std::move(answer) : std::string{ };
 				}
 			}
+			auto feedback = detail::prepare(db, "SELECT run,draft,candidate,item,seen FROM preparation_feedback ORDER BY run,item");
+			if (!feedback) {
+				return { };
+			}
+			while (sqlite3_step(feedback->Value) == SQLITE_ROW) {
+				const auto id    = static_cast<std::uint64_t>(integer(feedback->Value, 0));
+				const auto found = std::ranges::find(state.Preparations, id, &core::babysat_preparation_run::Id);
+				if (found == state.Preparations.end() || found->Kind != core::babysat_preparation_kind::evaluate_feedback || found->Answer.empty()) {
+					continue;
+				}
+				const auto draft   = text(feedback->Value, 1);
+				const auto ordinal = integer(feedback->Value, 2);
+				if (!found->Feedback) {
+					found->Feedback = core::babysat_prepared_feedback{ .Draft = draft, .Candidate = static_cast<std::uint64_t>(ordinal) };
+				}
+				auto& binding = *found->Feedback;
+				auto  asked   = core::feedback_asked_item{ .Item = text(feedback->Value, 3), .Seen = text(feedback->Value, 4) };
+				if (ordinal <= 0 || draft.empty() || draft.size() > core::maximum_feedback_identity_bytes || binding.Draft != draft || binding.Candidate != static_cast<std::uint64_t>(ordinal) || binding.Asked.size() >= core::maximum_feedback_dispositions || asked.Item.empty() || asked.Item.size() > core::maximum_feedback_identity_bytes || asked.Seen.size() > core::maximum_feedback_identity_bytes) {
+					return { };
+				}
+				binding.Asked.push_back(std::move(asked));
+			}
 			return state;
 		} catch (...) {
 			return { };
@@ -440,7 +466,7 @@ namespace bpr::adapters::sqlite {
 			for (const auto* table : { "DELETE FROM babysat", "DELETE FROM babysat_check", "DELETE FROM babysat_condition", "DELETE FROM babysat_seen", "DELETE FROM babysat_log", "DELETE FROM babysat_title",
 									   "DELETE FROM babysat_grant", "DELETE FROM babysat_act", "DELETE FROM babysat_role", "DELETE FROM babysat_update",
 									   "DELETE FROM babysat_returning", "DELETE FROM babysat_update_file", "DELETE FROM babysat_prepare", "DELETE FROM preparation_run",
-									   "DELETE FROM preparation_answer" }) {
+									   "DELETE FROM preparation_feedback", "DELETE FROM preparation_answer" }) {
 				if (!detail::execute(db, table)) {
 					return rollback();
 				}
@@ -646,7 +672,8 @@ namespace bpr::adapters::sqlite {
 			auto settings = detail::prepare(db, "INSERT OR REPLACE INTO babysitting_preparation VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8)");
 			auto run      = detail::prepare(db, "INSERT INTO preparation_run VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)");
 			auto answer   = detail::prepare(db, "INSERT INTO preparation_answer VALUES(?1,?2)");
-			if (!settings || !run || !answer) {
+			auto feedback = detail::prepare(db, "INSERT INTO preparation_feedback VALUES(?1,?2,?3,?4,?5)");
+			if (!settings || !run || !answer || !feedback) {
 				return rollback();
 			}
 			const auto& budget = aState.Budget;
@@ -686,6 +713,19 @@ namespace bpr::adapters::sqlite {
 					sqlite3_reset(answer->Value);
 					sqlite3_bind_int64(answer->Value, 1, static_cast<std::int64_t>(std::min<std::uint64_t>(item.Id, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
 					bind_text(answer->Value, 2, item.Answer);
+					if (item.Feedback) {
+						for (const auto& asked : item.Feedback->Asked) {
+							sqlite3_reset(feedback->Value);
+							sqlite3_bind_int64(feedback->Value, 1, static_cast<std::int64_t>(item.Id));
+							bind_text(feedback->Value, 2, item.Feedback->Draft);
+							sqlite3_bind_int64(feedback->Value, 3, static_cast<std::int64_t>(item.Feedback->Candidate));
+							bind_text(feedback->Value, 4, asked.Item);
+							bind_text(feedback->Value, 5, asked.Seen);
+							if (sqlite3_step(feedback->Value) != SQLITE_DONE) {
+								return rollback();
+							}
+						}
+					}
 					if (sqlite3_step(answer->Value) != SQLITE_DONE) {
 						return rollback();
 					}

@@ -7,6 +7,7 @@
 /// off, the quiet note for a limit, the prepared mark and discard, and the
 /// words the statement and the options say.
 
+#include "bpr/core/babysat_author_preparation.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
 
@@ -407,6 +408,17 @@ namespace {
 		expect(core::babysat_prepared_answers(state, ref(1)).empty(), "a discarded answer no longer waits");
 	}
 
+	void test_check_notification_words()
+	{
+		for (const std::string_view word : { "caused by this change", "unrelated", "flaky", "stale base", "cannot tell" }) {
+			expect(core::babysat_check_verdict(std::string{ word } + ": details") == word, "only the verdict is taken");
+		}
+		for (const auto* const invalid : { "", "not unrelated", "flake", "flakyish", "unknown\nunrelated", "cannot tellx", "caused by this changeover" }) {
+			expect(core::babysat_check_verdict(invalid).empty(), "no guessing a verdict from an open answer");
+		}
+		expect(core::babysat_check_verdict(" **Stale base**. private") == "stale base", "the emitted words are fixed");
+	}
+
 	void test_deterministic()
 	{
 		const auto replay = [] {
@@ -440,6 +452,7 @@ auto main() -> int
 	test_the_statement_and_the_entry_points();
 	test_a_reviewed_update_asks_on_its_conditions_and_no_other();
 	test_a_prepared_answer_waits_with_its_run();
+	test_check_notification_words();
 	test_deterministic();
 	std::cout << "babysitting-preparation-tests:pass\n";
 	return EXIT_SUCCESS;

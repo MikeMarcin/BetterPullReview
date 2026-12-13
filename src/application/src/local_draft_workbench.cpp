@@ -1,6 +1,9 @@
 #include "bpr/application/local_draft_workbench.hpp"
 
+#include "bpr/application/babysat_feedback.hpp"
+#include "bpr/application/babysitting_host.hpp"
 #include "bpr/core/agent_grant.hpp"
+#include "bpr/core/babysat_author_preparation.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
@@ -416,6 +419,81 @@ namespace bpr::application {
 		return result;
 	}
 
+	auto feedback_threads_of(const github_pull_request_snapshot& aSnapshot) -> std::vector<core::feedback_thread_input>
+	{
+		auto threads = std::vector<core::feedback_thread_input>{ };
+		if (aSnapshot.ReviewThreadsAvailability != application::github_collection_availability::available) {
+			return threads;
+		}
+		for (const auto& thread : aSnapshot.ReviewThreads) {
+			auto input = core::feedback_thread_input{ .Id           = std::string{ thread.Thread.value() },
+													  .Path         = thread.Path,
+													  .Line         = thread.Line,
+													  .OriginalLine = thread.OriginalLine,
+													  .LeftSide     = thread.DiffSide == application::github_diff_side::left,
+													  .FileLevel    = thread.Subject == application::github_review_thread_subject::file,
+													  .Resolved     = thread.Resolved,
+													  .Outdated     = thread.Outdated };
+			if (!thread.Comments.empty()) {
+				// The lines the first comment was written on.
+				input.OriginalCommit    = thread.Comments.front().Observation.OriginalCommit;
+				input.OriginalStartLine = thread.Comments.front().Observation.OriginalStartLine;
+			}
+			for (const auto& comment : thread.Comments) {
+				input.Posts.push_back({ .Id = std::string{ comment.Comment.value() }, .Author = comment.Author ? comment.Author->Login : std::string{ }, .Body = comment.Body, .Deleted = comment.Deleted });
+			}
+			threads.push_back(std::move(input));
+		}
+		return threads;
+	}
+	auto feedback_source_of(const github_pull_request_snapshot& aSnapshot, std::string aHost, const pull_request_overview_projection* aOverview) -> core::feedback_source
+	{
+		const auto& snapshot = aSnapshot;
+		auto        source   = core::feedback_source{
+			.Host        = std::move(aHost),
+			.Repository  = snapshot.Repository.Owner + "/" + snapshot.Repository.Name,
+			.Number      = snapshot.PullRequest.Number.value(),
+			.Viewer      = snapshot.Viewer.Login,
+			.Head        = std::string{ snapshot.PullRequest.HeadOid.value() },
+			.ThreadsRead = snapshot.ReviewThreadsAvailability == application::github_collection_availability::available,
+			.Threads     = feedback_threads_of(snapshot),
+		};
+		for (const auto& review : snapshot.Reviews) {
+			const auto kind = review.State == application::github_review_state::changes_requested ? core::feedback_review_kind::changes_requested
+				: review.State == application::github_review_state::commented                     ? core::feedback_review_kind::commented
+																								  : core::feedback_review_kind::other;
+			source.Reviews.push_back({ .Id = std::string{ review.Review.value() }, .Author = review.Author ? review.Author->Login : std::string{ }, .Body = review.Body, .Kind = kind });
+		}
+		// The checks as the Overview judged them: requiredness from the
+		// branch's policy, the commit each ran on.
+		if (aOverview != nullptr) {
+			for (const auto& row : aOverview->CheckRows) {
+				source.Checks.push_back(
+					{ .Name = row.Name, .Run = row.Identity, .Commit = row.Commit, .Required = row.Requirement.starts_with("Required"), .Failed = row.Failed });
+			}
+		}
+		return source;
+	}
+	auto prepare_babysat_feedback(local_draft_store& aStore, const core::pull_request_ref& aRef, const core::feedback_source& aSource, std::string aInstructions, std::string aVersion) -> std::optional<babysat_feedback_question>
+	{
+		const auto draft = babysat_feedback_draft(aStore, aRef);
+		if (!draft || !draft->Association || !core::feedback_belongs_to(aSource, *draft->Association)) {
+			return std::nullopt;
+		}
+		const auto* candidate = core::latest_candidate(*draft);
+		auto        brief     = core::brief_feedback_evaluation(aSource, core::select_feedback_items(aSource, draft->Feedback), { });
+		if (!candidate || !brief) {
+			return std::nullopt;
+		}
+		const auto files    = read_candidate_files(aStore, *candidate, { }, { }, { }, question_read_budget);
+		const auto question = core::local_question{ .Thread = std::string{ core::local_feedback_thread }, .Text = std::move(brief->Question), .Instructions = std::move(aInstructions), .Version = std::move(aVersion), .Data = std::move(brief->Data) };
+		auto       request  = core::compose_local_request(*draft, question, nullptr, files);
+		if (!request) {
+			return std::nullopt;
+		}
+		return babysat_feedback_question{ .Request = std::move(*request), .Binding = { .Draft = draft->Id.Value, .Candidate = candidate->Ordinal, .Asked = std::move(brief->Asked) } };
+	}
+
 	struct local_draft_workbench::implementation : std::enable_shared_from_this<implementation>
 	{
 		implementation(std::function<std::unique_ptr<local_draft_store>()> aStore, workspace_source_port& aSource, local_draft_git_factory aGit, effect_executor& aEffects,
@@ -519,12 +597,31 @@ namespace bpr::application {
 			});
 		}
 
+		std::vector<core::babysat_preparation_run> PreparedFeedback;
+
+		[[nodiscard]] auto feedback_draft() const -> core::local_draft
+		{
+			auto draft = *Projection.Draft;
+			if (auto evaluation = core::babysat_evaluation(draft, PreparedFeedback)) {
+				draft.Evaluation = std::move(evaluation->Evaluation);
+			}
+			return draft;
+		}
 		void publish()
 		{
 			if (!Stopped) {
 				Projection.AgentAvailable  = AgentRunner && AgentLane != nullptr;
 				Projection.ChecksAvailable = Projection.AgentAvailable && CheckCopies != nullptr;
 				project_workflow();
+				if (Projection.Draft && !PreparedFeedback.empty()) {
+					if (auto evaluation = core::babysat_evaluation(*Projection.Draft, PreparedFeedback)) {
+						auto shown              = Projection;
+						shown.Draft->Evaluation = std::move(evaluation->Evaluation);
+						shown.PreparedFeedback  = std::move(evaluation->Run);
+						Port.publish(shown);
+						return;
+					}
+				}
 				Port.publish(Projection);
 			}
 		}
@@ -2466,19 +2563,33 @@ namespace bpr::application {
 		}
 	}
 
+	void local_draft_workbench::set_prepared_feedback(std::vector<core::babysat_preparation_run> aAnswers)
+	{
+		auto& self = *Implementation;
+		if (self.PreparedFeedback != aAnswers) {
+			self.PreparedFeedback = std::move(aAnswers);
+			if (self.Projection.Draft) {
+				self.publish();
+			}
+		}
+	}
+
 	auto local_draft_workbench::accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t
 	{
 		auto& self = *Implementation;
 		if (!self.Projection.Draft) {
 			return 0U;
 		}
-		auto accepted = core::accept_feedback_proposals(*self.Projection.Draft, self.Projection.Draft->Version, aList, aItems, self.Now());
+		auto accepted = core::accept_feedback_proposals(self.feedback_draft(), self.Projection.Draft->Version, aList, aItems, self.Now());
 		if (!accepted) {
 			self.write(std::unexpected{ accepted.error() });
 			return 0U;
 		}
 		const auto count = accepted->second;
 		if (count != 0U) {
+			// A press keeps the dispositions it accepted. Remaining
+			// proposals still belong to their discardable run.
+			accepted->first.Evaluation = self.Projection.Draft->Evaluation;
 			self.write(std::move(accepted->first));
 		}
 		return count;
@@ -2490,7 +2601,7 @@ namespace bpr::application {
 		if (!self.Projection.Draft) {
 			return;
 		}
-		auto answered = core::set_feedback_answer(*self.Projection.Draft, self.Projection.Draft->Version, aItem, aText, self.Now());
+		auto answered = core::set_feedback_answer(self.feedback_draft(), self.Projection.Draft->Version, aItem, aText, self.Now());
 		if (!answered) {
 			self.write(std::unexpected{ answered.error() });
 			return;

@@ -39,6 +39,7 @@
 #include "bpr/qt/bundled_code_font.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
@@ -155,6 +156,11 @@ namespace bpr::qt {
 		FeedbackCounts->setTextFormat(Qt::PlainText);
 		FeedbackCounts->setWordWrap(true);
 		standing->addWidget(FeedbackCounts);
+		// [[BPR-2563]]. One provenance and discard control for the
+		// whole evaluation. The items name only the agent and verdict.
+		FeedbackPrepared = new prepared_answer_mark{ head };
+		standing->addWidget(FeedbackPrepared);
+		FeedbackPrepared->hide();
 		// What the evaluation did.
 		FeedbackEvaluationLine = new QLabel{ head };
 		FeedbackEvaluationLine->setObjectName(QStringLiteral("workbenchFeedbackEvaluation"));
@@ -1274,6 +1280,11 @@ namespace bpr::qt {
 		const auto& projection = LocalDraft->projection();
 		const auto  evaluating = projection.Asking && projection.AskingThread == core::local_feedback_thread;
 		present_feedback_stage(aOurs);
+		if (aOurs && !evaluating && FeedbackSource && projection.PreparedFeedback) {
+			FeedbackPrepared->present(*projection.PreparedFeedback, FeedbackSource->Head);
+		} else {
+			FeedbackPrepared->hide();
+		}
 		// What the evaluation did: proposed, not evaluated, accepted.
 		auto words = QString{ };
 		if (evaluating) {

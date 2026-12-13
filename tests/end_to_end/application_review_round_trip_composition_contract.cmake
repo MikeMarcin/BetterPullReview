@@ -2900,8 +2900,11 @@ function(bpr_verify_full_application_digest source_variable)
     # [[BPR-2107]] over cff8d049b. Feedback takes the same accepted hostname
     # as the author checkout, so a draft on a different server cannot consume
     # its items. No publication, credential or mutation branch changes.
+    # [[BPR-2563]]. The same accepted snapshot, hostname and overview
+    # supply the Feedback tab and preparation via feedback_source_of.
+    # No mutation or credential admission changes.
 	set(bpr_expected_full_application_digest
-        "11ffc12eade0079d2061f60440e3b24bdec51f09d88d184b90e7afb526ec8ec8"
+        "fc92e148c60624af2bd68075363bfa4d3a8c1e7b0cee5140d856354aa6839056"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4902,8 +4905,12 @@ function(bpr_verify_app_source_tree app_source_root)
 	# keeps its slug separate from person logins on a roster read. The
 	# probe requests it from the picker and withdraws it from People.
 	# Only probe states, fixture data and their evidence marker changed.
+    # [[BPR-2563]]. The background stack composes the raised check or
+    # a fresh feedback question from a private candidate. Session settings
+    # read the association without running Git. The window projects and
+    # discards unaccepted answers. No grant or mutation path was added.
 	set(bpr_expected_production_app_manifest_digest
-        "0d96aa652d1d21d29176fc67f228e597f66d2a4b22b01a3260469c57f3dc4b47"
+        "13c3453f9828eab68d46d31dc57f13721be22ab293d2837e09de7aa09dc55190"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

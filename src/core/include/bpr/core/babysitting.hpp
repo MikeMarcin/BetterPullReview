@@ -23,6 +23,7 @@
 /// it is. Enumerations are stored by value and only ever appended to.
 
 #include "bpr/core/agent_cost.hpp"
+#include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_queue.hpp"
 #include "bpr/core/review_queue_attention.hpp"
@@ -652,6 +653,15 @@ namespace bpr::core {
 		cancelled,
 	};
 
+	/// The local identities asked about, retained independently of the reply.
+	struct babysat_prepared_feedback
+	{
+		std::string                      Draft;
+		std::uint64_t                    Candidate = 0U;
+		std::vector<feedback_asked_item> Asked;
+		auto                             operator<=>(const babysat_prepared_feedback&) const = default;
+	};
+
 	/// \brief One preparation run, recorded as started by babysitting. The
 	/// record is also the once-per-subject memory: a kind, subject and head
 	/// that has a record is never asked again, whatever became of the run.
@@ -682,6 +692,9 @@ namespace bpr::core {
 		/// at most `maximum_babysat_prepared_answer_bytes`; empty until it is
 		/// answered. Shown where it waits and read for nothing else (AC03).
 		std::string Answer;
+		/// [[BPR-2563]]. Only the question can name the local candidate
+		/// and the item revisions. An answer cannot supply either.
+		std::optional<babysat_prepared_feedback> Feedback;
 
 		auto operator<=>(const babysat_preparation_run&) const = default;
 	};

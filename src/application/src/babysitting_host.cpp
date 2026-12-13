@@ -1,5 +1,6 @@
 #include "bpr/application/babysitting_host.hpp"
 
+#include "bpr/core/babysat_author_preparation.hpp"
 #include "bpr/core/babysat_status.hpp"
 
 #include <algorithm>
@@ -133,6 +134,18 @@ namespace bpr::application {
 		std::optional<std::uint64_t>                                                  Launched;
 		std::function<void(const core::babysat_preparation_run&, const std::string&)> AnswerObserver;
 
+		// [[BPR-2563]]. At most one delivery per raised check. The timer
+		// also covers requests waiting behind a user run.
+		struct pending_notification
+		{
+			core::babysat_preparation_request Question;
+			std::string                       Title;
+			std::string                       Body;
+			std::int64_t                      Deadline = 0;
+		};
+		std::vector<pending_notification>              Notifications;
+		std::vector<core::babysat_preparation_request> CheckingDraft;
+
 		implementation(babysat_read_port& aProvider, babysitting_store_port& aStore, effect_executor& aEffects, decision_executor& aDecisions,
 					   babysitting_timer_port& aTimer, babysitting_sink_port& aSink, babysitting_clock aClock, core::babysitting_state aLoaded,
 					   std::shared_ptr<diagnostic_log_port> aLog, babysat_act_port* aActs, babysat_local_port* aLocal, babysat_preparation_port* aPreparation,
@@ -173,7 +186,12 @@ namespace bpr::application {
 
 		void arm_preparation()
 		{
-			const auto deadline = core::babysat_preparation_deadline(State);
+			auto deadline = core::babysat_preparation_deadline(State);
+			for (const auto& pending : Notifications) {
+				if (!deadline || *deadline > pending.Deadline) {
+					deadline = pending.Deadline;
+				}
+			}
 			if (PreparationTimer == nullptr || !deadline) {
 				return;
 			}
@@ -229,7 +247,7 @@ namespace bpr::application {
 																				  : core::babysat_preparation_outcome::failed;
 			State              = core::settle_babysat_preparation(std::move(State), aRun, outcome, aAnswer.Cost, now());
 			// [[BPR-2562]]. The answer waits with its run, for where it is shown.
-			State = core::keep_babysat_prepared_answer(std::move(State), aRun, aAnswer.Text);
+			State = core::keep_babysat_prepared_answer(std::move(State), aRun, aAnswer.Text, std::move(aAnswer.Feedback));
 			changed();
 			// AC03: the answer is an agent's claim, handed to where it waits and
 			// read for nothing else.
@@ -241,6 +259,7 @@ namespace bpr::application {
 				}
 			}
 			pump();
+			deliver_notifications();
 		}
 
 		/// A run the core no longer holds as running (Stop, Pause, the option
@@ -261,6 +280,7 @@ namespace bpr::application {
 				}
 			}
 			pump();
+			deliver_notifications();
 		}
 
 		/// Starts the next waiting run the core admits; one at a time.
@@ -331,6 +351,7 @@ namespace bpr::application {
 			if (Closing) {
 				return;
 			}
+			deliver_notifications();
 			if (const auto overdue = core::overdue_babysat_preparation(State, now())) {
 				// AC07: a run still going after its time is stopped, and not tried again.
 				State = core::settle_babysat_preparation(std::move(State), *overdue, core::babysat_preparation_outcome::timed_out, std::nullopt, now());
@@ -505,11 +526,52 @@ namespace bpr::application {
 			keep_cycling(std::min(core::babysat_active_cycle_seconds << shift, maximum_babysat_backoff_seconds));
 		}
 
-		/// Posts the notifications a ref's events call for.
-		void tell(const core::pull_request_ref& aRef, const std::vector<core::babysat_event>& aEvents)
+		void post(const core::pull_request_ref& aRef, const std::string& aTitle, const std::string& aBody)
 		{
-			const auto pullRequest = std::ranges::find(State.PullRequests, aRef, &core::babysat_pull_request::Ref);
-			const auto base        = pullRequest != State.PullRequests.end() ? pullRequest->Base : std::string{ };
+			try {
+				if (Sink.post(aTitle, aBody)) {
+					++Statistics.Posted;
+					LastPosted = aRef;
+				}
+			} catch (...) { }
+		}
+
+		void deliver_notifications()
+		{
+			const auto time = now();
+			auto       due  = std::vector<pending_notification>{ };
+			std::erase_if(Notifications, [&](pending_notification& aPending) {
+				const auto& question = aPending.Question;
+				const auto  run      = std::ranges::find_if(State.Preparations, [&](const core::babysat_preparation_run& aRun) {
+					return aRun.Ref == question.Ref && aRun.Kind == question.Kind && aRun.Head == question.Head && aRun.Subject == question.Subject && aRun.Cause == question.Cause;
+				});
+				if (time < aPending.Deadline) {
+					if (run == State.Preparations.end() ? std::ranges::find(Waiting, question) != Waiting.end() : run->Outcome == core::babysat_preparation_outcome::running) {
+						return false;
+					}
+					if (run != State.Preparations.end() && run->Outcome == core::babysat_preparation_outcome::answered) {
+						const auto verdict = core::babysat_check_verdict(run->Answer);
+						if (!verdict.empty()) {
+							const auto separator = aPending.Body.rfind(" \u00B7 ");
+							aPending.Body.insert(separator == std::string::npos ? aPending.Body.size() : separator, ". Agent: " + std::string{ verdict } + ".");
+						}
+					}
+				}
+				due.push_back(std::move(aPending));
+				return true;
+			});
+			for (const auto& pending : due) {
+				if (mine(pending.Question.Ref)) {
+					post(pending.Question.Ref, pending.Title, pending.Body);
+				}
+			}
+			arm_preparation();
+		}
+
+		/// A read can include several checks. Each notification waits only
+		/// for its own question, and only when it was admitted.
+		void tell(const core::pull_request_ref& aRef, const std::vector<core::babysat_event>& aEvents, const std::int64_t aRaisedAt)
+		{
 			for (const auto& event : aEvents) {
 				if (event.Decision == core::babysat_decision::raise) {
 					++Statistics.Raised;
@@ -517,13 +579,55 @@ namespace bpr::application {
 				if (!babysat_notifies(event)) {
 					continue;
 				}
-				try {
-					const auto title = pullRequest != State.PullRequests.end() ? pullRequest->Title : std::string{ };
-					if (Sink.post(babysat_notification_title(aRef, title), babysat_notification_body(aRef, event, base))) {
-						++Statistics.Posted;
-						LastPosted = aRef;
+				const auto pull  = std::ranges::find(State.PullRequests, aRef, &core::babysat_pull_request::Ref);
+				const auto title = babysat_notification_title(aRef, pull != State.PullRequests.end() ? pull->Title : std::string{ });
+				const auto body  = babysat_notification_body(aRef, event, pull != State.PullRequests.end() ? pull->Base : std::string{ });
+
+				if (pull != State.PullRequests.end() && PreparationTimer && Preparation && Agent) {
+					const auto request = core::babysat_check_question(*pull, event, aRaisedAt);
+					if (request && prepare(*request).Refusal == core::babysat_preparation_refusal::none) {
+						Notifications.push_back({ *request, title, body, aRaisedAt + core::maximum_babysat_raise_wait });
+						deliver_notifications();
+						continue;
 					}
-				} catch (...) { }
+				}
+				post(aRef, title, body);
+			}
+		}
+
+		/// A returned round is evaluated only after its quiet interval. The
+		/// draft lookup is an effect. A different head, later round, stopped
+		/// watch or changed session invalidates the callback.
+		void check_round(const core::pull_request_ref& aRef, const std::optional<core::babysat_preparation_request>& aPrevious)
+		{
+			if (!Local || !Preparation || !Agent || !mine(aRef)) {
+				return;
+			}
+			const auto pull    = std::ranges::find(State.PullRequests, aRef, &core::babysat_pull_request::Ref);
+			const auto request = pull != State.PullRequests.end() ? core::babysat_round_question(*pull, now()) : std::nullopt;
+			if (!request || request == aPrevious || std::ranges::find(Waiting, *request) != Waiting.end() || std::ranges::find(CheckingDraft, *request) != CheckingDraft.end()) {
+				return;
+			}
+			CheckingDraft.push_back(*request);
+			const auto weak = weak_from_this();
+			try {
+				Local->associated_draft(aRef, [weak, question = *request, session = Account, decisions = &Decisions](const bool aAssociated) {
+					if (!weak.lock()) {
+						return;
+					}
+					decisions->post([weak, question, session, aAssociated] {
+						const auto live = weak.lock();
+						if (!live || live->Closing || session != live->Account || !std::erase(live->CheckingDraft, question) || !aAssociated) {
+							return;
+						}
+						const auto current = std::ranges::find(live->State.PullRequests, question.Ref, &core::babysat_pull_request::Ref);
+						if (current != live->State.PullRequests.end() && core::babysat_round_question(*current, live->now()) == question) {
+							static_cast<void>(live->prepare(question));
+						}
+					});
+				});
+			} catch (...) {
+				std::erase(CheckingDraft, *request);
 			}
 		}
 
@@ -742,7 +846,7 @@ namespace bpr::application {
 				// have prevented is raised now, saying why.
 				auto applied = core::apply_babysat_observation(std::move(State), flight.Ref, core::babysat_observation{ .At = time, .Read = std::move(aRead) });
 				State        = std::move(applied.State);
-				tell(flight.Ref, applied.Events);
+				tell(flight.Ref, applied.Events, time);
 				diagnose(flight.Act, diagnostic_outcome::cancelled, 0U);
 				Acting.reset();
 				changed();
@@ -768,7 +872,7 @@ namespace bpr::application {
 			remember(aFlight.Ref, aRead);
 			auto applied = core::apply_babysat_observation(std::move(State), aFlight.Ref, core::babysat_observation{ .At = time, .Read = std::move(aRead) });
 			State        = std::move(applied.State);
-			tell(aFlight.Ref, applied.Events);
+			tell(aFlight.Ref, applied.Events, time);
 			if (refusal != core::babysat_act_refusal::none) {
 				++Statistics.ActsDeclined;
 				decline_press(aFlight, refusal);
@@ -960,9 +1064,16 @@ namespace bpr::application {
 					reads.push_back(*observation.Read);
 					remember(ref, *observation.Read);
 				}
-				auto applied = core::apply_babysat_observation(std::move(State), ref, observation);
-				State        = std::move(applied.State);
-				tell(ref, applied.Events);
+				// Only the transition into a completed round is a trigger.
+				// A draft associated tomorrow cannot claim today's feedback.
+				const auto prior    = std::ranges::find(State.PullRequests, ref, &core::babysat_pull_request::Ref);
+				const auto previous = prior != State.PullRequests.end() && prior->Memory.LastReadAt ? core::babysat_round_question(*prior, *prior->Memory.LastReadAt) : std::nullopt;
+				auto       applied  = core::apply_babysat_observation(std::move(State), ref, observation);
+				State               = std::move(applied.State);
+				tell(ref, applied.Events, time);
+				if (observation.Read) {
+					check_round(ref, previous);
+				}
 				for (auto& act : applied.Acts) {
 					due.emplace_back(ref, std::move(act));
 				}
@@ -1022,6 +1133,16 @@ namespace bpr::application {
 			auto reconciled = core::end_babysat_grants(impl.State, aSession->Queue.Host, aSession->Queue.Account, impl.now());
 			if (reconciled != impl.State) {
 				impl.State = std::move(reconciled);
+				impl.changed();
+			}
+		}
+		if (impl.Account) {
+			impl.CheckingDraft.clear();
+			impl.Notifications.clear();
+			impl.Waiting.clear();
+			if (impl.Launched) {
+				impl.State = core::cancel_babysat_preparations(std::move(impl.State), std::nullopt, impl.now());
+				impl.sync_preparations();
 				impl.changed();
 			}
 		}
@@ -1414,6 +1535,7 @@ namespace bpr::application {
 			} catch (...) { }
 		}
 		impl.pump();
+		impl.deliver_notifications();
 	}
 
 	void babysitting_host::set_user_runs_active(const bool aActive)
@@ -1424,6 +1546,7 @@ namespace bpr::application {
 		}
 		impl.UserRunsActive = aActive;
 		impl.pump();
+		impl.deliver_notifications();
 	}
 
 	auto babysitting_host::prepare(const core::babysat_preparation_request& aRequest) -> core::babysat_preparation_admission
@@ -1480,15 +1603,42 @@ namespace bpr::application {
 			impl.arm_preparation();
 		}
 		impl.pump();
+		impl.deliver_notifications();
+	}
+
+	namespace {
+		[[nodiscard]] auto associated_with(const core::local_draft& aDraft, const core::pull_request_ref& aRef) -> bool
+		{
+			const auto lower = [](std::string aText) {
+				std::ranges::transform(aText, aText.begin(), [](const unsigned char aCharacter) { return static_cast<char>(std::tolower(aCharacter)); });
+				return aText;
+			};
+
+			const auto& association = aDraft.Association;
+			return association && association->Number == static_cast<std::uint64_t>(aRef.Number) && lower(association->Host) == lower(aRef.Host)
+				&& lower(association->Owner + "/" + association->Name) == lower(aRef.Repository);
+		}
+	}
+	auto babysat_feedback_draft(local_draft_store& aStore, const core::pull_request_ref& aRef) -> std::optional<core::local_draft>
+	{
+		auto drafts = aStore.list();
+		auto found  = std::optional<core::local_draft>{ };
+		if (drafts) {
+			for (auto& draft : *drafts) {
+				if (associated_with(draft, aRef) && !draft.Candidates.empty()) {
+					if (found) {
+						return std::nullopt;
+					}
+					found.emplace(std::move(draft));
+				}
+			}
+		}
+		return found;
 	}
 
 	auto babysat_local_commits_of(local_draft_store& aStore, author_git_port* const aGit, const core::pull_request_ref& aRef, const std::string& aHostedHead, const std::stop_token aStop)
 		-> core::babysat_local_commits
 	{
-		const auto lower = [](std::string aText) {
-			std::ranges::transform(aText, aText.begin(), [](const unsigned char aCharacter) { return static_cast<char>(std::tolower(aCharacter)); });
-			return aText;
-		};
 		try {
 			const auto drafts = aStore.list();
 			if (!drafts) {
@@ -1497,9 +1647,7 @@ namespace bpr::application {
 			const auto hosted = core::parse_git_commit_oid(aHostedHead);
 			auto       result = core::babysat_local_commits::none;
 			for (const auto& draft : *drafts) {
-				const auto& association = draft.Association;
-				if (!association || association->Number != static_cast<std::uint64_t>(aRef.Number) || lower(association->Host) != lower(aRef.Host)
-					|| lower(association->Owner + "/" + association->Name) != lower(aRef.Repository)) {
+				if (!associated_with(draft, aRef)) {
 					continue;
 				}
 				if (aGit == nullptr || !hosted || aStop.stop_requested()) {

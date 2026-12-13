@@ -14,6 +14,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
+#include "bpr/core/babysitting.hpp"
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
@@ -451,6 +452,9 @@ namespace bpr::application {
 		std::string              Location;
 		/// The draft, when one exists (resumed, created or moved).
 		std::optional<core::local_draft> Draft;
+		/// [[BPR-2563]]. Provenance for the preview in Draft->Evaluation.
+		/// Neither is written to the local store by preparation.
+		std::optional<core::babysat_preparation_run> PreparedFeedback;
 		/// The candidate shown, by ordinal.
 		std::uint64_t Shown = 0;
 		/// What the worktree shows now, for the header and the working edits.
@@ -620,6 +624,8 @@ namespace bpr::application {
 		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Accept the evaluation's
 		/// proposals for the items named, of the list shown, in one write.
 		/// Returns how many were accepted.
+		/// [[BPR-2563]]. An empty list also withdraws discarded answers.
+		void set_prepared_feedback(std::vector<core::babysat_preparation_run> aAnswers);
 		auto accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
 		/// \brief RFC-BPR-0145 ([[BPR-2571]]) AC02. The author's answer to an
 		/// item the evaluation proposed Needs your answer; empty takes it back.

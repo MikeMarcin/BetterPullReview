@@ -187,6 +187,7 @@ namespace {
 	class fixture_local final : public application::babysat_local_port
 	{
 	public:
+		void                        associated_draft(const core::pull_request_ref&, std::function<void(bool)> aDone) override { aDone(false); }
 		void                        local_commits(const core::pull_request_ref&, const std::string&, std::function<void(core::babysat_local_commits)> aCompletion) override { aCompletion(Answer); }
 		core::babysat_local_commits Answer = core::babysat_local_commits::none;
 	};
