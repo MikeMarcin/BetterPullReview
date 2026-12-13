@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2067"
 title: "Verify and close RFC-BPR-0114"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0114"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reopened_choices":["PUBLISH-01"],"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0006-close-commit-and-push.md","draft_title":"Close commit and push through the author's own Git"}
 depends_on: ["BPR-2065", "BPR-2066"]
