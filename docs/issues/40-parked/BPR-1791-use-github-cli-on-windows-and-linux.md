@@ -2,13 +2,14 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1791"
 title: "Windows and Linux offer Use GitHub CLI at first launch, as macOS does"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["windows", "linux"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-1791--BPR-1791--99133219d1f4.json","kind":"feature","found_by":"owner chat, 2026-10-27","related_rfcs":["RFC-BPR-0015"],"milestone_plan":{"id":"bpr-1791-windows-linux-cli","path":"docs/rfcs/plans/bpr-1791-windows-linux-cli/milestone-plan.json"}}
 acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "a0479832cb1cfa19e5e9b73b22f142bc2063bff7", "evidence": {"kind": "command", "detail": "gh_cli_transport passed natively on Windows twice at a0479832c and on Ubuntu 26.04 at 9c86c4a99 with the Linux agent change. The Windows course exercises private configuration and executable discovery."}}, {"criterion": "AC2", "outcome": "pass", "revision": "a0479832cb1cfa19e5e9b73b22f142bc2063bff7", "evidence": {"kind": "command", "detail": "Product and inside-boundary composition, destination, CLI choice, consent and Qt read consent passed on both platforms. See the dated direct evidence. Also observed the enabled, visible CLI choice on an offscreen first launch on Ubuntu."}}, {"criterion": "AC3", "outcome": "pending", "revision": "9c86c4a99f788ef652af92f96db23c1ff095bd01", "evidence": {"kind": "command", "detail": "The live read is pending. On Linux the existing account lacks keyring storage. Windows reports an authentication error. No application read credited for a bare gh response."}}]
+parked_on: "human-review"
 ---
 
 # BPR-1791: Use GitHub CLI on Windows and Linux
