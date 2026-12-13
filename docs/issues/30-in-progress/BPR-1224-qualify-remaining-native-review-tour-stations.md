@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1224"
 title: "Qualify remaining native review-tour stations"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-1013"]
 metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC39-06"],"source_card":"BPR-1013","excluded_from_terminal_scope":true,"milestone_plan":{"id":"bpr-1224-native-tour-stations","path":"docs/rfcs/plans/bpr-1224-native-tour-stations/milestone-plan.json"}}
