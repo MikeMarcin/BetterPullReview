@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0080"
 title: "Evaluate and replace the hand-written SHA-1 and SHA-256"
-status: "In Progress"
+status: "Auto-Verified"
 depends_on: []
 area: "BPR"
 metadata: {"mandate_revision":"hashing-replacement-r5","rfc_base_sha":"5620a9f15a391dde7750112294f7562f2f64a32f","source_draft":"RFC-DRAFT-0020","milestone_plan":{"id":"hashing-replacement-v1","path":"docs/rfcs/plans/hashing-replacement-v1/milestone-plan.json"}}
@@ -67,10 +67,10 @@ CommonCrypto on macOS, CNG on Windows, HACL as portable fallback. The
 exact owner instructions, r5's chrono/random follow-up, prior source identities,
 changed rationale and preserved obligations. [[BPR-1617]] and its
 [additive plan](plans/deterministic-platform-sha256-v1/milestone-plan.json)
-own the new milestone. Original evaluation/adoption evidence remains historical;
-station, host window-thread and release closeout gaps remain open.
+own the platform backend milestone. [[BPR-1453]] reconciles the station,
+window-thread and release obligations against the original evaluation.
 
-## Progress, 2026-10-18
+## Implementation progress
 
 - [[BPR-1446]] (done): the macOS arm64 evaluation and its
   [report](../verification/RFC-BPR-0080.md), on loaded-machine measurements
@@ -88,9 +88,11 @@ station, host window-thread and release closeout gaps remain open.
 - [[BPR-1448]] (done 2026-12-08): the Windows station ran; CNG passes the 0.9x
   rule against the portable path (2.01x to 2.08x) and is in core since
   [[BPR-1617]].
-- [[BPR-1449]]: the Linux station measured system libcrypto, the owner
-  answered Q3 **Accept** on 2026-12-12, and the GitHub adapter uses it for
-  feedback body digests. [[BPR-1453]] owns RFC closeout.
+- [[BPR-1449]] (done 2026-12-12): the Linux station measured system libcrypto,
+  the owner answered Q3 **Accept**, and the GitHub adapter uses it for feedback
+  body digests.
+- [[BPR-1453]] reconciles all seven criteria with the
+  [immutable baseline evidence](../verification/RFC-BPR-0080.md#baseline-reconciliation).
 
 ## Problem and grounded current behavior
 
@@ -193,7 +195,7 @@ The core's blob identities equalled Git's in both object formats.
 
 | Role | Recommended | Why |
 |---|---|---|
-| SHA-1 Git identity and verification of fetched bytes, in every layer | **sha1dc**, pinned, in its own static C target linked by core, configured as Git configures it | Git's and GitHub's own SHA-1. Pure computation (state in a caller context, constant tables). Expected to be faster than today's byte-at-a-time code. Needs Q1. |
+| SHA-1 Git identity and verification of fetched bytes, in every layer | **sha1dc**, pinned, in its own static C target linked by core, configured as Git configures it | Git's and GitHub's own SHA-1. Pure computation (state in a caller context, constant tables). Expected to be faster than today's byte-at-a-time code. Q1 accepted 2026-10-13. |
 | SHA-256 in core: identities, keys, record digests | **CommonCrypto / CNG**, with pinned HACL* generated SHA-2 as portable fallback (owner r4) | Identical deterministic SHA-256 bytes through system-maintained acceleration. HACL remains the approved portable MIT implementation. |
 | SHA-256 over large content the host already holds | **Platform crypto behind a narrow host port**, adopted per site only if the evidence rules below pass: CommonCrypto (macOS), CNG `BCrypt*` (Windows), system libcrypto EVP (Linux) | Maintained and hardware-accelerated (7.6× the core on the M4 Pro), with no vendored code. The host port keeps bulk work off the window thread; the core now has its own narrow native SHA-256 implementation. |
 | Pack checksums | Keep `QCryptographicHash` | Not an identity; Git also uses a non-detecting SHA-1 here. |
@@ -239,9 +241,7 @@ nothing. The host's existing body-digest port and off-window scheduling remain.
 
 Each question names the candidate, its license, its layer and its fit, as
 [`AGENTS.md`](../../AGENTS.md) requires. They are asked as Accept or
-Reject. The SHA-1 question is pending in the coordinating session. A
-recommendation is not an answer, and each question's dependent scope stays
-unready until it is answered.
+Reject. The owner decisions and dates are recorded above and in the evaluation report.
 
 - **Q1 (answered Accept, 2026-10-13): add sha1collisiondetection (MIT) to core's approved
   libraries?** It would be its own static C target linked only by

@@ -519,7 +519,7 @@ joins the selected Qt producer's SPDX graph with:
 - utf8proc,
 - pinned fmt, separate from Quill's copy,
 - sha1collisiondetection, for every SHA-1 Git identity,
-- HACL*'s generated SHA-2, for the core SHA-256,
+- HACL*'s generated SHA-2, for portable core SHA-256 and the macOS and Windows fallback,
 - header-only rapidfuzz-cpp, for the diff engine's line-pair similarity,
 - header-only dtl, for intraline ranges and suggestion hunks,
 - RE2 with its Abseil LTS,
@@ -530,6 +530,14 @@ joins the selected Qt producer's SPDX graph with:
 
 `packaging/dependencies.json` pins their complete source archives; cached or
 downloaded mismatches are refused. ECM is identified as build-only.
+CommonCrypto comes from macOS libSystem and CNG from Windows bcrypt.
+The Linux application's feedback digest port uses the distribution's
+`libcrypto.so.3`, required at startup. The Linux deployer records system
+SONAMEs in `runtime-closure.json`, which the installed SPDX file inventory
+hashes. The DEB declares `libssl3t64` and the RPM configuration declares
+`openssl-libs`. The system provider supplies the libcrypto binary, licence
+notices and source. [RFC-BPR-0080's native inventory](../verification/RFC-BPR-0080.md#native-release-inventory)
+records the resolved Ubuntu package and library digest.
 
 The selected product executables also use pinned mimalloc 3.5.3 (MIT). Linux
 Runtime installs require the real `libmimalloc.so.3` beside the app and helpers;

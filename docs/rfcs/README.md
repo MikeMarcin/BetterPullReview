@@ -594,7 +594,7 @@ Mandate `cpp-identifier-parser-evaluation-r1` adopts RFC-DRAFT-0021. [Import and
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0080](RFC-BPR-0080-hashing-replacement.md) | Evaluate and replace the hand-written SHA-1 and SHA-256 | In Progress | None |
+| [RFC-BPR-0080](RFC-BPR-0080-hashing-replacement.md) | Evaluate and replace the hand-written SHA-1 and SHA-256 | Auto-Verified | None |
 
 [Import and provenance](assets/hashing-replacement-v1.LIVE_IMPORT.md); [plan](plans/hashing-replacement-v1/milestone-plan.json). Q1 to Q3 are unanswered owner questions.
 
