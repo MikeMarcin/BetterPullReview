@@ -247,3 +247,23 @@ Home reopen courses passed in 150.72 and 22.70 s with seed 2582,
 time scale 3, two contenders and 125% font stretch. The core-only
 Home check and both boundary checks passed. The product policy and
 the deadlines are unchanged. The Windows run above used the old test.
+
+### Returning to a tour and opening a fresh review
+
+`application_dependable_session_public_path` on Windows Release
+failed after 15.76 s at `8b9101d79`. I reproduced it on macOS dev in
+13.60 s. The expectation that a double-click on the current row
+would dismiss the tour and its chat predated [[BPR-2609]].
+
+The course now completes account setup and waits for visible rows
+and the exact requested pull request. A return from #18's Home row
+must keep the tour and chat, snapshot and account read count. The
+same URL entered in the Home bar must read a new #18 snapshot, open
+on Comments and leave the tour and chat closed. That exercises the
+fresh opening required by [[RFC-BPR-0105]] AC06. Opening a different
+review still checks the tray, filters and drawer width.
+
+The revised course passed in 13.41 s on macOS dev. Home reopen and
+the wait contract passed in the same run. With seed 2582, time scale
+3, two contenders and 125% font stretch the course passed in 65.54 s.
+The Windows failure above precedes this change.

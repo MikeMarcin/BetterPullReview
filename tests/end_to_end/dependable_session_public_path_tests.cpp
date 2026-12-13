@@ -7,6 +7,8 @@
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/diagnostic_files.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
+#include "account_setup_course.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/home_list.hpp"
@@ -46,6 +48,7 @@
 namespace {
 	using namespace bpr;
 	using bpr::tests::expect;
+	using bpr::tests::wait_for_state;
 	using access = app::detail::github_application_fixture_access;
 
 	void pump_until(const std::function<bool()>& aCondition, const int aTimeoutMs)
@@ -161,8 +164,11 @@ try {
 	auto* const window = owner->window(owner->windows().front());
 	window->resize(1280, 800);
 
-	window->home_landing()->primary_button()->click();
-	wait_for([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	{
+		auto driver = e2e::account_setup_driver{ *window, { .Way = core::account_setup_way::browser } };
+		driver.begin();
+		wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); }, "Start reviewing leaves account setup");
+	}
 	window->open_repository_addition();
 	wait_for([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
 	window->saved_repository_name()->setText(QStringLiteral("octo-org/review-repository"));
@@ -174,11 +180,18 @@ try {
 	wait_for([&] { return row_of(*window, first).View != nullptr && row_of(*window, second).View != nullptr; }, "the pull requests are listed");
 
 	auto* const overview = window->overview_page();
-	const auto  open     = [&](const QString& aIdentity) {
+	const auto  openRow  = [&](const QString& aIdentity) {
 		window->choose_home(true);
-		wait_for([&] { return window->showing_home() && row_of(*window, aIdentity).View != nullptr; }, "Home lists the pull request before it is opened");
+		wait_for_state([&] {
+			const auto row = row_of(*window, aIdentity);
+			return row.View && row.View->isVisible() && row.View->isEnabled() && !row.View->visualRect(row.Index).isEmpty();
+		},
+					   "Home shows the pull request row before the double-click");
 		double_click(row_of(*window, aIdentity));
-		wait_for([&] { return !window->showing_home() && overview->projection().has_value(); }, "the review is accepted", 120'000);
+		wait_for_state([&] { return !window->showing_home() && overview->projection() && overview->projection()->Number.value() == aIdentity.section(QLatin1Char('#'), -1).toULongLong(); }, "the requested review is accepted", 120'000);
+	};
+	const auto open = [&](const QString& aIdentity) {
+		openRow(aIdentity);
 		window->choose_modality(qt::review_modality::review);
 		QApplication::processEvents();
 		window->open_review_composition();
@@ -377,9 +390,28 @@ try {
 	std::cout << "dependable-session:observe drawer_width before=" << width << " after=" << window->conversations_drawer()->width() << '\n';
 	expect(window->conversations_drawer()->width() == width, "the drawer's width is kept");
 	leaveOnTour(second);
-	open(second);
+	// [[BPR-2609]]. A Home row returns to the review this window holds.
+	// The same pull request opened by link still starts fresh (AC06).
+	const auto snapshot   = [&] { return access::large_review_snapshot(*owner, owner->windows().front()); };
+	const auto reads      = [&] { return access::evidence(*owner).AccountReadCount; };
+	const auto shown      = snapshot();
+	const auto shownReads = reads();
+	openRow(second);
+	const auto returned = snapshot();
+	expect(shown && returned && shown->Snapshot == returned->Snapshot && reads() == shownReads, "returning to #18 keeps the same review without a read");
+	expect(window->tour_tab_shown() && window->tour_editor()->side_chat()->isVisible() && window->tour_editor()->side_chat()->current().has_value(), "returning to #18 keeps its tour tab and chat");
+	window->choose_home(true);
+	window->home_open_bar()->setText(QStringLiteral("https://github.com/octo-org/review-repository/pull/18"));
+	wait_for_state([&] { return window->home_open_bar()->isVisible() && window->home_open_action()->isEnabled(); }, "Home offers to open the link to #18");
+	window->home_open_action()->trigger();
+	wait_for_state([&] {
+		const auto next = snapshot();
+		return !window->showing_home() && next && next->PullRequest.Number.value() == 18U && next->Snapshot != shown->Snapshot && reads() > shownReads;
+	},
+				   "the link opens a fresh snapshot of #18", 120'000);
+	window->choose_modality(qt::review_modality::review);
 	QApplication::processEvents();
-	fresh("the same pull request reopened from Home opens on Comments with no tour's tab and no tour chat");
+	fresh("the same pull request reopened by link opens on Comments with no tour's tab and no tour chat");
 
 	// 7. [[BPR-2505]]. The owner, 2026-12-04: "When I open a new PR I would
 	// like it to always start at the status on overview. Right now it seems
@@ -390,10 +422,8 @@ try {
 	// shown it keeps its tab, and a command that asks for a place goes there.
 	auto* const statusDrawer   = overview->status_drawer();
 	const auto  openOnOverview = [&](const QString& aIdentity) {
-		window->choose_home(true);
-		wait_for([&] { return window->showing_home() && row_of(*window, aIdentity).View != nullptr; }, "Home lists the pull request before it is opened");
-		double_click(row_of(*window, aIdentity));
-		wait_for([&] { return !window->showing_home() && overview->projection().has_value() && window->showing_overview(); }, "the review is accepted on Overview", 120'000);
+		openRow(aIdentity);
+		wait_for_state([&] { return window->showing_overview(); }, "the review opens on Overview");
 		QApplication::processEvents();
 	};
 	const auto onStatus = [&](const char* aWhat) {
