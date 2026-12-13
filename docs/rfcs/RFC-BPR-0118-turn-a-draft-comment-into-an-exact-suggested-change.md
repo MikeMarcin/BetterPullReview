@@ -143,6 +143,6 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 ## Proposed delivery
 
-[Suggest the change](../issues/30-in-progress/BPR-2078-suggest-the-change-from-a-draft-comment.md)
+[Suggest the change](../issues/60-done/BPR-2078-suggest-the-change-from-a-draft-comment.md)
 and [closeout](../issues/10-backlog/BPR-2079-close-rfc-0118.md) form the third
 [milestone](plans/agent-assistance-v1/milestone-plan.json).

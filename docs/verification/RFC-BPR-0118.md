@@ -79,3 +79,12 @@ the entry (`1f26865cf` had it; the next WIP replaced it).
 ## Runs
 
 See the handoff for the run list at the candidate.
+
+## Owner review on 2026-12-13
+
+Session `f4e6c14907ed453c50b29a1a83f25d9e` returned through event 52.
+The reviewed revision was `5020a8fe1c1971646202c47c5c74030b0fdeaeae`.
+
+- Accepted `suggest-change` (`61ae0cc9-d2dc-4acc-82a8-742cd6be8452`).
+
+AC06 passed. Both application courses and the core checks passed again on macOS. The separate installed-agent exercise belongs to [[BPR-2079]].
