@@ -144,21 +144,20 @@ Commands from the worktree, build `dev`:
 
 AC09's owner acceptance waits on the look below.
 
-## Owner look (prepared, not opened)
+## Owner review opened 2026-12-13
 
-Frozen build `bpr-2227-feature-surfaces-v001`, root
-`/Users/jaeger/bpr-2227-feature-surfaces-v001.4qquob07`, launch
-`python3 /Users/jaeger/bpr-2227-feature-surfaces-v001.4qquob07/launch.py`,
-executable SHA-256 `d962bdf62646ae9fa1ee1426678fb8a48e89ddbd4624a608cd89b2d5af4d2532`.
-Tests-on, Fixture agent only (its `--check` passed: no real agent program
-started), fixture `nested-folders-v1`, opening on `src/engine/renderer.cpp`,
-with `--attended-feature-blocks` (four chips and a second Rewrite text
-prompt, Make it formal). Session line: Frozen from e0a0f3dc27de "Record what
-BPR-2227 delivered and its evidence" (2026-12-08T03:04:47-08:00), HEAD of
-worktree-agent-a6c92b5ac12285c78 at freeze.
+Frozen `7681e73692ef90e38658b47cf2dca3ea3909312c` runs the Fixture agent
+on `nested-folders-v1` with `--attended-feature-blocks`. The launcher
+passed its offline check. Executable SHA-256
+`59b2270c7e748222823fa537179388b507c690771a4e1a45e0f8ff47c2d85e85`.
 
-To be asked in a fresh short attended-review session (not opened by the
-implementer; the coordinator batches it), one Accept/Reject each:
+Launch with `python3 /Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/prompts-v002.3lk3jgvx/launch.py`.
+
+The session `752a742e46431374ed82f4261d0058eb` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/answers/state`
+is serving. Each judgment has its own protected candidate.
+The separate wizard `cbd4045d-3dce-4fec-a70f-96dee1f002bc` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/speech/state`
+is active for the spoken names and the reason Apply is unavailable.
+[[BPR-2150]] uses the same build for the chips and sent turn.
 
 1. `suggested-comment-box` (AC07, AC03): the Every Feature block chip. The
    Suggested comment is the answer's code box, headed with its Feature and
@@ -177,6 +176,5 @@ implementer; the coordinator batches it), one Accept/Reject each:
 6. `enhance-prompt-menu` (AC14): Enhance on a comment draft opens a menu,
    the shipped prompt first, then Make it formal; choosing Make it formal
    rewrites with it; it is never a chip on the Agent tab.
-7. `keyboard-and-names` (AC09): Tab reaches each box's action and the
-   Enhance menu; VoiceOver names each box by Feature and place and reads the
-   disabled Apply's reason.
+7. `keyboard-and-names` (AC09): Tab reaches each available action and
+   the Enhance menu. The VoiceOver check is in the wizard above.

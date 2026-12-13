@@ -32,12 +32,12 @@ RFC base: `4bdf03b330388cb36b07bdabad6d8d66168eddca`.
 | **AC13:** The suggestions toggle still hides every chip. Remove every agent and set up again changes no macro. Restore built-ins… returns the built-ins to shipped text, order and On after confirmation and keeps the reviewer's own. | Pass: `application_prompt_macros_public_path` on the candidate | 5c00be457 |
 | **AC14:** Add prompt… makes a macro in a chosen place. Name, template, About, Ask as and conditions can be edited and saved. Duplicate copies one. Delete removes one of the reviewer's own and Undo returns it. A built-in cannot be deleted or moved and offers Reset to built-in once changed. Cancel with changes asks first. | Open: remapped to Settings › Prompts (owner, 2026-11-16, [[BPR-2147]] superseded). Add, edit, Duplicate, Delete with Undo, Reset and built-ins not deletable are built (`qt_prompts_page`); Cancel has no place (owner default: every prompt saves as typed); *Ask as* is now the Result field, delivered by [[BPR-2223]], parked on its owner look | No producing revision |
 | **AC15:** Insert and a typed `{` offer exactly the place's variables. Each case of the message table produces its sentence, and Save is unavailable exactly where the table says. The byte count is shown. | Pass (remapped): Insert and the `{` list, the validation messages and the byte count against 8,192 bytes on Settings › Prompts (`qt_prompts_page` on the candidate) | 5c00be457 |
-| **AC16:** The preview shows the chip's text and the expansion against the pull request Settings was opened from, and against sample values when there is none, changing as the reviewer types. Shows now says yes, or names the first unmet condition. | Open: not built. Settings › Prompts has no preview against a pull request or sample values and no Shows now; the owner's 2026-11-16 supersession of the sheet did not say whether this is waived. Needs the owner's word (waive, or a card) | No producing revision |
+| **AC16:** The preview shows the chip's text and the expansion against the pull request Settings was opened from, and against sample values when there is none, changing as the reviewer types. Shows now says yes, or names the first unmet condition. | Pending `preview-availability` decision. Settings currently has no live preview or Shows now. | No producing revision |
 | **AC17:** A macro with a path condition of `*.cpp` is a chip while a `.cpp` file is open and is absent for a `.md` file, through the shipped composition; its roster sentence states the condition. | Pass: `application_prompt_macros_public_path` on the candidate (a `*.cpp` path prompt made in Settings › Prompts is a chip with `renderer.cpp` open, absent with `docs/guide.md`); the roster sentence is remapped to the editor's condition row | 5c00be457 |
-| **AC18:** The roster and sheet are completed by keyboard alone; a screen reader hears each row's name, place, state and On, each condition picker's label and one announcement a change; the section fits a 760 by 480 Settings window without sideways scrolling and uses no QSS. | Open in part: keyboard use of Settings › Prompts and the 760 by 480 fit pass (`qt_prompts_page`, `qt_settings_window`), no QSS; the announcement a change makes ("Moved to 3 of 6") was never built on the Prompts page ([[BPR-2146]]'s note), and no screen-reader pass is recorded | No producing revision |
+| **AC18:** The roster and sheet are completed by keyboard alone; a screen reader hears each row's name, place, state and On, each condition picker's label and one announcement a change; the section fits a 760 by 480 Settings window without sideways scrolling and uses no QSS. | Keyboard, fit and announcements pass in `qt_prompts_page` and `qt_settings_window`. The VoiceOver check is pending. | 7681e7369 |
 | **AC19:** On a frozen build the owner accepts the roster. | Pass (remapped): the owner accepted Settings › Prompts in looks prompts-v001 to v004 ([[BPR-2179]] AC03), which replaced the roster | 970ec071c |
 | **AC20:** On the same build the owner accepts the sheet. | Pass (remapped): the same looks accepted the prompt editor that replaced the sheet ([[BPR-2179]] AC03); the Result field's look is [[BPR-2223]]'s | 970ec071c |
-| **AC21:** On the same build the owner accepts the chips, the tooltip and the sent turn. | Open: owner look. Candidate `rfc0125-chips-tooltip-turn` on [[BPR-2227]]'s frozen build (see below); not yet asked | No producing revision |
+| **AC21:** On the same build the owner accepts the chips, the tooltip and the sent turn. | Awaiting the owner’s `rfc0125-chips-tooltip-turn` decision on the same build as [[BPR-2227]]. | 7681e7369 |
 | **AC22:** A chip's menu opens by mouse and by the Menu key. Edit this prompt… opens Settings on that macro's sheet. Turn off removes the chip and Undo returns it. | Pass: [[BPR-2148]]; `qt_prompt_macro_chips` (`test_ac22_chip_menu`) and `application_prompt_macros_public_path` on the candidate | 5c00be457 |
 | **AC23:** Typing `/` and letters lists skills only, as before. Typing `/p ` and letters lists this place's matching macros. Choosing one replaces the typed `/p …` with the expansion and sends nothing. `/model`, `/effort`, a typed `/skill-name` and an unchosen `/p …` behave as before. | Pass, with RFC-BPR-0129's amendment (`/` lists skills and Features): [[BPR-2148]]; `core_quick_ask`, `qt_prompt_macro_chips` (`test_ac23_slash_p`), `qt_skill_completion_keys` on the candidate | 5c00be457 |
 | **AC24:** Export offers each of the reviewer's own prompts with its exact text under a new or existing pack, writes version 2 with the pack's ID, label and version and each prompt's UUID, and writes version 1 when none is chosen. Import matches by ID, never by name: an unmatched prompt is Added; a matched one not edited since the last import or export of that pack is updated in place with its On and placements kept; an edited one is a conflict, Replace or Keep mine; one the pack dropped is offered as Remove or Keep; an older pack version is flagged; prompts not from the pack are never changed. Duplicate mints a new UUID and drops the pack link. Import applies all chosen or none, refuses after a concurrent edit and launches nothing. A version 1 file imports as before. An item naming an unknown place, About, fact or variable, or with an ID that is not a UUID, is listed as unsupported and not applied. | Pass: [[BPR-2149]] at 19918b9a7 (owner waived the look); `core_prompt_pack` on the candidate | 5c00be457 |
@@ -68,27 +68,18 @@ Done this round: [[BPR-2148]] (AC22, AC23); AC17 through the composed
 window; AC25's documentation and amendments (RFC-BPR-0102, RFC-BPR-0107,
 RFC-BPR-0119, [[BPR-1934]]); every functional course re-run on 5c00be457.
 
-RFC-BPR-0125 stays In Progress. Open, by name:
+## Direct checks on 2026-12-13
 
-- **AC14**: the Result field in place of *Ask as* is [[BPR-2223]]'s, parked
-  on its owner look (its AC09). Closes when that look is accepted.
-- **AC16**: preview and Shows now were never built on Settings › Prompts.
-  Needs the owner: waive it under the 2026-11-16 supersession, or file a card.
-- **AC18**: the announcement a change makes and a screen-reader pass of
-  Settings › Prompts. Agent work, then the owner's VoiceOver pass (a
-  wizard) unless waived.
-- **AC21**: the owner's look at the chips, a chip's tooltip and the sent
-  turn. Prepared, not opened: one question, `rfc0125-chips-tooltip-turn`, on
-  [[BPR-2227]]'s frozen build `bpr-2227-feature-surfaces-v001` (root
-  `/Users/jaeger/bpr-2227-feature-surfaces-v001.4qquob07`, launch
-  `python3 /Users/jaeger/bpr-2227-feature-surfaces-v001.4qquob07/launch.py`;
-  Session line: Frozen from e0a0f3dc27de "Record what BPR-2227 delivered and
-  its evidence"), batched with that card's seven: "On the Agent tab of the
-  open pull request: the suggested prompts show as chips (five, then More
-  prompts (n)…); hovering one shows what it sends and how to send or edit
-  it; pressing one sends it and the turn shows the sent text under the
-  prompt's name, folded past six lines. Accept or Reject." That build
-  predates the chip menu, which needs no look.
+All 11 prompt, Settings and public-path courses passed on the source frozen
+at `7681e7369`. RFC-BPR-0125 stays In Progress.
 
-The card's dependencies gain [[BPR-2223]]; it stays in Backlog until it and
-the owner's answers on AC16, AC18 and AC21 arrive.
+- AC14 awaits the Result field judgment in [[BPR-2223]]. AC16 is a separate
+  choice, `preview-availability`, in the same session `193f6a840e3007b35ce8b35d83ebcf53` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/editor/state`.
+- AC18 now announces a save, refusal or conflict once. A move gives the
+  position and place. The wizard `cbd4045d-3dce-4fec-a70f-96dee1f002bc` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/speech/state`
+  is open for the prompt and condition labels and the spoken move result.
+- AC21 has a separate `rfc0125-chips-tooltip-turn` question in the
+  session `752a742e46431374ed82f4261d0058eb` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/answers/state`.
+  [[BPR-2227]] records the frozen build, hash and launch command.
+
+The card stays in Backlog until its dependencies and these checks are resolved.
