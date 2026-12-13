@@ -28,6 +28,7 @@
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/ask_menu.hpp"
+#include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
@@ -130,8 +131,29 @@ auto main(int argc, char** argv) -> int
 		if (!e2e::wait_until_plain([&] { return page->projection().has_value() && list->topLevelItemCount() == 5; }, e2e::extended_agent_budget)) {
 			throw std::runtime_error{ listed() };
 		}
-		window.open_agent_question();
-		auto* const tab = window.agent_tab();
+		auto* const tab    = window.agent_tab();
+		auto* const checks = page->status_section_header(qt::overview_status_section::checks);
+		wait([&] { return checks->isVisible() && checks->isEnabled(); }, "Overview opens with Checks in the Status drawer");
+		if (!checks->isChecked()) {
+			checks->click();
+		}
+		wait([&] { return list->isVisible(); }, "the check results are visible");
+		// AC01: on the failed and timed-out rows, and no other.
+		for (const auto& [name, offered] : { std::pair{ "build-linux", true }, std::pair{ "shader-lint", true }, std::pair{ "build-windows", true }, std::pair{ "build-mac", false }, std::pair{ "deploy-preview", false } }) {
+			auto* const row = item(*list, QString::fromLatin1(name));
+			expect(row != nullptr, std::string{ "the Overview lists " } + name);
+			list->setCurrentItem(row);
+			QApplication::processEvents();
+			expect(ask->isVisible() == offered, std::string{ name } + (offered ? " offers Ask why it failed" : " offers no Ask why it failed"));
+		}
+		const auto readsBefore = access::evidence(*application).AccountReadOperations;
+		const auto turnsBefore = tab->turn_count();
+		list->setCurrentItem(item(*list, QStringLiteral("shader-lint")));
+		QApplication::processEvents();
+		expect(ask->isVisible() && ask->isEnabled(), "the visible Ask why it failed action can be pressed");
+		render(window, QStringLiteral("check-failure-overview"));
+		ask->click();
+		QApplication::processEvents();
 		wait([&] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; }, "the fixture agent is set up");
 		// [[BPR-2541]]. Found by RFC-BPR-0136's jitter (seed 3141874376): a
 		// question asked while the saved conversation is still loading is
@@ -139,23 +161,8 @@ auto main(int argc, char** argv) -> int
 		// once it is loaded, as a person sees it is.
 		wait([&] { return access::agent_conversation_loaded(*application).value_or(true); }, "the Agent tab's saved conversation is loaded");
 
-		// AC01: on the failed and timed-out rows, and no other.
-		for (const auto& [name, offered] : { std::pair{ "build-linux", true }, std::pair{ "shader-lint", true }, std::pair{ "build-windows", true }, std::pair{ "build-mac", false }, std::pair{ "deploy-preview", false } }) {
-			auto* const row = item(*list, QString::fromLatin1(name));
-			expect(row != nullptr, std::string{ "the Overview lists " } + name);
-			list->setCurrentItem(row);
-			QApplication::processEvents();
-			expect(ask->isHidden() != offered, std::string{ name } + (offered ? " offers Ask why it failed" : " offers no Ask why it failed"));
-		}
-		const auto readsBefore = access::evidence(*application).AccountReadOperations;
-		const auto turnsBefore = tab->turn_count();
-		list->setCurrentItem(item(*list, QStringLiteral("shader-lint")));
-		QApplication::processEvents();
-		render(window, QStringLiteral("check-failure-overview"));
-		ask->click();
-		QApplication::processEvents();
 		const auto chip = tab->conversation_chip_text();
-		expect(tab->conversation_chip() != nullptr && !tab->conversation_chip()->isHidden() && chip.contains(QStringLiteral("shader-lint")) && chip.contains(QStringLiteral("b20cb44")),
+		expect(tab->conversation_chip() != nullptr && tab->conversation_chip()->isVisible() && chip.contains(QStringLiteral("shader-lint")) && chip.contains(QStringLiteral("b20cb44")),
 			   "the chip names the check and its commit: " + chip.toStdString());
 		expect(tab->turn_count() == turnsBefore, "the press sends nothing");
 		expect(tab->suggestions() == QStringList{ QStringLiteral("Why did this fail?"), QStringLiteral("Did this change cause it?") },
