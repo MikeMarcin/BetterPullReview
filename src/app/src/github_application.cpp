@@ -1306,6 +1306,7 @@ namespace bpr::app {
 		}
 		const auto& snapshot = *WindowRead->accepted_snapshot();
 		auto        source   = core::feedback_source{
+			.Host        = LastAcceptedHandoff ? std::string{ LastAcceptedHandoff->Hostname.value() } : PublishedHostname,
 			.Repository  = snapshot.Repository.Owner + "/" + snapshot.Repository.Name,
 			.Number      = snapshot.PullRequest.Number.value(),
 			.Viewer      = reading->Viewer,

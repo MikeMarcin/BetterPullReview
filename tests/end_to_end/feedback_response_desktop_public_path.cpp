@@ -169,7 +169,7 @@ namespace {
 	auto source() -> core::feedback_source
 	{
 		const auto head = std::string(40U, 'e');
-		auto       read = core::feedback_source{ .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = head, .ThreadsRead = true };
+		auto       read = core::feedback_source{ .Host = "github.com", .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = head, .ThreadsRead = true };
 		read.Threads    = {
 			{ .Id = "T1", .Path = "src/parser.cpp", .Line = 3U, .Posts = { { .Id = "c1", .Author = "reviewer", .Body = "issue: The count is a constant." } } },
 			{ .Id = "T2", .Path = "src/lexer.cpp", .Line = 3U, .Posts = { { .Id = "c2", .Author = "reviewer", .Body = "issue: Lexing nothing is not lexing." } } },

@@ -508,6 +508,11 @@ namespace bpr::qt {
 
 	auto local_draft_parts::evaluation_offered() const -> bool { return static_cast<bool>(Dispatch.EvaluateFeedback); }
 
+	auto local_draft_parts::feedback_agent_ready() const -> bool
+	{
+		return Projection.AgentAvailable && evaluation_offered() && Dispatch.FeedbackAgentReady && Dispatch.FeedbackAgentReady();
+	}
+
 	void local_draft_parts::evaluate_feedback(core::feedback_evaluation_brief aBrief)
 	{
 		if (Dispatch.EvaluateFeedback) {

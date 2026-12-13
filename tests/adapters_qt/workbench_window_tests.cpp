@@ -2007,6 +2007,21 @@ namespace {
 			aWindow.set_address_feedback_offer(false);
 			expect(!button->isVisibleTo(page) && !action->isVisible(), "withdrawn, neither shows");
 			aWindow.present_author_worktree(worktree);
+			auto checks   = core::feedback_source{ .Host = "ghe.example.test", .Repository = "acme/engine", .Number = 7U, .Viewer = "me", .Head = std::string(40U, 'a'), .ThreadsRead = true };
+			checks.Checks = { { .Name = "build", .Run = "first", .Commit = std::string(40U, 'b'), .Required = true, .Failed = true } };
+			aWindow.set_feedback_source(checks);
+			expect(!button->isVisibleTo(page), "a required failure on a different head offers no entry");
+			checks.Checks.front().Commit = checks.Head;
+			checks.Host                  = "github.com";
+			aWindow.set_feedback_source(checks);
+			expect(!button->isVisibleTo(page), "a same-numbered failure on another host offers no entry");
+			checks.Host = "ghe.example.test";
+			aWindow.set_feedback_source(checks);
+			auto* const split = qobject_cast<QToolButton*>(button);
+			expect(split != nullptr && split->isVisibleTo(page) && split->text() == QStringLiteral("Fix the failure") && action->isVisible() && split->menu() != nullptr
+					   && split->menu()->actions().front()->text() == QStringLiteral("Without an Agent"),
+				   "a check-only failure on the head offers the workflow and its manual path on Overview");
+			aWindow.set_feedback_source(std::nullopt);
 			process_events();
 		}
 		worktree.Activity = core::worktree_activity::reading;
@@ -25607,13 +25622,14 @@ namespace {
 		// [[BPR-2567]]'s Babysitting Status leads the babysat row's actions and
 		// [[BPR-2559]]'s Show as New follows them; this row is not babysat.
 		auto* const markSeen = window.home_mark_seen_action();
-		expect(items.size() == 17 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
-				   && !items[3]->isVisible() && items[4] == preparation && !preparation->isVisible() && items[5]->isSeparator() && items[6] == page
-				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == window.home_babysit_action()
-				   && items[10] == window.home_babysitting_status_action() && !items[10]->isVisible() && items[11] == window.home_babysitting_options_action()
-				   && items[12] == window.home_babysitting_log_action() && items[13] == window.home_show_as_new_action() && !items[13]->isVisible() && items[14] == ignore
-				   && items[15]->isSeparator() && items[16] == drop && menu->defaultAction() == open,
-			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), Babysit, Babysitting Status, Options and Log, Show as New (hidden here), Ignore, then Remove from Recently Viewed");
+		expect(items.size() == 18 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
+				   && !items[3]->isVisible() && items[4]->objectName() == QStringLiteral("homeAddressFeedbackPlainAction") && !items[4]->isVisible()
+				   && items[5] == preparation && !preparation->isVisible() && items[6]->isSeparator() && items[7] == page
+				   && items[8]->isSeparator() && items[9] == markSeen && !markSeen->isVisible() && items[10] == window.home_babysit_action()
+				   && items[11] == window.home_babysitting_status_action() && !items[11]->isVisible() && items[12] == window.home_babysitting_options_action()
+				   && items[13] == window.home_babysitting_log_action() && items[14] == window.home_show_as_new_action() && !items[14]->isVisible() && items[15] == ignore
+				   && items[16]->isSeparator() && items[17] == drop && menu->defaultAction() == open,
+			   "the menu keeps both Address feedback paths before Open Local Preparation and hides all three on this row");
 		expect(ignore->isVisible() && ignore->isEnabled() && ignore->text() == QStringLiteral("Ignore") && ignore->shortcut().isEmpty(),
 			   "on a queue row Ignore is offered, and its Delete is the list's, never the window's");
 		expect(open->text() == QStringLiteral("Open Review") && fresh->text() == QStringLiteral("Open Review in New Window") && open->isEnabled() && fresh->isEnabled()

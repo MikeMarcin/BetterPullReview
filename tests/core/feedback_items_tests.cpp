@@ -48,7 +48,7 @@ namespace {
 	/// checks of each kind.
 	auto source() -> core::feedback_source
 	{
-		auto read    = core::feedback_source{ .Repository = "octo/app", .Number = 7U, .Viewer = "Me", .Head = head, .ThreadsRead = true };
+		auto read    = core::feedback_source{ .Host = "github.com", .Repository = "octo/app", .Number = 7U, .Viewer = "Me", .Head = head, .ThreadsRead = true };
 		read.Threads = { thread("T1", { post("c1", "rev") }), thread("T2", { post("c2", "rev"), post("c3", "me"), post("c4", "rev") }),
 						 thread("T3", { post("c5", "rev"), post("c6", "me") }), thread("T4", { post("c7", "rev") }, true) };
 		read.Reviews = { { .Id = "R1", .Author = "rev", .Body = "Please split this.", .Kind = core::feedback_review_kind::changes_requested },
@@ -76,6 +76,21 @@ namespace {
 	{
 		const auto found = std::ranges::find(aList.Items, aId, &core::feedback_item::Id);
 		return found == aList.Items.end() ? nullptr : &*found;
+	}
+
+	void test_association()
+	{
+		const auto read = source();
+		auto       pull = core::local_draft_association{ .Host = "GitHub.com", .Owner = "Octo", .Name = "App", .Number = 7U };
+		expect(core::feedback_belongs_to(read, pull), "the association accepts the same server and repository regardless of case");
+		pull.Host = "other.example";
+		expect(!core::feedback_belongs_to(read, pull), "a duplicate owner, repository and number on another host are unrelated");
+		pull.Host = read.Host;
+		++pull.Number;
+		expect(!core::feedback_belongs_to(read, pull), "the press cannot follow another pull request");
+		pull.Number = read.Number;
+		pull.Name   = "elsewhere";
+		expect(!core::feedback_belongs_to(read, pull), "the press cannot follow another repository");
 	}
 
 	void test_selection()
@@ -215,6 +230,7 @@ namespace {
 
 int main()
 {
+	test_association();
 	test_selection();
 	test_refreshes();
 	test_dispositions();

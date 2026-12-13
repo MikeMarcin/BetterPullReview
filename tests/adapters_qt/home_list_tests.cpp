@@ -1,4 +1,5 @@
 #include "../support/window_system_mouse.hpp"
+#include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/home_list.hpp"
@@ -1109,6 +1110,34 @@ namespace {
 			}
 		}
 		return found;
+	}
+
+	// [[BPR-2107]]. Grouping can reveal an existing list or create new row
+	// views long after the agent selection last changed.
+	void test_feedback_accent_follows_the_agent_across_arrangements()
+	{
+		home_fixture home;
+		home.Source.apply(two_account_queue());
+		home.List.set_queue_status(true, true);
+		home.List.set_address_feedback_agent_ready(true);
+		home.List.set_state_headers(false);
+		home.List.show();
+		settle(100);
+		const auto  name = QStringLiteral("homeRowAddressFeedbackButton");
+		auto* const flat = home.List.flat_view()->findChild<QToolButton*>(name);
+		expect(flat != nullptr && qt::agent_run_control(*flat), "the previously hidden flat list reflects the selected agent");
+		home.List.set_grouping(application::home_grouping::repository);
+		settle(100);
+		const auto groups = home.List.group_panels();
+		expect(!groups.empty(), "grouping creates repository rows");
+		for (auto* const group : groups) {
+			auto* const action = group->findChild<QToolButton*>(name);
+			expect(action != nullptr && qt::agent_run_control(*action), "a newly created row view inherits the agent accent");
+		}
+		home.List.set_address_feedback_agent_ready(false);
+		for (auto* const action : home.List.findChildren<QToolButton*>(name)) {
+			expect(!qt::agent_run_control(*action), "removing the agent clears the accent in every arrangement");
+		}
 	}
 
 	// A7: Group None with State headers off is one card of state-ordered rows,
@@ -2440,6 +2469,7 @@ auto main(int argc, char** argv) -> int
 	}
 	const auto scrolledPath = renderPath.isEmpty() ? QString{ } : QString{ renderPath }.replace(QStringLiteral(".png"), QStringLiteral("-scrolled.png"));
 
+	test_feedback_accent_follows_the_agent_across_arrangements();
 	test_authored_sections_in_every_home_arrangement(renderPath);
 	test_my_pull_requests_has_its_own_header_and_rail();
 	test_rows_follow_state_order_with_one_anatomy(renderPath);

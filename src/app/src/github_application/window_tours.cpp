@@ -1372,6 +1372,10 @@ namespace bpr::app {
 		FollowUp->set_launcher([this](const application::follow_up_agent& aAgent, const std::string& aMessage, std::stop_token aStop, application::follow_up_answer aAnswer) {
 			launch_follow_up_round(aAgent, aMessage, std::move(aStop), std::move(aAnswer));
 		});
+		const auto ready = [this] {
+			const auto profile = writing_agent();
+			return !Closing && profile && writes_tool_free(*profile) && Profile->WorkbenchPreferences->accepted().has_value();
+		};
 		DraftDesktop->set_agent(std::move(runner), &TourAgentEffects, [this, style]() -> std::optional<local_draft_desktop::agent_choice> {
 			const auto  profile = writing_agent();
 			const auto& prefs   = Profile->WorkbenchPreferences->accepted();
@@ -1417,8 +1421,7 @@ namespace bpr::app {
 				.FeedbackReplyBuiltIn    = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_feedback_reply)].empty(),
 				// [[BPR-2602]]. Settings → Prompts' Update from target.
 				.UpdateFromTarget = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::review_update_from_target) },
-			};
-		});
+			}; }, ready);
 		// RFC-BPR-0120. A check's copies are scratch folders: counted,
 		// cleared and aged out with them (RFC-BPR-0104). No root, no check.
 		if (!AgentScratchRoot.empty()) {

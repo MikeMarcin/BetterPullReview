@@ -155,7 +155,7 @@ namespace bpr::app {
 		};
 		using agent_chooser = std::function<std::optional<agent_choice>()>;
 		/// \brief Composes the agent runs; a null runner leaves authoring by hand only.
-		void set_agent(application::local_draft_agent_runner aRunner, application::effect_executor* aLane, agent_chooser aChooser);
+		void set_agent(application::local_draft_agent_runner aRunner, application::effect_executor* aLane, agent_chooser aChooser, std::function<bool()> aReady = { });
 		/// \brief RFC-BPR-0120. The check copies (under the agents' scratch
 		/// root) and the most bytes one may hold; without them no check is planned.
 		void set_check_copies(std::unique_ptr<application::local_check_copy_port> aCopies, std::function<std::uint64_t()> aLimitBytes);
@@ -456,6 +456,7 @@ namespace bpr::app {
 		application::local_draft_home_projection           HomeSeen;
 		void                                               follow_worktree_association();
 		agent_chooser                                      AgentChooser;
+		std::function<bool()>                              AgentReady;
 		/// The page comes forward only when the author asked for it.
 		/// A local text classified by the window's own definitions.
 		struct wanted_syntax

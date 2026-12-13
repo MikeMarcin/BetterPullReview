@@ -1792,14 +1792,14 @@ namespace bpr::qt {
 		void set_address_feedback_offer(bool aOffered);
 		/// \brief RFC-BPR-0122. Address feedback pressed on the shown pull
 		/// request: its associated draft opens on Feedback, or the worktree is
-		/// asked for and judged (`core::decide_address_feedback`). Starts no
-		/// agent and sends nothing to GitHub.
-		void address_feedback();
+		/// asked for and judged (`core::decide_address_feedback`). Then opens
+		/// the current stage, with evaluation available as amendment A8 allows.
+		void address_feedback(bool aWithoutAgent = false);
 		/// \brief RFC-BPR-0122. Address feedback pressed on a Home row: the pull
 		/// request opens, so its conversations are read ([[BPR-2106]]), and once
 		/// its head is read its associated draft opens on Feedback, or its
 		/// worktree is asked for.
-		void               address_feedback_from_home(const core::queue_item& aItem);
+		void               address_feedback_from_home(const core::queue_item& aItem, bool aWithoutAgent = false);
 		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
 		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
 		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
@@ -3847,8 +3847,8 @@ namespace bpr::qt {
 		/// draft shown opens on.
 		struct address_feedback_wait
 		{
-			std::string  Repository;
-			std::int64_t Number = 0;
+			core::pull_request_ref Ref;
+			bool                   WithoutAgent = false;
 		};
 		bool                                 AddressFeedbackOffered = false;
 		QAction*                             AddressFeedbackAction  = nullptr;
@@ -4173,9 +4173,9 @@ namespace bpr::qt {
 		bool FeedbackSelectable = false;
 		/// [[BPR-2607]]. The stage's rail, beside its name.
 		QWidget* FeedbackStageRail = nullptr;
-		/// A press of Address feedback from Home, the header or the menu,
-		/// waiting for the items to be read: whether it may start the agent.
-		std::optional<bool>                                        FeedbackPressWaiting;
+		/// Only an agent press waits for evaluation. Its target survives
+		/// opening the worktree, and cannot follow the user into another draft.
+		std::optional<core::local_draft_association>               FeedbackEvaluationWanted;
 		void                                                       press_address_feedback(bool aWithoutAgent);
 		void                                                       send_feedback_iteration();
 		void                                                       present_feedback_stage(bool aOurs);

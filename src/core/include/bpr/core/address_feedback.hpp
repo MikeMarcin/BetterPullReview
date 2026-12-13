@@ -6,8 +6,9 @@
 /// what pressing it does, and how the author's worktree stands to the pull
 /// request it answers.
 ///
-/// \details Address feedback is an ordinary control: it starts no agent and
-/// writes nothing to GitHub. It is offered on a Returned row of Home and on
+/// \details This policy decides the entry into Feedback. The stage and
+/// whether to start evaluation are decided separately in feedback_workflow.
+/// Address feedback is offered on a Returned row of Home and on
 /// the header of a pull request the signed-in account authored when the same
 /// facts make it Returned. Pressing it opens the associated local draft on
 /// Feedback, or asks for the worktree to associate one with

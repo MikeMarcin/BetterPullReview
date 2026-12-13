@@ -872,8 +872,7 @@ namespace bpr::qt {
 			if (item->Ignored) {
 				return QStringLiteral("Puts this pull request back in its section; nothing changes on GitHub");
 			}
-			return core::address_feedback_offered(*item) ? QStringLiteral("Opens your worktree for this pull request on Feedback; nothing changes on GitHub and no agent starts")
-														 : QString{ };
+			return core::address_feedback_offered(*item) ? QStringLiteral("Open the current Feedback stage. The selected agent can evaluate new feedback.") : QString{ };
 		case home_row_role::time:
 		case home_row_role::progress:
 			return QString{ };

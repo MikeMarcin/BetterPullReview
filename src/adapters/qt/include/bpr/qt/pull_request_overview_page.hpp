@@ -858,9 +858,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto draft_state_offer() const noexcept -> std::optional<core::draft_state_change>;
 		/// \brief RFC-BPR-0122 ([[BPR-2105]]). Address feedback at the title
 		/// line's end, while the window offers it (the core's
-		/// `address_feedback_offered`). It starts no agent and sends nothing.
-		void               set_address_feedback_offered(bool aOffered);
-		void               set_address_feedback_dispatch(std::function<void()> aDispatch);
+		/// `address_feedback_offered`) or an authored check-only pull request.
+		void               set_address_feedback_offered(bool aOffered, bool aAgentReady, bool aFixFailure);
+		void               set_address_feedback_dispatch(std::function<void(bool aWithoutAgent)> aDispatch);
 		[[nodiscard]] auto address_feedback_button() const noexcept -> QAbstractButton*;
 		/// \brief RFC-BPR-0145 AC07 ([[BPR-2573]]). Replies on the title line,
 		/// while the pull request has unsent draft replies of mine: it opens
@@ -1144,8 +1144,8 @@ namespace bpr::qt {
 		draft_state_chip* DraftChip      = nullptr;
 		QPushButton*      ReadyForReview = nullptr;
 		/// RFC-BPR-0122. Address feedback, after Ready for review.
-		QPushButton*                                    AddressFeedback = nullptr;
-		std::function<void()>                           AddressFeedbackDispatch;
+		QToolButton*                                    AddressFeedback = nullptr;
+		std::function<void(bool)>                       AddressFeedbackDispatch;
 		QPushButton*                                    RepliesButton = nullptr;
 		std::function<void()>                           RepliesDispatch;
 		QPushButton*                                    SuggestUpdateFromTarget = nullptr;

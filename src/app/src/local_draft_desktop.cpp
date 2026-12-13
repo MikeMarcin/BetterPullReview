@@ -280,10 +280,11 @@ namespace bpr::app {
 											 std::string aSeen) { Host->set_feedback_disposition(std::move(aItem), aDisposition, std::move(aSeen)); },
 			.PlaceFeedback          = [this](std::vector<core::feedback_item_anchor> aAnchors) { Host->place_feedback(std::move(aAnchors)); },
 			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback, Accept and Stop.
-			.EvaluateFeedback = [this](core::feedback_evaluation_brief aBrief) { evaluate_feedback(std::move(aBrief)); },
-			.AcceptFeedback   = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
-			.AnswerFeedback   = [this](std::string aItem, std::string aText) { Host->answer_feedback(std::move(aItem), std::move(aText)); },
-			.StopAsking       = [this] { Host->stop_asking(); },
+			.FeedbackAgentReady = [this] { return agent_ready(); },
+			.EvaluateFeedback   = [this](core::feedback_evaluation_brief aBrief) { evaluate_feedback(std::move(aBrief)); },
+			.AcceptFeedback     = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
+			.AnswerFeedback     = [this](std::string aItem, std::string aText) { Host->answer_feedback(std::move(aItem), std::move(aText)); },
+			.StopAsking         = [this] { Host->stop_asking(); },
 			// RFC-BPR-0123 ([[BPR-2109]]). Fix is a change run: not offered
 			// where the author's Git is not qualified ([[BPR-2588]]).
 			.FixFeedback   = author_git_qualified ? std::function<void(core::feedback_fix_brief)>{ [this](core::feedback_fix_brief aBrief) { fix_feedback(std::move(aBrief)); } } : nullptr,
@@ -536,7 +537,10 @@ namespace bpr::app {
 		return { Host->projection().AnsweredRun, Host->projection().AnsweredSteers };
 	}
 
-	auto local_draft_desktop::agent_ready() const -> bool { return AgentChooser && AgentChooser().has_value(); }
+	auto local_draft_desktop::agent_ready() const -> bool
+	{
+		return AgentReady ? AgentReady() : AgentChooser && AgentChooser().has_value();
+	}
 
 	auto local_draft_desktop::agent_name() const -> std::string
 	{
@@ -1918,9 +1922,10 @@ namespace bpr::app {
 		Copier = std::move(aCopier);
 	}
 
-	void local_draft_desktop::set_agent(application::local_draft_agent_runner aRunner, application::effect_executor* const aLane, agent_chooser aChooser)
+	void local_draft_desktop::set_agent(application::local_draft_agent_runner aRunner, application::effect_executor* const aLane, agent_chooser aChooser, std::function<bool()> aReady)
 	{
 		AgentChooser = std::move(aChooser);
+		AgentReady   = std::move(aReady);
 		// The commit message is one fresh, tool-free run of the same agent:
 		// the request is its only input, and nothing resumes.
 		auto commit = aRunner ? application::local_commit_message_runner{ [aRunner](const application::local_commit_message_agent& aAgent, const std::string& aPrompt,

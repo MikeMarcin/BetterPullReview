@@ -493,7 +493,10 @@ someone else's) offers **Address feedback** on its Home row (on hover and
 focus, and in the row's menu) and at the end of its Overview title line and in
 Pull Request > Address Feedback, decided from the same facts
 (RFC-BPR-0122, [[BPR-2105]]). Nobody else's pull request offers it. It is an
-ordinary control: it starts no agent and sends nothing to GitHub.
+entry to the Feedback workflow described below. Home's row menu and the
+Overview control also offer **Without an Agent**. If the pull request's only
+items are failed required checks on the head, Overview offers **Fix the
+failure**. Opening Feedback sends nothing to GitHub.
 
 With a local draft already associated with the pull request it opens that
 draft in Author on its **Feedback** tab. With none it asks for the folder

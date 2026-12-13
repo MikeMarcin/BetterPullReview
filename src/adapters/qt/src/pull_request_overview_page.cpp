@@ -17,6 +17,7 @@
 #include "bpr/qt/steady_columns.hpp"
 #include "context_click.hpp"
 #include "conversation_glyphs.hpp"
+#include "feedback_parts.hpp"
 #include "overview_summary_splitter.hpp"
 #include "pull_request_overview_support.hpp"
 
@@ -250,19 +251,23 @@ namespace bpr::qt {
 		ReadyForReview->setToolTip(QStringLiteral("Mark this pull request ready for review on GitHub"));
 		ReadyForReview->hide();
 		titleRow->addWidget(ReadyForReview, 0, Qt::AlignTop);
-		// RFC-BPR-0122 ([[BPR-2105]]). For its author, when a reviewer is
-		// waiting on them, Address feedback ends the same line: an ordinary
-		// control that opens their worktree on Feedback and starts no agent.
-		AddressFeedback = new QPushButton{ QStringLiteral("Address feedback"), main };
+		// RFC-BPR-0122, amendment A8. The primary press opens Feedback and
+		// can start evaluation. The menu opens the same stage by hand.
+		AddressFeedback = new feedback_parts::decision_menu_button{ main };
 		AddressFeedback->setObjectName(QStringLiteral("overviewAddressFeedback"));
-		AddressFeedback->setAccessibleName(QStringLiteral("Address feedback"));
-		AddressFeedback->setAccessibleDescription(QStringLiteral("Opens your worktree for this pull request on its Feedback; nothing changes on GitHub and no agent starts"));
-		AddressFeedback->setToolTip(QStringLiteral("Open your worktree for this pull request on Feedback. Nothing changes on GitHub."));
+		auto* const feedbackMenu = new QMenu{ AddressFeedback };
+		auto* const withoutAgent = feedbackMenu->addAction(tr("Without an Agent"));
+		AddressFeedback->setMenu(feedbackMenu);
 		AddressFeedback->hide();
 		titleRow->addWidget(AddressFeedback, 0, Qt::AlignTop);
-		connect(AddressFeedback, &QPushButton::clicked, this, [this] {
+		connect(AddressFeedback, &QToolButton::clicked, this, [this] {
 			if (AddressFeedbackDispatch) {
-				AddressFeedbackDispatch();
+				AddressFeedbackDispatch(false);
+			}
+		});
+		connect(withoutAgent, &QAction::triggered, this, [this] {
+			if (AddressFeedbackDispatch) {
+				AddressFeedbackDispatch(true);
 			}
 		});
 		// RFC-BPR-0145 AC07 ([[BPR-2573]]). My unsent replies, read together.
@@ -1254,14 +1259,26 @@ namespace bpr::qt {
 		clear();
 	}
 
-	void pull_request_overview_page::set_address_feedback_offered(const bool aOffered)
+	void pull_request_overview_page::set_address_feedback_offered(const bool aOffered, const bool aAgentReady, const bool aFixFailure)
 	{
-		if (AddressFeedback != nullptr && AddressFeedback->isVisibleTo(this) != aOffered) {
-			AddressFeedback->setVisible(aOffered);
+		if (AddressFeedback == nullptr) {
+			return;
+		}
+		const auto words = aFixFailure ? tr("Fix the failure") : tr("Address feedback");
+		const auto tip   = aAgentReady ? tr("Open the current Feedback stage. The selected agent can evaluate new feedback.") : tr("Open the current Feedback stage to decide each item yourself.");
+		AddressFeedback->setText(words);
+		AddressFeedback->setAccessibleName(words);
+		AddressFeedback->setAccessibleDescription(tip);
+		AddressFeedback->setToolTip(tip);
+		AddressFeedback->setVisible(aOffered);
+		if (aOffered && aAgentReady) {
+			wear_agent_accent(*AddressFeedback, palette());
+		} else {
+			wear_ordinary_roles(*AddressFeedback);
 		}
 	}
 
-	void pull_request_overview_page::set_address_feedback_dispatch(std::function<void()> aDispatch)
+	void pull_request_overview_page::set_address_feedback_dispatch(std::function<void(bool)> aDispatch)
 	{
 		AddressFeedbackDispatch = std::move(aDispatch);
 	}

@@ -2897,8 +2897,11 @@ function(bpr_verify_full_application_digest source_variable)
 	# review request with the grants Resolve and People already issue; and a
 	# read of the accepted snapshot before resuming. No new provider, grant
 	# kind, admission or mutation branch.
+    # [[BPR-2107]] over cff8d049b. Feedback takes the same accepted hostname
+    # as the author checkout, so a draft on a different server cannot consume
+    # its items. No publication, credential or mutation branch changes.
 	set(bpr_expected_full_application_digest
-        "643e095b37f7f8cae6c99a324fc22d16c499a1b3c7f325989ecd2cdc20d41e75"
+        "11ffc12eade0079d2061f60440e3b24bdec51f09d88d184b90e7afb526ec8ec8"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4862,8 +4865,12 @@ function(bpr_verify_app_source_tree app_source_root)
     # the shared draft owner and updates the fixture gestures to use Edit.
     # The source inventory, full-application pin and production mutation
     # branch pin are unchanged.
+    # [[BPR-2107]]. The local draft desktop gives the Feedback control a
+    # readiness observation for the selected evaluation agent. The window
+    # composition derives it from the same profile and writing capability
+    # used to admit the existing run. The provider and mutation pins remain.
 	set(bpr_expected_production_app_manifest_digest
-        "dca0b31aa8de2a289d445d54b04d3384d17692d7a091a884f5025c14e153a4d0"
+        "30ffc33c979e45b20d61fa35426e3620f2516bd9f5e4523e1cbdca686ddc8027"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

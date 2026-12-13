@@ -196,6 +196,7 @@ namespace bpr::qt {
 		// RFC-BPR-0122. A press of Address feedback waiting for this pull
 		// request, and the Feedback tab's head before GitHub's branch is read.
 		follow_address_feedback();
+		present_address_feedback_offer();
 		present_author_feedback();
 	}
 

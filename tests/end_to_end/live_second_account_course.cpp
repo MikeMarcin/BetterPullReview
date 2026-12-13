@@ -14,6 +14,10 @@
 //       author and a path observer rule in turn through the queue controls.
 //   --course reader --root DIR --pull N
 //       Opens MikeMarcin/BPR-Test#N and stays a while, asking for nothing.
+//   --course address-feedback --root DIR --pull N --path WORKTREE --login LOGIN
+//       RFC-BPR-0122. From Overview, opens the author's verified worktree
+//       on Feedback without an agent and checks the two review threads and
+//       review summary, placement and a private disposition. Read-only.
 //   --course epoch --root DIR --pull N
 //       Opens MikeMarcin/BPR-Test#N in Review and drags each handle of the
 //       Updates line onto the oldest update, saying where the handles are and
@@ -326,9 +330,10 @@ namespace {
 			}
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "address-feedback")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
+			|| (result.Course == "address-feedback" && (result.Path.empty() || result.Login != "MikeMarcin"))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
 			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update") && result.Path.empty())) {
 			fail("usage: --course observer|reader|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
@@ -734,6 +739,58 @@ namespace {
 		wait_for([] { return false; }, "a reader's dwell (expected)", std::chrono::seconds{ 20 });
 		dump(aWindow);
 		checkpoint(aOptions.Root, "read", "{\"status\":\"" + aWindow.github_status_text() + "\"}");
+	}
+
+	void address_feedback_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		require([&] {
+			return aWindow.showing_overview() && aWindow.author_worktree().PullRequest && aWindow.address_feedback_plain_action()->isEnabled()
+				&& aWindow.overview_page()->address_feedback_button()->isVisible();
+		},
+				"Address feedback on the authored pull request");
+		aWindow.set_author_folder_chooser([path = QString::fromStdString(aOptions.Path)](const QString&, const QString&) { return path; });
+		aWindow.address_feedback_plain_action()->trigger();
+		require([&] {
+			const auto& worktree = aWindow.author_worktree();
+			if (worktree.Outcome && worktree.Outcome->Refusal != core::worktree_refusal::none) {
+				fail("the worktree was refused: " + std::string{ core::stable_name(worktree.Outcome->Refusal) });
+			}
+			return aWindow.showing_local_draft() && aWindow.author_feedback_page()->isVisible();
+		},
+				"the associated draft open on Feedback", std::chrono::seconds{ 45 });
+		say("address-feedback:associated");
+		require([&] { return aWindow.feedback_head_shown().State != core::feedback_head_state::unobserved; }, "the hosted head relation", std::chrono::seconds{ 45 });
+		if (aWindow.feedback_head_shown().State != core::feedback_head_state::ahead) {
+			fail("expected an ahead worktree, got " + std::string{ core::stable_name(aWindow.feedback_head_shown().State) });
+		}
+		require([&] { return aWindow.feedback_shown().ThreadsRead; }, "Feedback's live conversations", std::chrono::seconds{ 45 });
+		say("address-feedback:threads-read");
+		require([&] { return !aWindow.feedback_placing() && aWindow.feedback_placements_shown().size() == 2U; }, "the two placement results", std::chrono::seconds{ 45 });
+		const auto& items = aWindow.feedback_shown();
+		if (items.Items.size() != 3U || !items.Awaiting.empty() || items.Resolved != 0U || aWindow.local_draft()->projection().Asking) {
+			fail("expected two unanswered conversations and one review summary, with no agent run");
+		}
+		const auto& placements = aWindow.feedback_placements_shown();
+		if (std::ranges::count(placements, core::feedback_place_state::placed, &core::feedback_placement::State) != 1
+			|| std::ranges::count(placements, core::feedback_place_state::lines_changed, &core::feedback_placement::State) != 1) {
+			fail("expected one unchanged placement and one reviewer line changed locally");
+		}
+		const auto changed = std::ranges::find(placements, core::feedback_place_state::lines_changed, &core::feedback_placement::State);
+		if (changed->First != 0U || changed->ReviewerLines.find("return 0;") == std::string::npos) {
+			fail("the changed item must show the original reviewer line without a candidate placement");
+		}
+		auto* const disposition = aWindow.author_feedback_page()->findChild<QToolButton*>(QStringLiteral("workbenchFeedbackDisposition"));
+		auto* const menu        = disposition ? disposition->menu() : nullptr;
+		if (!menu || menu->actions().size() < 2 || menu->actions()[1]->text() != QStringLiteral("Fix")) {
+			fail("expected a private Fix disposition on Feedback");
+		}
+		menu->actions()[1]->trigger();
+		require([&] {
+			return std::ranges::count_if(aWindow.feedback_shown().Items, [](const core::feedback_item& aItem) { return aItem.Disposition == core::feedback_disposition::fix; }) == 1;
+		},
+				"the local Fix disposition");
+		say("address-feedback:items=3 conversations=2 review-summary=1 unchanged-placement=1 changed-lines=1 private-fix=1 head=ahead");
 	}
 
 	/// [[BPR-2004]] AC07. One request that makes the installed agent start
@@ -2710,6 +2767,11 @@ try {
 		babysit_acts_course(chosen, *window);
 	} else if (chosen.Course == "babysit-update") {
 		babysit_update_course(chosen, *window);
+	} else if (chosen.Course == "address-feedback") {
+		if (login != "MikeMarcin") {
+			fail("the Address feedback course requires the designated author");
+		}
+		address_feedback_course(chosen, *window);
 	} else {
 		reader_course(chosen, *window);
 	}

@@ -183,6 +183,12 @@ namespace bpr::core {
 		return aKind == feedback_item_kind::failed_check ? std::span<const feedback_disposition>{ checked } : std::span<const feedback_disposition>{ answered };
 	}
 
+	auto feedback_belongs_to(const feedback_source& aSource, const local_draft_association& aPull) -> bool
+	{
+		return !aSource.Host.empty() && aSource.Number != 0U && aSource.Number == aPull.Number && same_login(aSource.Host, aPull.Host)
+			&& same_login(aSource.Repository, aPull.Owner + "/" + aPull.Name);
+	}
+
 	auto select_feedback_items(const feedback_source& aSource, const std::span<const feedback_disposition_record> aDispositions) -> feedback_list
 	{
 		auto list        = feedback_list{ };

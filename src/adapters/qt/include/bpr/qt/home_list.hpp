@@ -325,6 +325,8 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0122 ([[BPR-2105]]). A Returned row's Address
 		/// feedback, its own button on hover and focus.
 		void set_address_feedback_dispatch(std::function<void(const core::queue_item&)> aDispatch);
+		/// \brief Style the Returned row's action for the selected feedback agent.
+		void set_address_feedback_agent_ready(bool aReady);
 		/// \brief [[BPR-1338]]. A queue row's Open on GitHub, from its icon button.
 		void set_page_dispatch(std::function<void(const core::queue_item&)> aDispatch);
 		/// \brief [[BPR-1338]]. The icon and tooltip every queue row's Open on
@@ -607,8 +609,9 @@ namespace bpr::qt {
 		std::function<void(const core::queue_item&)> SeenDispatch;
 		/// RFC-BPR-0122. A Returned row's Address feedback.
 		std::function<void(const core::queue_item&)> AddressFeedbackDispatch;
-		QLabel*                                      EmptySentence    = nullptr;
-		QLabel*                                      FilteredSentence = nullptr;
+		bool                                         AddressFeedbackAgentReady = false;
+		QLabel*                                      EmptySentence             = nullptr;
+		QLabel*                                      FilteredSentence          = nullptr;
 		/// [[BPR-1865]]. The filter, what it found and what it holds open.
 		home_filter_state                            Filter;
 		std::vector<int>                             RecentRank;

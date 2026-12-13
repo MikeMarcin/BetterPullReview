@@ -8,11 +8,13 @@
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QFrame>
@@ -163,7 +165,7 @@ namespace {
 	auto source(const bool aHostile) -> core::feedback_source
 	{
 		const auto head = std::string(40U, 'e');
-		auto       read = core::feedback_source{ .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = head, .ThreadsRead = true };
+		auto       read = core::feedback_source{ .Host = "github.com", .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = head, .ThreadsRead = true };
 		read.Threads    = {
 			{ .Id    = "T1",
 			  .Path  = "src/parser.cpp",
@@ -185,6 +187,7 @@ namespace {
 		std::unique_ptr<qt::workbench_window>           Window;
 		std::unique_ptr<app::local_draft_desktop>       Drafts;
 		std::vector<application::local_draft_agent_run> Runs;
+		bool                                            AgentReady = true;
 		/// When set, the next run answers this instead of the fixture agent;
 		/// an empty text is no answer at all.
 		std::optional<std::string> Canned;
@@ -217,7 +220,8 @@ namespace {
 																				  .SelfReviewVersion       = "local-self-review-v1",
 																				  .FeedbackEvaluate        = "FEEDBACK-EVALUATE-PROMPT bpr-feedback-evaluation",
 																				  .FeedbackEvaluateVersion = "local-feedback-evaluate-v1" } };
-				});
+				},
+				[this] { return AgentReady; });
 			settle(Lanes);
 		}
 
@@ -241,6 +245,55 @@ namespace {
 			return *found;
 		}
 	};
+	// Resume the stored draft through the actual header and desktop dispatch.
+	// A stale association may return the right local id for the wrong server.
+	void test_header_press(session& aSession)
+	{
+		auto&      window     = *aSession.Window;
+		const auto id         = aSession.draft().Id;
+		const auto associated = *aSession.draft().Association;
+		const auto before     = aSession.Runs.size();
+		auto       read       = source(false);
+		read.Threads.clear();
+		read.Reviews.clear();
+		read.Checks.front().Run = "unevaluated-run";
+		const auto head         = core::parse_git_commit_oid(read.Head);
+		auto       open         = [&](const std::string& aHost, const bool aManual) {
+			window.leave_local_draft();
+			window.set_feedback_source(read);
+			window.set_pull_request_author_case(core::author_case::open_pull_request);
+			auto pull              = core::pull_request_checkout{ };
+			pull.Repository        = { .Host = aHost, .Owner = associated.Owner, .Name = associated.Name };
+			pull.HeadRepository    = pull.Repository;
+			pull.Number            = associated.Number;
+			pull.HeadRef           = associated.HeadRef;
+			pull.Head              = head;
+			auto projection        = application::author_worktree_projection{ };
+			projection.PullRequest = pull;
+			projection.Associated  = id;
+			projection.Outcome     = application::author_worktree_outcome{ .Relation = core::head_relation::same, .Head = head, .Draft = id };
+			window.present_author_worktree(projection);
+			window.set_address_feedback_offer(true);
+			auto* const button = window.overview_page()->address_feedback_button();
+			expect(button->isVisibleTo(window.overview_page()) && qt::agent_run_control(*button), "the header tells the author that a press can evaluate");
+			if (aManual) {
+				auto* const split = qobject_cast<QToolButton*>(button);
+				expect(split && split->menu() && !split->menu()->actions().empty(), "the header has a manual path");
+				split->menu()->actions().front()->trigger();
+			} else {
+				button->click();
+			}
+			settle(aSession.Lanes);
+			expect(window.showing_local_draft() && window.author_tabs()->currentIndex() == 3, "the header reopens the associated draft on Feedback");
+		};
+		open("elsewhere.example", false);
+		expect(aSession.Runs.size() == before, "a stale cross-host press does not evaluate the opened draft");
+		open(associated.Host, true);
+		expect(aSession.Runs.size() == before, "Without an Agent from the header starts nothing");
+		open(associated.Host, false);
+		expect(aSession.Runs.size() == before + 1U, "a matching header press evaluates once on the first stage");
+	}
+
 }
 
 auto main(int aArgc, char** aArgv) -> int
@@ -276,6 +329,14 @@ try {
 	tabs->setCurrentIndex(3);
 	settle(s.Lanes);
 	expect(window.feedback_shown().Items.size() == 4U, "four items to answer");
+	auto other = source(false);
+	other.Host = "elsewhere.example";
+	window.set_feedback_source(std::move(other));
+	settle(s.Lanes);
+	expect(window.feedback_shown().Items.empty() && s.Runs.empty(), "the same pull request number on another host cannot populate or evaluate this draft");
+	window.set_feedback_source(source(false));
+	settle(s.Lanes);
+	expect(window.feedback_shown().Items.size() == 4U, "the associated host restores its items");
 
 	// A disposition the author set by hand before any evaluation.
 	auto* const feedback = window.author_feedback_page();
@@ -492,9 +553,23 @@ try {
 	settle(s.Lanes);
 	const auto choices = feedback->findChildren<QToolButton*>(QStringLiteral("workbenchFeedbackDisposition"));
 	expect(window.feedback_stage_shown() == core::feedback_stage::feedback && address->isVisibleTo(feedback) && address->text() == QStringLiteral("Fix the failure")
-			   && choices.size() == 1 && choices.front()->menu()->actions().size() == 3,
+			   && choices.size() == 1 && choices.front()->menu()->actions().size() == 3 && choices.front()->menu()->actions()[1]->text() == QStringLiteral("Fix")
+			   && choices.front()->menu()->actions()[2]->text() == QStringLiteral("Not from this change"),
 		   "AC10: Fix the failure, with Fix and Not from this change");
 	capture(window, QStringLiteral("feedback-fix-the-failure"));
+	// A runner can be installed while the profile has no eligible selection.
+	// In that case the item's normal action leaves the author on the items.
+	s.AgentReady               = false;
+	failing.Checks.front().Run = "run-with-no-selected-agent";
+	window.set_feedback_source(failing);
+	settle(s.Lanes);
+	const auto countBeforeManual = s.Runs.size();
+	expect(!qt::agent_run_control(*address), "without an eligible selected agent, the decision has no agent accent");
+	address->click();
+	settle(s.Lanes);
+	expect(s.Runs.size() == countBeforeManual && window.feedback_stage_shown() == core::feedback_stage::feedback && choices.size() == 1,
+		   "the ordinary press leaves the author on the failed check without a run");
+	s.AgentReady = true;
 
 	// [[BPR-2607]] AC1: each item has a Select box, the same selection a
 	// card click makes. Something new on every item leaves no evaluation
@@ -540,6 +615,9 @@ try {
 		}
 		return aPart;
 	};
+	auto* const returnedCard = cardOf(box(QStringLiteral("thread:T1")));
+	const auto* replyMark    = returnedCard ? returnedCard->findChild<QLabel*>(QStringLiteral("workbenchFeedbackNewReply")) : nullptr;
+	expect(s.item("thread:T1").NewReply && replyMark && replyMark->text() == QStringLiteral("New reply"), "RFC-BPR-0122 AC06: a dealt-with conversation with a later reply is shown again");
 	auto spaceDown = QKeyEvent{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier };
 	auto spaceUp   = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier };
 	QCoreApplication::sendEvent(box(QStringLiteral("thread:T3")), &spaceDown);
@@ -568,6 +646,13 @@ try {
 		   "AC1: the evaluation covers the selected items, and the selection was for that press");
 	expect(window.feedback_stage_shown() == core::feedback_stage::proposal && feedback->findChildren<QWidget*>(QStringLiteral("workbenchFeedbackProposal")).size() == 2,
 		   "the selected items' proposals; the first press, with none selected, asked about every open item");
+	grown.Threads.front().Resolved = true;
+	window.set_feedback_source(std::move(grown));
+	settle(s.Lanes);
+	expect(window.feedback_shown().Resolved == 1U && window.feedback_shown().Items.size() == 4U && box(QStringLiteral("thread:T1")) == nullptr,
+		   "RFC-BPR-0122 AC06: a resolved conversation leaves the cards and remains in the count");
+
+	test_header_press(s);
 
 	// AC08, AC13: nothing here resolved, posted or marked Done; every run read-only.
 	for (const auto& run : s.Runs) {

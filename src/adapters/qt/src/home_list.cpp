@@ -1,6 +1,7 @@
 #include "bpr/qt/home_list.hpp"
 
 #include "bpr/core/home_filter.hpp"
+#include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 
 #include <QApplication>
@@ -949,6 +950,9 @@ namespace bpr::qt {
 		if (&aView != IgnoredView) {
 			auto* const address = new home_row_action{ aView, home_address_feedback_text() };
 			address->setObjectName(QStringLiteral("homeRowAddressFeedbackButton"));
+			if (AddressFeedbackAgentReady) {
+				wear_agent_accent(*address, aView.palette());
+			}
 			address->set_trigger([this, view = &aView](const int aRow) {
 				if (!AddressFeedbackDispatch || view->model() == nullptr) {
 					return;
@@ -1070,6 +1074,23 @@ namespace bpr::qt {
 	void home_list::set_address_feedback_dispatch(std::function<void(const core::queue_item&)> aDispatch)
 	{
 		AddressFeedbackDispatch = std::move(aDispatch);
+	}
+
+	void home_list::set_address_feedback_agent_ready(const bool aReady)
+	{
+		if (AddressFeedbackAgentReady == aReady) {
+			return;
+		}
+		AddressFeedbackAgentReady = aReady;
+		// Hidden arrangements keep their views when Group or State headers
+		// changes. The views created later take the same state at construction.
+		for (auto* const action : Column->findChildren<QToolButton*>(QStringLiteral("homeRowAddressFeedbackButton"))) {
+			if (aReady) {
+				wear_agent_accent(*action, action->parentWidget()->palette());
+			} else {
+				wear_ordinary_roles(*action);
+			}
+		}
 	}
 
 	void home_list::set_ignore_dispatch(std::function<void(const core::queue_item&)> aDispatch)
