@@ -46,17 +46,18 @@ another file, on Close and on leaving the window: Save, Discard and Cancel.
 The look (AC07) is an attended review on a frozen build that opens on a local
 draft, one question per state.
 
-## Prepared looks (2026-12-07)
+## Attended review 2026-12-12
 
-Frozen root `/Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd` (tests-on,
-fixture agent only), from `8962f8b42` before the lane's last rebase onto main
-(the same code as `43d63eb43`); its launcher's `--check` passed, and both
-variants below reached their lines offscreen. Two candidates, one question
-each; the attended-review session is opened by the coordinator and recorded
-here by ID only.
+AC07 awaits the owner's decisions in session `87060aa21543d247117bfd661d7df8dc`.
+The replacement build supersedes the December 7 launch instructions.
+Its state is at
+`/Users/jaeger/.attended-review-state/bpr-local-author-20261212.PSGBF7oW/state`.
+The frozen source is `c6c156c0254c682790cb40e01e0218c60a3ec1d1`,
+the revision of the offscreen renders. Each launch opens a fresh sample
+draft using a local remote and the fixture agent. Its launcher checks
+passed, and both private HTTPS and loopback served the ready candidates.
 
-- Not-editable reason: `python3 /Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/launch.py`,
-  choose `docs/diagram.bin` in Files, choose Edit.
-- Changed on disk: `BPR_ATTENDED_LOCAL_DRAFT_CHANGE_ON_DISK=docs/addresses.md python3 /Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/launch.py`;
-  the build opens `docs/addresses.md` in Edit and changes it on disk; type,
-  then Save.
+The two questions cover the reason Edit is unavailable on
+`docs/diagram.bin` and the changed-on-disk warning with Reload on
+`docs/addresses.md`. The launcher reached the local draft and independently
+reported the external change to the second file.

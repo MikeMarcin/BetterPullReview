@@ -65,16 +65,19 @@ pack carries a successor note. [[BPR-2029]] is done and is not rewritten.
 
 Parked on `human-review` for the two AC08 looks.
 
-## Prepared looks (2026-12-07)
+## Attended review 2026-12-12
 
-Same frozen root as [[BPR-2063]]'s looks,
-`/Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd`. Two candidates, one
-question each; the session is opened by the coordinator and recorded here by
-ID only.
+AC08 awaits the owner's decisions in session `87060aa21543d247117bfd661d7df8dc`.
+The replacement build supersedes the December 7 launch instructions.
+Its state is at
+`/Users/jaeger/.attended-review-state/bpr-local-author-20261212.PSGBF7oW/state`.
+The frozen source is `c6c156c0254c682790cb40e01e0218c60a3ec1d1`,
+the revision of the offscreen renders. Each launch opens a fresh sample
+draft using a local remote and the fixture agent. Its launcher checks
+passed, and both private HTTPS and loopback served the ready candidates.
 
-- The push line's refused state: `BPR_ATTENDED_LOCAL_DRAFT_PATH=/Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/src/build/look-refused/engine python3 /Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/launch.py`
-  (offscreen it read "GitHub has commits this branch does not"); press Push.
-- The one-time question: `python3 /Users/jaeger/bpr-0113-0114-remaining-looks.6acgrbgd/launch.py`
-  (each launch copies the draft afresh, so it has not been asked); in Local
-  Changes press Push (or stage a file and
-  Commit).
+The two questions cover the disabled Push action after the remote
+advances and the one-time permission question. The launcher reached both
+“2 ahead of GitHub” and “GitHub has commits this branch does not”. Open the
+branch menu to see the refused action. The desktop course also checked
+decline, the fallback commands, unchanged remote, later consent and Push.
