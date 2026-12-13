@@ -2,8 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2223"
 title: "Features in the / picker, and the prompt editor's Result field and read-only contracts and addenda"
-status: "Parked"
-parked_on: "human-review"
+status: "Ready"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
