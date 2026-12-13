@@ -153,3 +153,53 @@ Next step (station work):
 - Then fix, or bring the owner a per-platform limit with the cause named.
 - Still unrun: the in-suite runs (the 2026-12-07 suites stopped at
   preflight, see BPR-2532). The owner ended the round before the bisect.
+
+## Direct Windows checks on 2026-12-13
+
+On JaegAW, the two archived four-job Windows Release suites at `a0479832c`
+missed composition startup four times (1,051.9, 1,066.6, 1,116.6 and
+1,045.5 ms). Main to Home ranged from 1,060.8 to 1,132.0 ms. History
+passed in 373.875 and 393.329 s. No threshold changed.
+
+### Startup
+
+Four instrumented launches on an isolated copy put median agent settings
+recovery at 249.3 ms, activity and babysitting at 210.3 ms, Discuss at
+68.3 ms and view filters at 64.7 ms. Fresh-profile reads were creating
+private databases. The fix at `ed0325893` skips creation only for confirmed
+absence. Agent setup initializes in one transaction and avoids rewriting
+the current schema. Recovery fell to 62.2 ms in the private timing probe.
+
+For the paired runs I used the original optimized MSVC objects and benchmark
+driver from `a0479832c`, replacing only the affected production objects.
+The same offscreen runner and manifest arguments measured these times
+from the process start to Home, including loader time.
+
+| Pair | Original (ms) | With startup fix (ms) |
+| --- | ---: | ---: |
+| 1 | 4,986.4 | 1,093.2 |
+| 2 | 1,374.4 | 850.5 |
+| 3 | 1,345.1 | 814.6 |
+
+### History shutdown
+
+With timestamps at shutdown boundaries, the 133.478 ms gap included
+116.089 ms closing the owned diagnostic log. The initiating action took
+35.5 ms. GUI CPU was zero and the platform did not measure wait time.
+At `dfe44fff3` the existing diagnostic worker closes the log and the
+application waits for that final record before reporting completion.
+In three uninstrumented runs with both fixes on the original benchmark,
+History passed with shutdown gaps of 13.7262, 13.6570 and 12.6728 ms.
+
+The combined Windows executable took 1,462.0, 736.8 and 927.0 ms from
+process start to Home. The cold launch included 409.4 ms before main and
+missed both startup limits. The second launch missed the dark theme limit
+at 104.3 ms. The third passed. Responsiveness missed startup on the first
+run and passed twice. These direct measurements isolate the changes.
+Three clean registered runs and the full-suite checks remain outstanding.
+
+macOS dev passed 48 startup checks and 16 log retirement checks. Four of
+five integration checks passed. Debug `application_large_review_launch`
+missed its timing checks even on retry (composition 1,070.7 ms, load gap
+169.6 ms, review modality 118.9 ms). No pass credit or Release timing
+waiver follows from the Debug policy.

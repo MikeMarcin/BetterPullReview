@@ -19,3 +19,13 @@ metadata: {"reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990
 ## Acceptance
 
 - Diagnosed together with BPR-2526's bisect; the startup render meets its budget on Windows Release, or the owner decides the budget.
+
+## Direct Windows checks on 2026-12-13
+
+The [Windows profile and paired measurements](BPR-2526-windows-release-large-review-timing-misses.md#direct-windows-checks-on-2026-12-13)
+isolate startup work on fresh profiles. At `ed0325893`, two warm
+process-to-Home runs dropped from 1,374.4 and 1,345.1 ms to 850.5 and
+814.6 ms. The first launch still took 1,093.2 ms. With the shutdown fix
+also linked, the first launch missed composition at 1,022.8 ms and the
+first responsiveness run at 1,014.8 ms. The 1,000 ms limit remains in
+force. Keep the full candidate checks with [[BPR-2526]].
