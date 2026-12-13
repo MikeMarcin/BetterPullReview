@@ -55,3 +55,10 @@ all three launches met both the composition and main-to-Home limits.
 The separate responsiveness executions took 1,866.8, 1,023.6 and
 817.6 ms for composition, and 1,893.8, 1,056.9 and 834.5 ms from main.
 Two of those three missed 1,000 ms. No budget change has been applied.
+
+### Windows Release startup at e32a7c3a0
+
+The [three repeats after the refresh change](BPR-2526-windows-release-large-review-timing-misses.md#registered-windows-release-checks-at-e32a7c3a0)
+still missed startup in five of six executions. In run 11, when
+neither execution reported any later limit miss, composition took
+1,068.8 and 1,222.8 ms. The startup requirement remains open.

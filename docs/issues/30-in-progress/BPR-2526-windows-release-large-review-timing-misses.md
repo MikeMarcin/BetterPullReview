@@ -394,3 +394,32 @@ and composition checks passed 4/4. The arm64 Release selection passed
 unattachable comment paths, publication push and all three timing tests.
 The 32-epoch History run took 105.84 s, with a 17.20 ms maximum gap at
 refresh 2 and 12.58 ms at shutdown.
+
+### Registered Windows Release checks at e32a7c3a0
+
+On JaegAW the three CTest groups `directLarge10` through `directLarge12`
+in the same station directory each ran all three rows with one job.
+I checked all nine JUnit results and the station hashes of the reports.
+The benchmark SHA-256 was
+`98a9ff1aabafed2d2e41b7b8a39fd719aeb35dc34987b094a50e73d45897f7b6`.
+All nine rows failed. Times are in ms except for the History duration.
+
+| Run | Responsiveness composition | Launch composition | Process to Home | Refresh 2 maximum gap | History |
+|---|---:|---:|---:|---:|---|
+| 10 | 1,584.6 | 4,151.0 | 4,191.5 | 78.6 | 531.088 s |
+| 11 | 1,068.8 | 1,222.8 | 1,261.2 | 72.4 | 541.943 s |
+| 12 | 965.0 | 1,072.6 | 1,129.6 | 91.6 | 541.715 s |
+
+Run 10 reached all 32 epochs. Refresh 10 missed the 100 ms input limit
+at 675.9 ms, with zero measured GUI CPU time and no scheduler wait
+observation. The first two rows also reported later misses including
+light theme, Overview columns, metadata and first source.
+
+Run 11 failed the two startup rows solely on startup. History reached
+epoch 32 and still had one preparation job after Previous upload at
+the course deadline. Run 12 failed responsiveness on dark theme at
+120.3 ms. Launch also missed startup, metadata and a paged load input
+gap. History verified 26 epochs and reached the course deadline during
+refresh 27. The measured phases totalled 539,976 ms of the 540,000 ms
+course. None of the History runs reached shutdown. No timing limit
+or completion condition changed.
