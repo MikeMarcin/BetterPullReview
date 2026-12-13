@@ -203,3 +203,28 @@ five integration checks passed. Debug `application_large_review_launch`
 missed its timing checks even on retry (composition 1,070.7 ms, load gap
 169.6 ms, review modality 118.9 ms). No pass credit or Release timing
 waiver follows from the Debug policy.
+
+### First registered Windows series on 2026-12-13
+
+On JaegAW I read the CTest and JUnit records for `directLarge1` through
+`directLarge3` in `C:\bpr-winev\direct2526-d6224c89f8`. They matched
+the station hashes. The Release candidate `e545472e5` contained both
+fixes above. Each run used a single CTest job for the three registered
+rows. The station also had other build work. Each attempt exited 8.
+All three responsiveness invocations passed.
+
+| Run | Launch | History time | History input gap over 100 ms |
+|---|---|---:|---|
+| 1 | Dark theme took 103.55 ms | 416.385 s | Refresh 2 took 184.67 ms between pulses |
+| 2 | Pass | 411.143 s | Final preparation after Previous upload took 1,450.60 ms between pulses |
+| 3 | Pass | 440.635 s | Refresh 7 and 21 had gaps of 168.26 and 168.53 ms |
+
+The first launch's composition and main to Home times were 830.77 and
+846.54 ms. Its dark theme action took 35.76 ms and the longest gap was
+48.94 ms. The **whole phase** exceeded the budget. The two refresh
+failures stopped before shutdown. In the second History run shutdown
+took 180.03 ms with a 25.87 ms maximum gap and 24.84 ms action. That
+run's long preparation gap recorded zero GUI CPU time. Windows reports
+no scheduler wait measurement here. No conclusion about the cause of
+that gap follows from the zero alone. I kept these results separate
+from the shutdown trace and any subsequent idle-station runs.
