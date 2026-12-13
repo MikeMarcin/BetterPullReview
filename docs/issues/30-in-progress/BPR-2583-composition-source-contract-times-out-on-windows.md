@@ -94,3 +94,13 @@ three preflight checks and 1,182 CTest results matched all 1,185
 selected names, with zero skips. `application_composition_source_contract`
 passed in **73.4375 seconds**. The suite exited 8 with 1,168
 passes and 17 failures. The two successful suites are still pending.
+
+### Second Windows Release suite on 2026-12-13
+
+On JaegAW at `e32a7c3a0`, `application_composition_source_contract`
+passed in 73.31 seconds. The four-job `directFull2` result was 1,174
+passes, 11 failures and zero skips. The 1,182 JUnit results and three
+preflight checks matched the selection. See [[BPR-2582]] for the seven
+serial repeats and [[BPR-2526]] for the timing failures. The same
+contract passed again in 67.42 seconds in the 15-test `directFixed2`
+selection at `fb6e5676b`. Neither run qualifies as a complete pass.

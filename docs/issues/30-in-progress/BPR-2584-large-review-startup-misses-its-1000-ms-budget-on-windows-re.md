@@ -62,3 +62,11 @@ The [three repeats after the refresh change](BPR-2526-windows-release-large-revi
 still missed startup in five of six executions. In run 11, when
 neither execution reported any later limit miss, composition took
 1,068.8 and 1,222.8 ms. The startup requirement remains open.
+
+### Windows Release suite at e32a7c3a0
+
+Both startup renders in `directFull2` passed. Responsiveness measured
+835.67 ms for composition and 854.29 ms from main to Home. Launch
+measured 917.19 and 941.94 ms, with process to Home at 971.66 ms.
+Both tests failed later in the same runs, as recorded on [[BPR-2526]].
+The earlier repeated startup misses remain open.

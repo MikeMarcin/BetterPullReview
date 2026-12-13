@@ -423,3 +423,19 @@ gap. History verified 26 epochs and reached the course deadline during
 refresh 27. The measured phases totalled 539,976 ms of the 540,000 ms
 course. None of the History runs reached shutdown. No timing limit
 or completion condition changed.
+
+### Windows Release suite at e32a7c3a0
+
+JaegAW ran `directFull2` at four jobs. I checked the station digests,
+CTest results and retained measurements. Four large-review rows failed.
+
+| Row | Observation in ms |
+|---|---|
+| Responsiveness | Startup 835.67 and main to Home 854.29 passed. Dark theme took 100.334 against 100. |
+| Launch | Startup 917.19, main to Home 941.94 and process to Home 971.66 passed. The child exited 1 after Overview columns took 126.8 against 100. |
+| Pathological | Paged review and Git load input gap 122.8 against 100, with 93.8 of GUI CPU. |
+| History | Reached all 32 epochs with zero model resets in 439.40 s. Source selection 19 took 1,929.6 against 2,000, with an input gap of 262.86 against 100. Refresh 12 preparation tail also had a 197.38 gap. |
+
+The source selection gap recorded zero GUI CPU and no measured wait.
+That observation does not identify the cause. No limit changed. The
+other suite failures and their repeats are recorded on [[BPR-2582]].

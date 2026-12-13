@@ -360,3 +360,36 @@ selections exited 0 with no skips.
 
 These checks cover the repairs after `directFull1`. Neither counts as
 one of the two required comprehensive runs.
+
+### Second four-job Windows Release suite on 2026-12-13
+
+JaegAW ran `directFull2` at `e32a7c3a0`. The 3 preflight and 1,182
+CTest names matched the selection. The suite finished in 6,051.99 s
+with 1,174 passes, 11 failures and no skips. The tour publication push
+passed in 16.96 s. The four large-review failures are on [[BPR-2526]].
+
+I verified all seven other failures against the seven serial results
+in `directSerial2` on the same build. The folder for both records on
+the station is `C:\bpr-winev\direct2526-d6224c89f8`.
+
+| Application test | Suite failure | Serial pass |
+|---|---|---:|
+| First tab comparison | Second head input gap 189.5 ms | 20.19 s |
+| Author worktree | Timed out at step 3 after showing the file, 111.87 s | 14.24 s |
+| Review submission composition | Timed out at 90.10 s | 59.56 s |
+| Review submission at 125% | Timed out at 90.15 s | 63.09 s |
+| Review submission at 200% | Timed out at 90.06 s | 65.64 s |
+| Setup destination | Timed out at 60.13 s | 26.45 s |
+| Source PR search performance | Threshold missed in 20.74 s | 16.90 s |
+
+Investigating the worktree failure exposed a separate ordering bug.
+A late Settings read could replace a newer folder choice, including a
+clear. The host regression failed on macOS before `fb6e5676b` and passed
+after it. The optimized Mac selection passed 9/9. On Windows Release at
+that revision the clone-link host and public worktree checks passed
+together twice (`directReplay2` and `directReplay3`, worktree 15.33 and
+17.61 s). The wider `directFixed2` selection passed 15/15 in 311.57 s,
+including worktree in 17.07 s and publication push in 14.05 s. I checked
+the exact selections and zero skips. The same worktree test passed
+serially before this repair, so its suite timeout remains unexplained.
+Both required complete suite passes remain open.
