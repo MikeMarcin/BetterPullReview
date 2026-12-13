@@ -392,10 +392,18 @@ It opens the submitted review on #227 with MikeMarcinTest. The first
 step follows the new Files changed anchors, code and overview links.
 The second checks that a normal website reply survives a refresh.
 Other unobserved operations remain open, including native HTTPS and
-the maintenance and cold-import rows. The API reads cannot supply a
+the maintenance rows and a fresh import after multiple updates. The API reads cannot supply a
 browser verdict.
 
 All 14 registered dev `application_review_tour_publication_*` courses
 passed, as did `application_review_tour_cold_import_public_path`,
 `application_review_tour_writing`, `application_review_tour_writing_wrapper`
 and `test_waits_contract`. These runs use fixtures.
+
+## Six fresh-profile imports on 2026-12-13
+
+The [live import record](../../verification/RFC-BPR-0039-0043.md#bpr-1222-fresh-profile-imports-on-2026-12-13)
+covers #227, #230 and #231 with both accounts. The closed author could
+see Edit tour until `3a2a32898`. The fix and the original published
+bytes passed the repeat. The website-only judgment, live maintenance
+and transport-specific obligations remain open.
