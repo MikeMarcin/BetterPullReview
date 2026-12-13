@@ -546,6 +546,14 @@ requires an explicit replay destination, even if today's agent uses that slot.
 Earlier storage omissions that were never recorded remain unknown.
 
 **New session** keeps earlier generations in scoped History and sends nothing.
+History uses the reviewer's saved name, then the agent-reported title of the
+exact native session, then its first question or “New session”. The
+runtime reads Codex App Server's thread name and Antigravity ACP's session
+info update as bounded display metadata. A title never becomes transcript
+text or changes session selection or continuation. The local catalog keeps
+titles in `agent-sessions.sqlite3` beside the related conversation. Deleting
+that conversation removes its title along with its turns. [[BPR-2115]]
+
 An unused empty generation is reused. Native-capable entries start native;
 unsupported entries select a visibly labelled empty replay generation. New session
 is neither deletion nor profile purge. Both legacy and native writers share the

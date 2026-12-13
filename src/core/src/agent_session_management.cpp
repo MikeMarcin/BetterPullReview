@@ -36,10 +36,13 @@ namespace bpr::core {
 		return tidied;
 	}
 
-	auto agent_session_title(const std::string_view aName, const std::string_view aFirstQuestion) -> std::string
+	auto agent_session_title(const std::string_view aName, const std::string_view aReportedTitle, const std::string_view aFirstQuestion) -> std::string
 	{
 		if (!aName.empty()) {
 			return std::string{ aName };
+		}
+		if (!aReportedTitle.empty()) {
+			return std::string{ aReportedTitle };
 		}
 		return aFirstQuestion.empty() ? std::string{ "New session" } : std::string{ aFirstQuestion };
 	}

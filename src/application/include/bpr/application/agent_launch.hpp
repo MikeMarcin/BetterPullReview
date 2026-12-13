@@ -565,6 +565,8 @@ namespace bpr::application {
 		agent_native_connection_port* NativeConnection = nullptr;
 		/// Durably stores a newly observed handle before the question is written.
 		std::shared_ptr<std::function<bool(const std::string&)>> SaveNativeHandle;
+		/// Stores display metadata for an already bound native handle.
+		std::shared_ptr<std::function<void(const std::string&, const std::string&)>> SaveNativeTitle;
 		/// [[BPR-2152]] (AC06). How long a run whose answer left a correction
 		/// open waits for the successor turn's first frame before the
 		/// correction is unknown and the run ends: a dropped correction never
@@ -1028,6 +1030,9 @@ namespace bpr::application {
 		output,
 		initialization_complete,
 		context_channel_ready,
+		/// The native session's display title in Text and its handle in Item.
+		/// An empty title clears it. This is conversation metadata, never output.
+		session_title,
 		/// The exact payload bytes lifted out of one result frame. Carried
 		/// undecoded so that the shared loop, rather than the frame reader, is
 		/// the one place a payload becomes findings.

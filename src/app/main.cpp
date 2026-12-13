@@ -326,6 +326,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-conversation-look" },
 		bpr::app::command_line_option{ .Name = "attended-busy-discuss-look" },
 		bpr::app::command_line_option{ .Name = "attended-agent-look", .TakesValue = true },
+		bpr::app::command_line_option{ .Name = "attended-session-titles", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-agent-draft-first" },
 		bpr::app::command_line_option{ .Name = "attended-agent-draft-all-check" },
 		bpr::app::command_line_option{ .Name = "attended-agent-helpers", .TakesValue = true },
@@ -5749,10 +5750,12 @@ namespace {
 	void          schedule_attended_tour_follower_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_conversation_look(bpr::app::github_application& aApplication);
 	#if defined(BPR_AGENT_INTEGRATIONS)
-	void schedule_attended_agent_look(bpr::app::github_application& aApplication);
-	void schedule_attended_fixture_agent_check(bpr::app::github_application& aApplication, std::string aPath, bool aAtNextPush);
-	void schedule_attended_agent_helpers_look(bpr::app::github_application& aApplication);
-	void schedule_attended_repository_look(bpr::app::github_application& aApplication);
+	std::string AttendedSessionTitlesAgent;
+	void        schedule_attended_session_titles(bpr::app::github_application& aApplication);
+	void        schedule_attended_agent_look(bpr::app::github_application& aApplication);
+	void        schedule_attended_fixture_agent_check(bpr::app::github_application& aApplication, std::string aPath, bool aAtNextPush);
+	void        schedule_attended_agent_helpers_look(bpr::app::github_application& aApplication);
+	void        schedule_attended_repository_look(bpr::app::github_application& aApplication);
 	#endif
 
 	/// [[BPR-2361]]. The launcher's ready line waits for the actual cold Status
@@ -6200,6 +6203,8 @@ namespace {
 					} else if (look == "launch-fix") {
 						schedule_attended_launch_fix_look(aApplication);
 	#if defined(BPR_AGENT_INTEGRATIONS)
+					} else if (look == "session-titles") {
+						schedule_attended_session_titles(aApplication);
 					} else if (look == "agent") {
 						schedule_attended_agent_look(aApplication);
 					} else if (look == "agent-helpers") {
@@ -9406,6 +9411,108 @@ namespace {
 	}
 
 	#if defined(BPR_AGENT_INTEGRATIONS)
+	// BPR-2115. A fixture ACP turn populates the normal History menu before
+	// the reviewer opens the frozen build. No installed agent is used.
+	void schedule_attended_session_titles(bpr::app::github_application& aApplication)
+	{
+		using access = bpr::app::detail::github_application_fixture_access;
+		enum class stage { install,
+						   check,
+						   ask,
+						   show };
+		auto* const timer   = new QTimer{ &aApplication.window() };
+		const auto  started = automated_clock::now();
+		aApplication.window().open_agent_question();
+		timer->setInterval(100);
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, started, step = stage::install, alive = aApplication.liveness()]() mutable {
+			if (alive.expired()) {
+				return;
+			}
+			const auto finish = [timer](const QString& aLine) {
+				QTextStream out{ stdout };
+				out << aLine << '\n';
+				out.flush();
+				timer->stop();
+				timer->deleteLater();
+			};
+			auto&       window = aApplication.window();
+			auto* const tab    = window.agent_tab();
+			auto* const agents = window.agent_programs();
+			auto* const setup  = window.agent_setup();
+			const auto  name   = QStringLiteral("Fixture agent (History)");
+			if (automated_clock::now() - started > std::chrono::seconds{ 180 }) {
+				finish(QStringLiteral("ATTENDED_SESSION_TITLE_FAILED:stage=%1:%2").arg(static_cast<int>(step)).arg(tab->send_refusal_text()));
+				return;
+			}
+			if (step == stage::install) {
+				if (!setup->projection().Detected || setup->projection().Detecting || setup->projection().Checking || setup->projection().Preferences.Agents.empty()) {
+					return;
+				}
+				if (std::ranges::none_of(setup->projection().Preferences.Agents, [&](const bpr::core::agent_entry& aEntry) { return QString::fromStdString(aEntry.Name) == name; })) {
+					auto entry      = bpr::core::preset_agent_entry(bpr::core::setup_agent::antigravity_cli, bpr::core::codex_protocol_choice::app_server, AttendedSessionTitlesAgent);
+					entry.Name      = name.toStdString();
+					const auto kept = agents->entry_editor();
+					agents->set_editor([entry](const bpr::core::agent_entry&, QWidget*) { return std::optional{ entry }; });
+					agents->add_agent(bpr::core::setup_agent::antigravity_cli);
+					agents->set_editor(kept);
+				}
+				step = stage::check;
+				return;
+			}
+			auto* const picker = window.agent_panel()->profile_selector();
+			const auto  index  = picker->findText(name);
+			if (step == stage::check) {
+				if (index < 0 || !agents->check_button()->isEnabled()) {
+					return;
+				}
+				agents->check_button()->click();
+				window.open_agent_question();
+				picker->setCurrentIndex(index);
+				step = stage::ask;
+				return;
+			}
+			if (step == stage::ask) {
+				if (setup->projection().Checking || !tab->ready_to_send()) {
+					return;
+				}
+				if (tab->turn_count() == 0U) {
+					tab->question_editor()->setPlainText(QStringLiteral("What changed in the way the renderer retries?"));
+					if (!tab->ask_button()->isEnabled()) {
+						return;
+					}
+					tab->ask_button()->click();
+				}
+				step = stage::show;
+				return;
+			}
+			if (tab->turn_count() == 0U || tab->turn_outcome(0) != bpr::core::agent_turn_outcome::answered || !access::agent_invocation_evidence(aApplication).Quiescent) {
+				return;
+			}
+			auto* const button = tab->history_button();
+			auto* const menu   = button->menu();
+			const auto  render = qEnvironmentVariable("BPR_ATTENDED_SESSION_TITLES_RENDER");
+			if (!menu->isVisible()) {
+				if (!render.isEmpty()) {
+					QApplication::setActiveWindow(&window);
+					menu->setAttribute(Qt::WA_DontShowOnScreen);
+				}
+				menu->popup(button->mapToGlobal(QPoint{ 0, button->height() }));
+				return;
+			}
+			const auto labels = menu->findChildren<QLabel*>(QStringLiteral("agentSessionTitle"));
+			if (std::ranges::none_of(labels, [menu](const QLabel* aLabel) {
+					return aLabel->isVisibleTo(menu) && aLabel->text() == QStringLiteral("Review the renderer & retry paths");
+				})) {
+				return;
+			}
+			if (!render.isEmpty()) {
+				static_cast<void>(menu->grab().save(render, "PNG"));
+			}
+			finish(QStringLiteral("ATTENDED_SESSION_TITLE_SHOWN:Review the renderer & retry paths"));
+		});
+		timer->start();
+	}
+
 	// [[BPR-2177]]. `BPR_ATTENDED_FIXTURE_AGENT_CHECK=1`: once the file shows,
 	// the build proves a look gets the fixture agent's answer to everything it
 	// offers. Look ask-v004 (owner, 2026-11-14: "still doesnt work") failed on
@@ -15127,7 +15234,8 @@ auto main(int argc, char** argv) -> int
 			}
 			try {
 #if defined(BPR_BUILD_TESTING)
-				if (!attendedUpdateRenderRoot.isEmpty()) {
+				if (!attendedUpdateRenderRoot.isEmpty()
+					|| (launch.has("--attended-session-titles") && !qEnvironmentVariableIsEmpty("BPR_ATTENDED_SESSION_TITLES_RENDER"))) {
 					application->window().setAttribute(Qt::WA_DontShowOnScreen);
 				}
 #endif
@@ -15294,6 +15402,12 @@ auto main(int argc, char** argv) -> int
 					if (attendedAgentLook.has_value()) {
 						look = std::string{ "agent" };
 					}
+	#if defined(BPR_AGENT_INTEGRATIONS)
+					if (const auto program = launch.value("--attended-session-titles"); program && !program->empty()) {
+						AttendedSessionTitlesAgent = std::string{ *program };
+						look                       = std::string{ "session-titles" };
+					}
+	#endif
 					if (attendedAgentHelpers.has_value()) {
 						look = std::string{ "agent-helpers" };
 					}

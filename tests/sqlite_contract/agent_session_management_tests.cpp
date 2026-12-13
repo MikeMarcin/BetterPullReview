@@ -96,14 +96,29 @@ namespace {
 		auto                                 store = adapters::sqlite::make_native_agent_session_store(scratch.path());
 		const auto                           id    = session(*store, "What changed in the parser?", "");
 		expect(entry(*store, id)->Title == "What changed in the parser?" && entry(*store, id)->Name.empty(), "without a name, its first question is its title");
+		auto titled = store->choose(scope, "claude", binding(), id);
+		expect(titled.has_value(), "the session reads back");
+		titled->Handle = "session-1";
+		expect(store->store(*titled), "the session is bound to its backend handle");
+		expect(!store->set_reported_title(id, "other-handle", "Other chat"), "a title cannot be written to another handle");
+		expect(store->set_reported_title(id, "session-1", "Check parsing") && store->title_revision() == 1U, "a title update invalidates cached History");
+		expect(!store->set_reported_title(id, "session-1", "Check parsing") && store->title_revision() == 1U, "an identical title is not a change");
+		expect(entry(*store, id)->Title == "Check parsing" && entry(*store, id)->Name.empty(), "an agent title is the default");
 		expect(application::rename_agent_session(*store, scope, id, "  Parser\nreview  ").Result == result::done, "a name is stored");
 		store = adapters::sqlite::make_native_agent_session_store(scratch.path());
 		expect(entry(*store, id)->Title == "Parser review" && entry(*store, id)->Name == "Parser review", "tidied, and kept across a restart");
 		expect(application::rename_agent_session(*store, scope, id, std::string(121U, 'x')).Result == result::name_too_long && entry(*store, id)->Name == "Parser review",
 			   "a name too long changes nothing");
 		expect(application::rename_agent_session(*store, "authority:agent-b:agent-tab", id, "Elsewhere").Result == result::not_found, "another agent's scope cannot rename it");
-		expect(application::rename_agent_session(*store, scope, id, "   ").Result == result::done && entry(*store, id)->Title == "What changed in the parser?",
-			   "an empty name restores the default title");
+		expect(store->set_reported_title(id, "session-1", "Parser boundary review") && entry(*store, id)->Title == "Parser review",
+			   "a new agent title cannot replace the reviewer name");
+		expect(application::rename_agent_session(*store, scope, id, "   ").Result == result::done && entry(*store, id)->Title == "Parser boundary review",
+			   "an empty name restores the latest agent title");
+		expect(store->set_reported_title(id, "session-1", "") && entry(*store, id)->Title == "What changed in the parser?",
+			   "an explicit backend clear restores the first question");
+		expect(store->set_reported_title(id, "session-1", "Deleted title") && store->erase(scope, id)
+				   && !store->set_reported_title(id, "session-1", "Late title") && !entry(*store, id),
+			   "deleting a session deletes its title and a late update cannot recreate it");
 	}
 
 	void delete_alone_and_shared()

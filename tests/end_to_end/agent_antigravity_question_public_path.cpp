@@ -18,6 +18,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
+#include "bpr/qt/agent_session_menu.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
@@ -30,6 +31,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -37,6 +39,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QToolButton>
 
 #include <algorithm>
 #include <chrono>
@@ -213,12 +216,50 @@ namespace {
 			};
 			choose(QStringLiteral("Antigravity CLI"));
 			const auto logsBefore = start_logs(settings);
-			const auto first      = ask(QStringLiteral("What does this pull request change?"), "the first question");
+			const auto first      = ask(QStringLiteral("What changed in the way the renderer retries?"), "the first question");
 			expect(tab->turn_outcome(first) == core::agent_turn_outcome::answered && tab->turn_answer(first).contains(QStringLiteral("Fixture session")),
 				   "Antigravity CLI answers through the Agent tab: " + tab->turn_answer(first).toStdString());
 			const auto received = read_file(agents / "acp-received.log");
 			expect(count_of(received, R"("method":"session/prompt")") == 1U, "one prompt was sent");
 			expect(start_logs(settings) > logsBefore, "its start log was written in BetterPullReview's own settings folder, which the check read");
+
+			// BPR-2115. History uses the title ACP supplied for that turn.
+			// Rename through its pencil and clear the override through the
+			// same field. The selection and existing turn stay in place.
+			auto* const history = tab->history_button()->menu();
+			history->popup(tab->history_button()->mapToGlobal(QPoint{ 0, tab->history_button()->height() }));
+			const auto titled = [&] {
+				const auto selected = QString::fromStdString(tab->session_menu()->selected());
+				for (auto* row : history->findChildren<QWidget*>(QStringLiteral("agentSessionRow"))) {
+					if (row->isVisibleTo(history) && row->property("sessionId").toString() == selected) {
+						return row;
+					}
+				}
+				return static_cast<QWidget*>(nullptr);
+			};
+			const auto title     = [&] { return label_text(titled(), QStringLiteral("agentSessionTitle")); };
+			const auto automatic = QStringLiteral("Review the renderer & retry paths");
+			wait([&] { return title() == automatic; }, "History shows the exact agent title");
+			const auto id     = tab->session_menu()->selected();
+			const auto rename = [&](const QString& aName, const QString& aBefore) {
+				auto* const row = titled();
+				expect(row != nullptr, "History still shows this session");
+				auto* const pencil = row->findChild<QToolButton*>(QStringLiteral("agentSessionRename"));
+				expect(pencil != nullptr, "the History row has a rename pencil");
+				pencil->click();
+				auto* const field = row->findChild<QLineEdit*>(QStringLiteral("agentSessionRenameField"));
+				expect(field != nullptr && field->isVisibleTo(history) && field->text() == aBefore, "the pencil edits the displayed name");
+				field->setText(aName);
+				QKeyEvent enter{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
+				QApplication::sendEvent(field, &enter);
+			};
+			const auto manual = QStringLiteral("My retry notes");
+			rename(manual, automatic);
+			wait([&] { return title() == manual; }, "the reviewer name wins");
+			rename(QString{ }, manual);
+			wait([&] { return title() == automatic; }, "clearing a reviewer name reveals the agent title again");
+			expect(tab->session_menu()->selected() == id && tab->turn_count() == first + 1U, "renaming keeps the session and transcript");
+			history->hide();
 
 			// A custom agent that speaks Antigravity's ACP through a launcher
 			// that passes the folder on only directly after `acp`, with the

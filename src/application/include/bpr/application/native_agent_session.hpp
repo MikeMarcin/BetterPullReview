@@ -5,6 +5,7 @@
 #include "bpr/application/agent_workspace.hpp"
 #include "bpr/core/agent_cost.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <map>
@@ -223,6 +224,21 @@ namespace bpr::application {
 			static_cast<void>(aName);
 			return false;
 		}
+		/// \brief Stores a tidied title for the exact conversation and backend
+		/// handle. An empty title clears it. Reports whether the catalog changed.
+		[[nodiscard]] auto set_reported_title(const std::string& aId, const std::string& aHandle, const std::string& aTitle) -> bool
+		{
+			if (!write_reported_title(aId, aHandle, aTitle)) {
+				return false;
+			}
+			TitleRevision.fetch_add(1U, std::memory_order_release);
+			return true;
+		}
+		/// \brief Allows History to notice a title reported between turns.
+		[[nodiscard]] auto title_revision() const noexcept -> std::uint64_t
+		{
+			return TitleRevision.load(std::memory_order_acquire);
+		}
 		/// \brief [[BPR-2377]]. What deleting \p aId in \p aScope would touch.
 		[[nodiscard]] virtual auto removal(const std::string& aScope, const std::string& aId) -> std::expected<native_agent_session_removal, native_agent_storage_failure>
 		{
@@ -247,7 +263,11 @@ namespace bpr::application {
 		/// whether it was written.
 		[[nodiscard]] virtual auto erase_all() -> bool { return false; }
 
+	protected:
+		[[nodiscard]] virtual auto write_reported_title(const std::string&, const std::string&, const std::string&) -> bool { return false; }
+
 	private:
+		std::atomic_uint64_t                                        TitleRevision{ 0U };
 		std::mutex                                                  WorkspaceLocksMutex;
 		std::map<std::string, std::weak_ptr<std::binary_semaphore>> WorkspaceLocks;
 	};

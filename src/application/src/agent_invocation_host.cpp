@@ -1594,6 +1594,12 @@ namespace bpr::application {
 							aInvocation->Native->Handle = aHandle;
 							return NativeSessions->store(*aInvocation->Native);
 						});
+						launch->SaveNativeTitle    = std::make_shared<std::function<void(const std::string&, const std::string&)>>(
+							[weak = weak_from_this(), id = session.Id](const std::string& aHandle, const std::string& aTitle) {
+								if (const auto self = weak.lock(); self && !self->Closing.load(std::memory_order_acquire)) {
+									static_cast<void>(self->NativeSessions->set_reported_title(id, aHandle, aTitle));
+								}
+							});
 						if (launch->Protocol == core::agent_protocol::codex_jsonl_exec) {
 							auto prepared = prepare_native_agent_turn(std::move(*launch), false);
 							if (!prepared) {
@@ -2472,12 +2478,14 @@ namespace bpr::application {
 			if (profile == self->Profiles.end()) {
 				return;
 			}
-			const auto scope      = native_scope_key(*self->Authority, aAgentIdentity, aScope);
-			const auto activation = std::to_string(self->ApplicationSession->value()) + ":" + scope;
-			if (!aChoice && self->NativeRestoreKey == activation) {
+			const auto scope         = native_scope_key(*self->Authority, aAgentIdentity, aScope);
+			const auto activation    = std::to_string(self->ApplicationSession->value()) + ":" + scope;
+			const auto titleRevision = self->NativeSessions->title_revision();
+			if (!aChoice && self->NativeRestoreKey == activation && self->NativeTitleRevision == titleRevision) {
 				return;
 			}
 			self->NativeRestoreKey     = activation;
+			self->NativeTitleRevision  = titleRevision;
 			const auto generation      = ++self->NativeRestoreGeneration;
 			const auto observed        = *self->Binding;
 			const auto nativeSupported = profile->Protocol != core::agent_protocol::external_terminal;
@@ -2737,6 +2745,7 @@ namespace bpr::application {
 		bool AdmissionCancelled = false;
 
 		std::string        NativeRestoreKey;
+		std::uint64_t      NativeTitleRevision     = 0U;
 		std::uint64_t      NativeRestoreGeneration = 0U;
 		std::atomic_bool   NativeDrainRequested    = false;
 		std::atomic_bool   Closing                 = false;

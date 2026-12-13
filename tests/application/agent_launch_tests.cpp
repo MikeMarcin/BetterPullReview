@@ -1291,10 +1291,11 @@ namespace {
 				   .has_value(),
 			   "initialization admits no inferred version");
 		expect(app.acknowledge_followup(application::agent_protocol_event_kind::initialization_complete).has_value(), "thread request is sent");
-		expect(app.push(R"({"id":1,"result":{"model":"reported-model","reasoningEffort":"high","thread":{"id":"thread-a"}}})"
-						"\n")
-				   .has_value(),
-			   "documented App Server settings and thread are admitted");
+		const auto opened = app.push(R"({"id":1,"result":{"model":"reported-model","reasoningEffort":"high","thread":{"id":"thread-a","name":"  Parser changes  ","preview":"The first question"}}})"
+									 "\n");
+		expect(opened && opened->size() == 2U && opened->back().Kind == application::agent_protocol_event_kind::session_title
+				   && opened->back().Text == "Parser changes" && opened->back().Item == "thread-a",
+			   "the first title comes from the bound App Server thread's explicit name");
 		expect(app.acknowledge_followup(application::agent_protocol_event_kind::context_channel_ready).has_value(), "turn request is sent");
 		expect(app.push(R"({"id":2,"result":{"turn":{"id":"turn-a","status":"inProgress","items":[]}}})"
 						"\n")
@@ -1305,6 +1306,22 @@ namespace {
 				   && reports[0].RemoteThread == "thread-a" && reports[1].RemoteTurn == "turn-a" && !reports[0].ToolVersion
 				   && !reports[0].RemoteSession && !reports[0].RemoteRun,
 			   "exact facts and supported absence survive");
+		const auto other = app.push(R"({"method":"thread/name/updated","params":{"threadId":"other-thread","threadName":"Wrong chat"}})"
+									"\n");
+		expect(other && other->empty(), "another thread cannot name this one");
+		const auto malformed = app.push(R"({"method":"thread/name/updated","params":{"threadId":"thread-a","threadName":123}})"
+										"\n");
+		expect(malformed && malformed->empty(), "unusable title metadata is ignored");
+		const auto updated = app.push(R"({"method":"thread/name/updated","params":{"threadId":"thread-a","threadName":"Q & A"}})"
+									  "\n");
+		expect(updated && updated->size() == 1U && updated->front().Kind == application::agent_protocol_event_kind::session_title
+				   && updated->front().Text == "Q & A" && updated->front().Item == "thread-a" && !app.turn_complete(),
+			   "a title change is metadata, not an answer or terminal");
+		const auto cleared = app.push(R"({"method":"thread/name/updated","params":{"threadId":"thread-a","threadName":null}})"
+									  "\n");
+		expect(cleared && cleared->size() == 1U && cleared->front().Kind == application::agent_protocol_event_kind::session_title
+				   && cleared->front().Text.empty(),
+			   "an explicit null removes the agent title");
 		expect(!app.push(R"({"method":"turn/completed","params":{"threadId":"wrong-thread","turn":{"id":"turn-a","status":"completed","items":[]}}})"
 						 "\n"),
 			   "stale remote identity refuses terminal");

@@ -2619,6 +2619,9 @@ namespace {
 			}
 			aSession.Turns.emplace_back(aText.substr(0U, std::min<std::size_t>(aText.size(), 200U)), answer.substr(0U, 200U));
 			save(aSession);
+			if (holds(aText, "What changed in the way the renderer retries?")) {
+				update(aSession.Id, R"({"sessionUpdate":"session_info_update","title":"Review the renderer & retry paths"})");
+			}
 			stop(holds(aText, "FIXTURE_MAX_TOKENS") ? "max_tokens" : holds(aText, "FIXTURE_REFUSAL") ? "refusal"
 																									 : "end_turn");
 		}

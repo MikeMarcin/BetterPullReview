@@ -1031,9 +1031,10 @@ namespace bpr::adapters::sqlite {
 				// last figure for the session it resumes.
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_costs(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), total INTEGER NOT NULL CHECK(total >= 0), known INTEGER NOT NULL CHECK(known IN (0,1)), reported INTEGER CHECK(reported >= 0)) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_selection(scope TEXT PRIMARY KEY, conversation TEXT NOT NULL REFERENCES native_agent_sessions(id)) STRICT")
-				// [[BPR-2377]]. The name the reviewer gave a conversation; one
-				// with no row shows its first question.
+				// [[BPR-2377]]. The name the reviewer gave a conversation.
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_session_names(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 120)) STRICT")
+				// [[BPR-2115]]. Each title belongs to the handle that reported it.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_session_titles(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), handle TEXT NOT NULL, title TEXT NOT NULL CHECK(length(CAST(title AS BLOB)) BETWEEN 1 AND 120)) STRICT")
 				// RFC-BPR-0096, owner continue-at-latest amendment (owner,
 				// 2026-11-24: "a session in the same PR? yes single checkout").
 				// A conversation whose checkout another conversation's turn
@@ -2812,7 +2813,12 @@ namespace bpr::adapters::sqlite {
 				} else if (selectionStatus != SQLITE_DONE) {
 					return std::unexpected(failure::unavailable);
 				}
-				auto rows = detail::prepare(db, "SELECT id,base,head,left_epoch,right_epoch,pending,(SELECT count(*) FROM native_agent_turns WHERE conversation=id),(SELECT asked FROM native_agent_turns WHERE conversation=id ORDER BY ordinal LIMIT 1),(SELECT name FROM native_agent_session_names WHERE conversation=id) FROM native_agent_sessions WHERE scope=?1 AND configuration=?2 ORDER BY rowid DESC LIMIT 500");
+				auto rows = detail::prepare(db,
+											"SELECT id,base,head,left_epoch,right_epoch,pending,(SELECT count(*) FROM native_agent_turns WHERE conversation=s.id),"
+											"(SELECT asked FROM native_agent_turns WHERE conversation=s.id ORDER BY ordinal LIMIT 1),"
+											"(SELECT name FROM native_agent_session_names WHERE conversation=s.id),"
+											"(SELECT title FROM native_agent_session_titles WHERE conversation=s.id AND handle=s.handle) "
+											"FROM native_agent_sessions AS s WHERE scope=?1 AND configuration=?2 ORDER BY rowid DESC LIMIT 500");
 				if (!rows) {
 					return std::unexpected(failure::unavailable);
 				}
@@ -2834,7 +2840,7 @@ namespace bpr::adapters::sqlite {
 					entry.Pending            = sqlite3_column_int(rows->Value, 5) != 0;
 					entry.Turns              = static_cast<std::size_t>(sqlite3_column_int64(rows->Value, 6));
 					entry.Name               = column_text(rows->Value, 8).value_or("");
-					entry.Title              = core::agent_session_title(entry.Name, column_text(rows->Value, 7).value_or(""));
+					entry.Title              = core::agent_session_title(entry.Name, column_text(rows->Value, 9).value_or(""), column_text(rows->Value, 7).value_or(""));
 					auto mode                = detail::prepare(db, "SELECT source FROM native_agent_replays WHERE conversation=?1");
 					if (!mode) {
 						return std::unexpected(failure::unavailable);
@@ -2878,7 +2884,11 @@ namespace bpr::adapters::sqlite {
 				if (tour != std::string::npos) {
 					const auto draftEnd = aScope.find(':', tour + 6U);
 					const auto prefix   = aScope.substr(0, draftEnd + 1U);
-					auto       chats    = detail::prepare(db, "SELECT id,scope,(SELECT asked FROM native_agent_turns WHERE conversation=id ORDER BY ordinal LIMIT 1),(SELECT name FROM native_agent_session_names WHERE conversation=id) FROM native_agent_sessions WHERE substr(scope,1,length(?1))=?1 AND configuration=?2 AND scope!=?3 ORDER BY rowid DESC LIMIT 500");
+					auto       chats    = detail::prepare(db,
+														  "SELECT id,scope,(SELECT asked FROM native_agent_turns WHERE conversation=s.id ORDER BY ordinal LIMIT 1),"
+														  "(SELECT name FROM native_agent_session_names WHERE conversation=s.id),"
+														  "(SELECT title FROM native_agent_session_titles WHERE conversation=s.id AND handle=s.handle) "
+														  "FROM native_agent_sessions AS s WHERE substr(scope,1,length(?1))=?1 AND configuration=?2 AND scope!=?3 ORDER BY rowid DESC LIMIT 500");
 					if (!chats) {
 						return std::unexpected(failure::unavailable);
 					}
@@ -2890,7 +2900,7 @@ namespace bpr::adapters::sqlite {
 						entry.Id    = column_text(chats->Value, 0).value_or("");
 						entry.Scope = column_text(chats->Value, 1).value_or("").substr(tour + 1U);
 						entry.Name  = column_text(chats->Value, 3).value_or("");
-						entry.Title = core::agent_session_title(entry.Name, column_text(chats->Value, 2).value_or(""));
+						entry.Title = core::agent_session_title(entry.Name, column_text(chats->Value, 4).value_or(""), column_text(chats->Value, 2).value_or(""));
 						view.OtherChats.push_back(std::move(entry));
 					}
 					if (status != SQLITE_DONE) {
@@ -3580,6 +3590,7 @@ namespace bpr::adapters::sqlite {
 						 "DELETE FROM native_agent_costs WHERE conversation=?1",
 						 "DELETE FROM native_agent_sparse_objects WHERE conversation=?1",
 						 "DELETE FROM native_agent_session_names WHERE conversation=?1",
+						 "DELETE FROM native_agent_session_titles WHERE conversation=?1",
 						 "DELETE FROM native_agent_moved_conversations WHERE conversation=?1",
 						 "DELETE FROM native_agent_review_scopes WHERE conversation=?1",
 						 unused,
@@ -3606,6 +3617,7 @@ namespace bpr::adapters::sqlite {
 				for (const auto* const statement : {
 						 "DELETE FROM native_agent_workspaces", "DELETE FROM native_agent_selection", "DELETE FROM native_agent_turn_steers", "DELETE FROM native_agent_turns",
 						 "DELETE FROM native_agent_replays", "DELETE FROM native_agent_costs", "DELETE FROM native_agent_sparse_objects", "DELETE FROM native_agent_session_names",
+						 "DELETE FROM native_agent_session_titles",
 						 "DELETE FROM native_agent_moved_conversations", "DELETE FROM native_agent_review_scopes",
 						 "DELETE FROM native_agent_workspace_use", "DELETE FROM native_agent_kept_workspaces", "DELETE FROM native_agent_sessions",
 						 // The conversations kept before native sessions, and what
@@ -3620,6 +3632,29 @@ namespace bpr::adapters::sqlite {
 			}
 
 		private:
+			auto write_reported_title(const std::string& aId, const std::string& aHandle, const std::string& aTitle) -> bool override
+			{
+				if (aId.empty() || aHandle.empty() || aTitle.size() > core::maximum_agent_session_name_bytes) {
+					return false;
+				}
+				auto connection = open_sessions(Root);
+				if (!connection) {
+					return false;
+				}
+				auto* const db  = connection->Database.get();
+				auto        row = detail::prepare(db, aTitle.empty() ? "DELETE FROM native_agent_session_titles WHERE conversation=?1 AND handle=?2 AND EXISTS(SELECT 1 FROM native_agent_sessions WHERE id=?1 AND handle=?2)" : "INSERT INTO native_agent_session_titles(conversation,handle,title) SELECT id,handle,?3 FROM native_agent_sessions WHERE id=?1 AND handle=?2 "
+																																																								 "ON CONFLICT(conversation) DO UPDATE SET handle=excluded.handle,title=excluded.title WHERE handle<>excluded.handle OR title<>excluded.title");
+				if (!row) {
+					return false;
+				}
+				bind_text(row->Value, 1, aId);
+				bind_text(row->Value, 2, aHandle);
+				if (!aTitle.empty()) {
+					bind_text(row->Value, 3, aTitle);
+				}
+				return sqlite3_step(row->Value) == SQLITE_DONE && sqlite3_changes(db) == 1;
+			}
+
 			/// The pull request part of a selection scope (`native_scope_key`):
 			/// its profile, account, viewer, host, repository, pull request,
 			/// profile revision and mode, the first eight fields.

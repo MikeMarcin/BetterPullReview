@@ -51,7 +51,7 @@ namespace bpr::qt {
 				: part == "2"             ? QObject::tr("Solution")
 				: part == "3"             ? QObject::tr("Stop ID %1").arg(QString::fromStdString(aEntry.Scope.substr(stop + 1U)))
 										  : QObject::tr("Whole tour");
-			return name + QStringLiteral(": ") + QString::fromStdString(aEntry.Title).simplified().left(60);
+			return name + QStringLiteral(": ") + QString::fromStdString(aEntry.Title).simplified().left(60).replace(QStringLiteral("&"), QStringLiteral("&&"));
 		}
 	}
 

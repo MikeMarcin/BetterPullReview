@@ -137,7 +137,8 @@ commit-pinned permalink; a tour update that republishes an edited, already
 published stop writes its references as written (Known limits above), so on
 that path the criterion is not met. [[BPR-2116]] (Backlog) fixes it and
 [[BPR-1997]] now depends on it. Every other criterion passes as recorded. The
-owner's suggestion to name a session is [[BPR-2115]] (Backlog).
+owner's suggestion to name a session became the [[BPR-2115]] follow-up and
+the RFC's 2026-12-12 History amendment.
 
 ## BPR-2116: a tour update republishes references (2026-11-11)
 
