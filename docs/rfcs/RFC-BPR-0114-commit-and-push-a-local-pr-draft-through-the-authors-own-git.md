@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0114"
 title: "Commit and push a local PR draft through the author's own Git"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-10 from the local-draft-authoring-v1 pack, where it was RFC-DRAFT-0002","inspected_revision":"5380330fb1e1f15f5a3da476e0e8260ba4a730a3","milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"baseline":"b0d54697a6db6b17b459a751515de60aff14d65d","reopened_choices":["PUBLISH-01"]}
 depends_on: ["RFC-BPR-0108", "RFC-BPR-0111"]
 ---
@@ -304,6 +304,10 @@ no pull request yet is still read from GitHub only on Check Again or Push.
 
 [The author-Git runner and Commit](../issues/60-done/BPR-2065-author-git-runner-and-commit.md),
 [Push and its meeting with Create draft PR](../issues/60-done/BPR-2066-push-and-create-draft-pr-in-one-flow.md)
-and [closeout](../issues/30-in-progress/BPR-2067-close-rfc-0114.md) form the second
+and [closeout](../issues/60-done/BPR-2067-close-rfc-0114.md) form the second
 [milestone](plans/local-draft-authoring-v1/milestone-plan.json). Push needs the native pull request
 creation of RFC-BPR-0111 to exist first.
+
+## Verification on 2026-12-13
+
+[[BPR-2067]] records AC01–AC08. The [verification record](../verification/RFC-BPR-0114.md) includes the owner’s decisions for the amended workflow.
