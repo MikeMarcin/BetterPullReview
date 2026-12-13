@@ -2078,6 +2078,9 @@ namespace bpr::qt {
 		TourEditor = new review_tour_editor{ TourHolder };
 		// In the drawer the tour is followed (RFC-BPR-0133).
 		TourEditor->set_mode(tour_editor_mode::route);
+		// [[BPR-1222]]. The first author offer may predate the editor.
+		// A closed pull request can still have the viewer's published tour.
+		TourEditor->set_writing_offered(tour_writing_offered());
 		TourEditor->set_edit_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::edit_tour); });
 		TourEditor->set_close_dispatch([this] { close_tour_tab(); });
 		if (TourEditor->side_chat() != nullptr) {

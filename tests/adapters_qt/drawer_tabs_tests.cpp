@@ -401,6 +401,14 @@ namespace {
 				   && !editor->accept_button()->isVisibleTo(&window) && !window.tour_writing_offered(),
 			   where + "the follower has the next stop and nothing of the writer's: no Edit tour, no Accept");
 		render(window, QStringLiteral("reviewer-follower"));
+		// [[BPR-1222]]. The author can import their own published bytes after
+		// closure. Owning the post does not reopen the pull request.
+		published.Remote->Own = true;
+		published.ReadOnly    = false;
+		editor->present({ .Draft = std::make_shared<const core::review_tour>(published) });
+		settle();
+		expect(!editor->writing_offered() && editor->isVisibleTo(&window) && !editor->edit_tour_button()->isVisibleTo(&window) && !editor->accept_button()->isVisibleTo(&window),
+			   where + "on a closed pull request the author also follows without Edit tour or Accept");
 		// The report in front: its chats alone, and no tour; the file again:
 		// the follower, as it was left.
 		tabs.front(report_tab);

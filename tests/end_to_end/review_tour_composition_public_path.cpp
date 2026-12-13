@@ -669,7 +669,7 @@ auto main(int argc, char** argv) -> int
 				wait([&] { return window.github_status_text() == "Pull request ready." && window.overview_page()->projection().has_value() && !editor.shown().Loading && editor.shown().Draft != nullptr; },
 					 "someone else's pull request opens, and the tour host has read the stored draft");
 				expect(*editor.shown().Draft == written, "the stored draft is the one that was written");
-				expect(!window.tour_writing_offered() && !window.prepare_tour_action()->isVisible() && !window.add_tour_stop_action()->isVisible(), "tour writing is not offered on a pull request the account did not open");
+				expect(!window.tour_writing_offered() && !editor.writing_offered() && !window.prepare_tour_action()->isVisible() && !window.add_tour_stop_action()->isVisible(), "tour writing is not offered on a pull request the account did not open");
 				const auto nowhere = [&](const char* aWhere) {
 					QApplication::processEvents();
 					const auto labels = window.findChildren<QLabel*>();
