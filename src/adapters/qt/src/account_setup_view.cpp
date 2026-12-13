@@ -605,7 +605,7 @@ namespace bpr::qt {
 		auto* const parent = aBody.parentWidget();
 		const auto& state  = Projection.State;
 		const auto  host   = text_of(state.Hostname);
-		aBody.addWidget(words(tr("Create a personal access token on %1 (Settings, Developer settings, Personal access tokens) with the repo and read:org scopes, then paste it here.").arg(host), parent));
+		aBody.addWidget(words(tr("Create a personal access token on %1 (Settings, Developer settings, Personal access tokens) with the repo scope, then paste it here.").arg(host), parent));
 		// RFC-BPR-0136 ([[BPR-2539]]). The field kept from the last rebuild,
 		// so a presentation while a token is typed loses none of it.
 		auto* field = detail::adopt_line(KeptToken, *parent, *this);

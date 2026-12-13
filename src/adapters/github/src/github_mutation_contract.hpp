@@ -178,6 +178,8 @@ namespace bpr::adapters::github::detail {
 		/// requested again, `POST /pulls/{n}/requested_reviewers` with their
 		/// logins, sent once on a press of Ask again.
 		request_reviewers_again,
+		/// [[BPR-2543]]. One team slug, POST requested_reviewers.
+		request_team_review,
 	};
 
 	/// \brief [[BPR-1018]]. What a transport demands of one operation's
@@ -657,7 +659,7 @@ namespace bpr::adapters::github::detail {
 	/// query, or `RequestReviews` for a request; refused for an unbound or
 	/// malformed request. [[BPR-1809]]. A removal compiles the REST
 	/// `DELETE .../pulls/{n}/requested_reviewers` with
-	/// `{"reviewers":[login]}`.
+	/// one login or a team slug. A team request is a POST to the same path.
 	[[nodiscard]] auto compile_reviewer_request(
 		const application::review_reviewer_request& aRequest,
 		application::github_server_contract         aServer
@@ -686,10 +688,10 @@ namespace bpr::adapters::github::detail {
 		const review_mutation_wire_response&        aResponse,
 		const application::review_reviewer_request& aExpected)
 		-> review_mutation_parse_result<core::reviewer_search_answer>;
-	/// \brief [[BPR-1809]]. A removal's REST answer, the pull request as
+	/// \brief [[BPR-1809]]. A team request or removal's REST answer, the pull request as
 	/// GitHub has it after: only the designated pull request, its author and
-	/// its open user requests (REST names no reviews, so `Reviewed` is empty).
-	[[nodiscard]] auto parse_reviewer_removal_response(
+	/// its open user and team requests (REST names no reviews, so `Reviewed` is empty).
+	[[nodiscard]] auto parse_reviewer_rest_response(
 		const review_mutation_wire_response&        aResponse,
 		const application::review_reviewer_request& aExpected)
 		-> review_mutation_parse_result<core::reviewer_search_answer>;

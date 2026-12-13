@@ -1,6 +1,7 @@
 #include "bpr/application/pull_request_overview.hpp"
 
 #include "bpr/core/markdown_navigation.hpp"
+#include "bpr/core/reviewer_team.hpp"
 
 #include "bpr/core/diff_model.hpp"
 #include "bpr/core/file_progress_mark.hpp"
@@ -322,8 +323,8 @@ namespace bpr::application {
 			aProjection.ReviewRequestsNote.clear();
 			for (const auto& request : aSnapshot.ReviewRequests) {
 				auto       row     = requested(request);
-				const auto removed = request.Kind == github_requested_actor_kind::user
-					? std::ranges::find_if(aProjected, [&](const core::projected_reviewer_request& aProjectedRequest) { return aProjectedRequest.Removed && core::same_login(aProjectedRequest.Login, request.Login); })
+				const auto removed = !row.Name.empty()
+					? std::ranges::find_if(aProjected, [&](const core::projected_reviewer_request& aProjectedRequest) { return aProjectedRequest.Removed && core::same_login(aProjectedRequest.Login, row.Name); })
 					: aProjected.end();
 				if (removed != aProjected.end()) {
 					if (!removed->Pending) {
@@ -335,13 +336,13 @@ namespace bpr::application {
 			}
 			for (const auto& projected : aProjected) {
 				if (!projected.Removed) {
-					aProjection.ReviewRequests.push_back(overview_review_request{ .Name = projected.Login, .Pending = projected.Pending });
+					aProjection.ReviewRequests.push_back(overview_review_request{ .Name = projected.Login, .Team = core::parse_reviewer_team(projected.Login).has_value(), .Pending = projected.Pending });
 				} else if (projected.Pending && !std::ranges::any_of(aSnapshot.ReviewRequests, [&](const github_review_request_record& aRequest) {
-							   return aRequest.Kind == github_requested_actor_kind::user && core::same_login(aRequest.Login, projected.Login);
+							   return core::same_login(requested(aRequest).Name, projected.Login);
 						   })) {
 					// [[BPR-1809]]. A request only the overlay showed stays,
 					// marked, while its removal is asked.
-					aProjection.ReviewRequests.push_back(overview_review_request{ .Name = projected.Login, .Removing = true });
+					aProjection.ReviewRequests.push_back(overview_review_request{ .Name = projected.Login, .Team = core::parse_reviewer_team(projected.Login).has_value(), .Removing = true });
 				}
 			}
 			// Code owners first; the provider's order otherwise.
@@ -929,6 +930,11 @@ namespace bpr::application {
 		for (const auto& request : aSnapshot.ReviewRequests) {
 			if (request.Kind == github_requested_actor_kind::user && !request.Login.empty()) {
 				logins.push_back(request.Login);
+			} else if (request.Kind == github_requested_actor_kind::team) {
+				const auto key = requested(request).Name;
+				if (core::parse_reviewer_team(key)) {
+					logins.push_back(key);
+				}
 			}
 		}
 		return logins;

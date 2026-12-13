@@ -7,6 +7,7 @@
 #include "bpr/core/description_edit.hpp"
 #include "bpr/core/review_tour_markdown.hpp"
 #include "bpr/core/reviewer_request.hpp"
+#include "bpr/core/reviewer_team.hpp"
 #include "github_capability_probe.hpp"
 #include "github_device_authorization_contract.hpp"
 #include "github_mutation_contract.hpp"
@@ -4119,13 +4120,18 @@ namespace bpr::app::detail {
 					// roster observe the same fixture, including removals.
 					if (State->ReviewersServed && Role == fixture_transport_role::account && validate_github_wire_request(State->Profile, aRequest)) {
 						auto users = QJsonArray{ };
+						auto teams = QJsonArray{ };
 						{
 							const std::scoped_lock lock{ State->Mutex };
 							for (const auto& login : State->RequestedReviewers) {
+								if (const auto team = core::parse_reviewer_team(login)) {
+									teams.append(QJsonObject{ { "slug", QString::fromUtf8(team->Slug.data(), static_cast<qsizetype>(team->Slug.size())) }, { "node_id", "T_tools" }, { "name", "Tools" } });
+									continue;
+								}
 								users.append(QJsonObject{ { "login", QString::fromStdString(login) }, { "node_id", QString::fromStdString("U_" + login) } });
 							}
 						}
-						const auto body     = QJsonDocument{ QJsonObject{ { "users", users }, { "teams", QJsonArray{ } } } }.toJson(QJsonDocument::Compact);
+						const auto body     = QJsonDocument{ QJsonObject{ { "users", users }, { "teams", teams } } }.toJson(QJsonDocument::Compact);
 						auto       response = wire_response{ .Status = 200, .Headers = response_headers(), .Body = body.toStdString(), .Completeness = page_completeness::complete };
 						append_rate_limit_headers(response, aRequest.Wire.Operation);
 						return github_wire_success{ .Correlation = aRequest.Correlation, .Response = std::move(response) };
@@ -6646,6 +6652,9 @@ namespace bpr::app::detail {
 					}
 				}
 				if (aRequest.Operation == application::review_reviewer_operation::search) {
+					if (core::reviewer_team_query(query, "octo-org")) {
+						answer.Matches.push_back({ .NodeId = "T_tools", .Login = "octo-org/tools", .Name = "Tools" });
+					}
 					++Evidence.ReviewerSearches;
 					return application::review_reviewer_receipt{ .Answer = std::move(answer) };
 				}

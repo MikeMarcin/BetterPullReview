@@ -1303,6 +1303,66 @@ namespace bpr::app {
 			if (!probe.Evidence.ReviewerRemovalNotRepeated) {
 				return fail("removal-repeated");
 			}
+			window->overview_page()->request_review_button()->click();
+			probe.Phase = state_type::phase::awaiting_team_listed;
+			return result::pending;
+		}
+		// [[BPR-2543]]. An explicit team search, a keyboard choice,
+		// then the team's own Remove action in People.
+		case state_type::phase::awaiting_team_listed: {
+			auto* const picker = window->overview_page()->reviewer_picker_popup();
+			if (!picker || !picker->isVisible() || implementation->ReviewerPicker.Searching) {
+				return result::pending;
+			}
+			picker->search_field()->selectAll();
+			for (const auto character : QStringLiteral("octo-org/tools")) {
+				auto down = QKeyEvent{ QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier, QString{ character } };
+				QCoreApplication::sendEvent(picker->search_field(), &down);
+			}
+			probe.Phase = state_type::phase::awaiting_team_filtered;
+			return result::pending;
+		}
+		case state_type::phase::awaiting_team_filtered: {
+			auto* const picker = window->overview_page()->reviewer_picker_popup();
+			if (!picker || implementation->ReviewerPicker.Searching) {
+				return result::pending;
+			}
+			if (picker->listed_logins() != QStringList{ "octo-org/tools" }) {
+				return fail("team-not-listed");
+			}
+			for (const auto key : { Qt::Key_Down, Qt::Key_Return }) {
+				auto down = QKeyEvent{ QEvent::KeyPress, key, Qt::NoModifier };
+				QCoreApplication::sendEvent(picker->search_field(), &down);
+			}
+			const auto* const row = requestRow("octo-org/tools");
+			if (!row || !row->request().Team || !row->request().Pending) {
+				return fail("team-not-pending");
+			}
+			probe.Phase = state_type::phase::awaiting_team_requested;
+			return result::pending;
+		}
+		case state_type::phase::awaiting_team_requested: {
+			if (implementation->ReviewerRequestCompletions < 3U) {
+				return result::pending;
+			}
+			window->overview_page()->reviewer_picker_popup()->hide();
+			auto* const row = requestRow("octo-org/tools");
+			if (!row || !row->request().Team || row->request().Pending || !row->remove_action() || implementation->Fixture->review_mutation_evidence().ReviewerWrites != 2U) {
+				return fail("team-not-confirmed");
+			}
+			row->remove_action()->trigger();
+			probe.Phase = state_type::phase::awaiting_team_removed;
+			return result::pending;
+		}
+		case state_type::phase::awaiting_team_removed: {
+			if (implementation->ReviewerRequestCompletions < 4U) {
+				return result::pending;
+			}
+			const auto evidence                = implementation->Fixture->review_mutation_evidence();
+			probe.Evidence.TeamReviewCompleted = evidence.ReviewerWrites == 2U && evidence.ReviewerRemovals == 2U && !requestRow("octo-org/tools") && implementation->ReviewerPicker.Notice == core::reviewer_notice::removed;
+			if (!probe.Evidence.TeamReviewCompleted) {
+				return fail("team-not-removed");
+			}
 			return goOnToDraftState();
 		}
 		// [[BPR-1852]]. The author of a draft sees it said in the title row and

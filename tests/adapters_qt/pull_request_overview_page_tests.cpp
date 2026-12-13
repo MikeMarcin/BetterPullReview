@@ -3984,7 +3984,7 @@ namespace {
 	/// \brief [[BPR-1809]]. A person's open review request offers Remove in
 	/// People while reviewer requests are offered: a button the keyboard
 	/// reaches, named for the person, that only hands the composition a
-	/// remove gesture. A team's row and a row already moving offer none. In
+	/// remove gesture. A team uses the same action. A row already moving offers none. In
 	/// the picker Delete removes a requested person and nobody else.
 	void test_a_review_request_is_removed_from_people()
 	{
@@ -4017,7 +4017,13 @@ namespace {
 				   && row("tbutler")->focusPolicy() == Qt::StrongFocus && remove->shortcut() == QKeySequence{ Qt::Key_Delete }
 				   && remove->text() == QStringLiteral("Remove review request for tbutler") && !row("tbutler")->findChild<QAbstractButton*>(),
 			   "the named context action and Delete replace the permanent button");
-		expect(row("EpicGames/render")->remove_action() == nullptr, "a team's request offers no Remove");
+		auto* const team = row("EpicGames/render")->remove_action();
+		expect(team && team->text() == QStringLiteral("Remove review request for EpicGames/render"), "the team's action keeps its organization");
+		row("EpicGames/render")->setFocus();
+		press(row("EpicGames/render"), Qt::Key_Delete);
+		settle();
+		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "EpicGames/render", "Delete names the whole team");
+		gestures.clear();
 		render_reviewer_picker(page, "people-review-request-remove-offered-light.png");
 		row("tbutler")->setFocus();
 		press(row("tbutler"), Qt::Key_Delete);

@@ -67,6 +67,7 @@ foreach(fixture_spec IN ITEMS "github-com|github.com" "ghes-3.18|ghes-3.18")
         "refreshInFlight=0 shownAtOnce=1 confirmed=1 rolledBack=1 "
         REVIEWER_REMOVAL_OK
         REVIEWER_REMOVAL_EVIDENCE:1111
+        TEAM_REVIEW_OK
         REVIEWER_REREQUEST_EVIDENCE:11
     )
         string(FIND "${probe_output}" "${marker}" found)

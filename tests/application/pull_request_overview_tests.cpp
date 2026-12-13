@@ -847,6 +847,14 @@ namespace {
 		team.Kind               = application::github_requested_actor_kind::team;
 		team.AsCodeOwner        = true;
 		review.ReviewRequests   = { direct, team };
+		expect(application::requested_reviewer_logins(review) == std::vector<std::string>{ "mike", "EpicGames/render" }, "People preserves the team namespace for observation and removal");
+		auto overlay                    = application::overview_context{ };
+		overlay.ProjectedReviewRequests = { { .Login = "epicgames/RENDER", .Pending = true, .Removed = true } };
+		const auto removing             = application::project_pull_request_overview(review, overlay);
+		expect(removing.ReviewRequests.size() == 2U && removing.ReviewRequests.back().Team && removing.ReviewRequests.back().Removing, "the observed team remains in place, marked removing");
+		overlay.ProjectedReviewRequests.front().Pending = false;
+		const auto removed                              = application::project_pull_request_overview(review, overlay);
+		expect(removed.ReviewRequests.size() == 1U && removed.ReviewRequests.front().Name == "mike", "the confirmed removal hides just the team");
 		review.Reviews.push_back({ .Author = actor("mike", 1U), .State = application::github_review_state::pending });
 		review.Merge.Availability = application::github_observation_availability::available;
 		review.Merge.Assessment   = application::github_merge_assessment::conflicts;

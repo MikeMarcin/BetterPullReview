@@ -3,6 +3,7 @@
 // someone already on the review is listed first, said so, and a reviewer is
 // asked again only through the offered re-request.
 #include "bpr/core/reviewer_request.hpp"
+#include "bpr/core/reviewer_team.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -350,12 +351,35 @@ namespace {
 		core::settle_reviewer_request_change(overlay, 8U, { .Requested = { }, .Written = true });
 		expect(core::project_reviewer_requests({ "bea" }, overlay).empty(), "a removal GitHub took shows nothing");
 	}
+	void test_team_requests()
+	{
+		const auto team = core::parse_reviewer_team("Org/tools");
+		expect(team && team->Organization == "Org" && team->Slug == "tools", "a team needs both names");
+		for (const auto* const invalid : { "tools", "/tools", "org/", "org/tools/other", "org/bad slug", "org/..", "org/%2f" }) {
+			expect(!core::parse_reviewer_team(invalid), "a bare login, a prefix or a malformed team never names a team");
+		}
+		expect(core::reviewer_team_query("Org/", "org") == "" && !core::reviewer_team_query("tools", "Org") && !core::reviewer_team_query("other/tools", "Org"), "only the owner's prefix asks for team listing");
+		auto answer = core::reviewer_search_answer{ .Matches = { { .NodeId = "T", .Login = "Org/tools", .Name = "Infrastructure" }, { .NodeId = "U", .Login = "tools" } }, .Requested = { "tools" } };
+		auto state  = core::open_reviewer_picker({ }).State;
+		state       = core::accept_reviewer_search(state, state.Search, answer);
+		expect(state.Rows.size() == 2U && state.Rows.front().Candidate.Login == "tools" && core::reviewer_rows(answer, "org/infra").size() == 1U, "a person and team with the same slug stay separate");
+		const auto ask = core::choose_reviewer(state, "org/TOOLS");
+		expect(std::get<core::reviewer_request_effect>(ask.Effect).NodeId == "T" && core::decide_reviewer_write(answer, "Org/tools") == core::reviewer_write_decision::write, "the qualified choice asks for the team");
+		answer.Requested.push_back("org/TOOLS");
+		state = core::finish_reviewer_request(ask.State, ask.State.Request, { .Requested = answer.Requested, .Written = true });
+		expect(core::decide_reviewer_write(answer, "Org/tools") == core::reviewer_write_decision::already_requested && core::decide_reviewer_removal(answer, "Org/tools") == core::reviewer_removal_decision::write, "observe before either operation");
+		const auto remove = core::remove_reviewer(state, "Org/tools", { });
+		expect(std::holds_alternative<core::reviewer_removal_effect>(remove.Effect), "the picker withdraws a team request");
+		answer.Requested.pop_back();
+		expect(core::decide_reviewer_removal(answer, "Org/tools") == core::reviewer_removal_decision::not_requested, "no repeat when only the person remains");
+	}
 } // namespace
 
 auto main() -> int
 {
 	test_rows_put_suggestions_first_and_never_the_author();
 	test_queries_are_normalized();
+	test_team_requests();
 	test_searches_keep_only_the_latest_answer();
 	test_choosing_asks_once_and_says_what_came_of_it();
 	test_the_provider_decides_before_writing();

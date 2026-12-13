@@ -1,6 +1,7 @@
 #include "bpr/core/reviewer_request.hpp"
 
 #include "bpr/core/review_role.hpp"
+#include "bpr/core/reviewer_team.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -43,6 +44,12 @@ namespace bpr::core {
 
 		[[nodiscard]] auto matches(const reviewer_candidate& aCandidate, const std::string_view aQuery) noexcept -> bool
 		{
+			if (const auto team = parse_reviewer_team(aCandidate.Login)) {
+				if (aQuery.contains('/')) {
+					const auto query = reviewer_team_query(aQuery, team->Organization);
+					return query && (contains_folded(team->Slug, *query) || contains_folded(aCandidate.Name, *query));
+				}
+			}
 			return contains_folded(aCandidate.Login, aQuery) || contains_folded(aCandidate.Name, aQuery);
 		}
 
@@ -57,6 +64,32 @@ namespace bpr::core {
 			}
 		}
 	} // namespace
+
+	auto parse_reviewer_team(const std::string_view aIdentity) noexcept -> std::optional<reviewer_team>
+	{
+		const auto slash = aIdentity.find('/');
+		if (slash == std::string_view::npos || slash == 0U || slash > 39U) {
+			return std::nullopt;
+		}
+		const auto team          = reviewer_team{ .Organization = aIdentity.substr(0U, slash), .Slug = aIdentity.substr(slash + 1U) };
+		const auto nameCharacter = [](const char aByte) {
+			return (aByte >= 'a' && aByte <= 'z') || (aByte >= 'A' && aByte <= 'Z') || (aByte >= '0' && aByte <= '9') || aByte == '-' || aByte == '_';
+		};
+		if (team.Slug.empty() || team.Slug.size() > 100U || !std::ranges::all_of(team.Organization, nameCharacter) || !std::ranges::all_of(team.Slug, nameCharacter)) {
+			return std::nullopt;
+		}
+		return team;
+	}
+
+	auto reviewer_team_query(const std::string_view aQuery, const std::string_view aOwner) noexcept -> std::optional<std::string_view>
+	{
+		const auto slash = aQuery.find('/');
+		if (slash == std::string_view::npos || aOwner.empty() || !same_login(aQuery.substr(0U, slash), aOwner)) {
+			return std::nullopt;
+		}
+		const auto query = aQuery.substr(slash + 1U);
+		return query.contains('/') ? std::nullopt : std::optional{ query };
+	}
 
 	auto name(const reviewer_standing aStanding) noexcept -> std::string_view
 	{

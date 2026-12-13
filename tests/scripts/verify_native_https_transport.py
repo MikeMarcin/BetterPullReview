@@ -262,7 +262,9 @@ UNRESOLVE_THREAD = "POST /graphql mutation UnresolveThread"
 COMMENT_WRITE = f"POST {REVIEW_PULL_REQUEST_PATH}/comments"
 REVIEW_WRITE = f"POST {REVIEW_PULL_REQUEST_PATH}/reviews"
 REVIEWER_REMOVAL = f"DELETE {REVIEW_PULL_REQUEST_PATH}/requested_reviewers"
-# [[BPR-1809]]. The one DELETE that carries a body, and its exact length.
+TEAM_REQUEST = f"POST {REVIEW_PULL_REQUEST_PATH}/requested_reviewers"
+TEAM_BODY = b'{"reviewers":[],"team_reviewers":["tools"]}'
+# [[BPR-1809]]. The person removal carries this body.
 REVIEWER_REMOVAL_BODY = b'{"reviewers":["octo-reviewer"]}'
 
 # Each course, request by request. GraphQL answers every document 200 and
@@ -292,6 +294,8 @@ REVIEW_COURSES: dict[str, tuple[ReviewExchange, ...]] = {
         ReviewExchange(f"POST {REVIEW_PULL_REQUEST_PATH}/reviews/80/events", 200, b"{}", "core"),
         ReviewExchange(f"DELETE {REVIEW_PULL_REQUEST_PATH}/reviews/80", 200, b"{}", "core"),
         # [[BPR-1809]]. A review request's removal: a DELETE with a body.
+        ReviewExchange(REVIEWER_REMOVAL, 200, b"{}", "core"),
+        ReviewExchange(TEAM_REQUEST, 201, b"{}", "core"),
         ReviewExchange(REVIEWER_REMOVAL, 200, b"{}", "core"),
     ),
     "mutation-graphql-witness-failure": (
@@ -1102,9 +1106,10 @@ class LoopbackConnectTlsFixture:
         if self.scenario in REVIEW_COURSES:
             with self.observation.lock:
                 self.observation.exchange_keys.append(request.exchange_key())
-            if request.exchange_key() == REVIEWER_REMOVAL:
+                team = TEAM_REQUEST in self.observation.exchange_keys
+            if request.exchange_key() in {REVIEWER_REMOVAL, TEAM_REQUEST}:
                 if (
-                    request.body_size != len(REVIEWER_REMOVAL_BODY)
+                    request.body_size != len(TEAM_BODY if team else REVIEWER_REMOVAL_BODY)
                     or one_header(request.headers, "content-type")
                     != b"application/json"
                 ):

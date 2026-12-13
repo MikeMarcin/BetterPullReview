@@ -783,7 +783,7 @@ namespace bpr::qt {
 	void overview_request_row::set_remove(std::function<void(const std::string&)> aRemove)
 	{
 		RemoveDispatch     = std::move(aRemove);
-		const auto offered = static_cast<bool>(RemoveDispatch) && !Request.Team && !Request.Pending && !Request.Removing && !Request.Name.empty();
+		const auto offered = static_cast<bool>(RemoveDispatch) && !Request.Pending && !Request.Removing && !Request.Name.empty();
 		setFocusPolicy(offered ? Qt::StrongFocus : Qt::NoFocus);
 		setContextMenuPolicy(offered ? Qt::ActionsContextMenu : Qt::DefaultContextMenu);
 		setAccessibleDescription(offered ? tr("Use the context menu or press Delete to remove the review request.") : QString{ });

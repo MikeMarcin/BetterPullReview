@@ -4898,8 +4898,12 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the observed candidate, records the previous head and refreshes
 	# the worktree observation. window_tours passes the separate rewrite
 	# permission only for Squash or Rebase on the granted worktree.
+	# [[BPR-2543]]. The tests-on provider serves one synthetic team and
+	# keeps its slug separate from person logins on a roster read. The
+	# probe requests it from the picker and withdraws it from People.
+	# Only probe states, fixture data and their evidence marker changed.
 	set(bpr_expected_production_app_manifest_digest
-        "3a8e021fd788fc1a53c84337219ddb526b4e1f705b370d20607a738b3ece099f"
+        "0d96aa652d1d21d29176fc67f228e597f66d2a4b22b01a3260469c57f3dc4b47"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

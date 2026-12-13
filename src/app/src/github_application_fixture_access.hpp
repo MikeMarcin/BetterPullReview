@@ -1307,6 +1307,7 @@ namespace bpr::app::detail {
 		bool ReviewerRemovingAtOnce     = false;
 		bool ReviewerRemovedOnce        = false;
 		bool ReviewerRemovalNotRepeated = false;
+		bool TeamReviewCompleted        = false;
 		/// [[BPR-2601]]. Choosing someone who reviewed already asked nothing
 		/// and offered Request re-review, which the picker says beside its
 		/// line; pressing it asked GitHub exactly once.

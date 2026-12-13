@@ -871,7 +871,7 @@ namespace bpr::adapters::github::detail {
 		if (!reviewer_binds(pull.Id, pull.DatabaseId, pull.Number, pull.Repository, aExpected)) {
 			return failed(review_mutation_contract_failure::identity_mismatch);
 		}
-		return reviewer_standing_facts(pull.Author, pull.ReviewRequests, pull.LatestReviews);
+		return reviewer_standing_facts(pull.Author, pull.ReviewRequests, pull.LatestReviews, aExpected.LiveBinding->Target.Repository.Owner);
 	}
 
 	auto parse_draft_state_observation(

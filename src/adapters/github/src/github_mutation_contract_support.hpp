@@ -242,12 +242,14 @@ namespace bpr::adapters::github::detail {
 
 	struct reviewer_requested_json
 	{
-		std::string                Typename;
-		std::optional<std::string> Id;
-		std::optional<std::string> Login;
+		std::string                        Typename;
+		std::optional<std::string>         Id;
+		std::optional<std::string>         Login;
+		std::optional<std::string>         Slug;
+		std::optional<reviewer_login_json> Organization;
 		struct glaze
 		{
-			static constexpr auto value = glz::object("__typename", &reviewer_requested_json::Typename, "id", &reviewer_requested_json::Id, "login", &reviewer_requested_json::Login);
+			static constexpr auto value = glz::object("__typename", &reviewer_requested_json::Typename, "id", &reviewer_requested_json::Id, "login", &reviewer_requested_json::Login, "slug", &reviewer_requested_json::Slug, "organization", &reviewer_requested_json::Organization);
 		};
 	};
 
@@ -262,10 +264,11 @@ namespace bpr::adapters::github::detail {
 
 	struct reviewer_request_nodes_json
 	{
+		std::size_t                             TotalCount = 0U;
 		std::vector<reviewer_request_node_json> Nodes;
 		struct glaze
 		{
-			static constexpr auto value = glz::object("nodes", &reviewer_request_nodes_json::Nodes);
+			static constexpr auto value = glz::object("totalCount", &reviewer_request_nodes_json::TotalCount, "nodes", &reviewer_request_nodes_json::Nodes);
 		};
 	};
 
@@ -297,7 +300,7 @@ namespace bpr::adapters::github::detail {
 	[[nodiscard]] auto reviewer_standing_facts(
 		const std::optional<reviewer_login_json>& aAuthor,
 		const reviewer_request_nodes_json&        aRequests,
-		const reviewer_review_nodes_json&         aReviews)
+		const reviewer_review_nodes_json& aReviews, std::string_view aOwner)
 		-> review_mutation_parse_result<core::reviewer_search_answer>;
 
 	[[nodiscard]] auto reviewer_binds(

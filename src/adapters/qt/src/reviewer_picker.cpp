@@ -1,6 +1,8 @@
 #include "bpr/qt/reviewer_picker.hpp"
 
 #include "bpr/core/review_role.hpp"
+#include "bpr/core/reviewer_team.hpp"
+
 #include "bpr/qt/identity_avatar.hpp"
 
 #include <QAccessible>
@@ -72,7 +74,7 @@ namespace bpr::qt {
 				const auto ink    = colours.color(QPalette::Active, selected ? QPalette::HighlightedText : QPalette::Text);
 				const auto faint  = selected ? ink : colours.color(QPalette::Active, QPalette::PlaceholderText);
 				const auto centre = QPointF{ option.rect.left() + 18.0, option.rect.center().y() + 0.5 };
-				paint_identity_avatar(*aPainter, QRectF{ centre.x() - 10.0, centre.y() - 10.0, 20.0, 20.0 }, identity_avatar_face{ .Identity = login },
+				paint_identity_avatar(*aPainter, QRectF{ centre.x() - 10.0, centre.y() - 10.0, 20.0, 20.0 }, identity_avatar_face{ .Identity = login, .InitialsFrom = login.section(QLatin1Char{ '/' }, -1), .Shape = login.contains(QLatin1Char{ '/' }) ? identity_avatar_shape::group : identity_avatar_shape::person },
 									  identity_avatar_grounds_of(colours), option.font);
 				const auto metrics   = QFontMetrics{ option.font };
 				const auto wordWidth = word.isEmpty() ? 0 : metrics.horizontalAdvance(word) + 12;
@@ -141,8 +143,8 @@ namespace bpr::qt {
 		layout->setSpacing(4);
 		Search = new QLineEdit{ this };
 		Search->setObjectName(QStringLiteral("overviewReviewerSearch"));
-		Search->setAccessibleName(QStringLiteral("Search people"));
-		Search->setPlaceholderText(QStringLiteral("Search by login or name"));
+		Search->setAccessibleName(QStringLiteral("Search people or teams by org/slug"));
+		Search->setPlaceholderText(QStringLiteral("Login, name or org/team"));
 		Search->setClearButtonEnabled(true);
 		Search->installEventFilter(this);
 		layout->addWidget(Search);
@@ -257,6 +259,9 @@ namespace bpr::qt {
 			return QStringLiteral("Searching…");
 		}
 		if (aState.SearchFailure) {
+			if (aState.Query.contains('/') && *aState.SearchFailure == core::reviewer_request_failure::refused) {
+				return QStringLiteral("GitHub refused team search. Check read:org access for this sign-in.");
+			}
 			switch (*aState.SearchFailure) {
 			case core::reviewer_request_failure::refused:        return QStringLiteral("GitHub did not let this account list reviewers.");
 			case core::reviewer_request_failure::target_changed: return QStringLiteral("The pull request changed on GitHub. Refresh and try again.");
@@ -310,6 +315,9 @@ namespace bpr::qt {
 			item->setData(standing_role, standing_word(row, pending));
 			item->setData(removable_role, !aState.Pending && row.Standing == core::reviewer_standing::requested);
 			auto spoken = name.isEmpty() ? login : QStringLiteral("%1, %2").arg(login, name);
+			if (core::parse_reviewer_team(row.Candidate.Login)) {
+				spoken += QStringLiteral(", team");
+			}
 			if (row.Candidate.Suggested) {
 				spoken += QStringLiteral(", suggested");
 			}

@@ -353,16 +353,20 @@ ordinary read. Up and Down move through the people from the search field,
 Return chooses and Escape closes. The mutation's contract is in the
 [provider contract](github-provider-contract.md#normalized-provider-surface).
 
-A person's open request in People's roster has Remove at the row's end
-([[BPR-1809]]), reached by Tab and named for the person. Pressing it marks the
-row removing at once and asks GitHub once to withdraw the request; GitHub's
-answer takes the row away, or puts it back if GitHub kept it. If GitHub
-refuses, still lists the request or cannot confirm removal, the open picker
-explains what happened. With the picker closed, People gives the same
-explanation beside the restored request until a retry or a fresh read.
-In the picker a requested person says Remove under the pointer, and Delete withdraws the
-highlighted person's request. Nothing is sent when GitHub has no open request
-for them. A team's request is shown but not removable here.
+To search for a team, type the repository owner and a slash, then the
+team's name or slug ([[BPR-2543]]). A leading @ is optional. A team appears
+as organization/slug with a group avatar. Searching for people and showing
+an existing team request need no organization directory lookup. If GitHub
+reports insufficient scope for that lookup, the picker explains which
+access to check.
+
+A person's or team's open request in People offers Remove review request
+in its context menu ([[BPR-1809]], [[BPR-2543]]). Focus the row with Tab
+and press Delete for the same action. The picker offers it on requested
+rows too. People marks the request as removing until GitHub answers.
+A refusal or unconfirmed change restores the row with an explanation
+beside it or in the open picker. The app sends no withdrawal if GitHub
+already shows the request gone.
 
 ## Publishing a draft
 

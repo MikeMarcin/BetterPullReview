@@ -1009,8 +1009,24 @@ follows, answered 200 with the pull request, which must be the designated one;
 its `requested_reviewers` is what the core believes. A 4xx refusal is refused
 by the server and not read back; a lost or unreadable answer is settled by one
 read back that no longer lists the person, never a second write. No recovery
-record is kept. Teams as reviewers are not offered: they need an organization
-repository and `read:org`, and are split to their own card.
+record is kept.
+
+[[BPR-2543]]. A requested team has the qualified identity
+`organization/slug`. Only a query prefixed with the repository owner's name
+and a slash selects the organization's first 20 matching teams. The app
+does not request `read:org` on ordinary sign-in. The picker explains the
+scope when GitHub refuses that lookup for insufficient scopes. The
+pre-write observation must match the accepted pull request, repository,
+organization and selected team node. Withdrawal only reads the roster.
+An incomplete request count refuses the operation.
+
+The [GitHub.com review request endpoint](https://docs.github.com/en/rest/pulls/review-requests)
+and [GHES 3.18 endpoint](https://docs.github.com/en/enterprise-server@3.18/rest/pulls/review-requests)
+receive a single slug in `{"reviewers":[],"team_reviewers":["tools"]}`
+for the team named tools. Both connections use POST for a new request and
+DELETE to withdraw it. Success requires the designated pull request's
+`requested_teams` in the answer or one confirming read after an ambiguous
+result. No second write is sent.
 
 [[BPR-1852]]. The pull request's author marks a draft ready for review, or
 converts an open pull request back to a draft, from Overview or the Pull

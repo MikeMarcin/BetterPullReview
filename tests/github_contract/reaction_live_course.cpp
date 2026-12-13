@@ -197,6 +197,7 @@ namespace {
 		case review_mutation_operation::edit_review_body:                   return "edit-review-body";
 		case review_mutation_operation::observe_reviewers:                  return "observe-reviewers";
 		case review_mutation_operation::request_reviews:                    return "request-reviews";
+		case review_mutation_operation::request_team_review:                return "request_team_review";
 		case review_mutation_operation::remove_requested_reviewers:         return "remove-requested-reviewers";
 		case review_mutation_operation::observe_pull_request_draft_state:   return "observe-draft-state";
 		case review_mutation_operation::mark_pull_request_ready_for_review: return "mark-ready-for-review";
