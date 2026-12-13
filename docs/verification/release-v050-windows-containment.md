@@ -225,3 +225,26 @@ Pinned `private-data-root-refused`, `qprocess-named-pipe`,
 Release, interactive session 1, the same program before and after: direct exit
 0 (18.34 s); contained exit 8, first observation `FAILED: private reopened tabs
 course root`. Pinned `private-data-root-refused`.
+
+## Home reopen and tour writing at `96fc84153`
+
+On 2026-12-13 the Windows x64 Release station ran the registered commands
+through CTest, then repeated each with the AppContainer launcher in the
+same interactive session. The second run kept the original arguments,
+working directories, offscreen environment and test properties. The
+direct pair exited 0 and the contained pair exited 8.
+
+| Course | Direct time | First contained observation | Pin |
+| --- | ---: | --- | --- |
+| `application_home_reopen_public_path` | 31.68 s | `FAILED: private desktop root under the canonical storage policy` | `private-desktop-root-refused` |
+| `application_review_tour_writing_qualification_fixture` | 59.84 s | `private data root refused` | `private-data-root-refused` |
+
+The SHA-256 digests before and after matched for Home
+(`3a4b826a87138cc41cb314b294a12cf6bae4c5cdee354776626b954c5e811097`),
+the tour executable
+(`6e3bdf8f78b8fe80b6aec8331dc2d9abe442ac76508c8170169c19a446b656ce`),
+the scoped writing fixture
+(`0b807d43a8dffeea7e95634f2c3868f09071adf675d3581d2e089efd6137928c`)
+and the launcher
+(`61cb9742d3e76f381481c932312e84d1d89570c97579b5f01133155add05a88a`).
+The fixture uses no installed provider.
