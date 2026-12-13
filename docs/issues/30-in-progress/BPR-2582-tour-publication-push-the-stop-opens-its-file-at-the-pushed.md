@@ -157,3 +157,21 @@ completed all 272 cases. Release included the 40,000-line stop and
 30,000-line cancellation workloads and four 100 ms inline checks.
 Both modes ran the two allocation sweeps with 7 and 9 injections.
 These checks leave the two full Windows suites outstanding.
+
+## Windows rerun on 2026-12-13
+
+On JaegAW I checked the Release registration, CTest output and JUnit
+records for `directBaseline1`, `directCoverage1` and `directRegressions1`
+in `C:\bpr-winev\direct2526-d6224c89f8`. All six transferred JUnit and
+CTest logs matched the source SHA-256. At `96fc84153` the baseline
+passed 19 of 22 and the additional selection passed all 14. The latter
+included publication push (33.5599 s), reconciliation, three composition
+scales and all three writing checks.
+
+With the Release tree rebuilt at `8b9101d79`, all eight registered
+checks passed in 43.30 s. That includes all three baseline failures
+(network isolation manifest 5.63475 s, qualification case inventory
+0.299094 s and local draft 25.5484 s), the command registry, diff compute
+and feedback label marks, settings and threads. None of the three
+selections skipped a test. These focused runs leave full-suite acceptance
+open for this card and [[BPR-2583]].
