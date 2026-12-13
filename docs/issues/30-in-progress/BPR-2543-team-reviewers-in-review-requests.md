@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2543"
 title: "Team reviewers: request and remove a team's review"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-1809"]
 priority: "P3"
