@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2526"
 title: "Windows Release large-review launch and history courses miss their timing targets"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
