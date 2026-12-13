@@ -167,3 +167,14 @@ tooltip. With the shared anchored tooltip helper, the macOS dev checks
 `qt_insights_agents_section`, `application_insights_public_path`,
 `sqlite_insights_storage` and `architecture_boundaries` passed. Item 5
 still needs a decision on the revised Storage view.
+
+## Follow-up on 2026-12-13
+
+The owner’s earlier acceptances stand. The revised question is
+`storage-rows` in session `5c54016c917eb50098a2852a42518985`
+at `/Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/returned/state`.
+The session is serving. Each question is ready and protected at event 18.
+The launcher’s offscreen check passed at `2092ff1f4349d5394a6a3affd835e89dcf614708`.
+This is a Fixture agent build. No installed agent ran.
+
+`python3 /Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/changes-v003.i0c3156l/launch-insights-budget-v1.py`

@@ -214,3 +214,14 @@ remained until Use suggestion. The eight focused Mac checks passed.
 
 The existing speech guide still uses the reviewed image for its original
 spoken names. No VoiceOver result is inferred here.
+
+## Follow-up on 2026-12-13
+
+The owner’s earlier acceptances stand. The revised questions are
+`missing-and-malformed-note`, `proposed-fix-box` in session `5c54016c917eb50098a2852a42518985`
+at `/Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/returned/state`.
+The session is serving. Each question is ready and protected at event 18.
+The launcher’s offscreen check passed at `2092ff1f4349d5394a6a3affd835e89dcf614708`.
+This is a Fixture agent build. No installed agent ran.
+
+`python3 /Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/changes-v003.i0c3156l/launch.py`

@@ -186,3 +186,14 @@ The new warning check failed before the editor change. It passed in
 `qt_prompts_page` after the change, including a single accessibility
 announcement and saving the corrected edit. The offscreen Mac image
 shows the message at the field.
+
+## Follow-up on 2026-12-13
+
+The owner’s earlier acceptances stand. The revised question is
+`unknown-feature-refused` in session `5c54016c917eb50098a2852a42518985`
+at `/Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/returned/state`.
+The session is serving. Each question is ready and protected at event 18.
+The launcher’s offscreen check passed at `2092ff1f4349d5394a6a3affd835e89dcf614708`.
+This is a Fixture agent build. No installed agent ran.
+
+`python3 /Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/changes-v003.i0c3156l/launch.py`
