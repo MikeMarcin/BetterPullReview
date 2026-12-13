@@ -4027,7 +4027,7 @@ and fails their release assertion. It is not a calibrated process-memory gate.
 The attempted settled bounds did not distinguish all baseline/mimalloc normal
 workflows from the retained-owner control. Do not interpret these observations
 as a leak repair, a hard RAM bound or a qualified all-thread allocated-heap
-measurement. [BPR-1768](../issues/20-ready/BPR-1768-qualify-allocator-neutral-memory-regression-evidence.md)
+measurement. [BPR-1768](../issues/30-in-progress/BPR-1768-qualify-allocator-neutral-memory-regression-evidence.md)
 retains that risk. Product allocator options, cache limits and fixtures are
 unchanged; the [purpose audit](../verification/RFC-BPR-0093.md#useful-resource-tests--owner-verification-amendment)
 records the owner amendment, original limits, failures and native verification.
