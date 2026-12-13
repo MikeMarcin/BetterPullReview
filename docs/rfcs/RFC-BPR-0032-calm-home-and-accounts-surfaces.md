@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0032"
 title: "Calm Home and Accounts & Hosts: One Language for the Surfaces Before a Review"
-status: "Proposed"
+status: "Auto-Verified"
 area: "BPR"
 milestone: "Shell Surfaces v1"
 depends_on: ["RFC-BPR-0016","RFC-BPR-0018","RFC-BPR-0028"]
@@ -493,3 +493,26 @@ request. The verdict is kept with the row's stored facts. Section rules,
 attention buckets, notifications, ordering and counts are unchanged: an
 approved pull request with nothing new stays in Following, and one with new
 commits stays in Needs me as Changed.
+
+## Closeout on 2026-12-12
+
+[[BPR-0781]] records A1–A8 from base `38f32226351f5cc8e4657d55c3e151d8450c6ce5`.
+All three dependencies are now Auto-Verified. The original macOS evidence
+includes the four scales and appearances, keyboard checks, and the owner's
+rendered and VoiceOver verdicts on the build from `ed2b3f14` ([[BPR-0779]]).
+It makes no native Windows or Linux claim.
+
+The A5 wording question in the checklist concerns an example. A5 and A7
+require the session line on Home. It names the accepted account and host
+([[BPR-0775]], [[BPR-1357]]). Queue freshness appears with Refresh
+([[BPR-0990]]). The owner kept signed-out public history. The later authored
+and Draft rows have their own evidence in [[BPR-1388]] and [[BPR-1389]].
+The [account setup amendment](amendments/RFC-BPR-0032-account-setup-in-window-r1.md)
+and [[BPR-2132]] cover sign-in on Home. [[BPR-2319]] and [[BPR-2332]] cover
+the current Accounts cards.
+
+The macOS dev recheck covered `core_account_setup`, `application_account_setup_host`,
+`qt_account_setup_view`, `qt_home_list_scale_100`, `application_account_setup_public_path`,
+`application_home_filter_public_path`, `application_home_next_move_public_path`
+and `application_home_open_feedback_public_path`. These checks reuse the
+recorded human verdicts only for the surfaces judged at the time.
