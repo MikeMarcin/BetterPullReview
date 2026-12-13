@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2112"
 title: "Publish response, in order"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0124"]
 depends_on: ["BPR-2106", "BPR-2066"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC08","AC09"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0008-publish-response-in-order.md"}
+parked_on: "human-review"
 ---
 
 # Publish response, in order
@@ -344,42 +345,49 @@ across windows).** One profile has two windows.
   It then passed under `--jitter-seed 2112` (54 s of its 150 s), and the
   rows above passed again unjittered.
 
-## Open
-
-- **BPR-2066 is parked on human-review.** BPR-2066 (Push) is a dependency of
-  this card. Until it is Done, this card stays in Backlog.
-- **The read does not see a review request in this composition.**
-  `application::requested_reviewer_logins` reads the accepted snapshot's
-  review requests. In the fixture course, the snapshot read after a request
-  did not list it. A resumed request costs nothing: the session reads first
-  and sends nothing for an open request, so nothing is written twice. Live,
-  the driver's own read found the request.
-- **AC09 is the owner's look on a frozen build.** It is not opened. Each
-  question is Accept or Reject, and each gets its own short session. The
-  surfaces are rendered by `application_feedback_response_desktop_public_path`
-  as `feedback-response-<name>.png` in its `BPR_LOCAL_DRAFT_RENDER_DIR` (the
-  page) and `-feedback.png` (Feedback's tab). Those renders are the before and
-  after for each question.
-  1. `feedback-response-plan`: "Feedback's result page is the preview. It
-     shows the commit's subject and description, its files and what is left
-     out, the push, each reply as it will be posted (held-back ones marked),
-     and the Resolve and Re-request boxes. Accept as it is?"
-  2. `feedback-response-published`: "After Push and post replies, each step
-     reads done, and the posted items are Done. Accept as it is?"
-  3. `feedback-response-push-refused`: "GitHub's branch moved on, so the push
-     is refused and never forced. The commit is made and nothing is posted,
-     and Resume is offered. Accept as it is?"
-
-  The freeze still needs a launch that opens the build on a pull request
-  whose Feedback result page holds a response plan. That means a worktree
-  whose branch lives in a local bare repository answering GitHub's address,
-  with the fixture agent's run done, as the desktop course builds it. No
-  attended flag opens that today. The closest is `--address-feedback-worktree`
-  (BPR-2105), which stops at Address feedback. That launch (a `--generate`
-  that makes the worktree, and an `ATTENDED_` ready line on the result page)
-  is owed before `scripts/freeze_attended_build.py freeze` can run these
-  three looks.
-
 ## Owner decision (2026-12-12)
 
 Accepted: replies (Push and post replies, and Draft replies) may go to current conversations as well as outdated ones. This loosens BPR-1745's "outdated conversations only" rule. A reply read back on any commit other than the head or the conversation's own is still refused.
+
+## Direct verification on 2026-12-13
+
+[[BPR-2066]] is Done. The earlier missing request on readback was a
+fixture defect. The REST fallback now includes the requested reviewer.
+The composed course observes exactly `octo-reviewer` after the request
+and verifies that a retry writes nothing twice.
+
+A second regression occurred when the next draft was held back. Its
+preview replaced the completed steps. The new desktop check failed in
+that state. With `8c08dc199`, Last response published keeps the completed
+steps below the next preview. Three replies are Done and the held draft
+stays out of the write. On refusal the local commit exists, the remote
+head is unchanged and no reply, resolution or review request was sent.
+
+The macOS dev checks for core response decisions, the response contract,
+the desktop, two windows and architecture boundaries passed. After the
+fixture correction, the reviewer and response contracts passed. The
+composition gate detected the changed sources. After checking the files
+and updating the digest it passed again. The reviewer and response
+contracts and the desktop course also passed with jitter seed 2112,
+time scale 3 and font stretch 125. I inspected the three result pages
+offscreen and used frontend-design:frontend-design for the Qt changes.
+The live observations above are from the earlier run.
+
+## AC09 review on 2026-12-13
+
+Each launch starts a fresh disposable worktree and a local bare remote.
+The Fixture agent and the desktop course are bound to the frozen build
+at `0d4b65854c00c7b8c9109bd45ab4533e56f776f9`. The course SHA-256 is
+`0ee2ca23818f0a0399930d24d7fa1c61caefaeb10e3a96c2bdf10ddf563df81d`. The three launcher checks
+passed offscreen. Each decision has its own short session. All three
+were ready and protected at event 3.
+
+- `feedback-response-plan` in session `2c47ab87c120e6cec24d7a14ad98fde9`
+  at `/Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-plan/state`.
+  Launch with `python3 /Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-v001.inl4y_kf/launch-response-plan.py`.
+- `feedback-response-published` in session `e629a9306d3517d2bc107e158228a843`
+  at `/Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-published/state`.
+  Launch with `python3 /Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-v001.inl4y_kf/launch-response-published.py`.
+- `feedback-response-push-refused` in session `3d5733f357024b7241c6b5251869c532`
+  at `/Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-refused/state`.
+  Launch with `python3 /Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-v001.inl4y_kf/launch-response-refused.py`.
