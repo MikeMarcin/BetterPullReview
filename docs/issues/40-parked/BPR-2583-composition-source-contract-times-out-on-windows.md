@@ -7,8 +7,8 @@ parked_on: "human-review"
 rfcs: []
 depends_on: []
 priority: "P2"
-platforms: ["windows"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json", "origin": "full Windows suites on 2026-12-08, recorded on BPR-2525", "waits_for": "a signed-in desktop session on the Windows station, so the two full suites can run"}
+platforms: ["win"]
+metadata: {"reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json","origin":"full Windows suites on 2026-12-08, recorded on BPR-2525","waits_for":"a signed-in desktop session on the Windows station, so the two full suites can run","milestone_plan":{"id":"bpr-2582-windows-release-suites","path":"docs/rfcs/plans/bpr-2582-windows-release-suites/milestone-plan.json"}}
 acceptance: [{"criterion": "AC1. Measured solo and under load on Windows; the work is reduced so the row fits its 180 s limit", "outcome": "pass", "revision": "eea2c4dd7", "evidence": {"kind": "command", "path": "tests/end_to_end/composition_contract_tests.py", "detail": "Windows station JaegAW over SSH, MSVC 14.51 cl, the row's seven methods run by its own command (python composition_contract_tests.py --cmake --cxx cl.exe ...). Before (8bf8b2ca8): solo 101.4 s; four copies at once 99.2-99.9 s; twelve copies at once 134.0-139.1 s. After (eea2c4dd7): solo 35.5 s twice; four copies at once 47.2-48.6 s; twelve copies at once (48 compilers on 20 logical processors) 113.4-124.1 s. All passed. The 2026-12-08 suites measured the row at 158.9 s and at the 180 s timeout. macOS (dev, sandboxed command, load average about 60): passes in 53 s. The limit stays 180 s."}}, {"criterion": "AC2. Two full Windows suites pass the row", "outcome": "pending", "revision": "eea2c4dd7", "evidence": {"kind": "observation", "detail": "Not run. Nobody is signed in to the station's desktop, so the suite's sandboxed and Qt rows cannot start over SSH (0xc0000142, BPR-2205). Needs the owner to sign in on JaegAW; an agent then runs run_test_suite.py --profile comprehensive twice and records this row's time in each."}}]
 ---
 
