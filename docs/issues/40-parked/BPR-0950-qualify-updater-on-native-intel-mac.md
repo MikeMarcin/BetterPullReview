@@ -123,3 +123,12 @@ and both live files unchanged.
 
 The owner's wizard on intel-mbp shares a disposable standard account with
 [[BPR-0959]].
+
+## Signed candidate identities on 2026-12-13
+
+I verified the [three Mac packages](../../verification/RFC-BPR-0035.md#native-intel-packages-on-2026-12-13)
+on native Intel hardware. The universal executables and signed helpers
+are bound to builds 111, 151 and 156 and their exact source commits.
+Each contains the native menu correction. For the next updater checks
+the baseline is 0.5.5 build 151 and the target is 0.6.0 build 156.
+The earlier rollback remains evidence for 111 to 151 only.

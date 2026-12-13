@@ -4,8 +4,9 @@ RFC baseline: `1b4c24154bd1d4f1d4bea3d84c593e2fb4c3d47f`.
 Mandate `r1`, 2026-09-20: implement the RFC; amendment `r2` permits disposable
 local signing/notarization, not publication or live release/vault access.
 Owner amendment `r3` separately defers Intel Mac updater qualification to
-[[BPR-0950]], outside M4 and RFC-0035 closeout. Intel execution remains unobserved;
-the amendment changes acceptance rather than supplying native evidence.
+[[BPR-0950]], outside M4 and RFC-0035 closeout. At that closeout Intel execution was
+unobserved. The [later Intel checks](#native-intel-packages-on-2026-12-13)
+cover the specific signed artifacts listed there.
 Accepted bounded milestones are
 `rfc0035-auto-updater/m1-core-contract` (child `/root/rfc0035_m1`) and
 `rfc0035-auto-updater/m2-download-staging` (child `/root/rfc0035_m2`), followed by
@@ -813,5 +814,33 @@ So does the owner's in-app update of 2026-11-23, build 92 on macOS
 ([[BPR-2366]]), which saved a draft before replacement and showed it after
 relaunch. For the same reason the Cocoa `application_profile_empty_desktop_native_menu_bar`
 row was not re-run. Its M4 pass stands; the menu source has changed since only
-by placing the item below About ([[BPR-1720]]). Intel stays unobserved on
-[[BPR-0950]].
+by placing the item below About ([[BPR-1720]]). The later [Intel checks](#native-intel-packages-on-2026-12-13) track
+[[BPR-0950]] separately.
+
+## Native Intel packages on 2026-12-13
+
+On the x86_64 Intel Mac, macOS 15.8.1 (24H32), I checked the signed
+universal ZIPs against the published build asset digests, their source
+tags and the extracted bundle versions. Each ZIP was unpacked separately
+by `ditto -x -k`. The deep strict signature check passed on each app.
+Both the main executable and `bpr_update_helper` reported x86_64 and
+arm64 in `lipo -archs` and team YTQKP2V2A8 in `codesign -dvv`. The
+last three columns give SHA-256 values.
+
+| Package | Source | ZIP | BetterPullReview | bpr_update_helper |
+|---|---|---|---|---|
+| 0.5.4 build 111 | `55662715bc3ce1600c561265a90a9a06fe61731f` | `8574c44a53518fcb2a73607cd19ce82afa09205aefb8f4e35f0fd65cf0d6ec10` | `7f5f87a49e0aa11f13f737d3bc485fdbc88d29771040bbbd3388e9322ee575fd` | `e2d57b339c6bebefe8c035a3ab0cb9898c274edbf2c5c1478b6452e057cf9686` |
+| 0.5.5 build 151 | `19acbfd0cb028cc6494214f7b01b76c60409d54b` | `c67747dbcda76ed103eebd3db07cd3d764870860139bdeab196778dc058925ae` | `8e4a4b8ef1e89e5bf29cfd03eed6c058191d922b90623fe3899736427713f832` | `a0e161d3ecb9894ed64414d6320b40b99e68240497f4135ea6312e96b1b2223b` |
+| 0.6.0 build 156 | `0c428cc4b03dfe5e0d3b60861b8fc6ecf184943e` | `3d51a5a4ad7bd0314819125b847bdb9e66b30352277d61d11851fe3937ab30bd` | `47f301ab62f3673bbb0e2e442f50491296b8f7d74c63555be6e7f5d5e80e5613` | `bf11ad9e9e5a7e6f12156b2b03a07115b0deb97ae7e526760c779d5c3b428d4c` |
+
+All three tags contain the updater menu fix `518c384a2`. The source
+blob of `release_update_menu_mac.mm` is
+`5c50a513244620b40b06b41a29ce463c7fbd75a8` on all three and on main.
+That binds the fix to the candidates without supplying a desktop verdict.
+The [build 156 Mac checks](RFC-BPR-0038.md#mac-package-checks-on-2026-12-13)
+include native ticket and command-line observations for that prerelease.
+
+The signed interrupted-rename result of 2026-12-07 on [[BPR-0950]] covers
+111 to 151 only. Build 156 is the next candidate after 151 in this
+record. These artifact checks leave both the signed updater scenarios
+and the console judgments for that pair open.
