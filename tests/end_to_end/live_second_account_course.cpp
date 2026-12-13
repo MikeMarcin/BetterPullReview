@@ -14,6 +14,9 @@
 //       author and a path observer rule in turn through the queue controls.
 //   --course reader --root DIR --pull N
 //       Opens MikeMarcin/BPR-Test#N and stays a while, asking for nothing.
+//   --course tour-import --root DIR --pull N --login LOGIN
+//       Load a single published BPR-Test tour into a fresh profile. Record
+//       the raw index and ordered stop baselines for an independent check.
 //   --course address-feedback --root DIR --pull N --path WORKTREE --login LOGIN
 //       RFC-BPR-0122. From Overview, opens the author's verified worktree
 //       on Feedback without an agent and checks the two review threads and
@@ -160,6 +163,7 @@
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
+#include "bpr/qt/overview_tour_summary.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
@@ -336,14 +340,15 @@ namespace {
 		if (result.Navigation && (result.Course != "live-session" || result.Approve != 0 || !result.Agent.empty())) {
 			fail("the navigation course cannot approve a pull request or ask an agent");
 		}
-		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
+		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "tour-import" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
 			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "address-feedback")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
+			|| (result.Course == "tour-import" && (result.Login != "MikeMarcin" && result.Login != "MikeMarcinTest"))
 			|| (result.Course == "address-feedback" && (result.Path.empty() || result.Login != "MikeMarcin"))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
 			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update") && result.Path.empty())) {
-			fail("usage: --course observer|reader|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
+			fail("usage: --course observer|reader|tour-import|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
 		}
 		return result;
 	}
@@ -1259,6 +1264,78 @@ namespace {
 			}
 		}
 		return result + "\"";
+	}
+
+	/// [[BPR-1222]]. Import only. Never confirm a write, edit a stop, or
+	/// choose among ambiguous roots. Compare the raw bodies outside the app.
+	void tour_import_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		require([&] {
+			const auto& projection = aWindow.overview_page()->projection();
+			return aWindow.github_status_text() == "Pull request ready." && projection && static_cast<int>(projection->Number.value()) == aOptions.Pull;
+		},
+				"the designated pull request is ready");
+		say("tour-import:pull-ready");
+		auto* const editor  = aWindow.tour_editor();
+		auto* const drawer  = aWindow.overview_page()->status_drawer();
+		auto* const summary = drawer->tour_summary();
+		require([&] { return drawer->tour_tab_shown() && !editor->shown().Loading && !editor->shown().ImportChoices.empty(); }, "the published tour on Overview", std::chrono::seconds{ 45 });
+		if (editor->shown().ImportChoices.size() != 1U) {
+			fail("expected exactly one published index");
+		}
+		aWindow.open_overview_tab(qt::overview_drawer_tab::tour);
+		require([&] { return summary->action()->isVisible() && summary->action()->isEnabled(); }, "the tour action is visible", std::chrono::seconds{ 30 });
+		const auto prepare = summary->shown().Kind == core::overview_tour_kind::prepare;
+		if (!prepare && summary->shown().Kind != core::overview_tour_kind::reader) {
+			fail("expected a cold profile with no draft in progress");
+		}
+		// On a closed pull request even the author follows Start tour.
+		// An open pull request also offers the author an explicit import.
+		summary->action()->click();
+		if (prepare) {
+			auto* const choices = editor->findChild<QComboBox*>(QStringLiteral("tourImportChoices"));
+			auto* const load    = editor->findChild<QPushButton*>(QStringLiteral("tourImport"));
+			require([&] { return choices && choices->isVisible() && choices->count() == 1 && load && load->isVisible() && load->isEnabled(); }, "the published index can be selected", std::chrono::seconds{ 45 });
+			choices->setCurrentIndex(0);
+			load->click();
+		}
+		say(prepare ? "tour-import:prepare" : "tour-import:start");
+		require([&] {
+			const auto& p = editor->shown();
+			return p.Draft && p.Draft->Remote && p.Draft->IndexBaseline && !p.Draft->Stops.empty() && !p.Loading && !p.Saving;
+		},
+				"the selected tour is imported", std::chrono::seconds{ 45 });
+		const auto draft  = *editor->shown().Draft;
+		auto       result = std::string{ "{\"root\":" } + std::to_string(draft.Remote->DatabaseId) + ",\"body\":" + json_text(draft.IndexBaseline->Raw)
+			+ ",\"read_only\":" + (draft.ReadOnly ? "true" : "false") + ",\"stops\":[";
+		if (!prepare && (editor->edit_tour_button()->isVisible() || aWindow.prepare_tour_action()->isVisible())) {
+			fail("a follower was offered writing controls: edit=" + std::to_string(editor->edit_tour_button()->isVisible())
+				 + " prepare=" + std::to_string(aWindow.prepare_tour_action()->isVisible()) + " offered=" + std::to_string(aWindow.tour_writing_offered())
+				 + " editor=" + std::to_string(editor->writing_offered()) + " readonly=" + std::to_string(draft.ReadOnly));
+		}
+		for (std::size_t i = 0; i < draft.Stops.size(); ++i) {
+			const auto& stop = draft.Stops[i];
+			if (!stop.Remote || !stop.Baseline || stop.Suggestion || stop.Acceptance || stop.CompletionOrigin != core::tour_completion_origin::unspecified) {
+				fail("each stop must retain its remote baseline without inferred private history");
+			}
+			editor->outline()->setCurrentRow(static_cast<int>(i), QItemSelectionModel::ClearAndSelect);
+			require([&] { return editor->selected_stop() && editor->selected_stop()->Id == stop.Id; }, "the selected imported stop");
+			if (i != 0) {
+				result += ',';
+			}
+			result += "{\"id\":" + std::to_string(stop.Remote->DatabaseId) + ",\"body\":" + json_text(stop.Baseline->Raw) + "}";
+		}
+		if (!editor->shown().Draft || *editor->shown().Draft != draft) {
+			fail("reading the imported stops changed the draft");
+		}
+		auto evidence = std::ofstream{ aOptions.Root / "tour-import.json", std::ios::binary };
+		evidence << result << "]}\n";
+		evidence.close();
+		if (!evidence) {
+			fail("could not record the imported tour");
+		}
+		say("tour-import:stops=" + std::to_string(draft.Stops.size()));
 	}
 
 	/// The changed lines of one side: `[number, text]` for every line a
@@ -2719,6 +2796,9 @@ try {
 	QApplication qtApplication{ argc, argv };
 	QApplication::setQuitOnLastWindowClosed(false);
 	const auto chosen = parse(QCoreApplication::arguments());
+	if (chosen.Course == "tour-import" && (std::filesystem::exists(chosen.Root / "data") || std::filesystem::exists(chosen.Root / "tour-import.json"))) {
+		fail("tour import needs a fresh root");
+	}
 	std::filesystem::create_directories(chosen.Root / "data");
 	std::filesystem::permissions(chosen.Root / "data", std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
 
@@ -2773,7 +2853,19 @@ try {
 	auto* const window = owner->window(owner->windows().front());
 	const auto  login  = sign_in(*window, chosen.Login);
 	say("login:" + login);
-	if (chosen.Course == "observer") {
+	if (chosen.Course == "tour-import") {
+		answer.stop();
+		try {
+			if (login != chosen.Login) {
+				fail("the requested account was not connected");
+			}
+			tour_import_course(chosen, *window);
+		} catch (...) {
+			owner->begin_shutdown();
+			wait_for([&] { return owner->status().ShutdownComplete; }, "shutdown after import refusal", std::chrono::seconds{ 60 });
+			throw;
+		}
+	} else if (chosen.Course == "observer") {
 		observer_course(chosen, *window);
 	} else if (chosen.Course == "epoch") {
 		epoch_course(chosen, *window);
