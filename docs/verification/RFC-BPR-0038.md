@@ -1,5 +1,52 @@
 # RFC-BPR-0038 qualification ledger
 
+## Mac package checks on 2026-12-13
+
+For [[BPR-0958]] and [[BPR-0959]] I checked the public
+[0.6.0 build 156 prerelease](https://github.com/MikeMarcin/BetterPullReview/releases/tag/v0.6.0-build.156)
+at `0c428cc4b03dfe5e0d3b60861b8fc6ecf184943e`. The following files
+matched the release asset hashes on Apple Silicon (macOS 26.6.2,
+25G83) and the Intel Mac (macOS 15.8.1, 24H32).
+
+| Asset | SHA-256 |
+|---|---|
+| `BetterPullReview-0.6.0-build.156-macos-universal.zip` | `3d51a5a4ad7bd0314819125b847bdb9e66b30352277d61d11851fe3937ab30bd` |
+| `BetterPullReview-0.6.0-build.156-macos-universal.dmg` | `8aadde007824c33e3e5b933165ac843641cfba0e5873f39211c9f4036671d02d` |
+
+On each host I extracted the ZIP into an empty private directory with
+`ditto -x -k`. The bundle identified itself as
+`com.gamecoretech.betterpullreview`, version 0.6.0, build 156.
+`codesign --verify --deep --strict` passed. Every executable under
+`Contents/MacOS` reported team YTQKP2V2A8 and the same two slices,
+x86_64 and arm64, in `codesign -dvv` and `lipo -archs`.
+Both hosts returned the same SHA-256 values.
+
+| Executable | SHA-256 |
+|---|---|
+| `BetterPullReview` | `47f301ab62f3673bbb0e2e442f50491296b8f7d74c63555be6e7f5d5e80e5613` |
+| `better_pull_review_agent_supervisor` | `8aeae05464c190b7b2115097ada3280f50028129aacf9110faaeaf8da06bd190` |
+| `better_pull_review_gh_avatar_helper` | `f04d704d9ded41b0d0c5048532e4e986cd01b3d02bf8298cce9ad90d1fe7c545` |
+| `better_pull_review_mcp_context_helper` | `47b0c0bb68209faf9fc4a6bcddac765183ef15e4f66532bca63df9827411f0e5` |
+| `bpr` | `69ed4a50de675f38baffe6cbc420b8a73a527be0f540da711816513372514a2c` |
+| `bpr_update_helper` | `bf11ad9e9e5a7e6f12156b2b03a07115b0deb97ae7e526760c779d5c3b428d4c` |
+
+On both machines `spctl --assess --type execute -vv` accepted the ZIP's
+app as Notarized Developer ID. `xcrun stapler validate` succeeded on the
+app and the DMG. `hdiutil verify` passed on the DMG without mounting it.
+The signed `bpr --help` reported the tour and draft commands under
+`arch -arm64` and `arch -x86_64` on the respective native hosts.
+I removed the temporary extractions. The executable hashes describe the
+ZIP. The installed copy from the DMG needs its own first-open check.
+
+Wizard `9a147bef-4cd8-4fbf-a6f4-acb541a0c4d7` opened with 22 unanswered
+steps under
+`/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/mac-package/state`.
+Each group of eleven starts with a clean standard account on its own
+architecture. The selected file is `live-session-20261213-043001/helper.cpp`
+on the synthetic BPR-Test pull request #233. No GUI launch, account
+connection, display judgment, profile purge or uninstall is credited
+by these checks. AC1, AC2 and AC3 remain open on each machine.
+
 ## PCRE2 package inventory, 2026-12-12
 
 [[BPR-1742]] tracks [GHSA-r9hj-j2rw-4q3m](https://github.com/PCRE2Project/pcre2/security/advisories/GHSA-r9hj-j2rw-4q3m)

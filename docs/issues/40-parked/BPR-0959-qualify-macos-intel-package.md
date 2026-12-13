@@ -102,3 +102,13 @@ Still open, all three criteria:
 These are the owner's wizard on intel-mbp (prepared by the coordinator; see the
 2026-12-07 hand-back). It shares the disposable standard account with
 [[BPR-0950]]'s signed-upgrade steps.
+
+## Mac prerelease on 2026-12-13
+
+The [build 156 record](../../verification/RFC-BPR-0038.md#mac-package-checks-on-2026-12-13)
+binds the Intel checks to `0c428cc4b`. The matched archives, signed
+executables, tickets and native CLI passed the listed checks. All three
+criteria still require a clean standard account. The device guide
+`9a147bef-4cd8-4fbf-a6f4-acb541a0c4d7` has eleven steps for this Mac,
+including a specific comparison, first open and retained-data inspection.
+No earlier visual verdict or credential result transfers to build 156.
