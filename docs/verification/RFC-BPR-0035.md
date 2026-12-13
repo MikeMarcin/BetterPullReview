@@ -841,6 +841,82 @@ The [build 156 Mac checks](RFC-BPR-0038.md#mac-package-checks-on-2026-12-13)
 include native ticket and command-line observations for that prerelease.
 
 The signed interrupted-rename result of 2026-12-07 on [[BPR-0950]] covers
-111 to 151 only. Build 156 is the next candidate after 151 in this
-record. These artifact checks leave both the signed updater scenarios
-and the console judgments for that pair open.
+111 to 151 only. The next test used 151 and 156.
+
+## Intel interrupted rename on 2026-12-13
+
+On the same MacBookPro15,1, Apple Clang 17 built native x86_64
+`qualification-release` drivers from
+`3886f9fd3d22820f2030afe71a11c08b38e2aa4e` with
+`-fexperimental-library` and the usual warnings as errors. The menu,
+update adapter, helper entry point, staging, public and transaction
+test sources and install verifier matched tag `v0.6.0-build.156`.
+Neither distributed application was rebuilt. The compositions used
+for the tests came from the driver checkout.
+
+| Native driver | SHA-256 |
+|---|---|
+| `release_update_transaction` | `a5912c5c6bb42796051638c5670301103741e7cb344e2d92442e97597d128410` |
+| `release_update_public_path` | `b68793dacb275be9516bbcc3927828096d14ddd0d49b0c34ad334833e5e7fe5f` |
+| `release_update_staging` | `4507dd747eddfda90b4555380707d20ca144d5d07be198667a08c8480b487f64` |
+
+Both `ctest --preset qualification-release -j 1 --no-tests=error
+--output-on-failure` selections passed with network isolation and
+offscreen Qt. The two `-R` expressions were
+
+- `^(release_update_transaction|application_release_update_public_path)$`
+  (2/2 in 8.05 s).
+- `^(release_update_native_staging|release_update_recovery|application_release_update_look|application_update_lifetime_refusal_public_path)$`
+  (4/4 in 17.24 s).
+
+For signed staging I ran `release_update_staging ROOT
+INSTALLED/BetterPullReview.app ZIP signed-prerelease 0.6.0 156`
+under `scripts/run_network_isolated_test.py` with zero loopback ports.
+The installed tree was an isolated extraction of 151. The exact 156
+ZIP above staged and revalidated. A change to the staged bundle was
+rejected and the cleanup lane removed that test transaction.
+
+For interrupted replacement I used a different, initially empty
+installation root. The Intel station command was
+
+```sh
+r=/Users/jaeger/bpr-tour.Q8hu9PFU
+d="$r/bpr0950.FghCgWpG"
+a=/Users/jaeger/bpr-agent-20261207
+b="$r/repo/build/qualification-release/tests/end_to_end"
+live=/Applications/BetterPullReview.app
+/usr/local/bin/python3.13 -I -S "$a/qualification_guard.py" \
+  --allowed-root "$d" --target-root "$d/ext" --live-root "$live" \
+  --live-file "$live/Contents/Info.plist" \
+  --live-file "$live/Contents/MacOS/BetterPullReview" -- \
+  /usr/local/bin/python3.13 -I -S "$r/repo/tests/scripts/verify_release_update_install.py" \
+  --root "$d/ext" --baseline "$a/pkg-0.5.5/BetterPullReview-0.5.5-macos-universal.zip" \
+  --target "$r/archives156/BetterPullReview-0.6.0-build.156-macos-universal.zip" \
+  --public-driver "$b/release_update_public_path" \
+  --transaction-driver "$b/release_update_transaction" --scenario rollback
+```
+
+This is a record of the run. Each new run requires a new empty root.
+I checked the guard against SHA-256
+`aef48f3bd2bab732e480be48f8a786ed7610d206aec48f8ca8360b6c201c0769`.
+Preparation stopped at `after-old-rename`. The signed helper in
+`backup.app` ran `--recover` for transaction
+`2aceb89b-4451-49f3-9285-3ae9e11cfde4`. Both terminal journals
+matched at phase 11. The verifier result SHA-256 was
+`3488b7a823b4bba5c42463e28696c00808f4ad7671a2e0aedac5e7072a2ade99`.
+
+I checked the restored app and helper against 151, and the retained
+candidate app and helper against 156. All four hashes matched the
+table above and both bundles passed `codesign --verify --deep --strict`.
+No active journal, participant, healthy receipt or backup remained.
+The failed candidate and terminal journals remained as specified by the
+[recovery policy](../architecture/release-updater.md). The two synthetic
+drafts, indeterminate flag, unresolved publication and exact baseline
+survived (`native-retained-state:pass`). No publication was attempted.
+The guard reported both declared live files unchanged and the verifier
+reported the test processes quiescent.
+
+This covers the interrupted rename and separate staging checks. The
+signed success, timeout, missing receipt and interactive checks still
+require a disposable console login. Neither a live release service nor a
+credential vault was exercised.
