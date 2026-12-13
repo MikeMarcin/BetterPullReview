@@ -17,6 +17,9 @@
 //   --course tour-import --root DIR --pull N --login LOGIN
 //       Load a single published BPR-Test tour into a fresh profile. Record
 //       the raw index and ordered stop baselines for an independent check.
+//   --course failed-check --root DIR --pull N --login MikeMarcin
+//       [[BPR-2081]]. Read the synthetic failed and successful checks on
+//       BPR-Test. Stop at the offered question, before starting any agent.
 //   --course address-feedback --root DIR --pull N --path WORKTREE --login LOGIN
 //       RFC-BPR-0122. From Overview, opens the author's verified worktree
 //       on Feedback without an agent and checks the two review threads and
@@ -155,6 +158,7 @@
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/commit_filter_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/epoch_line.hpp"
 #include "bpr/qt/files_tree.hpp"
@@ -209,6 +213,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QWindow>
 #include <algorithm>
 #include <array>
@@ -343,14 +348,15 @@ namespace {
 			fail("the navigation course cannot approve a pull request or ask an agent");
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "tour-import" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "address-feedback")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "address-feedback" && result.Course != "failed-check")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
 			|| (result.Course == "tour-import" && (result.Login != "MikeMarcin" && result.Login != "MikeMarcinTest"))
+			|| (result.Course == "failed-check" && (result.Login != "MikeMarcin" || !result.Agent.empty()))
 			|| (result.Course == "address-feedback" && (result.Path.empty() || result.Login != "MikeMarcin"))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
 			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update") && result.Path.empty())) {
-			fail("usage: --course observer|reader|tour-import|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
+			fail("usage: --course observer|reader|failed-check|tour-import|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
 		}
 		return result;
 	}
@@ -753,6 +759,29 @@ namespace {
 		wait_for([] { return false; }, "a reader's dwell (expected)", std::chrono::seconds{ 20 });
 		dump(aWindow);
 		checkpoint(aOptions.Root, "read", "{\"status\":\"" + aWindow.github_status_text() + "\"}");
+	}
+
+	void failed_check_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		auto* const page   = aWindow.overview_page();
+		auto* const list   = page->findChild<QTreeWidget*>(QStringLiteral("overviewCheckList"));
+		auto* const checks = page->status_section_header(qt::overview_status_section::checks);
+		auto* const ask    = page->check_ask_button();
+		require([&] { return list && checks && checks->isVisible() && checks->isEnabled() && list->topLevelItemCount() >= 2; }, "the two published statuses in Checks");
+		if (!checks->isChecked()) {
+			checks->click();
+		}
+		require([&] { return list->isVisible(); }, "the checks list is visible");
+		for (const auto& [name, offer] : { std::pair{ "bpr-whitespace", true }, std::pair{ "bpr-file-present", false } }) {
+			const auto rows = list->findItems(QString::fromLatin1(name), Qt::MatchContains);
+			if (rows.size() != 1) {
+				fail(std::string{ "expected one row for " } + name);
+			}
+			list->setCurrentItem(rows.front());
+			require([&] { return ask && ask->isVisible() == offer; }, std::string{ "the correct question state for " } + name);
+			say(std::string{ "failed-check:" } + name + (offer ? ":offered" : ":absent"));
+		}
 	}
 
 	void address_feedback_course(const options& aOptions, qt::workbench_window& aWindow)
@@ -2960,6 +2989,11 @@ try {
 		babysit_acts_course(chosen, *window);
 	} else if (chosen.Course == "babysit-update") {
 		babysit_update_course(chosen, *window);
+	} else if (chosen.Course == "failed-check") {
+		if (login != "MikeMarcin") {
+			fail("the failed-check course requires the designated author");
+		}
+		failed_check_course(chosen, *window);
 	} else if (chosen.Course == "address-feedback") {
 		if (login != "MikeMarcin") {
 			fail("the Address feedback course requires the designated author");
