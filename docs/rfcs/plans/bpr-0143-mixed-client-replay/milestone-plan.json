@@ -1,0 +1,29 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-0143-mixed-client-replay",
+  "scope": {
+    "issues": [
+      "BPR-0143"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "live-thread-round-trip",
+      "outcome": "Establish what two GitHub clients see before and after ordinary review actions and local state loss.",
+      "work": [
+        {
+          "issue": "BPR-0143"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Reconcile existing mixed-client edits, replies, deletions and draft conflict evidence with accepted external identities.",
+        "Exercise Resolve and Reopen from the actual composition on a disposable BPR-Test thread and independently verify GitHub state. Check viewed and unviewed behavior and explicit degradation for each applicable transport.",
+        "Read a shared review in a fresh local profile and record exactly which GitHub content survived disposal of the previous application data."
+      ],
+      "boundary": "Use only synthetic MikeMarcin/BPR-Test records. Keep the owner profile and account selection untouched and never change collaborators. No manual sign-in may be simulated."
+    }
+  ],
+  "unplanned_work": []
+}

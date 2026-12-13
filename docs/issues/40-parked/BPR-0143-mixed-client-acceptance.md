@@ -6,7 +6,7 @@ status: "Parked"
 rfcs: []
 depends_on: ["BPR-0142"]
 parked_on: "human-review"
-metadata: {"origin_rfc":"RFC-BPR-0008","mandate_revision":"r4","disposition":"owner-deferred standalone follow-up; not an RFC-0008 closeout dependency","related_cards":["BPR-1374"]}
+metadata: {"origin_rfc":"RFC-BPR-0008","mandate_revision":"r4","disposition":"owner-deferred standalone follow-up; not an RFC-0008 closeout dependency","related_cards":["BPR-1374"],"milestone_plan":{"id":"bpr-0143-mixed-client-replay","path":"docs/rfcs/plans/bpr-0143-mixed-client-replay/milestone-plan.json"}}
 ---
 
 # Mixed-client acceptance against a designated repository
