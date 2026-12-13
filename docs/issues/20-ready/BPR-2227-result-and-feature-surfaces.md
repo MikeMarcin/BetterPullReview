@@ -2,13 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2227"
 title: "Feature surfaces and flow controls with several prompts"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2227--BPR-2227--f1dcd66966f6.json","milestone":"M1","milestone_acceptance":"AC03, AC07, AC09, AC14, AC15","reconciled":"2026-12-07: scope unchanged; the editable Features have no output surface and are out of it","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
-parked_on: "human-review"
 ---
 
 # Feature surfaces and flow controls with several prompts
