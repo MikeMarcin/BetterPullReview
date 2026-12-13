@@ -116,3 +116,19 @@ the false failure on a missing scratch root. The storage test covers a
 restart between workspace and scratch cleanup with SQLite triggers off.
 
 Item 5 still needs two owner decisions on the frozen build.
+
+### Turn admission during cleanup
+
+After the first 19 checks, a broader run passed 10 of 11. Opening a
+different saved chat can start an expiry pass. While it was checking the
+old tree with Git, a new question sometimes reported a competing agent.
+`application_agent_invocation_native_pinned_contract` reproduced this in
+the revision-conflict case on two runs. A send worker now waits for
+cleanup on its initial key before reading the session. Stop cancels that
+wait. Another active agent still refuses immediately, and cleanup never
+waits for another lease.
+
+The eight follow-up checks passed, including that conflict path, actual
+competing turns, cancellation, storage and profile reset. Three consecutive
+replays of the conflict course passed. The wider run also passed the
+Git process, isolation and workspace ownership tests.

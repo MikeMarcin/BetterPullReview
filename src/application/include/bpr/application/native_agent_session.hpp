@@ -13,7 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <semaphore>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -114,27 +114,21 @@ namespace bpr::application {
 		return "workspace-path:" + aPath;
 	}
 
-	/// \brief Nonblocking turn ownership for one shared source tree, across profile windows.
+	/// A cleanup is transient. A competing turn must still refuse immediately.
+	enum class workspace_lease_owner { turn,
+									   cleanup };
+	struct workspace_lease_state;
+
 	class agent_workspace_turn_lease
 	{
 	public:
-		explicit agent_workspace_turn_lease(std::shared_ptr<std::binary_semaphore> aMutex)
-			: Mutex{ std::move(aMutex) }
-			, Locked{ Mutex->try_acquire() }
-		{ }
-		[[nodiscard]] auto owns_lock() const noexcept -> bool { return Locked; }
-		~agent_workspace_turn_lease()
-		{
-			if (Locked) {
-				Mutex->release();
-			}
-		}
+		explicit agent_workspace_turn_lease(std::shared_ptr<workspace_lease_state> aState);
+		~agent_workspace_turn_lease();
 		agent_workspace_turn_lease(const agent_workspace_turn_lease&)                    = delete;
 		auto operator=(const agent_workspace_turn_lease&) -> agent_workspace_turn_lease& = delete;
 
 	private:
-		std::shared_ptr<std::binary_semaphore> Mutex;
-		bool                                   Locked;
+		std::shared_ptr<workspace_lease_state> State;
 	};
 
 	/// A departed PR leaves a readable transcript without native continuation.
@@ -146,19 +140,11 @@ namespace bpr::application {
 	{
 	public:
 		virtual ~native_agent_session_store_port() = default;
-		/// \brief The profile owns one catalog; a busy tree refuses before any send or mutation.
-		[[nodiscard]] auto try_lock_workspace(const std::string& aKey) -> std::unique_ptr<agent_workspace_turn_lease>
-		{
-			std::scoped_lock lock{ WorkspaceLocksMutex };
-			std::erase_if(WorkspaceLocks, [](const auto& aEntry) { return aEntry.second.expired(); });
-			auto mutex = WorkspaceLocks[aKey].lock();
-			if (!mutex) {
-				mutex                = std::make_shared<std::binary_semaphore>(1);
-				WorkspaceLocks[aKey] = mutex;
-			}
-			auto lease = std::make_unique<agent_workspace_turn_lease>(std::move(mutex));
-			return lease->owns_lock() ? std::move(lease) : nullptr;
-		}
+		/// Nonblocking for cleanup, competing turns and additional leases.
+		/// Only a worker entering a turn may wait for expiry of the same
+		/// key, before it reads any session state or owns any other lease.
+		[[nodiscard]] auto try_lock_workspace(const std::string& aKey, workspace_lease_owner aOwner = workspace_lease_owner::turn,
+											  std::stop_token aWaitForCleanup = { }) -> std::unique_ptr<agent_workspace_turn_lease>;
 		/// [[BPR-2101]]. A pending tour proposal pins its originating chat
 		/// until the last window has decided or put away the proposal.
 		[[nodiscard]] auto protect_proposal(const std::string& aConversation) -> std::shared_ptr<const std::string>
@@ -319,7 +305,7 @@ namespace bpr::application {
 	private:
 		std::atomic_uint64_t                                        TitleRevision{ 0U };
 		std::mutex                                                  WorkspaceLocksMutex;
-		std::map<std::string, std::weak_ptr<std::binary_semaphore>> WorkspaceLocks;
+		std::map<std::string, std::weak_ptr<workspace_lease_state>> WorkspaceLocks;
 		std::map<std::string, std::weak_ptr<const std::string>>     Proposals;
 	};
 }

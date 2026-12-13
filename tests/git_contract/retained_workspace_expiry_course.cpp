@@ -318,6 +318,15 @@ namespace {
 		expect(cleanup(mismatch).Unavailable && present(clean), "a repository with the same PR number cannot clean up");
 		auto lease = made.Store->try_lock_workspace(made.key(2));
 		expect(lease != nullptr, "a live turn has its workspace lease");
+		auto stop         = std::stop_source{ };
+		using lease_owner = application::workspace_lease_owner;
+		expect(!made.Store->try_lock_workspace(made.key(2), lease_owner::turn, stop.get_token()), "a real competing turn refuses without waiting for the other agent");
+		auto cleaning = made.Store->try_lock_workspace(made.key(4), lease_owner::cleanup);
+		expect(cleaning && !made.Store->try_lock_workspace(made.key(4), lease_owner::cleanup), "a second cleanup skips the held key");
+		stop.request_stop();
+		expect(!made.Store->try_lock_workspace(made.key(4), lease_owner::turn, stop.get_token()), "a stopped turn cannot wait for cleanup or take the key");
+		cleaning.reset();
+		expect(made.Store->try_lock_workspace(made.key(4)) != nullptr, "the key is reusable after cleanup");
 		auto firstWindow  = made.Store->protect_proposal(proposal->Id);
 		auto secondWindow = made.Store->protect_proposal(proposal->Id);
 		firstWindow.reset();

@@ -3,11 +3,60 @@
 #include "bpr/application/agent_scratch_folder.hpp"
 
 #include <algorithm>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
 namespace bpr::application {
+	struct workspace_lease_state
+	{
+		std::mutex                           Mutex;
+		std::condition_variable_any          Released;
+		std::optional<workspace_lease_owner> Owner;
+	};
+
+	agent_workspace_turn_lease::agent_workspace_turn_lease(std::shared_ptr<workspace_lease_state> aState)
+		: State{ std::move(aState) }
+	{ }
+
+	agent_workspace_turn_lease::~agent_workspace_turn_lease()
+	{
+		{
+			const auto lock = std::scoped_lock{ State->Mutex };
+			State->Owner.reset();
+		}
+		State->Released.notify_all();
+	}
+
+	auto native_agent_session_store_port::try_lock_workspace(const std::string& aKey, const workspace_lease_owner aOwner,
+															 const std::stop_token aWaitForCleanup) -> std::unique_ptr<agent_workspace_turn_lease>
+	{
+		auto state = std::shared_ptr<workspace_lease_state>{ };
+		{
+			const auto lock = std::scoped_lock{ WorkspaceLocksMutex };
+			std::erase_if(WorkspaceLocks, [](const auto& aEntry) { return aEntry.second.expired(); });
+			state = WorkspaceLocks[aKey].lock();
+			if (!state) {
+				state                = std::make_shared<workspace_lease_state>();
+				WorkspaceLocks[aKey] = state;
+			}
+		}
+		auto lock = std::unique_lock{ state->Mutex };
+		if (aOwner == workspace_lease_owner::turn && aWaitForCleanup.stop_possible() && state->Owner == workspace_lease_owner::cleanup) {
+			// Git verification can outlast the reviewer choosing another chat.
+			// No catalog lock or other lease is held during this cancellable wait.
+			state->Released.wait(lock, aWaitForCleanup, [&] { return state->Owner != workspace_lease_owner::cleanup; });
+		}
+		if (state->Owner || aWaitForCleanup.stop_requested()) {
+			return nullptr;
+		}
+		auto lease   = std::make_unique<agent_workspace_turn_lease>(state);
+		state->Owner = aOwner;
+		return lease;
+	}
+
 	namespace {
 		using lease_set = std::vector<std::unique_ptr<agent_workspace_turn_lease>>;
 
@@ -21,19 +70,19 @@ namespace bpr::application {
 			}
 			auto leases = lease_set{ };
 			for (const auto& conversation : aRecord.Conversations) {
-				auto lease = aStore.try_lock_workspace("conversation:" + conversation);
+				auto lease = aStore.try_lock_workspace("conversation:" + conversation, workspace_lease_owner::cleanup);
 				if (!lease) {
 					return std::nullopt;
 				}
 				leases.push_back(std::move(lease));
 			}
-			auto path = aStore.try_lock_workspace(agent_workspace_path_lease(aRecord.Workspace.Workspace.Path));
+			auto path = aStore.try_lock_workspace(agent_workspace_path_lease(aRecord.Workspace.Workspace.Path), workspace_lease_owner::cleanup);
 			if (!path) {
 				return std::nullopt;
 			}
 			leases.push_back(std::move(path));
 			for (const auto& key : aRecord.Keys) {
-				auto lease = aStore.try_lock_workspace(key);
+				auto lease = aStore.try_lock_workspace(key, workspace_lease_owner::cleanup);
 				if (!lease) {
 					return std::nullopt;
 				}
@@ -170,7 +219,7 @@ namespace bpr::application {
 				++summary.Failed;
 				continue;
 			}
-			const auto lease = aStore.try_lock_workspace("conversation:" + id);
+			const auto lease = aStore.try_lock_workspace("conversation:" + id, workspace_lease_owner::cleanup);
 			if (!lease || aStore.has_proposal(id)) {
 				++summary.InUse;
 				continue;

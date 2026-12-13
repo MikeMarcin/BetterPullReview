@@ -1145,7 +1145,11 @@ namespace bpr::application {
 				auto       conversationLease  = std::unique_ptr<agent_workspace_turn_lease>{ };
 				const auto workspaceKey       = native ? agent_workspace_key(aRequest.Authority, aInvocation->Identity.Session.Binding) : std::string{ };
 				if (native) {
-					workspaceLease = NativeSessions->try_lock_workspace(workspaceKey);
+					workspaceLease = NativeSessions->try_lock_workspace(workspaceKey, workspace_lease_owner::turn, aInvocation->Stop->get_token());
+					if (aInvocation->Stop->stop_requested()) {
+						finish_run({ .Session = aInvocation->Identity.Session.Id, .Outcome = agent_run_outcome::cancelled }, aInvocation);
+						return;
+					}
 					if (!workspaceLease) {
 						refuseNative("Another agent is using this pull request's workspace. Wait for it to finish or stop it, then send again. No question was sent.", core::operation_failure::changed_candidate);
 						return;
