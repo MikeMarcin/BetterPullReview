@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2500"
 title: "Antigravity on Linux signs in inside BetterPullReview's own settings folder"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0131"]
 depends_on: []
 priority: "P2"
