@@ -2,12 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2548"
 title: "Wide font: compact Home keeps its input and art budget"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
 platforms: ["mac"]
-parked_on: "human-review"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2546--BPR-2549--08d711aefc35.json","origin":"classified under BPR-2540 on 2026-12-07","milestone_plan":{"id":"bpr-2548-wide-home","path":"docs/rfcs/plans/bpr-2548-wide-home/milestone-plan.json"}}
 acceptance: [{"criterion":"The two compact Home checks pass on the _wide rows and the plain rows on macOS; qt_home_list_scale_* passes stretched or each failure is classified","outcome":"pass","revision":"5020a8fe1c1971646202c47c5c74030b0fdeaeae","evidence":{"kind":"command","detail":"macOS dev workbench windows at 100, 125, 200 scale, plain and wide, passed. Home list at all three scales and oversized Home passed both plain and with BPR_TEST_FONT_STRETCH=125. Additional wide rendering passed."}},{"criterion":"The owner accepts compact Home at the wide font","outcome":"pending","revision":"5020a8fe1c1971646202c47c5c74030b0fdeaeae","evidence":{"kind":"observation","detail":"Pending owner judgment in session f4e6c14907ed453c50b29a1a83f25d9e, compact-home. The frozen launcher reached each requested state with the Fixture agent."}}]
 ---
