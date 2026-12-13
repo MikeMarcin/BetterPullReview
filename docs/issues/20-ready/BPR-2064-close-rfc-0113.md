@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2064"
 title: "Verify and close RFC-BPR-0113"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0113"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0003-close-edit-and-save.md","draft_title":"Close editing and saving in a local draft"}
 depends_on: ["BPR-2062", "BPR-2063"]
