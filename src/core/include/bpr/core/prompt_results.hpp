@@ -139,6 +139,25 @@ namespace bpr::core {
 	/// against. None for the two editable Features' texts, which are not
 	/// prompts.
 	[[nodiscard]] auto result_of_hook(writing_hook aHook) noexcept -> std::optional<prompt_result>;
+
+	/// \brief [[BPR-2224]] A shipped prompt has one fixed Result. A former
+	/// hook identifies the action whose presses now read this prompt.
+	struct flow_definition
+	{
+		flow_prompt                 Key;
+		std::string_view            Id;
+		std::string_view            Name;
+		prompt_result               Result;
+		std::optional<writing_hook> Action;
+		bool                        SuggestedComment = false;
+	};
+	[[nodiscard]] auto           flow_definitions() noexcept -> std::span<const flow_definition>;
+	[[nodiscard]] auto           find_flow(std::string_view aId) noexcept -> std::optional<flow_prompt>;
+	[[nodiscard]] auto           flow_of_hook(writing_hook aAction) noexcept -> std::optional<flow_prompt>;
+	[[nodiscard]] constexpr auto feature_hook(const writing_hook aHook) noexcept -> bool
+	{
+		return aHook == writing_hook::writing_style || aHook == writing_hook::comment_labels;
+	}
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_PROMPT_RESULTS_HPP

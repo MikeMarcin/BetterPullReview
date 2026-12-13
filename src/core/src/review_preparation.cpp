@@ -1,5 +1,6 @@
 #include "bpr/core/review_preparation.hpp"
 
+#include "bpr/core/review_skill.hpp"
 #include "bpr/core/sha256.hpp"
 #include "bpr/core/utf8.hpp"
 #include <algorithm>
@@ -12,6 +13,14 @@ namespace bpr::core {
 	}
 	auto valid(const writing_hook_settings& aSettings) noexcept -> bool
 	{
+		for (std::size_t index = 0U; index < aSettings.Flows.size(); ++index) {
+			const auto& edit  = aSettings.Flows[index];
+			const auto  bound = index == static_cast<std::size_t>(flow_prompt::question) ? maximum_review_skill_bytes : maximum_writing_instruction_bytes;
+			if (edit.Text.size() > bound || !valid_writing_utf8(edit.Text) || edit.WrittenAgainst.size() > 64U || !valid_writing_utf8(edit.WrittenAgainst)
+				|| (edit.Text.empty() ? !edit.WrittenAgainst.empty() : writing_blank(edit.Text))) {
+				return false;
+			}
+		}
 		return aSettings.Revision > 0 && aSettings.Revision < static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
 			&& std::ranges::all_of(aSettings.Overrides, [](const auto& aText) { return aText.size() <= maximum_writing_instruction_bytes && valid_writing_utf8(aText); });
 	}

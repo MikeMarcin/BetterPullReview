@@ -302,12 +302,14 @@ try {
 				+ (index == 1U ? std::string{ "Before the import." } : beforeCrash.Overrides[index]) + "')";
 			expect(sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK, "a journal row");
 		}
+		expect(sqlite3_exec(db, "INSERT INTO flow_import_journal VALUES('flow.agent-tab.question','Question before interruption','flow-v1')", nullptr, nullptr, nullptr) == SQLITE_OK, "a flow journal row");
 		sqlite3_close(db);
 	}
 	store_hook(recipient, core::writing_hook::comment, "Half-applied import text.");
 	expect(store->recover(), "recovery runs");
 	const auto recovered = hooks_of(recipient);
 	expect(recovered.Overrides[1] == "Before the import." && recovered.Overrides[2] == "Edited through bpr meanwhile.", "the half-applied hooks are undone");
+	expect(recovered.flow(core::flow_prompt::question) == core::flow_edit{ .Text = "Question before interruption", .WrittenAgainst = "flow-v1" }, "recovery restores flow text and provenance together");
 	expect(store->recover(), "an empty journal has nothing to do");
 
 	// A file that is not a configuration is named before any change.

@@ -118,7 +118,16 @@ namespace bpr::adapters::sqlite::detail {
 	/// Forty-four since RFC-BPR-0123 ([[BPR-2108]]): Evaluate feedback's
 	/// prompt, empty (the shipped text) for a migrated row.
 	/// Forty-five since RFC-BPR-0123 ([[BPR-2110]]): Draft replies' prompt.
-	inline constexpr std::int64_t workbench_settings_schema_version = 45;
+	/// Version 46 stores flow prompts by stable ID, separate from the
+	/// previous profile's writing overrides. [[BPR-2224]]
+	inline constexpr std::int64_t workbench_settings_schema_version = 46;
+
+	enum class flow_table : std::uint8_t { profile,
+										   import_journal };
+	/// \brief The profile and the undo journal use identical rows. The caller
+	/// owns the transaction, including the revision accompanying these edits.
+	[[nodiscard]] auto read_flow_edits(sqlite3* aDatabase, flow_table aTable, core::writing_hook_settings& aSettings) -> bool;
+	[[nodiscard]] auto write_flow_edits(sqlite3* aDatabase, flow_table aTable, const core::writing_hook_settings& aSettings) -> bool;
 
 	/// \brief Owns the durable workbench layout database.
 	///

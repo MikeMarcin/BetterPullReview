@@ -230,6 +230,21 @@ namespace {
 	/// offers it.
 	void test_flow_prompts()
 	{
+		const auto catalog = flow_definitions();
+		expect(catalog.size() == 26U, "every fixed flow including the alternate built-in Enhance");
+		auto settings = writing_hook_settings{ };
+		for (std::size_t index = 0; index < catalog.size(); ++index) {
+			const auto& row = catalog[index];
+			expect(row.Id.starts_with("flow.") && !row.Name.empty() && static_cast<std::size_t>(row.Key) == index && find_flow(row.Id) == row.Key, "unique stable flow ID and matching key");
+			if (row.Action) {
+				expect(flow_of_hook(*row.Action) == row.Key && result_of_hook(*row.Action) == row.Result, "one fixed Result per action");
+			}
+			expect(row.SuggestedComment == (row.Key == flow_prompt::question || row.Key == flow_prompt::workshop || row.Key == flow_prompt::workshop_labels), "the question and both workshops carry Suggested comment");
+			settings.flow(row.Key).Text = "Follow the evidence.";
+		}
+		expect(valid(settings) && !find_flow("review.feedback") && !flow_of_hook(writing_hook::suggested_comment) && !flow_of_hook(writing_hook::comment_labels), "retired IDs and editable Features are distinct from flows");
+		settings.flow(flow_prompt::question).Text = "   ";
+		expect(!valid(settings), "a blank edit cannot erase the typed question prompt");
 		expect(flow_of_result(prompt_result::rewrite_text) == prompt_flow::enhance && !flow_of_result(prompt_result::answer) && !flow_of_result(prompt_result::tour_outline), "Rewrite text is Enhance's");
 		expect(prompt_result_authorable(prompt_place::agent_tab, prompt_subject::pull_request, prompt_result::rewrite_text) && !prompt_result_allowed(prompt_place::agent_tab, prompt_subject::pull_request, prompt_result::rewrite_text)
 				   && !prompt_result_authorable(prompt_place::agent_tab, prompt_subject::pull_request, prompt_result::tour_outline),

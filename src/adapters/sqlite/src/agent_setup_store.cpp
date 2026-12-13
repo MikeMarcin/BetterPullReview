@@ -3,6 +3,7 @@
 
 #include "sqlite_connection.hpp"
 #include "storage_internal.hpp"
+#include "workbench_settings_database.hpp"
 
 #include <sqlite3.h>
 
@@ -603,6 +604,11 @@ namespace bpr::adapters::sqlite {
 									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 21),"
 									"revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
 									"text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) <= 8192)) STRICT")
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS flow_import_journal("
+									"purpose TEXT PRIMARY KEY CHECK(length(CAST(purpose AS BLOB)) BETWEEN 1 AND 96),"
+									"instructions TEXT NOT NULL CHECK(length(CAST(instructions AS BLOB)) BETWEEN 1 AND 65536),"
+									"written_against TEXT NOT NULL CHECK(length(CAST(written_against AS BLOB)) <= 64)) STRICT")
 				// [[BPR-2032]], RFC-BPR-0112. The profile's optional workflows,
 				// each with this computer's bindings, in their order.
 				|| !detail::execute(db,
@@ -5581,7 +5587,7 @@ namespace bpr::adapters::sqlite {
 					auto committed = detail::execute(db, "BEGIN IMMEDIATE").has_value();
 					if (committed) {
 						committed = write_agents(db, aAfter.Agents) && write_skill(db, aAfter.ReviewSkill) && write_provenance(db, aAfter) && write_workflows(db, aAfter.Workflows)
-							&& detail::execute(db, "DELETE FROM configuration_import_journal").has_value();
+							&& detail::execute(db, "DELETE FROM flow_import_journal").has_value() && detail::execute(db, "DELETE FROM configuration_import_journal").has_value();
 						// RFC-BPR-0125 AC24. The prompt pack's changes, in the same
 						// transaction, from the revision the preview read.
 						if (committed && aAfter.PromptMacros.Differences != aBefore.PromptMacros.Differences) {
@@ -5659,12 +5665,15 @@ namespace bpr::adapters::sqlite {
 					}
 					if (rows == core::writing_hook_count && static_cast<std::int64_t>(hooks->Revision) == after) {
 						hooks->Overrides = earlier;
+						if (!detail::read_flow_edits(store->Database.get(), detail::flow_table::import_journal, *hooks)) {
+							return false;
+						}
 						++hooks->Revision;
 						if (!store_hooks(*hooks)) {
 							return false;
 						}
 					}
-					return detail::execute(store->Database.get(), "DELETE FROM configuration_import_journal").has_value();
+					return detail::execute(store->Database.get(), "DELETE FROM configuration_import_journal").has_value() && detail::execute(store->Database.get(), "DELETE FROM flow_import_journal").has_value();
 				} catch (...) {
 					return false;
 				}
@@ -5700,7 +5709,7 @@ namespace bpr::adapters::sqlite {
 				if (!detail::execute(aDatabase, "BEGIN IMMEDIATE")) {
 					return false;
 				}
-				auto committed = detail::execute(aDatabase, "DELETE FROM configuration_import_journal").has_value();
+				auto committed = detail::execute(aDatabase, "DELETE FROM configuration_import_journal").has_value() && detail::write_flow_edits(aDatabase, detail::flow_table::import_journal, aBefore);
 				for (std::size_t index = 0U; committed && index < core::writing_hook_count; ++index) {
 					auto row  = detail::prepare(aDatabase, "INSERT INTO configuration_import_journal VALUES(?1,?2,?3)");
 					committed = row.has_value();
