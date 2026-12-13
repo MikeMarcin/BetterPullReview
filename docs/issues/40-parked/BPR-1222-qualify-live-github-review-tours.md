@@ -374,3 +374,28 @@ before the fix.
 
 Verdict: **STILL-VALID**. Owed: the owner's re-check of AC40-07's Files changed links on a freshly published tour (amendment 2026-10-09). Not filed since. Tours have shipped live since then, so file a fresh look rather than reuse the old one.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Fresh website target and head advance on 2026-12-13
+
+The [two-identity evidence](../../verification/RFC-BPR-0039-0043.md#bpr-1222-live-comment-reviews-on-2026-12-13)
+records a newly published two-stop review on BPR-Test #227 and a separate
+mixed publication on #230. Both accounts read the same review bodies and
+IDs. The second review followed an actual push, refresh, comparison and
+re-pin. Both server-side checks passed. The current driver no longer
+assumes a push has reached both pull APIs, or that the editor will
+compare a stop whose place it has never opened.
+
+The website-only reviewer check is pending in wizard
+`7da40e7d-d25e-4b4b-b3b0-7b3bf0db7ad1`, two separate steps in
+`$(cat "$V/accounts-session")/tour/state`.
+It opens the submitted review on #227 with MikeMarcinTest. The first
+step follows the new Files changed anchors, code and overview links.
+The second checks that a normal website reply survives a refresh.
+Other unobserved operations remain open, including native HTTPS and
+the maintenance and cold-import rows. The API reads cannot supply a
+browser verdict.
+
+All 14 registered dev `application_review_tour_publication_*` courses
+passed, as did `application_review_tour_cold_import_public_path`,
+`application_review_tour_writing`, `application_review_tour_writing_wrapper`
+and `test_waits_contract`. These runs use fixtures.
