@@ -27,17 +27,20 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QGuiApplication>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStyleHints>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 
@@ -105,6 +108,39 @@ namespace {
 		std::cout << "RENDER " << aName.toStdString() << ' ' << image.width() << 'x' << image.height() << '\n';
 	}
 
+	// [[BPR-2066]]. Answer the real question in its event loop, first
+	// declining Push, then allowing Commit for this local draft.
+	class git_question final : public QObject
+	{
+	public:
+		unsigned Shown = 0U;
+
+	private:
+		auto eventFilter(QObject* aObject, QEvent* aEvent) -> bool override
+		{
+			if (aEvent->type() == QEvent::Show) {
+				if (auto* const box = qobject_cast<QMessageBox*>(aObject); box != nullptr) {
+					QTimer::singleShot(0, box, [this, box] {
+						const tests::exit_on_failure inTheEventLoop;
+						// macOS can omit the title. The body carries the permission and scope.
+						expect(box->text().contains(QStringLiteral("Git hooks")) && box->text().contains(QStringLiteral("your Git configuration"))
+								   && box->text().contains(QStringLiteral("this local draft")),
+							   "the question names hooks, configuration and scope");
+						expect(box->button(QMessageBox::Yes) != nullptr && box->button(QMessageBox::No) != nullptr, "the draft asks for explicit consent");
+						expect(box->defaultButton() == box->button(QMessageBox::No), "the permission question defaults to No");
+						++Shown;
+						expect(Shown <= 2U, "the draft remembers consent after Yes");
+						if (Shown == 1U) {
+							capture(*box, QStringLiteral("local-changes-consent"));
+						}
+						box->button(Shown == 1U ? QMessageBox::No : QMessageBox::Yes)->click();
+					});
+				}
+			}
+			return false;
+		}
+	};
+
 	auto tree_paths(QTreeWidget& aTree) -> QStringList
 	{
 		auto paths = QStringList{ };
@@ -153,7 +189,6 @@ namespace {
 				}
 			});
 			Drafts->set_folder_chooser([aChosen] { return aChosen; });
-			Drafts->set_consent_question([] { return true; });
 			settle(Lanes);
 		}
 		~session()
@@ -170,6 +205,8 @@ namespace {
 
 auto main(int aArgc, char** aArgv) -> int
 try {
+	// Keep the question in Qt so the course can exercise its real buttons offscreen.
+	QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app{ aArgc, aArgv };
 	const auto   git = tests::workspace_contract::git_from(aArgc, aArgv);
 	if (!git || aArgc < 5) {
@@ -286,6 +323,18 @@ try {
 			   && changeAction(1U, QStringLiteral("localStageChangeAction")) != nullptr,
 		   "two changes, each with Stage Change on the code's menu");
 	capture(window, QStringLiteral("local-changes-uncommitted"));
+
+	git_question consent;
+	app.installEventFilter(&consent);
+	const auto previousHead = git->output(hosted, { "rev-parse", "refs/heads/fix/port-parsing" }, scratch / "before.txt");
+	changes->push_button()->click();
+	settle(s.Lanes);
+	expect(consent.Shown == 1U && page->local_projection().Declined && changes->banner()->isVisible()
+			   && changes->banner()->text().contains(QStringLiteral(" commit")) && changes->banner()->text().contains(QStringLiteral(" push --no-follow-tags")),
+		   "declining Push offers the named commit and push commands");
+	expect(git->output(hosted, { "rev-parse", "refs/heads/fix/port-parsing" }, scratch / "declined.txt") == previousHead, "declining Push leaves the remote unchanged");
+	capture(window, QStringLiteral("local-changes-declined"));
+
 	changeAction(0U, QStringLiteral("localStageChangeAction"))->trigger();
 	settle(s.Lanes);
 	const auto cached = git->output(worktree, { "diff", "--cached", "-U0", "--", "tests/net/endpoint_test.cpp" }, scratch / "cached.txt");
@@ -337,6 +386,8 @@ try {
 		   "the push line shows the push exactly as it runs");
 	changes->push_button()->click();
 	settle(s.Lanes);
+	app.removeEventFilter(&consent);
+	expect(consent.Shown == 2U && !page->local_projection().Declined, "allowing Commit covers the next Push on this draft");
 	expect(git->output(hosted, { "rev-parse", "refs/heads/fix/port-parsing" }, scratch / "tip.txt") == git->output(worktree, { "rev-parse", "HEAD" }, scratch / "head.txt"),
 		   "GitHub has the branch's head");
 	expect(changes->push_state()->text() == QStringLiteral("Up to date with GitHub") && changes->push_button()->text() == QStringLiteral("Check Again") && !changes->amend()->isEnabled(),
