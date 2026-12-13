@@ -2,12 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2526"
 title: "Windows Release large-review launch and history courses miss their timing targets"
-status: "Blocked"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["win"]
-blocked_by: "native-station-evidence"
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2525--BPR-2534--48d5c1b516e8.json","origin":"0.5.5 build 151 (19acbfd0c, release/0.5.5) qualification, accepted by the owner on condition each failure is carded (2026-12-07)","milestone_plan":{"id":"bpr-2526-windows-large-review-startup","path":"docs/rfcs/plans/bpr-2526-windows-large-review-startup/milestone-plan.json"}}
 ---
 
