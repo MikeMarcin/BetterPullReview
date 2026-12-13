@@ -2,7 +2,7 @@
 id: "RFC-BPR-0129"
 title: "Prompts declare a Result and Features; nothing the agent is told is hidden"
 status: "Proposed"
-metadata: {"origin":"owner grill-rfc interview, 2026-11-16, after BPR-2219 (the review report lost its format and Draft comment)","inspected_revision":"71dbb4fb3","inspected_lane":"claude/v0-5-0-prerelease-targets-52265d at 671a497ca","mandate":"owner, 2026-11-16: the design confirmed in a grill-rfc interview; Q1, Q3, Q5 and Q6 answered by the owner, Q2 and Q4 defaults accepted by the coordinator; revised the same day for a critical review (B1 to B5, N1 to N10), its product choices O1 to O5 accepted by the owner as proposed; owner decided a self-describing export and import check the same day, then a version bump with no compatibility with older builds; cards BPR-2222 to BPR-2227, BPR-2229 and BPR-2230 in Backlog, none started; owner amendments 2026-11-18 shipped the Feature registry ahead (BPR-2264, BPR-2270); reconciled 2026-12-07 against those, BPR-2274, BPR-2357, BPR-2379 and Profile Settings version 5, the cards rewritten to the remaining work, Q7 open","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+metadata: {"origin":"owner grill-rfc interview, 2026-11-16, after BPR-2219 (the review report lost its format and Draft comment)","inspected_revision":"71dbb4fb3","inspected_lane":"claude/v0-5-0-prerelease-targets-52265d at 671a497ca","mandate":"owner, 2026-11-16: the design confirmed in a grill-rfc interview; Q1, Q3, Q5 and Q6 answered by the owner, Q2 and Q4 defaults accepted by the coordinator; revised the same day for a critical review (B1 to B5, N1 to N10), its product choices O1 to O5 accepted by the owner as proposed; owner decided a self-describing export and import check the same day, then a version bump with no compatibility with older builds; cards BPR-2222 to BPR-2227, BPR-2229 and BPR-2230 in Backlog, none started; owner amendments 2026-11-18 shipped the Feature registry ahead (BPR-2264, BPR-2270); reconciled 2026-12-07 against those, BPR-2274, BPR-2357, BPR-2379 and Profile Settings version 5, the cards rewritten to the remaining work, Q7 resolved on 2026-12-13","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 depends_on: ["RFC-BPR-0092", "RFC-BPR-0101", "RFC-BPR-0107", "RFC-BPR-0125", "RFC-BPR-0126", "RFC-BPR-0128"]
 ---
 
@@ -700,7 +700,7 @@ dresses it when it shows.
 
 ## Questions
 
-### Open
+### Profile Settings decision
 
 | # | Question | Card |
 |---|---|---|
