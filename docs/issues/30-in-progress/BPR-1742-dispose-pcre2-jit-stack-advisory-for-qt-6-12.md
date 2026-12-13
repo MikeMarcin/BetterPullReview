@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1742"
 title: "Dispose of PCRE2's JIT-stack advisory for the Qt 6.12.0 releases"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0038"]
 depends_on: []
 priority: "P2"
