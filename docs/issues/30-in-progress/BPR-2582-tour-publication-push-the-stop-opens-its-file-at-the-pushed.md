@@ -341,3 +341,22 @@ projects with vcpkg disabled and the caller's other global preserved.
 The full Mac dev configuration passed offline with strict warnings and
 again with the normal preset. The change keeps archive hashes,
 source checks, cache locks and warning levels intact.
+
+### Focused Windows Release checks at `a3a203b98`
+
+On 2026-12-13 the full build on JaegAW completed with strict author
+warnings. I checked each requested name against the CTest and JUnit
+records under `C:\bpr-winev\direct2526-d6224c89f8`. Both one-job
+selections exited 0 with no skips.
+
+- `directReplay1` passed 18/18 in 346.04 s. Recent replay took 33.29 s,
+  pending states 122.72 s, dependable session 16.12 s and feedback
+  evaluation 6.60 s. These four had failed even in the serial repeat
+  at `8b9101d79`. All ten local draft and feedback paths passed.
+- `directFixed1` passed 10/10 in 378.36 s, including the generated
+  platform projects, dependency checks and the two tour tests.
+  Reconciliation took 11.99 s and writing 22.76 s. Both registrations
+  have `RUN_SERIAL` and retain their 90 s limits.
+
+These checks cover the repairs after `directFull1`. Neither counts as
+one of the two required comprehensive runs.
