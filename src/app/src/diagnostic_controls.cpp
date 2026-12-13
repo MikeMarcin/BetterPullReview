@@ -2,6 +2,7 @@
 #include "bpr/adapters/sqlite/diagnostic_preferences.hpp"
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/app/worker_executor.hpp"
+#include "bpr/logging/quill_log.hpp"
 #include "bpr/qt/diagnostic_settings_panel.hpp"
 #include "bpr/qt/event_loop_executor.hpp"
 #include "bpr/qt/settings_window.hpp"
@@ -34,19 +35,20 @@ namespace bpr::app {
 	}
 	struct diagnostic_controls::implementation
 	{
-		std::shared_ptr<application::diagnostic_control_port> Control;
-		settings                                              Store;
-		worker_executor                                       Effects;
-		qt::event_loop_executor                               Decisions;
-		application::diagnostic_settings_host                 Host;
-		QPointer<qt::diagnostic_settings_panel>               Panel;
-		implementation(std::filesystem::path aRoot, std::shared_ptr<application::diagnostic_control_port> aControl, application::diagnostic_preference_load aLoaded)
+		std::shared_ptr<adapters::logging::quill_log> Control;
+		settings                                      Store;
+		worker_executor                               Effects;
+		qt::event_loop_executor                       Decisions;
+		application::diagnostic_settings_host         Host;
+		QPointer<qt::diagnostic_settings_panel>       Panel;
+		bool                                          ClosingLog = false;
+		implementation(std::filesystem::path aRoot, std::shared_ptr<adapters::logging::quill_log> aControl, application::diagnostic_preference_load aLoaded)
 			: Control{ std::move(aControl) }
 			, Store{ std::move(aRoot) }
 			, Host{ *Control, Store, Effects, Decisions, aLoaded }
 		{ }
 	};
-	diagnostic_controls::diagnostic_controls(std::filesystem::path aRoot, std::shared_ptr<application::diagnostic_control_port> aControl, application::diagnostic_preference_load aLoaded)
+	diagnostic_controls::diagnostic_controls(std::filesystem::path aRoot, std::shared_ptr<adapters::logging::quill_log> aControl, application::diagnostic_preference_load aLoaded)
 		: Impl{ std::make_unique<implementation>(std::move(aRoot), std::move(aControl), aLoaded) }
 	{ }
 	diagnostic_controls::~diagnostic_controls()
@@ -63,6 +65,20 @@ namespace bpr::app {
 			Impl->Panel->set_dispatch({ });
 		}
 	}
+	void diagnostic_controls::close_log() noexcept
+	{
+		if (Impl->ClosingLog) {
+			return;
+		}
+		Impl->ClosingLog = true;
+		try {
+			Impl->Effects.post([log = Impl->Control] { log->close(); });
+		} catch (...) {
+			// A refused post must still drain the accepted records.
+			Impl->Control->close();
+		}
+	}
+	auto diagnostic_controls::closing_log() const noexcept -> bool { return Impl->ClosingLog; }
 	auto diagnostic_controls::quiescent() const -> bool { return Impl->Host.quiescent() && Impl->Effects.idle(); }
 	void diagnostic_controls::attach(qt::settings_window& aSettings)
 	{

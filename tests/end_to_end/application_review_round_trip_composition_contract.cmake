@@ -4869,8 +4869,12 @@ function(bpr_verify_app_source_tree app_source_root)
     # readiness observation for the selected evaluation agent. The window
     # composition derives it from the same profile and writing capability
     # used to admit the existing run. The provider and mutation pins remain.
+    # [[BPR-2526]] over ed0325893. After the final record, the existing
+    # diagnostics worker drains the profile's own log. The shutdown poll
+    # waits for that effect before reporting completion. Source inventory,
+    # provider selection, grants and the mutation branch are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "272a592dad77c24454cc83ba62a043ae67f5d79aadb710d555c3590c87c6d9d5"
+        "e980a1176e422af23e5a4e00ea3098d0624d0456bcddb99c3e0584bd5db52146"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
