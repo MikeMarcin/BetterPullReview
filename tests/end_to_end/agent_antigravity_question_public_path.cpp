@@ -239,7 +239,15 @@ namespace {
 			};
 			const auto title     = [&] { return label_text(titled(), QStringLiteral("agentSessionTitle")); };
 			const auto automatic = QStringLiteral("Review the renderer & retry paths");
-			wait([&] { return title() == automatic; }, "History shows the exact agent title");
+			if (!e2e::wait_until_plain([&] { return title() == automatic; }, e2e::extended_agent_budget)) {
+				std::cerr << "History visible=" << history->isVisible() << " rows=" << tab->session_menu()->ids().size()
+						  << " selected=" << !tab->session_menu()->selected().empty() << " shown=" << title().toStdString()
+						  << " question at ACP=" << (received.find("What changed in the way the renderer retries?") != std::string::npos) << '\n';
+				for (const auto* row : history->findChildren<QWidget*>(QStringLiteral("agentSessionRow"))) {
+					std::cerr << "History row visible=" << row->isVisibleTo(history) << " accessible title=" << row->accessibleName().toStdString() << '\n';
+				}
+				throw std::runtime_error{ "History did not show the exact agent title" };
+			}
 			const auto id     = tab->session_menu()->selected();
 			const auto rename = [&](const QString& aName, const QString& aBefore) {
 				auto* const row = titled();

@@ -9493,7 +9493,10 @@ namespace {
 			const auto  render = qEnvironmentVariable("BPR_ATTENDED_SESSION_TITLES_RENDER");
 			if (!menu->isVisible()) {
 				if (!render.isEmpty()) {
+					QT_WARNING_PUSH
+					QT_WARNING_DISABLE_DEPRECATED
 					QApplication::setActiveWindow(&window);
+					QT_WARNING_POP
 					menu->setAttribute(Qt::WA_DontShowOnScreen);
 				}
 				menu->popup(button->mapToGlobal(QPoint{ 0, button->height() }));
