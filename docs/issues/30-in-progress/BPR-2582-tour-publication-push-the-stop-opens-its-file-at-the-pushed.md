@@ -7,8 +7,8 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["win"]
-metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json","origin":"full Windows suites on 2026-12-08, recorded on BPR-2525","waiting_on":"two full Windows Release suites on JaegAW, which need a signed-in desktop session there","milestone_plan":{"id":"bpr-2582-windows-release-suites","path":"docs/rfcs/plans/bpr-2582-windows-release-suites/milestone-plan.json"}}
-acceptance: [{"criterion": "The course prints which file and head the stop opened on failure", "outcome": "pass", "revision": "86775024c", "evidence": {"kind": "command", "detail": "tests/end_to_end/review_tour_publication_public_path.cpp prints tour-push-opened: on any miss and fails at once on an earlier-head open (macOS negative control, 16/96 at the unfixed app, recorded below)"}}, {"criterion": "The cause is found and fixed", "outcome": "pass", "revision": "86775024c", "evidence": {"kind": "command", "detail": "epoch_settling() waits for the epoch to adopt the last accepted handoff's head (Cause and Change below). Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release) at 86775024c, the row run directly from the SSH session with its CTest environment: 16 of 16 eight at once (11.5-12.9 s) and 16 of 16 eight at once with BPR_TEST_JITTER_SEED=2582 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (45.5-49.3 s); no run printed tour-push-opened:. Logs C:\\bpr-winev\\a2581\\evidence\\d-push1, d-push2."}}, {"criterion": "Two full Windows suites pass", "outcome": "pending", "revision": "86775024c", "evidence": {"kind": "observation", "detail": "Not run: no one is signed in to the station, so every sandboxed Qt row fails 0xc0000142 from SSH or an S4U task (BPR-2205), and an Interactive task never starts."}}]
+metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json","origin":"full Windows suites on 2026-12-08, recorded on BPR-2525","milestone_plan":{"id":"bpr-2582-windows-release-suites","path":"docs/rfcs/plans/bpr-2582-windows-release-suites/milestone-plan.json"}}
+acceptance: [{"criterion":"The course prints which file and head the stop opened on failure","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"tests/end_to_end/review_tour_publication_public_path.cpp prints tour-push-opened: on any miss and fails at once on an earlier-head open (macOS negative control, 16/96 at the unfixed app, recorded below)"}},{"criterion":"The cause is found and fixed","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"epoch_settling() waits for the epoch to adopt the last accepted handoff's head (Cause and Change below). Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release) at 86775024c, the row run directly from the SSH session with its CTest environment: 16 of 16 eight at once (11.5-12.9 s) and 16 of 16 eight at once with BPR_TEST_JITTER_SEED=2582 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (45.5-49.3 s); no run printed tour-push-opened:. Logs C:\\bpr-winev\\a2581\\evidence\\d-push1, d-push2."}},{"criterion":"Two full Windows suites pass","outcome":"pending","revision":"a0479832cb1cfa19e5e9b73b22f142bc2063bff7","evidence":{"kind":"observation","detail":"application_review_tour_publication_push passed in 11.9342 and 11.3138 seconds on JaegAW. The two comprehensive Release suites exited 8 with 22 and 24 failed tests. Two passing suites remain required."}}]
 ---
 
 # BPR-2582: Tour publication push: the stop opens its file at the pushed head (Windows flake)
@@ -113,3 +113,16 @@ The two full suites are still owed. No one is signed in to the station:
 every sandboxed Qt row fails 0xc0000142 from SSH or an S4U task (BPR-2205),
 and an Interactive task never starts. They need a signed-in desktop session
 on JaegAW.
+
+## Direct Windows checks on 2026-12-13
+
+The signed-in session became available after the earlier report. I checked
+the selection, preflight, manifest, timings and JUnit results under
+`C:\bpr-winev\suites-run1` and `suites-run2`. Both were comprehensive
+four-job Windows Release runs on JaegAW at `a0479832c`. Each started all
+1,172 selected tests including the three preflight checks.
+
+`application_review_tour_publication_push` passed in **11.9342 and 11.3138 seconds**.
+Both suites exited 8, with 22 and 24 failed tests respectively. The row
+passed twice. Two passing full suites are still owed. The earlier station
+sign-in request is superseded.
