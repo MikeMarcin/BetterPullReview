@@ -1,3 +1,4 @@
+#include "../support/render_prompt_sample.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/enhance_control.hpp"
 
@@ -346,6 +347,7 @@ namespace {
 		expect(actions.size() == 2 && actions[0]->text() == QStringLiteral("Enhance") && actions[0]->objectName() == QStringLiteral("enhancePromptShipped")
 				   && actions[1]->text() == QStringLiteral("Make it formal") && actions[1]->objectName() == QStringLiteral("enhancePromptOwn"),
 			   "each by name, the shipped one first");
+		bpr::tests::render_prompt_sample(*menu, QStringLiteral("enhance-choices"));
 		actions[1]->trigger();
 		drain();
 		expect(f.Asked.size() == before + 1U && f.Asked.back().Prompt == "mine.formal" && f.Asked.back().Raw == "nit: maybe simpler", "the chosen prompt rides the request");

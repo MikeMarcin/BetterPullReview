@@ -21,6 +21,7 @@
 ///   reviewer's own pending comment.
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/render_prompt_sample.hpp"
 #include "bpr/core/feature_blocks.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -230,6 +231,9 @@ auto main(int argc, char** argv) -> int
 			   "the Proposed fix offers Apply disabled, naming its reason");
 		expect(note(every).isEmpty(), "nothing is noted when every declared block came");
 		expect(tab->turn_draft_button(every) != nullptr && !tab->turn_draft_button(every)->isHidden(), "the answer's own keep action is still offered beside the blocks");
+		bpr::tests::render_prompt_sample(*comment->parentWidget(), QStringLiteral("suggested-comment"));
+		bpr::tests::render_prompt_sample(*change->parentWidget(), QStringLiteral("suggested-change"));
+		bpr::tests::render_prompt_sample(*actions.Applies.front()->parentWidget(), QStringLiteral("proposed-fix"));
 		std::cout << "feature-blocks: boxes=pass\n";
 
 		// The Suggested comment drafts at its lines.
@@ -257,6 +261,7 @@ auto main(int argc, char** argv) -> int
 		const auto missing = ask(QStringLiteral("Answer briefly and leave out the blocks. /bpr:suggested-comment"), "missing");
 		wait([&] { return !note(missing).isEmpty(); }, "a declared block left out is noted");
 		expect(note(missing).contains(QStringLiteral("gave no Suggested comment")) && actions_of(*tab, missing).Keeps.empty(), "the note names the Feature: " + note(missing).toStdString());
+		bpr::tests::render_prompt_sample(*tab->turn_feature_note(missing), QStringLiteral("missing"));
 		std::cout << "feature-blocks: missing=pass\n";
 
 		// AC07: a malformed block is noted and offers nothing; the rest shows.
@@ -265,6 +270,7 @@ auto main(int argc, char** argv) -> int
 		const auto bad = actions_of(*tab, malformed);
 		expect(bad.Keeps.empty() && bad.Applies.empty() && note(malformed).contains(QStringLiteral("could not be used")) && tab->turn_answer(malformed).contains(QStringLiteral("Fixture answer")),
 			   "a malformed block offers no action, the rest of the answer presents: " + note(malformed).toStdString());
+		bpr::tests::render_prompt_sample(*tab->turn_feature_note(malformed), QStringLiteral("malformed"));
 		std::cout << "feature-blocks: malformed=pass\n";
 
 		// AC15 (presented): an undeclared block is plain code.
@@ -272,6 +278,7 @@ auto main(int argc, char** argv) -> int
 		const auto plain = actions_of(*tab, stray);
 		expect(tab->turn_declared_features(stray).empty() && tab->turn_answer(stray).contains(QStringLiteral("bpr-proposed-fix")) && plain.Keeps.empty() && plain.Applies.empty() && note(stray).isEmpty(),
 			   "an undeclared block is plain code with no action and no note");
+		bpr::tests::render_prompt_sample(*tab->turn_answer_view(stray), QStringLiteral("plain"));
 		std::cout << "feature-blocks: undeclared=pass\n";
 
 		// AC03: a person's own prompts answer in their Result's shape.
