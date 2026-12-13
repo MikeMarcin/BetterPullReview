@@ -4115,6 +4115,21 @@ namespace bpr::app::detail {
 					return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::unsupported_capability) };
 				}
 				if (aRequest.Wire.Operation == read_operation::list_requested_reviewers && !State->PersonalDiscovery) {
+					// [[BPR-2112]]. The reviewer mutation and the fallback REST
+					// roster observe the same fixture, including removals.
+					if (State->ReviewersServed && Role == fixture_transport_role::account && validate_github_wire_request(State->Profile, aRequest)) {
+						auto users = QJsonArray{ };
+						{
+							const std::scoped_lock lock{ State->Mutex };
+							for (const auto& login : State->RequestedReviewers) {
+								users.append(QJsonObject{ { "login", QString::fromStdString(login) }, { "node_id", QString::fromStdString("U_" + login) } });
+							}
+						}
+						const auto body     = QJsonDocument{ QJsonObject{ { "users", users }, { "teams", QJsonArray{ } } } }.toJson(QJsonDocument::Compact);
+						auto       response = wire_response{ .Status = 200, .Headers = response_headers(), .Body = body.toStdString(), .Completeness = page_completeness::complete };
+						append_rate_limit_headers(response, aRequest.Wire.Operation);
+						return github_wire_success{ .Correlation = aRequest.Correlation, .Response = std::move(response) };
+					}
 					return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::unavailable) };
 				}
 				if (aRequest.Wire.Operation == read_operation::list_commit_statuses && !State->Descriptor.Paged) {

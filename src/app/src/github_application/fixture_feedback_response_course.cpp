@@ -362,7 +362,7 @@ namespace bpr::app {
 			}
 			note(said + " replies=" + std::to_string(mutations().Replies - probe.Before.Replies));
 			probe.Evidence.ReadAll = observed && contains(observed->Replied, "thread:" + std::string{ first }) && contains(observed->Replied, "thread:" + std::string{ third })
-				&& contains(observed->Resolved, first) && mutations().Replies == probe.Before.Replies + 2U;
+				&& contains(observed->Resolved, first) && contains(observed->Requested, "octo-reviewer") && mutations().Replies == probe.Before.Replies + 2U;
 			next(phase::resolving_again);
 			return result::pending;
 		}
@@ -380,7 +380,7 @@ namespace bpr::app {
 			next(phase::requesting_again);
 			return result::pending;
 		case phase::requesting_again:
-			// A resumed request whose read did not list it: GitHub is read
+			// Even if a caller asks again after the read, GitHub is read
 			// first, the request is open, and nothing is written again.
 			if (!probe.Asked) {
 				probe.Asked  = true;

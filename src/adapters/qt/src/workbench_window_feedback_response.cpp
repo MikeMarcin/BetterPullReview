@@ -268,10 +268,13 @@ namespace bpr::qt {
 		const auto plan = pressed ? std::optional<core::response_plan>{ } : feedback_response_plan();
 
 		// What is shown: before the press the plan, after it each step.
-		auto        signature = std::string{ };
-		auto        lines     = std::vector<QWidget*>{ };
-		auto* const layout    = static_cast<QVBoxLayout*>(FeedbackResponseLines->layout());
-		const auto  wordsOf   = [this](const core::response_step& aStep, const core::feedback_response_record& aRecord) -> QString {
+		auto signature = std::string{ };
+		// A held-back reply can keep the next preview on screen after a
+		// successful press. Its choices belong to the next response. Keep
+		// a separate, read-only list of what the last one actually sent.
+		const auto  previous = !pressed && standing == core::response_standing::published;
+		auto* const layout   = static_cast<QVBoxLayout*>(FeedbackResponseLines->layout());
+		const auto  wordsOf  = [this](const core::response_step& aStep, const core::feedback_response_record& aRecord) -> QString {
 			switch (aStep.Kind) {
 			case core::response_step_kind::commit:
 				return aRecord.Commit ? (aRecord.Commit->Files.size() == 1U ? tr("Commit 1 file: %1") : tr("Commit %1 files: %2").arg(aRecord.Commit->Files.size())).arg(QString::fromStdString(aRecord.Commit->Subject))
@@ -302,6 +305,9 @@ namespace bpr::qt {
 		} else if (plan) {
 			signature = "plan:" + core::feedback_response_identity(*plan);
 		}
+		if (previous) {
+			signature += "\nprevious:" + core::encode_feedback_response(*FeedbackResponse);
+		}
 		if (signature != FeedbackResponseLinesShown) {
 			FeedbackResponseLinesShown = signature;
 			while (auto* const item = layout->takeAt(0)) {
@@ -312,16 +318,7 @@ namespace bpr::qt {
 				}
 				delete item;
 			}
-			if (pressed) {
-				for (const auto& step : FeedbackResponse->Steps) {
-					auto* const line = plain_label(tr("%1: %2").arg(wordsOf(step, *FeedbackResponse), stateWords(step)), FeedbackResponseLines, QStringLiteral("workbenchFeedbackResponseStep"),
-												   step.State != core::response_step_state::failed);
-					line->setProperty("bprKind", QString::fromUtf8(core::stable_name(step.Kind).data()));
-					line->setProperty("bprState", QString::fromUtf8(core::stable_name(step.State).data()));
-					line->setProperty("bprSubject", QString::fromStdString(step.Subject));
-					layout->addWidget(line);
-				}
-			} else if (plan) {
+			if (plan) {
 				for (const auto& reply : plan->Replies) {
 					const auto posted = core::response_reply_text(reply.Body, reply.Fixed, reply.Fixed ? "<this commit>" : "");
 					auto       words  = reply.HeldBack ? tr("Held back, not posted: %1").arg(feedback_item_words(reply.Item))
@@ -373,6 +370,22 @@ namespace bpr::qt {
 							FeedbackRerequestTicked->push_back(name);
 						}
 					});
+				}
+			}
+			if (previous) {
+				auto* const heading = plain_label(tr("Last response published"), FeedbackResponseLines, QStringLiteral("workbenchFeedbackResponsePublished"), false);
+				heading->setFont(FeedbackResponseHeading->font());
+				heading->setContentsMargins(0, 6, 0, 0);
+				layout->addWidget(heading);
+			}
+			if (pressed || previous) {
+				for (const auto& step : FeedbackResponse->Steps) {
+					auto* const line = plain_label(tr("%1: %2").arg(wordsOf(step, *FeedbackResponse), stateWords(step)), FeedbackResponseLines, QStringLiteral("workbenchFeedbackResponseStep"),
+												   step.State != core::response_step_state::failed);
+					line->setProperty("bprKind", QString::fromUtf8(core::stable_name(step.Kind).data()));
+					line->setProperty("bprState", QString::fromUtf8(core::stable_name(step.State).data()));
+					line->setProperty("bprSubject", QString::fromStdString(step.Subject));
+					layout->addWidget(line);
 				}
 			}
 		}

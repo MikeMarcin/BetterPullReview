@@ -26,6 +26,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QTabBar>
+#include <QTimer>
 
 #include <algorithm>
 #include <cstdlib>
@@ -123,6 +124,9 @@ namespace {
 		// GitHub's address, answered by the bare repository beside it.
 		aGit(primary, { "remote", "set-url", "origin", "https://github.com/acme/parser.git" });
 		aGit(primary, { "config", "url." + hosted.string() + ".insteadOf", "https://github.com/acme/parser.git" });
+		// The fixture must stay on disk even when opened outside CTest.
+		expect(aGit.output(primary, { "ls-remote", "--get-url", "origin" }, aRoot / "origin.txt") == hosted.string(),
+			   "the sample remote resolves to this run's bare repository");
 		aGit(primary, { "checkout", "--quiet", "-b", "feature/tokens" });
 		commit(aGit, primary, "src/parser.cpp", "int count()\n{\n\treturn 2;\n}\n", "count tokens");
 		commit(aGit, primary, "src/lexer.cpp", "int lex()\n{\n\treturn 0;\n}\n", "lex tokens");
@@ -427,6 +431,13 @@ namespace {
 		return std::ranges::find(shown, aStep) != shown.end();
 	}
 
+	void check_published_steps(const qt::workbench_window& aWindow, const QWidget& aPage)
+	{
+		const auto steps = steps_shown(aPage);
+		expect(!steps.empty() && steps.size() == aWindow.feedback_response_shown()->Steps.size() && std::ranges::all_of(steps, [](const auto& aStep) { return aStep.ends_with("=done"); }),
+			   "AC08: a held-back reply cannot hide the published steps when the next preview appears");
+	}
+
 	auto standing(const qt::workbench_window& aWindow) -> core::response_standing
 	{
 		return aWindow.feedback_response_shown() ? core::response_standing_of(*aWindow.feedback_response_shown()) : core::response_standing::none;
@@ -463,7 +474,7 @@ enum class interruption {
 	unchanged,
 };
 
-static auto course(int aArgc, char** aArgv, const interruption aCase) -> int
+static auto course(int aArgc, char** aArgv, const interruption aCase, const std::string_view aLook = { }) -> int
 {
 	const auto git = tests::workspace_contract::git_from(aArgc, aArgv);
 	if (!git || aArgc < 5) {
@@ -591,6 +602,48 @@ static auto course(int aArgc, char** aArgv, const interruption aCase) -> int
 	capture(window, QStringLiteral("feedback-response-plan"));
 
 	const auto headBefore = trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch));
+
+	// [[BPR-2112]]. Each look starts with its own freshly prepared local
+	// repository and the same real run as the assertions above. Hold the
+	// window at the requested step. Only the bare repository receives Git.
+	if (!aLook.empty()) {
+		if (aLook == "refused") {
+			const auto other = root / "other";
+			(*git)(root, { "clone", "--quiet", "--branch", "feature/tokens", hosted.string(), other.string() });
+			commit(*git, other, "OTHER.md", "someone else\n", "another push");
+			(*git)(other, { "push", "--quiet", "origin", "feature/tokens" });
+		}
+		if (aLook != "plan") {
+			const auto before = github.head();
+			respond->click();
+			tests::wait_for_state(
+				[&] {
+					settle(s.Lanes);
+					return aLook == "refused" ? standing(window) == core::response_standing::stopped && shows(*feedback, "push:=failed")
+											  : standing(window) == core::response_standing::published;
+				},
+				"the response reached the chosen step", [&] { print_steps(*feedback); });
+			if (aLook == "refused") {
+				expect(github.Calls.empty() && github.head() == before && shows(*feedback, "commit:=done"), "the refused push left only a local commit");
+			} else {
+				check_published_steps(window, *feedback);
+				expect(github.head() != before && github.posted("T1") == 1U && github.posted("T2") == 1U && github.posted("T3") == 0U && github.posted("T4") == 1U
+						   && window.feedback_shown().Done.size() == 3U,
+					   "the sample published only the selected replies and marked them Done");
+			}
+		}
+		settle(s.Lanes);
+		expect(feedback->isVisible() && part->isVisibleTo(feedback), "the response page is visible");
+		capture(window, QStringLiteral("feedback-response-look-") + QString::fromStdString(std::string{ aLook }));
+		if (aArgc == 8 && std::string_view{ aArgv[7] } == "--check") {
+			return EXIT_SUCCESS;
+		}
+		auto pump = QTimer{ };
+		QObject::connect(&pump, &QTimer::timeout, &window, [&s] { s.Lanes.drain(); });
+		pump.start(16);
+		std::cout << "ATTENDED_RESPONSE_" << aLook << std::endl;
+		return QApplication::exec();
+	}
 
 	if (aCase == interruption::journal_failure) {
 		auto committed = false;
@@ -786,6 +839,7 @@ static auto course(int aArgc, char** aArgv, const interruption aCase) -> int
 	expect(done == std::vector<std::string>{ "thread:T1", "thread:T2", "thread:T4" }, "AC06: the items whose reply was posted are Done");
 	expect(std::ranges::none_of(window.feedback_shown().Items, [](const core::feedback_item& aItem) { return aItem.Id == "thread:T1"; }), "AC06: a Done item leaves the list");
 	expect(read_file(notes) == "My own notes, not for this commit.\n", "my own file still left as it was");
+	check_published_steps(window, *feedback);
 	capture(window, QStringLiteral("feedback-response-published"));
 
 	// With nothing to push, the press reads Post replies.
@@ -803,6 +857,21 @@ static auto course(int aArgc, char** aArgv, const interruption aCase) -> int
 auto main(int aArgc, char** aArgv) -> int
 try {
 	QApplication app{ aArgc, aArgv };
+	if (aArgc >= 6 && std::string_view{ aArgv[5] } == "--attended-response") {
+		if ((aArgc != 7 && aArgc != 8) || (aArgc == 8 && std::string_view{ aArgv[7] } != "--check")
+			|| !tests::workspace_contract::git_from(aArgc, aArgv) || std::string_view{ aArgv[3] } != "--agent") {
+			return EXIT_FAILURE;
+		}
+		const auto look = std::string_view{ aArgv[6] };
+		if (look != "refused" && look != "published" && look != "plan") {
+			return EXIT_FAILURE;
+		}
+		const auto result = course(aArgc, aArgv, interruption::unchanged, look);
+		if (result == EXIT_SUCCESS && aArgc == 8) {
+			std::cout << "ATTENDED_RESPONSE_" << look << std::endl;
+		}
+		return result;
+	}
 	for (const auto scenario : { interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
 		if (course(aArgc, aArgv, scenario) != EXIT_SUCCESS) {
 			return EXIT_FAILURE;
