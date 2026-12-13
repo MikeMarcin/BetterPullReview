@@ -7,7 +7,7 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["windows"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-1789--BPR-1790--55a3d3d1a1c6.json", "kind": "defect", "found_by": "owner chat, 2026-10-27", "related_rfcs": ["RFC-BPR-0014"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-1789--BPR-1790--55a3d3d1a1c6.json","kind":"defect","found_by":"owner chat, 2026-10-27","related_rfcs":["RFC-BPR-0014"],"milestone_plan":{"id":"bpr-1789-windows-desktop-launch","path":"docs/rfcs/plans/bpr-1789-windows-desktop-launch/milestone-plan.json"}}
 acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "9e4830bc93c9323c74fbec4e5c319f99e0638478", "evidence": {"kind": "command", "detail": "tests/scripts/package_runtime_tests.py test_windows_desktop_app_opens_no_console: app_better_pull_review is WIN32_EXECUTABLE with /ENTRY:mainCRTStartup under MSVC; app_bpr is not. architecture_boundary_tests.py (159) pass."}}, {"criterion": "AC2", "outcome": "pending", "revision": "9e4830bc93c9323c74fbec4e5c319f99e0638478", "evidence": {"kind": "command", "detail": "Not run: a native Windows build launched from Explorer or the Start menu shows the window and no console; a course that redirects stderr still reads its markers. No Windows build host was reachable from this session."}}]
 ---
 
