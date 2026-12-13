@@ -48,3 +48,21 @@ ten harmless turns; ask before running it.
   gate, and `scripts/antigravity_qualification.py check` passes.
 - **AC2:** An Antigravity CLI 1.5.23 on a recorded platform is admitted and
   shown as the qualified launch for 1.5.23; 1.5.20 stays admitted.
+
+
+## Installed version and course preparation on 2026-12-13
+
+The owner authorized one Ubuntu course in session
+`9f9480a8cb6084a944568e2c7101ac08` through sequence 16.
+The installed binaries report 1.5.23 on Ubuntu x86_64 and 1.5.28 on the
+arm64 Mac. The Mac binary supplies no 1.5.23 evidence.
+
+On JaegAW, `antigravity_qualification.py prepare` created a fresh synthetic
+course and `probe` ran in a temporary home. The separate owner-only settings
+folder contains the generated strict settings and review agent. The
+wizard `a17b6c78-9767-4970-9cdd-60faf2e3ac1a`
+at `/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/ubuntu/state`
+is active for Antigravity’s own terminal sign-in. No model turn has been
+spent. The approved course, any resulting record and the admission checks
+still await that sign-in. Existing qualification checks pass with two
+records, both at 1.5.20.
