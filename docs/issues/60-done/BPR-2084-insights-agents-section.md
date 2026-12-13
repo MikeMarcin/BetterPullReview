@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2084"
 title: "The Agents section in Insights"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0121"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0012-insights-agents-section.md"}
 depends_on: []
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"application_agent_invocation_host and application_insights_public_path, including four AI review runs, three answered and one failed."}},{"criterion":"AC02","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"The Qt and public-path tests distinguish $2.25 reported with one missing from zero. The SQLite course verifies the stored sum."}},{"criterion":"AC03","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"core_insights_agents and sqlite_insights_agents_storage cover offered and decided once, including prior keeps across restart."}},{"criterion":"AC04","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"sqlite_insights_agents_storage covers the earlier store version, purge, reset and anonymized counters without the text canaries."}},{"criterion":"AC05","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"qt_insights_agents_section compares every feature label and row to the core catalog. The composed render holds all ten features."}},{"criterion":"AC06","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"observation","detail":"The owner accepted agents-counts in decision 055afb18-e03c-486c-a469-8f0a3c60b511. Both themes were checked separately after adding the requested alternating rows."}}]
 ---
 
 # The Agents section in Insights
@@ -95,3 +96,16 @@ views unchanged. The composed Insights test measured 6 MiB in the two
 scratch folders and verified the seeded counts and unreported costs.
 Qt and public-path tests passed. Both private HTTPS and loopback served
 the ready questions. No owner answer is assumed.
+
+## Owner review on 2026-12-13
+
+Session `4104dc453259b804f86309c2fe118f5f` returned through event 25.
+The reviewed revision was `57b43de4f30d1eb48eab340ce2b7e8268604b560`.
+
+- Accepted `agents-counts` (`055afb18-e03c-486c-a469-8f0a3c60b511`).
+
+The owner asked for alternating backgrounds on the accepted table. The
+new test failed on the plain table and passed with Qt's alternating row
+colors. I checked both application renders. All ten feature rows fit and
+both themes distinguish adjacent rows. The five checks below passed in
+the Mac dev build. The separate real-session comparison belongs to [[BPR-2085]].

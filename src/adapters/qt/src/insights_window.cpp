@@ -961,6 +961,7 @@ namespace bpr::qt {
 		AgentFeatures->verticalHeader()->hide();
 		AgentFeatures->setFrameShape(QFrame::NoFrame);
 		AgentFeatures->setShowGrid(false);
+		AgentFeatures->setAlternatingRowColors(true);
 		AgentFeatures->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		AgentFeatures->setSelectionBehavior(QAbstractItemView::SelectRows);
 		AgentFeatures->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

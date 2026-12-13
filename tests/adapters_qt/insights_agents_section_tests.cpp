@@ -103,6 +103,7 @@ try {
 	tabs->setCurrentIndex(tabs->count() - 1);
 	auto* table = window.findChild<QTableWidget*>(QStringLiteral("insightsAgentFeatures"));
 	expect(table != nullptr, "the section has its feature table");
+	expect(table->alternatingRowColors(), "alternating rows keep wide run and suggestion counts together");
 
 	// AC05. Every agent feature core counts has its row, labelled as core names it.
 	expect(table->rowCount() == static_cast<int>(core::insights_agent_feature_count), "one row per agent feature: a feature with no row fails here");
