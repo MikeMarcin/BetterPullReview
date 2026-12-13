@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2500"
 title: "Antigravity on Linux signs in inside BetterPullReview's own settings folder"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0131"]
 depends_on: []
 priority: "P2"
 platforms: ["linux"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-2500--BPR-2501--f9545f75664f.json", "origin": "BPR-2488 start-log measurement on WSL Ubuntu 26.04, 2026-12-03", "owner_decision": "pending: the recommended design below, or an alternative"}
+metadata: {"reservation": "docs/issues/_reservations/BPR-2500--BPR-2501--f9545f75664f.json", "origin": "BPR-2488 start-log measurement on WSL Ubuntu 26.04, 2026-12-03", "owner_decision": "Accepted 2026-12-12 in session 9f9480a8cb6084a944568e2c7101ac08, decision 573380c7-21f9-4f53-a9a4-30886911fd01. Separate Linux sign-in outside the app with a copyable command and Check again. No change on macOS.", "milestone_plan": {"id": "bpr-2500-linux-agent-sign-in", "path": "docs/rfcs/plans/bpr-2500-linux-agent-sign-in/milestone-plan.json"}}
 ---
 
 # BPR-2500: Antigravity on Linux signs in inside BetterPullReview's own settings folder
@@ -44,7 +44,7 @@ the user there from a review that fails, and the step reads as a fault rather
 than a one-time setup. Confirm what a failing review run (not Check) shows
 before building.
 
-## Recommended design (owner to decide)
+## Accepted design (2026-12-12)
 
 A one-time **Sign in for BetterPullReview** step on Linux, offered when Add
 agent or Check finds Antigravity signed out in BetterPullReview's folder and
@@ -58,12 +58,11 @@ command or shows it with Copy, then re-runs Check to see the sign-in land. It
 says plainly that this is a separate sign-in for BetterPullReview's reviews,
 done once.
 
-Open before building: whether the step may relay `agy`'s link-and-code prompt
-inside the app (RFC-BPR-0131 says the exchange stays outside; an in-app relay
-would need an amendment), and how Windows behaves (unobserved; the command
-already names the folder there).
+The owner chose the copyable command for setup, Check and failed reviews.
+Run it in a terminal. The link, code and authentication exchange stay
+outside BetterPullReview. Windows qualification belongs to [[BPR-2432]].
 
-## Alternatives (not chosen; for the owner)
+## Alternatives considered
 
 - **Link to the user's real token file** (a symlink or hard link from
   BetterPullReview's folder to `~/.gemini/antigravity-cli/antigravity-oauth-token`).
