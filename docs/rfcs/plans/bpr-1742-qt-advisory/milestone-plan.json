@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-1742-qt-advisory",
+  "scope": {
+    "issues": [
+      "BPR-1742"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "qt-advisory",
+      "outcome": "The release security record tracks the PCRE2 advisory outside scanner counts, with a review per artifact.",
+      "work": [
+        {
+          "issue": "BPR-1742"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Independent decisions cover the four named artifacts and each later Qt 6.12.x candidate with architecture, JIT, pattern origin and recheck trigger.",
+        "Preserve the recorded owner answer and name the advisory in the next release security record."
+      ],
+      "boundary": "No release or trust approval, private Qt patch, rescan of a substituted artifact or change to the scanner findings."
+    }
+  ],
+  "unplanned_work": []
+}

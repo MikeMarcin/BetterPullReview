@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0038"]
 depends_on: []
 priority: "P2"
 platforms: ["mac","win","linux"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-1742--BPR-1743--04a7cd1de032.json","found_by":"RFC-0038 security-audit port, 2026-10-22","found_at":"4e318b625","related_cards":["BPR-0962"],"triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"AC2 answered 2026-10-23; AC1 retargeted to current artifacts; AC3 was missed by v0.3.3 and v0.3.4 and carries to the next release."}}
+metadata: {"reservation":"docs/issues/_reservations/BPR-1742--BPR-1743--04a7cd1de032.json","found_by":"RFC-0038 security-audit port, 2026-10-22","found_at":"4e318b625","related_cards":["BPR-0962"],"triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"AC2 answered 2026-10-23; AC1 retargeted to current artifacts; AC3 was missed by v0.3.3 and v0.3.4 and carries to the next release."},"milestone_plan":{"id":"bpr-1742-qt-advisory","path":"docs/rfcs/plans/bpr-1742-qt-advisory/milestone-plan.json"}}
 ---
 
 # BPR-1742: Dispose of PCRE2's JIT-stack advisory for the Qt 6.12.0 releases
