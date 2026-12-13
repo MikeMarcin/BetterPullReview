@@ -357,3 +357,40 @@ and 100%. Both longest gaps recorded zero GUI CPU. Windows provided
 no thread scheduling delay measurement. System activity cannot
 distinguish blocked work from runnable work in these gaps. The failures
 stand and the limits are unchanged.
+
+### Conversation placement during History refresh
+
+I traced refreshes 2 through 5 on separate offscreen Windows builds.
+The read host prepares a complete review before it publishes. When the
+head changed, the old selection still existed at publication. The UI
+thread built that review again before rejecting the stale source. Then
+the epoch handoff cleared the selection and published the same unplaced
+conversations again.
+
+At `e32a7c3a0` the application checks the exact source before building a
+replacement. A mismatch clears the cached roots and leaves the prepared
+server content, Markdown context and hostname in place. Clearing a
+matching source or a commit filter still removes its placements.
+
+On JaegAW I timed the Qt callback containing the longest conversation
+publication at each refresh. Values are ms, including work done while
+the selection cleared.
+
+| Refresh | Before | Of which second publication | After |
+|---|---:|---:|---:|
+| 2 | 90.50 | 19.27 | 248.35 |
+| 3 | 67.39 | 14.35 | 50.68 |
+| 4 | 63.75 | 14.74 | 52.80 |
+| 5 | 58.91 | 11.99 | 45.13 |
+
+All four extra publications disappeared. Refresh 2 still had a
+221.46 ms first publication in the second trace. The private probes
+stopped deliberately after epoch 5. Neither earns timing credit.
+
+The regression exercises the changed head, the preserved server text
+and decoding again on return to the exact head. The Mac dev architecture
+and composition checks passed 4/4. The arm64 Release selection passed
+16/16 including the permalink, commit filter, merge base, local and
+unattachable comment paths, publication push and all three timing tests.
+The 32-epoch History run took 105.84 s, with a 17.20 ms maximum gap at
+refresh 2 and 12.58 ms at shutdown.
