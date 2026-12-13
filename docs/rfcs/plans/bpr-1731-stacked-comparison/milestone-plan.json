@@ -1,0 +1,27 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-1731-stacked-comparison",
+  "scope": {
+    "issues": [
+      "BPR-1731"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "shape-stacked-comparison",
+      "outcome": "Reviewers can judge how a stacked comparison would preserve the two source files, navigation and suggestion editing.",
+      "work": [
+        {
+          "issue": "BPR-1731"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "A written RFC proposal or an owner decision answers the layout, link map, scrolling, drawer and suggestion questions before code changes."
+      ],
+      "boundary": "Shape the proposal only. Leave the existing comparisons and the adopted suggestion contract in place."
+    }
+  ],
+  "unplanned_work": []
+}
