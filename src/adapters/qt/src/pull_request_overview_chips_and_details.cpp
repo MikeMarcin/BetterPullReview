@@ -231,6 +231,9 @@ namespace bpr::qt {
 			if (DescriptionEdit) {
 				DescriptionEdit->setIcon(conversation_icon(conversation_glyph::edit, palette()));
 			}
+			if (CheckAsk) {
+				apply_agent_accent(*CheckAsk, palette());
+			}
 			if (SuggestUpdateFromTarget) {
 				apply_agent_accent(*SuggestUpdateFromTarget, palette());
 			}

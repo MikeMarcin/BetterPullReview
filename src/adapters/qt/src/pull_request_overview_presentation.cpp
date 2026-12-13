@@ -345,8 +345,9 @@ namespace bpr::qt {
 		CheckLinkDispatch = std::move(aDispatch);
 	}
 
-	void pull_request_overview_page::set_check_ask_dispatch(std::function<void(const std::string&)> aDispatch)
+	void pull_request_overview_page::set_check_ask_dispatch(check_prompts aPrompts, check_ask aDispatch)
 	{
+		CheckPrompts     = std::move(aPrompts);
 		CheckAskDispatch = std::move(aDispatch);
 		present_selected_check();
 	}
@@ -458,7 +459,12 @@ namespace bpr::qt {
 		if (!Projection) {
 			CheckOpen->setToolTip(QStringLiteral("Available when the review has loaded"));
 		}
-		CheckAsk->setVisible(Projection.has_value() && row->Askable && CheckAskDispatch);
+		const auto offered = Projection && row->Askable && CheckAskDispatch && CheckPrompts;
+		CheckAsk->setVisible(offered);
+		if (offered) {
+			const auto prompts = CheckPrompts(row->Identity);
+			CheckAsk->setToolTip(prompts.empty() ? tr("Open the Agent tab with this check attached.") : tr("Ask the agent “%1” about this check. Right-click the row for other questions.").arg(QString::fromStdString(prompts.front().Label)));
+		}
 	}
 
 	void pull_request_overview_page::present_files_heading(const application::pull_request_overview_projection& aProjection)

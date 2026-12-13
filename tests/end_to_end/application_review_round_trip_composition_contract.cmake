@@ -4882,8 +4882,13 @@ function(bpr_verify_app_source_tree app_source_root)
     # to a different head. Clearing the selection removes only an actual
     # source or filter placement. Markdown authority, provider selection,
     # the grant and the production mutation branch are unchanged.
+    # [[BPR-1809]], [[BPR-2080]]. The fixture triggers the named removal
+    # action and measures gestures after the publication read and Overview
+    # receipts settle. The check button and menu send a current, enabled
+    # offer through the existing Agent tab. No new capability, provider,
+    # grant or GitHub mutation path.
 	set(bpr_expected_production_app_manifest_digest
-        "cadd57c37761f6e5a716a6f64b5faea23f7e95e981a8944b5fea07e3e056724f"
+        "00c49e6f24b61277688cb3f4c02eacd633477c08e8acd8e107aa3aea3d0807b5"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

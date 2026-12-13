@@ -232,11 +232,14 @@ namespace bpr::qt {
 		auto       x       = wrapped ? role_indent + room + 1 : role_indent + boxes.back().width() + role_gap + 2;
 		auto       y       = 2 + height - line;
 		for (const auto& chip : Chips) {
-			const auto width = std::min(room, plain.horizontalAdvance(chip) + (2 * role_pad) + 2);
-			if (x + width > role_indent + room) {
-				x = role_indent;
+			// Below the avatar the whole line is available, including
+			// its leading edge. Keep the text at the user's font width.
+			const auto natural = plain.horizontalAdvance(chip) + (2 * role_pad) + 2;
+			if (x + natural > role_indent + room) {
+				x = 4;
 				y += line + 2;
 			}
+			const auto width = std::min(role_indent + room - x, natural);
 			boxes.emplace_back(x, y + 2, width, line - 4);
 			x += width + role_gap;
 		}

@@ -333,6 +333,7 @@ namespace bpr::app {
 			awaiting_draft_offered,
 			awaiting_draft_ready,
 			awaiting_draft_refused,
+			awaiting_thread_receipts,
 			passed,
 			failed,
 		};
@@ -370,8 +371,8 @@ namespace bpr::app {
 		/// [[BPR-1852]]. The counters and the time as Ready for review
 		/// found them.
 		std::optional<reviewer_baseline> DraftBaseline;
-		std::optional<std::uint64_t>     DraftQuietBuilds;
-		std::size_t                      DraftQuietTicks = 0U;
+		std::optional<std::uint64_t>     OverviewQuietBuilds;
+		std::size_t                      OverviewQuietTicks = 0U;
 		/// [[BPR-1775]]. The thread's first post was given to another
 		/// account, so the course has someone else's comment to refuse.
 		bool CommentRootRestaged = false;

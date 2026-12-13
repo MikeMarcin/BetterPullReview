@@ -1161,7 +1161,7 @@ namespace bpr::app {
 		/// pull request's quick ask about every failed check, and the
 		/// material a check question carries. `window_check_asks.cpp`.
 		void               bind_check_asks();
-		void               ask_agent_about_check(const std::string& aIdentity);
+		void               ask_agent_about_check(const std::string& aIdentity, const std::string& aPrompt);
 		void               present_asked_check();
 		void               ask_why_checks_failed(const std::string& aLabel);
 		[[nodiscard]] auto compose_check(application::agent_context_observation& aObservation) -> bool;

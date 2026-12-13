@@ -1109,7 +1109,7 @@ namespace bpr::qt {
 		CheckAsk = new quiet_push_button{ QStringLiteral("Ask why it failed"), CheckDetails };
 		CheckAsk->setObjectName(QStringLiteral("overviewAskCheck"));
 		CheckAsk->setAccessibleName(QStringLiteral("Ask the agent why this check failed"));
-		CheckAsk->setToolTip(QStringLiteral("Opens the Agent tab with this check attached. Nothing is sent until you ask; BetterPullReview downloads no log."));
+		wear_agent_accent(*CheckAsk, palette());
 		CheckAsk->hide();
 		auto* const checkActions = new QHBoxLayout;
 		checkActions->setContentsMargins(0, 0, 0, 0);
@@ -1195,15 +1195,50 @@ namespace bpr::qt {
 				CheckLinkDispatch(row->Identity, row->DetailsUrl);
 			}
 		});
-		connect(CheckAsk, &QPushButton::clicked, this, [this] {
-			if (!Projection || !CheckList->currentItem() || !CheckAskDispatch) {
-				return;
+		const auto selectedCheck = [this]() -> const application::overview_check_row* {
+			if (!Projection || !CheckList->currentItem() || !CheckAskDispatch || !CheckPrompts) {
+				return nullptr;
 			}
 			const auto identity = CheckList->currentItem()->data(0, Qt::UserRole).toString().toStdString();
 			const auto row      = std::ranges::find(Projection->CheckRows, identity, &application::overview_check_row::Identity);
-			if (row != Projection->CheckRows.end() && row->Askable) {
-				CheckAskDispatch(row->Identity);
+			return row != Projection->CheckRows.end() && row->Askable ? &*row : nullptr;
+		};
+		connect(CheckAsk, &QPushButton::clicked, this, [this, selectedCheck] {
+			if (const auto* row = selectedCheck()) {
+				const auto identity = row->Identity;
+				const auto prompts  = CheckPrompts(identity);
+				CheckAskDispatch(identity, prompts.empty() ? std::string{ } : prompts.front().Id);
 			}
+		});
+		CheckList->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(CheckList, &QTreeWidget::customContextMenuRequested, this, [this, selectedCheck](const QPoint& aPoint) {
+			auto* item = CheckList->itemAt(aPoint);
+			if (!item) {
+				return;
+			}
+			CheckList->setCurrentItem(item);
+			const auto* row = selectedCheck();
+			if (!row) {
+				return;
+			}
+			const auto prompts = CheckPrompts(row->Identity);
+			if (prompts.empty()) {
+				return;
+			}
+			auto* menu = new QMenu{ CheckList };
+			menu->setAttribute(Qt::WA_DeleteOnClose);
+			menu->setObjectName(QStringLiteral("checkQuestionsMenu"));
+			apply_agent_accent(*menu, palette());
+			for (const auto& prompt : prompts) {
+				auto* action = menu->addAction(QString::fromStdString(prompt.Label).replace(QLatin1Char('&'), QStringLiteral("&&")));
+				connect(action, &QAction::triggered, this, [this, selectedCheck, prompt, identity = row->Identity, commit = row->Commit] {
+					const auto* current = selectedCheck();
+					if (current && current->Identity == identity && current->Commit == commit && std::ranges::contains(CheckPrompts(identity), prompt)) {
+						CheckAskDispatch(identity, prompt.Id);
+					}
+				});
+			}
+			menu->popup(CheckList->viewport()->mapToGlobal(aPoint));
 		});
 		sideColumn->addStretch(1);
 		sideScroll->setWidget(side);

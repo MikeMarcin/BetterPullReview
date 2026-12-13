@@ -6,7 +6,7 @@
 ///
 /// - AC01: Ask why it failed is on the failed and timed-out rows and on no
 ///   other; its press opens the Agent tab with a chip naming the check and
-///   its commit, and sends nothing.
+///   its commit, and asks the first suggested question.
 /// - The chip offers the check's own prompts, Why did this fail? and Did this
 ///   change cause it?, and nothing else.
 /// - AC02: a question asked with the chip has the check as its subject; its
@@ -152,25 +152,17 @@ auto main(int argc, char** argv) -> int
 		QApplication::processEvents();
 		expect(ask->isVisible() && ask->isEnabled(), "the visible Ask why it failed action can be pressed");
 		render(window, QStringLiteral("check-failure-overview"));
+		wait([&] { return tab->setup_readiness() == qt::agent_setup_readiness::ready && access::agent_conversation_loaded(*application).value_or(true); }, "the fixture agent and its conversation are ready");
 		ask->click();
-		QApplication::processEvents();
-		wait([&] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; }, "the fixture agent is set up");
-		// [[BPR-2541]]. Found by RFC-BPR-0136's jitter (seed 3141874376): a
-		// question asked while the saved conversation is still loading is
-		// refused ("Saved conversation is still loading"), so the course asks
-		// once it is loaded, as a person sees it is.
-		wait([&] { return access::agent_conversation_loaded(*application).value_or(true); }, "the Agent tab's saved conversation is loaded");
-
+		wait([&] { return tab->turn_count() == turnsBefore + 1U; }, "one press asks the first check question");
 		const auto chip = tab->conversation_chip_text();
 		expect(tab->conversation_chip() != nullptr && tab->conversation_chip()->isVisible() && chip.contains(QStringLiteral("shader-lint")) && chip.contains(QStringLiteral("b20cb44")),
 			   "the chip names the check and its commit: " + chip.toStdString());
-		expect(tab->turn_count() == turnsBefore, "the press sends nothing");
 		expect(tab->suggestions() == QStringList{ QStringLiteral("Why did this fail?"), QStringLiteral("Did this change cause it?") },
 			   "the chip offers the check's own prompts: " + tab->suggestions().join(QStringLiteral(", ")).toStdString());
 		render(window, QStringLiteral("check-failure-chip"));
 
 		// AC02, AC04: asked; the outside CI's log is not readable.
-		tab->send_prompt(QStringLiteral("Why did this fail?"));
 		wait([&] { return tab->turn_count() == turnsBefore + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(turnsBefore).has_value() && access::agent_invocation_evidence(*application).Quiescent; },
 			 "Why did this fail? is answered");
 		const auto chat = access::agent_chat_evidence(*application);
@@ -188,6 +180,24 @@ auto main(int argc, char** argv) -> int
 		// AC03: nothing more was read from GitHub for the question.
 		const auto readsAfter = access::evidence(*application).AccountReadOperations;
 		expect(readsAfter.size() == readsBefore.size(), "the question read nothing from GitHub: " + std::to_string(readsAfter.size() - readsBefore.size()) + " reads");
+
+		// A different row's question goes to that row, without replacing a draft.
+		const auto saved = QStringLiteral("Ask about the shader later");
+		tab->question_editor()->setPlainText(saved);
+		auto* const linuxCheck = item(*list, QStringLiteral("build-linux"));
+		list->scrollToItem(linuxCheck);
+		list->customContextMenuRequested(list->visualItemRect(linuxCheck).center());
+		auto* const questions = list->findChild<QMenu*>(QStringLiteral("checkQuestionsMenu"));
+		expect(questions && questions->actions().size() == 2 && questions->actions().back()->text() == QStringLiteral("Did this change cause it?"), "the check menu offers the two questions");
+		const auto questionAt = tab->turn_count();
+		questions->actions().back()->trigger();
+		questions->close();
+		wait([&] { return tab->turn_count() == questionAt + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(questionAt).has_value() && access::agent_invocation_evidence(*application).Quiescent; },
+			 "the second menu question is answered");
+		const auto second = access::agent_chat_evidence(*application).LastCheckFailure;
+		expect(second && second->Checks.size() == 1U && second->Checks.front().Name == "build-linux" && tab->turn_asked(questionAt).contains(QStringLiteral("Did this change cause it?")), "the menu asked about the selected row");
+		expect(tab->question_editor()->toPlainText() == saved, "the menu keeps the unsent draft");
+		tab->question_editor()->clear();
 
 		// Why did a check fail? on the pull request: every failed check.
 		// AC05's removal, by hand: the chip's close button.

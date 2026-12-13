@@ -190,6 +190,32 @@ namespace bpr::app {
 			const auto end = probe.Diagnostic.find(" | ", start);
 			probe.Diagnostic.replace(start, end == std::string::npos ? std::string::npos : end - start, key + std::move(aFacts));
 		};
+		// Opening a thread marks it read. A late receipt, an earlier read or
+		// a new revision may still publish Overview. Give each gesture the
+		// same quiet window before starting its counters. Never reset them
+		// after the gesture, even if another publication follows.
+		const auto overviewSettled = [&probe, implementation, window, &note] {
+			const auto* const refresh = window->github_refresh_action();
+			const bool        ready   = refresh != nullptr && refresh->isEnabled()
+				&& !implementation->RereadQueued && !implementation->RereadOwed
+				&& !implementation->OverviewReceiptsLoading && !implementation->ConversationReceiptsLoading
+				&& implementation->WorkbenchHost->outstanding_requests() == 0U
+				&& implementation->WindowRead && !implementation->WindowRead->state().PendingPullRequest
+				&& implementation->WindowRead->accepted_snapshot()
+				&& implementation->OverviewResolutionsSnapshot == std::optional{ implementation->WindowRead->accepted_snapshot()->Snapshot };
+			note("overviewReady=" + std::to_string(ready ? 1 : 0) + " builds=" + std::to_string(implementation->OverviewBuilds)
+				 + " quiet=" + std::to_string(probe.OverviewQuietTicks));
+			if (!ready || probe.OverviewQuietBuilds != std::optional{ implementation->OverviewBuilds }) {
+				probe.OverviewQuietBuilds = implementation->OverviewBuilds;
+				probe.OverviewQuietTicks  = 0U;
+				return false;
+			}
+			if (++probe.OverviewQuietTicks < 5U) {
+				return false;
+			}
+			probe.OverviewQuietBuilds.reset();
+			return true;
+		};
 		// [[BPR-1841]]. The Overview's unresolved threads, over its files.
 		const auto overviewUnresolved = [implementation]() {
 			auto total = std::size_t{ 0U };
@@ -425,6 +451,7 @@ namespace bpr::app {
 				|| !editor->publish_action()->isEnabled()) {
 				return result::pending;
 			}
+			probe.ReadsBeforeRefresh = implementation->Fixture->evidence().AccountReadCount;
 			editor->publish_action()->trigger();
 			probe.Phase = state_type::phase::awaiting_reply_published;
 			return result::pending;
@@ -439,17 +466,8 @@ namespace bpr::app {
 				return result::pending;
 			}
 			probe.Evidence.ReplyPublished = implementation->Fixture->review_mutation_evidence().Replies == 1U;
-			auto* const refresh           = window->github_refresh_action();
-			if (refresh == nullptr) {
-				return fail("refresh-unavailable");
-			}
-			// A refresh the application started after publishing holds the
-			// action until it answers; the run budget bounds the wait.
-			if (!refresh->isEnabled()) {
-				note("refresh=busy");
-				return result::pending;
-			}
-			refresh->trigger();
+			// Publication schedules its own read. Starting a manual one here
+			// can leave the queued read racing Resolve and the next request.
 			probe.Phase = state_type::phase::awaiting_reply_seen;
 			return result::pending;
 		}
@@ -459,7 +477,17 @@ namespace bpr::app {
 				 + " threadChildren=" + std::to_string(model->rowCount(model->index_for_id(threadIdentity)))
 				 + " reads=" + std::to_string(implementation->Fixture->evidence().AccountReadCount)
 				 + " lastRead=" + std::to_string(implementation->Fixture->evidence().LastReadOperation));
-			if (!reply.isValid()) {
+			// Wait for the read AND its Overview to reach the window before
+			// measuring any work attributable to subsequent gestures.
+			const auto* const refresh = window->github_refresh_action();
+			if (refresh == nullptr) {
+				return fail("refresh-unavailable");
+			}
+			if (!reply.isValid() || implementation->Fixture->evidence().AccountReadCount <= probe.ReadsBeforeRefresh
+				|| implementation->RereadQueued || implementation->RereadOwed || !refresh->isEnabled()
+				|| !implementation->WindowRead || implementation->WindowRead->state().PendingPullRequest.has_value()
+				|| !implementation->WindowRead->accepted_snapshot()
+				|| implementation->OverviewResolutionsSnapshot != std::optional{ implementation->WindowRead->accepted_snapshot()->Snapshot }) {
 				return result::pending;
 			}
 			const auto parent = reply.data(qt::github_conversation_model::parent_identity_role).toString();
@@ -485,6 +513,13 @@ namespace bpr::app {
 			// read, and the receipt that writes may project the Overview again.
 			cards->open_thread(std::string{ threadIdentity });
 			QCoreApplication::processEvents();
+			probe.Phase = state_type::phase::awaiting_thread_receipts;
+			return result::pending;
+		}
+		case state_type::phase::awaiting_thread_receipts: {
+			if (!overviewSettled()) {
+				return result::pending;
+			}
 			probe.ResolveBaseline = state_type::resolve_baseline{
 				.Reads          = implementation->Fixture->evidence().AccountReadCount,
 				.Resolutions    = implementation->Fixture->review_mutation_evidence().Resolutions,
@@ -701,13 +736,16 @@ namespace bpr::app {
 			if (!implementation->WindowRead || !implementation->WindowRead->accepted_snapshot()) {
 				return result::pending;
 			}
-			probe.ReactionSnapshotBeforeRefresh = implementation->WindowRead->accepted_snapshot()->Snapshot;
-			probe.ReadsBeforeRefresh            = implementation->Fixture->evidence().AccountReadCount;
-			if (auto* const refresh = window->github_refresh_action(); refresh != nullptr && refresh->isEnabled()) {
-				refresh->trigger();
-			} else {
+			auto* const refresh = window->github_refresh_action();
+			if (refresh == nullptr) {
 				return fail("no-refresh");
 			}
+			if (!refresh->isEnabled()) {
+				return result::pending;
+			}
+			probe.ReactionSnapshotBeforeRefresh = implementation->WindowRead->accepted_snapshot()->Snapshot;
+			probe.ReadsBeforeRefresh            = implementation->Fixture->evidence().AccountReadCount;
+			refresh->trigger();
 			probe.Phase = state_type::phase::awaiting_reaction_reconciled;
 			return result::pending;
 		}
@@ -984,7 +1022,7 @@ namespace bpr::app {
 			auto* const page = window->overview_page();
 			window->choose_modality(qt::review_modality::overview);
 			QCoreApplication::processEvents();
-			if (!page->reviewer_requests_offered()) {
+			if (!page->reviewer_requests_offered() || !overviewSettled()) {
 				return result::pending;
 			}
 			// Request review is always in the summary. Remove belongs
@@ -1190,22 +1228,22 @@ namespace bpr::app {
 			picker->hide();
 			QCoreApplication::processEvents();
 			// [[BPR-1809]]. The confirmed request offers Remove in People's
-			// roster: a button the keyboard reaches, named for the person.
+			// roster through the named context action on the focused row.
 			auto* const row                      = requestRow("octo-maintainer");
-			auto* const remove                   = row != nullptr ? row->remove_button() : nullptr;
-			probe.Evidence.ReviewerRemoveOffered = remove != nullptr && remove->isVisibleTo(window->overview_page()) && remove->focusPolicy() == Qt::StrongFocus
-				&& remove->accessibleName() == QStringLiteral("Remove the review request for octo-maintainer");
+			auto* const remove                   = row != nullptr ? row->remove_action() : nullptr;
+			probe.Evidence.ReviewerRemoveOffered = remove != nullptr && row->isVisibleTo(window->overview_page()) && row->focusPolicy() == Qt::StrongFocus && row->actions().contains(remove) && row->contextMenuPolicy() == Qt::ActionsContextMenu
+				&& remove->text() == QStringLiteral("Remove review request for octo-maintainer");
 			if (!probe.Evidence.ReviewerRemoveOffered) {
 				return fail("removal-not-offered");
 			}
 			implementation->Fixture->stage_reviewer_request_refusal();
-			remove->click();
+			remove->trigger();
 			// The press is queued on People's roster; only that is delivered,
 			// so GitHub's answer cannot arrive before the row is looked at.
 			QCoreApplication::sendPostedEvents(row->parentWidget(), QEvent::MetaCall);
 			const auto* const marked              = requestRow("octo-maintainer");
 			probe.Evidence.ReviewerRemovingAtOnce = implementation->ReviewerRemovalsAsked == 1U && marked != nullptr && marked->request().Removing
-				&& marked->remove_button() == nullptr;
+				&& marked->remove_action() == nullptr;
 			note("removal asked=" + std::to_string(implementation->ReviewerRemovalsAsked) + " marked=" + std::to_string(marked != nullptr && marked->request().Removing ? 1 : 0));
 			probe.Phase = state_type::phase::awaiting_reviewer_removal_refused;
 			return result::pending;
@@ -1219,14 +1257,14 @@ namespace bpr::app {
 			auto* const       page   = window->overview_page();
 			const auto* const status = page->findChild<QLabel*>(QStringLiteral("overviewRemovalStatus"));
 			auto* const       row    = requestRow("octo-maintainer");
-			auto* const       retry  = row != nullptr ? row->remove_button() : nullptr;
+			auto* const       retry  = row != nullptr ? row->remove_action() : nullptr;
 			note("closed=" + std::to_string(!implementation->ReviewerPicker.Open && !page->reviewer_picker_popup()->isVisible())
 				 + " offered=" + std::to_string(page->reviewer_requests_offered())
-				 + " retry=" + std::to_string(retry != nullptr && retry->isVisibleTo(page))
+				 + " retry=" + std::to_string(retry != nullptr && row->isVisibleTo(page))
 				 + " visible=" + std::to_string(status != nullptr && status->isVisibleTo(page))
 				 + " message=" + (status != nullptr ? status->text().toStdString() : "<missing>"));
-			// Let Qt show the newly restored row before pressing its button.
-			if (retry == nullptr || !retry->isVisibleTo(page)) {
+			// Let Qt show the newly restored row before triggering its action.
+			if (retry == nullptr || !row->isVisibleTo(page)) {
 				return result::pending;
 			}
 			if (implementation->ReviewerPicker.Open || page->reviewer_picker_popup()->isVisible()
@@ -1236,7 +1274,7 @@ namespace bpr::app {
 			}
 			// Only an explicit new press tries again. Clear the old warning
 			// while this second action waits for its answer.
-			retry->click();
+			retry->trigger();
 			QCoreApplication::sendPostedEvents(row->parentWidget(), QEvent::MetaCall);
 			if (!status->isHidden() || !status->text().isEmpty() || implementation->ReviewerRemovalsAsked != 2U) {
 				return fail("removal-retry-not-shown");
@@ -1284,20 +1322,7 @@ namespace bpr::app {
 			if (auto* const refresh = window->github_refresh_action(); refresh != nullptr && !refresh->isEnabled()) {
 				return result::pending;
 			}
-			// What the courses before began settles first: the Overview is
-			// projected from the accepted read and has not been projected
-			// again for a few turns of the event loop, so what follows is
-			// counted from the gesture alone.
-			if (!implementation->WindowRead || !implementation->WindowRead->accepted_snapshot()
-				|| implementation->OverviewResolutionsSnapshot != std::optional{ implementation->WindowRead->accepted_snapshot()->Snapshot }) {
-				return result::pending;
-			}
-			if (probe.DraftQuietBuilds != std::optional{ implementation->OverviewBuilds }) {
-				probe.DraftQuietBuilds = implementation->OverviewBuilds;
-				probe.DraftQuietTicks  = 0U;
-				return result::pending;
-			}
-			if (++probe.DraftQuietTicks < 5U) {
+			if (!overviewSettled()) {
 				return result::pending;
 			}
 			auto* const action          = window->draft_state_action();

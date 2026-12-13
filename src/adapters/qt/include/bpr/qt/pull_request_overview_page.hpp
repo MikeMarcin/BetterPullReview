@@ -436,23 +436,17 @@ namespace bpr::qt {
 		[[nodiscard]] auto sizeHint() const -> QSize override;
 		[[nodiscard]] auto minimumSizeHint() const -> QSize override;
 		[[nodiscard]] auto heightForWidth(int aWidth) const -> int override;
-		/// \brief [[BPR-1809]]. Offers Remove at the row's end, which calls
-		/// `aRemove` with the login; none hides it. Only a person's request
-		/// that is open, not one being asked for or removed, offers it.
-		void set_remove(std::function<void(const std::string&)> aRemove);
-		/// \brief [[BPR-1809]]. The row's Remove, or none when not offered.
-		[[nodiscard]] auto remove_button() const noexcept -> QAbstractButton*;
+		/// \brief Offer removal in the context menu of a confirmed individual request.
+		void               set_remove(std::function<void(const std::string&)> aRemove);
+		[[nodiscard]] auto remove_action() const noexcept -> QAction*;
 
 	protected:
 		void paintEvent(QPaintEvent* aEvent) override;
-		void resizeEvent(QResizeEvent* aEvent) override;
 
 	private:
-		void place_remove();
-
 		application::overview_review_request    Request;
 		const overview_colours&                 Colours;
-		QAbstractButton*                        Remove = nullptr;
+		QAction*                                Remove = nullptr;
 		std::function<void(const std::string&)> RemoveDispatch;
 	};
 
@@ -740,11 +734,16 @@ namespace bpr::qt {
 		[[nodiscard]] auto people_summary() const noexcept -> QLabel*;
 		/// \brief Sends an explicit check destination gesture to the accepted host.
 		void set_check_link_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch);
-		/// \brief RFC-BPR-0119 ([[BPR-2080]]). Ask why it failed on the
-		/// selected failed check: the host opens the Agent tab with the
-		/// check attached and sends nothing. Without a dispatch the control
-		/// is never shown.
-		void               set_check_ask_dispatch(std::function<void(const std::string&)> aDispatch);
+		/// \brief The ordered check prompts come from the same catalog as the Agent tab.
+		struct check_prompt
+		{
+			std::string Id;
+			std::string Label;
+			auto        operator==(const check_prompt&) const -> bool = default;
+		};
+		using check_prompts = std::function<std::vector<check_prompt>(const std::string&)>;
+		using check_ask     = std::function<void(const std::string&, const std::string&)>;
+		void               set_check_ask_dispatch(check_prompts aPrompts, check_ask aDispatch);
 		[[nodiscard]] auto check_ask_button() const noexcept -> QPushButton* { return CheckAsk; }
 
 		/// \brief [[BPR-1089]]. Takes the host's counts for the view's request.
@@ -1037,7 +1036,8 @@ namespace bpr::qt {
 		QPlainTextEdit*                                                                 CheckDescription      = nullptr;
 		QPushButton*                                                                    CheckOpen             = nullptr;
 		QPushButton*                                                                    CheckAsk              = nullptr;
-		std::function<void(const std::string&)>                                         CheckAskDispatch;
+		check_prompts                                                                   CheckPrompts;
+		check_ask                                                                       CheckAskDispatch;
 		QHash<QString, QTreeWidgetItem*>                                                CheckItems;
 		std::function<void(const std::string&, const std::string&)>                     CheckLinkDispatch;
 		overview_colours                                                                Colours;
