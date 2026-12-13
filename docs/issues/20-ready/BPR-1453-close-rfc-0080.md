@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1453"
 title: "Verify and close RFC-BPR-0080"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0080"]
 depends_on: ["BPR-1446", "BPR-1447", "BPR-1448", "BPR-1449", "BPR-1450", "BPR-1451"]
 priority: "P2"
