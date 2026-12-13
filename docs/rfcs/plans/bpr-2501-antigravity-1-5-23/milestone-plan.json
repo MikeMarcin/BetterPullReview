@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2501-antigravity-1-5-23",
+  "scope": {
+    "issues": [
+      "BPR-2501"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "qualify-1-5-23",
+      "outcome": "Qualify the installed Antigravity CLI 1.5.23 on supported machines using an isolated, owner-authorized synthetic course.",
+      "work": [
+        {
+          "issue": "BPR-2501"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Determine where 1.5.23 is available. Run the approved Linux course on non-private fixture text with a separate sign-in. Retain failing gates and record only all-pass qualifications.",
+        "Verify admitted versions and scope, preserve 1.5.20 admission and run the records and documentation checks."
+      ],
+      "boundary": "Only one synthetic course is authorized on JaegAW Linux. The owner signs in outside BetterPullReview. Never copy credentials or qualify an untested version."
+    }
+  ],
+  "unplanned_work": []
+}

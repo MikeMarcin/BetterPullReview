@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0131"]
 depends_on: []
 priority: "P2"
 platforms: ["mac","linux"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-2500--BPR-2501--f9545f75664f.json", "origin": "BPR-2488 start-log measurement, 2026-12-03: the Linux installer offers only 1.5.23"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2500--BPR-2501--f9545f75664f.json","origin":"BPR-2488 start-log measurement, 2026-12-03: the Linux installer offers only 1.5.23","milestone_plan":{"id":"bpr-2501-antigravity-1-5-23","path":"docs/rfcs/plans/bpr-2501-antigravity-1-5-23/milestone-plan.json"}}
 ---
 
 # BPR-2501: Qualify Antigravity CLI 1.5.23
