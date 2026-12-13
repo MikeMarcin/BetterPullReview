@@ -29,3 +29,12 @@ process-to-Home runs dropped from 1,374.4 and 1,345.1 ms to 850.5 and
 also linked, the first launch missed composition at 1,022.8 ms and the
 first responsiveness run at 1,014.8 ms. The 1,000 ms limit remains in
 force. Keep the full candidate checks with [[BPR-2526]].
+
+### Registered Windows Release repeat on 2026-12-13
+
+In the [second series](BPR-2526-windows-release-large-review-timing-misses.md#second-registered-windows-series-on-2026-12-13)
+the two composition measurements in each of runs 4 and 6 were below
+787 ms. Run 5 measured 5,140.4 and 6,551.0 ms. Its outer process reached
+main at 22.1 ms and Home at 6,588.4 ms. The large outlier is after main.
+It remains a missed 1,000 ms limit. The other two launches failed a
+separate theme check.

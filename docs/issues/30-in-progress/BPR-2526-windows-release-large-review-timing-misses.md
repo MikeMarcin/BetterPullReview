@@ -228,3 +228,42 @@ run's long preparation gap recorded zero GUI CPU time. Windows reports
 no scheduler wait measurement here. No conclusion about the cause of
 that gap follows from the zero alone. I kept these results separate
 from the shutdown trace and subsequent qualification runs.
+
+### Second registered Windows series on 2026-12-13
+
+On JaegAW I repeated the three serial CTest rows at `8b9101d79` in
+`directLarge4` through `directLarge6` under the same station directory.
+The benchmark SHA-256 was
+`998be4b550bb8bc01529ddd8979c5004574cccc7c6e05ecd8a22064a820cc6a9`.
+I checked the JUnit and CTest logs and all twelve JSON reports against
+the station hashes. Each group exited 8. The timings below are in ms.
+The two composition columns distinguish the two executions of the
+responsiveness course. Process to Home includes loading the launch image.
+
+| Run | Responsiveness composition | Launch composition | Process to Home | Dark theme in responsiveness / launch | History |
+|---|---:|---:|---:|---|---|
+| 4 | 780.0 | 757.6 | 795.2 | 90.3 / 256.9 | Pass, 488.255 s |
+| 5 | 5,140.4 | 6,551.0 | 6,588.4 | 390.4 / 102.5 | Preparation still active at refresh 32, 547.470 s |
+| 6 | 781.2 | 786.6 | 824.5 | 100.7 / 101.8 | Refresh 2 gap 109.8, 484.593 s |
+
+Run 4 passed responsiveness. Launch missed only the whole dark-theme
+phase (action 28.9, longest input gap 31.9). History shutdown took
+2,316.0 with action 12.3, maximum gap 13.3 and 15.6 GUI CPU at the
+Windows counter's resolution. Scheduler wait was unavailable. The long
+drain left the event loop responsive.
+
+Run 5 missed the 1,000 ms startup and 15,000 ms first-source limits in
+both executions. First source took 18,736.1 and 21,587.4. Light theme
+took 328.3 and 101.3 against 100. Launch also missed the 12,000 ms
+paged load by 240.9. The history report retained a 164.1 gap at refresh
+2 (GUI CPU 46.9). One preparation job was still outstanding when the
+course clock expired. The 100 five-second aggregate machine samples
+started after the two launches, during History. They cannot identify
+the cause of the startup outlier.
+
+Run 6 missed only dark theme in the two startup rows. History failed
+its input limit at refresh 2 (action 1.9, GUI CPU 62.5, scheduler wait
+unavailable) despite completing that refresh in 3,309.9 of 12,000.
+Neither failed History execution reached the shutdown measurement.
+Three clean solo runs are still missing. The 100 ms and 1,000 ms
+limits are unchanged.
