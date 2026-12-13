@@ -2,8 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2585"
 title: "Empty-desktop native menu bar course passes in an Aqua session"
-status: "Parked"
-parked_on: "human-review"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P2"
