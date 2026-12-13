@@ -2,11 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2112"
 title: "Publish response, in order"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0124"]
 depends_on: ["BPR-2106", "BPR-2066"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC08","AC09"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0008-publish-response-in-order.md"}
-parked_on: "human-review"
 ---
 
 # Publish response, in order
