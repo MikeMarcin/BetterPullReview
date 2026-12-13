@@ -7,7 +7,7 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["windows"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json", "origin": "full Windows suites on 2026-12-08, recorded on BPR-2525"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json","origin":"full Windows suites on 2026-12-08, recorded on BPR-2525","milestone_plan":{"id":"bpr-2526-windows-large-review-startup","path":"docs/rfcs/plans/bpr-2526-windows-large-review-startup/milestone-plan.json"}}
 ---
 
 # BPR-2584: Large review startup misses its 1000 ms budget on Windows Release
