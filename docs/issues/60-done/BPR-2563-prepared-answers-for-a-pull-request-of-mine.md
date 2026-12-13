@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2563"
 title: "Prepared answers for a pull request of mine"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0141"]
 depends_on: ["BPR-2561", "BPR-2565", "BPR-2080", "BPR-2108"]
 metadata: {"criteria":["AC04","AC08","AC11","AC12"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0013-prepared-answers-for-a-pull-request-of-mine.md"}
+acceptance: [{"criterion":"AC04","outcome":"pass","revision":"89eb57504b084190b5fc62e34b16021563c09ed4","evidence":{"kind":"command","detail":"The timer and desktop cases exercise a raised failure and a completed round. The host tests cover quiet, duplicate and missing draft cases."}},{"criterion":"AC08","outcome":"pass","revision":"89eb57504b084190b5fc62e34b16021563c09ed4","evidence":{"kind":"command","detail":"The timer notification contains the verdict without answer text. Host tests cover the deadline, queueing and late answers."}},{"criterion":"AC11","outcome":"pass","revision":"89eb57504b084190b5fc62e34b16021563c09ed4","evidence":{"kind":"command","detail":"The prepared invocation uses the tool-free writing protocol with MCP disabled. The external check test verifies the missing log rule."}},{"criterion":"AC12","outcome":"pass","revision":"89eb57504b084190b5fc62e34b16021563c09ed4","evidence":{"kind":"observation","detail":"The owner accepted the notification, the prepared check answer and the proposed feedback decisions. The first-use wording was accepted on BPR-2561."}}]
 ---
 
 # Prepared answers for a pull request of mine
@@ -27,6 +28,7 @@ Accepted, asked as its own question: one Check tools list serves the pressed and
 ## Check tools withdrawn (2026-12-10, [[BPR-2606]])
 
 The owner removed check tools (RFC-BPR-0143 is superseded; RFC-BPR-0141 AC11 is amended). A prepared Why the check failed launches with no tools at all, Babysitting options… names none, and the check-tools parts of the scope and verification above no longer apply.
+
 ## Implementation and verification on 2026-12-13
 
 Revision `89eb57504b084190b5fc62e34b16021563c09ed4` uses the same failure material
@@ -62,8 +64,21 @@ discarding the remaining proposals leaves the accepted decision intact.
 
 ## Owner review
 
-The first-Babysit statement was accepted on [[BPR-2561]]. AC12 still
-needs the notification wording, prepared explanation and Feedback proposals.
+The first-Babysit statement was accepted on [[BPR-2561]]. The owner has
+also accepted the notification, prepared explanation and Feedback proposals.
 Session `50802095f1b8aafd9d4aaf695dcd9b68` at
-`/Users/jaeger/.attended-review-state/bpr-prepared-20261213.GwEdMo6o/preparation/state` has three ready,
-protected candidates at event 9. Each uses only the frozen Fixture agent.
+`/Users/jaeger/.attended-review-state/bpr-prepared-20261213.GwEdMo6o/preparation/state` held three ready,
+protected candidates at event 9. Each used only the frozen Fixture agent.
+
+## Returned decisions on 2026-12-13
+
+Session `50802095f1b8aafd9d4aaf695dcd9b68` returned through event 16.
+The reviewed revision was `89eb57504b084190b5fc62e34b16021563c09ed4`.
+
+- Accepted `prepared-answer` (`5cd7a8e8-04d7-4929-99e2-107774a27dbb`).
+- Accepted `prepared-feedback` (`8ae3220d-a1bd-4f20-bc3e-c23253a51cd8`).
+- Accepted `prepared-notification` (`8bff4e1f-59ce-4fad-b81b-5a4a28433fb4`).
+
+All three decisions matched their candidate fingerprints. The session
+released its resources at event 17. Its host stopped and the frozen
+build was removed.
