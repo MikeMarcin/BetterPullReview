@@ -268,9 +268,7 @@ namespace {
 		const auto expectedFailure = aAnonymous ? -1 : static_cast<int>(contract_failure_code::unexpected_operation);
 		expect(github_application_fixture_access::evidence(*owner).RecordingFailure == expectedFailure,
 			   "initial fixture failure state matches its recorded timeline availability");
-		auto previousSnapshot = snapshot->Snapshot;
-		for (int repeat = 0; repeat < 2; ++repeat) {
-			window.home_action()->trigger();
+		const auto resume = [&] {
 			wait_for_state([&] {
 				auto* recent = window.home_recent_list();
 				if (!recent->isVisible() || recent->count() != 1 || !recent->item(0)->text().contains(QStringLiteral("google/UIforETW#74"))) {
@@ -282,15 +280,35 @@ namespace {
 						   "Recently viewed offers exact saved reading");
 			window.home_recent_resume_action()->trigger();
 			wait_for_state([&] { return !window.showing_home() && window.session_panel()->status() == core::github_status::pull_request_ready && window.home_open_notice()->text().isEmpty()
-									 && surface->current_context() && surface->current_context()->Key == savedKey && surface->selection() == savedSelection && !surface->geometry_pending(); }, "Resume replays strict recording and restores exact reading");
+									 && surface->current_context() && surface->current_context()->Key == savedKey && surface->selection() == savedSelection && !surface->geometry_pending(); }, "Resume returns to the exact saved reading");
 			const auto resumed = github_application_fixture_access::large_review_snapshot(*owner, context);
 			expect(resumed && resumed->Profile == snapshot->Profile && resumed->Host == snapshot->Host
 					   && resumed->Account == snapshot->Account && resumed->Mode == snapshot->Mode
 					   && resumed->Repository == snapshot->Repository && resumed->PullRequest.Number.value() == 74U,
 				   "Resume preserves exact accepted authority and target");
-			expect(resumed->Snapshot != previousSnapshot, "Resume accepts a new provider snapshot rather than keeping old content");
-			previousSnapshot = resumed->Snapshot;
 			expect(github_application_fixture_access::evidence(*owner).RecordingFailure == expectedFailure, "Resume adds no recording failure");
+			return resumed->Snapshot;
+		};
+		// [[BPR-2609]]. Resume of the review still shown in this window
+		// returns to it. Close it before each strict recording replay.
+		const auto reads = [&] {
+			return aAnonymous ? owner->status().PublicPreviewRequests
+							  : static_cast<std::size_t>(github_application_fixture_access::evidence(*owner).AccountReadCount);
+		};
+		window.home_action()->trigger();
+		const auto shownReads = reads();
+		expect(resume() == snapshot->Snapshot && reads() == shownReads, "Resume keeps the open snapshot without another read");
+		auto previousSnapshot = snapshot->Snapshot;
+		for (int repeat = 0; repeat < 2; ++repeat) {
+			window.choose_home(true);
+			wait_for_state([&] { return window.showing_home() && window.home_action_returns(); }, "Home covers the active review");
+			window.close_review();
+			wait_for_state([&] { return !github_application_fixture_access::large_review_snapshot(*owner, context); },
+						   "Close review releases the accepted snapshot before Resume");
+			const auto before = reads();
+			const auto next   = resume();
+			expect(next != previousSnapshot && reads() > before, "Resume after Close review reads and accepts a new provider snapshot");
+			previousSnapshot = next;
 		}
 		if (aAnonymous) {
 			const auto evidence = github_application_fixture_access::evidence(*owner);

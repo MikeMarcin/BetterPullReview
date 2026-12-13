@@ -195,3 +195,28 @@ tests passed on that probe. On macOS the platform and dependency
 contracts passed, including the corrupt SQLite archive refusal.
 No user-wide setting, checksum, test selection or property audit changed.
 The full-run failure remains recorded on its original tree.
+
+### Resume of an open review
+
+The same release run failed `application_attended_recent_replay`
+in 8.61 s. The old test required a fresh provider snapshot on Resume
+even while this window still held the review. I reproduced the failed
+assertion on macOS dev with jitter seed 2582. That expectation
+conflicted with the owner's [[BPR-2609]] decision.
+
+The course now checks the signed-out and account paths separately.
+From Home, Resume of the open review must retain both the snapshot
+and the read count. For each of the two [[BPR-0932]] strict replays,
+the course calls Close review and waits for the window to release
+its snapshot. Resume must then issue a read, accept a different
+snapshot and restore the same authority, file and selected line.
+An initial attempt to wait for the Close button to appear expired
+on the preview path. The course uses the window's Close review
+command. The separate button course remains in the checks.
+
+On macOS dev, `application_attended_recent_replay` (23.82 s),
+`application_home_reopen_public_path`, `application_close_review`,
+`core_home_open` and `test_waits_contract` passed. The replay also
+passed with seed 2582, time scale 3, two contenders and 125% font
+stretch in 66.44 s. No product behavior or deadline changed. Windows
+still needs a new image for this correction.
