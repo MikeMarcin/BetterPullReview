@@ -395,6 +395,40 @@ def main() -> int:
         expect(checked.returncode == 0 and "CHECK_OK (first head): ATTENDED_WORKSHOP_SHOWN" in checked.stdout,
                f"further arguments name the root's own build tree and the look waits for its own line: {checked.stdout!r}")
 
+        response = frozen_root(directory, "response", required=[], next_push=False)
+        plan = freeze.layout(sys.platform, live=False)
+        program = response / "src" / plan.build / "tests/end_to_end/feedback_response_desktop_public_path"
+        program.parent.mkdir(parents=True)
+        agent = response / "src" / plan.build / "src/app/bpr_fixture_agent"
+        agent.write_text("frozen fixture agent")
+        program.write_text("""#!/bin/sh
+test "$GIT_ALLOW_PROTOCOL" = file && test "$GIT_CONFIG_NOSYSTEM" = 1 || exit 1
+test "$1" = --git && test -x "$2" && test "$3" = --agent && test -f "$4" || exit 2
+test "$5" = --attended-response && test "$7" = --check || exit 3
+echo "ATTENDED_RESPONSE_$6"
+""")
+        program.chmod(0o700)
+        images = freeze.response_images(response / "src", plan)
+        for step in ("plan", "published", "refused"):
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="Feedback", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready="ATTENDED_RESPONSE_" + step, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and "ATTENDED_RESPONSE_" + step in result.stdout,
+                   f"the frozen sample verifies the requested response: {result.stdout!r} {result.stderr!r}")
+        agent.write_text("changed")
+        result = launch(response, "--check")
+        expect(result.returncode != 0 and "RESPONSE_IMAGE_CHANGED" in result.stdout,
+               "a substituted agent cannot run in the frozen desktop sample")
+        agent.unlink()
+        agent.symlink_to(program)
+        try:
+            freeze.response_images(response / "src", plan)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a fixture agent must not be a symbolic link")
+
         overview = frozen_root(directory, "overview", required=[], next_push=False, stand_in=OVERVIEW_STAND_IN,
                                ready=freeze.OPENED, open_file=None)
         checked = launch(overview, "--check")
