@@ -2,11 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2115"
 title: "Ask the owner whether an unnamed chat session should take the agent's own title"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0100"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2115--BPR-2115--595cd4a2b09f.json","origin":"owner feedback note on RFC-BPR-0100-chat-lower-edge, session c46887c9, 2026-11-11","related_cards":["BPR-1995"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2115--BPR-2115--595cd4a2b09f.json","origin":"owner feedback note on RFC-BPR-0100-chat-lower-edge, session c46887c9, 2026-11-11","related_cards":["BPR-1995"],"milestone_plan":{"id":"bpr-2115-agent-session-titles","path":"docs/rfcs/plans/bpr-2115-agent-session-titles/milestone-plan.json"}}
 depends_on: []
-parked_on: "human-review"
 ---
 
 # Name a tour chat session instead of showing its number
@@ -68,3 +67,25 @@ Only the owner's open question is left, the one this card held since
 
 On Accept, this card returns to Backlog for the agent-title work and an
 RFC-BPR-0100 amendment; on Reject it closes.
+
+## Owner decision (2026-12-12)
+
+The owner accepted `chat-history-title` in attended review
+`87e0648c1b41789c1978a68a231a702e`, handed back at event 16. History uses a
+session title where the agent reports one. A name the reviewer gives always
+wins. Sessions without either use the first question, or “New session” when
+empty. The decision applies to the shared History menu, including the Agent
+tab and the tour and review-item side chats. The build still needs its owner
+look.
+
+## Acceptance criteria
+
+- **AC1:** Shared History picks the reviewer's name, then the agent's reported
+  title, then the first question or “New session”. Renaming and clearing the
+  name use the same stored session, including after a restart.
+- **AC2:** The runtime reads available title metadata for the exact native
+  session and stores it with that session. Metadata cannot change selection,
+  transcript, resume or deletion behavior. Engines without usable title
+  metadata continue to use the fallback.
+- **AC3:** The owner accepts the titles and renaming in shared History on a
+  frozen tests-on build using the Fixture agent.

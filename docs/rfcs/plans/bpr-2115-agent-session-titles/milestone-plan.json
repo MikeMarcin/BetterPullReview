@@ -1,0 +1,33 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2115-agent-session-titles",
+  "scope": {
+    "issues": [
+      "BPR-2115"
+    ]
+  },
+  "milestones": [
+    {
+      "id": "agent-session-titles",
+      "outcome": "History shows the reviewer's name or the title reported by the chat's agent, with the existing first-question and empty-session fallbacks.",
+      "work": [
+        {
+          "issue": "BPR-2115",
+          "criteria": [
+            "AC1",
+            "AC2",
+            "AC3"
+          ]
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "A composed Fixture agent course shows a reported title and the reviewer override in History. Focused evidence covers exact identity, durable storage, fallback and session lifecycle.",
+        "The owner accepts a frozen tests-on build showing the implemented behavior."
+      ],
+      "boundary": "Standalone amendment to the delivered RFC-BPR-0100. Existing RFC closeout and other review candidates are preserved. No real agent request or remote test mutation."
+    }
+  ],
+  "coverage": "complete",
+  "unplanned_work": []
+}
