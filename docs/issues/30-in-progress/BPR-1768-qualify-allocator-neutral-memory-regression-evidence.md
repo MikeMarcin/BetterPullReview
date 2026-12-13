@@ -124,3 +124,13 @@ AC1 and AC2 now have native control evidence. AC3 still needs a useful
 independent signal over the sustained workload on all three systems.
 AC4 still needs a causal improvement or the owner's test amendment. The old
 limits, their misses, and the product's allocator policy remain unchanged.
+
+## Five-close evidence on 2026-12-13
+
+[The proposed check and twelve runs](../../verification/BPR-1768.md#proposed-opt-in-check)
+address AC3. On macOS Debug and Release, Windows Release and Ubuntu
+Debug, all four injected runs crossed the predeclared limit and all
+four ordinary changes stayed below it. All eight released the tracked
+owners. The unchanged resource contracts passed on all four builds.
+The separate cold and peak limits still have real misses. AC4 remains
+open pending an explicit test decision or a causal product improvement.
