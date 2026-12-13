@@ -2,13 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2223"
 title: "Features in the / picker, and the prompt editor's Result field and read-only contracts and addenda"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M1","milestone_acceptance":"AC01, AC02, AC04, AC05, AC09","reconciled":"2026-12-07: the picker part named as its own slice; the Features list in Settings › Prompts already exists (BPR-2264)","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
-parked_on: "human-review"
 ---
 
 # Features in the / picker, and the prompt editor's Result field and read-only contracts and addenda
