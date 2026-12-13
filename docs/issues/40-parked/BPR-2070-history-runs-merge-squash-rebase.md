@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2070"
 title: "History runs: merge target in, squash and rebase"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0115"]
 metadata: {"criteria":["AC07","AC08","AC09","AC10","AC12"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0009-history-runs-merge-squash-rebase.md"}
 depends_on: ["BPR-2068", "BPR-2066"]
+parked_on: "human-review"
 ---
 
 # History runs: merge target in, squash and rebase
@@ -57,3 +58,18 @@ The reviewed revision was `f30d1dd73e7ca581119a90faf09ba445bd2830d0`.
 - Accepted `history-squash` (`197b8597-3685-4e43-9444-e4aa098b6727`).
 
 All three decisions matched the candidate fingerprints. The session released its resources at event 17. The host stopped and the frozen build was removed. The grant question and Keep and Revert still need their own decisions under AC12.
+
+## Permission and file decisions on 2026-12-13
+
+The three accepted history reports above stand. The remaining AC12
+examples are the Edits this worktree grant and the per-file Keep and
+Revert controls. The first example starts before permission. Declining
+started no run. In the second, the Fixture agent created two files.
+Keeping one and reverting the other left only the kept file on disk.
+Both cases passed as part of eight focused checks and again through
+the frozen launchers. The launcher contract also passed.
+
+Session `4f9c318613c016ed7ac088b997b238b6` is ready and protected at event 6.
+State directory `/Users/jaeger/.attended-review-state/bpr-grant-20261213.1wjLI09z/grant/state`.
+Frozen revision `d37e72cd2df8fd452f5088285c25196fd06a5a70`. The two sessions on this build
+use separate programs. Keep the build until both reviews end.
