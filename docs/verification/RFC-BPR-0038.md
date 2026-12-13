@@ -1,5 +1,42 @@
 # RFC-BPR-0038 qualification ledger
 
+## PCRE2 package inventory, 2026-12-12
+
+[[BPR-1742]] tracks [GHSA-r9hj-j2rw-4q3m](https://github.com/PCRE2Project/pcre2/security/advisories/GHSA-r9hj-j2rw-4q3m)
+outside the scanner feed. The [review queue](BPR-1742-qt-advisory-packages.csv)
+covers the 77 public Qt 6.12.x tags in the [release index](https://github.com/MikeMarcin/BetterPullReview/releases)
+from v0.3.1 through v0.6.0-build.156, including stable 0.5.5. Superseded
+artifacts are retained here for traceability. No earlier decision was
+transferred to a replacement artifact.
+
+For each tag, the pinned Qt version and peeled Git commit matched QtBase and
+the producer revision in its platform SPDX documents. All 101 distinct
+downloaded SPDX documents matched the release asset SHA-256 digests.
+Each row groups identical advertised binary digests, with space-separated
+tag and filename aliases. The digests of the binaries come from release
+metadata. They were not recomputed from new binary downloads. Each SPDX
+digest identifies the accompanying platform inventory. This association
+alone cannot prove the contents of a second distribution format.
+
+| QtBase | BundledPcre2 in SPDX | Mac | Windows | Ubuntu |
+|---|---|---:|---:|---:|
+| 6.12.0 | 10.48 | 110 | 34 | 20 |
+| 6.12.1 | 10.49 | 26 | 6 | 6 |
+
+The v0.3.1 Mac, Windows and Ubuntu and v0.3.2 Mac scan records agree with
+the inventory on package digest, SPDX digest and source revision. The four
+archived Grype reports match the raw hashes recorded in those summaries.
+The new scan summary names the advisory even with no matches and reports
+the bundled module separately from QtBase. Missing or ambiguous module
+identity stays unknown. Scanner findings and the original gate stand.
+
+**Independent review pending.** An SPDX version cannot establish which
+code each architecture loads, its JIT configuration or the origin of its
+patterns. The queue leaves those questions and the decision open, including
+both Mac slices. Apply the [review and recheck rules](../security/release-policy.md#pcre2-review-for-each-package)
+for each current artifact. The previous owner decision remains on record.
+No new security, trust or publication approval is recorded here.
+
 ## 0.4.2 build 60 stable publication, 2026-11-12
 
 [Release results](release-v042-results.md) bind public Latest tag `0.4.2`,
