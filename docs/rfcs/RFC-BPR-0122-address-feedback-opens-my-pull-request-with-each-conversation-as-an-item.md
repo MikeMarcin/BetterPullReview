@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0122"
 title: "Address feedback opens my pull request as a local draft, with each conversation as an item"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-11 from the address-review-feedback-v1 pack, where it was RFC-DRAFT-0001","inspected_revision":"b68e572fea0dac33c2164fdf2eea2be8e1fa8eb0","milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"baseline":"91cce126bf211865298f58c79ba86e09bc2b077a"}
 depends_on: ["RFC-BPR-0098", "RFC-BPR-0108", "RFC-BPR-0111"]
 ---
@@ -168,5 +168,11 @@ is a drawer tab of that window. Evidence was cut from 0.5.0.
 
 [Address feedback and the association](../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md),
 [feedback items and their placement](../issues/60-done/BPR-2106-feedback-items-placement-and-dispositions.md)
-and [closeout](../issues/30-in-progress/BPR-2107-close-rfc-0122.md) form the first
+and [closeout](../issues/60-done/BPR-2107-close-rfc-0122.md) form the first
 [milestone](plans/address-review-feedback-v1/milestone-plan.json).
+
+## Verification
+
+[[BPR-2107]] records AC01–AC07. The [verification record](../verification/RFC-BPR-0122.md)
+includes the amended workflow entry, the original owner judgment and the
+live two-account check on BPR-Test.

@@ -821,7 +821,7 @@ Imported 2026-11-10 at the owner's request. RFC-BPR-0116 and RFC-BPR-0117 closed
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md) | Address feedback opens my pull request as a local draft, with each conversation as an item | Proposed | RFC-BPR-0098, RFC-BPR-0108, RFC-BPR-0111 |
+| [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md) | Address feedback opens my pull request as a local draft, with each conversation as an item | Auto-Verified | RFC-BPR-0098, RFC-BPR-0108, RFC-BPR-0111 |
 | [RFC-BPR-0123](RFC-BPR-0123-the-agent-evaluates-feedback-fixes-what-i-accept-and-drafts-the-replies.md) | The agent evaluates feedback, fixes what I accept and drafts the replies | Proposed | RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0107, RFC-BPR-0110, RFC-BPR-0115, RFC-BPR-0122 |
 | [RFC-BPR-0124](RFC-BPR-0124-one-press-publishes-the-response-push-then-replies.md) | One press publishes the response: push, then replies | Proposed | RFC-BPR-0069, RFC-BPR-0091, RFC-BPR-0098, RFC-BPR-0099, RFC-BPR-0105, RFC-BPR-0111, RFC-BPR-0114, RFC-BPR-0122 |
 
