@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1768"
 title: "Qualify allocator-neutral process and allocated-heap regression evidence"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
 metadata: {"origin_rfc":"RFC-BPR-0093","origin":"Owner-directed useful-test audit; remaining unqualified memory risk is a separate follow-up, not a current resource-qualification claim","reservation":"docs/issues/_reservations/BPR-1768--BPR-1768--1126a18b58a3.json","related_cards":["BPR-1763","BPR-1764","BPR-1371","BPR-1767"],"runtime":"build/mimalloc-memory-r8/","runtime_archive":"RFC-BPR-0093-closeout-ehdkjmnz main-runtime/ (Mac copy absent 2026-12-08)","milestone_plan":{"id":"bpr-1768-memory-evidence","path":"docs/rfcs/plans/bpr-1768-memory-evidence/milestone-plan.json"}}
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"2f92214c4eaa3479db7cd4751d645ab705d1acd9","evidence":{"kind":"command","detail":"Inventoried the Windows and Ubuntu R8 archives and the missing Mac copy. Repeated the five closes in one application lifetime and retained the original resource contracts and limits in the ledger."}},{"criterion":"AC2","outcome":"pass","revision":"005cf6949d5fe9372b8447501001fc2e2901534b","evidence":{"kind":"command","detail":"The three native controls isolated resident and live-heap accounting. The live worker held and freed 64 MiB without corresponding mimalloc counter changes. See the platform and allocator records."}},{"criterion":"AC3","outcome":"pass","revision":"8b18176a8b0848fb60dbefaa415094f685fc86fa","evidence":{"kind":"command","detail":"All four native pairs distinguished the ordinary change from 256 MiB of retained allocations after owners were released. The ledger preserves all 180 samples and the original limits."}},{"criterion":"AC4","outcome":"pass","revision":"8b18176a8b0848fb60dbefaa415094f685fc86fa","evidence":{"kind":"observation","detail":"Approved in decision 8dcc2e5d-d5f4-4011-beef-d9fb17bc3ba4. The optional checker passed four native pairs and rejected 56 alterations with Python optimization enabled. Original failures remain separately reported."}}]
 ---
 
 # Qualify allocator-neutral process and allocated-heap regression evidence
@@ -139,3 +140,17 @@ The single decision `five-close-check` is ready against `8b18176a8` in
 attended session `84c8e443c5197acc1f72fbebfdd45a1b`. Its external state is
 `/Users/jaeger/.attended-review-state/bpr-memory-20261213.Qo8oWUDn/state`.
 No verdict has been recorded. The decision concerns the opt-in check alone.
+
+## Owner review on 2026-12-13
+
+Session `84c8e443c5197acc1f72fbebfdd45a1b` returned through event 6.
+The reviewed revision was `8b18176a8b0848fb60dbefaa415094f685fc86fa`.
+
+- Accepted `five-close-check` (`8dcc2e5d-d5f4-4011-beef-d9fb17bc3ba4`).
+
+The owner approved the optional diagnostic only. The [verification
+record](../../verification/BPR-1768.md#running-the-approved-diagnostic)
+gives the command and results. The checker distinguished all four pairs
+and refused all 56 altered reports. The original cold and peak limits,
+including the observed misses, remain in force. The experiment changes
+neither the default tests nor the application's allocation policy.
