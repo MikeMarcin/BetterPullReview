@@ -2,14 +2,18 @@
 #include "../sqlite_contract/scratch_root.hpp"
 #include "../support/fixture_shell.hpp"
 #include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "bpr/adapters/sqlite/storage_root.hpp"
 #include "bpr/adapters/syntax/packaged_syntax_classifier.hpp"
+#include "bpr/app/worker_executor.hpp"
 #include "bpr/application/author_git_port.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/disclosure_button.hpp"
+#include "bpr/qt/event_loop_executor.hpp"
 #include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -21,6 +25,7 @@
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
+#include "local_draft_open_diagnostic.hpp"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -36,6 +41,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QStyleHints>
 #include <QTabBar>
 #include <QTabWidget>
@@ -162,6 +168,84 @@ namespace {
 		return nullptr;
 	}
 
+	// A plain clone with one tracked edit and no branch commits, through the
+	// same author worker used by the desktop. Candidate Refresh and staging
+	// are separate from finding uncommitted files.
+	void open_dirty_clone(const git_runner& aGit, const std::filesystem::path& aGitExecutable, const std::filesystem::path& aScratch, const std::filesystem::path& aHosted)
+	{
+		const auto     clone       = aScratch / "dirty-clone";
+		auto           profileRoot = tests::sqlite_contract::scratch_root{ "local-draft-dirty-profile" };
+		const auto     profile     = profileRoot.path() / "data";
+		const auto     branch      = std::string{ "fix/dirty-clone" };
+		constexpr auto url         = "https://github.com/bpr-fixtures/engine.git";
+		aGit(aScratch, { "clone", "--quiet", "--branch", "main", aHosted.string(), clone.string() });
+		aGit(clone, { "checkout", "--quiet", "-b", branch });
+		aGit(clone, { "remote", "set-url", "origin", url });
+		aGit(clone, { "config", "url." + aHosted.generic_string() + ".insteadOf", url });
+		write_file(clone / "docs/addresses.md", "# Addresses\n\nAn address can include an IPv6 host.\n");
+		expect(aGit.output(clone, { "status", "--porcelain", "--untracked-files=no" }, aScratch / "dirty-status.txt") == " M docs/addresses.md",
+			   "the clone has precisely one unstaged tracked edit before Prepare Pull Request");
+
+		auto effects   = app::worker_executor{ };
+		auto decisions = qt::event_loop_executor{ };
+		auto window    = qt::workbench_window{ };
+		window.resize(1280, 800);
+		window.show();
+		expect(adapters::sqlite::create_storage_root_owner_private(profile), "create the private draft store root");
+		auto       drafts = app::local_draft_desktop{ window, profile, aGitExecutable, tests::git_contract::windows_system_root(), effects, decisions };
+		const auto stop   = qScopeGuard([&] {
+			drafts.shutdown();
+			effects.close_and_drain();
+			QApplication::processEvents();
+		});
+		drafts.set_folder_chooser([chosen = QString::fromStdString(clone.generic_string())] { return chosen; });
+
+		window.home_prepare_button()->click();
+		auto&      page     = *window.local_draft();
+		auto&      changes  = *page.local_changes();
+		const auto idle     = [&] { return page.local_projection().Observed && page.local_projection().Running == application::local_changes_operation::none; };
+		const auto diagnose = [&] {
+			tests::end_to_end::print_local_draft_open(page.projection());
+			const auto& local = page.local_projection();
+			std::cout << "LOCAL_CHANGES active=" << local.Active << " observed=" << local.Observed << " running=" << application::name(local.Running)
+					  << " failure=" << (local.Failure ? local.Failure->Message : std::string{ }) << '\n';
+		};
+		tests::wait_for_state(idle, "Author to finish listing the tracked edit", diagnose, 20'000);
+		expect(window.showing_local_draft() && window.current_modality() == qt::review_modality::author && page.projection().Outcome == application::local_draft_open_outcome::created
+				   && page.projection().Draft && idle() && !page.local_projection().Failure,
+			   "Prepare Pull Request opens the new draft and completes the installed author-Git read");
+		expect(!page.refresh_button()->isEnabled() && changes.pick(core::local_comparison::uncommitted)->text() == QStringLiteral("Uncommitted  1")
+				   && tree_paths(*changes.unstaged()) == QStringList{ QStringLiteral("docs/addresses.md") },
+			   "Author lists the dirty tracked file before checking GitHub or refreshing the candidate");
+		expect(changes.commit_button()->text() == QStringLiteral("Commit 0 Files"), "the tracked edit is listed and stays unstaged");
+
+		write_file(clone / "src/endpoint.cpp", read_file(clone / "src/endpoint.cpp") + "\n// An edit made after the draft opened.\n");
+		expect(changes.push_button()->isEnabled() && changes.push_button()->text() == QStringLiteral("Check Again"), "Check Again is available in the dirty clone");
+		changes.push_button()->click();
+		tests::wait_for_state(idle, "Check Again to finish reading the worktree and hosted branch", diagnose, 20'000);
+		expect(idle() && page.local_projection().Hosted.Observed && !page.local_projection().Failure
+				   && changes.pick(core::local_comparison::uncommitted)->text() == QStringLiteral("Uncommitted  2")
+				   && tree_paths(*changes.unstaged()).contains(QStringLiteral("src/endpoint.cpp")),
+			   "Check Again notices the second tracked edit and observes the local stand-in for GitHub");
+
+		page.close_button()->click();
+		tests::wait_for_state([&] { return window.showing_home(); }, "close the dirty draft and return Home", 20'000);
+		window.home_prepare_button()->click();
+		tests::wait_for_state(idle, "the resumed draft to finish reading the worktree", diagnose, 20'000);
+		expect(window.showing_local_draft() && page.projection().Outcome == application::local_draft_open_outcome::resumed && idle()
+				   && changes.pick(core::local_comparison::uncommitted)->text() == QStringLiteral("Uncommitted  2"),
+			   "reopening the folder resumes the draft with both uncommitted edits");
+
+		changes.unstaged()->setCurrentItem(item_of(*changes.unstaged(), QStringLiteral("docs/addresses.md")));
+		changes.stage_button()->click();
+		changes.subject()->setText(QStringLiteral("Document IPv6 addresses"));
+		tests::wait_for_state(idle, "Stage to finish reading the updated index", diagnose, 20'000);
+		expect(idle() && changes.commit_button()->text() == QStringLiteral("Commit 1 File") && changes.commit_button()->isEnabled()
+				   && tree_paths(*changes.staged()) == QStringList{ QStringLiteral("docs/addresses.md") },
+			   "staging the displayed tracked edit readies exactly one file to commit");
+		std::cout << "bpr-2603-dirty-clone:pass\n";
+	}
+
 	struct session
 	{
 		application::manual_executor                  Lanes;
@@ -222,6 +306,7 @@ try {
 	expect(!refused, "the author-state fixture is made: " + refused.value_or(std::string{ }));
 	const auto worktree = scratch / "engine";
 	const auto hosted   = scratch / "hosted.git";
+	open_dirty_clone(*git, gitExecutable, scratch, hosted);
 
 	auto  s      = session{ profileRoot.path(), gitExecutable, QString::fromStdString(worktree.string()) };
 	auto& window = *s.Window;
@@ -567,6 +652,8 @@ try {
 	capture(window, QStringLiteral("home-1"));
 	std::cout << "local-draft-author-desktop-public-path:pass\n";
 	return EXIT_SUCCESS;
+} catch (const bpr::tests::expectation_failed&) {
+	return bpr::tests::failing_exit();
 } catch (const std::exception& aError) {
 	std::cerr << "local-draft-author-desktop-public-path:fail " << aError.what() << '\n';
 	return EXIT_FAILURE;

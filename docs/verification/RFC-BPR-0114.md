@@ -150,3 +150,50 @@ station's `cmdkey /list` held no GitHub entry and no course root was left.
 checks. Not covered: Git Credential Manager answering with its own sign-in
 window, and a push over ssh with a passphrase-protected key. Both need the
 owner at the Windows machine (BPR-2603's wizard).
+
+## Windows Author window follow-up (2026-12-11)
+
+On JaegAW, product revision `beb41b8ba856` and regression revision
+`dd8a7412acaa`, `windows-dev` Debug built with Visual Studio 18, Qt
+6.12.1, and Git for Windows 2.55.0.windows.3. The serial selection
+`author_worktree`, `local_draft_change_run`, `local_changes`,
+`application_local_draft_author_desktop_public_path`, and
+`application_local_draft_self_review_desktop_public_path` passed 5/5.
+
+The Author course opens a plain clone whose only change is one tracked edit
+via Home's **Prepare Pull Request…**. The window's own author worker
+shows **Uncommitted 1** while Candidate **Refresh** is disabled. **Check Again**
+reads a second edit made after the draft opened. Reopening the folder resumes
+the draft with both edits. Staging the first file brings up **Commit 1 File**.
+The same case passes with the Windows launcher's detached-process flags and
+an isolated Windows home. A separate offscreen startup of the rebuilt app in
+a launcher-shaped home creates the profile registry and initializes the
+local-draft SQLite store.
+
+A separate composed-window probe opened a disposable public BPR-Test clone
+with one tracked edit. The initial run was still reading at a 20-second
+Debug bound. A longer bounded run and ten traced repetitions opened the
+draft and showed **Uncommitted 1** and **Commit 0 Files**. Every traced run
+issued the author's Git status. The clone stayed unstaged and no remote
+branch was created.
+
+The first run of the added case reached `recovery=store` before the author
+worker opened. The fixture had created its data directory with inherited
+permissions. Creating it with the product's private storage-root helper
+cleared that refusal. The reported zero-files window in frozen build
+`361826ac657b` remains unresolved. Its native-window check must precede the
+owner's GCM and SSH credentials courses. AC5 remains pending.
+
+### Main integration check 2026-12-12
+
+For [[BPR-2603]] I matched the Windows regression to Git blob
+`3ec725fbd7afb2307b52c123d196baf049548ba6` from `dd8a7412acaa`.
+The Windows `windows-five-exact-candidate.xml` contains five passing
+rows with no skips. The Author row includes `bpr-2603-dirty-clone:pass`.
+The fixture clone still had one unstaged tracked edit, and the frozen
+executable matched its SHA-256
+`1f4282d5fa5673e9c8eb4b4c65ab6c3f2403cad5c66cb5dab60ec66dcbed6908`.
+Both Windows loopback hosts responded. I reconciled the regression with
+the later branch-menu and permission tests on main. The five named
+courses also passed in the merged macOS Debug tree. This macOS run
+supplies no Windows credential or real-window evidence.
