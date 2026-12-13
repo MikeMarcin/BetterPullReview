@@ -102,27 +102,40 @@ shows a request GitHub adds and then removes.
   grant for `remove:<login>`, at most one send, one read back after a lost
   answer, and no read back after a 4xx.
 
-### Remaining
+### Removal verification on 2026-12-13
 
-- **Team reviewers (item 2).** Not started. It needs an organization
-  repository and `read:org`, and BPR-Test is a user repository. It should
-  split to its own card. The worker lane could not allocate the ID
-  (`allocate` refuses outside the main integrator), so the coordinator
-  allocates it on main.
-- **Re-request from a People row (item 3, optional).** Not started. The
-  picker's Ask again covers it until the owner asks for more.
-- **RF07 owner look.** Frozen build `/Users/jaeger/bpr-1809-remove-request-v001.g1m8qinc`
-  (`Frozen from 643fbaa9b4f4 “BPR-1809: wrap the reseal notes” (2026-12-07T14:05:36-08:00), HEAD of worktree-agent-a5fd310b1a7549081 at freeze.`), opened on the github-com fixture pull request's
-  Overview. The fixture holds no open request, so the owner first uses
-  Request review in People to ask `octo-maintainer`; Remove then shows on
-  that row and in the picker. Questions, one each, Accept or Reject:
-  1. People's Remove: is the quiet Remove word at the end of a requested
-     person's row, and the row saying "removing…" until GitHub answers, right
-     to keep?
-  2. Picker: is Remove on hover over a requested row, and Delete removing the
-     highlighted requested person, right to keep?
-- A removal from People that fails while the picker is closed says nothing.
-  The row just returns. Raise this at the look.
+At `0696a42e5525` People explains a refusal, an unconfirmed removal or
+a request GitHub still lists even with the picker closed. The open picker
+gives the same explanation. A new attempt, fresh read, navigation or
+withdrawal of the offer clears it.
+
+- RF04 `qt_pull_request_overview_page` first reproduced the silence. It
+  passed with the explanation, plain text, keyboard removal, reset paths,
+  and no extra gesture, picker creation or file model signal.
+- RF05 `application_reviewer_request_contract` now expands People before
+  pressing Remove. The old course pressed a hidden button. Both github.com
+  and GHES 3.18 fixtures show the restored action and reason after refusal.
+  Only another explicit press writes the removal. A repeat sends nothing.
+  The threaded reply and composition contracts and architecture boundaries
+  passed. The production mutation branch digest is unchanged.
+- RF01–03 and RF06 retain the original evidence above. The core, transport,
+  REST, provider, host and submission checks passed again. No live write
+  was needed for this presentation change.
+- RF07 awaits separate judgments for `people-remove` and `picker-remove`.
+  The old build is superseded. The new frozen github-com build uses
+  the reviewer-request fixture and the Fixture agent. Its own offscreen
+  check and both review hosts passed. The frontend-design:frontend-design
+  skill was used for the Qt changes.
+
+Session `0a9cd3ef4afc21e0539c7d8427dd3c59` was ready at sequence 6, with no decisions at setup.
+External state is `/Users/jaeger/.attended-review-state/bpr-people-20261213.eQH4uqmk/people/state`.
+Executable SHA-256 is `eba17643151d476d40372dad71ac458cbfa63d35a0319e74a2d631fb9c5b2583`.
+
+### Remaining scope
+
+[[BPR-2543]] owns item 2, including the team parts of RF01, RF02, RF04
+and the organization course. No team result is claimed here. Item 3 is
+optional and the picker already offers Request re-review.
 
 ## Notes
 
