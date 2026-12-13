@@ -566,8 +566,12 @@ namespace {
 		// "Save my copy to Downloads first", the run limit its toggle, and
 		// (RFC-BPR-0104 as amended 2026-11-11) the scratch folders how long
 		// an unused one is kept, and ([[BPR-2293]]) the retained agent
-		// workspaces theirs; none is a sign-in switch.
-		const auto boxes = page->findChildren<QCheckBox*>();
+		// workspaces theirs. [[BPR-2101]] adds three independent opt-ins.
+		auto boxes = page->findChildren<QCheckBox*>();
+		for (const auto& name : { QStringLiteral("settingsCleanupMerged"), QStringLiteral("settingsCleanupClosed"), QStringLiteral("settingsCleanupRemoved") }) {
+			auto* const choice = page->findChild<QCheckBox*>(name);
+			expect(choice != nullptr && !choice->isChecked() && boxes.removeOne(choice), "each cleanup event is offered once and off by default");
+		}
 		expect(std::ranges::count_if(boxes,
 									 [](const QCheckBox* aBox) {
 										 return aBox->objectName() != QStringLiteral("reviewSkillKeepCopy") && aBox->objectName() != QStringLiteral("settingsRunLimitOn")
