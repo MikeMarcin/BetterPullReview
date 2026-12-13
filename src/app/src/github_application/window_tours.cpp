@@ -75,7 +75,7 @@ namespace bpr::app {
 	auto github_application::implementation::selected_tour_source() const -> std::optional<core::tour_source_range>
 	{
 		const auto* surface = Window->comparison_surface();
-		if (!TourOwner || !SelectedDiffPublication || !surface->current_context() || surface->current_context()->Key != SelectedDiffPublication->Key) {
+		if (!TourOwner || !SelectedDiffPublication || SelectedDiffPublication->Key.EarlierUnavailable || !surface->current_context() || surface->current_context()->Key != SelectedDiffPublication->Key) {
 			return std::nullopt;
 		}
 		const auto range = surface->selected_source_range();

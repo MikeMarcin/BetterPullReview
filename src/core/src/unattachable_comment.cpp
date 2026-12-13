@@ -10,6 +10,14 @@ namespace bpr::core {
 	namespace {
 		[[nodiscard]] auto reason_of(const filtered_comment_target& aTarget) noexcept -> std::optional<unattachable_reason>
 		{
+			if (aTarget.Placement == filtered_comment_placement::file_comment || aTarget.Placement == filtered_comment_placement::refused) {
+				if (aTarget.Refusal == filtered_comment_refusal::patch_unavailable) {
+					return unattachable_reason::patch_unavailable;
+				}
+				if (aTarget.Refusal == filtered_comment_refusal::server_refused_line) {
+					return unattachable_reason::server_refused_line;
+				}
+			}
 			if (aTarget.Placement == filtered_comment_placement::file_comment) {
 				switch (aTarget.Refusal) {
 				case filtered_comment_refusal::outside_github_diff: return unattachable_reason::outside_changes;
@@ -62,6 +70,8 @@ namespace bpr::core {
 		case unattachable_reason::changed_by_later_commit:        return "changed_by_later_commit";
 		case unattachable_reason::range_outside_changes:          return "range_outside_changes";
 		case unattachable_reason::file_comment_refused_in_review: return "file_comment_refused_in_review";
+		case unattachable_reason::server_refused_line:            return "server_refused_line";
+		case unattachable_reason::patch_unavailable:              return "patch_unavailable";
 		}
 		return "unknown";
 	}

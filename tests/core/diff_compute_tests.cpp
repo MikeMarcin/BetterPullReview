@@ -2,6 +2,7 @@
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/diff_compute_components.hpp"
 #include "bpr/core/diff_semantics.hpp"
+#include "bpr/core/filtered_comment.hpp"
 #include "product_diff.hpp"
 
 #include <algorithm>
@@ -190,6 +191,31 @@ namespace {
 		expect(identical.Alignment.Segments.size() == 1U && identical.Alignment.Segments.front().Kind == alignment_kind::equal,
 			   "identical text is one equal segment");
 		expect(first.Result == replay.Result, "identical replay is byte stable");
+	}
+
+	void test_later_file_keeps_source_identity()
+	{
+		const auto bytes       = copy_bytes("first\nsecond\n");
+		const auto addition    = comparison_key({ }, false);
+		auto       key         = addition;
+		key.EarlierUnavailable = true;
+		expect(comparison_digest(key) != comparison_digest(addition) && !file_material(key).valid(), "an unavailable earlier file is not an addition or a review receipt");
+		const auto input   = diff_compute_input{ .Key = key, .RightBytes = std::span<const std::uint8_t>{ bytes } };
+		const auto outcome = product_file_diff(input);
+		expect(outcome.Result && !outcome.Result->LeftDocument && outcome.Result->RightDocument
+				   && outcome.Result->RightDocument->Bytes == bytes && outcome.Result->Alignment.Groups.empty(),
+			   "one verified document, no changed lines");
+		const auto& diff    = *outcome.Result;
+		const auto  right   = source_line_ref{ diff.Alignment.Digest, diff_side::right, 1U };
+		const auto  line    = select_line(diff, right);
+		const auto  mapping = map_line(diff, right);
+		expect(line && line->PreferredLine == right && !line->Group && !mapping.Counterpart
+				   && !mapping.OpposingBoundary && !mapping.OpposingSpan && !correspondence_of(diff.Alignment),
+			   "comments select real lines without comparing them");
+		expect(!select_line(diff, { right.Comparison, diff_side::left, 0U }), "the earlier file supplies no line");
+		auto forged                            = diff;
+		forged.Alignment.Segments.front().Kind = alignment_kind::right_only;
+		expect(!validate_computed_file_diff(forged).valid(), "a partial result may not put an insertion in the alignment");
 	}
 
 	auto test_insertions_and_deletions() -> void
@@ -1305,6 +1331,7 @@ int main()
 {
 	bpr::tests::report_qualification_build();
 	bpr::tests::run_qualification_case("test_identical_and_empty", &test_identical_and_empty);
+	bpr::tests::run_qualification_case("test_later_file_keeps_source_identity", &test_later_file_keeps_source_identity);
 	bpr::tests::run_qualification_case("test_insertions_and_deletions", &test_insertions_and_deletions);
 	bpr::tests::run_qualification_case("test_replacements_pairing_and_replay", &test_replacements_pairing_and_replay);
 	bpr::tests::run_qualification_case("test_whitespace_and_endings", &test_whitespace_and_endings);

@@ -9,5 +9,9 @@ where provider metadata and the exact selected comparison have different bases.
 Generate deterministically with
 `python3 tests/scripts/verify_modified_endpoint_fixture.py --generate`; omit the
 flag to verify immutable bytes and strict installed-Git import. The production
-composition regression must refuse M plus an absent endpoint, clear stale source,
-retain exact anchors and successfully load the intact control file afterwards.
+composition distinguishes a verified later-only result from a two-sided
+diff and recovers the intact control. Its recorded provider view includes
+one head hunk of `review.cpp`, independently of the selected base tree, to
+exercise an inline comment and the explicit file-comment fallback.
+The tests-on app opens this course with
+`--github-fixture modified-missing-endpoint-v1 --attended-launch --attended-open-file review.cpp`.

@@ -198,6 +198,36 @@ namespace bpr::app {
 		}
 	}
 
+	/// \brief Placement for a partial result comes from the accepted
+	/// provider file's patch, independently of the unreadable earlier file.
+	auto github_application::implementation::later_file_comment_source() const -> std::optional<core::later_file_comment_source>
+	{
+		if (!SelectedDiffPublication || !SelectedDiffPublication->Key.EarlierUnavailable
+			|| !SelectedDiffPublication->RightPath || !ReviewSourceMaterial
+			|| ReviewSourceMaterial->Key != SelectedDiffPublication->Key || !ReviewSourceMaterial->RightLines
+			|| !WindowRead || !WindowRead->accepted_snapshot()) {
+			return std::nullopt;
+		}
+		const auto& publication = *SelectedDiffPublication;
+		const auto& snapshot    = *WindowRead->accepted_snapshot();
+		const auto  head        = core::parse_git_commit_oid(snapshot.PullRequest.HeadOid.value());
+		const auto  later       = publication.Key.Filter ? publication.Key.Filter->Right : publication.Request.Diff.Comparison.Right.Commit;
+		if (!head || *head != later || publication.RightPath != publication.Request.File.CurrentPath) {
+			return std::nullopt;
+		}
+		const auto bytes = publication.RightPath->generic_u8string();
+		const auto file  = std::ranges::find(snapshot.Files, std::string{ bytes.begin(), bytes.end() }, &application::github_file_record::Path);
+		if (file == snapshot.Files.end()) {
+			return std::nullopt;
+		}
+		return core::later_file_comment_source{
+			.Head        = *head,
+			.LineCount   = *ReviewSourceMaterial->RightLines,
+			.HeadHunks   = file->HeadHunks,
+			.RefusedLine = RefusedLaterLine && RefusedLaterLine->Comparison == core::comparison_digest(publication.Key) ? std::optional{ RefusedLaterLine->Line } : std::nullopt,
+		};
+	}
+
 	auto github_application::implementation::observe_review_source(const core::workbench_file_id aFile) const
 		-> std::optional<application::review_mutation_source_observation>
 	{
@@ -230,6 +260,7 @@ namespace bpr::app {
 			}()),
 			// [[BPR-1736]]. What this profile learned about a single comment
 			// outside GitHub's diff here; publication checks the exact key.
+			.LaterFile   = later_file_comment_source(),
 			.OffHunkFact = presented_off_hunk_fact(false),
 		};
 	}

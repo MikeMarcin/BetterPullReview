@@ -693,6 +693,9 @@ namespace bpr::app {
 				!= std::optional{ SelectedDiffPublication->Request.File.File }) {
 			return;
 		}
+		if (SelectedDiffPublication->Key.EarlierUnavailable && !later_file_comment_source()) {
+			return;
+		}
 		// [[BPR-1212]]. A base line takes a draft only once its numbering
 		// is known to be GitHub's; the answer presents it again.
 		// [[BPR-1570]]. An answer given at once ([[BPR-1560]]'s named merge
@@ -882,6 +885,12 @@ namespace bpr::app {
 			return;
 		}
 		complete_shared_draft(aTerminal.Result.has_value(), { }, aPublicationOutcome == core::review_publication_outcome::indeterminate);
+		if (!aTerminal.Result && aTerminal.Result.error() == application::review_mutation_failure::unplaceable_line
+			&& SelectedDiffPublication && SelectedDiffPublication->Key.EarlierUnavailable
+			&& ReviewDraft->Anchor.Comparison == core::comparison_digest(SelectedDiffPublication->Key)
+			&& ReviewDraft->Anchor.Side == core::diff_side::right && !ReviewDraft->ReplyToThread) {
+			RefusedLaterLine = ReviewDraft->Anchor;
+		}
 		const auto sameRetry = RetryableReviewDraft.has_value()
 			&& RetryableReviewDraft->Draft.Id == ReviewDraft->Id;
 		if (aTerminal.Result.has_value()) {

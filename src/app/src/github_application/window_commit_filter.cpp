@@ -546,13 +546,35 @@ namespace bpr::app {
 	/// the core, said only when it is not the line itself.
 	auto github_application::implementation::whole_diff_presentation() -> std::optional<qt::filtered_comment_presentation>
 	{
-		if (!SelectedDiffPublication || SelectedDiffPublication->Key.Filter || !SelectedSemanticSelection
+		if (!SelectedDiffPublication || (SelectedDiffPublication->Key.Filter && !SelectedDiffPublication->Key.EarlierUnavailable) || !SelectedSemanticSelection
 			|| SelectedSemanticSelection->PreferredLine.Comparison != core::comparison_digest(SelectedDiffPublication->Key)) {
 			return std::nullopt;
 		}
-		const auto& line  = SelectedSemanticSelection->PreferredLine;
-		const auto  bytes = SelectedDiffPublication->Request.File.CurrentPath.generic_u8string();
-		const auto  path  = std::string{ bytes.begin(), bytes.end() };
+		const auto& line = SelectedSemanticSelection->PreferredLine;
+		if (SelectedDiffPublication->Key.EarlierUnavailable) {
+			const auto source = later_file_comment_source();
+			if (!source) {
+				return std::nullopt;
+			}
+			const auto start  = ReviewDraft && ReviewDraft->Anchor == line ? ReviewDraft->StartLine : std::nullopt;
+			const auto target = core::place_later_file_comment(*source, line.Side, line.Line, start);
+			if (auto converted = file_subject_presentation(target)) {
+				return converted;
+			}
+			if (target.Placement == core::filtered_comment_placement::head) {
+				return std::nullopt;
+			}
+			const auto hex = core::canonical_hex(source->Head);
+			return qt::filtered_comment_presentation{
+				.Selection    = line,
+				.Target       = target,
+				.Commit       = QString::fromUtf8(hex.view().substr(0U, 7U)),
+				.Learned      = core::off_hunk_creation_capability::unsupported,
+				.Unattachable = core::decide_unattachable_comment({ .Target = target, .Side = line.Side, .Line = line.Line, .StartLine = start }),
+			};
+		}
+		const auto bytes = SelectedDiffPublication->Request.File.CurrentPath.generic_u8string();
+		const auto path  = std::string{ bytes.begin(), bytes.end() };
 		request_github_diff_lines({ path });
 		// A base line is GitHub's only when its document is the merge base's.
 		if (line.Side == core::diff_side::left && !(ReviewSourceMaterial && ReviewSourceMaterial->BaseNumberedAsGitHub)) {
@@ -932,7 +954,7 @@ namespace bpr::app {
 		if (Closing || Window == nullptr) {
 			return;
 		}
-		if (!selected_diff_filtered()) {
+		if (!selected_diff_filtered() || SelectedDiffPublication->Key.EarlierUnavailable) {
 			Window->present_filtered_comment(false, std::nullopt);
 			// [[BPR-1735]]. The Whole PR diff's own placement.
 			Window->present_whole_diff_comment(whole_diff_presentation());

@@ -34,6 +34,12 @@ namespace bpr::qt {
 		const auto here  = line_words(aDecision.Side, aDecision.Line);
 		auto       why   = QString{ };
 		switch (aDecision.Reason) {
+		case core::unattachable_reason::server_refused_line:
+			why = QStringLiteral("GitHub refused to attach the comment to %1. Your draft is kept.").arg(here);
+			break;
+		case core::unattachable_reason::patch_unavailable:
+			why = QStringLiteral("GitHub’s diff is unavailable for this file, so line placement can’t be checked.");
+			break;
 		case core::unattachable_reason::outside_changes:
 			why = aAsksFirst ? QStringLiteral("GitHub may not attach a comment to %1: no change in this pull request is near it.").arg(here)
 							 : QStringLiteral("GitHub can't attach a comment to %1: no change in this pull request is near it.").arg(here);
@@ -54,7 +60,9 @@ namespace bpr::qt {
 			break;
 		}
 		auto shown   = unattachable_notice_presentation{ };
-		shown.Reason = aDecision.Actions.empty() ? QStringLiteral("%1 Write it on one line near a change, or delete it.").arg(why)
+		shown.Reason = aDecision.Actions.empty() ? (aDecision.Reason == core::unattachable_reason::patch_unavailable
+														? QStringLiteral("%1 Write it on one line to post it on the file.").arg(why)
+														: QStringLiteral("%1 Write it on one line near a change, or delete it.").arg(why))
 												 : QStringLiteral("%1 Nothing is sent until you choose where it goes.").arg(why);
 		// [[BPR-2323]]. A suggested change on the file can only be shown as
 		// code: said before Post, which makes it one.

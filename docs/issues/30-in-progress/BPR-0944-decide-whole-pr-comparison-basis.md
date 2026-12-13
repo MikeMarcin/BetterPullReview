@@ -39,24 +39,6 @@ acceptance; the
 and [ledger](../../verification/RFC-BPR-0013.md#owner-amended-closeout-r4--2026-09-21)
 retain its origin. It is no RFC's closeout dependency.
 
-## Acceptance
-
-- AC4: When the earlier selected material is unavailable but the later file is
-  verified and readable, preserve/render the available right-side file rather
-  than clearing both panes. Keep the partial/unavailable comparison explicit;
-  do not fabricate a two-sided diff, correspondence or publication anchor.
-  Allow plain line comments on the exact, verified current head path and line.
-  Use GitHub's own diff to check placement and the existing BPR-2454 warning
-  and explicit Post on file action when a plain comment cannot attach.
-- AC5: Put the missing-earlier explanation in the left pane, with accessible
-  text and appropriate dark/light/high-contrast presentation. Prove loading,
-  cancellation, file/epoch changes and recovery cannot retain stale source or
-  stale explanations through the production composition and safe native renders.
-
-Load `frontend-design:frontend-design` before the Qt work. An owner look on a
-frozen build with a fixture that holds a missing-earlier file closes AC5's
-presentation.
-
 ## Parked on the owner's decision (2026-12-08)
 
 An agent read the card against main at `db4f478c0` before building anything.
@@ -124,3 +106,20 @@ The owner selected B, “Show the later file and allow line comments,” in sess
 `6959a3f73`. This adopts option A's later-file presentation and recovery
 guidance, plus exact-head plain line comments and their existing placement
 and warning flow. AC5 still requires the frozen implementation look.
+
+## Acceptance
+
+- AC4: When the earlier selected material is unavailable but the later file is
+  verified and readable, preserve/render the available right-side file rather
+  than clearing both panes. Keep the partial/unavailable comparison explicit;
+  do not fabricate a two-sided diff, correspondence or publication anchor.
+  Allow plain line comments on the exact, verified current head path and line.
+  Use GitHub's own diff to check placement and the existing BPR-2454 warning
+  and explicit Post on file action when a plain comment cannot attach.
+- AC5: Put the missing-earlier explanation in the left pane, with accessible
+  text and appropriate dark/light/high-contrast presentation. Prove loading,
+  cancellation, file/epoch changes and recovery cannot retain stale source or
+  stale explanations through the production composition and safe native renders.
+
+Load `frontend-design:frontend-design` before the Qt work. An owner look on a
+frozen build with a fixture that holds a missing-earlier file closes the presentation criterion.

@@ -6153,6 +6153,18 @@ namespace {
 				case bpr::app::detail::fixture_file_reveal_result::pending:
 					return;
 				case bpr::app::detail::fixture_file_reveal_result::shown:
+					if (const auto render = qEnvironmentVariable("BPR_ATTENDED_LATER_FILE_RENDER"); window.testAttribute(Qt::WA_DontShowOnScreen) && !render.isEmpty()) {
+						const auto* const surface = window.comparison_surface();
+						const auto&       result  = surface->current_result();
+						if (surface->geometry_pending()) {
+							return;
+						}
+						if (!result || !result->Alignment.Key.EarlierUnavailable || !result->RightDocument || !window.grab().save(render, "PNG")) {
+							finish(QStringLiteral("ATTENDED_FILE_FAILED:later-file-render"));
+							return;
+						}
+						QTextStream{ stdout } << "ATTENDED_LATER_FILE_RENDERED\n";
+					}
 					// [[BPR-1293]]. The fixture's read state, recorded through the
 					// review ledger before the person looks.
 					if (readState) {
@@ -13779,6 +13791,12 @@ auto main(int argc, char** argv) -> int
 				fixtureName            = "github.com";
 				expectedActiveHostText = "github.com";
 				fixtureExpectations    = synthetic_fixture_expectations();
+			} else if (*fixture == "modified-missing-endpoint-v1") {
+				selectedFixture                              = bpr::app::detail::github_public_path_fixture::profile_window_restoration_v1;
+				fixtureName                                  = "modified-missing-endpoint-v1";
+				expectedActiveHostText                       = "github.com";
+				fixtureExpectations                          = synthetic_fixture_expectations();
+				fixtureOptions.ModifiedMissingEndpointCourse = true;
 			} else if (*fixture == "ghes-3.18") {
 				selectedFixture        = bpr::app::detail::github_public_path_fixture::ghes_3_18;
 				fixtureName            = "ghes-3.18";
@@ -15238,6 +15256,7 @@ auto main(int argc, char** argv) -> int
 			try {
 #if defined(BPR_BUILD_TESTING)
 				if (!attendedUpdateRenderRoot.isEmpty()
+					|| (fixtureName == "modified-missing-endpoint-v1" && !qEnvironmentVariableIsEmpty("BPR_ATTENDED_LATER_FILE_RENDER"))
 					|| (launch.has("--attended-session-titles") && !qEnvironmentVariableIsEmpty("BPR_ATTENDED_SESSION_TITLES_RENDER"))) {
 					application->window().setAttribute(Qt::WA_DontShowOnScreen);
 				}

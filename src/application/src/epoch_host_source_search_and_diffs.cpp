@@ -315,15 +315,30 @@ namespace bpr::application {
 							};
 							// RFC-BPR-0089. A filtered request reads its file at the two
 							// chain commits it names, authorized above.
-							const auto leftCommit     = aRequest.Filter ? aRequest.Filter->Left : aRequest.Diff.Comparison.Left.Commit;
-							const auto rightCommit    = aRequest.Filter ? aRequest.Filter->Right : aRequest.Diff.Comparison.Right.Commit;
-							auto       left           = resolveEndpoint(leftCommit);
-							auto       right          = left.has_value()
+							const auto leftCommit        = aRequest.Filter ? aRequest.Filter->Left : aRequest.Diff.Comparison.Left.Commit;
+							const auto rightCommit       = aRequest.Filter ? aRequest.Filter->Right : aRequest.Diff.Comparison.Right.Commit;
+							const auto canShowSingleSide = selectedReview && !aPrepared
+								&& aRequest.Diff.Comparison.Right.Availability == core::anchor_availability::available;
+							const auto earlierAnchorUnavailable = !aRequest.Filter
+								&& aRequest.Diff.Comparison.Left.Availability != core::anchor_availability::available;
+							auto left = earlierAnchorUnavailable ? git_cache_result<endpoint_resolution>{ endpoint_resolution{ } } : resolveEndpoint(leftCommit);
+							// A failed earlier lookup carries no path or blob. Its
+							// failure cannot authorize the later read: that lookup
+							// must independently verify the exact later endpoint.
+							const auto earlierLookupFailed = canShowSingleSide && !left
+								&& (left.error() == git_cache_failure::object_mismatch
+									|| left.error() == git_cache_failure::process_failure);
+							auto       right              = (left || earlierLookupFailed) && !workStop.stop_requested()
 								? resolveEndpoint(rightCommit)
 								: git_cache_result<endpoint_resolution>{
-									  std::unexpected{ left.error() }
+									  std::unexpected{ left ? git_cache_error{ git_cache_failure::cancelled } : left.error() }
 								  };
-							auto       endpointsReady = left.has_value() && right.has_value();
+							const auto earlierUnavailable = canShowSingleSide && (earlierLookupFailed || earlierAnchorUnavailable)
+								&& right && right->Blob && !right->Ambiguous;
+							if (earlierUnavailable) {
+								left = endpoint_resolution{ };
+							}
+							auto endpointsReady = left.has_value() && right.has_value();
 							if (!endpointsReady) {
 								const auto failure = !left.has_value()
 									? left.error()
@@ -332,7 +347,7 @@ namespace bpr::application {
 									? workbench_selected_diff_status::cancelled
 									: workbench_selected_diff_status::failure;
 							}
-							if (endpointsReady
+							if (endpointsReady && !earlierAnchorUnavailable && !earlierUnavailable
 								&& aRequest.File.Change
 									== workbench_file_change_kind::renamed) {
 								const auto leftNeedsPair
@@ -440,7 +455,12 @@ namespace bpr::application {
 							const auto requiresBoth = aRequest.File.Change == workbench_file_change_kind::modified
 								|| aRequest.File.Change == workbench_file_change_kind::type_changed
 								|| aRequest.File.Change == workbench_file_change_kind::unchanged;
-							if (endpointsReady && requiresBoth && (!left->Blob || !right->Blob)) {
+							const auto laterOnly = endpointsReady && canShowSingleSide && !left->Blob && right->Blob
+								&& (earlierUnavailable || requiresBoth);
+							if (endpointsReady && !laterOnly && earlierAnchorUnavailable) {
+								observation.Status = workbench_selected_diff_status::missing_left;
+								endpointsReady     = false;
+							} else if (endpointsReady && !laterOnly && requiresBoth && (!left->Blob || !right->Blob)) {
 								observation.Status = !left->Blob ? workbench_selected_diff_status::missing_left
 																 : workbench_selected_diff_status::missing_right;
 								endpointsReady     = false;
@@ -466,7 +486,8 @@ namespace bpr::application {
 										   || (!aPrepared && selectedReview && actor->SelectedBlobGrantSequence != grantSequence)) {
 									observation.Status = workbench_selected_diff_status::stale;
 								} else {
-									observation.Status = workbench_selected_diff_status::available;
+									observation.Status = laterOnly ? workbench_selected_diff_status::earlier_unavailable
+																   : workbench_selected_diff_status::available;
 									if (left->Blob.has_value() && left->Path.has_value()) {
 										observation.LeftEndpoint
 											= epoch_application_host::mint_selected_diff_endpoint(
@@ -1275,6 +1296,13 @@ namespace bpr::application {
 		}
 		if (!open_actor_cache(*aActor, Caches, aExpected, workStop).has_value()) {
 			return;
+		}
+		if (request.Context.Key.EarlierUnavailable) {
+			std::scoped_lock lock{ aActor->BlobAuthorityMutex };
+			if (!aActor->SelectedBlobGrant || !exact_selected_blob_request(*aActor->SelectedBlobGrant, request)) {
+				return;
+			}
+			aRead.SelectedGrantSequence = aActor->SelectedBlobGrantSequence;
 		}
 		const bool sparse       = sparse_review(*aSelected);
 		auto       selectedPair = std::optional<core::comparison_pair>{ };

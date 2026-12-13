@@ -166,7 +166,8 @@ namespace bpr::application {
 		const workbench_selected_diff_observation& aGrant,
 		const diff_blob_request&                   aRequest) noexcept -> bool
 	{
-		if (aGrant.Status != workbench_selected_diff_status::available) {
+		if (aGrant.Status != workbench_selected_diff_status::available
+			&& aGrant.Status != workbench_selected_diff_status::earlier_unavailable) {
 			return false;
 		}
 		const auto& selected = aGrant.Request;
@@ -177,7 +178,8 @@ namespace bpr::application {
 			&& key.PullRequest == selected.Diff.Authority.PullRequest
 			&& key.LeftAnchor == selected.Diff.Comparison.Left.Identity
 			&& key.RightAnchor == selected.Diff.Comparison.Right.Identity
-			&& key.LeftBlob == aGrant.LeftBlob
+			&& (key.EarlierUnavailable ? !aRequest.Prepared && aRequest.Side == core::diff_side::right && !key.LeftBlob
+									   : aGrant.Status == workbench_selected_diff_status::available && key.LeftBlob == aGrant.LeftBlob)
 			&& key.RightBlob == aGrant.RightBlob
 			&& key.File == selected.File.File
 			&& key.Options == selected.Diff.OptionsDigest

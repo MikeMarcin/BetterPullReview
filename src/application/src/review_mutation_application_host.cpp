@@ -1158,7 +1158,7 @@ namespace bpr::application {
 			// RFC-BPR-0089 M4. A reply to a thread on a commit-filtered diff
 			// is held to M1's rule: the diff's right side is the head itself. A
 			// new comment is placed by the core below.
-			const auto filteredRoot = key.Filter.has_value() && !aRequest.Proposal.ReplyToThread.has_value();
+			const auto filteredRoot = !key.EarlierUnavailable && key.Filter.has_value() && !aRequest.Proposal.ReplyToThread.has_value();
 			if (key.Filter.has_value() && !filteredRoot && key.Filter->Right != Coordinator.designated().ExpectedHead) {
 				return std::unexpected(review_mutation_failure::unsupported);
 			}
@@ -1226,6 +1226,17 @@ namespace bpr::application {
 			// one wherever its line is placed: never a native attempt, so no
 			// off-hunk route either, and the diff's lines are not needed.
 			const auto fileSubject = aRequest.Proposal.FileSubject;
+			if (key.EarlierUnavailable && !aRequest.Proposal.ReplyToThread) {
+				if (!source->LaterFile || source->LaterFile->Head != Coordinator.designated().ExpectedHead
+					|| source->LaterFile->LineCount != *source->Material.RightLines
+					|| core::classify_review_body(aRequest.Proposal.Body) == core::review_body_compatibility::requires_line_subject) {
+					return std::unexpected(review_mutation_failure::unsupported);
+				}
+				const auto target = core::place_later_file_comment(*source->LaterFile, selected.PreferredLine.Side, selected.PreferredLine.Line, aRequest.Proposal.StartLine);
+				if (!fileSubject && target.Placement != core::filtered_comment_placement::head) {
+					return std::unexpected(review_mutation_failure::unsupported);
+				}
+			}
 			if (filteredRoot) {
 				const auto& filtered = source->Filtered;
 				if (!filtered || filtered->Diff != *key.Filter || filtered->Head != Coordinator.designated().ExpectedHead
@@ -1251,7 +1262,7 @@ namespace bpr::application {
 			const auto wholeBase  = !newOnBase || (source->Material.BaseNumberedAsGitHub && publication.LeftPath.has_value() && key.LeftBlob.has_value());
 			auto       offHunk    = false;
 			auto       reviewHeld = false;
-			if (!fileSubject && !key.Filter.has_value() && !aRequest.Proposal.ReplyToThread.has_value() && source->WholeDiff && wholeBase) {
+			if (!key.EarlierUnavailable && !fileSubject && !key.Filter.has_value() && !aRequest.Proposal.ReplyToThread.has_value() && source->WholeDiff && wholeBase) {
 				if (source->WholeDiff->Head != Coordinator.designated().ExpectedHead) {
 					return std::unexpected(review_mutation_failure::stale_head);
 				}

@@ -1320,6 +1320,20 @@ admitted while the job is queued or running. Only the reviewer's own stop (a
 superseded selection) or shutdown stops either read. Any other pair, including
 preparation's, is read one side at a time.
 
+[[BPR-0944]] When a selected comparison has unavailable earlier material and
+the later endpoint can independently be verified, the host seals only the
+later endpoint. Its diff key distinguishes it from a legitimate addition
+and from a recovered comparison. The core decodes the later document into
+selectable source lines without any change groups, counterpart coordinates,
+or complete-file receipt. Only selected reads can show this result. Partial
+results stay out of the diff cache and preparation so the next selection or
+refresh can recover both sides. Qt presents the source and accessible left
+pane notice under the same cancellation and identity checks as both-side
+material. A plain comment uses the sealed right endpoint and the accepted
+provider patch's head hunks. Existing publication revalidates the acting
+identity, PR and head. A confirmed placement refusal or missing patch uses
+the existing warning and explicit file-comment gesture.
+
 [[BPR-1370]] Through the connected GitHub CLI, the GraphQL response for an
 exact text read names the account that made it. The transport checks the
 account against the lease. A blob that GraphQL cannot carry as text takes

@@ -40,7 +40,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto changed(const core::alignment_kind aKind) noexcept
 			-> bool
 		{
-			return aKind != core::alignment_kind::equal;
+			return aKind != core::alignment_kind::equal && aKind != core::alignment_kind::right_uncompared;
 		}
 
 		[[nodiscard]] auto kind_text(const core::alignment_kind aKind)
@@ -53,6 +53,8 @@ namespace bpr::qt {
 				return QStringLiteral("deletion");
 			case core::alignment_kind::right_only:
 				return QStringLiteral("insertion");
+			case core::alignment_kind::right_uncompared:
+				return QStringLiteral("uncompared interval");
 			case core::alignment_kind::equal:
 				return QStringLiteral("unchanged interval");
 			}

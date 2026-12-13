@@ -335,6 +335,7 @@ namespace bpr::app::detail {
 			/// branch and a served head, when the recorded base is ahead of it.
 			/// Empty: the recorded base is the merge base.
 			std::string_view MergeBaseOid;
+			bool             LaterFilePatch = false;
 			/// [[BPR-1572]]. A stacked course: the base branch's tip, one of the
 			/// head's own commits, which its compare names as merge base, and
 			/// the pull request's commit count. Empty: the base branch's tip is
@@ -1344,6 +1345,13 @@ namespace bpr::app::detail {
 				QJsonArray files;
 				files.append(QJsonObject{ { QStringLiteral("filename"), QStringLiteral("review.cpp") }, { QStringLiteral("status"), QStringLiteral("modified") }, { QStringLiteral("additions"), 6 }, { QStringLiteral("deletions"), 6 } });
 				files.append(QJsonObject{ { QStringLiteral("filename"), QStringLiteral("secondary.cpp") }, { QStringLiteral("status"), QStringLiteral("modified") }, { QStringLiteral("additions"), 6 }, { QStringLiteral("deletions"), 6 } });
+				if (aDescriptor.LaterFilePatch) {
+					auto file = files.at(0).toObject();
+					file.insert(QStringLiteral("patch"), QStringLiteral("@@ -1,2 +1,2 @@\n-int review_line_1 = 11;\n+int review_line_1 = 21;\n int review_line_2 = 22;"));
+					file.insert(QStringLiteral("additions"), 1);
+					file.insert(QStringLiteral("deletions"), 1);
+					files[0] = file;
+				}
 				if (aDescriptor.TourRepairHunks) {
 					for (qsizetype i = 0; i < files.size(); ++i) {
 						auto       file   = files[i].toObject();
@@ -6855,11 +6863,12 @@ namespace bpr::app::detail {
 					|| aOptions.EpochPhase != github_epoch_fixture_phase::single) {
 					throw std::runtime_error{ "Missing endpoint course requires the single reading fixture" };
 				}
-				served.BaseOid    = "3360e4b77ededc45be518f46a428dac9cffedf85";
-				served.HeadOneOid = "523f7a961e06657890c604bce7ea86e4fef1a16a";
-				served.HeadTwoOid = "";
-				served.BaseBlob   = "";
-				served.Packs      = { .File = "modified-missing-endpoint-v1/objects.pack" };
+				served.BaseOid        = "3360e4b77ededc45be518f46a428dac9cffedf85";
+				served.HeadOneOid     = "523f7a961e06657890c604bce7ea86e4fef1a16a";
+				served.HeadTwoOid     = "";
+				served.BaseBlob       = "";
+				served.Packs          = { .File = "modified-missing-endpoint-v1/objects.pack" };
+				served.LaterFilePatch = true;
 			}
 			if (aOptions.GhesCliSourceUpdateCourse) {
 				if (aFixture != github_public_path_fixture::ghes_3_18) {

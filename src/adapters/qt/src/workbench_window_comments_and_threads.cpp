@@ -274,6 +274,8 @@ namespace bpr::qt {
 		case refusal::outside_pull_request:
 			return { tr("This diff's commits are not the pull request's own, so nothing can be published on it."), true };
 		case refusal::file_subject:
+		case refusal::server_refused_line:
+		case refusal::patch_unavailable:
 		case refusal::lines_unavailable:
 		case refusal::none:
 			break;

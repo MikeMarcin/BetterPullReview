@@ -1669,7 +1669,8 @@ namespace bpr::qt {
 		}
 		// RFC-BPR-0133 ([[BPR-2451]]). The author's alone: Add tour stop, and,
 		// while a stop is being written in the tour's tab, these lines for it.
-		if (tour_writing_offered()) {
+		const auto* const result = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
+		if (tour_writing_offered() && (!result || !result->Alignment.Key.EarlierUnavailable)) {
 			menu->addSeparator();
 			menu->addAction(AddTourStopAction);
 			const auto written = TourEditor != nullptr ? TourEditor->stop_being_written() : std::nullopt;

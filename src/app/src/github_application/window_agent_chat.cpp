@@ -156,7 +156,7 @@ namespace bpr::app {
 	auto github_application::implementation::current_agent_chat_selection() const
 		-> std::optional<core::agent_selection>
 	{
-		if (Window == nullptr || !SelectedDiffPublication.has_value()) {
+		if (Window == nullptr || !SelectedDiffPublication.has_value() || SelectedDiffPublication->Key.EarlierUnavailable) {
 			return std::nullopt;
 		}
 		const auto&       selected  = *SelectedDiffPublication;
@@ -419,7 +419,7 @@ namespace bpr::app {
 		// line in it. Not on Overview, where no file is open.
 		const auto* const surface   = Window != nullptr ? Window->comparison_surface() : nullptr;
 		const auto        reviewing = Window != nullptr && SelectedDiffPublication.has_value() && !Window->showing_overview();
-		const auto        current   = reviewing && surface != nullptr && surface->current_result() != nullptr && surface->current_result()->Alignment.Key == SelectedDiffPublication->Key;
+		const auto        current   = reviewing && !SelectedDiffPublication->Key.EarlierUnavailable && surface != nullptr && surface->current_result() != nullptr && surface->current_result()->Alignment.Key == SelectedDiffPublication->Key;
 		const auto        openPath  = reviewing ? SelectedDiffPublication->Request.File.PresentationPath : std::string{ };
 		switch (aQuestion.Subject) {
 		case core::agent_question_subject::pull_request:
@@ -757,7 +757,7 @@ namespace bpr::app {
 				});
 			}
 			const auto* const workbench = Window->comparison_surface();
-			const auto        pointing  = workbench->selection().has_value()
+			const auto        pointing  = !selected.Key.EarlierUnavailable && workbench->selection().has_value()
 				&& workbench->current_result() != nullptr
 				&& workbench->current_result()->Alignment.Key == selected.Key
 				&& workbench->selection()->Comparison
@@ -1327,7 +1327,7 @@ namespace bpr::app {
 		-> std::vector<core::agent_finding_snapshot_file>
 	{
 		auto files = std::vector<core::agent_finding_snapshot_file>{ };
-		if (Window == nullptr || !SelectedDiffPublication.has_value()) {
+		if (Window == nullptr || !SelectedDiffPublication.has_value() || SelectedDiffPublication->Key.EarlierUnavailable) {
 			return files;
 		}
 		const auto* const workbench = Window->comparison_surface();

@@ -47,6 +47,10 @@ namespace bpr::core {
 		/// [[BPR-2457]]. A file comment pending in the review, where GitHub
 		/// refused a file comment in a review: it is posted on its own.
 		file_comment_refused_in_review,
+		/// The provider did not supply a usable patch for this later file.
+		patch_unavailable,
+		/// GitHub gave a definite refusal to attach at the head line.
+		server_refused_line,
 	};
 
 	/// \brief One corrective action, in the order the reviewer is offered them.

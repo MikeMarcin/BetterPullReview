@@ -66,6 +66,25 @@ namespace {
 		return { .Head = c2, .MergeBase = base, .Diff = aDiff, .Chain = { c1, c2 }, .Fork = base, .Lines = std::nullopt };
 	}
 
+	void test_later_file_placement()
+	{
+		auto       later = core::later_file_comment_source{ .Head = c2, .LineCount = 7U, .HeadHunks = std::vector<std::pair<std::uint32_t, std::uint32_t>>{ { 2U, 4U } } };
+		const auto place = [&](const std::uint32_t aLine, const std::optional<std::uint32_t> aStart = std::nullopt) {
+			return core::place_later_file_comment(later, diff_side::right, aLine, aStart);
+		};
+		const auto inlineTarget = place(3U, 1U);
+		expect(inlineTarget.Placement == placement::head && inlineTarget.Commit == c2 && inlineTarget.Line == 3U, "a range inside the provider's head hunk uses the current head exactly");
+		expect(place(3U, 0U).Refusal == refusal::range_outside_github_diff, "an outside range cannot become a file comment");
+		const auto offHunk = place(5U);
+		expect(offHunk.Placement == placement::file_comment && offHunk.Refusal == refusal::outside_github_diff && offHunk.Commit == c2 && offHunk.Line == 5U, "outside hunk links the same head line");
+		expect(place(7U).Placement == placement::refused && core::place_later_file_comment(later, diff_side::left, 1U, std::nullopt).Placement == placement::refused,
+			   "neither an out-of-bounds line nor a left line is admitted");
+		later.RefusedLine = 3U;
+		expect(place(3U).Refusal == refusal::server_refused_line && place(2U).Placement == placement::head, "a definite server refusal applies only at its line");
+		later.HeadHunks.reset();
+		expect(place(2U).Placement == placement::file_comment && place(2U).Refusal == refusal::patch_unavailable, "unread provider patch offers the explicit file-comment fallback");
+	}
+
 	void test_correspondence()
 	{
 		const auto lines = c1_to_head();
@@ -375,6 +394,7 @@ namespace {
 
 auto main() -> int
 {
+	test_later_file_placement();
 	test_file_subject();
 	test_correspondence();
 	test_alignment();

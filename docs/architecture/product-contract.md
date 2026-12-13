@@ -124,6 +124,19 @@ BetterPullReview is implemented as a deterministic functional core inside an imp
 - BetterPullReview must tolerate comments, edits, deletions, replies, resolutions, and reviews created by other clients.
 - Uninstalling BetterPullReview may lose private workflow state but cannot lose or corrupt shared review history.
 
+## Reading a file when the earlier revision is unavailable
+
+If the selected earlier version cannot be read, Review can still show a
+verified later file. The left pane explains how to recover. The later file
+uses its original line numbers and has no change marks or change navigation.
+
+A plain comment on this view uses the current PR head and the exact path and
+line on screen. GitHub's file patch determines whether the line can take
+the comment. If GitHub cannot attach it or its patch is unavailable, the
+draft is kept and **Post on file** explicitly posts a comment with a link to
+the head line. The partial view never supplies a base anchor or moves a
+retained comment.
+
 ## Local maintenance and removal
 
 Settings → Storage & privacy provides a local diagnostic preview/export and

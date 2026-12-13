@@ -75,6 +75,8 @@ namespace bpr::core {
 				return !aSegment.Left.empty() && aSegment.Right.empty();
 			case alignment_kind::right_only:
 				return aSegment.Left.empty() && !aSegment.Right.empty();
+			case alignment_kind::right_uncompared:
+				return false;
 			}
 			return false;
 		}

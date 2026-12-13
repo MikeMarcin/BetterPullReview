@@ -212,6 +212,10 @@ namespace bpr::core {
 		/// [[BPR-1732]]. Not a refusal: the reviewer converted the comment to
 		/// a file comment, so it is one wherever its line is placed.
 		file_subject,
+		/// GitHub did not supply usable head hunks for this later file.
+		patch_unavailable,
+		/// GitHub refused the exact current-head line.
+		server_refused_line,
 	};
 
 	/// \brief Where a comment on a filtered diff goes (owner decision Q1).
@@ -287,6 +291,21 @@ namespace bpr::core {
 	/// host asks only then.
 	[[nodiscard]] auto place_whole_diff_comment(const whole_diff_comment_source& aSource, diff_side aSide, std::uint32_t aLine,
 												std::optional<std::uint32_t> aStartLine) -> std::optional<filtered_comment_target>;
+
+	/// \brief The current head and its real file lines, with GitHub's own
+	/// one-based hunk extents when the accepted file read returned them.
+	struct later_file_comment_source
+	{
+		git_commit_oid                                                      Head;
+		std::uint32_t                                                       LineCount = 0U;
+		std::optional<std::vector<std::pair<std::uint32_t, std::uint32_t>>> HeadHunks;
+		std::optional<std::uint32_t>                                        RefusedLine;
+	};
+
+	/// \brief Places a plain comment on the verified later file. With no
+	/// confirmed hunk, a single line can only be linked in a file comment.
+	[[nodiscard]] auto place_later_file_comment(const later_file_comment_source& aSource, diff_side aSide, std::uint32_t aLine,
+												std::optional<std::uint32_t> aStartLine) noexcept -> filtered_comment_target;
 
 	/// \brief [[BPR-1732]]. Where a draft the reviewer converted to a file
 	/// comment goes (`review_comment_draft::FileSubject`).

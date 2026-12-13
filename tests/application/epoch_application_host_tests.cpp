@@ -7679,7 +7679,7 @@ namespace {
 			"matching invalidation revokes selected-diff publication authority");
 	}
 
-	void modified_file_requires_both_selected_endpoints()
+	void modified_file_preserves_only_proven_later_endpoint()
 	{
 		for (const auto change : { application::workbench_file_change_kind::modified,
 								   application::workbench_file_change_kind::type_changed,
@@ -7693,10 +7693,13 @@ namespace {
 				value.State.TreeEntryResults.emplace_back(missingLeft ? std::nullopt : blob);
 				value.State.TreeEntryResults.emplace_back(missingLeft ? blob : std::nullopt);
 				const auto observation = resolve_selected_diff(value, request);
-				expect(observation.Status == (missingLeft ? application::workbench_selected_diff_status::missing_left : application::workbench_selected_diff_status::missing_right)
-						   && !observation.LeftEndpoint && !observation.RightEndpoint
-						   && !observation.LeftBlob && !observation.RightBlob,
-					   "modified material cannot mint a successful one-sided comparison when the selected tree lacks a required path");
+				expect(observation.Status == (missingLeft ? application::workbench_selected_diff_status::earlier_unavailable : application::workbench_selected_diff_status::missing_right)
+						   && !observation.LeftEndpoint && !observation.LeftBlob,
+					   "incomplete modified material never looks like a genuine comparison");
+				expect(missingLeft ? observation.RightBlob == blob && observation.RightPath == request.File.CurrentPath
+							   && observation.RightEndpoint && application::valid(*observation.RightEndpoint, request, core::diff_side::right, *blob, request.File.CurrentPath)
+								   : !observation.RightBlob && !observation.RightPath && !observation.RightEndpoint,
+					   "only a proven later path mints a later endpoint");
 				expect(value.State.TreeEntryRequests.size() == 2U
 						   && value.State.TreeEntryRequests[0].Commit == request.Diff.Comparison.Left.Commit
 						   && value.State.TreeEntryRequests[1].Commit == request.Diff.Comparison.Right.Commit,
@@ -11536,7 +11539,7 @@ int main(int argc, char** argv)
 	selected_large_occurrence_rebases_after_superseded_commit(true);
 	selected_large_occurrence_reconciles_cancel_after_commit_boundary();
 	selected_diff_resolution_reuses_and_revalidates_the_epoch_cache_actor();
-	modified_file_requires_both_selected_endpoints();
+	modified_file_preserves_only_proven_later_endpoint();
 	zero_length_modified_endpoint_is_present_material();
 	selected_diff_resolves_each_endpoint_without_provider_direction();
 	selected_diff_rename_resolution_is_directional_and_ambiguous_closed();

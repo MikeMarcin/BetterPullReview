@@ -302,6 +302,10 @@ namespace bpr::app {
 	{
 		// RFC-BPR-0089 M4. A commit-filtered diff's threads and comments are
 		// placed on it by the core, on either side.
+		if (SelectedDiffPublication && SelectedDiffPublication->Key.EarlierUnavailable
+			&& aComparison == SelectedDiffPublication->Request.Diff.Comparison && ReviewSourceMaterial) {
+			return aSide == core::diff_side::right && later_file_comment_source().has_value();
+		}
 		if (selected_diff_filtered() && aComparison == SelectedDiffPublication->Request.Diff.Comparison) {
 			return true;
 		}

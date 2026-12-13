@@ -1402,6 +1402,12 @@ namespace bpr::app {
 							core::diff_side::right));
 				}
 				observe_base_numbering();
+				if (ReviewSourceMaterial && ReviewSourceMaterial->Key.EarlierUnavailable) {
+					present_filtered_comment();
+					if (SelectedSemanticSelection) {
+						present_review_draft(*SelectedSemanticSelection);
+					}
+				}
 				refresh_review_conversations();
 				// Before the ledger observation, because it is about the
 				// panes rather than about the review, and because
@@ -1423,6 +1429,18 @@ namespace bpr::app {
 			},
 			[this](const application::diff_failure_publication& aFailure) {
 				const auto current = SelectedDiffPublication && SelectedDiffPublication->Key == aFailure.Context.Key;
+				if (current && aFailure.Reason == core::diff_reason_code::missing_left_blob
+					&& SelectedDiffRequest == std::optional{ SelectedDiffPublication->Request }
+					&& EpochHost && EpochHost->context(SelectedDiffPublication->Request.WorkbenchAuthority) == std::optional{ SelectedDiffPublication->Request.Diff }
+					&& SelectedDiffPublication->Key.RightBlob && SelectedDiffPublication->RightEndpoint) {
+					auto& publication = *SelectedDiffPublication;
+					publication.Key.LeftBlob.reset();
+					publication.Key.EarlierUnavailable = true;
+					publication.LeftPath.reset();
+					publication.LeftEndpoint.reset();
+					request_diff(publication.Key, publication.Request.Diff.Comparison, publication.Request.Diff.Options, publication.Request.File.PresentationPath);
+					return;
+				}
 				if (current) {
 					SelectedDiffRequest.reset();
 				}

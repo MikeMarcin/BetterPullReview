@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
+#include "bpr/core/filtered_comment.hpp"
 #include "bpr/core/identity_avatar_picture.hpp"
 #include "bpr/core/pull_request_location.hpp"
 #include "bpr/qt/anchored_tooltip.hpp"
@@ -27,6 +28,7 @@
 #include "bpr/qt/identity_avatar_pictures.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
+#include "bpr/qt/review_draft_editor.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -1699,6 +1701,7 @@ namespace {
 		options.ApplicationDataRoot = e2e::private_data_root(temporary);
 		expect(options.ApplicationDataRoot.has_value(), "private endpoint course root");
 		options.ModifiedMissingEndpointCourse = true;
+		options.ReviewSubmissionServer        = std::make_shared<app::detail::review_submission_fixture_state>();
 		std::unique_ptr<app::github_application> owner;
 		auto                                     terminal = false;
 		auto                                     startup  = github_application_fixture_access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1, options, [&](auto aResult) {
@@ -1710,6 +1713,7 @@ namespace {
 		wait_for_state([&] { return terminal && startup && startup->is_quiescent(); }, "missing endpoint startup");
 		expect(owner != nullptr, "missing endpoint application");
 		auto& window = owner->window();
+		window.resize(1440, 900);
 		window.show();
 		window.github_connect_action()->trigger();
 		wait_for_state([&] { return window.github_open_action()->isEnabled(); }, "missing endpoint connection");
@@ -1741,49 +1745,112 @@ namespace {
 		};
 		const auto stableBar = barGeometry();
 		capture(window, QStringLiteral("stable-review-bar-source-ready.png"));
-		const auto failures = window.statistics().Failures;
-		tree->setCurrentIndex(tree->tree_model()->index_for_file(missing));
-		wait_for_state([&] { return window.statistics().Failures > failures || (surface->current_result() && surface->current_context()->Key.File == missing); }, "missing endpoint reaches terminal instead of indefinite loading");
-		capture(window, QStringLiteral("modified-missing-endpoint.png"));
-		expect(barGeometry() == stableBar, "the composed file failure preserves the comparison and navigation hit targets");
-		expect(window.statistics().Failures == failures + 1 && surface->current_result() == nullptr
-				   && !surface->current_context() && surface->left_pane()->toPlainText().isEmpty()
-				   && surface->right_pane()->toPlainText().isEmpty(),
-			   "provider M with absent selected-base path is unavailable, never a successful one-sided diff");
-		expect(surface->status_text().contains(QStringLiteral("Comparison unavailable"))
-				   && surface->status_text().contains(QStringLiteral("earlier selected revision"))
-				   && window.status_text().contains(QStringLiteral("earlier selected revision")),
-			   "visible and accessible comparison explains the missing selected material");
-		auto* const tabStatus   = window.document_tabs()->status_label();
-		const auto  explanation = surface->status_text();
-		expect(tabStatus->isVisible() && tabStatus->text() == explanation
-				   && tabStatus->toolTip() == explanation && tabStatus->accessibleDescription() == explanation,
-			   "compact tab status retains the complete missing-material tooltip and description");
-		auto* const status = surface->findChild<QLabel*>(QStringLiteral("diffWorkbenchStatus"));
-		expect(status != nullptr && status->isVisible() && status->text() == explanation
-				   && status->wordWrap() && status->accessibleDescription() == explanation,
-			   "missing-material explanation wraps and remains fully accessible");
-		wait_for_state([&] { return status->height() >= status->heightForWidth(status->width()); },
-					   "missing-material layout settles with enough room for the complete explanation");
-		auto* const accessible = QAccessible::queryAccessibleInterface(status);
-		expect(accessible != nullptr && accessible->text(QAccessible::Description) == explanation
-				   && !accessible->state().invisible,
-			   "complete missing-material explanation is exposed in the accessible surface");
-		expect(status->textInteractionFlags().testFlag(Qt::TextSelectableByKeyboard)
-				   && status->textInteractionFlags().testFlag(Qt::TextSelectableByMouse),
-			   "missing-material explanation is selectable");
-		status->setSelection(0, static_cast<int>(explanation.size()));
-		const auto copyKey = QKeySequence{ QKeySequence::Copy }[0];
-		auto       copy    = QKeyEvent{ QEvent::KeyPress, copyKey.key(), copyKey.keyboardModifiers() };
-		QApplication::clipboard()->clear();
-		QApplication::sendEvent(status, &copy);
-		expect(QApplication::clipboard()->text() == explanation, "Copy puts the complete missing-material explanation on the clipboard");
-		status->setSelection(0, 0);
-		capture(window, QStringLiteral("modified-missing-endpoint.png"));
+		auto* const notice = surface->findChild<QLabel*>(QStringLiteral("diffEarlierUnavailable"));
+		expect(notice != nullptr && notice->isHidden(), "both-side comparison has no earlier notice");
+		const auto selectPartial = [&] {
+			tree->setCurrentIndex(tree->tree_model()->index_for_file(missing));
+			wait_for_state([&] { return surface->current_result() && surface->current_result()->Alignment.Key.File == missing
+									 && surface->current_result()->Alignment.Key.EarlierUnavailable && !surface->geometry_pending(); },
+						   "modified file displays its exact later file");
+		};
+		selectPartial();
+		const auto& result = *surface->current_result();
+		expect(!result.LeftDocument && result.RightDocument && result.Alignment.LeftLineCount == 0U
+				   && result.Alignment.RightLineCount == 6U && result.Alignment.Groups.empty()
+				   && result.Alignment.Pairs.empty() && result.Alignment.Moves.empty()
+				   && !core::correspondence_of(result.Alignment),
+			   "later source cannot stand in for an alignment or correspondence");
+		expect(surface->left_pane()->toPlainText().isEmpty()
+				   && surface->right_pane()->toPlainText() == QStringLiteral("int review_line_1 = 21;\nint review_line_2 = 22;\nint review_line_3 = 23;\nint review_line_4 = 24;\nint review_line_5 = 25;\nint review_line_6 = 26;"),
+			   "right pane shows the exact head text with its original line numbers");
+		expect(!window.previous_change_action()->isEnabled() && !window.next_change_action()->isEnabled()
+				   && !surface->select_conversation_line(core::diff_side::left, 0U),
+			   "no change navigation or earlier line is offered");
+		expect(barGeometry() == stableBar, "partial source preserves review bar hit targets");
+		const auto explanation = notice->text();
+		expect(notice->isVisibleTo(&window) && notice->parentWidget() == surface->left_pane()->viewport()
+				   && explanation.contains(QStringLiteral("Refresh")) && explanation.contains(QStringLiteral("choose another comparison"))
+				   && notice->wordWrap(),
+			   "left pane explains why it is empty and how to recover");
+		const auto* const accessible = QAccessible::queryAccessibleInterface(notice);
+		expect(accessible && accessible->text(QAccessible::Description) == explanation && !accessible->state().invisible
+				   && notice->textInteractionFlags().testFlag(Qt::TextSelectableByKeyboard)
+				   && notice->textInteractionFlags().testFlag(Qt::TextSelectableByMouse),
+			   "visible earlier explanation is accessible and selectable");
+		for (const auto& [mode, name] : { std::pair{ core::appearance_mode::light, "light" }, std::pair{ core::appearance_mode::dark, "dark" },
+										  std::pair{ core::appearance_mode::high_contrast_light, "hc-light" }, std::pair{ core::appearance_mode::high_contrast_dark, "hc-dark" } }) {
+			expect(github_application_fixture_access::apply_appearance_gesture(*owner, mode, 4U), "the partial view changes theme");
+			wait_for_state([&] { return notice->height() >= notice->heightForWidth(notice->width()); }, "earlier explanation wraps without clipping");
+			capture(window, QStringLiteral("modified-missing-endpoint-%1.png").arg(QString::fromLatin1(name)));
+		}
+
+		auto* const editor = window.review_editor();
+		const auto  write  = [&](const std::uint32_t aLine, const QString& aText) {
+			expect(surface->select_conversation_line(core::diff_side::right, aLine), "select exact later line");
+			wait_for_state([&] { return window.comment_action()->isEnabled(); }, "the later line opens a plain comment");
+			window.comment_action()->trigger();
+			wait_for_state([&] { return window.conversation_panel()->cards()->writing_draft() && !editor->body_editor()->isReadOnly(); }, "later line composer opens");
+			editor->body_editor()->setPlainText(aText);
+			wait_for_state([&] { return editor->shown_draft() && editor->shown_draft()->Anchor.Line == aLine
+									 && editor->shown_draft()->Body == aText.toStdString() && !editor->rejected_candidate(); }, "draft keeps the exact later line and words");
+		};
+		const auto evidence   = [&] { return github_application_fixture_access::review_mutation_evidence(*owner); };
+		const auto original   = evidence();
+		const auto inlineBody = QStringLiteral("Please explain this value at the current head.");
+		write(0U, inlineBody);
+		wait_for_state([&] { return editor->publish_action()->isEnabled(); }, "provider patch admits the actual head line");
+		editor->publish_action()->trigger();
+		wait_for_state([&] { return evidence().NativePosts == original.NativePosts + 1U; }, "the fixture receives a native right-side comment");
+		const auto inlinePost = evidence();
+		expect(inlinePost.LastPath == "review.cpp" && inlinePost.LastSide == "RIGHT" && inlinePost.LastLine == 1U
+				   && inlinePost.LastCommit == github_application_fixture_access::accepted_head(*owner)
+				   && inlinePost.LastBody == inlineBody.toStdString(),
+			   "provider payload preserves exact head commit, path, side, line and words");
+
+		const auto heldBody = QStringLiteral("Please explain this value outside the GitHub hunk.");
+		write(5U, heldBody);
+		const auto postButton = [&]() -> QAbstractButton* {
+			const auto* card = window.conversation_panel()->cards()->open_card();
+			if (card == nullptr) {
+				return nullptr;
+			}
+			auto* const button = card->findChild<QAbstractButton*>(QStringLiteral("threadDraftUnattachablePost"));
+			return button && button->isVisibleTo(card) ? button : nullptr;
+		};
+		wait_for_state([&] { return postButton() && !editor->publish_action()->isEnabled(); }, "the existing warning offers Post on file");
+		expect(evidence().NativePosts == inlinePost.NativePosts && evidence().FilePosts == inlinePost.FilePosts, "warning sends neither line nor file comment");
+		capture(window, QStringLiteral("modified-missing-endpoint-warning.png"));
+		postButton()->click();
+		wait_for_state([&] { return evidence().FilePosts == inlinePost.FilePosts + 1U; }, "explicit Post on file reaches the fixture");
+		const auto filePost = evidence();
+		expect(filePost.LastFile && filePost.LastPath == "review.cpp" && filePost.NativePosts == inlinePost.NativePosts
+				   && filePost.LastBody.ends_with("/review.cpp#L6\n\n" + heldBody.toStdString()),
+			   "file-comment permalink names the later line and keeps the draft words");
+
+		// The same file becomes a real two-sided comparison when both selects
+		// name the head. Whole PR then restores the missing-earlier context.
+		auto* const updates = window.epoch_selectors();
+		updates->set_details_visible(true);
+		const auto headRow = updates->right_selector()->currentIndex();
+		expect(headRow >= 0 && headRow != updates->left_selector()->currentIndex(), "the earlier and later anchors offer distinct positions");
+		updates->left_selector()->setCurrentIndex(headRow);
+		wait_for_state([&] { return surface->current_result() && surface->current_result()->Alignment.Key.File == missing
+								 && !surface->current_result()->Alignment.Key.EarlierUnavailable && !surface->geometry_pending(); }, "same-file epoch change recovers both exact sides");
+		expect(surface->left_pane()->toPlainText() == surface->right_pane()->toPlainText() && notice->isHidden() && notice->text().isEmpty(),
+			   "epoch recovery removes the earlier explanation and shows two real documents");
+		updates->whole_pr_action()->trigger();
+		wait_for_state([&] { return surface->current_result() && surface->current_result()->Alignment.Key.EarlierUnavailable && !surface->geometry_pending(); },
+					   "Whole PR restores the exact later file");
+		updates->set_details_visible(false);
 		selectIntact();
-		expect(status->isHidden() && tabStatus->isHidden(), "normal recovery removes the explanation and routine tab status");
+		expect(notice->isHidden() && notice->text().isEmpty(), "normal recovery removes the earlier explanation");
 		expect(barGeometry() == stableBar, "the composed Git/cache recovery restores source without moving the review bar controls");
 		capture(window, QStringLiteral("stable-review-bar-source-recovered.png"));
+		tree->setCurrentIndex(tree->tree_model()->index_for_file(missing));
+		selectIntact();
+		wait_for_state([&] { return github_application_fixture_access::busy_host_lane(*owner).empty(); }, "superseded partial open drains");
+		expect(notice->isHidden() && notice->text().isEmpty() && surface->current_result()->Alignment.Key.File == intact,
+			   "late partial work cannot overwrite a newer file");
 		owner->begin_shutdown();
 		wait_for_state([&] { return owner->status().ShutdownComplete; }, "missing endpoint course quiescence");
 	}

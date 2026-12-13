@@ -2008,6 +2008,7 @@ namespace bpr::app {
 
 		[[nodiscard]] auto whole_diff_commits() const -> std::optional<std::pair<core::git_commit_oid, core::git_commit_oid>>;
 
+		[[nodiscard]] auto later_file_comment_source() const -> std::optional<core::later_file_comment_source>;
 		[[nodiscard]] auto whole_diff_source(const std::string& aHeadPath) const -> std::optional<core::whole_diff_comment_source>;
 
 		[[nodiscard]] auto shown_github_diff_lines() -> std::optional<std::optional<core::line_correspondence>>;
@@ -3055,6 +3056,7 @@ namespace bpr::app {
 		std::optional<std::optional<core::semantic_selection>>
 																	 DeferredReviewSelection;
 		std::optional<core::semantic_selection>                      SelectedSemanticSelection;
+		std::optional<core::source_line_ref>                         RefusedLaterLine;
 		std::optional<core::review_comment_draft>                    ReviewDraft;
 		std::optional<retryable_review_draft_record>                 RetryableReviewDraft;
 		std::uint64_t                                                ReviewDraftRevision = 0U;

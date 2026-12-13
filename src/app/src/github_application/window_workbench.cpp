@@ -292,9 +292,11 @@ namespace bpr::app {
 			: nullptr;
 		if (WorkbenchHost != nullptr && comparison != nullptr
 			&& comparison->Pair.has_value()
-			&& comparison->AvailableForDiff) {
+			&& (comparison->AvailableForDiff || (comparison->Pair->Right.Availability == core::anchor_availability::available && EpochHost && !core::retained_recorded_base(EpochHost->state().AcceptedBasis)))) {
 			WorkbenchHost->refresh_selected_diff();
-			schedule_preparation();
+			if (comparison->AvailableForDiff) {
+				schedule_preparation();
+			}
 		}
 		retain_reading_position();
 		schedule_reading_restoration();
@@ -309,6 +311,7 @@ namespace bpr::app {
 	{
 		const auto hadComparison = SelectedDiffPublication.has_value();
 		RetryableReviewDraft.reset();
+		RefusedLaterLine.reset();
 		if (ReviewMutationHost != nullptr
 			&& PendingReviewMutation.has_value()) {
 			DeferredReviewSelection.emplace(std::nullopt);
@@ -589,6 +592,7 @@ namespace bpr::app {
 			switch (aFailure.Status) {
 			case application::workbench_selected_diff_status::binary:
 				return application::workbench_host_failure::selected_file_binary;
+			case application::workbench_selected_diff_status::earlier_unavailable:
 			case application::workbench_selected_diff_status::missing_left:
 				return application::workbench_host_failure::selected_file_missing_left;
 			case application::workbench_selected_diff_status::missing_right:

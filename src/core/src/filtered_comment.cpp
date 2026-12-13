@@ -134,7 +134,7 @@ namespace bpr::core {
 
 	auto correspondence_of(const file_alignment& aAlignment) -> std::optional<line_correspondence>
 	{
-		if (aAlignment.Content != diff_content_state::text) {
+		if (aAlignment.Key.EarlierUnavailable || aAlignment.Content != diff_content_state::text) {
 			return std::nullopt;
 		}
 		auto result       = line_correspondence{ };
@@ -226,6 +226,30 @@ namespace bpr::core {
 			return std::nullopt;
 		}
 		return own_side(aSource.BaseToHead, aSource.Head, aSide == diff_side::left ? aSource.MergeBase : aSource.Head, aSide, aLine, aStartLine);
+	}
+
+	auto place_later_file_comment(const later_file_comment_source& aSource, const diff_side aSide, const std::uint32_t aLine,
+								  const std::optional<std::uint32_t> aStartLine) noexcept -> filtered_comment_target
+	{
+		if (aSide != diff_side::right || !aSource.Head.valid() || aLine >= aSource.LineCount || (aStartLine && *aStartLine >= aLine)) {
+			return refused(filtered_comment_refusal::outside_pull_request);
+		}
+		if (aSource.RefusedLine == aLine) {
+			return aStartLine ? refused(filtered_comment_refusal::server_refused_line)
+							  : file_comment(filtered_comment_refusal::server_refused_line, aSource.Head, aSide, aLine);
+		}
+		const auto knowsHunks = aSource.HeadHunks && std::ranges::all_of(*aSource.HeadHunks, [&](const auto& aHunk) {
+									return aHunk.first != 0U && aHunk.first <= aHunk.second && aHunk.second <= aSource.LineCount;
+								});
+		if (knowsHunks && std::ranges::any_of(*aSource.HeadHunks, [&](const auto& aHunk) {
+				return aStartLine.value_or(aLine) + 1U >= aHunk.first && aLine + 1U <= aHunk.second;
+			})) {
+			return placed(filtered_comment_placement::head, aSource.Head, aSide, aLine);
+		}
+		if (aStartLine) {
+			return refused(knowsHunks ? filtered_comment_refusal::range_outside_github_diff : filtered_comment_refusal::patch_unavailable);
+		}
+		return file_comment(knowsHunks ? filtered_comment_refusal::outside_github_diff : filtered_comment_refusal::patch_unavailable, aSource.Head, aSide, aLine);
 	}
 
 	auto place_file_subject_comment(const std::optional<filtered_comment_target>& aPlaced, const git_commit_oid& aSideCommit, const diff_side aSide,
