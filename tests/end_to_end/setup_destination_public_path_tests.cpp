@@ -1789,29 +1789,44 @@ namespace {
 		}
 
 		auto* const editor = window.review_editor();
-		const auto  write  = [&](const std::uint32_t aLine, const QString& aText) {
-			wait_for_state([&] { return surface->current_result() && surface->current_result()->Alignment.Key.EarlierUnavailable
-									 && surface->select_conversation_line(core::diff_side::right, aLine); }, "select exact later line after any publication reread");
-			wait_for_state([&] { return window.comment_action()->isEnabled(); }, "the later line opens a plain comment");
+		const auto  wait   = [&](const std::function<bool()>& aCondition, const std::string_view aMessage) {
+			wait_for_state(aCondition, aMessage, [&] { std::cerr << "later-file lane=" << github_application_fixture_access::busy_host_lane(*owner)
+																 << " status=" << window.status_text().toStdString()
+																 << " comparison=" << surface->status_text().toStdString()
+																 << " publication=" << editor->publication_status().toStdString() << '\n'; }, 12'000);
+		};
+		const auto write = [&](const std::uint32_t aLine, const QString& aText) {
+			wait([&] { return surface->current_result() && surface->current_result()->Alignment.Key.EarlierUnavailable
+						   && surface->select_conversation_line(core::diff_side::right, aLine); }, "select exact later line after any publication reread");
+			wait([&] { return window.comment_action()->isEnabled(); }, "the later line opens a plain comment");
 			window.comment_action()->trigger();
-			wait_for_state([&] { return window.conversation_panel()->cards()->writing_draft() && !editor->body_editor()->isReadOnly(); }, "later line composer opens");
+			const auto draftOnLine = [&] {
+				const auto& draft = editor->shown_draft();
+				return draft && draft->State == core::review_draft_state::drafting && !draft->ReplyToThread
+					&& draft->Anchor.Side == core::diff_side::right && draft->Anchor.Line == aLine;
+			};
+			wait([&] { return window.conversation_panel()->cards()->writing_draft() && draftOnLine()
+						   && !editor->body_editor()->isReadOnly(); }, "the composer opens on later line " + std::to_string(aLine + 1U));
 			editor->body_editor()->setPlainText(aText);
-			wait_for_state([&] { return editor->shown_draft() && editor->shown_draft()->Anchor.Line == aLine
-									 && editor->shown_draft()->Body == aText.toStdString() && !editor->rejected_candidate(); }, "draft keeps the exact later line and words");
+			wait([&] { return draftOnLine() && editor->shown_draft()->Body == aText.toStdString() && !editor->rejected_candidate(); },
+				 "draft keeps the exact later line and words at " + std::to_string(aLine + 1U));
 		};
 		const auto evidence   = [&] { return github_application_fixture_access::review_mutation_evidence(*owner); };
 		const auto original   = evidence();
 		const auto inlineBody = QStringLiteral("Please explain this value at the current head.");
 		write(0U, inlineBody);
-		wait_for_state([&] { return editor->publish_action()->isEnabled(); }, "provider patch admits the actual head line");
+		wait([&] { return editor->publish_action()->isEnabled(); }, "provider patch admits the actual head line");
 		editor->publish_action()->trigger();
-		wait_for_state([&] { return evidence().NativePosts == original.NativePosts + 1U; }, "the fixture receives a native right-side comment");
+		wait([&] { return evidence().NativePosts == original.NativePosts + 1U; }, "the fixture receives a native right-side comment");
 		const auto inlinePost = evidence();
 		expect(inlinePost.LastPath == "review.cpp" && inlinePost.LastSide == "RIGHT" && inlinePost.LastLine == 1U
 				   && inlinePost.LastCommit == github_application_fixture_access::accepted_head(*owner)
 				   && inlinePost.LastBody == inlineBody.toStdString(),
 			   "provider payload preserves exact head commit, path, side, line and words");
 
+		wait([&] { return github_application_fixture_access::busy_host_lane(*owner).empty(); }, "the inline post and pull request reread settle");
+		selectIntact();
+		selectPartial();
 		const auto heldBody = QStringLiteral("Please explain this value outside the GitHub hunk.");
 		write(5U, heldBody);
 		const auto postButton = [&]() -> QAbstractButton* {
@@ -1822,11 +1837,11 @@ namespace {
 			auto* const button = card->findChild<QAbstractButton*>(QStringLiteral("threadDraftUnattachablePost"));
 			return button && button->isVisibleTo(card) ? button : nullptr;
 		};
-		wait_for_state([&] { return postButton() && !editor->publish_action()->isEnabled(); }, "the existing warning offers Post on file");
+		wait([&] { return postButton() && !editor->publish_action()->isEnabled(); }, "the existing warning offers Post on file");
 		expect(evidence().NativePosts == inlinePost.NativePosts && evidence().FilePosts == inlinePost.FilePosts, "warning sends neither line nor file comment");
 		capture(window, QStringLiteral("modified-missing-endpoint-warning.png"));
 		postButton()->click();
-		wait_for_state([&] { return evidence().FilePosts == inlinePost.FilePosts + 1U; }, "explicit Post on file reaches the fixture");
+		wait([&] { return evidence().FilePosts == inlinePost.FilePosts + 1U; }, "explicit Post on file reaches the fixture");
 		const auto filePost = evidence();
 		expect(filePost.LastFile && filePost.LastPath == "review.cpp" && filePost.NativePosts == inlinePost.NativePosts
 				   && filePost.LastBody.ends_with("/review.cpp#L6\n\n" + heldBody.toStdString()),
