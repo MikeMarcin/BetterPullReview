@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2581"
 title: "Dif comparison clip is recorded when it starts, not polled"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["windows","mac"]
-metadata: {"reservation": "docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json", "origin": "full Windows suites on 2026-12-08, recorded on BPR-2525", "waiting_on": "two full Windows Release suites on JaegAW, which need a signed-in desktop session there"}
-acceptance: [{"criterion": "The course records the clip when the Dif starts it and passes under the hostile conditions and in two full Windows suites", "outcome": "pending", "revision": "86775024c", "evidence": {"kind": "command", "detail": "Windows station JaegAW (ssh aito-main-win), windows-dev built as windows-qualification-release (Release) at 86775024c, the row's executable run directly from the SSH session with its CTest environment (C:\\bpr-winev\\a2581\\ctest_direct.py): 8 of 8 four at once (12.9-14.4 s) and 8 of 8 four at once with BPR_TEST_JITTER_SEED=2581 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (37.1-41.1 s), each 'agent-finding-dif-context:pass'; qt_dif_runtime passes. Logs C:\\bpr-winev\\a2581\\evidence\\d-dif1, d-dif2. The two full suites are not run: no one is signed in to the station, so every sandboxed Qt row fails 0xc0000142 from SSH or an S4U task (BPR-2205), and an Interactive task never starts."}}]
+metadata: {"reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json","origin":"full Windows suites on 2026-12-08, recorded on BPR-2525","milestone_plan":{"id":"bpr-2581-dif-comparison","path":"docs/rfcs/plans/bpr-2581-dif-comparison/milestone-plan.json"}}
+acceptance: [{"criterion":"The course records the clip when the Dif starts it and passes under the hostile conditions and in two full Windows suites","outcome":"pass","revision":"a0479832cb1cfa19e5e9b73b22f142bc2063bff7","evidence":{"kind":"artifact","detail":"The comparison course reads the recorded start from 7bd6d1e17. Full JaegAW Release suites-run1 and suites-run2 timings.json and junit.xml show this course passing in 13.645 and 13.6991 s. Both suite exits were 8 from other failures. Hostile macOS replay at seed 2581 with 125% font stretch passed both tests. See the table for JUnit digests."}}]
 ---
 
 # BPR-2581: Dif comparison clip is recorded when it starts, not polled
@@ -55,7 +55,7 @@ cleared by a context reset; a refused cue records nothing.
   units, `scripts/verify_test_waits.py` and `scripts/verify_documentation.py`
   pass.
 
-## Status
+## Initial status before station verification
 
 Waiting on the Windows station. The fix is done and verified on macOS. This
 station is a Mac, so the acceptance's two full Windows suites have not been
@@ -71,7 +71,28 @@ seed 2581, jitter 400 ms and time scale 3 (37–41 s), each
 `agent-finding-dif-context:pass`; `qt_dif_runtime` passes. Logs:
 `C:\bpr-winev\a2581\evidence\d-dif1`, `d-dif2`.
 
-The two full suites are still owed. No one is signed in to the station:
+At that point both suites were outstanding. No one was signed in to the station.
 every sandboxed Qt row fails 0xc0000142 from SSH or an S4U task (BPR-2205),
 and an Interactive task never starts. They need a signed-in desktop session
 on JaegAW.
+
+## Verification and execution record
+
+On 2026-12-12 I checked both subsequent JaegAW runs in
+`C:\bpr-winev\suites-run1` and `C:\bpr-winev\suites-run2`.
+The suites checkout at `a0479832cb1cfa19e5e9b73b22f142bc2063bff7` includes
+`7bd6d1e17`. Both Release runs selected and started the full graph, four
+jobs each, with a complete preflight. Each manifest has one
+`application_agent_finding_dif_context_contract` with a 120 s timeout.
+The timings and JUnit records agree.
+
+| Run | Comparison course | Complete suite including preflight | JUnit SHA-256 |
+|---|---|---|---|
+| 1 | Passed in 13.645 s | 1,150 passed, 22 failed | `4cde27990246f669e948aa4dd44c75f6c3ec0ebab3d2382c53cd45b124cff161` |
+| 2 | Passed in 13.6991 s | 1,148 passed, 24 failed | `b0fa71996e66d41260a127306257bc0f48a0d69bab9d0e12db823ffe6e94b7c6` |
+
+Both suites returned 8. This card requires this course to pass in both runs.
+The other failures remain open for Windows qualification. The four files
+changed by the fix remain unchanged on main. On macOS dev I repeated
+`qt_dif_runtime` and the comparison course using jitter seed 2581, time
+scale 3, two contention workers and 125% font stretch. Both passed.
