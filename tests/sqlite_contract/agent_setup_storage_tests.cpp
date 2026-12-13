@@ -659,6 +659,8 @@ try {
 	expect(store->load()->WorkspaceKeepDays == 7U && store->load()->WorkspaceCapGb == 20U, "the workspace policy starts at 7 days and 20 GB");
 	listed.WorkspaceKeepDays = 0U;
 	listed.WorkspaceCapGb    = 55U;
+	expect(store->load()->PullRequestCleanup == core::agent_cleanup_policy{ }, "an older or new profile opts in to no departure cleanups");
+	listed.PullRequestCleanup = { .Merged = true, .Removed = true };
 	expect(store->store(listed), "an agent list is stored");
 	store = adapters::sqlite::make_agent_setup_store(scratch.path());
 	expect(store->load() == listed, "and reads back in order with its fixed arguments, preset and choice after a restart");
@@ -1024,10 +1026,15 @@ try {
 		expect(!natives->shared_workspace(keptKey, movedHead), "a conversation at another head is refused it");
 		firstTurn->Workspace    = **found;
 		firstTurn->WorkspaceKey = keptKey;
+		firstTurn->Handle       = "retained-handle";
 		expect(natives->store(*firstTurn), "the first turn holds it");
 		const auto held = keptListing();
 		expect(held.size() == 1U && held.front().Keys == std::vector<std::string>{ keptKey }, "held, it is listed once, as the conversation's");
-		expect(natives->forget_workspace(probed) && keptListing().empty(), "forgotten, nothing lists it");
+		expect(natives->forget_workspace(probed, application::workspace_loss::retire_conversations) && keptListing().empty(), "forgotten, nothing lists it");
+		natives                 = adapters::sqlite::make_native_agent_session_store(scratch.path());
+		const auto afterRemoval = natives->select("authority:agent-c:agent-tab", "claude", binding);
+		expect(afterRemoval && afterRemoval->Id == firstTurn->Id && afterRemoval->Retired && afterRemoval->Handle.empty() && !afterRemoval->Workspace, "a restart before scratch cleanup cannot resume the removed workspace");
+		expect(natives->erase("authority:agent-c:agent-tab", afterRemoval->Id), "deleting a retired chat also deletes its marker with SQLite triggers disabled");
 		auto later = natives->select("authority:agent-d:agent-tab", "claude", binding);
 		expect(later && natives->shared_workspace(keptKey, *later).value_or(std::optional{ probed }) == std::nullopt, "and no turn reads it again");
 		// Kept for a head its pull request's selected conversation has moved

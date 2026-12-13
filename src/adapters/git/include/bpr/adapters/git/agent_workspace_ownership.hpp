@@ -146,6 +146,7 @@ namespace bpr::adapters::git {
 		-> std::expected<workspace_recovery_statistics, workspace_ownership_failure>;
 
 	class installed_workspace_owners;
+	struct installed_git_process_configuration;
 	/// \brief [[BPR-2293]]. Measures retained workspaces and removes them
 	/// through their ownership records in \p aRegistry.
 	///
@@ -155,9 +156,10 @@ namespace bpr::adapters::git {
 	/// whose exclusive lock it takes (one another process holds is in use),
 	/// and only when the record says it is retained, names the workspace's
 	/// own folder and identity, and the folder still holds its ownership
-	/// marker. Nothing needs the repository's cache to be open. Measuring is a
+	/// marker. The isolated Git process must confirm an unchanged head, no
+	/// private branches or stashes, and no edits or untracked files. Measuring is a
 	/// walk of at most four million entries that never follows a link.
-	[[nodiscard]] auto make_installed_retained_workspace_files(std::filesystem::path aRegistry, std::shared_ptr<installed_workspace_owners> aOwners)
+	[[nodiscard]] auto make_installed_retained_workspace_files(installed_git_process_configuration aConfiguration)
 		-> std::unique_ptr<application::retained_workspace_files_port>;
 
 	/// \brief [[BPR-1857]]. The stable name of \p aCheck, for terminal lines

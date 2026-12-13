@@ -504,7 +504,7 @@ namespace bpr::qt {
 		workspaceKeepRow->set_last_trails(true);
 		WorkspaceKeepOn = new QCheckBox{ tr("Remove agent workspaces unused for"), this };
 		WorkspaceKeepOn->setObjectName(QStringLiteral("settingsWorkspaceKeepOn"));
-		WorkspaceKeepOn->setToolTip(tr("Checked when BetterPullReview starts and once a day. A workspace whose conversation was replaced goes too. Off, only the limit removes them."));
+		WorkspaceKeepOn->setToolTip(tr("Checked when BetterPullReview starts and once a day. A workspace whose conversation was replaced goes too. The size limit still applies when this is off."));
 		workspaceKeepRow->addWidget(WorkspaceKeepOn);
 		WorkspaceKeepDays = new QSpinBox{ this };
 		WorkspaceKeepDays->setObjectName(QStringLiteral("settingsWorkspaceKeepDays"));
@@ -523,6 +523,25 @@ namespace bpr::qt {
 		WorkspaceRemove->setToolTip(tr("Open Clear local data with Agent workspaces checked: every retained agent workspace not in use goes; the sessions stay."));
 		workspaceRow->addWidget(WorkspaceRemove);
 		column->addLayout(workspaceRow);
+		column->addWidget(note(tr("Remove idle workspaces and scratch folders when a pull request is"), this));
+		auto* const cleanupRow = new detail::wrapping_row{ nullptr, 12, 4 };
+		CleanupMerged          = new QCheckBox{ tr("Merged"), this };
+		CleanupClosed          = new QCheckBox{ tr("Closed without merging"), this };
+		CleanupRemoved         = new QCheckBox{ tr("Removed from Home by me"), this };
+		CleanupMerged->setObjectName(QStringLiteral("settingsCleanupMerged"));
+		CleanupClosed->setObjectName(QStringLiteral("settingsCleanupClosed"));
+		CleanupRemoved->setObjectName(QStringLiteral("settingsCleanupRemoved"));
+		for (auto* choice : { CleanupMerged, CleanupClosed, CleanupRemoved }) {
+			choice->setAccessibleName(tr("Remove idle agent files when a pull request is %1").arg(choice->text()));
+			cleanupRow->addWidget(choice);
+			connect(choice, &QCheckBox::clicked, this, [this] {
+				if (Dispatch.SetPullRequestCleanup) {
+					static_cast<void>(Dispatch.SetPullRequestCleanup({ .Merged = CleanupMerged->isChecked(), .Closed = CleanupClosed->isChecked(), .Removed = CleanupRemoved->isChecked() }));
+				}
+			});
+		}
+		column->addLayout(cleanupRow);
+		column->addWidget(note(tr("Transcripts stay readable. Removing a workspace ends the agent’s ability to resume there."), this));
 		connect(WorkspaceCap, &QSpinBox::editingFinished, this, [this] { send_workspace_policy(); });
 		connect(WorkspaceKeepDays, &QSpinBox::editingFinished, this, [this] { send_workspace_policy(); });
 		connect(WorkspaceKeepOn, &QCheckBox::toggled, this, [this](const bool aOn) {
@@ -734,7 +753,10 @@ namespace bpr::qt {
 			}
 		}
 		{
-			const auto blockCap    = QSignalBlocker{ WorkspaceCap };
+			const auto blockCap = QSignalBlocker{ WorkspaceCap };
+			CleanupMerged->setChecked(aPreferences.PullRequestCleanup.Merged);
+			CleanupClosed->setChecked(aPreferences.PullRequestCleanup.Closed);
+			CleanupRemoved->setChecked(aPreferences.PullRequestCleanup.Removed);
 			const auto blockToggle = QSignalBlocker{ WorkspaceKeepOn };
 			const auto blockDays   = QSignalBlocker{ WorkspaceKeepDays };
 			if (!WorkspaceCap->hasFocus()) {

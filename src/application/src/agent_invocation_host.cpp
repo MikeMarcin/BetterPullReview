@@ -29,12 +29,17 @@
 #include <utility>
 
 namespace bpr::application {
-	[[nodiscard]] auto native_scope_key(const core::pull_request_authority& aAuthority, const std::string& aAgent, const std::string& aThread) -> std::string
+	auto native_pull_request_scope(const core::pull_request_authority& aAuthority) -> std::string
 	{
 		return std::to_string(aAuthority.Profile.value()) + ":" + std::to_string(aAuthority.Account.value()) + ":"
 			+ std::to_string(aAuthority.Viewer.value()) + ":" + std::to_string(aAuthority.Host.value()) + ":" + std::to_string(aAuthority.Repository.value())
 			+ ":" + std::to_string(aAuthority.PullRequest.value()) + ":" + std::to_string(aAuthority.ProfileRevision.value()) + ":"
-			+ std::to_string(static_cast<unsigned>(aAuthority.Mode)) + ":" + aAgent + ":" + aThread;
+			+ std::to_string(static_cast<unsigned>(aAuthority.Mode)) + ":";
+	}
+
+	auto native_scope_key(const core::pull_request_authority& aAuthority, const std::string& aAgent, const std::string& aThread) -> std::string
+	{
+		return native_pull_request_scope(aAuthority) + aAgent + ":" + aThread;
 	}
 
 	auto agent_workspace_key(const core::pull_request_authority& aAuthority, const core::agent_revision_binding& aBinding) -> std::string
@@ -1137,6 +1142,7 @@ namespace bpr::application {
 				};
 				auto       workspaceLease     = std::unique_ptr<agent_workspace_turn_lease>{ };
 				auto       workspacePathLease = std::unique_ptr<agent_workspace_turn_lease>{ };
+				auto       conversationLease  = std::unique_ptr<agent_workspace_turn_lease>{ };
 				const auto workspaceKey       = native ? agent_workspace_key(aRequest.Authority, aInvocation->Identity.Session.Binding) : std::string{ };
 				if (native) {
 					workspaceLease = NativeSessions->try_lock_workspace(workspaceKey);
@@ -1167,6 +1173,10 @@ namespace bpr::application {
 									 core::operation_failure::unsupported);
 						return;
 					}
+					if (selected->Retired) {
+						refuseNative("This conversation's working files were cleared when the pull request left Home. Choose New session to continue.", core::operation_failure::changed_candidate);
+						return;
+					}
 					if (selected->Pending) {
 						refuseNative("The previous question may have been sent before interruption. It was not resent. Choose New session in History, or inspect the native history before continuing.", core::operation_failure::outcome_unknown);
 						return;
@@ -1193,6 +1203,11 @@ namespace bpr::application {
 					// continue chatting". A resumable conversation of this review
 					// whose workspace is retained, complete or of partial history,
 					// moves it to the head under review, then the turn runs there.
+					conversationLease = NativeSessions->try_lock_workspace("conversation:" + selected->Id);
+					if (!conversationLease) {
+						refuseNative("This conversation is busy. Try again when it has finished.", core::operation_failure::changed_candidate);
+						return;
+					}
 					const auto resumable = !selected->Handle.empty() || selected->Replay;
 					const auto movable   = pinned.Pinned && selected->Workspace && selected->Workspace->Workspace.PinnedHead
 						&& *selected->Workspace->Workspace.PinnedHead == selected->Binding.HeadOid && selected->Binding.HeadOid != aInvocation->Identity.Session.Binding.HeadOid

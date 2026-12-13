@@ -1671,6 +1671,21 @@ namespace bpr::application {
 		return true;
 	}
 
+	auto agent_setup_host::set_pull_request_cleanup(const core::agent_cleanup_policy aPolicy) -> bool
+	{
+		auto& host = *Implementation;
+		if (host.settings_unreadable()) {
+			return false;
+		}
+		auto& policy = host.Projection.Preferences.PullRequestCleanup;
+		if (policy != aPolicy) {
+			policy = aPolicy;
+			host.save();
+			host.publish();
+		}
+		return true;
+	}
+
 	void agent_setup_host::set_suggestions_hidden(const bool aHidden)
 	{
 		auto& host = *Implementation;

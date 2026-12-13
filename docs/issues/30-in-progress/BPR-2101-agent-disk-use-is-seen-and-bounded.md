@@ -4,7 +4,7 @@ id: "BPR-2101"
 title: "Agent workspaces and scratch folders: disk use in Insights, cleanup in Settings and by pull request state"
 status: "In Progress"
 rfcs: ["RFC-BPR-0096", "RFC-BPR-0104"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2101--BPR-2101--44805dfe5f1b.json","origin":"owner look e97c6a3d (RFC-BPR-0104-AC03-bound, Reject), 2026-11-11","related_cards":["BPR-2007"]}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2101--BPR-2101--44805dfe5f1b.json","origin":"owner look e97c6a3d (RFC-BPR-0104-AC03-bound, Reject), 2026-11-11","related_cards":["BPR-2007"],"milestone_plan":{"id":"bpr-2101-agent-disk-use","path":"docs/rfcs/plans/bpr-2101-agent-disk-use/milestone-plan.json"}}
 depends_on: []
 ---
 
@@ -84,3 +84,35 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
   lane could not allocate one (only the main integrator may reserve IDs).
 - Item 5, not prepared: the owner look (Insights' disk rows, the Settings
   rows) on a frozen build of the `insights-budget-v1` fixture.
+
+## Review candidate 2026-12-12
+
+Items 1 to 4 are implemented. The three departure options start off in
+Settings › Agents & context. The profile remembers a Home row’s verified
+authority at an authenticated read. After a durable departure, it checks
+the saved choice, membership and exact ownership on the expiry worker.
+A missing row in a search cannot authorize removal. If GitHub supplied
+only a closed state, both closure options must be selected. Unknown or
+ambiguous ownership keeps the files.
+
+A pending turn, a live turn in another window or an open tour proposal
+protects its workspace. Git checks the exact tree for a changed head,
+saved branches, tags or stashes, skipped index entries, tracked edits,
+untracked and ignored files. A failed check keeps the workspace and
+its scratch folders. The session store retires native continuation in
+the same transaction that forgets a departed workspace. The transcript
+stays readable. Settings keeps its separate age and capacity controls.
+See the [limits and behavior](../../ux/insights.md) and
+[ownership checks](../../architecture/system-architecture.md).
+
+Verification on macOS used fixture agents and disposable Git repositories.
+The 19 focused tests passed, including the Git ownership and expiry course,
+session storage and migration, native sessions, review queue enrollment,
+GitHub reads, Settings, Insights, profile reset and the architecture and
+composition checks. The additional hidden-edit regression failed before
+the index check. It passed afterward with the composed Insights, Settings
+and architecture checks. The scratch test also reproduced and then cleared
+the false failure on a missing scratch root. The storage test covers a
+restart between workspace and scratch cleanup with SQLite triggers off.
+
+Item 5 still needs two owner decisions on the frozen build.

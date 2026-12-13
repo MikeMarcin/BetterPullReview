@@ -4,6 +4,7 @@
 #include "bpr/application/agent_conversation.hpp"
 #include "bpr/application/agent_workspace.hpp"
 #include "bpr/core/agent_cost.hpp"
+#include "bpr/core/review_queue.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -17,6 +18,15 @@
 #include <vector>
 
 namespace bpr::application {
+	[[nodiscard]] auto native_pull_request_scope(const core::pull_request_authority&) -> std::string;
+
+	/// [[BPR-2101]]. A Home row plus the authenticated numeric viewer.
+	struct agent_file_owner
+	{
+		core::pull_request_ref  Ref;
+		core::github_account_id Account;
+	};
+
 	[[nodiscard]] auto native_scope_key(const core::pull_request_authority&, const std::string&, const std::string&) -> std::string;
 
 	/// \brief Durable host state, separate from window and invocation identities.
@@ -34,7 +44,9 @@ namespace bpr::application {
 		std::uint64_t                        Turn     = 2U;
 		std::uint64_t                        Revision = 0U;
 		/// Written before submission; a crash here is uncertain, never a retry.
-		bool        Pending = false;
+		bool Pending = false;
+		/// Saved history only, after the owner's departure cleanup.
+		bool        Retired = false;
 		bool        Replay  = false;
 		std::string ReplaySource;
 		/// [[BPR-1999]]. What the conversation has cost, and the runtime's
@@ -62,6 +74,11 @@ namespace bpr::application {
 		/// The pull request workspace keys (`agent_workspace_key`) that lead to
 		/// it; a turn on it holds one of their leases.
 		std::vector<std::string> Keys;
+		/// Every conversation sharing this folder, including legacy holders
+		/// with no workspace key. Pending turns keep the whole tree.
+		std::vector<std::string> Scopes;
+		std::vector<std::string> Conversations;
+		bool                     Pending = false;
 		/// When a turn last stored a conversation holding it, in seconds since
 		/// the epoch; none for a workspace kept before this was recorded.
 		std::optional<std::int64_t> LastUse;
@@ -120,6 +137,10 @@ namespace bpr::application {
 		bool                                   Locked;
 	};
 
+	/// A departed PR leaves a readable transcript without native continuation.
+	enum class workspace_loss { replace_on_demand,
+								retire_conversations };
+
 	/// \brief Effect-lane catalog. compare-before-write serializes BPR windows.
 	class native_agent_session_store_port
 	{
@@ -138,6 +159,28 @@ namespace bpr::application {
 			auto lease = std::make_unique<agent_workspace_turn_lease>(std::move(mutex));
 			return lease->owns_lock() ? std::move(lease) : nullptr;
 		}
+		/// [[BPR-2101]]. A pending tour proposal pins its originating chat
+		/// until the last window has decided or put away the proposal.
+		[[nodiscard]] auto protect_proposal(const std::string& aConversation) -> std::shared_ptr<const std::string>
+		{
+			const auto lock = std::scoped_lock{ WorkspaceLocksMutex };
+			std::erase_if(Proposals, [](const auto& aEntry) { return aEntry.second.expired(); });
+			auto& held = Proposals[aConversation];
+			if (auto prior = held.lock()) {
+				return prior;
+			}
+			auto token = std::make_shared<const std::string>(aConversation);
+			held       = token;
+			return token;
+		}
+
+		[[nodiscard]] auto has_proposal(const std::string& aConversation) -> bool
+		{
+			const auto lock  = std::scoped_lock{ WorkspaceLocksMutex };
+			const auto found = Proposals.find(aConversation);
+			return found != Proposals.end() && !found->second.expired();
+		}
+
 		/// \brief Looks up shared files without importing another conversation's handle or prose.
 		/// A different legacy tree is a conflict, never a silent native-session workdir change.
 		[[nodiscard]] virtual auto shared_workspace(const std::string&, const native_agent_session&)
@@ -184,6 +227,13 @@ namespace bpr::application {
 			static_cast<void>(aId);
 			return false;
 		}
+		/// [[BPR-2101]]. Bind a Home row to its accepted authority. Only
+		/// idle sessions without retained files may become transcript-only.
+		[[nodiscard]] virtual auto remember_pull_request(const agent_file_owner&, const core::pull_request_authority&) -> bool { return false; }
+		[[nodiscard]] virtual auto pull_request_scope(const agent_file_owner&) -> std::optional<std::string> { return std::nullopt; }
+		[[nodiscard]] virtual auto idle_conversations(const std::string&) -> std::optional<std::vector<std::string>> { return std::nullopt; }
+		[[nodiscard]] virtual auto retire_conversation(const std::string&, const std::string&) -> bool { return false; }
+
 		/// \brief [[BPR-2293]]. Every retained workspace a conversation holds,
 		/// each once.
 		[[nodiscard]] virtual auto retained_workspaces() -> std::expected<std::vector<retained_workspace_record>, native_agent_storage_failure>
@@ -192,9 +242,9 @@ namespace bpr::application {
 		}
 		/// \brief [[BPR-2293]]. Clears \p aWorkspace from every conversation
 		/// that holds it, and its pull request keys, in one revision: its
-		/// conversations' next turns make a fresh one. Answers whether it was
-		/// written.
-		[[nodiscard]] virtual auto forget_workspace(const owned_agent_workspace& aWorkspace) -> bool
+		/// conversations' next turns make a fresh one unless a departure
+		/// retires their native handles in the same write.
+		[[nodiscard]] virtual auto forget_workspace(const owned_agent_workspace& aWorkspace, workspace_loss = workspace_loss::replace_on_demand) -> bool
 		{
 			static_cast<void>(aWorkspace);
 			return false;
@@ -270,6 +320,7 @@ namespace bpr::application {
 		std::atomic_uint64_t                                        TitleRevision{ 0U };
 		std::mutex                                                  WorkspaceLocksMutex;
 		std::map<std::string, std::weak_ptr<std::binary_semaphore>> WorkspaceLocks;
+		std::map<std::string, std::weak_ptr<const std::string>>     Proposals;
 	};
 }
 #endif

@@ -2894,6 +2894,14 @@ namespace bpr::app {
 
 	void github_application::implementation::present_tour_session()
 	{
+		auto owner = std::shared_ptr<const std::string>{ };
+		if (NativeAgentSessions && TourProposal && std::ranges::any_of(TourProposal->Items, [](const auto& aItem) { return aItem.Decision == core::tour_proposal_decision::pending; })) {
+			const auto run = std::ranges::find(TourAgent.Runs, TourProposal->Run, &core::tour_agent_run::Id);
+			if (run != TourAgent.Runs.end() && !run->Conversation.empty()) {
+				owner = NativeAgentSessions->protect_proposal(run->Conversation);
+			}
+		}
+		TourProposalOwner = std::move(owner);
 		if (Window != nullptr) {
 			auto       shown = TourAgent;
 			const auto agent = tour_native_agent();

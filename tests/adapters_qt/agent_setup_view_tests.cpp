@@ -797,7 +797,10 @@ namespace {
 										saved.push_back("workspaces:" + std::to_string(aDays) + ":" + std::to_string(aCap));
 										return true;
 									},
-								.RemoveWorkspaces = [&saved] { saved.emplace_back("remove-workspaces"); } });
+								.RemoveWorkspaces      = [&saved] { saved.emplace_back("remove-workspaces"); },
+								.SetPullRequestCleanup = [&saved](const core::agent_cleanup_policy aPolicy) {
+									saved.push_back("cleanup:" + std::to_string(aPolicy.Merged) + std::to_string(aPolicy.Closed) + std::to_string(aPolicy.Removed));
+									return true; } });
 		auto preferences   = application::agent_setup_preferences{ };
 		preferences.Agents = *core::add_agent_entry({ }, { .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/work/bin/wrapper" });
 		preferences.Agents = *core::add_agent_entry(preferences.Agents, { .Name = "Work Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = "/opt/work/bin/wrapper", .Arguments = { "--codex" } });
@@ -875,6 +878,20 @@ namespace {
 		expect(programs.workspace_usage_label()->text().contains(QStringLiteral("1, 4.1 GB")) && programs.workspace_usage_label()->text().endsWith(QStringLiteral("Removed 2 workspaces, 13.1 GB."))
 				   && !programs.workspace_remove_button()->isEnabled(),
 			   "the line says what is left, and Remove waits while only one in use is left");
+		auto* const merged  = programs.findChild<QCheckBox*>(QStringLiteral("settingsCleanupMerged"));
+		auto* const closed  = programs.findChild<QCheckBox*>(QStringLiteral("settingsCleanupClosed"));
+		auto* const removed = programs.findChild<QCheckBox*>(QStringLiteral("settingsCleanupRemoved"));
+		expect(merged && closed && removed && !merged->isChecked() && !closed->isChecked() && !removed->isChecked(), "departure cleanup starts off");
+		merged->click();
+		expect(saved.back() == "cleanup:100", "clean up on merge only");
+		removed->click();
+		expect(saved.back() == "cleanup:101", "also clean up on removal");
+		closed->click();
+		expect(saved.back() == "cleanup:111", "also clean up on closing");
+		preferences.PullRequestCleanup.Closed = true;
+		const auto count                      = saved.size();
+		programs.present(preferences, { });
+		expect(!merged->isChecked() && closed->isChecked() && !removed->isChecked() && saved.size() == count, "restoring the three choices sends no intent");
 		// The dialog: OK waits for an entry that may be kept, and the
 		// arguments are taken one per line, as written.
 		auto dialog = qt::agent_entry_dialog{ core::agent_entry{ } };
@@ -1197,6 +1214,9 @@ namespace {
 			   "the list shows the order the host keeps, and the handles follow the rows");
 		list->setCurrentRow(1);
 		render(programs, QStringLiteral("settings-rows"));
+		programs.present_scratch_usage(std::pair<std::uint64_t, std::size_t>{ 6U * 1024U * 1024U, 2U });
+		programs.present_workspace_usage(qt::agent_programs_panel::workspace_usage{ .Count = 3U, .Bytes = 17'200'000'000ULL, .InUse = 1U });
+		render(programs, QStringLiteral("settings-cleanup"));
 		programs.hide();
 	}
 

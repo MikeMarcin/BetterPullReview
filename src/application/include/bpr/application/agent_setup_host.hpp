@@ -293,6 +293,7 @@ namespace bpr::application {
 		/// is kept (0: until removed) and the GB they may hold together.
 		/// Answers whether they were taken.
 		[[nodiscard]] auto set_workspace_policy(std::uint32_t aKeepDays, std::uint32_t aCapGb) -> bool;
+		[[nodiscard]] auto set_pull_request_cleanup(core::agent_cleanup_policy aPolicy) -> bool;
 		/// \brief Owner look v004: the Agent tab's Suggestions toggle, kept.
 		void set_suggestions_hidden(bool aHidden);
 		/// \brief RFC-BPR-0126 Q4/Q5: Queue (false, the default) or Steer.

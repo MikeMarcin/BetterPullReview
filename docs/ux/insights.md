@@ -74,6 +74,18 @@ reads “at least”. A folder not yet made holds nothing. Settings › Agents &
 context removes retained workspaces (BPR-2293) and clears scratch folders
 (BPR-2007); this window still removes nothing.
 
+In Settings › Agents & context you can choose when to remove a pull
+request’s idle workspaces and scratch folders. Merged, Closed without
+merging and Removed from Home by me start off. If GitHub reports only that
+a pull request closed, both closure options must be on. A missing search
+result or lost sign-in does nothing. The transcript remains readable after
+cleanup. Choose New session to continue.
+
+The separate defaults are 256 MiB per scratch folder, 30 days unused for
+scratch folders, 7 days unused for workspaces and 20 GB across workspaces.
+The cap reclaims the oldest eligible workspaces first. A busy, modified or
+unverifiable tree can keep usage above that target.
+
 Reveal data folder opens this profile’s root. Manage cached repositories…
 opens the existing Storage & privacy controls. Export anonymized diagnostics…
 opens the existing frozen-preview flow, whose Insights section contains only

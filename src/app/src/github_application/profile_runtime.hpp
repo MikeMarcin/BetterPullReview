@@ -755,6 +755,9 @@ namespace bpr::app {
 		std::optional<application::retained_workspace_sweep>        WorkspaceSweepQueued;
 		bool                                                        WorkspaceSweepQueuedSay = false;
 		std::unique_ptr<QTimer>                                     WorkspaceExpiryTimer;
+		/// [[BPR-2101]]. Bind a row on read and act on confirmed departures.
+		void remember_agent_pull_request(const core::pull_request_ref& aRef, const application::accepted_pull_request_handoff& aHandoff);
+		void clean_departed_agent_files(const core::pull_request_ref& aRef, core::github_account_id aAccount, core::pull_request_departure aReason);
 		/// \brief [[BPR-2293]]. Measures the retained agent workspaces and
 		/// removes those \p aSweep chooses, on their own lane; with \p aSay,
 		/// Settings says what was removed. One asked for while another runs

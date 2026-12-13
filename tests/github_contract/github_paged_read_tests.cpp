@@ -5529,6 +5529,19 @@ namespace {
 		};
 		{
 			auto transport = discovery_fixture_transport{ };
+			transport.Home = [](const github_wire_request&) {
+				auto merged     = home_pull(17U);
+				auto closed     = home_pull(18U);
+				merged["state"] = "MERGED";
+				closed["state"] = "CLOSED";
+				return home_response({ merged, closed });
+			};
+			const auto result = perform_personal_discovery_read(transport, profile(), request(), { });
+			expect(result && result->Rows.size() == 2U && result->Rows.front().Closed && result->Rows.front().Merged == true && result->Rows.back().Closed && result->Rows.back().Merged == false,
+				   "Home distinguishes a merge from closing without merging in the same request");
+		}
+		{
+			auto transport = discovery_fixture_transport{ };
 			transport.Home = [](const github_wire_request& aRequest) {
 				expect(aRequest.Wire.Body.contains("p0:pullRequest(number:17){...HomePullRequest} p1:pullRequest(number:18){...HomePullRequest}")
 						   && aRequest.Wire.Body.contains("fragment HomePullRequest on PullRequest")
@@ -5907,6 +5920,20 @@ namespace {
 			const auto result        = perform_personal_discovery_read(transport, profile(), discovery_request(reason::retained), { }, limits, true, &work);
 			expect(result && result->Rows.size() == 1 && result->Rows.front().WaitingLimited && result->Rows.front().Waiting.Requests == 2 && transport.Requests.size() == 2 && work.Completeness == core::discovery_completeness_reason::summary_limit,
 				   "retained optional summary exhaustion is explicit and sends no extra page; complete metadata request count remains usable");
+		}
+		for (const auto merged : { std::optional{ true }, std::optional{ false }, std::optional<bool>{ } }) {
+			auto transport     = discovery_fixture_transport{ };
+			transport.Metadata = [merged](const auto&) {
+				auto metadata     = retained_metadata();
+				metadata["state"] = "closed";
+				metadata.erase("merged");
+				if (merged) {
+					metadata["merged"] = *merged;
+				}
+				return success_response(fixture_json(metadata));
+			};
+			const auto result = perform_personal_discovery_read(transport, profile(), discovery_request(reason::retained), { });
+			expect(result && result->Rows.size() == 1U && result->Rows.front().Closed && result->Rows.front().Merged == merged, "REST preserves the merge fact or its absence");
 		}
 		for (const auto closed : { true, false }) {
 			// [[BPR-2048]]. More requested reviewers than a page: a closed pull

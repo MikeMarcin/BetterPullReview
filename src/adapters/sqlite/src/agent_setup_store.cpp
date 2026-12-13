@@ -609,6 +609,12 @@ namespace bpr::adapters::sqlite {
 									"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
 									"keep_days INTEGER NOT NULL CHECK(keep_days BETWEEN 0 AND 3650),"
 									"cap_gb INTEGER NOT NULL CHECK(cap_gb BETWEEN 1 AND 100000)) STRICT")
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_pull_request_cleanup("
+									"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
+									"merged INTEGER NOT NULL CHECK(merged IN (0,1)),"
+									"closed INTEGER NOT NULL CHECK(closed IN (0,1)),"
+									"removed INTEGER NOT NULL CHECK(removed IN (0,1))) STRICT")
 				// Owner look v004: whether the Agent tab's suggestions are hidden.
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS agent_suggestions("
@@ -1016,6 +1022,10 @@ namespace bpr::adapters::sqlite {
 									"left_epoch INTEGER NOT NULL, right_epoch INTEGER NOT NULL, handle TEXT NOT NULL, turn INTEGER NOT NULL, pending INTEGER NOT NULL,"
 									"workspace TEXT NOT NULL, parent TEXT NOT NULL, marker TEXT NOT NULL, application INTEGER NOT NULL, session INTEGER NOT NULL,"
 									"directory BLOB NOT NULL, guard TEXT NOT NULL, guard_identity BLOB NOT NULL, shallow INTEGER NOT NULL, revision INTEGER NOT NULL) STRICT")
+				// [[BPR-2101]]. Only an authenticated accepted PR read can bind
+				// Home's names to the exact authority used for native sessions.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_pull_requests(scope TEXT PRIMARY KEY, host TEXT NOT NULL, login TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL, account TEXT NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_retired(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id)) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_workspaces(scope TEXT PRIMARY KEY, conversation TEXT NOT NULL REFERENCES native_agent_sessions(id)) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_sparse_objects(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), missing TEXT NOT NULL CHECK(length(CAST(missing AS BLOB)) <= 67108864)) STRICT")
 				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS native_agent_turns(" } + std::string{ native_agent_turns_columns } + ") STRICT")
@@ -1659,6 +1669,16 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 			if (committed) {
+				auto policy = detail::prepare(aDatabase, "INSERT OR REPLACE INTO agent_pull_request_cleanup VALUES(1,?1,?2,?3)");
+				committed   = policy.has_value();
+				if (committed) {
+					sqlite3_bind_int(policy->Value, 1, aPreferences.PullRequestCleanup.Merged);
+					sqlite3_bind_int(policy->Value, 2, aPreferences.PullRequestCleanup.Closed);
+					sqlite3_bind_int(policy->Value, 3, aPreferences.PullRequestCleanup.Removed);
+					committed = sqlite3_step(policy->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
 				auto hidden = detail::prepare(aDatabase, "INSERT OR REPLACE INTO agent_suggestions VALUES(1,?1)");
 				committed   = hidden.has_value();
 				if (committed) {
@@ -2168,6 +2188,9 @@ namespace bpr::adapters::sqlite {
 						loaded.ScratchLimitMiB = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 0), core::minimum_agent_scratch_limit_mib, core::maximum_agent_scratch_limit_mib));
 						loaded.ScratchKeepDays = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 1), 0, core::maximum_agent_scratch_keep_days));
 					}
+					if (auto policy = detail::prepare(store->Database.get(), "SELECT merged,closed,removed FROM agent_pull_request_cleanup WHERE singleton=1"); policy && sqlite3_step(policy->Value) == SQLITE_ROW) {
+						loaded.PullRequestCleanup = { .Merged = sqlite3_column_int(policy->Value, 0) == 1, .Closed = sqlite3_column_int(policy->Value, 1) == 1, .Removed = sqlite3_column_int(policy->Value, 2) == 1 };
+					}
 					if (auto policy = detail::prepare(store->Database.get(), "SELECT keep_days,cap_gb FROM agent_workspace_policy WHERE singleton=1"); policy && sqlite3_step(policy->Value) == SQLITE_ROW) {
 						loaded.WorkspaceKeepDays = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 0), 0, core::maximum_agent_workspace_keep_days));
 						loaded.WorkspaceCapGb    = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 1), core::minimum_agent_workspace_cap_gb, core::maximum_agent_workspace_cap_gb));
@@ -2536,7 +2559,7 @@ namespace bpr::adapters::sqlite {
 						&& column_text(row->Value, 3) == std::optional{ std::string{ core::canonical_hex(aBinding.HeadOid).view() } } && sqlite3_column_int64(row->Value, 4) == aBinding.LeftEpoch.value()
 						&& sqlite3_column_int64(row->Value, 5) == aBinding.RightEpoch.value();
 					if (replaySource.empty() && readsBinding && sqlite3_column_int(row->Value, 8) == 0 && sqlite3_column_int64(row->Value, 7) == 2) {
-						auto unused = detail::prepare(db, "SELECT 1 FROM native_agent_replays WHERE conversation=?1 AND source='' AND NOT EXISTS(SELECT 1 FROM native_agent_turns WHERE conversation=?1)");
+						auto unused = detail::prepare(db, "SELECT 1 FROM native_agent_replays WHERE conversation=?1 AND source='' AND NOT EXISTS(SELECT 1 FROM native_agent_turns WHERE conversation=?1) AND NOT EXISTS(SELECT 1 FROM native_agent_retired WHERE conversation=?1)");
 						if (!unused) {
 							return std::unexpected(failure::unavailable);
 						}
@@ -2585,7 +2608,7 @@ namespace bpr::adapters::sqlite {
 				} else if (aChoice) {
 					if (aChoice->empty()) {
 						if (status == SQLITE_ROW) {
-							auto used = detail::prepare(db, "SELECT (SELECT count(*) FROM native_agent_turns WHERE conversation=?1)+(SELECT count(*) FROM native_agent_replays WHERE conversation=?1)");
+							auto used = detail::prepare(db, "SELECT (SELECT count(*) FROM native_agent_turns WHERE conversation=?1)+(SELECT count(*) FROM native_agent_replays WHERE conversation=?1)+(SELECT count(*) FROM native_agent_retired WHERE conversation=?1)");
 							if (!used) {
 								return std::unexpected(failure::unavailable);
 							}
@@ -2652,8 +2675,18 @@ namespace bpr::adapters::sqlite {
 						return std::unexpected(workspace.error());
 					}
 					value.Workspace = *workspace;
-					value.Revision  = static_cast<std::uint64_t>(sqlite3_column_int64(row->Value, 18));
-					auto mode       = detail::prepare(db, "SELECT source FROM native_agent_replays WHERE conversation=?1");
+					auto retired    = detail::prepare(db, "SELECT 1 FROM native_agent_retired WHERE conversation=?1");
+					if (!retired) {
+						return std::unexpected(failure::unavailable);
+					}
+					bind_text(retired->Value, 1, value.Id);
+					const auto retirement = sqlite3_step(retired->Value);
+					if (retirement != SQLITE_ROW && retirement != SQLITE_DONE) {
+						return std::unexpected(failure::unavailable);
+					}
+					value.Retired  = retirement == SQLITE_ROW;
+					value.Revision = static_cast<std::uint64_t>(sqlite3_column_int64(row->Value, 18));
+					auto mode      = detail::prepare(db, "SELECT source FROM native_agent_replays WHERE conversation=?1");
 					if (!mode) {
 						return std::unexpected(failure::unavailable);
 					}
@@ -2919,6 +2952,16 @@ namespace bpr::adapters::sqlite {
 					return std::unexpected(failure::unavailable);
 				}
 				const auto conversation = aView.empty() ? view.Selected : aView;
+				auto       retired      = detail::prepare(db, "SELECT 1 FROM native_agent_retired WHERE conversation=?1");
+				if (!retired) {
+					return std::unexpected(failure::unavailable);
+				}
+				bind_text(retired->Value, 1, conversation);
+				const auto retirement = sqlite3_step(retired->Value);
+				if (retirement != SQLITE_ROW && retirement != SQLITE_DONE) {
+					return std::unexpected(failure::unavailable);
+				}
+				view.ReadOnly = view.ReadOnly || retirement == SQLITE_ROW;
 				bind_text(turns->Value, 1, conversation);
 				while ((status = sqlite3_step(turns->Value)) == SQLITE_ROW) {
 					auto turn     = application::agent_conversation_turn{ };
@@ -3118,6 +3161,99 @@ namespace bpr::adapters::sqlite {
 				return true;
 			}
 
+			static void bind_owner(sqlite3_stmt* aRow, const application::agent_file_owner& aOwner)
+			{
+				bind_text(aRow, 1, aOwner.Ref.Host);
+				bind_text(aRow, 2, aOwner.Ref.Account);
+				bind_text(aRow, 3, aOwner.Ref.Repository);
+				sqlite3_bind_int64(aRow, 4, aOwner.Ref.Number);
+				bind_text(aRow, 5, std::to_string(aOwner.Account.value()));
+			}
+
+			auto remember_pull_request(const application::agent_file_owner& aOwner, const core::pull_request_authority& aAuthority) -> bool override
+			{
+				if (aOwner.Account != aAuthority.Account || aOwner.Account.value() == 0 || aAuthority.Mode != core::github_access_mode::authenticated
+					|| aOwner.Ref.Host.empty() || aOwner.Ref.Account.empty() || aOwner.Ref.Repository.empty() || aOwner.Ref.Number <= 0 || aOwner.Ref.Number != aAuthority.Number.value()
+					|| !aAuthority.Host.value() || !aAuthority.Repository.value() || !aAuthority.PullRequest.value() || !aAuthority.Viewer.value()) {
+					return false;
+				}
+				auto store = open_sessions(Root);
+				if (!store) {
+					return false;
+				}
+				// The index is a bounded cache. Loss of a binding keeps files.
+				auto* const db  = store->Database.get();
+				auto        row = detail::prepare(db, "INSERT OR REPLACE INTO native_agent_pull_requests(host,login,repository,number,account,scope) VALUES(?1,?2,?3,?4,?5,?6)");
+				if (!row || !detail::execute(db, "BEGIN IMMEDIATE")) {
+					return false;
+				}
+				bind_owner(row->Value, aOwner);
+				bind_text(row->Value, 6, application::native_pull_request_scope(aAuthority));
+				return sqlite3_step(row->Value) == SQLITE_DONE && detail::execute(db, "DELETE FROM native_agent_pull_requests WHERE rowid IN (SELECT rowid FROM native_agent_pull_requests ORDER BY rowid DESC LIMIT -1 OFFSET 8192)") && detail::execute(db, "COMMIT");
+			}
+
+			auto pull_request_scope(const application::agent_file_owner& aOwner) -> std::optional<std::string> override
+			{
+				auto store = open_sessions(Root);
+				if (!store || !aOwner.Account.value()) {
+					return std::nullopt;
+				}
+				auto row = detail::prepare(store->Database.get(), "SELECT scope FROM native_agent_pull_requests WHERE host=?1 AND login=?2 AND repository=?3 AND number=?4 AND account=?5 LIMIT 2");
+				if (!row) {
+					return std::nullopt;
+				}
+				bind_owner(row->Value, aOwner);
+				if (sqlite3_step(row->Value) != SQLITE_ROW) {
+					return std::nullopt;
+				}
+				const auto scope = column_text(row->Value, 0);
+				// A reused repository name, or multiple authorities, is ambiguous.
+				return scope && std::ranges::count(*scope, ':') == 8 && scope->ends_with(':') && sqlite3_step(row->Value) == SQLITE_DONE ? scope : std::nullopt;
+			}
+
+			auto idle_conversations(const std::string& aScope) -> std::optional<std::vector<std::string>> override
+			{
+				auto store = open_sessions(Root);
+				if (!store || aScope.empty()) {
+					return std::nullopt;
+				}
+				auto row = detail::prepare(store->Database.get(), "SELECT id,scope FROM native_agent_sessions WHERE pending=0 AND workspace='' AND (handle<>'' OR turn>2 OR EXISTS(SELECT 1 FROM native_agent_retired WHERE conversation=id) OR EXISTS(SELECT 1 FROM native_agent_turns WHERE conversation=id)) ORDER BY id");
+				if (!row) {
+					return std::nullopt;
+				}
+				auto ids = std::vector<std::string>{ };
+				for (auto status = sqlite3_step(row->Value); status != SQLITE_DONE; status = sqlite3_step(row->Value)) {
+					if (status != SQLITE_ROW || ids.size() >= application::maximum_conversations) {
+						return std::nullopt;
+					}
+					if (pull_request_of(column_text(row->Value, 1).value_or("")) == aScope) {
+						ids.push_back(column_text(row->Value, 0).value_or(""));
+					}
+				}
+				return ids;
+			}
+
+			auto retire_conversation(const std::string& aScope, const std::string& aId) -> bool override
+			{
+				auto store = open_sessions(Root);
+				if (!store || aScope.empty() || aId.empty()) {
+					return false;
+				}
+				auto* const db = store->Database.get();
+				if (!detail::execute(db, "BEGIN IMMEDIATE")) {
+					return false;
+				}
+				auto row     = detail::prepare(db, "UPDATE native_agent_sessions SET handle='',revision=revision+(NOT EXISTS(SELECT 1 FROM native_agent_retired WHERE conversation=?1)) WHERE id=?1 AND substr(scope,1,length(?2))=?2 AND workspace='' AND pending=0");
+				auto retired = detail::prepare(db, "INSERT OR IGNORE INTO native_agent_retired VALUES(?1)");
+				if (!row || !retired) {
+					return false;
+				}
+				bind_text(row->Value, 1, aId);
+				bind_text(row->Value, 2, aScope);
+				bind_text(retired->Value, 1, aId);
+				return sqlite3_step(row->Value) == SQLITE_DONE && sqlite3_changes(db) == 1 && sqlite3_step(retired->Value) == SQLITE_DONE && detail::execute(db, "COMMIT");
+			}
+
 			auto retained_workspaces() -> std::expected<std::vector<application::retained_workspace_record>, application::native_agent_storage_failure> override
 			{
 				using failure   = application::native_agent_storage_failure;
@@ -3178,9 +3314,15 @@ namespace bpr::adapters::sqlite {
 						found = std::prev(records.end());
 					}
 					found->Ended = found->Ended && !reached;
+					found->Scopes.push_back(pullRequest);
+					found->Conversations.push_back(column_text(row->Value, 0).value_or(""));
+					found->Pending = found->Pending || sqlite3_column_int(row->Value, 8) != 0;
 					sqlite3_reset(keys->Value);
 					bind_text(keys->Value, 1, column_text(row->Value, 0).value_or(""));
-					for (auto keyStatus = sqlite3_step(keys->Value); keyStatus == SQLITE_ROW; keyStatus = sqlite3_step(keys->Value)) {
+					for (auto keyStatus = sqlite3_step(keys->Value); keyStatus != SQLITE_DONE; keyStatus = sqlite3_step(keys->Value)) {
+						if (keyStatus != SQLITE_ROW) {
+							return std::unexpected(failure::unavailable);
+						}
 						if (auto key = column_text(keys->Value, 0); key && std::ranges::find(found->Keys, *key) == found->Keys.end()) {
 							found->Keys.push_back(std::move(*key));
 						}
@@ -3203,11 +3345,14 @@ namespace bpr::adapters::sqlite {
 					if (!workspace || !*workspace) {
 						continue;
 					}
-					const auto held = std::ranges::any_of(records, [&](const application::retained_workspace_record& aRecord) {
+					const auto held = std::ranges::find_if(records, [&](const application::retained_workspace_record& aRecord) {
 						return aRecord.Workspace.Workspace.Path == (**workspace).Workspace.Path && aRecord.Workspace.OwnershipMarker == (**workspace).OwnershipMarker
 							&& aRecord.Workspace.DirectoryIdentity == (**workspace).DirectoryIdentity;
 					});
-					if (held) {
+					if (held != records.end()) {
+						if (std::ranges::find(held->Keys, key) == held->Keys.end()) {
+							held->Keys.push_back(key);
+						}
 						continue;
 					}
 					const auto pullRequest = pull_request_of(key);
@@ -3409,7 +3554,7 @@ namespace bpr::adapters::sqlite {
 				bind_text(row->Value, 1, aId);
 				return sqlite3_step(row->Value) == SQLITE_DONE;
 			}
-			auto forget_workspace(const application::owned_agent_workspace& aWorkspace) -> bool override
+			auto forget_workspace(const application::owned_agent_workspace& aWorkspace, const application::workspace_loss aLoss) -> bool override
 			{
 				if (aWorkspace.Workspace.Path.empty() || aWorkspace.Workspace.Path.size() > 4096U) {
 					return false;
@@ -3424,6 +3569,23 @@ namespace bpr::adapters::sqlite {
 					bind_text(aRow, 2, aWorkspace.OwnershipMarker);
 					sqlite3_bind_blob(aRow, 3, aWorkspace.DirectoryIdentity.Opaque.data(), 32, SQLITE_TRANSIENT);
 				};
+				if (aLoss == application::workspace_loss::retire_conversations) {
+					// Commit the marker and clear the handle with the workspace.
+					// A stop before scratch cleanup cannot resurrect a native session.
+					for (const auto* const statement : {
+							 "INSERT OR IGNORE INTO native_agent_retired SELECT id FROM native_agent_sessions WHERE workspace=?1 AND marker=?2 AND directory=?3",
+							 "UPDATE native_agent_sessions SET handle='' WHERE workspace=?1 AND marker=?2 AND directory=?3",
+						 }) {
+						auto row = detail::prepare(db, statement);
+						if (!row) {
+							return false;
+						}
+						bind(row->Value);
+						if (sqlite3_step(row->Value) != SQLITE_DONE) {
+							return false;
+						}
+					}
+				}
 				for (const auto* const statement : {
 						 "DELETE FROM native_agent_workspaces WHERE conversation IN (SELECT id FROM native_agent_sessions WHERE workspace=?1 AND marker=?2 AND directory=?3)",
 						 "DELETE FROM native_agent_sparse_objects WHERE conversation IN (SELECT id FROM native_agent_sessions WHERE workspace=?1 AND marker=?2 AND directory=?3)",
@@ -3590,6 +3752,7 @@ namespace bpr::adapters::sqlite {
 						 "DELETE FROM native_agent_costs WHERE conversation=?1",
 						 "DELETE FROM native_agent_sparse_objects WHERE conversation=?1",
 						 "DELETE FROM native_agent_session_names WHERE conversation=?1",
+						 "DELETE FROM native_agent_retired WHERE conversation=?1",
 						 "DELETE FROM native_agent_session_titles WHERE conversation=?1",
 						 "DELETE FROM native_agent_moved_conversations WHERE conversation=?1",
 						 "DELETE FROM native_agent_review_scopes WHERE conversation=?1",
@@ -3619,7 +3782,7 @@ namespace bpr::adapters::sqlite {
 						 "DELETE FROM native_agent_replays", "DELETE FROM native_agent_costs", "DELETE FROM native_agent_sparse_objects", "DELETE FROM native_agent_session_names",
 						 "DELETE FROM native_agent_session_titles",
 						 "DELETE FROM native_agent_moved_conversations", "DELETE FROM native_agent_review_scopes",
-						 "DELETE FROM native_agent_workspace_use", "DELETE FROM native_agent_kept_workspaces", "DELETE FROM native_agent_sessions",
+						 "DELETE FROM native_agent_workspace_use", "DELETE FROM native_agent_kept_workspaces", "DELETE FROM native_agent_retired", "DELETE FROM native_agent_pull_requests", "DELETE FROM native_agent_sessions",
 						 // The conversations kept before native sessions, and what
 						 // they recorded beside their turns.
 						 "DELETE FROM agent_conversation_outcomes", "DELETE FROM agent_conversation_turns", "DELETE FROM agent_conversation_choice",

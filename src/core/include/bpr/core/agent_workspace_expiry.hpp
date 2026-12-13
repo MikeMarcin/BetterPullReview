@@ -20,6 +20,33 @@ namespace bpr::core {
 	inline constexpr std::uint32_t minimum_agent_workspace_cap_gb = 1U;
 	inline constexpr std::uint32_t maximum_agent_workspace_cap_gb = 100000U;
 
+	/// \brief [[BPR-2101]]. A confirmed departure from Home. A missing
+	/// search result or a lost sign-in cannot authorize cleanup.
+	enum class pull_request_departure { merged,
+										closed,
+										removed,
+										closed_or_merged };
+
+	struct agent_cleanup_policy
+	{
+		bool Merged  = false;
+		bool Closed  = false;
+		bool Removed = false;
+
+		[[nodiscard]] constexpr auto permits(const pull_request_departure aDeparture) const noexcept -> bool
+		{
+			switch (aDeparture) {
+			case pull_request_departure::merged:           return Merged;
+			case pull_request_departure::closed:           return Closed;
+			case pull_request_departure::removed:          return Removed;
+			case pull_request_departure::closed_or_merged: return Merged && Closed;
+			}
+			return false;
+		}
+
+		auto operator<=>(const agent_cleanup_policy&) const = default;
+	};
+
 	/// \brief The expiry policy: days unused (0: never by age) and the total
 	/// cap in GB.
 	struct agent_workspace_expiry_policy

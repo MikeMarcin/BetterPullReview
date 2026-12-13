@@ -2561,26 +2561,27 @@ namespace bpr::app {
 						AgentSetup->move_agent(aId, aDelta);
 					}
 				},
-			.SetRunLimit        = [this](const std::uint32_t aMinutes) { return !Closing && AgentSetup && AgentSetup->set_run_limit(aMinutes); },
-			.SetFollowUpSteer   = [this](const bool aSteer) {
+			.SetRunLimit           = [this](const std::uint32_t aMinutes) { return !Closing && AgentSetup && AgentSetup->set_run_limit(aMinutes); },
+			.SetFollowUpSteer      = [this](const bool aSteer) {
                 if (!Closing && AgentSetup) {
                     AgentSetup->set_follow_up_steer(aSteer);
                 } },
-			.SetScratchPolicy   = [this](const std::uint32_t aLimitMiB, const std::uint32_t aKeepDays) {
+			.SetScratchPolicy      = [this](const std::uint32_t aLimitMiB, const std::uint32_t aKeepDays) {
 				const auto taken = !Closing && AgentSetup && AgentSetup->set_scratch_policy(aLimitMiB, aKeepDays);
 				present_run_settings();
 				return taken; },
-			.ClearScratch       = [this] { clear_agent_scratch(std::nullopt, true); },
-			.SetWorkspacePolicy = [this](const std::uint32_t aKeepDays, const std::uint32_t aCapGb) {
+			.ClearScratch          = [this] { clear_agent_scratch(std::nullopt, true); },
+			.SetWorkspacePolicy    = [this](const std::uint32_t aKeepDays, const std::uint32_t aCapGb) {
 				const auto taken = !Closing && AgentSetup && AgentSetup->set_workspace_policy(aKeepDays, aCapGb);
 				if (taken) {
 					Profile->sweep_agent_workspaces(application::retained_workspace_sweep::policy);
 				}
 				return taken; },
-			.RemoveWorkspaces   = [this] {
+			.RemoveWorkspaces      = [this] {
 				if (!Closing) {
 					open_clear_local_data(core::profile_data_reset::agent_workspaces);
 				} },
+			.SetPullRequestCleanup = [this](const core::agent_cleanup_policy aPolicy) { return !Closing && AgentSetup && AgentSetup->set_pull_request_cleanup(aPolicy); },
 			.SetProgram =
 				[this](const core::setup_agent aAgent, std::string aPath) {
 					if (Closing || !AgentSetup) {

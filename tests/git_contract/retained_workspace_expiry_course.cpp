@@ -11,6 +11,7 @@
 #include "bpr/adapters/git/installed_git_process.hpp"
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
 #include "bpr/application/agent_invocation_host.hpp"
+#include "bpr/application/agent_scratch_folder.hpp"
 #include "bpr/application/agent_workspace_expiry.hpp"
 #include "windows_system_root.hpp"
 
@@ -224,16 +225,16 @@ namespace {
 		return std::filesystem::exists(aWorkspace.Workspace.Path);
 	}
 
-	/// Writes \p aBytes into a sparse file in the workspace, as an agent's
-	/// build output would be, and dates everything in it at \p aWhen.
+	/// Writes \p aBytes into a sparse file in the workspace, to represent
+	/// a large Git object store, and dates everything in it at \p aWhen.
 	void age(const application::owned_agent_workspace& aWorkspace, const std::chrono::system_clock::time_point aWhen, const std::uintmax_t aBytes = 0U)
 	{
 		const auto path = std::filesystem::path{ aWorkspace.Workspace.Path };
 		if (aBytes != 0U) {
 			{
-				auto file = std::ofstream{ path / "build-output.bin", std::ios::binary };
+				auto file = std::ofstream{ path / ".git" / "objects" / "fixture-size", std::ios::binary };
 			}
-			std::filesystem::resize_file(path / "build-output.bin", aBytes);
+			std::filesystem::resize_file(path / ".git" / "objects" / "fixture-size", aBytes);
 		}
 		for (const auto& entry : std::filesystem::recursive_directory_iterator{ path }) {
 			if (!entry.is_symlink()) {
@@ -241,6 +242,110 @@ namespace {
 			}
 		}
 		std::filesystem::last_write_time(path, file_time(aWhen));
+	}
+
+	void test_departure(const std::filesystem::path& aRoot)
+	{
+		auto       made        = make_profile(aRoot);
+		const auto owners      = adapters::git::make_installed_workspace_owners();
+		auto       gitProcess  = make_git(made, owners);
+		const auto scratch     = private_directory(aRoot / "scratch");
+		const auto files       = adapters::git::make_installed_retained_workspace_files({ .GitExecutable = std::filesystem::canonical(BPR_TEST_GIT_EXECUTABLE), .IsolationRoot = made.CacheRoot, .WindowsSystemRoot = tests::git_contract::windows_system_root(), .WorkspaceOwnershipRegistry = made.Registry, .WorkspaceOwners = owners });
+		const auto owner       = application::agent_file_owner{ .Ref = { .Host = "github.com", .Account = "reviewer", .Repository = "octo/repo", .Number = 1 }, .Account = authority().Account };
+		const auto clean       = made.converse(*gitProcess, 0, 0);
+		const auto dirty       = made.converse(*gitProcess, 1, 1);
+		const auto busy        = made.converse(*gitProcess, 2, 2);
+		const auto pending     = made.converse(*gitProcess, 3, 3);
+		const auto changedHead = made.converse(*gitProcess, 4, 4);
+		const auto untracked   = made.converse(*gitProcess, 5, 5);
+		const auto branch      = made.converse(*gitProcess, 6, 6);
+		const auto proposed    = made.converse(*gitProcess, 7, 7);
+		const auto hidden      = made.converse(*gitProcess, 10, 8);
+		const auto hiddenPath  = std::filesystem::path{ hidden.Workspace.Path };
+		static_cast<void>(git(hiddenPath / ".git", { QString::fromStdString("--work-tree=" + hidden.Workspace.Path), "update-index", "--assume-unchanged", "README.md" }));
+		std::ofstream{ hiddenPath / "README.md", std::ios::app } << "a local change Git status does not show";
+		const auto proposal = made.Store->select(profile::scope(7), "fixture", made.binding(7));
+		expect(proposal.has_value(), "a tour proposal has an originating conversation");
+		std::ofstream{ std::filesystem::path{ dirty.Workspace.Path } / "README.md", std::ios::app } << "my changes";
+		std::ofstream{ std::filesystem::path{ untracked.Workspace.Path } / "new.txt" } << "untracked";
+		const auto directory = std::filesystem::path{ changedHead.Workspace.Path } / ".git";
+		const auto tree      = git(directory, { "rev-parse", "HEAD^{tree}" });
+		const auto commit    = git(directory, { "commit-tree", QString::fromStdString(tree), "-p", "HEAD" }, "agent commit\n");
+		static_cast<void>(git(directory, { "update-ref", "HEAD", QString::fromStdString(commit) }));
+		static_cast<void>(git(std::filesystem::path{ branch.Workspace.Path } / ".git", { "update-ref", "refs/heads/saved", QString::fromStdString(made.Heads.at(6)) }));
+		auto waiting = made.Store->select(profile::scope(3), "fixture", made.binding(3));
+		expect(waiting.has_value(), "a pending turn has a conversation");
+		waiting->Pending = true;
+		expect(made.Store->store(*waiting), "mark the pending turn");
+		auto first = made.Store->select(profile::scope(0), "fixture", made.binding(0));
+		expect(first.has_value(), "a finished turn has a conversation");
+		first->Handle = "fixture-handle";
+		first->Turn   = 4;
+		expect(made.Store->store(*first) && made.Store->append(first->Id, { "question", "saved answer", "Answered" }), "save an answered turn");
+		const auto folder        = application::prepare_agent_scratch_folder(scratch, first->Id);
+		const auto pendingFolder = application::prepare_agent_scratch_folder(scratch, waiting->Id);
+		expect(folder && pendingFolder, "make two scratch folders");
+		auto elsewhere        = authority();
+		elsewhere.PullRequest = core::pull_request_id{ 10U };
+		elsewhere.Number      = core::pull_request_number{ 10U };
+		const auto other      = made.Store->select(application::native_scope_key(elsewhere, "fixture-agent", "thread-0"), "fixture", made.binding(0));
+		expect(other.has_value(), "a different PR has a conversation");
+		const auto otherFolder = application::prepare_agent_scratch_folder(scratch, other->Id);
+		expect(otherFolder.has_value(), "the other PR has a scratch folder");
+		auto scratchOnly = made.Store->select(profile::scope(8), "fixture", made.binding(0));
+		expect(scratchOnly.has_value(), "a conversation without a retained tree can have scratch files");
+		scratchOnly->Turn   = 4;
+		scratchOnly->Handle = "scratch-handle";
+		expect(made.Store->store(*scratchOnly), "save the scratch-only conversation");
+		const auto scratchFolder = application::prepare_agent_scratch_folder(scratch, scratchOnly->Id);
+		expect(scratchFolder.has_value(), "a scratch-only folder exists");
+		const auto unused = made.Store->select(profile::scope(9), "fixture", made.binding(0));
+		expect(unused.has_value(), "a chat can have no turns and no workspace");
+		const auto cleanup = [&](const application::agent_file_owner& aOwner) {
+			return application::clean_departed_agent_files(*made.Store, *files, aOwner, scratch, { });
+		};
+		expect(cleanup(owner).Unavailable && present(clean), "no cleanup from the PR number alone");
+		expect(made.Store->remember_pull_request(owner, authority()), "the accepted read binds the exact authority");
+		made.Store       = adapters::sqlite::make_native_agent_session_store(made.Data);
+		auto mismatch    = owner;
+		mismatch.Account = core::github_account_id{ 2U };
+		expect(cleanup(mismatch).Unavailable && present(clean), "a different account using the same login cannot clean up");
+		mismatch          = owner;
+		mismatch.Ref.Host = "enterprise.example";
+		expect(cleanup(mismatch).Unavailable && present(clean), "a different host cannot clean up");
+		mismatch                = owner;
+		mismatch.Ref.Repository = "octo/other";
+		expect(cleanup(mismatch).Unavailable && present(clean), "a repository with the same PR number cannot clean up");
+		auto lease = made.Store->try_lock_workspace(made.key(2));
+		expect(lease != nullptr, "a live turn has its workspace lease");
+		auto firstWindow  = made.Store->protect_proposal(proposal->Id);
+		auto secondWindow = made.Store->protect_proposal(proposal->Id);
+		firstWindow.reset();
+		auto scratchLease = made.Store->try_lock_workspace("conversation:" + scratchOnly->Id);
+		expect(scratchLease != nullptr, "a scratch-only turn holds the conversation lease");
+		const auto answer = cleanup(owner);
+		expect(std::filesystem::exists(*scratchFolder), "a scratch-only turn in progress keeps its files");
+		scratchLease.reset();
+		static_cast<void>(cleanup(owner));
+		const auto afterScratch = made.Store->select(profile::scope(8), "fixture", made.binding(0));
+		const auto afterUnused  = made.Store->select(profile::scope(9), "fixture", made.binding(0));
+		expect(!std::filesystem::exists(*scratchFolder) && afterScratch && afterScratch->Retired && afterScratch->Handle.empty(), "idle scratch-only files go and their history becomes read-only");
+		expect(afterUnused && !afterUnused->Retired, "an untouched chat remains ready for its first question");
+		expect(present(hidden), "a file Git was asked not to inspect is unverifiable and kept");
+		expect(!answer.Unavailable && answer.Removed == 1 && !present(clean) && !std::filesystem::exists(*folder), "the confirmed departure removes the idle clean checkout and scratch across a restart");
+		expect(present(busy) && present(pending) && std::filesystem::exists(*pendingFolder) && std::filesystem::exists(*otherFolder), "busy and pending work and another PR survive");
+		expect(present(dirty) && present(changedHead) && present(untracked) && present(branch) && answer.Failed >= 4U, "edits, new files, a changed head and a saved branch are kept and reported");
+		expect(present(proposed), "the last window's pending proposal protects its workspace");
+		secondWindow.reset();
+		expect(!made.Store->has_proposal(proposal->Id), "deciding the last pending proposal releases the workspace");
+		const auto history = made.Store->history(profile::scope(0), "fixture");
+		const auto retired = made.Store->select(profile::scope(0), "fixture", made.binding(0));
+		expect(retired && retired->Retired && retired->Handle.empty() && !retired->Workspace && history && history->ReadOnly && history->Turns.size() == 1U && history->Turns.front().Answered == "saved answer", "the transcript remains readable without native continuation");
+		const auto next = made.Store->choose(profile::scope(0), "fixture", made.binding(0), "");
+		expect(next && next->Id != retired->Id && !next->Retired, "New session is available");
+		auto reused       = authority();
+		reused.Repository = core::repository_id{ 7U };
+		expect(made.Store->remember_pull_request(owner, reused) && cleanup(owner).Unavailable, "a reused name with multiple bindings cannot select either authority");
 	}
 
 	void run_course(const std::filesystem::path& aRoot)
@@ -286,7 +391,7 @@ namespace {
 			marker << "substituted\n";
 		}
 
-		auto files = adapters::git::make_installed_retained_workspace_files(made.Registry, owners);
+		auto files = adapters::git::make_installed_retained_workspace_files({ .GitExecutable = std::filesystem::canonical(BPR_TEST_GIT_EXECUTABLE), .IsolationRoot = made.CacheRoot, .WindowsSystemRoot = tests::git_contract::windows_system_root(), .WorkspaceOwnershipRegistry = made.Registry, .WorkspaceOwners = owners });
 		{
 			const auto surveyed = application::sweep_retained_workspaces(*made.Store, *files, application::retained_workspace_sweep::survey, { }, seconds, { });
 			expect(!surveyed.Unavailable && surveyed.Count == 7U && surveyed.Removed == 0U, "the survey lists the seven workspaces and removes none");
@@ -337,6 +442,7 @@ auto main(int aArgumentCount, char** aArguments) -> int
 	auto application = QCoreApplication{ aArgumentCount, aArguments };
 	auto root        = temporary_root{ };
 	run_course(root.Path);
+	test_departure(root.Path / "departure");
 	std::cout << "RETAINED_WORKSPACE_EXPIRY_OK\n";
 	return 0;
 }

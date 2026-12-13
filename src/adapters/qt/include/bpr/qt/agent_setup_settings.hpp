@@ -93,6 +93,7 @@ namespace bpr::qt {
 			/// in use, after the panel's own question.
 			std::function<bool(std::uint32_t, std::uint32_t)> SetWorkspacePolicy;
 			std::function<void()>                             RemoveWorkspaces;
+			std::function<bool(core::agent_cleanup_policy)>   SetPullRequestCleanup;
 			/// Kept for the built-in profiles: an empty path clears it.
 			std::function<void(core::setup_agent, std::string)> SetProgram;
 			std::function<void(core::codex_protocol_choice)>    SetProtocol;
@@ -255,6 +256,9 @@ namespace bpr::qt {
 		QLabel*                        WorkspaceUsage    = nullptr;
 		QPushButton*                   WorkspaceRemove   = nullptr;
 		std::optional<workspace_usage> ShownWorkspaces;
+		QCheckBox*                     CleanupMerged  = nullptr;
+		QCheckBox*                     CleanupClosed  = nullptr;
+		QCheckBox*                     CleanupRemoved = nullptr;
 		void                           send_workspace_policy();
 		void                           send_run_limit();
 		/// [[BPR-2254]]. The file the saved agents could not be read from.

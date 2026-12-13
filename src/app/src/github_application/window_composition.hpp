@@ -3446,6 +3446,7 @@ namespace bpr::app {
 		[[nodiscard]] auto                                                        tour_footer_place() const -> qt::agent_footer_place;
 		void                                                                      finish_tour_footer(const application::agent_run_result& aResult);
 		std::optional<core::tour_proposal>                                        TourProposal;
+		std::shared_ptr<const std::string>                                        TourProposalOwner;
 		/// [[BPR-2138]]. Draft Tour's first draft runs fresh; its answer
 		/// seeds the whole-tour conversation's next turn, and is the answer
 		/// of the run named here.

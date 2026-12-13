@@ -2972,6 +2972,20 @@ namespace bpr::adapters::git {
 			};
 		}
 
+		/// Every NUL-delimited record from ls-files -v must describe a
+		/// normal cached path. A skipped or assume-unchanged file can hide edits.
+		[[nodiscard]] auto all_index_entries_checked(const std::string_view aListing) -> bool
+		{
+			for (std::size_t at = 0U; at < aListing.size();) {
+				const auto end = aListing.find('\0', at);
+				if (end == std::string_view::npos || end - at < 3U || aListing.substr(at, 2U) != "H ") {
+					return false;
+				}
+				at = end + 1U;
+			}
+			return true;
+		}
+
 		[[nodiscard]] auto workspace_git_arguments(
 			const std::filesystem::path& aWorkspace,
 			const std::filesystem::path& aHooks) -> std::vector<std::string>
@@ -5396,13 +5410,9 @@ namespace bpr::adapters::git {
 				if (!tags) {
 					return failed(seed_step::read_tree);
 				}
-				for (std::size_t at = 0U; at < tags->StandardOutput.size();) {
-					if (tags->StandardOutput[at] != 'H') {
-						aTrace.Outcome = core::workspace_seed_outcome::refused;
-						return false;
-					}
-					const auto end = tags->StandardOutput.find('\0', at);
-					at             = end == std::string::npos ? tags->StandardOutput.size() : end + 1U;
+				if (!all_index_entries_checked(tags->StandardOutput)) {
+					aTrace.Outcome = core::workspace_seed_outcome::refused;
+					return false;
 				}
 				if (!run({ "update-index", "-q", "--refresh" }, true)) {
 					return failed(seed_step::refresh);
@@ -10367,10 +10377,13 @@ namespace bpr::adapters::git {
 		class installed_retained_workspace_files final : public application::retained_workspace_files_port
 		{
 		public:
-			installed_retained_workspace_files(std::filesystem::path aRegistry, std::shared_ptr<installed_workspace_owners> aOwners)
-				: Registry{ std::move(aRegistry) }
-				, Owners{ aOwners ? std::move(aOwners) : make_installed_workspace_owners() }
-			{ }
+			explicit installed_retained_workspace_files(installed_git_process_configuration aConfiguration)
+				: Registry{ aConfiguration.WorkspaceOwnershipRegistry.value_or(std::filesystem::path{ }) }
+				, Owners{ aConfiguration.WorkspaceOwners ? aConfiguration.WorkspaceOwners : make_installed_workspace_owners() }
+				, Configuration{ std::move(aConfiguration) }
+			{
+				Configuration.Admissions = make_installed_git_admissions();
+			}
 
 			[[nodiscard]] auto measure(const application::owned_agent_workspace& aWorkspace, const std::stop_token aStop) -> application::retained_workspace_measure override
 			{
@@ -10425,6 +10438,29 @@ namespace bpr::adapters::git {
 					if (journal.parent_path() != Registry || journal.extension() != ".jsonl") {
 						return removal::refused;
 					}
+					// Admit Git before taking any ownership lock. Only inspect the
+					// tree after its identity and marker have been checked.
+					auto        process   = make_installed_git_process(Configuration, aStop);
+					auto* const git       = process ? dynamic_cast<installed_git_process*>(process->get()) : nullptr;
+					const auto  unchanged = [&] {
+						if (!git || !aWorkspace.Workspace.PinnedHead || !private_regular_file(path / ".git" / "bpr-owned-workspace")) {
+							return false;
+						}
+						const auto head = git->workspace_git(path, { "rev-parse", "--verify", "HEAD^{commit}" }, aStop);
+						if (!head || head->StandardOutput != std::string{ core::canonical_hex(*aWorkspace.Workspace.PinnedHead).view() } + "\n") {
+							return false;
+						}
+						const auto refs = git->workspace_git(path, { "for-each-ref", "--count=1", "--format=%(refname)", "refs/heads", "refs/stash", "refs/tags" }, aStop);
+						if (!refs || !refs->StandardOutput.empty()) {
+							return false;
+						}
+						const auto index = git->workspace_git(path, { "ls-files", "-v", "-z" }, aStop);
+						if (!index || !all_index_entries_checked(index->StandardOutput)) {
+							return false;
+						}
+						const auto status = git->workspace_git(path, { "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none" }, aStop);
+						return status && status->StandardOutput.empty() && !aStop.stop_requested();
+					};
 					// One this process made: its owner holds the record's lock.
 					{
 						const auto lock  = std::scoped_lock{ Owners->Mutex };
@@ -10433,6 +10469,8 @@ namespace bpr::adapters::git {
 							const auto& made  = found->second.first;
 							const auto* owner = dynamic_cast<const workspace_ownership*>(found->second.second.get());
 							if (made.Workspace.Path != aWorkspace.Workspace.Path || owner == nullptr || !stored_marker_named(owner->Record, aWorkspace.OwnershipMarker)
+								|| !owner->directories_match() || !retained_identity_names(aWorkspace.DirectoryIdentity.Opaque, owner->Record.Child)
+								|| !workspace_marker_names(path / ".git" / "bpr-owned-workspace", owner->Record) || !unchanged()
 								|| !found->second.second->cleanup()) {
 								return removal::refused;
 							}
@@ -10463,7 +10501,7 @@ namespace bpr::adapters::git {
 					if (!record || record->Phase != 7U || !workspace_private_directory(path) || ownership_id(path, exact_artifact_kind::directory) != record->Child
 						|| !retained_identity_names(aWorkspace.DirectoryIdentity.Opaque, record->Child)
 						|| !stored_marker_named(*record, aWorkspace.OwnershipMarker)
-						|| !workspace_marker_names(path / ".git" / "bpr-owned-workspace", *record)) {
+						|| !workspace_marker_names(path / ".git" / "bpr-owned-workspace", *record) || !unchanged()) {
 						return removal::refused;
 					}
 					workspace_ownership owner{ Registry, neighbourhood, std::move(*record), descriptor.get() };
@@ -10482,13 +10520,14 @@ namespace bpr::adapters::git {
 		private:
 			std::filesystem::path                       Registry;
 			std::shared_ptr<installed_workspace_owners> Owners;
+			installed_git_process_configuration         Configuration;
 		};
 	} // namespace
 
-	auto make_installed_retained_workspace_files(std::filesystem::path aRegistry, std::shared_ptr<installed_workspace_owners> aOwners)
+	auto make_installed_retained_workspace_files(installed_git_process_configuration aConfiguration)
 		-> std::unique_ptr<application::retained_workspace_files_port>
 	{
-		return std::make_unique<installed_retained_workspace_files>(std::move(aRegistry), std::move(aOwners));
+		return std::make_unique<installed_retained_workspace_files>(std::move(aConfiguration));
 	}
 
 	auto prepare_installed_agent_workspace_ownership(

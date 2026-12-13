@@ -703,3 +703,12 @@ empty replay generation when starting fresh. Failed saves,
 uncertain sends and unsafe storage admission remain visible and preserve existing
 ownership. [RFC-BPR-0096 qualification](../verification/RFC-BPR-0096.md) scopes the
 actual installed versions, permissions, retention limits and remaining gaps.
+
+[[BPR-2101]] adds three optional cleanup events for agent files. A saved
+merge, closure without a merge or explicit removal from Home may retire
+idle files of that exact pull request. Each option starts off. The app
+preserves files for active turns, pending proposals and workspaces with
+local changes or uncertain ownership. A conversation retired this way
+keeps its transcript and loses native continuation. New session is
+available. The [Insights and Settings contract](../ux/insights.md)
+records the limits and the treatment of incomplete observations.

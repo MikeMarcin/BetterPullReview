@@ -2595,6 +2595,26 @@ snapshot, not a transactional filesystem-wide snapshot across active writers.
 profile root, are measured on the same lane by a walk that follows no link and
 stops after a fixed entry count, reporting a lower bound marked cut short.
 
+Only an accepted authenticated snapshot binds a Home reference and account
+to the native session scope. The profile retains at most 8,192 such mappings.
+A missing or ambiguous mapping cannot authorize deletion. The queue reports
+a departure after its write succeeds and the current session still agrees.
+The expiry worker rechecks persisted membership and the three opt-in
+preferences. A closed pull request with unknown merge state requires both
+closure options. Losing a search result or a session supplies no permission.
+
+The worker requires all holders and keys of a tree to agree on the pull
+request. It takes the path, key and conversation leases again for removal.
+An unfinished turn or an open proposal keeps its files. The Git adapter
+checks the ownership journal and directory identity, then checks the pinned
+head, saved refs, index flags and working tree through the isolated Git
+runner. Local changes, untracked or ignored files and failed verification
+prevent removal. When the tree is gone, the session store clears its
+workspace and native handle and marks the conversation read-only in one
+transaction. Idle scratch-only chats use the same conversation lease.
+The transcript and explicit New session path remain available. Ordinary
+age and capacity sweeps retain their existing workspace replacement policy.
+
 RFC-BPR-0121's agent counts flow through `insights_observer::record_agent` on
 the same recorder. Core (`insights_agents.hpp`) owns the closed feature list,
 the run-path-to-feature mapping (total, no `default`), suggestion identities

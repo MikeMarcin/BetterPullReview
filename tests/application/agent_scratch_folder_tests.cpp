@@ -92,6 +92,8 @@ auto main() -> int
 	write(outside / "keep.txt", "keep");
 
 	expect(!application::prepare_agent_scratch_folder(root, "../x") && !application::prepare_agent_scratch_folder(root, "-x") && !application::prepare_agent_scratch_folder("relative", "a"), "a key or root that could escape is refused");
+	expect(application::remove_agent_scratch_folder(root, "0123abcd"), "a scratch root never created is already clean");
+	expect(!application::remove_agent_scratch_folder("relative", "0123abcd"), "a relative scratch root is refused");
 	const auto folder = application::prepare_agent_scratch_folder(root, "0123abcd");
 	expect(folder && *folder == root / "0123abcd" && std::filesystem::is_directory(*folder), "the folder is made under its root");
 #if defined(_WIN32)

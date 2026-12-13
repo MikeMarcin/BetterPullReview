@@ -608,6 +608,7 @@ namespace bpr::adapters::github::detail {
 				.ReviewersAwaited = static_cast<std::uint32_t>(json_array(users).size() + json_array(teams).size()),
 				.HeadOid          = application::commit_oid{ text(json_member(json_object(head), "sha")) },
 				.Closed           = closed,
+				.Merged           = closed && json_is_bool(json_member(object, "merged")) ? std::optional{ json_bool(json_member(object, "merged")) } : std::nullopt,
 				.Draft            = json_is_bool(draft) ? std::optional<bool>{ json_bool(draft) } : std::nullopt,
 			};
 			row.AuthorIdentity = author.Actor ? std::optional{ author.Actor->Actor } : std::nullopt;
@@ -853,6 +854,7 @@ namespace bpr::adapters::github::detail {
 				.Detailed = true,
 				.HeadOid  = application::commit_oid{ text(json_member(aPull, "headRefOid")) },
 				.Closed   = text(json_member(aPull, "state")) != "OPEN",
+				.Merged   = text(json_member(aPull, "state")) == "OPEN" ? std::nullopt : std::optional{ text(json_member(aPull, "state")) == "MERGED" },
 				.Draft    = json_bool(json_member(aPull, "isDraft")),
 			};
 			row.AuthorIdentity = author.Actor ? std::optional{ author.Actor->Actor } : std::nullopt;

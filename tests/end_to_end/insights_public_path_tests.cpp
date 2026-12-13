@@ -387,6 +387,13 @@ namespace {
 				tabs->setCurrentIndex(page);
 				QApplication::processEvents();
 				expect(aShell.grab().save(folder + QStringLiteral("/insights-%1-%2.png").arg(page).arg(suffix)), "composed Insights render saved");
+				if (page == 3) {
+					auto* const stores = aShell.findChild<QTableWidget*>(QStringLiteral("insightsStores"));
+					stores->scrollToBottom();
+					QApplication::processEvents();
+					expect(aShell.grab().save(folder + QStringLiteral("/insights-agent-storage-%1.png").arg(suffix)), "the measured agent folders render in the Storage table");
+					stores->scrollToTop();
+				}
 				if (page == 1) {
 					auto* range = aShell.findChild<QTabBar*>(QStringLiteral("insightsReviewsRange"));
 					for (int selected = 0; selected < 3; ++selected) {

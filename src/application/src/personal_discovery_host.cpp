@@ -1332,6 +1332,7 @@ namespace bpr::application {
 				// submitted review, was made after it: somebody asked again.
 				.Activity = { .ReviewedByMe = reviewedHead.has_value(), .RerequestedSinceMyReview = row.RequestsViewer && !mine.empty(), .HeadMovedSinceMyReview = reviewedHead && *reviewedHead != *head, .ReviewersAwaited = row.ReviewersAwaited, .Known = true, .Waiting = waiting, .FactRevision = aJob.Request.FactRevision },
 				.Closed   = row.Closed,
+				.Merged   = row.Merged,
 				.Authored = row.AuthorIdentity ? std::optional<bool>{ *row.AuthorIdentity == Session->Viewer.Node } : std::nullopt,
 			});
 			// [[BPR-1680]]. What this read established, for the searches that

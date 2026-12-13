@@ -91,8 +91,9 @@ namespace bpr::application {
 		std::uint32_t ScratchKeepDays = core::default_agent_scratch_keep_days;
 		/// [[BPR-2293]]. The days an unused retained agent workspace is kept
 		/// (0: kept until removed), and the GB they may hold together.
-		std::uint32_t WorkspaceKeepDays = core::default_agent_workspace_keep_days;
-		std::uint32_t WorkspaceCapGb    = core::default_agent_workspace_cap_gb;
+		std::uint32_t              WorkspaceKeepDays = core::default_agent_workspace_keep_days;
+		std::uint32_t              WorkspaceCapGb    = core::default_agent_workspace_cap_gb;
+		core::agent_cleanup_policy PullRequestCleanup;
 
 		auto operator<=>(const agent_setup_preferences&) const = default;
 	};
