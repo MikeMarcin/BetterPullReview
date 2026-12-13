@@ -126,3 +126,34 @@ four-job Windows Release runs on JaegAW at `a0479832c`. Each started all
 Both suites exited 8, with 22 and 24 failed tests respectively. The row
 passed twice. Two passing full suites are still owed. The earlier station
 sign-in request is superseded.
+
+## Follow-up on the other Windows failures
+
+At `96fc84153`, JaegAW passed all 14 selected integration rows, including
+the publication push (33.56 s) and composition source contract (69.30 s).
+A separate serial repeat of 22 previously failing rows passed 19 in
+561.28 s overall. The three failures led to these checks.
+
+- The isolation manifest still lacked Windows measurements for the tour
+  writing fixture and Home reopen. The paired [containment report](../../verification/release-v050-windows-containment.md)
+  records both refusals at `c10df5344`.
+- The workbench and diff inventories named old source bytes. The later-file
+  test also needed its own occurrence. At `7f98594bd` the case inventory
+  includes that test and the command registry covers the six additional
+  wide-font invocations and Close tour, all exclusive. The independent
+  scheduling seal is unchanged.
+- In a disposable Windows repository I replaced 1,024 bytes, restored
+  the recorded modification time and ran `git add`. The index still named
+  the original blob. Giving the staged edit a distinct past time changed
+  the blob. At `8b9101d79` the test checks the cached difference before
+  enumeration. The separate same-size replacement still retains its
+  timestamp and is compared against Git.
+
+On arm64 macOS the workbench inventory listed 1,069 ordered occurrences
+across 53 invocations. For execution I used `BPR_TEST_CASE_TRACE=1`
+and the registered five-command qualification set with
+`scripts/qualification_case_inventory.py`. Debug and Release each
+completed all 272 cases. Release included the 40,000-line stop and
+30,000-line cancellation workloads and four 100 ms inline checks.
+Both modes ran the two allocation sweeps with 7 and 9 injections.
+These checks leave the two full Windows suites outstanding.
