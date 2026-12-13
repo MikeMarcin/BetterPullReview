@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-0944"
 title: "Keep the available later file when the earlier side is missing, and explain it in the left pane"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: P1

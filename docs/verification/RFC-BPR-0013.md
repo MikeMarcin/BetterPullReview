@@ -51,7 +51,7 @@ criterion text.
 | [BPR-0817](../issues/60-done/BPR-0817-a-linux-close-exits-1-when-the-app-created-its-data-folder-group-writable.md) | Parked, RFC0033 association retained: existing writable-parent visibility and orderly-exit policy. Prior native successes and unanswered questions unchanged. |
 | [BPR-0825](../issues/60-done/BPR-0825-harden-the-windows-workspace-supervisor-after-its-critical-review.md) | Parked, standalone: shared Windows private-descriptor ownership decision. Native supervisor/ACE/junction fixes remain accepted only as recorded. |
 | [BPR-0940](../issues/60-done/BPR-0940-reconcile-composed-github-legacy-assertions.md) | Backlog, standalone: existing composed GitHub/window-layout failures and current benchmark visible-page mismatch. |
-| [BPR-0944](../issues/20-ready/BPR-0944-decide-whole-pr-comparison-basis.md) | Standalone follow-up. BPR-1560 delivered the Whole PR basis. On 2026-12-12 the owner chose to show a verified later file and allow comments at its current head lines when the earlier material is unavailable. |
+| [BPR-0944](../issues/30-in-progress/BPR-0944-decide-whole-pr-comparison-basis.md) | Standalone follow-up. BPR-1560 delivered the Whole PR basis. On 2026-12-12 the owner chose to show a verified later file and allow comments at its current head lines when the earlier material is unavailable. |
 | [BPR-0945](../issues/60-done/BPR-0945-resolve-existing-strict-tidy-header-diagnostics.md) | Done on 2026-09-25 as standalone BPR-0945: both recorded header diagnostics repaired; the four affected translation units pass canonical strict tidy at `f8b589e7`. This does not assert repository-wide tidy acceptance. |
 
 BPR-0934 Overview folder collapse remains RFC0037 work. BPR-0966's later Dif
