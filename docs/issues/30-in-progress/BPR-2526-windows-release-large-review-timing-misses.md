@@ -288,3 +288,31 @@ registered optimized responsiveness and launch runs, dark-theme actions
 took 9.37 and 9.24 ms and the whole phases took 40.33 and 37.90 ms.
 Neither the 100 ms limit nor the persistence and rendering requirements
 changed. Windows `directFull1` started on the previous candidate.
+
+### Windows Release suite at 8b9101d79
+
+`directFull1` on JaegAW used four jobs with the three large-review
+timing tests exclusive. It finished on 2026-12-13. I checked the
+selected names and test results against the manifest and JUnit and
+checked the four report hashes under
+`C:\bpr-winev\direct2526-d6224c89f8\directFull1\reports`.
+This build predates the theme notification change.
+
+- Responsiveness passed in 13.62 s. Composition took 811.0 ms and
+  main to Home took 826.5 ms. The longest input gap was 69.4 ms.
+- Launch failed in 17.74 s. Composition took 772.0 ms and main to Home
+  took 787.9 ms. The outer process reached Home in 811.1 ms. Dark
+  theme took 89.3 ms. The third Overview column change exceeded 100 ms
+  at 126.4 ms. The binary fallback took 1,565.7 ms against 1,250.
+  Its longest input gap was 576.3 ms against 100 and its action took
+  116.3 ms. The gap recorded zero GUI CPU. In solo runs 4–6 the same
+  phase took 236.2–373.7 ms, with gaps of 18.3–26.4 ms.
+- History failed in 533.38 s. Refresh 2 took 6,535.8 ms of 12,000,
+  but its gap was 164.7 ms against 100 with 46.9 ms GUI CPU. The
+  report also recorded gaps of 250.8 ms in the paged load and
+  106.7 ms in the fifth source selection. The course stopped before
+  measuring shutdown. Windows did not measure scheduler wait.
+
+The complete suite had 17 failures. The two measured startup renders
+met the current limit in this suite. Neither failed course earns a
+successful repetition.

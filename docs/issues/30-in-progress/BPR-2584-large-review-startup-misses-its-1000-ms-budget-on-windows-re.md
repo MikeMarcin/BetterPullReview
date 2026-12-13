@@ -38,3 +38,12 @@ the two composition measurements in each of runs 4 and 6 were below
 main at 22.1 ms and Home at 6,588.4 ms. The large outlier is after main.
 It remains a missed 1,000 ms limit. The other two launches failed a
 separate theme check.
+
+### Windows Release suite at 8b9101d79
+
+In `directFull1` on JaegAW the two composition renders took 811.0
+and 772.0 ms. The two main-to-Home times were 826.5 and 787.9 ms and
+the launch process reached Home in 811.1 ms. The 1,000 ms limit held
+on this run. [The two later misses in Launch](BPR-2526-windows-release-large-review-timing-misses.md#windows-release-suite-at-8b9101d79)
+remain failures. The startup outliers in the earlier repeated measures
+still need checking on the next image.
