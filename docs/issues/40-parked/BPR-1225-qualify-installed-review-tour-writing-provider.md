@@ -206,7 +206,15 @@ stub cites `stop-source`. Five synthetic answers and two cancelled runs
 changed no remote counters. The same test and the existing writing and
 wrapper tests passed under jitter seed 1225, time scale 3, two contenders
 and font stretch 125. The isolation manifest passed on macOS after the
-new registration was recorded. Windows still requires its own measurement.
+new registration was recorded.
+
+On JaegAW at `96fc84153`, the Windows x64 Release fixture passed
+in 59.8379 s. Under AppContainer the same image refused the private
+data root in 0.266912 s. The [paired observation](../../verification/release-v050-windows-containment.md#home-reopen-and-tour-writing-at-96fc84153)
+records all four image digests and the containment exception. A separate
+serial selection passed 14/14, including writing in 65.7162 s, the
+fixture in 46.8245 s and the wrapper in 39.5241 s. The fixture runs
+outside AppContainer on Windows.
 
 No installed provider ran in this direct implementation pass. The
 fixture cannot decide whether a provider returns usable text, or establish
