@@ -712,6 +712,7 @@ set_tests_properties(sqlite_insights_agents_storage PROPERTIES PASS_REGULAR_EXPR
 
 # [[BPR-1749]]. RFC-BPR-0092's agent setup preferences store.
 bpr_add_executable(test_agent_setup_storage agent_setup_storage_tests.cpp)
+target_compile_definitions(test_agent_setup_storage PRIVATE BPR_SQLITE_TESTING=1)
 target_link_libraries(test_agent_setup_storage PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::SQLite3)
 # [[BPR-2254]]'s check through the setup host needs the agent integrations;
 # an agent-free graph checks the store alone.

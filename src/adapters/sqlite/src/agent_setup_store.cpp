@@ -380,6 +380,23 @@ namespace bpr::adapters::sqlite {
 			return static_cast<std::uint32_t>(std::clamp<sqlite3_int64>(sqlite3_column_int64(aRow, aColumn), 0, UINT32_MAX));
 		}
 
+		/// [[BPR-2436]], [[BPR-2526]]. Only an entry from an earlier build
+		/// needs this write. INSERT OR IGNORE alone still commits on every
+		/// launch, even for a current or empty store.
+		[[nodiscard]] auto complete_web_search_settings(sqlite3* aDatabase) -> bool
+		{
+			const auto missing = detail::scalar_integer(aDatabase,
+														"SELECT EXISTS(SELECT 1 FROM agent_entries e WHERE NOT EXISTS("
+														"SELECT 1 FROM agent_entry_web_search s WHERE s.id=e.id))");
+			if (!missing) {
+				return false;
+			}
+			// Claude Code and Codex retain their own configuration (2).
+			// Antigravity CLI and the harness default to Off (0).
+			return *missing == 0 || detail::execute(aDatabase, "INSERT OR IGNORE INTO agent_entry_web_search(id,web_search) "
+															   "SELECT id, CASE WHEN protocol IN (0,1,2) THEN 2 ELSE 0 END FROM agent_entries");
+		}
+
 		[[nodiscard]] auto open(const std::filesystem::path& aRoot) -> std::unique_ptr<connection>
 		{
 			if (!detail::sqlite_runtime_ready()) {
@@ -403,7 +420,14 @@ namespace bpr::adapters::sqlite {
 			if (!identity || (*identity != 0 && *identity != agent_setup_application_id)) {
 				return { };
 			}
-			if (!detail::execute(db, "PRAGMA application_id=" + std::to_string(agent_setup_application_id))
+			// [[BPR-2526]]. Bootstrap a fresh store in one durable transaction.
+			// Older stores keep their own table-rebuild transactions below.
+			// On failure the connection closes and rolls back the new schema.
+			const auto fresh = *identity == 0 && detail::scalar_integer(db, "SELECT count(*) FROM sqlite_schema") == 0;
+			if (fresh && !detail::execute(db, "BEGIN IMMEDIATE")) {
+				return { };
+			}
+			if ((*identity == 0 && !detail::execute(db, "PRAGMA application_id=" + std::to_string(agent_setup_application_id)))
 				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_setup(" } + std::string{ agent_setup_columns } + ") STRICT")
 				// [[BPR-1750]]. The listed clone folders, in order, and each
 				// repository's remembered clone or private copy.
@@ -556,12 +580,7 @@ namespace bpr::adapters::sqlite {
 				// RFC-BPR-0131 ([[BPR-2422]]), [[BPR-2440]]. An earlier build's
 				// three tables are widened together.
 				|| !widen_agent_tables(db)
-				// RFC-BPR-0132 ([[BPR-2436]]). Migrate carried-over entries
-				// without disturbing existing rows: Claude Code and Codex get
-				// own configuration (2), Antigravity CLI and harness get Off (0).
-				|| !detail::execute(db,
-									"INSERT OR IGNORE INTO agent_entry_web_search(id,web_search) "
-									"SELECT id, CASE WHEN protocol IN (0,1,2) THEN 2 ELSE 0 END FROM agent_entries")
+				|| !complete_web_search_settings(db)
 				// [[BPR-2261]]. The pull request workspaces whose check passed,
 				// by the key their retained workspace is kept under, latest last.
 				|| !detail::execute(db,
@@ -689,6 +708,9 @@ namespace bpr::adapters::sqlite {
 				// made there still reads as edited here, and a prompt deleted
 				// there leaves a row no prompt names, which is not read.
 				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS prompt_macro_packs(" } + std::string{ prompt_macro_packs_columns } + ") STRICT")) {
+				return { };
+			}
+			if (fresh && !detail::execute(db, "COMMIT")) {
 				return { };
 			}
 			// RFC-BPR-0110: two more writing hooks; RFC-BPR-0114 as amended
@@ -5603,6 +5625,10 @@ namespace bpr::adapters::sqlite {
 			[[nodiscard]] auto recover() -> bool override
 			{
 				try {
+					// There cannot be an interrupted import before this store exists.
+					if (detail::private_store_absent(Root, agent_setup_file)) {
+						return true;
+					}
 					auto store = open(Root);
 					if (!store) {
 						return false;

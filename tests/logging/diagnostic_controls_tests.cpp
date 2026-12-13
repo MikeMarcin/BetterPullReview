@@ -216,6 +216,7 @@ try {
 	controls(parent);
 	const auto a = root(parent, "profile-a"), b = root(parent, "profile-b");
 	expect(adapters::sqlite::load_diagnostic_preferences(a).Preferences == application::diagnostic_preferences{ }, "fresh defaults Standard Anonymized On");
+	expect(!std::filesystem::exists(a / "state/v1/diagnostic-preferences.sqlite3"), "fresh defaults do not require a database write");
 	const application::diagnostic_preferences chosen{ false, application::diagnostic_detail::verbose, application::diagnostic_privacy::include_locally };
 	expect(adapters::sqlite::store_diagnostic_preferences(a, chosen), "persist exact choices");
 	expect(adapters::sqlite::load_diagnostic_preferences(a).Preferences == chosen, "reopen preserves Off and independent choices");

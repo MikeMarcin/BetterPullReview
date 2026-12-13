@@ -47,6 +47,8 @@ namespace bpr::adapters::sqlite {
 		constexpr std::int64_t last_end           = static_cast<std::int64_t>(core::babysat_end::lost_access);
 		constexpr std::int64_t last_log_kind      = static_cast<std::int64_t>(core::babysat_log_kind::withdrawn);
 
+		constexpr auto StoreFile = "babysitting.sqlite3";
+
 		struct connection
 		{
 			detail::state_directory                               Directory;
@@ -62,7 +64,7 @@ namespace bpr::adapters::sqlite {
 			if (!directory) {
 				return { };
 			}
-			auto handle = detail::open_private_store_database(*directory, "babysitting.sqlite3",
+			auto handle = detail::open_private_store_database(*directory, StoreFile,
 															  SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE | SQLITE_OPEN_NOFOLLOW);
 			if (!handle) {
 				return { };
@@ -173,6 +175,9 @@ namespace bpr::adapters::sqlite {
 	auto load_babysitting(const std::filesystem::path& aRoot) noexcept -> core::babysitting_state
 	{
 		try {
+			if (detail::private_store_absent(aRoot, StoreFile)) {
+				return { };
+			}
 			auto connection = open(aRoot);
 			if (!connection) {
 				return { };

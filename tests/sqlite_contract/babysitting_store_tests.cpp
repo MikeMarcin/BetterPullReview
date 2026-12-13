@@ -139,6 +139,7 @@ try {
 	const auto&                          root = scratch.path();
 
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a profile with no store babysits nothing");
+	expect(!std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "a first read does not create a database just to return defaults");
 	const auto value = state();
 	expect(adapters::sqlite::store_babysitting(root, value), "the state is written");
 	expect(std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "into its own file under state/v1");

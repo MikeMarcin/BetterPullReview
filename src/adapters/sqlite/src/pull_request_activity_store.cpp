@@ -12,6 +12,8 @@ namespace bpr::adapters::sqlite {
 		/// 'BPPA'.
 		constexpr std::int64_t ApplicationId = 0x42505041;
 
+		constexpr auto StoreFile = "pull-request-activity.sqlite3";
+
 		struct connection
 		{
 			detail::state_directory                               Directory;
@@ -27,7 +29,7 @@ namespace bpr::adapters::sqlite {
 			if (!directory) {
 				return { };
 			}
-			auto handle = detail::open_private_store_database(*directory, "pull-request-activity.sqlite3",
+			auto handle = detail::open_private_store_database(*directory, StoreFile,
 															  SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE | SQLITE_OPEN_NOFOLLOW);
 			if (!handle) {
 				return { };
@@ -79,6 +81,9 @@ namespace bpr::adapters::sqlite {
 		auto damaged      = core::activity_memory_read{ };
 		damaged.Recovered = true;
 		try {
+			if (detail::private_store_absent(aRoot, StoreFile)) {
+				return core::read_activity_memory(std::nullopt);
+			}
 			auto connection = open(aRoot);
 			if (!connection) {
 				return damaged;

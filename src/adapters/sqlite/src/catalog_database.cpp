@@ -3882,6 +3882,26 @@ namespace bpr::adapters::sqlite::detail {
 #endif
 	}
 
+	auto private_store_absent(const std::filesystem::path& aRoot, const std::string_view aName) -> bool
+	{
+		if (!sqlite_runtime_ready() || aName.empty() || aName.find_first_of("/\\:") != std::string_view::npos || aName == "." || aName == "..") {
+			return false;
+		}
+		auto directory = open_state_directory(aRoot);
+		if (!directory) {
+			return false;
+		}
+		// Only observe the leaf under the held private directory. A link,
+		// unexpected file or failed observation still goes through admission.
+#if defined(_WIN32)
+		const auto path = directory->path() / std::filesystem::path{ std::wstring{ aName.begin(), aName.end() } };
+		return path_missing(path).value_or(false);
+#else
+		struct stat status{ };
+		return ::fstatat(directory->handles().Version.Value, std::string{ aName }.c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT;
+#endif
+	}
+
 	auto restrict_private_store_file(state_directory& aDirectory, const std::string_view aName)
 		-> std::expected<void, state_directory_failure>
 	{

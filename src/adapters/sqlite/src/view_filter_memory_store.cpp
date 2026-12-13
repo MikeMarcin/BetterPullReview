@@ -11,6 +11,8 @@ namespace bpr::adapters::sqlite {
 		/// 'BPVF'.
 		constexpr std::int64_t ApplicationId = 0x42505646;
 
+		constexpr auto StoreFile = "view-filters.sqlite3";
+
 		struct connection
 		{
 			detail::state_directory                               Directory;
@@ -26,7 +28,7 @@ namespace bpr::adapters::sqlite {
 			if (!directory) {
 				return { };
 			}
-			auto handle = detail::open_private_store_database(*directory, "view-filters.sqlite3",
+			auto handle = detail::open_private_store_database(*directory, StoreFile,
 															  SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE | SQLITE_OPEN_NOFOLLOW);
 			if (!handle) {
 				return { };
@@ -78,6 +80,9 @@ namespace bpr::adapters::sqlite {
 		auto damaged      = core::view_filter_memory_read{ };
 		damaged.Recovered = true;
 		try {
+			if (detail::private_store_absent(aRoot, StoreFile)) {
+				return core::read_view_filter_memory(std::nullopt);
+			}
 			auto connection = open(aRoot);
 			if (!connection) {
 				return damaged;

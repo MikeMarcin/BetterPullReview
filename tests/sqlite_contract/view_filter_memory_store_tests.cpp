@@ -45,7 +45,19 @@ try {
 	const auto&                          root = scratch.path();
 
 	const auto empty = adapters::sqlite::load_view_filter_memory(root);
+	expect(!std::filesystem::exists(root / "state/v1/view-filters.sqlite3"), "a first read does not create a database just to return defaults");
 	expect(empty == core::view_filter_memory_read{ }, "a profile with no store reads nothing remembered, writable");
+
+#if !defined(_WIN32)
+	{
+		tests::sqlite_contract::scratch_root linked{ "view-filters-link" };
+		const auto                           leaf = linked.path() / "state/v1/view-filters.sqlite3";
+		static_cast<void>(adapters::sqlite::load_view_filter_memory(linked.path()));
+		std::filesystem::create_symlink("absent", leaf);
+		expect(adapters::sqlite::load_view_filter_memory(linked.path()).Recovered && !std::filesystem::exists(leaf.parent_path() / "absent"),
+			   "a dangling link is a refused store, not missing preferences");
+	}
+#endif
 
 	auto defaults           = core::view_filter_defaults{ };
 	defaults.Discuss        = both;

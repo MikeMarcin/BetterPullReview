@@ -145,8 +145,10 @@ int main()
 try {
 	tests::sqlite_contract::scratch_root scratch{ "agent-configuration" };
 	tests::sqlite_contract::scratch_root second{ "agent-configuration-recipient" };
-	const auto&                          sender    = scratch.path();
-	const auto&                          recipient = second.path();
+	expect(adapters::sqlite::make_agent_configuration_store(scratch.path())->recover(), "a new profile has no interrupted import");
+	expect(!std::filesystem::exists(scratch.path() / "state/v1/agent-setup.sqlite3"), "recovery leaves a missing agent store absent");
+	const auto& sender    = scratch.path();
+	const auto& recipient = second.path();
 
 	// The sender: a custom agent with relaxed checks, builds and scratch off,
 	// Claude Code, and two edited prompts.

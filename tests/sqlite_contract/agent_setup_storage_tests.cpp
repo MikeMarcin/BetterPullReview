@@ -4,6 +4,7 @@
 #include "../../src/adapters/sqlite/src/sqlite_connection.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
+#include "bpr/adapters/sqlite/testing.hpp"
 #if defined(BPR_TEST_AGENT_SETUP_HOST)
 	#include "bpr/application/agent_setup_host.hpp"
 #endif
@@ -13,6 +14,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -422,7 +424,17 @@ try {
 	const auto sessionsPath = scratch.path() / "state/v1/agent-sessions.sqlite3";
 	auto       store        = adapters::sqlite::make_agent_setup_store(scratch.path());
 	expect(!std::filesystem::exists(path), "construction writes nothing");
-	const auto first = store->load();
+	// [[BPR-2526]]. The schema is one transaction, regardless of how many
+	// tables it contains. Opening a current schema writes nothing.
+	static std::atomic_uint commits{ 0U };
+	adapters::sqlite::detail::testing::set_write_commit_observer([] { ++commits; });
+	const auto first     = store->load();
+	const auto bootstrap = commits.exchange(0U);
+	const auto repeated  = store->load();
+	adapters::sqlite::detail::testing::set_write_commit_observer(nullptr);
+	std::cout << "agent setup write commits on first and second read: " << bootstrap << ", " << commits.load() << std::endl;
+	expect(bootstrap > 0U && bootstrap <= 2U, "at most the journal mode and one fresh schema commit");
+	expect(repeated && first && *repeated == *first && commits.load() == 0U, "a second read only observes the current schema");
 	expect(first && *first == application::agent_setup_preferences{ }, "a profile with nothing stored reads defaults");
 
 	auto chosen           = application::agent_setup_preferences{ };
