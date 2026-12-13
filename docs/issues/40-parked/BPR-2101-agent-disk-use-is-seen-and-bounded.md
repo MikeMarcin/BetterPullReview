@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2101"
 title: "Agent workspaces and scratch folders: disk use in Insights, cleanup in Settings and by pull request state"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0096", "RFC-BPR-0104"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2101--BPR-2101--44805dfe5f1b.json","origin":"owner look e97c6a3d (RFC-BPR-0104-AC03-bound, Reject), 2026-11-11","related_cards":["BPR-2007"],"milestone_plan":{"id":"bpr-2101-agent-disk-use","path":"docs/rfcs/plans/bpr-2101-agent-disk-use/milestone-plan.json"}}
 depends_on: []
+parked_on: "human-review"
 ---
 
 # Agent workspaces and scratch folders: disk use in Insights, cleanup in Settings and by pull request state
@@ -132,3 +133,17 @@ The eight follow-up checks passed, including that conflict path, actual
 competing turns, cancellation, storage and profile reset. Three consecutive
 replays of the conflict course passed. The wider run also passed the
 Git process, isolation and workspace ownership tests.
+
+## Awaiting owner review 2026-12-12
+
+Item 5 has two separate questions, `storage-rows` and `cleanup-choices`.
+Session `4104dc453259b804f86309c2fe118f5f` is ready for decisions.
+The state directory is
+`/Users/jaeger/.attended-review-state/bpr-insights-20261212.SoahsVEB/state`.
+The frozen build uses `57b43de4f30d1eb48eab340ce2b7e8268604b560` and
+`insights-budget-v1`. The launcher opened the sample pull request offscreen
+with the fixture agent. The later change to turn admission leaves these
+views unchanged. The composed Insights test measured 6 MiB in the two
+scratch folders and verified the seeded counts and unreported costs.
+Qt and public-path tests passed. Both private HTTPS and loopback served
+the ready questions. No owner answer is assumed.
