@@ -2,11 +2,10 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2063"
 title: "The editor in a local draft's Changes"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0113"]
 metadata: {"criteria":["AC01","AC04","AC05","AC07"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0002-the-editor-in-changes.md"}
 depends_on: ["BPR-2062", "BPR-2021"]
-parked_on: "human-review"
 ---
 
 # The editor in a local draft's Changes
