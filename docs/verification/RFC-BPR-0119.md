@@ -92,3 +92,20 @@ All on macOS, `build/dev` (Debug, tests on), over main `0341470f4`.
   changed production translation units: no finding on a changed line; three
   on unchanged lines of `prompts_page.cpp` (2249, 2254, 2351) that main
   carries.
+
+## Live control check on 2026-12-13
+
+At `feead85eb`, run
+`python3 tests/scripts/failed_check_live_course.py --tool build/dev/tests/end_to_end/live_second_account_course`
+after building `test_live_second_account_course` on macOS. The tool runs
+offscreen. It uses the active owner account on MikeMarcin/BPR-Test.
+The driver created draft #234 at `3b2765a601ba`. A local check of the
+expected file passed. Git detected trailing spaces on line 3. The
+driver reported these two results as commit statuses on that exact
+head. The application showed Ask why it failed for bpr-whitespace
+and omitted it for bpr-file-present. The reader stopped before asking
+the agent. The head, comment counts and state were unchanged. The
+driver closed the draft and removed its branch. The lowest observed
+remaining budget in this exercise was 4,956.
+
+The installed-agent answer is a separate exercise in [[BPR-2081]].

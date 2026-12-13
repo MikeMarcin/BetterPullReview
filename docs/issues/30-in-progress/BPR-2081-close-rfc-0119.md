@@ -21,12 +21,6 @@ Acceptance assessment for asking the agent why a check failed.
 
 Judge every criterion on the composed application, and with an installed agent on a real failed check on `MikeMarcin/BPR-Test`.
 
-## Draft boundary
-
-This is proposed work, not a live claim or acceptance record. No baseline,
-implementation revision or passing result has been assigned. Follow the
-[implementation entrypoint](../../rfcs/assets/agent-assistance-v1/IMPLEMENTATION_PROMPT.md).
-
 ## Closeout checklist
 
 RFC base: `a9663a706fd72061f60b615bd8e749ee0ddb66b5`.
@@ -39,14 +33,19 @@ RFC base: `a9663a706fd72061f60b615bd8e749ee0ddb66b5`.
 | **AC04:** An agent that cannot read the log produces an answer saying so, shown as a claim, and not an error state. | Course: the fixture agent without access to shader-lint's log says "I could not read this check's log" and answers from the summary as an ordinary answer | pass (fixture) | `df2919b0c` |
 | **AC05:** The chip says when the head has moved past the check's commit, and a check gone from the current result set removes it. | `core_check_failure` (`the_chip_follows_the_pull_request`); `present_asked_check` re-decides on every accepted read. No composed course moves a head under a chip | pass (core and code path) | `df2919b0c` |
 | **AC06:** The operation is briefed by its own built-in prompt, whose edit reaches the next check question and no other prompt. | `core_check_failure`, `application_agent_launch_policy`, `application_writing_delivery`, `sqlite_workbench_settings_storage` (`test_check_failure_hook_migrates_from_forty`), `qt_settings_window` | pass (fixture) | `df2919b0c` |
-| **AC07:** On a frozen build serving a pull request with a failed check, the owner accepts the control, the chip and an answer. | The owner accepted the chip and answer on December 13. The revised control awaits review on [[BPR-2080]]. | Pending | `67a072700` |
-
-Still open for closeout: the owner's AC07 verdict, and the card's run with an
-installed agent on a real failed check on `MikeMarcin/BPR-Test` (not run: it
-spends the owner's agent usage). Evidence ledger:
-[RFC-BPR-0119](../../verification/RFC-BPR-0119.md).
+| **AC07:** On a frozen build serving a pull request with a failed check, the owner accepts the control, the chip and an answer. | The owner accepted the chip and answer and then the revised control. See [[BPR-2080]] for the decision IDs. | Owner accepted | `2092ff1f4` |
 
 ## Hygiene audit 2026-11-15
 
 Verdict: **STILL-VALID**. Closeout; waits on BPR-2080.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Verification on 2026-12-13
+
+On MikeMarcin/BPR-Test #234 the composed application offered the action on a failed whitespace check and omitted it on a passing file check. The reader stopped before sending. The [verification record](../../verification/RFC-BPR-0119.md) covers the live command, cleanup and fixture answers. An installed-agent answer on a real failure remains open.
+
+The installed-agent exercise can spend provider usage. The guide uses
+a separate live profile at `06ef6b826` and disposable test data. Its
+launcher passed the self-test and offscreen startup check. No installed
+agent was asked. The guide is active as `3a2fd1a6-47fb-4ec7-ac06-ce8224b35a03`
+at `/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/installed/state`. Enter no credentials in the guide.
