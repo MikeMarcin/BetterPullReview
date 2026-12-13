@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222", "BPR-2223", "BPR-2227"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M2","milestone_acceptance":"AC03, AC04, AC10, AC11, AC12","reconciled":"2026-12-07: hook list brought to the 18 of today (BPR-2274, BPR-2357, BPR-2379); exchange version brought to Profile Settings 5; owner question Q7 open","owner_question":"RFC-BPR-0129 Q7","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M2","milestone_acceptance":"AC03, AC04, AC10, AC11, AC12","reconciled":"2026-12-07: hook list brought to the 18 of today (BPR-2274, BPR-2357, BPR-2379); exchange version brought to Profile Settings 5; owner decided Q7 on 2026-12-13","owner_question":"RFC-BPR-0129 Q7","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 ---
 
 # Every app flow is a shipped flow.* prompt; the hooks editor and review-skill panel removed, edits saved then dropped, the next Profile Settings version
@@ -53,7 +53,7 @@ by [[BPR-2274]]. Profile Settings is version 5, which reads versions 3 and 4
   owner look at it.
 - **Exchange.** The next Profile Settings version (6 at this writing), with
   flow prompts under `flow.*` IDs and the editable Features under their
-  `feature.*` IDs. How it treats older files waits on Q7 below.
+  `feature.*` IDs. Read versions 3–5 as decided below.
 - **Amendments.** Record the RFC-BPR-0092, 0107, 0118 and 0128 amendments.
 - **Carried from [[BPR-2222]] (2026-12-07).** The catalog
   (`core/prompt_results.hpp`) names each flow Result and its contract; the
@@ -67,24 +67,19 @@ by [[BPR-2274]]. Profile Settings is version 5, which reads versions 3 and 4
   family, agent kind and grant need the flows as prompts, so they are
   verified here.
 
-## Owner question (RFC-BPR-0129 Q7, open)
+## Profile Settings compatibility (RFC-BPR-0129 Q7)
 
-The 2026-11-16 decision ("tick the version and dont support older builds. We
-havent even released prompt export properly yet") assumed export was
-unreleased. Profile Settings has since shipped, and version 5 still reads
-versions 3 and 4. When flow prompts move to `flow.*` IDs in the next
-version, should the new build **refuse** every older file, as decided, or
-**read** versions 3 to 5, dropping their writing-hook and review skill items
-with the same save-to-Downloads and notice as other dropped edits (O4) and
-importing everything else as today?
+Read versions 3–5. Import supported items as before. Preserve retired
+writing hook and review skill edits in Downloads and name each saved file
+in the notice. The new export uses the next Profile Settings version.
 
-The exchange slice waits on the answer; the rest of the card does not.
+## Owner review on 2026-12-13
 
-Asked as `older-settings-import` in the protected session `193f6a840e3007b35ce8b35d83ebcf53` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/editor/state`
-on 2026-12-13. The decision is pending.
+Session `193f6a840e3007b35ce8b35d83ebcf53` returned through event 40.
+The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
+
+- Selected “Read versions 3–5 and preserve retired edits separately” for `older-settings-import` (`ec2f07ee-ea6a-4bf7-b701-fda2752bbc64`).
 
 ## Acceptance
 
-RFC-BPR-0129 AC03 (the flow Results), AC04 (for every flow), AC10, AC11, AC12 (its version number read
-as the next Profile Settings version, and its refusal of older files as Q7
-decides).
+RFC-BPR-0129 AC03 (the flow Results), AC04 (for every flow), AC10, AC11, AC12 as amended by Q7.

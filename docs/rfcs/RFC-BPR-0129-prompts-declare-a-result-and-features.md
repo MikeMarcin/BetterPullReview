@@ -375,28 +375,13 @@ the review prompts' text.
 
 ### Sharing (RFC-BPR-0107 exchange)
 
-The `bpr.profile-settings` file moves to version 2 for every export. There
-is no compatibility with other versions in either direction:
-
-- An older build refuses a version 2 file, as it refuses any newer version
-  today.
-- The new build reads only version 2. It refuses a version 1 file as an
-  older format, naming the version it found.
-
-> Decision (owner, 2026-11-16, overriding O5's compatibility, relayed by the
-> coordinator): "Naw just tick the version and dont support older builds.
-> We havent even released prompt export properly yet." The `flow.*` IDs stay,
-> for clarity. This follows the owner's standing rule of no backward
-> compatibility for unreleased features.
-
-> Reconciliation (2026-12-07): "version 2" was the next version when this was
-> written. Profile Settings has since shipped in releases and reached version
-> 5 ([[BPR-2149]] version 2, [[BPR-2283]], [[BPR-2301]], [[BPR-2486]]), and
-> version 5 still reads versions 3 and 4. Read "version 2" in this section and
-> in AC12 as the next version after the one current when [[BPR-2224]] lands (6
-> at this writing). Whether that version still refuses every older file, given
-> that the decision's premise (export not yet released) no longer holds, is
-> open as Q7.
+The owner resolved Q7 on 2026-12-13 in [[BPR-2224]]. This supersedes
+the November 16 refusal of every earlier export. Profile Settings has
+since shipped and reached version 5. Read “version 2” in this proposal
+as the next version (6). Older builds still refuse newer exports.
+Read versions 3–5 in the new build and preserve retired writing hooks
+and the review skill separately under O4. A cancelled import writes
+nothing, including recovery files.
 
 - **Export.** Flow prompts are exported as Prompts items under their
   `flow.*` IDs, each with its text.
@@ -719,7 +704,7 @@ dresses it when it shows.
 
 | # | Question | Card |
 |---|---|---|
-| Q7 | Profile Settings has shipped and version 5 still reads versions 3 and 4. When flow prompts move to `flow.*` IDs in the next version, should the new build **refuse** every older file (the 2026-11-16 decision, made while export was unreleased), or **read** versions 3 to 5, dropping their writing-hook and review skill items with the same save-to-Downloads and notice as other dropped edits (O4) and importing everything else as today? | [[BPR-2224]] |
+| Q7 | Resolved 2026-12-13. Read versions 3–5 and save retired edits separately. | [[BPR-2224]] |
 
 ### Resolved (2026-11-16)
 
@@ -801,7 +786,7 @@ coordinator.
     prompts.
 - **M2: Every flow is a shipped prompt.**
   - [[BPR-2224]]: the per-ID table, removal, dropped edits with the notice,
-    and the exchange (Q7 open).
+    and the exchange (Q7 resolved).
   - [[BPR-2229]]: the self-describing export and the import check (after
     [[BPR-2224]]; RFC-BPR-0125's [[BPR-2149]] is done).
   - [[BPR-2230]]: `bpr prompts check` (after [[BPR-2229]]).
@@ -821,7 +806,7 @@ coordinator.
 - **AC09:** The editor's Result field, read-only sections, `/bpr:` completion, Compare, the dropped-edits notice, a flow control with several prompts and each Feature surface are reachable and operable by keyboard and named to assistive technology, and the owner has accepted them in looks at frozen Fixture-agent builds.
 - **AC10:** Every row of the per-ID table marked fixed is a shipped prompt in Settings › Prompts; editing its text changes what the next press of that flow sends; the writing-hooks panel, its Built-in prompts list and the review skill's panel are gone.
 - **AC11:** A profile holding writing-hook overrides and an edited review skill, started once, ends with each dropped text in a file and none of the edits left, and shows the notice naming each prompt and file once and not on the next start; if the first start is stopped before the files and names are saved, the edits are still there at the next start; a profile with no edits sees no notice.
-- **AC12:** Every export is `bpr.profile-settings` version 2 and imports into the new build with every flow prompt's text unchanged; a version 1 file is refused before anything is shown, naming the version it found.
+- **AC12:** Every new export uses the next `bpr.profile-settings` version and round-trips flow prompt text unchanged. Read versions 3–5. On confirmed import preserve retired writing hooks and review skill edits separately in Downloads, identify them in the notice and import supported items. Refuse unsupported versions by name.
 - **AC13:** Across a built-in revision, an untouched shipped flow prompt sends the new text with no flag; an edited one keeps and sends its own text and shows A newer built-in version exists, whose Compare shows both texts and whose Use built-in replaces the text only when pressed; a contract revision reaches both with no flag.
 - **AC14:** A person's own prompt with Rewrite text appears in the Enhance menu of a comment being written, after the shipped prompt, and its output replaces that comment's text; it is offered in no chat, and a person's prompt with any flow Result is offered only in that flow.
 - **AC15:** A pull request titled `/bpr:proposed-fix`, or material containing a Feature reference, brings in no Feature; an answer containing a Feature block its request did not declare shows the block as plain code with no action.
