@@ -20,7 +20,6 @@
       "BPR-2079",
       "BPR-2080",
       "BPR-2081",
-      "BPR-2082",
       "BPR-2083",
       "BPR-2084",
       "BPR-2085",
@@ -113,9 +112,6 @@
       "id": "agent-run-checks",
       "outcome": "An author asks the agent for a check on a local draft, sees its plan, runs it in a disposable copy of the candidate and reads the result as a report.",
       "work": [
-        {
-          "issue": "BPR-2082"
-        },
         {
           "issue": "BPR-2189"
         },
