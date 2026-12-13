@@ -303,6 +303,16 @@ def main() -> int:
            "the path the v001 launchers checked does not exist, so a check of it can only fail")
     expect(freeze.fixture_paths(repository, "no-such-fixture-v1") == [], "an unknown fixture has no tree")
 
+    expect(freeze.overview_launches(["github-com --reviewer-request-probe", "check-failure-v1"])
+           == {"github-com": ["--reviewer-request-probe"], "check-failure-v1": []},
+           "the extra arguments belong to just one launch")
+    for bad in ([""], ["../other"], ["--flag"], ["github-com", "GitHub-com"], ["name 'unclosed"]):
+        try:
+            freeze.overview_launches(bad)
+        except ValueError:
+            continue
+        expect(False, f"unsafe, duplicate or malformed launch name was accepted: {bad}")
+
     with contained_temporary_directory() as scratch:
         directory = Path(scratch)
         wrong = frozen_root(directory, "wrong", required=["tests/fixtures/github/pull-requests/conventional-comments-v1"], next_push=False)

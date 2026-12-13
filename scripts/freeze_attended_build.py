@@ -68,6 +68,7 @@ Usage:
     freeze_attended_build.py freeze --live --name NAME [--commit REV --not-head-because REASON] [--title TEXT] [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--wait SECONDS] [--jobs N]
     freeze_attended_build.py freeze --name NAME --fixture FIXTURE (--open-file PATH | --open-pull-request)
+        [--also-overview "FIXTURE [ARG ...]"]...
         [--commit REV --not-head-because REASON] [--title TEXT] [--next-push [--prepared LINE]] [--require RELPATH]... [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--generate COMMAND]...
         [--ready LINE] [--wait SECONDS] [--jobs N]
@@ -81,6 +82,11 @@ The root's marker records the commit, its subject and date, the branch and
 the HEAD at freeze; the launcher prints that line whenever it checks or
 opens; and the freeze prints it as `SESSION_LINE:`, for the attended
 session's content to carry verbatim.
+
+For several independent single-head looks, `--also-overview "FIXTURE [ARG ...]"`
+adds an Overview launcher with its own arguments, preflight and launch check.
+The same tests-on executable serves them all. Keep the root until every look
+using it is finished. Only the main launcher can use next-push data.
 
 `freeze` prints `FROZEN_COMMIT:<sha>`, `SESSION_LINE:<text>`, `FROZEN_ROOT:<root>` and `LAUNCH:python3 <root>/launch.py`
 (on Windows, `LAUNCH:& "<python.exe>" "<root>\\launch.py"` for PowerShell), or
@@ -96,6 +102,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -167,7 +175,7 @@ WAIT_SECONDS = {wait}
 FROZEN = {commit!r}
 DATA = ROOT / "review-data"
 PUSHED = DATA / "pushed"
-LOG = ROOT / "launch.log"
+LOG = ROOT / (Path(__file__).stem + ".log")
 # [[BPR-2177]] (owner, 2026-11-14). A tests-on look runs the fixture agent,
 # never the person's own: the build holds it, the executable names its folder,
 # and the check's launch finds a stand-in `claude`, `codex` and ([[BPR-2423]])
@@ -992,12 +1000,25 @@ def runtime_path(plan: Layout, source: Path) -> list[str] | str:
     return windows_runtime_path(source / plan.build) if sys.platform == "win32" else []
 
 
+def overview_launches(specs: list[str]) -> dict[str, list[str]]:
+    """Each additional fixture is also the filename suffix, including on Windows."""
+    launches = {}
+    for spec in specs:
+        parts = shlex.split(spec)
+        if not parts or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", parts[0]):
+            raise ValueError("an additional Overview needs one fixture name followed by its arguments")
+        if any(name.casefold() == parts[0].casefold() for name in launches):
+            raise ValueError(f"duplicate Overview fixture {parts[0]}")
+        launches[parts[0]] = parts[1:]
+    return launches
+
+
 def freeze(options: argparse.Namespace) -> int:
     if options.live:
         if options.fixture or options.open_file or options.open_pull_request or options.next_push or options.require \
-                or options.generate or options.ready:
+                or options.generate or options.ready or options.also_overview:
             return fail("--live freezes no fixture: it takes no --fixture, --open-file, --open-pull-request, "
-                        "--next-push, --require, --generate or --ready")
+                        "--next-push, --require, --generate, --also-overview or --ready")
         return freeze_live(options)
     if not options.fixture or not (options.open_file or options.open_pull_request):
         return fail("a fixture look needs --fixture and one of --open-file or --open-pull-request")
@@ -1015,6 +1036,10 @@ def freeze(options: argparse.Namespace) -> int:
         return fail("--prepared opens the first head to make its marks, then the next push: it needs --next-push and --open-file")
     if not 1 <= options.jobs <= 8:
         return fail("--jobs is between 1 and 8")
+    try:
+        overviews = overview_launches(options.also_overview)
+    except ValueError as error:
+        return fail(str(error))
     commit, refusal = frozen_commit(options.commit, options.not_head_because)
     if commit is None:
         return fail(refusal)
@@ -1036,6 +1061,11 @@ def freeze(options: argparse.Namespace) -> int:
     fixtures = fixture_paths(source, options.fixture)
     if not fixtures:
         return fail(f"{options.fixture} has no fixture tree under {', '.join(FIXTURE_TREES)} in {commit}")
+    for name in overviews:
+        paths = fixture_paths(source, name)
+        if not paths:
+            return fail(f"{name} has no fixture tree in {commit}")
+        fixtures.extend(paths)
     required = ["tests/fixtures", *fixtures, *options.require]
     for relative in ["tests/fixtures", *fixtures]:
         if not (source / relative).exists():
@@ -1061,24 +1091,36 @@ def freeze(options: argparse.Namespace) -> int:
                                         extra=options.argument, ready=options.ready, wait=options.wait, prepared=options.prepared,
                                         runtime_path=folders), encoding="utf-8")
     launcher.chmod(0o755)
+    additional = {}
+    for name, arguments in overviews.items():
+        path = root / f"launch-{name}.py"
+        path.write_text(render_launcher(root=root, title=name, commit=session_line(record), fixture=name,
+                                        open_file=None, required=required, next_push=False, extra=arguments,
+                                        ready=OPENED, wait=options.wait, runtime_path=folders), encoding="utf-8")
+        path.chmod(0o755)
+        additional[name] = path
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
     (root / MARKER).write_text(json.dumps({
         **record, "fixture": options.fixture, "open_file": options.open_file,
         "required": required, "next_push": options.next_push, "executable_sha256": digest,
+        "additional_overviews": overviews,
     }, indent=1) + "\n", encoding="utf-8")
     (root / PENDING).unlink()
 
     # The freeze-time check: the launcher's own preflight and its own launch.
-    checked = run_check(launcher)
-    print(checked.stdout, end="")
-    # [[BPR-2239]]. The check's own errors, which were dropped.
-    for line in checked.stderr.splitlines():
-        print(f"CHECK_STDERR| {line}")
-    if checked.returncode != 0:
-        return fail(f"the launcher's own check failed; the root is kept at {root}")
+    for path in (launcher, *additional.values()):
+        checked = run_check(path)
+        print(checked.stdout, end="")
+        # [[BPR-2239]]. Keep the check's own errors.
+        for line in checked.stderr.splitlines():
+            print(f"CHECK_STDERR| {line}")
+        if checked.returncode != 0:
+            return fail(f"{path.name} failed its own check; the root is kept at {root}")
     # Nothing in the source or build may change after the check.
     set_writable(source, False)
     report(record, digest, root, launcher)
+    for name, path in additional.items():
+        print(f"OVERVIEW_LAUNCH:{name}:{launch_command(path)}")
     return 0
 
 
@@ -1217,6 +1259,8 @@ def main() -> int:
     frozen.add_argument("--live", action="store_true",
                         help="a tests-off build that reaches live GitHub, with its own profile home in the root")
     frozen.add_argument("--fixture")
+    frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",
+                        help="check and keep a separate launcher for this fixture on the same tests-on build")
     opening = frozen.add_mutually_exclusive_group()
     opening.add_argument("--open-file", help="the fixture file the look opens in Review")
     opening.add_argument("--open-pull-request", action="store_true",
