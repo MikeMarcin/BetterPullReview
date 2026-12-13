@@ -67,9 +67,18 @@ namespace bpr::app {
 		// [[BPR-1374]]. A reply already written in this thread and not
 		// sent opens again, as the core picks it, rather than a new one:
 		// after a restart Reply used to start an empty reply beside it.
-		if (!Closing && SharedDrafts && aIdentity.starts_with(prefix) && SelectedSemanticSelection
+		if (!Closing && Window != nullptr && SharedDrafts && aIdentity.starts_with(prefix) && SelectedSemanticSelection
 			&& draft_on_thread_line(core::review_comment_draft{ .Anchor = SelectedSemanticSelection->PreferredLine }, aIdentity)) {
-			const auto saved = core::reopen_draft_at(saved_draft_values(), SelectedSemanticSelection->PreferredLine, std::string{ aIdentity.substr(prefix.size()) });
+			const auto anchor = SelectedSemanticSelection->PreferredLine;
+			if (PrivateDraftSelectionPending) {
+				PendingPrivateReply = std::pair{ anchor, aIdentity };
+				return;
+			}
+			const auto thread = std::string{ aIdentity.substr(prefix.size()) };
+			if (reopen_written_reply(thread)) {
+				return;
+			}
+			const auto saved = core::reopen_draft_at(saved_draft_values(), anchor, thread);
 			if (saved && (!ReviewDraft || ReviewDraft->Id != *saved)) {
 				if (const auto read = SharedDrafts->read(DraftConsumer, *saved); read.Accepted) {
 					ResumeReply.reset();

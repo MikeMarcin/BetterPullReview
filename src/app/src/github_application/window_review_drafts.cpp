@@ -335,6 +335,28 @@ namespace bpr::app {
 		return drafts;
 	}
 
+	// [[BPR-2174]]. Resolve Edit to the same reply the card shows. A
+	// reply promoted from Local is bound to its thread even when GitHub
+	// still places the thread on a line.
+	auto github_application::implementation::reopen_written_reply(const std::string_view aThread) -> bool
+	{
+		const auto replies = core::decide_reply_drafts(saved_draft_values(), reply_threads());
+		const auto shown   = std::find_if(replies.rbegin(), replies.rend(), [&](const auto& aReply) { return aReply.Thread == aThread && aReply.Sendable; });
+		if (shown == replies.rend()) {
+			return false;
+		}
+		const auto read = SharedDrafts->read(DraftConsumer, shown->Draft);
+		if (!read.Accepted) {
+			return false;
+		}
+		ResumeReply.reset();
+		if (ReviewDraft != read.Accepted->Draft || ReviewDraftRevision != read.Accepted->Revision || Window->review_editor()->shown_draft() != ReviewDraft) {
+			accept_shared_draft(*read.Accepted);
+		}
+		describe_held_reply();
+		return true;
+	}
+
 	/// \brief [[BPR-1374]]. The editor's draft is a reply: name its thread
 	/// and its author where the label is.
 	void github_application::implementation::describe_held_reply()
@@ -343,15 +365,16 @@ namespace bpr::app {
 		if (editor == nullptr || !ReviewDraft || !ReviewDraft->ReplyToThread) {
 			return;
 		}
-		auto author = QString{ };
+		const auto identity = "review-thread:" + *ReviewDraft->ReplyToThread;
+		auto       author   = QString{ };
 		if (auto* const model = Window->conversation_model(); model != nullptr) {
-			const auto index = model->index_for_id("review-thread:" + *ReviewDraft->ReplyToThread);
+			const auto index = model->index_for_id(identity);
 			if (index.isValid()) {
 				author = index.data(qt::github_conversation_model::author_login_role).toString();
 			}
 		}
 		// [[BPR-1745]]. A reply bound to its outdated thread says so.
-		if (core::thread_bound_reply(*ReviewDraft)) {
+		if (const auto* thread = accepted_thread(identity); thread != nullptr && thread->Outdated) {
 			editor->describe_reply_target(author.isEmpty() ? QStringLiteral("Replying in this outdated thread") : QStringLiteral("Replying to %1's outdated thread").arg(author));
 			return;
 		}
@@ -416,21 +439,18 @@ namespace bpr::app {
 		if (thread.empty() || !thread_reply_binding_of(thread)) {
 			return;
 		}
-		if (ReviewDraft && core::thread_bound_reply(*ReviewDraft) && *ReviewDraft->ReplyToThread == thread
-			&& (ReviewDraft->State == core::review_draft_state::drafting || ReviewDraft->State == core::review_draft_state::publishing)) {
-			describe_held_reply();
+		if (PrivateReview && (!PrivateDraftsReady || PrivateDraftSelectionPending)) {
+			// A line's saved draft is still being opened. Its completion
+			// must land before the reply takes over the editor.
+			PendingThreadReply = aIdentity;
+			return;
+		}
+		PendingThreadReply.reset();
+		if (reopen_written_reply(thread)) {
 			return;
 		}
 		ResumeReply.reset();
-		PendingThreadReply.reset();
 		if (PrivateReview) {
-			if (!PrivateDraftsReady || PrivateDraftSelectionPending) {
-				// The saved drafts are still being restored, or the line's
-				// own draft is being opened: the reply follows, so it is the
-				// draft the editor holds.
-				PendingThreadReply = aIdentity;
-				return;
-			}
 			const auto owner             = SharedDrafts;
 			PrivateDraftSelectionPending = true;
 			PrivateReview->select_thread_reply(thread, [this, owner](auto aCommit) {

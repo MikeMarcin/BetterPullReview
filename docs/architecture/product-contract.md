@@ -317,6 +317,11 @@ the comment's exact text; nothing is sent until Save. A comment changed on
 GitHub since editing began is never overwritten: the editor says so and offers
 GitHub's newer text. Blank text is refused; deleting a comment is not offered.
 
+My draft reply appears after the other replies in its thread, with my name,
+the full comment body, and its Draft reply state. Edit opens the saved text
+in the reply editor. The platform's Undo and Redo affect typing and editing.
+Loading the draft and saving edits leave that history alone ([[BPR-2174]]).
+
 ## Requesting reviewers
 
 People in Overview's Status drawer has Request review in a signed-in session

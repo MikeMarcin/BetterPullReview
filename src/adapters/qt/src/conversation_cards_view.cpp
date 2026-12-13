@@ -3973,8 +3973,9 @@ namespace bpr::qt {
 					thread->UnsentReply = reply.Standing;
 					thread->Notice      = unsent_reply_notice(reply.Standing);
 					if (const auto saved = std::ranges::find(SavedDrafts, reply.Draft, &core::review_comment_draft::Id); saved != SavedDrafts.end()) {
-						thread->UnsentReplyDraft = saved->Id;
-						thread->UnsentReplyBody  = QString::fromStdString(saved->Body);
+						thread->UnsentReplyDraft        = saved->Id;
+						thread->UnsentReplyBody         = QString::fromStdString(saved->Body);
+						thread->UnsentReplyHeaderLength = feedback_body_mark_of(saved->Body).Label.has_value() ? header_length_of(saved->Body) : 0;
 					}
 				}
 				continue;
@@ -4551,7 +4552,9 @@ namespace bpr::qt {
 		if (card.Writing) {
 			built->present_draft(Composer);
 		}
-		if (Replying == id || (Reply.has_value() && Reply->Thread == id && !Reply->Body.trimmed().isEmpty())) {
+		// A saved review reply opens as a post. Preserve an active editor
+		// across rebuilds and restore other composers from their held text.
+		if (Replying == id || (!card.UnsentReplyDraft && Reply.has_value() && Reply->Thread == id && !Reply->Body.trimmed().isEmpty())) {
 			Replying = id;
 			built->set_replying(true);
 		}

@@ -4853,8 +4853,17 @@ function(bpr_verify_app_source_tree app_source_root)
 	# since, counts as resolved before a read shows it. No new GitHub
 	# write, grant, provider or transport; the production mutation branch
 	# is unchanged.
+    # [[BPR-2174]] reseal over d6bfd4ed3..608c9ab5c plus this slice.
+    # The intervening 56ca5a558 adds queue-save refusal wording. The
+    # intervening dfb5f2c49 journals Feedback steps, rechecks the observed
+    # head, conversation and draft revision before a send, and binds draft
+    # settlement to the attempted revision. Their board cards retain the
+    # integration evidence. This slice reopens the written reply through
+    # the shared draft owner and updates the fixture gestures to use Edit.
+    # The source inventory, full-application pin and production mutation
+    # branch pin are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "d97770502b9e192583e70c20849fcbb1077845fa027e7950b64f4ffe4f1896d4"
+        "dca0b31aa8de2a289d445d54b04d3384d17692d7a091a884f5025c14e153a4d0"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -1395,6 +1395,8 @@ namespace bpr::app {
 
 		[[nodiscard]] auto saved_draft_values() const -> std::vector<core::review_comment_draft>;
 
+		auto reopen_written_reply(std::string_view aThread) -> bool;
+
 		void describe_held_reply();
 
 		[[nodiscard]] auto thread_reply_facts_of(const application::github_review_thread_record& aThread) const -> core::thread_reply_facts;

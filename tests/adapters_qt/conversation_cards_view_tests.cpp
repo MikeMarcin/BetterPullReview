@@ -1163,6 +1163,134 @@ namespace {
 			   "AC06: an outdated one offers Make draft only with a line selected, and says so");
 	}
 
+	/// \brief [[BPR-2174]]. The owner, look v007 of RFC-BPR-0127: "why is
+	/// this draft reply minimized like that? It also desn't seem to respect
+	/// normal undo/redo rules." My draft reply in a thread reads as a post of
+	/// mine after the thread's posts: my name, Draft reply in the draft ink,
+	/// its words whole (not one elided line in a folded field), Edit among its
+	/// tools and the state control under it; the Reply field steps aside.
+	/// Edit opens it in the Reply field, where typing then Undo restores the
+	/// words as they arrived, Redo types them again, and nothing the window
+	/// presents or saves meanwhile is in the undo stack.
+	auto test_a_draft_reply_reads_as_my_post() -> void
+	{
+		qt::conversation_cards_view view;
+		view.resize(380, 900);
+		view.show();
+		QApplication::processEvents();
+		view.set_line_locator([](core::diff_side, const std::uint32_t aLine) -> std::optional<int> { return aLine == 22U ? std::optional{ 200 } : std::nullopt; });
+		view.set_anchor_file(core::file_identity_of("src/a.cpp"));
+		view.set_viewer_login(QStringLiteral("mike"));
+		auto root = thread("review-thread:T1", "src/a.cpp", 22U);
+		auto post = reply("c-1", "review-thread:T1", "tbutler", "issue: begin_frame() can hand back the frame still on screen.");
+		post.Line = 22U;
+		view.adopt({ root, post });
+		const auto comparison = core::file_comparison_digest{ };
+		const auto words      = std::string{ "question: does begin_frame() skip the frame after forget()? If it does, the swap chain never sees the resize and the next present reads a stale back buffer." };
+		auto       answer     = core::review_comment_draft{ .Id = core::review_draft_id{ 5U }, .Anchor = core::source_line_ref{ .Comparison = comparison, .Side = core::diff_side::right, .Line = 21U }, .Body = words };
+		answer.ReplyToThread  = "T1";
+		view.set_draft(std::nullopt, comparison);
+		const auto decisions = std::vector{ core::reply_draft_decision{ .Draft = answer.Id, .Thread = "T1", .Standing = core::reply_draft_standing::answerable, .Sendable = true } };
+		view.set_saved_drafts({ answer }, decisions);
+		auto actions = std::vector<std::pair<qt::card_action, std::string>>{ };
+		view.set_action_dispatch([&actions](const qt::card_action aAction, const std::string& aId) { actions.emplace_back(aAction, aId); });
+		view.open_thread("review-thread:T1");
+		QApplication::processEvents();
+
+		auto* const card      = view.open_card();
+		const auto  draftPost = [&view] { return view.open_card() != nullptr ? view.open_card()->findChild<QWidget*>(QStringLiteral("threadDraftReplyPost")) : nullptr; };
+		auto* const shown     = draftPost();
+		expect(card != nullptr && shown != nullptr && shown->isVisibleTo(card), "my draft reply is a post in the thread");
+		const auto reader = [](QWidget* aPost) { return aPost != nullptr ? dynamic_cast<qt::markdown_body_view*>(aPost->findChild<QWidget*>(QStringLiteral("threadPostReader"))) : nullptr; };
+		expect(shown->accessibleDescription() == QStringLiteral("Draft reply, not sent") && shown->accessibleName().startsWith(QStringLiteral("mike"))
+				   && shown->accessibleName().contains(QStringLiteral("question")),
+			   "it is mine, says it is a draft reply not sent, and names its label as a post does");
+		expect(reader(shown) != nullptr && reader(shown)->original_body() == words, "its words are whole, as written");
+		const auto published = card->findChildren<QWidget*>(QStringLiteral("threadPost"));
+		expect(!published.empty() && shown->mapTo(card, QPoint{ 0, 0 }).y() >= published.back()->mapTo(card, QPoint{ 0, published.back()->height() }).y(),
+			   "it follows the thread's published posts");
+		expect(reader(shown)->height() > QFontMetrics{ shown->font() }.height() * 2, "the reply's words wrap to their lines, not one elided line");
+		expect(button(view, "threadReplyField") != nullptr && !button(view, "threadReplyField")->isVisibleTo(card), "the Reply field steps aside: Edit continues the reply");
+		expect(button(view, "threadDraftReplyKeepLocal") != nullptr && button(view, "threadDraftReplyKeepLocal")->isVisibleTo(card)
+				   && button(view, "threadDraftReplyKeepLocal")->mapTo(card, QPoint{ 0, 0 }).y() >= shown->mapTo(card, QPoint{ 0, shown->height() }).y() - 1,
+			   "the state control stands under it");
+		auto* const edit = button(view, "threadDraftReplyEdit");
+		expect(edit != nullptr && edit->isVisibleTo(card) && edit->text() == QStringLiteral("Edit") && edit->mapTo(card, QPoint{ 0, 0 }).y() >= shown->mapTo(card, QPoint{ 0, shown->height() }).y() - 1,
+			   "Edit stands beside the state control, as on my draft comment");
+		if (const auto path = qEnvironmentVariable("BPR_DRAFT_REPLY_PNG"); !path.isEmpty()) {
+			card->grab().save(path);
+		}
+		edit->click();
+		expect(actions.size() == 1U && actions.front() == std::pair{ qt::card_action::reply, std::string{ "review-thread:T1" } }, "Edit asks to continue the reply");
+
+		// The window answers as it does: the reply field opens and the draft's
+		// words arrive.
+		view.begin_reply("review-thread:T1");
+		view.present_reply(qt::thread_reply_presentation{ .Thread = "review-thread:T1", .Body = QString::fromStdString(words), .Publishable = true });
+		QApplication::processEvents();
+		auto* const editor = view.reply_editor();
+		expect(editor != nullptr && editor->isVisibleTo(card) && editor->toPlainText() == QString::fromStdString(words), "Edit opens the words in the Reply field");
+		expect(draftPost() == nullptr || !draftPost()->isVisibleTo(card), "while it is written, the field holds the words, not a post beside it");
+		expect(!editor->document()->isUndoAvailable(), "the words arriving are not in the undo stack");
+		auto typed = std::vector<QString>{ };
+		view.set_reply_text_dispatch([&typed](const std::string&, const QString& aText) { typed.push_back(aText); });
+		const auto key = [editor](const int aKey, const Qt::KeyboardModifiers aModifiers, const QString& aText = { }) {
+			auto press = QKeyEvent{ QEvent::KeyPress, aKey, aModifiers, aText };
+			QApplication::sendEvent(editor, &press);
+			auto release = QKeyEvent{ QEvent::KeyRelease, aKey, aModifiers, aText };
+			QApplication::sendEvent(editor, &release);
+		};
+		auto cursor = editor->textCursor();
+		cursor.movePosition(QTextCursor::End);
+		editor->setTextCursor(cursor);
+		key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+		key(Qt::Key_Y, Qt::ShiftModifier, QStringLiteral("Y"));
+		key(Qt::Key_E, Qt::NoModifier, QStringLiteral("e"));
+		key(Qt::Key_S, Qt::NoModifier, QStringLiteral("s"));
+		key(Qt::Key_Period, Qt::NoModifier, QStringLiteral("."));
+		const auto edited = QString::fromStdString(words) + QStringLiteral(" Yes.");
+		expect(editor->toPlainText() == edited && !typed.empty() && typed.back() == edited, "typing reaches the field and the window");
+		// The window presents the draft it now holds, and the saved draft
+		// arrives with those words: neither touches the field or its history.
+		view.present_reply(qt::thread_reply_presentation{ .Thread = "review-thread:T1", .Body = edited, .Publishable = true });
+		auto saved = answer;
+		saved.Body = edited.toStdString();
+		view.set_saved_drafts({ saved }, decisions);
+		QApplication::processEvents();
+		expect(view.reply_editor() == editor && editor->toPlainText() == edited && editor->document()->isUndoAvailable(), "a save keeps the field and its history");
+		const auto shortcut = [&key](const QKeySequence::StandardKey aCommand) {
+			const auto combination = QKeySequence{ aCommand }[0];
+			key(combination.key(), combination.keyboardModifiers());
+		};
+		for (auto step = 0; step < 16 && editor->document()->isUndoAvailable(); ++step) {
+			shortcut(QKeySequence::Undo);
+		}
+		expect(editor->toPlainText() == QString::fromStdString(words), "Undo takes back the typing, and only the typing: the words as they arrived stay");
+		expect(!typed.empty() && typed.back() == QString::fromStdString(words), "the undone words reach the window");
+		for (auto step = 0; step < 16 && editor->document()->isRedoAvailable(); ++step) {
+			shortcut(QKeySequence::Redo);
+		}
+		expect(editor->toPlainText() == edited, "Redo restores the typing");
+
+		// Reopening the thread shows the saved post even while the
+		// window still has that reply selected.
+		auto* const close = button(view, "threadClose");
+		expect(close != nullptr, "the thread offers Close");
+		close->click();
+		view.open_thread("review-thread:T1");
+		QApplication::processEvents();
+		expect(draftPost() != nullptr && draftPost()->isVisibleTo(view.open_card()) && reader(draftPost())->original_body() == edited.toStdString(),
+			   "the reopened thread shows my draft reply with its saved words");
+		expect(!button(view, "threadReplyField")->isVisibleTo(view.open_card()), "and Edit, not the Reply field, continues it");
+
+		// Kept local, it is no draft reply: the post goes and Reply returns.
+		view.set_saved_drafts({ }, { });
+		QApplication::processEvents();
+		expect((draftPost() == nullptr || !draftPost()->isVisibleTo(view.open_card())) && button(view, "threadReplyField")->isVisibleTo(view.open_card())
+				   && button(view, "threadReplyField")->accessibleName() == QStringLiteral("Reply"),
+			   "with no draft reply the thread offers Reply again");
+	}
+
 	/// \brief RFC-BPR-0127 ([[BPR-2158]]) AC06, AC14. Where a Local comment
 	/// can be: one on the pull request is counted on the pull request link and
 	/// drawn on Overview's Comments tab; one on the whole file is the file
@@ -5540,6 +5668,12 @@ namespace {
 auto main(int argc, char** argv) -> int
 {
 	QApplication application{ argc, argv };
+	// [[BPR-2174]]. The draft reply alone, drawn to BPR_DRAFT_REPLY_PNG.
+	if (argc > 1 && std::string_view{ argv[1] } == "--draft-reply") {
+		test_a_draft_reply_reads_as_my_post();
+		std::cout << "draft-reply:pass\n";
+		return EXIT_SUCCESS;
+	}
 	if (argc > 1 && std::string_view{ argv[1] } == "--discuss-alignment") {
 		test_discuss_new_counts_share_one_column();
 		std::cout << "discuss-alignment:pass\n";
@@ -5634,6 +5768,7 @@ auto main(int argc, char** argv) -> int
 	test_notes_hang_from_their_lines_and_one_opens_pinned();
 	test_start_a_review_in_the_composer();
 	test_local_comments_share_a_line();
+	test_a_draft_reply_reads_as_my_post();
 	test_local_comments_edges_and_editing();
 	test_composer_state_control();
 	test_composer_notice_keeps_rows_apart();
