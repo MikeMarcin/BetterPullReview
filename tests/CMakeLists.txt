@@ -1766,6 +1766,9 @@ if(WIN32 AND bpr_standard_correctness_inputs AND BPR_WINDOWS_RELEASE_GUI_OVERLAP
             application_uiforetw_selected_diff_contract
             application_unattachable_comment_public_path
             application_update_from_target_public_path
+            # [[BPR-2582]]. Timed out under overlap on JaegAW and passed alone.
+            application_review_tour_publication_reconciliation
+            application_review_tour_writing
             # Builds a nested Release tree up to eight jobs wide.
             application_composition_contract
             # Courses that enforce first-paint or interaction timing.
