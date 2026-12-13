@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2084"
 title: "The Agents section in Insights"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0121"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0012-insights-agents-section.md"}
 depends_on: []
+parked_on: "human-review"
 ---
 
 # The Agents section in Insights
@@ -81,3 +82,17 @@ Remaining:
   question. Not frozen: the owner asked to stop first.
 - clang-tidy over the changed files was not run.
 - Then park on `human-review`; BPR-2085 closes after AC06.
+
+## Awaiting owner review 2026-12-12
+
+AC06 has its own question, `agents-counts`.
+Session `4104dc453259b804f86309c2fe118f5f` is ready for decisions.
+The state directory is
+`/Users/jaeger/.attended-review-state/bpr-insights-20261212.SoahsVEB/state`.
+The frozen build uses `57b43de4f30d1eb48eab340ce2b7e8268604b560` and
+`insights-budget-v1`. The launcher opened the sample pull request offscreen
+with the fixture agent. The later change to turn admission leaves these
+views unchanged. The composed Insights test measured 6 MiB in the two
+scratch folders and verified the seeded counts and unreported costs.
+Qt and public-path tests passed. Both private HTTPS and loopback served
+the ready questions. No owner answer is assumed.
