@@ -8,7 +8,7 @@ depends_on: []
 priority: "P2"
 platforms: ["win"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json","origin":"full Windows suites on 2026-12-08, recorded on BPR-2525","milestone_plan":{"id":"bpr-2582-windows-release-suites","path":"docs/rfcs/plans/bpr-2582-windows-release-suites/milestone-plan.json"}}
-acceptance: [{"criterion":"The course prints which file and head the stop opened on failure","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"tests/end_to_end/review_tour_publication_public_path.cpp prints tour-push-opened: on any miss and fails at once on an earlier-head open (macOS negative control, 16/96 at the unfixed app, recorded below)"}},{"criterion":"The cause is found and fixed","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"epoch_settling() waits for the epoch to adopt the last accepted handoff's head (Cause and Change below). Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release) at 86775024c, the row run directly from the SSH session with its CTest environment: 16 of 16 eight at once (11.5-12.9 s) and 16 of 16 eight at once with BPR_TEST_JITTER_SEED=2582 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (45.5-49.3 s); no run printed tour-push-opened:. Logs C:\\bpr-winev\\a2581\\evidence\\d-push1, d-push2."}},{"criterion":"Two full Windows suites pass","outcome":"pending","revision":"a0479832cb1cfa19e5e9b73b22f142bc2063bff7","evidence":{"kind":"observation","detail":"application_review_tour_publication_push passed in 11.9342 and 11.3138 seconds on JaegAW. The two comprehensive Release suites exited 8 with 22 and 24 failed tests. Two passing suites remain required."}}]
+acceptance: [{"criterion":"The course prints which file and head the stop opened on failure","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"tests/end_to_end/review_tour_publication_public_path.cpp prints tour-push-opened: on any miss and fails at once on an earlier-head open (macOS negative control, 16/96 at the unfixed app, recorded below)"}},{"criterion":"The cause is found and fixed","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"epoch_settling() waits for the epoch to adopt the last accepted handoff's head (Cause and Change below). Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release) at 86775024c, the row run directly from the SSH session with its CTest environment: 16 of 16 eight at once (11.5-12.9 s) and 16 of 16 eight at once with BPR_TEST_JITTER_SEED=2582 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (45.5-49.3 s); no run printed tour-push-opened:. Logs C:\\bpr-winev\\a2581\\evidence\\d-push1, d-push2."}},{"criterion":"Two full Windows suites pass","outcome":"pending","revision":"8b9101d79fd4ecd495fa9bb7c4d1788bac355d0a","evidence":{"kind":"observation","detail":"application_review_tour_publication_push passed in 48.5609 s in comprehensive directFull1 on JaegAW (1,168 passed, 17 failed). The two earlier full suites at a0479832c had 22 and 24 failures. Two successful suites remain required."}}]
 ---
 
 # BPR-2582: Tour publication push: the stop opens its file at the pushed head (Windows flake)
@@ -267,3 +267,29 @@ The revised course passed in 13.41 s on macOS dev. Home reopen and
 the wait contract passed in the same run. With seed 2582, time scale
 3, two contenders and 125% font stretch the course passed in 65.54 s.
 The Windows failure above precedes this change.
+
+### Complete suite at `8b9101d79` on 2026-12-13
+
+On JaegAW I checked the hashes for the manifest, selection, preflight,
+timings, exit record and JUnit in
+`C:\bpr-winev\direct2526-d6224c89f8\directFull1`. The four-job
+comprehensive Windows Release run completed in 7,151.98 seconds. Its
+three preflight checks and 1,182 CTest results matched all 1,185
+selected names, with zero skips. `application_review_tour_publication_push`
+passed in **48.5609 seconds**. The suite exited 8 with 1,168
+passes and 17 failures. The two successful suites are still pending.
+
+The timing report SHA-256 was
+`f786af81f6f61af5de0a7e89eec99729990787ee66bdb4b95c1f0d65fa1ee267`.
+I matched the 14 functional failures to the one-job rerun on the same
+build in `directSerial1`. This excluded the earlier generated-project
+audit failure and the two large-review timing failures on [[BPR-2526]].
+
+- All eight SQLite timeouts passed individually. In particular the
+  epoch behavior contract ran in 59.79 s after timing out at 420.13 s.
+- The two [tour timeouts](../../verification/windows-release-gui-overlap.md#tour-checks-on-2026-12-13)
+  passed individually. The scheduling change at `6f85ce751` keeps their
+  deadlines. The scheduling registry and suite runner contracts passed.
+- Resume, provisional rows and return to a tour failed again with their
+  old expectations. The corrections are `d56672775`, `70e8452cd` and
+  `45f7a3d37`. Feedback evaluation timed out again at 180.02 s.
