@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0113"
 title: "Edit and save files in a local PR draft"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-10 from the local-draft-authoring-v1 pack, where it was RFC-DRAFT-0001","inspected_revision":"5380330fb1e1f15f5a3da476e0e8260ba4a730a3","milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"baseline":"b0d54697a6db6b17b459a751515de60aff14d65d"}
 depends_on: ["RFC-BPR-0108"]
 ---
@@ -169,6 +169,10 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 
 [Save policy and write port](../issues/60-done/BPR-2062-save-policy-and-worktree-write-port.md),
 [the editor in Changes](../issues/60-done/BPR-2063-the-editor-in-changes.md) and
-[closeout](../issues/30-in-progress/BPR-2064-close-rfc-0113.md) form the first
+[closeout](../issues/60-done/BPR-2064-close-rfc-0113.md) form the first
 [milestone](plans/local-draft-authoring-v1/milestone-plan.json). They need the local draft's durable
 candidates from RFC-BPR-0108 to exist first.
+
+## Verification on 2026-12-13
+
+[[BPR-2064]] records AC01–AC07. The [verification record](../verification/RFC-BPR-0113.md) includes the owner’s decisions for the amended workflow.

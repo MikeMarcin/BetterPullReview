@@ -798,7 +798,7 @@ Mandate `v0-5-0-prerelease-targets-r1` (owner, 2026-11-10) implements the pack i
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0113](RFC-BPR-0113-edit-and-save-files-in-a-local-pr-draft.md) | Edit and save files in a local PR draft | Proposed | RFC-BPR-0108 |
+| [RFC-BPR-0113](RFC-BPR-0113-edit-and-save-files-in-a-local-pr-draft.md) | Edit and save files in a local PR draft | Auto-Verified | RFC-BPR-0108 |
 | [RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md) | Commit and push a local PR draft through the author's own Git | Proposed | RFC-BPR-0108, RFC-BPR-0111 |
 | [RFC-BPR-0115](RFC-BPR-0115-agent-changes-in-a-local-pr-draft-worktree.md) | The agent changes a local PR draft's worktree: fixes and history operations | In Progress | RFC-BPR-0096, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0108, RFC-BPR-0110, RFC-BPR-0113, RFC-BPR-0114 |
 
