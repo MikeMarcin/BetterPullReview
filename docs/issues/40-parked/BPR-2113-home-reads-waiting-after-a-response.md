@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2113"
 title: "Home reads Waiting after a response"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0124"]
 depends_on: ["BPR-2112"]
 metadata: {"criteria":["AC07"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0009-home-reads-waiting-after-a-response.md"}
+parked_on: "human-review"
 ---
 
 # Home reads Waiting after a response
@@ -43,3 +44,13 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 ## Amendment A8 (owner-confirmed 2026-12-07)
 
 Stands. Published with the import of [babysit-pr-v1](../../rfcs/assets/babysit-pr-v1.LIVE_IMPORT.md#amendment-a8) and the [plan amendment](../../rfcs/assets/address-review-feedback-v1.LIVE_IMPORT.md#amendment-a8-2026-12-07); the workflow on top of it is [RFC-BPR-0145](../../rfcs/RFC-BPR-0145-addressing-feedback-is-three-decisions.md).
+
+## Decision pending, 2026-12-13
+
+The earlier publication review covered the plan, completion and refused
+push. It did not decide P09. A local prototype was tested prematurely and
+set aside outside the checkout. The adopted Home rule is unchanged.
+The separate Accept or Reject decision on P09 is ready in session
+`bdc52da759d481d39e93843a3a8ad85d`, at
+`/Users/jaeger/.attended-review-state/bpr-home-rule-20261213.anyderpk/state`.
+No implementation or acceptance credit until the decision returns.
