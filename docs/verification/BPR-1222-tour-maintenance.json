@@ -1,0 +1,268 @@
+{
+  "repository": "MikeMarcin/BPR-Test",
+  "date": "2026-12-13",
+  "transport": "GitHub CLI",
+  "readers": [
+    "MikeMarcin",
+    "MikeMarcinTest"
+  ],
+  "runs": [
+    {
+      "number": 232,
+      "base": "a77fb310ad2212d07a4106c259dd1dbab540a9e7",
+      "head": "c78a424ab70a39d6725a78527ab1812b647b61f4",
+      "draft": true,
+      "description": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course.",
+      "author": "MikeMarcin",
+      "product_revision": "a0dabde054cf50f9bd3c8e14ca07f842a1ee7634",
+      "driver_cpp_sha256": "ca30f69606dab6276c370002039df90a63ed1f51b36577023b6f6e7d4fb41452",
+      "driver_python_sha256": "214a3f47ed3ff6f4ce4dba6a2ddf721a90c117c48d92f2ab60177870a8be75f4",
+      "image_sha256": "d4bf7c9beab2d2d1d15a7f85115318995be5c435db9ce314c8e6d8ffb15073db",
+      "course_exit": 1,
+      "publication_observations": [
+        {
+          "time": "2026-12-13T12:25:29.447496+00:00",
+          "id": 6319705165,
+          "state": "PENDING",
+          "summary": "Tour preparation is incomplete.\n\nA guided tour of this change, stop by stop.",
+          "stops": [
+            {
+              "id": 4903962021,
+              "path": "live-session-20261213-042412/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/c78a424ab70a39d6725a78527ab1812b647b61f4/live-session-20261213-042412/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/232#pullrequestreview-6319705165) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962025)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903962025,
+              "path": "live-session-20261213-042412/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/c78a424ab70a39d6725a78527ab1812b647b61f4/live-session-20261213-042412/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962021) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/232#pullrequestreview-6319705165)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "remaining": 4965
+        },
+        {
+          "time": "2026-12-13T12:25:41.019276+00:00",
+          "id": 6319705165,
+          "state": "COMMENTED",
+          "summary": "A guided tour of this change, stop by stop.\n\n## Review tour — Start here\n\n1. [Bound the doubling](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962021)\n1. [The helper beside it](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962025)\n",
+          "stops": [
+            {
+              "id": 4903962021,
+              "path": "live-session-20261213-042412/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/c78a424ab70a39d6725a78527ab1812b647b61f4/live-session-20261213-042412/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/232#pullrequestreview-6319705165) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962025)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903962025,
+              "path": "live-session-20261213-042412/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/c78a424ab70a39d6725a78527ab1812b647b61f4/live-session-20261213-042412/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962021) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/232#pullrequestreview-6319705165)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "remaining": 4952
+        }
+      ],
+      "submitted_versions": [
+        {
+          "root": 6319705165,
+          "index": "A guided tour of this change, stop by stop.\n\n## Review tour — Start here\n\n1. [Bound the doubling](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962021)\n1. [The helper beside it](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962025)\n",
+          "stops": [
+            {
+              "id": 4903962021,
+              "path": "live-session-20261213-042412/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/c78a424ab70a39d6725a78527ab1812b647b61f4/live-session-20261213-042412/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/232#pullrequestreview-6319705165) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962025)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903962025,
+              "path": "live-session-20261213-042412/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/c78a424ab70a39d6725a78527ab1812b647b61f4/live-session-20261213-042412/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/232/files#r4903962021) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/232#pullrequestreview-6319705165)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "description": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course."
+        }
+      ],
+      "reviewer_reply": {
+        "id": 4903964507,
+        "body": "Synthetic reviewer reply. Keep this discussion when the order changes.",
+        "in_reply_to_id": 4903962021,
+        "user": "MikeMarcinTest",
+        "review": 6319707833
+      },
+      "clean_profile_imports": []
+    },
+    {
+      "number": 233,
+      "base": "9e43b76e87274665a71257ce68cbe04894e781ce",
+      "head": "f8d3b33123b8eba6ece0570e4b6df1f15f23732b",
+      "draft": true,
+      "description": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course.",
+      "author": "MikeMarcin",
+      "product_revision": "a0dabde054cf50f9bd3c8e14ca07f842a1ee7634",
+      "driver_cpp_sha256": "ba1f2b2ec32f79fd1909ef8f1208d0b96da8358a48de815c38886fc35bc52de5",
+      "driver_python_sha256": "214a3f47ed3ff6f4ce4dba6a2ddf721a90c117c48d92f2ab60177870a8be75f4",
+      "image_sha256": "ec916a830caac0ddb60e1d268befa1e40b1303ed42abafc8609786f8e1728eaa",
+      "course_exit": 0,
+      "publication_observations": [
+        {
+          "time": "2026-12-13T12:30:57.315702+00:00",
+          "id": 6319727491,
+          "state": "PENDING",
+          "summary": "Tour preparation is incomplete.\n\nA guided tour of this change, stop by stop.",
+          "stops": [
+            {
+              "id": 4903982740,
+              "path": "live-session-20261213-043001/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233)\n"
+            },
+            {
+              "id": 4903982744,
+              "path": "live-session-20261213-043001/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233)\n"
+            }
+          ],
+          "remaining": 4911,
+          "reviewer": [],
+          "author_after": [
+            [
+              6319727491,
+              "MikeMarcin",
+              "PENDING"
+            ]
+          ]
+        },
+        {
+          "time": "2026-12-13T12:31:07.026637+00:00",
+          "id": 6319727491,
+          "state": "PENDING",
+          "summary": "Tour preparation is incomplete.\n\nA guided tour of this change, stop by stop.",
+          "stops": [
+            {
+              "id": 4903982740,
+              "path": "live-session-20261213-043001/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903982744,
+              "path": "live-session-20261213-043001/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233)\n"
+            }
+          ],
+          "remaining": 4896
+        },
+        {
+          "time": "2026-12-13T12:31:18.393002+00:00",
+          "id": 6319727491,
+          "state": "PENDING",
+          "summary": "Tour preparation is incomplete.\n\nA guided tour of this change, stop by stop.",
+          "stops": [
+            {
+              "id": 4903982740,
+              "path": "live-session-20261213-043001/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903982744,
+              "path": "live-session-20261213-043001/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "remaining": 4883
+        },
+        {
+          "time": "2026-12-13T12:31:29.451617+00:00",
+          "id": 6319727491,
+          "state": "COMMENTED",
+          "summary": "A guided tour of this change, stop by stop.\n\n## Review tour — Start here\n\n1. [Bound the doubling](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740)\n1. [The helper beside it](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n",
+          "stops": [
+            {
+              "id": 4903982740,
+              "path": "live-session-20261213-043001/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903982744,
+              "path": "live-session-20261213-043001/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "remaining": 4868,
+          "reviewer": [
+            [
+              6319727491,
+              "MikeMarcin",
+              "COMMENTED"
+            ]
+          ],
+          "author_after": [
+            [
+              6319727491,
+              "MikeMarcin",
+              "COMMENTED"
+            ]
+          ]
+        }
+      ],
+      "submitted_versions": [
+        {
+          "root": 6319727491,
+          "index": "A guided tour of this change, stop by stop.\n\n## Review tour — Start here\n\n1. [Bound the doubling](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740)\n1. [The helper beside it](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n",
+          "stops": [
+            {
+              "id": 4903982740,
+              "path": "live-session-20261213-043001/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903982744,
+              "path": "live-session-20261213-043001/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "description": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course."
+        },
+        {
+          "root": 6319727491,
+          "index": "A guided tour of this change, stop by stop.\n\n## Review tour — Start here\n\n1. [The helper beside it](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n1. [Bound the doubling](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740)\n",
+          "stops": [
+            {
+              "id": 4903982744,
+              "path": "live-session-20261213-043001/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/helper.cpp#L21-L22\n\n### PR Tour · 1 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903982740,
+              "path": "live-session-20261213-043001/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/retry.cpp#L10-L11\n\n### PR Tour · 2 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "description": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course."
+        },
+        {
+          "root": 6319727491,
+          "index": "A guided tour of this change, stop by stop.\n\n## Review tour — Start here\n\n1. [Bound the doubling](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740)\n1. [The helper beside it](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n",
+          "stops": [
+            {
+              "id": 4903982740,
+              "path": "live-session-20261213-043001/retry.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/retry.cpp#L10-L11\n\n### PR Tour · 1 — Bound the doubling\n\nThese lines carry the change; the rest of the file follows from them.\n\n[Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491) · [Next](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982744)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            },
+            {
+              "id": 4903982744,
+              "path": "live-session-20261213-043001/helper.cpp",
+              "body": "https://github.com/MikeMarcin/BPR-Test/blob/f8d3b33123b8eba6ece0570e4b6df1f15f23732b/live-session-20261213-043001/helper.cpp#L21-L22\n\n### PR Tour · 2 — The helper beside it\n\nRead these lines with stop 1: they use the same bound.\n\n[Previous](https://github.com/MikeMarcin/BPR-Test/pull/233/files#r4903982740) · [Tour overview](https://github.com/MikeMarcin/BPR-Test/pull/233#pullrequestreview-6319727491)\n_If Next or Previous doesn't jump (GitHub hides large diffs), use the Tour overview._\n"
+            }
+          ],
+          "description": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course."
+        }
+      ],
+      "reviewer_reply": {
+        "id": 4903985341,
+        "body": "Synthetic reviewer reply. Keep this discussion when the order changes.",
+        "in_reply_to_id": 4903982740,
+        "user": "MikeMarcinTest",
+        "review": 6319730343
+      },
+      "clean_profile_imports": [
+        "MikeMarcin",
+        "MikeMarcinTest"
+      ]
+    }
+  ]
+}

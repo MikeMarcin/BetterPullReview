@@ -407,3 +407,16 @@ covers #227, #230 and #231 with both accounts. The closed author could
 see Edit tour until `3a2a32898`. The fix and the original published
 bytes passed the repeat. The website-only judgment, live maintenance
 and transport-specific obligations remain open.
+
+## Draft visibility, updates and fresh imports on 2026-12-13
+
+The [live maintenance record](../../verification/RFC-BPR-0039-0043.md#bpr-1222-live-maintenance-on-2026-12-13)
+covers the two accounts' API views of pending and submitted reviews,
+two pending comment edits, an ordinary reply, two complete reorders and
+fresh imports after those updates. The first update on #232 overlapped
+a reread and sent nothing. At `9460b7c15` the driver waits for the new
+snapshot before the next preview. Both updates on #233 preserved all
+three comment IDs, reply parent, author and text. Both drafts are closed
+and all four branches removed. The existing reviewer wizard remains
+open. Neither API readback nor the fixture controls establish website
+usability, native HTTPS or the remaining operation rows.
