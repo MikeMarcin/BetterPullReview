@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2150"
 title: "Verify and close RFC-BPR-0125"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0125"]
 depends_on: ["BPR-2144","BPR-2145","BPR-2146","BPR-2147","BPR-2148","BPR-2149","BPR-2223"]
 closeout_for: ["RFC-BPR-0125"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2144--BPR-2150--17b3cd6e7b65.json","milestone_plan":{"id":"bpr-2150-suggested-prompts","path":"docs/rfcs/plans/bpr-2150-suggested-prompts/milestone-plan.json"}}
+parked_on: "human-review"
 ---
 
 # BPR-2150: Verify and close RFC-BPR-0125
@@ -82,7 +83,7 @@ at `7681e7369`. RFC-BPR-0125 stays In Progress.
   session `752a742e46431374ed82f4261d0058eb` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/answers/state`.
   [[BPR-2227]] records the frozen build, hash and launch command.
 
-The card stays in Backlog until its dependencies and these checks are resolved.
+The card can close once its dependencies and these checks are resolved.
 
 ## Owner review on 2026-12-13
 
@@ -98,5 +99,7 @@ The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
 
 AC14's Result field was accepted in decision
 `280a4872-07a0-46a1-9e64-5d9ee40ac667` in the editor session.
-The owner waived AC16. AC21 passes on the reviewed version. The speech
-steps of AC18 and the dependency on [[BPR-2223]] remain open.
+The owner waived AC16. AC21 passes on the reviewed version. All seven card dependencies are now Done, including [[BPR-2223]].
+The keyboard, accessible names, descriptions and announcement checks pass.
+Only the AC18 VoiceOver steps remain. The three questions in the existing
+speech guide are unanswered. Keep RFC-BPR-0125 open for the spoken result.
