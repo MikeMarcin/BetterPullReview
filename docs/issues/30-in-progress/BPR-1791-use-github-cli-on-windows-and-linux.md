@@ -8,7 +8,7 @@ depends_on: []
 priority: "P1"
 platforms: ["windows", "linux"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-1791--BPR-1791--99133219d1f4.json","kind":"feature","found_by":"owner chat, 2026-10-27","related_rfcs":["RFC-BPR-0015"],"milestone_plan":{"id":"bpr-1791-windows-linux-cli","path":"docs/rfcs/plans/bpr-1791-windows-linux-cli/milestone-plan.json"}}
-acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "a10ffdf40f957faf685e03a3141f7e3616204eb3", "evidence": {"kind": "command", "detail": "macOS: gh_cli_transport ctest pass, including test_executable_search_locations_and_selection (macOS, Linux and Windows search order and canonical selection, pure, on any host) and the private pinned-configuration course. The Windows private-configuration branch of that course and the Windows run of the whole suite are pending a Windows host."}}, {"criterion": "AC2", "outcome": "pending", "revision": "a10ffdf40f957faf685e03a3141f7e3616204eb3", "evidence": {"kind": "command", "detail": "macOS, tests-enabled: application_composition_capabilities_product_run (COMPOSITION_CLI_READ:available, CLI_ENTRY:offered) and _inside_boundary (unavailable, absent), application_setup_destination_public_path (CLI discovery, connected CLI destination, CLI source update), application_device_flow_cli_choice, application_inline_publish_cli_consent, qt_composed_cli_read_consent pass. These rows now register on Windows and Linux too; neither has run there (no reachable Linux or Windows build host: ssh jaegaw-wsl refused port 22)."}}, {"criterion": "AC3", "outcome": "pending", "revision": "a10ffdf40f957faf685e03a3141f7e3616204eb3", "evidence": {"kind": "command", "detail": "Not run: native first launch on the owner's Windows machine and on Linux (WSL2 jaegaw-wsl or Ubuntu 26.04) showing Use GitHub CLI and, with a signed-in gh, reading BPR-Test. jaegaw-wsl refused SSH (port 22) from this session; no Windows host was reachable."}}]
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "a0479832cb1cfa19e5e9b73b22f142bc2063bff7", "evidence": {"kind": "command", "detail": "gh_cli_transport passed natively on Windows twice at a0479832c and on Ubuntu 26.04 at 9c86c4a99 with the Linux agent change. The Windows course exercises private configuration and executable discovery."}}, {"criterion": "AC2", "outcome": "pass", "revision": "a0479832cb1cfa19e5e9b73b22f142bc2063bff7", "evidence": {"kind": "command", "detail": "Product and inside-boundary composition, destination, CLI choice, consent and Qt read consent passed on both platforms. See the dated direct evidence. Also observed the enabled, visible CLI choice on an offscreen first launch on Ubuntu."}}, {"criterion": "AC3", "outcome": "pending", "revision": "9c86c4a99f788ef652af92f96db23c1ff095bd01", "evidence": {"kind": "command", "detail": "The live read is pending. On Linux the existing account lacks keyring storage. Windows reports an authentication error. No application read credited for a bare gh response."}}]
 ---
 
 # BPR-1791: Use GitHub CLI on Windows and Linux
@@ -167,14 +167,33 @@ target-native connector, credential, process, read/write and UI evidence".
   configuration, the Linux session facts) has not been compiled.
 - No live GitHub call was made.
 
-## Pending
+## Native verification on 2026-12-13
 
-- AC2 and AC3 on Linux: `ssh -o BatchMode=yes jaegaw-wsl true` was refused on
-  port 22 from this session.
-- AC1, AC2 and AC3 on Windows: no Windows build host was reachable.
+I checked the earlier native report at `bf2de92d3` against later builds.
+The same seven tests passed in both Windows Release runs at `a0479832c`
+and in a fresh Ubuntu 26.04 WSL build on JaegAW at `9c86c4a99` with the
+[[BPR-2500]] changes. The Windows timings, JUnit results and registrations
+agree for these rows. The full Windows suites had 22 and 24 failures.
 
+- `gh_cli_transport`
+- `application_composition_capabilities_product_run`
+- `application_composition_capabilities_inside_boundary`
+- `application_setup_destination_public_path`
+- `application_device_flow_cli_choice`
+- `application_inline_publish_cli_consent`
+- `qt_composed_cli_read_consent`
 
-## Hygiene audit 2026-11-15
+On Ubuntu a fresh profile using the actual composition offscreen showed
+the enabled CLI choice on the account setup page. The initial attempt that
+preselected CLI bypassed that page. Opening setup with only the server
+selected verified the visible choice. The signed-in CLI could read the
+designated repository, but its current account had no keyring-backed token.
+The app correctly reported `gh_no_usable_account` before Connect. Windows
+reported an authentication error and a public API budget, so testing
+stopped before trying a signed-in read.
 
-Verdict: **STILL-VALID**. Windows and Linux AC1-AC3 pending. Lane `codex/bpr-native-handoff-20261028` holds unmerged evidence (c0790b62b, bf2de92d3).
-This is a read-only tracker audit: it changes no status, folder or metadata.
+AC3 still needs the application to read MikeMarcin/BPR-Test on each platform.
+The separate wizard `bbe43750-d6fd-48ab-9e90-f7f7a033c72a`
+at `/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/github/state`
+is active for secure-storage readiness. No account switch or credential
+transfer was made.
