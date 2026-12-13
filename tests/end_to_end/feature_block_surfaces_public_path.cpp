@@ -42,6 +42,9 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextEdit>
+#include <QTextLayout>
 #include <QToolButton>
 
 #include <algorithm>
@@ -211,7 +214,7 @@ auto main(int argc, char** argv) -> int
 		};
 		const auto note = [&](const std::size_t aTurn) {
 			auto* const label = tab->turn_feature_note(aTurn);
-			return label != nullptr && !label->isHidden() ? label->text() : QString{ };
+			return label != nullptr ? label->text() : QString{ };
 		};
 
 		// AC07 and AC03 (Answer): each declared block is a box of its own.
@@ -229,6 +232,20 @@ auto main(int argc, char** argv) -> int
 		expect(actions.Applies.size() == 1U && !actions.Applies.front()->isEnabled() && actions.Applies.front()->toolTip() == QString::fromUtf8(core::proposed_fix_apply_refusal().data(), static_cast<qsizetype>(core::proposed_fix_apply_refusal().size()))
 				   && box_name(actions.Applies.front()).startsWith(QStringLiteral("Proposed fix")),
 			   "the Proposed fix offers Apply disabled, naming its reason");
+		auto* const reason = actions.Applies.front()->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentFeatureBlockApplyReason"));
+		expect(reason && reason->isEnabled() && !reason->icon().isNull() && reason->focusPolicy() == Qt::StrongFocus
+				   && reason->accessibleName().contains(QStringLiteral("Apply")) && reason->accessibleDescription() == actions.Applies.front()->toolTip(),
+			   "a separate warning glyph explains the unavailable Apply by mouse and keyboard");
+		reason->click();
+		auto* const code = change->parentWidget()->findChild<QTextEdit*>(QStringLiteral("markdownCodeBlockText"));
+		wait([&] {
+			if (code == nullptr) {
+				return false;
+			}
+			const auto formats = code->document()->firstBlock().layout()->formats();
+			return std::ranges::any_of(formats, [](const QTextLayout::FormatRange& aSpan) { return aSpan.length > 0 && aSpan.format.foreground().style() != Qt::NoBrush; });
+		},
+			 "the declared change uses its C++ file's syntax colours");
 		expect(note(every).isEmpty(), "nothing is noted when every declared block came");
 		expect(tab->turn_draft_button(every) != nullptr && !tab->turn_draft_button(every)->isHidden(), "the answer's own keep action is still offered beside the blocks");
 		bpr::tests::render_prompt_sample(*comment->parentWidget(), QStringLiteral("suggested-comment"));
@@ -260,17 +277,28 @@ auto main(int argc, char** argv) -> int
 		// AC07: a declared block left out is noted.
 		const auto missing = ask(QStringLiteral("Answer briefly and leave out the blocks. /bpr:suggested-comment"), "missing");
 		wait([&] { return !note(missing).isEmpty(); }, "a declared block left out is noted");
-		expect(note(missing).contains(QStringLiteral("gave no Suggested comment")) && actions_of(*tab, missing).Keeps.empty(), "the note names the Feature: " + note(missing).toStdString());
-		bpr::tests::render_prompt_sample(*tab->turn_feature_note(missing), QStringLiteral("missing"));
+		auto* const shortNote     = tab->turn_feature_note(missing);
+		auto* const missingToggle = shortNote->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentTurnFeatureDetails"));
+		expect(missingToggle && missingToggle->text() == QStringLiteral("Missing Suggested comment") && shortNote->isHidden() && missingToggle->accessibleDescription() == note(missing), "one short warning names the missing Feature");
+		expect(note(missing).contains(QStringLiteral("requested Suggested comment")) && actions_of(*tab, missing).Keeps.empty(), "the note names the Feature: " + note(missing).toStdString());
+		bpr::tests::render_prompt_sample(*shortNote->parentWidget(), QStringLiteral("missing"));
 		std::cout << "feature-blocks: missing=pass\n";
 
 		// AC07: a malformed block is noted and offers nothing; the rest shows.
 		const auto malformed = ask(QStringLiteral("Answer with malformed blocks. /bpr:suggested-comment /bpr:suggested-change /bpr:proposed-fix"), "malformed");
 		wait([&] { return !note(malformed).isEmpty(); }, "a malformed block is noted");
 		const auto bad = actions_of(*tab, malformed);
-		expect(bad.Keeps.empty() && bad.Applies.empty() && note(malformed).contains(QStringLiteral("could not be used")) && tab->turn_answer(malformed).contains(QStringLiteral("Fixture answer")),
+		expect(bad.Keeps.empty() && bad.Applies.empty() && note(malformed).contains(QStringLiteral("Suggested change")) && note(malformed).contains(QStringLiteral("Proposed fix")) && tab->turn_answer(malformed).contains(QStringLiteral("Fixture answer")),
 			   "a malformed block offers no action, the rest of the answer presents: " + note(malformed).toStdString());
-		bpr::tests::render_prompt_sample(*tab->turn_feature_note(malformed), QStringLiteral("malformed"));
+		auto* const details = tab->turn_feature_note(malformed);
+		auto* const toggle  = details->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentTurnFeatureDetails"));
+		expect(toggle && toggle->text() == QStringLiteral("3 blocks unavailable") && details->isHidden() && toggle->focusPolicy() != Qt::NoFocus, "three reasons are folded into one keyboard disclosure");
+		bpr::tests::render_prompt_sample(*details->parentWidget(), QStringLiteral("malformed"));
+		toggle->click();
+		wait([&] { return !details->isHidden() && details->height() >= details->heightForWidth(details->width()); }, "all three reasons can be disclosed");
+		bpr::tests::render_prompt_sample(*details->parentWidget(), QStringLiteral("malformed-details"));
+		toggle->click();
+		expect(details->isHidden(), "the reasons fold away again");
 		std::cout << "feature-blocks: malformed=pass\n";
 
 		// AC15 (presented): an undeclared block is plain code.

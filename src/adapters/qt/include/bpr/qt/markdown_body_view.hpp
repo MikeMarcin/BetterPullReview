@@ -78,6 +78,8 @@ namespace bpr::qt {
 		QString Tip;
 		QString ObjectName;
 		bool    Enabled = true;
+		/// Give a disabled action a focusable explanation beside it.
+		bool Explain = false;
 		/// The press; nothing for a disabled action.
 		std::function<void()> Press;
 	};
@@ -88,6 +90,8 @@ namespace bpr::qt {
 		QString                                 Title;
 		QString                                 Place;
 		std::vector<markdown_code_block_action> Actions;
+		/// File name for syntax colouring only. Never opened.
+		std::string SyntaxPath;
 	};
 	/// \brief Answers, for one fenced block of a body, how its box is
 	/// dressed; none leaves it the plain box of its language.

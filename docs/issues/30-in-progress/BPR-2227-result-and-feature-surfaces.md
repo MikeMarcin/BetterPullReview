@@ -153,7 +153,7 @@ passed its offline check. Executable SHA-256
 Launch with `python3 /Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/prompts-v002.3lk3jgvx/launch.py`.
 
 The session `752a742e46431374ed82f4261d0058eb` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/answers/state`
-is serving. Each judgment has its own protected candidate.
+has ended. Each judgment has its own protected candidate.
 The separate wizard `cbd4045d-3dce-4fec-a70f-96dee1f002bc` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/speech/state`
 is active for the spoken names and the reason Apply is unavailable.
 [[BPR-2150]] uses the same build for the chips and sent turn.
@@ -177,3 +177,40 @@ is active for the spoken names and the reason Apply is unavailable.
    rewrites with it; it is never a chip on the Agent tab.
 7. `keyboard-and-names` (AC09): Tab reaches each available action and
    the Enhance menu. The VoiceOver check is in the wizard above.
+
+## Owner review on 2026-12-13
+
+Session `752a742e46431374ed82f4261d0058eb` returned through event 83.
+The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
+
+- Accepted `enhance-prompt-menu` (`e81c2b1f-2af7-46dd-94d7-9c4173b8335b`).
+- Accepted `keyboard-and-names` (`b6b19034-d51c-46da-838e-21f1e6848a20`).
+- Rejected `missing-and-malformed-note` (`ef4197f8-e3a9-45ea-ab54-29e328b1ef05`).
+- Rejected `proposed-fix-box` (`256097b0-c95c-48fd-ac73-953b811ee80b`).
+- Accepted `suggested-change-box` (`c9a652ea-2d68-4b83-b89b-fa486a453fd9`).
+- Accepted `suggested-comment-box` (`5a589882-91a9-4676-a42d-8f0cd2ae6352`).
+- Accepted `undeclared-plain-code` (`329802a8-5715-4992-9e76-ce5a3e1b0a30`).
+
+The original review closed. Two questions remain for the revised
+warnings. Missing and malformed answers have a short, colored disclosure.
+The details are available on demand. A focusable warning triangle beside
+disabled Apply gives its reason. Copy remains available.
+
+The owner also requested two improvements on accepted items. Suggested
+changes use the existing syntax renderer for their file. Enhance offers
+Make it shorter after the default rewrite. This goes through the same
+writing controls and waits for Use suggestion. A personal prompt is checked
+again at dispatch. Reopening Enhance reuses its menu so a second choice
+cannot pick up a hidden menu from an earlier edit.
+
+On macOS, `application_feature_block_surfaces_public_path` checks the
+warning disclosures, focus, reason, C++ format spans and the resulting
+draft. `application_enhance_comment_note_public_path` initially failed
+when the menu was dismissed and immediately triggered in one event.
+After matching normal dismissal the test exposed a stale menu. With that
+fixed it passed normally and with jitter seed 3141874376, time scale 3
+and font stretch 125. The fixture saw one request and the original draft
+remained until Use suggestion. The eight focused Mac checks passed.
+
+The existing speech guide still uses the reviewed image for its original
+spoken names. No VoiceOver result is inferred here.

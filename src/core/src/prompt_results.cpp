@@ -1,5 +1,6 @@
 #include "bpr/core/prompt_results.hpp"
 
+#include "bpr/core/enhance_prompts.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/skill_references.hpp"
@@ -335,11 +336,35 @@ namespace bpr::core {
 		return { };
 	}
 
+	namespace {
+		constexpr auto shorten_id = std::string_view{ "flow.enhance.shorten" };
+
+		[[nodiscard]] auto offered_in(const prompt_macro& aMacro, const prompt_flow aFlow) -> bool
+		{
+			return !aMacro.BuiltIn && aMacro.On && flow_of_result(aMacro.Body.Result) == std::optional{ aFlow };
+		}
+	}
+
+	auto enhance_prompt_override(const std::string_view aId, const std::span<const prompt_macro> aMacros) -> std::optional<std::string>
+	{
+		if (aId == shorten_id) {
+			return "Make this text shorter. Remove repetition and filler. Keep the author's meaning, tone, technical details, code and links intact. Return the original if it is already concise.";
+		}
+		const auto chosen = std::ranges::find_if(aMacros, [aId](const prompt_macro& aMacro) { return offered_in(aMacro, prompt_flow::enhance) && aMacro.Id == aId; });
+		if (chosen == aMacros.end() || aId == shipped_flow_prompt(prompt_flow::enhance).Id) {
+			return std::nullopt;
+		}
+		return chosen->Body.Template;
+	}
+
 	auto flow_prompt_choices(const prompt_flow aFlow, const std::span<const prompt_macro> aMacros) -> std::vector<flow_prompt_choice>
 	{
 		auto choices = std::vector{ shipped_flow_prompt(aFlow) };
+		if (aFlow == prompt_flow::enhance) {
+			choices.push_back({ .Id = std::string{ shorten_id }, .Name = "Make it shorter", .Shipped = true });
+		}
 		for (const auto& macro : aMacros) {
-			if (macro.BuiltIn || !macro.On || flow_of_result(macro.Body.Result) != std::optional{ aFlow } || std::ranges::contains(choices, macro.Id, &flow_prompt_choice::Id)) {
+			if (!offered_in(macro, aFlow) || std::ranges::contains(choices, macro.Id, &flow_prompt_choice::Id)) {
 				continue;
 			}
 			choices.push_back({ .Id = macro.Id, .Name = macro.Body.Name, .Shipped = false });

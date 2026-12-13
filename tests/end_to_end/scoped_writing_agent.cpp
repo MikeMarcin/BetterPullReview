@@ -603,7 +603,9 @@ int main(int argc, char** argv)
 	// person would want it; an override naming TEAM_PROMPT_CANARY says it was
 	// the one sent.
 	if (input.find(R"(\"scope\":\"field\")") != std::string::npos || input.find(R"("scope":"field")") != std::string::npos) {
-		if (input.find("TEAM_PROMPT_CANARY") != std::string::npos) {
+		if (input.find("Make this text shorter.") != std::string::npos) {
+			result = R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"ok","replacement_text":"Can the loop run once?","notes":[]})";
+		} else if (input.find("TEAM_PROMPT_CANARY") != std::string::npos) {
 			result = R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"ok","replacement_text":"Team voice applied.","notes":[]})";
 		} else if (input.find("# Enhance writing") != std::string::npos && input.find("A draft comment or reply") != std::string::npos) {
 			// One Enhance writing prompt; the `writing-kind` source says which.

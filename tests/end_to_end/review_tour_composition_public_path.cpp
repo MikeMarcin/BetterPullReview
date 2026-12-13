@@ -1189,9 +1189,17 @@ auto main(int argc, char** argv) -> int
 			// draft is still taking (Use, Undo) leaves the field read-only, and
 			// Enhance off, until the accepted draft is shown again; a click
 			// then does nothing.
-			const auto press = [&](qt::conversation_cards_view& aCards) {
+			const auto press = [&](qt::conversation_cards_view& aCards, const bool aShorter = false) {
 				wait([&] { return aCards.enhance_control() != nullptr && aCards.enhance_control()->isVisible() && aCards.enhance_control()->isEnabled() && !aCards.enhance_control()->running(); }, "Enhance can be pressed");
 				aCards.enhance_control()->click();
+				const auto menus = aCards.enhance_control()->findChildren<QMenu*>(QStringLiteral("enhancePromptMenu"));
+				const auto shown = std::ranges::find_if(menus, [](const QMenu* aMenu) { return aMenu->isVisible(); });
+				expect(shown != menus.end(), "the writing choices open");
+				const auto actions = (*shown)->actions();
+				expect(actions.size() == 2 && actions[0]->text() == QStringLiteral("Enhance") && actions[1]->text() == QStringLiteral("Make it shorter"), "both shipped choices are offered");
+				(*shown)->hide();
+				QApplication::processEvents();
+				actions[aShorter ? 1 : 0]->trigger();
 			};
 			auto before = launched();
 			press(*cards);
@@ -1208,6 +1216,12 @@ auto main(int argc, char** argv) -> int
 			cards->enhance_panel()->discard_button()->click();
 			QApplication::processEvents();
 			expect(cards->enhance_panel()->isHidden() && cards->draft_editor()->toPlainText() == original, "Discard keeps the comment as written");
+			before = launched();
+			press(*cards, true);
+			ran(before, "Make it shorter runs once", *cards);
+			wait([&] { return cards->enhance_panel()->suggestion_text() == QStringLiteral("Can the loop run once?"); }, "the alternate instructions reach the writing agent");
+			expect(cards->draft_editor()->toPlainText() == original, "shortening still waits for Use suggestion");
+			cards->enhance_panel()->discard_button()->click();
 			before = launched();
 			press(*cards);
 			ran(before, "Enhance again", *cards);
@@ -1277,9 +1291,9 @@ auto main(int argc, char** argv) -> int
 				},
 					 "with a person's Rewrite text prompt, Enhance offers a menu");
 				const auto actions = menu()->actions();
-				expect(actions.size() == 2 && actions[0]->text() == QStringLiteral("Enhance") && actions[1]->text() == QStringLiteral("Make it formal"), "each prompt by name, the shipped one first");
+				expect(actions.size() == 3 && actions[0]->text() == QStringLiteral("Enhance") && actions[1]->text() == QStringLiteral("Make it shorter") && actions[2]->text() == QStringLiteral("Make it formal"), "each prompt by name, the shipped one first");
 				// As a click on the row does: the menu closes, then the row runs.
-				auto* const chosen = actions[1];
+				auto* const chosen = actions[2];
 				menu()->hide();
 				QApplication::processEvents();
 				before = launched();
@@ -1294,11 +1308,11 @@ auto main(int argc, char** argv) -> int
 				for (auto* const chip : window.agent_tab()->suggestion_buttons()) {
 					expect(chip->text() != QStringLiteral("Make it formal"), "no chat offers a Rewrite text prompt");
 				}
-				// Turned off, it is offered nowhere: Enhance runs at once again.
+				// Turning off a personal prompt leaves just the two shipped choices.
 				window.prompts()->select("own.formal");
 				window.prompts()->edit_selected([](core::prompt_macro& aMacro) { aMacro.On = false; });
 				// [[BPR-2541]]. Enhance offers the saved prompts: the page shows
-				// the edit at once, and Enhance runs at once only after it is saved.
+				// the edit before the menu can read it.
 				wait([&] {
 					const auto& library = window.prompts()->library();
 					const auto  found   = std::ranges::find(library, std::string{ "own.formal" }, &core::prompt_macro::Id);
@@ -1316,7 +1330,7 @@ auto main(int argc, char** argv) -> int
 			// [[BPR-2541]]. Enhance offers the application's prompts, which
 			// take the saved edit once its projection arrives, after the
 			// Prompts page says it is saved. Under RFC-BPR-0136's jitter (seed
-			// 3201842015) a press in between still opened the prompt menu;
+			// 3201842015) a press in between still offered the personal prompt;
 			// as a person would, the course closes it and presses again.
 			wait([&] {
 				auto* const control = notes->enhance_control();
@@ -1325,7 +1339,13 @@ auto main(int argc, char** argv) -> int
 					return true;
 				}
 				if (menu != nullptr && menu->isVisible()) {
+					const auto choices = menu->actions();
 					menu->hide();
+					if (choices.size() == 2 && choices.front()->text() == QStringLiteral("Enhance")) {
+						QApplication::processEvents();
+						choices.front()->trigger();
+						return true;
+					}
 				} else if (control != nullptr && control->isVisible() && control->isEnabled() && !control->running()) {
 					control->click();
 				}

@@ -138,7 +138,7 @@ namespace bpr::qt::detail {
 		explicit markdown_code_block_objects(QTextEdit& aView);
 
 		/// \brief Rebuilds the boxes for placed fences, retaining per-block Wrap.
-		void create(const markdown_code_store& aCode);
+		void create(markdown_code_store& aCode);
 		void clear();
 		void reset_wrap() { Toggled.clear(); }
 		/// \brief [[BPR-2467]]. A fence whose info string holds the word
@@ -149,9 +149,9 @@ namespace bpr::qt::detail {
 		/// \brief [[BPR-2227]]. How each box is dressed when it is made.
 		void set_dresser(markdown_code_block_dresser aDresser) { Dresser = std::move(aDresser); }
 		/// \brief Dresses every box again from the dresser.
-		void redress(const markdown_code_store& aCode);
-		void style(const markdown_code_store& aCode, const code_role_colors& aRoles, const QFont& aFont, const QFont& aCodeFont, qreal aTabStopDistance);
-		void place();
+		[[nodiscard]] auto redress(markdown_code_store& aCode) -> bool;
+		void               style(const markdown_code_store& aCode, const code_role_colors& aRoles, const QFont& aFont, const QFont& aCodeFont, qreal aTabStopDistance);
+		void               place();
 		/// The containing message may need a new height after Wrap changes.
 		std::function<void()> HeightChanged;
 

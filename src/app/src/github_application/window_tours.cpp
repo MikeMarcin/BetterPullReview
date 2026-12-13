@@ -7,6 +7,7 @@
 #include "bpr/application/review_tour_source.hpp"
 #include "bpr/application/skill_guidance.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/enhance_prompts.hpp"
 #include "bpr/core/insights_agents.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
@@ -3209,12 +3210,12 @@ namespace bpr::app {
 		auto hooks = prefs->WritingHooks;
 		if (!aRequest.Prompt.empty()) {
 			const auto macros = core::prompt_set_for_repository(PromptMacroSet, prompt_repository()).macros();
-			const auto chosen = std::ranges::find(macros, aRequest.Prompt, &core::prompt_macro::Id);
-			if (chosen == macros.end() || core::flow_of_result(chosen->Body.Result) != std::optional{ core::prompt_flow::enhance }) {
+			const auto chosen = core::enhance_prompt_override(aRequest.Prompt, macros);
+			if (!chosen) {
 				refuse(QStringLiteral("That prompt is no longer a Rewrite text prompt. Choose another from Enhance. Your text is unchanged."));
 				return;
 			}
-			hooks.Overrides[static_cast<std::size_t>(hook)] = chosen->Body.Template;
+			hooks.Overrides[static_cast<std::size_t>(hook)] = *chosen;
 		}
 		const auto prompt = application::build_writing_prompt_parts(hooks, request, sources);
 		if (!prompt) {

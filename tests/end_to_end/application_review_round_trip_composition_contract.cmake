@@ -4887,8 +4887,11 @@ function(bpr_verify_app_source_tree app_source_root)
     # receipts settle. The check button and menu send a current, enabled
     # offer through the existing Agent tab. No new capability, provider,
     # grant or GitHub mutation path.
+    # [[BPR-2227]]. Make it shorter supplies a second shipped Rewrite
+    # text instruction to the same writing hook. Revalidate personal
+    # choices at dispatch. No change to provider, mutation or grant paths.
 	set(bpr_expected_production_app_manifest_digest
-        "00c49e6f24b61277688cb3f4c02eacd633477c08e8acd8e107aa3aea3d0807b5"
+        "9338058d59ba8511a969c1f683274dfeb4deb31d9275f1a3e0f077123ff7fecc"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -565,18 +565,19 @@ namespace bpr::qt {
 		if (!Dispatch) {
 			return;
 		}
-		// [[BPR-2227]], RFC-BPR-0129 (owner, Q5). With a person's own Rewrite
-		// text prompts, the press offers each by name, the shipped one first.
+		// [[BPR-2227]]. Show the current built-in and personal choices.
+		// The next press can precede deferred deletion of the old popup.
 		const auto prompts = Prompts ? Prompts() : std::vector<enhance_prompt>{ };
 		if (prompts.size() > 1U) {
-			if (Menu != nullptr) {
-				Menu->deleteLater();
+			if (Menu == nullptr) {
+				Menu = new QMenu{ Button };
+				Menu->setObjectName(QStringLiteral("enhancePromptMenu"));
+				Menu->setAccessibleName(tr("Enhance with"));
+			} else {
+				Menu->clear();
 			}
-			Menu = new QMenu{ Button };
-			Menu->setObjectName(QStringLiteral("enhancePromptMenu"));
-			Menu->setAccessibleName(tr("Enhance with"));
 			for (const auto& prompt : prompts) {
-				auto* const action = Menu->addAction(prompt.Name);
+				auto* const action = Menu->addAction(QString{ prompt.Name }.replace(QLatin1Char('&'), QStringLiteral("&&")));
 				action->setObjectName(prompt.Id.empty() ? QStringLiteral("enhancePromptShipped") : QStringLiteral("enhancePromptOwn"));
 				action->setData(QString::fromStdString(prompt.Id));
 				connect(action, &QAction::triggered, this, [this, id = prompt.Id] { run(id); });

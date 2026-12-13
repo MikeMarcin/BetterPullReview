@@ -2,6 +2,7 @@
 // registry's five Features, where each Result may be placed, the migration of
 // the stored kind, a request's instruction classes, and the Feature blocks an
 // answer carries with the declared-block trust rule.
+#include "bpr/core/enhance_prompts.hpp"
 #include "bpr/core/feature_blocks.hpp"
 #include "bpr/core/prompt_editor.hpp"
 #include "bpr/core/prompt_features.hpp"
@@ -248,13 +249,22 @@ namespace {
 		second.Body.Name    = "Make it warmer";
 		const auto macros   = std::vector{ question, mine, shippedCopy, second, mine };
 		const auto offered  = flow_prompt_choices(prompt_flow::enhance, macros);
-		expect(offered.size() == 3U && offered[0].Shipped && offered[0].Name == "Enhance" && offered[0].Id == "flow.enhance.writing" && offered[1] == flow_prompt_choice{ .Id = "mine.terse", .Name = "Make it terse" }
-				   && offered[2].Id == "mine.warm",
-			   "Enhance offers the shipped prompt first, then each of the person's own once, in their order");
-		expect(flow_prompt_choices(prompt_flow::enhance, std::vector{ question }).size() == 1U, "with none of the person's own, only the shipped prompt");
+		expect(offered.size() == 4U && offered[0] == shipped_flow_prompt(prompt_flow::enhance)
+				   && offered[1] == flow_prompt_choice{ .Id = "flow.enhance.shorten", .Name = "Make it shorter", .Shipped = true }
+				   && offered[2] == flow_prompt_choice{ .Id = "mine.terse", .Name = "Make it terse" } && offered[3].Id == "mine.warm",
+			   "Enhance offers both built-ins then each enabled personal prompt once in order");
+		expect(flow_prompt_choices(prompt_flow::enhance, std::vector{ question }).size() == 2U, "both built-ins are available without a personal prompt");
 		auto off = second;
 		off.On   = false;
-		expect(flow_prompt_choices(prompt_flow::enhance, std::vector{ mine, off }).size() == 2U, "a prompt turned off is not offered");
+		expect(flow_prompt_choices(prompt_flow::enhance, std::vector{ mine, off }).size() == 3U, "a prompt turned off is not offered");
+		expect(!enhance_prompt_override(off.Id, std::vector{ off }) && !enhance_prompt_override(question.Id, macros)
+				   && !enhance_prompt_override("gone", macros) && enhance_prompt_override(mine.Id, macros) == mine.Body.Template,
+			   "a stale, disabled or repurposed choice cannot override the writing hook");
+		auto shadow = mine;
+		shadow.Id   = offered[1].Id;
+		expect(enhance_prompt_override(shadow.Id, std::vector{ shadow }).value_or("").starts_with("Make this text shorter.")
+				   && flow_prompt_choices(prompt_flow::enhance, std::vector{ shadow }).size() == 2U,
+			   "a personal prompt cannot shadow the shortcut");
 		const auto facts = sample_prompt_facts(prompt_place::agent_tab);
 		expect(evaluate_prompt_macro(mine, facts).Unmet == prompt_unmet::in_flow && !evaluate_prompt_macro(mine, facts).Offer && stable_name(prompt_unmet::in_flow) == "in-flow", "no chat offers it");
 		const auto chips = decide_prompt_offers(std::vector{ question, mine }, facts);

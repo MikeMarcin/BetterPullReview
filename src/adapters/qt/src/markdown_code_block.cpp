@@ -1,5 +1,8 @@
 #include "markdown_code_block.hpp"
 
+#include "agent_card_frame.hpp"
+#include "bpr/qt/anchored_tooltip.hpp"
+#include "conversation_glyphs.hpp"
 #include "markdown_code.hpp"
 
 #include "bpr/qt/code_sample_painter.hpp"
@@ -155,6 +158,18 @@ namespace bpr::qt::detail {
 				}
 				button->show();
 				Actions.push_back(button);
+				if (!each.Enabled && each.Explain && !each.Tip.isEmpty()) {
+					auto* const reason = make_drawer_tool(this, conversation_icon(conversation_glyph::warning, agent_card::warning_ink(palette())), tr("Why %1 is unavailable").arg(each.Text), each.ObjectName + QStringLiteral("Reason"));
+					reason->set_tinted(false);
+					reason->setToolTip(each.Tip);
+					reason->setAccessibleDescription(each.Tip);
+					reason->setFocusPolicy(Qt::StrongFocus);
+					connect(reason, &QToolButton::clicked, reason, [reason] {
+						show_anchored_tooltip(*reason, reason->rect(), reason->toolTip(), anchored_tooltip_hold::focus);
+					});
+					reason->show();
+					Actions.push_back(reason);
+				}
 			}
 			// Tab reaches the box's actions before its Wrap and Copy.
 			auto* before = Wrap->previousInFocusChain();
@@ -230,6 +245,9 @@ namespace bpr::qt::detail {
 		}
 		for (auto* const action : Actions) {
 			action->set_surface_colours(header, ink);
+			if (!action->icon().isNull()) {
+				action->setIcon(conversation_icon(conversation_glyph::warning, header.lightness() < 128 ? QColor{ 0xF2, 0xC7, 0x5C } : QColor{ 0x7A, 0x52, 0x00 }));
+			}
 		}
 	}
 
@@ -503,7 +521,7 @@ namespace bpr::qt::detail {
 		return false;
 	}
 
-	void markdown_code_block_objects::create(const markdown_code_store& aCode)
+	void markdown_code_block_objects::create(markdown_code_store& aCode)
 	{
 		auto* previous = static_cast<QWidget*>(&View);
 		for (const auto& entry : aCode.blocks()) {
@@ -534,19 +552,27 @@ namespace bpr::qt::detail {
 			Boxes[ordinal] = box;
 			// [[BPR-2227]]. A Feature block's label, place and actions.
 			if (Dresser) {
-				box->set_dress(Dresser(entry.Fence));
+				const auto dress = Dresser(entry.Fence);
+				if (dress && !dress->SyntaxPath.empty()) {
+					static_cast<void>(aCode.set_change_path(entry.Fence.Ordinal, dress->SyntaxPath));
+				}
+				box->set_dress(dress);
 			}
 		}
 	}
 
-	void markdown_code_block_objects::redress(const markdown_code_store& aCode)
+	auto markdown_code_block_objects::redress(markdown_code_store& aCode) -> bool
 	{
+		auto changed = false;
 		for (const auto& entry : aCode.blocks()) {
 			const auto found = Boxes.find(static_cast<int>(entry.Fence.Ordinal));
 			if (entry.Framed && found != Boxes.end() && !found->second.isNull()) {
-				found->second->set_dress(Dresser ? Dresser(entry.Fence) : std::nullopt);
+				const auto dress = Dresser ? Dresser(entry.Fence) : std::nullopt;
+				changed |= aCode.set_change_path(entry.Fence.Ordinal, dress ? dress->SyntaxPath : std::string{ });
+				found->second->set_dress(dress);
 			}
 		}
+		return changed;
 	}
 
 	void markdown_code_block_objects::style(const markdown_code_store& aCode, const code_role_colors& aRoles, const QFont& aFont, const QFont& aCodeFont, const qreal aTabStopDistance)

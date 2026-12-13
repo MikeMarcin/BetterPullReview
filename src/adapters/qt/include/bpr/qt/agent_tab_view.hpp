@@ -1241,6 +1241,7 @@ namespace bpr::qt {
 			core::feature_blocks                           Blocks;
 			std::map<std::size_t, std::pair<int, QString>> BlockStates;
 			QPointer<QLabel>                               FeatureNote;
+			QPointer<QToolButton>                          FeatureDetails;
 			/// RFC-BPR-0127, owner look v006. Whether the answer offers its
 			/// one keep action, Draft.
 			bool KeepOffered = false;

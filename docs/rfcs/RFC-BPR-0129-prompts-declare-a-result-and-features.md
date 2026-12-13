@@ -698,6 +698,20 @@ report page's code boxes (a Report's or Findings report's whole page) are
 not dressed, so a block in a report is copyable code there; the turn reader
 dresses it when it shows.
 
+### Owner review on 2026-12-13
+
+The editor keeps an unsaved warning beside Text until the unknown
+Feature is corrected. For missing or malformed blocks the answer keeps
+one short warning with details on request. A disabled Apply has a
+focusable warning icon that explains why. A suggested change uses the
+language of its file when syntax is available.
+
+Enhance offers its usual rewrite, then Make it shorter, then eligible
+personal Rewrite text prompts. The two built-in choices work even with
+no personal prompts. Shortening uses the existing writing permission and
+the same explicit Use suggestion step. See [[BPR-2223]] and [[BPR-2227]]
+for the returned decisions and verification.
+
 ## Questions
 
 ### Profile Settings decision

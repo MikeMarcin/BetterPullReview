@@ -347,8 +347,12 @@ namespace {
 		expect(actions.size() == 2 && actions[0]->text() == QStringLiteral("Enhance") && actions[0]->objectName() == QStringLiteral("enhancePromptShipped")
 				   && actions[1]->text() == QStringLiteral("Make it formal") && actions[1]->objectName() == QStringLiteral("enhancePromptOwn"),
 			   "each by name, the shipped one first");
+		menu->close();
+		prompts.insert(prompts.begin() + 1, { .Id = "flow.enhance.shorten", .Name = QStringLiteral("Make it shorter") });
+		f.Button->click();
+		expect(f.Binding->prompt_menu() == menu && menu->actions().size() == 3 && menu->actions()[1]->text() == QStringLiteral("Make it shorter"), "reopening replaces the choices in a single menu");
 		bpr::tests::render_prompt_sample(*menu, QStringLiteral("enhance-choices"));
-		actions[1]->trigger();
+		menu->actions().back()->trigger();
 		drain();
 		expect(f.Asked.size() == before + 1U && f.Asked.back().Prompt == "mine.formal" && f.Asked.back().Raw == "nit: maybe simpler", "the chosen prompt rides the request");
 		menu->close();

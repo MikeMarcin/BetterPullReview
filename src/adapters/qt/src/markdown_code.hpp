@@ -188,6 +188,10 @@ namespace bpr::qt::detail {
 		/// \brief Paints the suggestion boxes' numbers, signs and outline.
 		void paint_over(QPainter& aPainter, const QTextDocument& aDocument, QPointF aOffset) const;
 
+		/// Use a declared change's file name for its framed code, including
+		/// when the place becomes known only at the end of the answer.
+		[[nodiscard]] auto set_change_path(std::size_t aOrdinal, const std::string& aPath) -> bool;
+
 		[[nodiscard]] auto blocks() const noexcept -> const std::vector<block>& { return Blocks; }
 		/// \brief [[BPR-1944]]. One line's colours as `style` gives the
 		/// document's line: its language's, or a `diff` block's marks.

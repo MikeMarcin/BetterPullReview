@@ -440,7 +440,7 @@ namespace bpr::app {
 		Window->set_enhance_prompts([this] {
 			auto offered = std::vector<qt::enhance_prompt>{ };
 			for (const auto& choice : core::flow_prompt_choices(core::prompt_flow::enhance, core::prompt_set_for_repository(PromptMacroSet, prompt_repository()).macros())) {
-				offered.push_back({ .Id = choice.Shipped ? std::string{ } : choice.Id, .Name = QString::fromStdString(choice.Name) });
+				offered.push_back({ .Id = choice.Id == core::shipped_flow_prompt(core::prompt_flow::enhance).Id ? std::string{ } : choice.Id, .Name = QString::fromStdString(choice.Name) });
 			}
 			return offered;
 		});
