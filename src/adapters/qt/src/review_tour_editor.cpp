@@ -4169,6 +4169,9 @@ namespace bpr::qt {
 		new calm_text_box{ *Body };
 		Body->installEventFilter(this);
 		fields->addWidget(Body);
+		// [[BPR-1224]]. Keep the two text fields together when editing.
+		// The title row also owns Remove, constructed before the body.
+		QWidget::setTabOrder(Title, Body);
 		// [[BPR-1805]]. The explanation as the reviewer will read it, rendered
 		// as a comment is. Return in it, like the pencil, opens the source.
 		StopReader = new markdown_body_view{ StopFields };
@@ -4498,21 +4501,21 @@ namespace bpr::qt {
 	}
 	void review_tour_editor::present_stops(bool aOwnerChanged)
 	{
-		// [[BPR-1593]]. Rows may move or go; the stop's fields leave the
-		// route's card first, as a removed row deletes its widget. Only then:
-		// a save that changes no row keeps the card, and the keyboard in it.
-		auto shownIds = std::vector<qulonglong>{ };
-		for (int index = 0; index < Outline->count(); ++index) {
-			shownIds.push_back(Outline->item(index)->data(Qt::UserRole).toULongLong());
-		}
-		auto nextIds = std::vector<qulonglong>{ };
-		if (Shown.Draft && !aOwnerChanged) {
-			for (const auto& stop : Shown.Draft->Stops) {
-				nextIds.push_back(stop.Id.value());
+		// [[BPR-1593]], [[BPR-1224]]. A moved or removed row loses its
+		// widget, so detach the shared fields first. Saves and appends leave
+		// existing rows in place. Keep their readers and rendered source.
+		const auto keepsRows = [&] {
+			if (aOwnerChanged || !Shown.Draft || static_cast<std::size_t>(Outline->count()) > Shown.Draft->Stops.size()) {
+				return false;
 			}
-		}
-		const auto restructured = aOwnerChanged || shownIds != nextIds;
-		if (restructured && Outline->isAncestorOf(StopFields)) {
+			for (int row = 0; row < Outline->count(); ++row) {
+				if (Outline->item(row)->data(Qt::UserRole).toULongLong() != Shown.Draft->Stops[static_cast<std::size_t>(row)].Id.value()) {
+					return false;
+				}
+			}
+			return true;
+		};
+		if (!keepsRows() && Outline->isAncestorOf(StopFields)) {
 			RefocusStop = StopFields->isAncestorOf(QApplication::focusWidget()) ? QPointer<QWidget>{ QApplication::focusWidget() } : QPointer<QWidget>{ };
 			StopFields->setParent(this);
 			StopFields->hide();

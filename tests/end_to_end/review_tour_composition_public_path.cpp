@@ -58,6 +58,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollArea>
@@ -426,6 +427,27 @@ namespace {
 		expect(surface->selected_source_range() && surface->selected_source_range()->first.Line == static_cast<std::uint32_t>(aFirst) && surface->selected_source_range()->second.Line == static_cast<std::uint32_t>(aLast), "native text selection is an actual inclusive source range");
 	}
 
+	void check_stop_field_order(qt::review_tour_editor& aEditor)
+	{
+		expect(aEditor.stop_title()->hasFocus(), "a new stop starts in its title");
+		key(aEditor.stop_title(), QKeyCombination{ Qt::Key_Tab });
+		const auto* const focus = QApplication::focusWidget();
+		expect(aEditor.stop_body()->hasFocus(),
+			   ("Tab from the title should reach the body, reached " + (focus ? focus->objectName().toStdString() : std::string{ "no widget" })).c_str());
+		key(aEditor.stop_body(), QKeyCombination{ Qt::ShiftModifier, Qt::Key_Backtab });
+		expect(aEditor.stop_title()->hasFocus(), "Backtab from the body returns to the title");
+		key(aEditor.stop_title(), QKeyCombination{ Qt::Key_Tab });
+		expect(aEditor.stop_body()->hasFocus(), "Tab returns to the body");
+	}
+
+	void complete_route_action()
+	{
+		// This course drives the window before exec(). Retire the previous
+		// widgets between actions just as returning to the event loop would.
+		QApplication::processEvents();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+
 	void seed_route(qt::workbench_window& aWindow, std::size_t aCount)
 	{
 		auto& editor = *aWindow.tour_editor();
@@ -436,21 +458,29 @@ namespace {
 			// [[BPR-1783]]. A new stop starts in its title, and Tab goes on to its body.
 			wait([&] { return editor.selected_stop() && editor.selected_stop()->Title.empty() && editor.stop_title()->hasFocus(); }, "a new stop takes the keyboard in its title");
 			editor.stop_title()->insertPlainText(QStringLiteral("Why this boundary matters"));
-			key(editor.stop_title(), QKeyCombination{ Qt::Key_Tab });
-			expect(editor.stop_body()->hasFocus(), "Tab from a new stop's title reaches its body");
+			check_stop_field_order(editor);
 			editor.stop_body()->insertPlainText(QStringLiteral("The explanation and source stay together. Review the invariant and its limits.\n\n") + QString(944, QLatin1Char{ 'x' }));
 		}
 		while (editor.shown().Draft->Stops.size() < aCount) {
 			const auto before = editor.shown().Draft->Stops.size();
 			editor.findChild<QAction*>(QStringLiteral("tourDuplicate"))->trigger();
+			if (editor.shown().Draft->Stops.size() != before + 1) {
+				const auto& shown = editor.shown();
+				std::cerr << "tour-duplicate: before=" << before << " after=" << shown.Draft->Stops.size()
+						  << " revision=" << shown.Draft->Revision << " saved=" << shown.SavedRevision
+						  << " refusal=" << static_cast<int>(shown.Refusal) << " store-failure=" << (shown.Failure ? static_cast<int>(*shown.Failure) : -1) << '\n';
+			}
 			expect(editor.shown().Draft->Stops.size() == before + 1, "normal duplicate admits each bounded stop");
-			QApplication::processEvents();
+			complete_route_action();
 		}
 		saved(editor);
+		if (editor.stop_view().Mode == core::tour_stop_view_mode::edit) {
+			editor.finish_stop_edit();
+		}
 		editor.show_stops();
 		expect(editor.stop_view().Mode == core::tour_stop_view_mode::read && QApplication::focusWidget() == editor.findChild<QWidget*>(QStringLiteral("tourStopEdit")), "a written stop opens to read, the keyboard on its pencil (BPR-1805)");
 		editor.outline()->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
-		QApplication::processEvents();
+		complete_route_action();
 	}
 
 	void measure_route(qt::workbench_window& aWindow, std::size_t aCount, const QString& aCapture)
@@ -464,15 +494,19 @@ namespace {
 		for (std::size_t i = 0; i < navigation.size(); ++i) {
 			timer.restart();
 			editor.outline()->setCurrentRow(static_cast<int>((i * 17U) % aCount), QItemSelectionModel::ClearAndSelect);
-			QApplication::processEvents();
+			complete_route_action();
 			navigation[i] = timer.nsecsElapsed();
 			expect(editor.selected_stop() && editor.selected_stop()->Id == editor.shown().Draft->Stops[(i * 17U) % aCount].Id, "measured navigation selects exact stable stop");
-			const auto before = editor.stop_body()->toPlainText();
+			editor.begin_stop_edit();
+			expect(editor.stop_body()->isVisible() && !editor.stop_body()->isReadOnly(), "the measured edit uses the visible stop body");
+			const auto before    = editor.stop_body()->toPlainText();
+			const auto insertion = QStringLiteral(" Unicode 日本語 😀");
 			timer.restart();
 			editor.stop_body()->moveCursor(QTextCursor::End);
-			editor.stop_body()->insertPlainText(QStringLiteral(" Unicode 日本語 😀"));
-			QApplication::processEvents();
+			editor.stop_body()->insertPlainText(insertion);
+			complete_route_action();
 			editing[i] = timer.nsecsElapsed();
+			expect(editor.stop_body()->toPlainText() == before + insertion && editor.selected_stop()->Body == (before + insertion).toStdString(), "the Unicode insertion reaches the selected stop before Undo");
 			editor.stop_body()->undo();
 			expect(editor.stop_body()->toPlainText() == before && editor.selected_stop()->Body == before.toStdString(), "measured native undo restores exact saved prose");
 		}
@@ -484,10 +518,11 @@ namespace {
 		std::cout << "tour-measure stops=" << aCount << " encoded-bytes=" << core::retained_tour_bytes(*editor.shown().Draft)
 				  << " seed-ms=" << seedMs << " save-drain-ms=" << saveMs
 				  << " navigation-median-us=" << navigation[8] / 1000 << " navigation-max-us=" << navigation.back() / 1000
-				  << " edit-median-us=" << editing[8] / 1000 << " edit-max-us=" << editing.back() / 1000 << " samples=16\n";
+				  << " edit-median-us=" << editing[8] / 1000 << " edit-max-us=" << editing.back() / 1000 << " samples=16\n"
+				  << std::flush;
 		if (!aCapture.isEmpty()) {
 			aWindow.resize(1440, 1000);
-			QApplication::processEvents();
+			complete_route_action();
 			expect(aWindow.grab().save(aCapture + QStringLiteral("-%1.png").arg(aCount)), "qualification source and tour capture saved");
 		}
 	}
@@ -2058,9 +2093,14 @@ auto main(int argc, char** argv) -> int
 				   "the window is in Author with the one tour's tab in front and the file's tab still in the strip");
 		}
 		const auto addedId = editor.selected_stop()->Id;
+		check_stop_field_order(editor);
 		key(write(editor), QKeySequence{ QKeySequence::Undo }[0]);
+		const auto retainedRow  = editor.outline()->currentRow() == 0 ? 1 : 0;
+		const auto retainedCard = QPointer<QWidget>{ editor.stop_card_at(retainedRow) };
+		expect(retainedCard && retainedCard->objectName() == QStringLiteral("tourStopReadCard"), "a different stop has a reading card before append");
 		key(write(editor), QKeySequence{ QKeySequence::Redo }[0]);
 		expect(editor.selected_stop()->Id == addedId && editor.outline()->currentRow() == 3, "Add redo restores new selected identity and ordinal");
+		expect(retainedCard && retainedCard == editor.stop_card_at(retainedRow), "appending a stop keeps an unchanged reading card and its rendered source");
 		key(write(editor), QKeySequence{ QKeySequence::Undo }[0]);
 		editor.outline()->setCurrentRow(1, QItemSelectionModel::ClearAndSelect);
 		saved(editor);
