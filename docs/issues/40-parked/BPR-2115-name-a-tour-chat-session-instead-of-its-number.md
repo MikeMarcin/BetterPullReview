@@ -2,10 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2115"
 title: "Ask the owner whether an unnamed chat session should take the agent's own title"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0100"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2115--BPR-2115--595cd4a2b09f.json","origin":"owner feedback note on RFC-BPR-0100-chat-lower-edge, session c46887c9, 2026-11-11","related_cards":["BPR-1995"],"milestone_plan":{"id":"bpr-2115-agent-session-titles","path":"docs/rfcs/plans/bpr-2115-agent-session-titles/milestone-plan.json"}}
 depends_on: []
+parked_on: "human-review"
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"ec38ae4cfc04cd454caf332032004e3285e0aebf","evidence":{"kind":"observation","detail":"The composed Fixture agent course displayed the reported title. The History pencil saved a reviewer override and clearing it restored the title without changing the session or transcript. The SQLite course reopened the catalog and kept the saved name. The wide-font run passed with seed 2115, time scale 3, two contention workers and font stretch 125."}},{"criterion":"AC2","outcome":"pass","revision":"ec38ae4cfc04cd454caf332032004e3285e0aebf","evidence":{"kind":"command","detail":"core_agent_session_management, application_agent_launch, application_antigravity_acp_decoder, application_agent_protocol_loop, sqlite_agent_session_management. Exact native-handle matching, updates after completion, restart, fallback, and late updates after deletion were exercised."}},{"criterion":"AC3","outcome":"pending","revision":"ec38ae4cfc04cd454caf332032004e3285e0aebf","evidence":{"kind":"artifact","detail":"History title look session 9c0259a9593982c1aa659f067eb81ef6 at /Users/jaeger/.attended-review-state/bpr-2115-2026-12-12.pDufQ438/state. Candidate chat-history-titles-look, fingerprint 14a4d7a27885194a67e7d7960c191b4761840147efd322f18424593d02eec6b7, setup cursor 3. Frozen executable SHA-256 8a49f7025ac3eeba6050a7d967e65d2405f075651b9b647e7685f471bc78b218."}}]
 ---
 
 # Name a tour chat session instead of showing its number
@@ -89,3 +91,24 @@ look.
   metadata continue to use the fallback.
 - **AC3:** The owner accepts the titles and renaming in shared History on a
   frozen tests-on build using the Fixture agent.
+
+
+## Verification and execution record
+
+The shared History now uses a reported title for the exact native session
+where Codex App Server or Antigravity ACP supplies it. The SQLite catalog
+keeps it beside the conversation. A reviewer name takes precedence,
+including after a restart. A title update leaves the transcript, selected
+session and continuation intact.
+
+Candidate `ec38ae4cfc04cd454caf332032004e3285e0aebf` passed the core, protocol, SQLite and
+Qt session-menu checks. `application_agent_antigravity_question_public_path`
+opened History, renamed a titled fixture conversation and cleared the
+reviewer name. It passed at normal conditions and under jitter seed 2115,
+time scale 3, two contention workers and font stretch 125. The frozen
+launcher opened the titled History menu on the fixture pull request.
+Cocoa offscreen reproduced the menu on the frozen image.
+
+AC3 is pending in attended review `9c0259a9593982c1aa659f067eb81ef6`, state
+`/Users/jaeger/.attended-review-state/bpr-2115-2026-12-12.pDufQ438/state`. Handoff cursor 3. The owner can
+rename the opened session and clear the name to judge the behavior.
