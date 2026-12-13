@@ -1455,6 +1455,18 @@ namespace {
 		if (holds(aRequest, "bpr.review-preparation")) {
 			return R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"ok","replacement_text":"Fixture rewrite: the loop does the same work twice. Could it run once?","notes":[]})";
 		}
+		// [[BPR-2078]]. Two drafts about renderer.cpp:6 in check-failure-v1.
+		// Keep the fixture's exact current line here. A change to the file or
+		// the selected range must fail the same check as a real stale answer.
+		if (holds(aRequest, "suggest.lines") && holds(aRequest, "src/engine/renderer.cpp")) {
+			const auto draft = holds(aRequest, "suggest.comment\\t") ? line_after(aRequest, "suggest.comment\\t") : line_after(aRequest, "suggest.comment\t");
+			if (draft == "Explain why we draw before presenting.") {
+				return R"({"first_line":6,"last_line":6,"current":"\tdraw_scene();","replacement":"\t// Draw the scene before presenting the frame.\n\tdraw_scene();"})";
+			}
+			if (draft == "Use the previous version.") {
+				return R"({"first_line":6,"last_line":6,"current":"\tdraw_scene(); ","replacement":"\t// Draw the scene before presenting the frame.\n\tdraw_scene();"})";
+			}
+		}
 		if (holds(aRequest, "suggest.")) {
 			return "These lines need no change for that comment.\n\n_Fixture agent: a canned answer, nothing was spent._";
 		}

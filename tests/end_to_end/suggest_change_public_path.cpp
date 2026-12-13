@@ -16,6 +16,8 @@
 ///   draft exactly. A reply whose stated text is one byte off and a reply
 ///   that is a sentence are refused with their reasons, never opened in the
 ///   code, and the reply reads as text. Nothing reaches GitHub.
+/// - `suggest --fixture`: the same actions on check-failure-v1 with the
+///   frozen build's Fixture agent, including Keep, Undo and both refusals.
 /// - `suggest STUB --attended`: the applied change, then the window stays open
 ///   for a person to look; closing it ends the course.
 
@@ -128,10 +130,10 @@ auto main(int argc, char** argv) -> int
 	qputenv("QT_QPA_PLATFORM", qEnvironmentVariableIsSet("QT_QPA_PLATFORM") ? qgetenv("QT_QPA_PLATFORM") : QByteArray{ "offscreen" });
 	QApplication qtApplication{ argc, argv };
 	if (argc < 3 || std::string_view{ argv[1] } != "suggest") {
-		std::cerr << "usage: suggest_change_public_path suggest STUB [--attended]\n";
+		std::cerr << "usage: suggest_change_public_path suggest (STUB|--fixture) [--attended]\n";
 		return EXIT_FAILURE;
 	}
-	const auto    stub     = std::filesystem::path{ argv[2] };
+	const auto    fixture  = std::string_view{ argv[2] } == "--fixture";
 	const auto    attended = argc > 3 && std::string_view{ argv[3] } == "--attended";
 	QTemporaryDir data;
 	auto          dataRoot = e2e::private_data_root(data);
@@ -139,19 +141,20 @@ auto main(int argc, char** argv) -> int
 		std::cerr << "private data root refused\n";
 		return EXIT_FAILURE;
 	}
-	auto search = e2e::stub_claude_search(std::filesystem::path{ data.path().toStdString() } / "stub-claude-search", stub);
-	if (!search) {
-		std::cerr << "stub claude search refused\n";
-		return EXIT_FAILURE;
-	}
 	std::unique_ptr<app::github_application> application;
 	try {
-		auto options                  = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
-		options.ClaudeAgentExecutable = stub;
-		options.ClaudeSearch          = search;
-		auto terminal                 = false;
-		auto startup                  = access::start(app::detail::github_public_path_fixture::nested_folders_v1,
-													  std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
+		auto options = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
+		if (fixture) {
+			options.FixtureAgentSession = true;
+		} else {
+			const auto stub               = std::filesystem::path{ argv[2] };
+			options.ClaudeAgentExecutable = stub;
+			options.ClaudeSearch          = e2e::stub_claude_search(std::filesystem::path{ data.path().toStdString() } / "stub-claude-search", stub);
+			expect(options.ClaudeSearch.has_value(), "stub claude search");
+		}
+		auto terminal = false;
+		auto startup  = access::start(fixture ? app::detail::github_public_path_fixture::check_failure_v1 : app::detail::github_public_path_fixture::nested_folders_v1,
+									  std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "startup terminal");
 		expect(application != nullptr, "startup succeeds");
 		application->show();
@@ -164,7 +167,13 @@ auto main(int argc, char** argv) -> int
 		const auto launchesAt = [&] { return access::agent_invocation_evidence(*application).AgentProcessLauncherInvocations; };
 		const auto path       = QString::fromUtf8(changed_path.data(), static_cast<qsizetype>(changed_path.size()));
 		wait([&] { return window.open_file_in_review(path) && window.active_document_path() == path; }, "the file opens in Review");
-		agent_ready(window);
+		if (fixture) {
+			window.open_agent_question();
+			wait([&] { return window.agent_tab()->setup_readiness() == qt::agent_setup_readiness::ready; }, "fixture agent ready");
+		} else {
+			agent_ready(window);
+		}
+		wait([&] { return access::agent_conversation_loaded(*application).value_or(true); }, "saved conversation loaded");
 		auto* const tab = window.agent_tab();
 
 		// A head line the pull request adds: in a changed region.
@@ -185,9 +194,11 @@ auto main(int argc, char** argv) -> int
 		const auto turnsBefore   = tab->turn_count();
 
 		// AC01. Offered on the draft's field menu, where its lines take a suggestion.
-		auto* const field = window.conversation_panel()->cards()->draft_editor();
-		field->setPlainText(QStringLiteral("STUB_APPLY: note this line."));
-		wait([&] { return editor->shown_draft() && editor->shown_draft()->Body == "STUB_APPLY: note this line." && !editor->rejected_candidate(); }, "the words are the draft's");
+		auto* const field   = window.conversation_panel()->cards()->draft_editor();
+		const auto  request = fixture ? "Explain why we draw before presenting." : "STUB_APPLY: note this line.";
+		const auto  marker  = fixture ? "// Draw the scene before presenting the frame." : "SUGGEST_ECHO system=1";
+		field->setPlainText(QString::fromUtf8(request));
+		wait([&] { return editor->shown_draft() && editor->shown_draft()->Body == request && !editor->rejected_candidate(); }, "the words are the draft's");
 		auto* const suggest = card_child_action(window, QStringLiteral("threadDraftSuggestChange"));
 		expect(suggest != nullptr && suggest->isVisible() && suggest->isEnabled() && window.agent_suggestion_presentation_now().Offered, "Suggest the Change is offered on the draft");
 		expect(launchesAt() == setupLaunches, "writing a comment launches no agent");
@@ -202,7 +213,7 @@ auto main(int argc, char** argv) -> int
 		auto* const head = window.comparison_surface()->head_editor();
 		expect(head != nullptr, "it opens in the head pane");
 		const auto& lines = head->model().state().Lines;
-		expect(line < lines.size() && lines[line].Content.find("SUGGEST_ECHO system=1") != std::string::npos, "the agent's line is in the code, and its prompt was the system prompt");
+		expect(line < lines.size() && lines[line].Content.find(marker) != std::string::npos, "the expected replacement is in the head pane");
 		expect(body(window) == before, "the draft comment is unchanged until it is kept");
 		const auto plan = window.agent_suggestion_presentation_now();
 		std::cout << "suggest-change: proposed line=" << line + 1U << " panel=\"" << plan.Line.toStdString() << "\"\n";
@@ -225,7 +236,7 @@ auto main(int argc, char** argv) -> int
 		first->click();
 		wait([&] { return core::split_suggestion_body(body(window)).has_value() && !editor->rejected_candidate(); }, "the block is in the draft");
 		const auto split = core::split_suggestion_body(body(window));
-		expect(split->Prose == "STUB_APPLY: note this line." && !split->Block.empty() && split->Block.front().find("SUGGEST_ECHO") != std::string::npos,
+		expect(split->Prose == request && !split->Block.empty() && split->Block.front().find(marker) != std::string::npos,
 			   "the draft holds its words as written and the agent's block");
 		expect(phase(window) == qt::agent_suggestion_phase::kept && first->text() == QStringLiteral("Undo"), "Undo takes Keep change's place");
 		// One Undo restores the draft as it was.
@@ -246,7 +257,7 @@ auto main(int argc, char** argv) -> int
 			expect(launchesAt() == launches + 1U, "one call");
 			expect(shown.Line.contains(aReason), "the panel says which check failed: " + shown.Line.toStdString());
 			auto* const head2 = window.comparison_surface()->head_editor();
-			expect(head2 == nullptr || head2->model().state().Lines[line].Content.find("SUGGEST_ECHO") == std::string::npos, "it is never shown as a suggestion");
+			expect(head2 == nullptr || head2->model().state().Lines[line].Content.find(fixture ? marker : "SUGGEST_ECHO") == std::string::npos, "it is never shown as a suggestion");
 			expect(QString::fromStdString(body(window)) == aWords, "the draft is unchanged");
 			auto* const read = card_child<QAbstractButton>(window, QStringLiteral("suggestChangeFirst"));
 			auto* const view = card_child<QPlainTextEdit>(window, QStringLiteral("suggestChangeReply"));
@@ -259,8 +270,8 @@ auto main(int argc, char** argv) -> int
 			expect(phase(window) == qt::agent_suggestion_phase::idle, "Dismiss closes the panel");
 			std::cout << "suggest-change: refused \"" << shown.Line.toStdString() << "\"\n";
 		};
-		refusedCourse(QStringLiteral("STUB_WRONG_BYTE: note this line."), QStringLiteral("differs from the head"));
-		refusedCourse(QStringLiteral("STUB_PROSE: note this line."), QStringLiteral("was not a change to these lines"));
+		refusedCourse(fixture ? QStringLiteral("Use the previous version.") : QStringLiteral("STUB_WRONG_BYTE: note this line."), QStringLiteral("differs from the head"));
+		refusedCourse(fixture ? QStringLiteral("Is this needed?") : QStringLiteral("STUB_PROSE: note this line."), QStringLiteral("was not a change to these lines"));
 
 		// AC04. Nothing reached GitHub.
 		const auto after = access::review_mutation_evidence(*application);
