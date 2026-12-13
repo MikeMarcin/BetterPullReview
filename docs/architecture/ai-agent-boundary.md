@@ -549,7 +549,7 @@ Earlier storage omissions that were never recorded remain unknown.
 History uses the reviewer's saved name, then the agent-reported title of the
 exact native session, then its first question or “New session”. The
 runtime reads Codex App Server's thread name and Antigravity ACP's session
-info update as bounded display metadata. A title never becomes transcript
+info update as bounded one-line text. A title never becomes transcript
 text or changes session selection or continuation. The local catalog keeps
 titles in `agent-sessions.sqlite3` beside the related conversation. Deleting
 that conversation removes its title along with its turns. [[BPR-2115]]
@@ -560,10 +560,11 @@ is neither deletion nor profile purge. Both legacy and native writers share the
 500-record admission bound across surfaces/generations. Admission refuses safely
 instead of pruning protected records or owned workspaces; an existing record can
 still be saved at capacity. A failed legacy or native save is visible. The
-128-entry invocation metadata catalog does not own resume state. BPR metadata and
-saved prose live in the profile's `agent-setup.sqlite3`; agent-owned transcripts
-and retained workspaces have separate ownership and cleanup. Removing the setup/history catalog does not delete agent-owned transcripts or
-establish safe retained-workspace reclamation.
+128-entry invocation metadata catalog does not own resume state. The profile's
+`agent-sessions.sqlite3` holds BPR's conversation records and saved prose.
+Agent-owned transcripts and retained workspaces have separate ownership and
+cleanup. Removing the local session catalog leaves those transcripts and
+requires separate checks to reclaim retained workspaces.
 
 
 **A question about one conversation ([[BPR-1773]]).** The eighth entry

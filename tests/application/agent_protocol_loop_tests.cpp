@@ -968,7 +968,7 @@ namespace {
 			{ .Status = agent_protocol_pipe_read_status::data, .Bytes = "{\"id\":0,\"result\":{}}\n" },
 			{ .Status = agent_protocol_pipe_read_status::data, .Bytes = "{\"id\":1,\"result\":{\"thread\":{\"id\":\"t\"}}}\n" },
 			{ .Status = agent_protocol_pipe_read_status::data,
-			  .Bytes  = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"turn\",\"status\":\"inProgress\"}}}\n"
+			  .Bytes  = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"turn\",\"status\":\"inProgress\",\"items\":[]}}}\n"
 						"{\"method\":\"item/completed\",\"params\":{\"threadId\":\"t\",\"turnId\":\"turn\",\"item\":{\"type\":\"agentMessage\",\"id\":\"a\",\"text\":\"answer\"}}}\n"
 						"{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"turn\",\"status\":\"completed\",\"items\":[]}}}\n" },
 			{ },
@@ -984,9 +984,9 @@ namespace {
 				saved = aTitle;
 			});
 		const auto result = run_agent_protocol_loop(launched, { }, wire);
-		expect(saved == "Renderer review" && port.Completed == 1U && port.NextCalls == 1U, "a title is saved while the connection waits for a later turn");
 		expect(result.Outcome == application::agent_run_outcome::success && result.AssistantItems == std::vector<std::string>{ "answer" } && wire.Writes.size() == 3U,
 			   "the late title neither changes output nor writes another question");
+		expect(saved == "Renderer review" && port.Completed == 1U && port.NextCalls == 1U, "a title is saved while the connection waits for a later turn");
 	}
 
 	void test_native_idle_output_bound_and_no_inference()
