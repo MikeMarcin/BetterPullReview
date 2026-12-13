@@ -2,8 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2583"
 title: "Composition source contract times out on Windows"
-status: "Parked"
-parked_on: "human-review"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P2"
