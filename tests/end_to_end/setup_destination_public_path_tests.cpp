@@ -1701,6 +1701,7 @@ namespace {
 		options.ApplicationDataRoot = e2e::private_data_root(temporary);
 		expect(options.ApplicationDataRoot.has_value(), "private endpoint course root");
 		options.ModifiedMissingEndpointCourse = true;
+		options.RepeatReadSessions            = true;
 		options.ReviewSubmissionServer        = std::make_shared<app::detail::review_submission_fixture_state>();
 		std::unique_ptr<app::github_application> owner;
 		auto                                     terminal = false;

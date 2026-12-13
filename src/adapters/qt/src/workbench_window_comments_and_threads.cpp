@@ -432,6 +432,17 @@ namespace bpr::qt {
 			return;
 		}
 		if (aAction == core::unattachable_action::post_as_file_comment) {
+			const auto* const comparison = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
+			if (comparison && comparison->Alignment.Key.EarlierUnavailable) {
+				// Later-only drafts can go on the file only after this explicit
+				// gesture changes their subject. Publish uses the accepted edit.
+				const auto id   = draft->Id;
+				const auto body = core::suggestion_as_code_block(ReviewEditor->body_editor()->toPlainText().toStdString(), active_document_path().toStdString());
+				if (ReviewEditor->convert_to_file_comment(QString::fromStdString(body))) {
+					publish_when_ready(id);
+				}
+				return;
+			}
 			// Chosen: the drawer's own Publish posts it on the file, linking
 			// to its line, exactly as the warning said.
 			FilePostConsent = draft->Id;
