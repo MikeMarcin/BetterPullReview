@@ -403,6 +403,9 @@ namespace bpr::qt {
 	{
 		ReviewersOffered = aOffered;
 		RequestReview->setVisible(aOffered);
+		if (!aOffered) {
+			show_removal_status({ });
+		}
 		offer_request_removal();
 		if (!aOffered && ReviewerPicker != nullptr && ReviewerPicker->isVisible()) {
 			// Withdrawn while open: the picker closes and says so.
@@ -441,8 +444,19 @@ namespace bpr::qt {
 		offer_request_removal();
 	}
 
+	void pull_request_overview_page::show_removal_status(const QString& aMessage)
+	{
+		RemovalStatus->setText(aMessage);
+		RemovalStatus->setVisible(!aMessage.isEmpty());
+	}
+
 	void pull_request_overview_page::present_reviewer_picker(const core::reviewer_picker_state& aState)
 	{
+		// [[BPR-1809]]. A failed removal restores the row. Say why in
+		// People when there is no open picker to present the answer.
+		const auto explain = ReviewersOffered && !aState.Open && aState.NoticeRemoval
+			&& (aState.Notice == core::reviewer_notice::failed || aState.Notice == core::reviewer_notice::not_removed);
+		show_removal_status(explain ? reviewer_picker::status_text(aState) : QString{ });
 		if (ReviewerPicker == nullptr) {
 			if (!aState.Open) {
 				return;

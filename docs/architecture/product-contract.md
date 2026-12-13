@@ -356,8 +356,11 @@ Return chooses and Escape closes. The mutation's contract is in the
 A person's open request in People's roster has Remove at the row's end
 ([[BPR-1809]]), reached by Tab and named for the person. Pressing it marks the
 row removing at once and asks GitHub once to withdraw the request; GitHub's
-answer takes the row away, or puts it back if GitHub kept it. In the picker a
-requested person says Remove under the pointer, and Delete withdraws the
+answer takes the row away, or puts it back if GitHub kept it. If GitHub
+refuses, still lists the request or cannot confirm removal, the open picker
+explains what happened. With the picker closed, People gives the same
+explanation beside the restored request until a retry or a fresh read.
+In the picker a requested person says Remove under the pointer, and Delete withdraws the
 highlighted person's request. Nothing is sent when GitHub has no open request
 for them. A team's request is shown but not removable here.
 

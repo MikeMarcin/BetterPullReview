@@ -3976,7 +3976,7 @@ namespace {
 	void test_a_review_request_is_removed_from_people()
 	{
 		auto page = qt::pull_request_overview_page{ };
-		page.resize(1100, 760);
+		page.resize(1100, 900);
 		page.show();
 		const auto read = status_projection();
 		page.present(read);
@@ -4019,9 +4019,39 @@ namespace {
 			   "a request being removed says so and offers nothing more");
 		render_reviewer_picker(page, "people-review-request-removing-light.png");
 		expect(page.present_review_requests(read) && row("tbutler")->remove_button() != nullptr, "a request GitHub kept offers Remove again");
+		const auto attempt = core::remove_reviewer({ }, "tbutler", { "tbutler" }).State;
+		const auto refused = core::fail_reviewer_request(attempt, attempt.Request, core::reviewer_request_failure::refused);
+		page.present_reviewer_picker(refused);
+		settle();
+		auto* const status = page.findChild<QLabel*>(QStringLiteral("overviewRemovalStatus"));
+		expect(status != nullptr && status->isVisible() && status->textFormat() == Qt::PlainText && status->wordWrap()
+				   && status->text() == QStringLiteral("GitHub did not let you remove the review request for tbutler.")
+				   && page.reviewer_picker_popup() == nullptr && gestures.size() == 1U && fileSignals == 0,
+			   "People explains a refused removal beside the restored request without opening a picker or dispatching again");
+		render_reviewer_picker(page, "people-review-removal-refused-light.png");
+		const auto retry = core::remove_reviewer(refused, "tbutler", { "tbutler" }).State;
+		page.present_reviewer_picker(retry);
+		expect(status->isHidden() && status->text().isEmpty(), "a new attempt clears the previous refusal");
+		const auto stillListed = core::finish_reviewer_request(retry, retry.Request, { .Requested = { "tbutler" }, .Written = true });
+		page.present_reviewer_picker(stillListed);
+		expect(status->isVisible() && status->text() == QStringLiteral("GitHub still lists a review request for tbutler."), "People reports a request GitHub kept");
+		page.present_reviewer_picker(core::finish_reviewer_request(retry, retry.Request, { .Requested = { }, .Written = true }));
+		expect(status->isHidden() && status->text().isEmpty(), "a confirmed removal leaves no warning");
+		page.present_reviewer_picker(core::fail_reviewer_request(retry, retry.Request, core::reviewer_request_failure::connection));
+		expect(status->isVisible() && status->text().contains(QStringLiteral("tbutler")) && status->text().contains(QStringLiteral("Refresh")),
+			   "a lost answer asks the reader to check the refreshed request");
+		page.present(read);
+		expect(status->isHidden() && status->text().isEmpty(), "a fresh read retires the old warning");
+		page.present_reviewer_picker(refused);
+		auto other   = read;
+		other.Number = core::pull_request_number{ read.Number.value() + 1U };
+		page.present(other);
+		expect(status->isHidden() && status->text().isEmpty(), "the next pull request inherits no warning");
+		page.present(read);
+		page.present_reviewer_picker(refused);
 		page.set_reviewer_requests_offered(false);
 		settle();
-		expect(row("tbutler")->remove_button() == nullptr, "a withdrawn offer withdraws Remove");
+		expect(row("tbutler")->remove_button() == nullptr && status->isHidden() && status->text().isEmpty(), "withdrawing the offer withdraws Remove and its warning");
 
 		page.set_reviewer_requests_offered(true);
 		auto state = core::accept_reviewer_search(core::open_reviewer_picker({ }).State, 1U, reviewer_answer());
@@ -4031,6 +4061,11 @@ namespace {
 		auto* const list   = picker->people();
 		gestures.clear();
 		list->setCurrentRow(2);
+		const auto  local = list->visualItemRect(list->currentItem()).center();
+		QMouseEvent hover{ QEvent::MouseMove, QPointF{ local }, QPointF{ list->viewport()->mapToGlobal(local) }, Qt::NoButton, Qt::NoButton, Qt::NoModifier };
+		QApplication::sendEvent(list->viewport(), &hover);
+		settle();
+		render_reviewer_picker(page, "people-picker-remove-light.png");
 		press(picker->search_field(), Qt::Key_Delete);
 		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "rui",
 			   "Delete removes the highlighted requested person");
@@ -4045,6 +4080,14 @@ namespace {
 		expect(qt::reviewer_picker::status_text(removed) == QStringLiteral("Removed the review request for rui."), "GitHub's answer is said");
 		const auto kept = core::finish_reviewer_request(asked.State, asked.State.Request, { .Requested = { "rui" }, .Written = true });
 		expect(qt::reviewer_picker::status_text(kept) == QStringLiteral("GitHub still lists a review request for rui."), "a request GitHub kept is said plainly");
+		page.present_reviewer_picker(kept);
+		expect(status->isHidden() && picker->status()->text() == qt::reviewer_picker::status_text(kept), "an open picker says it once");
+		const auto changed = core::fail_reviewer_request(asked.State, asked.State.Request, core::reviewer_request_failure::target_changed);
+		expect(qt::reviewer_picker::status_text(changed).contains(QStringLiteral("remove")) && qt::reviewer_picker::status_text(changed).contains(QStringLiteral("rui")),
+			   "a changed target names the removal and person");
+		page.present_reviewer_picker(core::close_reviewer_picker(changed));
+		page.clear();
+		expect(status->isHidden() && status->text().isEmpty(), "clearing the page discards a closed picker's warning");
 	}
 
 	/// \brief [[BPR-1852]]. Renders the page for an attended look when

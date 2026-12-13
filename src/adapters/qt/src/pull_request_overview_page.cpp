@@ -1144,6 +1144,9 @@ namespace bpr::qt {
 		RequestReview->setToolTip(QStringLiteral("Ask someone to review this pull request"));
 		RequestReview->hide();
 		people.Body->addWidget(RequestReview, 0, Qt::AlignLeft);
+		RemovalStatus = makeText(peopleBody, QStringLiteral("overviewRemovalStatus"));
+		RemovalStatus->hide();
+		people.Body->addWidget(RemovalStatus);
 		connect(RequestReview, &QPushButton::clicked, this, [this] {
 			if (ReviewersOffered && ReviewerDispatch) {
 				ReviewerDispatch({ .Kind = reviewer_picker_gesture::kind::open });

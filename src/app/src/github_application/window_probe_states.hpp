@@ -327,6 +327,7 @@ namespace bpr::app {
 			awaiting_reviewer_refusal_listed,
 			awaiting_reviewer_refused,
 			// [[BPR-1809]].
+			awaiting_reviewer_removal_refused,
 			awaiting_reviewer_removed,
 			// [[BPR-1852]].
 			awaiting_draft_offered,

@@ -12,8 +12,9 @@ cmake_minimum_required(VERSION 4.4.2)
 # withdrawn with the picker saying why.
 # [[BPR-1809]]. The confirmed request then offers Remove in People's roster,
 # a keyboard-reachable button named for the person: pressing it marks the row
-# removing at once and writes the removal exactly once, GitHub's answer takes
-# the row away, and removing them again sends nothing.
+# removing at once. A refusal restores the row and explains why in People
+# with the picker closed. An explicit retry clears the warning and writes
+# once. The row disappears and removing the same person again sends nothing.
 # [[BPR-2601]]. Choosing the suggestion, who has reviewed already, asks
 # nothing and offers Request re-review beside the picker's line; pressing it
 # asks GitHub once (the refused request above).

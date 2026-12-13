@@ -968,6 +968,7 @@ namespace bpr::qt {
 		void present_people();
 		void present_request_rows();
 		void offer_request_removal();
+		void show_removal_status(const QString& aMessage);
 		void show_value(overview_value aValue, bool aShown);
 		void remember_sections();
 		void hide_status();
@@ -1134,6 +1135,7 @@ namespace bpr::qt {
 		std::function<void()>      NewConversationDispatch;
 		overview_faces*            Faces         = nullptr;
 		QLabel*                    PeopleSummary = nullptr;
+		QLabel*                    RemovalStatus = nullptr;
 		/// [[BPR-1804]]. Request review and its picker.
 		QPushButton*                                        RequestReview  = nullptr;
 		reviewer_picker*                                    ReviewerPicker = nullptr;

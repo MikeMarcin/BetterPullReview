@@ -234,12 +234,14 @@ namespace bpr::qt {
 			case core::reviewer_request_failure::refused:
 				return aState.NoticeRemoval ? QStringLiteral("GitHub did not let you remove the review request for %1.").arg(who)
 											: QStringLiteral("GitHub did not let you request a review from %1.").arg(who);
-			case core::reviewer_request_failure::target_changed: return QStringLiteral("The pull request changed on GitHub, so nothing was requested. Refresh and try again.");
-			case core::reviewer_request_failure::cancelled:      return QStringLiteral("The request for %1 was stopped.").arg(who);
-			case core::reviewer_request_failure::connection:     break;
+			case core::reviewer_request_failure::target_changed: return aState.NoticeRemoval ? QStringLiteral("The pull request changed on GitHub. Refresh before trying to remove the review request for %1.").arg(who)
+																							 : QStringLiteral("The pull request changed on GitHub, so nothing was requested. Refresh and try again.");
+			case core::reviewer_request_failure::cancelled: return aState.NoticeRemoval ? QStringLiteral("Removal of the review request for %1 was stopped.").arg(who)
+																						: QStringLiteral("The request for %1 was stopped.").arg(who);
+			case core::reviewer_request_failure::connection: break;
 			}
 			return aState.NoticeRemoval
-				? QStringLiteral("The connection could not confirm removing the review request for %1; it was not sent twice. People shows the request after the next refresh.").arg(who)
+				? QStringLiteral("Could not confirm whether GitHub removed the review request for %1. Refresh to check. No retry was sent.").arg(who)
 				: QStringLiteral("The connection could not confirm a review request for %1; it was not sent twice. People shows any request after the next refresh.").arg(who);
 		case core::reviewer_notice::none: break;
 		}

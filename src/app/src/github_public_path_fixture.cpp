@@ -6640,6 +6640,9 @@ namespace bpr::app::detail {
 					if (core::decide_reviewer_removal(answer, aRequest.Login) == core::reviewer_removal_decision::not_requested) {
 						return application::review_reviewer_receipt{ .Answer = std::move(answer) };
 					}
+					if (std::exchange(State->RefuseNextReviewerRequest, false)) {
+						return std::unexpected{ application::review_mutation_failure::refused_by_server };
+					}
 					++Evidence.ReviewerRemovals;
 					std::erase_if(State->RequestedReviewers, [&](const std::string& aLogin) { return core::same_login(aLogin, aRequest.Login); });
 					answer.Requested = State->RequestedReviewers;

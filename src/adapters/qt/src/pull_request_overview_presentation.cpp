@@ -205,6 +205,7 @@ namespace bpr::qt {
 
 	void pull_request_overview_page::present(const application::pull_request_overview_projection& aProjection)
 	{
+		show_removal_status({ });
 		Cached   = false;
 		Loading  = false;
 		Observed = false;
@@ -557,6 +558,7 @@ namespace bpr::qt {
 
 	void pull_request_overview_page::clear()
 	{
+		show_removal_status({ });
 		// [[BPR-1601]]. The next pull request waits for its own ledger count.
 		NewConversation.reset();
 		// A reopened pull request waits for its own conversation to say.

@@ -19,6 +19,7 @@
 	#include "bpr/qt/conversation_finder.hpp"
 	#include "bpr/qt/destructive_question.hpp"
 	#include "bpr/qt/diff_workbench.hpp"
+	#include "bpr/qt/drawer_parts.hpp"
 	#include "bpr/qt/github_conversation_model.hpp"
 	#include "bpr/qt/github_conversation_panel.hpp"
 	#include "bpr/qt/markdown_body_view.hpp"
@@ -986,6 +987,12 @@ namespace bpr::app {
 			if (!page->reviewer_requests_offered()) {
 				return result::pending;
 			}
+			// Request review is always in the summary. Remove belongs
+			// to the roster, which the user first expands.
+			auto* const people = page->status_section_header(qt::overview_status_section::people);
+			if (!people->isChecked()) {
+				people->click();
+			}
 			probe.Evidence.ReviewerOffered = page->request_review_button()->isVisibleTo(page);
 			if (!probe.Evidence.ReviewerOffered) {
 				return fail("request-review-not-shown");
@@ -1186,11 +1193,12 @@ namespace bpr::app {
 			// roster: a button the keyboard reaches, named for the person.
 			auto* const row                      = requestRow("octo-maintainer");
 			auto* const remove                   = row != nullptr ? row->remove_button() : nullptr;
-			probe.Evidence.ReviewerRemoveOffered = remove != nullptr && remove->focusPolicy() == Qt::StrongFocus
+			probe.Evidence.ReviewerRemoveOffered = remove != nullptr && remove->isVisibleTo(window->overview_page()) && remove->focusPolicy() == Qt::StrongFocus
 				&& remove->accessibleName() == QStringLiteral("Remove the review request for octo-maintainer");
 			if (!probe.Evidence.ReviewerRemoveOffered) {
 				return fail("removal-not-offered");
 			}
+			implementation->Fixture->stage_reviewer_request_refusal();
 			remove->click();
 			// The press is queued on People's roster; only that is delivered,
 			// so GitHub's answer cannot arrive before the row is looked at.
@@ -1199,6 +1207,40 @@ namespace bpr::app {
 			probe.Evidence.ReviewerRemovingAtOnce = implementation->ReviewerRemovalsAsked == 1U && marked != nullptr && marked->request().Removing
 				&& marked->remove_button() == nullptr;
 			note("removal asked=" + std::to_string(implementation->ReviewerRemovalsAsked) + " marked=" + std::to_string(marked != nullptr && marked->request().Removing ? 1 : 0));
+			probe.Phase = state_type::phase::awaiting_reviewer_removal_refused;
+			return result::pending;
+		}
+		case state_type::phase::awaiting_reviewer_removal_refused: {
+			note("removal failures=" + std::to_string(implementation->ReviewerRequestFailures)
+				 + " notice=" + std::string{ core::name(implementation->ReviewerPicker.Notice) });
+			if (implementation->ReviewerRequestFailures < 2U) {
+				return result::pending;
+			}
+			auto* const       page   = window->overview_page();
+			const auto* const status = page->findChild<QLabel*>(QStringLiteral("overviewRemovalStatus"));
+			auto* const       row    = requestRow("octo-maintainer");
+			auto* const       retry  = row != nullptr ? row->remove_button() : nullptr;
+			note("closed=" + std::to_string(!implementation->ReviewerPicker.Open && !page->reviewer_picker_popup()->isVisible())
+				 + " offered=" + std::to_string(page->reviewer_requests_offered())
+				 + " retry=" + std::to_string(retry != nullptr && retry->isVisibleTo(page))
+				 + " visible=" + std::to_string(status != nullptr && status->isVisibleTo(page))
+				 + " message=" + (status != nullptr ? status->text().toStdString() : "<missing>"));
+			// Let Qt show the newly restored row before pressing its button.
+			if (retry == nullptr || !retry->isVisibleTo(page)) {
+				return result::pending;
+			}
+			if (implementation->ReviewerPicker.Open || page->reviewer_picker_popup()->isVisible()
+				|| status == nullptr || !status->isVisibleTo(page) || status->text() != QStringLiteral("GitHub did not let you remove the review request for octo-maintainer.")
+				|| implementation->ReviewerRemovalsAsked != 1U || implementation->Fixture->review_mutation_evidence().ReviewerRemovals != 0U) {
+				return fail("removal-refusal-not-explained");
+			}
+			// Only an explicit new press tries again. Clear the old warning
+			// while this second action waits for its answer.
+			retry->click();
+			QCoreApplication::sendPostedEvents(row->parentWidget(), QEvent::MetaCall);
+			if (!status->isHidden() || !status->text().isEmpty() || implementation->ReviewerRemovalsAsked != 2U) {
+				return fail("removal-retry-not-shown");
+			}
 			probe.Phase = state_type::phase::awaiting_reviewer_removed;
 			return result::pending;
 		}
@@ -1218,7 +1260,7 @@ namespace bpr::app {
 			// Removing them again asks nothing: the core finds no request open.
 			implementation->reviewer_gesture({ .Kind = qt::reviewer_picker_gesture::kind::remove, .Text = "octo-maintainer" });
 			QCoreApplication::processEvents();
-			probe.Evidence.ReviewerRemovalNotRepeated = implementation->ReviewerRemovalsAsked == 1U && implementation->ReviewerRemoveGestures == 2U
+			probe.Evidence.ReviewerRemovalNotRepeated = implementation->ReviewerRemovalsAsked == 2U && implementation->ReviewerRemoveGestures == 3U
 				&& implementation->Fixture->review_mutation_evidence().ReviewerRemovals == 1U;
 			if (!probe.Evidence.ReviewerRemovalNotRepeated) {
 				return fail("removal-repeated");
