@@ -152,7 +152,11 @@ build_release_graphs() {
         record_phase build-debug cmake --build --preset dev
     fi
     log "Building the universal tests-disabled application (${PRESET})"
-    record_phase configure-distribution cmake --preset "${PRESET}" -B "${BUILD_DIR}" "${COHORT_CONFIGURE[@]}"
+    local configure_arguments=(cmake --preset "${PRESET}" -B "${BUILD_DIR}")
+    if [[ -n "${RELEASE_COHORT}" ]]; then
+        configure_arguments+=("-DBPR_RELEASE_COHORT=${RELEASE_COHORT}" "-DBPR_RELEASE_PRODUCER=${RELEASE_PRODUCER}")
+    fi
+    record_phase configure-distribution "${configure_arguments[@]}"
     record_phase build-distribution cmake --build "${BUILD_DIR}" --config Release
 }
 
@@ -673,12 +677,10 @@ APP_PATH="${BUILD_DIR}/src/app/${APP_NAME}.app"
     fail "Requested version ${REQUESTED_VERSION} does not match CMake project version $(project_version)"
 
 ASSET_VERSION="${REQUESTED_VERSION}"
-COHORT_CONFIGURE=()
 if [[ -n "${RELEASE_COHORT}" ]]; then
     [[ "${RELEASE_COHORT}" == /* && -n "${RELEASE_PRODUCER}" ]] || fail "Numbered builds require an absolute cohort and declared producer"
     python3 "${ROOT_DIR}/packaging/release_build.py" check --root "${ROOT_DIR}" --cohort "${RELEASE_COHORT}" --version "${REQUESTED_VERSION}"
     ASSET_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["allocation"]["native"]["assetVersion"])' "${RELEASE_COHORT}")"
-    COHORT_CONFIGURE=("-DBPR_RELEASE_COHORT=${RELEASE_COHORT}" "-DBPR_RELEASE_PRODUCER=${RELEASE_PRODUCER}")
 fi
 select_release_paths
 

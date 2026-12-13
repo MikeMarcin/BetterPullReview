@@ -725,7 +725,7 @@ class ReleaseBuildDirectoryTests(unittest.TestCase):
 
 @unittest.skipIf(sys.platform == "win32", "the macOS release command requires Bash")
 class ReleasePhaseOrderTests(unittest.TestCase):
-    def course(self, options=(), failed_phase=""):
+    def course(self, options=(), failed_phase="", cohort=True):
         script = (ROOT / "tools/release.sh").read_text()
         prefix = script.split('[[ "$(uname -s)" == "Darwin" ]]', 1)[0]
         start = script.index('cd "${ROOT_DIR}"\ninitialize_phase_diagnostics')
@@ -733,10 +733,11 @@ class ReleasePhaseOrderTests(unittest.TestCase):
         with ContainedTemporaryDirectory() as temporary:
             harness = prefix + "\nROOT_DIR=" + shlex.quote(temporary)
             harness += "\nFAIL_PHASE=" + shlex.quote(failed_phase)
+            if cohort:
+                harness += '\nRELEASE_COHORT="/cohort"\nRELEASE_PRODUCER="mac"'
             harness += r'''
 PRESET="macos-release${VARIANT:+-${VARIANT}}"
 BUILD_DIR="$ROOT_DIR/build/$PRESET"
-COHORT_CONFIGURE=(-DBPR_RELEASE_COHORT=/cohort -DBPR_RELEASE_PRODUCER=mac)
 PHASE_LEDGER="/private ledger/phases.jsonl"
 PHASE_CONTEXT="/private ledger/context.json"
 initialize_phase_diagnostics() { :; }
@@ -751,6 +752,15 @@ python3() {
 '''
             harness += script[start:end]
             return subprocess.run(["bash", "-s", "--", *options], input=harness, capture_output=True, text=True)
+
+    def test_local_preparation_configures_without_a_release_cohort(self):
+        result = self.course(["--prepare-only", "--skip-tests"], cohort=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        phases = [row for row in result.stdout.splitlines() if row.startswith("phase:")]
+        self.assertEqual(len(phases), 2)
+        self.assertIn("configure-distribution cmake --preset macos-release -B ", phases[0])
+        self.assertNotIn("-DBPR_RELEASE_", phases[0])
+        self.assertIn("build-distribution cmake --build ", phases[1])
 
     def test_source_validation_forwards_scope_and_regressions_without_native_work(self):
         script = (ROOT / "tools/release.sh").read_text()
