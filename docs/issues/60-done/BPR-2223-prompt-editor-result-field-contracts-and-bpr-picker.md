@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2223"
 title: "Features in the / picker, and the prompt editor's Result field and read-only contracts and addenda"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M1","milestone_acceptance":"AC01, AC02, AC04, AC05, AC09","reconciled":"2026-12-07: the picker part named as its own slice; the Features list in Settings › Prompts already exists (BPR-2264)","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"ee49e5fc3d3d2326cd28d152bbf561d9f9453420","evidence":{"kind":"command","detail":"qt_prompts_page exercises the named Result field and read-only appended parts. application_review_report_public_path checks the report disclosure."}},{"criterion":"AC02","outcome":"pass","revision":"3920cecb428c6491572497417226327b91456de3","evidence":{"kind":"command","detail":"core_prompt_editor checks fixed and incompatible Results. qt_prompts_page verifies the refused edit and saving the corrected text."}},{"criterion":"AC04","outcome":"pass","revision":"ee49e5fc3d3d2326cd28d152bbf561d9f9453420","evidence":{"kind":"command","detail":"qt_prompts_page checks the sent text, bounds, conditions and material by field."}},{"criterion":"AC05","outcome":"pass","revision":"ee49e5fc3d3d2326cd28d152bbf561d9f9453420","evidence":{"kind":"command","detail":"core_prompt_results, qt_skill_completion_keys and application_agent_launch_policy cover narrowing, unavailable choices, completion and contract delivery."}},{"criterion":"AC09","outcome":"pass","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"observation","detail":"The owner accepted unknown-feature-refused on the revised frozen build in session 5c54016c917eb50098a2852a42518985. The earlier acceptances and both rounds of decision IDs are recorded on this card. qt_prompts_page verifies the accessible warning and recovery."}}]
 ---
 
 # Features in the / picker, and the prompt editor's Result field and read-only contracts and addenda
@@ -180,7 +181,7 @@ The original review closed. The owner found the unknown-name notice
 too easy to miss. An unsaved edit now carries a high-contrast warning
 directly below Text. It names the unknown Feature and explains how to fix
 it. The underline stays. Correcting the name clears the warning and
-allows saving. The only remaining editor question is the revised warning.
+allows saving. The second review covered only the revised warning.
 
 The new warning check failed before the editor change. It passed in
 `qt_prompts_page` after the change, including a single accessibility
@@ -192,8 +193,17 @@ shows the message at the field.
 The owner’s earlier acceptances stand. The revised question is
 `unknown-feature-refused` in session `5c54016c917eb50098a2852a42518985`
 at `/Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/returned/state`.
-The session is serving. Each question is ready and protected at event 18.
+All six questions were ready and protected at event 18.
 The launcher’s offscreen check passed at `2092ff1f4349d5394a6a3affd835e89dcf614708`.
 This is a Fixture agent build. No installed agent ran.
 
 `python3 /Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/changes-v003.i0c3156l/launch.py`
+
+## Revised decisions on 2026-12-13
+
+Session `5c54016c917eb50098a2852a42518985` returned through event 31.
+The reviewed revision was `2092ff1f4349d5394a6a3affd835e89dcf614708`.
+
+- Accepted `unknown-feature-refused` (`89dc37cd-ec71-4883-b38a-44112d54056c`).
+
+The handback at event 31 matches the frozen revision and each candidate fingerprint. The session ended and released the reviewed files at event 32.
