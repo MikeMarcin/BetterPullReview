@@ -4013,6 +4013,12 @@ A resource predicate includes `CounterCoversAllocator` and `Enforced`;
 heap acceptance. The timing-control row retains every known-stall/clock check
 and explicitly reports its heap sub-observation unmeasured under mimalloc.
 
+The `large_review_counter_controls` test holds and frees 64 MiB on the
+main thread and on a worker that stays alive through each observation. Run
+it with `ctest --preset dev -V -R '^large_review_counter_controls$'` after
+building `test_large_review_counter_controls`. The [native measurements](../verification/BPR-1768.md)
+show which changes to the counters follow the known allocations.
+
 The optional `--loaded-close --review-reopen` diagnostic exercises five real
 Home → Close review → reopen → select-large-source cycles in one composition,
 retaining all pre/post collection samples and native peaks. Its

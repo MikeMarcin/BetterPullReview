@@ -108,3 +108,19 @@ Two facts change how the next round starts:
   the next round should be a station run with JaegAW and the Ubuntu host
   reachable, starting with AC1's evidence inventory and AC2's oracle
   counterexamples on all three.
+
+## Native controls and repeat review, 2026-12-12
+
+[Measurements and source identities](../../verification/BPR-1768.md) include
+the surviving Ubuntu and Windows R8 archives, six optimized allocator
+controls and three macOS application runs. The Mac archive is still missing.
+The control at `005cf6949` distinguishes allocations, collection and frees
+while a worker stays alive. On all three systems mimalloc's reported current
+bytes missed the worker's entire 64 MiB batch and stayed high after it freed
+the batch. The existing review ownership check caught its injected fault.
+Both the good and bad runs fit the rejected 4 MiB settled range.
+
+AC1 and AC2 now have native control evidence. AC3 still needs a useful
+independent signal over the sustained workload on all three systems.
+AC4 still needs a causal improvement or the owner's test amendment. The old
+limits, their misses, and the product's allocator policy remain unchanged.
