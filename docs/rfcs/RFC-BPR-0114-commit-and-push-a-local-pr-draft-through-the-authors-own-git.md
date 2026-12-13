@@ -303,7 +303,7 @@ no pull request yet is still read from GitHub only on Check Again or Push.
 ## Proposed delivery
 
 [The author-Git runner and Commit](../issues/60-done/BPR-2065-author-git-runner-and-commit.md),
-[Push and its meeting with Create draft PR](../issues/20-ready/BPR-2066-push-and-create-draft-pr-in-one-flow.md)
+[Push and its meeting with Create draft PR](../issues/30-in-progress/BPR-2066-push-and-create-draft-pr-in-one-flow.md)
 and [closeout](../issues/10-backlog/BPR-2067-close-rfc-0114.md) form the second
 [milestone](plans/local-draft-authoring-v1/milestone-plan.json). Push needs the native pull request
 creation of RFC-BPR-0111 to exist first.

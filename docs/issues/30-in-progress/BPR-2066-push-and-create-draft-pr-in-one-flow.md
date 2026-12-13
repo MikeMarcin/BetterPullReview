@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2066"
 title: "Push, and Create draft PR without leaving the application"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0114"]
 metadata: {"criteria":["AC03","AC04","AC07","AC08"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reopened_choices":["PUBLISH-01"],"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0005-push-and-create-draft-pr-in-one-flow.md"}
 depends_on: ["BPR-2065", "BPR-2029"]
