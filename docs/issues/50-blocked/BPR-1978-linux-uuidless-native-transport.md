@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1978"
 title: "Diagnose the Linux UUID-less native transport failure"
-status: "In Progress"
+status: "Blocked"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["linux"]
 metadata: {"kind":"bug","mandate_revision":"linux49-uuidless-r1","reservation":"docs/issues/_reservations/BPR-1978--BPR-1978--7d942d35bc11.json","milestone_plan":{"id":"bpr-1978-linux-uuidless","path":"docs/rfcs/plans/bpr-1978-linux-uuidless/milestone-plan.json"}}
+blocked_by: "linux49-failure-observation"
 ---
 
 # Diagnose the Linux UUID-less native transport failure
@@ -54,3 +55,14 @@ startup observation and the exact continuation.
 
 Verdict: **STILL-VALID**. Diagnosis open (cf9413b9f, 2026-11-09, adds observability only). The checkpoint holds the continuation.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Linux evidence recheck 2026-12-12
+
+The [updated handoff](../_checkpoints/BPR-1978/handoff.md#recovered-linux-evidence-2026-12-12)
+binds the original failure, the 92 archived inputs and six later native
+Release rows with the maintained failure diagnostic. Builds 51 through 56
+passed the same assertions. The result fields were unavailable on build 49
+and none of the later runs reached the diagnostic. AC1 and AC2 still need
+a failing observation that distinguishes startup delay from a transport
+failure. No product or timeout change is justified. The original failure
+stands. The checks used no station lease and left no running work.
