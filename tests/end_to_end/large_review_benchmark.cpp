@@ -437,6 +437,15 @@ namespace bpr::e2e::large_review {
 		std::size_t  BeforeSample = 0, AfterSample = 0;
 	};
 
+	/// [[BPR-1768]]. Current process footprint at like-for-like closed
+	/// observations. This diagnostic leaves the cold and peak limits intact.
+	struct reopen_footprint
+	{
+		std::uint64_t       FirstBytes = 0, LastBytes = 0, InjectedBytes = 0;
+		std::uint64_t       LimitBytes = PlatformFootprintGrowthLimitBytes;
+		std::optional<bool> Exceeded;
+	};
+
 	struct comparison_owner_tracker
 	{
 		std::vector<std::weak_ptr<const core::computed_file_diff>>  Diffs;
@@ -464,6 +473,7 @@ namespace bpr::e2e::large_review {
 		bool                                       OwnerReleaseChecked = false, ObservedDiffOwnersReleased = false, ObservedIndexOwnersReleased = false;
 		bool                                       CollectAtCleanup = false, ResourceBudgetFailed = false;
 		bool                                       ReviewReopenDiagnostic = false, RetainedReviewOwnerControl = false, ReopenOwnersReleased = false;
+		reopen_footprint                           ReopenFootprint;
 		std::vector<resource_budget_observation>   ResourceBudgets;
 		std::vector<allocator_release_observation> AllocatorReleases;
 		bool                                       AllocatorCollectDiagnostic = false;
@@ -2557,9 +2567,10 @@ namespace bpr::e2e::large_review {
 		if (retainedPressureOwner && std::string_view{ aArgv[4] } != "--cache-entries") {
 			return EXIT_FAILURE;
 		}
-		const bool reopenControl    = aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen-control";
-		const bool reopenDiagnostic = reopenControl || (aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen");
-		const bool collectedCleanup = reopenDiagnostic || (aArgc == 6 && std::string_view{ aArgv[5] } == "--allocator-cleanup-collect");
+		const bool reopenControl     = aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen-control";
+		const bool allocationControl = aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen-allocation-control";
+		const bool reopenDiagnostic  = reopenControl || allocationControl || (aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen");
+		const bool collectedCleanup  = reopenDiagnostic || (aArgc == 6 && std::string_view{ aArgv[5] } == "--allocator-cleanup-collect");
 		if (reopenDiagnostic && std::string_view{ aArgv[4] } != "--loaded-close") {
 			return EXIT_FAILURE;
 		}
@@ -2672,6 +2683,7 @@ namespace bpr::e2e::large_review {
 		std::vector<std::weak_ptr<const core::computed_file_diff>>   reopenedDiffs;
 		std::vector<std::weak_ptr<const core::diff_semantic_index>>  reopenedIndexes;
 		std::vector<std::shared_ptr<const core::computed_file_diff>> retainedReviewOwners;
+		std::vector<std::unique_ptr<unsigned char[]>>                retainedAllocations;
 		std::unique_ptr<app::github_application>                     application;
 		live_heap_sampler                                            heapSampler{ observeResources };
 		try {
@@ -3299,6 +3311,7 @@ namespace bpr::e2e::large_review {
 				sample_resources(report, application.get(), "after_cache_delete");
 			}
 			if (reopenDiagnostic) {
+				auto& footprint = report.Extended.ReopenFootprint;
 				for (int cycle = 0; cycle < 5; ++cycle) {
 					reopenedDiffs.push_back(surface.current_result());
 					reopenedIndexes.push_back(surface.current_semantic_index());
@@ -3313,6 +3326,17 @@ namespace bpr::e2e::large_review {
 						return !closed.ReadHoldsPullRequest && !closed.SnapshotHeld && !closed.ReadingDestination && !closed.TabDestination
 							&& closed.Tabs == 0U && !closed.LedgerComposed && window.showing_home() && quiet(*application)
 							&& access::diff_work_evidence(*application).EpochOutstandingJobs == 0U; }), "public Close review did not release its reading state");
+					// The first close is the common reference. Back one independent
+					// allocation per subsequent close, outside the comparison owners.
+					if (allocationControl && cycle != 0) {
+						constexpr std::size_t blockBytes = 64U * MiB;
+						auto                  block      = std::make_unique_for_overwrite<unsigned char[]>(blockBytes);
+						for (std::size_t offset = 0; offset < blockBytes; offset += 4096U) {
+							static_cast<volatile unsigned char*>(block.get())[offset] = static_cast<unsigned char>(cycle);
+						}
+						retainedAllocations.push_back(std::move(block));
+						footprint.InjectedBytes += blockBytes;
+					}
 					const auto phase  = fmt::format("review_closed_{}", cycle + 1);
 					const auto before = capture_resources(report, application.get(), phase.c_str(), "reopen-before-collection");
 					report.Resources.push_back(before);
@@ -3332,6 +3356,11 @@ namespace bpr::e2e::large_review {
 					report.Extended.AllocatorReleases.push_back(release);
 					std::cerr << "review-reopen-sample:" << *glz::write_json(before) << '\n'
 							  << "review-reopen-sample:" << *glz::write_json(after) << '\n';
+					require(after.PhysicalFootprintBytes != 0U, "review-reopen footprint unavailable");
+					if (cycle == 0) {
+						footprint.FirstBytes = after.PhysicalFootprintBytes;
+					}
+					footprint.LastBytes  = after.PhysicalFootprintBytes;
 					const auto openPhase = fmt::format("review_reopen_{}", cycle + 1);
 					window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/large-review#17"));
 					require(measure_wait(*application, budget, report, openPhase.c_str(), [&] { window.home_open_action()->trigger(); }, [&] { return window.files_drawer()->contents_view()->model()->rowCount() == 515 && application->status().EpochStatus == core::epoch_status::ready
@@ -3341,6 +3370,8 @@ namespace bpr::e2e::large_review {
 					require(measure_wait(*application, budget, report, selectPhase.c_str(), [&] { select_file(window, QStringLiteral("large/comparison.cpp")); }, [&] { return selected(surface, QStringLiteral("large/comparison.cpp")) && quiet(*application); }), "reopened large comparison timed out");
 					verify_large(surface, manifest);
 				}
+				footprint.Exceeded = increase(footprint.FirstBytes, footprint.LastBytes) > footprint.LimitBytes;
+				std::cerr << "review-reopen-footprint:" << *glz::write_json(footprint) << '\n';
 			}
 			if (observeLoadedOwners) {
 				if (report.CacheEntryCourse || report.CacheByteCourse || reopenDiagnostic) {
@@ -3501,6 +3532,13 @@ namespace bpr::e2e::large_review {
 				std::cout << "LARGE_REVIEW_RESOURCE_CONTRACTS_OK\n"
 						  << *encoded << '\n';
 				return EXIT_SUCCESS;
+			}
+			if (allocationControl) {
+				// A negative control can never supply an acceptance marker.
+				std::cerr << (report.Extended.ReopenFootprint.Exceeded.value_or(false)
+								  ? "REVIEW_REOPEN_ALLOCATION_EXCESS_DETECTED\n"
+								  : "REVIEW_REOPEN_ALLOCATION_CONTROL_ESCAPED\n");
+				return EXIT_FAILURE;
 			}
 			if (report.Extended.CollectAtCleanup) {
 				std::cout << (report.Extended.ResourceBudgetFailed
