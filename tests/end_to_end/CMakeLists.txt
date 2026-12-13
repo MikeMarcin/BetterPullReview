@@ -4927,7 +4927,6 @@ add_dependencies(test_suggest_change_public_path test_scoped_writing_agent)
 if(APPLE OR UNIX)
     add_dependencies(test_suggest_change_public_path bpr_fixture_agent)
     bpr_add_network_isolated_test(NAME application_suggest_change_fixture_public_path
-        WINDOWS_UNCONTAINED
         COMMAND test_suggest_change_public_path suggest --fixture)
     set_tests_properties(application_suggest_change_fixture_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 150 PASS_REGULAR_EXPRESSION "suggest-change:pass")
