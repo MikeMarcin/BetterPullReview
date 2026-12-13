@@ -9,7 +9,7 @@ priority: "P2"
 platforms: ["mac"]
 parked_on: "human-review"
 metadata: {"reservation":"docs/issues/_reservations/BPR-2546--BPR-2549--08d711aefc35.json","origin":"classified under BPR-2540 on 2026-12-07","milestone_plan":{"id":"bpr-2548-wide-home","path":"docs/rfcs/plans/bpr-2548-wide-home/milestone-plan.json"}}
-acceptance: [{"criterion": "The two compact Home checks pass on the _wide rows and the plain rows on macOS; qt_home_list_scale_* passes stretched or each failure is classified", "outcome": "pass", "revision": "36faf7419", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09, ctest --preset dev: qt_workbench_window_scale_{100,125,200} and their _wide rows (enabled by BPR-2549) 6/6 pass, holding 'compact Home does not decode art that has no presentation space', 'Home compacts the illustration before its input controls' and 'compact Home hides art while retaining the input and its focus'. With BPR_TEST_FONT_STRETCH=125: application_home_oversized_public_path passes; qt_home_list_scale_{100,125,200} fail one check each, classified under Resolution."}}, {"criterion": "The owner accepts compact Home at the wide font", "outcome": "pending", "revision": "36faf7419", "evidence": {"kind": "observation", "detail": "Waiting on an attended look (frozen tests-on build at BPR_TEST_FONT_STRETCH=125, Home at 900 and 1000 wide), prepared by the coordinator."}}]
+acceptance: [{"criterion":"The two compact Home checks pass on the _wide rows and the plain rows on macOS; qt_home_list_scale_* passes stretched or each failure is classified","outcome":"pass","revision":"5020a8fe1c1971646202c47c5c74030b0fdeaeae","evidence":{"kind":"command","detail":"macOS dev workbench windows at 100, 125, 200 scale, plain and wide, passed. Home list at all three scales and oversized Home passed both plain and with BPR_TEST_FONT_STRETCH=125. Additional wide rendering passed."}},{"criterion":"The owner accepts compact Home at the wide font","outcome":"pending","revision":"5020a8fe1c1971646202c47c5c74030b0fdeaeae","evidence":{"kind":"observation","detail":"Pending owner judgment in session f4e6c14907ed453c50b29a1a83f25d9e, compact-home. The frozen launcher reached each requested state with the Fixture agent."}}]
 ---
 
 # BPR-2548: Wide font: compact Home keeps its input and art budget
@@ -65,3 +65,24 @@ and the facts their own place (360 wide)": a layout defect, the Home row's
 chip and facts budgeted to macOS text at a 360 px row, the same family. It
 needs its own card (the row's yield order is a design choice).
 `application_home_oversized_public_path` passes stretched.
+
+## Direct verification and owner review, 2026-12-12
+
+The six plain and wide workbench rows passed at 100, 125 and 200
+percent, as did all three Home list scales with and without the 125 percent
+stretch and the oversized Home application course. The old 360 px chip
+failure recorded in the original resolution no longer reproduces after [[BPR-2599]].
+
+The fresh tests-on build starts signed out. The launch checked both 1000
+and 900 px with the platform font stretched to 125 percent. The input kept
+focus when the window narrowed. With account setup showing, [[BPR-2206]]
+keeps Dif in its 28 px corner. The two standalone workbench views exercise
+the landing card itself, showing its 72 px illustration and then hiding
+it. Both views are in the review.
+
+The `compact-home` review is ready in
+session `f4e6c14907ed453c50b29a1a83f25d9e`, through event 15.
+The state lives at `/Users/jaeger/.attended-review-state/bpr-checks-20261212.Ez4DWUDw/state`.
+The frozen build at `/Users/jaeger/.attended-review-state/bpr-checks-20261212.Ez4DWUDw/review-samples-v001.nq6oa2o0` uses
+`check-failure-v1` from `5020a8fe1c1971646202c47c5c74030b0fdeaeae`.
+No installed agent started. Owner review remains pending.
