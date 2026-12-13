@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1731"
 title: "A stacked two-pane comparison, base over head"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P3"
