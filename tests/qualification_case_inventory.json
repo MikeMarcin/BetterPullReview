@@ -6,6 +6,7 @@
       "source": "tests/core/diff_compute_tests.cpp",
       "cases": [
         "test_identical_and_empty",
+        "test_later_file_keeps_source_identity",
         "test_insertions_and_deletions",
         "test_replacements_pairing_and_replay",
         "test_whitespace_and_endings",
@@ -21,7 +22,7 @@
         "test_bpr1366_interrupted_once_then_recomputed",
         "test_bpr1366_the_semantic_index_build_stops"
       ],
-      "source_sha256": "a47102783e3efaa728b4fe7f326621dc2fde8020b618b050ff367647f1aefb4b"
+      "source_sha256": "e6ea1fae06acd95f7f504212f8ab0287e55409742a55b990211f801801c5c8c6"
     },
     {
       "name": "application_diff_host",

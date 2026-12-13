@@ -550,6 +550,47 @@
           ]
         },
         {
+          "name": "qt_workbench_title_row_scale_100_wide",
+          "command": "test_better_pull_review_qt_workbench_window_tests;--title-row",
+          "executable": "better_pull_review_qt_workbench_window_tests",
+          "arguments": [
+            "--title-row"
+          ],
+          "platforms": [
+            "Windows",
+            "Darwin",
+            "Linux"
+          ],
+          "scheduling": "exclusive",
+          "resource": "qt_workbench_title_row_scale_100_wide",
+          "selector": "--title-row",
+          "environment": [
+            "QT_SCALE_FACTOR=1.0",
+            "BPR_EXPECTED_QT_SCALE=1.0",
+            "BPR_TEST_FONT_STRETCH=125"
+          ]
+        },
+        {
+          "name": "qt_workbench_tour_way_out",
+          "command": "test_better_pull_review_qt_workbench_window_tests;--tour-way-out",
+          "executable": "better_pull_review_qt_workbench_window_tests",
+          "arguments": [
+            "--tour-way-out"
+          ],
+          "platforms": [
+            "Windows",
+            "Darwin",
+            "Linux"
+          ],
+          "scheduling": "exclusive",
+          "resource": "qt_workbench_tour_way_out",
+          "selector": "--tour-way-out",
+          "environment": [
+            "QT_SCALE_FACTOR=1.0",
+            "BPR_EXPECTED_QT_SCALE=1.0"
+          ]
+        },
+        {
           "name": "qt_workbench_title_row_scale_125",
           "command": "test_better_pull_review_qt_workbench_window_tests;--title-row",
           "executable": "better_pull_review_qt_workbench_window_tests",
@@ -570,6 +611,27 @@
           ]
         },
         {
+          "name": "qt_workbench_title_row_scale_125_wide",
+          "command": "test_better_pull_review_qt_workbench_window_tests;--title-row",
+          "executable": "better_pull_review_qt_workbench_window_tests",
+          "arguments": [
+            "--title-row"
+          ],
+          "platforms": [
+            "Windows",
+            "Darwin",
+            "Linux"
+          ],
+          "scheduling": "exclusive",
+          "resource": "qt_workbench_title_row_scale_125_wide",
+          "selector": "--title-row",
+          "environment": [
+            "QT_SCALE_FACTOR=1.25",
+            "BPR_EXPECTED_QT_SCALE=1.25",
+            "BPR_TEST_FONT_STRETCH=125"
+          ]
+        },
+        {
           "name": "qt_workbench_title_row_scale_200",
           "command": "test_better_pull_review_qt_workbench_window_tests;--title-row",
           "executable": "better_pull_review_qt_workbench_window_tests",
@@ -587,6 +649,27 @@
           "environment": [
             "QT_SCALE_FACTOR=2.0",
             "BPR_EXPECTED_QT_SCALE=2.0"
+          ]
+        },
+        {
+          "name": "qt_workbench_title_row_scale_200_wide",
+          "command": "test_better_pull_review_qt_workbench_window_tests;--title-row",
+          "executable": "better_pull_review_qt_workbench_window_tests",
+          "arguments": [
+            "--title-row"
+          ],
+          "platforms": [
+            "Windows",
+            "Darwin",
+            "Linux"
+          ],
+          "scheduling": "exclusive",
+          "resource": "qt_workbench_title_row_scale_200_wide",
+          "selector": "--title-row",
+          "environment": [
+            "QT_SCALE_FACTOR=2.0",
+            "BPR_EXPECTED_QT_SCALE=2.0",
+            "BPR_TEST_FONT_STRETCH=125"
           ]
         },
         {
@@ -887,6 +970,26 @@
           ]
         },
         {
+          "name": "qt_workbench_window_scale_100_wide",
+          "command": "test_better_pull_review_qt_workbench_window_tests",
+          "executable": "better_pull_review_qt_workbench_window_tests",
+          "arguments": [],
+          "platforms": [
+            "Windows",
+            "Darwin",
+            "Linux"
+          ],
+          "scheduling": "exclusive",
+          "resource": "qt_workbench_window_scale_100_wide",
+          "selector": "<default>",
+          "environment": [
+            "QT_SCALE_FACTOR=1.0",
+            "BPR_EXPECTED_QT_SCALE=1.0",
+            "BPR_TEST_FONT_STRETCH=125",
+            "BPR_QT_RENDER_PATH={binary_dir}/workbench-window-100-wide.png"
+          ]
+        },
+        {
           "name": "qt_workbench_window_scale_125",
           "command": "test_better_pull_review_qt_workbench_window_tests",
           "executable": "better_pull_review_qt_workbench_window_tests",
@@ -906,6 +1009,26 @@
           ]
         },
         {
+          "name": "qt_workbench_window_scale_125_wide",
+          "command": "test_better_pull_review_qt_workbench_window_tests",
+          "executable": "better_pull_review_qt_workbench_window_tests",
+          "arguments": [],
+          "platforms": [
+            "Windows",
+            "Darwin",
+            "Linux"
+          ],
+          "scheduling": "exclusive",
+          "resource": "qt_workbench_window_scale_125_wide",
+          "selector": "<default>",
+          "environment": [
+            "QT_SCALE_FACTOR=1.25",
+            "BPR_EXPECTED_QT_SCALE=1.25",
+            "BPR_TEST_FONT_STRETCH=125",
+            "BPR_QT_RENDER_PATH={binary_dir}/workbench-window-125-wide.png"
+          ]
+        },
+        {
           "name": "qt_workbench_window_scale_200",
           "command": "test_better_pull_review_qt_workbench_window_tests",
           "executable": "better_pull_review_qt_workbench_window_tests",
@@ -922,6 +1045,26 @@
             "QT_SCALE_FACTOR=2.0",
             "BPR_EXPECTED_QT_SCALE=2.0",
             "BPR_QT_RENDER_PATH={binary_dir}/workbench-window-200.png"
+          ]
+        },
+        {
+          "name": "qt_workbench_window_scale_200_wide",
+          "command": "test_better_pull_review_qt_workbench_window_tests",
+          "executable": "better_pull_review_qt_workbench_window_tests",
+          "arguments": [],
+          "platforms": [
+            "Windows",
+            "Darwin",
+            "Linux"
+          ],
+          "scheduling": "exclusive",
+          "resource": "qt_workbench_window_scale_200_wide",
+          "selector": "<default>",
+          "environment": [
+            "QT_SCALE_FACTOR=2.0",
+            "BPR_EXPECTED_QT_SCALE=2.0",
+            "BPR_TEST_FONT_STRETCH=125",
+            "BPR_QT_RENDER_PATH={binary_dir}/workbench-window-200-wide.png"
           ]
         },
         {
