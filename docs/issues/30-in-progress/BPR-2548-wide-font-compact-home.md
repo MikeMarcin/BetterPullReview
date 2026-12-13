@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2548"
 title: "Wide font: compact Home keeps its input and art budget"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0136"]
 depends_on: []
 priority: "P2"
