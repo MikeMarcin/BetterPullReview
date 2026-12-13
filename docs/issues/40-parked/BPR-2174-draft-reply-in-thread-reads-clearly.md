@@ -2,12 +2,14 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2174"
 title: "My draft reply in a thread reads clearly and keeps normal undo"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0127"]
 depends_on: []
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation": "docs/issues/_reservations/BPR-2172--BPR-2175--e382f3fed4fa.json", "origin": "owner aside, look v007 of RFC-BPR-0127 (attended session efe2da80b42f60b91e24da153dc8ea5b, handed back 2026-11-14T01:50:15Z)"}
+parked_on: "human-review"
+acceptance: [{"criterion":"Draft reply renders as a full post","outcome":"pass","revision":"f20420d47dc13413733e158a3b901ac52561de91","evidence":{"kind":"command","detail":"qt_conversation_cards_view and the frozen Local comments composition course exercised the full post, author and state."}},{"criterion":"Edit loads the saved reply and preserves Undo and Redo","outcome":"pass","revision":"f20420d47dc13413733e158a3b901ac52561de91","evidence":{"kind":"command","detail":"The composed course passed on the frozen build and in Debug, including jitter seed 2174 at 125% font stretch. Typing, Undo and Redo were verified after durable save echoes."}},{"criterion":"Owner judges the draft reply in the thread","outcome":"pending","revision":"f20420d47dc13413733e158a3b901ac52561de91","evidence":{"kind":"artifact","detail":"Attended session 9237b5abc66260d31ea67df70b6ca73f, draft-reply-post, ready at cursor 4."}},{"criterion":"Owner judges Undo and Redo while editing","outcome":"pending","revision":"f20420d47dc13413733e158a3b901ac52561de91","evidence":{"kind":"artifact","detail":"Attended session 9237b5abc66260d31ea67df70b6ca73f, draft-reply-undo-redo, ready at cursor 4."}}]
 ---
 
 # BPR-2174: My draft reply in a thread reads clearly and keeps normal undo
@@ -47,3 +49,35 @@ earlier thread reply draft). Main still shows the folded "Draft reply"
 field. Next round: re-apply that change together with the Edit fix and the
 end-to-end undo/redo check. Revisions named above for this card refer to
 the lane branch, not main.
+
+## Verification and execution record (2026-12-12)
+
+Integrated on main at `f20420d47dc13413733e158a3b901ac52561de91`. The
+thread shows my reply as a full post with its author, draft state and Edit.
+Edit opens the saved reply the post represents, including replies promoted
+from Local on current threads. Closing and reopening the thread shows the
+saved post again. Its editor keeps the platform's Undo and Redo history
+through autosave.
+
+On macOS arm64, `qt_conversation_cards_view`,
+`application_local_comments_composition_public_path`,
+`application_reply_draft_contract` and
+`application_review_round_trip_composition_contract` passed. The Local
+comments course verified Edit, typing, Undo and Redo against the same draft
+after each save, then checked that closing and reopening shows the draft
+post again. It also passed with jitter seed 2174, time scale 3, two
+contention workers and 125% font stretch. The architecture and composition
+source checks, touched-file formatting, test waits and documentation gates
+passed.
+
+The frozen tests-on launcher reached `src/engine/renderer.cpp` line 6 in the
+`conventional-comments-v1` fixture and passed its Fixture agent check.
+The frozen build's registered network-isolated Local comments course also
+passed. The runner used its registered command directly because CTest
+could not write logs into the sealed build.
+
+Attended session `9237b5abc66260d31ea67df70b6ca73f` is open at
+`/Users/jaeger/.attended-review-state/bpr-2174-2026-12-12.BK65OueV/state`.
+Both questions are ready at cursor 4. `draft-reply-post` asks how the saved
+reply reads in the thread. `draft-reply-undo-redo` asks how Edit, Undo and
+Redo feel in use. Both owner decisions are pending.
