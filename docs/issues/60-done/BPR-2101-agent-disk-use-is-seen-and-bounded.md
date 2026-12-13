@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2101"
 title: "Agent workspaces and scratch folders: disk use in Insights, cleanup in Settings and by pull request state"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0096", "RFC-BPR-0104"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2101--BPR-2101--44805dfe5f1b.json","origin":"owner look e97c6a3d (RFC-BPR-0104-AC03-bound, Reject), 2026-11-11","related_cards":["BPR-2007"],"milestone_plan":{"id":"bpr-2101-agent-disk-use","path":"docs/rfcs/plans/bpr-2101-agent-disk-use/milestone-plan.json"}}
 depends_on: []
+acceptance: [{"criterion":"1","outcome":"pass","revision":"0649811fd0e0f8bc5d5b45ee20c1d788172bf160","evidence":{"kind":"command","detail":"qt_insights_agents_section, application_insights_public_path and sqlite_insights_storage verified measured categories and budgets. The light, dark and minimum views retain exact amounts."}},{"criterion":"2","outcome":"pass","revision":"fa10248f25c750b44c83281f7836253bf9292db1","evidence":{"kind":"command","detail":"The Settings and Git ownership checks cover inactive generations, hidden edits and unverifiable content. The three cleanup choices are unique and off by default."}},{"criterion":"3","outcome":"pass","revision":"be7aea4bc6bcc68877d681dbaeedc3344ae2761e","evidence":{"kind":"command","detail":"The queue, GitHub reads and native session courses verify departure, lost continuation, retained transcript and restart between the workspace and scratch cleanup."}},{"criterion":"4","outcome":"pass","revision":"be7aea4bc6bcc68877d681dbaeedc3344ae2761e","evidence":{"kind":"command","detail":"The Git ownership and expiry and session storage courses exercise inactive reclamation and active protection. Turn admission waits for cleanup."}},{"criterion":"5","outcome":"pass","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"observation","detail":"The owner accepted storage-rows on the revised frozen build in session 5c54016c917eb50098a2852a42518985. The earlier acceptances and both rounds of decision IDs are recorded on this card."}}]
 ---
 
 # Agent workspaces and scratch folders: disk use in Insights, cleanup in Settings and by pull request state
@@ -166,15 +167,24 @@ and the minimum-size view. The first boundary run rejected an unanchored
 tooltip. With the shared anchored tooltip helper, the macOS dev checks
 `qt_insights_agents_section`, `application_insights_public_path`,
 `sqlite_insights_storage` and `architecture_boundaries` passed. Item 5
-still needs a decision on the revised Storage view.
+was reopened for the revised Storage view.
 
 ## Follow-up on 2026-12-13
 
 The owner’s earlier acceptances stand. The revised question is
 `storage-rows` in session `5c54016c917eb50098a2852a42518985`
 at `/Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/returned/state`.
-The session is serving. Each question is ready and protected at event 18.
+All six questions were ready and protected at event 18.
 The launcher’s offscreen check passed at `2092ff1f4349d5394a6a3affd835e89dcf614708`.
 This is a Fixture agent build. No installed agent ran.
 
 `python3 /Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/changes-v003.i0c3156l/launch-insights-budget-v1.py`
+
+## Revised decisions on 2026-12-13
+
+Session `5c54016c917eb50098a2852a42518985` returned through event 31.
+The reviewed revision was `2092ff1f4349d5394a6a3affd835e89dcf614708`.
+
+- Accepted `storage-rows` (`232dc4f7-935f-46cb-9b16-819c2401a7c3`).
+
+The handback at event 31 matches the frozen revision and each candidate fingerprint. The session ended and released the reviewed files at event 32.
