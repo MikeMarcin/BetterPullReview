@@ -5,7 +5,7 @@ title: "Qualify live GitHub.com review tours"
 status: "Parked"
 rfcs: []
 depends_on: ["BPR-1013"]
-metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC40-07","AC41-04","AC41-06","AC42-08"],"source_card":"BPR-1013","excluded_from_terminal_scope":true}
+metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC40-07","AC41-04","AC41-06","AC42-08"],"source_card":"BPR-1013","excluded_from_terminal_scope":true,"milestone_plan":{"id":"bpr-1222-github-tour-qualification","path":"docs/rfcs/plans/bpr-1222-github-tour-qualification/milestone-plan.json"}}
 parked_on: "human-review"
 ---
 
