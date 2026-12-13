@@ -387,7 +387,7 @@ compare a stop whose place it has never opened.
 
 The website-only reviewer check is pending in wizard
 `7da40e7d-d25e-4b4b-b3b0-7b3bf0db7ad1`, two separate steps in
-`$(cat "$V/accounts-session")/tour/state`.
+`/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/tour/state`.
 It opens the submitted review on #227 with MikeMarcinTest. The first
 step follows the new Files changed anchors, code and overview links.
 The second checks that a normal website reply survives a refresh.
