@@ -211,6 +211,7 @@ namespace {
 				replacedLeft += segment.Left.extent();
 				replacedRight += segment.Right.extent();
 				break;
+			case alignment_kind::right_uncompared:
 			case alignment_kind::equal:
 				break;
 			}
@@ -1277,6 +1278,9 @@ namespace {
 				break;
 			case alignment_kind::right_only:
 				rightExtent = secondExtent;
+				break;
+			case alignment_kind::right_uncompared:
+				expect(false, "the two-sided generator must exclude uncompared source");
 				break;
 			}
 			append_segment(result,
