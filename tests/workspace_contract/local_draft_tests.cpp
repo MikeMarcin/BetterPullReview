@@ -470,8 +470,12 @@ namespace {
 		const auto file = [&](const int aIndex) { return "bulk/file-" + std::to_string(aIndex) + ".txt"; };
 		// A staged edit: the index vouches for its own blob, which is not HEAD's.
 		write_file(primary / file(3), std::string(1024U, 'Z'));
-		std::filesystem::last_write_time(primary / file(3), past);
+		// Give this control a distinct mtime. On Windows, changing only
+		// bytes at the old size and time can leave even git add a no-op.
+		std::filesystem::last_write_time(primary / file(3), past - std::chrono::minutes{ 1 });
 		aFixture.Git(primary, { "add", file(3) });
+		expect(!aFixture.Git.output(primary, { "diff", "--cached", "--name-only", "--", file(3) }, aFixture.Root / "staged.txt").empty(),
+			   "control: the index contains the staged edit");
 		// Racy: recorded in the index's second or after it, the stat proves nothing.
 		std::filesystem::last_write_time(primary / file(2), std::filesystem::file_time_type::clock::now() + std::chrono::hours{ 1 });
 		aFixture.Git(primary, { "update-index", "-q", "--refresh" });
