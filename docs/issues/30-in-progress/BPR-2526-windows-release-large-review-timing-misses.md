@@ -316,3 +316,44 @@ This build predates the theme notification change.
 The complete suite had 17 failures. The two measured startup renders
 met the current limit in this suite. Neither failed course earns a
 successful repetition.
+
+### Third registered Windows series on 2026-12-13
+
+On JaegAW, `directLarge7` through `directLarge9` ran the three CTest
+rows serially at `a3a203b98`. The Release benchmark SHA-256 was
+`6da8f9565aa8ff2b3783a847b271e87a160103d1a9726d59fbbd554bf40be71c`.
+I matched the CTest, JUnit and phase reports with the station copies
+under `C:\bpr-winev\direct2526-d6224c89f8`. All three groups exited 8.
+The first three columns of measurements are in milliseconds.
+
+| Run | Responsiveness composition | Launch composition | Process to Home | Responsiveness | Launch | History |
+|---|---:|---:|---:|---|---|---|
+| 7 | 1,866.8 | 937.3 | 988.9 | Failed | Failed | Failed, 510.952 s |
+| 8 | 1,023.6 | 842.2 | 882.6 | Failed | Failed | Failed, 492.765 s |
+| 9 | 817.6 | 782.5 | 824.6 | Passed | Passed | Failed, 462.496 s |
+
+In run 7 the first test also missed the load input, review modality,
+drawer, theme and wheel limits. Launch missed only the dark theme phase
+at 117.4 ms. In run 8 the first test also missed the metadata render at
+253.1 of 250 ms. Launch missed the file selection gap at 125.6 ms, dark
+theme at 100.2 ms and the measurement gap at 115.8 ms.
+
+- History 7 failed at refresh 20, with a 2,681.0 ms input gap and
+  26,497.6 ms elapsed against 12,000. Refresh 2 had an 83.0 ms gap.
+- History 8 failed at the first source selection, with a 388.2 ms gap
+  and 6,945.8 ms elapsed against 2,000. Refreshes 2 and 31 also missed.
+  Their gaps were 1,659.4 and 417.7 ms.
+- History 9 completed shutdown in 447.5 ms with a 22.5 ms action and
+  23.6 ms maximum gap. The earlier gaps at refresh preparation 10, 31
+  and 32, source preparation 32, historical base selection and its
+  preparation still failed the 100 ms check. The largest was 659.9 ms.
+
+I compared five-second machine CPU samples with the recorded wall
+durations. I bounded the start from both ends of the three-test run,
+allowing all unmeasured time on either side and a further second at
+each end. Three sample endpoints inside refresh 20 of run 7 recorded
+99.88%, 100% and 100%. Two inside refresh 2 of run 8 recorded 99.94%
+and 100%. Both longest gaps recorded zero GUI CPU. Windows provided
+no thread scheduling delay measurement. System activity cannot
+distinguish blocked work from runnable work in these gaps. The failures
+stand and the limits are unchanged.

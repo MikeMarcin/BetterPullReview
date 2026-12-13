@@ -47,3 +47,11 @@ the launch process reached Home in 811.1 ms. The 1,000 ms limit held
 on this run. [The two later misses in Launch](BPR-2526-windows-release-large-review-timing-misses.md#windows-release-suite-at-8b9101d79)
 remain failures. The startup outliers in the earlier repeated measures
 still need checking on the next image.
+
+### Windows Release startup at a3a203b98
+
+In the [third series](BPR-2526-windows-release-large-review-timing-misses.md#third-registered-windows-series-on-2026-12-13)
+all three launches met both the composition and main-to-Home limits.
+The separate responsiveness executions took 1,866.8, 1,023.6 and
+817.6 ms for composition, and 1,893.8, 1,056.9 and 834.5 ms from main.
+Two of those three missed 1,000 ms. No budget change has been applied.
