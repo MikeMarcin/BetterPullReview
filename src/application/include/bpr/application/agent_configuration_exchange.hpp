@@ -50,10 +50,10 @@ namespace bpr::application {
 		auto operator<=>(const agent_configuration_snapshot&) const = default;
 	};
 
-	/// \brief Every prompt this version recognizes, as the snapshot has it:
-	/// the eight writing hooks in `core::writing_hook` order, then the review
-	/// skill.
+	/// The current flow prompts and the two editable Features, by stable purpose.
 	[[nodiscard]] auto local_prompts(const agent_configuration_snapshot& aSnapshot) -> std::vector<core::local_prompt>;
+	/// The preview also recognizes earlier edits for recovery only.
+	[[nodiscard]] auto import_prompts(const agent_configuration_snapshot& aSnapshot) -> std::vector<core::local_prompt>;
 	/// \brief The writing hook a purpose names, or none (the review skill, or unknown).
 	[[nodiscard]] auto prompt_hook(std::string_view aPurpose) noexcept -> std::optional<core::writing_hook>;
 
@@ -123,6 +123,15 @@ namespace bpr::application {
 	};
 	[[nodiscard]] auto stable_name(agent_configuration_outcome aOutcome) noexcept -> std::string_view;
 
+	/// [[BPR-2224]]. A receipt contains a basename, never the text or a local path.
+	/// Sequence is assigned by the profile when the receipt is saved.
+	struct saved_prompt_copy
+	{
+		std::string  Purpose;
+		std::string  Filename;
+		std::int64_t Sequence = 0;
+	};
+	using prompt_copy_writer = std::function<std::optional<std::string>(std::string_view aPurpose, std::string_view aText)>;
 	/// \brief Where the profile keeps what an import changes.
 	class agent_configuration_store_port
 	{
@@ -132,7 +141,10 @@ namespace bpr::application {
 		[[nodiscard]] virtual auto load() -> std::optional<agent_configuration_snapshot> = 0;
 		/// Writes `aAfter` only if the stored settings still equal `aBefore`;
 		/// all of it or none, across a crash too (`recover`).
-		[[nodiscard]] virtual auto apply(const agent_configuration_snapshot& aBefore, const agent_configuration_snapshot& aAfter) -> agent_configuration_outcome = 0;
+		[[nodiscard]] virtual auto apply(const agent_configuration_snapshot& aBefore, const agent_configuration_snapshot& aAfter, std::span<const saved_prompt_copy> aCopies = { }) -> agent_configuration_outcome = 0;
+		/// Receipts outlive a crash. Acknowledging one window's notice leaves later saves alone.
+		[[nodiscard]] virtual auto pending_prompt_copies() -> std::vector<saved_prompt_copy> = 0;
+		[[nodiscard]] virtual auto acknowledge_prompt_copies(std::int64_t aThrough) -> bool  = 0;
 		/// Records that a hook's override `aText` was written against `aVersion`.
 		[[nodiscard]] virtual auto record_written_against(core::writing_hook aHook, std::string_view aText, std::string_view aVersion) -> bool = 0;
 		/// Finishes or undoes an application a crash interrupted.
@@ -194,6 +206,10 @@ namespace bpr::application {
 	[[nodiscard]] auto default_workflow_agents(const agent_configuration_preview& aPreview, std::span<const core::agent_import_choice> aAgents, std::size_t aItem)
 		-> std::vector<core::workflow_agent_binding>;
 
+	/// At profile startup, after journal recovery and before the workbench reads its preferences.
+	/// A failed save leaves the old settings intact for a retry on the next start.
+	[[nodiscard]] auto recover_retired_prompts(agent_configuration_store_port& aStore, const prompt_copy_writer& aWriter) -> agent_configuration_outcome;
+
 	struct agent_configuration_dependencies
 	{
 		agent_configuration_store_port* Store = nullptr;
@@ -201,6 +217,8 @@ namespace bpr::application {
 		std::function<std::optional<std::string>(const std::string& aPath, std::size_t aLimit)> ReadFile;
 		/// Writes a whole file, replacing it; false when it cannot.
 		std::function<bool(const std::string& aPath, const std::string& aBytes)> WriteFile;
+		/// Creates a private new file in Downloads. An absent name refuses the import.
+		prompt_copy_writer SavePromptCopy;
 		/// A new agent identity: 32 lowercase hex digits.
 		std::function<std::string()> MintIdentity;
 		effect_executor*             Effects  = nullptr;
@@ -246,6 +264,7 @@ namespace bpr::application {
 		void record_export(agent_configuration_snapshot aBefore, agent_configuration_snapshot aAfter, std::function<void(agent_configuration_outcome)> aAnswered);
 		/// Records a Settings save's provenance, best effort.
 		void record_written_against(core::writing_hook aHook, std::string aText);
+		void present_saved_prompts(std::function<bool(const std::vector<saved_prompt_copy>&)> aPresent);
 
 		void               shutdown() noexcept;
 		[[nodiscard]] auto is_quiescent() const noexcept -> bool;

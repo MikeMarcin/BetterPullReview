@@ -496,7 +496,8 @@ namespace bpr::core {
 			if (aKind == prompt_kind::review_skill) {
 				return inspect_review_skill(aText).has_value();
 			}
-			return aText.size() <= maximum_writing_instruction_bytes && valid_writing_utf8(aText);
+			const auto limit = aKind == prompt_kind::question ? maximum_review_skill_bytes : maximum_writing_instruction_bytes;
+			return aText.size() <= limit && valid_writing_utf8(aText);
 		}
 
 		[[nodiscard]] auto valid_host(const std::string_view aHost) noexcept -> bool
@@ -1437,7 +1438,9 @@ namespace bpr::core {
 			item.Prompt.Purpose = wire.Purpose;
 			item.Prompt.Text    = std::move(wire.Text);
 			const auto local    = std::ranges::find(aRecognized, wire.Purpose, &local_prompt::Purpose);
-			if (local == aRecognized.end()) {
+			const auto flows    = head.Version >= first_flow_configuration_version;
+			if (local == aRecognized.end() || (flows && local->RecoveryOnly)
+				|| (!flows && (local->Kind == prompt_kind::flow || local->Kind == prompt_kind::question))) {
 				item.Problem = configuration_item_problem::unsupported_purpose;
 				decoded.Prompts.push_back(std::move(item));
 				continue;
@@ -1714,7 +1717,8 @@ namespace bpr::core {
 		}
 		auto used = std::set<std::size_t>{ };
 		for (const auto index : aPrompts) {
-			if (index >= aFile.Prompts.size() || aFile.Prompts[index].Problem || !aFile.Prompts[index].Local) {
+			if (index >= aFile.Prompts.size() || aFile.Prompts[index].Problem || !aFile.Prompts[index].Local || *aFile.Prompts[index].Local >= result.Prompts.size()
+				|| result.Prompts[*aFile.Prompts[index].Local].Purpose != aFile.Prompts[index].Prompt.Purpose) {
 				return std::unexpected(configuration_apply_error{ .Refusal = configuration_apply_refusal::unusable_item, .Item = index });
 			}
 			if (!used.insert(index).second) {
@@ -1722,6 +1726,13 @@ namespace bpr::core {
 			}
 			const auto& prompt = aFile.Prompts[index].Prompt;
 			auto&       local  = result.Prompts[*aFile.Prompts[index].Local];
+			if (local.RecoveryOnly) {
+				if (prompt.Origin != portable_prompt_origin::edited || aFile.Version >= first_flow_configuration_version) {
+					return std::unexpected(configuration_apply_error{ .Refusal = configuration_apply_refusal::unusable_item, .Item = index });
+				}
+				result.Recovered.push_back(prompt);
+				continue;
+			}
 			// The shipped text needs no override: Restore default still works,
 			// and a later default reaches it.
 			if (prompt.Text == local.BuiltIn) {
@@ -1787,9 +1798,14 @@ namespace bpr::core {
 				continue;
 			}
 			const auto& local = aPrompts[*item.Local];
-			const auto& mine  = local.Override.empty() ? local.BuiltIn : local.Override;
-			prompt.Standing   = item.Prompt.Text == mine ? import_standing::unchanged : import_standing::updated;
-			prompt.Default    = prompt.Standing == import_standing::updated;
+			if (local.RecoveryOnly) {
+				prompt.Default  = item.Prompt.Origin == portable_prompt_origin::edited;
+				prompt.Standing = prompt.Default ? import_standing::updated : import_standing::unchanged;
+				continue;
+			}
+			const auto& mine = local.Override.empty() ? local.BuiltIn : local.Override;
+			prompt.Standing  = item.Prompt.Text == mine ? import_standing::unchanged : import_standing::updated;
+			prompt.Default   = prompt.Standing == import_standing::updated;
 		}
 		for (const auto& item : aFile.Workflows) {
 			auto& workflow = plan.Workflows.emplace_back();

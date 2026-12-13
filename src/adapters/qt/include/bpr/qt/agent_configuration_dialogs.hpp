@@ -34,7 +34,13 @@ class QToolButton;
 class QTreeWidgetItem;
 
 namespace bpr::qt {
-	/// \brief A prompt's name as Settings › Built-in prompts shows it.
+	/// [[BPR-2224]]. The one-time receipt after an upgrade or a confirmed older import.
+	class saved_prompts_dialog final : public QDialog
+	{
+	public:
+		explicit saved_prompts_dialog(const std::vector<application::saved_prompt_copy>& aCopies, QWidget* aParent = nullptr);
+	};
+	/// A prompt's name as Settings shows it.
 	[[nodiscard]] auto prompt_title(std::string_view aPurpose) -> QString;
 
 	/// \brief [[BPR-2017]], RFC-BPR-0107; [[BPR-2198]]. Export Profile
@@ -55,7 +61,7 @@ namespace bpr::qt {
 		/// \details [[BPR-2283]]: `aTheme`, the theme on screen, is the Theme
 		/// section; none leaves the section out. [[BPR-2301]]: `aReview`, the
 		/// profile's Settings › Review, is the Review section, likewise.
-		agent_configuration_export_dialog(application::agent_configuration_snapshot aSnapshot, std::array<bool, core::writing_hook_count + 1U> aUnsaved, std::string aExportedBy,
+		agent_configuration_export_dialog(application::agent_configuration_snapshot aSnapshot, const std::vector<std::string>& aUnsaved, std::string aExportedBy,
 										  core::profile_facts aProfile = { }, QWidget* aParent = nullptr, std::optional<core::portable_theme> aTheme = std::nullopt,
 										  std::optional<core::portable_review> aReview = std::nullopt);
 		/// \brief How Export… asks for the file; none answers cancelled.

@@ -3,6 +3,7 @@
 #include "bpr/application/launch_options.hpp"
 #include "bpr/application/skill_guidance.hpp"
 #include "bpr/application/tour_agent_context.hpp"
+#include "bpr/application/tour_writing_style.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/prompt_features.hpp"
@@ -15,6 +16,40 @@ namespace bpr::application {
 	{
 		const auto index = static_cast<std::size_t>(aHook);
 		return index < detail::WritingDefaults.size() ? detail::WritingDefaults[index] : std::string_view{ };
+	}
+	auto default_flow_prompt(const core::flow_prompt aKey) -> std::string_view
+	{
+		using key              = core::flow_prompt;
+		constexpr auto comment = std::string_view{ "Write a comment the reviewer can post as it stands. Address the author directly. Explain the problem, its consequence and a concrete fix in plain words. Keep a genuine uncertainty as a question. Avoid praise, apologies and sign-offs." };
+		switch (aKey) {
+		case key::question: {
+			static const auto question = std::string{ "Answer the reviewer’s question about this change. Read the brief and the diff first. Trace changed code through its callers and tests where the workspace permits. Verify a finding at the head before reporting it. Explain what goes wrong and how you know. Focus on material changes in behaviour, including the path with a new flag switched off. Identify what you could not check.\n\nWhen asked for a comment, " } + std::string{ comment };
+			return question;
+		}
+		case key::tour_draft:
+		case key::tour_stop:
+		case key::tour_part:
+		case key::tour_whole:      return tour_writing_style();
+		case key::workshop:        return comment;
+		case key::workshop_labels: {
+			static const auto labels = std::string{ comment } + "\n\n" + std::string{ default_writing_hook(core::writing_hook::feedback) };
+			return labels;
+		}
+		case key::enhance_shorten: return "Make this shorter while keeping the meaning, specific claims and the author’s voice.";
+		default:                   {
+			const auto rows = core::flow_definitions();
+			const auto row  = std::ranges::find(rows, aKey, &core::flow_definition::Key);
+			return row != rows.end() && row->Action ? default_writing_hook(*row->Action) : std::string_view{ };
+		}
+		}
+	}
+	auto effective_flow_prompt(const core::writing_hook_settings& aSettings, const core::flow_prompt aKey) -> std::string_view
+	{
+		if (static_cast<std::size_t>(aKey) >= core::flow_prompt_count) {
+			return { };
+		}
+		const auto& edit = aSettings.flow(aKey);
+		return edit.Text.empty() ? default_flow_prompt(aKey) : std::string_view{ edit.Text };
 	}
 	auto writing_hook_version_of(core::writing_hook aHook) noexcept -> std::string_view
 	{

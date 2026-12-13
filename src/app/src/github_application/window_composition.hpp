@@ -3157,6 +3157,7 @@ namespace bpr::app {
 		/// [[BPR-2016]], RFC-BPR-0107. Import and export of agents and prompts.
 		std::unique_ptr<application::agent_configuration_store_port> AgentConfigurationStore;
 		std::unique_ptr<application::agent_configuration_host>       AgentConfiguration;
+		void                                                         present_saved_prompts();
 		void                                                         export_agent_configuration();
 		/// [[BPR-2282]]. `aDropped`: a file dropped onto the window, read
 		/// without the open dialog; empty for Import Profile Settings….

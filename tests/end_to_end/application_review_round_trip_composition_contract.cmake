@@ -4909,8 +4909,12 @@ function(bpr_verify_app_source_tree app_source_root)
     # a fresh feedback question from a private candidate. Session settings
     # read the association without running Git. The window projects and
     # discards unaccepted answers. No grant or mutation path was added.
-	set(bpr_expected_production_app_manifest_digest
-        "13c3453f9828eab68d46d31dc57f13721be22ab293d2837e09de7aa09dc55190"
+	# [[BPR-2224]]. The profile recovers retired prompts before restoring
+    # its preferences. The window offers each receipt once and binds
+    # unsaved prompts by ID. Only a confirmed import or upgrade creates
+    # private files in Downloads. No hosted grant or mutation change.
+    set(bpr_expected_production_app_manifest_digest
+        "db4fbf61e24bd24c4d11260975a21e79ca963932169d750210831fee6a10a6b7"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

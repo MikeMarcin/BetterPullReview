@@ -557,6 +557,25 @@ held waiting for the superseded position. Unavailable tabs
 retain their ordinary explanation without newer-pair fallback. No source tab
 is created by entry alone and no full-review scan/model reset is introduced.
 
+## Flow prompts and recovered edits
+
+[[BPR-2224]] assigns each shipped flow a stable purpose and a fixed
+Result. The workbench stores edits and their provenance by purpose.
+Profile Settings 6 exports these purposes and the two editable Features.
+Imports of versions 3–5 recognize retired hooks and the review skill as
+recovery choices. Reading or cancelling a preview never creates files.
+
+After journal recovery and before the workbench reads its preferences,
+the application host gathers old edits. It also handles edits selected
+when confirming an older import. Composition writes each text to a new
+private file in Downloads. Tests use a scratch directory. SQLite stores
+the filenames first. It commits their visibility with the profile changes,
+including the journal that protects the separate workbench database.
+On interruption, recovery restores earlier edits and ignores incomplete
+receipts. An already written file may remain after an interrupted attempt.
+The window acknowledges only the receipts it showed. A clean profile has
+no notice.
+
 ## Feedback publication and worktree evidence
 
 [[BPR-2574]] The change host compares the before and after bytes of a

@@ -16,6 +16,7 @@
 #include "skill_runs.hpp"
 
 #include <QString>
+#include <filesystem>
 
 #include <expected>
 #include <filesystem>
@@ -51,6 +52,7 @@ namespace bpr::app {
 	/// to a new file in Downloads (else Documents or home) before Restore
 	/// default or Use version N removes it, and names the file. Never
 	/// replaces a file that is already there.
+	[[nodiscard]] auto save_prompt_copy(const std::filesystem::path& aScratchRoot, std::string_view aPurpose, std::string_view aText) -> std::optional<std::string>;
 	[[nodiscard]] auto save_review_skill_copy(const std::string& aText) -> std::optional<std::string>;
 #endif
 	// [[BPR-0875]]. The workspace-ownership refusal in words, for the one

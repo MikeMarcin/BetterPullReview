@@ -805,7 +805,26 @@ namespace bpr::app {
 		// [[BPR-2016]], RFC-BPR-0107. An agent and prompt import a crash cut
 		// off between its two settings files is undone before either is read.
 		if (const auto exchange = adapters::sqlite::make_agent_configuration_store(applicationDataRoot)) {
-			static_cast<void>(exchange->recover());
+			if (exchange->recover()) {
+	#if defined(BPR_BUILD_TESTING)
+				if (Fixture && QCoreApplication::arguments().contains(QStringLiteral("--attended-saved-prompts"))) {
+					const auto before = exchange->load();
+					if (!before) {
+						throw std::runtime_error{ "Prompt fixture could not load" };
+					}
+					auto old                                                                    = *before;
+					old.Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::outline)]  = "Start with the change in behaviour.";
+					old.Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::feedback)] = "Ask a short question first.";
+					++old.Hooks.Revision;
+					old.ReviewSkill = application::stored_review_skill{ .Text = std::string{ application::built_in_review_skill() } + "\nCheck the parser tests.\n", .Record = { .BaseVersion = 5U } };
+					if (exchange->apply(*before, old) != application::agent_configuration_outcome::applied) {
+						throw std::runtime_error{ "Prompt fixture could not stage its edits" };
+					}
+				}
+	#endif
+				const auto scratch = InsideAutomatedTestBoundary ? applicationDataRoot : std::filesystem::path{ };
+				static_cast<void>(application::recover_retired_prompts(*exchange, [&scratch](const std::string_view aName, const std::string_view aText) { return save_prompt_copy(scratch, aName, aText); }));
+			}
 		}
 #endif
 		WorkbenchPreferences = std::make_unique<application::workbench_preferences_host>(*WorkbenchSettings, WorkbenchEffects, DecisionLane, Config.Profile);

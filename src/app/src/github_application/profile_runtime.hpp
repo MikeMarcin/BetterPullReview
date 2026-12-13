@@ -845,6 +845,8 @@ namespace bpr::app {
 		std::map<core::pull_request_ref, babysat_update_reading> BabysatUpdatesWaiting;
 		bool                                                     BabysatUpdatesWaitingPosted = false;
 #if defined(BPR_AGENT_INTEGRATIONS)
+		/// One window shows the startup receipts for this profile.
+		bool PromptReceiptsRequested = false;
 		/// [[BPR-2181]], RFC-BPR-0126 AC01. The review agent runtimes the
 		/// queue host starts the Agent tab's turns on: one per review session,
 		/// each on a stack of its own (`review_agent_stack`), owned here and

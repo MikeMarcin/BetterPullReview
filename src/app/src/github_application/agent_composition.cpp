@@ -12,11 +12,39 @@
 	#include <QFileDevice>
 	#include <QIODevice>
 	#include <QIODeviceBase>
+	#include <QStandardPaths>
+	#include <QUuid>
+	#include <algorithm>
 	#include <fstream>
 #endif
 
 namespace bpr::app {
 #if defined(BPR_AGENT_INTEGRATIONS)
+	auto save_prompt_copy(const std::filesystem::path& aScratchRoot, const std::string_view aPurpose, const std::string_view aText) -> std::optional<std::string>
+	{
+		const auto downloads = aScratchRoot.empty() ? QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) : QDir{ aScratchRoot }.filePath(QStringLiteral("Downloads"));
+		if (!aScratchRoot.empty() && !QDir{ }.mkpath(downloads)) {
+			return std::nullopt;
+		}
+		if (downloads.isEmpty() || aPurpose.empty() || aPurpose.size() > 64U || aText.empty() || !std::ranges::all_of(aPurpose, [](const char aByte) {
+				return (aByte >= 'a' && aByte <= 'z') || aByte == '.' || aByte == '-';
+			})) {
+			return std::nullopt;
+		}
+		const auto name = QStringLiteral("BetterPullReview %1 %2.md").arg(QString::fromUtf8(aPurpose.data(), static_cast<qsizetype>(aPurpose.size())), QUuid::createUuid().toString(QUuid::Id128).left(10));
+		auto       file = QFile{ QDir{ downloads }.filePath(name) };
+		if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+			return std::nullopt;
+		}
+		const auto size  = static_cast<qint64>(aText.size());
+		const auto saved = file.write(aText.data(), size) == size && file.flush();
+		file.close();
+		if (!saved || file.error() != QFileDevice::NoError) {
+			static_cast<void>(file.remove());
+			return std::nullopt;
+		}
+		return name.toStdString();
+	}
 	auto save_review_skill_copy(const std::string& aText) -> std::optional<std::string>
 	{
 		const auto directory = resolve_diagnostic_export_directory(diagnostic_export_locations());

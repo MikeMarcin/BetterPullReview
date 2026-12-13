@@ -609,6 +609,13 @@ namespace bpr::adapters::sqlite {
 									"purpose TEXT PRIMARY KEY CHECK(length(CAST(purpose AS BLOB)) BETWEEN 1 AND 96),"
 									"instructions TEXT NOT NULL CHECK(length(CAST(instructions AS BLOB)) BETWEEN 1 AND 65536),"
 									"written_against TEXT NOT NULL CHECK(length(CAST(written_against AS BLOB)) <= 64)) STRICT")
+				// [[BPR-2224]]. Stage receipts before dropping edits. Only a committed batch is visible.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS saved_prompt_copies("
+									"id INTEGER PRIMARY KEY AUTOINCREMENT,"
+									"purpose TEXT NOT NULL CHECK(length(CAST(purpose AS BLOB)) BETWEEN 1 AND 64),"
+									"filename TEXT NOT NULL CHECK(length(CAST(filename AS BLOB)) BETWEEN 1 AND 255),"
+									"ready INTEGER NOT NULL CHECK(ready IN (0,1))) STRICT")
 				// [[BPR-2032]], RFC-BPR-0112. The profile's optional workflows,
 				// each with this computer's bindings, in their order.
 				|| !detail::execute(db,
@@ -5553,7 +5560,7 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 
-			[[nodiscard]] auto apply(const application::agent_configuration_snapshot& aBefore, const application::agent_configuration_snapshot& aAfter)
+			[[nodiscard]] auto apply(const application::agent_configuration_snapshot& aBefore, const application::agent_configuration_snapshot& aAfter, const std::span<const application::saved_prompt_copy> aCopies)
 				-> application::agent_configuration_outcome override
 			{
 				using outcome = application::agent_configuration_outcome;
@@ -5576,6 +5583,10 @@ namespace bpr::adapters::sqlite {
 					}
 					auto* const db          = store->Database.get();
 					const auto  hooksChange = aAfter.Hooks != aBefore.Hooks;
+					const auto  first       = stage_copies(db, aCopies);
+					if (!first) {
+						return outcome::storage_failed;
+					}
 					// The hooks live in another file. Their earlier text is kept
 					// here first, so a crash before this file's commit is undone.
 					if (hooksChange) {
@@ -5586,7 +5597,7 @@ namespace bpr::adapters::sqlite {
 					}
 					auto committed = detail::execute(db, "BEGIN IMMEDIATE").has_value();
 					if (committed) {
-						committed = write_agents(db, aAfter.Agents) && write_skill(db, aAfter.ReviewSkill) && write_provenance(db, aAfter) && write_workflows(db, aAfter.Workflows)
+						committed = confirm_copies(db, *first, aCopies.size()) && write_agents(db, aAfter.Agents) && write_skill(db, aAfter.ReviewSkill) && write_provenance(db, aAfter) && write_workflows(db, aAfter.Workflows)
 							&& detail::execute(db, "DELETE FROM flow_import_journal").has_value() && detail::execute(db, "DELETE FROM configuration_import_journal").has_value();
 						// RFC-BPR-0125 AC24. The prompt pack's changes, in the same
 						// transaction, from the revision the preview read.
@@ -5609,6 +5620,43 @@ namespace bpr::adapters::sqlite {
 				} catch (...) {
 					return outcome::storage_failed;
 				}
+			}
+
+			[[nodiscard]] auto pending_prompt_copies() -> std::vector<application::saved_prompt_copy> override
+			{
+				auto copies = std::vector<application::saved_prompt_copy>{ };
+				auto store  = open(Root);
+				if (!store) {
+					return copies;
+				}
+				auto row = detail::prepare(store->Database.get(), "SELECT id,purpose,filename FROM saved_prompt_copies WHERE ready=1 ORDER BY id LIMIT 64");
+				if (!row) {
+					return copies;
+				}
+				auto step = sqlite3_step(row->Value);
+				while (step == SQLITE_ROW) {
+					auto purpose  = column_text(row->Value, 1);
+					auto filename = column_text(row->Value, 2);
+					if (!purpose || !filename) {
+						return { };
+					}
+					copies.push_back({ .Purpose = std::move(*purpose), .Filename = std::move(*filename), .Sequence = sqlite3_column_int64(row->Value, 0) });
+					step = sqlite3_step(row->Value);
+				}
+				if (step != SQLITE_DONE) {
+					return { };
+				}
+				return copies;
+			}
+
+			[[nodiscard]] auto acknowledge_prompt_copies(const std::int64_t aThrough) -> bool override
+			{
+				auto store = open(Root);
+				if (!store) {
+					return false;
+				}
+				auto row = detail::prepare(store->Database.get(), "DELETE FROM saved_prompt_copies WHERE ready=1 AND id<=?1");
+				return row && sqlite3_bind_int64(row->Value, 1, aThrough) == SQLITE_OK && sqlite3_step(row->Value) == SQLITE_DONE;
 			}
 
 			[[nodiscard]] auto record_written_against(const core::writing_hook aHook, const std::string_view aText, const std::string_view aVersion) -> bool override
@@ -5637,6 +5685,9 @@ namespace bpr::adapters::sqlite {
 					}
 					auto store = open(Root);
 					if (!store) {
+						return false;
+					}
+					if (!detail::execute(store->Database.get(), "DELETE FROM saved_prompt_copies WHERE ready=0")) {
 						return false;
 					}
 					auto row = detail::prepare(store->Database.get(), "SELECT hook,revision_after,text FROM configuration_import_journal ORDER BY hook");
@@ -5680,6 +5731,45 @@ namespace bpr::adapters::sqlite {
 			}
 
 		private:
+			/// The names must be durable before store_hooks can remove a single edit.
+			/// One write transaction gives this batch consecutive IDs. Journal recovery
+			/// discards incomplete receipts and restores the edits for the next start.
+			[[nodiscard]] static auto stage_copies(sqlite3* const aDb, const std::span<const application::saved_prompt_copy> aCopies) -> std::optional<std::int64_t>
+			{
+				if (aCopies.empty()) {
+					return 0;
+				}
+				if (aCopies.size() > core::maximum_configuration_prompts || !detail::execute(aDb, "BEGIN IMMEDIATE")) {
+					return std::nullopt;
+				}
+				auto first = std::int64_t{ };
+				for (const auto& copy : aCopies) {
+					auto row = detail::prepare(aDb, "INSERT INTO saved_prompt_copies(purpose,filename,ready) VALUES(?1,?2,0)");
+					if (row) {
+						bind_text(row->Value, 1, copy.Purpose);
+						bind_text(row->Value, 2, copy.Filename);
+					}
+					if (!row || sqlite3_step(row->Value) != SQLITE_DONE) {
+						static_cast<void>(detail::execute(aDb, "ROLLBACK"));
+						return std::nullopt;
+					}
+					if (first == 0) {
+						first = sqlite3_last_insert_rowid(aDb);
+					}
+				}
+				if (!detail::execute(aDb, "COMMIT")) {
+					return std::nullopt;
+				}
+				return first;
+			}
+			[[nodiscard]] static auto confirm_copies(sqlite3* const aDb, const std::int64_t aFirst, const std::size_t aCount) -> bool
+			{
+				if (aCount == 0U) {
+					return true;
+				}
+				auto row = detail::prepare(aDb, "UPDATE saved_prompt_copies SET ready=1 WHERE ready=0 AND id>=?1 AND id-?1<?2");
+				return row && sqlite3_bind_int64(row->Value, 1, aFirst) == SQLITE_OK && sqlite3_bind_int64(row->Value, 2, static_cast<std::int64_t>(aCount)) == SQLITE_OK && sqlite3_step(row->Value) == SQLITE_DONE && sqlite3_changes64(aDb) == static_cast<std::int64_t>(aCount);
+			}
 			[[nodiscard]] auto load_hooks() const -> std::optional<core::writing_hook_settings>
 			{
 				auto settings = make_workbench_defaults_store({ .StorageRoot = Root });

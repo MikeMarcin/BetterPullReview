@@ -55,6 +55,14 @@ namespace {
 		return loaded->WritingHooks;
 	}
 
+	void store_flow(const std::filesystem::path& aRoot, const core::flow_prompt aKey, std::string aText, std::string aVersion = { })
+	{
+		auto store                      = adapters::sqlite::make_workbench_defaults_store({ .StorageRoot = aRoot });
+		auto loaded                     = (*store)->load_preferences({ });
+		loaded->WritingHooks.flow(aKey) = { .Text = std::move(aText), .WrittenAgainst = std::move(aVersion) };
+		++loaded->WritingHooks.Revision;
+		expect((*store)->store_preferences(*loaded, { }).has_value(), "a flow is stored");
+	}
 	void store_hook(const std::filesystem::path& aRoot, const core::writing_hook aHook, std::string aText)
 	{
 		auto store                                                      = adapters::sqlite::make_workbench_defaults_store({ .StorageRoot = aRoot });
@@ -139,10 +147,87 @@ namespace {
 		needsMe.OthersDrafts = core::home_draft_placement::needs_me;
 		expect(application::with_review(needsMe, odd->Review->Review).OthersDrafts == core::home_draft_placement::needs_me, "a file without others_drafts leaves the placement as it was");
 	}
+	void retired_edits()
+	{
+		using outcome = application::agent_configuration_outcome;
+		tests::sqlite_contract::scratch_root scratch{ "flow-recovery" };
+		const auto&                          root  = scratch.path();
+		auto                                 store = adapters::sqlite::make_agent_configuration_store(root);
+		store_hook(root, core::writing_hook::outline, "I wrote an outline.");
+		store_hook(root, core::writing_hook::writing_style, "Prefer short sentences.");
+		store_flow(root, core::flow_prompt::comment, "This is a new prompt.");
+		const auto fresh = store->load();
+		expect(fresh.has_value(), "a profile with old edits reads");
+		auto old        = *fresh;
+		old.ReviewSkill = application::stored_review_skill{ .Text = std::string{ application::built_in_review_skill() } + "\nEdited by me.", .Record = { .BaseVersion = 5U } };
+		expect(store->apply(*fresh, old) == outcome::applied, "an edited skill is stored");
+		const auto failed = [](const std::string_view aName, std::string_view) -> std::optional<std::string> {
+			if (aName == application::review_skill_purpose) {
+				return std::nullopt;
+			}
+			return "saved.md";
+		};
+		expect(application::recover_retired_prompts(*store, failed) == outcome::storage_failed && store->load() == old && store->pending_prompt_copies().empty(), "a failure on the second file leaves both edits intact and no notice");
+		auto       files = std::vector<std::string>{ };
+		const auto save  = [&files](const std::string_view aName, const std::string_view aText) -> std::optional<std::string> {
+			files.emplace_back(aText);
+			return std::string{ aName } + ".md";
+		};
+		const auto sql = [&root](const char* aSql) {
+			auto* db = static_cast<sqlite3*>(nullptr);
+			expect(sqlite3_open((root / "state/v1/agent-setup.sqlite3").string().c_str(), &db) == SQLITE_OK, "open the profile database");
+			expect(sqlite3_exec(db, aSql, nullptr, nullptr, nullptr) == SQLITE_OK, "change the simulated failure");
+			sqlite3_close(db);
+		};
+		sql("CREATE UNIQUE INDEX stop_receipt ON saved_prompt_copies(ready)");
+		expect(application::recover_retired_prompts(*store, save) == outcome::storage_failed && store->load() == old && store->pending_prompt_copies().empty(), "failed names never drop the edits");
+		sql("DROP INDEX stop_receipt");
+		files.clear();
+		expect(application::recover_retired_prompts(*store, save) == outcome::applied && files == std::vector<std::string>{ "I wrote an outline.", old.ReviewSkill->Text }, "both texts saved before removal");
+		store            = adapters::sqlite::make_agent_configuration_store(root);
+		const auto after = store->load();
+		expect(after && !after->ReviewSkill && after->Hooks.Overrides[0].empty() && after->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::writing_style)] == "Prefer short sentences." && after->Hooks.Flows == old.Hooks.Flows, "features and new edits survive");
+		const auto pending = store->pending_prompt_copies();
+		expect(pending.size() == 2U && pending[0].Filename == "tour.outline.md" && pending[1].Filename == "review.skill.md", "both names survive restart before the notice");
+		expect(store->acknowledge_prompt_copies(pending.back().Sequence) && application::recover_retired_prompts(*store, save) == outcome::applied && files.size() == 2U && store->pending_prompt_copies().empty(), "second start repeats neither a save nor a notice");
+		auto       effects   = queue{ };
+		auto       decisions = queue{ };
+		auto       host      = application::agent_configuration_host{ application::agent_configuration_dependencies{ .Store = store.get(), .ReadFile = read_file, .SavePromptCopy = save, .Effects = &effects, .Decision = &decisions } };
+		const auto file      = (root / "old.bprsettings").string();
+		for (const auto version : { 3U, 4U, 5U }) {
+			const auto text          = "Use version " + std::to_string(version);
+			auto       configuration = core::agent_configuration{ };
+			configuration.Prompts    = { { .Purpose = "review.skill", .Text = old.ReviewSkill->Text }, { .Purpose = "tour.outline", .Text = "My old outline." }, { .Purpose = "feature.writing-style", .Text = text } };
+			auto bytes               = core::encode_agent_configuration(configuration).value();
+			bytes.replace(bytes.find("\"version\": 6"), 12U, "\"version\": " + std::to_string(version));
+			expect(write_file(file, bytes), "write an older settings file");
+			auto       preview = std::optional<application::agent_configuration_preview>{ };
+			const auto count   = files.size();
+			host.read(file, [&preview](auto aResult) {if(aResult){preview=std::move(*aResult);} });
+			effects.drain();
+			decisions.drain();
+			expect(preview && preview->File.Prompts.size() == 3U && files.size() == count && store->pending_prompt_copies().empty(), "preview or cancellation writes no copies");
+			auto applied = false;
+			host.apply(*preview, { }, { 0U, 1U, 2U }, [&applied](auto aResult) { applied = aResult && aResult->first == outcome::applied; });
+			effects.drain();
+			decisions.drain();
+			const auto imported = store->load();
+			expect(applied && files.size() == count + 2U && files[count] == old.ReviewSkill->Text && files.back() == "My old outline." && imported && !imported->ReviewSkill && imported->Hooks.Overrides[0].empty() && imported->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::writing_style)] == text, "old edits saved separately and selected Feature imported");
+			auto shown = false;
+			host.present_saved_prompts([&shown](const auto& aCopies) {shown=aCopies.size()==2U && aCopies[1].Purpose=="tour.outline";return shown; });
+			effects.drain();
+			decisions.drain();
+			effects.drain();
+			decisions.drain();
+			expect(shown && store->pending_prompt_copies().empty(), "confirmation names the saved copies once");
+		}
+		host.shutdown();
+	}
 } // namespace
 
 int main()
 try {
+	retired_edits();
 	tests::sqlite_contract::scratch_root scratch{ "agent-configuration" };
 	tests::sqlite_contract::scratch_root second{ "agent-configuration-recipient" };
 	expect(adapters::sqlite::make_agent_configuration_store(scratch.path())->recover(), "a new profile has no interrupted import");
@@ -175,17 +260,16 @@ try {
 	senderAgents.Agents         = { work, claude };
 	senderAgents.PreferredAgent = 2U;
 	expect(adapters::sqlite::make_agent_setup_store(sender)->store(senderAgents), "the sender's agents are stored");
-	store_hook(sender, core::writing_hook::comment, "State the problem in two sentences. /team-style");
+	store_flow(sender, core::flow_prompt::comment, "State the problem in two sentences. /team-style", std::string{ application::writing_hook_version });
 	const auto senderStore = adapters::sqlite::make_agent_configuration_store(sender);
-	expect(senderStore->record_written_against(core::writing_hook::comment, "State the problem in two sentences. /team-style", application::writing_hook_version), "provenance");
-	store_hook(sender, core::writing_hook::enhance_writing, "Make it kind.");
+	store_flow(sender, core::flow_prompt::enhance_writing, "Make it kind.");
 
 	auto senderSnapshot = senderStore->load();
 	expect(senderSnapshot.has_value(), "the sender's snapshot reads");
-	expect(senderSnapshot->WrittenAgainst[1] == std::string{ application::writing_hook_version } && !senderSnapshot->WrittenAgainst[4],
+	expect(senderSnapshot->Hooks.flow(core::flow_prompt::comment).WrittenAgainst == std::string{ application::writing_hook_version } && senderSnapshot->Hooks.flow(core::flow_prompt::enhance_writing).WrittenAgainst.empty(),
 		   "the store says which built-in an override was written against, and nothing for one it never recorded");
 	const auto agents  = std::vector<std::uint32_t>{ 1U, 2U };
-	const auto prompts = std::vector<application::exported_prompt>{ { .Purpose = "tour.stop-comment" }, { .Purpose = "enhance.writing" }, { .Purpose = "review.feedback", .BuiltIn = true }, { .Purpose = "review.skill", .BuiltIn = true } };
+	const auto prompts = std::vector<application::exported_prompt>{ { .Purpose = "flow.tour.stop-comment" }, { .Purpose = "flow.enhance.writing" }, { .Purpose = "flow.workshop", .BuiltIn = true }, { .Purpose = "flow.agent-tab.question", .BuiltIn = true } };
 	const auto bytes   = application::export_agent_configuration(*senderSnapshot, agents, prompts, "Team", "BetterPullReview test");
 	expect(bytes.has_value(), "the export encodes");
 	// AC02: nothing of the sender's machine.
@@ -270,11 +354,11 @@ try {
 	expect(after->Agents[2].Preset == core::setup_agent::claude_code && after->Agents[2].Program.empty(), "Claude Code is the recipient's own, looked for at launch");
 	expect(after->RunLimitMinutes == 5U && after->ScratchLimitMiB == 512U && after->PreferredAgent == 0U, "unrelated agent settings are kept");
 	const auto hooks = hooks_of(recipient);
-	expect(hooks.Overrides[1] == "State the problem in two sentences. /team-style" && hooks.Overrides[4] == "Make it kind." && hooks.Overrides[0] == "My outline prompt.",
+	expect(hooks.flow(core::flow_prompt::comment).Text == "State the problem in two sentences. /team-style" && hooks.flow(core::flow_prompt::enhance_writing).Text == "Make it kind." && hooks.Overrides[0] == "My outline prompt.",
 		   "imported prompts applied; the recipient's own kept");
-	expect(hooks.Overrides[2].empty(), "a shipped default imported as itself stays the default");
+	expect(hooks.flow(core::flow_prompt::workshop).Text.empty(), "a shipped default imported as itself stays the default");
 	const auto reloaded = store->load();
-	expect(reloaded->WrittenAgainst[1] == std::string{ application::writing_hook_version } && !reloaded->WrittenAgainst[4], "provenance travels with the override");
+	expect(reloaded->Hooks.flow(core::flow_prompt::comment).WrittenAgainst == std::string{ application::writing_hook_version } && reloaded->Hooks.flow(core::flow_prompt::enhance_writing).WrittenAgainst.empty(), "provenance travels with the override");
 	expect(!reloaded->ReviewSkill, "the shipped review skill imported as itself is no copy");
 	expect(launched == 2, "only identities were minted; no process, check or network");
 
@@ -323,10 +407,10 @@ try {
 	// RFC-BPR-0110 AC04: the two local-authoring prompts are prompts like the
 	// others: an edited one and a shipped one export with their versions and
 	// are recognized on import.
-	store_hook(sender, core::writing_hook::local_discussion, "Answer in two sentences, then propose.");
+	store_flow(sender, core::flow_prompt::local_discussion, "Answer in two sentences, then propose.");
 	const auto localSnapshot = senderStore->load();
 	expect(localSnapshot.has_value(), "the sender's snapshot reads again");
-	const auto localPrompts = std::vector<application::exported_prompt>{ { .Purpose = "local.discussion" }, { .Purpose = "local.description", .BuiltIn = true } };
+	const auto localPrompts = std::vector<application::exported_prompt>{ { .Purpose = "flow.local.discussion" }, { .Purpose = "flow.local.description", .BuiltIn = true } };
 	const auto localBytes   = application::export_agent_configuration(*localSnapshot, { }, localPrompts, "Local", "BetterPullReview test");
 	expect(localBytes && localBytes->find("local-description-v2") != std::string::npos && localBytes->find("Answer in two sentences, then propose.") != std::string::npos,
 		   "both export, the shipped one with its version");
@@ -337,27 +421,27 @@ try {
 	// RFC-BPR-0115 ([[BPR-2069]]) AC13. The Self-review exports and imports
 	// as its own item: an edited one with its text, a shipped one with its
 	// version, each recognized on import.
-	store_hook(sender, core::writing_hook::local_self_review, "Look hardest at error paths.");
+	store_flow(sender, core::flow_prompt::local_self_review, "Look hardest at error paths.");
 	const auto selfSnapshot = senderStore->load();
-	const auto selfEdited   = std::vector<application::exported_prompt>{ { .Purpose = "local-draft.self-review" } };
+	const auto selfEdited   = std::vector<application::exported_prompt>{ { .Purpose = "flow.local-draft.self-review" } };
 	const auto selfBytes    = application::export_agent_configuration(*selfSnapshot, { }, selfEdited, "Self", "BetterPullReview test");
 	expect(selfBytes && selfBytes->find("local-draft.self-review") != std::string::npos && selfBytes->find("Look hardest at error paths.") != std::string::npos
 			   && selfBytes->find("local.discussion") == std::string::npos,
 		   "the Self-review exports alone under its own purpose");
 	const auto selfDecoded = core::decode_agent_configuration(*selfBytes, application::local_prompts(*store->load()));
 	expect(selfDecoded && selfDecoded->Prompts.size() == 1U && !selfDecoded->Prompts[0].Problem, "and is recognized on import");
-	const auto selfShipped = application::export_agent_configuration(*selfSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "local-draft.self-review", .BuiltIn = true } }, "Self",
+	const auto selfShipped = application::export_agent_configuration(*selfSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "flow.local-draft.self-review", .BuiltIn = true } }, "Self",
 																	 "BetterPullReview test");
 	expect(selfShipped && selfShipped->find("local-self-review-v1") != std::string::npos, "the shipped one goes with its version");
 
 	// RFC-BPR-0123 ([[BPR-2108]]) AC07. Evaluate feedback is its own prompt:
 	// its edit exports alone under its purpose, and the Self-review's text
 	// is not its.
-	store_hook(sender, core::writing_hook::local_feedback_evaluate, "Propose Needs your answer whenever a name is in question.");
+	store_flow(sender, core::flow_prompt::local_feedback_evaluate, "Propose Needs your answer whenever a name is in question.");
 	const auto evaluateSnapshot = senderStore->load();
-	expect(evaluateSnapshot && evaluateSnapshot->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)] == "Look hardest at error paths.",
+	expect(evaluateSnapshot && evaluateSnapshot->Hooks.flow(core::flow_prompt::local_self_review).Text == "Look hardest at error paths.",
 		   "the Self-review keeps its own text");
-	const auto evaluateBytes = application::export_agent_configuration(*evaluateSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "local-draft.feedback-evaluate" } },
+	const auto evaluateBytes = application::export_agent_configuration(*evaluateSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "flow.local-draft.feedback-evaluate" } },
 																	   "Evaluate", "BetterPullReview test");
 	expect(evaluateBytes && evaluateBytes->find("Propose Needs your answer whenever a name is in question.") != std::string::npos
 			   && evaluateBytes->find("Look hardest at error paths.") == std::string::npos,
@@ -365,7 +449,7 @@ try {
 	const auto evaluateDecoded = core::decode_agent_configuration(*evaluateBytes, application::local_prompts(*store->load()));
 	expect(evaluateDecoded && evaluateDecoded->Prompts.size() == 1U && !evaluateDecoded->Prompts[0].Problem, "and is recognized on import");
 	const auto evaluateShipped = application::export_agent_configuration(*evaluateSnapshot, { },
-																		 std::vector<application::exported_prompt>{ { .Purpose = "local-draft.feedback-evaluate", .BuiltIn = true } },
+																		 std::vector<application::exported_prompt>{ { .Purpose = "flow.local-draft.feedback-evaluate", .BuiltIn = true } },
 																		 "Evaluate", "BetterPullReview test");
 	expect(evaluateShipped && evaluateShipped->find("local-feedback-evaluate-v1") != std::string::npos, "the shipped one goes with its version");
 

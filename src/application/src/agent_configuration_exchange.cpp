@@ -3,8 +3,6 @@
 #include "bpr/application/launch_options.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/review_queue_attention.hpp"
-#include "bpr/core/review_skill.hpp"
-#include "bpr/core/sha256.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,37 +12,6 @@
 #include <utility>
 
 namespace bpr::application {
-	namespace {
-		[[nodiscard]] auto digest_of(const std::string_view aText) -> std::array<std::uint8_t, 32>
-		{
-			return core::sha256({ reinterpret_cast<const std::uint8_t*>(aText.data()), aText.size() });
-		}
-
-		[[nodiscard]] auto skill_version_name(const std::uint32_t aVersion) -> std::string { return "bpr-pr-review-v" + std::to_string(aVersion); }
-
-		[[nodiscard]] auto skill_version_of(const std::string_view aName) -> std::optional<std::uint32_t>
-		{
-			constexpr auto prefix = std::string_view{ "bpr-pr-review-v" };
-			if (!aName.starts_with(prefix) || aName.size() == prefix.size() || aName.size() > prefix.size() + 9U) {
-				return std::nullopt;
-			}
-			auto value = std::uint32_t{ 0U };
-			for (const auto digit : aName.substr(prefix.size())) {
-				if (digit < '0' || digit > '9') {
-					return std::nullopt;
-				}
-				value = (value * 10U) + static_cast<std::uint32_t>(digit - '0');
-			}
-			return value;
-		}
-
-		[[nodiscard]] auto built_in_skill_version() -> std::uint32_t
-		{
-			const auto facts = core::inspect_review_skill(built_in_review_skill());
-			return facts && facts->Version ? *facts->Version : 0U;
-		}
-	} // namespace
-
 	auto prompt_hook(const std::string_view aPurpose) noexcept -> std::optional<core::writing_hook>
 	{
 		return aPurpose == review_skill_purpose ? std::nullopt : writing_hook_of_purpose(aPurpose);
@@ -53,9 +20,23 @@ namespace bpr::application {
 	auto local_prompts(const agent_configuration_snapshot& aSnapshot) -> std::vector<core::local_prompt>
 	{
 		auto prompts = std::vector<core::local_prompt>{ };
-		for (std::size_t index = 0U; index < core::writing_hook_count; ++index) {
-			const auto hook       = static_cast<core::writing_hook>(index);
-			auto       prompt     = core::local_prompt{ };
+		for (const auto& flow : core::flow_definitions()) {
+			const auto& edit      = aSnapshot.Hooks.flow(flow.Key);
+			auto&       prompt    = prompts.emplace_back();
+			prompt.Purpose        = flow.Id;
+			prompt.Kind           = flow.Key == core::flow_prompt::question ? core::prompt_kind::question : core::prompt_kind::flow;
+			prompt.BuiltIn        = default_flow_prompt(flow.Key);
+			prompt.BuiltInVersion = flow.Action && flow.Key != core::flow_prompt::workshop ? writing_hook_version_of(*flow.Action) : std::string_view{ "flow-v1" };
+			prompt.BuiltInDigest  = core::writing_digest(prompt.BuiltIn);
+			prompt.Override       = edit.Text;
+			if (!edit.Text.empty() && !edit.WrittenAgainst.empty()) {
+				prompt.WrittenAgainst = edit.WrittenAgainst;
+			}
+		}
+		for (const auto hook : { core::writing_hook::writing_style, core::writing_hook::comment_labels }) {
+			const auto index = static_cast<std::size_t>(hook);
+
+			auto prompt           = core::local_prompt{ };
 			prompt.Purpose        = std::string{ writing_hook_purpose(hook) };
 			prompt.BuiltIn        = std::string{ default_writing_hook(hook) };
 			prompt.BuiltInVersion = std::string{ writing_hook_version_of(hook) };
@@ -66,17 +47,21 @@ namespace bpr::application {
 			}
 			prompts.push_back(std::move(prompt));
 		}
-		auto skill           = core::local_prompt{ };
-		skill.Purpose        = std::string{ review_skill_purpose };
-		skill.Kind           = core::prompt_kind::review_skill;
-		skill.BuiltIn        = std::string{ built_in_review_skill() };
-		skill.BuiltInVersion = skill_version_name(built_in_skill_version());
-		skill.BuiltInDigest  = digest_of(skill.BuiltIn);
-		if (aSnapshot.ReviewSkill) {
-			skill.Override       = aSnapshot.ReviewSkill->Text;
-			skill.WrittenAgainst = skill_version_name(aSnapshot.ReviewSkill->Record.BaseVersion);
+		return prompts;
+	}
+	auto import_prompts(const agent_configuration_snapshot& aSnapshot) -> std::vector<core::local_prompt>
+	{
+		auto prompts = local_prompts(aSnapshot);
+		for (std::size_t index = 0; index < core::writing_hook_count; ++index) {
+			const auto hook = static_cast<core::writing_hook>(index);
+			if (!core::feature_hook(hook)) {
+				prompts.push_back({ .Purpose = std::string{ writing_hook_purpose(hook) }, .RecoveryOnly = true });
+			}
 		}
-		prompts.push_back(std::move(skill));
+		for (const auto* const purpose : { "tour.problem", "tour.solution", "enhance.comment", "enhance.note" }) {
+			prompts.push_back({ .Purpose = purpose, .RecoveryOnly = true });
+		}
+		prompts.push_back({ .Purpose = std::string{ review_skill_purpose }, .Kind = core::prompt_kind::review_skill, .RecoveryOnly = true });
 		return prompts;
 	}
 
@@ -342,29 +327,76 @@ namespace bpr::application {
 		if (!after.Agents.AgentsMoved && !after.Agents.Agents.empty()) {
 			after.Agents.AgentsMoved = true;
 		}
-		for (std::size_t index = 0U; index < core::writing_hook_count && index < aResult.Prompts.size(); ++index) {
-			const auto& prompt           = aResult.Prompts[index];
-			after.Hooks.Overrides[index] = prompt.Override;
-			after.WrittenAgainst[index]  = prompt.Override.empty() ? std::nullopt : prompt.WrittenAgainst;
-		}
-		if (after.Hooks.Overrides != aBefore.Hooks.Overrides) {
-			after.Hooks.Revision = aBefore.Hooks.Revision + 1U;
-		}
-		if (aResult.Prompts.size() > core::writing_hook_count) {
-			const auto& skill = aResult.Prompts[core::writing_hook_count];
-			if (skill.Override.empty()) {
-				after.ReviewSkill.reset();
-			} else if (!aBefore.ReviewSkill || aBefore.ReviewSkill->Text != skill.Override) {
-				// The copy records the built-in it was written against, so a
-				// newer default is still offered; unknown is today's.
-				const auto version      = skill.WrittenAgainst ? skill_version_of(*skill.WrittenAgainst) : std::nullopt;
-				auto       copy         = stored_review_skill{ .Text = skill.Override };
-				copy.Record.BaseVersion = version.value_or(built_in_skill_version());
-				copy.Record.BaseDigest  = copy.Record.BaseVersion == built_in_skill_version() ? digest_of(built_in_review_skill()) : std::array<std::uint8_t, 32>{ };
-				after.ReviewSkill       = std::move(copy);
+		for (const auto& prompt : aResult.Prompts) {
+			if (prompt.RecoveryOnly) {
+				continue;
+			}
+			if (const auto flow = core::find_flow(prompt.Purpose)) {
+				after.Hooks.flow(*flow) = { .Text = prompt.Override, .WrittenAgainst = prompt.Override.empty() ? std::string{ } : prompt.WrittenAgainst.value_or(std::string{ }) };
+			} else if (const auto hook = prompt_hook(prompt.Purpose); hook && core::feature_hook(*hook)) {
+				const auto index             = static_cast<std::size_t>(*hook);
+				after.Hooks.Overrides[index] = prompt.Override;
+				after.WrittenAgainst[index]  = prompt.Override.empty() ? std::nullopt : prompt.WrittenAgainst;
 			}
 		}
+		if (after.Hooks != aBefore.Hooks) {
+			after.Hooks.Revision = aBefore.Hooks.Revision + 1U;
+		}
 		return after;
+	}
+
+	namespace {
+		[[nodiscard]] auto apply_with_copies(agent_configuration_store_port& aStore, const agent_configuration_snapshot& aBefore, const agent_configuration_snapshot& aAfter, const std::span<const core::portable_prompt> aEdits, const prompt_copy_writer& aWriter) -> agent_configuration_outcome
+		{
+			if (aEdits.empty()) {
+				return aStore.apply(aBefore, aAfter);
+			}
+			if (!aWriter) {
+				return agent_configuration_outcome::storage_failed;
+			}
+			const auto current = aStore.load();
+			if (!current) {
+				return agent_configuration_outcome::storage_failed;
+			}
+			if (*current != aBefore) {
+				return agent_configuration_outcome::changed_since;
+			}
+			auto receipts = std::vector<saved_prompt_copy>{ };
+			for (const auto& edit : aEdits) {
+				auto filename = aWriter(edit.Purpose, edit.Text);
+				if (!filename || filename->empty() || filename->size() > 255U || filename->find_first_of("/\\") != std::string::npos) {
+					return agent_configuration_outcome::storage_failed;
+				}
+				receipts.push_back({ .Purpose = edit.Purpose, .Filename = std::move(*filename) });
+			}
+			return aStore.apply(aBefore, aAfter, receipts);
+		}
+	}
+	auto recover_retired_prompts(agent_configuration_store_port& aStore, const prompt_copy_writer& aWriter) -> agent_configuration_outcome
+	{
+		const auto before = aStore.load();
+		if (!before) {
+			return agent_configuration_outcome::storage_failed;
+		}
+		auto after = *before;
+		auto edits = std::vector<core::portable_prompt>{ };
+		for (std::size_t index = 0U; index < core::writing_hook_count; ++index) {
+			const auto hook = static_cast<core::writing_hook>(index);
+			auto&      text = after.Hooks.Overrides[index];
+			if (!text.empty() && !core::feature_hook(hook)) {
+				edits.push_back({ .Purpose = std::string{ writing_hook_purpose(hook) }, .Text = text });
+				text.clear();
+				after.WrittenAgainst[index].reset();
+			}
+		}
+		if (!edits.empty()) {
+			++after.Hooks.Revision;
+		}
+		if (after.ReviewSkill) {
+			edits.push_back({ .Purpose = std::string{ review_skill_purpose }, .Text = after.ReviewSkill->Text });
+			after.ReviewSkill.reset();
+		}
+		return edits.empty() ? agent_configuration_outcome::applied : apply_with_copies(aStore, *before, after, edits, aWriter);
 	}
 
 	auto stable_name(const agent_configuration_outcome aOutcome) noexcept -> std::string_view
@@ -486,7 +518,7 @@ namespace bpr::application {
 					return std::unexpected(agent_configuration_read_error{ });
 				}
 				auto preview    = agent_configuration_preview{ .Snapshot = std::move(*snapshot) };
-				preview.Prompts = local_prompts(preview.Snapshot);
+				preview.Prompts = import_prompts(preview.Snapshot);
 				auto decoded    = core::decode_agent_configuration(*bytes, preview.Prompts);
 				if (!decoded) {
 					return std::unexpected(agent_configuration_read_error{ .Refusal = decoded.error() });
@@ -558,7 +590,7 @@ namespace bpr::application {
 		}
 		auto* const store = Implementation->Dependencies.Store;
 		Implementation->off_lane(
-			[store, before = aPreview.Snapshot, after]() { return store == nullptr ? agent_configuration_outcome::storage_failed : store->apply(before, after); },
+			[store, before = aPreview.Snapshot, after, edits = std::move(result->Recovered), writer = Implementation->Dependencies.SavePromptCopy]() { return store == nullptr ? agent_configuration_outcome::storage_failed : apply_with_copies(*store, before, after, edits, writer); },
 			[answered = std::move(aAnswered), after](const agent_configuration_outcome aOutcome) {
 				if (answered) {
 					answered(std::pair{ aOutcome, after });
@@ -566,6 +598,19 @@ namespace bpr::application {
 			});
 	}
 
+	void agent_configuration_host::present_saved_prompts(std::function<bool(const std::vector<saved_prompt_copy>&)> aPresent)
+	{
+		auto* const store = Implementation->Dependencies.Store;
+		if (!store || !aPresent) {
+			return;
+		}
+		Implementation->off_lane([store] { return store->pending_prompt_copies(); },
+								 [owner = Implementation, store, present = std::move(aPresent)](const std::vector<saved_prompt_copy>& aPending) {
+									 if (!aPending.empty() && present(aPending)) {
+										 owner->off_lane([store, through = aPending.back().Sequence] { return store->acknowledge_prompt_copies(through); }, [](bool) { });
+									 }
+								 });
+	}
 	void agent_configuration_host::record_export(agent_configuration_snapshot aBefore, agent_configuration_snapshot aAfter, std::function<void(agent_configuration_outcome)> aAnswered)
 	{
 		auto* const store = Implementation->Dependencies.Store;

@@ -480,6 +480,11 @@ namespace bpr::qt {
 
 	auto prompt_title(const std::string_view aPurpose) -> QString
 	{
+		for (const auto& flow : core::flow_definitions()) {
+			if (flow.Id == aPurpose) {
+				return text_of(flow.Name);
+			}
+		}
 		if (aPurpose == application::review_skill_purpose) {
 			return QObject::tr("Review skill");
 		}
@@ -516,7 +521,41 @@ namespace bpr::qt {
 
 	// ----- Export -----
 
-	agent_configuration_export_dialog::agent_configuration_export_dialog(application::agent_configuration_snapshot aSnapshot, const std::array<bool, core::writing_hook_count + 1U> aUnsaved,
+	saved_prompts_dialog::saved_prompts_dialog(const std::vector<application::saved_prompt_copy>& aCopies, QWidget* aParent)
+		: QDialog{ aParent }
+	{
+		setObjectName(QStringLiteral("savedPromptsDialog"));
+		setWindowTitle(tr("Saved prompt edits"));
+		auto* const column = new QVBoxLayout{ this };
+		column->setContentsMargins(22, 20, 22, 16);
+		column->setSpacing(12);
+		column->addWidget(heading(tr("Your edits are in Downloads"), this));
+		column->addWidget(body(tr("These prompts have been retired. You can copy any wording you want to keep into Settings › Prompts."), this));
+		auto* const list = new QScrollArea{ this };
+		list->setFrameShape(QFrame::NoFrame);
+		list->setWidgetResizable(true);
+		list->setAccessibleName(tr("Files saved in Downloads"));
+		auto* const content = new QWidget{ list };
+		auto* const files   = new QVBoxLayout{ content };
+		files->setSpacing(0);
+		files->setContentsMargins(0, 0, 6, 0);
+		for (const auto& copy : aCopies) {
+			files->addSpacing(8);
+			files->addWidget(heading(prompt_title(copy.Purpose), content));
+			files->addSpacing(2);
+			files->addWidget(body(text_of(copy.Filename), content));
+			files->addSpacing(8);
+		}
+		files->addStretch();
+		list->setWidget(content);
+		column->addWidget(list, 1);
+		auto* const buttons = new QDialogButtonBox{ QDialogButtonBox::Ok, this };
+		connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+		column->addWidget(buttons);
+		const auto line = fontMetrics().height();
+		resize(std::max(480, line * 32), line * (10 + static_cast<int>(std::min<std::size_t>(6U, aCopies.size())) * 4));
+	}
+	agent_configuration_export_dialog::agent_configuration_export_dialog(application::agent_configuration_snapshot aSnapshot, const std::vector<std::string>& aUnsaved,
 																		 std::string aExportedBy, core::profile_facts aProfile, QWidget* const aParent, std::optional<core::portable_theme> aTheme,
 																		 std::optional<core::portable_review> aReview)
 		: QDialog{ aParent }
@@ -591,7 +630,7 @@ namespace bpr::qt {
 			auto* const row    = new QTreeWidgetItem{ prompts, { prompt_title(prompt.Purpose), says } };
 			row->setData(0, ItemRole, PromptKind);
 			row->setData(0, IndexRole, static_cast<qulonglong>(index));
-			if (index < aUnsaved.size() && aUnsaved[index]) {
+			if (std::ranges::contains(aUnsaved, prompt.Purpose)) {
 				// No tick at all, so ticking Prompts cannot tick it either.
 				row->setFlags(Qt::ItemIsSelectable);
 				row->setText(1, tr("Has edits not saved: save or discard them first"));
@@ -2617,12 +2656,12 @@ namespace bpr::qt {
 		}
 		const auto& local = Preview.Prompts[*item.Local];
 		const auto  mine  = local.Override.empty() ? local.BuiltIn : local.Override;
-		title_row(column, prompt_title(local.Purpose), standing_tag(plan.Standing), standing_tone(plan.Standing), aPage);
+		title_row(column, prompt_title(local.Purpose), local.RecoveryOnly ? tr("Retired") : standing_tag(plan.Standing), standing_tone(plan.Standing), aPage);
 		if (plan.Standing == core::import_standing::updated) {
 			auto* const parts = new QHBoxLayout{ };
 			parts->setSpacing(0);
 			Choice            = new QButtonGroup{ &aPage };
-			auto* const take  = segmented(tr("Update"), &aPage);
+			auto* const take  = segmented(local.RecoveryOnly ? tr("Save a copy") : tr("Update"), &aPage);
 			auto* const leave = segmented(tr("Leave out"), &aPage);
 			Choice->addButton(take, TakePart);
 			Choice->addButton(leave, LeavePart);
@@ -2634,22 +2673,26 @@ namespace bpr::qt {
 			column.addLayout(parts);
 		}
 		auto words = QStringList{ };
-		words.push_back(local.Override.empty() ? tr("Yours is the built-in text, %1.").arg(text_of(local.BuiltInVersion)) : tr("Yours is edited."));
-		if (item.Prompt.Origin == core::portable_prompt_origin::built_in) {
-			words.push_back(tr("The file's is the built-in text of %1.").arg(text_of(item.Prompt.WrittenAgainst.value_or(std::string{ "an unnamed version" }))));
-		} else if (item.Prompt.WrittenAgainst) {
-			words.push_back(*item.Prompt.WrittenAgainst == local.BuiltInVersion ? tr("The file's was written against %1, the built-in this version has.").arg(text_of(local.BuiltInVersion))
-																				: tr("The file's was written against %1; this version's built-in is %2.")
-																					  .arg(text_of(*item.Prompt.WrittenAgainst), text_of(local.BuiltInVersion)));
+		if (local.RecoveryOnly) {
+			words.push_back(plan.Default ? tr("Import saves this retired prompt in Downloads. It will not change the prompts you use.") : tr("This built-in prompt has been retired. There is no edit to save."));
 		} else {
-			words.push_back(tr("The file does not say which built-in version its text was written against."));
-		}
-		if (plan.Standing == core::import_standing::unchanged) {
-			words.push_back(tr("The text is the same as yours."));
-		} else if (item.Prompt.Text == local.BuiltIn) {
-			words.push_back(tr("Updating restores the built-in text."));
-		} else {
-			words.push_back(tr("Updating makes it your edited prompt; Reset to built-in still brings the built-in text back."));
+			words.push_back(local.Override.empty() ? tr("Yours is the built-in text, %1.").arg(text_of(local.BuiltInVersion)) : tr("Yours is edited."));
+			if (item.Prompt.Origin == core::portable_prompt_origin::built_in) {
+				words.push_back(tr("The file's is the built-in text of %1.").arg(text_of(item.Prompt.WrittenAgainst.value_or(std::string{ "an unnamed version" }))));
+			} else if (item.Prompt.WrittenAgainst) {
+				words.push_back(*item.Prompt.WrittenAgainst == local.BuiltInVersion ? tr("The file's was written against %1, the built-in this version has.").arg(text_of(local.BuiltInVersion))
+																					: tr("The file's was written against %1; this version's built-in is %2.")
+																						  .arg(text_of(*item.Prompt.WrittenAgainst), text_of(local.BuiltInVersion)));
+			} else {
+				words.push_back(tr("The file does not say which built-in version its text was written against."));
+			}
+			if (plan.Standing == core::import_standing::unchanged) {
+				words.push_back(tr("The text is the same as yours."));
+			} else if (item.Prompt.Text == local.BuiltIn) {
+				words.push_back(tr("Updating restores the built-in text."));
+			} else {
+				words.push_back(tr("Updating makes it your edited prompt; Reset to built-in still brings the built-in text back."));
+			}
 		}
 		const auto texts    = std::array{ std::string_view{ item.Prompt.Text } };
 		const auto resolved = core::resolve_skill_references(texts, Facts.Skills);
@@ -2666,6 +2709,9 @@ namespace bpr::qt {
 		auto* const compare = new QHBoxLayout{ };
 		compare->setSpacing(12);
 		for (const auto mineSide : { true, false }) {
+			if (mineSide && local.RecoveryOnly) {
+				continue;
+			}
 			auto* const side = new QVBoxLayout{ };
 			side->addWidget(heading(mineSide ? tr("Yours") : tr("In the file"), &aPage));
 			auto* const text = mono(&aPage, mineSide ? tr("Your prompt") : tr("Imported prompt"));

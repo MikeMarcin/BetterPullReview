@@ -181,7 +181,7 @@ namespace {
 		expect(core::decode_agent_configuration("{\"format\":", local).error() == core::configuration_file_refusal::not_a_configuration, "broken JSON that never names the format is not Profile Settings");
 		expect(core::decode_agent_configuration("{\"format\":\"bpr.profile-settings\",", local).error() == core::configuration_file_refusal::malformed, "malformed");
 		expect(core::decode_agent_configuration(R"({"format":"x","version":1})", local).error() == core::configuration_file_refusal::not_a_configuration, "foreign");
-		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":6,"future":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
+		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":7,"future":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
 			   "newer");
 		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":3,"exported_by":"","agents":[],"prompts":[],"secret":"x"})", local).error()
 				   == core::configuration_file_refusal::malformed,
@@ -410,8 +410,8 @@ namespace {
 	{
 		const auto local = prompts();
 		const auto bytes = core::encode_agent_configuration(core::agent_configuration{ .Label = "x" }).value();
-		expect(bytes.find("\"format\": \"bpr.profile-settings\"") != std::string::npos && bytes.find("\"version\": 5") != std::string::npos, "the file names its one format and version");
-		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":6,"exported_by":"","agents":[],"prompts":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
+		expect(bytes.find("\"format\": \"bpr.profile-settings\"") != std::string::npos && bytes.find("\"version\": 6") != std::string::npos, "the file names its one format and version");
+		expect(core::decode_agent_configuration(R"({"format":"bpr.profile-settings","version":7,"exported_by":"","agents":[],"prompts":[]})", local).error() == core::configuration_file_refusal::unsupported_version,
 			   "a later version is refused");
 		// [[BPR-2301]]. Version 3 is version 4 without Review: it still reads,
 		// and a Review section in it is not one version 3 could hold.
@@ -774,7 +774,7 @@ void test_launch_profiles_travel()
 	expect(bytes.find("\"instructions\": \"message\"") != std::string::npos && bytes.find("--acme-workdir={workspace}") != std::string::npos,
 		   "instructions stay beside launch, and the reviewer's own arguments are written in full");
 	const auto decoded = core::decode_agent_configuration(bytes, local);
-	expect(decoded && decoded->Version == 5U && decoded->Agents.size() == 1U && !decoded->Agents[0].Problem && decoded->Agents[0].Agent.Launch == claude.Launch,
+	expect(decoded && decoded->Version == 6U && decoded->Agents.size() == 1U && !decoded->Agents[0].Problem && decoded->Agents[0].Agent.Launch == claude.Launch,
 		   "the profile reads back as it was written");
 
 	// AC11: the same arguments where it is imported, the hardening part ticked.
@@ -826,11 +826,11 @@ void test_launch_profiles_travel()
 	expect(problem(with("\"instructions\": \"message\"", "\"instructions\": \"system-prompt\"")).first != configuration_item_problem::newer_launch_profile, "the agent's own delivery is not the profile's to refuse");
 
 	// A version 4 file reads as before; a launch in one is not version 4's.
-	const auto four = with("\"version\": 5", "\"version\": 4");
+	const auto four = with("\"version\": 6", "\"version\": 4");
 	expect(!core::decode_agent_configuration(four, local) && core::decode_agent_configuration(four, local).error() == core::configuration_file_refusal::malformed, "a launch in a version 4 file refuses it");
 	const auto plainFour = exported({ custom(1U, "Work Claude") }, local, false);
 	auto       older     = plainFour;
-	older.replace(older.find("\"version\": 5"), 12U, "\"version\": 4");
+	older.replace(older.find("\"version\": 6"), 12U, "\"version\": 4");
 	const auto readFour = core::decode_agent_configuration(older, local);
 	expect(readFour && !readFour->Agents[0].Problem && !readFour->Agents[0].Agent.Launch, "a version 4 agent reads with no launch");
 	auto onTheirs       = custom(1U, "Work Claude");
@@ -873,13 +873,41 @@ void test_launch_profiles_travel()
 			   && core::plan_configuration_import(*refusedSection, here, local, { }).LaunchProfiles[0].Standing == core::import_standing::refused,
 		   "a profile on its own naming something this version lacks is refused");
 	auto fourSection = *sectionBytes;
-	fourSection.replace(fourSection.find("\"version\": 5"), 12U, "\"version\": 4");
+	fourSection.replace(fourSection.find("\"version\": 6"), 12U, "\"version\": 4");
 	expect(core::decode_agent_configuration(fourSection, local).error() == core::configuration_file_refusal::malformed, "version 4 has no launch profiles section");
 	expect(core::stable_name(core::profile_settings_section::launch_profiles) == "launch_profiles" && core::profile_settings_section_count == 8U, "launch profiles are the eighth section");
 }
 
+static void test_flow_settings_versions()
+{
+	auto local            = prompts();
+	local[0].RecoveryOnly = true;
+	local[0].Override     = "Save this former edit.";
+	local[1].Purpose      = "flow.enhance.writing";
+	local[1].Kind         = core::prompt_kind::flow;
+	local[2].RecoveryOnly = true;
+	auto question         = core::local_prompt{ .Purpose = "flow.agent-tab.question", .Kind = core::prompt_kind::question };
+	question.Override     = std::string(65536U, 'q');
+	local.push_back(question);
+	const auto bytes   = exported({ }, local, true);
+	const auto current = core::decode_agent_configuration(bytes, local);
+	expect(current && current->Version == 6U && current->Prompts[0].Problem == core::configuration_item_problem::unsupported_purpose && !current->Prompts[1].Problem && current->Prompts[2].Problem && !current->Prompts[3].Problem && current->Prompts[3].Prompt.Text == question.Override, "version 6 accepts flows including a full question but cannot install a retired edit");
+	for (const auto version : { 3U, 4U, 5U }) {
+		auto old = bytes;
+		old.replace(old.find("\"version\": 6"), 12U, "\"version\": " + std::to_string(version));
+		const auto decoded = core::decode_agent_configuration(old, local);
+		expect(decoded && !decoded->Prompts[0].Problem && decoded->Prompts[1].Problem && !decoded->Prompts[2].Problem && decoded->Prompts[3].Problem, "older settings may contain hooks and skills but no flows");
+		const auto plan = core::plan_configuration_import(*decoded, { }, local, { });
+		expect(plan.Prompts[0].Default && !plan.Prompts[2].Default, "only edited text needs a recovery file");
+		const auto choices = std::vector<std::size_t>{ 0U };
+		const auto applied = core::apply_agent_configuration({ }, local, *decoded, { }, choices);
+		expect(applied && applied->Recovered.size() == 1U && applied->Recovered[0].Text == local[0].Override && applied->Prompts == local && applied->PromptsApplied == 0U, "confirmed recovery never installs the old text");
+	}
+}
+
 auto main() -> int
 {
+	test_flow_settings_versions();
 	test_round_trip_carries_only_portable_material();
 	test_file_refusals();
 	test_item_problems();

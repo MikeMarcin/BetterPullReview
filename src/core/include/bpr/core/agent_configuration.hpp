@@ -59,7 +59,9 @@ namespace bpr::core {
 	/// `oldest_agent_configuration_version` ([[BPR-2283]]) as not Profile
 	/// Settings.
 	inline constexpr std::string_view agent_configuration_format  = "bpr.profile-settings";
-	inline constexpr std::uint32_t    agent_configuration_version = 5U;
+	inline constexpr std::uint32_t    agent_configuration_version = 6U;
+	/// [[BPR-2224]]. Earlier versions have hooks and a review skill instead of flow prompts.
+	inline constexpr std::uint32_t first_flow_configuration_version = 6U;
 	/// [[BPR-2486]]. The newest version without launch profiles.
 	inline constexpr std::uint32_t last_agent_configuration_version_without_launch = 4U;
 	/// [[BPR-2486]]. The one launch profile schema; a higher one is refused whole.
@@ -403,6 +405,9 @@ namespace bpr::core {
 	enum class prompt_kind : std::uint8_t {
 		/// A writing hook: UTF-8, at most `maximum_writing_instruction_bytes`.
 		writing_hook,
+		flow,
+		/// Free text with the same size budget as the old skill.
+		question,
 		/// The review skill: `inspect_review_skill` admits it (64 KiB).
 		review_skill,
 	};
@@ -412,6 +417,8 @@ namespace bpr::core {
 	{
 		std::string Purpose;
 		prompt_kind Kind = prompt_kind::writing_hook;
+		/// An edit to save separately on confirmation. Never install it.
+		bool RecoveryOnly = false;
 		/// The shipped default, its version and digest.
 		std::string                  BuiltIn;
 		std::string                  BuiltInVersion;
@@ -651,8 +658,10 @@ namespace bpr::core {
 		/// For each `local_prompt`, its override after the import (empty: the
 		/// shipped default) and the version it was written against.
 		std::vector<local_prompt> Prompts;
-		std::size_t               AgentsApplied  = 0U;
-		std::size_t               PromptsApplied = 0U;
+		/// Confirmed edits from versions 3–5. The host saves these before applying the profile.
+		std::vector<portable_prompt> Recovered;
+		std::size_t                  AgentsApplied  = 0U;
+		std::size_t                  PromptsApplied = 0U;
 		/// [[BPR-2486]].
 		std::size_t LaunchProfilesApplied = 0U;
 

@@ -1725,8 +1725,11 @@ namespace bpr::app {
 		// prompts: the file and the stores on the effect lane, no process.
 		AgentConfigurationStore = adapters::sqlite::make_agent_configuration_store(ApplicationDataRoot);
 		{
-			auto dependencies  = application::agent_configuration_dependencies{ };
-			dependencies.Store = AgentConfigurationStore.get();
+			auto dependencies           = application::agent_configuration_dependencies{ };
+			dependencies.Store          = AgentConfigurationStore.get();
+			dependencies.SavePromptCopy = [root = Profile->InsideAutomatedTestBoundary ? ApplicationDataRoot : std::filesystem::path{ }](const std::string_view aName, const std::string_view aText) {
+				return save_prompt_copy(root, aName, aText);
+			};
 			// [[BPR-2283]]. A regular file only: a FIFO or a folder dropped or
 			// chosen is refused, never waited on.
 			dependencies.ReadFile  = [](const std::string& aPath, const std::size_t aLimit) { return read_bounded_regular_file(aPath, aLimit + 1U); };
@@ -1746,6 +1749,12 @@ namespace bpr::app {
 			dependencies.Effects  = &WorkbenchEffects;
 			dependencies.Decision = &DecisionLane;
 			AgentConfiguration    = std::make_unique<application::agent_configuration_host>(std::move(dependencies));
+			QTimer::singleShot(0, Window.get(), [this] {
+				if (!Closing && !Profile->PromptReceiptsRequested) {
+					Profile->PromptReceiptsRequested = true;
+					present_saved_prompts();
+				}
+			});
 		}
 		// [[BPR-1753]], owner decision (b) 2026-10-23. One
 		// conversation per pull request, kept with the setup.

@@ -304,6 +304,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "address-feedback-worktree", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-open-on-github" },
 		bpr::app::command_line_option{ .Name = "attended-open-settings" },
+		bpr::app::command_line_option{ .Name = "attended-saved-prompts" },
 		bpr::app::command_line_option{ .Name = "attended-preflight-look", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-unknown-review-look" },
 		bpr::app::command_line_option{ .Name = "attended-finish-review-look" },
@@ -6191,6 +6192,13 @@ namespace {
 						return;
 					}
 					if (!window.showing_home() && (!aOpenOnGithub || window.open_on_github_action()->isEnabled())) {
+						if (QCoreApplication::arguments().contains(QStringLiteral("--attended-saved-prompts"))) {
+							const auto* const notice = window.findChild<QDialog*>(QStringLiteral("savedPromptsDialog"));
+							if (notice && notice->isVisible()) {
+								finish(QStringLiteral("ATTENDED_PROMPT_COPIES_SHOWN"));
+							}
+							return;
+						}
 						if (aOpenOnGithub) {
 							// [[BPR-1338]]. The window's own action, as the title
 							// row's button triggers it; the status bar says a
@@ -15027,6 +15035,7 @@ auto main(int argc, char** argv) -> int
 		}
 		if ((attendedOpenFile.has_value() && (!attendedLaunch || attendedOpenFile->empty()))
 			|| (attendedOpenPullRequest && (!attendedLaunch || attendedOpenFile.has_value()))
+			|| (launch.has("--attended-saved-prompts") && !attendedOpenPullRequest)
 			|| (attendedOpenOnGithub && !attendedOpenPullRequest)
 			|| (attendedAuthorWorktree && (!attendedOpenPullRequest || attendedOpenOnGithub || attendedUpdateConflict))
 			|| (!AttendedAuthorWorktreeClone.empty() && !attendedAuthorWorktree)

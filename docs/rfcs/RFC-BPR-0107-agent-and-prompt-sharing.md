@@ -391,3 +391,14 @@ Every other obligation here stands.
 [Portable exchange](../issues/60-done/BPR-2016-portable-agent-and-prompt-configuration-exchange.md), [Settings flow](../issues/60-done/BPR-2017-selective-settings-import-and-export.md),
 and [closeout](../issues/60-done/BPR-2018-close-rfc-0107.md) form the first milestone in the
 [canonical plan](plans/v0-5-0-prerelease-targets-v1/milestone-plan.json). No later RFC is a prerequisite.
+
+### Amendment on 2026-12-13 for RFC-BPR-0129
+
+[[BPR-2224]] writes Profile Settings 6. Each fixed flow travels by its
+`flow.*` purpose. Writing style and Comment labels retain their `feature.*`
+purposes. A receiver reads versions 3–5 and can save the selected retired
+hook and review skill edits in Downloads when the person confirms the
+import. An old built-in needs no copy. The saved edits never replace flow
+guidance. The receipt lists each prompt and filename. Supported settings
+still import and cancelling writes nothing. Earlier builds refuse version 6
+as newer.

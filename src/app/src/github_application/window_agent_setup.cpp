@@ -3476,6 +3476,21 @@ namespace bpr::app {
 		return facts;
 	}
 
+	void github_application::implementation::present_saved_prompts()
+	{
+		if (Closing || !AgentConfiguration || Window == nullptr) {
+			return;
+		}
+		AgentConfiguration->present_saved_prompts([this](const std::vector<application::saved_prompt_copy>& aCopies) {
+			if (Closing || Window == nullptr) {
+				return false;
+			}
+			auto* const notice = new qt::saved_prompts_dialog{ aCopies, Window.get() };
+			notice->setAttribute(Qt::WA_DeleteOnClose);
+			notice->open();
+			return notice->isVisible();
+		});
+	}
 	// [[BPR-2016]], [[BPR-2017]], RFC-BPR-0107; [[BPR-2198]]. Export Profile
 	// Settings…: the stored snapshot and the profile's names, the dialog's
 	// choice, then the bytes written where the reviewer chose. Nothing else
@@ -3493,9 +3508,16 @@ namespace bpr::app {
 				Window->profiles_settings()->present_exchange(QObject::tr("The agent settings could not be read, so nothing was exported."));
 				return;
 			}
-			auto unsaved = std::array<bool, core::writing_hook_count + 1U>{ };
+			auto unsaved = std::vector<std::string>{ };
 			for (std::size_t index = 0U; index < core::writing_hook_count; ++index) {
-				unsaved[index] = Window->writing_hooks()->has_unsaved(static_cast<core::writing_hook>(index));
+				const auto hook = static_cast<core::writing_hook>(index);
+				if (Window->writing_hooks()->has_unsaved(hook)) {
+					if (core::feature_hook(hook)) {
+						unsaved.emplace_back(application::writing_hook_purpose(hook));
+					} else if (const auto flow = core::flow_of_hook(hook)) {
+						unsaved.emplace_back(core::flow_definitions()[static_cast<std::size_t>(*flow)].Id);
+					}
+				}
 			}
 			// [[BPR-2283]]. The theme on screen is the Theme section.
 			auto theme = std::optional<core::portable_theme>{ };
@@ -3735,6 +3757,7 @@ namespace bpr::app {
 			}
 			if (aApplied && aApplied->first == application::agent_configuration_outcome::applied) {
 				apply_profile_changes(changes);
+present_saved_prompts();
 				if (theme && AppearanceHost) {
 					AppearanceHost->apply(*theme, themeVariant);
 				}

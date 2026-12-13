@@ -133,6 +133,9 @@ namespace bpr::application {
 	[[nodiscard]] auto default_writing_hook_digest(core::writing_hook aHook) -> std::array<std::uint8_t, 32>;
 	/// \brief The version of one hook's shipped default.
 	[[nodiscard]] auto writing_hook_version_of(core::writing_hook aHook) noexcept -> std::string_view;
+	/// [[BPR-2224]]. Text only. The Result and Features supply the contract.
+	[[nodiscard]] auto default_flow_prompt(core::flow_prompt aKey) -> std::string_view;
+	[[nodiscard]] auto effective_flow_prompt(const core::writing_hook_settings& aSettings, core::flow_prompt aKey) -> std::string_view;
 	/// \brief Shipped instruction resource; no runtime file or repository lookup.
 	[[nodiscard]] auto default_writing_hook(core::writing_hook aHook) -> std::string_view;
 	/// \brief [[BPR-2222]], RFC-BPR-0129. The Writing family contract as one
