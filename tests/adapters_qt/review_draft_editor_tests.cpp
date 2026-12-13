@@ -1581,6 +1581,27 @@ namespace {
 		delete editor;
 	}
 
+	void test_resolution_and_viewed_state_are_independent()
+	{
+		auto  log    = intent_log{ };
+		auto* editor = editor_for(log);
+		editor->present(a_draft("Retain this reply."));
+		const auto report = [&](const bool aResolve, const bool aViewed) {
+			editor->present(application::review_provider_capabilities{ .ResolvesThreads = aResolve, .RecordsViewedState = aViewed });
+			return editor->mutation_status_text();
+		};
+		expect(report(true, false) == QStringLiteral("You can publish reviews. Marking files as viewed is unavailable."),
+			   "the GitHub CLI can resolve conversations even when it cannot mark files as viewed");
+		expect(report(false, true) == QStringLiteral("You can publish reviews. Resolving conversations is unavailable."),
+			   "a missing resolution capability does not hide viewed-state support");
+		expect(report(false, false) == QStringLiteral("You can publish reviews. Resolving conversations and marking files as viewed are unavailable."),
+			   "both unavailable actions are named");
+		expect(report(true, true) == QStringLiteral("Review publication is ready."),
+			   "a fully capable provider clears the warning");
+		expect(editor->shown_draft()->Body == "Retain this reply." && log.Drafts.empty(),
+			   "changes to capabilities leave the draft untouched");
+	}
+
 	void test_target_and_server_failures_are_distinct()
 	{
 		auto  log    = intent_log{ };
@@ -1903,6 +1924,7 @@ auto main(int argc, char** argv) -> int
 	test_the_thread_a_reply_answers_is_named_only_while_it_does();
 	test_every_action_and_widget_is_distinctly_named();
 	test_left_new_comment_keeps_text_without_offering_publish();
+	test_resolution_and_viewed_state_are_independent();
 	test_target_and_server_failures_are_distinct();
 	test_a_suggested_change_is_marked_before_publish();
 	test_the_suggestion_mark_is_a_ring_solid_or_dashed();
