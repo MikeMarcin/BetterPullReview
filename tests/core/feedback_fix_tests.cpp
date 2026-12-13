@@ -158,6 +158,28 @@ namespace {
 		expect(core::attribute_feedback_fix(changes, again->FeedbackFix)[1].Items.empty(), "attribution is the latest run's claim");
 	}
 
+	void test_observed_files()
+	{
+		const auto d        = decided();
+		const auto tip      = std::string(40U, 'a');
+		const auto reported = std::vector{ core::feedback_fix_item{ .Item = "thread:T1", .Outcome = feedback_fix_outcome::changed, .Files = { "my-notes.txt" }, .Summary = "Changed notes" } };
+		const auto old      = core::record_feedback_fix(d, d.Version, reported, 1U, "fixture", "Fixture agent", 300);
+		expect(old && core::feedback_files_on_head(old->FeedbackFix, tip).empty(), "an older draft with a report alone grants no path");
+		auto changes          = std::vector{ change("src/a.cpp"), change("uncaptured"), change("protected"), change("back") };
+		changes[1].Revertible = false;
+		changes[3].State      = core::run_change_state::reverted;
+		const auto first      = core::observed_feedback_files(tip, changes, std::vector<std::string>{ "protected" });
+		const auto fixed      = core::record_feedback_fix(d, d.Version, reported, 1U, "fixture", "Fixture agent", 300, std::nullopt, first);
+		expect(fixed && core::feedback_files_on_head(fixed->FeedbackFix, tip) == std::vector<std::string>{ "src/a.cpp" }, "only compared files, even if omitted by the report; unrelated, unknown, put back and reverted files stay out");
+		const auto more = core::record_feedback_fix(*fixed, fixed->Version, reported, 2U, "fixture", "Fixture agent", 310, "again", { .Head = tip, .Paths = { "src/b.cpp", "src/a.cpp" } });
+		expect(more && core::feedback_files_on_head(more->FeedbackFix, tip) == std::vector<std::string>{ "src/a.cpp", "src/b.cpp" }, "iterate keeps both rounds' observations exactly once");
+		expect(core::feedback_files_on_head(more->FeedbackFix, std::string(40U, 'b')).empty(), "changing the tip retires the observed files");
+		const auto undone = core::revert_feedback_file(*more, "src/a.cpp", 320);
+		expect(undone && !core::revert_feedback_file(*undone, "src/a.cpp", 330), "a successful Revert withdraws only its path");
+		const auto opened = core::decode_local_draft(core::encode_local_draft(*undone));
+		expect(opened && *opened == *undone && core::feedback_files_on_head(opened->FeedbackFix, tip) == std::vector<std::string>{ "src/b.cpp" }, "the included paths survive reopening without restoring a reverted path");
+	}
+
 	void test_check()
 	{
 		const auto d     = decided();
@@ -195,6 +217,7 @@ auto main() -> int
 {
 	test_brief();
 	test_report_and_attribution();
+	test_observed_files();
 	test_check();
 	std::cout << "feedback-fix-tests:pass\n";
 	return EXIT_SUCCESS;

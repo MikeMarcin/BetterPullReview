@@ -10,8 +10,10 @@
 #include "bpr/core/feedback_result.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_change_card.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/replies_sheet.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
 #include "local_draft_open_diagnostic.hpp"
@@ -23,10 +25,12 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QProcess>
 #include <QPushButton>
 #include <QTabBar>
 #include <QTimer>
+#include <QToolButton>
 
 #include <algorithm>
 #include <cstdlib>
@@ -195,16 +199,28 @@ namespace {
 		/// When set, runs while a change run is with the agent (the run's
 		/// work visible, Stop pressed) and makes it answer nothing.
 		std::function<void()> DuringChange;
+		bool                  ClaimNotes = false;
 
+		unsigned Opens     = 0U;
+		unsigned Questions = 0U;
+		unsigned Presses   = 0U;
 		session(const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const std::filesystem::path& aWorktree, const QString& aAgent)
 		{
-			Window = std::make_unique<qt::workbench_window>();
+			Window = std::make_unique<qt::workbench_window>(qt::workbench_intent_dispatch{ }, qt::workbench_change_dispatch{ }, qt::workbench_drawer_width_dispatch{ }, std::vector<application::github_profile_option>{ }, [this](application::github_intent aIntent) {
+				if (const auto* open = std::get_if<core::open_pull_request_intent>(&aIntent); open && open->Number.value() == 7U && open->Repository.Owner == "acme" && open->Repository.Name == "parser") {
+					++Opens;
+				}
+			});
 			Window->resize(1280, 900);
 			Window->show();
 			Drafts = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ }, &Lanes);
 			Drafts->set_change_questions([](const std::string&) { return true; }, [](const std::string&) { return true; });
-			Drafts->set_consent_question([] { return true; });
+			Drafts->set_consent_question([this] { ++Questions;return true; });
 			Drafts->set_folder_chooser([chosen = QString::fromStdString(aWorktree.string())] { return chosen; });
+			if (aAgent.isEmpty()) {
+				settle(Lanes);
+				return;
+			}
 			Drafts->set_agent(
 				[this, aAgent](const application::local_draft_agent_run& aRun, const std::stop_token) {
 					Runs.push_back(aRun);
@@ -212,7 +228,15 @@ namespace {
 						std::exchange(DuringChange, nullptr)();
 						return application::local_draft_agent_answer{ .Answered = false, .Failure = "The agent stopped." };
 					}
-					return run_fixture(aAgent, aRun);
+					auto answer = run_fixture(aAgent, aRun);
+					if (aRun.Change && ClaimNotes) {
+						// An agent can name a file it never touched. Its attribution
+						// must not put that path in the press.
+						const auto files = answer.Text.find(R"("files": [)");
+						expect(files != std::string::npos, "a report to extend");
+						answer.Text.insert(files + std::string_view{ R"("files": [)" }.size(), R"("my-notes.txt", )");
+					}
+					return answer;
 				},
 				&Lanes,
 				[] {
@@ -468,11 +492,79 @@ namespace {
 }
 
 enum class interruption {
+	manual,
+	from_home,
 	journal_failure,
 	new_commit,
 	new_comment,
 	unchanged,
 };
+
+// [[BPR-2574]] A stored evaluation, the existing author Git permission
+// and grant, then Home. The fixture supplies the requested PR read.
+// The row action and the opening of the associated draft are the app's.
+static void return_from_home(session& aSession, const std::string& aHead)
+{
+	auto&      window = *aSession.Window;
+	auto&      lanes  = aSession.Lanes;
+	const auto draft  = aSession.draft().Id;
+	const auto runs   = aSession.Runs.size();
+	aSession.Drafts->change_runs().set_grant("fixture-claude", true);
+	aSession.Drafts->changes().answer_consent(true);
+	settle(lanes);
+	expect(aSession.Drafts->change_runs().granted("fixture-claude"), "the existing change permission");
+	aSession.Drafts->set_change_questions([&](const auto&) {++aSession.Questions;return false; }, [&](const auto&) {++aSession.Questions;return false; });
+	aSession.Drafts->set_consent_question([&] {++aSession.Questions;return false; });
+	aSession.Drafts->set_folder_chooser([&] {++aSession.Questions;return QString{}; });
+	window.leave_local_draft();
+	const auto signedIn = application::github_session_projection{ .Profile = core::host_profile_id{ 1U }, .Host = core::git_host_id{ 1U }, .Account = core::github_account_id{ 1U }, .Login = "author" };
+	window.publish(application::github_presentation_update{ .Transition = application::github_transition_projection{ .Status = core::github_status_delta{ .Status = core::github_status::session_ready }, .Identity = core::github_identity_delta{ .Profile = signedIn.Profile, .Host = signedIn.Host, .Account = signedIn.Account, .Generation = core::github_identity_generation{ 1U } } }, .Session = signedIn });
+	auto row                   = core::queue_item{ };
+	row.Ref                    = { .Host = "github.com", .Account = "author", .Repository = "acme/parser", .Number = 7 };
+	row.Membership.Authored    = true;
+	row.Facts.Draft            = false;
+	row.Facts.Title            = "Count tokens";
+	row.Facts.Waiting.Decision = core::queue_review_decision::changes_requested;
+	window.publish(application::queue_landing_projection{ .Status = application::queue_landing_status::ready, .Items = { row }, .Session = { .Host = "github.com", .Account = "author", .Generation = 1U } });
+	window.choose_home(true);
+	auto* const list = window.home_list();
+	list->set_grouping(application::home_grouping::none);
+	list->set_state_headers(false);
+	settle(lanes);
+	auto* const view = list->flat_view();
+	view->setCurrentIndex(view->model()->index(0, 0));
+	view->setFocus(Qt::TabFocusReason);
+	settle(lanes);
+	auto* const address = view->findChild<QToolButton*>(QStringLiteral("homeRowAddressFeedbackButton"));
+	expect(window.showing_home() && address && address->isVisible() && address->isEnabled(), "Home offers Address feedback on my returned row");
+	const auto countPress = [&aSession] { ++aSession.Presses; };
+	QObject::connect(address, &QAbstractButton::clicked, &window, countPress);
+	QObject::connect(window.feedback_implement_button(), &QAbstractButton::clicked, &window, countPress);
+	QObject::connect(window.feedback_respond_button(), &QAbstractButton::clicked, &window, countPress);
+	address->click();
+	expect(aSession.Opens == 1U, "the Home press opens the right pull request exactly once");
+	window.publish(application::github_presentation_update{ .PullRequest = application::github_pull_request_projection{ .Owner = "acme", .RepositoryName = "parser", .Number = core::pull_request_number{ 7U }, .Title = "Count tokens" } });
+	window.set_pull_request_author_case(core::author_case::open_pull_request);
+	window.set_feedback_source(source());
+	auto pr             = core::pull_request_checkout{ };
+	pr.Repository.Host  = "github.com";
+	pr.Repository.Owner = "acme";
+	pr.Repository.Name  = "parser";
+	pr.HeadRepository   = pr.Repository;
+	pr.Number           = 7U;
+	pr.HeadRef          = "feature/tokens";
+	pr.BaseRef          = "main";
+	pr.Head             = core::parse_git_commit_oid(aHead);
+	auto state          = application::author_worktree_projection{ };
+	state.PullRequest   = pr;
+	state.GitAvailable  = true;
+	state.Offer         = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true });
+	state.Associated    = draft;
+	window.present_author_worktree(state);
+	settle(lanes);
+	expect(!window.showing_home() && window.author_tabs()->currentIndex() == 3 && window.feedback_stage_shown() == core::feedback_stage::proposal && window.feedback_implement_button()->isVisible(), "the associated draft opens at the current proposal");
+	expect(aSession.Runs.size() == runs && aSession.Questions == 0U && QApplication::activeModalWidget() == nullptr, "the current proposal neither reruns nor asks a question");
+}
 
 static auto course(int aArgc, char** aArgv, const interruption aCase, const std::string_view aLook = { }) -> int
 {
@@ -489,8 +581,9 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 	const auto worktree      = make_worktree(*git, root);
 	const auto hosted        = root / "hosted.git";
 	const auto scratch       = root / "git-output.txt";
-	auto       s             = session{ profileRoot.path(), gitExecutable, worktree, agent };
-	auto&      window        = *s.Window;
+	auto       s             = session{ profileRoot.path(), gitExecutable, worktree, aCase == interruption::manual ? QString{ } : agent };
+	s.ClaimNotes             = aLook.empty() && aCase == interruption::unchanged;
+	auto& window             = *s.Window;
 	window.home_prepare_button()->click();
 	settle(s.Lanes);
 	auto* const page = window.local_draft();
@@ -538,16 +631,72 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		},
 		"GitHub's branch is read", [&] { std::cout << "PUSH state=" << core::name(s.Drafts->changes().projection().Push.State) << '\n'; });
 
+	// [[BPR-2574]] No agent, no run report and no prior commit. A hand
+	// edit needs an explicit selection, even with an unrelated file staged.
+	if (aCase == interruption::manual) {
+		window.feedback_address_button()->click();
+		settle(s.Lanes);
+		expect(!page->feedback_agent_ready() && s.Runs.empty(), "Address feedback needs no agent");
+		page->set_feedback_disposition("thread:T1", core::feedback_disposition::fix, "c1");
+		settle(s.Lanes);
+		write_file(worktree / "src/parser.cpp", "int count(int tokens) { return tokens; }\n");
+		write_file(worktree / "private.txt", "Unrelated notes\n");
+		(*git)(worktree, { "add", "private.txt" });
+		s.Drafts->changes().refresh();
+		tests::wait_for_state([&] {settle(s.Lanes);return window.feedback_response_tick("file:src/parser.cpp")!=nullptr; }, "a hand fix can be chosen even before there is a reply");
+		kept.keep("T1", "The caller now supplies the count.");
+		kept.present(window);
+		settle(s.Lanes);
+		auto* const file  = window.feedback_response_tick("file:src/parser.cpp");
+		auto* const other = window.feedback_response_tick("file:private.txt");
+		expect(file && other && !file->isChecked() && !other->isChecked() && !window.feedback_response_plan()->Commit, "hand files start excluded");
+		file->click();
+		settle(s.Lanes);
+		auto* const subject = window.feedback_response_subject();
+		subject->setFocus();
+		subject->setText(QStringLiteral("Take the count from the caller"));
+		subject->textEdited(subject->text());
+		settle(s.Lanes);
+		const auto manual = window.feedback_response_plan();
+		expect(manual && manual->Commit && manual->Commit->Files == std::vector<std::string>{ "src/parser.cpp" } && manual->Commit->LeftOut == std::vector<std::string>{ "private.txt" } && manual->Replies.size() == 1U && manual->Replies.front().Fixed, "the exact hand-written plan");
+		expect(github.Calls.empty() && github.head() == pushedBefore && window.feedback_respond_button()->isEnabled(), "nothing goes out before the third decision");
+		capture(window, QStringLiteral("feedback-manual-plan"));
+		window.feedback_respond_button()->click();
+		tests::wait_for_state([&] {settle(s.Lanes);return standing(window)==core::response_standing::published; }, "the hand-written response was published", [&] { print_steps(*feedback); });
+		const auto made = github.head();
+		expect(s.Questions == 1U, "author Git asks once on a new draft, never again for Push");
+		expect(made != pushedBefore && !github.Calls.empty() && github.Calls.front().first == "observe" && github.posted("T1") == 1U && github.text("T1") == "The caller now supplies the count.\n\nFixed in " + made + "." && s.Runs.empty(), "one hand reply on the pushed commit without an agent");
+		expect(lines_of(git->output(hosted, { "show", "--name-only", "--format=", made }, scratch)) == std::vector<std::string>{ "src/parser.cpp" } && lines_of(git->output(worktree, { "diff", "--cached", "--name-only" }, scratch)) == std::vector<std::string>{ "private.txt" }, "the other staged file stays staged and private");
+		return EXIT_SUCCESS;
+	}
+
 	// Implement, to the result: the fix run, the replies and the commit's words.
 	page->set_feedback_disposition("check:build", core::feedback_disposition::fix, "run-1");
 	settle(s.Lanes);
 	window.feedback_address_button()->click();
 	settle(s.Lanes);
 	expect(window.feedback_stage_shown() == core::feedback_stage::proposal, "the proposal");
+	if (aCase == interruption::from_home) {
+		return_from_home(s, pushedBefore);
+	}
 	window.feedback_implement_button()->click();
 	settle(s.Lanes);
 	expect(window.feedback_stage_shown() == core::feedback_stage::changes_and_replies, "the result: Changes and replies");
 	expect(kept.Threads.size() == 4U, "four replies drafted");
+	if (aCase == interruption::from_home) {
+		expect(github.head() == pushedBefore && github.Calls.empty() && s.Questions == 0U && QApplication::activeModalWidget() == nullptr, "Implement sends nothing and asks nothing");
+		auto* const third = window.feedback_respond_button();
+		if (!third->isVisible() || !third->isEnabled() || third->text() != QStringLiteral("Push and post replies")) {
+			const auto seen = window.feedback_response_plan();
+			std::cerr << "Home plan visible=" << third->isVisible() << " enabled=" << third->isEnabled() << " words=" << third->text().toStdString() << " commit=" << (seen && seen->Commit) << " observed=" << (s.draft().FeedbackFix ? s.draft().FeedbackFix->Observed.Paths.size() : 0U) << " unstaged=" << s.Drafts->changes().projection().Status.Unstaged.size() << '\n';
+		}
+		expect(third->isVisible() && third->isEnabled() && third->text() == QStringLiteral("Push and post replies"), "the default plan needs no edit");
+		third->click();
+		tests::wait_for_state([&] {settle(s.Lanes);return standing(window)!=core::response_standing::running; }, "the three presses finish", [&] { print_steps(*feedback); });
+		expect(standing(window) == core::response_standing::published && s.Presses == 3U && s.Questions == 0U && QApplication::activeModalWidget() == nullptr, "three presses from Home without a question");
+		expect(github.head() != pushedBefore && github.Posted.size() == 4U && github.Requested == std::vector<std::string>{ "reviewer" } && github.Resolved.empty(), "the hosted head, all four replies, default re-request and no resolutions");
+		return EXIT_SUCCESS;
+	}
 	const auto runFiles = [&] {
 		auto files = std::vector<std::string>{ };
 		for (const auto& change : s.Drafts->change_runs().projection().Changes) {
@@ -557,6 +706,10 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		return files;
 	}();
 	expect(!runFiles.empty(), "the run changed files");
+	if (s.ClaimNotes) {
+		expect(s.draft().FeedbackFix && std::ranges::any_of(s.draft().FeedbackFix->Items, [](const auto& aItem) { return std::ranges::find(aItem.Files, "my-notes.txt") != aItem.Files.end(); }), "the run claimed my file without changing it");
+		expect(s.draft().FeedbackFix->Observed.Paths == runFiles, "the host preserved every observed change including unreported files");
+	}
 	const auto t2Body = kept.body("T2");
 
 	// My own file, which the run did not touch, and T3's reply held back.
@@ -613,7 +766,32 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 			commit(*git, other, "OTHER.md", "someone else\n", "another push");
 			(*git)(other, { "push", "--quiet", "origin", "feature/tokens" });
 		}
-		if (aLook != "plan") {
+		if (aLook == "replies") {
+			window.set_replies_context({ .Number = 7U, .Viewer = "author", .Threads = source().Threads, .Patches = { { "src/parser.cpp", "@@ -0,0 +1,4 @@\n+int count()\n+{\n+\treturn 2;\n+}\n" }, { "src/lexer.cpp", "@@ -0,0 +1,4 @@\n+int lex()\n+{\n+\treturn 0;\n+}\n" } } });
+			// The sheet dispatches the same commands as the ordinary review.
+			// In the sample only this temporary draft roster receives them.
+			window.set_replies_dispatch([&](const core::revisioned_review_draft_command& aChange) {
+				const auto id = std::ranges::find(kept.Ids, aChange.Command.Id.value(), &std::pair<std::string, std::uint64_t>::second);
+				if (id == kept.Ids.end()) {
+					return;
+				}
+				const auto& thread = id->first;
+				if (aChange.Command.Kind == core::review_draft_command_kind::discard) {
+					kept.posted(thread);
+				} else if (aChange.ChangeHeldBack) {
+					std::erase(kept.HeldBack, thread);
+					if (aChange.HeldBack) {
+						kept.HeldBack.push_back(thread);
+					}
+				} else if (auto entry = std::ranges::find(kept.Threads, thread, &std::pair<std::string, std::string>::first); entry != kept.Threads.end()) {
+					entry->second = aChange.Command.Body;
+				}
+				kept.present(window);
+			});
+			window.feedback_replies_button()->click();
+			settle(s.Lanes);
+			expect(window.replies_open() && window.replies_view_sheet()->isVisible() && window.replies_shown().Entries.size() == 4U && github.Calls.empty(), "the four replies open together without publication");
+		} else if (aLook != "plan") {
 			const auto before = github.head();
 			respond->click();
 			tests::wait_for_state(
@@ -636,6 +814,13 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		expect(feedback->isVisible() && part->isVisibleTo(feedback), "the response page is visible");
 		capture(window, QStringLiteral("feedback-response-look-") + QString::fromStdString(std::string{ aLook }));
 		if (aArgc == 8 && std::string_view{ aArgv[7] } == "--check") {
+			if (aLook == "replies") {
+				auto* const button = window.replies_view_sheet()->hold_button_for(window.replies_shown().Entries.front().Id);
+				expect(button && button->isEnabled(), "holding a draft is available");
+				button->click();
+				settle(s.Lanes);
+				expect(kept.HeldBack.size() == 2U && github.Calls.empty(), "holding a second reply changes only the draft");
+			}
 			return EXIT_SUCCESS;
 		}
 		auto pump = QTimer{ };
@@ -863,7 +1048,7 @@ try {
 			return EXIT_FAILURE;
 		}
 		const auto look = std::string_view{ aArgv[6] };
-		if (look != "refused" && look != "published" && look != "plan") {
+		if (look != "refused" && look != "published" && look != "plan" && look != "replies") {
 			return EXIT_FAILURE;
 		}
 		const auto result = course(aArgc, aArgv, interruption::unchanged, look);
@@ -872,7 +1057,7 @@ try {
 		}
 		return result;
 	}
-	for (const auto scenario : { interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
+	for (const auto scenario : { interruption::manual, interruption::from_home, interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
 		if (course(aArgc, aArgv, scenario) != EXIT_SUCCESS) {
 			return EXIT_FAILURE;
 		}

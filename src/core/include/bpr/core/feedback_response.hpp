@@ -102,6 +102,9 @@ namespace bpr::core {
 		std::string_view                      Description;
 		/// The paths the workflow's runs changed and the author did not revert.
 		std::span<const std::string> RunFiles;
+		/// [[BPR-2574]] On the hand-written route only the author's explicit
+		/// selection supplies the paths. A Fix disposition then names this commit.
+		bool Manual = false;
 		/// Every uncommitted path of the worktree (`uncommitted_paths`).
 		std::span<const std::string> Uncommitted;
 		std::string_view             Branch;

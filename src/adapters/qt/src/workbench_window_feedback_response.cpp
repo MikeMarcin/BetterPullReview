@@ -14,6 +14,7 @@
 /// another pull request goes on meanwhile.
 
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_response.hpp"
 #include "bpr/core/local_changes.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -172,29 +173,15 @@ namespace bpr::qt {
 		FeedbackResponsePart->hide();
 	}
 
-	auto workbench_window::feedback_run_files() const -> std::vector<std::string>
+	auto workbench_window::feedback_manual_files() const -> bool
 	{
-		// The files the workflow's runs changed and the author did not revert:
-		// the last run's changes as observed, and every file a fix report
-		// names for an item it changed, across the rounds.
-		auto files = std::vector<std::string>{ };
-		for (const auto& change : FeedbackFixShown.Changes) {
-			if (change.State != core::run_change_state::reverted) {
-				files.push_back(change.Path);
-			}
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft) {
+			return false;
 		}
-		if (FeedbackFixRecordShown) {
-			for (const auto& item : FeedbackFixRecordShown->Items) {
-				if (item.Outcome == core::feedback_fix_outcome::changed) {
-					files.insert(files.end(), item.Files.begin(), item.Files.end());
-				}
-			}
-		}
-		// A file reverted in the last run is out, whatever a report says.
-		std::erase_if(files, [this](const std::string& aPath) {
-			return std::ranges::any_of(FeedbackFixShown.Changes, [&aPath](const core::run_change& aChange) { return aChange.Path == aPath && aChange.State == core::run_change_state::reverted; });
-		});
-		return files;
+		const auto& draft = *LocalDraft->projection().Draft;
+		const auto& head  = LocalDraft->local_projection().Status.Head;
+		return head && (!LocalDraft->feedback_agent_ready() || (!draft.Evaluation && !draft.FeedbackFix))
+			&& core::feedback_files_on_head(draft.FeedbackFix, hex(*head)).empty();
 	}
 
 	auto workbench_window::feedback_response_plan() const -> std::optional<core::response_plan>
@@ -209,7 +196,13 @@ namespace bpr::qt {
 		}
 		const auto subject     = FeedbackResponseSubject != nullptr ? FeedbackResponseSubject->text().toStdString() : std::string{ };
 		const auto description = FeedbackResponseDescription != nullptr ? FeedbackResponseDescription->toPlainText().toStdString() : std::string{ };
-		const auto run         = core::include_rename_sources(local.Status, feedback_run_files());
+		const auto head        = local.Status.Head ? hex(*local.Status.Head) : std::string{ };
+		const auto manual      = feedback_manual_files();
+		auto       files       = core::feedback_files_on_head(LocalDraft->projection().Draft->FeedbackFix, head);
+		if (manual && FeedbackResponseDraft == LocalDraft->projection().Draft->Id.Value && FeedbackManualHead == head) {
+			files = FeedbackManualFiles;
+		}
+		const auto run         = core::include_rename_sources(local.Status, std::move(files));
 		const auto uncommitted = core::uncommitted_paths(local.Status);
 		const auto branch      = local.Subject.HostedBranch.empty() ? local.Subject.Branch : local.Subject.HostedBranch;
 		const auto ahead       = local.Push.State == core::local_push_state::ahead || local.Push.State == core::local_push_state::missing ? local.Hosted.Ahead : 0U;
@@ -220,10 +213,11 @@ namespace bpr::qt {
 											  .Subject     = subject,
 											  .Description = description,
 											  .RunFiles    = run,
+											  .Manual      = manual,
 											  .Uncommitted = uncommitted,
 											  .Branch      = branch,
 											  .Unpushed    = ahead,
-											  .Head        = local.Status.Head ? hex(*local.Status.Head) : std::string{ },
+											  .Head        = head,
 											  .Resolve     = FeedbackResolveTicked,
 											  .Rerequest   = FeedbackRerequestTicked ? &*FeedbackRerequestTicked : nullptr });
 	}
@@ -239,6 +233,10 @@ namespace bpr::qt {
 		const auto draftId = draft != nullptr ? draft->Id.Value : std::string{ };
 		if (draftId != FeedbackResponseDraft) {
 			FeedbackResponseDraft = draftId;
+			FeedbackManualFiles.clear();
+			FeedbackResponseSuggestion = 0U;
+			FeedbackResponseSubject->clear();
+			FeedbackResponseDescription->clear();
 			FeedbackResponse      = draft != nullptr ? draft->FeedbackResponse : std::nullopt;
 			FeedbackResponsePhase = feedback_response_phase::none;
 			FeedbackResolveTicked.clear();
@@ -253,6 +251,15 @@ namespace bpr::qt {
 		FeedbackResponsePart->setVisible(shown);
 		const auto pressed = standing != core::response_standing::none && !(FeedbackResponseNewPress && standing == core::response_standing::stopped)
 			&& !(onResult && standing == core::response_standing::published);
+		const auto& status = LocalDraft->local_projection().Status;
+		const auto  manual = shown && !pressed && feedback_manual_files();
+		const auto  hand   = manual ? core::manual_commit_choices(status) : std::vector<std::string>{ };
+		const auto  head   = manual && status.Head ? hex(*status.Head) : std::string{ };
+		if (FeedbackManualHead != head) {
+			FeedbackManualFiles.clear();
+			FeedbackManualHead = head;
+		}
+		std::erase_if(FeedbackManualFiles, [&hand](const auto& aPath) { return !std::ranges::binary_search(hand, aPath); });
 		if (!shown) {
 			FeedbackRespondButton->hide();
 			return;
@@ -304,6 +311,9 @@ namespace bpr::qt {
 			signature = "pressed:" + core::encode_feedback_response(*FeedbackResponse);
 		} else if (plan) {
 			signature = "plan:" + core::feedback_response_identity(*plan);
+			for (const auto& path : hand) {
+				signature += "\nfile:" + std::to_string(path.size()) + ":" + path;
+			}
 		}
 		if (previous) {
 			signature += "\nprevious:" + core::encode_feedback_response(*FeedbackResponse);
@@ -352,6 +362,14 @@ namespace bpr::qt {
 					});
 					layout->addWidget(row);
 				};
+				for (const auto& path : hand) {
+					tick(tr("Include %1 in this commit").arg(QString::fromStdString(path)), "file:" + path, std::ranges::find(FeedbackManualFiles, path) != FeedbackManualFiles.end(), [this, path](const bool aOn) {
+						std::erase(FeedbackManualFiles, path);
+						if (aOn) {
+							FeedbackManualFiles.push_back(path);
+						}
+					});
+				}
 				for (const auto& choice : plan->Resolve) {
 					tick(tr("Resolve %1").arg(feedback_item_words("thread:" + choice.Name)), "resolve:" + choice.Name, choice.Ticked, [this, name = choice.Name](const bool aOn) {
 						std::erase(FeedbackResolveTicked, name);
@@ -514,7 +532,8 @@ namespace bpr::qt {
 			return;
 		}
 		FeedbackResponseNewPress = false;
-		FeedbackResponse         = core::begin_feedback_response(*plan, QDateTime::currentMSecsSinceEpoch());
+		FeedbackManualFiles.clear();
+		FeedbackResponse = core::begin_feedback_response(*plan, QDateTime::currentMSecsSinceEpoch());
 		advance_feedback_response();
 	}
 
@@ -719,8 +738,12 @@ namespace bpr::qt {
 		const auto rejected = local.Failure && local.Failure->RefusedBeforeRunning
 			&& ((FeedbackResponsePhase == feedback_response_phase::committing && local.Failure->Operation == application::local_changes_operation::committing)
 				|| (FeedbackResponsePhase == feedback_response_phase::pushing && local.Failure->Operation == application::local_changes_operation::pushing));
-		if (!FeedbackResponseLocalRan && rejected) {
-			settle_feedback_response(step, core::response_outcome::failed, tr("The checkout changed. Review the branch and try again.").toStdString());
+		if (rejected) {
+			if (FeedbackResponsePhase == feedback_response_phase::committing) {
+				FeedbackResponseNewPress = true;
+				FeedbackResponseWords    = QString::fromStdString(local.Failure->Message);
+			}
+			settle_feedback_response(step, core::response_outcome::failed, local.Failure->Message);
 			return;
 		}
 		if (!FeedbackResponseLocalRan) {

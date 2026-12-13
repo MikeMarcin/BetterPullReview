@@ -2440,7 +2440,7 @@ namespace bpr::application {
 	}
 
 	void local_draft_workbench::record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle,
-													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote, std::vector<core::feedback_fix_item> aFeedbackFix, std::optional<std::string> aFeedbackWords, std::optional<core::history_result> aHistory)
+													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote, std::vector<core::feedback_fix_item> aFeedbackFix, std::optional<std::string> aFeedbackWords, std::optional<core::history_result> aHistory, const core::feedback_observed_files& aFeedbackFiles)
 	{
 		auto& self = *Implementation;
 		if (!self.Projection.Draft || aAgent.empty()) {
@@ -2475,7 +2475,7 @@ namespace bpr::application {
 		// agent's claim; a later candidate holds the fix.
 		if (!aFeedbackFix.empty()) {
 			const auto* const latest = core::latest_candidate(draft);
-			if (auto fixed = core::record_feedback_fix(draft, draft.Version, aFeedbackFix, latest != nullptr ? latest->Ordinal : 0U, aAgent, aAgentName, now, aFeedbackWords ? std::optional<std::string_view>{ *aFeedbackWords } : std::nullopt); fixed) {
+			if (auto fixed = core::record_feedback_fix(draft, draft.Version, aFeedbackFix, latest != nullptr ? latest->Ordinal : 0U, aAgent, aAgentName, now, aFeedbackWords ? std::optional<std::string_view>{ *aFeedbackWords } : std::nullopt, aFeedbackFiles); fixed) {
 				draft = std::move(*fixed);
 			}
 		}
@@ -2503,6 +2503,16 @@ namespace bpr::application {
 			return;
 		}
 		self.prepare(std::move(draft));
+	}
+
+	void local_draft_workbench::reverted_feedback_file(const std::string& aPath)
+	{
+		auto& self = *Implementation;
+		if (self.Projection.Draft) {
+			if (auto changed = core::revert_feedback_file(*self.Projection.Draft, aPath, self.Now())) {
+				self.write(std::move(*changed));
+			}
+		}
 	}
 
 	void local_draft_workbench::remove_note(const std::uint64_t aNote)

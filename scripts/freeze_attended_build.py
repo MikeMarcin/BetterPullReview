@@ -1043,7 +1043,8 @@ def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: st
     """Bind only known desktop courses to the frozen fixture agent."""
     course = "update_from_target_desktop" if history else "feedback_response_desktop"
     if preparation:
-        course = {"preparation": "check_failure", "feedback": "feedback_evaluation_desktop", "reviewed": "babysat_preparation"}[preparation]
+        course = {"preparation": "check_failure", "feedback": "feedback_evaluation_desktop", "reviewed": "babysat_preparation",
+                  "proposal": "feedback_evaluation_desktop", "result": "feedback_result_desktop"}[preparation]
     suffix = "Release/" if plan.build == WINDOWS_BUILD else ""
     extension = ".exe" if suffix else ""
     program = f"{plan.build}/tests/end_to_end/{suffix}{course}_public_path{extension}"
@@ -1058,7 +1059,7 @@ def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: st
             raise ValueError(f"missing frozen desktop image: {name}")
         images[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
-            "argument": "--attended-preparation" if preparation else "--attended-history" if history else "--attended-response",
+            "argument": "--attended-preparation" if preparation in ("preparation", "feedback", "reviewed") else "--attended-history" if history else "--attended-response",
             "opens": "on the reviewed pull request" if preparation == "reviewed" else "on the prepared answer" if preparation == "preparation" else "on the branch history report" if history else "in Author on Feedback"}
 
 
@@ -1123,7 +1124,7 @@ def freeze(options: argparse.Namespace) -> int:
     plan = layout(sys.platform, live=False, jobs=options.jobs)
     targets = list(options.target)
     if options.also_feedback_response:
-        targets.append("test_feedback_response_desktop_public_path")
+        targets.extend(["test_feedback_response_desktop_public_path", "test_feedback_evaluation_desktop_public_path", "test_feedback_result_desktop_public_path"])
     if options.also_prepared_answers:
         if plan.build == WINDOWS_BUILD:
             return fail("the prepared answer courses run on macOS and Linux")
@@ -1161,7 +1162,9 @@ def freeze(options: argparse.Namespace) -> int:
         additional[name] = path
     courses = {}
     for key, enabled, steps in (
-        ("response", options.also_feedback_response, ("plan", "published", "refused")),
+        ("response", options.also_feedback_response, ("plan", "published", "refused","replies")),
+        ("proposal", options.also_feedback_response, ("iterated",)),
+        ("result", options.also_feedback_response, ("iterated",)),
         ("history", options.also_branch_history, ("merge_target", "squash", "rebase", "grant", "changes")),
         ("preparation", options.also_prepared_answers, ("check",)),
         ("feedback", options.also_prepared_answers, ("items",)),
@@ -1171,7 +1174,7 @@ def freeze(options: argparse.Namespace) -> int:
             continue
         try:
             courses[key] = desktop_images(source, plan, history=key == "history",
-                                          preparation=key if key in ("preparation", "feedback", "reviewed") else "")
+                                          preparation=key if key in ("preparation", "feedback", "reviewed", "proposal", "result") else "")
         except ValueError as error:
             return fail(str(error))
         for step in steps:
@@ -1191,6 +1194,7 @@ def freeze(options: argparse.Namespace) -> int:
         "required": required, "next_push": options.next_push, "executable_sha256": digest,
         "additional_overviews": overviews, "feedback_response": courses.get("response"),
         "branch_history": courses.get("history"),
+        "feedback_proposal": courses.get("proposal"), "feedback_result": courses.get("result"),
         "prepared_check": courses.get("preparation"),
         "prepared_feedback": courses.get("feedback"), "prepared_reviewed": courses.get("reviewed"),
     }, indent=1) + "\n", encoding="utf-8")
@@ -1354,7 +1358,7 @@ def main() -> int:
     frozen.add_argument("--also-branch-history", action="store_true",
                         help="build and check the three branch history reports on disposable local repositories")
     frozen.add_argument("--also-feedback-response", action="store_true",
-                        help="build and check the desktop Feedback plan, published and refused looks against local Git")
+                        help="build and check the revised proposal, revised result, plan, published and refused looks against local Git")
     frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",
                         help="check and keep a separate launcher for this fixture on the same tests-on build")
     opening = frozen.add_mutually_exclusive_group()

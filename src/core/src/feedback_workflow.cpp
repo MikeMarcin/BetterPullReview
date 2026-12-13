@@ -29,7 +29,7 @@ namespace bpr::core {
 
 	auto decide_feedback_stage(const feedback_stage_facts& aFacts) noexcept -> feedback_stage
 	{
-		if (aFacts.Unpushed || aFacts.Fixed || aFacts.UnsentReplies != 0U) {
+		if (aFacts.Unpushed || aFacts.Fixed || aFacts.ManualChanges || aFacts.UnsentReplies != 0U) {
 			return feedback_stage::changes_and_replies;
 		}
 		if (aFacts.Evaluated) {

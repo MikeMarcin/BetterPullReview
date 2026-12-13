@@ -557,6 +557,25 @@ held waiting for the superseded position. Unavailable tabs
 retain their ordinary explanation without newer-pair fallback. No source tab
 is created by entry alone and no full-review scan/model reset is introduced.
 
+## Feedback publication and worktree evidence
+
+[[BPR-2574]] The change host compares the before and after bytes of a
+feedback fix. Core keeps the observed paths and local tip in the draft's
+fix record, independently of the agent's per-item file attribution.
+Old records have no such evidence. Reopening never promotes a claim into
+a path. Core intersects the selected paths with current worktree status
+and expands a staged rename to both paths. Qt presents this plan and
+holds the author's explicit choices on the manual route.
+
+The local changes host keeps a SHA-256 digest or observed absence per
+readable changed path alongside the status observation. It uses the
+unstaged bytes already read for line counts and reads remaining paths
+through the bounded worktree port. On a named commit the host compares
+the selected paths again after consent, before staging. Missing evidence
+or changed bytes stop the commit. No file contents enter the response
+journal. Author Git still checks the branch, tip and status, and the
+normal response journal governs hosted readback and retries.
+
 ## Feedback body digest port
 
 BPR-1447 (RFC-BPR-0080) adds `application::body_digest_port`, a batch SHA-256

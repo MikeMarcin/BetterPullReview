@@ -292,7 +292,7 @@ namespace bpr::core {
 				const auto listed = [&reply](const std::vector<feedback_item>& aItems) { return std::ranges::find(aItems, reply.Item, &feedback_item::Id); };
 				if (const auto found = listed(aFacts.List->Items); found != aFacts.List->Items.end()) {
 					reply.Seen  = found->Latest;
-					reply.Fixed = found->Disposition == std::optional{ feedback_disposition::fix } && fixed_by_run(aFacts.Draft, reply.Item);
+					reply.Fixed = found->Disposition == std::optional{ feedback_disposition::fix } && (aFacts.Manual ? plan.Commit.has_value() : fixed_by_run(aFacts.Draft, reply.Item));
 				} else if (const auto waiting = listed(aFacts.List->Awaiting); waiting != aFacts.List->Awaiting.end()) {
 					reply.Seen = waiting->Latest;
 				}

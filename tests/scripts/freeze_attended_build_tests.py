@@ -409,7 +409,7 @@ echo "ATTENDED_RESPONSE_$6"
 """)
         program.chmod(0o700)
         images = freeze.desktop_images(response / "src", plan, history=False)
-        for step in ("plan", "published", "refused"):
+        for step in ("plan", "published", "refused","replies"):
             (response / "launch.py").write_text(freeze.render_launcher(
                 root=response, title="Feedback", commit="0" * 40, fixture="parser", open_file=None,
                 required=[], next_push=False, ready="ATTENDED_RESPONSE_" + step, response={**images, "step": step}))
@@ -428,6 +428,17 @@ echo "ATTENDED_RESPONSE_$6"
             result = launch(response, "--check")
             expect(result.returncode == 0 and "ATTENDED_HISTORY_" + step in result.stdout,
                    f"the frozen sample verifies the requested operation: {result.stdout!r} {result.stderr!r}")
+        for key, binary in (("proposal", "feedback_evaluation_desktop_public_path"), ("result", "feedback_result_desktop_public_path")):
+            sample = program.with_name(binary)
+            sample.write_text(program.read_text().replace("ATTENDED_RESPONSE_", f"ATTENDED_{key.upper()}_"))
+            sample.chmod(0o700)
+            images = freeze.desktop_images(response / "src", plan, history=False, preparation=key)
+            ready = f"ATTENDED_{key.upper()}_iterated"
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="After Iterate", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready=ready, response={**images, "step": "iterated"}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and ready in result.stdout, f"iterated sample: {result.stdout!r} {result.stderr!r}")
         for key, step, binary in (("preparation", "check", "check_failure_public_path"),
                                   ("feedback", "items", "feedback_evaluation_desktop_public_path"),
                                   ("reviewed", "report", "babysat_preparation_public_path"),

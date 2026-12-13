@@ -1330,11 +1330,12 @@ namespace bpr::qt {
 		const auto  unpushed   = local.Push.State == core::local_push_state::ahead || FeedbackHeadShown.State == core::feedback_head_state::ahead;
 		// The stage, from what exists ([[BPR-2571]]); nothing here is a mode.
 		// [[BPR-2607]]. A fix the run reports is a change before any reply is drafted.
-		const auto fixed = aOurs && projection.Draft && core::fix_reported(projection.Draft->FeedbackFix, FeedbackShown);
+		const auto fixed  = aOurs && projection.Draft && core::fix_reported(projection.Draft->FeedbackFix, FeedbackShown);
+		const auto manual = aOurs && projection.Draft && feedback_manual_files() && !core::feedback_fix_candidates(FeedbackShown).empty() && (!local.Status.Staged.empty() || !local.Status.Unstaged.empty());
 		// RFC-BPR-0124 ([[BPR-2112]]). A response published, with nothing come since.
 		const auto published = aOurs && FeedbackResponse && core::response_standing_of(*FeedbackResponse) == core::response_standing::published;
 		FeedbackStageShown   = core::decide_feedback_stage(
-			{ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U }, .Published = published });
+			{ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .ManualChanges = manual, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U }, .Published = published });
 		// The rail shows where the stage is among the four; its name is said
 		// once, beside it, and the others in its tooltip.
 		const auto stages = { core::feedback_stage::feedback, core::feedback_stage::proposal, core::feedback_stage::changes_and_replies, core::feedback_stage::published };

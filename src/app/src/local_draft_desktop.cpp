@@ -1127,7 +1127,11 @@ namespace bpr::app {
 			if (aTurn.Kind == core::change_run_kind::fix_feedback) {
 				auto read = core::read_feedback_fix(aTurn.Answer, FeedbackFixAsked);
 				FeedbackFixAsked.clear();
-				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items), std::exchange(FeedbackFixWords, std::nullopt));
+				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items), std::exchange(FeedbackFixWords, std::nullopt), std::nullopt, aTurn.FeedbackFiles);
+				// [[BPR-2574]] A run edits the worktree outside the ordinary
+				// file editor. The result must have the current unstaged paths
+				// before the author presses Push and post replies.
+				Changes->refresh();
 				return;
 			}
 			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note, { }, std::nullopt, aTurn.History);
@@ -1147,8 +1151,10 @@ namespace bpr::app {
 
 	void local_draft_desktop::reverted(const std::string& aPath)
 	{
-		static_cast<void>(aPath);
 		if (!Closing) {
+			if (ChangeRuns->projection().Ended == core::change_run_kind::fix_feedback) {
+				Host->reverted_feedback_file(aPath);
+			}
 			Changes->refresh();
 		}
 	}

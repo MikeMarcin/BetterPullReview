@@ -109,6 +109,7 @@ namespace bpr::application {
 		core::change_run_kind               Kind = core::change_run_kind::ask_for_change;
 		std::uint64_t                       Note = 0U;
 		std::optional<core::history_result> History;
+		core::feedback_observed_files       FeedbackFiles;
 	};
 
 	enum class local_change_stage : std::uint8_t {

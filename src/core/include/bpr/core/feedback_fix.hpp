@@ -117,8 +117,18 @@ namespace bpr::core {
 	/// result: the words are kept as the latest round's, and an item the run
 	/// did not report on keeps its earlier report.
 	[[nodiscard]] auto record_feedback_fix(const local_draft& aDraft, std::uint64_t aExpectedVersion, std::span<const feedback_fix_item> aItems, std::uint64_t aAfter,
-										   std::string_view aAgent, std::string_view aAgentName, std::int64_t aNow, std::optional<std::string_view> aWords = std::nullopt)
+										   std::string_view aAgent, std::string_view aAgentName, std::int64_t aNow, std::optional<std::string_view> aWords = std::nullopt, const feedback_observed_files& aObserved = { })
 		-> std::expected<local_draft, draft_refusal>;
+
+	/// \brief Only known differences from the before image belong to a run.
+	/// Leave out hand edits the run was told to leave alone.
+	[[nodiscard]] auto observed_feedback_files(std::string_view aHead, std::span<const run_change> aChanges, std::span<const std::string> aLeft) -> feedback_observed_files;
+
+	/// \brief A successful Revert withdraws that path across reopen as well.
+	[[nodiscard]] auto revert_feedback_file(const local_draft& aDraft, std::string_view aPath, std::int64_t aNow) -> std::optional<local_draft>;
+
+	/// \brief Files the workflow changed on this local tip, across all rounds.
+	[[nodiscard]] auto feedback_files_on_head(const std::optional<feedback_fix_record>& aFix, std::string_view aHead) -> std::vector<std::string>;
 
 	/// \brief What the draft's fix report says of one item, or none.
 	[[nodiscard]] auto fix_of(const local_draft& aDraft, std::string_view aItem) -> const feedback_fix_item*;

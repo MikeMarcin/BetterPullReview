@@ -1025,6 +1025,21 @@ auto main(int argc, char** argv) -> int
 	c.drain();
 	expect(c.view().Failure && external != original && c.out(work, { "rev-parse", "HEAD" }) == external, "a changed head on the same branch cancels the commit");
 	(*git)(work, { "reset", "--soft", original });
+	// [[BPR-2574]] The name, length and porcelain status all match,
+	// but the author edited the file after pressing.
+	c.Allowed.clear();
+	const auto privateFile = work / "hand.txt";
+	write_file(privateFile, "before\n");
+	c.Host->refresh();
+	c.drain();
+	c.Host->commit({ .Subject = "Hand edit", .Only = { "hand.txt" } });
+	c.drain();
+	expect(c.view().ConsentNeeded, "the first-use prompt holds the pressed selection");
+	write_file(privateFile, "after!\n");
+	c.Host->answer_consent(true);
+	c.drain();
+	expect(c.view().Failure && c.view().Failure->RefusedBeforeRunning && c.out(work, { "rev-parse", "HEAD" }) == original && c.out(work, { "diff", "--cached", "--name-only" }) == "docs/ports.md" && read_file(privateFile) == "after!\n", "the edit needs another press and nothing was staged");
+	std::filesystem::remove(privateFile);
 	(*git)(work, { "mv", "src/strict.cpp", "src/safer.cpp" });
 	c.Host->refresh();
 	c.drain();

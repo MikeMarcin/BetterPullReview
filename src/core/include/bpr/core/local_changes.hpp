@@ -74,6 +74,9 @@ namespace bpr::core {
 	[[nodiscard]] auto has_unmerged(const local_worktree_status& aStatus) noexcept -> bool;
 	/// \brief The distinct paths with any uncommitted change, staged or not.
 	[[nodiscard]] auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>;
+	/// \brief [[BPR-2574]] One choice per change. A rename's old path
+	/// travels with its destination and cannot be selected independently.
+	[[nodiscard]] auto manual_commit_choices(const local_worktree_status& aStatus) -> std::vector<std::string>;
 	/// \brief A selected rename includes the deletion of the old path.
 	[[nodiscard]] auto include_rename_sources(const local_worktree_status& aStatus, std::vector<std::string> aPaths) -> std::vector<std::string>;
 	/// \brief Sorts both lists by path and drops exact duplicates, so equal

@@ -1,6 +1,10 @@
 #include "bpr/application/local_changes_host.hpp"
 
+#include "bpr/core/feedback_response_record.hpp"
+#include "bpr/core/sha256.hpp"
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <iterator>
 #include <map>
@@ -45,10 +49,15 @@ namespace bpr::application {
 			return aOutcome.Result ? core::change_hunks(*aOutcome.Result) : std::vector<core::local_change_hunk>{ };
 		}
 
+		/// [[BPR-2574]] Same path and status do not imply same bytes. An
+		/// absent path (a deletion) has an entry without a digest. A file
+		/// that could not be observed has no entry and never matches.
+		using disk_images = std::map<std::string, std::optional<std::array<std::uint8_t, 32>>>;
 		/// What one observation of the worktree and GitHub's branch found.
 		struct observation
 		{
 			core::local_worktree_status           Status;
+			disk_images                           Images;
 			std::vector<core::local_status_entry> NotPushed;
 			std::vector<core::local_status_entry> WholePullRequest;
 			core::local_hosted_branch             Hosted;
@@ -99,6 +108,7 @@ namespace bpr::application {
 		effect_executor*            AgentLane = nullptr;
 
 		local_changes_projection Projection;
+		disk_images              Images;
 		std::uint64_t            Generation = 0U;
 		std::size_t              Pending    = 0U;
 		bool                     Stopped    = false;
@@ -176,15 +186,21 @@ namespace bpr::application {
 			return std::move(*blob);
 		}
 
-		[[nodiscard]] auto disk(const std::string& aWorktree, const std::string& aPath) -> std::optional<bytes>
+		[[nodiscard]] auto disk(const std::string& aWorktree, const std::string& aPath, disk_images* aImages = nullptr) -> std::optional<bytes>
 		{
 			auto file = Files.read(aWorktree, aPath, maximum_side_bytes);
-			return file && file->Exists && file->Regular ? std::optional{ std::move(file->Bytes) } : std::nullopt;
+			if (!file || file->Link || (file->Exists && !file->Regular)) {
+				return std::nullopt;
+			}
+			if (aImages) {
+				(*aImages)[aPath] = file->Exists ? std::optional{ core::sha256(file->Bytes) } : std::nullopt;
+			}
+			return file->Exists ? std::optional{ std::move(file->Bytes) } : std::nullopt;
 		}
 
 		/// Counts each entry's lines against `aLeft` (a commit, or the index when none).
 		void count(std::vector<core::local_status_entry>& aEntries, const std::string& aWorktree, const std::optional<core::git_commit_oid>& aLeft, const bool aRightIsIndex,
-				   const core::local_comparison aComparison, std::stop_token aStop)
+				   const core::local_comparison aComparison, std::stop_token aStop, disk_images* aImages = nullptr)
 		{
 			if (aEntries.size() > maximum_counted_files || !Matcher) {
 				return;
@@ -227,7 +243,7 @@ namespace bpr::application {
 					return;
 				}
 				const auto left  = place[index].first ? take(*place[index].first, asked[*place[index].first]) : std::nullopt;
-				const auto right = place[index].second ? take(*place[index].second, asked[*place[index].second]) : disk(aWorktree, entry.Path);
+				const auto right = place[index].second ? take(*place[index].second, asked[*place[index].second]) : disk(aWorktree, entry.Path, aImages);
 				if (!left && !right) {
 					continue;
 				}
@@ -299,7 +315,20 @@ namespace bpr::application {
 			}
 			found.Status = std::move(*status);
 			count(found.Status.Staged, aSubject.Worktree, found.Status.Head, true, core::local_comparison::uncommitted, aStop);
-			count(found.Status.Unstaged, aSubject.Worktree, std::nullopt, false, core::local_comparison::uncommitted, aStop);
+			count(found.Status.Unstaged, aSubject.Worktree, std::nullopt, false, core::local_comparison::uncommitted, aStop, &found.Images);
+			// The usual line counts supplied the unstaged bytes. Staged-only
+			// paths and rename sources also participate in a named commit.
+			const auto changed = core::uncommitted_paths(found.Status);
+			if (changed.size() <= core::maximum_response_files) {
+				for (const auto& path : changed) {
+					if (aStop.stop_requested()) {
+						break;
+					}
+					if (!found.Images.contains(path)) {
+						static_cast<void>(disk(aSubject.Worktree, path, &found.Images));
+					}
+				}
+			}
 			if (aCheckHost) {
 				found.Url              = url(aSubject, aStop);
 				auto [branch, failure] = hosted(aSubject, found.Status, *found.Url, aStop);
@@ -388,6 +417,7 @@ namespace bpr::application {
 		{
 			Projection.Observed         = true;
 			Projection.Status           = std::move(aFound.Status);
+			Images                      = std::move(aFound.Images);
 			Projection.NotPushed        = std::move(aFound.NotPushed);
 			Projection.WholePullRequest = std::move(aFound.WholePullRequest);
 			Projection.Hosted           = aFound.Hosted;
@@ -452,11 +482,20 @@ namespace bpr::application {
 
 		/// A write, then a fresh observation; its failure is kept for the banner.
 		template <typename TWrite>
-		void write(const local_changes_operation aOperation, TWrite aWrite, const bool aCheckHost = false)
+		void write(const local_changes_operation aOperation, TWrite aWrite, const bool aCheckHost = false, disk_images aImages = { })
 		{
 			run(
 				aOperation,
-				[write = std::move(aWrite), aCheckHost, known = Projection.Hosted](implementation& aSelf, const local_changes_subject& aSubject, std::stop_token aStop) {
+				[write = std::move(aWrite), aCheckHost, known = Projection.Hosted, images = std::move(aImages)](implementation& aSelf, const local_changes_subject& aSubject, std::stop_token aStop) {
+					for (const auto& [path, expected] : images) {
+						auto current = disk_images{ };
+						static_cast<void>(aSelf.disk(aSubject.Worktree, path, &current));
+						if (aStop.stop_requested() || current.empty() || current.begin()->second != expected) {
+							auto found    = aSelf.observe(aSubject, known, false, std::stop_token{ });
+							found.Failure = local_changes_failure{ .Operation = local_changes_operation::committing, .Failure = author_git_failure::failed, .Message = "A file changed after the preview. Review it before committing.", .RefusedBeforeRunning = true };
+							return std::pair{ author_git_result<void>{ }, std::move(found) };
+						}
+					}
 					auto done = write(aSelf, aSubject, aStop);
 					// RFC-BPR-0114 AC06: a push stopped, timed out or failed may
 					// have reached GitHub all the same; what is there is read
@@ -503,7 +542,8 @@ namespace bpr::application {
 	{
 		auto& self = *Implementation;
 		++self.Generation;
-		self.Waiting    = { };
+		self.Waiting = { };
+		self.Images.clear();
 		self.Url        = aSubject.FallbackUrl;
 		auto excluded   = std::move(self.Projection.Excluded);
 		self.Projection = local_changes_projection{ .Active = true, .Subject = std::move(aSubject), .AgentAvailable = static_cast<bool>(self.Runner), .Excluded = std::move(excluded) };
@@ -651,7 +691,17 @@ namespace bpr::application {
 			}
 			return;
 		}
-		self.with_consent([&self, accepted = std::move(*decided), expected = self.Projection.Status] {
+		auto images = disk_images{ };
+		for (const auto& path : decided->Only) {
+			const auto found = self.Images.find(path);
+			if (found == self.Images.end()) {
+				self.Projection.Failure = local_changes_failure{ .Operation = local_changes_operation::committing, .Failure = author_git_failure::failed, .Message = "A selected file could not be checked. Refresh the changes before committing.", .RefusedBeforeRunning = true };
+				self.publish();
+				return;
+			}
+			images.insert(*found);
+		}
+		self.with_consent([&self, accepted = std::move(*decided), expected = self.Projection.Status, selected = std::move(images)]() mutable {
 			self.write(local_changes_operation::committing, [plan = accepted, expected](implementation& aSelf, const local_changes_subject& aSubject, std::stop_token aStop) -> author_git_result<void> {
 				const auto current = aSelf.Git.status(aSubject.Worktree, aStop);
 				if (!current) {
@@ -682,8 +732,7 @@ namespace bpr::application {
 						}
 					}
 				}
-				return aSelf.Git.commit(aSubject.Worktree, plan, aStop);
-			});
+				return aSelf.Git.commit(aSubject.Worktree, plan, aStop); }, false, std::move(selected));
 		});
 	}
 

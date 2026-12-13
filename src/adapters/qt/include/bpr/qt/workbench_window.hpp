@@ -4149,10 +4149,12 @@ namespace bpr::qt {
 		void                                          run_feedback_response_step(std::size_t aStep);
 		void                                          perform_feedback_response_step(std::size_t aStep, bool aChecked);
 		std::string                                   FeedbackResponseDraft;
+		std::string                                   FeedbackManualHead;
+		std::vector<std::string>                      FeedbackManualFiles;
 		void                                          settle_feedback_response(std::size_t aStep, core::response_outcome aOutcome, std::string aWhy, std::string aMade = { });
 		void                                          follow_feedback_response_local();
 		[[nodiscard]] auto                            feedback_response_answer_for(std::size_t aStep) -> feedback_response_answer;
-		[[nodiscard]] auto                            feedback_run_files() const -> std::vector<std::string>;
+		[[nodiscard]] auto                            feedback_manual_files() const -> bool;
 		bool                                          FeedbackRepliesReplace = false;
 		void                                          iterate_feedback_result();
 		void                                          redraft_feedback_replies(const std::vector<std::string>& aSelected);

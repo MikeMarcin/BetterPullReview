@@ -603,6 +603,30 @@ dispositions I set go as quoted data with the reviewers'. The revision
 replaces the proposal, marks **Changed** where it differs from the round
 before, and leaves every disposition as it was.
 
+### Publishing the response
+
+On **Changes and replies**, [[BPR-2574]] uses the worktree comparison
+from each feedback run to list the files to commit. The agent's account
+of which item a file addresses is separate. It cannot add a file to
+the commit. The selection follows the draft across rounds on the same
+local head. Revert removes a file. A file that the comparison could
+not establish as changed stays out.
+
+Without an agent, set a disposition and write the reply as usual.
+For a hand-written fix, choose the files to include and write the commit
+subject. Every file starts unchecked. A staged rename includes its old
+path. A selected file whose contents changed after the preview requires
+a new press. Other staged work remains staged.
+
+**Push and post replies** runs the author's Git, including its hooks.
+The one-time Git permission in RFC-BPR-0114 still applies to a new
+draft. With permissions already given and a current evaluation on an
+associated draft, the three presses are **Address feedback** on Home,
+**Implement**, then **Push and post replies**. With nothing to push the
+last button reads **Post replies**. When pushing, the app first observes
+the new head on GitHub before sending any replies, resolutions or review
+requests. The record of each step lets Resume skip confirmed writes.
+
 ### The replies view
 
 Every unsent draft reply of the pull request is read together on one

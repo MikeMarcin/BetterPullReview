@@ -562,6 +562,19 @@ try {
 	expect(s.draft().Feedback == decided, "AC03: every disposition I set is kept");
 	expect(feedback->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackProposalChanged")).size() == 2, "AC03: what changed since is marked: the revised item and the newly evaluated one");
 	capture(window, QStringLiteral("feedback-iterated"));
+	// [[BPR-2574]] Stop on the first completed round of Iterate. The
+	// attended sample takes the exact same fixture route as this test.
+	if (aArgc >= 7 && std::string_view{ aArgv[5] } == "--attended-response" && std::string_view{ aArgv[6] } == "iterated") {
+		expect(QApplication::activeModalWidget() == nullptr && feedback->isVisible(), "the iterated page is open");
+		std::cout << "ATTENDED_PROPOSAL_iterated" << std::endl;
+		if (aArgc != 7) {
+			return aArgc == 8 && std::string_view{ aArgv[7] } == "--check" ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+		auto pump = QTimer{ };
+		QObject::connect(&pump, &QTimer::timeout, &app, [&s] { s.Lanes.drain(); });
+		pump.start(25);
+		return QApplication::exec();
+	}
 
 	// RFC-BPR-0145 AC02: an item that needs my answer has a place for it.
 	s.Canned = std::string{ "Two need you.\n\n```bpr-feedback-evaluation\n{\"items\": ["

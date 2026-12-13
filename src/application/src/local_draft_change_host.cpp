@@ -549,6 +549,9 @@ namespace bpr::application {
 														 .CostMicros = answer.CostMicros,
 														 .Kind       = kind,
 														 .Note       = aSelf.Ask->Note };
+					if (kind == core::change_run_kind::fix_feedback && aSelf.Recorded && aSelf.Recorded->Head && aObserved.Failure.empty()) {
+						turn.FeedbackFiles = core::observed_feedback_files(core::canonical_hex(*aSelf.Recorded->Head).view(), aObserved.Changes, aSelf.Projection.Left);
+					}
 					aSelf.settle(std::move(aObserved.Failure));
 					aSelf.Projection.Ended = kind;
 					if (aObserved.History) {

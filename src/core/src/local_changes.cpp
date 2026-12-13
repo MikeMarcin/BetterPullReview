@@ -228,7 +228,7 @@ namespace bpr::core {
 		return aPaths;
 	}
 
-	auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>
+	auto manual_commit_choices(const local_worktree_status& aStatus) -> std::vector<std::string>
 	{
 		auto paths = std::set<std::string>{ };
 		for (const auto& entry : aStatus.Staged) {
@@ -237,7 +237,12 @@ namespace bpr::core {
 		for (const auto& entry : aStatus.Unstaged) {
 			paths.insert(entry.Path);
 		}
-		return include_rename_sources(aStatus, { paths.begin(), paths.end() });
+		return { paths.begin(), paths.end() };
+	}
+
+	auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>
+	{
+		return include_rename_sources(aStatus, manual_commit_choices(aStatus));
 	}
 
 	auto normalized(local_worktree_status aStatus) -> local_worktree_status

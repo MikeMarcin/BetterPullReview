@@ -25,6 +25,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QTabBar>
+#include <QTimer>
 
 #include <algorithm>
 #include <cstdlib>
@@ -493,6 +494,19 @@ try {
 		   "AC05: the redrafted reply is marked, the others are not");
 	expect(s.draft().FeedbackFix->Words.size() == 1U && core::fix_of(s.draft(), "check:build")->Outcome == core::feedback_fix_outcome::could_not, "my words are kept with the report");
 	capture(window, QStringLiteral("feedback-result-iterated"));
+	// [[BPR-2574]] Stop on the first completed round of Iterate. The
+	// attended sample takes the exact same fixture route as this test.
+	if (aArgc >= 7 && std::string_view{ aArgv[5] } == "--attended-response" && std::string_view{ aArgv[6] } == "iterated") {
+		expect(QApplication::activeModalWidget() == nullptr && feedback->isVisible(), "the iterated page is open");
+		std::cout << "ATTENDED_RESULT_iterated" << std::endl;
+		if (aArgc != 7) {
+			return aArgc == 8 && std::string_view{ aArgv[7] } == "--check" ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+		auto pump = QTimer{ };
+		QObject::connect(&pump, &QTimer::timeout, &app, [&s] { s.Lanes.drain(); });
+		pump.start(25);
+		return QApplication::exec();
+	}
 
 	// Round two, about T2, which I select: its file and its reply, though I
 	// edited both, are the round's; the notes I edited again are left.
