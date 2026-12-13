@@ -1786,7 +1786,8 @@ namespace {
 
 		auto* const editor = window.review_editor();
 		const auto  write  = [&](const std::uint32_t aLine, const QString& aText) {
-			expect(surface->select_conversation_line(core::diff_side::right, aLine), "select exact later line");
+			wait_for_state([&] { return surface->current_result() && surface->current_result()->Alignment.Key.EarlierUnavailable
+									 && surface->select_conversation_line(core::diff_side::right, aLine); }, "select exact later line after any publication reread");
 			wait_for_state([&] { return window.comment_action()->isEnabled(); }, "the later line opens a plain comment");
 			window.comment_action()->trigger();
 			wait_for_state([&] { return window.conversation_panel()->cards()->writing_draft() && !editor->body_editor()->isReadOnly(); }, "later line composer opens");
