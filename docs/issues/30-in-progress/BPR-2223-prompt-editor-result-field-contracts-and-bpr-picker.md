@@ -143,7 +143,7 @@ passed its offline check. Executable SHA-256
 Launch with `python3 /Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/prompts-v002.3lk3jgvx/launch.py`.
 
 The session `193f6a840e3007b35ce8b35d83ebcf53` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/editor/state`
-is serving. Each judgment has its own protected candidate.
+has ended. Each judgment has its own protected candidate.
 
 The same session has separate decisions on [[BPR-2150]]'s preview and
 [[BPR-2224]]'s import policy. These decisions do not count as editor approvals.
@@ -164,3 +164,25 @@ The same session has separate decisions on [[BPR-2150]]'s preview and
    removing it saves.
 5. `system-prompt-result` (AC02): Settings › Prompts › System › Enhance
    writing: its Result (Rewrite text) shown read-only above its text.
+
+## Owner review on 2026-12-13
+
+Session `193f6a840e3007b35ce8b35d83ebcf53` returned through event 40.
+The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
+
+- Accepted `also-sent-section` (`f60c70d9-eaf8-4f82-af45-6d1e560cbc5b`).
+- Accepted `features-in-picker` (`99ee200b-472e-4b28-b9b7-99c9680e2a86`).
+- Accepted `result-field` (`280a4872-07a0-46a1-9e64-5d9ee40ac667`).
+- Accepted `system-prompt-result` (`348e8cd4-06cf-4569-bc84-99b50fed82d4`).
+- Rejected `unknown-feature-refused` (`a87abe1f-9348-4dfe-9165-a89be2cac85f`).
+
+The original review closed. The owner found the unknown-name notice
+too easy to miss. An unsaved edit now carries a high-contrast warning
+directly below Text. It names the unknown Feature and explains how to fix
+it. The underline stays. Correcting the name clears the warning and
+allows saving. The only remaining editor question is the revised warning.
+
+The new warning check failed before the editor change. It passed in
+`qt_prompts_page` after the change, including a single accessibility
+announcement and saving the corrected edit. The offscreen Mac image
+shows the message at the field.

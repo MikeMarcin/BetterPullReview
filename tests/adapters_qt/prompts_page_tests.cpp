@@ -948,20 +948,29 @@ namespace {
 		const auto before = aHarness.Saves.size();
 		page.edit_selected([](core::prompt_macro& aMacro) { aMacro.Body.Template += " /bpr:nope"; });
 		settle();
-		expect(page.feature_note()->text().contains(QStringLiteral("/bpr:nope isn't a Feature")) && text->extraSelections().size() == 3, "an unknown name is marked");
+		auto* const warning = page.findChild<QLabel*>(QStringLiteral("promptsUnknownFeature"));
+		expect(warning && warning->isVisibleTo(&page) && warning->textFormat() == Qt::PlainText && warning->font().bold()
+				   && warning->text().contains(QStringLiteral("/bpr:nope")) && warning->text().contains(QStringLiteral("Not saved")) && warning->text().contains(QStringLiteral("type /"))
+				   && warning->parentWidget()->parentWidget() == text->parentWidget() && text->extraSelections().size() == 3,
+			   "an unknown name is marked and the correction appears in a warning below the text");
 		// A run of typing saves when it pauses: wait for the pause to end.
 		tests::wait_for_state([&page] { return page.editor().Notice == core::prompt_edit_notice::unknown_feature; }, "the save after the pause is refused");
 		expect(aHarness.Saves.size() == before && status->text().contains(QStringLiteral("/bpr:nope")) && page.saved_text() == QStringLiteral("Not saved"), "saving is refused, naming it");
 		expect(heard == QStringList{ status->text() }, "a save held on an unknown Feature announces its reason once");
 		static_cast<void>(QAccessible::installUpdateHandler(previous));
 		render(aHarness, QStringLiteral("prompts-unknown-feature"));
+		if (const auto root = qEnvironmentVariable("BPR_PROMPT_RENDER_ROOT"); !root.isEmpty() && warning != nullptr) {
+			auto* const editorParent = text->parentWidget();
+			const auto  area         = text->geometry().united(warning->parentWidget()->geometry()).adjusted(-4, -4, 4, 4);
+			static_cast<void>(editorParent->grab(area).save(QDir{ root }.filePath(QStringLiteral("prompts-warning-detail.png"))));
+		}
 		page.edit_selected([](core::prompt_macro& aMacro) {
 			const auto at = aMacro.Body.Template.find("\n/bpr:suggested-comment");
 			aMacro.Body.Template.erase(at);
 		});
 		tests::wait_for_state([&] { return aHarness.Saves.size() > before; }, "the prompt saves once the unknown name is gone");
 		settle();
-		expect(aHarness.Saves.size() > before && !page.feature_note()->isVisibleTo(&page) && text->extraSelections().isEmpty(), "once it is gone the prompt saves");
+		expect(aHarness.Saves.size() > before && !page.feature_note()->isVisibleTo(&page) && warning && !warning->isVisibleTo(&page) && text->extraSelections().isEmpty(), "once it is gone the prompt saves");
 
 		// AC05 in the editor: `/` lists the Features the Result can carry.
 		auto* const completion = page.skill_completion();

@@ -7,6 +7,7 @@
 #include "bpr/core/prompt_results.hpp"
 #include "bpr/qt/disclosure_button.hpp"
 
+#include "agent_card_frame.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/prompt_words.hpp"
@@ -1033,10 +1034,24 @@ namespace bpr::qt {
 		left->addWidget(Text, 1);
 		// [[BPR-2223]]. `/` lists the person's and the repository's skills and
 		// the Features, those the Result cannot carry disabled.
-		Completer   = new skill_completer{ Text };
+		Completer                 = new skill_completer{ Text };
+		auto* const warning       = new agent_card::rounded{ agent_card::card_look::warning, page };
+		auto* const warningLayout = new QVBoxLayout{ warning };
+		warningLayout->setContentsMargins(12, 8, 12, 8);
+		UnknownFeature = new QLabel{ warning };
+		UnknownFeature->setObjectName(QStringLiteral("promptsUnknownFeature"));
+		UnknownFeature->setWordWrap(true);
+		UnknownFeature->setTextFormat(Qt::PlainText);
+		auto emphasis = UnknownFeature->font();
+		emphasis.setBold(true);
+		UnknownFeature->setFont(emphasis);
+		warningLayout->addWidget(UnknownFeature);
+		warning->hide();
+		left->addWidget(warning);
 		FeatureNote = secondary({ }, page);
 		FeatureNote->setObjectName(QStringLiteral("promptsFeatureNote"));
 		FeatureNote->hide();
+		UnknownFeature->parentWidget()->hide();
 		left->addWidget(FeatureNote);
 		InsertRow = new QWidget{ page };
 		InsertRow->setObjectName(QStringLiteral("promptsInsertRow"));
@@ -1350,8 +1365,7 @@ namespace bpr::qt {
 			for (const auto& name : core::prompt_unknown_features(Editor.Document)) {
 				names << QStringLiteral("/bpr:") + QString::fromStdString(name);
 			}
-			Status->setText(names.size() == 1 ? tr("Not saved: %1 isn't a Feature. Remove it, or type / to choose one; your edits are kept here.").arg(names.front())
-											  : tr("Not saved: %1 aren't Features. Remove them, or type / to choose one; your edits are kept here.").arg(names.join(tr(", "))));
+			Status->setText(tr("Not saved. Remove %1 or type / to choose a Feature.").arg(names.join(tr(", "))));
 			break;
 		}
 		case core::prompt_edit_notice::none:
@@ -2124,6 +2138,7 @@ namespace bpr::qt {
 			ActionNote->hide();
 			ResultChoice->clear();
 			FeatureNote->hide();
+			UnknownFeature->parentWidget()->hide();
 			ResultBox->hide();
 			OnSurfaces->setText(tr("Choose a prompt to edit it."));
 			while (auto* const item = Conditions->takeAt(0)) {
@@ -2336,6 +2351,7 @@ namespace bpr::qt {
 		{
 			const auto& text       = aMacro.Body.Template;
 			auto        selections = QList<QTextEdit::ExtraSelection>{ };
+			auto        unknown    = QStringList{ };
 			auto        lines      = QStringList{ };
 			const auto  system     = action_system_key(aMacro.Action);
 			for (const auto& mark : system ? std::vector<core::feature_reference_mark>{ } : core::feature_reference_marks(text, aMacro.Body.Result)) {
@@ -2348,7 +2364,7 @@ namespace bpr::qt {
 				selections << selection;
 				const auto reference = QStringLiteral("/bpr:") + QString::fromStdString(mark.Name);
 				switch (mark.Mark) {
-				case core::feature_mark::unknown:  lines << tr("%1 isn't a Feature, so this prompt isn't saved until it's removed.").arg(reference); break;
+				case core::feature_mark::unknown:  unknown << reference; break;
 				case core::feature_mark::repeated: lines << tr("%1 is named again; its contract is sent once.").arg(reference); break;
 				case core::feature_mark::refused:
 					lines << tr("%1 isn't sent: %2").arg(reference, QString::fromStdString(core::feature_refusal_text(mark.Refusal.value_or(core::feature_refusal::not_carried), aMacro.Body.Result, mark.Name)));
@@ -2356,6 +2372,9 @@ namespace bpr::qt {
 				}
 			}
 			Text->setExtraSelections(selections);
+			unknown.removeDuplicates();
+			UnknownFeature->setText(unknown.isEmpty() ? QString{ } : tr("Not saved. Remove %1 or type / to choose a Feature.").arg(unknown.join(tr(", "))));
+			UnknownFeature->parentWidget()->setVisible(!unknown.isEmpty());
 			lines.removeDuplicates();
 			FeatureNote->setText(lines.join(QLatin1Char('\n')));
 			FeatureNote->setVisible(!lines.isEmpty());
