@@ -915,6 +915,7 @@ if(BPR_BUILD_QT)
             app_better_pull_review
             PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                "${PROJECT_SOURCE_DIR}/tests/support"
         )
         target_compile_definitions(
             app_better_pull_review

@@ -55,12 +55,14 @@
 	#include "bpr/qt/agent_report_view.hpp"
 	#include "bpr/qt/agent_setup_view.hpp"
 	#include "bpr/qt/agent_tab_view.hpp"
+	#include "bpr/qt/dif_runtime.hpp"
 	#include "bpr/qt/finding_queue_view.hpp"
 	#include "bpr/qt/home_babysitting_section.hpp"
 	#include "bpr/qt/home_panel.hpp"
 	#include "bpr/qt/overview_status_drawer.hpp"
 	#include "bpr/qt/quiet_tool_button.hpp"
 	#include "bpr/qt/side_chat_panel.hpp"
+	#include "bpr/qt/suggest_change_control.hpp"
 	#include "bpr/qt/workshop_candidate_line.hpp"
 	#include "bpr/qt/writing_hooks_panel.hpp"
 	#include "github_application_fixture_access.hpp"
@@ -68,6 +70,7 @@
 	#include "src/private_review_fixture_course.hpp"
 	#include "src/review_submission_fixture.hpp"
 	#include "src/startup_diagnostic.hpp"
+	#include "test_font_stretch.hpp"
 #endif
 
 #if defined(__APPLE__)
@@ -294,6 +297,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-open-file", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-open-pull-request" },
 		bpr::app::command_line_option{ .Name = "attended-update-conflict" },
+		bpr::app::command_line_option{ .Name = "attended-review-samples" },
 		bpr::app::command_line_option{ .Name = "attended-author-worktree" },
 		bpr::app::command_line_option{ .Name = "author-worktree-clone", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "author-clone-folder", .TakesValue = true },
@@ -6075,8 +6079,11 @@ namespace {
 	{
 		enum class step : std::uint8_t {
 			connect,
+			compact_home,
 			open,
 			reveal,
+			agent_ready,
+			draft,
 		};
 		struct reveal_state
 		{
@@ -6092,7 +6099,11 @@ namespace {
 			if (alive.expired()) {
 				return;
 			}
-			auto&      window = aApplication.window();
+			auto&      window       = aApplication.window();
+			const auto renderSample = [&window](const QString& aName) {
+				const auto folder = qEnvironmentVariable("BPR_ATTENDED_SAMPLE_RENDERS");
+				return folder.isEmpty() || (QGuiApplication::platformName() == QStringLiteral("offscreen") && window.grab().save(QDir{ folder }.filePath(aName), "PNG"));
+			};
 			const auto finish = [timer](const QString& aLine) {
 				QTextStream{ stdout } << aLine << '\n';
 				timer->stop();
@@ -6104,11 +6115,40 @@ namespace {
 			}
 			switch (state->Step) {
 			case step::connect:
+				if (look == "compact-home") {
+					// [[BPR-2548]]. Focus before narrowing so the smaller
+					// view exercises retention, not a second focus request.
+					window.resize(1'000, 600);
+					window.home_open_bar()->setFocus(Qt::OtherFocusReason);
+					state->Step = step::compact_home;
+					return;
+				}
 				if (window.github_connect_action()->isEnabled()) {
 					window.github_connect_action()->trigger();
 					state->Step = step::open;
 				}
 				return;
+			case step::compact_home: {
+				const auto* const art = window.dif();
+				// [[BPR-2206]]. Account setup replaces the landing card in
+				// the complete app. Dif keeps the accepted corner slot.
+				if (art == nullptr || !window.showing_home() || !window.home_open_bar()->isVisible() || !window.account_setup()->isVisible()) {
+					return;
+				}
+				const auto narrow = window.width() == 900;
+				if (window.focusWidget() != window.home_open_bar() || QGuiApplication::font().stretch() != 125
+					|| (!narrow && window.width() != 1'000) || !art->isVisible() || art->size() != QSize{ 28, 28 }
+					|| !renderSample(QStringLiteral("home-%1.png").arg(window.width()))) {
+					finish(QStringLiteral("ATTENDED_HOME_FAILED:width=%1:stretch=%2:focus=%3:art=%4").arg(window.width()).arg(QGuiApplication::font().stretch()).arg(window.focusWidget() == window.home_open_bar()).arg(art->isVisible() ? art->width() : 0));
+					return;
+				}
+				if (!narrow && qEnvironmentVariableIntValue("BPR_ATTENDED_HOME_WIDTH") == 900) {
+					window.resize(900, 600);
+					return;
+				}
+				finish(QStringLiteral("ATTENDED_SAMPLE_SHOWN:home-width=%1:stretch=125:input-focused:corner=%2").arg(window.width()).arg(art->width()));
+				return;
+			}
 			case step::open:
 				if (window.github_status_text() == "GitHub account connected." && window.github_open_action()->isEnabled()) {
 					window.home_open_bar()->setText(pullRequest);
@@ -6118,6 +6158,18 @@ namespace {
 				return;
 			case step::reveal:
 				if (path.empty()) {
+					if (look == "suggest-change") {
+						// [[BPR-2078]]. The first added line of renderer.cpp
+						// in check-failure-v1 is draw_scene() on line six.
+						const auto file = QStringLiteral("src/engine/renderer.cpp");
+						if (window.active_document_path() != file) {
+							static_cast<void>(window.open_file_in_review(file));
+							return;
+						}
+						window.open_agent_question();
+						state->Step = step::agent_ready;
+						return;
+					}
 					if (look == "update-conflict") {
 						if (!attended_update_conflict_ready(window)) {
 							return;
@@ -6145,7 +6197,7 @@ namespace {
 							window.open_on_github_action()->trigger();
 							QTextStream{ stdout } << "ATTENDED_OPEN_ON_GITHUB_TRIGGERED:status=" << window.statusBar()->currentMessage() << '\n';
 						}
-						finish(QStringLiteral("ATTENDED_PULL_REQUEST_OPENED"));
+						finish(look == "checks" ? QStringLiteral("ATTENDED_SAMPLE_SHOWN:checks") : QStringLiteral("ATTENDED_PULL_REQUEST_OPENED"));
 					}
 					return;
 				}
@@ -6233,6 +6285,38 @@ namespace {
 					return;
 				}
 				return;
+			case step::agent_ready:
+				if (window.agent_tab()->setup_readiness() == bpr::qt::agent_setup_readiness::ready
+					&& bpr::app::detail::github_application_fixture_access::agent_conversation_loaded(aApplication).value_or(true)
+					&& window.comparison_surface()->current_result() && window.comparison_surface()->select_conversation_line(bpr::core::diff_side::right, 5U)) {
+					state->Step = step::draft;
+				}
+				return;
+			case step::draft: {
+				const auto& draft = window.review_editor()->shown_draft();
+				if (!draft || draft->Anchor.Side != bpr::core::diff_side::right || draft->Anchor.Line != 5U) {
+					return;
+				}
+				auto* const cards = window.conversation_panel()->cards();
+				if (!cards->writing_draft()) {
+					window.add_comment_action()->trigger();
+					return;
+				}
+				auto* const editor = cards->draft_editor();
+				if (!editor || !editor->isVisible()) {
+					return;
+				}
+				if (editor->toPlainText().isEmpty()) {
+					editor->setPlainText(QStringLiteral("Explain why we draw before presenting."));
+					editor->setFocus(Qt::OtherFocusReason);
+					return;
+				}
+				if (draft->Body != "Explain why we draw before presenting." || !window.agent_suggestion_presentation_now().Offered) {
+					return;
+				}
+				finish(renderSample(QStringLiteral("suggest-change.png")) ? QStringLiteral("ATTENDED_SAMPLE_SHOWN:suggest-change:renderer.cpp:6") : QStringLiteral("ATTENDED_FILE_FAILED:suggest-render"));
+				return;
+			}
 			}
 		});
 		timer->start();
@@ -14456,6 +14540,14 @@ auto main(int argc, char** argv) -> int
 		const auto nativeAppearanceProbe            = launch.has("--native-appearance-probe");
 		const auto nativeAppearanceCutSelectionWire = launch.has("--native-appearance-cut-selection-wire");
 		const auto attendedLaunch                   = launch.has("--attended-launch");
+		const auto reviewSamples                    = launch.has("--attended-review-samples");
+		if (reviewSamples && (!attendedLaunch || fixtureName != "check-failure-v1" || !launch.has("--attended-open-pull-request"))) {
+			QTextStream{ stdout } << "ATTENDED_SAMPLE_FAILED:fixture\n";
+			return EXIT_FAILURE;
+		}
+		if (reviewSamples && qEnvironmentVariableIsSet("BPR_ATTENDED_HOME_WIDTH")) {
+			bpr::tests::apply_test_font_stretch();
+		}
 		// [[BPR-1338]]. A person is watching an attended look, so the window's
 		// own opens reach their default browser. Never inside the automated
 		// test boundary: a CTest row that passes `--attended-launch` keeps the
@@ -15412,6 +15504,14 @@ auto main(int argc, char** argv) -> int
 #if defined(BPR_BUILD_TESTING)
 				if (heldOpenForInspection && (attendedOpenFile.has_value() || attendedOpenPullRequest)) {
 					auto look = std::optional<std::string>{ };
+					if (reviewSamples) {
+						look = "checks";
+						if (const auto width = qEnvironmentVariableIntValue("BPR_ATTENDED_HOME_WIDTH"); width == 900 || width == 1'000) {
+							look = "compact-home";
+						} else if (qEnvironmentVariableIntValue("BPR_ATTENDED_SUGGEST_CHANGE") == 1) {
+							look = "suggest-change";
+						}
+					}
 					if (attendedUpdateConflict) {
 						look = "update-conflict";
 					}

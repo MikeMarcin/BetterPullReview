@@ -26463,16 +26463,24 @@ namespace {
 				   && dif->statistics().TimerWakeups == staticWakeups,
 			   "reduced motion rests on one static frame without a timer wakeup");
 
+		const auto renderLanding = [&window] {
+			const auto root = qEnvironmentVariable("BPR_COMPACT_HOME_RENDER_DIR");
+			if (!root.isEmpty() && QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+				expect(window.grab().save(root + QStringLiteral("/landing-%1.png").arg(window.width()), "PNG"), "the compact landing card renders");
+			}
+		};
 		window.resize(1'000, 600);
 		process_events();
 		expect(dif->isVisible() && dif->size() == QSize{ 72, 72 },
 			   "Home compacts the illustration before its input controls");
 		window.home_open_bar()->setFocus(Qt::OtherFocusReason);
+		renderLanding();
 		window.resize(900, 600);
 		process_events();
 		expect(!dif->isVisible() && window.home_open_bar()->isVisible()
 				   && QApplication::focusWidget() == window.home_open_bar(),
 			   "compact Home hides art while retaining the input and its focus");
+		renderLanding();
 
 		window.adopt_dif(core::resolve_dif(
 			{ .Visibility = core::dif_visibility::hidden, .Motion = core::motion_mode::full },

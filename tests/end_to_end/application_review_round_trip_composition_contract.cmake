@@ -4870,7 +4870,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # composition derives it from the same profile and writing capability
     # used to admit the existing run. The provider and mutation pins remain.
 	set(bpr_expected_production_app_manifest_digest
-        "eb8caf2191f4facb7b2671ff7eccc2a532098a15880cd65e9163d9a2ebc508fb"
+        "05f4dea5219383c68c8ca1ee3a68883a3051fbc35f8fa827318d4ef4b40b4c7a"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
