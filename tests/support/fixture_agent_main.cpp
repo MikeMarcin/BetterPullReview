@@ -1248,6 +1248,21 @@ namespace {
 		}
 		// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim first, on its
 		// own, then the evidence; never that the comment is resolved.
+		// [[BPR-2070]] The grant and per-file decisions use two new
+		// files at fixed names in the disposable course's own checkout.
+		if (holds(aRequest, "Add a brief search guide and a sample query.") && !environment("BPR_FIXTURE_HISTORY_ROOT").empty()) {
+			const auto root = std::filesystem::path{ environment("BPR_FIXTURE_HISTORY_ROOT") };
+			if (root.is_absolute() && std::filesystem::current_path() == root / "engine" && environment("GIT_ALLOW_PROTOCOL") == "file") {
+				auto guide  = std::ofstream{ "search-guide.md", std::ios::out | std::ios::noreplace };
+				auto sample = std::ofstream{ "sample-query.txt", std::ios::out | std::ios::noreplace };
+				guide << "# Search\n\nType a name to search. Press Escape to cancel.\n";
+				sample << "renderer\n";
+				if (guide.flush() && sample.flush()) {
+					return "I added a short guide and an example search for renderer.";
+				}
+			}
+			return "I could not add both sample files.";
+		}
 		// [[BPR-2602]]. What the update's Git did, as it ran it.
 		if (holds(aRequest, update_request) || history_fixture(aRequest)) {
 			return update_outcome().empty() ? std::string{ "I did not run the update." } : update_outcome();

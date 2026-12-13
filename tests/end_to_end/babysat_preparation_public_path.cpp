@@ -36,9 +36,11 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDir>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
 
@@ -96,31 +98,41 @@ namespace {
 
 auto main(int argc, char** argv) -> int
 {
-	qputenv("QT_QPA_PLATFORM", qEnvironmentVariableIsSet("QT_QPA_PLATFORM") ? qgetenv("QT_QPA_PLATFORM") : QByteArray{ "offscreen" });
+	const auto sample = argc >= 7 && std::string_view{ argv[5] } == "--attended-preparation" ? std::string_view{ argv[6] } : std::string_view{ };
+	const auto look   = sample == "report" || sample == "thread";
+	if (!look && !qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+		qputenv("QT_QPA_PLATFORM", QByteArray{ "offscreen" });
+	}
 	QApplication qtApplication{ argc, argv };
-	if (argc < 2) {
+	if ((!look && argc != 2) || (look && argc != 7 && !(argc == 8 && std::string_view{ argv[7] } == "--check"))) {
 		std::cerr << "usage: babysat_preparation_public_path STUB\n";
 		return EXIT_FAILURE;
 	}
-	const auto    stub = std::filesystem::path{ argv[1] };
+
 	QTemporaryDir data;
 	auto          dataRoot = e2e::private_data_root(data);
 	if (!dataRoot) {
 		std::cerr << "private data root refused\n";
 		return EXIT_FAILURE;
 	}
-	auto search = e2e::stub_claude_search(std::filesystem::path{ data.path().toStdString() } / "stub-claude-search", stub);
-	if (!search) {
-		std::cerr << "stub claude search refused\n";
-		return EXIT_FAILURE;
-	}
 	std::unique_ptr<app::github_application> application;
 	application::babysitting_host*           babysitting = nullptr;
 	try {
-		auto options                  = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
-		options.EpochPhase            = app::detail::github_epoch_fixture_phase::reuse;
-		options.ClaudeAgentExecutable = stub;
-		options.ClaudeSearch          = search;
+		auto options       = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
+		options.EpochPhase = app::detail::github_epoch_fixture_phase::reuse;
+		if (look) {
+			options.FixtureAgentSession         = true;
+			options.CaptureBabysatNotifications = true;
+		} else {
+			const auto stub   = std::filesystem::path{ argv[1] };
+			auto       search = e2e::stub_claude_search(std::filesystem::path{ data.path().toStdString() } / "stub-claude-search", stub);
+			if (!search) {
+				std::cerr << "stub claude search refused\n";
+				return EXIT_FAILURE;
+			}
+			options.ClaudeAgentExecutable = stub;
+			options.ClaudeSearch          = search;
+		}
 		// The reader and the preparation runs read the pull request again.
 		options.RepeatReadSessions = true;
 		options.PersonalDiscovery  = app::detail::github_personal_discovery_fixture{ };
@@ -145,7 +157,12 @@ auto main(int argc, char** argv) -> int
 
 		const auto launchesAt = [&] { return access::agent_invocation_evidence(*application).AgentProcessLauncherInvocations; };
 		expect(launchesAt() == 0U, "opening the pull request launches no agent");
-		agent_ready(window);
+		if (look) {
+			window.open_agent_question();
+			wait([&] { return window.agent_tab()->setup_readiness() == qt::agent_setup_readiness::ready; }, "the fixture agent is ready");
+		} else {
+			agent_ready(window);
+		}
 		babysitting = access::babysitting(*application);
 		expect(babysitting != nullptr, "the profile babysits");
 		wait([&] { return babysitting->projection().Agent.has_value(); }, "babysitting is told the agent set up");
@@ -195,6 +212,10 @@ auto main(int argc, char** argv) -> int
 			   "every run answered, about the head the update was decided for (stopped: " + access::babysat_preparation_stopped(*application) + ")");
 		expect(launchesAt() == 0U, "no run was launched through the window: each ran on babysitting's own stack");
 		for (const auto& run : all) {
+			if (look) {
+				expect(!run.Answer.empty() && !contains(run.Answer, "RETURNING_ECHO"), "the fixture supplies the actual sample answer");
+				continue;
+			}
 			expect(contains(run.Answer, "RETURNING_ECHO"), "AC02: the run is the pressed question's fresh first answer:\n" + run.Answer);
 			if (run.Kind == core::babysat_preparation_kind::what_changed) {
 				expect(contains(run.Answer, "system=1") && contains(run.Answer, "changes=1"), "AC02: What changed's own prompt and the change since my review were sent:\n" + run.Answer);
@@ -220,6 +241,33 @@ auto main(int argc, char** argv) -> int
 			if (run.Kind == core::babysat_preparation_kind::was_addressed) {
 				expect(claims.contains(run.Subject), "Was this addressed's claim is on its conversation: " + run.Subject);
 			}
+		}
+		if (look) {
+			if (sample == "thread") {
+				auto* const cards = window.conversation_panel()->cards();
+				const auto  found = std::ranges::find(all, core::babysat_preparation_kind::was_addressed, &core::babysat_preparation_run::Kind);
+				expect(found != all.end(), "a prepared thread");
+				wait([&] { return window.go_to_file_line(QStringLiteral("src/engine/renderer.cpp"), 12U, false) && std::ranges::any_of(cards->cards(), [&](const auto& aCard) { return aCard.Id == found->Subject; }); }, "the conversation's file is open");
+				window.tray_tabs()->setCurrentIndex(0);
+				cards->open_thread(found->Subject);
+				wait([&] { return cards->isVisible() && cards->thread_claims().contains(found->Subject); }, "the thread shows its claim");
+			} else {
+				window.open_agent_question();
+				wait([&] { return prepared->isVisible(); }, "Agent shows the prepared report");
+			}
+			QApplication::processEvents();
+			const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
+			if (!directory.isEmpty()) {
+				QDir{ }.mkpath(directory);
+				expect(window.grab().save(QDir{ directory }.filePath(QString::fromLatin1(sample.data(), static_cast<qsizetype>(sample.size())) + QStringLiteral(".png"))), "the fixture window rendered");
+			}
+			std::cout << "ATTENDED_REVIEWED_" << sample << std::endl;
+			if (argc == 7) {
+				return QApplication::exec();
+			}
+			application->begin_shutdown();
+			wait([&] { return application->status().ShutdownComplete; }, "shutdown");
+			return EXIT_SUCCESS;
 		}
 		const auto discarded = prepared->run(0U);
 		prepared->mark(0U)->discard_button()->click();

@@ -8,6 +8,7 @@
 #include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/local_change_card.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
@@ -25,6 +26,8 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QTabWidget>
@@ -149,6 +152,12 @@ namespace {
 
 auto main(int aArgc, char** aArgv) -> int
 try {
+	const auto sample     = aArgc > 6 ? std::string_view{ aArgv[6] } : std::string_view{ };
+	const auto grant      = sample == "grant";
+	const auto changeLook = sample == "changes";
+	if (grant) {
+		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+	}
 	QApplication app{ aArgc, aArgv };
 	const auto   git = tests::workspace_contract::git_from(aArgc, aArgv);
 	if (!git) {
@@ -175,7 +184,10 @@ try {
 				history = operation;
 			}
 		}
-		expect(history.has_value(), "known history operation");
+		if (grant || changeLook) {
+			history = kind::ask_for_change;
+		}
+		expect(history.has_value(), "known history operation or change look");
 		look = aArgc == 7;
 	}
 	auto       profileRoot = tests::sqlite_contract::scratch_root{ "update-from-target-profile" };
@@ -225,7 +237,9 @@ try {
 	drafts->set_folder_chooser([&worktree] { return QString::fromStdString(worktree.string()); });
 	drafts->set_consent_question([] { return true; });
 	auto confirmations = std::vector<std::string>{ };
-	drafts->set_change_questions([](const std::string&) { return true; }, [&](const std::string& aText) { confirmations.push_back(aText); return true; });
+	if (!grant) {
+		drafts->set_change_questions([](const std::string&) { return true; }, [&](const std::string& aText) { confirmations.push_back(aText); return true; });
+	}
 	auto runs = std::vector<application::local_draft_agent_run>{ };
 	// What the update row showed while each run ran, and what the course did
 	// meanwhile: turned this run's push on, or also moved GitHub's branch.
@@ -329,6 +343,68 @@ try {
 			window->open_tour_tab();
 			tour->open_side_chat(core::tour_thread{ });
 			settle(lanes);
+		}
+		if (grant || changeLook) {
+			auto* const chat = tour->side_chat();
+			auto* const ask  = chat->ask_change_button();
+			chat->composer()->setPlainText(QStringLiteral("Add a brief search guide and a sample query."));
+			settle(lanes);
+			expect(ask && ask->isVisible() && ask->isEnabled(), "Ask for a change is available on this local draft");
+			auto sawQuestion = false;
+			auto monitor     = QTimer{ };
+			if (grant) {
+				QObject::connect(&monitor, &QTimer::timeout, [&] {
+					auto* const box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+					if (!box || !box->isVisible()) {
+						return;
+					}
+					monitor.stop();
+					expect(box->text().contains(QStringLiteral("Fixture agent")) && box->text().contains(QStringLiteral("engine")) && runs.empty(), "the grant question names the agent and worktree before a run");
+					capture(*box, QStringLiteral("history-report-grant"));
+					capture(*window, QStringLiteral("history-grant"));
+					sawQuestion = true;
+					std::cout << "ATTENDED_HISTORY_grant" << std::endl;
+					if (!look) {
+						box->button(QMessageBox::No)->click();
+					}
+				});
+				monitor.start(30);
+			}
+			ask->click();
+			settle(lanes);
+			if (grant) {
+				expect(sawQuestion && (look || runs.empty()), "declining starts nothing");
+			} else {
+				tests::wait_for_state([&] {settle(lanes);return drafts->change_runs().projection().Ended==kind::ask_for_change; }, "the change run ends");
+				auto* const card = chat->change_card();
+				expect(card && card->isVisible() && runs.size() == 1U && !runs.front().Git, "the run shows its changes without a Git grant");
+				auto* const keep   = card->button("search-guide.md", true);
+				auto* const revert = card->button("sample-query.txt", false);
+				expect(keep && revert && keep->isEnabled() && revert->isEnabled(), "both sample files have decisions");
+				capture(*window, QStringLiteral("history-changes"));
+				capture(*chat, QStringLiteral("history-report-changes"));
+				if (!look) {
+					keep->click();
+					settle(lanes);
+					auto* const remove = card->button("sample-query.txt", false);
+					expect(remove && remove->isEnabled(), "the second decision is independent");
+					remove->click();
+					settle(lanes);
+					expect(std::filesystem::exists(worktree / "search-guide.md") && !std::filesystem::exists(worktree / "sample-query.txt"), "Keep preserves one new file and Revert removes the other");
+				}
+				std::cout << "ATTENDED_HISTORY_changes" << std::endl;
+			}
+			if (look) {
+				auto dispatch = QTimer{ };
+				QObject::connect(&dispatch, &QTimer::timeout, [&] { lanes.drain(); });
+				dispatch.start(30);
+				app.exec();
+			}
+			window->set_document_tab_dispatch({ });
+			window->set_local_draft_observer({ });
+			drafts->shutdown();
+			settle(lanes);
+			return EXIT_SUCCESS;
 		}
 		auto* const button = tour->side_chat()->findChild<QPushButton*>(QStringLiteral("tourChatBranchHistory"));
 		const auto  mode   = QString::fromStdString(std::string{ core::stable_name(*history) });
