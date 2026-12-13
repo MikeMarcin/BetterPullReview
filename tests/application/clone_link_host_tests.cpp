@@ -390,6 +390,34 @@ namespace {
 		expect(moved.wait([&moved] { return moved.Host->is_quiescent(); }) && moved.view().FullHead == state::none, "and its end is not shown for it");
 	}
 
+	// [[BPR-2582]], [[BPR-2603]]. Author can show its worktree row
+	// while the initial Settings read is still on the way back.
+	void test_folder_edit_during_load()
+	{
+		auto f                         = fixture{ };
+		f.Disk["/Users/me/src/engine"] = clone("/Users/me/src/engine", "/Users/me/src", "https://github.com/bpr-fixtures/engine");
+		f.Host->load();
+		f.Effects.drain();
+		expect(!f.view().Loaded && f.Decision.pending() == 1U, "the old folder list is waiting for delivery");
+		f.Host->observe_repository(engine());
+		f.Host->set_clone_folders({ "/Users/me/src" });
+		f.settle();
+		expect(f.view().Loaded && f.view().Folders == std::vector<std::string>{ "/Users/me/src" } && f.Store.Folders == f.view().Folders,
+			   "the accepted edit survives delivery of the older empty list");
+		expect(f.view().Matches.size() == 1U && f.view().Matches.front().Path == "/Users/me/src/engine",
+			   "discovery still searches the folder just listed");
+
+		auto removed          = fixture{ };
+		removed.Store.Folders = { "/Users/me/Documents/GitHub" };
+		removed.Host->load();
+		removed.Effects.drain();
+		removed.Host->add_clone_folder("/Users/me/src");
+		removed.Host->remove_clone_folder("/Users/me/src");
+		removed.settle();
+		expect(removed.view().Loaded && removed.view().Folders.empty() && removed.Store.Folders.empty(),
+			   "returning to an empty list is an edit too");
+	}
+
 	void test_folders_and_discovery()
 	{
 		auto f                                      = fixture{ };
@@ -484,6 +512,7 @@ namespace {
 
 auto main() -> int
 {
+	test_folder_edit_during_load();
 	test_folders_and_discovery();
 	test_choice_private_copy_and_checks();
 	test_kept_clone();
