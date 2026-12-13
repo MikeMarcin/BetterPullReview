@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1768"
 title: "Qualify allocator-neutral process and allocated-heap regression evidence"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
