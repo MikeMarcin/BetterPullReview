@@ -89,6 +89,11 @@ namespace bpr::qt {
 		addressFeedback->setObjectName(QStringLiteral("desktopAddressFeedbackAction"));
 		addressFeedback->setVisible(false);
 		addressFeedback->setEnabled(false);
+		// RFC-BPR-0145 AC01. Both feedback choices need an open pull request.
+		auto* const plainFeedback = PullRequestMenu->addAction(tr("Address Feedback Without an Agent"));
+		plainFeedback->setObjectName(QStringLiteral("desktopAddressFeedbackPlainAction"));
+		plainFeedback->setVisible(false);
+		plainFeedback->setEnabled(false);
 		// [[BPR-1852]]. The window's draft-state command, kept in its place and
 		// hidden as the window keeps it while nothing is offered.
 		auto* const draftState = PullRequestMenu->addAction(tr("Mark &Ready for Review"));

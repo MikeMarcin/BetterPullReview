@@ -397,7 +397,7 @@ try {
 		aItems.clear();
 		for (const auto* action : aDeclared.actions()) {
 			if (!action->isSeparator() && action->menuRole() != QAction::PreferencesRole && action != initial->window().draft_state_action()
-				&& action != initial->window().address_feedback_action()) {
+				&& action != initial->window().address_feedback_action() && action != initial->window().address_feedback_plain_action()) {
 				aItems.push_back(action == aContextualComment ? "Comment" : action->text().remove(QLatin1Char{ '&' }).toStdString());
 			}
 		}
@@ -417,8 +417,8 @@ try {
 	};
 	expect_declared_menu("View", *initial->window().view_menu(), expectedResident.ViewItems, nullptr);
 	// Home hides the author-only tour actions and gives Comment a contextual label.
-	// The resident bar also keeps the draft-state action and [[BPR-2105]]'s
-	// Address Feedback hidden, as the window does until the host offers them.
+	// The resident bar also keeps the draft-state action and both feedback
+	// choices hidden until the host offers them ([[BPR-2585]]).
 	expect_declared_menu("Pull Request", *initial->window().pull_request_menu(), expectedResident.PullRequestItems, initial->window().comment_action());
 	check_update_menu();
 	initial->window().activateWindow();

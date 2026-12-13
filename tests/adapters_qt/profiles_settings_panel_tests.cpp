@@ -537,11 +537,8 @@ namespace {
 			}
 			expect(!windowLines.isEmpty() && desktopLines == windowLines,
 				   "Pull Request carries the window menu's own commands, on their keys, in the window menu's own order");
-			// The native course application_profile_empty_desktop_native_menu_bar
-			// expects the windowless bar to show every window command but the
-			// draft-state one and Address Feedback, which the window keeps hidden
-			// until offered. Those two must be exactly what this bar hides, or the
-			// Aqua-only course fails where nothing offscreen sees it ([[BPR-2105]]).
+			// The native menu course excludes exactly these context actions.
+			// Check that assumption offscreen too ([[BPR-2585]]).
 			auto hiddenOnBar = QStringList{ };
 			for (auto index = qsizetype{ 0 }; index < pullRequestActions.size(); ++index) {
 				if (!pullRequestActions[index]->isSeparator() && !pullRequestActions[index]->isVisible()) {
@@ -550,9 +547,11 @@ namespace {
 			}
 			auto* const draftState      = window.draft_state_action();
 			auto* const addressFeedback = window.address_feedback_action();
-			expect(draftState != nullptr && addressFeedback != nullptr && !draftState->isVisible() && !addressFeedback->isVisible()
-					   && hiddenOnBar == withKeys({ addressFeedback, draftState }),
-				   "the bar hides exactly the window's Address Feedback and draft-state commands, which the window hides until offered");
+			auto* const plainFeedback   = window.address_feedback_plain_action();
+			expect(draftState != nullptr && addressFeedback != nullptr && plainFeedback != nullptr
+					   && !draftState->isVisible() && !addressFeedback->isVisible() && !plainFeedback->isVisible()
+					   && hiddenOnBar == withKeys({ addressFeedback, plainFeedback, draftState }),
+				   "the bar hides exactly the two feedback choices and the draft-state command until offered");
 			// A command the window's Help hides until it applies (saved update
 			// drafts, while there are none) is not one it carries.
 			const auto shown = [](const QList<QAction*>& aActions) {
@@ -566,32 +565,33 @@ namespace {
 		}
 		expect(pullRequest->accessibleDescription().endsWith(QStringLiteral("unavailable while no window is open")),
 			   "and the menu says why none of them acts");
-		// [[BPR-1852]], [[BPR-2105]]. Address Feedback and the draft-state command
+		// [[BPR-1852]], [[BPR-2585]]. Both feedback choices and the draft-state command
 		// follow Open on GitHub, each hidden while nothing is offered.
 		// RFC-BPR-0138 ([[BPR-2553]]) puts Babysit beside Follow, and the
 		// tour's way out ([[BPR-2590]]) adds Close review tour between its two
 		// commands, each as on the window's menu.
 		// RFC-BPR-0144 ([[BPR-2567]]) puts Babysitting Status after Babysit.
-		expect(pullRequestActions.size() == 18 && pullRequestActions[0]->text() == QStringLiteral("Open on &GitHub")
+		expect(pullRequestActions.size() == 19 && pullRequestActions[0]->text() == QStringLiteral("Open on &GitHub")
 				   && pullRequestActions[0]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Shift+O") }
 				   && pullRequestActions[1]->text() == QStringLiteral("Address &Feedback") && !pullRequestActions[1]->isVisible()
-				   && pullRequestActions[2]->text() == QStringLiteral("Mark &Ready for Review") && !pullRequestActions[2]->isVisible()
-				   && pullRequestActions[3]->isSeparator()
-				   && pullRequestActions[4]->text() == QStringLiteral("&Follow")
-				   && pullRequestActions[5]->text() == QStringLiteral("Babysit")
-				   && pullRequestActions[6]->text() == QStringLiteral("Babysitting Status")
-				   && pullRequestActions[7]->text() == QStringLiteral("Mark New Commits &Seen")
-				   && pullRequestActions[8]->text() == QStringLiteral("What &Changed Since My Review")
-				   && pullRequestActions[9]->text() == QStringLiteral("&Save Repository")
-				   && pullRequestActions[10]->isSeparator()
-				   && pullRequestActions[11]->text() == QStringLiteral("&Mark All Comments as Read")
-				   && pullRequestActions[12]->isSeparator()
-				   && pullRequestActions[13]->text() == QStringLiteral("Compose &review") && pullRequestActions[13]->isCheckable()
-				   && pullRequestActions[14]->text() == QStringLiteral("Co&mment")
-				   && pullRequestActions[15]->text() == QStringLiteral("Prepare review &tour")
-				   && pullRequestActions[16]->text() == QStringLiteral("Close review tour")
-				   && pullRequestActions[17]->text() == QStringLiteral("Add tour stop"),
-			   "with Open on GitHub, Address Feedback, the draft-state command, Follow, Babysit, Babysitting Status, Seen, What changed, Save Repository, Mark All Comments as Read, composition and the review tour");
+				   && pullRequestActions[2]->text() == QStringLiteral("Address Feedback Without an Agent") && !pullRequestActions[2]->isVisible()
+				   && pullRequestActions[3]->text() == QStringLiteral("Mark &Ready for Review") && !pullRequestActions[3]->isVisible()
+				   && pullRequestActions[4]->isSeparator()
+				   && pullRequestActions[5]->text() == QStringLiteral("&Follow")
+				   && pullRequestActions[6]->text() == QStringLiteral("Babysit")
+				   && pullRequestActions[7]->text() == QStringLiteral("Babysitting Status")
+				   && pullRequestActions[8]->text() == QStringLiteral("Mark New Commits &Seen")
+				   && pullRequestActions[9]->text() == QStringLiteral("What &Changed Since My Review")
+				   && pullRequestActions[10]->text() == QStringLiteral("&Save Repository")
+				   && pullRequestActions[11]->isSeparator()
+				   && pullRequestActions[12]->text() == QStringLiteral("&Mark All Comments as Read")
+				   && pullRequestActions[13]->isSeparator()
+				   && pullRequestActions[14]->text() == QStringLiteral("Compose &review") && pullRequestActions[14]->isCheckable()
+				   && pullRequestActions[15]->text() == QStringLiteral("Co&mment")
+				   && pullRequestActions[16]->text() == QStringLiteral("Prepare review &tour")
+				   && pullRequestActions[17]->text() == QStringLiteral("Close review tour")
+				   && pullRequestActions[18]->text() == QStringLiteral("Add tour stop"),
+			   "with Open on GitHub, both feedback choices, the draft-state command, Follow, Babysit, Babysitting Status, Seen, What changed, Save Repository, Mark All Comments as Read, composition and the review tour");
 		expect(std::ranges::none_of(pullRequestActions, [](const QAction* const aAction) { return !aAction->isSeparator() && aAction->isEnabled(); }),
 			   "none actionable with no pull request open");
 
@@ -610,9 +610,9 @@ namespace {
 				   && fileActions[3]->text() == QStringLiteral("Close Tab") && !fileActions[3]->isEnabled(),
 			   "File opens with New Window and retains Close Tab after Quit, disabled with no window");
 		expect(fileActions[3]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+W") }
-				   && pullRequestActions[13]->shortcut() == QKeySequence{ QStringLiteral("Alt+R") }
-				   && pullRequestActions[14]->shortcut() == QKeySequence{ QStringLiteral("Alt+C") }
-				   && pullRequestActions[11]->shortcut().isEmpty() && viewActions[19]->shortcut().isEmpty(),
+				   && pullRequestActions[14]->shortcut() == QKeySequence{ QStringLiteral("Alt+R") }
+				   && pullRequestActions[15]->shortcut() == QKeySequence{ QStringLiteral("Alt+C") }
+				   && pullRequestActions[12]->shortcut().isEmpty() && viewActions[19]->shortcut().isEmpty(),
 			   "Close Tab and composition retain their keys, and Updates Line claims none");
 #if defined(Q_OS_MACOS)
 		expect(viewActions[25]->shortcut() == QKeySequence{ QStringLiteral("Meta+Tab") }
@@ -623,7 +623,12 @@ namespace {
 				   && viewActions[26]->shortcut() == QKeySequence{ QStringLiteral("Ctrl+Shift+Tab") },
 			   "tab navigation keeps the Control key");
 #endif
-		for (auto* const action : { fileActions[3], viewActions[1], viewActions[2], viewActions[3], viewActions[4], viewActions[5], viewActions[6], viewActions[8], viewActions[9], viewActions[13], viewActions[14], viewActions[15], viewActions[16], viewActions[19], viewActions[21], viewActions[22], viewActions[23], viewActions[25], viewActions[26], pullRequestActions[0], pullRequestActions[1], pullRequestActions[2], pullRequestActions[5], pullRequestActions[6], pullRequestActions[7], pullRequestActions[8], pullRequestActions[11], pullRequestActions[13], pullRequestActions[14], pullRequestActions[15], pullRequestActions[16], pullRequestActions[17], helpActions[0], helpActions[2], helpActions[3], helpActions[5], helpActions[6] }) {
+		for (auto* const action : pullRequestActions) {
+			if (!action->isSeparator()) {
+				action->trigger();
+			}
+		}
+		for (auto* const action : { fileActions[3], viewActions[1], viewActions[2], viewActions[3], viewActions[4], viewActions[5], viewActions[6], viewActions[8], viewActions[9], viewActions[13], viewActions[14], viewActions[15], viewActions[16], viewActions[19], viewActions[21], viewActions[22], viewActions[23], viewActions[25], viewActions[26], helpActions[0], helpActions[2], helpActions[3], helpActions[5], helpActions[6] }) {
 			action->trigger();
 		}
 		expect(managed == 1U && quit == 1U && intents.size() == 2U,
