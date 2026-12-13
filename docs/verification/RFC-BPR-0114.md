@@ -197,3 +197,13 @@ Both Windows loopback hosts responded. I reconciled the regression with
 the later branch-menu and permission tests on main. The five named
 courses also passed in the merged macOS Debug tree. This macOS run
 supplies no Windows credential or real-window evidence.
+
+## Owner review on 2026-12-13
+
+Session `87060aa21543d247117bfd661d7df8dc` returned through event 21.
+The reviewed revision was `c6c156c0254c682790cb40e01e0218c60a3ec1d1`.
+
+- Accepted `local-git-consent` (`dd602ffb-c573-4036-9548-4a39055f463f`).
+- Accepted `push-refused` (`b6a0f792-7296-410c-b0cc-33d792add204`).
+
+AC08 now passes under the November 12 amendment. On macOS the desktop course checked declining, the fallback commands and later consent, then Push and remote advancement. The local Git and dependable session courses also passed. The live publication and later explicit Push remain supported by the December 7 record for BPR-Test #194.
