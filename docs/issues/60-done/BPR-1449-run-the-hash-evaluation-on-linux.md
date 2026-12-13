@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1449"
 title: "Run the hash evaluation on the Linux station"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0080"]
 depends_on: ["BPR-1446"]
 priority: "P2"
 platforms: ["linux"]
 metadata: {"mandate_revision":"hashing-replacement-r1","milestone_plan":{"id":"hashing-replacement-v1","path":"docs/rfcs/plans/hashing-replacement-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-1446--BPR-1453--810e9a5c8803.json"}
-acceptance: [{"criterion":"AC1","outcome":"pass","revision":"0ab3df682","evidence":{"kind":"command","detail":"Linux x64 (i9-10900KF, Ubuntu 26.04 WSL2, GCC 15.2.0, Release -O3, OpenSSL 3.5.5): ctest -R '^hash_evaluation_' 3/3 pass; run_hash_evaluation.py --phases correctness,git,sweep,sweep256 --card BPR-1449 exit 0, zero mismatches for core, first-party block, sha1dc, libcrypto and Qt (SHA-1) and core, HACL*, libcrypto and Qt (SHA-256) across known answers (233), chunking (335), seeded differential (4,608), Git identities, trees and commits in both formats, 184,995 SHA-1 objects and 184,993 SHA-256 objects; sha1dc detects SHAttered and SHA-mbles while plain SHA-1 collides, core refuses them, sweep detections 0.","path":"docs/verification/RFC-BPR-0080/linux-x64-correctness.json"}},{"criterion":"AC2","outcome":"pass","revision":"0ab3df682","evidence":{"kind":"command","detail":"run_hash_evaluation.py --phases throughput,window twice: W1-W3 medians of 7 in thread CPU time; sha_ni absent (AVX2 present), Ubuntu 26.04 LTS WSL2 kernel 6.18.33.2, GCC 15.2.0. Rules re-applied in docs/verification/RFC-BPR-0080.md 'Linux x64': libcrypto SHA-256 on 1 MiB or more 1.74x-2.21x core (run 2: 2.02x-2.07x; rule at least 0.9x without SHA extensions); sha1dc and HACL* are core on Linux; QCryptographicHash SHA-256 0.66x-0.82x. The Windows host was not idle (another agent compiling natively).","path":"docs/verification/RFC-BPR-0080/linux-x64-throughput-run2.json"}}]
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"0ab3df682","evidence":{"kind":"command","detail":"Linux x64 (i9-10900KF, Ubuntu 26.04 WSL2, GCC 15.2.0, Release -O3, OpenSSL 3.5.5): ctest -R '^hash_evaluation_' 3/3 pass; run_hash_evaluation.py --phases correctness,git,sweep,sweep256 --card BPR-1449 exit 0, zero mismatches for core, first-party block, sha1dc, libcrypto and Qt (SHA-1) and core, HACL*, libcrypto and Qt (SHA-256) across known answers (233), chunking (335), seeded differential (4,608), Git identities, trees and commits in both formats, 184,995 SHA-1 objects and 184,993 SHA-256 objects; sha1dc detects SHAttered and SHA-mbles while plain SHA-1 collides, core refuses them, sweep detections 0.","path":"docs/verification/RFC-BPR-0080/linux-x64-correctness.json"}},{"criterion":"AC2","outcome":"pass","revision":"0ab3df682","evidence":{"kind":"command","detail":"run_hash_evaluation.py --phases throughput,window twice: W1-W3 medians of 7 in thread CPU time; sha_ni absent (AVX2 present), Ubuntu 26.04 LTS WSL2 kernel 6.18.33.2, GCC 15.2.0. Rules re-applied in docs/verification/RFC-BPR-0080.md 'Linux x64': libcrypto SHA-256 on 1 MiB or more 1.74x-2.21x core (run 2: 2.02x-2.07x; rule at least 0.9x without SHA extensions); sha1dc and HACL* are core on Linux; QCryptographicHash SHA-256 0.66x-0.82x. The Windows host was not idle (another agent compiling natively).","path":"docs/verification/RFC-BPR-0080/linux-x64-throughput-run2.json"}},{"criterion":"AC3","outcome":"pass","revision":"19d076f3dbe4c7100e68920c9b28bdeee0bbd3ab","evidence":{"kind":"observation","path":"docs/verification/RFC-BPR-0080.md","detail":"Q3 Accept on 2026-12-12, human decision 995f3c0c-c673-4813-8eb9-5422c1c45ad9 in session 87e0648c1b41789c1978a68a231a702e through handback 16. Ubuntu 26.04 WSL2 x64 Release with GCC 15.2 and OpenSSL 3.5.5, strict build, five focused CTest rows passed. Desktop ELF directly needs system libcrypto.so.3 and core ELF is independent. Overview fixture trace: 75/75 EVP calls on workers. Injected second-call refusal after poisoning the first digest recovered the whole batch. The public course passed with jitter seed 1449, two contention workers, threefold wait ceilings and 125% font width. Cold observation of 20,015 supplied digests hashed zero body bytes on the window thread."}}]
 ---
 
 # BPR-1449: Run the hash evaluation on the Linux station
@@ -85,3 +85,11 @@ One question, RFC-BPR-0080 Q3:
 > load-time requirement and a package dependency record (today only Qt's TLS
 > plugin loads it). May the Linux build link the system libcrypto directly?
 > Accept, or Reject to keep the core SHA-256 on Linux.
+
+## Execution record
+
+The owner answered **Accept** on 2026-12-12. The Linux GitHub adapter now uses
+system libcrypto EVP SHA-256 for the feedback body digest port. The
+[adoption check](../../verification/RFC-BPR-0080.md#linux-host-port-adoption-2026-12-12)
+records the startup dependency, observed calls on the provider workers,
+digest equivalence, whole-batch fallback and window-thread counters.

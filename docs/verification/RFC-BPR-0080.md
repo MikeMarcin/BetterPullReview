@@ -443,6 +443,44 @@ audit records `OpenSSL|CMAKE_MODULE|OpenSSL::Crypto` for the Linux product
 graph. Linux packages declare system OpenSSL through the existing DEB
 `libssl3t64` and RPM `openssl-libs` requirements.
 
+**Native adoption check.** Ubuntu 26.04 x86_64 (WSL2 6.18.33.2,
+i9-10900KF without SHA-NI), GCC 15.2, Qt 6.12.1, Release, system OpenSSL
+3.5.5 (`libssl3t64` `3.5.5-1ubuntu3.8`). All tracked source hashes matched
+`19d076f3dbe4c7100e68920c9b28bdeee0bbd3ab`.
+
+- The desktop ELF directly needs `libcrypto.so.3` and imports `EVP_Digest`
+  and `EVP_sha256`. It resolved the library to the file owned by Ubuntu's
+  `libssl3t64` package. ELF SHA-256
+  `633416d353e950638b43e7eebd311e0bc0b19e081d9cb34f97c51221942e707a`.
+  The core-only configure omitted the dependency, the `core_sha256` ELF
+  lacked it, and a configure pointed at `libcrypto.a` failed.
+- `ctest --preset qualification-release` passed `core_sha256`,
+  `application_review_queue_enrollment`, `application_feedback_counter_costs`,
+  `application_body_digest_port` and `application_overview_feedback_public_path`.
+  The body digest course compared known answers, boundaries, seeded bytes and
+  composed feedback counts. The Overview course opened a recorded PR and
+  checked the label counts and drill-down. Its trace observed 75 EVP digest
+  calls, all on worker threads. The course also passed with jitter seed
+  `1449`, two contention workers, threefold wait ceilings and 125% font
+  width. A separate body digest run corrupted the first native output and
+  refused the second call. All known answers still matched after the port
+  retried the batch with core.
+- The original native build stopped at GCC's `-Werror=range-loop-construct`
+  in `review_queue_enrollment.cpp`. That loop now binds its pair by reference
+  (`f1c3d2634`). The strict Release build and queue enrollment course passed
+  after the fix. The macOS body digest course selected CommonCrypto and passed.
+
+The feedback cost course reported these medians of five in milliseconds on
+this station. The supplied 10k row used 20,015 digests and hashed zero bytes
+on the window thread.
+
+| Phase | 1k | 10k |
+|---|---:|---:|
+| Digest batch, core port | 3.671 | 40.136 |
+| Digest batch, libcrypto port | 2.660 | 29.522 |
+| Cold observation, no supplied digests | 7.534 | 81.518 |
+| Cold observation, supplied digests | 3.544 | 44.742 |
+
 ## Windows x64 (BPR-1448, 2026-12-08)
 
 [[BPR-1448]] ran the same driver natively on the Windows station, with a CNG
