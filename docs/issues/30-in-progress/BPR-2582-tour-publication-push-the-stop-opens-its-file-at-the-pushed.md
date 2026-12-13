@@ -220,3 +220,30 @@ On macOS dev, `application_attended_recent_replay` (23.82 s),
 passed with seed 2582, time scale 3, two contenders and 125% font
 stretch in 66.44 s. No product behavior or deadline changed. Windows
 still needs a new image for this correction.
+
+### Cancelling an opening with provisional files
+
+On Windows Release at `8b9101d79` the pending-state course failed
+after 174.43 s. I reproduced the same failure on macOS dev in 173.50 s.
+Both logs showed the read of #17 finishing successfully. The course
+had attempted to replace that opening with a failing read of #18,
+then compared two identical file lists. A failure count from the
+fixture could increase while #17 still became the accepted review.
+The next press on #17 then returned to that review under [[BPR-2609]].
+
+The fixture also reached a signed-in session while account setup
+still covered the Home list. The course now completes Start reviewing
+and waits for the visible Home rows. Once #17 has provisional files,
+it presses Cancel on that row. It checks for the cancelled status and
+an empty drawer, opens #18 and requires the failed opening for that
+number. The drawer stays empty. The subsequent double-click on a
+provisional file again exercises a fresh opening. This follows
+[[BPR-2088]], which allows a new opening to supersede a refresh.
+
+On macOS dev, `application_pending_states_public_path` passed in
+121.91 s. Home reopen, initial epoch file, pending veil, both core
+checks and the wait contract passed too (7/7). The pending-state and
+Home reopen courses passed in 150.72 and 22.70 s with seed 2582,
+time scale 3, two contenders and 125% font stretch. The core-only
+Home check and both boundary checks passed. The product policy and
+the deadlines are unchanged. The Windows run above used the old test.
