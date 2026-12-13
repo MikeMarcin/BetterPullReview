@@ -55,7 +55,7 @@ the Qt work. Debug timings are nongating; nothing below is a timing claim.
 | AC04 | Course: the fixture agent cannot reach shader-lint's details page; its answer says "I could not read this check's log" and answers from the summary, shown as an ordinary answer (`turn_outcome` set, no refusal). Asked about every failed check, it reads build-linux's log and says which it could not read | pass |
 | AC05 | `core_check_failure` (`the_chip_follows_the_pull_request`): moved past, gone from the set, unknown commit not called moved. Window: `present_asked_check` runs on every accepted read and removes or rewords the chip. No composed course moves a fixture head under an attached chip | pass (core and code path; no composed head move) |
 | AC06 | `core_check_failure` (`it_has_its_own_prompt`); `application_agent_launch_policy`: its own prompt, purpose and version, the system prompt of the fresh call, an edit reaches it and no other prompt; `application_writing_delivery`; `sqlite_workbench_settings_storage` (`test_check_failure_hook_migrates_from_forty`); `qt_settings_window` | pass |
-| AC07 | Owner accepted the chip and answer in December. See [[BPR-2080]] for the exact decisions and the new control. | pending |
+| AC07 | The owner accepted the chip, answer and revised one-press control. [[BPR-2080]] records the frozen builds and decision IDs. | pass |
 
 ## Decisions for the owner
 
@@ -87,7 +87,8 @@ All on macOS, `build/dev` (Debug, tests on), over main `0341470f4`.
 - `tests/scripts/github_contract_fixture_security_tests.py`,
   `verify_test_waits`: passed.
 - `coding-format-check` (clang-format 22.1.8): passed.
-  `verify_documentation.py`: `DOCUMENTATION_OK`.- `_coding-standard/scripts/tidy.py --warnings-as-errors` over the 33
+  `verify_documentation.py`: `DOCUMENTATION_OK`.
+- `_coding-standard/scripts/tidy.py --warnings-as-errors` over the 33
   changed production translation units: no finding on a changed line; three
   on unchanged lines of `prompts_page.cpp` (2249, 2254, 2351) that main
   carries.

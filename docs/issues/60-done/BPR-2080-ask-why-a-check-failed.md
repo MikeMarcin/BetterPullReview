@@ -2,11 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2080"
 title: "Ask why a check failed"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0119"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0008-ask-why-a-check-failed.md"}
 depends_on: []
-acceptance: [{"criterion":"AC01","outcome":"pass","revision":"67a0727005eec3fdf9f768b6cdb6ae3d3a086945","evidence":{"kind":"command","detail":"qt_pull_request_overview_page and application_check_failure_public_path. The button asks the first suggested question. The selected row menu offers both questions. The application test checks the chip, the single check sent by each route, preservation of an unsent draft and unchanged GitHub reads."}},{"criterion":"AC02","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"core_check_failure, core_agent_context_supplement, application_agent_launch_policy (test_a_check_question_is_one_fresh_tool_free_call). In the course, the turn's subject is check. The sent material has the name, producer, conclusion, details address, commit and the summary quoted with '> '. An injected instruction rides quoted."}},{"criterion":"AC03","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"application_check_failure_public_path: the account's read operations are the same before the press and after both answers. The request carries no credential and says no log was downloaded. The path calls no GitHub effect, so there is no rerun or write."}},{"criterion":"AC04","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"application_check_failure_public_path: the fixture agent cannot reach shader-lint's log. It says 'I could not read this check's log' and answers from the summary, shown as an ordinary answer, not an error."}},{"criterion":"AC05","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"core_check_failure (the_chip_follows_the_pull_request): moved past, gone, and unknown commit. present_asked_check re-decides on every accepted read. No composed course moves a head under an attached chip."}},{"criterion":"AC06","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"core_check_failure, application_agent_launch_policy, application_writing_delivery, sqlite_workbench_settings_storage (test_check_failure_hook_migrates_from_forty), qt_settings_window: review.check-failure is its own built-in prompt. An edit reaches the next check question and no other prompt."}},{"criterion":"AC07","outcome":"pending","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"observation","detail":"Owner accepted the chip and answer. The one-press control awaits review. Session 5c54016c917eb50098a2852a42518985, check-control."}}]
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"67a0727005eec3fdf9f768b6cdb6ae3d3a086945","evidence":{"kind":"command","detail":"qt_pull_request_overview_page and application_check_failure_public_path. The button asks the first suggested question. The selected row menu offers both questions. The application test checks the chip, the single check sent by each route, preservation of an unsent draft and unchanged GitHub reads."}},{"criterion":"AC02","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"core_check_failure, core_agent_context_supplement, application_agent_launch_policy (test_a_check_question_is_one_fresh_tool_free_call). In the course, the turn's subject is check. The sent material has the name, producer, conclusion, details address, commit and the summary quoted with '> '. An injected instruction rides quoted."}},{"criterion":"AC03","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"application_check_failure_public_path: the account's read operations are the same before the press and after both answers. The request carries no credential and says no log was downloaded. The path calls no GitHub effect, so there is no rerun or write."}},{"criterion":"AC04","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"application_check_failure_public_path: the fixture agent cannot reach shader-lint's log. It says 'I could not read this check's log' and answers from the summary, shown as an ordinary answer, not an error."}},{"criterion":"AC05","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"core_check_failure (the_chip_follows_the_pull_request): moved past, gone, and unknown commit. present_asked_check re-decides on every accepted read. No composed course moves a head under an attached chip."}},{"criterion":"AC06","outcome":"pass","revision":"df2919b0c39807c703cb10f3ebb5f6238f7d1f53","evidence":{"kind":"observation","detail":"core_check_failure, application_agent_launch_policy, application_writing_delivery, sqlite_workbench_settings_storage (test_check_failure_hook_migrates_from_forty), qt_settings_window: review.check-failure is its own built-in prompt. An edit reaches the next check question and no other prompt."}},{"criterion":"AC07","outcome":"pass","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"observation","detail":"The owner accepted check-control on the revised frozen build in session 5c54016c917eb50098a2852a42518985. The earlier acceptances and both rounds of decision IDs are recorded on this card."}}]
 ---
 
 # Ask why a check failed
@@ -64,7 +64,7 @@ to the control supersedes the original two-step behavior in AC01.
 The action uses the Agent accent. It asks the first suggested question.
 The context menu offers both. The check identity, commit and current
 prompt are checked again on selection. The ordinary send protections
-still apply. The earlier session ended and AC07 awaits only the
+still apply. The earlier session ended and AC07 was reopened only for the
 revised control.
 
 ## Follow-up on 2026-12-13
@@ -72,8 +72,17 @@ revised control.
 The owner’s earlier acceptances stand. The revised question is
 `check-control` in session `5c54016c917eb50098a2852a42518985`
 at `/Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/returned/state`.
-The session is serving. Each question is ready and protected at event 18.
+All six questions were ready and protected at event 18.
 The launcher’s offscreen check passed at `2092ff1f4349d5394a6a3affd835e89dcf614708`.
 This is a Fixture agent build. No installed agent ran.
 
 `python3 /Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/changes-v003.i0c3156l/launch-check-failure-v1.py`
+
+## Revised decisions on 2026-12-13
+
+Session `5c54016c917eb50098a2852a42518985` returned through event 31.
+The reviewed revision was `2092ff1f4349d5394a6a3affd835e89dcf614708`.
+
+- Accepted `check-control` (`0c83730d-62fb-4e11-9fd3-0b3527a92c0d`).
+
+The handback at event 31 matches the frozen revision and each candidate fingerprint. The session ended and released the reviewed files at event 32.
