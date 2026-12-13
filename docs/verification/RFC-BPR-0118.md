@@ -58,7 +58,7 @@ the entry (`1f26865cf` had it; the next WIP replaced it).
 | AC03 | `core_suggest_change`: a differing range, one differing byte, the last line's ending in `current`, an identical replacement, a final line ending alone, an over-bound replacement, a NUL, an unreadable answer, a line GitHub places nowhere (`not_suggestible`), lines that moved and a new head (`head_moved`, checked first). Course: a reply one byte off ("the text it quoted differs from the head") and a sentence ("the reply was not a change to these lines") are refused with that reason, never shown in the code, the draft unchanged, the reply readable as text | pass (head moved during a run: core only) |
 | AC04 | Course: Keep change adds the block and the words stay as written (`split_suggestion_body` gives them back exactly); Undo restores the body exactly; no submission or target observation | pass |
 | AC05 | `application_agent_launch_policy` (`test_suggest_the_change_is_one_fresh_tool_free_call`): its own prompt, purpose and version, fresh and tool-free, the prompt as the system prompt, the material in the request; an edit reaches it and no other prompt; Reset restores it. The stub reads its prompt (`system=1`). `sqlite_workbench_settings_storage` (`test_suggest_change_prompt_migrates_from_thirty_one`), `qt_settings_window` | pass |
-| AC06 | The owner's look on a frozen build | pending: the control's look waits for the Ask model (coordinator redirect); no session filed |
+| AC06 | The owner accepted the control, applied suggestion and refusal in the frozen sample. [[BPR-2078]] records the decision. | pass |
 
 ## Decisions for the owner
 
