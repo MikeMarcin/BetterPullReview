@@ -1336,7 +1336,9 @@ namespace bpr::qt {
 		if (ComparisonSurface != nullptr) {
 			const auto& result    = ComparisonSurface->current_result();
 			const auto& selection = ComparisonSurface->selection();
-			if (result != nullptr) {
+			if (result && result->Alignment.Key.EarlierUnavailable) {
+				changeWords = tr("Change navigation needs the earlier version");
+			} else if (result != nullptr) {
 				const auto& groups  = result->Alignment.Groups;
 				auto        ordinal = std::size_t{ 0U };
 				if (selection.has_value() && selection->Group.has_value()

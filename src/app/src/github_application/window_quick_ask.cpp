@@ -506,6 +506,11 @@ namespace bpr::app {
 		if (Closing || Window == nullptr || Window->agent_tab() == nullptr) {
 			return std::nullopt;
 		}
+		if (aRequest.Anchor == core::quick_ask_anchor::file && SelectedDiffPublication
+			&& SelectedDiffPublication->Key.EarlierUnavailable
+			&& aRequest.File == QString::fromStdString(SelectedDiffPublication->Request.File.PresentationPath)) {
+			return std::nullopt;
+		}
 		return core::decide_quick_asks(placed_prompts(), quick_ask_facts(aRequest), aRequest.Anchor);
 	}
 

@@ -2944,8 +2944,10 @@ namespace bpr::qt {
 	{
 		const auto offered = static_cast<bool>(QuickAskSource);
 		if (FileAskButton != nullptr) {
-			FileAskButton->setEnabled(offered && !active_document_path().isEmpty());
-			DocumentTabs->offer_active_tab_control(offered && !LocalDraftShown);
+			const auto* const result          = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
+			const auto        canAskAboutFile = offered && (!result || !result->Alignment.Key.EarlierUnavailable);
+			FileAskButton->setEnabled(canAskAboutFile && !active_document_path().isEmpty());
+			DocumentTabs->offer_active_tab_control(canAskAboutFile && !LocalDraftShown);
 		}
 		if (ReviewAskButton != nullptr) {
 			ReviewAskButton->setVisible(offered && !LocalDraftShown);

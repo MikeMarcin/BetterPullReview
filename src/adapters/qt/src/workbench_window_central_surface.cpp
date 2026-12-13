@@ -551,7 +551,8 @@ namespace bpr::qt {
 		ExplainFileButton = FileAskButton;
 		DocumentTabs->set_active_tab_control(FileAskButton);
 		DocumentTabs->set_menu_extension([this](const document_tab_presentation& aTab, QMenu& aMenu) {
-			if (!QuickAskSource || aTab.Path.isEmpty()) {
+			const auto* const result = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
+			if (!QuickAskSource || aTab.Path.isEmpty() || (result && result->Alignment.Key.EarlierUnavailable && aTab.Path == active_document_path())) {
 				return;
 			}
 			auto* const ask = aMenu.addMenu(tr("Ask"));
@@ -634,6 +635,7 @@ namespace bpr::qt {
 		update_idle_direction();
 		ComparisonSurface->set_status_observer([this](const QString& aText, const bool aNotable) {
 			update_go_to_line_action();
+			refresh_ask_controls();
 			if (DocumentTabs != nullptr) {
 				// [[BPR-1287]]. With nothing chosen the tab says so in the
 				// empty state's words, not "Select a file comparison".

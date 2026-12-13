@@ -900,16 +900,22 @@ namespace bpr::qt {
 		Left->setObjectName(QStringLiteral("diffLeftSource"));
 		Left->setAccessibleName(QStringLiteral("Earlier source"));
 		Left->setAccessibleDescription(QStringLiteral("Read-only earlier file version. ") + line_keys_description());
-		auto* const noticeLayout = new QVBoxLayout{ Left->viewport() };
-		noticeLayout->setContentsMargins(16, 16, 16, 16);
-		EarlierUnavailable = new QLabel{ Left->viewport() };
+		EarlierUnavailable = new QLabel{ Left };
+		EarlierUnavailable->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+		EarlierUnavailable->setAutoFillBackground(true);
+		EarlierUnavailable->setBackgroundRole(QPalette::Base);
+		EarlierUnavailable->setMargin(16);
+		EarlierUnavailable->setIndent(0);
+		static_cast<void>(new resize_follower{ *Left, [this] {
+												  if (!EarlierUnavailable->isHidden()) {
+													  EarlierUnavailable->setGeometry(Left->rect());
+												  }
+											  } });
 		EarlierUnavailable->setObjectName(QStringLiteral("diffEarlierUnavailable"));
 		EarlierUnavailable->setForegroundRole(QPalette::Text);
 		EarlierUnavailable->setTextFormat(Qt::PlainText);
 		EarlierUnavailable->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
 		EarlierUnavailable->setWordWrap(true);
-		noticeLayout->addWidget(EarlierUnavailable);
-		noticeLayout->addStretch(1);
 		EarlierUnavailable->hide();
 		Right = new source_pane{ Comparison };
 		Right->setObjectName(QStringLiteral("diffRightSource"));
@@ -1461,7 +1467,13 @@ namespace bpr::qt {
 			: QString{ };
 		EarlierUnavailable->setText(description);
 		EarlierUnavailable->setAccessibleDescription(description);
+		if (aUnavailable) {
+			EarlierUnavailable->setFont(font());
+			EarlierUnavailable->setGeometry(Left->rect());
+			EarlierUnavailable->raise();
+		}
 		EarlierUnavailable->setVisible(aUnavailable);
+		Detail->setPlaceholderText(aUnavailable ? QString{ } : QStringLiteral("Select a line to see its base and head versions in full."));
 		Left->setAccessibleDescription(aUnavailable ? description : QStringLiteral("Read-only earlier file version. ") + line_keys_description());
 		set_one_pane_enabled(OnePaneRequested);
 	}

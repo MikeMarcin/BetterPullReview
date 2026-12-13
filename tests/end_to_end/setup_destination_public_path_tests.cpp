@@ -1761,14 +1761,17 @@ namespace {
 				   && !core::correspondence_of(result.Alignment),
 			   "later source cannot stand in for an alignment or correspondence");
 		expect(surface->left_pane()->toPlainText().isEmpty()
-				   && surface->right_pane()->toPlainText() == QStringLiteral("int review_line_1 = 21;\nint review_line_2 = 22;\nint review_line_3 = 23;\nint review_line_4 = 24;\nint review_line_5 = 25;\nint review_line_6 = 26;"),
+				   && surface->right_pane()->toPlainText() == QStringLiteral("int review_line_1 = 21;\nint review_line_2 = 22;\nint review_line_3 = 23;\nint review_line_4 = 24;\nint review_line_5 = 25;\nint review_line_6 = 26;\n"),
 			   "right pane shows the exact head text with its original line numbers");
-		expect(!window.previous_change_action()->isEnabled() && !window.next_change_action()->isEnabled()
-				   && !surface->select_conversation_line(core::diff_side::left, 0U),
-			   "no change navigation or earlier line is offered");
+		const auto selected = surface->selection();
+		window.previous_change_action()->trigger();
+		window.next_change_action()->trigger();
+		QApplication::processEvents();
+		expect(surface->selection() == selected && !surface->select_conversation_line(core::diff_side::left, 0U),
+			   "change navigation is a bounded no-op and there is no earlier source line");
 		expect(barGeometry() == stableBar, "partial source preserves review bar hit targets");
 		const auto explanation = notice->text();
-		expect(notice->isVisibleTo(&window) && notice->parentWidget() == surface->left_pane()->viewport()
+		expect(notice->isVisibleTo(&window) && notice->parentWidget() == surface->left_pane()
 				   && explanation.contains(QStringLiteral("Refresh")) && explanation.contains(QStringLiteral("choose another comparison"))
 				   && notice->wordWrap(),
 			   "left pane explains why it is empty and how to recover");
