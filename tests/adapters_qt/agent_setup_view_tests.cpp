@@ -23,6 +23,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -634,6 +635,49 @@ namespace {
 		for (const auto& failure : bpr::tests::check_present_while_editing(pattern)) {
 			expect(false, failure);
 		}
+	}
+
+	/// [[BPR-2500]]. A Linux profile gets its own outside sign-in.
+	/// The diagnostic text does not supply the program or the arguments.
+	void test_separate_antigravity_sign_in()
+	{
+		auto test                           = fixture{ };
+		test.Setup.State.Rows               = { row(core::setup_agent::antigravity_cli, "/opt/My tools/agy", core::agent_found_how::on_path) };
+		test.Setup.State.Chosen             = core::setup_agent::antigravity_cli;
+		test.Setup.State.RepositoryChosen   = true;
+		test.Setup.CheckStep                = application::agent_check_step::acp_session;
+		test.Setup.State.AgentCheck         = core::fail_check(core::agent_setup_failure::not_signed_in);
+		test.Setup.CheckDetail              = "sign in: diagnostic only";
+		test.Setup.SeparateAntigravityLogin = application::agent_setup_projection::login_location{ core::agent_host_platform::linux_arm64, "/home/user/Reviewer's profile/antigravity-v1" };
+		test.show();
+		const auto  command = QString::fromStdString(core::antigravity_sign_in_command("/opt/My tools/agy", test.Setup.SeparateAntigravityLogin->Folder, core::agent_host_platform::linux_arm64));
+		auto* const copy    = test.button(QStringLiteral("agentSetupCopyCommand"));
+		expect(copy != nullptr && test.text().contains(QStringLiteral("Sign in for BetterPullReview")) && test.text().contains(command)
+				   && !test.text().contains(QStringLiteral("diagnostic only")),
+			   "Linux offers the exact separate sign-in, independent of process output");
+		if (copy != nullptr) {
+			copy->click();
+			expect(QApplication::clipboard()->text() == command, "the copied command preserves the program, quoted profile and apostrophe");
+		}
+		auto* const again = test.button(QStringLiteral("agentSetupCheck"));
+		expect(again != nullptr && again->text() == QStringLiteral("Check again"), "the one-time step offers a fresh Check");
+		if (again != nullptr) {
+			again->click();
+			expect(!test.Intents.empty() && test.Intents.back() == "check", "only a Check intent is dispatched");
+		}
+		render(test.View, QStringLiteral("linux-antigravity-login"));
+		test.Setup.State.Rows.front().Verdict.Permitted = false;
+		expect(qt::check_sign_in_command(test.Setup).isEmpty(), "a refused executable has no login action");
+		test.Setup.State.Rows.front().Verdict.Permitted = true;
+		test.Setup.CheckedEntry                         = 42U;
+		expect(qt::check_sign_in_command(test.Setup).isEmpty(), "a removed entry cannot sign in through a different program");
+		test.Setup.CheckedEntry.reset();
+		test.Setup.State.AgentCheck = { .State = core::setup_check_state::passed };
+		test.show();
+		expect(test.button(QStringLiteral("agentSetupCopyCommand")) == nullptr, "a passed check retires the sign-in command");
+		test.Setup.State.AgentCheck = core::fail_check(core::agent_setup_failure::not_signed_in);
+		test.Setup.SeparateAntigravityLogin.reset();
+		expect(qt::check_sign_in_command(test.Setup) == QStringLiteral("agy acp --login"), "a shared Keychain sign-in stays unchanged");
 	}
 
 	void test_check_and_ready()
@@ -1984,6 +2028,7 @@ auto main(int argc, char** argv) -> int
 	test_the_list_follows_settings();
 	test_repository_states();
 	test_folder_line_present_while_editing();
+	test_separate_antigravity_sign_in();
 	test_check_and_ready();
 	test_settings_rows();
 	test_settings_rows_select_open_remove_reorder();

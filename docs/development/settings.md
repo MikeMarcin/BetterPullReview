@@ -352,18 +352,20 @@ release ships:
   Standard it does) is offered nothing, and the card says its launcher does
   not pass the folder or the agent on. Settings that did not load and `auto`
   mode are never an edit: the folder was used and its contents were not.
-- **Signing in** happens outside BetterPullReview: run `agy acp --login` in
-  Terminal. On a Mac, Antigravity CLI keeps its sign-in in your Keychain and
-  shares it between folders, so BetterPullReview's reviews use the same
-  sign-in as your own Antigravity CLI. On Linux it tries the desktop keyring
-  (Secret Service) first. Without an unlocked one, as in a headless
-  session or a fresh virtual machine, the sign-in stays in the folder, so
-  BetterPullReview's folder needs a sign-in of its own:
-  `agy acp --login '--gemini-dir=FOLDER'`. When Check finds no sign-in it
-  names the exact command, with the folder everywhere but on a Mac. BetterPullReview passes no API key or credential file,
-  never reads the sign-in and never takes part in it; the agent gets only the
-  usual environment names (`HOME`, `PATH`, the language and temporary-folder
-  names).
+- **Signing in** happens in a terminal. On a Mac, run `agy acp --login`.
+  Antigravity CLI shares the sign-in in your Keychain between folders.
+  On Linux, Antigravity tries the desktop keyring first. Without an unlocked
+  keyring, each folder needs its own sign-in. If Add agent, Check or a review
+  asks you to **Sign in for BetterPullReview**, copy the command shown and
+  run it in a terminal. It includes the program and the folder for this
+  profile, for example `agy acp --login '--gemini-dir=FOLDER'`. Complete
+  Antigravity's sign-in there once, then check the agent again. From a failed
+  review, **Check again** opens Settings and checks that agent. You can send
+  your question again after the check passes. BetterPullReview never retries
+  the question automatically. Keep sign-in links and codes in the terminal.
+  BetterPullReview passes no API key or credential file and never reads the
+  sign-in. The agent gets only the usual environment names (`HOME`, `PATH`,
+  the language and temporary-folder names).
 - **BetterPullReview's own Antigravity folder.** Antigravity applies its own
   settings before it asks BetterPullReview, so a review runs with a settings
   folder of BetterPullReview's own: `antigravity-v1` in the profile folder,

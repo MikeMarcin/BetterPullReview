@@ -2001,6 +2001,39 @@ namespace bpr::qt {
 			column->addWidget(label);
 			return label;
 		};
+		// [[BPR-2500]]. The review can lose its sign-in after Check.
+		// Give this entry the same outside-the-app step as setup.
+		const auto login = aTurn.Facts && aTurn.Facts->Launch == core::launch_failure::not_signed_in && FixIntents.SignInCommand
+			? FixIntents.SignInCommand(*agent)
+			: QString{ };
+		if (!login.isEmpty()) {
+			line(tr("Sign in for BetterPullReview"), QStringLiteral("agentTurnSignInTitle"), false);
+			line(tr("Copy this command into a terminal. Sign in once for this profile, then check again. Your usual Antigravity sign-in stays separate."), QStringLiteral("agentTurnSignInHelp"), false);
+			auto* const command = line(login, QStringLiteral("agentTurnSignInCommand"), false);
+			command->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+			command->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			auto* const controls = new detail::wrapping_row{ };
+			auto* const copy     = new quiet_push_button{ tr("Copy command"), box };
+			copy->setObjectName(QStringLiteral("agentTurnCopySignIn"));
+			copy->setAccessibleName(tr("Copy Antigravity sign-in command"));
+			connect(copy, &QPushButton::clicked, this, [this, agent, login] {
+				if (FixIntents.SignInCommand && FixIntents.SignInCommand(*agent) == login) {
+					QGuiApplication::clipboard()->setText(login);
+				}
+			});
+			controls->addWidget(copy);
+			auto* const check = new quiet_push_button{ tr("Check again"), box };
+			check->setObjectName(QStringLiteral("agentTurnCheckSignIn"));
+			connect(check, &QPushButton::clicked, this, [this, agent, login] {
+				if (FixIntents.CheckAgain && FixIntents.SignInCommand && FixIntents.SignInCommand(*agent) == login) {
+					FixIntents.CheckAgain(*agent);
+				}
+			});
+			controls->addWidget(check);
+			column->addLayout(controls);
+			box->show();
+			return;
+		}
 		const auto edit = std::ranges::find_if(aTurn.Remedies, core::launch_remedy_edits);
 		if (aTurn.Fix == turn::fix_stage::worked && aTurn.Tried) {
 			line(tr("That worked: %1 answered with this change: %2.").arg(name, launch_remedy_setting(*aTurn.Tried)), QStringLiteral("agentTurnFixWorked"), false);
@@ -3991,11 +4024,14 @@ namespace bpr::qt {
 			// [[BPR-1817]]. A run that ended without an answer is an error
 			// entry in the thread: what happened in words, then the tail of
 			// what the agent wrote to its error stream.
-			auto answer = stopReason.isEmpty() ? run_failure_words(Run.Outcome.value_or(application::agent_run_outcome::failed_to_start), agent) : stopReason;
+			const auto separateLogin = Run.LaunchFailure == core::launch_failure::not_signed_in && Run.Profile && FixIntents.SignInCommand
+				&& !FixIntents.SignInCommand(*Run.Profile).isEmpty();
+			auto answer = separateLogin ? tr("Antigravity needs a separate sign-in for this BetterPullReview profile.") : stopReason.isEmpty() ? run_failure_words(Run.Outcome.value_or(application::agent_run_outcome::failed_to_start), agent)
+																																			   : stopReason;
 			// A question the application refused before any agent ran has
 			// only the refusal for output: it is said once, above, and not
 			// again as what the agent wrote, in a code block that pans.
-			if (auto said = Run.Output.trimmed(); !said.isEmpty() && said != answer.trimmed() && Run.Outcome != application::agent_run_outcome::cancelled) {
+			if (auto said = Run.Output.trimmed(); !separateLogin && !said.isEmpty() && said != answer.trimmed() && Run.Outcome != application::agent_run_outcome::cancelled) {
 				// The last lines, which say why; the log keeps all of it.
 				auto lines = said.split(QLatin1Char{ '\n' });
 				if (lines.size() > 12) {

@@ -2699,6 +2699,15 @@ and stay. Clear local data's Agent sessions removes BetterPullReview's own
 settings folder (`core::antigravity_settings_folder_name`, in the profile
 folder) with the Antigravity sessions BetterPullReview started there.
 
+For a qualified Linux profile whose launch uses its own settings folder,
+[[BPR-2500]] projects the platform and folder through `agent_setup_host`.
+On a signed-out Check or review, `separate_antigravity_login` uses the
+permitted Antigravity program and that folder to build the command. No
+diagnostic text becomes a shell command. The reviewer copies it and runs
+it in a terminal. The failed review revalidates the entry and command before
+copying or checking again. Check opens Settings for that entry and sends
+no review. Only Antigravity handles login and stores the result.
+
 **BetterPullReview's own settings folder** (RFC-BPR-0131 amendment of
 2026-11-29). Antigravity applies its user settings before it asks the client,
 and user settings override client permissions. A record may therefore name

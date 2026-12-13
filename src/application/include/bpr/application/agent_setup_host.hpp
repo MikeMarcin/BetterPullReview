@@ -66,6 +66,15 @@ namespace bpr::application {
 		/// Bounded text for Show details after a failed check: the run's
 		/// outcome name and its last output.
 		std::string CheckDetail;
+		/// [[BPR-2500]]. Only a qualified Linux session using a separate
+		/// folder needs a login there. Never derived from process output.
+		struct login_location
+		{
+			core::agent_host_platform Platform;
+			std::string               Folder;
+			auto                      operator<=>(const login_location&) const = default;
+		};
+		std::optional<login_location> SeparateAntigravityLogin;
 		/// The entry whose current Check received a matching working directory.
 		std::optional<std::uint32_t> VerifiedWorkingDirectoryEntry;
 		/// Bounded, adapter-redacted workspace diagnostic text, local to this
@@ -118,6 +127,11 @@ namespace bpr::application {
 	};
 
 	using agent_setup_sink = std::function<void(const agent_setup_projection&)>;
+
+	/// [[BPR-2500]]. Command for the permitted executable that serves the
+	/// specified entry (or the detected preset before it has an entry).
+	/// A stale, missing or unrelated entry supplies no command.
+	[[nodiscard]] auto separate_antigravity_login(const agent_setup_projection& aSetup, std::optional<std::uint32_t> aEntry) -> std::string;
 
 	/// \brief [[BPR-1859]]. What Settings' Check agent is decided from,
 	/// read from a published projection; `aReviewOpen` says whether a review

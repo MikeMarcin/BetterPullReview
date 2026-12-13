@@ -23,12 +23,14 @@
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/github_session_panel.hpp"
+#include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
 #include "public_path_poll.hpp"
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QKeyEvent>
@@ -172,6 +174,12 @@ namespace {
 				return !now.Checking && kept != now.Preferences.EntryChecks.end();
 			},
 				 "Check all checks it");
+			{
+				const auto& checked = setup->projection();
+				const auto  kept    = std::ranges::find(checked.Preferences.EntryChecks, entry.Id, &application::agent_entry_check_record::Id);
+				expect(kept->Check.State == core::setup_check_state::passed && kept->Check.Version == "1.5.20-fixture",
+					   "the fixture check passes before the simulated loss of sign-in: " + checked.CheckDetail);
+			}
 
 			// AC18: a question through the Agent tab is checked at start in
 			// BetterPullReview's own folder, and answered.
@@ -215,6 +223,53 @@ namespace {
 				return aTurn;
 			};
 			choose(QStringLiteral("Antigravity CLI"));
+			// [[BPR-2500]]. A session that requires sign-in sends no prompt.
+			std::ofstream{ agents / "acp-script" } << "signed-out\n";
+			const auto login = ask(QStringLiteral("Which lines changed?"), "an Antigravity review with no sign-in");
+			expect(tab->turn_outcome(login) != core::agent_turn_outcome::answered && count_of(read_file(agents / "acp-received.log"), R"("method":"session/prompt")") == 0U,
+				   "a signed-out session receives no prompt");
+			auto* const failureCard = tab->turn_fix(login);
+			const auto  platform    = application::current_agent_host_platform();
+			const auto  separate    = platform == core::agent_host_platform::linux_x86_64 || platform == core::agent_host_platform::linux_arm64;
+			if (separate) {
+				const auto expected = QString::fromStdString(core::antigravity_sign_in_command(agy.string(), settings.string(), platform));
+				expect(failureCard != nullptr && failureCard->isVisibleTo(&window) && label_text(failureCard, QStringLiteral("agentTurnSignInCommand")) == expected
+						   && label_text(failureCard, QStringLiteral("agentTurnNoFix")).isEmpty() && tab->turn_answer(login).contains(QStringLiteral("separate sign-in")),
+					   "the failed review names the exact command for this profile without suggesting a launch edit");
+				auto* const copy  = failureCard->findChild<QPushButton*>(QStringLiteral("agentTurnCopySignIn"));
+				auto* const again = failureCard->findChild<QPushButton*>(QStringLiteral("agentTurnCheckSignIn"));
+				expect(copy != nullptr && copy->isVisibleTo(&window) && again != nullptr && again->isVisibleTo(&window), "the review offers Copy command and Check again");
+				copy->click();
+				expect(QApplication::clipboard()->text() == expected, "the failed review copies the scoped command");
+				again->click();
+				wait([&] {
+					const auto& now = setup->projection();
+					return !now.Checking && now.CheckedEntry == entry.Id && now.State.AgentCheck.Failure == core::agent_setup_failure::not_signed_in;
+				},
+					 "recheck the originating entry without a prompt");
+				auto* const settingsCopy = programs->findChild<QPushButton*>(QStringLiteral("settingsAgentCopyCommand"));
+				expect(settingsCopy != nullptr && settingsCopy->isVisible() && label_text(programs, QStringLiteral("settingsAgentSignInCommand")) == expected,
+					   "Settings offers the same login for the checked entry");
+				QApplication::clipboard()->clear();
+				settingsCopy->click();
+				expect(QApplication::clipboard()->text() == expected, "Settings copies the program and profile folder together");
+				// The fixture now answers as signed in. No credential exists in this course.
+				std::filesystem::remove(agents / "acp-script");
+				programs->check_button()->click();
+				wait([&] {
+					const auto& now = setup->projection();
+					return !now.Checking && now.State.AgentCheck.State == core::setup_check_state::passed;
+				},
+					 "the fresh Check passes after external sign-in");
+				expect(!settingsCopy->isVisible() && count_of(read_file(agents / "acp-received.log"), R"("method":"session/prompt")") == 0U,
+					   "no automatic resend, login controls retired");
+				window.settings()->close();
+				window.open_agent_question();
+				choose(QStringLiteral("Antigravity CLI"));
+			} else {
+				expect(label_text(failureCard, QStringLiteral("agentTurnSignInCommand")).isEmpty(), "no separate Linux sign-in step on other platforms");
+				std::filesystem::remove(agents / "acp-script");
+			}
 			const auto logsBefore = start_logs(settings);
 			const auto first      = ask(QStringLiteral("What changed in the way the renderer retries?"), "the first question");
 			expect(tab->turn_outcome(first) == core::agent_turn_outcome::answered && tab->turn_answer(first).contains(QStringLiteral("Fixture session")),

@@ -2507,9 +2507,17 @@ namespace bpr::app {
 							host.StopTest();
 						}
 					},
-				.LaunchReport = [entryOf](const core::agent_profile_id aProfile, const application::launch_report_facts& aFacts, const bool aIncludeOwn) {
+				.LaunchReport  = [entryOf](const core::agent_profile_id aProfile, const application::launch_report_facts& aFacts, const bool aIncludeOwn) {
 					const auto entry = entryOf(aProfile);
 					return entry ? QString::fromStdString(application::launch_report(*entry, aFacts, aIncludeOwn)) : QString{ }; },
+				.SignInCommand = [this, entryOf](const core::agent_profile_id aProfile) {
+					const auto entry = entryOf(aProfile);
+					return entry ? QString::fromStdString(application::separate_antigravity_login(AgentSetup->projection(), entry->Id)) : QString{ }; },
+				.CheckAgain    = [this, entryOf](const core::agent_profile_id aProfile) {
+					if (const auto entry = entryOf(aProfile); entry && Window != nullptr) {
+						Window->open_settings(qt::settings_page::agents_and_context);
+						AgentSetup->check_entry(entry->Id);
+					} },
 			});
 		}
 		Window->agent_programs()->set_dispatch(qt::agent_programs_panel::dispatch{

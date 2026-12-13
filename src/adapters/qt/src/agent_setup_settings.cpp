@@ -883,7 +883,9 @@ namespace bpr::qt {
 					: which == core::agent_setup_failure::instructions_dropped       ? tr("Ignores developer instructions")
 					: which == core::agent_setup_failure::working_directory_mismatch ? tr("Folder check failed")
 																					 : tr("Check failed");
-				if (which == core::agent_setup_failure::not_signed_in && !sign_in_command(agent).isEmpty()) {
+				if (which == core::agent_setup_failure::not_signed_in && agent == core::setup_agent::antigravity_cli && ShownCheck && ShownCheck->Setup.SeparateAntigravityLogin) {
+					under = tr("Check this agent to sign in for BetterPullReview.");
+				} else if (which == core::agent_setup_failure::not_signed_in && !sign_in_command(agent).isEmpty()) {
 					under = tr("Run %1 in a terminal, then check again.").arg(sign_in_command(agent));
 				}
 			}
@@ -1030,14 +1032,18 @@ namespace bpr::qt {
 		signInLine->setContentsMargins(0, 0, 0, 0);
 		SignInCommand = new QLabel{ SignInLine };
 		SignInCommand->setObjectName(QStringLiteral("settingsAgentSignInCommand"));
-		SignInCommand->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		SignInCommand->setTextFormat(Qt::PlainText);
+		SignInCommand->setWordWrap(true);
+		SignInCommand->setMinimumWidth(0);
+		SignInCommand->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+		SignInCommand->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
 		SignInCommand->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-		signInLine->addWidget(SignInCommand);
+		signInLine->addWidget(SignInCommand, 1);
 		auto* const copy = new quiet_push_button{ tr("Copy"), SignInLine };
 		copy->setObjectName(QStringLiteral("settingsAgentCopyCommand"));
+		copy->setAccessibleName(tr("Copy sign-in command"));
 		connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(SignInCommand->text()); });
 		signInLine->addWidget(copy);
-		signInLine->addStretch(1);
 		under->addWidget(SignInLine);
 		// [[BPR-2305]]. A custom Codex that ignores its developer
 		// instructions and follows the start of the prompt: one button
@@ -1165,7 +1171,7 @@ namespace bpr::qt {
 		const auto agentFailed = state.AgentCheck.State == core::setup_check_state::failed && state.AgentCheck.Failure.has_value();
 		CheckFailure->setVisible(agentFailed);
 		CheckFailure->setText(agentFailed ? agent_check_failure_words(setup, name) : QString{ });
-		const auto signIn = agentFailed && *state.AgentCheck.Failure == core::agent_setup_failure::not_signed_in && saved ? sign_in_command(*saved) : QString{ };
+		const auto signIn = agentFailed ? check_sign_in_command(setup) : QString{ };
 		SignInCommand->setText(signIn);
 		SignInLine->setVisible(!signIn.isEmpty());
 		SwitchingEntry = agentFailed && *state.AgentCheck.Failure == core::agent_setup_failure::instructions_dropped ? setup.InstructionsSwitch : std::nullopt;

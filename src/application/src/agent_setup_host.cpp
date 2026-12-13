@@ -432,6 +432,13 @@ namespace bpr::application {
 			: Dependencies{ std::move(aDependencies) }
 		{
 			Projection.PolicyPending = true;
+			const auto platform      = Dependencies.Platform;
+			if (platform == core::agent_host_platform::linux_x86_64 || platform == core::agent_host_platform::linux_arm64) {
+				const auto record = core::antigravity_check_qualification(Dependencies.AntigravityQualifications, platform);
+				if (record && record->OwnSettingsFolder) {
+					Projection.SeparateAntigravityLogin = agent_setup_projection::login_location{ platform, Dependencies.AntigravitySettingsFolder.string() };
+				}
+			}
 		}
 
 		/// [[BPR-2495]]. What an Antigravity test starts under here.
@@ -1075,6 +1082,42 @@ namespace bpr::application {
 		std::atomic_bool                   Closing{ false };
 		std::atomic_size_t                 Outstanding{ 0U };
 	};
+
+	auto separate_antigravity_login(const agent_setup_projection& aSetup, const std::optional<std::uint32_t> aEntry) -> std::string
+	{
+		if (!aSetup.SeparateAntigravityLogin) {
+			return { };
+		}
+		const auto& [platform, folder] = *aSetup.SeparateAntigravityLogin;
+		if (!folder.starts_with('/') || !core::valid_antigravity_settings_folder(folder)) {
+			return { };
+		}
+		// Use only a permitted program, never the check detail or stderr.
+		auto program = std::string_view{ };
+		if (aEntry) {
+			const auto& entries = aSetup.Preferences.Agents;
+			const auto  entry   = std::ranges::find(entries, *aEntry, &core::agent_entry::Id);
+			if (entry == entries.end() || entry->Protocol != core::agent_protocol::antigravity_acp) {
+				return { };
+			}
+			const auto choice = std::ranges::find(aSetup.Choices, *aEntry, &core::agent_setup_choice::Entry);
+			if (choice == aSetup.Choices.end() || !choice->Verdict.Permitted) {
+				return { };
+			}
+			program = entry->Program;
+		}
+		if (program.empty()) {
+			const auto row = std::ranges::find(aSetup.State.Rows, core::setup_agent::antigravity_cli, &core::agent_setup_row::Agent);
+			if (row == aSetup.State.Rows.end() || !row->Verdict.Permitted) {
+				return { };
+			}
+			program = row->Path;
+		}
+		if (program.empty() || std::ranges::any_of(program, [](const unsigned char aByte) { return aByte < 0x20U || aByte == 0x7fU; })) {
+			return { };
+		}
+		return core::antigravity_sign_in_command(program, folder, platform);
+	}
 
 	auto agent_check_facts_of(const agent_setup_projection& aProjection, const bool aReviewOpen) -> core::agent_check_facts
 	{
