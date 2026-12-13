@@ -175,3 +175,23 @@ checks passed in 43.30 s. That includes all three baseline failures
 and feedback label marks, settings and threads. None of the three
 selections skipped a test. These focused runs leave full-suite acceptance
 open for this card and [[BPR-2583]].
+
+### Generated projects in the first full rerun
+
+The comprehensive Release run at `8b9101d79` reported nine generated
+projects without the required vcpkg opt-out in
+`platform_configuration_contract`. Each belonged to an independent
+FetchContent helper for SQLite, Extra CMake Modules or KSyntaxHighlighting.
+The parent already disabled vcpkg. CPM's policy floor let the download
+step generate another build outside that setting.
+
+I reproduced the second CMake cache with a local, offline, download-only
+fixture. Selecting CMP0168 NEW while loading the pinned CPM definitions
+kept the fixture content available with just the parent build. A native
+Visual Studio 18 2026 x64 probe then generated three projects. All three
+set `VcpkgEnabled=false` and preserved an unrelated caller property,
+even with an incoming `VcpkgEnabled=true`. Both generated-property
+tests passed on that probe. On macOS the platform and dependency
+contracts passed, including the corrupt SQLite archive refusal.
+No user-wide setting, checksum, test selection or property audit changed.
+The full-run failure remains recorded on its original tree.

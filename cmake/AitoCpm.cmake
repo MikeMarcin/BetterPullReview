@@ -225,6 +225,10 @@ function(bpr_load_cpm)
         set(FETCHCONTENT_UPDATES_DISCONNECTED ON CACHE BOOL "Offline dependency mode" FORCE)
     endif()
     set(CMAKE_MODULE_PATH "")
+    # CPM declares an older policy floor when it defines its functions.
+    # Populate DOWNLOAD_ONLY dependencies directly. An independent helper
+    # project would not inherit our Visual Studio vcpkg opt-out (BPR-1903).
+    set(CMAKE_POLICY_DEFAULT_CMP0168 NEW)
     include("${cpm_script}")
     foreach(option IN LISTS bpr_cpm_options)
         if(bpr_saved_${option}_defined)

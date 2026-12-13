@@ -1097,6 +1097,44 @@ class DependencyModernizationTests(unittest.TestCase):
         self.assertIn("bpr_cpm_cache_default_directory", bootstrap)
         self.assertIn("bpr_resolve_cpm_source_cache", bootstrap)
 
+    def test_cpm_download_only_uses_no_independent_build(self) -> None:
+        # A separate FetchContent project would miss the parent project's
+        # Visual Studio globals, including the vcpkg opt-out.
+        with contained_temporary_directory() as directory:
+            root = Path(directory)
+            cache = root / "cache"
+            shutil.copytree(CPM_SOURCE_CACHE / "cpm", cache / "cpm")
+            source = root / "source"
+            source.mkdir()
+            (source / "local").mkdir()
+            (source / "local/content.txt").write_text("fixture", encoding="utf-8")
+            (source / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.4.2)\n"
+                "project(DownloadOnly LANGUAGES NONE)\n"
+                "set(BPR_DEPENDENCY_OFFLINE ON)\n"
+                f"include([==[{(ROOT / 'cmake/AitoCpm.cmake').as_posix()}]==])\n"
+                "bpr_load_cpm()\n"
+                'CPMAddPackage(NAME BprProbe VERSION 1.0.0 SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/local" '
+                "DOWNLOAD_ONLY YES FORCE YES)\n"
+                'file(READ "${BprProbe_SOURCE_DIR}/content.txt" content)\n'
+                'if(NOT content STREQUAL "fixture")\n'
+                '    message(FATAL_ERROR "CPM did not provide the fixture")\n'
+                "endif()\n",
+                encoding="utf-8",
+            )
+            build = root / "build"
+            configured = subprocess.run(
+                [
+                    str(CMAKE_COMMAND), "-S", str(source), "-B", str(build),
+                    "-G", "Ninja", f"-DCPM_SOURCE_CACHE={cache}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+            self.assertEqual(list(build.rglob("CMakeCache.txt")), [build / "CMakeCache.txt"])
+
     def test_presets_do_not_hardcode_repo_local_cpm_cache(self) -> None:
         presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))
         for preset in presets.get("configurePresets", []):
