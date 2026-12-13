@@ -169,6 +169,6 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 
 [Save policy and write port](../issues/60-done/BPR-2062-save-policy-and-worktree-write-port.md),
 [the editor in Changes](../issues/60-done/BPR-2063-the-editor-in-changes.md) and
-[closeout](../issues/20-ready/BPR-2064-close-rfc-0113.md) form the first
+[closeout](../issues/30-in-progress/BPR-2064-close-rfc-0113.md) form the first
 [milestone](plans/local-draft-authoring-v1/milestone-plan.json). They need the local draft's durable
 candidates from RFC-BPR-0108 to exist first.
