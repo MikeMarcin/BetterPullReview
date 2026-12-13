@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2224"
 title: "Every app flow is a shipped flow.* prompt; the hooks editor and review-skill panel removed, edits saved then dropped, the next Profile Settings version"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222", "BPR-2223", "BPR-2227"]
 priority: "P2"
