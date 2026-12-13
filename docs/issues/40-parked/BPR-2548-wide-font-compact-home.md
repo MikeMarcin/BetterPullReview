@@ -8,7 +8,7 @@ depends_on: []
 priority: "P2"
 platforms: ["mac"]
 parked_on: "human-review"
-metadata: {"reservation": "docs/issues/_reservations/BPR-2546--BPR-2549--08d711aefc35.json", "origin": "classified under BPR-2540 on 2026-12-07"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2546--BPR-2549--08d711aefc35.json","origin":"classified under BPR-2540 on 2026-12-07","milestone_plan":{"id":"bpr-2548-wide-home","path":"docs/rfcs/plans/bpr-2548-wide-home/milestone-plan.json"}}
 acceptance: [{"criterion": "The two compact Home checks pass on the _wide rows and the plain rows on macOS; qt_home_list_scale_* passes stretched or each failure is classified", "outcome": "pass", "revision": "36faf7419", "evidence": {"kind": "command", "detail": "macOS dev tree, 2026-12-09, ctest --preset dev: qt_workbench_window_scale_{100,125,200} and their _wide rows (enabled by BPR-2549) 6/6 pass, holding 'compact Home does not decode art that has no presentation space', 'Home compacts the illustration before its input controls' and 'compact Home hides art while retaining the input and its focus'. With BPR_TEST_FONT_STRETCH=125: application_home_oversized_public_path passes; qt_home_list_scale_{100,125,200} fail one check each, classified under Resolution."}}, {"criterion": "The owner accepts compact Home at the wide font", "outcome": "pending", "revision": "36faf7419", "evidence": {"kind": "observation", "detail": "Waiting on an attended look (frozen tests-on build at BPR_TEST_FONT_STRETCH=125, Home at 900 and 1000 wide), prepared by the coordinator."}}]
 ---
 
