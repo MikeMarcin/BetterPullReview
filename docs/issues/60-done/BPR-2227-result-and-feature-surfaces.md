@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2227"
 title: "Feature surfaces and flow controls with several prompts"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2227--BPR-2227--f1dcd66966f6.json","milestone":"M1","milestone_acceptance":"AC03, AC07, AC09, AC14, AC15","reconciled":"2026-12-07: scope unchanged; the editable Features have no output surface and are out of it","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+acceptance: [{"criterion":"AC03","outcome":"pass","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"command","detail":"core_prompt_results, application_agent_launch_policy and application_feature_block_surfaces_public_path verify the Agent tab contracts. The Thread claims path is recorded above."}},{"criterion":"AC07","outcome":"pass","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"command","detail":"application_feature_block_surfaces_public_path covers the three boxes, their actions, highlighted suggestions, and missing and malformed blocks."}},{"criterion":"AC09","outcome":"pass","revision":"c699398bdfffc341a9d878146f4ba2fbb498d8f4","evidence":{"kind":"observation","detail":"The owner accepted missing-and-malformed-note, proposed-fix-box on the revised frozen build in session 5c54016c917eb50098a2852a42518985. The earlier acceptances and both rounds of decision IDs are recorded on this card. The composed macOS course also reads names and explanations from QAccessible."}},{"criterion":"AC14","outcome":"pass","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"command","detail":"qt_enhance_control, core_prompt_results and application_enhance_comment_note_public_path verified prompt eligibility, order and replacement on Use suggestion."}},{"criterion":"AC15","outcome":"pass","revision":"2092ff1f4349d5394a6a3affd835e89dcf614708","evidence":{"kind":"command","detail":"application_feature_block_surfaces_public_path leaves an undeclared block as plain code with no action."}}]
 ---
 
 # Feature surfaces and flow controls with several prompts
@@ -191,7 +192,7 @@ The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
 - Accepted `suggested-comment-box` (`5a589882-91a9-4676-a42d-8f0cd2ae6352`).
 - Accepted `undeclared-plain-code` (`329802a8-5715-4992-9e76-ce5a3e1b0a30`).
 
-The original review closed. Two questions remain for the revised
+The original review closed. The second review covered the revised
 warnings. Missing and malformed answers have a short, colored disclosure.
 The details are available on demand. A focusable warning triangle beside
 disabled Apply gives its reason. Copy remains available.
@@ -220,8 +221,30 @@ spoken names. No VoiceOver result is inferred here.
 The owner’s earlier acceptances stand. The revised questions are
 `missing-and-malformed-note`, `proposed-fix-box` in session `5c54016c917eb50098a2852a42518985`
 at `/Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/returned/state`.
-The session is serving. Each question is ready and protected at event 18.
+All six questions were ready and protected at event 18.
 The launcher’s offscreen check passed at `2092ff1f4349d5394a6a3affd835e89dcf614708`.
 This is a Fixture agent build. No installed agent ran.
 
 `python3 /Users/jaeger/.attended-review-state/bpr-returned-20261213.LxjmGSQz/changes-v003.i0c3156l/launch.py`
+
+## Revised decisions on 2026-12-13
+
+Session `5c54016c917eb50098a2852a42518985` returned through event 31.
+The reviewed revision was `2092ff1f4349d5394a6a3affd835e89dcf614708`.
+
+- Accepted `missing-and-malformed-note` (`46c632b9-2da2-4912-9f8b-5d7df76e7e04`).
+- Accepted `proposed-fix-box` (`2baa3191-d830-45d0-9cdb-76c5f9dd70a4`).
+
+The handback at event 31 matches the frozen revision and each candidate fingerprint. The session ended and released the reviewed files at event 32.
+
+
+## Accessibility verification on 2026-12-13
+
+The owner accepted keyboard access and naming, then both revised
+warnings. The composed test reads the accessible objects through Qt.
+Draft comment, Draft suggestion, the explanation beside Apply, and both
+warning disclosures expose their names. The explanation and the missing
+block disclosure expose the same details as the visible controls.
+The course passed on macOS. These observations cover this card’s AC09.
+They make no claim about speech. The separate VoiceOver guide remains
+open, including the spoken result of moving a prompt in [[BPR-2150]].
