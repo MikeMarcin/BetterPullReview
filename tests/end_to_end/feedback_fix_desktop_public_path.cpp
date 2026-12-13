@@ -11,6 +11,7 @@
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
+#include "local_draft_fixture_remote.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QApplication>
@@ -113,7 +114,7 @@ namespace {
 		commit(aGit, seed, "README.md", "parser\n", "initial");
 		aGit(aRoot, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
 		aGit(aRoot, { "clone", "--quiet", hosted.string(), primary.string() });
-		aGit(primary, { "remote", "set-url", "origin", "https://github.com/acme/parser.git" });
+		e2e::set_local_draft_fixture_remote(aGit, primary, hosted, "https://github.com/acme/parser.git");
 		aGit(primary, { "checkout", "--quiet", "-b", "feature/tokens" });
 		commit(aGit, primary, "src/parser.cpp", "int count()\n{\n\treturn 2;\n}\n", "count tokens");
 		return primary;

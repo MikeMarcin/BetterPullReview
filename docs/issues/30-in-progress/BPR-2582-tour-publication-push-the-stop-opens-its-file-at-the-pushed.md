@@ -293,3 +293,26 @@ audit failure and the two large-review timing failures on [[BPR-2526]].
 - Resume, provisional rows and return to a tour failed again with their
   old expectations. The corrections are `d56672775`, `70e8452cd` and
   `45f7a3d37`. Feedback evaluation timed out again at 180.02 s.
+
+### Git transport in feedback and draft fixtures
+
+On the one-job Windows rerun the feedback evaluation test took 64 s
+to write the selection image. The test's main thread was still waiting
+with a child process near the 180 s deadline. Opening the associated
+draft checks the hosted branch tip. The fixture set a GitHub origin
+but left Git with no route back to the bare repository it had just
+created. Reopening through the header repeats that check. The installed
+Git port bounds each hosted-tip lookup at 60 s.
+
+Ten draft and feedback fixtures now set a clone-local `insteadOf` rule,
+disable HTTPS transport for that temporary clone and check Git's resolved
+URL with `ls-remote --get-url` before opening the draft. The identity
+shown by the application still comes from the configured GitHub origin.
+The tests change no installation, global Git setting or product deadline.
+
+On macOS dev the ten tests, isolation manifest and wait contract passed
+(12/12). Evaluation took 7.37 s. Evaluation, Fix and Result printed their
+pass markers with seed 2582, time scale 3, two contenders and 125% font
+stretch (3/3). A scratch check with only Git's file transport enabled
+detected the missing rewrite, then read the branch list through the
+fixture URL with spaces in the local paths.

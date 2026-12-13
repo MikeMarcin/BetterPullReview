@@ -11,6 +11,7 @@
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
+#include "local_draft_fixture_remote.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QAction>
@@ -220,7 +221,7 @@ try {
 	commit(*git, seed, "README.md", "engine\n", "initial");
 	(*git)(root, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
 	(*git)(root, { "clone", "--quiet", hosted.string(), worktree.string() });
-	(*git)(worktree, { "remote", "set-url", "origin", "https://github.com/acme/engine.git" });
+	e2e::set_local_draft_fixture_remote(*git, worktree, hosted, "https://github.com/acme/engine.git");
 	(*git)(worktree, { "checkout", "--quiet", "-b", "feature/cancel" });
 	commit(*git, worktree, "src/search.cpp", "int search() { return 2; }\n", "search");
 
