@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-1224-native-tour-stations",
+  "scope": {
+    "issues": [
+      "BPR-1224"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "station-observations",
+      "outcome": "Account for the native review-tour experience on each eligible station.",
+      "work": [
+        {
+          "issue": "BPR-1224"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Bind hardware, OS, Qt, source, executable and scale to each course. Check keyboard, input, accessibility, conflict, layout and responsiveness on each remaining eligible target.",
+        "Preserve the exact accepted Cocoa results and keep native judgments distinct from offscreen render and fixture coverage."
+      ],
+      "boundary": "No support expansion, owner desktop control, real inference or network mutation. Keep the current CLI eligibility."
+    }
+  ],
+  "unplanned_work": []
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-1122-wslg-activation-recheck",
+  "scope": {
+    "issues": [
+      "BPR-1122"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "activation",
+      "outcome": "Determine whether the installed compositor grants activation to a reused Settings window.",
+      "work": [
+        {
+          "issue": "BPR-1122"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Identify the installed WSLg release and Weston revision. Establish a relevant activation change before probing.",
+        "Verify application activation on the specified WSLg station and repeat the native Settings course without the previous refusal allowance."
+      ],
+      "boundary": "Respect the owner\u2019s choice to wait for an upstream fix. Do not change focus policy, install a workaround or file an upstream issue."
+    }
+  ],
+  "unplanned_work": []
+}

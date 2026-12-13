@@ -8,7 +8,7 @@ depends_on: []
 priority: "P3"
 platforms: ["linux"]
 blocked_by: "upstream-wslg"
-metadata: {"origin":"owner verdict on attended candidate BPR-0975-wslg-choice-v001, session 7083474240820608cdf9ff551ddd298f, decision dce91e77-3dc2-49c4-b29e-fb81ca541b82, 2026-09-25","origin_card":"BPR-0975","related_cards":["BPR-0975","BPR-1024","BPR-0961"],"upstream":{"issue":"none filed","observed":"WSLg 1.0.73.2, microsoft/weston-mirror 04d436c7 (weston 9.0.0-213-g04d436c7), rdprail-shell","report":"not filed; the owner declined preparing one (candidate BPR-0975-upstream-report-v001, decision c5d0e284-d3f6-4563-ac30-abccbe01a6d2)","removed_reference":"microsoft/wslg#1022 (Emacs other-frame), removed 2026-12-07 as unrelated"},"change_text_source":"docs/verification/BPR-0975-linux-native-settings.md at 2e6e64d4, section 'The upstream change that would fix it'","reservation":"docs/issues/_reservations/BPR-1122--BPR-1122--c71b4618324f.json"}
+metadata: {"origin":"owner verdict on attended candidate BPR-0975-wslg-choice-v001, session 7083474240820608cdf9ff551ddd298f, decision dce91e77-3dc2-49c4-b29e-fb81ca541b82, 2026-09-25","origin_card":"BPR-0975","related_cards":["BPR-0975","BPR-1024","BPR-0961"],"upstream":{"issue":"none filed","observed":"WSLg 1.0.73.2, microsoft/weston-mirror 04d436c7 (weston 9.0.0-213-g04d436c7), rdprail-shell","report":"not filed; the owner declined preparing one (candidate BPR-0975-upstream-report-v001, decision c5d0e284-d3f6-4563-ac30-abccbe01a6d2)","removed_reference":"microsoft/wslg#1022 (Emacs other-frame), removed 2026-12-07 as unrelated"},"change_text_source":"docs/verification/BPR-0975-linux-native-settings.md at 2e6e64d4, section 'The upstream change that would fix it'","reservation":"docs/issues/_reservations/BPR-1122--BPR-1122--c71b4618324f.json","milestone_plan":{"id":"bpr-1122-wslg-activation-recheck","path":"docs/rfcs/plans/bpr-1122-wslg-activation-recheck/milestone-plan.json"}}
 ---
 # BPR-1122: WSLg refuses application window activation, so a reused Settings window can't take focus; recheck when a WSLg release grants activation
 
@@ -159,3 +159,14 @@ unrelated to the compositor's refusal of `_NET_ACTIVE_WINDOW` and missing
 `xdg_activation_v1` measured here. The reference is removed from the title,
 body and metadata. Nothing is filed upstream; the recheck waits on the WSLg
 release notes. The 2026-11-15 audit line above is kept as written.
+
+## Station recheck on 2026-12-13
+
+JaegAW still reports WSL 2.7.11.0 and WSLg 1.0.73.2 from
+`wsl.exe --version`. Inside Ubuntu, `/mnt/wslg/versions.txt` reports
+the same WSLg and Weston `04d436c7d9a0cd55fa64b6612c7fa678d6fcd077`,
+the previously measured compositor. The [public WSLg release list](https://github.com/microsoft/wslg/releases)
+starts with [1.0.71](https://github.com/microsoft/wslg/releases/tag/v1.0.71),
+which predates this installed build. It cannot establish a later change.
+AC1 still lacks a changed compositor. I left the native focus probe and
+Settings course unrun, the product unchanged and the upstream report unfiled.
