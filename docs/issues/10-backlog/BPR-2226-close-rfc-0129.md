@@ -8,7 +8,7 @@ depends_on: ["BPR-2219", "BPR-2264", "BPR-2270", "BPR-2222", "BPR-2223", "BPR-22
 closeout_for: ["RFC-BPR-0129"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","reconciled":"2026-12-07: BPR-2219, BPR-2264 and BPR-2270 added as delivered-ahead evidence sources"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","reconciled":"2026-12-07: BPR-2219, BPR-2264 and BPR-2270 added as delivered-ahead evidence sources","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 ---
 
 # BPR-2226: Verify and close RFC-BPR-0129

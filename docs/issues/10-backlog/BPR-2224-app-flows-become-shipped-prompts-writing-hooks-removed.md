@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222", "BPR-2223", "BPR-2227"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M2","milestone_acceptance":"AC03, AC04, AC10, AC11, AC12","reconciled":"2026-12-07: hook list brought to the 18 of today (BPR-2274, BPR-2357, BPR-2379); exchange version brought to Profile Settings 5; owner question Q7 open","owner_question":"RFC-BPR-0129 Q7"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M2","milestone_acceptance":"AC03, AC04, AC10, AC11, AC12","reconciled":"2026-12-07: hook list brought to the 18 of today (BPR-2274, BPR-2357, BPR-2379); exchange version brought to Profile Settings 5; owner question Q7 open","owner_question":"RFC-BPR-0129 Q7","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 ---
 
 # Every app flow is a shipped flow.* prompt; the hooks editor and review-skill panel removed, edits saved then dropped, the next Profile Settings version

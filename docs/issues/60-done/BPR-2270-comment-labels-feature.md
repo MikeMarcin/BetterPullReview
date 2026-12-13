@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
-metadata: {"kind":"defect","mandate_revision":"v0-5-0-prerelease-targets-r1","reservation":"docs/issues/_reservations/BPR-2270--BPR-2270--0a26e2f42bfc.json","found_by":"owner, 2026-11-18","related_cards":["BPR-2264","BPR-2267","BPR-2059","BPR-1861","BPR-2258"]}
+metadata: {"kind":"defect","mandate_revision":"v0-5-0-prerelease-targets-r1","reservation":"docs/issues/_reservations/BPR-2270--BPR-2270--0a26e2f42bfc.json","found_by":"owner, 2026-11-18","related_cards":["BPR-2264","BPR-2267","BPR-2059","BPR-1861","BPR-2258"],"milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 ---
 
 # BPR-2270: Comment labels, an editable Feature, so drafted comments carry Conventional Comments labels again

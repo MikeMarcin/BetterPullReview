@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: []
 priority: "P1"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"feature","release":"0.5.0","mandate_revision":"v0-5-0-prerelease-targets-r1","origin":"owner, 2026-11-18: suggested comments are hard to read; one built-in but editable writing prompt rather than editing every prompt; it should be in 0.5.0; then: build it as a Feature, immutable by default, this the one editable Feature, edited in the Prompts library","reservation":"docs/issues/_reservations/BPR-2264--BPR-2264--c77bb219696e.json","related_rfcs":["RFC-BPR-0129","RFC-BPR-0107","RFC-BPR-0128"],"acceptance":["BPR-2264:every-flow","BPR-2264:override","BPR-2264:once","BPR-2264:formats-win","BPR-2264:exchange","BPR-2264:size","BPR-2264:decorations"]}
+metadata: {"kind":"feature","release":"0.5.0","mandate_revision":"v0-5-0-prerelease-targets-r1","origin":"owner, 2026-11-18: suggested comments are hard to read; one built-in but editable writing prompt rather than editing every prompt; it should be in 0.5.0; then: build it as a Feature, immutable by default, this the one editable Feature, edited in the Prompts library","reservation":"docs/issues/_reservations/BPR-2264--BPR-2264--c77bb219696e.json","related_rfcs":["RFC-BPR-0129","RFC-BPR-0107","RFC-BPR-0128"],"acceptance":["BPR-2264:every-flow","BPR-2264:override","BPR-2264:once","BPR-2264:formats-win","BPR-2264:exchange","BPR-2264:size","BPR-2264:decorations"],"milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 ---
 
 # BPR-2264: Writing style, one built-in, editable Feature

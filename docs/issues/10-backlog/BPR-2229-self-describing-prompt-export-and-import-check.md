@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2224", "BPR-2149"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2229--BPR-2230--95323aae2ed0.json","milestone":"M2","milestone_acceptance":"AC18-AC20","reconciled":"2026-12-07: BPR-2149 is done (the prompt pack rides Profile Settings); the version is the next Profile Settings version, Q7 decides older files"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2229--BPR-2230--95323aae2ed0.json","milestone":"M2","milestone_acceptance":"AC18-AC20","reconciled":"2026-12-07: BPR-2149 is done (the prompt pack rides Profile Settings); the version is the next Profile Settings version, Q7 decides older files","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 ---
 
 # A self-describing prompt export, and an import that checks before it writes
