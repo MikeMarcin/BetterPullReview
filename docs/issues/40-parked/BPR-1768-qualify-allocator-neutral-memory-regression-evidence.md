@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1768"
 title: "Qualify allocator-neutral process and allocated-heap regression evidence"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
 metadata: {"origin_rfc":"RFC-BPR-0093","origin":"Owner-directed useful-test audit; remaining unqualified memory risk is a separate follow-up, not a current resource-qualification claim","reservation":"docs/issues/_reservations/BPR-1768--BPR-1768--1126a18b58a3.json","related_cards":["BPR-1763","BPR-1764","BPR-1371","BPR-1767"],"runtime":"build/mimalloc-memory-r8/","runtime_archive":"RFC-BPR-0093-closeout-ehdkjmnz main-runtime/ (Mac copy absent 2026-12-08)","milestone_plan":{"id":"bpr-1768-memory-evidence","path":"docs/rfcs/plans/bpr-1768-memory-evidence/milestone-plan.json"}}
+parked_on: "human-review"
 ---
 
 # Qualify allocator-neutral process and allocated-heap regression evidence
@@ -134,3 +135,8 @@ four ordinary changes stayed below it. All eight released the tracked
 owners. The unchanged resource contracts passed on all four builds.
 The separate cold and peak limits still have real misses. AC4 remains
 open pending an explicit test decision or a causal product improvement.
+
+The single decision `five-close-check` is ready against `8b18176a8` in
+attended session `84c8e443c5197acc1f72fbebfdd45a1b`. Its external state is
+`/Users/jaeger/.attended-review-state/bpr-memory-20261213.Qo8oWUDn/state`.
+No verdict has been recorded. The decision concerns the opt-in check alone.
