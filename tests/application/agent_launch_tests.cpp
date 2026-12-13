@@ -776,6 +776,26 @@ namespace {
 				"a planted parent credential is absent from the child request");
 		}
 
+		// [[BPR-2432]]. The one name Windows localhost resolution needs
+		// reaches the exact request, without opening the profile directories.
+		const auto profiles = core::built_in_agent_profiles();
+		const auto agy      = std::ranges::find(profiles, core::antigravity_acp_profile_id, &core::agent_profile::Id);
+		expect(agy != profiles.end(), "the built-in Antigravity profile is available");
+		const auto system = application::materialize_agent_environment(*agy, [](const std::string& aName) -> std::optional<std::string> {
+			if (aName == "SystemRoot") {
+				return R"(C:\Windows)";
+			}
+			if (aName == "APPDATA" || aName == "USERPROFILE" || aName == "LOCALAPPDATA" || aName == "GITHUB_TOKEN") {
+				return "not admitted";
+			}
+			return std::nullopt;
+		});
+#if defined(_WIN32)
+		expect(system.size() == 1U && system[0].first == "SystemRoot" && system[0].second == R"(C:\Windows)", "only the system directory is added");
+#else
+		expect(system.empty(), "a similarly named environment variable elsewhere is not a Windows directory");
+#endif
+
 		auto hostile               = profile(core::agent_protocol::codex_jsonl_exec);
 		hostile.AllowedEnvironment = {
 			"HOME",

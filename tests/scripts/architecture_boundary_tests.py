@@ -2195,6 +2195,17 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         result = self.run_check({"src/core/src/agent_profile.cpp": policy})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+        declaration = 'constexpr auto antigravity_system_root = "SystemRoot";\n'
+        result = self.run_check({"src/core/src/agent_profile.cpp": policy + declaration})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for source, text in (
+            ("src/core/src/agent_profile.cpp", policy + declaration * 2),
+            ("src/core/src/agent_profile.cpp", policy + 'const char* other = "SystemRoot";\n'),
+            ("src/application/src/agent_launch.cpp", declaration),
+        ):
+            with self.subTest(source=source, text=text):
+                self.assert_failure("environment construction ownership violation", {source: text})
+
         for neighboring_source in (
             "src/core/src/other.cpp",
             "src/application/src/agent_profile.cpp",

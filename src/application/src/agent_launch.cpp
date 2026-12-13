@@ -2987,6 +2987,13 @@ namespace bpr::application {
 		}
 		result.reserve(aProfile.AllowedEnvironment.size());
 		for (const auto& name : aProfile.AllowedEnvironment) {
+#if !defined(_WIN32)
+			// [[BPR-2432]]. A variable with this spelling elsewhere need
+			// not denote the Windows installation directory.
+			if (core::windows_only_agent_environment_name(name)) {
+				continue;
+			}
+#endif
 			if (auto value = aParent(name); value.has_value()) {
 				result.emplace_back(name, std::move(*value));
 			}

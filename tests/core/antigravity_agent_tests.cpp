@@ -69,6 +69,13 @@ namespace {
 			   "it runs agy in a disposable review workspace");
 		expect(core::harness_name(*found) == "Antigravity", "a person calls the harness Antigravity");
 		expect(std::ranges::all_of(found->AllowedEnvironment, core::permitted_agent_environment_name), "its environment names are each permitted");
+		// [[BPR-2432]]. The Windows language server needs the location of
+		// the operating system for local name resolution.
+		expect(core::windows_only_agent_environment_name("SYSTEMROOT") && !core::windows_only_agent_environment_name("HOME"), "the Windows-only name follows environment case folding");
+		expect(std::ranges::contains(found->AllowedEnvironment, "SystemRoot"), "Antigravity admits SystemRoot for Windows localhost resolution");
+		for (const auto& profile : profiles) {
+			expect(!std::ranges::contains(profile.AllowedEnvironment, "SystemRoot") || profile.Id == found->Id, "other profiles retain their own environment");
+		}
 		for (const auto kind : { core::built_in_agent_host_kind::github_com, core::built_in_agent_host_kind::explicit_ghes }) {
 			const auto policy = core::built_in_agent_policy(core::git_host_id{ 1U }, kind);
 			expect(std::ranges::contains(policy.Allowed, core::antigravity_acp_profile_id) && std::ranges::contains(policy.Allowed, core::entry_profile_id(core::agent_protocol::antigravity_acp, 1U)),

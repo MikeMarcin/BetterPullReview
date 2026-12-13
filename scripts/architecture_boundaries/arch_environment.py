@@ -251,6 +251,11 @@ def github_process_runner_environment(g: Gate) -> Iterator[str]:
 def process_environment_names(g: Gate) -> Iterator[str]:
     for source in source_files(g):
         contents = g.read(source)
+        # BPR-2432. Only the core profile's single policy declaration
+        # owns this spelling. A second literal still fails, including in
+        # that file. The materializer asks core about the name.
+        if source == AGENT_PROFILE_POLICY:
+            contents = contents.replace('constexpr auto antigravity_system_root = "SystemRoot";', "", 1)
         if (
             g.m(contents, "\"(HOME|PATH|SystemRoot)\"")
             and source != GITHUB_CLI_TRANSPORT

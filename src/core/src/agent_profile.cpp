@@ -8,6 +8,8 @@
 
 namespace bpr::core {
 	namespace {
+		constexpr auto antigravity_system_root = "SystemRoot";
+
 		[[nodiscard]] constexpr auto ascii_upper(const char aByte) noexcept -> char
 		{
 			return aByte >= 'a' && aByte <= 'z'
@@ -183,12 +185,15 @@ namespace bpr::core {
 			// through BetterPullReview. A name its cached sign-in needs on a
 			// platform is added here, by name, once qualification shows it.
 			{
-				.Id                 = antigravity_acp_profile_id,
-				.DisplayName        = "Antigravity CLI",
-				.Executable         = "agy",
-				.Protocol           = agent_protocol::antigravity_acp,
-				.Workspace          = agent_workspace_policy::disposable_review_workspace,
-				.AllowedEnvironment = { "HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP" },
+				.Id          = antigravity_acp_profile_id,
+				.DisplayName = "Antigravity CLI",
+				.Executable  = "agy",
+				.Protocol    = agent_protocol::antigravity_acp,
+				.Workspace   = agent_workspace_policy::disposable_review_workspace,
+				// [[BPR-2432]]. Windows needs SystemRoot to resolve localhost
+				// when bringing up the language server. The host only supplies
+				// it there. No user configuration directory is added.
+				.AllowedEnvironment = { "HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", antigravity_system_root },
 			},
 		};
 	}
@@ -260,6 +265,11 @@ namespace bpr::core {
 			return "existing_checkout";
 		}
 		return { };
+	}
+
+	auto windows_only_agent_environment_name(const std::string_view aName) noexcept -> bool
+	{
+		return ascii_equal_ignoring_case(aName, antigravity_system_root);
 	}
 
 	auto permitted_agent_environment_name(const std::string_view aName) noexcept
