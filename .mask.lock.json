@@ -1,12 +1,12 @@
 {
   "packages": [
     {
-      "commit": "3c2811eecae956aa6cdcfe1f4d39cc4ccf48c49e",
+      "commit": "8f2329901f8b90f56f6b0436aeac5a47b1d09d5d",
       "git_object_format": "sha1",
       "id": "attended-review",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/attended-review",
-      "payload_digest": "sha256:ac1c7c0bbfdc850b9c2895862a98ce30a28ebd530f3975e7b436336108c3448c",
+      "payload_digest": "sha256:edf4c327bb53162614c98975eb9559cc2a1cbf6c2856f38ddfddaa5adab07c73",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
