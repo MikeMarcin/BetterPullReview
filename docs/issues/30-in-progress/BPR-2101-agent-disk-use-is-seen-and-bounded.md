@@ -146,3 +146,24 @@ views unchanged. The composed Insights test measured 6 MiB in the two
 scratch folders and verified the seeded counts and unreported costs.
 Qt and public-path tests passed. Both private HTTPS and loopback served
 the ready questions. No owner answer is assumed.
+
+## Owner review on 2026-12-13
+
+Session `4104dc453259b804f86309c2fe118f5f` returned through event 25.
+The reviewed revision was `57b43de4f30d1eb48eab340ce2b7e8268604b560`.
+
+- Accepted `cleanup-choices` (`ec00ebf3-8d88-4a53-a142-afea35066500`).
+- Rejected `storage-rows` (`32d8e621-74c8-4217-aab4-ba4ae68815ed`).
+
+The cleanup decision stands. For Storage the owner wanted a visual
+breakdown like the example from AllTheThings. The new ring beside the
+table shows workspace, scratch, Git cache and other bytes, with amounts
+and shares in anchored tooltips. The detailed rows retain their budgets.
+The total and the four amounts are also available as accessible text.
+
+I checked the composed light and dark views with 6 MiB of scratch data
+and the minimum-size view. The first boundary run rejected an unanchored
+tooltip. With the shared anchored tooltip helper, the macOS dev checks
+`qt_insights_agents_section`, `application_insights_public_path`,
+`sqlite_insights_storage` and `architecture_boundaries` passed. Item 5
+still needs a decision on the revised Storage view.

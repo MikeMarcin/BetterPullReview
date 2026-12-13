@@ -11,7 +11,7 @@ and appearance. Centered tabs and two icon actions share the native title-bar
 row, using Qt's expanded client area and the workbench's macOS title suppression;
 the title/status header beneath keeps its own height. Summary uses
 compact cards with space below them, rather than stretching them to fill
-the page. Storage uses thin rows with budget meters.
+the page. Storage pairs budget meters with a breakdown of measured bytes.
 
 The first RFC-BPR-0086 milestone supplies the shell, Summary’s Local data and
 Background work tiles, and Storage. The GitHub budget milestone adds the Summary
@@ -59,8 +59,10 @@ whole as `agent-clones-v1` and removed by profile purge), and uses
 the Git adapter’s existing inventory walk for each repository cache. It shows
 128 MiB for Markdown images, 768 MiB for the Review Cycles store, 50 MiB for
 logs and 64 GiB per repository cache. There is no aggregate Git cache quota.
-The total counts each component once; repository detail rows are not added
-again. An unreadable or linked entry is unavailable, rather than zero.
+The ring beside the table groups measured bytes into agent workspaces,
+scratch folders, the Git cache and other local data. Hover over a segment
+or its legend to see its share. Repository detail rows are already in the
+Git cache total. Each component counts once. An unreadable or linked entry is unavailable, rather than zero.
 Repository names learned from accepted reads stay local; an older unnamed
 cache uses its abbreviated cache identity until it is opened again.
 

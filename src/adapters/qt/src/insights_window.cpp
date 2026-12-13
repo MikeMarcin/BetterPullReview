@@ -1,5 +1,6 @@
 #include "bpr/qt/insights_window.hpp"
 
+#include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/insights_calendar.hpp"
 #include "bpr/qt/insights_chart.hpp"
 #include "bpr/qt/native_window_chrome.hpp"
@@ -32,6 +33,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <utility>
 
@@ -447,6 +449,169 @@ namespace bpr::qt {
 		}
 	}
 
+	/// The host's total already includes the Git cache. Its repository rows
+	/// are details, as are the stores left after the three named categories.
+	class storage_breakdown final : public QWidget
+	{
+	public:
+		explicit storage_breakdown(QWidget* aParent)
+			: QWidget{ aParent }
+		{
+			setObjectName(QStringLiteral("insightsStorageBreakdown"));
+			setAccessibleName(tr("Storage by category"));
+			setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+			anchor_tooltips(*this, [this](const QPoint aPoint) { return tooltip_at(aPoint); });
+		}
+
+		void apply(const application::insights_snapshot& aSnapshot)
+		{
+			Total          = aSnapshot.TotalBytes;
+			Partial        = aSnapshot.CutShort;
+			Parts          = { part{ tr("Agent workspaces") }, part{ tr("Agent scratch folders") }, part{ tr("Git cache"), aSnapshot.GitBytes }, part{ tr("Other local data") } };
+			auto remaining = Total;
+			for (const auto& row : aSnapshot.Storage) {
+				if (row.Repository) {
+					continue;
+				}
+				if (row.Name == "Agent workspaces" || row.Name == "Agent scratch folders") {
+					auto& entry   = Parts[row.Name == "Agent workspaces" ? 0U : 1U];
+					entry.Amount  = row.Bytes;
+					entry.Partial = row.CutShort;
+				}
+			}
+			for (const auto& entry : Parts) {
+				if (remaining && entry.Amount) {
+					if (*entry.Amount > *remaining) {
+						remaining.reset();
+						break;
+					}
+					*remaining -= *entry.Amount;
+				}
+			}
+			Parts.back().Amount = remaining;
+			QStringList facts{ total_label() };
+			for (const auto& entry : Parts) {
+				facts.push_back(description(entry));
+			}
+			setAccessibleDescription(facts.join(QStringLiteral(". ")));
+			update();
+		}
+
+		void set_colors(QColor aPrimary, QColor aSecondary)
+		{
+			Primary   = std::move(aPrimary);
+			Secondary = std::move(aSecondary);
+			update();
+		}
+
+	protected:
+		void paintEvent(QPaintEvent*) override
+		{
+			QPainter painter{ this };
+			painter.setRenderHint(QPainter::Antialiasing);
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(palette().color(QPalette::Base));
+			painter.drawRoundedRect(rect(), 8, 8);
+			const auto       primary   = Primary.isValid() ? Primary : palette().color(QPalette::Highlight);
+			const auto       secondary = Secondary.isValid() ? Secondary : QColor::fromHsv((primary.hsvHue() + 285) % 360, 170, 178);
+			const std::array colors{ primary, secondary, QColor::fromHsv(32, 191, 220), palette().color(QPalette::PlaceholderText) };
+			const auto       ring   = ring_rect();
+			const auto       stroke = ring.width() * 0.16;
+			painter.setPen(QPen{ outline(palette()), stroke });
+			painter.drawArc(ring, 0, 5760);
+			double start = 0;
+			for (std::size_t i = 0; i < Parts.size(); ++i) {
+				const auto& entry = Parts[i];
+				const auto  end   = start + share(entry);
+				painter.setPen(QPen{ colors[i], stroke, Qt::SolidLine, Qt::FlatCap });
+				const auto beginAngle = qRound(start * 5760);
+				painter.drawArc(ring, 1440 - beginAngle, beginAngle - qRound(end * 5760));
+				start           = end;
+				const auto line = legend_line(i);
+				painter.setPen(Qt::NoPen);
+				painter.setBrush(colors[i]);
+				painter.drawEllipse(line.left(), line.center().y() - 4, 9, 9);
+				painter.setPen(palette().color(QPalette::Text));
+				const auto amount    = value(entry);
+				const auto available = line.width() - 26 - fontMetrics().horizontalAdvance(amount);
+				painter.drawText(line.adjusted(18, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(entry.Name, Qt::ElideRight, std::max(0, available)));
+				painter.drawText(line, Qt::AlignRight | Qt::AlignVCenter, amount);
+			}
+			painter.setPen(palette().color(QPalette::Text));
+			auto bold = font();
+			bold.setBold(true);
+			painter.setFont(bold);
+			painter.drawText(ring, Qt::AlignCenter, total_label());
+		}
+
+		auto tooltip_at(const QPoint aPoint) const -> std::optional<anchored_tooltip_target>
+		{
+			const auto ring     = ring_rect();
+			const auto radial   = QLineF{ ring.center(), QPointF{ aPoint } };
+			const auto radius   = ring.width() * 0.5;
+			const auto onRing   = std::abs(radial.length() - radius) <= ring.width() * 0.08;
+			const auto fraction = std::fmod(450.0 - radial.angle(), 360.0) / 360.0;
+			double     end      = 0;
+			for (std::size_t i = 0; i < Parts.size(); ++i) {
+				end += share(Parts[i]);
+				if (legend_line(i).contains(aPoint) || (onRing && fraction < end)) {
+					return anchored_tooltip_target{ onRing ? ring.adjusted(-ring.width() * 0.08, -ring.width() * 0.08, ring.width() * 0.08, ring.width() * 0.08).toAlignedRect() : legend_line(i), description(Parts[i]) };
+				}
+			}
+			return std::nullopt;
+		}
+
+	private:
+		struct part
+		{
+			QString                      Name;
+			std::optional<std::uint64_t> Amount  = std::nullopt;
+			bool                         Partial = false;
+		};
+		std::array<part, 4>          Parts;
+		std::optional<std::uint64_t> Total;
+		bool                         Partial = false;
+		QColor                       Primary, Secondary;
+
+		auto line_height() const -> int { return std::max(26, fontMetrics().height() + 7); }
+		auto legend_line(const std::size_t aIndex) const -> QRect
+		{
+			return { 14, height() - 12 - (4 - static_cast<int>(aIndex)) * line_height(), width() - 28, line_height() };
+		}
+		auto ring_rect() const -> QRectF
+		{
+			const auto room = legend_line(0).top();
+			const auto side = std::max(0, std::min(width(), room) - 62);
+			return { (width() - side) * 0.5, (room - side) * 0.5, static_cast<double>(side), static_cast<double>(side) };
+		}
+		auto total_label() const -> QString
+		{
+			if (!Total) {
+				return tr("Unavailable");
+			}
+			return (Partial ? tr("At least\n%1") : tr("On disk\n%1")).arg(bytes(Total));
+		}
+		auto value(const part& aPart) const -> QString
+		{
+			if (!aPart.Amount) {
+				return QStringLiteral("—");
+			}
+			return aPart.Partial ? tr("≥ %1").arg(bytes(aPart.Amount)) : bytes(aPart.Amount);
+		}
+		auto share(const part& aPart) const -> double
+		{
+			return Total && *Total && Parts.back().Amount ? static_cast<double>(aPart.Amount.value_or(0)) / static_cast<double>(*Total) : 0;
+		}
+		auto description(const part& aPart) const -> QString
+		{
+			auto result = tr("%1 · %2").arg(aPart.Name, value(aPart));
+			if (Total && *Total && aPart.Amount && Parts.back().Amount) {
+				result += tr(" · %1% of measured bytes").arg(QLocale{ }.toString(share(aPart) * 100, 'f', 1));
+			}
+			return result;
+		}
+	};
+
 	insights_window::insights_window(QWidget* aParent)
 		: QWidget{ aParent, Qt::Window }
 	{
@@ -567,14 +732,20 @@ namespace bpr::qt {
 				Stores->setHorizontalHeaderLabels({ tr("Store"), tr("On disk and budget") });
 				Stores->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
 				Stores->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-				Stores->horizontalHeader()->hide();
+				Stores->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+				Stores->horizontalHeaderItem(1)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
 				Stores->verticalHeader()->hide();
 				Stores->setFrameShape(QFrame::NoFrame);
 				Stores->setShowGrid(false);
 				Stores->setEditTriggers(QAbstractItemView::NoEditTriggers);
 				Stores->setSelectionBehavior(QAbstractItemView::SelectRows);
 				Stores->setItemDelegate(new storage_delegate{ *Stores });
-				column->addWidget(Stores, 1);
+				auto* storage = new QHBoxLayout;
+				storage->setSpacing(12);
+				StorageBreakdown = new storage_breakdown{ page };
+				storage->addWidget(Stores, 5);
+				storage->addWidget(StorageBreakdown, 3);
+				column->addLayout(storage, 1);
 				auto* actions = new QHBoxLayout;
 				auto* manage  = new quiet_push_button{ tr("Manage cached repositories…"), page };
 				manage->setObjectName(QStringLiteral("insightsManageCaches"));
@@ -1077,6 +1248,7 @@ namespace bpr::qt {
 		SecondaryChartColor = std::move(aSecondary);
 		static_cast<budget_bar*>(BudgetBar)->set_color(PrimaryChartColor);
 		GithubChart->set_colors(PrimaryChartColor, SecondaryChartColor);
+		StorageBreakdown->set_colors(PrimaryChartColor, SecondaryChartColor);
 		ReviewCalendar->set_color(PrimaryChartColor);
 		EnergyCalendar->set_color(PrimaryChartColor);
 		EnergyChart->set_colors(PrimaryChartColor, SecondaryChartColor);
@@ -1312,6 +1484,7 @@ namespace bpr::qt {
 								   : aSnapshot.CutShort ? tr("On disk, at least %1 in all. A folder had more files than one measure counts.").arg(bytes(aSnapshot.TotalBytes))
 														: tr("On disk, %1 in all").arg(bytes(aSnapshot.TotalBytes)));
 		StorageStatus->setToolTip(tr("SQLite sizes include WAL and SHM files. Measured %1.").arg(QLocale{ }.toString(QDateTime::fromSecsSinceEpoch(aSnapshot.StorageUnixSeconds).time(), QLocale::ShortFormat)));
+		StorageBreakdown->apply(aSnapshot);
 		Stores->setRowCount(static_cast<int>(aSnapshot.Storage.size()));
 		for (std::size_t index = 0; index < aSnapshot.Storage.size(); ++index) {
 			const auto& row = aSnapshot.Storage[index];
