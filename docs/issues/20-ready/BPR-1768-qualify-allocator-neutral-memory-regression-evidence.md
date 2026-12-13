@@ -2,12 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1768"
 title: "Qualify allocator-neutral process and allocated-heap regression evidence"
-status: "Backlog"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
-metadata: {"origin_rfc":"RFC-BPR-0093","origin":"Owner-directed useful-test audit; remaining unqualified memory risk is a separate follow-up, not a current resource-qualification claim","reservation":"docs/issues/_reservations/BPR-1768--BPR-1768--1126a18b58a3.json","related_cards":["BPR-1763","BPR-1764","BPR-1371","BPR-1767"],"runtime":"build/mimalloc-memory-r8/","runtime_archive":"RFC-BPR-0093-closeout-ehdkjmnz main-runtime/ (Mac copy absent 2026-12-08)"}
+metadata: {"origin_rfc":"RFC-BPR-0093","origin":"Owner-directed useful-test audit; remaining unqualified memory risk is a separate follow-up, not a current resource-qualification claim","reservation":"docs/issues/_reservations/BPR-1768--BPR-1768--1126a18b58a3.json","related_cards":["BPR-1763","BPR-1764","BPR-1371","BPR-1767"],"runtime":"build/mimalloc-memory-r8/","runtime_archive":"RFC-BPR-0093-closeout-ehdkjmnz main-runtime/ (Mac copy absent 2026-12-08)","milestone_plan":{"id":"bpr-1768-memory-evidence","path":"docs/rfcs/plans/bpr-1768-memory-evidence/milestone-plan.json"}}
 ---
 
 # Qualify allocator-neutral process and allocated-heap regression evidence
