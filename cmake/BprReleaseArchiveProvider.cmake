@@ -27,8 +27,6 @@ function(bpr_configure_release_archive)
     endif()
     set(CPM_BprLibArchive_SOURCE "")
     set(CPM_DECLARATION_BprLibArchive "")
-    set(archive_arguments
-        NAME BprLibArchive VERSION "${libarchive_version}" DOWNLOAD_ONLY YES FORCE YES)
     if(BPR_DEPENDENCY_OFFLINE)
         file(GLOB candidates "${CPM_SOURCE_CACHE}/bprlibarchive/*/libarchive/archive.h")
         set(cached "")
@@ -42,13 +40,16 @@ function(bpr_configure_release_archive)
         if(NOT cached)
             message(FATAL_ERROR "Offline release staging requires cached LibArchive ${libarchive_version}")
         endif()
-        list(APPEND archive_arguments SOURCE_DIR "${cached}")
+        bpr_cpm_cached_source(BprLibArchive "${libarchive_version}" "${cached}")
     else()
-        list(APPEND archive_arguments
+        CPMAddPackage(
+            NAME BprLibArchive
+            VERSION "${libarchive_version}"
+            DOWNLOAD_ONLY YES
+            FORCE YES
             URL "https://libarchive.org/downloads/libarchive-${libarchive_version}.tar.xz"
             URL_HASH "SHA256=888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde")
     endif()
-    CPMAddPackage(${archive_arguments})
     if(NOT BprLibArchive_SOURCE_DIR OR NOT EXISTS "${BprLibArchive_SOURCE_DIR}/libarchive/archive.h")
         message(FATAL_ERROR "CPM did not provide LibArchive ${libarchive_version}")
     endif()

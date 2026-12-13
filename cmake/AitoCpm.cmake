@@ -238,3 +238,19 @@ function(bpr_load_cpm)
         endif()
     endforeach()
 endfunction()
+
+# The caller has already found and locked the cached source. Keep that
+# offline choice explicit in FetchContent as well. With SOURCE_DIR alone,
+# CMake 4.4's direct population passes an empty first argument to the
+# download parser, which fails the Windows build's strict author checks.
+function(bpr_cpm_cached_source package version directory)
+    CPMAddPackage(
+        NAME "${package}"
+        VERSION "${version}"
+        SOURCE_DIR "${directory}"
+        UPDATE_DISCONNECTED YES
+        DOWNLOAD_ONLY YES
+        FORCE YES
+    )
+    set(${package}_SOURCE_DIR "${${package}_SOURCE_DIR}" PARENT_SCOPE)
+endfunction()

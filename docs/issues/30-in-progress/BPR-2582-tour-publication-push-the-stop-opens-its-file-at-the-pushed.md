@@ -316,3 +316,28 @@ pass markers with seed 2582, time scale 3, two contenders and 125% font
 stretch (3/3). A scratch check with only Git's file transport enabled
 detected the missing rewrite, then read the branch list through the
 fixture URL with spaces in the local paths.
+
+### Strict cached dependency configuration
+
+The narrow Windows repeat `directStores1` on the original `8b9101d79`
+build kept four CTest jobs. All eight SQLite rows that timed out,
+the ledger and the dependency contract passed together in 272.04 s.
+The ledger took 86.34 s and the dependency contract 271.90 s. This
+did not reproduce the eight timeouts, so their schedule is unchanged.
+
+The next Windows build at `0e8b58457` stopped at configure. The earlier
+CPM probe had accepted a warning which Windows Release treats as an
+error. With only a local source directory, CMake 4.4's direct population
+gave the download parser an empty first argument. I reproduced the error
+with the minimal project on both macOS and Windows.
+
+The common cached-source path now explicitly requests disconnected
+updates for SQLite, Extra CMake Modules, KSyntaxHighlighting and
+LibArchive. The regression runs the same helper with
+`-Werror=author` and requires exactly one CMake cache. It failed on the
+earlier call and passed after the correction, along with the corrupt
+archive rejection. The strict native Visual Studio probe generated three
+projects with vcpkg disabled and the caller's other global preserved.
+The full Mac dev configuration passed offline with strict warnings and
+again with the normal preset. The change keeps archive hashes,
+source checks, cache locks and warning levels intact.

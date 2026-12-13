@@ -1114,8 +1114,7 @@ class DependencyModernizationTests(unittest.TestCase):
                 "set(BPR_DEPENDENCY_OFFLINE ON)\n"
                 f"include([==[{(ROOT / 'cmake/AitoCpm.cmake').as_posix()}]==])\n"
                 "bpr_load_cpm()\n"
-                'CPMAddPackage(NAME BprProbe VERSION 1.0.0 SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/local" '
-                "DOWNLOAD_ONLY YES FORCE YES)\n"
+                'bpr_cpm_cached_source(BprProbe 1.0.0 "${CMAKE_CURRENT_SOURCE_DIR}/local")\n'
                 'file(READ "${BprProbe_SOURCE_DIR}/content.txt" content)\n'
                 'if(NOT content STREQUAL "fixture")\n'
                 '    message(FATAL_ERROR "CPM did not provide the fixture")\n'
@@ -1125,7 +1124,7 @@ class DependencyModernizationTests(unittest.TestCase):
             build = root / "build"
             configured = subprocess.run(
                 [
-                    str(CMAKE_COMMAND), "-S", str(source), "-B", str(build),
+                    str(CMAKE_COMMAND), "-Werror=author", "-S", str(source), "-B", str(build),
                     "-G", "Ninja", f"-DCPM_SOURCE_CACHE={cache}",
                 ],
                 capture_output=True,
