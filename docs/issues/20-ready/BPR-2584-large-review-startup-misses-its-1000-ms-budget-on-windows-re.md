@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2584"
 title: "Large review startup misses its 1000 ms budget on Windows Release"
-status: "Backlog"
+status: "Ready"
 rfcs: []
 depends_on: []
 priority: "P2"
