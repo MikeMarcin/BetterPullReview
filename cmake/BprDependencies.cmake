@@ -237,6 +237,23 @@ function(bpr_configure_dependencies)
         set(BPR_PRODUCT_QT_VERSION "${Qt6_VERSION}" PARENT_SCOPE)
 
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            # [[BPR-1449]]. The GitHub adapter's feedback-body digests use
+            # the distribution's shared libcrypto.
+            bpr_reject_dependency_redirect(OpenSSL)
+            bpr_require_dependency_target_absent(OpenSSL::Crypto OpenSSL)
+            set(OpenSSL_FIND_COMPONENTS Crypto)
+            set(OpenSSL_FIND_REQUIRED TRUE)
+            set(OpenSSL_FIND_REQUIRED_Crypto TRUE)
+            set(OpenSSL_FIND_VERSION "3.0")
+            set(OPENSSL_USE_STATIC_LIBS FALSE)
+            bpr_include_builtin_find_module(OpenSSL)
+            bpr_require_dependency_target(OpenSSL::Crypto OpenSSL)
+            get_target_property(bpr_libcrypto OpenSSL::Crypto IMPORTED_LOCATION)
+            if(NOT bpr_libcrypto MATCHES "\\.so(\\.[0-9]+)*$")
+                message(FATAL_ERROR "The Linux GitHub adapter requires shared system libcrypto")
+            endif()
+            list(APPEND records "OpenSSL|CMAKE_MODULE|OpenSSL::Crypto")
+
             bpr_reject_dependency_redirect(PkgConfig)
             bpr_require_dependency_target_absent(
                 PkgConfig::BPR_LIBSECRET

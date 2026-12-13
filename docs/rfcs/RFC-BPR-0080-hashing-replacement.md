@@ -33,7 +33,7 @@ coordinating session on 2026-10-13:
   object-ID construction, verification and publication path, shown by code
   inspection and test. A Git-header collision vector is not required.
 
-Q3 is not asked: the Linux backend has not been measured. The amendment
+Q3 was deferred until the Linux station measurements. The amendment
 changes the collision-input evaluation, the sha1dc decision rule and AC03,
 each marked below; the [amendment record](assets/hashing-replacement-v1/proposed-owner-amendment-2026-10-13.md)
 keeps the text before and after. Nothing else changes: in particular the
@@ -88,8 +88,9 @@ station, host window-thread and release closeout gaps remain open.
 - [[BPR-1448]] (done 2026-12-08): the Windows station ran; CNG passes the 0.9x
   rule against the portable path (2.01x to 2.08x) and is in core since
   [[BPR-1617]].
-- Open: Q3, on which the Linux station card [[BPR-1449]] is parked (its
-  libcrypto backend passed), and closeout ([[BPR-1453]]).
+- [[BPR-1449]]: the Linux station measured system libcrypto, the owner
+  answered Q3 **Accept** on 2026-12-12, and the GitHub adapter uses it for
+  feedback body digests. [[BPR-1453]] owns RFC closeout.
 
 ## Problem and grounded current behavior
 
@@ -223,7 +224,7 @@ nothing. The host's existing body-digest port and off-window scheduling remain.
 |---|---|---|---|---|
 | sha1collisiondetection | MIT | none; upstream says it "takes less than twice the amount of time as regular SHA-1" | pure C; Git-exact | SHA-1 |
 | HACL\* `Hacl_Hash_SHA2` | MIT (generated C) | none | pure; verified; the streaming API allocates, so the wrapper uses block-level calls or proves the contract | core SHA-256 |
-| CommonCrypto / CNG / libcrypto | system | yes where the CPU has it | r4 admits CommonCrypto/CNG for core SHA-256; Linux libcrypto remains a host-only proposal; no collision detection | CommonCrypto/CNG core adoption authorized; existing host-site evidence retained |
+| CommonCrypto / CNG / libcrypto | system | yes where the CPU has it | r4 admits CommonCrypto/CNG for core SHA-256; Q3 admits Linux libcrypto for feedback body digests | CommonCrypto/CNG in core; libcrypto on Linux behind the feedback body digest port |
 | `QCryptographicHash` | Qt (shipped) | none in the pinned build | Qt is barred from core and application; SHA-256 measured slower than core | keep only the existing non-identity uses |
 | Botan 3 | BSD-2-Clause | yes | OS-based CPU detection; adds nothing over platform crypto in the host | reject |
 | OpenSSL or BoringSSL vendored subset | Apache-2.0 / ISC-style | yes | perlasm build, process-global state, heavy release burden | reject; Linux uses the system libcrypto through the port |
@@ -256,11 +257,11 @@ unready until it is answered.
   pure, verified, widely vendored. It does not fit: no speed gain, and the
   streaming layer allocates. *Recommended: Accept.* If rejected, core keeps
   its first-party SHA-256.
-- **Q3 (unanswered; only if the Linux port backend passes its rule): may the
-  Linux build link the system libcrypto directly?** That would make libcrypto
-  a load-time requirement and add a package dependency record. Today Qt's TLS
-  plugin loads it. *Recommended: Accept if the Linux measurement passes.* If
-  rejected, Linux keeps the core path.
+- **Q3 (answered Accept, 2026-12-12): may the Linux build link the system
+  libcrypto directly?** Linux now requires the distribution's libcrypto at
+  startup for feedback body digests. This uses the OpenSSL package dependency
+  already declared for Qt's TLS plugin. See [[BPR-1449]] and the
+  [Linux adoption evidence](../verification/RFC-BPR-0080.md#linux-host-port-adoption-2026-12-12).
 
 ### Evaluation
 

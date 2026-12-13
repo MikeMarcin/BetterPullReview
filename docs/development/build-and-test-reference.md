@@ -186,16 +186,16 @@ acquired by a pinned provider into the shared dependency cache and then
 resolved through its ordinary CMake config package, so discovery does not
 depend on how Qt arrived. `BPR_QT_ROOT` names an existing prefix to use
 instead, and `BPR_QT_PROVIDER=OFF` restores the former requirement that the
-caller install Qt themselves. Python and Git use the
-standard CMake find modules, while Linux libsecret and libxcb use
+caller install Qt themselves. Python, Git and Linux OpenSSL use CMake's
+built-in find modules. Linux libsecret and libxcb use
 `pkg-config`; each is discovered only when its selected target graph needs it.
 The centralized provider requires the Qt libraries plus `Qt6::rcc`,
-`Python3::Interpreter`, `Git::Git`, `LibSecret::LibSecret` and, on Linux,
-`PkgConfig::BPR_XCB` before product targets are declared, so
+`Python3::Interpreter`, `Git::Git`, and on Linux `LibSecret::LibSecret`,
+`OpenSSL::Crypto` and `PkgConfig::BPR_XCB`, before product targets are declared, so
 adapters and tests never repeat package discovery. Those target names must not
 be predeclared by a parent project: the provider rejects collisions before
 discovery so its target-provenance audit cannot describe an injected target as
-an installed package. Python, Git, Threads, and `PkgConfig` are selected
+an installed package. Python, Git, Threads, OpenSSL and `PkgConfig` are selected
 explicitly from CMake's built-in module providers regardless of
 `CMAKE_FIND_PACKAGE_PREFER_CONFIG`; package redirects for provider-owned names
 are rejected before any redirect script can execute.

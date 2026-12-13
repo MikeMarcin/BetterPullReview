@@ -45,7 +45,7 @@ Build from committed, clean source.
 |---|---|---|
 | macOS | `macos-release`: universal x86_64/arm64, minimum macOS 14.4; app and ZIP, plus DMG for a full release | The existing Qt/macOS toolchain. Local prepare mode needs no Apple credential. |
 | Windows x64 (tested on Windows 11) | `windows-app-release`: WiX dual-context MSI, Just me or Everyone (CPack's WiX v4+ .NET-tool mode, `CPACK_WIX_VERSION 4`; pinned WiX 5.0.2) | Native MSVC x64 developer environment, Ninja, WiX 5.0.2 with matching `WixToolset.UI.wixext`, Python 3.13+, MASK, the Qt provider SBOM, `VCToolsRedistDir`, and `BPR_MSVC_REDISTRIBUTION_NOTICE` pointing to the licensed toolchain's applicable redistribution notice |
-| Ubuntu 26.04 LTS x86_64 (WSL2 can produce it) | `linux-package`: DEB and per-user archive | A C++23 compiler and library that pass the build's checks, the Qt provider SBOM, `patchelf`, `readelf`, `ldd`, Debian packaging tools, and libsecret and libxcb development files |
+| Ubuntu 26.04 LTS x86_64 (WSL2 can produce it) | `linux-package`: DEB and per-user archive | A C++23 compiler and library that pass the build's checks, the Qt provider SBOM, `patchelf`, `readelf`, `ldd`, Debian packaging tools, and OpenSSL 3, libsecret and libxcb development files |
 
 All hosts also need CMake 4.4.2, Ninja, Python 3.13+, MASK and a C++23
 compiler and library accepted by the root feature checks. MASK deploys the
@@ -1013,6 +1013,10 @@ Developer ID signature or notarization.
 
 Qt's libraries and plugins are bundled privately on every platform. On Linux
 the package also carries its own build of ICU 73.2.
+The Linux executable loads system `libcrypto.so.3` at startup for feedback
+body hashing ([[BPR-1449]]). The DEB declares `libssl3t64` and the RPM
+configuration declares `openssl-libs`. For the Ubuntu per-user archive,
+install `libssl3t64` through the distribution package manager before launch.
 
 ### Update detail
 

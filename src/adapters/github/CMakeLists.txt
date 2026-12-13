@@ -199,6 +199,7 @@ if(BPR_BUILD_QT OR BPR_BUILD_TOUR_CLI)
             better_pull_review_adapter_github
             PRIVATE
                 LibSecret::LibSecret
+                OpenSSL::Crypto
         )
     endif()
 

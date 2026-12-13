@@ -72,6 +72,8 @@ to apply the opt-out; no machine-wide vcpkg change is needed.
 
 **Linux only:**
 
+- OpenSSL 3 development files and shared libcrypto (`libssl-dev` on Ubuntu),
+  for feedback body hashing in the GitHub adapter
 - Stable `libsecret-1>=0.20.0` and its development metadata
 - libxcb's development metadata (`xcb` in `pkg-config`), for the application's
   X11 activation host

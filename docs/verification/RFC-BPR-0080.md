@@ -18,14 +18,12 @@ Linux x64 ran on 2026-12-07 ([[BPR-1449]]; see
 | Q2: add HACL*'s generated SHA-2 C (MIT) to core's approved libraries? | Accept | 2026-10-13 |
 | Waive the idle-machine condition for the macOS speed measurements | Accept ("the loaded macOS speed measurements are accepted for the adopt rules") | 2026-10-13 |
 | Amendment: the collision requirement is met by detection on raw byte streams plus the same library at every object-ID path, shown by inspection and test | Accept ("A Git-header collision vector is not required") | 2026-10-13 |
-| Q3: may the Linux build link the system libcrypto directly? | Pending: the Linux backend passed its throughput rule on 2026-12-07 and the question goes to the owner with that measurement ([[BPR-1449]]) | — |
+| Q3: may the Linux build link the system libcrypto directly? | Accept ([[BPR-1449]]) | 2026-12-12 |
 
 ## Decisions
 
-The decisions below were made before the owner's answers. With Q1 and Q2
-accepted and the idle-machine condition waived for these macOS rows, both
-candidates meet their adopt rules on macOS; adoption is [[BPR-1450]] and
-[[BPR-1451]].
+The macOS rows retain the decisions at the time of the original evaluation.
+The Windows and Linux rows include the later station decisions.
 
 | Component | Role | Decision | Rule result on macOS arm64 |
 |---|---|---|---|
@@ -33,7 +31,7 @@ candidates meet their adopt rules on macOS; adoption is [[BPR-1450]] and
 | HACL* `Hacl_Hash_SHA2` | Core SHA-256 | **Eligible pending Q2** | Gate: zero mismatches, including `main`'s whole history as SHA-256. W1 to W3: 1.18x to 1.48x the core SHA-256 (rule: at least 0.9x; run 1: 1.32x to 1.71x). The block-level wrapper allocates nothing. |
 | CommonCrypto behind a host port | Bulk SHA-256 the host already holds, on macOS | **Throughput condition passes; site decision pending [[BPR-1447]]** | Inputs of 1 MiB or more: 7.11x to 8.54x core (rule: at least 3x on a SHA-extension target; run 1: 7.35x to 9.56x). The site condition (10 ms less window-thread hashing at 10k, or none on the window thread) can be measured only with the port built. |
 | CNG `BCrypt*` | The same, on Windows | **Passes; in core since [[BPR-1617]]** | Measured on the Windows x64 station (no SHA extensions; see [Windows x64](#windows-x64-bpr-1448-2026-12-08)): gate zero mismatches; inputs of 1 MiB or more 2.01x to 2.08x the portable core path, HACL* (rule: at least 0.9x on a target without them). The site moves the body hashing off the window thread: 23 to 26 ms less at 10k. |
-| System libcrypto behind the port | The same, on Linux | **Eligible pending Q3** | Measured on the Linux x64 station (no SHA extensions; see [Linux x64](#linux-x64-bpr-1449-2026-12-07)): gate zero mismatches; inputs of 1 MiB or more 1.74x to 2.21x core SHA-256 (rule: at least 0.9x on a target without them; run 2: 2.02x to 2.07x). The site already moves the body hashing off the window thread. |
+| System libcrypto behind the port | Feedback body SHA-256 on Linux | **Adopted after Q3 Accept** | Measured on the Linux x64 station (no SHA extensions; see [Linux x64](#linux-x64-bpr-1449-2026-12-07)): gate zero mismatches; inputs of 1 MiB or more 1.74x to 2.21x core SHA-256 (rule: at least 0.9x on a target without them; run 2: 2.02x to 2.07x). The site already moves the body hashing off the window thread. |
 | `QCryptographicHash` | Identity and bulk roles | **Rejected, as before** | SHA-256 at 0.52x to 0.71x core over both runs, as the RFC's grounding table found (247 against 433 MB/s). Its SHA-1 is 2.64x to 4.84x core, also as the grounding found, but detects nothing. Its existing non-identity uses are unchanged. |
 | First-party SHA-1 hashing whole blocks | The RFC's control arm | **Measured, not adopted** | 1.45x to 1.95x core SHA-1 over both runs, below sha1dc on every workload. [[BPR-1452]] takes it up only on a Q1 Reject. |
 
@@ -293,9 +291,9 @@ named above are not this site and were not run.
   update must recheck it.
 - **Host port ([[BPR-1447]]).** Built and adopted on macOS for the feedback
   body digests; see "Host port" above.
-- **Stations ([[BPR-1448]], [[BPR-1449]]).** Both ran (Windows 2026-12-08,
-  Linux 2026-12-07; sections above). CNG passes and is in core; the Linux
-  libcrypto backend waits on Q3.
+- **Stations ([[BPR-1448]], [[BPR-1449]]).** Windows ran on 2026-12-08 and
+  Linux on 2026-12-07. CNG passed and is in core. The owner accepted Q3 and
+  the GitHub adapter gained a Linux host backend on 2026-12-12.
 - **Every adoption.** The RFC's packaging (provenance, licence,
   `dependencies.json`, notices, SPDX, corresponding source) and the
   `architecture_boundaries` allow-list change happen only with the owner's
@@ -401,7 +399,7 @@ OpenSSL has no SHA-NI to use on this CPU; it runs its AVX2 code. The 2x is
 that code against HACL*'s portable C.
 
 **Window thread.** `application_feedback_counter_costs` in the same tree, the
-port's core backend (the Linux backend today), medians in ms:
+port's core backend (the Linux backend at the time), medians in ms:
 
 | Phase | Workload | Run 2 | Run 1 | Core hashed on the window thread |
 |---|---|---|---|---|
@@ -429,6 +427,21 @@ port's core backend (the Linux backend today), medians in ms:
   here, because the port's Linux backend is added only after a Q3 Accept
   ([[BPR-1449]] AC3).
 - `QCryptographicHash`: SHA-256 0.66x to 0.82x core; rejected, as before.
+
+## Linux host port adoption (2026-12-12)
+
+The owner answered **Accept** to “Use the system libcrypto for feedback on
+Linux?” in attended session `87e0648c1b41789c1978a68a231a702e`,
+candidate `linux-hashing` at `9c9cf4146`. The decision
+`995f3c0c-c673-4813-8eb9-5422c1c45ad9` was saved at 16:24 PST and recorded
+through handback event 16.
+
+The Linux GitHub adapter now uses EVP SHA-256 for the feedback body digest
+port on the provider worker. If any native call fails, the port recomputes the
+batch through the core SHA-256 port before returning. The central dependency
+audit records `OpenSSL|CMAKE_MODULE|OpenSSL::Crypto` for the Linux product
+graph. Linux packages declare system OpenSSL through the existing DEB
+`libssl3t64` and RPM `openssl-libs` requirements.
 
 ## Windows x64 (BPR-1448, 2026-12-08)
 
@@ -648,10 +661,7 @@ ownership fixture omitting its target source list. Adding that list made the
 focused contract pass; no production-boundary relaxation was needed.
 Final exact-candidate results are recorded in BPR-1617's checkpoint.
 
-RFC-BPR-0080 remains In Progress. BPR-1448 still owes its full station
-SHA-1/collision/repository sweep, W1-W3 and host window-thread course; the
-focused CNG course here is partial native correctness evidence. BPR-1449's
-Linux libcrypto evaluation and Q3 remain pending. BPR-1453 retains full RFC
-acceptance/package closeout, including the original dev-build and regression
-obligations. No Linux or universal-x86 slice result, full dev build, release
-qualification or owner judgement is claimed by this amendment milestone.
+This amendment supplied focused native correctness evidence. The later
+Windows station evaluation and Linux Q3 adoption are recorded above.
+RFC-BPR-0080 remains In Progress. BPR-1453 retains the full acceptance
+reconciliation, including the original regression and package obligations.

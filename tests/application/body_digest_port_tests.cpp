@@ -326,6 +326,9 @@ try {
 	test_annotations_carry_the_same_digest();
 	test_supplied_digests_count_as_core_hashed();
 #if defined(BPR_HAS_PLATFORM_BODY_DIGEST)
+	#if defined(__linux__)
+	expect(adapters::github::platform_body_digest_backend() == "libcrypto", "Linux composes the libcrypto backend");
+	#endif
 	std::cout << "body-digest-port backend=" << adapters::github::platform_body_digest_backend() << '\n';
 #endif
 	std::cout << "body-digest-port-tests:pass\n";

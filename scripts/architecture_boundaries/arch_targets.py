@@ -445,6 +445,21 @@ def github_linux_branch(g: Gate) -> Iterator[str]:
         yield say("Linux Secret Service source and dependency must remain Linux-only")
 
 
+@rule("arch.libcrypto-link-ownership")
+def libcrypto_link_ownership(g: Gate) -> Iterator[str]:
+    for path in (*g.glob("src/CMakeLists.txt"), "CMakeLists.txt"):
+        if not g.exists(path):
+            continue
+        contents = linux_branches(g)[1] if path == GITHUB_ADAPTER_CMAKE else g.read(path)
+        if g.m(contents, "OpenSSL::(Crypto|SSL)"):
+            yield say(f"libcrypto link ownership violation in {path}; only the Linux GitHub adapter may link Crypto")
+    if g.exists("src/adapters/github/src/platform_body_digest.cpp"):
+        linux, _ = linux_branches(g)
+        links = g.match(linux, GITHUB_BRANCH_LINKS)
+        if linux.count("OpenSSL::") != 1 or not g.m(links, "PRIVATE[ \t\r\n]+[^)]*OpenSSL::Crypto"):
+            yield say("libcrypto link ownership violation: the Linux GitHub adapter must link Crypto privately")
+
+
 def project_cmake_files(g: Gate) -> list[str]:
     """``src/*/CMakeLists.txt`` below the product sources, then the root's."""
     return [*g.glob("src/*/CMakeLists.txt"), "CMakeLists.txt"]

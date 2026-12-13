@@ -558,15 +558,18 @@ the core uses it instead of hashing, and hashes as before when a digest is
 absent or does not match. Snapshots compare without the digests, which are a
 derived cache of the bodies.
 
-The concrete backend is `adapters::github::platform_body_digest`: CommonCrypto
-on macOS and the core's SHA-256 elsewhere (CNG on Windows, HACL on other
-platforms after RFC-BPR-0080 r4) (`application::core_body_digest`), still off the window
-thread. Composition owns one per profile and passes it to each window read
-host. `architecture_boundaries` admits CommonCrypto SHA-2 only in the native
-core wrapper, this adapter and the existing designated test-tool owners; CNG
-SHA-256 belongs only to the native core wrapper. Application contracts
-remain free of OS types. The core still owns every identity it derives; only
-this classifier cache key is supplied by the host.
+The concrete backend is `adapters::github::platform_body_digest`. It uses
+CommonCrypto on macOS, system libcrypto's EVP SHA-256 on Linux ([[BPR-1449]]),
+and `application::core_body_digest` elsewhere (CNG on Windows, HACL on other
+platforms). A failed Linux batch is recomputed through the core digest port
+on the provider's worker. Composition owns one port per profile and passes it
+to each window read host.
+
+`architecture_boundaries` restricts libcrypto to the Linux GitHub adapter
+and keeps CNG SHA-256 in the native core wrapper. CommonCrypto SHA-2 is scoped
+to the native core wrapper, this adapter and the designated test tools.
+Application contracts stay free of OS types. The host supplies the feedback
+classifier's cache key and the core owns its derived identities.
 
 ## Diagnostic logging boundary
 

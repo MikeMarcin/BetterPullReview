@@ -767,6 +767,21 @@ effect_owner(
     "platform crypto (CNG SHA-256)",
     "src/core/src/sha256_cng.cpp",
 )
+
+
+@rule("effect.libcrypto")
+def libcrypto_ownership(g: Gate) -> Iterator[str]:
+    owner = "src/adapters/github/src/platform_body_digest.cpp"
+    for path in g.glob(*SOURCE_GLOBS):
+        if path == owner:
+            continue
+        code = g.view(path, "code")
+        if g.m(code, "#[ \t]*include[ \t]*[<\"]openssl/") or (
+            "EVP_" in code and g.m(g.view(path, "bare"), "(^|[^A-Za-z0-9_])EVP_[A-Za-z0-9_]+")
+        ):
+            yield say(f"libcrypto ownership violation in {path}; only {owner} may use it")
+
+
 effect_owner(
     "qnetwork-access-manager",
     "QNetworkAccessManager",
