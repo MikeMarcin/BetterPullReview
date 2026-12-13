@@ -335,6 +335,18 @@ written while it could hold evidence without it and deletes objects that only
 its artifacts pinned; core reads such a record (and a publication plan whose
 digest covered evidence, after checking that digest) and drops the evidence.
 
+For [[BPR-2070]] the change host reads the branch through the
+author-Git port before the run and again after any rewrite confirmation.
+Only the selected agent may fetch and create commits for these operations.
+The history report uses the per-worktree Git directory for an unfinished
+operation, commit reachability, tree differences and the recorded refs.
+Core intersects paths from the old base and checks the original and
+resulting heads again at Refresh. The host saves the earlier head in
+the author’s turn. It keeps the verified result for the current draft
+until Refresh. An identical squash preserves the ordinal only when the
+new capture independently matches the material. No command to reset
+or force-push is added to the author-Git runner.
+
 BPR-2171 keeps the profile's Discuss preferences in its own
 `state/v1/discuss.sqlite3`: per repository (`host/owner/name`, folded), the
 authors marked as a bot or as not one. The width of Discuss's centred column it

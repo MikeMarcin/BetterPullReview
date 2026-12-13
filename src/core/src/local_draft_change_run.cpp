@@ -1,8 +1,10 @@
 #include "bpr/core/local_draft_change_run.hpp"
 
+#include "bpr/core/local_draft_history.hpp"
 #include "bpr/core/utf8.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <ranges>
 #include <set>
@@ -86,6 +88,78 @@ namespace bpr::core {
 	{
 		return std::string{ aAgent } + " fetches " + std::string{ aTargetRef } + " and merges it into your worktree's branch, resolving conflicts, with your own Git. "
 			+ "Nothing is pushed: look at the result, then Push it.";
+	}
+
+	auto plan_history(const local_draft& aDraft, const local_hosted_branch& aHosted) -> std::optional<history_target>
+	{
+		const auto* latest = latest_candidate(aDraft);
+		const auto& target = aDraft.Target.Target;
+		if (!latest || target.Remote.empty() || target.Branch.empty()) {
+			return std::nullopt;
+		}
+		const auto& association = aDraft.Association;
+		return history_target{ .Head = latest->Head, .Base = latest->Base, .Remote = target.Remote, .Target = target.Branch, .HostedBranch = association && !association->HeadRef.empty() ? association->HeadRef : aDraft.Branch, .HostedCommits = (aHosted.Tip && *aHosted.Tip != latest->Base) || (!aHosted.Observed && association.has_value()) };
+	}
+
+	auto history_question_summary(const std::string_view aQuestion) -> std::optional<std::string>
+	{
+		for (const auto kind : { change_run_kind::merge_target, change_run_kind::squash, change_run_kind::rebase }) {
+			const auto prefix = std::string{ change_run_words(kind) } + " (previous head ";
+			if (aQuestion.size() > prefix.size() && aQuestion.starts_with(prefix) && aQuestion.ends_with(')')) {
+				const auto head = parse_git_commit_oid(aQuestion.substr(prefix.size(), aQuestion.size() - prefix.size() - 1U));
+				if (head) {
+					return std::string{ change_run_words(kind) } + " from " + short_commit(head);
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
+	auto history_question(const change_run_kind aKind, const history_target& aTarget, const std::optional<git_commit_oid>& aTrackingTip) -> std::string
+	{
+		if (!rewrites_commits(aKind) || (!aTarget.HostedCommits && (!aTrackingTip || *aTrackingTip == aTarget.Base))) {
+			return { };
+		}
+		return std::string{ change_run_words(aKind) } + " rewrites commits already observed on the hosted branch. The hosted branch will not accept this history without a force push. BetterPullReview never force pushes. Continue?";
+	}
+
+	auto assess_history(const change_run_kind aKind, const history_target& aTarget, const change_run_ref_report& aRefs,
+						const local_worktree_status& aStatus, history_observation aObserved) -> history_result
+	{
+		auto result = history_result{ .Before = aTarget.Head };
+
+		if (!aObserved.InProgress.empty()) {
+			result.Lines.push_back("Incomplete. " + aObserved.InProgress);
+			return result;
+		}
+		if (!history_run(aKind) || !aObserved.Complete || aRefs.HeadBefore != aTarget.Head || !aRefs.HeadMoved || aRefs.BranchSwitched || !aRefs.HeadAfter || aStatus.Head != aRefs.HeadAfter || !aStatus.Staged.empty() || std::ranges::any_of(aStatus.Unstaged, [](const auto& aEntry) { return aEntry.Status != local_file_status::untracked; })) {
+			result.Lines.push_back("Incomplete. Git did not confirm a clean result on the draft branch.");
+			return result;
+		}
+		if (aKind == change_run_kind::squash) {
+			if (aObserved.After == 0U || aObserved.Before <= aObserved.After) {
+				result.Lines.push_back("Incomplete. Git did not confirm fewer commits above the same base.");
+				return result;
+			}
+			result.SameMaterial = aObserved.Identical;
+			result.Lines.push_back(std::to_string(aObserved.Before) + " commits became " + std::to_string(aObserved.After) + (aObserved.Identical ? ". Identical content. Notes, checks and tour stay attached." : ". Content changed. Review the new candidate."));
+		} else {
+			if (!aObserved.TargetTip) {
+				result.Lines.push_back("Incomplete. Git did not confirm the new target.");
+				return result;
+			}
+			result.TargetTip = aObserved.TargetTip;
+			std::ranges::sort(aObserved.DraftPaths);
+			std::ranges::sort(aObserved.TargetPaths);
+			std::ranges::set_intersection(aObserved.DraftPaths, aObserved.TargetPaths, std::back_inserter(result.Combined));
+			result.Combined.erase(std::unique(result.Combined.begin(), result.Combined.end()), result.Combined.end());
+			result.Lines.push_back("Complete against " + aTarget.Target + " at " + short_commit(aObserved.TargetTip) + ".");
+			for (const auto& path : result.Combined) {
+				result.Lines.push_back("Combined with target changes: " + path);
+			}
+		}
+		result.After = aRefs.HeadAfter;
+		return result;
 	}
 
 	auto update_settled(const change_run_ref_report& aReport, const local_worktree_status& aStatus) noexcept -> bool
@@ -530,7 +604,18 @@ namespace bpr::core {
 			request.Instructions += "You may run Git in this worktree to fetch the pull request's target branch and to merge it into the checked-out branch, committing the merge. "
 									"BetterPullReview does not push for you and you must not push: the author looks at the result and sends it with Push. "
 									"Never force, reset, rebase, stash, switch or delete branches, move tags, or write to the target branch. Do not change files outside this worktree.";
-		} else if (!history_run(aInput.Kind)) {
+		} else if (history_run(aInput.Kind)) {
+			request.Instructions += "Before starting, check the source branch and exact expected head. Stop if either changed, any tracked edits exist or an operation is in progress. "
+									"Use the author's Git only in this worktree. Create commits only on the current draft branch. Do not push, force, reset, stash, switch branches, edit tags or write the target. "
+									"Leave unresolved conflicts in place and describe them.";
+			if (aInput.Kind == change_run_kind::squash) {
+				request.Instructions += " Squash only the draft commits after the given base using a noninteractive rebase. Keep the entire tree identical.";
+			} else if (aInput.Kind == change_run_kind::rebase) {
+				request.Instructions += " Fetch the named target into its remote-tracking ref and rebase the draft commits onto it.";
+			} else {
+				request.Instructions += " Fetch the named target into its remote-tracking ref and merge it into this branch. Never rebase.";
+			}
+		} else {
 			request.Instructions += "Change only the files needed to do what is asked. Make no commit, push, branch change, checkout, reset, stash, rebase, merge or tag. "
 									"Do not change files outside this worktree. The author reviews every file you change and keeps or reverts each one.";
 		}
@@ -561,7 +646,8 @@ namespace bpr::core {
 		case change_run_kind::squash:
 		case change_run_kind::rebase:
 			request.Question = std::string{ change_run_words(aInput.Kind) };
-			request.Text     = std::string{ change_run_words(aInput.Kind) };
+			request.Question += " (previous head " + aInput.ExpectedHead + ")";
+			request.Text = std::string{ change_run_words(aInput.Kind) } + "\nSource branch: " + aInput.SourceBranch + "\nExpected head: " + aInput.ExpectedHead + "\nBase commit: " + aInput.Subject + "\nTarget remote: " + aInput.TargetRepository + "\nTarget branch: " + aInput.TargetRef + "\n";
 			break;
 		case change_run_kind::update_from_target:
 			request.Question = "Update from " + aInput.TargetRef;

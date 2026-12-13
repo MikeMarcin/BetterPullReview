@@ -1,4 +1,5 @@
 #include "bpr/qt/tour_side_chat.hpp"
+#include "bpr/core/local_draft_history.hpp"
 
 #include "conversation_glyphs.hpp"
 #include "pull_request_overview_support.hpp"
@@ -517,6 +518,29 @@ namespace bpr::qt {
 		AskChange->setFocusPolicy(Qt::TabFocus);
 		AskChange->hide();
 		sessionRow->addWidget(AskChange);
+		BranchHistory = new quiet_push_button{ tr("History"), this };
+		BranchHistory->setObjectName(QStringLiteral("tourChatBranchHistory"));
+		BranchHistory->setAccessibleName(tr("Change branch history with the agent"));
+		BranchHistory->setFlat(true);
+		BranchHistory->setFocusPolicy(Qt::TabFocus);
+		BranchHistory->hide();
+		auto* const history = new QMenu{ BranchHistory };
+		for (const auto kind : { core::change_run_kind::merge_target, core::change_run_kind::squash, core::change_run_kind::rebase }) {
+			const auto words = core::change_run_words(kind);
+			auto       label = QString::fromUtf8(words.data(), static_cast<qsizetype>(words.size()));
+			if (kind == core::change_run_kind::squash) {
+				label += QStringLiteral("…");
+			}
+			auto* const action = history->addAction(label, this, [this, kind] {
+				if (StartHistory && BranchHistory->isVisible() && BranchHistory->isEnabled() && HostIdle && !Running) {
+					const auto start = StartHistory;
+					start(kind);
+				}
+			});
+			action->setObjectName(QString::fromLatin1(core::stable_name(kind).data()));
+		}
+		BranchHistory->setMenu(history);
+		sessionRow->addWidget(BranchHistory);
 		EditsWorktree = new QCheckBox{ QString::fromUtf8(core::edits_worktree_words.data(), static_cast<qsizetype>(core::edits_worktree_words.size())), this };
 		EditsWorktree->setObjectName(QStringLiteral("tourChatEditsWorktree"));
 		EditsWorktree->hide();
@@ -1296,6 +1320,13 @@ namespace bpr::qt {
 		refresh_actions();
 	}
 
+	void tour_side_chat::set_history_state(std::function<void(core::change_run_kind)> aStart, const QString& aReason)
+	{
+		StartHistory  = std::move(aStart);
+		HistoryReason = aReason;
+		refresh_actions();
+	}
+
 	void tour_side_chat::set_change_dispatch(change_dispatch aDispatch)
 	{
 		Changes = std::move(aDispatch);
@@ -1407,6 +1438,9 @@ namespace bpr::qt {
 		}
 		const auto changes = Changes.Ask && thread && thread->Kind == core::tour_thread_kind::tour;
 		AskChange->setVisible(changes);
+		BranchHistory->setVisible(changes && static_cast<bool>(StartHistory));
+		BranchHistory->setEnabled(changes && StartHistory && HistoryReason.isEmpty() && !Running && HostIdle);
+		BranchHistory->setToolTip(HistoryReason.isEmpty() ? tr("Ask the agent to change commits in this worktree. Nothing is pushed.") : HistoryReason);
 		EditsWorktree->setVisible(changes);
 		AskChange->setEnabled(changes && ChangeAvailable && !Running && HostIdle && !blank);
 		AskChange->setToolTip(!ChangeAvailable ? ChangeWhy
@@ -1414,6 +1448,7 @@ namespace bpr::qt {
 											   : tr("The agent changes files in this draft's worktree as you wrote. You keep or revert each file it changed."));
 		if (changes) {
 			wear_agent_accent(*AskChange, palette());
+			wear_agent_accent(*BranchHistory, palette());
 		}
 		// RFC-BPR-0115 ([[BPR-2069]]). Review my change, beside them.
 		const auto reviews = Findings.Review && thread && thread->Kind == core::tour_thread_kind::tour;
@@ -1870,6 +1905,13 @@ namespace bpr::qt {
 
 	void tour_side_chat::dress_bubble(const core::chat_turn& aTurn, QWidget& aBubble, QVBoxLayout& aAbove, QLabel& aQuestion)
 	{
+		if (Changes.Ask) {
+			if (const auto summary = core::history_question_summary(aTurn.Question)) {
+				aQuestion.setText(QString::fromStdString(*summary));
+				aQuestion.setAccessibleDescription(QString::fromStdString(aTurn.Question));
+				aQuestion.setToolTip(QString::fromStdString(aTurn.Question));
+			}
+		}
 		const auto* const run = run_of(aTurn.Id);
 		if (run == nullptr) {
 			return;
@@ -2062,6 +2104,11 @@ namespace bpr::qt {
 			return line;
 		}
 		if (std::holds_alternative<core::chat_tour_unchanged>(aAttachment.Payload)) {
+			// A history report is a worktree observation. This turn
+			// did not request a proposal about the tour.
+			if (Changes.Ask && core::history_question_summary(aTurn.Question)) {
+				return nullptr;
+			}
 			// [[BPR-1937]], [[BPR-1995]] RFC-BPR-0100 AC02. A change described
 			// only in words changes nothing: under the newest answer that
 			// proposed nothing, in every thread, the way to ask for the change

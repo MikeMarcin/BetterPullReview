@@ -3,8 +3,10 @@
 #include "agent_card_frame.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 
+#include <QClipboard>
 #include <QEnterEvent>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -206,8 +208,12 @@ namespace bpr::qt {
 		if (!visible) {
 			return;
 		}
+		Scroll->setMinimumHeight(aProjection.PreviousHead ? fontMetrics().height() * 8 : 0);
 		if (application::running(aProjection)) {
 			Title->setText(stage == application::local_change_stage::observing ? tr("Reading what the run changed…") : tr("The agent is changing this worktree…"));
+		} else if (aProjection.PreviousHead && aProjection.Ended) {
+			const auto words = core::change_run_words(*aProjection.Ended);
+			Title->setText(tr("%1 · Git report").arg(QString::fromUtf8(words.data(), static_cast<qsizetype>(words.size()))));
 		} else {
 			const auto count = static_cast<int>(aProjection.Changes.size());
 			Title->setText(count == 0 ? tr("The run changed no file") : count == 1 ? tr("The run changed 1 file")
@@ -228,7 +234,7 @@ namespace bpr::qt {
 			}
 			delete item;
 		}
-		if (!aProjection.Question.empty()) {
+		if (!aProjection.PreviousHead && !aProjection.Question.empty()) {
 			// What was asked is the author's own, read once: quiet beside what came of it.
 			auto* const asked = line(tr("Asked: %1").arg(from(aProjection.Question)), Body, QStringLiteral("localChangeQuestion"));
 			asked->setForegroundRole(QPalette::PlaceholderText);
@@ -238,15 +244,37 @@ namespace bpr::qt {
 			return;
 		}
 		// What the agent says it did is its claim; the list below is what BPR observed.
-		if (!aProjection.Answer.empty()) {
+		if (!aProjection.PreviousHead && !aProjection.Answer.empty()) {
 			auto* const claim = line(tr("The agent says: %1").arg(from(aProjection.Answer)), Body, QStringLiteral("localChangeClaim"));
 			claim->setToolTip(tr("The agent's own account. The files below are what BetterPullReview found changed."));
 			Rows->addWidget(claim);
 		}
 		for (const auto& report : aProjection.Report) {
 			auto* const moved = line(from(report), Body, QStringLiteral("localChangeReport"));
-			moved->setToolTip(tr("Found after the run by comparing branches and tags with what was recorded before it."));
+			if (aProjection.PreviousHead) {
+				moved->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				moved->setToolTip(from(report));
+			} else {
+				moved->setToolTip(tr("Found after the run by comparing branches and tags with what was recorded before it."));
+			}
 			Rows->addWidget(moved);
+		}
+		if (aProjection.PreviousHead) {
+			// A full object ID does not fit in a narrow side chat. Keep
+			// every digit available without widening or clipping the report.
+			const auto  oid  = QString::fromStdString(std::string{ core::canonical_hex(*aProjection.PreviousHead).view() });
+			auto* const copy = new quiet_push_button{ tr("Copy previous head · %1").arg(oid.left(7)), Body };
+			copy->setObjectName(QStringLiteral("localChangeCopyHead"));
+			copy->setAccessibleDescription(oid);
+			copy->setToolTip(oid);
+			copy->setFlat(true);
+			copy->setFocusPolicy(Qt::TabFocus);
+			connect(copy, &QPushButton::clicked, this, [oid] {
+				if (auto* const clipboard = QGuiApplication::clipboard()) {
+					clipboard->setText(oid);
+				}
+			});
+			Rows->addWidget(copy, 0, Qt::AlignLeft);
 		}
 		if (!aProjection.Failure.empty()) {
 			Rows->addWidget(line(from(aProjection.Failure), Body, QStringLiteral("localChangeFailure")));
@@ -269,7 +297,7 @@ namespace bpr::qt {
 			// RFC-BPR-0145 ([[BPR-2572]]). Where nothing needs a press, a file
 			// not reverted is kept already.
 			const auto state = KeptUnlessReverted && change.State == core::run_change_state::pending ? core::run_change_state::kept : change.State;
-			if (state == core::run_change_state::pending) {
+			if (!aProjection.PreviousHead && state == core::run_change_state::pending) {
 				auto* const keep = new quiet_push_button{ tr("Keep"), row };
 				// Laid out by the rect it paints, so neither chip stands over the other.
 				keep->setAttribute(Qt::WA_LayoutUsesWidgetRect);
@@ -283,7 +311,7 @@ namespace bpr::qt {
 				});
 				layout->addWidget(keep);
 			}
-			if (change.State != core::run_change_state::reverted) {
+			if (!aProjection.PreviousHead && change.State != core::run_change_state::reverted) {
 				auto* const revert = new quiet_push_button{ tr("Revert"), row };
 				// Laid out by the rect it paints, so neither chip stands over the other.
 				revert->setAttribute(Qt::WA_LayoutUsesWidgetRect);

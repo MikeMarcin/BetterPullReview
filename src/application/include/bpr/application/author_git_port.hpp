@@ -127,6 +127,15 @@ namespace bpr::application {
 		/// \brief The paths that differ between a commit and the worktree.
 		virtual auto changed_since(const std::string& aWorktree, const core::git_commit_oid& aCommit, std::stop_token aStop) -> author_git_result<std::vector<author_git_changed_path>> = 0;
 		/// \brief The commit is among the worktree's objects.
+		virtual auto changed_between(const std::string&, const core::git_commit_oid&, const core::git_commit_oid&, std::stop_token) -> author_git_result<std::vector<std::string>>
+		{
+			return std::unexpected{ author_git_error{ .Failure = author_git_failure::unavailable } };
+		}
+		/// Git's description of an unfinished merge or rebase, empty when clean.
+		virtual auto history_in_progress(const std::string&, std::stop_token) -> author_git_result<std::string>
+		{
+			return std::unexpected{ author_git_error{ .Failure = author_git_failure::unavailable } };
+		}
 		virtual auto has_commit(const std::string& aWorktree, const core::git_commit_oid& aCommit, std::stop_token aStop) -> author_git_result<bool> = 0;
 		/// \brief Commits reachable from `aFrom` and not from `aExclude`.
 		virtual auto count_commits(const std::string& aWorktree, const core::git_commit_oid& aFrom, const core::git_commit_oid& aExclude, std::stop_token aStop)

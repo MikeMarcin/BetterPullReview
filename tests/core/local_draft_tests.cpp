@@ -6,6 +6,7 @@
 /// draft an opened worktree resumes, bounded admission and the stored form.
 
 #include "bpr/core/local_draft.hpp"
+#include "bpr/core/local_draft_history.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -190,7 +191,20 @@ namespace {
 		expect(core::add_note(drafts[0], version + 5U, "late", "", core::note_origin::author, 111).error() == core::draft_refusal::stale, "a competing write is stale");
 		auto next = first_candidate();
 		next.Head = commit('d');
-		auto two  = core::add_candidate(*noted, noted->Version, next, 120);
+		// [[BPR-2070]]. An identical squash keeps the material and the
+		// ordinal that the notes, checks and tour are bound to.
+		const auto same      = core::history_result{ .Before = commit('a'), .After = next.Head, .SameMaterial = true };
+		const auto preserved = core::capture_history(*noted, same, next, 120);
+		expect(preserved && preserved->Candidates.size() == 1U && preserved->Candidates.front().Ordinal == 1U && preserved->Candidates.front().Head == next.Head && preserved->Notes == noted->Notes && preserved->Preparation == noted->Preparation, "only the head and draft version advance for identical material");
+		expect(core::capture_history(*preserved, same, next, 121).error() == core::draft_refusal::stale, "a repeated report cannot retarget a later candidate");
+		auto changed                          = next;
+		changed.Changes.front().Right->Object = entry_oid('2');
+		expect(core::capture_history(*noted, same, changed, 120).error() == core::draft_refusal::stale, "an identical report cannot replace differing material");
+		changed.Base = commit('e');
+		expect(core::capture_history(*noted, { .Before = same.Before, .After = next.Head, .TargetTip = commit('f') }, changed, 120).error() == core::draft_refusal::stale, "a moved target invalidates the report");
+		const auto successor = core::capture_history(*noted, { .Before = same.Before, .After = next.Head }, changed, 120);
+		expect(successor && successor->Candidates.size() == 2U && successor->Candidates.back().Ordinal == 2U && successor->Candidates.front().Head == same.Before, "changed material keeps the old candidate and records its successor");
+		auto two = core::add_candidate(*noted, noted->Version, next, 120);
 		expect(two && two->Candidates.size() == 2U && two->Candidates[1].Ordinal == 2U && two->Notes.size() == 1U, "a successor keeps the earlier candidate and notes");
 		expect(core::add_candidate(*two, two->Version, next, 121).error() == core::draft_refusal::unchanged, "an identical capture records nothing");
 

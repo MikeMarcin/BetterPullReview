@@ -595,6 +595,63 @@ namespace {
 				  << std::flush;
 	}
 
+	/// [[BPR-2070]]. Only the desktop course opts in. Neither ordinary
+	/// fixture prompts nor text found in a review can turn this on.
+	auto history_fixture(const std::string& aRequest) -> bool
+	{
+		return !environment("BPR_FIXTURE_HISTORY_ROOT").empty() && holds(aRequest, "Base commit: ") && holds(aRequest, "Target remote: ");
+	}
+
+	void emit_history(const std::string& aRequest)
+	{
+		const auto root     = std::filesystem::path{ environment("BPR_FIXTURE_HISTORY_ROOT") };
+		const auto expected = line_after(aRequest, "Expected head: ");
+		const auto base     = line_after(aRequest, "Base commit: ");
+		auto       index    = 0;
+		const auto run      = [&](const std::vector<std::string>& aArgs) {
+			auto step = run_git(aArgs);
+			emit_step(step, ++index);
+			return step.Exit == 0 ? step.Output : std::string{ };
+		};
+		update_outcome() = "I stopped before changing the sample branch.";
+		if (!root.is_absolute() || std::filesystem::current_path() != root / "engine" || environment("GIT_ALLOW_PROTOCOL") != "file"
+			|| line_after(aRequest, "Target remote: ") != "origin" || line_after(aRequest, "Target branch: ") != "main" || line_after(aRequest, "Source branch: ") != "feature/cancel"
+			|| expected.empty() || base.empty() || run({ "rev-parse", "HEAD" }) != expected || run({ "branch", "--show-current" }) != "feature/cancel"
+			|| run({ "ls-remote", "--get-url", "origin" }) != (root / "hosted.git").string() || run({ "merge-base", "HEAD", "origin/main" }) != base) {
+			return;
+		}
+		if (holds(aRequest, "Squash commits")) {
+			// Keep the tree untouched. Compare-and-swap the tip of the
+			// disposable sample branch only, never a branch from the prompt.
+			const auto next = run({ "commit-tree", "HEAD^{tree}", "-p", base, "-m", "Cancel a search" });
+			if (next.empty()) {
+				return;
+			}
+			const auto moved = run_git({ "update-ref", "refs/heads/feature/cancel", next, expected });
+			emit_step(moved, ++index);
+			if (moved.Exit == 0) {
+				update_outcome() = "I combined the two draft commits. I made no edits and pushed nothing.";
+			}
+			return;
+		}
+		const auto rebase = holds(aRequest, "Rebase onto target");
+		if (!rebase && !holds(aRequest, "Merge target in")) {
+			return;
+		}
+		const auto fetch = run_git({ "fetch", "--quiet", "origin", "main" });
+		emit_step(fetch, ++index);
+		if (fetch.Exit != 0) {
+			return;
+		}
+		const auto finished = rebase ? run_git({ "rebase", "origin/main" }) : run_git({ "merge", "--no-edit", "origin/main" });
+		emit_step(finished, ++index);
+		if (finished.Exit != 0) {
+			update_outcome() = "Git stopped before finishing. I left the worktree for inspection.";
+			return;
+		}
+		update_outcome() = rebase ? "I rebased the search changes onto main. Nothing was pushed." : "I merged main into the search branch without conflicts. Nothing was pushed.";
+	}
+
 	void emit_target_update(const std::string& aRequest)
 	{
 		auto       target   = line_after(aRequest, "Target branch: ");
@@ -1192,7 +1249,7 @@ namespace {
 		// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim first, on its
 		// own, then the evidence; never that the comment is resolved.
 		// [[BPR-2602]]. What the update's Git did, as it ran it.
-		if (holds(aRequest, update_request)) {
+		if (holds(aRequest, update_request) || history_fixture(aRequest)) {
 			return update_outcome().empty() ? std::string{ "I did not run the update." } : update_outcome();
 		}
 		if (holds(aRequest, "Check the fix: was this local comment addressed in this candidate?")) {
@@ -1868,7 +1925,9 @@ namespace {
 		emit_skill_reads(aSkill, 0);
 		// The slow ask: one read a second, so the footer and the pending
 		// list have a running turn to show.
-		if (holds(aRequest, update_request)) {
+		if (history_fixture(aRequest)) {
+			emit_history(aRequest);
+		} else if (holds(aRequest, update_request)) {
 			emit_target_update(aRequest);
 		} else if (holds(aRequest, "bpr-check-report")) {
 			emit_check_run(check_run_steps(aRequest));
@@ -2069,7 +2128,9 @@ namespace {
 			if (holds(request, "bpr-check-report")) {
 				emit_check_run(check_run_steps(request));
 			}
-			if (holds(request, update_request)) {
+			if (history_fixture(request)) {
+				emit_history(request);
+			} else if (holds(request, update_request)) {
 				emit_target_update(request);
 			}
 			const auto helped = helper_turn(request);

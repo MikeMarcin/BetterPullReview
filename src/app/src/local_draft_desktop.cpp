@@ -899,6 +899,16 @@ namespace bpr::app {
 		present_update(facts, choice);
 		editor->side_chat()->set_change_state(granted, block == core::change_run_block::none, QString::fromStdString(core::change_run_block_words(block, facts.SourceBranch)),
 											  QString::fromStdString(core::worktree_grant_tooltip(name, granted)));
+		const auto historyBlock = core::decide_change_run(core::change_run_kind::merge_target, facts);
+		editor->side_chat()->set_history_state([this](core::change_run_kind aKind) {
+			if (Closing || !tour_shown() || !View->projection().Draft || !Changes->projection().Active) {
+				return;
+			}
+			if (auto bound = core::plan_history(*View->projection().Draft, Changes->projection().Hosted)) {
+				start_fix({ .Kind = aKind, .History = std::move(bound) });
+			}
+		},
+											   QString::fromStdString(core::change_run_block_words(historyBlock, facts.SourceBranch)));
 		// RFC-BPR-0115 ([[BPR-2069]]). Fix on a Local comment or a finding is
 		// a change run; Check the fix is a read-only question.
 		const auto fix      = core::decide_change_run(core::change_run_kind::fix_note, facts);
@@ -1120,7 +1130,10 @@ namespace bpr::app {
 				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items), std::exchange(FeedbackFixWords, std::nullopt));
 				return;
 			}
-			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note);
+			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note, { }, std::nullopt, aTurn.History);
+			if (aTurn.History) {
+				Changes->refresh();
+			}
 		}
 	}
 

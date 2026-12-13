@@ -42,6 +42,7 @@ namespace bpr::application {
 		struct recording
 		{
 			std::optional<core::recorded_worktree> Record;
+			std::optional<core::git_commit_oid>    TrackingTip;
 			std::string                            Failure;
 		};
 
@@ -52,8 +53,53 @@ namespace bpr::application {
 			core::change_run_ref_report   Report;
 			std::string                   Failure;
 			/// [[BPR-2602]]. The run left a clean merge (`core::update_settled`).
-			bool Settled = false;
+			bool                                Settled = false;
+			std::optional<core::history_result> History;
 		};
+
+		/// [[BPR-2070]]. Facts from Git, even when the agent claims success.
+		[[nodiscard]] auto observe_history(author_git_port& aGit, const std::string& aRoot, core::change_run_kind aKind,
+										   const core::history_target& aTarget, const core::local_worktree_status& aStatus) -> core::history_observation
+		{
+			auto busy = aGit.history_in_progress(aRoot, { });
+			if (!busy || !aStatus.Head) {
+				return { };
+			}
+			if (!busy->empty()) {
+				return { .InProgress = std::move(*busy) };
+			}
+			const auto head = *aStatus.Head;
+			if (aKind == core::change_run_kind::squash) {
+				auto previous = aGit.count_commits(aRoot, aTarget.Head, aTarget.Base, { });
+				auto current  = aGit.count_commits(aRoot, head, aTarget.Base, { });
+				auto missing  = aGit.count_commits(aRoot, aTarget.Base, head, { });
+				auto files    = aGit.changed_between(aRoot, aTarget.Head, head, { });
+				if (!previous || !current || !files || !missing || *missing != 0U) {
+					return { };
+				}
+				return { .Complete = true, .Identical = files->empty(), .Before = *previous, .After = *current };
+			}
+			auto tip = aGit.ref_tip(aRoot, "refs/remotes/" + aTarget.Remote + "/" + aTarget.Target, { });
+			if (!tip || !*tip) {
+				return { };
+			}
+			auto missing = aGit.count_commits(aRoot, **tip, head, { });
+			if (!missing || *missing != 0U) {
+				return { };
+			}
+			if (aKind == core::change_run_kind::merge_target) {
+				const auto lost = aGit.count_commits(aRoot, aTarget.Head, head, { });
+				if (!lost || *lost != 0U) {
+					return { };
+				}
+			}
+			auto ours   = aGit.changed_between(aRoot, aTarget.Base, aTarget.Head, { });
+			auto theirs = aGit.changed_between(aRoot, aTarget.Base, **tip, { });
+			if (!ours || !theirs) {
+				return { };
+			}
+			return { .Complete = true, .DraftPaths = std::move(*ours), .TargetPaths = std::move(*theirs), .TargetTip = **tip };
+		}
 
 		/// What a Revert did.
 		struct reverting
@@ -117,6 +163,7 @@ namespace bpr::application {
 		/// The press waiting on a question, and the agent it goes to.
 		std::optional<local_change_ask>        Ask;
 		local_change_agent                     Agent;
+		bool                                   RewriteAsked = false;
 		std::optional<core::recorded_worktree> Recorded;
 		/// RFC-BPR-0145 ([[BPR-2572]]). The last run's changes, as they were
 		/// when a run that leaves hand edits was pressed.
@@ -189,6 +236,22 @@ namespace bpr::application {
 			Projection.Failure.clear();
 			Projection.RevertPath.clear();
 			Projection.RevertRefusal.clear();
+			if (core::history_run(aAsk.Kind) && aAsk.Kind != core::change_run_kind::update_from_target && (!aAsk.History || aAsk.History->Head != facts.CandidateHead || aAsk.History->Remote.empty() || aAsk.History->Target.empty())) {
+				Projection.Failure = "Refresh the draft to confirm the branch and target before changing history.";
+				publish();
+				return;
+			}
+			if (aAsk.History) {
+				if (!core::history_run(aAsk.Kind) || aAsk.Kind == core::change_run_kind::update_from_target) {
+					Projection.Failure = "This operation cannot rewrite a draft.";
+					publish();
+					return;
+				}
+				aAsk.Subject          = core::canonical_hex(aAsk.History->Base).view();
+				aAsk.ExpectedHead     = core::canonical_hex(aAsk.History->Head).view();
+				aAsk.TargetRepository = aAsk.History->Remote;
+				aAsk.TargetRef        = aAsk.History->Target;
+			}
 			Projection.Kind = aAsk.Kind;
 			Earlier         = aAsk.LeaveHandEdits ? Projection.Changes : std::vector<core::run_change>{ };
 			Ask             = std::move(aAsk);
@@ -223,12 +286,13 @@ namespace bpr::application {
 
 		/// Records the branch, its head, every branch and tag and the bytes
 		/// of every uncommitted file, on the effect lane.
-		void record()
+		void record(const bool aConfirmed = false)
 		{
 			Projection.Stage = local_change_stage::recording;
 			Projection.Changes.clear();
 			Projection.Left.clear();
 			Projection.Report.clear();
+			Projection.PreviousHead.reset();
 			Projection.Unasked = false;
 			Projection.Settled = false;
 			Projection.Answer.clear();
@@ -237,11 +301,31 @@ namespace bpr::application {
 			Projection.Presented.reset();
 			publish();
 			run(
-				[](implementation& aSelf, const local_change_subject& aSubject, const std::stop_token aStop) -> recording {
+				[history = Ask->History, kind = Ask->Kind](implementation& aSelf, const local_change_subject& aSubject, const std::stop_token aStop) -> recording {
 					const auto lock   = std::scoped_lock{ aSelf.EffectMutex };
 					auto       status = aSelf.Git.status(aSubject.Worktree, aStop);
 					if (!status) {
 						return { .Failure = "The worktree could not be read, so nothing ran." };
+					}
+					auto tracking = std::optional<core::git_commit_oid>{ };
+					if (history) {
+						if (core::rewrites_commits(kind)) {
+							const auto& branch = history->HostedBranch.empty() ? aSubject.SourceBranch : history->HostedBranch;
+							const auto  tip    = aSelf.Git.ref_tip(aSubject.Worktree, "refs/remotes/" + history->Remote + "/" + branch, aStop);
+							if (!tip) {
+								return { .Failure = "Git could not check the last observed hosted branch. Nothing ran." };
+							}
+							tracking = *tip;
+						}
+						const auto busy = aSelf.Git.history_in_progress(aSubject.Worktree, aStop);
+						if (!busy || !busy->empty()) {
+							return { .Failure = busy ? *busy : "Git could not check for a merge or rebase. Nothing ran." };
+						}
+						const auto tracked = !status->Staged.empty() || std::ranges::any_of(status->Unstaged, [](const auto& aFile) { return aFile.Status != core::local_file_status::untracked; });
+						const auto block   = core::decide_change_run(kind, { .Branch = status->Branch, .SourceBranch = aSubject.SourceBranch, .TrackedChanges = tracked, .Head = status->Head, .CandidateHead = history->Head });
+						if (block != core::change_run_block::none) {
+							return { .Failure = core::change_run_block_words(block, aSubject.SourceBranch) };
+						}
 					}
 					auto refs = aSelf.Git.refs(aSubject.Worktree, aStop);
 					if (!refs) {
@@ -256,16 +340,30 @@ namespace bpr::application {
 					if (!record) {
 						return { .Failure = "The worktree has more branches and tags than a run can record, so nothing ran." };
 					}
-					return { .Record = std::move(record) };
+					return { .Record = std::move(record), .TrackingTip = tracking };
 				},
-				[](implementation& aSelf, recording aRecording) {
+				[aConfirmed](implementation& aSelf, recording aRecording) {
 					if (!aRecording.Record) {
 						aSelf.settle(aRecording.Failure.empty() ? std::string{ "The worktree could not be recorded, so nothing ran." } : std::move(aRecording.Failure));
 						aSelf.publish();
 						return;
 					}
-					aSelf.Recorded = std::move(aRecording.Record);
-					if (!aSelf.Recorded->Uncaptured.empty()) {
+					const auto warning = aSelf.Ask->History ? core::history_question(aSelf.Ask->Kind, *aSelf.Ask->History, aRecording.TrackingTip) : std::string{ };
+					const auto changed = aConfirmed && (aSelf.Recorded->Uncaptured != aRecording.Record->Uncaptured || (!warning.empty() && !aSelf.RewriteAsked));
+					aSelf.Recorded     = std::move(aRecording.Record);
+					aSelf.RewriteAsked = !warning.empty();
+					if (aSelf.Ask->History && (!aConfirmed || changed)) {
+						if (!warning.empty()) {
+							aSelf.Projection.Stage           = local_change_stage::confirming;
+							aSelf.Projection.ConfirmQuestion = warning;
+							if (!aSelf.Recorded->Uncaptured.empty()) {
+								aSelf.Projection.ConfirmQuestion += "\n\n" + core::uncaptured_question(aSelf.Recorded->Uncaptured);
+							}
+							aSelf.publish();
+							return;
+						}
+					}
+					if (!aSelf.Recorded->Uncaptured.empty() && (!aConfirmed || changed)) {
 						aSelf.Projection.Stage           = local_change_stage::confirming;
 						aSelf.Projection.ConfirmQuestion = core::uncaptured_question(aSelf.Recorded->Uncaptured);
 						aSelf.publish();
@@ -286,6 +384,11 @@ namespace bpr::application {
 				return;
 			}
 			Projection.ConfirmQuestion.clear();
+			if (Ask->History) {
+				// The author may have changed the worktree while deciding.
+				record(true);
+				return;
+			}
 			launch();
 		}
 
@@ -305,21 +408,29 @@ namespace bpr::application {
 				Projection.Left = std::move(left);
 			}
 			Earlier.clear();
-			const auto request  = core::compose_change_run_request({ .Kind             = Ask->Kind,
-																	 .Title            = Projection.Subject.Title,
-																	 .SourceBranch     = Projection.Subject.SourceBranch,
-																	 .Words            = Ask->Words,
-																	 .Subject          = Ask->Subject,
-																	 .Path             = Ask->Path,
-																	 .FirstLine        = Ask->FirstLine,
-																	 .LastLine         = Ask->LastLine,
-																	 .Builds           = Agent.Builds,
-																	 .PullRequest      = Ask->PullRequest,
-																	 .TargetRepository = Ask->TargetRepository,
-																	 .TargetRef        = Ask->TargetRef,
-																	 .ExpectedHead     = Ask->ExpectedHead,
-																	 .Guidance         = Ask->Guidance,
-																	 .Data             = Ask->Data });
+			const auto request = core::compose_change_run_request({ .Kind             = Ask->Kind,
+																	.Title            = Projection.Subject.Title,
+																	.SourceBranch     = Projection.Subject.SourceBranch,
+																	.Words            = Ask->Words,
+																	.Subject          = Ask->Subject,
+																	.Path             = Ask->Path,
+																	.FirstLine        = Ask->FirstLine,
+																	.LastLine         = Ask->LastLine,
+																	.Builds           = Agent.Builds,
+																	.PullRequest      = Ask->PullRequest,
+																	.TargetRepository = Ask->TargetRepository,
+																	.TargetRef        = Ask->TargetRef,
+																	.ExpectedHead     = Ask->ExpectedHead,
+																	.Guidance         = Ask->Guidance,
+																	.Data             = Ask->Data });
+			if (Ask->History) {
+				const auto facts = Facts ? Facts() : core::change_run_facts{ };
+				if (!Grants.Granted || !Grants.Granted(Projection.Subject.Draft, Agent.Agent) || core::decide_change_run(Ask->Kind, facts) != core::change_run_block::none || facts.CandidateHead != Ask->History->Head) {
+					settle("The draft changed before the run could start. Refresh and try again.");
+					publish();
+					return;
+				}
+			}
 			Projection.Stage    = local_change_stage::running;
 			Projection.Question = request.Question;
 			Projection.Activity.reset();
@@ -338,7 +449,8 @@ namespace bpr::application {
 													  .Builds       = Agent.Builds,
 													  .Change       = true,
 													  // [[BPR-2602]]. A history run may run the author's Git.
-													  .Git = core::history_run(Ask->Kind) };
+													  .Git            = core::history_run(Ask->Kind),
+													  .RewriteHistory = core::rewrites_commits(Ask->Kind) };
 			planned.Progress = [owner, generation = Generation](const core::agent_turn_activity& aActivity) {
 				owner->Decisions.post([host = owner, activity = aActivity, generation] {
 					if (!host->Stopped && generation == host->Generation && host->Projection.Stage == local_change_stage::running) {
@@ -363,7 +475,7 @@ namespace bpr::application {
 			Projection.Activity.reset();
 			publish();
 			run(
-				[record = *Recorded](implementation& aSelf, const local_change_subject& aSubject, const std::stop_token aStop) -> observation {
+				[record = *Recorded, history = Ask->History, kind = Ask->Kind](implementation& aSelf, const local_change_subject& aSubject, const std::stop_token aStop) -> observation {
 					const auto lock = std::scoped_lock{ aSelf.EffectMutex };
 					// What the run left is read whatever the stop said.
 					const auto none   = std::stop_token{ };
@@ -420,7 +532,12 @@ namespace bpr::application {
 					static_cast<void>(aStop);
 					auto report  = core::report_ref_changes(record, aSubject.SourceBranch, status->Branch, status->Head, *refs);
 					auto settled = core::update_settled(report, *status);
-					return { .Changes = core::compare_change_run(observed), .Report = std::move(report), .Settled = settled };
+					auto result  = std::optional<core::history_result>{ };
+					if (history) {
+						result  = core::assess_history(kind, *history, report, *status, observe_history(aSelf.Git, aSubject.Worktree, kind, *history, *status));
+						settled = settled && result->After.has_value();
+					}
+					return { .Changes = core::compare_change_run(observed), .Report = std::move(report), .Settled = settled, .History = std::move(result) };
 				},
 				[answer = std::move(aAnswer)](implementation& aSelf, observation aObserved) mutable {
 					const auto kind = aSelf.Ask->Kind;
@@ -434,6 +551,9 @@ namespace bpr::application {
 														 .Note       = aSelf.Ask->Note };
 					aSelf.settle(std::move(aObserved.Failure));
 					aSelf.Projection.Ended = kind;
+					if (aObserved.History) {
+						aSelf.Projection.PreviousHead = aObserved.History->Before;
+					}
 					// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix's account without
 					// its report block; the turn keeps the whole answer for the report.
 					aSelf.Projection.Answer  = kind == core::change_run_kind::fix_feedback ? core::read_feedback_fix(turn.Answer, { }).Prose : turn.Answer;
@@ -459,6 +579,11 @@ namespace bpr::application {
 							putBack.push_back(path);
 							aSelf.Projection.Report.push_back("Left as you edited it: " + path + ". The run changed it, so your version is put back.");
 						}
+					}
+					if (aObserved.History) {
+						const auto& lines = aObserved.History->Lines;
+						aSelf.Projection.Report.insert(aSelf.Projection.Report.begin(), lines.begin(), lines.end());
+						turn.History = std::move(aObserved.History);
 					}
 					aSelf.Port.record(turn);
 					aSelf.publish();

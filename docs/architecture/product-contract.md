@@ -437,6 +437,25 @@ A remembered worktree is checked before it is reopened: if its folder is gone
 or it is on another branch, the row says so in plain words and the clones are
 looked in again.
 
+### Branch history in a local draft
+
+In the whole-tour chat for a local draft, **History** offers **Merge
+target in**, **Squash commits…** and **Rebase onto target** ([[BPR-2070]]).
+The draft must describe the checked-out branch at its committed head.
+Save or discard editor changes and commit tracked edits first. The
+worktree grant is specific to this agent and draft. Squash and Rebase
+ask again for this operation when the branch has published commits.
+That warning explains why a later Push may refuse the rewritten branch.
+
+The chat records the previous head. The Git report gives a copy button,
+identifies an unfinished operation, counts commits and compares content
+for a squash, or names files changed on both sides for a merge or rebase.
+The agent’s account is separate. Review the result and press **Refresh**
+to capture it. A verified identical squash keeps the candidate and its
+notes, checks and tour. A changed result creates a new candidate. These
+actions never push, reset the branch or offer to revert a commit by
+restoring a file.
+
 ### Update from target
 
 With the pull request's worktree open, Author's Workflow has an **Update from

@@ -408,7 +408,7 @@ test "$5" = --attended-response && test "$7" = --check || exit 3
 echo "ATTENDED_RESPONSE_$6"
 """)
         program.chmod(0o700)
-        images = freeze.response_images(response / "src", plan)
+        images = freeze.desktop_images(response / "src", plan, history=False)
         for step in ("plan", "published", "refused"):
             (response / "launch.py").write_text(freeze.render_launcher(
                 root=response, title="Feedback", commit="0" * 40, fixture="parser", open_file=None,
@@ -416,6 +416,18 @@ echo "ATTENDED_RESPONSE_$6"
             result = launch(response, "--check")
             expect(result.returncode == 0 and "ATTENDED_RESPONSE_" + step in result.stdout,
                    f"the frozen sample verifies the requested response: {result.stdout!r} {result.stderr!r}")
+        history = program.with_name("update_from_target_desktop_public_path")
+        history.write_text(program.read_text().replace("--attended-response", "--attended-history")
+                           .replace("ATTENDED_RESPONSE_", "ATTENDED_HISTORY_"))
+        history.chmod(0o700)
+        images = freeze.desktop_images(response / "src", plan, history=True)
+        for step in ("merge_target", "squash", "rebase"):
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="History", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready="ATTENDED_HISTORY_" + step, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and "ATTENDED_HISTORY_" + step in result.stdout,
+                   f"the frozen sample verifies the requested operation: {result.stdout!r} {result.stderr!r}")
         agent.write_text("changed")
         result = launch(response, "--check")
         expect(result.returncode != 0 and "RESPONSE_IMAGE_CHANGED" in result.stdout,
@@ -423,7 +435,7 @@ echo "ATTENDED_RESPONSE_$6"
         agent.unlink()
         agent.symlink_to(program)
         try:
-            freeze.response_images(response / "src", plan)
+            freeze.desktop_images(response / "src", plan, history=False)
         except ValueError:
             pass
         else:

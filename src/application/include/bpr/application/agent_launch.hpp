@@ -271,6 +271,8 @@ namespace bpr::application {
 		/// A local draft's runs go to an agent that speaks Claude Code's
 		/// stream JSON; Codex's profile is not widened by it.
 		bool AuthorGit = false;
+		/// Further allowance for a confirmed history rewrite only.
+		bool RewriteHistory = false;
 
 		auto operator<=>(const agent_launch_grant&) const = default;
 	};

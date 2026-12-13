@@ -364,6 +364,23 @@ namespace {
 			   "Claude: no build program without the builds grant");
 		const auto problem = core::inspect_claude_arguments(claude->Arguments, { .UserSettingsOnly = true });
 		expect(!problem, std::string{ "Claude: the audited rules hold: " } + std::string{ problem ? core::stable_name(*problem) : "" });
+		// [[BPR-2070]]. Merge, squash and rebase all forbid a push. A
+		// rewrite allowance by itself never authorizes any Git command.
+		for (const auto authorGit : { false, true }) {
+			for (const auto rewrite : { false, true }) {
+				auto history           = grant;
+				history.AuthorGit      = authorGit;
+				history.RewriteHistory = rewrite;
+				const auto launch      = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement(), reader(), { .Grant = history, .PullRequestCheckout = { worktree }, .Path = core::agent_run_path::self_review_loop });
+				expect(launch.has_value() && !core::inspect_claude_arguments(launch->Arguments, { .UserSettingsOnly = true }), "each history grant still passes the launch audit");
+				expect(has(launch->Arguments, "Bash(git rebase:*)") == (authorGit && rewrite) && has(launch->Arguments, "Bash(git merge:*)") == authorGit, "a rewrite requires both allowances");
+				if (authorGit) {
+					const auto denial = std::ranges::find(launch->Arguments, "--disallowedTools");
+					const auto push   = std::ranges::find(launch->Arguments, "Bash(git push:*)");
+					expect(denial != launch->Arguments.end() && push != launch->Arguments.end() && push > denial && std::ranges::count(launch->Arguments, "Bash(git push:*)") == 1, "push occurs only in the denials");
+				}
+			}
+		}
 		const auto builds = application::build_agent_launch(profile(core::agent_protocol::claude_stream_json), supplement(), reader(),
 															{ .Grant = application::agent_launch_grant{ .BuildWorkspace = worktree, .Worktree = worktree }, .PullRequestCheckout = { worktree } });
 		expect(builds && has(builds->Arguments, "Edit(/" + worktree + "/**)") && has(builds->Arguments, "Bash(cmake:*)"), "Claude: builds add the build programs beside the worktree's rules");

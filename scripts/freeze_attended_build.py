@@ -68,7 +68,7 @@ Usage:
     freeze_attended_build.py freeze --live --name NAME [--commit REV --not-head-because REASON] [--title TEXT] [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--wait SECONDS] [--jobs N]
     freeze_attended_build.py freeze --name NAME --fixture FIXTURE (--open-file PATH | --open-pull-request)
-        [--also-overview "FIXTURE [ARG ...]"]... [--also-feedback-response]
+        [--also-overview "FIXTURE [ARG ...]"]... [--also-feedback-response] [--also-branch-history]
         [--commit REV --not-head-because REASON] [--title TEXT] [--next-push [--prepared LINE]] [--require RELPATH]... [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--generate COMMAND]...
         [--ready LINE] [--wait SECONDS] [--jobs N]
@@ -222,7 +222,7 @@ def arguments(data, phase):
         # The desktop course creates a private worktree and local bare
         # remote, and runs the frozen fixture agent by its absolute path.
         return [str(SOURCE / RESPONSE["program"]), "--git", RESPONSE["git"],
-                "--agent", str(SOURCE / RESPONSE["agent"]), "--attended-response", RESPONSE["step"]]
+                "--agent", str(SOURCE / RESPONSE["agent"]), RESPONSE["argument"], RESPONSE["step"]]
 
     opening = ["--attended-open-pull-request"] if OPEN_FILE is None else ["--attended-open-file", OPEN_FILE]
     result = [str(EXECUTABLE), "--github-fixture", FIXTURE, "--attended-launch", *opening, *EXTRA]
@@ -877,7 +877,7 @@ def render_launcher(*, root: Path, title: str, commit: str, fixture: str, open_f
     """
     plan = layout(platform or sys.platform, live=False)
     return LAUNCHER.format(
-        opens="in Author on Feedback" if response else "on its Overview" if open_file is None else f"with {open_file} open in Review",
+        opens=response["opens"] if response else "on its Overview" if open_file is None else f"with {open_file} open in Review",
         response=response,
         build=plan.build,
         runtime_path=list(runtime_path or []),
@@ -1039,30 +1039,33 @@ def overview_launches(specs: list[str]) -> dict[str, list[str]]:
     return launches
 
 
-def response_images(source: Path, plan: Layout) -> dict:
-    """[[BPR-2112]]. Only the composed desktop course and its fixture agent."""
+def desktop_images(source: Path, plan: Layout, *, history: bool) -> dict:
+    """[[BPR-2070]], [[BPR-2112]]. Bind only the two known test programs to the frozen fixture agent."""
+    course = "update_from_target" if history else "feedback_response"
     suffix = "Release/" if plan.build == WINDOWS_BUILD else ""
     extension = ".exe" if suffix else ""
-    program = f"{plan.build}/tests/end_to_end/{suffix}feedback_response_desktop_public_path{extension}"
+    program = f"{plan.build}/tests/end_to_end/{suffix}{course}_desktop_public_path{extension}"
     agent = f"{plan.build}/src/app/{suffix}bpr_fixture_agent{extension}"
     git_path = shutil.which("git")
     if not git_path:
-        raise ValueError("the Feedback course requires Git")
+        raise ValueError("the desktop course requires Git")
     images = {}
     for name in (program, agent):
         path = source / name
         if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(source.resolve()):
-            raise ValueError(f"missing frozen image for Feedback: {name}")
+            raise ValueError(f"missing frozen desktop image: {name}")
         images[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images}
+    return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
+            "argument": "--attended-history" if history else "--attended-response",
+            "opens": "on the branch history report" if history else "in Author on Feedback"}
 
 
 def freeze(options: argparse.Namespace) -> int:
     if options.live:
         if options.fixture or options.open_file or options.open_pull_request or options.next_push or options.require \
-                or options.generate or options.ready or options.also_overview or options.also_feedback_response:
+                or options.generate or options.ready or options.also_overview or options.also_feedback_response or options.also_branch_history:
             return fail("--live freezes no fixture: it takes no --fixture, --open-file, --open-pull-request, "
-                        "--next-push, --require, --generate, --also-overview, --also-feedback-response or --ready")
+                        "--next-push, --require, --generate, --also-overview, --also-feedback-response, --also-branch-history or --ready")
         return freeze_live(options)
     if not options.fixture or not (options.open_file or options.open_pull_request):
         return fail("a fixture look needs --fixture and one of --open-file or --open-pull-request")
@@ -1119,6 +1122,10 @@ def freeze(options: argparse.Namespace) -> int:
     targets = list(options.target)
     if options.also_feedback_response:
         targets.append("test_feedback_response_desktop_public_path")
+    if options.also_branch_history:
+        if plan.build == WINDOWS_BUILD:
+            return fail("the branch history course runs the fixture agent's Git on macOS and Linux")
+        targets.append("test_update_from_target_desktop_public_path")
     failure = configure_and_build(plan, root, source, targets)
     if failure:
         return fail(failure)
@@ -1146,28 +1153,34 @@ def freeze(options: argparse.Namespace) -> int:
                                         ready=OPENED, wait=options.wait, runtime_path=folders), encoding="utf-8")
         path.chmod(0o755)
         additional[name] = path
-    response = None
-    if options.also_feedback_response:
+    courses = {}
+    for key, enabled, steps in (
+        ("response", options.also_feedback_response, ("plan", "published", "refused")),
+        ("history", options.also_branch_history, ("merge_target", "squash", "rebase")),
+    ):
+        if not enabled:
+            continue
         try:
-            response = response_images(source, plan)
+            courses[key] = desktop_images(source, plan, history=key == "history")
         except ValueError as error:
             return fail(str(error))
-        for step in ("plan", "published", "refused"):
-            name = f"response-{step}"
+        for step in steps:
+            name = f"{key}-{step}"
             if name in additional:
                 return fail(f"duplicate launcher name: {name}")
             path = root / f"launch-{name}.py"
             path.write_text(render_launcher(root=root, title=name, commit=session_line(record), fixture="parser",
                                             open_file=None, required=required, next_push=False,
-                                            ready=f"ATTENDED_RESPONSE_{step}", wait=options.wait,
-                                            runtime_path=folders, response={**response, "step": step}), encoding="utf-8")
+                                            ready=f"ATTENDED_{key.upper()}_{step}", wait=options.wait,
+                                            runtime_path=folders, response={**courses[key], "step": step}), encoding="utf-8")
             path.chmod(0o755)
             additional[name] = path
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
     (root / MARKER).write_text(json.dumps({
         **record, "fixture": options.fixture, "open_file": options.open_file,
         "required": required, "next_push": options.next_push, "executable_sha256": digest,
-        "additional_overviews": overviews, "feedback_response": response,
+        "additional_overviews": overviews, "feedback_response": courses.get("response"),
+        "branch_history": courses.get("history"),
     }, indent=1) + "\n", encoding="utf-8")
     (root / PENDING).unlink()
 
@@ -1184,7 +1197,7 @@ def freeze(options: argparse.Namespace) -> int:
     set_writable(source, False)
     report(record, digest, root, launcher)
     for name, path in additional.items():
-        kind = "OVERVIEW_LAUNCH" if name in overviews else "RESPONSE_LAUNCH"
+        kind = "OVERVIEW_LAUNCH" if name in overviews else name.split("-", 1)[0].upper() + "_LAUNCH"
         print(f"{kind}:{name}:{launch_command(path)}")
     return 0
 
@@ -1324,6 +1337,8 @@ def main() -> int:
     frozen.add_argument("--live", action="store_true",
                         help="a tests-off build that reaches live GitHub, with its own profile home in the root")
     frozen.add_argument("--fixture")
+    frozen.add_argument("--also-branch-history", action="store_true",
+                        help="build and check the three branch history reports on disposable local repositories")
     frozen.add_argument("--also-feedback-response", action="store_true",
                         help="build and check the desktop Feedback plan, published and refused looks against local Git")
     frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",

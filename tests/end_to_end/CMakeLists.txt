@@ -5938,6 +5938,16 @@ if(TARGET Git::Git)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/update-from-target-desktop"
             PASS_REGULAR_EXPRESSION "update-from-target-desktop-public-path:pass"
             TIMEOUT 180)
+        # [[BPR-2070]]. The three look launchers run these same courses.
+        foreach(operation IN ITEMS merge_target squash rebase)
+            bpr_add_network_isolated_test(NAME application_local_history_${operation}_desktop_public_path
+                COMMAND test_update_from_target_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>"
+                        --attended-history "${operation}" --check)
+            set_tests_properties(application_local_history_${operation}_desktop_public_path PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/history-${operation}"
+                PASS_REGULAR_EXPRESSION "ATTENDED_HISTORY_${operation}"
+                TIMEOUT 180)
+        endforeach()
     endif()
     # RFC-BPR-0112 ([[BPR-2032]], [[BPR-2033]], [[BPR-2034]]): the synthetic
     # organization companion, run as the author's terminal would.

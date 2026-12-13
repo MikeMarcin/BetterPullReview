@@ -19,6 +19,7 @@
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
+#include "bpr/core/local_draft_history.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_draft_tour.hpp"
 #include "bpr/core/local_tour_view.hpp"
@@ -270,6 +271,8 @@ namespace bpr::application {
 		/// also run the author's Git in the worktree: fetch, merge and commit,
 		/// never push (`agent_launch_grant::AuthorGit`).
 		bool Git = false;
+		/// Only Squash and Rebase may run rebase.
+		bool RewriteHistory = false;
 		/// The scratch folder limit as set, for the agent's instruction.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
 		/// What the run does as it does it, on the agent lane.
@@ -598,7 +601,7 @@ namespace bpr::application {
 		/// RFC-BPR-0145 ([[BPR-2572]]): with `aFeedbackWords`, the run was
 		/// Iterate… on the result, and the words are kept with the report.
 		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost,
-								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { }, std::optional<std::string> aFeedbackWords = std::nullopt);
+								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { }, std::optional<std::string> aFeedbackWords = std::nullopt, std::optional<core::history_result> aHistory = std::nullopt);
 		void remove_note(std::uint64_t aNote);
 		/// \brief RFC-BPR-0115 ([[BPR-2069]]). Keep local or Keep all local:
 		/// the findings become Local comments of agent origin in one write.

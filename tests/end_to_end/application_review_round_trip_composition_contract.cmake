@@ -4894,8 +4894,12 @@ function(bpr_verify_app_source_tree app_source_root)
     # recorded by its own mutation fixture. The response course now
     # requires that read before its duplicate-write check. No live
     # provider, mutation dispatch or grant changed.
+	# [[BPR-2070]]. The local draft Desktop binds a history request to
+	# the observed candidate, records the previous head and refreshes
+	# the worktree observation. window_tours passes the separate rewrite
+	# permission only for Squash or Rebase on the granted worktree.
 	set(bpr_expected_production_app_manifest_digest
-        "54d3badb6388314d71f1cab9b1454db7c1ae90a5ab8bf16043cb95cc73ae27dc"
+        "3a8e021fd788fc1a53c84337219ddb526b4e1f705b370d20607a738b3ece099f"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

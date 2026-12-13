@@ -4008,6 +4008,9 @@ namespace bpr::application {
 						for (const auto command : claude_author_git_commands) {
 							rules.push_back("Bash(git " + std::string{ command } + ":*)");
 						}
+						if (aGrant->RewriteHistory) {
+							rules.emplace_back("Bash(git rebase:*)");
+						}
 						denials.emplace_back("Bash(git push:*)");
 					}
 				}

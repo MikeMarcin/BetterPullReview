@@ -603,6 +603,7 @@ namespace bpr::application {
 		/// Shows what one open or resume found.
 		void show(local_draft_open_result aResult)
 		{
+			PendingHistory.reset();
 			auto& view    = Projection;
 			view.Stage    = local_draft_stage::open;
 			view.Outcome  = aResult.Outcome;
@@ -1122,7 +1123,7 @@ namespace bpr::application {
 				return;
 			}
 			run(
-				[draft = *Projection.Draft, included = Projection.Included](implementation& aSelf, const std::stop_token aStop) -> local_draft_open_result {
+				[draft = *Projection.Draft, included = Projection.Included, history = std::exchange(PendingHistory, std::nullopt)](implementation& aSelf, const std::stop_token aStop) -> local_draft_open_result {
 					auto  result = local_draft_open_result{ .Outcome = local_draft_open_outcome::resumed, .Draft = draft };
 					auto  reader = aSelf.git(aStop);
 					auto* stored = aSelf.store();
@@ -1154,8 +1155,14 @@ namespace bpr::application {
 						result.Capture = capture.error();
 						return result;
 					}
-					auto next = core::add_candidate(draft, draft.Version, std::move(capture->Candidate), aSelf.Now());
+					// The author may have selected working files since the run.
+					// Explicit additions always belong to a successor.
+					const auto applyHistory = history && kept.empty();
+					auto       next         = applyHistory ? core::capture_history(draft, *history, std::move(capture->Candidate), aSelf.Now()) : core::add_candidate(draft, draft.Version, std::move(capture->Candidate), aSelf.Now());
 					if (!next) {
+						if (applyHistory && next.error() == core::draft_refusal::stale) {
+							result.Store = local_draft_store_error{ .Failure = local_draft_store_failure::stale };
+						}
 						if (next.error() == core::draft_refusal::candidates_full) {
 							result.Store = local_draft_store_error{ .Failure = local_draft_store_failure::full, .Used = draft.Candidates.size(), .Limit = core::maximum_local_draft_candidates };
 						}
@@ -1163,7 +1170,7 @@ namespace bpr::application {
 					}
 					// RFC-BPR-0110: every stop's lines on the successor, from its
 					// captured bytes; the stops' own bindings never move.
-					if (!next->Preparation.Tour.Stops.empty()) {
+					if ((!applyHistory || !history->SameMaterial) && !next->Preparation.Tour.Stops.empty()) {
 						auto paths = std::vector<std::string>{ };
 						for (const auto& stop : next->Preparation.Tour.Stops) {
 							paths.push_back(stop.Source.Path);
@@ -2193,6 +2200,7 @@ namespace bpr::application {
 			AskStop.request_stop();
 			++Generation;
 			Projection = { };
+			PendingHistory.reset();
 			Discovery.reset();
 			publish();
 		}
@@ -2246,6 +2254,7 @@ namespace bpr::application {
 		local_draft_workbench_projection     Projection;
 		local_draft_home_projection          Home;
 		std::optional<local_draft_discovery> Discovery;
+		std::optional<core::history_result>  PendingHistory;
 		std::uint64_t                        Generation = 0;
 		std::atomic<std::uint64_t>           Pending{ 0U };
 		/// Home's reads, which never make the page busy.
@@ -2334,7 +2343,7 @@ namespace bpr::application {
 	}
 
 	void local_draft_workbench::record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle,
-													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote, std::vector<core::feedback_fix_item> aFeedbackFix, std::optional<std::string> aFeedbackWords)
+													const std::optional<std::uint64_t> aCost, const std::uint64_t aFixedNote, std::vector<core::feedback_fix_item> aFeedbackFix, std::optional<std::string> aFeedbackWords, std::optional<core::history_result> aHistory)
 	{
 		auto& self = *Implementation;
 		if (!self.Projection.Draft || aAgent.empty()) {
@@ -2372,6 +2381,25 @@ namespace bpr::application {
 			if (auto fixed = core::record_feedback_fix(draft, draft.Version, aFeedbackFix, latest != nullptr ? latest->Ordinal : 0U, aAgent, aAgentName, now, aFeedbackWords ? std::optional<std::string_view>{ *aFeedbackWords } : std::nullopt); fixed) {
 				draft = std::move(*fixed);
 			}
+		}
+		if (aHistory && aHistory->After) {
+			if (!aHandle.empty()) {
+				auto handled = core::record_handle(draft, draft.Version, answered->second, std::move(aHandle), now);
+				if (!handled) {
+					self.prepare(std::unexpected{ handled.error() });
+					return;
+				}
+				draft = std::move(*handled);
+			}
+			// Keep the earlier head in the conversation first. Re-discover
+			// only this draft. Keep the current candidate until Refresh.
+			self.write(std::move(draft), { }, [&self, id = self.Projection.Draft->Id, history = std::move(aHistory)](bool aSaved) mutable {
+				if (aSaved && self.Projection.Draft && self.Projection.Draft->Id == id) {
+					self.PendingHistory = std::move(history);
+					self.observe_saved({ });
+				}
+			});
+			return;
 		}
 		if (!aHandle.empty()) {
 			self.prepare(core::record_handle(draft, draft.Version, answered->second, std::move(aHandle), now));

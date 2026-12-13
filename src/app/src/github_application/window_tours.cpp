@@ -1204,7 +1204,7 @@ namespace bpr::app {
 				options.PullRequestCheckout = std::move(*spellings);
 				// [[BPR-2602]]. A history run (Update from target) may also run
 				// the author's Git there: fetch, merge, commit, never push.
-				auto grant = application::agent_launch_grant{ .ScratchLimitMiB = aRun.ScratchLimitMiB, .Worktree = aRun.Folder, .AuthorGit = aRun.Git };
+				auto grant = application::agent_launch_grant{ .ScratchLimitMiB = aRun.ScratchLimitMiB, .Worktree = aRun.Folder, .AuthorGit = aRun.Git, .RewriteHistory = aRun.RewriteHistory };
 				if (aRun.Builds) {
 					grant.BuildWorkspace = aRun.Folder;
 				}
