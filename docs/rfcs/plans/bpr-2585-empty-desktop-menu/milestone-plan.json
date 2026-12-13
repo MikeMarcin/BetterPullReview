@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2585-empty-desktop-menu",
+  "scope": {
+    "issues": [
+      "BPR-2585"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "windowless-menu",
+      "outcome": "Keep the windowless Pull Request menu in step with the window on macOS.",
+      "work": [
+        {
+          "issue": "BPR-2585"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Prove the menu matches the window in the offscreen profiles panel course, including hidden context actions.",
+        "Observe the native empty-desktop menu course pass in Aqua."
+      ],
+      "boundary": "The owner runs the native test in a suitable session. Automated checks stay offscreen."
+    }
+  ],
+  "unplanned_work": []
+}
