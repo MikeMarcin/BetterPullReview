@@ -133,21 +133,17 @@ namespace bpr::app {
 			// stays, or body links and Open on GitHub would name none.
 			PublishedMarkdownContext = aUpdate.PullRequest->MarkdownContext;
 			PublishedHostname        = aUpdate.PullRequest->Hostname;
-			if (auto source = conversation_source()) {
+			// [[BPR-2526]]. The read already prepared the server projection.
+			// The selected source can still belong to the previous head until
+			// the epoch handoff follows this publication.
+			if (auto projection = ReviewCommentPlacement.project_if_current(*WindowRead->accepted_snapshot(), conversation_source())) {
 				placed                               = aUpdate;
-				placed->PullRequest                  = ReviewCommentPlacement.project(*WindowRead->accepted_snapshot(), std::move(source));
+				placed->PullRequest                  = std::move(*projection);
 				placed->PullRequest->MarkdownContext = PublishedMarkdownContext;
 				placed->PullRequest->Hostname        = PublishedHostname;
-				place_filtered_threads(*placed->PullRequest);
 			} else if (selected_diff_filtered()) {
-				ReviewCommentPlacement.clear();
 				placed = aUpdate;
 				place_filtered_threads(*placed->PullRequest);
-			} else {
-				// [[BPR-1387]]. With no selected source, placement returns the
-				// host's original projection. Reuse it without copying and
-				// rebuilding every conversation on the UI thread at PR open.
-				ReviewCommentPlacement.clear();
 			}
 		}
 		if (aUpdate.PullRequest) {

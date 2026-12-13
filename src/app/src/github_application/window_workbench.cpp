@@ -308,7 +308,7 @@ namespace bpr::app {
 
 	void github_application::implementation::clear_diff_selection()
 	{
-		const auto hadComparison = SelectedDiffPublication.has_value();
+		const auto hadPlacement = ReviewCommentPlacement.has_source() || selected_diff_filtered();
 		RetryableReviewDraft.reset();
 		RefusedLaterLine.reset();
 		if (ReviewMutationHost != nullptr
@@ -326,10 +326,10 @@ namespace bpr::app {
 		ReviewSourceMaterial.reset();
 		present_split_strip();
 		present_filtered_comment();
-		// [[BPR-1387]]. Clearing a displayed source removes its permalink
-		// placement. Initial PR setup has no source and already published
-		// the host's conversations, so it owes no second full publication.
-		if (hadComparison) {
+		// [[BPR-1387]], [[BPR-2526]]. The initial read and a head change
+		// already published unplaced conversations. Republish only to
+		// remove an actual permalink source or commit-filter placement.
+		if (hadPlacement) {
 			refresh_review_conversations();
 		}
 		if (ReviewLedgerHost) {
