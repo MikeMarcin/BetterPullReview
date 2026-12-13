@@ -129,7 +129,7 @@
 //   `fixture-agent/claude` runs the course without spending an agent account.
 //   --course live-session --root DIR --pull N --path FILE --second FILE
 //            --first-stop L --second-stop L --reads A,B,C [--approve M] [--agent PROGRAM]
-//            [--tour-case navigation] for two file anchors without a push.
+//            [--tour-case navigation|maintenance] for two file anchors without a push.
 //       RFC-BPR-0099 AC08, RFC-BPR-0105 AC08. The one course that writes:
 //       a session over the --reads pull requests (agent and tour use), a
 //       two-stop tour written and published on #N, then Approve on #M. The
@@ -286,10 +286,11 @@ namespace {
 		std::string      Model  = "sonnet";
 		std::string      Effort = "medium";
 		std::vector<int> Reads;
-		bool             Navigation = false;
-		int              Approve    = 0;
-		std::uint32_t    FirstStop  = 0U;
-		std::uint32_t    SecondStop = 0U;
+		bool             Navigation  = false;
+		bool             Maintenance = false;
+		int              Approve     = 0;
+		std::uint32_t    FirstStop   = 0U;
+		std::uint32_t    SecondStop  = 0U;
 		/// The gh account the course's own profile connects; empty: the
 		/// one the setup chooses (gh's active account).
 		std::string Login;
@@ -327,8 +328,9 @@ namespace {
 				result.FirstStop = static_cast<std::uint32_t>(std::stoul(value));
 			} else if (key == "--second-stop") {
 				result.SecondStop = static_cast<std::uint32_t>(std::stoul(value));
-			} else if (key == "--tour-case" && value == "navigation") {
-				result.Navigation = true;
+			} else if (key == "--tour-case" && (value == "navigation" || value == "maintenance")) {
+				result.Maintenance = value == "maintenance";
+				result.Navigation  = true;
 			} else if (key == "--reads") {
 				for (const auto& number : aArguments[i + 1].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
 					result.Reads.push_back(number.toInt());
@@ -2334,15 +2336,74 @@ namespace {
 					aWindow.grab().save(QString::fromStdString((aOptions.Root / ("tour-step-" + std::to_string(++rendered) + ".png")).string()));
 				}
 			}
-			return status->text().startsWith(QStringLiteral("Published")) || (editor->publication_banner() != nullptr && editor->publication_banner()->isVisible());
+			const auto& state = editor->publication_shown();
+			return status->text().startsWith(QStringLiteral("Published:")) || state.Phase == application::tour_publication_phase::attention
+				|| state.Phase == application::tour_publication_phase::stopped || state.Banner.has_value();
 		};
 		watch();
+		auto updated = aWindow.pull_request_refresh().UpdatedAt;
 		find("tourPublish")->click();
 		require(watch, "the publication ends", std::chrono::seconds{ 300 });
 		record("published", panel() + ",\"link\":" + json_text(text(editor->findChild<QLabel*>(QStringLiteral("tourPublicationLink"))->text())));
 		aWindow.grab().save(QString::fromStdString((aOptions.Root / "tour-published.png").string()));
 		if (!status->text().startsWith(QStringLiteral("Published"))) {
 			fail("the tour did not publish");
+		}
+		if (aOptions.Maintenance) {
+			// [[BPR-1222]]. The second client reads the exact submitted IDs,
+			// replies once, and checks each subsequent ordering independently.
+			saved();
+			const auto original = editor->shown().Draft;
+			if (!original || !original->Remote || original->Stops.size() != 2U || !original->Stops[0].Remote || !original->Stops[1].Remote) {
+				fail("maintenance requires the original review and both published comments");
+			}
+			for (int round = 1; round <= 2; ++round) {
+				const auto step = "maintenance-" + std::to_string(round);
+				checkpoint(aOptions.Root, step, std::to_string(original->Remote->DatabaseId));
+				// Publishing requests a fresh pull read. Its completion renews the
+				// connection. A second press during that read can lose its lease
+				// before the first update request reaches GitHub.
+				require([&] {
+					const auto& refresh = aWindow.pull_request_refresh();
+					return refresh.Phase == core::refresh_phase::updated && refresh.Trigger == core::refresh_trigger::automatic
+						&& refresh.UpdatedAt && refresh.UpdatedAt != updated;
+				},
+						"the published snapshot settles before maintenance", std::chrono::seconds{ 180 });
+				editor->show_publication(false);
+				editor->show_stops();
+				const auto before = editor->shown().Draft;
+				if (!before || before->Remote != original->Remote || before->Stops.size() != 2U || before->Head != original->Head) {
+					fail("the submitted tour changed before maintenance");
+				}
+				const auto second = before->Stops[1].Id;
+				editor->outline()->setCurrentRow(1);
+				auto* const up = editor->findChild<QAction*>(QStringLiteral("tourMoveUp"));
+				require([&] { return up && up->isEnabled() && editor->selected_stop() && editor->selected_stop()->Id == second; }, "the second stop can move up");
+				up->trigger();
+				saved();
+				const auto reversed = [&] {
+					const auto& draft = editor->shown().Draft;
+					return draft && draft->Remote == original->Remote && draft->Head == original->Head && draft->Stops.size() == 2U
+						&& draft->Stops[0].Remote == before->Stops[1].Remote && draft->Stops[1].Remote == before->Stops[0].Remote;
+				};
+				require(reversed, "the local order reverses without replacing either comment");
+				acceptAll();
+				find("tourPreparePublication")->click();
+				require([&] { return find("tourPublish")->isEnabled(); }, "maintenance offers a separate preview");
+				if (!reversed() || !editor->publication_preview()->original_body().contains("non-atomic")) {
+					fail("maintenance must preview separate edits on the same two comments");
+				}
+				record(step + "-prepared", panel());
+				updated = aWindow.pull_request_refresh().UpdatedAt;
+				find("tourPublish")->click();
+				require(watch, "the update ends", std::chrono::seconds{ 300 });
+				record(step, panel());
+				if (!status->text().startsWith(QStringLiteral("Published:"))) {
+					fail("the tour update did not publish");
+				}
+				saved();
+				require(reversed, "the submitted order retains the original review and comments");
+			}
 		}
 
 		// 5. Approve, as the reviewer presses it. A window with a published

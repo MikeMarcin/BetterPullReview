@@ -9,6 +9,8 @@ Code account (one short Haiku question).
 For the website navigation check on BPR-1222, use --navigation with
 --approve none. It publishes two stops at the original head. It never
 pushes the second revision, runs an agent or approves a pull request.
+Add --maintenance for a draft, one synthetic MikeMarcinTest reply and two
+explicit order updates. Both accounts check the three submitted versions.
 
 What it does:
 
@@ -83,7 +85,7 @@ def api(method: str, path: str, body: dict | None = None, expect: tuple[int, ...
     data = json.loads(payload) if payload.strip() else None
     if status not in expect:
         raise SystemExit(f"{method} {path}: HTTP {status}: {payload[:400]} {result.stderr[:200]}")
-    if token is None and REMAINING and REMAINING[-1] < MINIMUM[0]:
+    if REMAINING and REMAINING[-1] < MINIMUM[0]:
         raise SystemExit(f"rate limit low: {REMAINING[-1]} remaining")
     return status, data
 
@@ -127,6 +129,68 @@ def tree_of(sha: str, repository: str = REPOSITORY, token: str | None = None) ->
     return data["tree"]["sha"]
 
 
+def maintenance_snapshot(number: int, head: str, root_id: int, paths: list[str], reply: dict | None, token: str | None) -> dict:
+    """Read the one original index and two anchors in the expected order."""
+    route = f"repos/{REPOSITORY}/pulls/{number}"
+    _, pull = api("GET", route, token=token)
+    if (not pull["draft"] or pull["state"] != "open" or pull["head"]["sha"] != head
+            or pull["user"]["login"] != "MikeMarcin" or pull["head"]["repo"]["full_name"] != REPOSITORY
+            or pull["base"]["repo"]["full_name"] != REPOSITORY):
+        raise ValueError("the designated draft or head changed")
+    _, reviews = api("GET", route + "/reviews", token=token)
+    _, comments = api("GET", route + "/comments", token=token)
+    index, = [r for r in reviews if r["id"] == root_id]
+    if index["state"] != "COMMENTED" or index["user"]["login"] != "MikeMarcin" or index["commit_id"] != head:
+        raise ValueError("the original COMMENT review changed")
+    if len(comments) != 2 + int(reply is not None):
+        raise ValueError("unexpected review comment count")
+    if reply is not None:
+        found, = [c for c in comments if c["id"] == reply["id"]]
+        if (found["user"]["login"] != TEST_ACCOUNT or found["body"] != reply["body"]
+                or found.get("in_reply_to_id") != reply["in_reply_to_id"]):
+            raise ValueError("the original reply changed")
+    page = f"https://github.com/{REPOSITORY}/pull/{number}"
+    stops = []
+    for path in paths:
+        c, = [c for c in comments if c["path"] == path and not c.get("in_reply_to_id")]
+        if (c["user"]["login"] != "MikeMarcin" or c["pull_request_review_id"] != root_id or c["commit_id"] != head
+                or f"[Tour overview]({page}#pullrequestreview-{root_id})" not in c["body"]):
+            raise ValueError("a stop lost its original review")
+        stops.append({"id": c["id"], "path": path, "body": c["body"]})
+    first, last = [f"{page}/files#r{c['id']}" for c in stops]
+    body = index["body"]
+    if (body.index(first) >= body.index(last) or f"[Next]({last})" not in stops[0]["body"]
+            or f"[Previous]({first})" not in stops[1]["body"]):
+        raise ValueError("the index and stop links do not follow the requested order")
+    return {"root": root_id, "index": body, "stops": stops, "description": pull["body"]}
+
+
+def check_maintenance(number: int, head: str, root_id: int, paths: list[str], observations: list[dict],
+                      reply: dict | None, token: str) -> dict:
+    """The reviewer replies once. Only the application's Publish edits the tour."""
+    def observe(actor: str | None) -> dict:
+        return maintenance_snapshot(number, head, root_id, paths, reply, actor)
+
+    current = observe(None)
+    if current != observe(token):
+        raise ValueError("author and reviewer saw different tours")
+    if not observations:
+        parent = current["stops"][0]["id"]
+        body = "Synthetic reviewer reply. Keep this discussion when the order changes."
+        _, posted = api("POST", f"repos/{REPOSITORY}/pulls/{number}/comments/{parent}/replies", {"body": body}, token=token)
+        reply = {"id": posted["id"], "body": body, "in_reply_to_id": parent}
+        if current != observe(token):
+            raise ValueError("the tour changed alongside the reply")
+    else:
+        original = observations[0]
+        if (current["root"] != original["root"] or current["description"] != original["description"]
+                or [(s["id"], s["path"]) for s in current["stops"]]
+                != [(s["id"], s["path"]) for s in reversed(observations[-1]["stops"])]):
+            raise ValueError("maintenance replaced a discussion, index or description")
+    observations.append(current)
+    return reply
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--course", required=True, type=Path, help="build/dev/tests/end_to_end/live_second_account_course")
@@ -137,10 +201,23 @@ def main() -> int:
     parser.add_argument("--minimum-rate", type=int, default=500)
     parser.add_argument("--cleanup", action="store_true")
     parser.add_argument("--navigation", action="store_true", help="exercise Files changed links at a single head (requires --approve none and no --agent)")
+    parser.add_argument("--maintenance", action="store_true", help="add a reviewer reply and reorder the two stops twice (requires --navigation)")
     arguments = parser.parse_args()
+    if arguments.maintenance and not arguments.navigation:
+        parser.error("--maintenance requires --navigation")
     if arguments.navigation and (arguments.agent or arguments.approve != "none"):
         parser.error("--navigation requires --approve none and no --agent")
     MINIMUM[0] = arguments.minimum_rate
+    reviewer = None
+    if arguments.maintenance:
+        reviewer = subprocess.run(["gh", "auth", "token", "--user", TEST_ACCOUNT], capture_output=True, text=True, check=True).stdout.strip()
+        if not reviewer:
+            raise SystemExit("the second account is unavailable")
+        for credential, login in ((None, "MikeMarcin"), (reviewer, TEST_ACCOUNT)):
+            before = len(REMAINING)
+            _, user = api("GET", "user", token=credential)
+            if user["login"] != login or len(REMAINING) == before or REMAINING[-1] < MINIMUM[0]:
+                raise SystemExit("maintenance requires both expected users and sufficient quota")
     if arguments.root is None:
         root = make_contained_temporary_directory(prefix="live-session-").resolve()
     else:
@@ -166,6 +243,7 @@ def main() -> int:
     api("POST", f"repos/{REPOSITORY}/git/refs", {"ref": f"refs/heads/{branches[1]}", "sha": head})
     _, tour_pull = api("POST", f"repos/{REPOSITORY}/pulls", {
         "title": f"Live session course {stamp}: tour",
+        **({"draft": True} if arguments.maintenance else {}),
         "head": branches[1], "base": branches[0],
         "body": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course.",
     })
@@ -195,19 +273,32 @@ def main() -> int:
     command = [str(arguments.course), "--course", "live-session", "--root", str(root), "--pull", str(tour_pull["number"]),
                "--path", retry, "--second", helper, "--first-stop", "9", "--second-stop", "20", "--reads", arguments.reads]
     if arguments.navigation:
-        command += ["--tour-case", "navigation"]
+        command += ["--tour-case", "maintenance" if arguments.maintenance else "navigation"]
     if approve:
         command += ["--approve", str(approve)]
     if arguments.agent:
         command += ["--agent", arguments.agent]
     environment = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     log = (root / "course.log").open("w")
+    observations: list[dict] = []
+    reply = None
+    maintenance_error = None
+    if arguments.maintenance:
+        # Preserve cleanup identities even if the live client is interrupted.
+        (root / "leftovers.json").write_text(json.dumps({"pulls": opened, "branches": branches, "fork_branch": fork_branch}) + "\n")
     process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
     print(f"course pid {process.pid}", flush=True)
     pushed = False
     deadline = None
     try:
         while process.poll() is None:
+            if reviewer is not None and len(observations) < 2:
+                step = f"maintenance-{len(observations) + 1}"
+                marker = root / f"at-{step}"
+                if marker.exists() and (raw := marker.read_text()).endswith("\n"):
+                    order = [helper, retry] if observations else [retry, helper]
+                    reply = check_maintenance(tour_pull["number"], head, int(raw), order, observations, reply, reviewer)
+                    (root / f"go-{step}").write_text("checked\n")
             if after is not None and not pushed and (root / "at-push").exists():
                 api("PATCH", f"repos/{REPOSITORY}/git/refs/heads/{branches[1]}", {"sha": after, "force": False})
                 pushed = True
@@ -224,6 +315,15 @@ def main() -> int:
                     print("pushed head did not converge before Refresh", flush=True)
                     break
             time.sleep(1)
+        if reviewer is not None and process.returncode == 0:
+            if len(observations) != 2:
+                raise ValueError("the application skipped the maintenance checkpoints")
+            check_maintenance(tour_pull["number"], head, observations[0]["root"], [retry, helper], observations, reply, reviewer)
+    except (ValueError, KeyError, TypeError, SystemExit) as error:
+        if reviewer is None:
+            raise
+        maintenance_error = str(error)
+        print(f"maintenance check failed: {maintenance_error}", file=sys.stderr)
     finally:
         if process.poll() is None:
             process.kill()
@@ -245,6 +345,9 @@ def main() -> int:
             "conversation": [{"id": c["id"], "user": c["user"]["login"], "body": c["body"], "url": c["html_url"]} for c in conversation],
         },
     }
+    if reviewer is not None:
+        evidence["tour_case"] = "maintenance"
+        evidence["maintenance"] = {"versions": observations, "reply": reply, "error": maintenance_error}
     if approve:
         _, approve_reviews = api("GET", f"repos/{REPOSITORY}/pulls/{approve}/reviews")
         _, approve_pull = api("GET", f"repos/{REPOSITORY}/pulls/{approve}")
@@ -252,7 +355,7 @@ def main() -> int:
                                "reviews": [{"id": r["id"], "user": r["user"]["login"], "state": r["state"], "commit": r["commit_id"], "submitted_at": r["submitted_at"]} for r in approve_reviews]}
     evidence["rate_remaining"] = REMAINING[-1] if REMAINING else None
     (root / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in evidence.items() if k != "tour"} | {"tour_reviews": evidence["tour"]["reviews"], "tour_comments": len(evidence["tour"]["review_comments"]), "conversation": len(evidence["tour"]["conversation"])}, indent=1)[:4000])
+    print(json.dumps({k: v for k, v in evidence.items() if k not in ("tour", "maintenance")} | {"tour_reviews": evidence["tour"]["reviews"], "tour_comments": len(evidence["tour"]["review_comments"]), "conversation": len(evidence["tour"]["conversation"])}, indent=1)[:4000])
 
     if arguments.cleanup:
         for opened_number in opened:
@@ -261,11 +364,13 @@ def main() -> int:
             api("DELETE", f"repos/{REPOSITORY}/git/refs/heads/{branch}", expect=(204,))
         if fork_branch:
             api("DELETE", f"repos/{TEST_FORK}/git/refs/heads/{fork_branch}", expect=(204,), token=token)
+        if reviewer is not None:
+            (root / "leftovers.json").unlink()
         print(f"closed {opened}; deleted {branches} and {TEST_FORK}:{fork_branch}", flush=True)
     else:
         (root / "leftovers.json").write_text(json.dumps({"pulls": opened, "branches": branches, "fork_branch": fork_branch}) + "\n")
         print(f"left open: {opened}; branches {branches}", flush=True)
-    return 0 if process.returncode == 0 else 1
+    return 0 if process.returncode == 0 and maintenance_error is None else 1
 
 
 if __name__ == "__main__":
