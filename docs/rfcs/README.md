@@ -742,7 +742,7 @@ the review skill in each request's brief. Milestones BPR-1748 to AQ9.
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0094](RFC-BPR-0094-ask-the-agent-about-a-conversation.md) | Ask the agent about a conversation | In Progress | RFC-BPR-0012, RFC-BPR-0023, RFC-BPR-0092 |
+| [RFC-BPR-0094](RFC-BPR-0094-ask-the-agent-about-a-conversation.md) | Ask the agent about a conversation | Auto-Verified | RFC-BPR-0012, RFC-BPR-0023, RFC-BPR-0092 |
 
 From the owner's request of 2026-10-26 ([BPR-1773](../issues/60-done/BPR-1773-ask-the-agent-about-a-conversation.md)).
 The owner chose in chat: the pull request's own Agent thread with a removable

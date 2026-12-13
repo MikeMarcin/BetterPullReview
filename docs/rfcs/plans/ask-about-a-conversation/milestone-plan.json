@@ -1,0 +1,38 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "ask-about-a-conversation",
+  "scope": {
+    "rfcs": [
+      "RFC-BPR-0094"
+    ],
+    "issues": [
+      "BPR-1773"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "conversation",
+      "outcome": "Ask about a review conversation in context, then keep the answer as an unsent comment.",
+      "work": [
+        {
+          "issue": "BPR-1773",
+          "criteria": [
+            "AC1",
+            "AC2",
+            "AC3",
+            "AC4",
+            "AC5"
+          ]
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "The public path attaches the selected conversation to one turn, respects private history and keeps an answer without posting it.",
+        "The recorded owner judgments cover the revised question line and footer. The comments amendment and all five acceptance criteria are reconciled."
+      ],
+      "boundary": "RFC-BPR-0094 with its November comments amendment. Retain the recorded limits on platforms and restored turns."
+    }
+  ],
+  "unplanned_work": []
+}
