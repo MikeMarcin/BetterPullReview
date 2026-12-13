@@ -1,6 +1,7 @@
 #include "bpr/qt/appearance_profile.hpp"
 
 #include "bpr/core/appearance_contrast.hpp"
+#include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/bundled_code_font.hpp"
 
 #include "popup_palette.hpp"
@@ -10,6 +11,8 @@
 #include <QFontMetricsF>
 #include <QLatin1Char>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QSet>
 #include <QWidget>
 
 #include <algorithm>
@@ -1261,6 +1264,56 @@ namespace bpr::qt {
 		detail::follow_opener_palette_in_popups();
 		aSurface.setPalette(derive(aSurface.palette()));
 		++Statistics.AppliedSurfaces;
+	}
+
+	void appearance_profile::apply_to_review_window(QWidget& aWindow)
+	{
+		// [[BPR-2000]]. The Agent accent is separate from QPalette. Set it
+		// before Qt tells widgets their inherited palette has changed.
+		if (!set_agent_accent(color(role::agent_accent))) {
+			apply_to(aWindow);
+			return;
+		}
+
+		// [[BPR-2526]]. Qt already restyles most of the window synchronously.
+		// Observe just that delivery. A child window or a control with its
+		// own colours may see no palette change, as can every widget when
+		// the reviewer customises only the accent.
+		class palette_delivery final : public QObject
+		{
+		public:
+			QSet<QObject*> Notified;
+
+		protected:
+			auto eventFilter(QObject* aReceiver, QEvent* aEvent) -> bool override
+			{
+				if (aEvent->type() == QEvent::PaletteChange) {
+					Notified.insert(aReceiver);
+				} else if (aEvent->type() == QEvent::Destroy) {
+					Notified.remove(aReceiver);
+				}
+				return false;
+			}
+		};
+		palette_delivery delivery;
+		auto* const      application = QCoreApplication::instance();
+		application->installEventFilter(&delivery);
+		apply_to(aWindow);
+		application->removeEventFilter(&delivery);
+
+		// A handler can rebuild other controls as it updates its colours.
+		auto pending = std::vector<QPointer<QWidget>>{ };
+		for (auto* const widget : aWindow.findChildren<QWidget*>()) {
+			if (!delivery.Notified.contains(widget)) {
+				pending.emplace_back(widget);
+			}
+		}
+		for (const auto& widget : pending) {
+			if (widget) {
+				auto changed = QEvent{ QEvent::PaletteChange };
+				QCoreApplication::sendEvent(widget, &changed);
+			}
+		}
 	}
 
 	void appearance_profile::apply_ui_font_to(QWidget& aSurface)

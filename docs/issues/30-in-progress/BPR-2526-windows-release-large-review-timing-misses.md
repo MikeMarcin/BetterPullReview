@@ -267,3 +267,24 @@ unavailable) despite completing that refresh in 3,309.9 of 12,000.
 Neither failed History execution reached the shutdown measurement.
 Three clean solo runs are still missing. The 100 ms and 1,000 ms
 limits are unchanged.
+
+### Theme notification check on 2026-12-13
+
+A private instrumented macOS arm64 Release build separated the mode
+gesture, observation of a durable write and final rendered frame. In
+three paired dark-theme runs, Qt's synchronous palette change already
+reached 2,717 of 2,897 child widgets. The application then sent the
+same event to every child. Limiting that second delivery to the
+remaining 180 reduced the gesture from 11.43, 12.05 and 19.56 ms to
+9.26, 9.39 and 9.34 ms. The time until the write was observed and the
+last render remained in the measured phase. These are local diagnostic
+runs, with no Windows performance credit.
+
+The new Qt regression failed on the duplicate delivery. It now checks
+inherited colours, a child window with its own palette, an accent-only
+edit, identical reapplication and an unrelated window. The Mac dev
+selection passed 5/5 and the optimized selection passed 6/6. In the
+registered optimized responsiveness and launch runs, dark-theme actions
+took 9.37 and 9.24 ms and the whole phases took 40.33 and 37.90 ms.
+Neither the 100 ms limit nor the persistence and rendering requirements
+changed. Windows `directFull1` started on the previous candidate.

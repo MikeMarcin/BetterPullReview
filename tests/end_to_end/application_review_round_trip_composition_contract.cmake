@@ -4873,8 +4873,12 @@ function(bpr_verify_app_source_tree app_source_root)
     # diagnostics worker drains the profile's own log. The shutdown poll
     # waits for that effect before reporting completion. Source inventory,
     # provider selection, grants and the mutation branch are unchanged.
+    # [[BPR-2526]] over 5b2247bd1. The review window delegates palette
+    # delivery to its Qt appearance profile. It refreshes the separate
+    # Agent accent without notifying inheriting widgets twice. The
+    # provider, publication, grant and mutation boundaries are unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "e980a1176e422af23e5a4e00ea3098d0624d0456bcddb99c3e0584bd5db52146"
+        "502a845fb085660c95893b65ed3009e226e3c08aa0919a96703fd6f8b1066975"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
