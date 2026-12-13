@@ -126,6 +126,7 @@
 //   `fixture-agent/claude` runs the course without spending an agent account.
 //   --course live-session --root DIR --pull N --path FILE --second FILE
 //            --first-stop L --second-stop L --reads A,B,C [--approve M] [--agent PROGRAM]
+//            [--tour-case navigation] for two file anchors without a push.
 //       RFC-BPR-0099 AC08, RFC-BPR-0105 AC08. The one course that writes:
 //       a session over the --reads pull requests (agent and tour use), a
 //       two-stop tour written and published on #N, then Approve on #M. The
@@ -281,6 +282,7 @@ namespace {
 		std::string      Model  = "sonnet";
 		std::string      Effort = "medium";
 		std::vector<int> Reads;
+		bool             Navigation = false;
 		int              Approve    = 0;
 		std::uint32_t    FirstStop  = 0U;
 		std::uint32_t    SecondStop = 0U;
@@ -321,6 +323,8 @@ namespace {
 				result.FirstStop = static_cast<std::uint32_t>(std::stoul(value));
 			} else if (key == "--second-stop") {
 				result.SecondStop = static_cast<std::uint32_t>(std::stoul(value));
+			} else if (key == "--tour-case" && value == "navigation") {
+				result.Navigation = true;
 			} else if (key == "--reads") {
 				for (const auto& number : aArguments[i + 1].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
 					result.Reads.push_back(number.toInt());
@@ -328,6 +332,9 @@ namespace {
 			} else {
 				fail("unknown argument " + key.toStdString());
 			}
+		}
+		if (result.Navigation && (result.Course != "live-session" || result.Approve != 0 || !result.Agent.empty())) {
+			fail("the navigation course cannot approve a pull request or ask an agent");
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
 			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "address-feedback")
@@ -2107,43 +2114,73 @@ namespace {
 		};
 		// The stop's own Accept, as the author presses it.
 		const auto acceptAll = [&] {
-			const auto count = static_cast<int>(editor->shown().Draft->Stops.size());
-			for (int row = 0; row < count; ++row) {
-				editor->outline()->setCurrentRow(row);
-				wait_for([] { return false; }, "the stop shows (expected)", std::chrono::seconds{ 1 });
-				const auto& draft = editor->shown().Draft;
-				const auto& stop  = draft->Stops[static_cast<std::size_t>(row)];
-				if (core::tour_stop_accepted(*draft, stop)) {
+			aWindow.open_tour_tab();
+			const auto count = editor->shown().Draft->Stops.size();
+			for (std::size_t row = 0; row < count; ++row) {
+				const auto id = editor->shown().Draft->Stops.at(row).Id;
+				editor->go_to_stop(id);
+				const auto selected = [&] { return editor->selected_stop() && editor->selected_stop()->Id == id; };
+				require(selected, "the requested stop is open");
+				const auto accepted = [&] { return selected() && core::tour_stop_accepted(*editor->shown().Draft, *editor->selected_stop()); };
+				if (accepted()) {
 					continue;
 				}
 				auto* const accept = editor->accept_button();
 				record("accept", "\"stop\":" + std::to_string(row + 1) + ",\"enabled\":" + (accept->isEnabled() ? "true" : "false") + ",\"visible\":" + (accept->isVisible() ? "true" : "false") + ",\"text\":" + json_text(text(accept->text())) + ",\"reason\":" + json_text(text(editor->accept_reason()->text())));
-				if (accept->isEnabled()) {
-					accept->click();
-					saved();
-				}
+				require([&] { return selected() && accept->isVisible() && accept->isEnabled(); }, "Accept is offered for the selected stop");
+				accept->click();
+				require(accepted, "the selected stop is accepted");
+				saved();
 			}
 			record("stops", "\"stops\":" + stopStates());
 		};
 		acceptAll();
-		const auto head   = [&] { return std::string{ core::canonical_hex(editor->shown().Draft->ObservedHead.value_or(editor->shown().Draft->Head)).view() }; };
-		const auto before = head();
-		checkpoint(aOptions.Root, "push", "{\"head\":" + json_text(before) + "}");
+		if (aOptions.Navigation) {
+			const auto& draft = *editor->shown().Draft;
+			if (draft.Stops.size() != 2U || !std::ranges::all_of(draft.Stops, [&](const core::tour_stop& aStop) {
+					return core::tour_stop_accepted(draft, aStop) && aStop.Original && aStop.Original->Commit == draft.Head;
+				})) {
+				fail("navigation requires two accepted stops at the original head");
+			}
+			record("navigation", "\"stops\":" + stopStates());
+		} else {
+			const auto head   = [&] { return std::string{ core::canonical_hex(editor->shown().Draft->ObservedHead.value_or(editor->shown().Draft->Head)).view() }; };
+			const auto before = head();
+			checkpoint(aOptions.Root, "push", "{\"head\":" + json_text(before) + "}");
 
-		// 3. After the push, as the author refreshes.
-		aWindow.github_refresh_action()->trigger();
-		require([&] { return editor->shown().Draft && head() != before && !editor->shown().Loading; }, "the tour sees the new head", std::chrono::seconds{ 300 });
-		// The window compares each stop's lines at the new head on its own;
-		// Accept waits for that, as an author would.
-		const auto compared = [&] {
-			const auto& draft = editor->shown().Draft;
-			return draft && std::ranges::none_of(draft->Stops, [&](const core::tour_stop& aStop) { return core::decide_tour_stop_acceptance(*draft, aStop).Reason == core::tour_acceptance_reason::unchecked; });
-		};
-		const auto checked = wait_for(compared, "the stops are compared at the new head", std::chrono::seconds{ 240 });
-		record("compared", std::string{ "\"compared\":" } + (checked ? "true" : "false"));
-		record("pushed", "\"head\":" + json_text(head()) + ",\"stops\":" + stopStates());
-		acceptAll();
-
+			// 3. After the push, as the author refreshes.
+			aWindow.github_refresh_action()->trigger();
+			require([&] { return editor->shown().Draft && head() != before && !editor->shown().Loading; }, "the tour sees the new head", std::chrono::seconds{ 300 });
+			// The window checks a stop against the displayed comparison. Open
+			// each place as in application_review_tour_publication_push.
+			const auto show = [&](const std::size_t aIndex, const std::string& aPath) {
+				aWindow.open_tour_tab();
+				editor->go_to_stop(editor->shown().Draft->Stops.at(aIndex).Id);
+				editor->trigger(qt::tour_editor_action::navigate_stop);
+				const auto        file    = core::file_identity_of(aPath);
+				const auto* const surface = aWindow.comparison_surface();
+				require([&] {
+					const auto& context = surface->current_context();
+					const auto& result  = surface->current_result();
+					return context && result && result->Alignment.Key == context->Key && context->Key.File == file
+						&& surface->current_semantic_index() && !surface->geometry_pending();
+				},
+						"the stop opens " + aPath, std::chrono::seconds{ 120 });
+			};
+			show(1U, aOptions.Second);
+			show(0U, aOptions.Path);
+			const auto compared = [&] {
+				const auto& draft = editor->shown().Draft;
+				return draft && std::ranges::none_of(draft->Stops, [&](const core::tour_stop& aStop) { return core::decide_tour_stop_acceptance(*draft, aStop).Reason == core::tour_acceptance_reason::unchecked; });
+			};
+			const auto checked = wait_for(compared, "the stops are compared at the new head", std::chrono::seconds{ 240 });
+			record("compared", std::string{ "\"compared\":" } + (checked ? "true" : "false"));
+			record("pushed", "\"head\":" + json_text(head()) + ",\"stops\":" + stopStates());
+			if (!checked) {
+				fail("a stop was not compared with the new head");
+			}
+			acceptAll();
+		}
 		// 4. Prepare and Publish.
 		aWindow.open_tour_tab();
 		aWindow.tour_editor()->show_publication(true);
@@ -2172,7 +2209,10 @@ namespace {
 		// tour to one review for it: Keep it to one review instead, then
 		// Re-pin to current head on stop 1, and prepares again. Stop 2's lines
 		// are no longer in the diff and stay at the earlier version.
-		if (!form->text().contains(QStringLiteral("one review"))) {
+		if (aOptions.Navigation && (!editor->publication_shown().KeepOneReview.empty() || !form->text().contains(QStringLiteral("All two stops go in one review.")))) {
+			fail("a navigation check needs both stops in one review");
+		}
+		if (!aOptions.Navigation && !form->text().contains(QStringLiteral("one review"))) {
 			auto* const keep = editor->findChild<QPushButton*>(QStringLiteral("tourKeepOneReview"));
 			if (keep != nullptr && keep->isVisible() && !keep->isChecked()) {
 				keep->click();

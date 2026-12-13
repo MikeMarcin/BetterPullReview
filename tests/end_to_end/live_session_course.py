@@ -6,6 +6,10 @@ Opt-in and run by hand on macOS; never a registered ctest row. It spends the
 active `gh` account's rate limit and, with `--agent`, the installed Claude
 Code account (one short Haiku question).
 
+For the website navigation check on BPR-1222, use --navigation with
+--approve none. It publishes two stops at the original head. It never
+pushes the second revision, runs an agent or approves a pull request.
+
 What it does:
 
 1. Builds a disposable pull request with the Git data API: a base branch
@@ -84,6 +88,26 @@ def api(method: str, path: str, body: dict | None = None, expect: tuple[int, ...
     return status, data
 
 
+def pushed_head_visible(number: int, expected: str) -> bool:
+    """Wait to press Refresh until both pull-request APIs report this push."""
+    _, pull = api("GET", f"repos/{REPOSITORY}/pulls/{number}")
+    if pull["head"]["sha"] != expected:
+        return False
+    _, response = api("POST", "graphql", {
+        "query": """query($number: Int!) {
+            repository(owner: "MikeMarcin", name: "BPR-Test") {
+                pullRequest(number: $number) { id headRefOid }
+            }
+        }""",
+        "variables": {"number": number},
+    })
+    if response.get("errors"):
+        return False
+    repository = (response.get("data") or {}).get("repository")
+    observed = (repository or {}).get("pullRequest")
+    return bool(observed and observed.get("id") == pull["node_id"] and observed.get("headRefOid") == expected)
+
+
 def numbered(name: str, changes: dict[int, str]) -> str:
     lines = [f"int {name}_{n}() {{ return {n}; }}" for n in range(1, 41)]
     for line, text in changes.items():
@@ -112,7 +136,10 @@ def main() -> int:
     parser.add_argument("--agent", default="", help="installed Claude Code to ask one question (empty: no agent)")
     parser.add_argument("--minimum-rate", type=int, default=500)
     parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument("--navigation", action="store_true", help="exercise Files changed links at a single head (requires --approve none and no --agent)")
     arguments = parser.parse_args()
+    if arguments.navigation and (arguments.agent or arguments.approve != "none"):
+        parser.error("--navigation requires --approve none and no --agent")
     MINIMUM[0] = arguments.minimum_rate
     if arguments.root is None:
         root = make_contained_temporary_directory(prefix="live-session-").resolve()
@@ -133,7 +160,7 @@ def main() -> int:
         retry: numbered("retry", {10: "int retry_10() { return 10 << 1; }  // bounded", 11: "int retry_11() { return 11 << 1; }  // bounded"}),
         helper: numbered("helper", {20: "int helper_20() { return 20 * 2; }", 35: "int helper_35() { return 35 * 2; }"}),
     }, f"{prefix}: bound the doubling")
-    after = commit(head, tree_of(head), {helper: numbered("helper", {35: "int helper_35() { return 35 * 2; }"})}, f"{prefix}: keep helper_20 as it was")
+    after = None if arguments.navigation else commit(head, tree_of(head), {helper: numbered("helper", {35: "int helper_35() { return 35 * 2; }"})}, f"{prefix}: keep helper_20 as it was")
     branches = [f"{prefix}/base", f"{prefix}/tour"]
     api("POST", f"repos/{REPOSITORY}/git/refs", {"ref": f"refs/heads/{branches[0]}", "sha": base})
     api("POST", f"repos/{REPOSITORY}/git/refs", {"ref": f"refs/heads/{branches[1]}", "sha": head})
@@ -167,6 +194,8 @@ def main() -> int:
 
     command = [str(arguments.course), "--course", "live-session", "--root", str(root), "--pull", str(tour_pull["number"]),
                "--path", retry, "--second", helper, "--first-stop", "9", "--second-stop", "20", "--reads", arguments.reads]
+    if arguments.navigation:
+        command += ["--tour-case", "navigation"]
     if approve:
         command += ["--approve", str(approve)]
     if arguments.agent:
@@ -176,14 +205,30 @@ def main() -> int:
     process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
     print(f"course pid {process.pid}", flush=True)
     pushed = False
-    while process.poll() is None:
-        if not pushed and (root / "at-push").exists():
-            api("PATCH", f"repos/{REPOSITORY}/git/refs/heads/{branches[1]}", {"sha": after, "force": False})
-            pushed = True
-            (root / "go-push").write_text(after + "\n")
-            print(f"pushed {after}", flush=True)
-        time.sleep(1)
-    log.close()
+    deadline = None
+    try:
+        while process.poll() is None:
+            if after is not None and not pushed and (root / "at-push").exists():
+                api("PATCH", f"repos/{REPOSITORY}/git/refs/heads/{branches[1]}", {"sha": after, "force": False})
+                pushed = True
+                print(f"pushed {after}", flush=True)
+                # BPR-1222. A Git ref may advance before the REST and GraphQL
+                # pull reads agree. The application refuses mixed identities.
+                deadline = time.monotonic() + 90
+            if deadline is not None:
+                if pushed_head_visible(tour_pull["number"], after):
+                    (root / "go-push").write_text(after + "\n")
+                    print("both pull-request APIs observed the push", flush=True)
+                    deadline = None
+                elif time.monotonic() >= deadline:
+                    print("pushed head did not converge before Refresh", flush=True)
+                    break
+            time.sleep(1)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        log.close()
     print(f"course exit {process.returncode}", flush=True)
 
     number = tour_pull["number"]
@@ -192,7 +237,7 @@ def main() -> int:
     _, review_comments = api("GET", f"repos/{REPOSITORY}/pulls/{number}/comments")
     _, conversation = api("GET", f"repos/{REPOSITORY}/issues/{number}/comments")
     evidence = {
-        "course_exit": process.returncode,
+        "course_exit": process.returncode, "tour_case": "navigation" if arguments.navigation else "mixed",
         "tour": {
             "number": number, "head": pull["head"]["sha"], "pushed": pushed, "body": pull["body"],
             "reviews": [{"id": r["id"], "user": r["user"]["login"], "state": r["state"], "commit": r["commit_id"], "body": r["body"]} for r in reviews],
