@@ -83,3 +83,20 @@ at `7681e7369`. RFC-BPR-0125 stays In Progress.
   [[BPR-2227]] records the frozen build, hash and launch command.
 
 The card stays in Backlog until its dependencies and these checks are resolved.
+
+## Owner review on 2026-12-13
+
+Session `193f6a840e3007b35ce8b35d83ebcf53` returned through event 40.
+The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
+
+- Selected “Keep the current editor and waive the preview” for `preview-availability` (`1454d550-df6d-4fc8-8b7a-9ab65720f89e`).
+
+Session `752a742e46431374ed82f4261d0058eb` returned through event 83.
+The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
+
+- Accepted `rfc0125-chips-tooltip-turn` (`ba0081e1-2e6b-4031-bbf4-219a8bc97dcf`).
+
+AC14's Result field was accepted in decision
+`280a4872-07a0-46a1-9e64-5d9ee40ac667` in the editor session.
+The owner waived AC16. AC21 passes on the reviewed version. The speech
+steps of AC18 and the dependency on [[BPR-2223]] remain open.

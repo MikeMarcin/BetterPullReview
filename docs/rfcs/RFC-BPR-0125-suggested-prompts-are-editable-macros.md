@@ -820,10 +820,10 @@ The owner adopted [RFC-BPR-0129](RFC-BPR-0129-prompts-declare-a-result-and-featu
 - **AC15:** Insert and a typed `{` offer exactly the place's variables. Each
   case of the message table produces its sentence, and Save is unavailable
   exactly where the table says. The byte count is shown.
-- **AC16:** The preview shows the chip's text and the expansion against the
-  pull request Settings was opened from, and against sample values when
-  there is none, changing as the reviewer types. Shows now says yes, or
-  names the first unmet condition.
+- **AC16:** Waived by the owner on 2026-12-13 in [[BPR-2150]]. Keep the
+  current editor. Live expansion against a pull request or sample values
+  and a Shows now preview are no longer required. This waiver covers
+  only the editor preview. The conditions on actual chips still apply.
 - **AC17:** A macro with a path condition of `*.cpp` is a chip while a
   `.cpp` file is open and is absent for a `.md` file, through the shipped
   composition; its roster sentence states the condition.
