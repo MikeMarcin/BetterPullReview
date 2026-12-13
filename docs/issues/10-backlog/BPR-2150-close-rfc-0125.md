@@ -6,7 +6,7 @@ status: "Backlog"
 rfcs: ["RFC-BPR-0125"]
 depends_on: ["BPR-2144","BPR-2145","BPR-2146","BPR-2147","BPR-2148","BPR-2149","BPR-2223"]
 closeout_for: ["RFC-BPR-0125"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2144--BPR-2150--17b3cd6e7b65.json"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2144--BPR-2150--17b3cd6e7b65.json","milestone_plan":{"id":"bpr-2150-suggested-prompts","path":"docs/rfcs/plans/bpr-2150-suggested-prompts/milestone-plan.json"}}
 ---
 
 # BPR-2150: Verify and close RFC-BPR-0125

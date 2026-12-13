@@ -20,6 +20,8 @@
 #include "pull_request_overview_support.hpp"
 
 #include <QAbstractItemView>
+#include <QAccessible>
+#include <QAccessibleAnnouncementEvent>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -66,6 +68,16 @@
 
 namespace bpr::qt {
 	namespace {
+		/// [[BPR-2150]], AC18. Announce the outcome of an edit once.
+		/// Redrawing the page or reading back the store is silent.
+		void announce_prompt_change(QLabel& aStatus, const QString& aMessage)
+		{
+			if (aStatus.isVisible() && !aMessage.isEmpty()) {
+				auto event = QAccessibleAnnouncementEvent{ &aStatus, aMessage };
+				QAccessible::updateAccessibility(&event);
+			}
+		}
+
 		/// [[BPR-2219]]. A prompt's text, coloured as it is typed: its
 		/// variables (`{file}`), a line's leading label ("Focus:"), headings,
 		/// list markers, code spans and fences, and strong text. Colours are
@@ -1314,8 +1326,13 @@ namespace bpr::qt {
 
 	void prompts_page::settle_save(const core::prompt_save_outcome aOutcome)
 	{
+		const auto writing = Editor.Writing.has_value();
 		core::settle_prompt_save(Editor, aOutcome);
 		show_status();
+		if (writing) {
+			const auto saved = std::exchange(WritingAnnouncement, { });
+			announce_prompt_change(*Status, aOutcome == core::prompt_save_outcome::stored ? saved : Status->text());
+		}
 		flush();
 	}
 
@@ -1436,7 +1453,7 @@ namespace bpr::qt {
 		}
 	}
 
-	auto prompts_page::applied(const core::prompt_edit_outcome& aOutcome, const bool aTyping) -> bool
+	auto prompts_page::applied(const core::prompt_edit_outcome& aOutcome, const bool aTyping, QString aSuccess) -> bool
 	{
 		if (aOutcome.Refusal != core::prompt_edit_refusal::none) {
 			auto words = QString{ };
@@ -1449,6 +1466,7 @@ namespace bpr::qt {
 			if (!words.isEmpty()) {
 				Refusal = words;
 				Status->setText(Refusal);
+				announce_prompt_change(*Status, Refusal);
 			}
 			return false;
 		}
@@ -1456,7 +1474,8 @@ namespace bpr::qt {
 		if (!aOutcome.Changed) {
 			return false;
 		}
-		View = core::prompt_edit_view(Editor);
+		PendingAnnouncement = aSuccess.isEmpty() ? tr("Prompts saved.") : std::move(aSuccess);
+		View                = core::prompt_edit_view(Editor);
 		if (Selected && find(*Selected) == nullptr) {
 			Selected.reset();
 			SelectedPlacement.reset();
@@ -1497,10 +1516,15 @@ namespace bpr::qt {
 		if (!Save || Typing->isActive()) {
 			return;
 		}
+		const auto before = Editor.Notice;
 		if (auto request = core::next_prompt_save(Editor)) {
+			WritingAnnouncement = std::exchange(PendingAnnouncement, { });
 			Save(std::move(*request));
 		}
 		show_status();
+		if (Editor.Notice == core::prompt_edit_notice::unknown_feature && before != Editor.Notice) {
+			announce_prompt_change(*Status, Status->text());
+		}
 	}
 
 	auto prompts_page::find(const std::string& aId) const -> const core::prompt_macro*
@@ -1536,7 +1560,16 @@ namespace bpr::qt {
 			SelectedSystem.reset();
 			SelectedPlacement.reset();
 		}
-		if (!applied(outcome) && outcome.Refusal == core::prompt_edit_refusal::none) {
+		auto message = QString{ };
+		if (outcome.Changed && aFrom && !aCopy) {
+			const auto  view   = core::prompt_edit_view(Editor);
+			const auto& placed = view.Surfaces.Lists.at(index(aTo));
+			const auto  at     = std::ranges::find(placed, aId);
+			if (at != placed.end()) {
+				message = tr("Moved to %1 of %2 in %3.").arg(at - placed.begin() + 1).arg(placed.size()).arg(prompt_surface_name(aTo));
+			}
+		}
+		if (!applied(outcome, false, std::move(message)) && outcome.Refusal == core::prompt_edit_refusal::none) {
 			refresh_all();
 		}
 		return outcome.Placement;
@@ -1554,12 +1587,14 @@ namespace bpr::qt {
 	void prompts_page::move(const std::string& aId, const prompt_surface aSurface, const int aBy)
 	{
 		const auto outcome = core::move_prompt(Editor, aId, aSurface, aBy);
+		auto       message = QString{ };
 		if (outcome.Changed) {
 			const auto  view   = core::prompt_edit_view(Editor);
 			const auto& placed = view.Surfaces.Lists.at(index(aSurface));
 			SelectedPlacement  = std::pair{ aSurface, static_cast<std::size_t>(std::ranges::find(placed, aId) - placed.begin()) };
+			message            = tr("Moved to %1 of %2 in %3.").arg(SelectedPlacement->second + 1U).arg(placed.size()).arg(prompt_surface_name(aSurface));
 		}
-		static_cast<void>(applied(outcome));
+		static_cast<void>(applied(outcome, false, std::move(message)));
 		Lists.at(index(aSurface))->setFocus(Qt::OtherFocusReason);
 	}
 
@@ -1704,6 +1739,7 @@ namespace bpr::qt {
 			Refusal = names.isEmpty() ? tr("Its Result stays %1: this row runs an action, and its flow reads the answer.").arg(label(from))
 									  : tr("Its Result stays %1: a %2 can't open on %3. Take it off there first.").arg(label(from), label(aResult), names.join(tr(", ")));
 			Status->setText(Refusal);
+			announce_prompt_change(*Status, Refusal);
 			refresh_editor();
 			return false;
 		}
@@ -1864,7 +1900,20 @@ namespace bpr::qt {
 				item->setText(item->text() + QStringLiteral("   ") + tags.join(QStringLiteral(", ")));
 			}
 			item->setToolTip(tr("%1. Drag it up to a surface, or right-click and choose Add to.").arg(QString::fromStdString(macro.Body.Name)));
-			item->setData(Qt::AccessibleDescriptionRole, tags.join(QStringLiteral(", ")));
+			auto description = tags;
+			if (macro.BuiltIn && !standing.Edited) {
+				description << tr("Built-in");
+			}
+			description << (macro.On ? tr("On") : tr("Off"));
+			const auto locations = core::surfaces_of(View.Surfaces, macro.Id);
+			if (locations.empty()) {
+				description << tr("Not on a surface");
+			}
+			for (const auto surface : locations) {
+				description << prompt_surface_name(surface);
+			}
+			item->setData(Qt::AccessibleTextRole, QString::fromStdString(macro.Body.Name));
+			item->setData(Qt::AccessibleDescriptionRole, description.join(QStringLiteral(", ")));
 			if (Selected && *Selected == macro.Id) {
 				current = item;
 			}
@@ -2542,7 +2591,7 @@ namespace bpr::qt {
 			auto* const disclosure = new quiet_tool_button{ row };
 			disclosure->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
 			disclosure->setAutoRaise(true);
-			disclosure->setAccessibleName(open ? tr("Close") : tr("Open"));
+			disclosure->setAccessibleName((open ? tr("Close %1") : tr("Open %1")).arg(prompt_fact_name(condition.Fact)));
 			line->addWidget(disclosure);
 			line->addWidget(new QLabel{ prompt_fact_name(condition.Fact), row }, 1);
 			auto* const removeButton = new quiet_tool_button{ row };
@@ -2579,6 +2628,7 @@ namespace bpr::qt {
 					&& condition.Fact != core::prompt_fact::replies_since_mine && condition.Fact != core::prompt_fact::thread_activity;
 				if (polar) {
 					auto* const polarity = new QComboBox{ row };
+					polarity->setAccessibleName(tr("%1 comparison").arg(prompt_fact_name(condition.Fact)));
 					polarity->addItems(patterned ? QStringList{ tr("matches"), tr("doesn't match") } : QStringList{ tr("is"), tr("is not") });
 					polarity->setCurrentIndex(condition.Negated ? 1 : 0);
 					settings->addWidget(polarity);
@@ -2604,6 +2654,7 @@ namespace bpr::qt {
 						patterns->setText(joined.join(QStringLiteral(", ")));
 						patterns->setPlaceholderText(tr("src/**, *.cpp"));
 					}
+					patterns->setAccessibleName(tr("%1 patterns").arg(prompt_fact_name(condition.Fact)));
 					settings->addWidget(patterns, 1);
 					detail::show_kept(*patterns);
 					connect(patterns, &QLineEdit::editingFinished, this, [edit, patterns] {
@@ -2613,6 +2664,7 @@ namespace bpr::qt {
 				}
 				if (condition.Fact == core::prompt_fact::selected_lines) {
 					auto* const lines = new QComboBox{ row };
+					lines->setAccessibleName(prompt_fact_name(condition.Fact));
 					lines->addItems({ tr("any"), tr("one line"), tr("several lines") });
 					lines->setCurrentIndex(static_cast<int>(condition.Lines));
 					settings->addWidget(lines);

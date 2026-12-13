@@ -238,7 +238,7 @@ namespace bpr::qt {
 		void add_group_rows(QVBoxLayout& aColumn, const core::prompt_macro_body& aBody, const core::prompt_condition_path& aPath);
 		void fill_condition_menu(QMenu& aMenu, const core::prompt_condition_path& aPath);
 		/// \brief Shows what a transition did, and sends the save it made.
-		auto               applied(const core::prompt_edit_outcome& aOutcome, bool aTyping = false) -> bool;
+		auto               applied(const core::prompt_edit_outcome& aOutcome, bool aTyping = false, QString aSuccess = { }) -> bool;
 		void               refresh_all();
 		void               flush();
 		void               show_status();
@@ -270,7 +270,10 @@ namespace bpr::qt {
 		writing_hooks_panel*                                        System  = nullptr;
 		bool                                                        Filling = false;
 		QString                                                     Refusal;
-		std::array<QListWidget*, core::prompt_surface_count>        Lists{ };
+		// The next batch may be edited while the previous one is writing.
+		QString                                              PendingAnnouncement;
+		QString                                              WritingAnnouncement;
+		std::array<QListWidget*, core::prompt_surface_count> Lists{ };
 		/// Which condition rows are open, by their place in the tree.
 		QSet<QString> OpenConditions;
 		/// RFC-BPR-0136 ([[BPR-2539]]). Patterns being typed, kept by a

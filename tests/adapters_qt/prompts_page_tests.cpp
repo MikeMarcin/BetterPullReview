@@ -25,6 +25,8 @@
 #include "bpr/qt/writing_hooks_panel.hpp"
 
 #include <QAbstractItemView>
+#include <QAccessible>
+#include <QAccessibleEvent>
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -66,6 +68,17 @@ namespace {
 		if (!aCondition) {
 			std::cerr << "FAILED: " << aMessage << '\n';
 			++failures;
+		}
+	}
+
+	// [[BPR-2150]], AC18. Listen to the same Qt announcement events
+	// assistive technology receives. Projection replays must be quiet.
+	QStringList heard;
+	void        hear_prompt_change(QAccessibleEvent* const aEvent)
+	{
+		if (aEvent != nullptr && aEvent->type() == QAccessible::Announcement && aEvent->object() != nullptr
+			&& aEvent->object()->objectName() == QStringLiteral("promptsStatus")) {
+			heard.push_back(static_cast<const QAccessibleAnnouncementEvent*>(aEvent)->message());
 		}
 	}
 
@@ -384,6 +397,11 @@ namespace {
 		expect(page.name_field()->text() == QStringLiteral("Summarize this conversation") && page.name_field()->isEnabled(), "the editor shows it, no hover or double-click");
 		const auto name = page.placement_name(core::prompt_surface::thread_menu, 0U);
 		expect(name.startsWith(QStringLiteral("Thread menu, 1 of ")), "a placement is named with its surface and position: " + name.toStdString());
+		const auto* const entry       = page.library_list()->currentItem();
+		const auto        description = entry != nullptr ? entry->data(Qt::AccessibleDescriptionRole).toString() : QString{ };
+		expect(entry != nullptr && entry->data(Qt::AccessibleTextRole).toString() == page.name_field()->text() && description.contains(QStringLiteral("On"))
+				   && description.contains(qt::prompt_surface_name(core::prompt_surface::thread_menu)) && description.contains(qt::prompt_surface_name(core::prompt_surface::thread_chips)),
+			   "a prompt exposes its name, state and both placements to a screen reader");
 		render(aHarness, QStringLiteral("02-selected"));
 	}
 
@@ -422,11 +440,16 @@ namespace {
 		list->setFocus();
 		list->setCurrentRow(1);
 		settle();
+		const auto previous = QAccessible::installUpdateHandler(hear_prompt_change);
+		heard.clear();
 		{
 			auto up = QKeyEvent{ QEvent::KeyPress, Qt::Key_Up, Qt::AltModifier };
 			QApplication::sendEvent(list, &up);
 		}
 		settle();
+		static_cast<void>(QAccessible::installUpdateHandler(previous));
+		expect(heard == QStringList{ QStringLiteral("Moved to 1 of %1 in %2.").arg(before.size()).arg(qt::prompt_surface_name(core::prompt_surface::thread_chips)) },
+			   "a keyboard move announces its new position and destination once");
 		expect(aHarness.ids(core::prompt_surface::thread_chips).front() == before.at(1), "Option-Up moves a placement up");
 		list->setCurrentRow(0);
 		settle();
@@ -653,6 +676,10 @@ namespace {
 			}
 			return nullptr;
 		};
+		const auto* const editedPattern = pattern.Editor();
+		const auto* const comparison    = editedPattern != nullptr ? editedPattern->parentWidget()->findChild<QComboBox*>() : nullptr;
+		expect(comparison != nullptr && comparison->accessibleName().contains(QStringLiteral("comparison")) && editedPattern->accessibleName().contains(QStringLiteral("patterns")),
+			   "the pattern editor and its comparison have distinct accessible names");
 		// Another window turns a different built-in off and saves.
 		auto other = std::string{ };
 		for (const auto& builtin : core::shipped_prompt_macros()) {
@@ -757,22 +784,35 @@ namespace {
 		const auto id   = std::string{ "agent-tab.what-could-break" };
 		const auto on   = [&page, &id] { return std::ranges::find(page.library(), id, &core::prompt_macro::Id)->On; };
 		settle();
+		const auto previous = QAccessible::installUpdateHandler(hear_prompt_change);
+		heard.clear();
+		page.present(aHarness.projection());
+		settle();
+		expect(heard.isEmpty(), "refreshing the prompt library announces no edit");
 		// A failed write keeps the edit.
 		aHarness.Refuse = true;
 		page.set_on(id, false);
 		settle();
 		auto* const status = page.findChild<QLabel*>(QStringLiteral("promptsStatus"));
 		expect(!on() && status->text().contains(QStringLiteral("couldn't be saved")), "review N1(a): a failed write keeps the edit and says so");
+		expect(heard == QStringList{ status->text() }, "a rejected save announces its explanation once");
+		heard.clear();
 		aHarness.Refuse = false;
 		page.set_on("agent-tab.review-pull-request", false);
 		settle();
 		const auto stored = core::merge_prompt_macros(core::shipped_prompt_macros(), aHarness.Stored).macros();
 		expect(std::ranges::find(stored, id, &core::prompt_macro::Id)->On == false && page.saved_text() == QStringLiteral("Saved"), "it saves with the next edit");
+		page.settle_save(core::prompt_save_outcome::stored);
+		page.present(aHarness.projection());
+		settle();
+		expect(heard == QStringList{ QStringLiteral("Prompts saved.") }, "a successful save announces once, even across a readback and a repeated completion");
+		heard.clear();
 		// Undo covers On, and clears Redo.
 		expect(page.undo() && std::ranges::find(page.library(), std::string{ "agent-tab.review-pull-request" }, &core::prompt_macro::Id)->On, "review N2: Undo turns a prompt back on");
 		page.set_on(id, true);
 		expect(!page.redo(), "an edit clears Redo");
 		settle();
+		heard.clear();
 		// Another window writes; this window's edit was made before it read it.
 		const auto from = aHarness.Revision;
 		aHarness.Stored.Own.push_back(core::prompt_macro{ .Id = "own.theirs", .Body = { .Name = "Theirs", .Template = "Theirs" } });
@@ -782,6 +822,8 @@ namespace {
 		expect(aHarness.From.back() == from, "review N1(b): the save names the revision its edit came from");
 		expect(std::ranges::any_of(page.library(), [](const core::prompt_macro& aMacro) { return aMacro.Id == "own.theirs"; }) && status->text().contains(QStringLiteral("Another window")),
 			   "the store refuses it as stale and the page shows theirs");
+		expect(heard == QStringList{ status->text() }, "a stale save announces the conflicting edit once");
+		static_cast<void>(QAccessible::installUpdateHandler(previous));
 		// The host mints a new prompt's identity.
 		const auto minted = page.new_prompt();
 		expect(minted.starts_with("own.minted-"), "review N2: a new prompt's identity comes from the host");
@@ -807,6 +849,10 @@ namespace {
 		expect(row != nullptr && (row->flags() & Qt::ItemIsDragEnabled) == 0 && (row->flags() & Qt::ItemIsUserCheckable) == 0, "a system row is never dragged and has no on/off");
 		expect(row != nullptr && row->text().contains(QStringLiteral("System")), "and is marked System");
 		render(aHarness, QStringLiteral("04-system"));
+		page.select_system(static_cast<int>(core::writing_hook::enhance_writing));
+		settle();
+		expect(aHarness.Hooks->selected_hook() == core::writing_hook::enhance_writing, "Enhance writing is a system prompt");
+		render(aHarness, QStringLiteral("enhance-writing"));
 	}
 } // namespace
 
@@ -834,8 +880,11 @@ namespace {
 			   "it lists the Results that open where the prompt asks");
 		expect(std::ranges::none_of(listed, [](const QString& aLabel) { return aLabel.contains(QStringLiteral("skill"), Qt::CaseInsensitive); }), "AC01: no Result is called a skill");
 		expect(field->focusPolicy() != Qt::NoFocus, "the field is reachable by keyboard");
+		render(aHarness, QStringLiteral("result-field"));
 
 		// AC02: a Result a placement cannot open is refused, naming it.
+		const auto previous = QAccessible::installUpdateHandler(hear_prompt_change);
+		heard.clear();
 		const auto saves = aHarness.Saves.size();
 		expect(!page.choose_result(core::prompt_result::thread_claims) && page.editor().Document.Library.end() != std::ranges::find(page.editor().Document.Library, "agent-tab.review-pull-request", &core::prompt_macro::Id)
 				   && field->currentText() == QStringLiteral("Findings report"),
@@ -845,6 +894,7 @@ namespace {
 			   "the refusal names the placements");
 		settle();
 		expect(aHarness.Saves.size() == saves, "and nothing is saved");
+		expect(heard == QStringList{ status->text() }, "the Result refusal is announced once");
 
 		// AC04 (the editor half): classes 2 to 7 verbatim, by part.
 		auto* const toggle = page.findChild<QToolButton*>(QStringLiteral("promptsResultToggle"));
@@ -894,6 +944,7 @@ namespace {
 		// comment already, so both added names are repeats.
 		expect(page.feature_note()->isVisibleTo(&page) && page.feature_note()->text().contains(QStringLiteral("/bpr:suggested-comment is named again")) && text->extraSelections().size() == 2,
 			   "the repeat is marked in the text and said under it");
+		heard.clear();
 		const auto before = aHarness.Saves.size();
 		page.edit_selected([](core::prompt_macro& aMacro) { aMacro.Body.Template += " /bpr:nope"; });
 		settle();
@@ -901,6 +952,8 @@ namespace {
 		// A run of typing saves when it pauses: wait for the pause to end.
 		tests::wait_for_state([&page] { return page.editor().Notice == core::prompt_edit_notice::unknown_feature; }, "the save after the pause is refused");
 		expect(aHarness.Saves.size() == before && status->text().contains(QStringLiteral("/bpr:nope")) && page.saved_text() == QStringLiteral("Not saved"), "saving is refused, naming it");
+		expect(heard == QStringList{ status->text() }, "a save held on an unknown Feature announces its reason once");
+		static_cast<void>(QAccessible::installUpdateHandler(previous));
 		render(aHarness, QStringLiteral("prompts-unknown-feature"));
 		page.edit_selected([](core::prompt_macro& aMacro) {
 			const auto at = aMacro.Body.Template.find("\n/bpr:suggested-comment");
