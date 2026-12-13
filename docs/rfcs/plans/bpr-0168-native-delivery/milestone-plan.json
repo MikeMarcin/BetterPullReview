@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-0168-native-delivery",
+  "scope": {
+    "issues": [
+      "BPR-0168"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "notification-replay",
+      "outcome": "Identify the current macOS notification bundle and verify its platform delivery and activation.",
+      "work": [
+        {
+          "issue": "BPR-0168"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Compare bundle bytes to the accepted executable and verify the notification contract on the replacement.",
+        "The owner reads the exact Title and body without private text and clicks the macOS banner to focus the intended review. Inspect the resulting log and verdict."
+      ],
+      "boundary": "No scripted permission, foreground launch, platform click or real repository access. Use a tests-on fixture and a private wizard."
+    }
+  ],
+  "unplanned_work": []
+}

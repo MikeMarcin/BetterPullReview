@@ -6,7 +6,7 @@ status: "Parked"
 rfcs: []
 depends_on: ["BPR-0164","BPR-0169","BPR-0193","BPR-0223","BPR-0251"]
 parked_on: "human-review"
-metadata: {"origin_rfc":"RFC-BPR-0010","mandate_revision":"r4","deferral":"Standalone terminal-candidate native replay; accepted v006 evidence retained, not an RFC-0010 terminal gate.","triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"All five dependencies, including BPR-0169, are Done; the successor native review can be prepared."}}
+metadata: {"origin_rfc":"RFC-BPR-0010","mandate_revision":"r4","deferral":"Standalone terminal-candidate native replay; accepted v006 evidence retained, not an RFC-0010 terminal gate.","triage_20261026":{"date":"2026-10-26","disposition":"updated","reason":"All five dependencies, including BPR-0169, are Done; the successor native review can be prepared."},"milestone_plan":{"id":"bpr-0168-native-delivery","path":"docs/rfcs/plans/bpr-0168-native-delivery/milestone-plan.json"}}
 ---
 
 # Confirm a native notification is delivered and its link opens the review
