@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2112"
 title: "Publish response, in order"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0124"]
 depends_on: ["BPR-2106", "BPR-2066"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC08","AC09"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0008-publish-response-in-order.md"}
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"command","detail":"The desktop preview fixes the files, commit message, push, replies, resolutions and requests. A changed plan needs another press."}},{"criterion":"AC02","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"command","detail":"The response contract and the live course on BPR-Test #221 confirm the hosted head before replies. The refused push sent no replies."}},{"criterion":"AC03","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"command","detail":"The author Git contract commits only the included paths, preserving unrelated staged changes. Refused commits stop publication."}},{"criterion":"AC04","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"command","detail":"The response and two-window courses cover a failed reply, readback after a lost answer and a retry that cannot duplicate a write."}},{"criterion":"AC05","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"command","detail":"The desktop course verifies the requested reviewer, skipped draft and ticked resolutions. Readback reports octo-reviewer."}},{"criterion":"AC06","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"command","detail":"The posted items leave Feedback and the held reply remains available. A new reviewer comment reopens the item."}},{"criterion":"AC08","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"command","detail":"The two-window course submits an unrelated review while publication is running. The desktop course preserves the completed steps under the next plan."}},{"criterion":"AC09","outcome":"pass","revision":"0d4b65854c00c7b8c9109bd45ab4533e56f776f9","evidence":{"kind":"observation","detail":"The owner accepted the plan, successful publication and refused push on the three recorded frozen candidates. All fingerprints and revisions matched."}}]
 ---
 
 # Publish response, in order
@@ -22,9 +23,8 @@ A local bare repository and the GitHub fixture cover the order, a refused push, 
 
 ## Draft boundary
 
-This is not an acceptance record: no criterion is accepted yet. The
-implementation and its verification so far are recorded below; what is still
-owed is under Open. Follow the
+The implementation, checks and returned decisions are recorded below.
+See the
 [implementation entrypoint](../../rfcs/assets/address-review-feedback-v1/IMPLEMENTATION_PROMPT.md).
 
 ## Hygiene audit 2026-11-15
@@ -383,10 +383,26 @@ were ready and protected at event 3.
 
 - `feedback-response-plan` in session `2c47ab87c120e6cec24d7a14ad98fde9`
   at `/Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-plan/state`.
-  Launch with `python3 /Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-v001.inl4y_kf/launch-response-plan.py`.
 - `feedback-response-published` in session `e629a9306d3517d2bc107e158228a843`
   at `/Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-published/state`.
-  Launch with `python3 /Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-v001.inl4y_kf/launch-response-published.py`.
 - `feedback-response-push-refused` in session `3d5733f357024b7241c6b5251869c532`
   at `/Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-refused/state`.
-  Launch with `python3 /Users/jaeger/.attended-review-state/bpr-response-20261213.KIJBDmdU/response-v001.inl4y_kf/launch-response-refused.py`.
+
+## Returned decisions on 2026-12-13
+
+Session `2c47ab87c120e6cec24d7a14ad98fde9` returned through event 6.
+The reviewed revision was `0d4b65854c00c7b8c9109bd45ab4533e56f776f9`.
+
+- Accepted `feedback-response-plan` (`4eb9c23b-5b84-4de0-9ad2-590975c7eff1`).
+
+Session `e629a9306d3517d2bc107e158228a843` returned through event 6.
+The reviewed revision was `0d4b65854c00c7b8c9109bd45ab4533e56f776f9`.
+
+- Accepted `feedback-response-published` (`30ec66f2-f7f2-4a30-8e39-5091b49d055b`).
+
+Session `3d5733f357024b7241c6b5251869c532` returned through event 6.
+The reviewed revision was `0d4b65854c00c7b8c9109bd45ab4533e56f776f9`.
+
+- Accepted `feedback-response-push-refused` (`84157a5c-a6a4-4187-8bee-69f5bcc42301`).
+
+Each decision matched its candidate fingerprint. All three sessions released their resources at event 7. The review hosts stopped and the frozen build was removed.
