@@ -238,6 +238,33 @@ namespace {
 		expect(store->load(draft.Owner, draft.Id, { }).value() == carried, "lookup corruption does not rewrite retained draft");
 	}
 
+	void durable_history_above_the_shared_row_limit()
+	{
+		tests::sqlite_contract::scratch_root scratch{ "tour-large-history" };
+		auto                                 state = application::tour_stored_state{ .Draft = tests::review_tour_fixture() };
+		auto&                                draft = state.Draft;
+		auto                                 store = adapters::sqlite::make_review_tour_store(scratch.path(), draft.Owner.Profile);
+		expect(store->save(draft, 0, { }).has_value(), "save the original tour");
+		const auto revision = draft.Revision;
+		for (std::size_t i = 0; i < application::maximum_tour_history_entries; ++i) {
+			state.Undo.push_back({ draft, draft.Stops.front().Id, "Edit stop", application::tour_presentation_origin::desktop });
+			auto body    = std::string(core::maximum_tour_field_bytes, 'x');
+			body.front() = static_cast<char>('a' + i);
+			draft        = core::apply(draft, tests::tour_edit(draft, std::move(body))).Accepted;
+		}
+		expect(application::valid(state) && draft.Revision == revision + application::maximum_tour_history_entries,
+			   "one draft and its admitted history together exceed one MiB");
+		expect(store->save_state(state, revision, { }).has_value(), "save a valid journal larger than the shared SQLite row default");
+		store.reset();
+		store = adapters::sqlite::make_review_tour_store(scratch.path(), draft.Owner.Profile);
+		expect(store->load_state(draft.Owner, draft.Id, { }).value() == state, "reopening preserves every undo entry and the current body");
+		auto oversized = state;
+		oversized.Undo.push_front(state.Undo.front());
+		const auto refused = store->save_state(oversized, draft.Revision, { });
+		expect(!refused && refused.error().Failure == application::tour_store_failure::bounds, "the history entry bound still applies");
+		expect(store->load_state(draft.Owner, draft.Id, { }).value() == state, "a rejected journal leaves the prior large record intact");
+	}
+
 	void durable_history()
 	{
 		tests::sqlite_contract::scratch_root scratch{ "tour-history" };
@@ -517,6 +544,7 @@ namespace {
 int main()
 {
 	bounded_history();
+	durable_history_above_the_shared_row_limit();
 	durable_history();
 	target_catalog_migration();
 	payload_versions();
