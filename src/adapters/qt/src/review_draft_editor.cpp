@@ -1153,9 +1153,9 @@ namespace bpr::qt {
 		} else if (aCapabilities.ResolvesThreads) {
 			Members.MutationStatus->setText(tr("You can publish reviews. Marking files as viewed is unavailable."));
 		} else if (aCapabilities.RecordsViewedState) {
-			Members.MutationStatus->setText(tr("You can publish reviews. Resolving conversations is unavailable."));
+			Members.MutationStatus->setText(tr("You can publish reviews. Resolving review threads is unavailable."));
 		} else {
-			Members.MutationStatus->setText(tr("You can publish reviews. Resolving conversations and marking files as viewed are unavailable."));
+			Members.MutationStatus->setText(tr("You can publish reviews. Resolving review threads and marking files as viewed are unavailable."));
 		}
 	}
 

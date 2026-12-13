@@ -1592,9 +1592,9 @@ namespace {
 		};
 		expect(report(true, false) == QStringLiteral("You can publish reviews. Marking files as viewed is unavailable."),
 			   "the GitHub CLI can resolve conversations even when it cannot mark files as viewed");
-		expect(report(false, true) == QStringLiteral("You can publish reviews. Resolving conversations is unavailable."),
+		expect(report(false, true) == QStringLiteral("You can publish reviews. Resolving review threads is unavailable."),
 			   "a missing resolution capability does not hide viewed-state support");
-		expect(report(false, false) == QStringLiteral("You can publish reviews. Resolving conversations and marking files as viewed are unavailable."),
+		expect(report(false, false) == QStringLiteral("You can publish reviews. Resolving review threads and marking files as viewed are unavailable."),
 			   "both unavailable actions are named");
 		expect(report(true, true) == QStringLiteral("Review publication is ready."),
 			   "a fully capable provider clears the warning");
