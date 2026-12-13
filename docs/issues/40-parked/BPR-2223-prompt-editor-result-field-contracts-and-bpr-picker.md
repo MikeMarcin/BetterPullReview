@@ -134,25 +134,24 @@ Implementation revision ee49e5fc3. Commands from the worktree, build `dev`:
 
 AC09's owner acceptance waits on the look below.
 
-## Owner look (prepared, not opened)
+## Owner review opened 2026-12-13
 
-Frozen build `bpr-2223-prompt-editor-v001`, root
-`/Users/jaeger/bpr-2223-prompt-editor-v001.p9vhc6hi`, launch
-`python3 /Users/jaeger/bpr-2223-prompt-editor-v001.p9vhc6hi/launch.py`,
-executable SHA-256 `853aadf1b3dfbe78a8077ce5c2fb1191a2d181edf7eb4ff10abced661ca4ec6f`.
-Tests-on, Fixture agent only (its `--check` passed: no real agent program
-started), fixture `conventional-comments-v1`, opening on the pull request.
-Session line: Frozen from ee49e5fc3d3d "Features in the / picker, the prompt
-editor's Result field and what else is sent (BPR-2223)"
-(2026-12-08T00:36:08-08:00), HEAD of worktree-agent-a598272842a81edd3 at
-freeze.
+Frozen `7681e73692ef90e38658b47cf2dca3ea3909312c` runs the Fixture agent
+on `nested-folders-v1` with `--attended-feature-blocks`. The launcher
+passed its offline check. Executable SHA-256
+`59b2270c7e748222823fa537179388b507c690771a4e1a45e0f8ff47c2d85e85`.
 
-To be asked in a fresh short attended-review session (not opened by the
-implementer; the coordinator batches it), one Accept/Reject each:
+Launch with `python3 /Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/prompts-v002.3lk3jgvx/launch.py`.
+
+The session `193f6a840e3007b35ce8b35d83ebcf53` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/editor/state`
+is serving. Each judgment has its own protected candidate.
+
+The same session has separate decisions on [[BPR-2150]]'s preview and
+[[BPR-2224]]'s import policy. These decisions do not count as editor approvals.
 
 1. `result-field` (AC02, AC09): Settings › Prompts › Review this pull
-   request. The Result field where Answer as was; choosing Thread claims is
-   refused, naming the surfaces, and nothing saves.
+   request. The Result field where Answer as was; Thread claims is absent from this
+   prompt’s choices. Incompatible stored values still fail validation.
 2. `also-sent-section` (AC04 editor half, AC09): the "Also sent with this
    prompt" disclosure under the text, closed by default; opened, each
    contract, Feature, agent addendum and grant addendum read-only under its

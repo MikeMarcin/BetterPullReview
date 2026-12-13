@@ -80,6 +80,9 @@ importing everything else as today?
 
 The exchange slice waits on the answer; the rest of the card does not.
 
+Asked as `older-settings-import` in the protected session `193f6a840e3007b35ce8b35d83ebcf53` at `/Users/jaeger/.attended-review-state/bpr-prompts-20261213.I0qwreyu/editor/state`
+on 2026-12-13. The decision is pending.
+
 ## Acceptance
 
 RFC-BPR-0129 AC03 (the flow Results), AC04 (for every flow), AC10, AC11, AC12 (its version number read
