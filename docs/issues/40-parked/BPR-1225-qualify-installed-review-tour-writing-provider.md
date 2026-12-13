@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1225"
 title: "Qualify the installed review-tour writing provider"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: ["BPR-1013"]
 metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC43-10"],"source_card":"BPR-1013","excluded_from_terminal_scope":true,"owner_answers":{"2026-10-09":{"bpr1225-provider":"Claude code, sonnet-5-5, my account, yes\nCodex cli, gpt-6.1-sol , my account, yes","source":"wizard bpr-owner-inputs-20261009-v001, session 10567d12-3a30-44d5-ab84-ebbd3af1b500, revision 2"}},"milestone_plan":{"id":"bpr-1225-installed-tour-writing","path":"docs/rfcs/plans/bpr-1225-installed-tour-writing/milestone-plan.json"}}
+parked_on: "human-review"
 ---
 
 # BPR-1225: Qualify the installed review-tour writing provider
@@ -176,3 +177,39 @@ Codex, which has no tool-free mode.
 
 Verdict: **STILL-VALID**. Claude's writing quality was accepted (2026-10-09). Still open: the five `protocol_failure` rows and Codex, which has no tool-free mode. Re-check against the current Claude launch and tool-free mode, since both have changed since.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Current editor and qualification driver on 2026-12-13
+
+The installed course still treated a stop comment as two separate fields,
+tried to recover the description into them before making a stop, and
+selected a missing agent row. A fixture replay failed at the first save
+with zero launches. [[BPR-2274]] retired the two fields and [[BPR-2013]]
+removed Suggest an outline. The October handback still covers only the
+two actual rewrites that the owner saw.
+
+At `2766d4a84` the qualification driver adds a pinned stop and keeps the
+configured program and model selected through source navigation. It uses
+the restricted one-shot writing hook. The ordinary Enhance action on
+existing prose now goes to a proposal in chat. It must not silently expand
+the scope of this run. The outline observation checks absence of the old
+button. The Codex case selects the current app-server entry and verifies
+the explicit refusal, the unchanged draft and zero process starts.
+
+The registered dev test
+`application_review_tour_writing_qualification_fixture` replays the course
+against the isolated writing stub. It passed the whole comment and exact
+selection, native Undo and Redo, hostile text, two cancellations, empty
+stop with an inferred source note and the Settings test. Three rewrites
+preserved selection on Undo and started no new process on Redo. A fixture
+answer without source notes failed the empty stop check. The corrected
+stub cites `stop-source`. Five synthetic answers and two cancelled runs
+changed no remote counters. The same test and the existing writing and
+wrapper tests passed under jitter seed 1225, time scale 3, two contenders
+and font stretch 125. The isolation manifest passed on macOS after the
+new registration was recorded. Windows still requires its own measurement.
+
+No installed provider ran in this direct implementation pass. The
+fixture cannot decide whether a provider returns usable text, or establish
+a human quality verdict for a new output. AC43-10 remains open. The
+accepted historical samples and the account choices stand. No approval
+for an alternative model or broader tools is inferred.
