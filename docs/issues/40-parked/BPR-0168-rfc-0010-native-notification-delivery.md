@@ -320,3 +320,25 @@ a wizard. One question:
 > item, did a macOS banner appear that names the review and shows no source
 > line or comment text, and did clicking it select that review? Accept or
 > Reject.
+
+## Mac replay on 2026-12-13
+
+The tests-on bundle frozen from `a20a4777ac5c809fb72d7409e3f52e0d605182df`
+uses the github-com fixture. The freeze check passed with the fixture
+agent. The executable SHA-256 is
+`e3e29032d94b68a63b6d0fc129b8e3868de0d79245732950f5c03b7f38476214`.
+
+This differs from the accepted v006 executable. Its frozen BPR-0251
+implementation record has SHA-256
+`fcd3a113d4d2853aef884e2d1b07d781d61ac441de6f7b524974c7834c21a910`.
+I ran the notification contract with CMake on the frozen executable
+and source, setting `QT_QPA_PLATFORM=offscreen`. The positive course
+and broken request, activation and signal controls produced
+`NATIVE_NOTIFICATION_ATTENDED_CONTRACT_OK`. That proves the bundle
+identity and wires. The owner must still read the actual banner, confirm
+that it omits private content and click it to focus review 17.
+The first step checks both hashes and saves a separate log per attempt.
+
+The two independent questions are in active wizard
+`1789206c-bafe-461d-87bd-d42e73fd0c9c` at
+`/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/mac/state`.

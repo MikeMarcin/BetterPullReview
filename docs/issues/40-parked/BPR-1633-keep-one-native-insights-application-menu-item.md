@@ -125,3 +125,19 @@ macOS build. One question:
 > open one again. At every step, does the BetterPullReview menu hold exactly
 > one Insights item that opens Insights for the front window, greyed when no
 > window is open? Accept or Reject.
+
+## Mac replay on 2026-12-13
+
+The tests-on bundle frozen from `a20a4777ac5c809fb72d7409e3f52e0d605182df`
+uses the github-com fixture. The freeze check passed with the fixture
+agent. The executable SHA-256 is
+`e3e29032d94b68a63b6d0fc129b8e3868de0d79245732950f5c03b7f38476214`.
+
+The macOS dev offscreen `application_insights_public_path` test passed.
+The second step launches the frozen build for the owner to check the
+single Insights command, its window selection and its disabled state
+when the last window closes. No foreground result is inferred.
+
+The two independent questions are in active wizard
+`1789206c-bafe-461d-87bd-d42e73fd0c9c` at
+`/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/mac/state`.
