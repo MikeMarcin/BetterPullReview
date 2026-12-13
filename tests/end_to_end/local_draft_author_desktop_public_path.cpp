@@ -324,10 +324,23 @@ try {
 		   "two changes, each with Stage Change on the code's menu");
 	capture(window, QStringLiteral("local-changes-uncommitted"));
 
+	// [[BPR-2508]]. The old push button is hidden. Use the branch menu,
+	// which the window rebuilds on each accepted worktree observation.
+	const auto branchPush = [&]() -> QAction* {
+		auto* const branch = page->branch_button();
+		expect(branch->isVisible() && branch->isEnabled() && branch->menu() != nullptr, "the author can open the branch menu");
+		for (auto* const action : branch->menu()->actions()) {
+			if (action->text() == QStringLiteral("Push") && action->isVisible()) {
+				return action;
+			}
+		}
+		return nullptr;
+	};
 	git_question consent;
 	app.installEventFilter(&consent);
 	const auto previousHead = git->output(hosted, { "rev-parse", "refs/heads/fix/port-parsing" }, scratch / "before.txt");
-	changes->push_button()->click();
+	expect(branchPush() && branchPush()->isEnabled(), "the branch menu offers Push while commits wait");
+	branchPush()->trigger();
 	settle(s.Lanes);
 	expect(consent.Shown == 1U && page->local_projection().Declined && changes->banner()->isVisible()
 			   && changes->banner()->text().contains(QStringLiteral(" commit")) && changes->banner()->text().contains(QStringLiteral(" push --no-follow-tags")),
@@ -384,7 +397,8 @@ try {
 	// Push: the branch to the hosted repository, never forced.
 	expect(changes->command()->text().startsWith(QStringLiteral("git push --no-follow-tags https://github.com/bpr-fixtures/engine.git refs/heads/fix/port-parsing:refs/heads/fix/port-parsing")),
 		   "the push line shows the push exactly as it runs");
-	changes->push_button()->click();
+	expect(branchPush() && branchPush()->isEnabled(), "the branch menu offers Push while commits wait");
+	branchPush()->trigger();
 	settle(s.Lanes);
 	app.removeEventFilter(&consent);
 	expect(consent.Shown == 2U && !page->local_projection().Declined, "allowing Commit covers the next Push on this draft");
@@ -406,6 +420,7 @@ try {
 	expect(page->local_projection().Push.State == core::local_push_state::unknown_tip && changes->push_button()->text() == QStringLiteral("Check Again")
 			   && changes->banner()->isVisible() && changes->banner()->text().startsWith(QStringLiteral("Push refused")),
 		   "refused before anything runs: red line, banner, Check Again");
+	expect(branchPush() && !branchPush()->isEnabled(), "the branch menu refuses Push when GitHub has another commit");
 	capture(window, QStringLiteral("local-changes-refused"));
 
 	// Edit: the worktree's file, editable; Save writes it.
