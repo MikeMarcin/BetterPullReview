@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2115"
 title: "Ask the owner whether an unnamed chat session should take the agent's own title"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0100"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2115--BPR-2115--595cd4a2b09f.json","origin":"owner feedback note on RFC-BPR-0100-chat-lower-edge, session c46887c9, 2026-11-11","related_cards":["BPR-1995"],"milestone_plan":{"id":"bpr-2115-agent-session-titles","path":"docs/rfcs/plans/bpr-2115-agent-session-titles/milestone-plan.json"}}
 depends_on: []
