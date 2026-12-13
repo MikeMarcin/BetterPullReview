@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-0143"
 title: "Mixed-client acceptance against a designated repository"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: ["BPR-0142"]
 metadata: {"origin_rfc":"RFC-BPR-0008","mandate_revision":"r4","disposition":"owner-deferred standalone follow-up; not an RFC-0008 closeout dependency","related_cards":["BPR-1374"],"milestone_plan":{"id":"bpr-0143-mixed-client-replay","path":"docs/rfcs/plans/bpr-0143-mixed-client-replay/milestone-plan.json"}}
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"910ed8636fd92fb17ef5c87cc3086a915604bf86","evidence":{"kind":"observation","detail":"The #47 two-client ledger preserves the external IDs through reply, edit, removal and both state changes. #191 verified server truth and retained the orphaned draft with an explicit conflict after the earlier failure."}},{"criterion":"AC2","outcome":"pass","revision":"e8afa38822fcfdc415184b011ea5a446e905196a","evidence":{"kind":"observation","detail":"On #229 the application clicked Resolve then Unresolve on PRRT_kwDOTyvof87DcTap. The second account independently observed false/null, true/MikeMarcin, false/null with exactly one unchanged root comment."}},{"criterion":"AC3","outcome":"pass","revision":"bab49aa2ea0f60c86a48427ef58cc533cb79be73","evidence":{"kind":"command","detail":"The #47 accepted snapshot recorded both viewed-state changes. The live CLI provider supports resolution and lacks viewed writes. The mixed case failed before the fix. The four status combinations and 12 focused checks passed afterward."}},{"criterion":"AC4","outcome":"pass","revision":"e8afa38822fcfdc415184b011ea5a446e905196a","evidence":{"kind":"observation","detail":"The #47 database-loss and profile-loss readbacks matched. On #229 both blank data roots were removed after shutdown and the second launch reconstructed the same open thread. The entire independent GitHub record was unchanged."}}]
 ---
 
 # Mixed-client acceptance against a designated repository
@@ -308,3 +309,79 @@ It used a new disposable pull request, BPR-Test#191: thread
 
 Item 1 of "Remaining" is done. The exact identities and states are on
 BPR-1374. Items 2 and 3 are unchanged, so this card stays Parked.
+
+## Direct closeout on 2026-12-13
+
+The remaining in-app actions now work with the GitHub CLI account.
+[[BPR-1741]] changed this capability after the October observation.
+A second *client* is required. A second account with write permission
+is unnecessary. The reviewer can read both transitions independently.
+
+### Acceptance
+
+- AC1. External create, reply, edit, delete, resolve and reopen reach the
+  workbench with their server identities. A local edit cannot silently
+  overwrite them. The readback on #47 above covers these transitions,
+  including the permission denial for the second account. The #191 rerun
+  on [[BPR-1374]] supersedes the lost local draft result. It preserves the
+  draft on a plain refresh and explicitly reports the deleted thread.
+- AC2. The application itself resolves and reopens a live conversation.
+  An independent client confirms the actor and both states.
+- AC3. Record viewed and unviewed states where supported, and report
+  missing capabilities independently of the actions that work.
+- AC4. Reconstruct the shared conversation after local data loss. The
+  separate database removal and entire profile removal on #47 above
+  provide both loss cases. The new run below also checks a fresh profile.
+
+### Application and independent client
+
+I used the macOS Release composition from `e8afa38822fcfdc415184b011ea5a446e905196a`,
+`BUILD_TESTING=OFF`, with a disposable offscreen driver linked to the
+composition. Driver SHA-256 was
+`dc8976964797e67a89504ce22586d02e1003d74c29b11885e7dd21dc85325c2a`.
+It selected GitHub CLI at first launch as MikeMarcin and opened the
+thread through Discuss. It clicked only visible, enabled controls on
+the open thread. MikeMarcinTest read the result through GraphQL after
+each action, before allowing the next one. BPR-Test had zero Actions
+workflows. Neither account switched the shared CLI login.
+
+| Object | GitHub identity |
+|---|---|
+| [BPR-Test #229](https://github.com/MikeMarcin/BPR-Test/pull/229) | `PR_kwDOTyvof88AAAABWeldOA`, head `19a7d9fda70c714726080663a74ab94734141e7e` |
+| COMMENT review and thread | 6319187218, `PRRT_kwDOTyvof87DcTap` |
+| Root comment | 4903484590, `PRRC_kwDOTyvof88AAAABJEU8rg`, MikeMarcinTest, 2026-12-13T10:09:34Z |
+| Exact content | `mixed_review/renderer.cpp`, right line 1, “Please check the synthetic return value.” |
+
+| Action | Application | Independent read |
+|---|---|---|
+| Open | Resolve conversation offered | `isResolved=false`, `resolvedBy=null` |
+| Resolve conversation | Resolved, Unresolve conversation offered | `true`, MikeMarcin |
+| Unresolve conversation | Open, Resolve conversation offered | `false`, null |
+| Wait for shutdown, dispose of the first data root and start on an empty root | The same open thread and Resolve action | The entire original open-thread record matches |
+
+The single original comment, its author, text, update time, source commit
+and path matched at every step. A separate REST read confirmed the review
+and comment IDs after closure. The course closed the PR and removed
+`mixed-review-38340c6eb2f8`. The first attempt on #228 reached both
+transitions but exited before the second profile finished shutting down.
+I excluded that attempt from the clean recovery result. It also closed
+and removed its branch. The repeat waited for `ShutdownComplete` in
+both processes and verified that both temporary data directories were gone.
+
+### Capabilities and checks
+
+The #47 accepted snapshot showed unviewed → viewed → unviewed on the
+same viewer's external actions. The shipped CLI provider reports
+`ResolvesThreads=true` and `RecordsViewedState=false`. No in-app viewed
+write is claimed. The editor used to label *both* actions unavailable.
+The new four-combination test failed on that exact case and passed after
+`bab49aa2e`. The status now identifies only the unavailable actions.
+No provider grant, permission or viewed-state policy changed.
+
+The 12 registered dev tests passed. They were `qt_review_draft_editor`,
+`application_thread_resolution_refresh`, `application_closed_thread_resolution`,
+`application_review_mutation`, `application_review_mutation_application_host`,
+`application_review_round_trip_composition_contract`, `core_review_round_trip`,
+`gh_cli_transport`, `github_mutation_contract`, `github_capability_probe`,
+`github_paged_read` and `architecture_boundaries`. The live evidence covers
+the supported GitHub CLI transport. No device-code login was used.

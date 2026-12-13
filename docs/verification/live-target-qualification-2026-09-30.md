@@ -19,7 +19,7 @@ on that repository only. GHES remains undesignated.
 | [BPR-1253](../issues/60-done/BPR-1253-gcc-15-release-reads-the-tour-submission-aggregate-as-uninitialized.md) | Done. The Linux station's last GCC 15 `-O3` failure, filled member by member. The file is in the round-trip contract's source-tree inventory only, not a pinned digest, so no reseal | `4169e0973` |
 | [BPR-1243](../issues/60-done/BPR-1243-three-repository-contract-rows-are-red-at-main.md) | Evidence only: clang-format 23.1.1 accepts `fd05277e`'s `dispatch_tour_action` block; `coding-format-check` passes on 1159 files | `a3310a06a` |
 | [BPR-1222](../issues/40-parked/BPR-1222-qualify-live-github-review-tours.md) | Stays Blocked. Missing: a second (reviewer) GitHub account and an attended course | with this record |
-| [BPR-0143](../issues/30-in-progress/BPR-0143-mixed-client-acceptance.md) | Stays Parked. Authority and a second client are now available; missing: an attended session observing the shipped workbench after each Refresh | with this record |
+| [BPR-0143](../issues/60-done/BPR-0143-mixed-client-acceptance.md) | Stays Parked. Authority and a second client are now available; missing: an attended session observing the shipped workbench after each Refresh | with this record |
 | [BPR-0144](../issues/60-done/BPR-0144-acting-identity-on-a-real-account.md) | Stays Parked. Missing: a second GitHub account, since GitHub refuses Approve and Request Changes from the author | with this record |
 | [BPR-0169](../issues/60-done/BPR-0169-rfc-0010-observer-rules-leave-github-untouched.md) | Stays Parked. Missing: a PR on BPR-Test authored by another account with `MikeMarcin` neither author nor reviewer | with this record |
 

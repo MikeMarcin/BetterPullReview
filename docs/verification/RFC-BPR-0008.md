@@ -65,6 +65,13 @@ live RFC preserve discoverability without allocating replacement IDs:
   resolve/viewed round trips, local-conflict/server-truth, uninstall and
   database-loss reconstruction. Four actions were approved but did not run;
   broader state-loss/capability work still needs its own bounded authority.
+
+  **Follow-on, 2026-12-13.** The standalone card records the live #47
+  external changes, viewed-state reads and two data-loss courses, the #191
+  draft conflict rerun and the #229 in-app Resolve and Unresolve actions.
+  MikeMarcinTest independently observed both transitions. The GitHub CLI
+  connection supports thread resolution. The missing viewed-state write
+  now has a separate message. The original r4 boundary is unchanged.
 - [[BPR-0144]]: live Comment/Approve/Request Changes attribution, suitable
   disposable PR/account, exact candidate and operation authority.
 - [[BPR-0641]]: unfinished read-only private-PR smoke and human acceptance;
