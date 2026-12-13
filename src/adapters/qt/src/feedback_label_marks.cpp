@@ -460,7 +460,7 @@ namespace bpr::qt {
 		return index < letters.size() ? letters[index] : std::string_view{ };
 	}
 
-	auto feedback_label_role(const core::feedback_label aLabel) noexcept -> core::appearance_role
+	auto feedback_label_appearance_role(const core::feedback_label aLabel) noexcept -> core::appearance_role
 	{
 		return static_cast<core::appearance_role>(static_cast<std::uint8_t>(core::index_of(core::first_feedback_label_role) + index_of(aLabel)));
 	}
@@ -469,7 +469,7 @@ namespace bpr::qt {
 	{
 		auto tints = feedback_label_tints{ };
 		for (std::size_t index = 0U; index < tints.size(); ++index) {
-			tints[index] = to_presentation_color(aPalette[core::index_of(feedback_label_role(label_at(index)))]);
+			tints[index] = to_presentation_color(aPalette[core::index_of(feedback_label_appearance_role(label_at(index)))]);
 		}
 		return tints;
 	}

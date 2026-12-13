@@ -233,7 +233,7 @@ namespace {
 		expect(light[3] == QColor{ 0xD1, 0x24, 0x2F } && dark[3] == QColor{ 0xFF, 0x7B, 0x72 }, "issue is #D1242F in light and #FF7B72 in dark");
 		expect(light[0] == QColor{ 0xBF, 0x39, 0x89 } && light[11] == QColor{ 0x9A, 0x5B, 0x7A }, "praise and quibble take their own roles");
 		for (const auto label : labels) {
-			expect(qt::feedback_label_role(label) == core::find_appearance_role(std::string{ "feedback_label_" } + std::string{ core::stable_name(label) }),
+			expect(qt::feedback_label_appearance_role(label) == core::find_appearance_role(std::string{ "feedback_label_" } + std::string{ core::stable_name(label) }),
 				   "each label's role is feedback_label_<id>");
 		}
 		const auto open     = QColor{ 0xD2, 0x99, 0x22 };

@@ -369,7 +369,7 @@ namespace {
 		auto listed = colours->listed_roles();
 		auto tints  = std::vector<core::appearance_role>{ };
 		for (std::size_t index = 0U; index < core::feedback_label_count; ++index) {
-			tints.push_back(qt::feedback_label_role(static_cast<core::feedback_label>(index)));
+			tints.push_back(qt::feedback_label_appearance_role(static_cast<core::feedback_label>(index)));
 		}
 		std::ranges::sort(listed);
 		std::ranges::sort(tints);
