@@ -210,7 +210,7 @@ On JaegAW I read the CTest and JUnit records for `directLarge1` through
 `directLarge3` in `C:\bpr-winev\direct2526-d6224c89f8`. They matched
 the station hashes. The Release candidate `e545472e5` contained both
 fixes above. Each run used a single CTest job for the three registered
-rows. The station also had other build work. Each attempt exited 8.
+rows. Other station load was unmeasured. Each attempt exited 8.
 All three responsiveness invocations passed.
 
 | Run | Launch | History time | History input gap over 100 ms |
@@ -227,4 +227,4 @@ took 180.03 ms with a 25.87 ms maximum gap and 24.84 ms action. That
 run's long preparation gap recorded zero GUI CPU time. Windows reports
 no scheduler wait measurement here. No conclusion about the cause of
 that gap follows from the zero alone. I kept these results separate
-from the shutdown trace and any subsequent idle-station runs.
+from the shutdown trace and subsequent qualification runs.
