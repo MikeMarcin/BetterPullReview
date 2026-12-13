@@ -36,6 +36,7 @@
 #include "stub_claude_search.hpp"
 
 #include <QAbstractButton>
+#include <QAccessible>
 #include <QApplication>
 #include <QComboBox>
 #include <QLabel>
@@ -236,6 +237,17 @@ auto main(int argc, char** argv) -> int
 		expect(reason && reason->isEnabled() && !reason->icon().isNull() && reason->focusPolicy() == Qt::StrongFocus
 				   && reason->accessibleName().contains(QStringLiteral("Apply")) && reason->accessibleDescription() == actions.Applies.front()->toolTip(),
 			   "a separate warning glyph explains the unavailable Apply by mouse and keyboard");
+		// Read what Qt exposes to assistive technology, including the
+		// focusable explanation next to an unavailable action.
+		const auto named = [](QAbstractButton* aButton, const QString& aName, const QString& aDescription = { }) {
+			const auto* object = QAccessible::queryAccessibleInterface(aButton);
+			expect(object && object->isValid() && !object->state().disabled && object->text(QAccessible::Name).contains(aName)
+					   && (aDescription.isEmpty() || object->text(QAccessible::Description) == aDescription),
+				   "the accessible control exposes its name and explanation: " + aName.toStdString());
+		};
+		named(comment, QStringLiteral("Draft comment"));
+		named(change, QStringLiteral("Draft suggestion"));
+		named(reason, QStringLiteral("Apply"), actions.Applies.front()->toolTip());
 		reason->click();
 		auto* const code = change->parentWidget()->findChild<QTextEdit*>(QStringLiteral("markdownCodeBlockText"));
 		wait([&] {
@@ -280,6 +292,7 @@ auto main(int argc, char** argv) -> int
 		auto* const shortNote     = tab->turn_feature_note(missing);
 		auto* const missingToggle = shortNote->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentTurnFeatureDetails"));
 		expect(missingToggle && missingToggle->text() == QStringLiteral("Missing Suggested comment") && shortNote->isHidden() && missingToggle->accessibleDescription() == note(missing), "one short warning names the missing Feature");
+		named(missingToggle, missingToggle->text(), shortNote->text());
 		expect(note(missing).contains(QStringLiteral("requested Suggested comment")) && actions_of(*tab, missing).Keeps.empty(), "the note names the Feature: " + note(missing).toStdString());
 		bpr::tests::render_prompt_sample(*shortNote->parentWidget(), QStringLiteral("missing"));
 		std::cout << "feature-blocks: missing=pass\n";
@@ -294,6 +307,7 @@ auto main(int argc, char** argv) -> int
 		auto* const toggle  = details->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentTurnFeatureDetails"));
 		expect(toggle && toggle->text() == QStringLiteral("3 blocks unavailable") && details->isHidden() && toggle->focusPolicy() != Qt::NoFocus, "three reasons are folded into one keyboard disclosure");
 		bpr::tests::render_prompt_sample(*details->parentWidget(), QStringLiteral("malformed"));
+		named(toggle, toggle->text());
 		toggle->click();
 		wait([&] { return !details->isHidden() && details->height() >= details->heightForWidth(details->width()); }, "all three reasons can be disclosed");
 		bpr::tests::render_prompt_sample(*details->parentWidget(), QStringLiteral("malformed-details"));
