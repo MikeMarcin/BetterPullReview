@@ -624,7 +624,12 @@ int main(int argc, char** argv)
 		result              = R"({"schema":"bpr.tour-draft.v2","stops":[)"
 			+ (renderer ? renderer_stops() : std::string{ }) + "]}";
 	}
-	if (!model.empty()) {
+	// [[BPR-1225]]. A draft from an empty stop must cite the pinned
+	// source, including when the selected entry names a model.
+	if (!model.empty() && (input.contains(R"("scope":"empty_field")") || input.contains(R"(\"scope\":\"empty_field\")"))
+		&& input.contains("stop-source")) {
+		result = R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"ok","replacement_text":"Draft from the selected lines.","notes":[{"kind":"inferred","text":"Bounded source","source_refs":["stop-source"]}]})";
+	} else if (!model.empty()) {
 		result = R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"ok","replacement_text":"Model )" + model + R"(.","notes":[]})";
 	}
 	// RFC-BPR-0116 ([[BPR-2073]], [[BPR-2074]]). A returning question's

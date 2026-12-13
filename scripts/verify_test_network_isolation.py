@@ -717,6 +717,8 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # exits 1 before printing a line. Not traced further; the same composed tour
     # course as application_review_tour_composition_public_path.
     "application_review_tour_writing": "dos-volume-name",
+    # [[BPR-1225]]. Replays the opt-in course on a private writing stub.
+    "application_review_tour_writing_qualification_fixture": "unmeasured (registered on macOS)",
     # [[BPR-1301]]. Measured on bpr-main-win 2026-10-07 at e31a3f357, registered
     # contained for the measurement: like application_review_tour_writing, the
     # same composed tour course, it exits 1 before printing a line (0.09 s).

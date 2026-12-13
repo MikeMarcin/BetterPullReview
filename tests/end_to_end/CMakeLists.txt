@@ -4960,6 +4960,13 @@ bpr_add_network_isolated_test(NAME application_review_tour_writing
     COMMAND test_review_tour_composition_public_path --writing "$<TARGET_FILE:test_scoped_writing_agent>" "${CMAKE_CURRENT_BINARY_DIR}/review-tour-outline.png")
 set_tests_properties(application_review_tour_writing PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 90 PASS_REGULAR_EXPRESSION "review-tour-writing:pass")
+# [[BPR-1225]]. Exercise the qualification driver with an isolated stub.
+# The installed account path is opt-in only and never registered with CTest.
+bpr_add_network_isolated_test(NAME application_review_tour_writing_qualification_fixture
+    WINDOWS_UNCONTAINED
+    COMMAND test_review_tour_composition_public_path --writing-qualification-fixture "$<TARGET_FILE:test_scoped_writing_agent>")
+set_tests_properties(application_review_tour_writing_qualification_fixture PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 90 PASS_REGULAR_EXPRESSION "review-tour-writing-qualification-fixture:pass")
 # [[BPR-1301]]. The shipped bare claude, then the same writing request
 # through a Claude process wrapper saved on Settings > Agents.
 bpr_add_network_isolated_test(NAME application_review_tour_writing_wrapper
