@@ -43,7 +43,18 @@ Revision `f30d1dd73e7ca581119a90faf09ba445bd2830d0`.
 
 ## Owner review
 
-AC12 is pending. Session `a3af6cced97feec9b072fc86d88adccf` at
-`/Users/jaeger/.attended-review-state/bpr-history-20261213.L4GXhz1A/history/state` has three ready, protected candidates at event 9,
+The history portion of AC12 was reviewed in session `a3af6cced97feec9b072fc86d88adccf` at
+`/Users/jaeger/.attended-review-state/bpr-history-20261213.L4GXhz1A/history/state` with three candidates at event 9,
 one for each report. The frozen executable SHA-256 is
 `f6238138ff1da5ccdd68d0d7d2ffccf094759f77fde561ff361ca32a689a4770`.
+
+## Returned decisions on 2026-12-13
+
+Session `a3af6cced97feec9b072fc86d88adccf` returned through event 16.
+The reviewed revision was `f30d1dd73e7ca581119a90faf09ba445bd2830d0`.
+
+- Accepted `history-merge-target` (`225f9353-cce1-4c41-bd1d-fe588909c2b2`).
+- Accepted `history-rebase` (`a20e0509-f712-41c3-9fc1-bbd9d192c278`).
+- Accepted `history-squash` (`197b8597-3685-4e43-9444-e4aa098b6727`).
+
+All three decisions matched the candidate fingerprints. The session released its resources at event 17. The host stopped and the frozen build was removed. The grant question and Keep and Revert still need their own decisions under AC12.
