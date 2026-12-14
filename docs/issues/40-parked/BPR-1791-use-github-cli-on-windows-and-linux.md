@@ -198,3 +198,12 @@ The separate wizard `bbe43750-d6fd-48ab-9e90-f7f7a033c72a`
 at `/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/github/state`
 is active for secure-storage readiness. No account switch or credential
 transfer was made.
+
+### Packaged Linux entry on 2026-12-13
+
+The [two extracted Ubuntu runtimes](../../verification/RFC-BPR-0038.md#ubuntu-package-checks-on-2026-12-13)
+both offered the CLI with one default server card. The reference now
+follows the platform switch in `github_cli_runtime.hpp` and
+`cli_platform()` in `tests/end_to_end/composition_contract_tests.py`.
+Neither the DEB launcher nor the per-user application had a signed-in
+account in that check. AC3 remains open on both platforms.

@@ -1588,8 +1588,9 @@ or concurrent account selection. The private repository name and objects
 were not retained. On macOS, the opted-in CLI profile routes fixture
 whole-review and right-side inline-comment publication through a separate
 exact-target confirmation and server reconciliation. No live PR was
-written. Windows and Linux remain unavailable. BPR-0787 records native
-qualification, and BPR-0788 closed RFC-BPR-0015 as Auto-Verified on 2026-09-23.
+written. That course covered macOS. BPR-0787 records native qualification,
+and BPR-0788 closed RFC-BPR-0015 as Auto-Verified on 2026-09-23.
+[[BPR-1791]] extended the CLI option to Windows and Linux.
 
 RFC-BPR-0078's `strict-cli-publication-r2` amendment permits one transient
 credential inside the GitHub adapter for each chosen-account operation. Stock
@@ -1639,8 +1640,8 @@ the composed run offers the read. `--self-test` checks once, before any
 gesture and without pressing anything, that no server card carries a GitHub
 CLI profile and that the entry is offered exactly when the read is
 ([[BPR-0982]]). Inside the automated test boundary it reports
-`CLI_ENTRY_ABSENT_OK`; a tests-disabled macOS run reports
-`CLI_ENTRY_OFFERED_OK`. `CLI_ENTRY_CARDS:1` counts the default server card,
+`CLI_ENTRY_ABSENT_OK`. A tests-disabled build on macOS, Windows or
+Linux reports `CLI_ENTRY_OFFERED_OK`. `CLI_ENTRY_CARDS:1` counts the default server card,
 `CLI_ENTRY_CARDS:2` the pair with `--ghes-host`. It then reports whether
 composition selected the native platform vault. On macOS, Windows, and Linux
 its successful fixed output includes `NATIVE_PLATFORM_VAULT_SELECTED:true`.
@@ -1759,14 +1760,15 @@ acceptance. The updated tests-disabled Mac public path still needs direct eviden
 tree. It proves the public application header has no testing conditional and
 the Release compile commands, build graph, symbols, and raw executable bytes
 contain no fixture translation unit, macro, epoch fixture argument/marker,
-label, path, or evidence string. It also requires production to compose only
-`native_github_wire_transport_factory` and rejects CLI process-runner factory
-symbols in the application. Its production-profile composed-host audit also
+label, path, or evidence string. The source contract checks the CLI
+process-runner factory, the platform switch in `github_cli_runtime.hpp`
+and the consent gates. The production-profile composed-host audit also
 requires every shared exact demangled anchor, including the generic
 reconciliation decision, and the live mutation provider type and factory while
 rejecting the fixture component type and testing-grant factory. The
-tests-disabled `--self-test` requires `CLI_ENTRY_OFFERED_OK` on macOS
-(`CLI_ENTRY_ABSENT_OK` elsewhere) plus the exact `CLI_ENTRY_CARDS`; provider
+tests-disabled `--self-test` requires `CLI_ENTRY_OFFERED_OK` on macOS,
+Windows and Linux (`CLI_ENTRY_ABSENT_OK` on other platforms) plus the
+exact `CLI_ENTRY_CARDS` count. Provider
 counter tests prove the CLI viewer rejection makes zero transport-factory,
 wire, capability, or CLI-specific effect calls, while the transport contract
 proves a fake successful process port still receives zero calls. Public
