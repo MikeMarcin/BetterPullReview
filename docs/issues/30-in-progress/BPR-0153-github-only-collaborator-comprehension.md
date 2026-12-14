@@ -5,12 +5,33 @@ title: "Confirm a GitHub-only collaborator understands a published defect"
 status: "In Progress"
 rfcs: []
 depends_on: ["BPR-0149","BPR-0142"]
-metadata: {"original_parked_on":"awaiting-owner-verdict","origin_rfc":"RFC-BPR-0009","mandate_revision":"r4","disposition":"owner-deferred standalone follow-up; not an RFC-0009 closeout dependency","owner_answers":{"2026-10-09":{"bpr0153-reader":"not now","source":"wizard bpr-owner-inputs-20261009-v001, session 10567d12-3a30-44d5-ab84-ebbd3af1b500, revision 1"}},"milestone_plan":{"id":"bpr-0153-github-only-collaboration","path":"docs/rfcs/plans/bpr-0153-github-only-collaboration/milestone-plan.json"}}
+metadata: {"original_parked_on":"awaiting-owner-verdict","origin_rfc":"RFC-BPR-0009","mandate_revision":"r4","disposition":"Standalone follow-up closed by explicit owner acceptance of real-world use on 2026-12-13. The scripted check was superseded.","owner_answers":{"2026-10-09":{"bpr0153-reader":"not now","source":"wizard bpr-owner-inputs-20261009-v001, session 10567d12-3a30-44d5-ab84-ebbd3af1b500, revision 1"},"2026-12-13":{"source":"direct owner response","decision":"Yes, accept the real-world experience and close BPR-0153"}},"milestone_plan":{"id":"bpr-0153-github-only-collaboration","path":"docs/rfcs/plans/bpr-0153-github-only-collaboration/milestone-plan.json"}}
 ---
 
 # Confirm a GitHub-only collaborator understands a published defect
 
-## Owner-deferred follow-up — 2026-09-21
+## Owner acceptance on 2026-12-13
+
+The owner reported actual collaboration on pull requests authored
+with BetterPullReview.
+
+> FYI several people with github only have used my PRs authored with BPR including tours and it's been fine
+
+Asked whether this experience should replace the scripted defect and
+reply check, the owner answered directly.
+
+> Yes, accept the real-world experience and close BPR-0153
+
+That decision satisfies the amended criterion for this standalone card.
+The original exercise below was superseded. It did not supply a specimen
+thread, a reader's interpretation or a reply traced back into the workbench.
+No one was contacted and no private pull request was collected.
+The RFC-0009 closeout scope and the separate checks on [[BPR-1222]]
+are unchanged.
+
+## Historical requirements and decisions
+
+### Owner-deferred follow-up — 2026-09-21
 
 Owner amendment r4 transfers this unobserved acceptance out of RFC-BPR-0009's
 terminal scope. This card remains Parked for human review with the same ID,
@@ -31,7 +52,7 @@ whether prose is *sufficient*, and no fixture can settle it: the fixture
 contains the words this tool wrote, and the question is whether a person who
 lacks all local context can act on them.
 
-## Exactly what is missing
+### Exactly what is missing
 
 1. A concrete defect and disposable PR on which to publish it. BPR-0142 is
    Done, but its round-trip comment names BetterPullReview and is not a defect
@@ -44,7 +65,7 @@ lacks all local context can act on them.
    source-comment/reply authority does not authorize a new defect publication
    or contacting another person.
 
-## What must not be done instead
+### What must not be done instead
 
 Do not answer this by reading the prose yourself. You know what severity and
 category the defect carries and what the local lifecycle means, and you cannot
@@ -54,7 +75,7 @@ Do not answer it by adding a marker, footer, or legend to the published
 comment. The RFC's non-goals forbid hidden BetterPullReview metadata, and a
 comment that needs a legend has already failed this criterion.
 
-## Required direct evidence
+### Required direct evidence
 
 - A defect is published, and the thread is reproduced here in full as it
   appears to a collaborator.
@@ -63,7 +84,7 @@ comment that needs a legend has already failed this criterion.
 - They reply, and the reply returns to the workbench as an ordinary reply.
 - Nothing in the published prose refers to BetterPullReview.
 
-## Parked checkpoint — 2026-09-05
+### Parked checkpoint — 2026-09-05
 
 Both implementation dependencies are Done. The remaining evidence needs the
 collaborator and defect/target above, so this card is parked awaiting the owner.
@@ -76,11 +97,11 @@ Before any future GitHub mutation, inspect the target's workflow triggers and
 do not execute a test action that would trigger Actions. No mutation or message
 to another person was performed while preparing this checkpoint.
 
-## Owner session prepared, 2026-10-09 (main, Mac)
+### Owner session prepared, 2026-10-09 (main, Mac)
 
 The owner question (who is the collaborator who has never used BetterPullReview) is the first step of wizard `bpr-owner-inputs-20261009-v001` (session `10567d12-3a30-44d5-ab84-ebbd3af1b500`, state `/Users/jaeger/.mask/wizard/bpr-owner-inputs-20261009-v001`). The answer is a GitHub login or 'not now'. Nothing is published and nobody is contacted until the owner has named them and the defect comment is prepared.
 
-## Owner answer, 2026-10-09: not now
+### Owner answer, 2026-10-09: not now
 
 The owner answered the wizard's first step (`bpr0153-reader`, session
 `10567d12-3a30-44d5-ab84-ebbd3af1b500`, event revision 1, actor human) with,
@@ -94,7 +115,7 @@ defect comment was prepared or published and nobody was contacted. Do not
 ask again in an attended queue; prepare the packet only when the owner names
 a reader.
 
-## Hygiene audit 2026-11-15
+### Hygiene audit 2026-11-15
 
 Verdict: **STILL-VALID**. Owner-deferred ('not now', 2026-10-09). Do not ask again until the owner names a reader.
 This is a read-only tracker audit: it changes no status, folder or metadata.

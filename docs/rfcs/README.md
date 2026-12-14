@@ -99,9 +99,9 @@ were not closed by that step.
 The same explicit r4 assignment now closes RFC-BPR-0009 through BPR-0243.
 Its [ledger](../verification/RFC-BPR-0009.md#owner-amended-closeout-r4--2026-09-21)
 records passing lifecycle, persistence, Qt defect-card and shipped multi-defect
-composition evidence. BPR-0153 remains a standalone parked follow-up for the
-unobserved GitHub-only collaborator comprehension/reply criterion; no human
-verdict is inferred. The existing broad workbench layout failure remains open
+composition evidence. The owner closed [[BPR-0153]] on 2026-12-13 by
+accepting real-world GitHub-only collaboration in place of the scripted
+defect and reply check. The existing broad workbench layout failure remains open
 on BPR-0940, now a standalone r4 follow-up, and is not described as a passing suite.
 
 RFC-BPR-0010 now closes through BPR-0244 under the same explicit r4 assignment.

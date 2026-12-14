@@ -1,6 +1,6 @@
 # Shared workflow adoption — 2026-09-05
 
-AgentSkills RFC-ASK-0003 supplies implement-rfc, attended-review and wizard through MASK links for Claude and Codex. External context preserves the product architecture, index sequencing, public-path hazards and platform requirements. One-off conversion normalized 611 live cards including Done history and 27 RFCs; Markdown bodies and acceptance remain intact. BPR-0153 is queryable as human-review; three live-GitHub waits remain distinct.
+AgentSkills RFC-ASK-0003 supplies implement-rfc, attended-review and wizard through MASK links for Claude and Codex. External context preserves the product architecture, index sequencing, public-path hazards and platform requirements. One-off conversion normalized 611 live cards including Done history and 27 RFCs; Markdown bodies and acceptance remain intact. At conversion BPR-0153 was queryable as human-review and three live-GitHub waits were distinct.
 
 Verified old skill/adapters are retained outside discovery in ignored `.mask/bootstrap-retired/unified-workflow-20260905/`. General workflow forks are retired. Specialized RFC-0016/17 evidence validators and rendering assets remain repository-owned under `scripts/verification/rfc0016_attended_contract/`, with source provenance and immutable recorded commands preserved. No migration tooling is installed as a skill.
 

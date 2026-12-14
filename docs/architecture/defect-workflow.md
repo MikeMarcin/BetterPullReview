@@ -229,12 +229,10 @@ defect. No fixture settles that:
 the fixture holds the words this tool wrote, and the question is whether a
 person without local context can act on them.
 
-BPR-0153 retains it as a standalone parked follow-up under the owner's r4
-closeout amendment. It needs a concrete defect/disposable PR, a person who has
-not used this tool, and a separately authorized publication/reply course;
-BPR-0142's earlier round-trip comment does not supply that defect. No new token
-request is needed. RFC status does not certify this observation.
-The card records what must not be done instead —
-not answered by reading the prose oneself, since knowing the local severity
-cannot be un-known, and not answered by adding a legend, since a comment
-needing one has already failed.
+The r4 amendment moved this judgment to [[BPR-0153]]. On 2026-12-13
+the owner reported that several GitHub-only collaborators had used
+pull requests authored with BetterPullReview, including tours, without
+difficulty. The owner accepted that experience in place of the scripted
+defect and reply check. No individual thread was collected. Published
+comments still need to explain the corrective work in ordinary GitHub
+prose without exposing private classification or requiring a legend.
