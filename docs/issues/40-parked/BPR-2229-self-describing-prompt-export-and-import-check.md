@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2229"
 title: "A self-describing prompt export, and an import that checks before it writes"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2224", "BPR-2149"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2229--BPR-2230--95323aae2ed0.json","milestone":"M2","milestone_acceptance":"AC18-AC20","reconciled":"2026-12-07: BPR-2149 is done (the prompt pack rides Profile Settings); the version is the next Profile Settings version, Q7 decides older files","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+parked_on: "human-review"
 ---
 
 # A self-describing prompt export, and an import that checks before it writes
@@ -54,3 +55,26 @@ RFC-BPR-0129 AC18, AC19, AC20.
 - Fixture files with the worked example and with each mistake, through the
   import preview.
 - The same file with its guide edited or removed gives identical decisions.
+
+## Implementation and review on 2026-12-13
+
+At `652022120` the core builds the guide from the catalog. It lists the
+14 Results and five Features, their placement and compatibility rules
+and the worked example. Changing or removing the guide leaves every
+decision unchanged. The example imports and sends the declared contract.
+The amendment to RFC-BPR-0107 is recorded.
+
+The seven focused tests passed, including `core_prompt_pack`,
+`core_prompt_results`, `sqlite_prompt_pack_storage`, the configuration
+dialog and the composed profile export. With
+`tests/fixtures/agent-configuration/prompt-check.bprsettings` the preview
+showed one addition, one change and five refusals with their reasons.
+The full stored snapshot remained unchanged after Preview and Cancel.
+Confirmation wrote exactly the two valid entries.
+
+The frozen launcher passed its own check and opens the mixed preview
+with the fixture agent. AC18, AC19 and AC20 have separate owner decisions
+on `catalog`, `example` and `preview`.
+
+Session `8c9c84e826d47de569ec7d93584e534f` is open at sequence 9.
+Its external state is `/Users/jaeger/.attended-review-state/bpr-import-check-20261213.cCzNGRwh/prompt/state`.
