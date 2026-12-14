@@ -420,3 +420,13 @@ three comment IDs, reply parent, author and text. Both drafts are closed
 and all four branches removed. The existing reviewer wizard remains
 open. Neither API readback nor the fixture controls establish website
 usability, native HTTPS or the remaining operation rows.
+
+## Off-hunk stops on 2026-12-13
+
+The [conversation check](../../verification/RFC-BPR-0039-0043.md#bpr-1222-off-hunk-stops-on-2026-12-13)
+on BPR-Test #259 passed with two independent account reads. #257 sent
+nothing after the preview excluded a native batch. #258 published but
+the driver timed out. All three draft descriptions were preserved, as
+[[BPR-2274]] now requires. The manual course records each operation
+separately. AC41-06 still needs the file-subject cases. The HTTPS and
+website-only checks remain open.
