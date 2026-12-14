@@ -194,6 +194,22 @@ def check_maintenance(number: int, head: str, root_id: int, paths: list[str], ob
     return reply
 
 
+def linked_stops(comments: list[dict], number: int, head: str, retry: str, helper: str) -> bool:
+    """Two distinct source ranges, one index and the four exact navigation links."""
+    if len(comments) != 3 or any(c["user"]["login"] != "MikeMarcin" for c in comments):
+        return False
+    files = f"https://github.com/{REPOSITORY}/blob/{head}/"
+    page = f"https://github.com/{REPOSITORY}/pull/{number}#issuecomment-"
+    a, b, index = comments
+    first, second, root = [page + str(c["id"]) for c in comments]
+    return (len({first, second, root}) == 3
+            and a["body"].startswith(f"{files}{retry}#L29-L30\n")
+            and b["body"].startswith(f"{files}{helper}#L21-L22\n")
+            and f"[Tour overview]({root})" in a["body"] and f"[Tour overview]({root})" in b["body"]
+            and f"[Next]({second})" in a["body"] and f"[Previous]({first})" in b["body"]
+            and 0 <= index["body"].find(first) < index["body"].find(second))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--course", required=True, type=Path, help="build/dev/tests/end_to_end/live_second_account_course")
@@ -373,14 +389,10 @@ def main() -> int:
                                                                  "pull_request_review_id")} for c in lines]}
         if arguments.conversation_stops:
             evidence["tour_case"] = "off-hunk-comments"
-            stops = [c for c in conversation if "[Tour overview]" in c["body"]]
-            # A successful fallback has one index and two linked comments
-            # on this head. Never count it as native review evidence.
-            evidence["conversation_stops"] = (not reviews and not review_comments and len(conversation) == 3
-                                              and len(stops) == 2 and pull["draft"] and pull["head"]["sha"] == head
-                                              and pull["base"]["sha"] == base and pull["body"] == tour_pull["body"]
-                                              and all(c["user"]["login"] == "MikeMarcin" for c in conversation)
-                                              and any("#L29-L30" in c["body"] for c in stops))
+            evidence["conversation_stops"] = (not reviews and not review_comments and pull["draft"]
+                                              and pull["head"]["sha"] == head and pull["base"]["sha"] == base
+                                              and pull["body"] == tour_pull["body"]
+                                              and linked_stops(conversation, number, head, retry, helper))
     if reviewer is not None:
         evidence["tour_case"] = "maintenance"
         evidence["maintenance"] = {"versions": observations, "reply": reply, "error": maintenance_error}

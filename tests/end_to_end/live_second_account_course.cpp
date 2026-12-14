@@ -2455,7 +2455,9 @@ namespace {
 				}
 			}
 			const auto& state = editor->publication_shown();
-			return status->text().startsWith(QStringLiteral("Published:")) || state.Phase == application::tour_publication_phase::attention
+			// The compatibility publication has its own success copy.
+			// Both plans report the same terminal phase.
+			return state.Phase == application::tour_publication_phase::published || state.Phase == application::tour_publication_phase::attention
 				|| state.Phase == application::tour_publication_phase::stopped || state.Banner.has_value();
 		};
 		watch();
@@ -2464,7 +2466,7 @@ namespace {
 		require(watch, "the publication ends", std::chrono::seconds{ 300 });
 		record("published", panel() + ",\"link\":" + json_text(text(editor->findChild<QLabel*>(QStringLiteral("tourPublicationLink"))->text())));
 		aWindow.grab().save(QString::fromStdString((aOptions.Root / "tour-published.png").string()));
-		if (!status->text().startsWith(QStringLiteral("Published"))) {
+		if (editor->publication_shown().Phase != application::tour_publication_phase::published) {
 			fail("the tour did not publish");
 		}
 		if (aOptions.Maintenance) {
