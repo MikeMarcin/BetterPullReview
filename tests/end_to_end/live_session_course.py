@@ -9,6 +9,7 @@ Code account (one short Haiku question).
 For the website navigation check on BPR-1222, use --navigation with
 --approve none. It publishes two stops at the original head. It never
 pushes the second revision, runs an agent or approves a pull request.
+Use --off-hunk to select unchanged lines 29 and 30 in retry.cpp on a draft.
 Add --maintenance for a draft, one synthetic MikeMarcinTest reply and two
 explicit order updates. Both accounts check the three submitted versions.
 
@@ -202,7 +203,10 @@ def main() -> int:
     parser.add_argument("--cleanup", action="store_true")
     parser.add_argument("--navigation", action="store_true", help="exercise Files changed links at a single head (requires --approve none and no --agent)")
     parser.add_argument("--maintenance", action="store_true", help="add a reviewer reply and reorder the two stops twice (requires --navigation)")
+    parser.add_argument("--off-hunk", action="store_true", help="put the first stop outside the patch (requires --navigation)")
     arguments = parser.parse_args()
+    if arguments.off_hunk and not arguments.navigation:
+        parser.error("--off-hunk requires --navigation")
     if arguments.maintenance and not arguments.navigation:
         parser.error("--maintenance requires --navigation")
     if arguments.navigation and (arguments.agent or arguments.approve != "none"):
@@ -243,7 +247,7 @@ def main() -> int:
     api("POST", f"repos/{REPOSITORY}/git/refs", {"ref": f"refs/heads/{branches[1]}", "sha": head})
     _, tour_pull = api("POST", f"repos/{REPOSITORY}/pulls", {
         "title": f"Live session course {stamp}: tour",
-        **({"draft": True} if arguments.maintenance else {}),
+        **({"draft": True} if arguments.maintenance or arguments.off_hunk else {}),
         "head": branches[1], "base": branches[0],
         "body": "Disposable pull request for the agent-run live session (RFC-BPR-0099 AC08). Closed by the course.",
     })
@@ -271,7 +275,7 @@ def main() -> int:
     print(f"prepared: tour=#{tour_pull['number']} approve=#{approve} head={head} next={after} remaining={REMAINING[-1]}", flush=True)
 
     command = [str(arguments.course), "--course", "live-session", "--root", str(root), "--pull", str(tour_pull["number"]),
-               "--path", retry, "--second", helper, "--first-stop", "9", "--second-stop", "20", "--reads", arguments.reads]
+               "--path", retry, "--second", helper, "--first-stop", "28" if arguments.off_hunk else "9", "--second-stop", "20", "--reads", arguments.reads]
     if arguments.navigation:
         command += ["--tour-case", "maintenance" if arguments.maintenance else "navigation"]
     if approve:
@@ -283,7 +287,7 @@ def main() -> int:
     observations: list[dict] = []
     reply = None
     maintenance_error = None
-    if arguments.maintenance:
+    if arguments.maintenance or arguments.off_hunk:
         # Preserve cleanup identities even if the live client is interrupted.
         (root / "leftovers.json").write_text(json.dumps({"pulls": opened, "branches": branches, "fork_branch": fork_branch}) + "\n")
     process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=environment)
@@ -345,6 +349,22 @@ def main() -> int:
             "conversation": [{"id": c["id"], "user": c["user"]["login"], "body": c["body"], "url": c["html_url"]} for c in conversation],
         },
     }
+    if arguments.off_hunk:
+        # [[BPR-1222]]. A permalink fallback is not a native line. Verify
+        # the final remote range, its batch, draft and untouched description.
+        lines = [c for c in review_comments if not c.get("in_reply_to_id")]
+        matched = (pull["draft"] and pull["head"]["sha"] == head and pull["base"]["sha"] == base
+                   and pull["body"] == tour_pull["body"] and len(reviews) == 1 and len(lines) == 2
+                   and reviews[0]["state"] == "COMMENTED" and reviews[0]["commit_id"] == head
+                   and all(c["pull_request_review_id"] == reviews[0]["id"] and c["commit_id"] == head
+                           and c.get("subject_type") == "line" and c.get("side") == "RIGHT" for c in lines)
+                   and any(c["path"] == retry and c.get("start_side") == "RIGHT"
+                           and c.get("start_line") == 29 and c.get("line") == 30 for c in lines)
+                   and any(c["path"] == helper for c in lines))
+        evidence["off_hunk"] = {"matched": matched, "base": base, "draft": pull["draft"],
+                                "description_unchanged": pull["body"] == tour_pull["body"],
+                                "lines": [{k: c.get(k) for k in ("id", "start_line", "line", "side", "subject_type",
+                                                                 "pull_request_review_id")} for c in lines]}
     if reviewer is not None:
         evidence["tour_case"] = "maintenance"
         evidence["maintenance"] = {"versions": observations, "reply": reply, "error": maintenance_error}
@@ -364,12 +384,15 @@ def main() -> int:
             api("DELETE", f"repos/{REPOSITORY}/git/refs/heads/{branch}", expect=(204,))
         if fork_branch:
             api("DELETE", f"repos/{TEST_FORK}/git/refs/heads/{fork_branch}", expect=(204,), token=token)
-        if reviewer is not None:
+        if reviewer is not None or arguments.off_hunk:
             (root / "leftovers.json").unlink()
         print(f"closed {opened}; deleted {branches} and {TEST_FORK}:{fork_branch}", flush=True)
     else:
         (root / "leftovers.json").write_text(json.dumps({"pulls": opened, "branches": branches, "fork_branch": fork_branch}) + "\n")
         print(f"left open: {opened}; branches {branches}", flush=True)
+    if arguments.off_hunk and not evidence["off_hunk"]["matched"]:
+        print("The native off-hunk range and batch were not confirmed.", file=sys.stderr)
+        return 1
     return 0 if process.returncode == 0 and maintenance_error is None else 1
 
 
