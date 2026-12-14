@@ -475,6 +475,9 @@ namespace bpr::core {
 		/// Prompt text over its bound, not UTF-8, empty, or a review skill
 		/// that `inspect_review_skill` refuses.
 		invalid_prompt,
+		fixed_result,
+		unknown_feature,
+		feature_not_carried,
 		/// [[BPR-2486]]. A launch profile naming a part, option, form,
 		/// schema or revision this version does not have: written by a newer
 		/// BetterPullReview. Nothing of it is applied.

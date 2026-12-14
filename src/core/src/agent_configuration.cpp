@@ -3,6 +3,7 @@
 #include "bpr/core/hex.hpp"
 #include "bpr/core/json_preflight.hpp"
 #include "bpr/core/profile_window.hpp"
+#include "bpr/core/prompt_request.hpp"
 #include "bpr/core/review_preparation.hpp"
 #include "bpr/core/review_skill.hpp"
 #include "bpr/core/utf8.hpp"
@@ -78,6 +79,7 @@ namespace bpr::core::detail {
 	};
 	struct wire_prompt
 	{
+		std::optional<std::string> Result;
 		std::string                Purpose;
 		std::string                Origin;
 		std::optional<std::string> WrittenAgainst;
@@ -112,6 +114,7 @@ namespace bpr::core::detail {
 	};
 	struct wire_file
 	{
+		glz::raw_json              Guide;
 		std::string                Format;
 		std::uint32_t              Version = 0U;
 		std::optional<std::string> Label;
@@ -138,6 +141,7 @@ namespace bpr::core::detail {
 	/// agent field never refuses an older importer (RFC-BPR-0132 AC05).
 	struct wire_file_read
 	{
+		std::optional<glz::raw_json>                        Guide;
 		std::string                                         Format;
 		std::uint32_t                                       Version = 0U;
 		std::optional<std::string>                          Label;
@@ -196,7 +200,7 @@ template <>
 struct glz::meta<bpr::core::detail::wire_prompt>
 {
 	using value_type            = bpr::core::detail::wire_prompt;
-	static constexpr auto value = object("purpose", &value_type::Purpose, "origin", &value_type::Origin, "written_against", &value_type::WrittenAgainst, "written_against_sha256",
+	static constexpr auto value = object("purpose", &value_type::Purpose, "result", &value_type::Result, "origin", &value_type::Origin, "written_against", &value_type::WrittenAgainst, "written_against_sha256",
 										 &value_type::WrittenAgainstSha256, "text", &value_type::Text);
 };
 template <>
@@ -228,7 +232,7 @@ struct glz::meta<bpr::core::detail::wire_file>
 {
 	using value_type            = bpr::core::detail::wire_file;
 	static constexpr auto value = object("format", &value_type::Format, "version", &value_type::Version, "label", &value_type::Label, "exported_by", &value_type::ExportedBy, "agents", &value_type::Agents,
-										 "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
+										 "guide", &value_type::Guide, "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
 										 "theme", &value_type::Theme, "review", &value_type::Review, "launch_profiles", &value_type::LaunchProfiles);
 };
 template <>
@@ -236,7 +240,7 @@ struct glz::meta<bpr::core::detail::wire_file_read>
 {
 	using value_type            = bpr::core::detail::wire_file_read;
 	static constexpr auto value = object("format", &value_type::Format, "version", &value_type::Version, "label", &value_type::Label, "exported_by", &value_type::ExportedBy, "agents", &value_type::Agents,
-										 "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
+										 "guide", &value_type::Guide, "prompts", &value_type::Prompts, "workflows", &value_type::Workflows, "identity", &value_type::Identity, "repositories", &value_type::Repositories, "prompt_pack", &value_type::PromptPack,
 										 "theme", &value_type::Theme, "review", &value_type::Review, "launch_profiles", &value_type::LaunchProfiles);
 };
 template <>
@@ -969,6 +973,9 @@ namespace bpr::core {
 		case configuration_item_problem::unsupported_purpose:    return "unsupported_purpose";
 		case configuration_item_problem::duplicate:              return "duplicate";
 		case configuration_item_problem::invalid_agent:          return "invalid_agent";
+		case configuration_item_problem::fixed_result:           return "fixed_result";
+		case configuration_item_problem::unknown_feature:        return "unknown_feature";
+		case configuration_item_problem::feature_not_carried:    return "feature_not_carried";
 		case configuration_item_problem::invalid_prompt:         return "invalid_prompt";
 		case configuration_item_problem::newer_launch_profile:   return "newer_launch_profile";
 		case configuration_item_problem::refused_launch_profile: return "refused_launch_profile";
@@ -983,6 +990,9 @@ namespace bpr::core {
 		case configuration_item_problem::unsupported_purpose:  return "A prompt this version does not have.";
 		case configuration_item_problem::duplicate:            return "Listed twice in the file; only the first is used.";
 		case configuration_item_problem::invalid_agent:        return "Has a setting this version refuses.";
+		case configuration_item_problem::fixed_result:         return "A flow prompt has a fixed Result. Restore its original Result.";
+		case configuration_item_problem::unknown_feature:      return "The prompt names an unknown /bpr: Feature.";
+		case configuration_item_problem::feature_not_carried:  return "The Result cannot carry this Feature.";
 		case configuration_item_problem::invalid_prompt:       return "Its text is empty, too long, not UTF-8, or not a review skill.";
 		case configuration_item_problem::newer_launch_profile:
 			return "Its launch profile names something this version does not have: it was written by a newer BetterPullReview. Nothing of it is applied.";
@@ -1146,7 +1156,22 @@ namespace bpr::core {
 
 	auto encode_agent_configuration(const agent_configuration& aConfiguration) -> std::optional<std::string>
 	{
+		const auto asMember = [](const std::string& aJson) {
+			auto indented = std::string{ };
+			for (const auto byte : aJson) {
+				indented.push_back(byte);
+				if (byte == '\n') {
+					indented.append("   ");
+				}
+			}
+			return glz::raw_json{ std::move(indented) };
+		};
+		const auto guide = encode_prompt_guide();
+		if (!guide) {
+			return std::nullopt;
+		}
 		auto file       = detail::wire_file{ };
+		file.Guide      = asMember(*guide);
 		file.Format     = std::string{ agent_configuration_format };
 		file.Version    = agent_configuration_version;
 		file.ExportedBy = aConfiguration.ExportedBy;
@@ -1157,14 +1182,7 @@ namespace bpr::core {
 				return std::nullopt;
 			}
 			// Indented to sit as a member of the file, one level in.
-			auto indented = std::string{ };
-			for (const auto byte : *pack) {
-				indented.push_back(byte);
-				if (byte == '\n') {
-					indented.append("   ");
-				}
-			}
-			file.PromptPack = glz::raw_json{ std::move(indented) };
+			file.PromptPack = asMember(*pack);
 		}
 		if (!aConfiguration.Label.empty()) {
 			file.Label = aConfiguration.Label;
@@ -1215,8 +1233,12 @@ namespace bpr::core {
 			file.LaunchProfiles = std::move(items);
 		}
 		for (const auto& prompt : aConfiguration.Prompts) {
-			auto wire                 = detail::wire_prompt{ };
-			wire.Purpose              = prompt.Purpose;
+			auto wire        = detail::wire_prompt{ };
+			wire.Purpose     = prompt.Purpose;
+			const auto flows = flow_definitions();
+			if (const auto flow = std::ranges::find(flows, prompt.Purpose, &flow_definition::Id); flow != flows.end()) {
+				wire.Result = std::string{ stable_name(flow->Result) };
+			}
 			wire.Origin               = std::string{ stable_name(prompt.Origin) };
 			wire.WrittenAgainst       = prompt.WrittenAgainst;
 			wire.WrittenAgainstSha256 = prompt.WrittenAgainstDigest ? std::optional{ lower_hex(std::span<const std::uint8_t>{ *prompt.WrittenAgainstDigest }) } : std::nullopt;
@@ -1328,7 +1350,7 @@ namespace bpr::core {
 		// RFC-BPR-0125 AC24. A prompt pack this version cannot read makes the
 		// file malformed.
 		if (file.PromptPack) {
-			auto pack = decode_prompt_pack(file.PromptPack->str);
+			auto pack = decode_prompt_pack(file.PromptPack->str, head.Version >= first_flow_configuration_version);
 			if (!pack) {
 				return std::unexpected(configuration_file_refusal::malformed);
 			}
@@ -1457,6 +1479,20 @@ namespace bpr::core {
 				item.Prompt.Origin               = *origin;
 				item.Prompt.WrittenAgainst       = wire.WrittenAgainst;
 				item.Prompt.WrittenAgainstDigest = digest;
+			}
+			if (flows && !item.Problem) {
+				const auto definitions = flow_definitions();
+				const auto flow        = std::ranges::find(definitions, wire.Purpose, &flow_definition::Id);
+				if (wire.Result && (flow == definitions.end() || *wire.Result != stable_name(flow->Result))) {
+					item.Problem = configuration_item_problem::fixed_result;
+				} else if (flow != definitions.end()) {
+					for (const auto& mark : feature_reference_marks(item.Prompt.Text, flow->Result)) {
+						if (mark.Mark != feature_mark::repeated) {
+							item.Problem = mark.Mark == feature_mark::unknown ? configuration_item_problem::unknown_feature : configuration_item_problem::feature_not_carried;
+							break;
+						}
+					}
+				}
 			}
 			if (!purposes.insert(*item.Local).second && !item.Problem) {
 				item.Problem = configuration_item_problem::duplicate;

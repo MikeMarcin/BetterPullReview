@@ -425,11 +425,13 @@ try {
 	const auto selfSnapshot = senderStore->load();
 	const auto selfEdited   = std::vector<application::exported_prompt>{ { .Purpose = "flow.local-draft.self-review" } };
 	const auto selfBytes    = application::export_agent_configuration(*selfSnapshot, { }, selfEdited, "Self", "BetterPullReview test");
-	expect(selfBytes && selfBytes->find("local-draft.self-review") != std::string::npos && selfBytes->find("Look hardest at error paths.") != std::string::npos
-			   && selfBytes->find("local.discussion") == std::string::npos,
-		   "the Self-review exports alone under its own purpose");
+	// The guide lists every purpose. Only imported prompt entries carry text.
+	expect(selfBytes.has_value(), "the Self-review exports");
 	const auto selfDecoded = core::decode_agent_configuration(*selfBytes, application::local_prompts(*store->load()));
-	expect(selfDecoded && selfDecoded->Prompts.size() == 1U && !selfDecoded->Prompts[0].Problem, "and is recognized on import");
+	expect(selfDecoded && selfDecoded->Prompts.size() == 1U && !selfDecoded->Prompts[0].Problem
+			   && selfDecoded->Prompts[0].Prompt.Purpose == "flow.local-draft.self-review"
+			   && selfDecoded->Prompts[0].Prompt.Text == "Look hardest at error paths.",
+		   "the Self-review exports alone under its own purpose");
 	const auto selfShipped = application::export_agent_configuration(*selfSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "flow.local-draft.self-review", .BuiltIn = true } }, "Self",
 																	 "BetterPullReview test");
 	expect(selfShipped && selfShipped->find("local-self-review-v1") != std::string::npos, "the shipped one goes with its version");

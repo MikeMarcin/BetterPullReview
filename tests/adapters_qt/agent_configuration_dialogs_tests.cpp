@@ -36,6 +36,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -691,7 +692,7 @@ namespace {
 		snapshot.PromptMacros.Differences.Own = { suggested("own.0123456789abcdef0123456789abcdef", "Look again", "Look again at {pr.title}."),
 												  linked_to_pack(a_uuid, "Risks", "What could this break?", 2U) };
 		auto dialog                           = qt::agent_configuration_export_dialog{ snapshot, { }, "BetterPullReview test" };
-		expect(dialog.suggested_prompts().empty() && dialog.bytes().find("\"version\": 6") != std::string::npos && dialog.bytes().find("prompt_pack") == std::string::npos,
+		expect(dialog.suggested_prompts().empty() && dialog.bytes().find("\"version\": 6") != std::string::npos && dialog.bytes().find("\"prompt_pack\":") == std::string::npos,
 			   "no suggested prompt starts ticked, so the file holds no pack");
 		dialog.set_minted_identities(std::string{ pack_uuid }.replace(0U, 1U, "1"), { std::string{ fresh_uuid } });
 		auto* section = static_cast<QTreeWidgetItem*>(nullptr);
@@ -1006,6 +1007,47 @@ namespace {
 	/// whose launch leaves the writing settings unsent, and the same launch
 	/// on its own, which may go to either of the two custom Claude agents
 	/// here, each with its hardening tick.
+	// [[BPR-2229]]. The same file is used by the read-only CLI check.
+	auto prompt_check(const std::string& aRoot, const bool aAttend) -> int
+	{
+		auto       in      = std::ifstream{ std::filesystem::path{ BPR_TEAM_LAUNCH_PROFILE_FIXTURE }.parent_path() / "prompt-check.bprsettings", std::ios::binary };
+		const auto bytes   = std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+		auto       preview = application::agent_configuration_preview{ };
+		preview.Prompts    = application::local_prompts(preview.Snapshot);
+		auto decoded       = core::decode_agent_configuration(bytes, preview.Prompts);
+		expect(decoded.has_value() && decoded->PromptPack && decoded->PromptPack->Macros.size() == 5U && decoded->Prompts.size() == 2U, "the mixed file contains seven prompts");
+		preview.File  = std::move(*decoded);
+		auto importer = qt::agent_configuration_import_dialog{ preview, { } };
+		importer.select_suggested(2U);
+		settle();
+		const auto row = [&](const QString& aName, const QString& aTag, const QString& aReason) {
+			auto* const seen = row_named(importer, aName);
+			if (!seen || !seen->text().contains(aTag) || !seen->text().contains(aReason)) {
+				std::cerr << "import check " << aName.toStdString() << ": " << (seen ? seen->text().toStdString() : "missing") << '\n';
+				std::exit(EXIT_FAILURE);
+			}
+			expect((aTag == QStringLiteral("Refused")) == seen->data(Qt::CheckStateRole).isNull(), "only accepted prompts can be checked");
+		};
+		row(QStringLiteral("Review comments"), QStringLiteral("Add"), QStringLiteral("New prompt"));
+		row(QStringLiteral("Summarize the risks"), QStringLiteral("Refused"), QStringLiteral("unknown Result"));
+		row(QStringLiteral("Comment on this stop"), QStringLiteral("Refused"), QStringLiteral("cannot carry"));
+		row(QStringLiteral("Explain this stop"), QStringLiteral("Refused"), QStringLiteral("placement"));
+		row(QStringLiteral("Check style"), QStringLiteral("Refused"), QStringLiteral("unknown /bpr:"));
+		expect(importer.prompt_choices() == std::vector<std::size_t>{ 0U } && importer.prompt_pack_choices().Take == std::vector<std::size_t>{ 0U }, "only the changed flow and new suggested prompt are selected");
+		expect(!preview.File.Prompts[0].Problem && preview.File.Prompts[1].Problem == core::configuration_item_problem::fixed_result, "the flow with a changed result is refused");
+		render(importer, aRoot, QStringLiteral("prompt-check"));
+		if (aAttend) {
+			importer.show();
+			settle();
+			expect(importer.isVisible(), "the frozen preview opens");
+			std::cout << "ATTENDED_PROMPT_check" << std::endl;
+			return QApplication::exec();
+		}
+		importer.reject();
+		expect(importer.result() == QDialog::Rejected, "Cancel rejects the proposed import");
+		return EXIT_SUCCESS;
+	}
+
 	void test_look_fixture(const std::string& aRoot)
 	{
 		auto       in          = std::ifstream{ BPR_TEAM_LAUNCH_PROFILE_FIXTURE, std::ios::binary };
@@ -1057,6 +1099,10 @@ auto main(int argc, char** argv) -> int
 		expect(std::ranges::any_of(labels, [&copy](const QLabel* aLabel) { return aLabel->text() == QString::fromStdString(copy.Filename); }), "the notice names each file");
 	}
 	notice.close();
+	if (argc > 1 && std::string_view{ argv[1] } == "--prompt-check") {
+		return prompt_check(root, true);
+	}
+	static_cast<void>(prompt_check(root, false));
 	const auto bytes = test_export(root);
 	test_import(bytes, root);
 	const auto update = test_workflow(root);

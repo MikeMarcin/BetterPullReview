@@ -808,6 +808,10 @@ endif()
 if(BPR_BUILD_AGENT_INTEGRATIONS)
     bpr_add_executable(test_prompt_pack_storage prompt_pack_storage_tests.cpp)
     target_link_libraries(test_prompt_pack_storage PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::Application BetterPullReview::SQLite3)
+    target_compile_definitions(
+        test_prompt_pack_storage PRIVATE
+        "BPR_PROMPT_CHECK_FIXTURE=\"${PROJECT_SOURCE_DIR}/tests/fixtures/agent-configuration/prompt-check.bprsettings\""
+    )
     bpr_enable_hardening(test_prompt_pack_storage)
     if(WIN32)
         target_link_libraries(test_prompt_pack_storage PRIVATE advapi32 BetterPullReview::Platform)

@@ -1457,6 +1457,14 @@ namespace bpr::qt {
 		if (aKind == item_kind::dropped) {
 			return tr("Dropped from the pack");
 		}
+		if (aKind == item_kind::prompt || aKind == item_kind::suggested) {
+			switch (standing(aKind, aItem)) {
+			case core::import_standing::added:     return tr("Add");
+			case core::import_standing::updated:   return tr("Change");
+			case core::import_standing::refused:   return tr("Refused");
+			case core::import_standing::unchanged: break;
+			}
+		}
 		return standing_tag(standing(aKind, aItem));
 	}
 
@@ -1475,10 +1483,11 @@ namespace bpr::qt {
 			const auto& item = Preview.File.PromptPack->Macros[aItem];
 			const auto& plan = PackPlan.Items[aItem];
 			if (plan.Problem) {
-				return item.Detail.empty() ? text_of(core::describe(*plan.Problem)) : tr("Names “%1”").arg(text_of(item.Detail));
+				const auto why = text_of(core::describe(*plan.Problem));
+				return item.Detail.empty() ? why : tr("%1 “%2”").arg(why, text_of(item.Detail));
 			}
 			switch (plan.Standing) {
-			case core::prompt_pack_standing::added:     return Suggested[aItem] ? tr("Added, on") : tr("Left out");
+			case core::prompt_pack_standing::added:     return Suggested[aItem] ? tr("New prompt, on") : tr("Left out");
 			case core::prompt_pack_standing::updated:   return Suggested[aItem] ? tr("Updated in place") : tr("Left as it is");
 			case core::prompt_pack_standing::conflict:  return Suggested[aItem] ? tr("Replaces your edited copy") : tr("Your copy kept");
 			case core::prompt_pack_standing::unchanged: return tr("Same as yours");
@@ -1546,7 +1555,7 @@ namespace bpr::qt {
 		}
 		if (aKind == item_kind::prompt) {
 			if (stood == core::import_standing::refused) {
-				return tr("Not known to this version");
+				return text_of(core::describe(Preview.File.Prompts[aItem].Problem.value_or(core::configuration_item_problem::unsupported_purpose)));
 			}
 			return Prompts[aItem] ? tr("Replaces yours") : tr("Yours kept");
 		}
@@ -1663,17 +1672,17 @@ namespace bpr::qt {
 			const auto kind  = static_cast<item_kind>(item->data(KindRole).toInt());
 			const auto index = static_cast<std::size_t>(item->data(IndexRole).toULongLong());
 			const auto stood = standing(kind, index);
-			// The library's row: the name, its tag, and one line of what happens.
-			// The library's row: the name, its tag, and one line of what
-			// happens; under Cannot be imported the section says the tag.
-			const auto name = item->data(ItemRole).toString();
-			item->setText((stood == core::import_standing::refused ? name : name + QStringLiteral("   ") + tag(kind, index)) + QLatin1Char('\n') + row_line(kind, index));
+			// Prompt decisions stay explicit, including in accessible text.
+			const auto showTag = stood != core::import_standing::refused || kind == item_kind::prompt || kind == item_kind::suggested;
+			const auto label   = showTag ? tag(kind, index) : QString{ };
+			const auto name    = item->data(ItemRole).toString();
+			item->setText((label.isEmpty() ? name : name + QStringLiteral("   ") + label) + QLatin1Char('\n') + row_line(kind, index));
 			// [[BPR-2204]]. Drawn as the design draws it: the name, its tag as
 			// a tinted pill, the line in the secondary colour, the agent's
 			// sparkle and a refused row's mark where its tick would be.
 			item->setData(detail::row_name_role, name);
 			item->setData(detail::row_second_role, row_line(kind, index));
-			item->setData(detail::row_tag_role, stood == core::import_standing::refused ? QString{ } : tag(kind, index));
+			item->setData(detail::row_tag_role, label);
 			item->setData(detail::row_tone_role, tone(kind, index));
 			item->setData(detail::row_mark_role, static_cast<int>(stood == core::import_standing::refused ? detail::row_mark::refused : kind == item_kind::agent ? detail::row_mark::agent
 																																								 : detail::row_mark::none));
@@ -2656,7 +2665,7 @@ namespace bpr::qt {
 		}
 		const auto& local = Preview.Prompts[*item.Local];
 		const auto  mine  = local.Override.empty() ? local.BuiltIn : local.Override;
-		title_row(column, prompt_title(local.Purpose), local.RecoveryOnly ? tr("Retired") : standing_tag(plan.Standing), standing_tone(plan.Standing), aPage);
+		title_row(column, prompt_title(local.Purpose), local.RecoveryOnly ? tr("Retired") : tag(item_kind::prompt, aItem), standing_tone(plan.Standing), aPage);
 		if (plan.Standing == core::import_standing::updated) {
 			auto* const parts = new QHBoxLayout{ };
 			parts->setSpacing(0);

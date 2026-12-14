@@ -454,6 +454,22 @@ echo "ATTENDED_RESPONSE_$6"
                 required=[], next_push=False, ready=ready, response={**images, "step": step}))
             result = launch(response, "--check")
             expect(result.returncode == 0 and ready in result.stdout, f"prepared answer sample: {result.stdout!r} {result.stderr!r}")
+        prompt = program.parent.parent / "adapters_qt/agent_configuration_dialogs"
+        prompt.parent.mkdir(exist_ok=True)
+        prompt.write_text('#!/bin/sh\ntest "$1" = --prompt-check && test "$2" = --check || exit 3\necho ATTENDED_PROMPT_check\n')
+        prompt.chmod(0o700)
+        sample = response / "src/tests/fixtures/agent-configuration/prompt-check.bprsettings"
+        sample.parent.mkdir(parents=True, exist_ok=True)
+        sample.write_text("the mixed prompt fixture")
+        images = freeze.desktop_images(response / "src", plan, history=False, preparation="prompt")
+        (response / "launch.py").write_text(freeze.render_launcher(
+            root=response, title="Prompts", commit="0" * 40, fixture="parser", open_file=None,
+            required=[], next_push=False, ready="ATTENDED_PROMPT_check", response={**images, "step": "check"}))
+        result = launch(response, "--check")
+        expect(result.returncode == 0 and "ATTENDED_PROMPT_check" in result.stdout, "the preview opens without a model")
+        sample.write_text("different file")
+        expect(launch(response, "--check").returncode != 0, "the exact preview file is frozen")
+        sample.write_text("the mixed prompt fixture")
         agent.write_text("changed")
         result = launch(response, "--check")
         expect(result.returncode != 0 and "RESPONSE_IMAGE_CHANGED" in result.stdout,

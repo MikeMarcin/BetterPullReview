@@ -65,6 +65,10 @@ namespace bpr::core {
 		/// It names a place, About, Ask as, fact, match or variable this
 		/// version does not have; `decoded_prompt_macro::Detail` names it.
 		unsupported,
+		unknown_result,
+		wrong_place,
+		unknown_feature,
+		feature_not_carried,
 		/// Its ID is not a UUID.
 		invalid_id,
 		/// Its ID is listed twice; only the first is used.
@@ -95,6 +99,10 @@ namespace bpr::core {
 		auto operator<=>(const decoded_prompt_pack&) const = default;
 	};
 
+	/// \brief [[BPR-2229]]. The guide in Profile Settings exports, including
+	/// a complete sample pack generated with the normal prompt encoder.
+	[[nodiscard]] auto encode_prompt_guide() -> std::optional<std::string>;
+
 	/// \brief The exchange's `prompt_pack` member: one JSON object, or none
 	/// when a value would not read back (a pack ID that is not a UUID, a
 	/// prompt ID that is not, too many prompts).
@@ -104,7 +112,7 @@ namespace bpr::core {
 	/// UUID, a label that is not one plain line, version 0, or more than
 	/// `maximum_prompt_pack_macros` prompts. An unknown name in one prompt
 	/// is that prompt's problem.
-	[[nodiscard]] auto decode_prompt_pack(std::string_view aJson) -> std::optional<decoded_prompt_pack>;
+	[[nodiscard]] auto decode_prompt_pack(std::string_view aJson, bool aCheckFeatures = true) -> std::optional<decoded_prompt_pack>;
 
 	/// \brief Whether one of the reviewer's own prompts is linked to a pack
 	/// and its place or body differs from what that pack had.

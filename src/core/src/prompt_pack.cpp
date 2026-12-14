@@ -1,5 +1,6 @@
 #include "bpr/core/prompt_pack.hpp"
 
+#include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/utf8.hpp"
 
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <map>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -57,6 +59,27 @@ namespace bpr::core::detail {
 		std::uint32_t                Version = 0U;
 		std::vector<wire_pack_macro> Prompts;
 	};
+
+	struct wire_result_guide
+	{
+		std::string_view                                          Description;
+		std::string_view                                          OpensAs;
+		std::map<std::string_view, std::vector<std::string_view>> Places;
+		std::vector<std::string_view>                             Flows;
+		std::vector<std::string_view>                             Features;
+	};
+	struct wire_feature_guide
+	{
+		std::string_view           Description;
+		std::optional<std::string> EditablePurpose;
+	};
+	struct wire_prompt_guide
+	{
+		std::vector<std::string_view>                  Rules;
+		std::map<std::string_view, wire_result_guide>  Results;
+		std::map<std::string_view, wire_feature_guide> Features;
+		wire_pack                                      Example;
+	};
 } // namespace bpr::core::detail
 
 template <>
@@ -90,6 +113,25 @@ struct glz::meta<bpr::core::detail::wire_pack>
 {
 	using value_type            = bpr::core::detail::wire_pack;
 	static constexpr auto value = object("id", &value_type::Id, "label", &value_type::Label, "version", &value_type::Version, "prompts", &value_type::Prompts);
+};
+
+template <>
+struct glz::meta<bpr::core::detail::wire_result_guide>
+{
+	using value_type            = bpr::core::detail::wire_result_guide;
+	static constexpr auto value = object("description", &value_type::Description, "opens_as", &value_type::OpensAs, "places", &value_type::Places, "flows", &value_type::Flows, "features", &value_type::Features);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_feature_guide>
+{
+	using value_type            = bpr::core::detail::wire_feature_guide;
+	static constexpr auto value = object("description", &value_type::Description, "editable_purpose", &value_type::EditablePurpose);
+};
+template <>
+struct glz::meta<bpr::core::detail::wire_prompt_guide>
+{
+	using value_type            = bpr::core::detail::wire_prompt_guide;
+	static constexpr auto value = object("rules", &value_type::Rules, "results", &value_type::Results, "features", &value_type::Features, "example", &value_type::Example);
 };
 
 namespace bpr::core {
@@ -210,7 +252,7 @@ namespace bpr::core {
 			wire.Name        = body.Name;
 			wire.Template    = body.Template;
 			wire.About       = std::string{ stable_name(body.Subject) };
-			wire.Ask         = std::string{ exchanged_result_name(body.Result, aMacro.Place) };
+			wire.Ask         = std::string{ stable_name(body.Result) };
 			wire.Match       = std::string{ stable_name(body.Match) };
 			wire.WhenUnmet   = std::string{ stable_name(body.WhenUnmet) };
 			wire.QuickAsk    = body.QuickAsk;
@@ -247,7 +289,7 @@ namespace bpr::core {
 		}
 
 		/// A prompt as the file has it, and the first name this version lacks.
-		[[nodiscard]] auto decoded_macro_of(const detail::wire_pack_macro& aWire) -> decoded_prompt_macro
+		[[nodiscard]] auto decoded_macro_of(const detail::wire_pack_macro& aWire, const bool aCheckFeatures) -> decoded_prompt_macro
 		{
 			auto  item      = decoded_prompt_macro{ };
 			auto& macro     = item.Macro;
@@ -273,7 +315,11 @@ namespace bpr::core {
 			const auto unmet = by_stable_name<prompt_when_unmet>(aWire.WhenUnmet, when_unmet_count);
 			note(place.has_value(), aWire.Place);
 			note(subject.has_value(), aWire.About);
-			note(ask.has_value(), aWire.Ask);
+			if (!ask) {
+				item.Problem = prompt_pack_item_problem::unknown_result;
+				item.Detail  = aWire.Ask;
+				return item;
+			}
 			note(match.has_value(), aWire.Match);
 			note(unmet.has_value(), aWire.WhenUnmet);
 			macro.Place    = place.value_or(prompt_place::agent_tab);
@@ -327,7 +373,7 @@ namespace bpr::core {
 			}
 			const auto checked = prompt_macro{ .Id = macro.Id, .Place = macro.Place, .Body = body };
 			for (const auto& problem : validate_prompt_macro(checked)) {
-				if (!prompt_problem_blocks(problem.Problem)) {
+				if (!prompt_problem_blocks(problem.Problem) && !(aCheckFeatures && problem.Problem == prompt_problem::feature_not_carried)) {
 					continue;
 				}
 				switch (problem.Problem) {
@@ -335,13 +381,19 @@ namespace bpr::core {
 				case prompt_problem::unknown_variable:
 				case prompt_problem::other_place_variable:
 				case prompt_problem::fact_not_for_place:
-				case prompt_problem::subject_not_for_place:
-				case prompt_problem::result_not_for_place:
 				case prompt_problem::quick_ask_not_for_subject:
-				// [[BPR-2223]]. A Feature a later version has.
-				case prompt_problem::unknown_feature:
 					item.Problem = prompt_pack_item_problem::unsupported;
 					item.Detail  = problem.Detail.empty() ? std::string{ stable_name(problem.Problem) } : problem.Detail;
+					break;
+				case prompt_problem::subject_not_for_place:
+				case prompt_problem::result_not_for_place:
+					item.Problem = prompt_pack_item_problem::wrong_place;
+					item.Detail  = aWire.Place + " / " + aWire.About;
+					break;
+				case prompt_problem::unknown_feature:
+				case prompt_problem::feature_not_carried:
+					item.Problem = problem.Problem == prompt_problem::unknown_feature ? prompt_pack_item_problem::unknown_feature : prompt_pack_item_problem::feature_not_carried;
+					item.Detail  = "/bpr:" + problem.Detail;
 					break;
 				default: item.Problem = prompt_pack_item_problem::invalid; break;
 				}
@@ -451,11 +503,15 @@ namespace bpr::core {
 	auto stable_name(const prompt_pack_item_problem aProblem) noexcept -> std::string_view
 	{
 		switch (aProblem) {
-		case prompt_pack_item_problem::unsupported: return "unsupported";
-		case prompt_pack_item_problem::invalid_id:  return "invalid_id";
-		case prompt_pack_item_problem::duplicate:   return "duplicate";
-		case prompt_pack_item_problem::built_in_id: return "built_in_id";
-		case prompt_pack_item_problem::invalid:     return "invalid";
+		case prompt_pack_item_problem::unknown_result:      return "unknown_result";
+		case prompt_pack_item_problem::wrong_place:         return "wrong_place";
+		case prompt_pack_item_problem::unknown_feature:     return "unknown_feature";
+		case prompt_pack_item_problem::feature_not_carried: return "feature_not_carried";
+		case prompt_pack_item_problem::unsupported:         return "unsupported";
+		case prompt_pack_item_problem::invalid_id:          return "invalid_id";
+		case prompt_pack_item_problem::duplicate:           return "duplicate";
+		case prompt_pack_item_problem::built_in_id:         return "built_in_id";
+		case prompt_pack_item_problem::invalid:             return "invalid";
 		}
 		return "invalid";
 	}
@@ -463,11 +519,15 @@ namespace bpr::core {
 	auto describe(const prompt_pack_item_problem aProblem) noexcept -> std::string_view
 	{
 		switch (aProblem) {
-		case prompt_pack_item_problem::unsupported: return "Uses something this version of BetterPullReview does not have.";
-		case prompt_pack_item_problem::invalid_id:  return "Its ID is not a UUID.";
-		case prompt_pack_item_problem::duplicate:   return "Listed twice in the file; only the first is used.";
-		case prompt_pack_item_problem::built_in_id: return "Has the ID of a built-in prompt.";
-		case prompt_pack_item_problem::invalid:     return "Has a value the prompt editor refuses.";
+		case prompt_pack_item_problem::unknown_result:      return "The prompt names an unknown Result.";
+		case prompt_pack_item_problem::wrong_place:         return "The Result cannot open at this placement.";
+		case prompt_pack_item_problem::unknown_feature:     return "The prompt names an unknown /bpr: Feature.";
+		case prompt_pack_item_problem::feature_not_carried: return "The Result cannot carry this Feature.";
+		case prompt_pack_item_problem::unsupported:         return "Uses something this version of BetterPullReview does not have.";
+		case prompt_pack_item_problem::invalid_id:          return "Its ID is not a UUID.";
+		case prompt_pack_item_problem::duplicate:           return "Listed twice in the file; only the first is used.";
+		case prompt_pack_item_problem::built_in_id:         return "Has the ID of a built-in prompt.";
+		case prompt_pack_item_problem::invalid:             return "Has a value the prompt editor refuses.";
 		}
 		return "Cannot be imported.";
 	}
@@ -495,6 +555,68 @@ namespace bpr::core {
 		return "unusable_item";
 	}
 
+	auto encode_prompt_guide() -> std::optional<std::string>
+	{
+		auto guide  = detail::wire_prompt_guide{ };
+		guide.Rules = {
+			"Write guidance in text for a flow or editable Feature, or template for a personal prompt. The app appends contracts. You cannot edit them here.",
+			"/skill-name, /repo:name and /personal:name refer to skills. /bpr:<name> refers to a Feature.",
+			"A flow prompt has a fixed Result. Change only its text.",
+			"For a personal prompt, ask names the Result. Pick a place and an about value from its places. A prompt for Enhance opens only in that control.",
+			"To try the example, copy example.prompts[0] into prompt_pack.prompts. If the file has no prompt_pack, copy example as prompt_pack. Use a fresh version 4 UUID for each additional prompt.",
+			"Import ignores this guide."
+		};
+		for (const auto& entry : prompt_results()) {
+			auto& row       = guide.Results[stable_name(entry.Result)];
+			row.Description = entry.Description;
+			row.OpensAs     = entry.OpensAs;
+			for (auto i = std::size_t{ }; i < prompt_place_count; ++i) {
+				const auto place = static_cast<prompt_place>(i);
+				for (auto j = std::size_t{ }; j < prompt_subject_count; ++j) {
+					const auto subject = static_cast<prompt_subject>(j);
+					if (prompt_result_authorable(place, subject, entry.Result)) {
+						row.Places[stable_name(place)].push_back(stable_name(subject));
+					}
+				}
+			}
+			for (const auto& flow : flow_definitions()) {
+				if (flow.Result == entry.Result) {
+					row.Flows.push_back(flow.Id);
+				}
+			}
+			for (const auto& feature : prompt_features()) {
+				if (!feature_refusal_for(entry.Result, feature.Name)) {
+					row.Features.push_back(feature.Name);
+				}
+			}
+		}
+		for (const auto& feature : prompt_features()) {
+			auto& row       = guide.Features[feature.Name];
+			row.Description = feature.Description;
+			if (feature.Editable) {
+				row.EditablePurpose = "feature." + std::string{ feature.Name };
+			}
+		}
+		auto prompt          = portable_prompt_macro{ };
+		prompt.Id            = "7d3a4294-cf8a-4f32-a287-e5ffedaf5a32";
+		prompt.Body.Name     = "Suggest a review comment";
+		prompt.Body.Template = "Explain one issue in this change and propose a /bpr:suggested-comment.";
+		prompt.Body.Result   = prompt_result::answer;
+		auto example         = wire_macro_of(prompt);
+		if (!example) {
+			return std::nullopt;
+		}
+		guide.Example.Id      = "2745a391-bd51-48fc-b312-9a89de87d5a0";
+		guide.Example.Label   = "Review comments";
+		guide.Example.Version = 1U;
+		guide.Example.Prompts.push_back(std::move(*example));
+		auto bytes = std::string{ };
+		if (glz::write<pack_write_options>(guide, bytes)) {
+			return std::nullopt;
+		}
+		return bytes;
+	}
+
 	auto encode_prompt_pack(const prompt_pack_identity& aPack, const std::span<const portable_prompt_macro> aMacros) -> std::optional<std::string>
 	{
 		if (!valid_prompt_uuid(aPack.Id) || !valid_label(aPack.Label) || aPack.Version == 0U || aMacros.empty() || aMacros.size() > maximum_prompt_pack_macros) {
@@ -515,7 +637,7 @@ namespace bpr::core {
 		return bytes;
 	}
 
-	auto decode_prompt_pack(const std::string_view aJson) -> std::optional<decoded_prompt_pack>
+	auto decode_prompt_pack(const std::string_view aJson, const bool aCheckFeatures) -> std::optional<decoded_prompt_pack>
 	{
 		auto wire = detail::wire_pack{ };
 		if (glz::read<pack_read_options>(wire, aJson) || !valid_prompt_uuid(wire.Id) || !valid_label(wire.Label) || wire.Version == 0U || wire.Prompts.size() > maximum_prompt_pack_macros) {
@@ -524,7 +646,7 @@ namespace bpr::core {
 		auto pack = decoded_prompt_pack{ .Pack = { .Id = wire.Id, .Label = wire.Label, .Version = wire.Version }, .Macros = { } };
 		auto ids  = std::set<std::string>{ };
 		for (const auto& macro : wire.Prompts) {
-			auto item = decoded_macro_of(macro);
+			auto item = decoded_macro_of(macro, aCheckFeatures);
 			if (!ids.insert(macro.Id).second && !item.Problem) {
 				item.Problem = prompt_pack_item_problem::duplicate;
 			}

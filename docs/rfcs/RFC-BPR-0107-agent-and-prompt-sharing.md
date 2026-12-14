@@ -402,3 +402,10 @@ import. An old built-in needs no copy. The saved edits never replace flow
 guidance. The receipt lists each prompt and filename. Supported settings
 still import and cancelling writes nothing. Earlier builds refuse version 6
 as newer.
+
+[[BPR-2229]] adds a top-level `guide` to every export. The guide lists
+the Results, their placements, the Features each can use, and a worked
+example. The importer ignores the guide and checks each prompt against
+its own catalog. The preview lists Add, Change or Refused with the reason
+for each refusal. Cancel leaves the profile unchanged. Confirmation saves
+only the selected valid entries.

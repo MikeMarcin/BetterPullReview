@@ -7,7 +7,10 @@
 
 #include "bpr/core/agent_configuration.hpp"
 #include "bpr/core/prompt_editor.hpp"
+#include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_pack.hpp"
+#include "bpr/core/prompt_request.hpp"
+#include "bpr/core/review_cycle_json.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -291,12 +294,88 @@ namespace {
 		expect(saved && saved->Pack && prompt_pack_edited(*saved), "a saved edit keeps the link and reads as edited");
 	}
 
+	// [[BPR-2229]]. Use an independent reader to examine the exported bytes.
+	const auto& guide_member(const cycle_json_value& aValue, const std::string_view aKey)
+	{
+		const auto* const result = find_member(std::get<cycle_json_value::object>(aValue.Value), aKey);
+		if (!result) {
+			std::cerr << "Missing guide field " << aKey << '\n';
+			std::exit(EXIT_FAILURE);
+		}
+		return *result;
+	}
+
+	auto guide_list_has(const cycle_json_value& aValue, const std::string_view aText) -> bool
+	{
+		return std::ranges::any_of(std::get<cycle_json_value::array>(aValue.Value), [aText](const cycle_json_value& aEntry) {
+			return std::get<std::string>(aEntry.Value) == aText;
+		});
+	}
+
+	void test_export_guide()
+	{
+		auto file        = agent_configuration{ };
+		file.ExportedBy  = "BetterPullReview";
+		const auto bytes = encode_agent_configuration(file);
+		expect(bytes && bytes == encode_agent_configuration(file), "a deterministic guide even on an export with no prompts");
+		const auto document = parse_cycle_json(*bytes, bytes->size());
+		expect(document.has_value(), "a settings file is JSON");
+		const auto& guide    = guide_member(*document, "guide");
+		const auto& results  = guide_member(guide, "results");
+		const auto& features = guide_member(guide, "features");
+		for (const auto& feature : prompt_features()) {
+			const auto& entry = guide_member(features, feature.Name);
+			expect(std::get<std::string>(guide_member(entry, "description").Value) == feature.Description, "each Feature's description");
+			const auto* const purpose = find_member(std::get<cycle_json_value::object>(entry.Value), "editable_purpose");
+			expect(feature.Editable ? purpose && std::get<std::string>(purpose->Value) == "feature." + std::string{ feature.Name } : !purpose, "only editable Features give an exchange ID");
+		}
+		for (const auto& entry : prompt_results()) {
+			const auto& row = guide_member(results, stable_name(entry.Result));
+			expect(std::get<std::string>(guide_member(row, "description").Value) == entry.Description && std::get<std::string>(guide_member(row, "opens_as").Value) == entry.OpensAs, "Result description and destination");
+			for (const auto& feature : prompt_features()) {
+				expect(guide_list_has(guide_member(row, "features"), feature.Name) == !feature_refusal_for(entry.Result, feature.Name), "each permitted Feature and no other");
+			}
+			for (const auto& flow : flow_definitions()) {
+				expect(guide_list_has(guide_member(row, "flows"), flow.Id) == (flow.Result == entry.Result), "each fixed flow is listed with its Result");
+			}
+			const auto& places = std::get<cycle_json_value::object>(guide_member(row, "places").Value);
+			for (auto i = std::size_t{ }; i < prompt_place_count; ++i) {
+				const auto        place   = static_cast<prompt_place>(i);
+				const auto* const allowed = find_member(places, stable_name(place));
+				for (auto j = std::size_t{ }; j < prompt_subject_count; ++j) {
+					const auto subject = static_cast<prompt_subject>(j);
+					expect((allowed && guide_list_has(*allowed, stable_name(subject))) == prompt_result_authorable(place, subject, entry.Result), "place and About agree with the editor");
+				}
+			}
+		}
+		const auto rules = canonical_cycle_json(guide_member(guide, "rules"));
+		for (const auto rule : { "guidance", "template", "app appends contracts", "cannot edit", "/skill-name", "/repo:name", "/personal:name", "/bpr:<name>", "fixed Result", "Import ignores this guide", "prompt_pack.prompts" }) {
+			expect(rules && rules->contains(rule), rule);
+		}
+		const auto example = canonical_cycle_json(guide_member(guide, "example"));
+		const auto inject  = [&](std::string aGuide) {
+			return decode_agent_configuration(R"({"format":"bpr.profile-settings","version":6,"exported_by":"BPR","agents":[],"prompts":[],)" + aGuide + R"("prompt_pack":)" + *example + "}", { });
+		};
+		const auto decoded = inject("");
+		const auto altered = inject(R"("guide":{"prompts":[{"id":"untrusted"}],"results":false},)");
+		expect(decoded && altered && decoded->PromptPack && decoded->PromptPack == altered->PromptPack && decoded->PromptPack->Macros.size() == 1U, "the example imports without a guide or with an edited one");
+		const auto& pack    = *decoded->PromptPack;
+		const auto  shipped = shipped_prompt_macros();
+		const auto  plan    = plan_prompt_pack_import(pack, { }, shipped);
+		expect(plan.Items.size() == 1U && plan.Items.front().Standing == prompt_pack_standing::added, "the example is an Add");
+		const auto imported = apply_prompt_pack_import({ }, shipped, pack, default_prompt_pack_choices(plan));
+		expect(imported && imported->Own.size() == 1U, "only the confirmed example is added");
+		const auto& exampleBody = imported->Own.front().Body;
+		const auto  request     = assemble_prompt_request({ .Result = exampleBody.Result, .Text = exampleBody.Template });
+		expect(exampleBody.Result == prompt_result::answer && request.Features == std::vector<std::string>{ "suggested-comment" } && appended_contracts(request).contains(find_prompt_feature("suggested-comment")->Contract), "the imported example sends Suggested comment on an Answer");
+	}
+
 	void test_exchange_versions()
 	{
 		auto configuration       = agent_configuration{ };
 		configuration.ExportedBy = "BetterPullReview";
 		const auto bare          = encode_agent_configuration(configuration);
-		expect(bare && bare->find("\"version\": 6") != std::string::npos && bare->find("prompt_pack") == std::string::npos, "no prompt chosen: no pack");
+		expect(bare && bare->find("\"version\": 6") != std::string::npos && bare->find("\"prompt_pack\":") == std::string::npos, "no prompt chosen: no pack");
 		configuration.PromptPack   = { .Id = std::string{ pack_id }, .Label = "Team", .Version = 4U };
 		configuration.PromptMacros = { portable(first_id, "First", "First text") };
 		const auto packed          = encode_agent_configuration(configuration);
@@ -371,6 +450,7 @@ auto main() -> int
 	test_refusals();
 	test_export_links_and_renames();
 	test_duplicate_drops_the_link();
+	test_export_guide();
 	test_exchange_versions();
 	test_round_trip();
 	if (failures != 0) {
