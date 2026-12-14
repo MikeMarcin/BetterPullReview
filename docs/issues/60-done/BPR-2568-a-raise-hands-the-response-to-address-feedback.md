@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2568"
 title: "A raise hands the response to Address feedback"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0144"]
 depends_on: ["BPR-2563", "BPR-2567", "BPR-2574"]
 metadata: {"criteria":["AC04","AC05","AC06","AC07","AC09"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0020-a-raise-hands-the-response-to-address-feedback.md"}
+acceptance: [{"criterion":"AC04","outcome":"pass","revision":"791cd4578e671c10aaf87690c0b38b1f2d21d6a2","evidence":{"kind":"command","detail":"Status and Home open the right proposal or result. Fix the failure reaches feedback. Open the conflict highlights the local merge control without invoking it. The application courses counted no new GitHub mutation."}},{"criterion":"AC05","outcome":"pass","revision":"791cd4578e671c10aaf87690c0b38b1f2d21d6a2","evidence":{"kind":"command","detail":"Core and host tests distinguish a viewed pull request from an unattended one. The desktop course opened the raised stage once and counted two files and four replies only after delivery completed."}},{"criterion":"AC06","outcome":"pass","revision":"791cd4578e671c10aaf87690c0b38b1f2d21d6a2","evidence":{"kind":"command","detail":"Only a press can start implementation, iteration or publication. Waiting after a published response raises nothing. Checked in the core, host and desktop response courses."}},{"criterion":"AC07","outcome":"pass","revision":"791cd4578e671c10aaf87690c0b38b1f2d21d6a2","evidence":{"kind":"command","detail":"The application course covers the one-time folder offer without a local draft. Check now and the three GitHub actions need no local worktree."}},{"criterion":"AC09","outcome":"pass","revision":"791cd4578e671c10aaf87690c0b38b1f2d21d6a2","evidence":{"kind":"observation","detail":"Owner accepted the proposal and ready result in 6fabe88333ae6bddd8d6c3b90a0f2644. The earlier status and row button are on BPR-2567."}}]
 ---
 
 # A raise hands the response to Address feedback
@@ -37,11 +38,11 @@ source, public path wait and frozen launcher contracts also passed.
 The desktop checks used the fixture agent and a local Git remote.
 Neither opening started another model turn or published anything.
 
-AC09 still needs the two judgments on `raise-proposal` and
+At handoff AC09 still needed the two judgments on `raise-proposal` and
 `raise-result`. The owner already reviewed the status and the row
 button on [[BPR-2567]]. The frozen build passed both launcher checks.
 
-Session `6fabe88333ae6bddd8d6c3b90a0f2644` is open at sequence 6.
+Session `6fabe88333ae6bddd8d6c3b90a0f2644` opened at sequence 6.
 Its external state is `/Users/jaeger/.attended-review-state/bpr-handoff-20261213.tQ6eu4qC/handoff/state`.
 
 ## Additional local checks on 2026-12-13
@@ -50,5 +51,20 @@ Its external state is `/Users/jaeger/.attended-review-state/bpr-handoff-20261213
 `application_feedback_response_desktop_public_path`
 passed at `0cc4db059` with jitter seed 2568, time scale 3, two
 contenders and font stretch 125. The first run changed revision while
-testing. The repeat kept the same inputs throughout. The pending
-owner decisions remain open.
+testing. The repeat kept the same inputs throughout. The original decisions are recorded below.
+
+## Owner decisions on 2026-12-13
+
+The owner accepted the following on `791cd4578` in session
+`6fabe88333ae6bddd8d6c3b90a0f2644`. I verified the decisions against the
+reviewed content and fingerprints at sequence 11. Review ended
+at sequence 12. The server stopped and the protected paths were
+released.
+
+- `raise-proposal` accepted in `3fa8ff9c-8dd8-4b65-a8e5-1cd9eb5e54c9`.
+- `raise-result` accepted in `ebfa5bb2-51fe-4f3b-b2a2-156af0560db2`.
+
+The earlier status and raised-row decisions on [[BPR-2567]] and
+these two accepted stages complete AC09. The review used a frozen
+Fixture-agent build. No live model or remote write was required to
+open either stage.
