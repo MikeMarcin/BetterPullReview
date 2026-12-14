@@ -454,6 +454,18 @@ echo "ATTENDED_RESPONSE_$6"
                 required=[], next_push=False, ready=ready, response={**images, "step": step}))
             result = launch(response, "--check")
             expect(result.returncode == 0 and ready in result.stdout, f"prepared answer sample: {result.stdout!r} {result.stderr!r}")
+        versions = program.parent.parent / "adapters_qt/prompts_page"
+        versions.parent.mkdir(exist_ok=True)
+        versions.write_text('#!/bin/sh\ntest "$1" = --prompt-versions && test "$3" = --check || exit 3\necho ATTENDED_VERSIONS_$2\n')
+        versions.chmod(0o700)
+        images = freeze.desktop_images(response / "src", plan, history=False, preparation="versions")
+        for step in ("flow", "labels"):
+            ready = f"ATTENDED_VERSIONS_{step}"
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="Compare", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready=ready, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and ready in result.stdout, "the comparison opens on the selected edit")
         prompt = program.parent.parent / "adapters_qt/agent_configuration_dialogs"
         prompt.parent.mkdir(exist_ok=True)
         prompt.write_text('#!/bin/sh\ntest "$1" = --prompt-check && test "$2" = --check || exit 3\necho ATTENDED_PROMPT_check\n')

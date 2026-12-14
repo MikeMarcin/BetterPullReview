@@ -3284,6 +3284,10 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/profile_data_reset.cpp"
         "src/profile_desktop.cpp"
         "src/profile_window_layout_port.hpp"
+        # [[BPR-2230]]. Terminal-only prompt validation. A bounded file
+        # and optional snapshot feed the desktop import planners.
+        "src/prompt_check_cli.cpp"
+        "src/prompt_check_cli.hpp"
         "src/release_maintenance_controls.cpp"
         "src/release_update_desktop.cpp"
         "src/review_submission_fixture.cpp"
@@ -4925,8 +4929,11 @@ function(bpr_verify_app_source_tree app_source_root)
     # and a tour reads its own flow. The CLI exposes the two Features.
     # Authoring and first answers receive the required output shapes.
     # No grant, target, credential or mutation branch changes.
+    # [[BPR-2225]]. Settings reads the two editable Features' saved
+    # text revisions for Compare. The latest snapshot must match the
+    # override in the editor. No new grant or publication path.
     set(bpr_expected_production_app_manifest_digest
-        "78174fd93d74d5d6b9bac74816f7f9550c4855ff0a2bede90fb026c31ddac517"
+        "c169fd0cb0c87e87b8a46e19ce27eb9ed51e3b6851936fdde49c34fea3c42520"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -57,9 +57,11 @@
 	#include "bpr/qt/agent_run_settings_picker.hpp"
 	#include "bpr/qt/agent_setup_settings.hpp"
 	#include "bpr/qt/agent_setup_view.hpp"
+	#include "bpr/qt/flow_prompt_editor.hpp"
 	#include <QChar>
 	#include <QDir>
 	#include <QLatin1Char>
+	#include <QPointer>
 	#if defined(BPR_BUILD_TESTING)
 		#include <thread>
 	#endif
@@ -2100,6 +2102,29 @@ namespace bpr::app {
 		}
 		auto* const tab = Window->agent_tab();
 		tab->adopt_setup(*Window->agent_setup());
+		if (auto* const editor = Window->flow_editor()) {
+			// A later refresh supersedes every older snapshot, including a
+			// return to the same override text after another edit.
+			editor->set_provenance_request([this, target = QPointer<qt::flow_prompt_editor>{ editor }, request = std::make_shared<std::uint64_t>(0U)] {
+				if (Closing || !AgentConfiguration || !target) {
+					return;
+				}
+				const auto  stamp = ++*request;
+				const auto& edits = target->settings().Overrides;
+				if (edits[static_cast<std::size_t>(core::writing_hook::writing_style)].empty() && edits[static_cast<std::size_t>(core::writing_hook::comment_labels)].empty()) {
+					return;
+				}
+				AgentConfiguration->snapshot([target, request, stamp](std::optional<application::agent_configuration_snapshot> aSnapshot) {
+					if (!target || *request != stamp || !aSnapshot) {
+						return;
+					}
+					for (const auto feature : { core::writing_hook::writing_style, core::writing_hook::comment_labels }) {
+						const auto index = static_cast<std::size_t>(feature);
+						target->present_provenance(feature, aSnapshot->Hooks.Overrides[index], std::move(aSnapshot->WrittenAgainst[index]));
+					}
+				});
+			});
+		}
 		tab->set_run_settings_dispatch([this](const std::uint64_t aProfile, std::optional<std::string> aModel, std::optional<std::string> aEffort) {
 			return apply_run_settings(aProfile, std::move(aModel), std::move(aEffort));
 		});

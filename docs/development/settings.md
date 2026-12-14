@@ -526,6 +526,14 @@ instructions or replace it; a reset returns the built-in text.
 
 ### Shipped prompts and editable Features
 
+When the app ships a newer version of instructions you edited, the
+library marks the prompt **New version**. Open it and choose **Compare**
+to read your saved text alongside the current built-in text. Your
+instructions still apply, even if you left Comment labels blank to turn
+them off. Choose **Use built-in** to replace your edit. You can undo
+the reset. Unedited prompts follow updates automatically.
+
+
 **Typed question** guides the Agent tab when you type a question yourself.
 The review prompts have their own guidance. The app supplies the rules for
 reading the answer even if you replace the whole prompt. For example,

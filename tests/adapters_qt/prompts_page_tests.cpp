@@ -15,9 +15,11 @@
 
 #include "../support/present_while_editing.hpp"
 #include "../support/wait_for_state.hpp"
+#include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
+#include "bpr/core/prompt_text_revision.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/prompt_words.hpp"
@@ -838,6 +840,99 @@ namespace {
 		settle();
 	}
 
+	constexpr auto labelsIndex = static_cast<std::size_t>(core::writing_hook::comment_labels);
+	constexpr auto styleIndex  = static_cast<std::size_t>(core::writing_hook::writing_style);
+	constexpr auto flowIndex   = static_cast<int>(core::flow_prompt::comment);
+	constexpr auto labelsRow   = static_cast<int>(core::flow_prompt_count + 1U);
+
+	void version_sample(harness& aHarness, const bool aLabels)
+	{
+		auto settings                             = core::writing_hook_settings{ };
+		settings.flow(core::flow_prompt::comment) = { .Text = "Start with what changed. Explain why a reviewer needs to know.", .WrittenAgainst = "tour-stop-comment-v1" };
+		settings.Overrides[labelsIndex]           = core::blank_feature_override;
+		settings.Overrides[styleIndex]            = "Use one short paragraph.";
+		auto* const editor                        = aHarness.Hooks;
+		editor->set_dispatch([editor](const std::string_view aId, std::string aText) {
+			auto next = editor->settings();
+			if (const auto key = core::find_flow(aId)) {
+				next.flow(*key) = { .Text = std::move(aText), .WrittenAgainst = std::string{ application::flow_version(*key) } };
+			} else {
+				next.Overrides[aId == "feature.comment-labels" ? labelsIndex : styleIndex] = std::move(aText);
+			}
+			QTimer::singleShot(0, editor, [editor, next] { editor->present(next); });
+			return true;
+		},
+							 { });
+		editor->present(settings);
+		editor->present_provenance(core::writing_hook::comment_labels, settings.Overrides[labelsIndex], "comment-labels-v2");
+		editor->present_provenance(core::writing_hook::writing_style, settings.Overrides[styleIndex], "writing-style-v0");
+		aHarness.Page->set_filter(qt::prompt_library_filter::flows);
+		aHarness.Page->select_flow(aLabels ? labelsRow : flowIndex);
+		settle();
+		aHarness.Scroll.ensureWidgetVisible(editor, 8, 12);
+		settle();
+	}
+
+	void check_versions(harness& aHarness)
+	{
+		expect(core::newer_prompt_text("team-v9", "team-v10") && !core::newer_prompt_text("team-v10", "team-v9")
+				   && !core::newer_prompt_text("team-v1", "team-v1") && !core::newer_prompt_text("result-v1", "team-v2")
+				   && !core::newer_prompt_text("team-v1-old", "team-v2") && !core::newer_prompt_text({ }, "team-v2"),
+			   "only a newer text revision of this prompt counts");
+		auto&       page    = *aHarness.Page;
+		auto* const editor  = aHarness.Hooks;
+		const auto  button  = [editor](const char* aName) { return editor->findChild<QPushButton*>(QString::fromLatin1(aName)); };
+		auto* const compare = button("writingHookCompare");
+		auto* const reset   = button("writingHookReset");
+		auto* const source  = editor->findChild<QLabel*>(QStringLiteral("writingHookSource"));
+		auto* const saved   = editor->findChild<QPlainTextEdit*>(QStringLiteral("writingHookSavedCopy"));
+		auto* const builtin = editor->findChild<QPlainTextEdit*>(QStringLiteral("writingHookBuiltInCopy"));
+		const auto  press   = [](QPushButton* aButton) {
+			aButton->setFocus(Qt::TabFocusReason);
+			for (const auto type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+				auto key = QKeyEvent{ type, Qt::Key_Space, Qt::NoModifier };
+				QApplication::sendEvent(aButton, &key);
+			}
+			settle();
+		};
+		page.select_flow(flowIndex);
+		settle();
+		expect(!compare->isVisible() && application::effective_flow_prompt(editor->settings(), core::flow_prompt::comment) == application::default_flow_prompt(core::flow_prompt::comment), "untouched flows follow the current text");
+		version_sample(aHarness, false);
+		const auto first = editor->settings();
+		expect(compare->isVisible() && source->text() == QStringLiteral("A newer built-in version exists") && reset->text() == QStringLiteral("Use built-in"), "an older edit offers the choice");
+		press(button("writingHookPreviewMode"));
+		press(compare);
+		expect(saved->isVisible() && saved->isReadOnly() && builtin->isVisible() && builtin->isReadOnly() && compare->isChecked()
+				   && saved->accessibleName() == QStringLiteral("Your saved text") && builtin->accessibleName() == QStringLiteral("Current built-in text"),
+			   "the keyboard opens two named, read-only texts from Preview");
+		expect(saved->toPlainText().toStdString() == first.flow(core::flow_prompt::comment).Text && builtin->toPlainText().toStdString() == application::default_flow_prompt(core::flow_prompt::comment)
+				   && editor->settings() == first && application::effective_flow_prompt(first, core::flow_prompt::comment) == first.flow(core::flow_prompt::comment).Text,
+			   "Compare keeps the saved request intact");
+		render(aHarness, QStringLiteral("compare-flow"));
+		press(button("writingHookEditMode"));
+		expect(!saved->isVisible() && editor->settings() == first, "Edit returns without a write");
+		press(compare);
+		press(reset);
+		expect(!compare->isVisible() && editor->settings().flow(core::flow_prompt::comment).Text.empty() && editor->unsaved_count() == 0U, "Use built-in removes the override");
+		page.select_flow(labelsRow);
+		settle();
+		press(compare);
+		expect(compare->isVisible() && saved->isVisible() && saved->toPlainText().isEmpty() && !builtin->toPlainText().isEmpty()
+				   && editor->settings().Overrides[labelsIndex] == core::blank_feature_override,
+			   "disabled labels remain a distinct, blank override");
+		render(aHarness, QStringLiteral("compare-labels"));
+		press(reset);
+		expect(!compare->isVisible() && editor->settings().Overrides[labelsIndex].empty(), "using the built-in re-enables labels");
+		page.select_flow(labelsRow - 1);
+		settle();
+		expect(compare->isVisible(), "Writing style has the same affordance");
+		editor->present_provenance(core::writing_hook::writing_style, "another edit", "writing-style-v1");
+		expect(compare->isVisible(), "late provenance for other text is ignored");
+		editor->present_provenance(core::writing_hook::writing_style, first.Overrides[styleIndex], std::string{ application::writing_hook_version_of(core::writing_hook::writing_style) });
+		expect(!compare->isVisible(), "the contract alone cannot raise a text flag");
+	}
+
 	void test_system_prompts(harness& aHarness)
 	{
 		auto& page = *aHarness.Page;
@@ -988,6 +1083,24 @@ auto main(int aArgc, char** aArgv) -> int
 {
 	auto application = QApplication{ aArgc, aArgv };
 	auto harnessed   = harness{ };
+	if (aArgc >= 3 && std::string_view{ aArgv[1] } == "--prompt-versions") {
+		const auto step = std::string_view{ aArgv[2] };
+		if (step != "flow" && step != "labels") {
+			return EXIT_FAILURE;
+		}
+		version_sample(harnessed, step == "labels");
+		auto* const compare = harnessed.Hooks->findChild<QPushButton*>(QStringLiteral("writingHookCompare"));
+		if (!compare || !compare->isVisible()) {
+			return EXIT_FAILURE;
+		}
+		compare->setFocus(Qt::TabFocusReason);
+		settle();
+		std::cout << "ATTENDED_VERSIONS_" << step << std::endl;
+		if (aArgc == 4 && std::string_view{ aArgv[3] } == "--check") {
+			return EXIT_SUCCESS;
+		}
+		return QApplication::exec();
+	}
 	test_always_selected(harnessed);
 	test_tools_row(harnessed);
 	test_layout(harnessed);
@@ -1001,6 +1114,8 @@ auto main(int aArgc, char** aArgv) -> int
 	test_saving(harnessed);
 	test_system_prompts(harnessed);
 	test_result_and_sent(harnessed);
+	auto versions = harness{ };
+	check_versions(versions);
 	if (failures != 0) {
 		return EXIT_FAILURE;
 	}

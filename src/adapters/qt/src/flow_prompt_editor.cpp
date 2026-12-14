@@ -1,6 +1,7 @@
 #include "bpr/qt/flow_prompt_editor.hpp"
 
 #include "bpr/core/prompt_results.hpp"
+#include "bpr/core/prompt_text_revision.hpp"
 
 #include "bpr/core/review_skill.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
@@ -94,6 +95,12 @@ namespace bpr::qt {
 		modes->addButton(PreviewMode);
 		modeRow->addWidget(EditMode);
 		modeRow->addWidget(PreviewMode);
+		Compare = new quiet_push_button{ tr("Compare"), this };
+		Compare->setObjectName(QStringLiteral("writingHookCompare"));
+		Compare->setCheckable(true);
+		modes->addButton(Compare);
+		modeRow->addWidget(Compare);
+		connect(Compare, &QPushButton::clicked, this, &flow_prompt_editor::compare_text);
 		modeRow->addStretch(1);
 		Badge = make_label(this, QStringLiteral("writingHookBadge"), false);
 		modeRow->addWidget(Badge);
@@ -114,6 +121,25 @@ namespace bpr::qt {
 		Preview->setLineWrapMode(QPlainTextEdit::WidgetWidth);
 		Preview->setMinimumHeight(170);
 		Views->addWidget(Preview);
+		Comparison       = new QWidget{ Views };
+		auto* const pair = new QVBoxLayout{ Comparison };
+		pair->setContentsMargins(0, 0, 0, 0);
+		const auto copy = [&](const QString& aName, const QString& aLabel) {
+			auto* const label = make_label(Comparison, aName + QStringLiteral("Label"));
+			label->setText(aLabel);
+			pair->addWidget(label);
+			auto* const edit = new QPlainTextEdit{ Comparison };
+			edit->setObjectName(aName);
+			edit->setReadOnly(true);
+			edit->setTabChangesFocus(true);
+			edit->setAccessibleName(aLabel);
+			label->setBuddy(edit);
+			pair->addWidget(edit, 1);
+			return edit;
+		};
+		SavedCopy   = copy(QStringLiteral("writingHookSavedCopy"), tr("Your saved text"));
+		BuiltInCopy = copy(QStringLiteral("writingHookBuiltInCopy"), tr("Current built-in text"));
+		Views->addWidget(Comparison);
 		page->addWidget(Views, 1);
 		Completer = new skill_completer{ Instructions };
 
@@ -226,7 +252,8 @@ namespace bpr::qt {
 				RowsChanged();
 			}
 		});
-		connect(PreviewMode, &QPushButton::toggled, this, [this](const bool aOn) { show_preview(aOn); });
+		connect(EditMode, &QPushButton::clicked, this, [this] { show_preview(false); });
+		connect(PreviewMode, &QPushButton::clicked, this, [this] { show_preview(true); });
 		apply_fonts();
 		display();
 	}
@@ -302,6 +329,12 @@ namespace bpr::qt {
 		if (Settings == aSettings) {
 			return;
 		}
+		for (std::size_t index = 0; index < FeatureVersions.size(); ++index) {
+			const auto hook = static_cast<std::size_t>(feature_at(core::flow_prompt_count + index));
+			if (Settings.Overrides[hook] != aSettings.Overrides[hook]) {
+				FeatureVersions[index].reset();
+			}
+		}
 		Settings = aSettings;
 		for (std::size_t i = 0; i < count; ++i) {
 			if (!Submitted[i] && !Unsaved[i]) {
@@ -316,6 +349,38 @@ namespace bpr::qt {
 			}
 		}
 		display();
+		if (RowsChanged) {
+			RowsChanged();
+		}
+		if (RequestProvenance) {
+			RequestProvenance();
+		}
+	}
+	void flow_prompt_editor::set_provenance_request(std::function<void()> aRequest)
+	{
+		RequestProvenance = std::move(aRequest);
+		if (RequestProvenance) {
+			RequestProvenance();
+		}
+	}
+	void flow_prompt_editor::showEvent(QShowEvent* const aEvent)
+	{
+		QWidget::showEvent(aEvent);
+		if (RequestProvenance) {
+			RequestProvenance();
+		}
+	}
+	void flow_prompt_editor::present_provenance(const core::writing_hook aFeature, const std::string_view aText, std::optional<std::string> aVersion)
+	{
+		if (!core::feature_hook(aFeature) || Settings.Overrides[static_cast<std::size_t>(aFeature)] != aText) {
+			return;
+		}
+		const auto index = aFeature == core::writing_hook::writing_style ? 0U : 1U;
+		if (FeatureVersions[index] == aVersion) {
+			return;
+		}
+		FeatureVersions[index] = std::move(aVersion);
+		refresh_state();
 		if (RowsChanged) {
 			RowsChanged();
 		}
@@ -389,6 +454,8 @@ namespace bpr::qt {
 		fixed.setPointSizeF(QApplication::font(this).pointSizeF());
 		Instructions->setFont(fixed);
 		Preview->setFont(fixed);
+		SavedCopy->setFont(fixed);
+		BuiltInCopy->setFont(fixed);
 	}
 	auto flow_prompt_editor::saved_text(const std::size_t aIndex) const -> std::string
 	{
@@ -405,12 +472,40 @@ namespace bpr::qt {
 		}
 		return !Settings.Overrides[static_cast<std::size_t>(feature_at(aIndex))].empty();
 	}
+	auto flow_prompt_editor::outdated(const std::size_t aIndex) const -> bool
+	{
+		if (!changed(aIndex)) {
+			return false;
+		}
+		if (aIndex < core::flow_prompt_count) {
+			const auto key = core::flow_definitions()[aIndex].Key;
+			return core::newer_prompt_text(Settings.flow(key).WrittenAgainst, application::flow_version(key));
+		}
+		const auto& recorded = FeatureVersions[aIndex - core::flow_prompt_count];
+		return recorded && core::newer_prompt_text(*recorded, application::writing_hook_version_of(feature_at(aIndex)));
+	}
+
+	void flow_prompt_editor::compare_text()
+	{
+		if (!outdated(Current) || Unsaved[Current]) {
+			return;
+		}
+		const auto builtIn = Current < core::flow_prompt_count ? application::default_flow_prompt(core::flow_definitions()[Current].Key) : application::default_writing_hook(feature_at(Current));
+		SavedCopy->setPlainText(text_of(saved_text(Current)));
+		SavedCopy->setPlaceholderText(tr("Blank for this profile"));
+		SavedCopy->setAccessibleDescription(SavedCopy->toPlainText().isEmpty() ? tr("Blank for this profile") : QString{ });
+		BuiltInCopy->setPlainText(text_of(builtIn));
+		Views->setCurrentWidget(Comparison);
+		SavedCopy->setFocus(Qt::OtherFocusReason);
+	}
+
 	auto flow_prompt_editor::library_rows() const -> std::vector<library_row>
 	{
 		auto rows = std::vector<library_row>{ };
 		for (std::size_t index = 0; index < count; ++index) {
-			rows.push_back({ .Group = index < core::flow_prompt_count ? tr("Flows") : tr("Features"), .Name = name_at(index), .Usage = text_of(id_at(index)), .Marker = Unsaved[index] ? tr("Unsaved") : changed(index) ? tr("Changed")
-																																																						: QString{ },
+			rows.push_back({ .Group = index < core::flow_prompt_count ? tr("Flows") : tr("Features"), .Name = name_at(index), .Usage = text_of(id_at(index)), .Marker = Unsaved[index] ? tr("Unsaved") : outdated(index) ? tr("New version")
+								 : changed(index)                                                                                                                                                                        ? tr("Changed")
+																																																						 : QString{ },
 							 .Key = static_cast<int>(index) });
 		}
 		return rows;
@@ -457,8 +552,19 @@ namespace bpr::qt {
 		const auto allowed = fits && (size > 0 || selected_id() == "feature.comment-labels");
 		const auto custom  = changed(Current);
 		Count->setText(tr("%1 / %2 bytes").arg(size).arg(limit));
-		Badge->setText(dirty ? tr("Unsaved") : custom ? tr("Changed from built-in")
-													  : tr("Built-in"));
+		const auto newer = !dirty && outdated(Current);
+		Compare->setVisible(newer);
+		ResetButton->setText(newer ? tr("Use built-in") : tr("Reset to built-in"));
+		if (Views->currentWidget() == Comparison) {
+			if (!newer) {
+				show_preview(false);
+			} else if (SavedCopy->toPlainText() != text_of(saved_text(Current))) {
+				SavedCopy->setPlainText(text_of(saved_text(Current)));
+			}
+		}
+		Badge->setText(dirty ? tr("Unsaved") : newer ? tr("New version")
+						   : custom                  ? tr("Changed from built-in")
+													 : tr("Built-in"));
 		SaveState->setText(!fits ? tr("Shorten the text to save it.") : !allowed ? tr("Enter guidance or reset to the built-in prompt.")
 							   : dirty                                           ? tr("Not saved yet")
 							   : custom && size == 0                             ? tr("Blank for this profile")
@@ -473,7 +579,8 @@ namespace bpr::qt {
 		const auto test = hook == core::writing_hook::comment || hook == core::writing_hook::outline;
 		TestButton->setVisible(test);
 		TestButton->setEnabled(test && Test && !dirty);
-		Source->setText(custom ? tr("This profile’s text is used on the next request.") : tr("The built-in text follows application updates."));
+		Source->setText(newer ? tr("A newer built-in version exists") : custom ? tr("This profile’s text is used on the next request.")
+																			   : tr("The built-in text follows application updates."));
 	}
 	void flow_prompt_editor::refresh_preview()
 	{

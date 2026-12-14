@@ -23,8 +23,12 @@ namespace bpr::qt {
 	public:
 		explicit flow_prompt_editor(QWidget* aParent = nullptr);
 		using save_prompt = std::function<bool(std::string_view, std::string)>;
-		void               set_dispatch(save_prompt aSave, std::function<void(core::writing_hook)> aTest);
-		void               present(const core::writing_hook_settings& aSettings);
+		void set_dispatch(save_prompt aSave, std::function<void(core::writing_hook)> aTest);
+		void present(const core::writing_hook_settings& aSettings);
+		/// The two Feature provenance records are digest-checked by the store.
+		/// Only display a record while the editor still has that exact override.
+		void               set_provenance_request(std::function<void()> aRequest);
+		void               present_provenance(core::writing_hook aFeature, std::string_view aText, std::optional<std::string> aVersion);
 		void               present_label_helper(application::review_label_helper aHelper);
 		void               present_skills(const application::skill_library& aLibrary);
 		void               present_skill_agent(const application::skill_preview_agent& aAgent);
@@ -63,10 +67,19 @@ namespace bpr::qt {
 
 	protected:
 		void changeEvent(QEvent* aEvent) override;
+		void showEvent(QShowEvent* aEvent) override;
 
 	private:
 		static constexpr std::size_t                           count   = core::flow_prompt_count + 2U;
 		std::size_t                                            Current = 0U;
+		std::function<void()>                                  RequestProvenance;
+		std::array<std::optional<std::string>, 2U>             FeatureVersions;
+		[[nodiscard]] auto                                     outdated(std::size_t aIndex) const -> bool;
+		void                                                   compare_text();
+		QPushButton*                                           Compare     = nullptr;
+		QWidget*                                               Comparison  = nullptr;
+		QPlainTextEdit*                                        SavedCopy   = nullptr;
+		QPlainTextEdit*                                        BuiltInCopy = nullptr;
 		void                                                   display();
 		void                                                   refresh_state();
 		void                                                   refresh_preview();
