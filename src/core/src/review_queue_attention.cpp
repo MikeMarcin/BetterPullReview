@@ -1,6 +1,7 @@
 #include "bpr/core/review_queue_attention.hpp"
 
 #include "bpr/core/address_feedback.hpp"
+#include "bpr/core/review_role.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -150,6 +151,9 @@ namespace bpr::core {
 		const auto  draft = aItem.Facts.Draft.value_or(false);
 		// Returned outranks Draft: a reviewer's reply on a draft is still
 		// mine to answer. Unread conversations count only when they were read.
+		if (waiting_after_response(facts)) {
+			return authored_next_move::waiting;
+		}
 		if (pull_request_returned(facts)) {
 			return authored_next_move::returned;
 		}
@@ -303,11 +307,11 @@ namespace bpr::core {
 		};
 	}
 
-	auto latest_reviewer_states(const std::span<const reviewer_submitted_review> aReviews) -> std::vector<queue_reviewer_state>
+	auto latest_reviewer_states(const std::span<const reviewer_submitted_review> aReviews, const std::span<const queue_review_request_event> aRequests) -> std::vector<queue_reviewer_state>
 	{
 		auto logins = std::vector<std::string_view>{ };
 		for (const auto& review : aReviews) {
-			if (!review.Login.empty() && std::ranges::find(logins, review.Login) == logins.end()) {
+			if (!review.Login.empty() && std::ranges::none_of(logins, [&review](const auto aLogin) { return same_login(aLogin, review.Login); })) {
 				logins.push_back(review.Login);
 			}
 		}
@@ -319,12 +323,16 @@ namespace bpr::core {
 			}
 			theirs.clear();
 			for (const auto& review : aReviews) {
-				if (review.Login == login) {
+				if (same_login(review.Login, login)) {
 					theirs.push_back(review.Review);
 				}
 			}
 			if (const auto standing = my_review_for(theirs); standing.Verdict != my_review_verdict::none) {
-				result.push_back({ .Login = std::string{ login }, .State = standing.Verdict });
+				const auto again = standing.Verdict == my_review_verdict::changes_requested && standing.SubmittedAt && *standing.SubmittedAt >= 0 && logins.size() <= maximum_queue_reviewer_states && aRequests.size() <= maximum_queue_request_events
+					&& std::ranges::any_of(aRequests, [login, &standing](const queue_review_request_event& aEvent) {
+									   return same_login(login, aEvent.Login) && aEvent.RequestedAt > *standing.SubmittedAt;
+								   });
+				result.push_back({ .Login = std::string{ login }, .State = standing.Verdict, .AskedAgain = again });
 			}
 		}
 		return result;

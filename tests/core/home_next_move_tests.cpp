@@ -261,6 +261,47 @@ namespace {
 			}
 		}
 	}
+	void test_waiting_after_response()
+	{
+		using verdict      = core::my_review_verdict;
+		auto  item         = mine();
+		auto& facts        = item.Facts.Waiting;
+		facts.Decision     = core::queue_review_decision::changes_requested;
+		auto       reviews = std::vector<core::reviewer_submitted_review>{ { .Login = "Alice", .Review = { .State = verdict::changes_requested, .SubmittedAt = 20 } }, { .Login = "alice", .Review = { .State = verdict::commented, .SubmittedAt = 40 } } };
+		auto       asks    = std::vector<core::queue_review_request_event>{ { .Login = "ALICE", .RequestedAt = 19 } };
+		const auto check   = [&](move aExpected, const char* aWhy) {
+			facts.LatestReviews = core::latest_reviewer_states(reviews, asks);
+			expect(core::next_move_for(item) == aExpected, aWhy);
+		};
+		check(move::returned, "a request before the review cannot answer it");
+		asks[0].RequestedAt = 20;
+		check(move::returned, "a tie cannot establish order");
+		asks[0].RequestedAt = 21;
+		check(move::waiting, "a later request to the reviewer counts even through a comment-only review");
+		expect(core::home_section_for(item) == core::home_queue_section::waiting_on_others, "the refreshed row moves sections");
+		reviews.push_back({ .Login = "bo", .Review = { .State = verdict::changes_requested, .SubmittedAt = 30 } });
+		check(move::returned, "one of two is not every requester");
+		asks.push_back({ .Login = "bo", .RequestedAt = 32 });
+		check(move::waiting, "both reviewers were asked");
+		facts.AwaitingReply = 1U;
+		check(move::returned, "a reviewer still awaits my reply");
+		facts.AwaitingReply.reset();
+		check(move::returned, "unknown threads cannot clear my turn");
+		facts.AwaitingReply     = 0U;
+		facts.MoreConversations = true;
+		check(move::returned, "a partial thread list cannot clear my turn");
+		facts.MoreConversations = false;
+		facts.ReviewsStale      = true;
+		check(move::returned, "a stale review read cannot clear my turn");
+		facts.ReviewsStale = false;
+		reviews.back().Review.SubmittedAt.reset();
+		check(move::returned, "an undated verdict proves no ordering");
+		reviews.back().Review.SubmittedAt = 30;
+		for (char name = 'c'; name <= 'k'; ++name) {
+			reviews.push_back({ .Login = std::string(1U, name), .Review = { .State = verdict::approved } });
+		}
+		check(move::returned, "reviewers omitted at the bound are never assumed asked");
+	}
 	void test_latest_reviewer_states()
 	{
 		using verdict  = core::my_review_verdict;
@@ -279,6 +320,7 @@ namespace {
 
 auto main() -> int
 {
+	test_waiting_after_response();
 	test_latest_reviewer_states();
 	test_each_row_of_the_table();
 	test_the_first_row_wins();

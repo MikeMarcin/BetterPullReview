@@ -1321,7 +1321,7 @@ namespace bpr::application {
 			if (waiting.Head.empty()) {
 				waiting.Head = row.HeadOid->value();
 			}
-			waiting.LatestReviews = core::latest_reviewer_states(theirs);
+			waiting.LatestReviews = core::latest_reviewer_states(theirs, row.ReviewRequests);
 			waiting.ReviewsKnown  = true;
 			waiting.ReviewsStale  = false;
 			Queue.apply(queue_metadata_answer{

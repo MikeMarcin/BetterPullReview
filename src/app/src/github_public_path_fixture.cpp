@@ -3030,6 +3030,13 @@ namespace bpr::app::detail {
 						thread(true, QStringLiteral("alice"), QStringLiteral("U_alice"));
 					}
 					pull.insert("reviewThreads", QJsonObject{ { "totalCount", threads.size() }, { "nodes", threads } });
+					auto events = QJsonArray{ };
+					if (moved != nullptr) {
+						for (const auto& [who, when] : moved->Asked) {
+							events.append(QJsonObject{ { "createdAt", utf8(when) }, { "requestedReviewer", QJsonObject{ { "__typename", "User" }, { "login", utf8(who) } } } });
+						}
+					}
+					pull.insert("timelineItems", QJsonObject{ { "nodes", events } });
 				}
 				repository.insert(QStringLiteral("p%1").arg(index), pull);
 			}

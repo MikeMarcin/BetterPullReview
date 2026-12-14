@@ -3,10 +3,27 @@
 #include "bpr/core/review_role.hpp"
 
 namespace bpr::core {
+	auto waiting_after_response(const queue_waiting_facts& aFacts) noexcept -> bool
+	{
+		if (!changes_requested(aFacts) || !aFacts.ReviewsKnown || aFacts.ReviewsStale || aFacts.AssessmentStale || aFacts.RequestsStale || aFacts.ConversationsStale
+			|| aFacts.MoreConversations || aFacts.AwaitingReply != 0U || aFacts.LatestReviews.size() > maximum_queue_reviewer_states) {
+			return false;
+		}
+		bool requested = false;
+		for (const auto& reviewer : aFacts.LatestReviews) {
+			if (reviewer.State == my_review_verdict::changes_requested) {
+				if (!reviewer.AskedAgain || reviewer.Login.empty()) {
+					return false;
+				}
+				requested = true;
+			}
+		}
+		return requested;
+	}
 	auto pull_request_returned(const queue_waiting_facts& aFacts) noexcept -> bool
 	{
 		// Unread conversations count only when they were read.
-		return changes_requested(aFacts) || aFacts.AwaitingReply.value_or(0U) > 0U;
+		return (changes_requested(aFacts) && !waiting_after_response(aFacts)) || aFacts.AwaitingReply.value_or(0U) > 0U;
 	}
 
 	auto conversations_awaiting(const std::span<const review_conversation_tail> aConversations, const std::string_view aViewer) noexcept -> std::uint32_t

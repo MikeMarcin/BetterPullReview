@@ -122,9 +122,10 @@ namespace bpr::application {
 		bool                      Detailed         = false;
 		std::uint32_t             ReviewersAwaited = 0U;
 		/// Retained reads carry only the head and submitted-review evidence needed by Home.
-		std::optional<commit_oid>              HeadOid;
-		std::vector<personal_discovery_review> Reviews;
-		bool                                   Closed = false;
+		std::optional<commit_oid>                     HeadOid;
+		std::vector<personal_discovery_review>        Reviews;
+		std::vector<core::queue_review_request_event> ReviewRequests;
+		bool                                          Closed = false;
 		/// Read only on closure. A missing fact cannot distinguish a merge.
 		std::optional<bool>            Merged = std::nullopt;
 		std::optional<bool>            Draft  = std::nullopt;

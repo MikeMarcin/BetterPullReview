@@ -134,8 +134,9 @@ GitHub reports.
   the existing reply path does; a reviewer sees ordinary GitHub replies
   either way. The implementation records which.
 
-Proposals in this RFC that the owner has not separately confirmed are P07
-to P09 in the [decision record](assets/address-review-feedback-v1/DECISIONS.md#decisions).
+The owner adopted P09 in the [decision record](assets/address-review-feedback-v1/DECISIONS.md#decisions)
+on 2026-12-13 ([[BPR-2113]]). P07 and P08 had no separate decision at
+import.
 
 ## Acceptance criteria
 

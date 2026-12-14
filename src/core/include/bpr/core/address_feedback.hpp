@@ -29,8 +29,12 @@
 #include <string_view>
 
 namespace bpr::core {
+	/// \brief [[BPR-2113]] A complete, current response hands the next
+	/// move to the requesting reviewers, even while their verdict stands.
+	[[nodiscard]] auto waiting_after_response(const queue_waiting_facts& aFacts) noexcept -> bool;
+
 	/// \brief [[RFC-BPR-0098]]. The facts that make an authored pull request
-	/// Returned: a reviewer's change request stands, or at least one
+	/// Returned: a change request still needs a response, or at least one
 	/// unresolved review conversation's latest comment is not the author's.
 	/// `next_move_for` decides Returned by exactly this.
 	[[nodiscard]] auto pull_request_returned(const queue_waiting_facts& aFacts) noexcept -> bool;

@@ -826,15 +826,53 @@ namespace bpr::adapters::github::detail {
 			return result;
 		}
 
+		/// [[BPR-2113]] ReviewRequest has no time. Only an individual request
+		/// event on the same authored alias can establish that it came later.
+		[[nodiscard]] auto request_events(const page_json_value& aValue, const github_paged_read_limits& aLimits) -> std::vector<core::queue_review_request_event>
+		{
+			auto result = std::vector<core::queue_review_request_event>{ };
+			if (!json_is_object(aValue) || !has_exact_keys(json_object(aValue), { "nodes" })) {
+				return { };
+			}
+			const auto nodes = json_member(json_object(aValue), "nodes");
+			if (!json_is_array(nodes) || json_array(nodes).size() > core::maximum_queue_request_events) {
+				return { };
+			}
+			for (const auto& node : json_array(nodes)) {
+				if (!json_is_object(node) || !has_exact_keys(json_object(node), { "createdAt", "requestedReviewer" })) {
+					return { };
+				}
+				const auto who = json_member(json_object(node), "requestedReviewer");
+				if (json_is_null(who)) {
+					continue;
+				}
+				if (!json_is_object(who)) {
+					return { };
+				}
+				const auto identity = json_object(who);
+				if (!one_of(json_member(identity, "__typename"), { "User" })) {
+					continue;
+				}
+				const auto login   = json_member(identity, "login");
+				const auto created = json_member(json_object(node), "createdAt");
+				const auto at      = json_is_string(created) ? parse_timeline_timestamp(text(created)) : std::nullopt;
+				if (!has_exact_keys(identity, { "__typename", "login" }) || !nonempty_string(login) || !bounded_text(text(login), aLimits.Records.MaximumLoginBytes) || !at) {
+					return { };
+				}
+				result.push_back({ .Login = text(login), .RequestedAt = *at });
+			}
+			return result;
+		}
 		[[nodiscard]] auto parse_home_pull_request(const page_json_object& aPull, const application::personal_discovery_request& aRequest,
 												   const core::pull_request_number aNumber, const github_paged_read_limits& aLimits)
 			-> std::optional<home_batch_row>
 		{
-			// [[RFC-BPR-0098]]. An authored pull request's alias also holds its
-			// review threads.
-			const auto authored = std::ranges::binary_search(aRequest.Authored, aNumber);
-			if (!(authored ? has_exact_keys(aPull, { "additions", "author", "autoMergeRequest", "baseRefName", "baseRefOid", "comments", "commits", "createdAt", "deletions", "headRefOid", "id", "isDraft", "mergeStateStatus", "number", "reviewDecision", "reviewRequests", "reviewThreads", "reviews", "state", "title" })
-						   : has_exact_keys(aPull, { "additions", "author", "autoMergeRequest", "baseRefName", "baseRefOid", "comments", "commits", "createdAt", "deletions", "headRefOid", "id", "isDraft", "mergeStateStatus", "number", "reviewDecision", "reviewRequests", "reviews", "state", "title" }))
+			// [[RFC-BPR-0098]]. Only the author's alias asks for threads and
+			// dated requests. Older replies without dates cannot prove Waiting.
+			const auto                 authored = std::ranges::binary_search(aRequest.Authored, aNumber);
+			constexpr std::string_view keys[]{ "additions", "author", "autoMergeRequest", "baseRefName", "baseRefOid", "comments", "commits", "createdAt", "deletions", "headRefOid", "id", "isDraft", "mergeStateStatus", "number", "reviewDecision", "reviewRequests", "reviews", "state", "title", "reviewThreads", "timelineItems" };
+			const auto                 omitted = !authored ? 2U : static_cast<unsigned>(!aPull.contains("timelineItems"));
+			if (!has_exact_keys(aPull, std::span{ keys }.first(std::size(keys) - omitted))
 				|| uint32(json_member(aPull, "number")) != aNumber.value() || !json_is_string(json_member(aPull, "title"))
 				|| !bounded_text(text(json_member(aPull, "title")), aLimits.Records.MaximumTitleBytes, true) || !json_is_bool(json_member(aPull, "isDraft"))
 				|| !one_of(json_member(aPull, "state"), { "OPEN", "CLOSED", "MERGED" }) || !hexadecimal_oid(json_member(aPull, "headRefOid"))
@@ -983,6 +1021,9 @@ namespace bpr::adapters::github::detail {
 				const auto conversations = parse_home_conversations(json_member(aPull, "reviewThreads"), aRequest.Viewer);
 				if (!conversations) {
 					return std::nullopt;
+				}
+				if (aPull.contains("timelineItems")) {
+					row.ReviewRequests = request_events(json_member(aPull, "timelineItems"), aLimits);
 				}
 				row.Waiting.AwaitingReply     = conversations->AwaitingReply;
 				row.Waiting.MoreConversations = conversations->More;

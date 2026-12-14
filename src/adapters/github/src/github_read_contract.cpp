@@ -480,7 +480,9 @@ namespace bpr::adapters::github::detail {
 		/// last review threads, each resolved or not and its latest comment's
 		/// author, for the conversations that await the author's reply.
 		constexpr std::string_view home_conversations_fragment = "fragment HomeConversations on PullRequest{reviewThreads(last:50){totalCount"
-																 " nodes{isResolved comments(last:1){nodes{author{__typename login ... on Node{id}}}}}}}";
+																 " nodes{isResolved comments(last:1){nodes{author{__typename login ... on Node{id}}}}}}"
+																 " timelineItems(last:50,itemTypes:[REVIEW_REQUESTED_EVENT]){nodes{... on ReviewRequestedEvent{createdAt requestedReviewer{__typename ... on User{login}}}}}}";
+		static_assert(core::maximum_queue_request_events == 50U);
 		static_assert(core::maximum_queue_review_threads == 50U, "the fragment's last page is the core's thread bound");
 
 		struct home_variables_json

@@ -5459,6 +5459,10 @@ namespace {
 			auto ghost = fixture_array{ };
 			ghost.emplace_back(fixture_object{ { "author", nullptr } });
 			threads.emplace_back(fixture_object{ { "isResolved", false }, { "comments", fixture_object{ { "nodes", ghost } } } });
+			auto events = fixture_array{ };
+			events.emplace_back(fixture_object{ { "createdAt", "2026-12-12T08:15:00Z" }, { "requestedReviewer", fixture_object{ { "__typename", "User" }, { "login", "octo-reviewer" } } } });
+			events.emplace_back(fixture_object{ { "createdAt", "2026-12-12T09:15:00Z" }, { "requestedReviewer", fixture_object{ { "__typename", "Team" } } } });
+			pull.insert_or_assign("timelineItems", fixture_object{ { "nodes", events } });
 			pull.insert_or_assign("reviewThreads", fixture_object{ { "totalCount", aTotal }, { "nodes", threads } });
 			return pull;
 		};
@@ -5467,7 +5471,7 @@ namespace {
 			transport.Home = [&mine](const github_wire_request& aRequest) {
 				expect(aRequest.Wire.Body.contains("p0:pullRequest(number:17){...HomePullRequest} p1:pullRequest(number:18){...HomePullRequest ...HomeConversations}")
 						   && aRequest.Wire.Body.contains("fragment HomeConversations on PullRequest{reviewThreads(last:50){totalCount nodes{isResolved comments(last:1)")
-						   && aRequest.Wire.Semantic.AuthoredPullRequestNumbers == std::vector<std::uint32_t>{ 18U },
+						   && aRequest.Wire.Body.contains("timelineItems(last:50,itemTypes:[REVIEW_REQUESTED_EVENT])") && aRequest.Wire.Semantic.AuthoredPullRequestNumbers == std::vector<std::uint32_t>{ 18U },
 					   "only my pull request's alias asks for its last fifty threads");
 				return home_response({ home_pull(17U), mine(18U, 5U) });
 			};
@@ -5476,6 +5480,7 @@ namespace {
 			request.Authored  = { core::pull_request_number{ 18U } };
 			const auto result = perform_personal_discovery_read(transport, profile(), request, { });
 			expect(result && result->Rows.size() == 2U && transport.Requests.size() == 1U, "the conversations cost no request of their own");
+			expect(result->Rows[0].ReviewRequests.empty() && result->Rows[1].ReviewRequests.size() == 1U && result->Rows[1].ReviewRequests[0].Login == "octo-reviewer" && result->Rows[1].ReviewRequests[0].RequestedAt > 0, "one dated user request from the authored alias, independent of team requests");
 			expect(!result->Rows[0].Waiting.AwaitingReply && result->Rows[1].Waiting.AwaitingReply == std::optional<std::uint32_t>{ 3U } && !result->Rows[1].Waiting.MoreConversations,
 				   "unresolved threads whose latest comment is not mine await my reply; another's pull request is not asked");
 			expect(result->Rows[1].Waiting.Decision == core::queue_review_decision::review_required && result->Rows[1].Waiting.Merge == core::queue_merge_state::blocked

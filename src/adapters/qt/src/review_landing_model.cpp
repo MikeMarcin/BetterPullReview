@@ -319,6 +319,11 @@ namespace bpr::qt {
 				clauses.push_back(QStringLiteral("Still a draft"));
 				break;
 			case core::authored_next_move::waiting:
+				if (core::waiting_after_response(facts)) {
+					const auto requesters = reviewers_who(facts, core::my_review_verdict::changes_requested);
+					clauses.push_back(QStringLiteral("Asked %1 to review again").arg(bounded_list(requesters, requesters.size())));
+					break;
+				}
 				clauses.append(home_waiting_clauses(aItem));
 				// The wait explains the block; the move says so already.
 				clauses.removeAll(QStringLiteral("last known"));
