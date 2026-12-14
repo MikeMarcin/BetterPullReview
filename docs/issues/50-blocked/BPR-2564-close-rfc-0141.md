@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0141"]
 depends_on: ["BPR-2561", "BPR-2562", "BPR-2563"]
 closeout_for: ["RFC-BPR-0141"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08","AC09","AC10","AC11","AC12"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0014-close-prepared-answers.md","draft_title":"Close prepared answers"}
-blocked_by: "rfc-bpr-0119-and-0123"
+blocked_by: "rfc-bpr-0123"
 ---
 
 # BPR-2564: Verify and close RFC-BPR-0141
@@ -108,6 +108,6 @@ revision to the prepared candidate, consumed event 6, released it at
 event 7 and stopped the server. The report and thread decisions complete
 the remaining visual review for AC12. No further look is outstanding.
 
-The explicit dependencies on RFC-BPR-0119 ([[BPR-2081]]) and
-RFC-BPR-0123 ([[BPR-2111]]) still prevent closeout. The optional
+RFC-BPR-0119 closed with [[BPR-2081]] in `6bdb2ec49`. The only
+remaining dependency is RFC-BPR-0123 ([[BPR-2111]]). The optional
 live preparation run requires a separate owner request.
