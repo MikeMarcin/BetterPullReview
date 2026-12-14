@@ -153,6 +153,6 @@ import.
 ## Proposed delivery
 
 [Publish response](../issues/60-done/BPR-2112-publish-response-in-order.md),
-[Home after a response](../issues/30-in-progress/BPR-2113-home-reads-waiting-after-a-response.md)
+[Home after a response](../issues/60-done/BPR-2113-home-reads-waiting-after-a-response.md)
 and [closeout](../issues/10-backlog/BPR-2114-close-rfc-0124.md) form the third
 [milestone](plans/address-review-feedback-v1/milestone-plan.json).

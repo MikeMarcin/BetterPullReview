@@ -27,7 +27,7 @@ with their provisional IDs.
 | DRAFT-0006 | [BPR-2110](../../issues/60-done/BPR-2110-draft-replies-and-the-commit-reference-check.md) |
 | DRAFT-0007 | [BPR-2111](../../issues/40-parked/BPR-2111-close-rfc-0123.md) (closeout) |
 | DRAFT-0008 | [BPR-2112](../../issues/60-done/BPR-2112-publish-response-in-order.md) |
-| DRAFT-0009 | [BPR-2113](../../issues/30-in-progress/BPR-2113-home-reads-waiting-after-a-response.md) |
+| DRAFT-0009 | [BPR-2113](../../issues/60-done/BPR-2113-home-reads-waiting-after-a-response.md) |
 | DRAFT-0010 | [BPR-2114](../../issues/10-backlog/BPR-2114-close-rfc-0124.md) (closeout) |
 
 The machine map is [address-review-feedback-v1.id-map.json](address-review-feedback-v1.id-map.json)
