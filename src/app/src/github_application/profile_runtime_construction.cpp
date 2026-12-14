@@ -822,7 +822,7 @@ namespace bpr::app {
 					}
 				}
 	#endif
-				const auto scratch = InsideAutomatedTestBoundary ? applicationDataRoot : std::filesystem::path{ };
+				const auto scratch = prompt_recovery_scratch();
 				static_cast<void>(application::recover_retired_prompts(*exchange, [&scratch](const std::string_view aName, const std::string_view aText) { return save_prompt_copy(scratch, aName, aText); }));
 			}
 		}

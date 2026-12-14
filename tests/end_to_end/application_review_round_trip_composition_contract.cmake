@@ -4922,7 +4922,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # Authoring and first answers receive the required output shapes.
     # No grant, target, credential or mutation branch changes.
     set(bpr_expected_production_app_manifest_digest
-        "e28b6b4125104484dfe39b1c8bbef7e45e6f4191f622bf14d9ef274f386a6bfc"
+        "d2e663a2cddf799494eb605885dbac59abdbe2ec5469b972a89bdf1ae5b13a81"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

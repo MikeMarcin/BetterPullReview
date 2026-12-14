@@ -593,6 +593,18 @@ namespace bpr::app {
 		// both are the real ones.
 		bool InsideAutomatedTestBoundary = false;
 #endif
+		/// [[BPR-2224]]. Only automated runs redirect recovery copies.
+		/// Production uses the person's Downloads folder.
+		[[nodiscard]] auto prompt_recovery_scratch() const -> std::filesystem::path
+		{
+#if defined(BPR_BUILD_TESTING)
+			if (InsideAutomatedTestBoundary) {
+				return ApplicationDataRoot;
+			}
+#endif
+			return { };
+		}
+
 		// [[BPR-0797]]. Which browser capability this run bound, reported so a
 		// course can assert the identity rather than the mere presence.
 		composed_device_browser ComposedDeviceBrowser

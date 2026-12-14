@@ -1707,7 +1707,7 @@ namespace bpr::app {
 		{
 			auto dependencies           = application::agent_configuration_dependencies{ };
 			dependencies.Store          = AgentConfigurationStore.get();
-			dependencies.SavePromptCopy = [root = Profile->InsideAutomatedTestBoundary ? ApplicationDataRoot : std::filesystem::path{ }](const std::string_view aName, const std::string_view aText) {
+			dependencies.SavePromptCopy = [root = Profile->prompt_recovery_scratch()](const std::string_view aName, const std::string_view aText) {
 				return save_prompt_copy(root, aName, aText);
 			};
 			// [[BPR-2283]]. A regular file only: a FIFO or a folder dropped or
