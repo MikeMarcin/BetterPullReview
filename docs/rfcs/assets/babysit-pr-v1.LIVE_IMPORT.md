@@ -49,7 +49,7 @@ were untracked in the main checkout and are committed here unchanged.
 | DRAFT-0024 | [BPR-2572](../../issues/60-done/BPR-2572-implement-the-result-and-iterating-again.md) |
 | DRAFT-0025 | [BPR-2573](../../issues/60-done/BPR-2573-the-replies-view.md) |
 | DRAFT-0026 | [BPR-2574](../../issues/60-done/BPR-2574-push-and-post-replies.md) |
-| DRAFT-0027 | [BPR-2575](../../issues/20-ready/BPR-2575-close-rfc-0145.md) (closeout) |
+| DRAFT-0027 | [BPR-2575](../../issues/30-in-progress/BPR-2575-close-rfc-0145.md) (closeout) |
 
 The pack has no DRAFT-0015 or DRAFT-0016 (the deferred tiers RFC's cards
 were withdrawn when the owner deferred it). The machine map is
