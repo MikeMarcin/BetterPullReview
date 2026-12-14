@@ -162,6 +162,6 @@ waiting are proposals: P20, P23 and P28 in the
 ## Proposed delivery
 
 [Status and the one-write buttons](../issues/60-done/BPR-2567-status-and-the-one-write-buttons.md),
-[the hand-off to Address feedback](../issues/10-backlog/BPR-2568-a-raise-hands-the-response-to-address-feedback.md)
+[the hand-off to Address feedback](../issues/20-ready/BPR-2568-a-raise-hands-the-response-to-address-feedback.md)
 and [closeout](../issues/10-backlog/BPR-2569-close-rfc-0144.md) form the
 last two babysitting [milestones](plans/babysit-pr-v1/milestone-plan.json).
