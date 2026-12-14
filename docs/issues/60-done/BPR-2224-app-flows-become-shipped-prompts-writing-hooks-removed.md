@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2224"
 title: "Every app flow is a shipped flow.* prompt; the hooks editor and review-skill panel removed, edits saved then dropped, the next Profile Settings version"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2222", "BPR-2223", "BPR-2227"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M2","milestone_acceptance":"AC03, AC04, AC10, AC11, AC12","reconciled":"2026-12-07: hook list brought to the 18 of today (BPR-2274, BPR-2357, BPR-2379); exchange version brought to Profile Settings 5; owner decided Q7 on 2026-12-13","owner_question":"RFC-BPR-0129 Q7","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+acceptance: [{"criterion":"AC03","outcome":"pass","revision":"cd135b2de4e1ae7c94d5b96e6032de838901f5b6","evidence":{"kind":"command","detail":"Fixture agent process and production decoders checked one-sentence guidance. Both desktop self-review and feedback checks passed after attaching the fixed contract at composition."}},{"criterion":"AC04","outcome":"pass","revision":"cd135b2de4e1ae7c94d5b96e6032de838901f5b6","evidence":{"kind":"command","detail":"application_agent_launch_policy compared framed payloads, guidance, contracts and grants for four families, five protocols and four grant combinations. qt_settings_window checked each preview."}},{"criterion":"AC10","outcome":"pass","revision":"cd135b2de4e1ae7c94d5b96e6032de838901f5b6","evidence":{"kind":"command","detail":"The Settings and desktop tests exercised the 26 flow prompts, reversion during a save, and turn admission interleaved with presentation updates. Both failed regressions passed after their fixes."}},{"criterion":"AC11","outcome":"pass","revision":"b82c847dc62883476498a5835d65f7e4cf3ed664","evidence":{"kind":"command","detail":"SQLite and startup recovery exercised cancellation, failed writes, retry and notice acknowledgement. The frozen Fixture-agent startup showed the three saved copies."}},{"criterion":"AC12","outcome":"pass","revision":"b82c847dc62883476498a5835d65f7e4cf3ed664","evidence":{"kind":"command","detail":"core_agent_configuration, core_prompt_pack, core_workflow, sqlite_agent_configuration_storage, sqlite_prompt_pack_storage and qt_agent_configuration_dialogs passed for Profile Settings 6 and supported legacy imports."}}]
 ---
 
 # Every app flow is a shipped flow.* prompt; the hooks editor and review-skill panel removed, edits saved then dropped, the next Profile Settings version
@@ -109,3 +110,36 @@ released its candidates at event 7 and the host stopped.
 
 This accepts the saved-edits notice for AC09. The remaining surface
 checks are tracked on [[BPR-2226]].
+
+## Delivery verification on 2026-12-13
+
+At `cd135b2de` the editor and request builders use the same 26 shipped
+prompts. Guidance, Result contracts and editable Features are separate.
+The old hooks list and separate review skill editor are gone. RFC-BPR-0092,
+RFC-BPR-0107, RFC-BPR-0118 and RFC-BPR-0128 record the changes.
+
+- AC03. The Fixture agent course replaced guidance with one sentence
+  and parsed the replies through the production readers. Desktop checks
+  covered findings, feedback, report tabs, thread claims, workshops,
+  local checks, tour writing and suggested changes. Two callers lost the
+  fixed format on direct sends. Attaching it when composing self-review
+  and feedback requests fixed both desktop failures.
+- AC04. The launch policy test compared the route, instructions and
+  framed payload for four families, five protocols and four combinations
+  of the folder and build permissions. It checked all 19 supported
+  combinations and 61 refusals. Settings checks covered fixed Results,
+  the editable words and the read-only instructions.
+- AC10. Fourteen focused checks passed on macOS. The stress run at 125%
+  font stretch with two contenders, time scale 3 and seed 2224 passed
+  11 of 12. A quiet update could consume a declaration before the turn
+  began. The new interleaving check failed before the fix. It and the
+  failing Feature desktop course both passed under the same stress after
+  the fix. All five architecture and composition checks passed. So did
+  the four tour CLI checks. The tracked pr-tour package passed separately.
+  The local MASK installation differs from that package and the package
+  equality test also failed on the earlier revision.
+- AC11 and AC12. See the recovery and exchange record above. The Q7
+  decision and the notice decision are recorded separately.
+
+The board and documentation checks passed with all 88 documentation
+tests. Clang-format 22 checked 348 C++ paths changed in the round.
