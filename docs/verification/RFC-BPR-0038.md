@@ -1,5 +1,52 @@
 # RFC-BPR-0038 qualification ledger
 
+## Ubuntu package checks on 2026-12-13
+
+For [[BPR-0961]] the newest Ubuntu pair in the release inventory is
+[0.5.5 build 151](https://github.com/MikeMarcin/BetterPullReview/releases/tag/0.5.5)
+at `19acbfd0cb028cc6494214f7b01b76c60409d54b`. The stable and build
+tags agreed on all 13 Ubuntu asset digests.
+
+| Artifact | SHA-256 |
+|---|---|
+| `BetterPullReview-0.5.5-build.151-linux-ubuntu-26.04-x64.deb` | `889082dc783a4dbde0a3acad36686a08f3c4fd608d504d87710559fc7bd804a0` |
+| `BetterPullReview-0.5.5-build.151-linux-ubuntu-26.04-x64-user.tar.gz` | `187a7f56d618fe4b3090d4adeb50710f6c43fd27b047e0f1c2899ebd4eb7a7d1` |
+| `better_pull_review` inside each runtime | `36a93bac6133470e23f2ab99705c8f2f4cd775cf78b157342ab385eead559513` |
+
+I checked the [published public key](../releases/v0.4.1.md) against
+its SHA-256 and full fingerprint, then used `gpg --verify` with
+that key alone. All six detached signatures reported `VALIDSIG` for
+`ED85BAA84A3B6D83FCD5B1F107CEC96F2688E4A8`. They cover the two
+packages, corresponding source, SPDX, provenance and checksum file.
+All eight checksum entries matched. The 29 runtime files had identical
+bytes and modes across both packages. The signed inventory accounted
+for 28 files and matched the embedded inventory byte for byte.
+
+On JaegAW I ran `dpkg-deb -x` and `tar -xzf` as an ordinary user on
+Ubuntu 26.04 x86_64, WSL2 6.18.33.2, glibc 2.43. `diff -qr` found
+no runtime differences. `desktop-file-validate` passed. The desktop
+entry names the shipped launcher and hicolor icon. For all 21 ELF files
+in each tree, `readelf --version-info -W` reported maximum requirements
+of GLIBC 2.38 and GLIBCXX 3.4.32. `ldd` resolved every dependency. All
+ten Qt and ICU library names resolved within the corresponding runtime.
+
+The first launch with `QT_QPA_PLATFORM=offscreen` aborted. These
+packages ship the XCB plugin only. I used a separate Xvfb display in
+each isolated `bwrap --unshare-all` run with fresh home and runtime
+directories. Xvfb and its missing dependencies came from temporary
+extractions checked against the Ubuntu package index. I mounted the
+DEB payload at the paths used by its launcher in that namespace and
+ran the per-user tree separately. Both `--self-test` runs exited zero
+and reported `CLI_ENTRY_OFFERED_OK` and `CLI_ENTRY_CARDS:1`. The first
+marker check expected an absent CLI on Linux. [[BPR-1791]] made the
+entry available. I checked that rule and repeated both launches. The
+temporary roots were removed.
+
+The host package database and desktop were untouched. The current
+candidate still needs the real installation, WSLg interaction, sign-in,
+Secret Service, maintenance, purge, residual and removal checks.
+Independent release trust remains open.
+
 ## Mac package checks on 2026-12-13
 
 For [[BPR-0958]] and [[BPR-0959]] I checked the public
