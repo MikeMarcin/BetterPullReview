@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1225"
 title: "Qualify the installed review-tour writing provider"
-status: "In Progress"
+status: "Parked"
 rfcs: []
 depends_on: ["BPR-1013"]
 metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC43-10"],"source_card":"BPR-1013","excluded_from_terminal_scope":true,"owner_answers":{"2026-10-09":{"bpr1225-provider":"Claude code, sonnet-5-5, my account, yes\nCodex cli, gpt-6.1-sol , my account, yes","source":"wizard bpr-owner-inputs-20261009-v001, session 10567d12-3a30-44d5-ab84-ebbd3af1b500, revision 2"}},"milestone_plan":{"id":"bpr-1225-installed-tour-writing","path":"docs/rfcs/plans/bpr-1225-installed-tour-writing/milestone-plan.json"}}
+parked_on: "human-review"
 ---
 
 # BPR-1225: Qualify the installed review-tour writing provider
@@ -215,8 +216,14 @@ serial selection passed 14/14, including writing in 65.7162 s, the
 fixture in 46.8245 s and the wrapper in 39.5241 s. The fixture runs
 outside AppContainer on Windows.
 
-No installed provider ran in this direct implementation pass. The
-fixture cannot decide whether a provider returns usable text, or establish
-a human quality verdict for a new output. AC43-10 remains open. The
-accepted historical samples and the account choices stand. No approval
-for an alternative model or broader tools is inferred.
+## Installed run and quality review on 2026-12-13
+
+The [installed course](../../verification/RFC-BPR-0039-0043.md#installed-stop-writing-on-2026-12-13)
+records five Claude responses, two cancellations before inference and
+the refusal of unsupported Codex writing. Selection, quoted instructions,
+empty input and Settings Test reached their expected outcomes. The
+current stop editor has no outline action. AC43-10 awaits the owner's
+judgment of the saved examples on `writing-quality`.
+
+Session `bf7528895dd82f938da8e39cab97abdb` is open at sequence 3.
+Its external state is `/Users/jaeger/.attended-review-state/bpr-claude-writing-20261213.ked2et_m/state`.
