@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2070"
 title: "History runs: merge target in, squash and rebase"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0115"]
 metadata: {"criteria":["AC07","AC08","AC09","AC10","AC12"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0009-history-runs-merge-squash-rebase.md"}
 depends_on: ["BPR-2068", "BPR-2066"]
+acceptance: [{"criterion":"AC07","outcome":"pass","revision":"f30d1dd73e7ca581119a90faf09ba445bd2830d0","evidence":{"kind":"command","detail":"The history desktop and core courses rechecked branch, head, tracked changes, merge state and the separate allowance before launch."}},{"criterion":"AC08","outcome":"pass","revision":"f30d1dd73e7ca581119a90faf09ba445bd2830d0","evidence":{"kind":"command","detail":"The squash course checked commit counts, identical content and changed content. Refresh kept the candidate on an identical squash."}},{"criterion":"AC09","outcome":"pass","revision":"f30d1dd73e7ca581119a90faf09ba445bd2830d0","evidence":{"kind":"command","detail":"Complete and interrupted history runs checked the previous head, shared files and preservation of an unfinished merge without advancing the candidate."}},{"criterion":"AC10","outcome":"pass","revision":"f30d1dd73e7ca581119a90faf09ba445bd2830d0","evidence":{"kind":"command","detail":"Hosted history needs explicit rewrite consent. Refusing the allowance and refusing a divergent Push left the branch alone."}},{"criterion":"AC12","outcome":"pass","revision":"d37e72cd2df8fd452f5088285c25196fd06a5a70","evidence":{"kind":"observation","detail":"Accepted on f30d1dd73 for merge target, squash and rebase and on d37e72cd2 for the Edits this worktree grant and per-file Keep and Revert. All five decisions matched their fingerprints."}}]
 ---
 
 # History runs: merge target in, squash and rebase
@@ -72,3 +73,18 @@ Session `4f9c318613c016ed7ac088b997b238b6` is ready and protected at event 6.
 State directory `/Users/jaeger/.attended-review-state/bpr-grant-20261213.1wjLI09z/grant/state`.
 Frozen revision `d37e72cd2df8fd452f5088285c25196fd06a5a70`. The two sessions on this build
 use separate programs. Keep the build until both reviews end.
+
+## Returned decisions on 2026-12-13
+
+Session `4f9c318613c016ed7ac088b997b238b6` returned through event 11.
+The reviewed revision was `d37e72cd2df8fd452f5088285c25196fd06a5a70`.
+
+- Accepted `history-changes` (`e7ecc835-a256-4ba1-9e36-ec878664d357`).
+- Accepted `history-grant` (`3d3dcb93-6604-4fbf-884a-868a83f2daf5`).
+
+I verified the decisions against the original fingerprints. The session
+released its candidates at event 12 and the host stopped.
+
+All five owner decisions required by AC12 are now accepted. The separate
+review of prepared answers on the same build ended at event 21. Its
+report decision belongs to [[BPR-2564]].
