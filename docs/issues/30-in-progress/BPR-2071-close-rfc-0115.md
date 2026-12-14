@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2071"
 title: "Verify and close RFC-BPR-0115"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0115"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08","AC09","AC10","AC11","AC12","AC13"],"milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2062--BPR-2071--3110069c9cbb.json","imported_from":"docs/rfcs/assets/local-draft-authoring-v1/cards/DRAFT-0010-close-agent-changes.md","draft_title":"Close agent changes in a local draft's worktree"}
 depends_on: ["BPR-2068", "BPR-2069", "BPR-2070"]
