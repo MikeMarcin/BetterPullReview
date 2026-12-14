@@ -48,7 +48,7 @@ were untracked in the main checkout and are committed here unchanged.
 | DRAFT-0023 | [BPR-2571](../../issues/60-done/BPR-2571-the-stages-address-feedback-and-the-proposal.md) |
 | DRAFT-0024 | [BPR-2572](../../issues/60-done/BPR-2572-implement-the-result-and-iterating-again.md) |
 | DRAFT-0025 | [BPR-2573](../../issues/60-done/BPR-2573-the-replies-view.md) |
-| DRAFT-0026 | [BPR-2574](../../issues/40-parked/BPR-2574-push-and-post-replies.md) |
+| DRAFT-0026 | [BPR-2574](../../issues/20-ready/BPR-2574-push-and-post-replies.md) |
 | DRAFT-0027 | [BPR-2575](../../issues/10-backlog/BPR-2575-close-rfc-0145.md) (closeout) |
 
 The pack has no DRAFT-0015 or DRAFT-0016 (the deferred tiers RFC's cards
