@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0115"
 title: "The agent changes a local PR draft's worktree: fixes and history operations"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-10 from the local-draft-authoring-v1 pack, where it was RFC-DRAFT-0003","inspected_revision":"5380330fb1e1f15f5a3da476e0e8260ba4a730a3","milestone_plan":{"id":"local-draft-authoring-v1","path":"docs/rfcs/plans/local-draft-authoring-v1/milestone-plan.json"},"baseline":"b0d54697a6db6b17b459a751515de60aff14d65d"}
 depends_on: ["RFC-BPR-0096", "RFC-BPR-0103", "RFC-BPR-0104", "RFC-BPR-0107", "RFC-BPR-0108", "RFC-BPR-0110", "RFC-BPR-0113", "RFC-BPR-0114"]
 ---
@@ -309,5 +309,5 @@ evidence.
 [The grant, change runs and their changes](../issues/60-done/BPR-2068-worktree-grant-change-runs-keep-and-revert.md),
 [self-review with its own prompt, notes from findings, Fix and Check the fix](../issues/60-done/BPR-2069-notes-from-findings-fix-and-check-the-fix.md),
 [history runs](../issues/60-done/BPR-2070-history-runs-merge-squash-rebase.md) and
-[closeout](../issues/30-in-progress/BPR-2071-close-rfc-0115.md) form the third and
+[closeout](../issues/60-done/BPR-2071-close-rfc-0115.md) form the third and
 fourth [milestones](plans/local-draft-authoring-v1/milestone-plan.json).
