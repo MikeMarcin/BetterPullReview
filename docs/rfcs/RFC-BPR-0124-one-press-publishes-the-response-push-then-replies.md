@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0124"
 title: "One press publishes the response: push, then replies"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-11 from the address-review-feedback-v1 pack, where it was RFC-DRAFT-0003","inspected_revision":"b68e572fea0dac33c2164fdf2eea2be8e1fa8eb0","milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"baseline":"91cce126bf211865298f58c79ba86e09bc2b077a"}
 depends_on: ["RFC-BPR-0069", "RFC-BPR-0091", "RFC-BPR-0098", "RFC-BPR-0099", "RFC-BPR-0105", "RFC-BPR-0111", "RFC-BPR-0114", "RFC-BPR-0122"]
 ---
@@ -154,5 +154,5 @@ import.
 
 [Publish response](../issues/60-done/BPR-2112-publish-response-in-order.md),
 [Home after a response](../issues/60-done/BPR-2113-home-reads-waiting-after-a-response.md)
-and [closeout](../issues/30-in-progress/BPR-2114-close-rfc-0124.md) form the third
+and [closeout](../issues/60-done/BPR-2114-close-rfc-0124.md) form the third
 [milestone](plans/address-review-feedback-v1/milestone-plan.json).
