@@ -220,6 +220,8 @@ namespace bpr::qt {
 			std::function<void(const std::string&)> Show;
 		};
 		void set_change_dispatch(change_dispatch aDispatch);
+		/// Show Merge target in without granting or starting a change.
+		void offer_merge_target();
 		void set_history_state(std::function<void(core::change_run_kind)> aStart, const QString& aReason);
 		/// \brief Whether Edits this worktree is granted to the chosen agent,
 		/// and whether a change run can start now (and why not).

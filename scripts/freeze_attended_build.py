@@ -1174,7 +1174,7 @@ def freeze(options: argparse.Namespace) -> int:
         additional[name] = path
     courses = {}
     for key, enabled, steps in (
-        ("response", options.also_feedback_response, ("plan", "published", "refused","replies")),
+        ("response", options.also_feedback_response, ("plan", "published", "refused", "replies", "raised-proposal", "raised-result")),
         ("proposal", options.also_feedback_response, ("iterated",)),
         ("result", options.also_feedback_response, ("iterated",)),
         ("history", options.also_branch_history, ("merge_target", "squash", "rebase", "grant", "changes")),
@@ -1374,7 +1374,7 @@ def main() -> int:
     frozen.add_argument("--also-branch-history", action="store_true",
                         help="build and check the three branch history reports on disposable local repositories")
     frozen.add_argument("--also-feedback-response", action="store_true",
-                        help="build and check the revised proposal, revised result, plan, published and refused looks against local Git")
+                        help="build and check the proposal, result, raised decisions, replies and publication against local Git")
     frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",
                         help="check and keep a separate launcher for this fixture on the same tests-on build")
     opening = frozen.add_mutually_exclusive_group()

@@ -256,6 +256,40 @@ namespace {
 		expect(test.Sink.Posts.empty(), "the baseline and quiet notes tell nothing");
 	}
 
+	void test_workflow_observations_never_start_an_act()
+	{
+		auto test = rig{ };
+		test.Host->adopt(session());
+		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
+		static_cast<void>(test.Host->start(ref(1), true, true, "Fix the cache key"));
+		test.Lane.drain();
+		auto       seen = core::babysat_workflow{ .Ref = ref(1), .Head = quiet_read().Head };
+		const auto send = [&](const bool aRunning, const bool aLooking) {
+			seen.Running = aRunning;
+			static_cast<void>(test.Host->apply({ .Gesture = application::babysitting_gesture::workflow, .Ref = seen.Ref, .Workflow = seen, .Looking = aLooking }));
+		};
+		send(true, false);
+		seen.Response.Stage = core::babysat_response_stage::proposal_ready;
+		send(false, true);
+		send(false, false);
+		expect(test.Sink.Posts.empty(), "looking at completion stays quiet when leaving later");
+		send(true, true);
+		seen.Response = { .Stage = core::babysat_response_stage::result_ready, .Files = 2U, .Replies = 3U };
+		send(false, false);
+		send(false, false);
+		test.Lane.drain();
+		expect(test.Sink.Posts.size() == 1U && test.Sink.Posts.front().second.find("2 files changed and 3 replies drafted") != std::string::npos, "one notification for the decision");
+		expect(test.Host->activate() == ref(1) && test.Host->projection().Workflows.front() == seen, "activation reaches the recorded workflow");
+		send(true, false);
+		seen.Response.Stage = core::babysat_response_stage::published;
+		send(false, false);
+		test.Host->stop(ref(1));
+		send(true, false);
+		send(false, false);
+		expect(test.Host->projection().Workflows.empty() && test.Sink.Posts.size() == 1U, "publishing and stopping stay quiet");
+		expect(test.Provider.Requests.size() == 1U && test.Acts.Requests.empty(), "observation neither asks for another read nor performs an act");
+	}
+
 	void test_a_raise_is_told_once_with_metadata_and_opens_its_pull_request()
 	{
 		auto test = rig{ };
@@ -790,6 +824,7 @@ namespace {
 auto main() -> int
 {
 	test_babysit_reads_at_once_and_the_cycle_reads_all_together();
+	test_workflow_observations_never_start_an_act();
 	test_a_raise_is_told_once_with_metadata_and_opens_its_pull_request();
 	test_rate_floor_and_pause_stop_every_read();
 	test_catch_up_after_the_application_was_not_running();

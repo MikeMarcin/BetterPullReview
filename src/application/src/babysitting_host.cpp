@@ -121,7 +121,8 @@ namespace bpr::application {
 		std::vector<held_grant>               Grants;
 		std::optional<act_flight>             Acting;
 		/// RFC-BPR-0144. The last accepted read of each pull request, sorted.
-		std::vector<babysat_last_read> Reads;
+		std::vector<babysat_last_read>      Reads;
+		std::vector<core::babysat_workflow> Workflows;
 		/// RFC-BPR-0141 ([[BPR-2561]]). Preparation runs: the port they are
 		/// launched on, its own timer for the time limit, the agent set up,
 		/// whether a run I started is active, the runs waiting to start and
@@ -414,9 +415,11 @@ namespace bpr::application {
 			}
 		}
 
-		void changed()
+		void changed(const bool aPersist = true)
 		{
-			write();
+			if (aPersist) {
+				write();
+			}
 			if (Observer) {
 				try {
 					Observer();
@@ -534,6 +537,34 @@ namespace bpr::application {
 					LastPosted = aRef;
 				}
 			} catch (...) { }
+		}
+
+		void observe_workflow(const core::babysat_workflow& aWorkflow, const bool aLooking)
+		{
+			const auto& ref = aWorkflow.Ref;
+			if (Closing || !mine(ref) || !core::babysat(State, ref)) {
+				return;
+			}
+			const auto pull = std::ranges::find(State.PullRequests, ref, &core::babysat_pull_request::Ref);
+			if (pull == State.PullRequests.end() || pull->Role != core::babysat_role::authored) {
+				return;
+			}
+			const auto before = std::ranges::find(Workflows, ref, &core::babysat_workflow::Ref);
+			if (before == Workflows.end()) {
+				Workflows.push_back(aWorkflow);
+				changed(false);
+				return;
+			}
+			if (*before == aWorkflow) {
+				return;
+			}
+			const auto body = core::finish_babysat_workflow(*pull, *before, aWorkflow, aLooking, now());
+			*before         = aWorkflow;
+			if (!body.empty()) {
+				++Statistics.Raised;
+				post(ref, babysat_notification_title(ref, pull->Title), body);
+			}
+			changed(!body.empty());
 		}
 
 		void deliver_notifications()
@@ -1146,6 +1177,7 @@ namespace bpr::application {
 				impl.changed();
 			}
 		}
+		impl.Workflows.clear();
 		impl.Account = std::move(aSession);
 		impl.land();
 		impl.sync_grants();
@@ -1260,6 +1292,7 @@ namespace bpr::application {
 		if (impl.Closing || !core::babysat(impl.State, aRef)) {
 			return;
 		}
+		std::erase_if(impl.Workflows, [&](const auto& aSeen) { return aSeen.Ref == aRef; });
 		impl.State = core::stop_babysitting(std::move(impl.State), aRef, impl.now());
 		impl.sync_grants();
 		impl.changed();
@@ -1338,6 +1371,7 @@ namespace bpr::application {
 		if (impl.Closing) {
 			return;
 		}
+		impl.Workflows.clear();
 		impl.State = core::cancel_babysat_preparations(std::move(aState), std::nullopt, impl.now());
 		impl.sync_grants();
 		impl.changed();
@@ -1429,6 +1463,11 @@ namespace bpr::application {
 		case babysitting_gesture::discard:   discard(aIntent.Run); break;
 		case babysitting_gesture::budget:    set_budget(aIntent.Budget); break;
 		case babysitting_gesture::check_now: check_now(); break;
+		case babysitting_gesture::workflow:
+			if (aIntent.Workflow && aIntent.Ref == aIntent.Workflow->Ref) {
+				Impl->observe_workflow(*aIntent.Workflow, aIntent.Looking);
+			}
+			break;
 		case babysitting_gesture::press:
 			if (aIntent.Act) {
 				static_cast<void>(press(aIntent.Ref, *aIntent.Act));
@@ -1450,6 +1489,7 @@ namespace bpr::application {
 			.Agent          = Impl->Agent,
 			.Reads          = Impl->Reads,
 			.Pressing       = Impl->Acting && Impl->Acting->Act.Pressed ? std::optional{ Impl->Acting->Ref } : std::nullopt,
+			.Workflows      = Impl->Workflows,
 		};
 	}
 

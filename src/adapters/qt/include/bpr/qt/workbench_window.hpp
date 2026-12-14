@@ -3847,10 +3847,14 @@ namespace bpr::qt {
 		/// the menu's action, a press waiting for the pull request's head (by
 		/// repository and number), and the Feedback tab the next associated
 		/// draft shown opens on.
+		enum class author_destination : std::uint8_t { feedback,
+													   conflict,
+													   folder };
 		struct address_feedback_wait
 		{
 			core::pull_request_ref Ref;
 			bool                   WithoutAgent = false;
+			author_destination     Destination  = author_destination::feedback;
 		};
 		bool                                 AddressFeedbackOffered = false;
 		QAction*                             AddressFeedbackAction  = nullptr;
@@ -3880,6 +3884,12 @@ namespace bpr::qt {
 		void                                    present_author_feedback();
 		void                                    open_feedback_tab();
 		void                                    follow_address_feedback();
+		void                                    open_author_destination(const core::queue_item& aItem, author_destination aDestination);
+		void                                    offer_babysat_folder(const core::queue_item& aItem);
+		void                                    observe_babysat_feedback(bool aRunning);
+		std::optional<core::pull_request_ref>   ConflictWanted;
+		std::optional<core::babysat_workflow>   LastWorkflow;
+		std::uint64_t                           DeliveredFeedbackRun = 0U;
 		[[nodiscard]] auto                      feedback_tab_offered() const -> bool;
 		std::map<QString, review_modality>      ModeLeftIn;
 		QString                                 AuthorOpenedFor;

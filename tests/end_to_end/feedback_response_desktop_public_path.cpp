@@ -3,6 +3,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_replies.hpp"
@@ -10,17 +11,22 @@
 #include "bpr/core/feedback_result.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_change_card.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/replies_sheet.hpp"
+#include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "github_application/blob_sources.hpp"
 #include "local_draft_desktop.hpp"
 #include "local_draft_open_diagnostic.hpp"
+#include <QMenu>
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDateTime>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -515,6 +521,9 @@ namespace {
 enum class interruption {
 	manual,
 	from_home,
+	raised_proposal,
+	raised_result,
+	conflict,
 	journal_failure,
 	new_commit,
 	new_comment,
@@ -524,7 +533,7 @@ enum class interruption {
 // [[BPR-2574]] A stored evaluation, the existing author Git permission
 // and grant, then Home. The fixture supplies the requested PR read.
 // The row action and the opening of the associated draft are the app's.
-static void return_from_home(session& aSession, const std::string& aHead)
+static void return_from_home(session& aSession, const std::string& aHead, const interruption aCase)
 {
 	auto&      window = *aSession.Window;
 	auto&      lanes  = aSession.Lanes;
@@ -562,7 +571,27 @@ static void return_from_home(session& aSession, const std::string& aHead)
 	QObject::connect(address, &QAbstractButton::clicked, &window, countPress);
 	QObject::connect(window.feedback_implement_button(), &QAbstractButton::clicked, &window, countPress);
 	QObject::connect(window.feedback_respond_button(), &QAbstractButton::clicked, &window, countPress);
-	address->click();
+	if (aCase == interruption::from_home) {
+		address->click();
+	} else if (aCase == interruption::conflict) {
+		auto* const button = window.babysitting_section()->action_button(0U);
+		expect(button && button->isVisible() && button->text() == QStringLiteral("Open the conflict"), "a conflict offers the local history decision");
+		button->click();
+	} else {
+		const auto status = window.babysat_status_for(row.Ref);
+		expect(status && status->Raised && !status->Act && status->Button == core::babysat_button::address_feedback, "a decision is waiting without a write");
+		auto* const button = window.babysitting_section()->action_button(0U);
+		expect(button && button->isVisible() && button->text() == QStringLiteral("Address feedback"), "a raised row offers its decision without hover");
+		capture(window, aCase == interruption::raised_proposal ? QStringLiteral("feedback-proposal-row") : QStringLiteral("feedback-result-row"));
+		if (aCase == interruption::raised_proposal) {
+			button->click();
+		} else {
+			expect(window.open_babysitting_status(row.Ref), "the result has a status");
+			settle(lanes);
+			expect(window.babysitting_status()->primary()->text() == QStringLiteral("Address feedback"), "the status opens the result");
+			window.babysitting_status()->primary()->click();
+		}
+	}
 	expect(aSession.Opens == 1U, "the Home press opens the right pull request exactly once");
 	window.publish(application::github_presentation_update{ .PullRequest = application::github_pull_request_projection{ .Owner = "acme", .RepositoryName = "parser", .Number = core::pull_request_number{ 7U }, .Title = "Count tokens" } });
 	window.set_pull_request_author_case(core::author_case::open_pull_request);
@@ -583,7 +612,20 @@ static void return_from_home(session& aSession, const std::string& aHead)
 	state.Associated    = draft;
 	window.present_author_worktree(state);
 	settle(lanes);
-	expect(!window.showing_home() && window.author_tabs()->currentIndex() == 3 && window.feedback_stage_shown() == core::feedback_stage::proposal && window.feedback_implement_button()->isVisible(), "the associated draft opens at the current proposal");
+	if (aCase == interruption::conflict) {
+		auto* const history = window.tour_editor()->side_chat()->findChild<QPushButton*>(QStringLiteral("tourChatBranchHistory"));
+		expect(window.showing_local_draft() && history && history->isVisible() && history->menu() && history->menu()->isVisible() && history->menu()->activeAction()
+				   && history->menu()->activeAction()->text() == QStringLiteral("Merge target in"),
+			   "the draft opens with Merge target in highlighted");
+		history->menu()->close();
+		expect(aSession.Runs.size() == runs && aSession.Questions == 0U, "opening the conflict did not run the agent");
+		return;
+	}
+	const auto result = aCase == interruption::raised_result;
+	expect(!window.showing_home() && window.author_tabs()->currentIndex() == 3, "the associated draft opens at Feedback");
+	expect(result ? window.feedback_stage_shown() == core::feedback_stage::changes_and_replies && window.feedback_respond_button()->isVisible()
+				  : window.feedback_stage_shown() == core::feedback_stage::proposal && window.feedback_implement_button()->isVisible(),
+		   "the current stage opens with its decision");
 	expect(aSession.Runs.size() == runs && aSession.Questions == 0U && QApplication::activeModalWidget() == nullptr, "the current proposal neither reruns nor asks a question");
 }
 
@@ -602,6 +644,7 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 	const auto worktree      = make_worktree(*git, root);
 	const auto hosted        = root / "hosted.git";
 	const auto scratch       = root / "git-output.txt";
+	auto       watching      = application::babysitting_projection{ };
 	auto       s             = session{ profileRoot.path(), gitExecutable, worktree, aCase == interruption::manual ? QString{ } : agent };
 	s.ClaimNotes             = aLook.empty() && aCase == interruption::unchanged;
 	auto& window             = *s.Window;
@@ -691,6 +734,75 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		return EXIT_SUCCESS;
 	}
 
+	// [[BPR-2568]]. Feed the desktop's own observations back through
+	// the profile projection. No canned proposal or response stage.
+	const auto raised = aCase == interruption::raised_proposal || aCase == interruption::raised_result;
+	if (raised || aCase == interruption::conflict) {
+		const auto ref = core::pull_request_ref{ .Host = "github.com", .Account = "author", .Repository = "acme/parser", .Number = 7 };
+		watching.State = core::start_babysitting({ }, ref, true, true, { }, 10).State;
+		window.set_babysitting_dispatch([&watching, &window, ref](const application::babysitting_intent& aIntent) -> std::optional<core::babysit_refusal> {
+			expect(aIntent.Ref == ref && !aIntent.Act, "a workflow hand-off confers no write");
+			if (aIntent.Workflow) {
+				if (!watching.Workflows.empty()) {
+					static_cast<void>(core::finish_babysat_workflow(watching.State.PullRequests.front(), watching.Workflows.front(), *aIntent.Workflow, false, QDateTime::currentSecsSinceEpoch()));
+				}
+				watching.Workflows = { *aIntent.Workflow };
+				window.present_babysitting(watching);
+			}
+			return std::nullopt;
+		});
+		if (aCase == interruption::conflict) {
+			auto read          = core::babysat_read{ };
+			read.Head          = source().Head;
+			read.Base          = "main";
+			read.Merge         = core::queue_merge_state::blocked;
+			read.Decision      = core::queue_review_decision::review_required;
+			read.AwaitingReply = 0U;
+			watching.State     = core::apply_babysat_observation(std::move(watching.State), ref, { .At = 20, .Read = read }).State;
+			read.Merge         = core::queue_merge_state::conflicts;
+			watching.State     = core::apply_babysat_observation(std::move(watching.State), ref, { .At = 80, .Read = read }).State;
+			watching.Reads.push_back({ .Ref = ref, .Read = read });
+			window.present_babysitting(watching);
+			window.set_document_tab_dispatch([&](const core::document_tab_intent& aIntent) {
+				if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
+					window.publish(application::document_tabs_projection{ .Tabs = { application::document_tab_entry{ .Id = core::document_tab_id{ 1000U }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true } } });
+				}
+			});
+			window.set_local_draft_observer([&](const bool aShown) {
+				if (aShown) {
+					s.Drafts->present_tour();
+				}
+			});
+			window.tour_editor()->set_agent_readiness(qt::agent_setup_readiness::ready);
+			return_from_home(s, pushedBefore, aCase);
+			window.set_document_tab_dispatch({ });
+			window.set_local_draft_observer({ });
+			expect(github.Calls.empty() && github.head() == pushedBefore, "a conflict hand-off leaves the hosted branch alone");
+			return EXIT_SUCCESS;
+		}
+		window.present_babysitting(watching);
+	}
+	const auto reopen = [&] {
+		const auto result = aCase == interruption::raised_result;
+		expect(!watching.Workflows.empty() && !watching.Workflows.front().Running && core::babysat_raised_unseen(watching.State.PullRequests.front()), "the run ended on a decision while away");
+		const auto& log   = watching.State.PullRequests.front().Log;
+		const auto  count = std::ranges::count(log, core::babysat_log_kind::raise, &core::babysat_log_entry::Kind);
+		expect(count == (result ? 2 : 1) && log.back().Text.find(result ? "4 replies drafted" : "Proposal ready") != std::string::npos, "one raise per decision, after the drafts arrived");
+		const auto response = watching.Workflows.front().Response;
+		expect(result ? response.Stage == core::babysat_response_stage::result_ready && response.Replies == 4U && response.Files > 0U : response.Stage == core::babysat_response_stage::proposal_ready, "the projected decision has the current stage and counts");
+		return_from_home(s, pushedBefore, aCase);
+		expect(github.Calls.empty() && github.head() == pushedBefore, "the decision opens without publishing");
+		capture(window, result ? QStringLiteral("feedback-raised-result") : QStringLiteral("feedback-raised-proposal"));
+		if (aLook.empty() || aArgc == 8) {
+			return EXIT_SUCCESS;
+		}
+		auto pump = QTimer{ };
+		QObject::connect(&pump, &QTimer::timeout, &window, [&s] { s.Lanes.drain(); });
+		pump.start(16);
+		std::cout << "ATTENDED_RESPONSE_" << aLook << std::endl;
+		return QApplication::exec();
+	};
+
 	// Implement, to the result: the fix run, the replies and the commit's words.
 	page->set_feedback_disposition("check:build", core::feedback_disposition::fix, "run-1");
 	settle(s.Lanes);
@@ -698,12 +810,17 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 	settle(s.Lanes);
 	expect(window.feedback_stage_shown() == core::feedback_stage::proposal, "the proposal");
 	if (aCase == interruption::from_home) {
-		return_from_home(s, pushedBefore);
+		return_from_home(s, pushedBefore, aCase);
+	} else if (aCase == interruption::raised_proposal) {
+		return reopen();
 	}
 	window.feedback_implement_button()->click();
 	settle(s.Lanes);
 	expect(window.feedback_stage_shown() == core::feedback_stage::changes_and_replies, "the result: Changes and replies");
 	expect(kept.Threads.size() == 4U, "four replies drafted");
+	if (aCase == interruption::raised_result) {
+		return reopen();
+	}
 	if (aCase == interruption::from_home) {
 		expect(github.head() == pushedBefore && github.Calls.empty() && s.Questions == 0U && QApplication::activeModalWidget() == nullptr, "Implement sends nothing and asks nothing");
 		auto* const third = window.feedback_respond_button();
@@ -1074,16 +1191,18 @@ try {
 			return EXIT_FAILURE;
 		}
 		const auto look = std::string_view{ aArgv[6] };
-		if (look != "refused" && look != "published" && look != "plan" && look != "replies") {
+		if (look != "refused" && look != "published" && look != "plan" && look != "replies" && look != "raised-proposal" && look != "raised-result") {
 			return EXIT_FAILURE;
 		}
-		const auto result = course(aArgc, aArgv, interruption::unchanged, look);
+		const auto result = course(aArgc, aArgv, look == "raised-proposal" ? interruption::raised_proposal : look == "raised-result" ? interruption::raised_result
+																																	 : interruption::unchanged,
+								   look);
 		if (result == EXIT_SUCCESS && aArgc == 8) {
 			std::cout << "ATTENDED_RESPONSE_" << look << std::endl;
 		}
 		return result;
 	}
-	for (const auto scenario : { interruption::manual, interruption::from_home, interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
+	for (const auto scenario : { interruption::conflict, interruption::manual, interruption::from_home, interruption::raised_proposal, interruption::raised_result, interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
 		if (course(aArgc, aArgv, scenario) != EXIT_SUCCESS) {
 			return EXIT_FAILURE;
 		}

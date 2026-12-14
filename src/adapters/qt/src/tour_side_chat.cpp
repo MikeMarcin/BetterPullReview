@@ -1320,6 +1320,20 @@ namespace bpr::qt {
 		refresh_actions();
 	}
 
+	void tour_side_chat::offer_merge_target()
+	{
+		if (BranchHistory == nullptr || !BranchHistory->isVisible() || !BranchHistory->isEnabled()) {
+			return;
+		}
+		auto* const menu  = BranchHistory->menu();
+		auto* const merge = menu->findChild<QAction*>(QString::fromLatin1(core::stable_name(core::change_run_kind::merge_target).data()));
+		if (merge != nullptr) {
+			BranchHistory->setFocus(Qt::OtherFocusReason);
+			menu->popup(BranchHistory->mapToGlobal(QPoint{ 0, BranchHistory->height() }), merge);
+			menu->setActiveAction(merge);
+		}
+	}
+
 	void tour_side_chat::set_history_state(std::function<void(core::change_run_kind)> aStart, const QString& aReason)
 	{
 		StartHistory  = std::move(aStart);

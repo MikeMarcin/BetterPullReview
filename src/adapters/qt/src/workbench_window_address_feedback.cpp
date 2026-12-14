@@ -46,6 +46,8 @@
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/review_landing_model.hpp"
+#include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "feedback_parts.hpp"
 #include "workbench_window_support.hpp"
@@ -572,6 +574,16 @@ namespace bpr::qt {
 		follow_address_feedback();
 	}
 
+	void workbench_window::open_author_destination(const core::queue_item& aItem, const author_destination aDestination)
+	{
+		// A check-only raise need not have a review conversation. The
+		// status, like Home, opens the current read before choosing a draft.
+		ConflictWanted.reset();
+		AddressFeedbackWaiting = address_feedback_wait{ .Ref = aItem.Ref, .WithoutAgent = aDestination != author_destination::feedback, .Destination = aDestination };
+		open_pull_request_item(aItem);
+		follow_address_feedback();
+	}
+
 	void workbench_window::follow_address_feedback()
 	{
 		const auto matches = [this](const core::pull_request_ref& aRef) {
@@ -587,8 +599,19 @@ namespace bpr::qt {
 			AddressFeedbackWaiting.reset();
 			// After the host's publication returns: the folder chooser is modal.
 			QTimer::singleShot(0, this, [this, waiting, matches] {
-				if (matches(waiting.Ref)) {
-					address_feedback(waiting.WithoutAgent);
+				if (!matches(waiting.Ref)) {
+					return;
+				}
+				if (waiting.Destination == author_destination::folder) {
+					if (!WorktreeShown.Associated && core::babysat(Babysitting.State, waiting.Ref)) {
+						choose_existing_worktree();
+					}
+					return;
+				}
+				ConflictWanted = waiting.Destination == author_destination::conflict ? std::optional{ waiting.Ref } : std::nullopt;
+				address_feedback(waiting.WithoutAgent);
+				if (!FeedbackTabWanted) {
+					ConflictWanted.reset();
 				}
 			});
 			return;
@@ -616,6 +639,26 @@ namespace bpr::qt {
 			return;
 		}
 		FeedbackTabWanted = false;
+		if (ConflictWanted) {
+			const auto ref = *ConflictWanted;
+			ConflictWanted.reset();
+			// Present the history menu in the local Changes session. Selecting
+			// an operation remains a separate gesture, even with a grant.
+			QTimer::singleShot(0, this, [this, ref] {
+				if (!feedback_tab_offered() || showing_home() || !LocalDraft->projection().Draft->Association || !tour_editor()) {
+					return;
+				}
+				const auto& draft = *LocalDraft->projection().Draft->Association;
+				if (!core::same_login(draft.Host, ref.Host) || !core::same_login(draft.Owner + "/" + draft.Name, ref.Repository) || draft.Number != static_cast<std::uint64_t>(ref.Number)) {
+					return;
+				}
+				choose_modality(review_modality::review, core::workbench_modality_entry::choose);
+				open_tour_tab();
+				tour_editor()->open_side_chat(core::tour_thread{ });
+				tour_editor()->side_chat()->offer_merge_target();
+			});
+			return;
+		}
 		apply_author_offer();
 		if (current_modality() != review_modality::author) {
 			choose_modality(review_modality::author);
@@ -1320,6 +1363,51 @@ namespace bpr::qt {
 		present_feedback_fix_controls();
 	}
 
+	void workbench_window::observe_babysat_feedback(const bool aRunning)
+	{
+		const auto& source = *FeedbackSource;
+		const auto& pulls  = Babysitting.State.PullRequests;
+		const auto  pull   = std::ranges::find_if(pulls, [&](const auto& aPull) {
+			const auto& ref = aPull.Ref;
+			return !aPull.EndedAt && aPull.Role == core::babysat_role::authored && core::same_login(ref.Host, source.Host)
+				&& core::same_login(ref.Account, source.Viewer) && core::same_login(ref.Repository, source.Repository) && ref.Number == static_cast<std::int64_t>(source.Number);
+		});
+		if (pull == pulls.end()) {
+			LastWorkflow.reset();
+			return;
+		}
+		auto seen = core::babysat_workflow{ .Ref = pull->Ref, .Head = source.Head, .Running = aRunning };
+		switch (FeedbackStageShown) {
+		case core::feedback_stage::feedback: break;
+		case core::feedback_stage::proposal:
+			seen.Response.Stage = core::babysat_response_stage::proposal_ready;
+			if (FeedbackEvaluationShown) {
+				seen.Response.Questions = static_cast<std::uint32_t>(std::ranges::count(FeedbackEvaluationShown->Proposals, core::feedback_verdict::needs_your_answer, &core::feedback_proposal::Verdict));
+			}
+			break;
+		case core::feedback_stage::changes_and_replies:
+			seen.Response.Stage   = core::babysat_response_stage::result_ready;
+			seen.Response.Files   = FeedbackFixRecordShown ? static_cast<std::uint32_t>(FeedbackFixRecordShown->Observed.Paths.size()) : 0U;
+			seen.Response.Replies = static_cast<std::uint32_t>(RepliesShown.Entries.size());
+			break;
+		case core::feedback_stage::published: seen.Response.Stage = core::babysat_response_stage::published; break;
+		}
+		if (LastWorkflow == seen) {
+			return;
+		}
+		LastWorkflow       = seen;
+		const auto looking = isActiveWindow() && !isMinimized() && !showing_home() && LocalDraftShown;
+		// Keep both sides of a short run in FIFO order, outside projection.
+		QTimer::singleShot(0, this, [this, seen, looking, started = pull->StartedAt] {
+			const auto& all   = Babysitting.State.PullRequests;
+			const auto  found = std::ranges::find(all, seen.Ref, &core::babysat_pull_request::Ref);
+			if (BabysittingDispatch && found != all.end() && !found->EndedAt && found->StartedAt == started) {
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
+					.Gesture = application::babysitting_gesture::workflow, .Ref = seen.Ref, .Workflow = seen, .Looking = looking }));
+			}
+		});
+	}
+
 	void workbench_window::present_feedback_stage(const bool aOurs)
 	{
 		FeedbackOurs           = aOurs;
@@ -1336,6 +1424,12 @@ namespace bpr::qt {
 		const auto published = aOurs && FeedbackResponse && core::response_standing_of(*FeedbackResponse) == core::response_standing::published;
 		FeedbackStageShown   = core::decide_feedback_stage(
 			{ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .ManualChanges = manual, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U }, .Published = published });
+		if (aOurs && FeedbackSource && BabysittingDispatch) {
+			// The run has answered before the draft store has accepted
+			// its replies. Keep that interval in the same operation.
+			const auto delivering = projection.DraftedRepliesRun != 0U && projection.DraftedRepliesRun != DeliveredFeedbackRun;
+			observe_babysat_feedback(delivering || evaluating || FeedbackImplementPending.has_value() || FeedbackRedraftPending.has_value());
+		}
 		// The rail shows where the stage is among the four; its name is said
 		// once, beside it, and the others in its tooltip.
 		const auto stages = { core::feedback_stage::feedback, core::feedback_stage::proposal, core::feedback_stage::changes_and_replies, core::feedback_stage::published };
@@ -2122,6 +2216,14 @@ namespace bpr::qt {
 
 	void workbench_window::feedback_replies_drafted(std::vector<core::feedback_drafted_reply> aReplies)
 	{
+		const auto delivered = [this, run = LocalDraft ? LocalDraft->projection().DraftedRepliesRun : 0U] {
+			if (run != 0U && LocalDraft && LocalDraft->projection().DraftedRepliesRun == run) {
+				DeliveredFeedbackRun = run;
+				if (FeedbackOurs && FeedbackSource && LocalDraft->projection().Draft && feedback_tab_offered()) {
+					present_feedback_stage(true);
+				}
+			}
+		};
 		auto threads = std::vector<std::pair<std::string, std::string>>{ };
 		auto review  = QString{ };
 		auto reviews = std::vector<std::string>{ };
@@ -2177,9 +2279,11 @@ namespace bpr::qt {
 		};
 		if (threads.empty() || !FeedbackReplyDispatch) {
 			said(0U);
+			delivered();
 			return;
 		}
-		FeedbackReplyDispatch(std::move(threads), replace, [this, said](const std::optional<std::size_t> aMade) {
+		FeedbackReplyDispatch(std::move(threads), replace, [this, said, delivered](const std::optional<std::size_t> aMade) {
+			delivered();
 			if (!aMade) {
 				statusBar()->showMessage(tr("The replies could not be kept as drafts. Nothing was sent."), 8000);
 				return;
