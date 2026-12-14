@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2627"
 title: "Align Home change counts across different row actions"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P2"
