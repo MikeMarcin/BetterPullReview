@@ -536,11 +536,11 @@ namespace bpr::adapters::github::detail {
 		/// asks: its state, head, base, merge state, review decision and
 		/// auto-merge, and the identity, author and time of its latest reviews,
 		/// comments and conversations' last comments, never their text.
-		constexpr std::string_view babysat_pull_request_fragment = "fragment BabysatPullRequest on PullRequest{number state isDraft headRefOid baseRefName mergeStateStatus reviewDecision autoMergeRequest{enabledAt}"
+		constexpr std::string_view babysat_pull_request_fragment = "fragment BabysatPullRequest on PullRequest{id number state isDraft headRefOid baseRefName mergeStateStatus reviewDecision autoMergeRequest{enabledAt}"
 																   " reviews(last:50){nodes{id state submittedAt author{__typename login}}}"
 																   " comments(last:50){nodes{id createdAt author{__typename login}}}"
 																   " reviewThreads(last:50){nodes{isResolved comments(last:5){nodes{id createdAt author{__typename login}}}}}"
-																   " reviewRequests(first:50){nodes{requestedReviewer{__typename ... on User{login} ... on Team{slug}}}}}";
+																   " reviewRequests(first:50){nodes{requestedReviewer{__typename ... on User{id login} ... on Team{slug organization{login}}}}}}";
 		static_assert(core::maximum_babysat_read_items == 50U, "the fragment's pages are the core's bound");
 
 		struct babysat_query_json

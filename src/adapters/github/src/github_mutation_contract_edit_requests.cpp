@@ -1333,36 +1333,64 @@ namespace bpr::adapters::github::detail {
 	namespace {
 		struct ask_again_body_json
 		{
-			std::vector<std::string> Reviewers;
+			std::vector<std::string>                     Reviewers;
+			std::optional<std::vector<std::string_view>> Teams;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("reviewers", &ask_again_body_json::Reviewers);
+				static constexpr auto value = glz::object("reviewers", &ask_again_body_json::Reviewers, "team_reviewers", &ask_again_body_json::Teams);
 			};
 		};
 
-		/// RFC-BPR-0144 ([[BPR-2567]]). Ask again: the logins only, each a
-		/// reviewer's, sorted and unique, on a head the act names.
+		// The same fixed union write as People. REST rejects even a pending
+		// request for a non-collaborator who reviewed the pull request.
+		[[nodiscard]] auto request_person(const std::string_view aPull, const std::string_view aUser)
+		{
+			return glz::write<review_json_options{ }>(reviewer_write_query_json{
+				.Query     = request_reviews_document,
+				.Variables = { .PullRequest = aPull, .User = aUser },
+			});
+		}
+
+		/// RFC-BPR-0144 ([[BPR-2569]]). One press issues one request, never a
+		/// retry on another route. A team slug must never become a user login.
 		[[nodiscard]] auto compile_ask_again(const babysat_act_wire& aAct, const application::github_server_contract aServer) -> review_mutation_request_result
 		{
 			const auto& act = aAct.Act;
 			if (!valid_server(aServer) || aAct.Hostname.value().empty() || aAct.Account.value() == 0U || !repository_name(aAct.Owner) || !repository_name(aAct.Name) || aAct.Number == 0U
 				|| !object_id(act.Head) || !act.Pressed || !act.Check.empty() || !act.Rerun.empty() || !act.BaseHead.empty() || act.Reviewers.empty()
-				|| act.Reviewers.size() > core::maximum_babysat_read_items || !std::ranges::all_of(act.Reviewers, [](const std::string& aLogin) { return reviewer_login(aLogin); })
+				|| act.Reviewers.size() > core::maximum_babysat_read_items
 				|| !std::ranges::is_sorted(act.Reviewers) || std::ranges::adjacent_find(act.Reviewers) != act.Reviewers.end()) {
+				return failed(review_mutation_contract_failure::invalid_request);
+			}
+			auto group = ask_again_body_json{ };
+			for (const auto& name : act.Reviewers) {
+				if (const auto team = core::parse_reviewer_team(name); team && core::same_login(team->Organization, aAct.Owner)) {
+					if (!group.Teams) {
+						group.Teams.emplace();
+					}
+					group.Teams->push_back(team->Slug);
+				} else if (reviewer_login(name)) {
+					group.Reviewers.push_back(name);
+				} else {
+					return failed(review_mutation_contract_failure::invalid_request);
+				}
+			}
+			const auto person = !group.Teams && group.Reviewers.size() == 1U;
+			if (person ? (!graphql_token(aAct.PullRequestNode) || !graphql_token(aAct.ReviewerNode)) : (!aAct.PullRequestNode.empty() || !aAct.ReviewerNode.empty())) {
 				return failed(review_mutation_contract_failure::invalid_request);
 			}
 			auto headers = common_headers();
 			headers.push_back({ .Name = "Content-Type", .Value = "application/json" });
-			auto body = glz::write<review_json_options{ }>(ask_again_body_json{ .Reviewers = act.Reviewers });
+			auto body = person ? request_person(aAct.PullRequestNode, aAct.ReviewerNode) : glz::write<review_json_options{ }>(group);
 			if (!body.has_value() || body->empty() || body->size() > maximum_review_mutation_body_bytes) {
 				return failed(review_mutation_contract_failure::invalid_request);
 			}
 			return review_mutation_wire_request{
 				.Semantic  = aAct,
 				.Server    = aServer,
-				.Operation = review_mutation_operation::request_reviewers_again,
+				.Operation = person ? review_mutation_operation::request_reviews : review_mutation_operation::request_reviewers_again,
 				.Method    = http_method::post,
-				.Path      = std::string{ rest_prefix(aServer) } + "/repos/" + aAct.Owner + "/" + aAct.Name + "/pulls/" + std::to_string(aAct.Number) + "/requested_reviewers",
+				.Path      = person ? std::string{ graphql_path(aServer) } : std::string{ rest_prefix(aServer) } + "/repos/" + aAct.Owner + "/" + aAct.Name + "/pulls/" + std::to_string(aAct.Number) + "/requested_reviewers",
 				.Headers   = std::move(headers),
 				.Body      = std::move(*body),
 			};
@@ -1381,7 +1409,7 @@ namespace bpr::adapters::github::detail {
 		const auto digits = !act.Rerun.empty() && act.Rerun.size() <= 20U && act.Rerun.front() != '0'
 			&& std::ranges::all_of(act.Rerun, [](const char aCharacter) { return aCharacter >= '0' && aCharacter <= '9'; });
 		if (!valid_server(aServer) || aAct.Hostname.value().empty() || aAct.Account.value() == 0U || !repository_name(aAct.Owner) || !repository_name(aAct.Name) || aAct.Number == 0U
-			|| !object_id(act.Head) || !act.Reviewers.empty() || (rerun ? (!digits || !act.BaseHead.empty() || act.Check.empty()) : (!act.Rerun.empty() || !act.Check.empty() || !object_id(act.BaseHead)))) {
+			|| !object_id(act.Head) || !aAct.PullRequestNode.empty() || !aAct.ReviewerNode.empty() || !act.Reviewers.empty() || (rerun ? (!digits || !act.BaseHead.empty() || act.Check.empty()) : (!act.Rerun.empty() || !act.Check.empty() || !object_id(act.BaseHead)))) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
 		auto       headers    = common_headers();
@@ -1483,10 +1511,7 @@ namespace bpr::adapters::github::detail {
 				  .Query     = teamQuery ? observe_teams_document : observe_reviewers_document,
 				  .Variables = { .PullRequest = aRequest.LiveBinding->Target.PullRequestNodeId, .Query = teamQuery.value_or(aRequest.Query) },
 			  })
-			: glz::write<review_json_options{ }>(reviewer_write_query_json{
-				  .Query     = request_reviews_document,
-				  .Variables = { .PullRequest = aRequest.LiveBinding->Target.PullRequestNodeId, .User = aRequest.User },
-			  });
+			: request_person(aRequest.LiveBinding->Target.PullRequestNodeId, aRequest.User);
 		if (!body.has_value() || body->empty() || body->size() > maximum_review_mutation_body_bytes) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}

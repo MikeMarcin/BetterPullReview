@@ -78,7 +78,8 @@ namespace bpr::application {
 			std::uint64_t          Identity = 0U;
 			/// RFC-BPR-0144. A press's own one-shot grant; none for an act of
 			/// babysitting's.
-			babysitting_grant Press;
+			babysitting_grant                        Press;
+			std::optional<babysat_reviewer_identity> Reviewer;
 		};
 
 		struct held_grant
@@ -821,6 +822,13 @@ namespace bpr::application {
 				Acting.reset();
 				return;
 			}
+			if (Acting->Act.Kind == core::babysat_act_kind::ask_again && Acting->Act.Reviewers.size() == 1U) {
+				const auto& login = Acting->Act.Reviewers.front();
+				const auto  user  = std::ranges::find(found->Users, login, &babysat_reviewer_identity::Login);
+				if (user != found->Users.end() && std::ranges::count(found->Users, login, &babysat_reviewer_identity::Login) == 1) {
+					Acting->Reviewer = *user;
+				}
+			}
 			auto read = *found->Read;
 			if (Acting->Act.Kind == core::babysat_act_kind::merge_base) {
 				if (Local == nullptr) {
@@ -979,8 +987,9 @@ namespace bpr::application {
 										  .Profile            = session.Context.Profile,
 										  .IdentityGeneration = session.Context.IdentityGeneration,
 									  },
-									  .Ref = flight.Ref,
-									  .Act = flight.Act,
+									  .Ref      = flight.Ref,
+									  .Act      = flight.Act,
+									  .Reviewer = flight.Reviewer,
 								  },
 								  [weak, aIdentity, decisions = &Decisions](const babysat_act_answer aAnswer) {
 									  if (!weak.lock()) {

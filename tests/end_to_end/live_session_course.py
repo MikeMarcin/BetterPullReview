@@ -6,6 +6,12 @@ Opt-in and run by hand on macOS; never a registered ctest row. It spends the
 active `gh` account's rate limit and, with `--agent`, the installed Claude
 Code account (one short Haiku question).
 
+For the BPR-2569 reminder check use --reminder --cleanup --approve none.
+Only the disposable draft is used. The test account reviews it, the author
+requests that review again and the app presses Ask again once. This spends
+no model turns. The app's own press record and the two users' independent
+reads establish the request, without assuming a second notification.
+
 For the website navigation check on BPR-1222, use --navigation with
 --approve none. It publishes two stops at the original head. It never
 pushes the second revision, runs an agent or approves a pull request.
@@ -210,6 +216,109 @@ def linked_stops(comments: list[dict], number: int, head: str, retry: str, helpe
             and 0 <= index["body"].find(first) < index["body"].find(second))
 
 
+def babysit_reminder(root: Path, course: Path, reviewer: str) -> int:
+    """BPR-2569. Press Ask again on one new author draft. Always close it."""
+    repo = f"repos/{REPOSITORY}"
+    if api("GET", repo)[1]["id"] != 1328277631:
+        raise SystemExit("unexpected test repository")
+    if api("GET", f"{repo}/actions/permissions")[1]["enabled"]:
+        raise SystemExit("this sample expects Actions disabled")
+    branch = f"bpr-reminder-{time.time_ns()}"
+    base = api("GET", f"{repo}/git/ref/heads/main")[1]["object"]["sha"]
+    head = commit(base, tree_of(base), {branch + ".txt": "Disposable review reminder\n"}, "Synthetic reminder")
+    number = None
+    process = None
+    receipt = root / "leftovers.json"
+    api("POST", f"{repo}/git/refs", {"ref": "refs/heads/" + branch, "sha": head}, expect=(201,))
+    try:
+        receipt.write_text(json.dumps({"branch": branch, "head": head}))
+        pull = api("POST", f"{repo}/pulls", {"head": branch, "base": "main", "draft": True,
+                   "title": "BPR-2569 review reminder", "body": "Disposable Ask again course."}, expect=(201,))[1]
+        number = pull["number"]
+        path = f"{repo}/pulls/{number}"
+        receipt.write_text(json.dumps({"pull": number, "branch": branch, "head": head}))
+        print(f"reminder #{number} head={head} remaining={REMAINING[-1]}", flush=True)
+
+        def check(expected: list[str]) -> None:
+            for credential in (None, reviewer):
+                current = api("GET", path, token=credential)[1]
+                if (current["head"]["sha"] != head or current["head"]["ref"] != branch or not current["draft"]
+                        or current["state"] != "open" or current["user"]["login"] != "MikeMarcin"
+                        or current["requested_teams"] or [u["login"] for u in current["requested_reviewers"]] != expected):
+                    raise SystemExit("unexpected head, author, state or reviewer set")
+
+        def reached(step: str) -> None:
+            marker = root / ("at-" + step)
+            deadline = time.monotonic() + 300
+            while time.monotonic() < deadline and process.poll() is None:
+                if marker.exists() and marker.read_text().strip() == head:
+                    return
+                time.sleep(0.25)
+            raise SystemExit(f"did not reach {step} on the expected head")
+
+        check([])
+        # Previously reviewed is distinct from a first-time request.
+        review = api("POST", path + "/reviews", {"commit_id": head, "event": "COMMENT",
+                     "body": "Reviewed the synthetic reminder sample."}, token=reviewer)[1]
+        if review["user"]["login"] != TEST_ACCOUNT or review["state"] != "COMMENTED":
+            raise SystemExit("expected the test account's own review")
+        with (root / "course.log").open("w") as log:
+            process = subprocess.Popen([str(course), "--course", "babysit-reminder", "--root", str(root),
+                                        "--login", "MikeMarcin", "--pull", str(number), "--expected-head", head],
+                                       env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), stdout=log, stderr=subprocess.STDOUT)
+        reached("baseline")
+        check([])
+        # Use the same single-user request as the People picker.
+        result = api("POST", "graphql", {"query": """
+          mutation RequestReviews($pull: ID!, $reviewer: ID!) {
+            requestReviews(input: {pullRequestId: $pull, userIds: [$reviewer], union: true}) {
+              pullRequest { id }
+            }
+          }""", "variables": {"pull": pull["node_id"], "reviewer": review["user"]["node_id"]}})[1]
+        if result.get("errors") or result["data"]["requestReviews"]["pullRequest"]["id"] != pull["node_id"]:
+            raise SystemExit("the initial reviewer request was not confirmed")
+        check([TEST_ACCOUNT])
+        (root / "go-baseline").touch()
+        reached("reminded")
+        check([TEST_ACCOUNT])
+        (root / "go-reminded").touch()
+        if process.wait(timeout=240) != 0:
+            raise SystemExit("the post-reminder read failed")
+        check([TEST_ACCOUNT])
+        if [r["id"] for r in api("GET", path + "/reviews")[1]] != [review["id"]]:
+            raise SystemExit("the review changed")
+        for endpoint in (path + "/comments", f"{repo}/issues/{number}/comments"):
+            if api("GET", endpoint)[1]:
+                raise SystemExit("unexpected review or comment")
+        (root / "evidence.json").write_text(json.dumps({"number": number, "head": head, "reviewer": TEST_ACCOUNT,
+                                                        "remaining": REMAINING[-1]}, indent=2) + "\n")
+        return 0
+    finally:
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        if number is not None:
+            latest = api("GET", path)[1]
+            if latest["head"]["ref"] != branch or latest["head"]["sha"] != head or latest["user"]["login"] != "MikeMarcin":
+                raise SystemExit("unexpected draft identity, retaining it")
+            api("PATCH", path, {"state": "closed"})
+            for credential in (None, reviewer):
+                if api("GET", path, token=credential)[1]["state"] != "closed":
+                    raise SystemExit("draft closure not confirmed")
+        ref = f"{repo}/git/ref/heads/{branch}"
+        if api("GET", ref)[1]["object"]["sha"] != head:
+            raise SystemExit("sample branch moved, retaining it")
+        api("DELETE", f"{repo}/git/refs/heads/{branch}", expect=(204,))
+        for credential in (None, reviewer):
+            api("GET", ref, expect=(404,), token=credential)
+        receipt.unlink(missing_ok=True)
+        print(f"cleaned reminder #{number} remaining={REMAINING[-1]}", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--course", required=True, type=Path, help="build/dev/tests/end_to_end/live_second_account_course")
@@ -223,7 +332,10 @@ def main() -> int:
     parser.add_argument("--maintenance", action="store_true", help="add a reviewer reply and reorder the two stops twice (requires --navigation)")
     parser.add_argument("--off-hunk", action="store_true", help="put the first stop outside the patch (requires --navigation)")
     parser.add_argument("--conversation-stops", action="store_true", help="allow only the explicit separate-comment off-hunk plan")
+    parser.add_argument("--reminder", action="store_true", help="only the disposable Ask again course, with --cleanup --approve none")
     arguments = parser.parse_args()
+    if arguments.reminder and (arguments.approve != "none" or not arguments.cleanup or arguments.agent or arguments.navigation):
+        parser.error("--reminder requires --cleanup --approve none without a tour or agent")
     if arguments.conversation_stops and (not arguments.off_hunk or arguments.maintenance):
         parser.error("--conversation-stops requires --off-hunk without --maintenance")
     if arguments.off_hunk and not arguments.navigation:
@@ -234,7 +346,7 @@ def main() -> int:
         parser.error("--navigation requires --approve none and no --agent")
     MINIMUM[0] = arguments.minimum_rate
     reviewer = None
-    if arguments.maintenance:
+    if arguments.maintenance or arguments.reminder:
         reviewer = subprocess.run(["gh", "auth", "token", "--user", TEST_ACCOUNT], capture_output=True, text=True, check=True).stdout.strip()
         if not reviewer:
             raise SystemExit("the second account is unavailable")
@@ -242,7 +354,7 @@ def main() -> int:
             before = len(REMAINING)
             _, user = api("GET", "user", token=credential)
             if user["login"] != login or len(REMAINING) == before or REMAINING[-1] < MINIMUM[0]:
-                raise SystemExit("maintenance requires both expected users and sufficient quota")
+                raise SystemExit("course requires both expected users and sufficient quota")
     if arguments.root is None:
         root = make_contained_temporary_directory(prefix="live-session-").resolve()
     else:
@@ -250,6 +362,8 @@ def main() -> int:
         root.mkdir(mode=0o700)  # refuses a root that is already there
     os.chmod(root, 0o700)
     print(f"root: {root}", flush=True)
+    if arguments.reminder:
+        return babysit_reminder(root, arguments.course, reviewer)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     prefix = f"live-session-{stamp}"
     retry, helper = f"{prefix}/retry.cpp", f"{prefix}/helper.cpp"

@@ -125,7 +125,8 @@ namespace {
 		const auto* legacy = find(pull, "ci/legacy");
 		expect(legacy != nullptr && legacy->Conclusion == babysat_check_conclusion::passed && legacy->OnBase == babysat_check_conclusion::passed, "a commit status by its context");
 		expect(pull.AwaitingReply == 1U, "one unresolved conversation's latest comment is someone else's; my own reply and a resolved one do not wait on me");
-		expect((pull.AwaitedReviewers == std::vector<std::string>{ "bob", "core" }), "requested reviewers by login and team");
+		expect((pull.AwaitedReviewers == std::vector<std::string>{ "bob", "octo/core" }), "requested reviewers by login and team");
+		expect(first.Users.size() == 1U && first.Users[0].Login == "bob" && first.Users[0].PullRequestNode == "PR_first" && first.Users[0].UserNode == "U_bob", "the user request is bound to the pull request, the team is never a user");
 		expect(std::ranges::none_of(pull.Activity, [](const core::babysat_activity& aActivity) { return aActivity.Id == "PRR_2"; }), "a pending review is not activity");
 		const auto bot = std::ranges::find(pull.Activity, std::string{ "IC_1" }, &core::babysat_activity::Id);
 		expect(bot != pull.Activity.end() && bot->Bot && bot->Kind == core::babysat_activity_kind::comment, "a bot's comment outside a conversation");

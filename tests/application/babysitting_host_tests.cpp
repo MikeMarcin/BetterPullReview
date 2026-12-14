@@ -748,12 +748,16 @@ namespace {
 		test.tick(4 * 24 * 60 * 60);
 		const auto shown = status_of(*test.Host, test.Now);
 		expect(shown.Button == core::babysat_button::ask_again && shown.Act && shown.Act->Reviewers == std::vector<std::string>{ "bob" }, "Still waiting offers Ask again");
-		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
+		auto       fresh            = answer({ { ref(1), waiting } });
+		const auto user             = application::babysat_reviewer_identity{ .Login = "bob", .PullRequestNode = "PR_1", .UserNode = "U_bob" };
+		fresh.Results.front().Users = { { .Login = "other", .PullRequestNode = "PR_1", .UserNode = "U_other" }, user };
+		test.Provider.Script.push_back(std::move(fresh));
 		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
 		test.Acts.Script.push_back({ .Kind = application::babysat_act_answer_kind::lost });
 		expect(test.Host->press(ref(1), *shown.Act), "Ask again is pressed");
 		test.Lane.drain();
 		expect(test.Acts.Requests.size() == 1U && test.Acts.Requests.front().Act.Kind == core::babysat_act_kind::ask_again, "AC03: one request of bob's review is sent");
+		expect(test.Acts.Requests.front().Reviewer == user, "Ask again carries just the named user's identity from the fresh read");
 		expect(acts_of(*test.Host).back().Outcome == core::babysat_act_outcome::lost, "its answer was lost");
 		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
 		expect(test.Host->press(ref(1), *shown.Act), "pressed again");

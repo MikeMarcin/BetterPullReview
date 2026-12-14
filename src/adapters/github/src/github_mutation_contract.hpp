@@ -176,7 +176,7 @@ namespace bpr::adapters::github::detail {
 		update_pull_request_branch,
 		/// RFC-BPR-0144 ([[BPR-2567]]). REST: the awaited reviewers' review
 		/// requested again, `POST /pulls/{n}/requested_reviewers` with their
-		/// logins, sent once on a press of Ask again.
+		/// logins and team slugs. A single person uses request_reviews.
 		request_reviewers_again,
 		/// [[BPR-2543]]. One team slug, POST requested_reviewers.
 		request_team_review,
@@ -288,6 +288,9 @@ namespace bpr::adapters::github::detail {
 		std::string                            Name;
 		std::uint32_t                          Number = 0U;
 		core::babysat_act                      Act;
+		/// For the single-user RequestReviews document only.
+		std::string PullRequestNode;
+		std::string ReviewerNode;
 
 		auto operator<=>(const babysat_act_wire&) const = default;
 	};
@@ -758,6 +761,8 @@ namespace bpr::adapters::github::detail {
 		/// Not an answer the act's contract knows: what happened is unknown.
 		unknown,
 	};
+	[[nodiscard]] auto classify_babysat_reviewer_response(const babysat_act_wire& aExpected, const review_mutation_wire_response& aResponse) -> babysat_act_reply;
+
 	[[nodiscard]] auto classify_babysat_act_response(review_mutation_operation aOperation, const review_mutation_wire_response& aResponse) noexcept -> babysat_act_reply;
 
 	/// \brief [[BPR-2329]]. Compiles `EnableAutoMerge` (with its method) or

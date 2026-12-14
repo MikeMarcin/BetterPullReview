@@ -5014,6 +5014,9 @@ endif()
 if(APPLE)
     bpr_add_executable(test_live_second_account_course live_second_account_course.cpp)
     target_link_libraries(test_live_second_account_course PRIVATE BetterPullReview::Composition)
+    # [[BPR-2569]]. Observe the real profile's press counts and shorten
+    # only the disposable draft's wait through the test fixture interface.
+    target_compile_definitions(test_live_second_account_course PRIVATE BPR_BUILD_TESTING=1)
     bpr_enable_hardening(test_live_second_account_course)
     bpr_enable_warnings(test_live_second_account_course)
 endif()

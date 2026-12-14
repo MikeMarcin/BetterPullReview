@@ -103,6 +103,11 @@
 //       `tests/end_to_end/babysit_live_course.py`, which makes the pull
 //       request, fails and passes its required check, reviews it as the test
 //       account and closes it. The course itself writes nothing to GitHub.
+//   --course babysit-reminder --root DIR --pull N --login MikeMarcin --expected-head SHA
+//       [[BPR-2569]]. The operator requests MikeMarcinTest only after
+//       the baseline. The sole press is Ask again for that same person.
+//       Use the draft from live_session_course.py --reminder.
+//
 //   --course babysit-acts --root DIR --pull N
 //       RFC-BPR-0139 AC11 ([[BPR-2557]]). Saves MikeMarcin/BPR-Test, presses
 //       Babysit on #N's Home row, and in Babysitting Options… sets Rerun
@@ -144,6 +149,7 @@
 //       the window's own Publish and Approve. Driven by
 //       `tests/end_to_end/live_session_course.py`, which makes and closes
 //       the disposable pull requests and checks GitHub's answer with `gh`.
+#include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/wait_for_state.hpp"
 #include "bpr/app/github_application.hpp"
 #include "bpr/app/profile_desktop.hpp"
@@ -304,6 +310,7 @@ namespace {
 		/// The gh account the course's own profile connects; empty: the
 		/// one the setup chooses (gh's active account).
 		std::string Login;
+		std::string ExpectedHead;
 	};
 
 	auto parse(const QStringList& aArguments) -> options
@@ -322,6 +329,8 @@ namespace {
 				result.Author = value;
 			} else if (key == "--path") {
 				result.Path = value;
+			} else if (key == "--expected-head") {
+				result.ExpectedHead = value;
 			} else if (key == "--login") {
 				result.Login = value;
 			} else if (key == "--second") {
@@ -354,10 +363,11 @@ namespace {
 			fail("the navigation course cannot approve a pull request or ask an agent");
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "tour-import" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "feedback-response" && result.Course != "address-feedback" && result.Course != "failed-check")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-reminder" && result.Course != "babysit-update" && result.Course != "feedback-response" && result.Course != "address-feedback" && result.Course != "failed-check")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
 			|| (result.Course == "tour-import" && (result.Login != "MikeMarcin" && result.Login != "MikeMarcinTest"))
+			|| (result.Course == "babysit-reminder" && (result.Login != "MikeMarcin" || result.ExpectedHead.size() != 40U || !result.Agent.empty() || std::filesystem::exists(result.Root / "data")))
 			|| (result.Course == "failed-check" && (result.Login != "MikeMarcin" || !result.Agent.empty()))
 			|| (result.Course == "feedback-response" && (result.Path.empty() || result.Login != "MikeMarcin" || !result.Author.starts_with("bpr-three-presses/") || std::filesystem::canonical(result.Agent).filename() != "bpr_fixture_agent" || std::filesystem::exists(result.Root / "data")))
 			|| (result.Course == "address-feedback" && (result.Path.empty() || result.Login != "MikeMarcin"))
@@ -666,7 +676,7 @@ namespace {
 	/// both acts turned on as a person turns them on, and reports every read
 	/// until the operator says stop. It forces no cycle and sends nothing
 	/// itself.
-	void babysit_acts_course(const options& aOptions, qt::workbench_window& aWindow)
+	void babysit_acts_course(const options& aOptions, app::github_application& aApp, qt::workbench_window& aWindow)
 	{
 		aWindow.open_repository_addition();
 		require([&] { return aWindow.repository_addition_draft()->isVisible() && aWindow.saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card", std::chrono::seconds{ 60 });
@@ -705,6 +715,68 @@ namespace {
 		};
 		babysit->trigger();
 		require([&] { return readAt() != 0; }, "Babysit reads at once", std::chrono::seconds{ 120 });
+		if (aOptions.Course == "babysit-reminder") {
+			const auto ref = mine()->Ref;
+			if (ref.Host != "github.com" || ref.Repository != "MikeMarcin/BPR-Test" || mine()->Memory.Head != aOptions.ExpectedHead || !mine()->Title.starts_with("BPR-2569 ") || !mine()->Memory.Acts.empty()) {
+				fail("the first read did not match the disposable reminder sample");
+			}
+			auto* const host = app::detail::github_application_fixture_access::babysitting(aApp);
+			if (!host) {
+				fail("the reminder needs the profile's host");
+			}
+			// The live reviewer has just reviewed. Shorten only this disposable
+			// pull request's reminder interval, leaving both act grants off.
+			auto options        = mine()->Options;
+			options.WaitSeconds = 1;
+			host->set_options(ref, options);
+			require([&] { return host->quiescent() && mine() && mine()->Options.WaitSeconds == 1; }, "the short course interval");
+			checkpoint(aOptions.Root, "baseline", aOptions.ExpectedHead);
+			if (!aWindow.open_babysitting_status(ref)) {
+				fail("the watched draft needs a status");
+			}
+			auto* const status = aWindow.babysitting_status();
+			require([&] { return status && status->isVisible() && status->check_now()->isEnabled(); }, "Check now on the watched draft");
+			status->check_now()->click();
+			require([&] { return status->status() && status->status()->Button == core::babysat_button::ask_again && status->primary()->isEnabled(); }, "Ask again after the independent review request");
+			const auto shown = *status->status();
+			if (shown.Ref != ref || !shown.Act || !shown.Act->Pressed || shown.Act->Kind != core::babysat_act_kind::ask_again || shown.Act->Head != aOptions.ExpectedHead || shown.Act->Reviewers != std::vector<std::string>{ "MikeMarcinTest" }) {
+				fail("the press must request just the test reviewer on the original head");
+			}
+			status->primary()->click();
+			require([&] {
+				return mine() && host->quiescent() && !aWindow.babysitting().Pressing && !mine()->Memory.Acts.empty();
+			},
+					"the review request settles");
+			const auto verify = [&] {
+				const auto counts = host->statistics();
+				if (counts.Presses != 1U || counts.PressesSent != 1U || counts.ActsSent != 1U || counts.Prepared != 0U) {
+					fail("expected one sent press and no preparation");
+				}
+				const auto* pull = mine();
+				if (!pull || pull->Memory.Head != aOptions.ExpectedHead || pull->Memory.Acts.size() != 1U || std::ranges::count(pull->Log, core::babysat_reason::pressed, &core::babysat_log_entry::Reason) != 1) {
+					fail("expected one recorded press on the same head");
+				}
+				const auto& act = pull->Memory.Acts.front();
+				if (act.Kind != core::babysat_act_kind::ask_again || act.Subject != "MikeMarcinTest" || act.Outcome != core::babysat_act_outcome::sent) {
+					fail("GitHub did not confirm the single reminder");
+				}
+			};
+			verify();
+			checkpoint(aOptions.Root, "reminded", aOptions.ExpectedHead);
+			const auto last = readAt();
+			if (!aWindow.open_babysitting_status(ref)) {
+				fail("the watched draft must still have a status");
+			}
+			require([&] { return status->isVisible() && status->check_now()->isEnabled(); }, "Check now after the reminder");
+			status->check_now()->click();
+			require([&] { return readAt() > last && host->quiescent(); }, "a later read on the same draft");
+			verify();
+			status->close();
+			aWindow.stop_babysitting(ref);
+			require([&] { return mine() == nullptr || mine()->EndedAt.has_value(); }, "stop watching the disposable draft");
+			say("reminder:confirmed");
+			return;
+		}
 		// Both acts on, in Babysitting Options… as a person turns them on.
 		aWindow.open_babysitting_options(mine()->Ref);
 		auto* const dialog = aWindow.babysitting_options();
@@ -3085,8 +3157,11 @@ try {
 		live_draft_push_course(chosen, *owner, *window);
 	} else if (chosen.Course == "babysit") {
 		babysit_course(chosen, *window);
-	} else if (chosen.Course == "babysit-acts") {
-		babysit_acts_course(chosen, *window);
+	} else if (chosen.Course == "babysit-acts" || chosen.Course == "babysit-reminder") {
+		if (chosen.Course == "babysit-reminder" && login != chosen.Login) {
+			fail("the reminder requires the author account");
+		}
+		babysit_acts_course(chosen, *owner, *window);
 	} else if (chosen.Course == "babysit-update") {
 		babysit_update_course(chosen, *window);
 	} else if (chosen.Course == "failed-check") {

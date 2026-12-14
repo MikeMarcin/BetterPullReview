@@ -1,5 +1,6 @@
 #include "github_babysat_read.hpp"
 
+#include "bpr/core/reviewer_team.hpp"
 #include "github_http_helpers.hpp"
 #include "github_json_preflight.hpp"
 #include "github_notifications_read.hpp"
@@ -205,12 +206,14 @@ namespace bpr::adapters::github::detail {
 
 		struct reviewer_json
 		{
+			std::optional<std::string> Id;
+			std::optional<actor_json>  Organization;
 			std::string                Typename;
 			std::optional<std::string> Login;
 			std::optional<std::string> Slug;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("__typename", &reviewer_json::Typename, "login", &reviewer_json::Login, "slug", &reviewer_json::Slug);
+				static constexpr auto value = glz::object("__typename", &reviewer_json::Typename, "id", &reviewer_json::Id, "organization", &reviewer_json::Organization, "login", &reviewer_json::Login, "slug", &reviewer_json::Slug);
 			};
 		};
 
@@ -243,6 +246,7 @@ namespace bpr::adapters::github::detail {
 
 		struct pull_request_json
 		{
+			std::optional<std::string>     Id;
 			std::uint32_t                  Number = 0U;
 			std::string                    State;
 			bool                           IsDraft = false;
@@ -259,7 +263,7 @@ namespace bpr::adapters::github::detail {
 			review_requests_json           ReviewRequests;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("number", &pull_request_json::Number, "state", &pull_request_json::State, "isDraft", &pull_request_json::IsDraft,
+				static constexpr auto value = glz::object("id", &pull_request_json::Id, "number", &pull_request_json::Number, "state", &pull_request_json::State, "isDraft", &pull_request_json::IsDraft,
 														  "headRefOid", &pull_request_json::HeadRefOid,
 														  "baseRefName", &pull_request_json::BaseRefName, "mergeStateStatus", &pull_request_json::MergeStateStatus,
 														  "reviewDecision", &pull_request_json::ReviewDecision, "autoMergeRequest", &pull_request_json::AutoMergeRequest,
@@ -466,7 +470,7 @@ namespace bpr::adapters::github::detail {
 			return *aPermission == "WRITE" || *aPermission == "MAINTAIN" || *aPermission == "ADMIN";
 		}
 
-		[[nodiscard]] auto read_of(const pull_request_json& aPull, const std::optional<std::string>& aPermission, const std::string_view aViewer) -> core::babysat_read
+		[[nodiscard]] auto read_of(const pull_request_json& aPull, const std::optional<std::string>& aPermission, const std::string_view aViewer, std::vector<application::babysat_reviewer_identity>& aUsers) -> core::babysat_read
 		{
 			auto read      = core::babysat_read{ };
 			read.State     = aPull.State == "MERGED" ? core::babysat_pull_request_state::merged
@@ -555,9 +559,16 @@ namespace bpr::adapters::github::detail {
 					continue;
 				}
 				const auto& reviewer = *request.RequestedReviewer;
-				auto        name     = reviewer.Typename == "Team" ? reviewer.Slug.value_or("") : reviewer.Login.value_or("");
-				if (!name.empty()) {
-					read.AwaitedReviewers.push_back(std::move(name));
+				if (reviewer.Typename == "Team" && reviewer.Organization && reviewer.Slug) {
+					const auto name = reviewer.Organization->Login + "/" + *reviewer.Slug;
+					if (core::parse_reviewer_team(name)) {
+						read.AwaitedReviewers.push_back(name);
+					}
+				} else if (reviewer.Typename == "User" && reviewer.Login && !reviewer.Login->empty() && !reviewer.Login->contains('/')) {
+					read.AwaitedReviewers.push_back(*reviewer.Login);
+					if (aPull.Id && reviewer.Id && aPull.Id->size() <= 256U && reviewer.Id->size() <= 256U) {
+						aUsers.push_back({ .Login = *reviewer.Login, .PullRequestNode = *aPull.Id, .UserNode = *reviewer.Id });
+					}
 				}
 			}
 			return read;
@@ -611,7 +622,7 @@ namespace bpr::adapters::github::detail {
 				entry.Failure = core::babysat_read_failure::unreachable;
 			} else if (alias->second && alias->second->PullRequest && alias->second->PullRequest->Number == static_cast<std::uint32_t>(ref.Number)
 					   && !alias->second->PullRequest->HeadRefOid.empty()) {
-				entry.Read = read_of(*alias->second->PullRequest, alias->second->ViewerPermission, aViewer);
+				entry.Read = read_of(*alias->second->PullRequest, alias->second->ViewerPermission, aViewer, entry.Users);
 			}
 			answer.Results.push_back(std::move(entry));
 		}

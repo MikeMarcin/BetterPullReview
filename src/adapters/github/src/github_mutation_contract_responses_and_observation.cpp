@@ -114,10 +114,11 @@ namespace bpr::adapters::github::detail {
 
 		struct reviewer_write_response_json
 		{
-			reviewer_write_data_json Data;
+			reviewer_write_data_json          Data;
+			std::optional<glz::raw_json_view> Errors;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("data", &reviewer_write_response_json::Data);
+				static constexpr auto value = glz::object("data", &reviewer_write_response_json::Data, "errors", &reviewer_write_response_json::Errors);
 			};
 		};
 
@@ -845,6 +846,35 @@ namespace bpr::adapters::github::detail {
 			}
 			return ordered_reconciliation(std::move(result));
 		}
+	}
+
+	// An already-pending request can remain pending. A 200 by itself does
+	// not confirm a write. Require the exact pull request and user back.
+	auto classify_babysat_reviewer_response(const babysat_act_wire& aExpected, const review_mutation_wire_response& aResponse) -> babysat_act_reply
+	{
+		if (aResponse.Status >= 400 && aResponse.Status < 500) {
+			return babysat_act_reply::refused;
+		}
+		if (aResponse.Status != 200 || !response_headers_valid(aResponse) || aExpected.Act.Kind != core::babysat_act_kind::ask_again || aExpected.Act.Reviewers.size() != 1U) {
+			return babysat_act_reply::unknown;
+		}
+		const auto response = document<reviewer_write_response_json>(aResponse);
+		if (!response) {
+			return babysat_act_reply::unknown;
+		}
+		if (std::holds_alternative<std::nullptr_t>(response->Data.Request)) {
+			return babysat_act_reply::refused;
+		}
+		const auto& pull = std::get<reviewer_payload_json>(response->Data.Request).PullRequest;
+		if (response->Errors || pull.Id != aExpected.PullRequestNode || pull.Number != aExpected.Number || pull.Repository.NameWithOwner != aExpected.Owner + "/" + aExpected.Name
+			|| pull.ReviewRequests.Nodes.size() != pull.ReviewRequests.TotalCount || pull.ReviewRequests.TotalCount > 100U) {
+			return babysat_act_reply::unknown;
+		}
+		const auto matches = [&](const reviewer_request_node_json& aNode) {
+			const auto& user = aNode.RequestedReviewer;
+			return user && user->Typename == "User" && user->Id == aExpected.ReviewerNode && user->Login == aExpected.Act.Reviewers.front();
+		};
+		return std::ranges::count_if(pull.ReviewRequests.Nodes, matches) == 1 ? babysat_act_reply::done : babysat_act_reply::unknown;
 	}
 
 	auto parse_reviewer_response(
