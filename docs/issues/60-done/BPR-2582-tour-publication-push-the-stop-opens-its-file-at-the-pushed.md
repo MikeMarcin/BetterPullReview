@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2582"
 title: "Tour publication push: the stop opens its file at the pushed head (Windows flake)"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["win"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2580--BPR-2584--84c2c990fab7.json","origin":"full Windows suites on 2026-12-08, recorded on BPR-2525","milestone_plan":{"id":"bpr-2582-windows-release-suites","path":"docs/rfcs/plans/bpr-2582-windows-release-suites/milestone-plan.json"}}
-acceptance: [{"criterion":"The course prints which file and head the stop opened on failure","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"tests/end_to_end/review_tour_publication_public_path.cpp prints tour-push-opened: on any miss and fails at once on an earlier-head open (macOS negative control, 16/96 at the unfixed app, recorded below)"}},{"criterion":"The cause is found and fixed","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"epoch_settling() waits for the epoch to adopt the last accepted handoff's head (Cause and Change below). Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release) at 86775024c, the row run directly from the SSH session with its CTest environment: 16 of 16 eight at once (11.5-12.9 s) and 16 of 16 eight at once with BPR_TEST_JITTER_SEED=2582 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (45.5-49.3 s); no run printed tour-push-opened:. Logs C:\\bpr-winev\\a2581\\evidence\\d-push1, d-push2."}},{"criterion":"Two full Windows suites pass","outcome":"pending","revision":"8b9101d79fd4ecd495fa9bb7c4d1788bac355d0a","evidence":{"kind":"observation","detail":"application_review_tour_publication_push passed in 48.5609 s in comprehensive directFull1 on JaegAW (1,168 passed, 17 failed). The two earlier full suites at a0479832c had 22 and 24 failures. Two successful suites remain required."}}]
+acceptance: [{"criterion":"The course prints which file and head the stop opened on failure","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"tests/end_to_end/review_tour_publication_public_path.cpp prints tour-push-opened: on any miss and fails at once on an earlier-head open (macOS negative control, 16/96 at the unfixed app, recorded below)"}},{"criterion":"The cause is found and fixed","outcome":"pass","revision":"86775024c","evidence":{"kind":"command","detail":"epoch_settling() waits for the epoch to adopt the last accepted handoff's head (Cause and Change below). Windows station JaegAW (ssh aito-main-win), windows-qualification-release (Release) at 86775024c, the row run directly from the SSH session with its CTest environment: 16 of 16 eight at once (11.5-12.9 s) and 16 of 16 eight at once with BPR_TEST_JITTER_SEED=2582 BPR_TEST_JITTER_MAX_MS=400 BPR_TEST_TIME_SCALE=3 (45.5-49.3 s); no run printed tour-push-opened:. Logs C:\\bpr-winev\\a2581\\evidence\\d-push1, d-push2."}},{"criterion":"Two full Windows Release suites pass","outcome":"pass","revision":"25c87de7a1079bfe1574a3d427e985b3ece72130","evidence":{"kind":"command","detail":"JaegAW, directFull7 and directFull12 at 25c87de7a. Both comprehensive Release runs passed 1,185 of 1,185 with zero skips. application_review_tour_publication_push passed in 12.49 s and 12.41 s."}}]
 ---
 
 # BPR-2582: Tour publication push: the stop opens its file at the pushed head (Windows flake)
@@ -461,3 +461,45 @@ contract failure. Neither required full-suite pass is claimed.
 The `application_review_tour_publication_push` row passed in 15.37 s
 at `8e2279243` on JaegAW. The full `directFull6` run failed seven
 other rows, listed on [[BPR-2526]]. No full-suite pass is claimed.
+
+### Windows Release verification on 2026-12-14
+
+On JaegAW, `directFull7` and `directFull12` at `25c87de7a` each passed
+all 1,185 checks with zero skips. I matched the comprehensive selection
+and manifest to the timings, the three preliminary checks and all
+1,182 JUnit results per run. The runs took 4,732.65 s and 4,707.97 s.
+
+`application_review_tour_publication_push` passed in
+12.49 s and 12.41 s.
+
+The intervening suites passed this row. None counts as a full
+pass. Counts include all three preliminary checks. No test skipped.
+
+| Run | Row (s) | Passed of 1,185 | Failures |
+|---|---|---|---|
+| `directFull8` | 12.57 | 1,184 | `application_profile_window_review_restoration_public_path` |
+| `directFull9` | 12.27 | 1,184 | `application_first_tab_comparison` |
+| `directFull10` | 14.01 | 1,183 | `git_process_contract`, `git_cache_contract` |
+| `directFull11` | 13.13 | 1,184 | `application_feedback_response_across_windows_public_path` |
+
+[[BPR-2526]] records the failures in runs eight and nine. I checked
+the restoration setup on 16 more fresh disposable profiles with
+the registered test environment. All 16 passed. An earlier diagnostic
+attempt lacked the test environment and reached no epoch records.
+The first-tab test passed three times separately in 19.92, 19.19
+and 19.41 seconds. In three private instrumented runs, updating the
+review on the GUI thread took 68 to 72 ms of an 81 to 102 ms input
+gap. All three probes exceeded the initial load gap limit. The traces
+do not establish the cause of the earlier 237.1 ms delay.
+
+Run ten failed Git adapter construction with `unsupported_git` and
+the cache abort after restoring a substituted test repository's
+original directory. Alone on the same build, these two tests passed
+in 251.59 and 35.06 seconds. Both had passed in all nine preceding
+suites. The two original failures remain unexplained. No timeout,
+assertion or row selection changed.
+
+In run eleven the feedback test timed out after 60 seconds waiting
+for the comparison in a second open PR. It passed in all ten previous
+suites, in six isolated repeats with a private temporary folder and
+in run twelve. The timeout alone cannot identify its cause.
