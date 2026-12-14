@@ -93,3 +93,21 @@ in launch and 823.76 ms in responsiveness. Main to Home took 836.09
 and 840.72 ms, and process to Home took 859.27 ms in launch. Each met
 1,000 ms. The later theme phases failed as recorded in [[BPR-2526]].
 These startup results do not erase the standalone failures.
+
+### Sixth direct Windows Release suite on 2026-12-13
+
+At `8e2279243` on JaegAW all four runs met the original 1,000 ms
+limit. The paired figures are launch and responsiveness. The last
+column includes process creation in launch. All values are in ms.
+
+| Run | Composition 1 | Composition 2 | Main to Home 1 | Main to Home 2 | Process to Home |
+|---|---|---|---|---|---|
+| `directLarge14` | 802.51 | 836.36 | 819.01 | 853.05 | 842.18 |
+| `directLarge15` | 781.33 | 829.61 | 797.12 | 848.90 | 819.77 |
+| `directLarge16` | 810.46 | 814.29 | 826.29 | 831.31 | 848.98 |
+| `directFull6` | 812.66 | 828.76 | 828.54 | 845.86 | 852.47 |
+
+The fresh-profile fix at `ed0325893` avoids creating unused stores
+during startup. The earlier misses stand. These results close the
+startup criterion. [[BPR-2526]] tracks the additional full-suite rows
+for launch and History and records the seven failures elsewhere.

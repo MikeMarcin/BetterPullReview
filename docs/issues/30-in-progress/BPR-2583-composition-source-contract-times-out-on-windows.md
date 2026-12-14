@@ -130,3 +130,10 @@ before `BPR_BUILD_LIVE_FEEDBACK_COURSE` was declared. A warm cache
 already held its default. `34aa6accf` moves the declaration before the
 observation. The release contract and 20 focused local checks passed.
 Both full passing suites are still required.
+
+### Sixth direct Windows Release suite on 2026-12-13
+
+At `8e2279243` on JaegAW, `application_composition_source_contract`
+passed in 62.22 s and `native_release_contract` passed in 76.35 s.
+Seven other rows failed. [[BPR-2526]] records the results and the
+checker repair. The full `directFull6` run earns no suite credit.

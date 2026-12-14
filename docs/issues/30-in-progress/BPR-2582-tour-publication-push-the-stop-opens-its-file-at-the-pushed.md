@@ -455,3 +455,9 @@ passed in 13.10 s. The Windows run `directFull5` passed 1,179 of 1,182,
 with three failures and no skips. Both publication and composition
 passed. [[BPR-2526]] records the two theme misses and the release
 contract failure. Neither required full-suite pass is claimed.
+
+### Sixth direct Windows Release suite on 2026-12-13
+
+The `application_review_tour_publication_push` row passed in 15.37 s
+at `8e2279243` on JaegAW. The full `directFull6` run failed seven
+other rows, listed on [[BPR-2526]]. No full-suite pass is claimed.

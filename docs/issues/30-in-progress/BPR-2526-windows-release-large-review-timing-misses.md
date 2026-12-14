@@ -520,3 +520,29 @@ These six diagnostic runs earn no Windows qualification credit.
 The nine registered arm64 Release checks passed including the timing
 control, active work, responsiveness, launch and History. Light and dark
 took 53.92 and 72.24 ms in responsiveness, 24.81 and 35.11 ms in launch.
+
+### Sixth direct Windows Release suite on 2026-12-13
+
+I matched JUnit, head `8e2279243`, the four reports per run and
+the JaegAW benchmark SHA-256
+`e144fca3f1bd862f549bfd76fb172dfd449e3966bba1d114c08c4721c90c49c9`.
+The first three runs were standalone. Each launch and responsiveness
+course captured 25 interaction frames. All twelve course results passed.
+[[BPR-2584]] records the unchanged startup budget.
+
+| Run | Launch s | Responsiveness s | History s | History shutdown gap ms | Longest theme ms | Longest input gap ms |
+|---|---|---|---|---|---|---|
+| `directLarge14` | 13.63 | 13.93 | 431.08 | 14.06 | 77.95 | 81.82 |
+| `directLarge15` | 13.24 | 13.13 | 415.38 | 13.73 | 77.96 | 97.89 |
+| `directLarge16` | 13.43 | 13.41 | 430.67 | 17.47 | 75.42 | 84.54 |
+| `directFull6` | 13.28 | 13.03 | 411.92 | 18.30 | 76.33 | 75.65 |
+
+`directFull6` passed 1,175 of 1,182 with no skips in 5,087.56 s.
+Five boundary checks could not use the pinned checker. After an offline
+repair in the private checkout and staging the pinned digest, all five
+passed separately. `sqlite_prompt_pack_storage` failed its first saved
+profile read. [[BPR-2226]] records the Windows fix at `25c87de7a`.
+`application_large_review_active_work` reached quiescence in 176.7 ms,
+over 150 ms. Its input gap during close was 22.46 ms. That row passed
+in the five earlier direct suites. The limit stands. The run supplies
+one set of passing launch and History rows after the capture change.
