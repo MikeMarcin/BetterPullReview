@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0144"
 title: "A raise comes with its status and one button: the write itself, or the decision that is waiting"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-12-07 from the babysit-pr-v1 pack, where it was RFC-DRAFT-0007","inspected_revision":"9054d41629d9adf489dcc04a8e2904d8cebe9ce7","milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"baseline":"1469e64e152b56018158513599ce24921b7406b2"}
 depends_on: ["RFC-BPR-0069", "RFC-BPR-0115", "RFC-BPR-0122", "RFC-BPR-0138", "RFC-BPR-0139", "RFC-BPR-0141", "RFC-BPR-0145"]
 ---
@@ -163,5 +163,5 @@ waiting are proposals: P20, P23 and P28 in the
 
 [Status and the one-write buttons](../issues/60-done/BPR-2567-status-and-the-one-write-buttons.md),
 [the hand-off to Address feedback](../issues/60-done/BPR-2568-a-raise-hands-the-response-to-address-feedback.md)
-and [closeout](../issues/30-in-progress/BPR-2569-close-rfc-0144.md) form the
+and [closeout](../issues/60-done/BPR-2569-close-rfc-0144.md) form the
 last two babysitting [milestones](plans/babysit-pr-v1/milestone-plan.json).
