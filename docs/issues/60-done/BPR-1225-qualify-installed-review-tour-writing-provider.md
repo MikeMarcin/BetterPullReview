@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-1225"
 title: "Qualify the installed review-tour writing provider"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: ["BPR-1013"]
 metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC43-10"],"source_card":"BPR-1013","excluded_from_terminal_scope":true,"owner_answers":{"2026-10-09":{"bpr1225-provider":"Claude code, sonnet-5-5, my account, yes\nCodex cli, gpt-6.1-sol , my account, yes","source":"wizard bpr-owner-inputs-20261009-v001, session 10567d12-3a30-44d5-ab84-ebbd3af1b500, revision 2"}},"milestone_plan":{"id":"bpr-1225-installed-tour-writing","path":"docs/rfcs/plans/bpr-1225-installed-tour-writing/milestone-plan.json"}}
+acceptance: [{"criterion":"AC43-10","outcome":"pass","revision":"4611eeb10b31283dff7d5ae6a1c935ca21806900","evidence":{"kind":"observation","detail":"The owner accepted the five installed Claude Code 2.1.345 Sonnet 5.5 samples in session bf7528895dd82f938da8e39cab97abdb. The real editor covered selection, undo, redo, stale deliveries, Settings Test and an empty stop. The separate fixture checks at 0cc4db059 cover the corrected redo caret. No Codex or removed outline capability is claimed."}}]
 ---
 
 # BPR-1225: Qualify the installed review-tour writing provider
@@ -72,7 +73,7 @@ Full rows, commands and identities are in the
   unchanged. Two causes: the installed CLI is not signed in outside the
   desktop app (`claude auth status`: `loggedIn: false`), and the writing
   launch's `--bare` never reads a Claude account sign-in anyway
-  ([BPR-1375](../60-done/BPR-1375-tool-free-writing-cannot-use-a-signed-in-claude-account.md)).
+  ([BPR-1375](BPR-1375-tool-free-writing-cannot-use-a-signed-in-claude-account.md)).
   The owner's model `claude-sonnet-5-5` was passed by a wrapper; the CLI logged
   it as `unrecognized_model` but no request reached the API to confirm or
   refuse it.
@@ -109,7 +110,7 @@ equivalent, the free version cli api same as codex". Writing runs the
 installed CLIs non-interactively on the owner's own subscription sign-in
 (Claude account for `claude -p`, ChatGPT account for Codex's non-interactive
 mode), never a paid API key. The work is
-[BPR-1375](../60-done/BPR-1375-tool-free-writing-cannot-use-a-signed-in-claude-account.md);
+[BPR-1375](BPR-1375-tool-free-writing-cannot-use-a-signed-in-claude-account.md);
 this card's qualification course reruns on its result.
 
 ## Rerun after BPR-1375, 2026-10-09: Claude answers, the result is refused
@@ -221,10 +222,10 @@ The [installed course](../../verification/RFC-BPR-0039-0043.md#installed-stop-wr
 records five Claude responses, two cancellations before inference and
 the refusal of unsupported Codex writing. Selection, quoted instructions,
 empty input and Settings Test reached their expected outcomes. The
-current stop editor has no outline action. AC43-10 awaits the owner's
+current stop editor has no outline action. At handoff AC43-10 awaited the owner's
 judgment of the saved examples on `writing-quality`.
 
-Session `bf7528895dd82f938da8e39cab97abdb` is open at sequence 3.
+Session `bf7528895dd82f938da8e39cab97abdb` opened at sequence 3.
 Its external state is `/Users/jaeger/.attended-review-state/bpr-claude-writing-20261213.ked2et_m/state`.
 
 ## Redo caret on 2026-12-13
@@ -236,4 +237,25 @@ visible consequence. Typing after Redo could insert text at the start
 of the stop or past the punctuation. A command in the native undo
 block now separates later typing without formatting the selection.
 The [redo checks](../../verification/RFC-BPR-0039-0043.md#bpr-1225-redo-caret-on-2026-12-13)
-passed. The writing samples and pending quality judgment are unchanged.
+passed. The writing samples are unchanged.
+
+## Owner decisions on 2026-12-13
+
+The owner accepted the following on `4611eeb10` in session
+`bf7528895dd82f938da8e39cab97abdb`. I verified the decisions against the
+reviewed content and fingerprints at sequence 6. Review ended
+at sequence 7. The server stopped and the protected paths were
+released.
+
+- `writing-quality` accepted in `d0806ecb-4d35-4d8b-93d3-4e08949fbef4`.
+
+AC43-10 passes for the current stop editor and the installed Claude
+Code 2.1.345 subscription with Sonnet 5.5. The five saved responses
+matched the course output. The owner also accepted the earlier Problem
+and Solution examples in October. The current stop editor offers
+neither those fields nor the outline action. The current selection,
+quoted instruction, empty stop and Settings Test all completed. This
+leaves the original October failures on record. Codex refuses this
+tool-free operation before launch and has no quality verdict.
+The later caret correction used the recorded rewrites with no further
+inference.
