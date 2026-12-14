@@ -77,3 +77,11 @@ On JaegAW at fb6e5676b both composition starts passed. The launch
 child missed main to Home at 1,020.30 ms and process to Home at
 1,070.25 ms. The separate responsiveness course passed at 819.65 ms
 from main to Home. [[BPR-2526]] records the later phases.
+
+### Fourth direct Windows Release suite on 2026-12-13
+
+In `directFull4` at `99c61987a` on JaegAW, both composition starts
+passed the 1,000 ms limit at 881.84 and 840.78 ms. Launch also met the
+process-to-Home budget at 920.43 ms. The immediately preceding
+standalone series missed the limit by several seconds. [[BPR-2526]]
+retains both results for the repeatability check.

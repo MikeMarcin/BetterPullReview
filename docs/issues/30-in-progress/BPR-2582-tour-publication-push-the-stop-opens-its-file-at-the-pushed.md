@@ -420,3 +420,30 @@ batches timed out after 180.06 s. Serial creation of empty files on APFS
 cut setup to 10.243 s and cleanup to 9.006 s. The test passed in 19.34 s.
 The agent invocation and SQLite restoration tests passed beside it.
 Windows still needs a full run with the revised fixture and scheduling.
+
+### Fourth direct Windows Release suite on 2026-12-13
+
+On JaegAW, `directFull4` at `99c61987a` passed the pushed-head
+stop course in 14.97 s. I checked the selection and JUnit results.
+The runner took 89.92 minutes for 1,182 tests. There were 1,174 passes,
+eight failures and no skips. Neither of the two complete passing suites
+has been established.
+
+- `native_release_contract` reported Windows access denied while
+  setting up a temporary release cohort in the cross-worktree reservation
+  test. It needs another native run.
+- `application_composition_contract` failed compiling the tests-off
+  build. `140b5cd2d` guards the test-only prompt path.
+- `contained_temporary_usage_contract` and
+  `qualification_case_inventory_contract` failed. `0d84c18ac` contains
+  the two scripts' temporary files and updates the inventory after
+  checking all 30 Windows selectors and 260 case occurrences. Listing
+  cases gives no behavioural pass.
+- `fixture_agent_answers` and both `application_composed_drawer_fit`
+  scales failed. `32035b39d` follows the current fixture contract and
+  uses the offered review macro at 100 and 200 percent.
+- `application_thread_resolution_refresh` failed. `d42b2b745` starts
+  the independent held refresh explicitly, then resolves from the thread
+  card. Its two local runs passed.
+
+The new Windows run uses `d42b2b745`. Local checks do not qualify it.

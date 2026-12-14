@@ -111,3 +111,11 @@ The source contract passed again on JaegAW in 62.92 s, at fb6e5676b.
 I matched directFull3 timings, selection and JUnit results. The complete
 suite failed four of 1,185 checks, with no skips. See [[BPR-2526]] and
 [[BPR-2582]]. This gives no full-suite pass.
+
+### Fourth direct Windows Release suite on 2026-12-13
+
+On JaegAW, `directFull4` at `99c61987a` passed
+`application_composition_source_contract` in 67.39 s. The separate
+`application_composition_contract` failed in its tests-off build.
+[[BPR-2582]] records all eight failures and the corrections. The two
+complete passing suites are still outstanding.

@@ -459,3 +459,19 @@ graph after preflight. None were skipped.
   GUI CPU. No startup or input limit changed.
 
 [[BPR-2582]] records the three other failures and their individual repeats.
+
+### Fourth direct Windows Release suite on 2026-12-13
+
+On JaegAW, `directFull4` at `99c61987a` passed launch (13.98 s),
+responsiveness (13.29 s) and history (430.53 s) together. I matched the
+three recorded timings against the registered JUnit results. Launch
+took 881.84 ms for composition, 897.57 ms from main to Home and
+920.43 ms from process start to Home. Responsiveness recorded 840.78 ms
+and 859.21 ms for the first two intervals. The longest input gaps were
+54.86, 56.75 and 66.40 ms respectively. No limit changed.
+
+The preceding standalone `directLarge13` did not qualify. Process to
+Home took 8,579.63 ms, responsiveness took 10,826 ms from main to Home
+and history recorded a 768.15 ms gap. A single passing set in the suite
+does not establish the three required repetitions. [[BPR-2582]] records
+the full selection and failures.
