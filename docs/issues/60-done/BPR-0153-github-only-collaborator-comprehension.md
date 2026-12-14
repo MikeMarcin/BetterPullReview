@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-0153"
 title: "Confirm a GitHub-only collaborator understands a published defect"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: ["BPR-0149","BPR-0142"]
 metadata: {"original_parked_on":"awaiting-owner-verdict","origin_rfc":"RFC-BPR-0009","mandate_revision":"r4","disposition":"Standalone follow-up closed by explicit owner acceptance of real-world use on 2026-12-13. The scripted check was superseded.","owner_answers":{"2026-10-09":{"bpr0153-reader":"not now","source":"wizard bpr-owner-inputs-20261009-v001, session 10567d12-3a30-44d5-ab84-ebbd3af1b500, revision 1"},"2026-12-13":{"source":"direct owner response","decision":"Yes, accept the real-world experience and close BPR-0153"}},"milestone_plan":{"id":"bpr-0153-github-only-collaboration","path":"docs/rfcs/plans/bpr-0153-github-only-collaboration/milestone-plan.json"}}
+acceptance: [{"criterion":"Owner accepts real-world GitHub-only collaboration as sufficient for this standalone follow-up","outcome":"pass","revision":"58a3caa5d96bc108fb3d45e1dd35f37352265977","evidence":{"kind":"observation","detail":"On 2026-12-13 the owner reported successful use of BPR-authored pull requests including tours by several GitHub-only collaborators. The owner explicitly replaced the scripted defect and reply procedure and accepted closure. Both direct statements are preserved on the card. No specimen thread or independent reply trace is claimed."}}]
 ---
 
 # Confirm a GitHub-only collaborator understands a published defect
