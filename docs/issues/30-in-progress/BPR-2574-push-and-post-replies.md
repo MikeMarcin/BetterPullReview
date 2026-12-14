@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2574"
 title: "Push and post replies"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0145"]
 depends_on: ["BPR-2572", "BPR-2573", "BPR-2066", "BPR-2112"]
 metadata: {"criteria":["AC08","AC09","AC11","AC12","AC16"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0026-push-and-post-replies.md"}
