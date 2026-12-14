@@ -56,3 +56,18 @@ Session `a3d9f84957e3d237961a938ab11756c5` is ready and protected at event 6.
 State directory `/Users/jaeger/.attended-review-state/bpr-grant-20261213.1wjLI09z/reviewed/state`.
 Frozen revision `d37e72cd2df8fd452f5088285c25196fd06a5a70`. The two sessions on this build
 use separate programs. Keep the build until both reviews end.
+
+## Returned decisions on 2026-12-13
+
+Session `a3d9f84957e3d237961a938ab11756c5` returned through event 20.
+The reviewed revision was `d37e72cd2df8fd452f5088285c25196fd06a5a70`.
+
+- Rejected `reviewed-report` (`7fcd2afd-14eb-4c6d-ac13-687b41b05795`).
+- Accepted `reviewed-thread` (`36f16cf7-38d8-4178-ae2b-8755edda009f`).
+
+I verified the decisions against the original fingerprints. The session
+released its candidates at event 21 and the host stopped.
+
+The conversation placement was accepted. The owner wants the report in
+a file tab and observed the sample close when trying What changed. The
+report and the follow-up interaction need another check.
