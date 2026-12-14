@@ -813,7 +813,7 @@ Imported 2026-11-10 at the owner's request. RFC-BPR-0113 and RFC-BPR-0114 closed
 | [RFC-BPR-0118](RFC-BPR-0118-turn-a-draft-comment-into-an-exact-suggested-change.md) | Turn a draft comment into an exact suggested change | In Progress | RFC-BPR-0090, RFC-BPR-0101 |
 | [RFC-BPR-0119](RFC-BPR-0119-ask-the-agent-why-a-check-failed.md) | Ask the agent why a check failed | Auto-Verified | RFC-BPR-0011, RFC-BPR-0068, RFC-BPR-0101, RFC-BPR-0102 |
 | [RFC-BPR-0120](RFC-BPR-0120-the-agent-runs-a-planned-check-on-a-local-pr-draft.md) | The agent runs a planned check on a local PR draft | Auto-Verified | RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0108, RFC-BPR-0110, RFC-BPR-0128 |
-| [RFC-BPR-0121](RFC-BPR-0121-insights-shows-what-the-agents-did-and-what-was-kept.md) | Insights shows what the agents did and which suggestions were kept | Proposed | RFC-BPR-0086, RFC-BPR-0101 |
+| [RFC-BPR-0121](RFC-BPR-0121-insights-shows-what-the-agents-did-and-what-was-kept.md) | Insights shows what the agents did and which suggestions were kept | Auto-Verified | RFC-BPR-0086, RFC-BPR-0101 |
 
 Imported 2026-11-10 at the owner's request. RFC-BPR-0116 and RFC-BPR-0117 closed 2026-11-16 on the owner's decision, delivered through RFC-BPR-0128's Ask ([[BPR-2075]]; [[BPR-2077]], whose answer card criteria AC02 and AC03 are superseded, not passed); BPR-2074 and BPR-2076 closed as superseded by it. BPR-2078 is parked for owner review. [Import](assets/agent-assistance-v1.LIVE_IMPORT.md); [authored plan](plans/agent-assistance-v1/milestone-plan.json). The [proposed amendments](assets/agent-assistance-v1/AMENDMENTS.md) change the subject rule of two agent entry points and are applied by the owning milestones, not at import.
 

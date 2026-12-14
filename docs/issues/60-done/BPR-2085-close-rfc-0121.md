@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2085"
 title: "Verify and close RFC-BPR-0121"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0121"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0013-close-agent-insights.md","draft_title":"Close the Agents section in Insights"}
 depends_on: ["BPR-2084"]
 closeout_for: ["RFC-BPR-0121"]
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"78158946b8be416bbd696d416f2ca601b76738fa","evidence":{"kind":"command","detail":"The composed fixture passed again. In a fresh profile a single live question produced one Agent tab run and one answer in Insights. application_agent_invocation_host and application_insights_public_path, including four AI review runs, three answered and one failed."}},{"criterion":"AC02","outcome":"pass","revision":"78158946b8be416bbd696d416f2ca601b76738fa","evidence":{"kind":"command","detail":"The live session reported 1,397,280 billionths of a dollar. Both the one-run Agent tab row of Insights and the session showed less than $0.01. The mixed fixture also passed. The Qt and public-path tests distinguish $2.25 reported with one missing from zero. The SQLite course verifies the stored sum."}},{"criterion":"AC03","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"core_insights_agents and sqlite_insights_agents_storage cover offered and decided once, including prior keeps across restart."}},{"criterion":"AC04","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"sqlite_insights_agents_storage covers the earlier store version, purge, reset and anonymized counters without the text canaries."}},{"criterion":"AC05","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"command","detail":"qt_insights_agents_section compares every feature label and row to the core catalog. The composed render holds all ten features."}},{"criterion":"AC06","outcome":"pass","revision":"57b43de4f30d1eb48eab340ce2b7e8268604b560","evidence":{"kind":"observation","detail":"The owner accepted agents-counts in decision 055afb18-e03c-486c-a469-8f0a3c60b511. Both themes were checked separately after adding the requested alternating rows."}}]
 ---
 
 # BPR-2085: Verify and close RFC-BPR-0121
@@ -41,10 +42,21 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 
 ## Verification on 2026-12-13
 
-The macOS Insights, invocation and storage courses passed again. A real agent session with a reported cost is still needed to compare its Agent tab total with the corresponding sum in Insights.
+An offscreen macOS application with a fresh profile opened the disposable
+MikeMarcin/BPR-Test #240 on head `09b3cabde2a6bb82a078af86c7ad3f09bf451259`.
+The course used the composed application from `78158946b`, including the
+uncommitted prompt import changes. A local extension of the second-account
+course selected an installed Claude Code 2.1.345 entry (Haiku), verified
+subscription sign-in and limited the tool-free launch to one turn.
 
-The installed-agent exercise can spend provider usage. The guide uses
-a separate live profile at `06ef6b826` and disposable test data. Its
-launcher passed the self-test and offscreen startup check. No installed
-agent was asked. The guide is active as `3a2fd1a6-47fb-4ec7-ac06-ce8224b35a03`
-at `/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/installed/state`. Enter no credentials in the guide.
+The Agent tab session held exactly one answered turn. It reported
+1,397,280 billionths of a US dollar. The session and the Agent tab
+row of Insights both displayed less than $0.01. The row showed one run
+and one answer. This is the provider's reported estimate for the work.
+It used the subscription, with no paid API key. The composed Insights
+fixture also passed with a missing cost alongside a reported amount.
+The driver verified an unchanged review and removed the sample.
+[[BPR-2084]] records the owner's decision.
+
+The installed-agent guide was paused before any owner step. The direct
+course supersedes its request for this card.
