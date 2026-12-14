@@ -154,5 +154,5 @@ of the exact lines and the requirement to accept a draft still apply.
 ## Proposed delivery
 
 [Suggest the change](../issues/60-done/BPR-2078-suggest-the-change-from-a-draft-comment.md)
-and [closeout](../issues/20-ready/BPR-2079-close-rfc-0118.md) form the third
+and [closeout](../issues/30-in-progress/BPR-2079-close-rfc-0118.md) form the third
 [milestone](plans/agent-assistance-v1/milestone-plan.json).
