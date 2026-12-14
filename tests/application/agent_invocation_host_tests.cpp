@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -19,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -2980,6 +2982,64 @@ namespace {
 		expect(test.Processes.Starts == 1U && test.NativeSessions.Appended.size() == 1U && test.NativeSessions.Appended.front().Answered == test.Processes.AssistantItems.back(), "durable tour history stores the same terminal item the public tour consumes, excluding preliminary narration");
 	}
 
+	// [[BPR-2582]]. The 512 disjoint trees share neither seeds nor names.
+	// Join every task before inspecting the result or removing the root.
+	auto native_project_groups(const std::filesystem::path& aRoot, const bool aRemove) -> std::uintmax_t
+	{
+		const auto started = std::chrono::steady_clock::now();
+		// Parallel hard-link metadata updates cost more than creating
+		// separate empty files on APFS. Windows benefits from disjoint
+		// workers and short lists of links to a shared empty file.
+#if defined(__APPLE__)
+		constexpr auto workers      = 1U;
+		constexpr auto namesPerFile = 1U;
+#else
+		constexpr auto workers      = 4U;
+		constexpr auto namesPerFile = 64U;
+#endif
+		auto jobs = std::array<std::future<std::uintmax_t>, workers>{ };
+		for (auto lane = 0U; lane < workers; ++lane) {
+			jobs[lane] = std::async(std::launch::async, [&aRoot, lane, aRemove] {
+				auto entries = std::uintmax_t{ };
+				for (auto group = lane; group < 512U; group += workers) {
+					const auto directory = aRoot / ("group-" + std::to_string(group));
+					if (aRemove) {
+						entries += std::filesystem::remove_all(directory);
+						continue;
+					}
+					if (!std::filesystem::create_directory(directory)) {
+						throw std::runtime_error{ "could not create a private entry group" };
+					}
+					++entries;
+					// Keep each file's list of links short. The directory still
+					// has 513 real names, independent of how they share data.
+					auto seed = std::filesystem::path{ };
+					for (auto item = 0U; item < 513U; ++item) {
+						const auto path = directory / ("entry-" + std::to_string(item));
+						if (item % namesPerFile == 0U) {
+							if (!tests::create_sparse_file(path, 0U)) {
+								throw std::runtime_error{ "could not create an empty entry seed" };
+							}
+							seed = path;
+						} else {
+							std::filesystem::create_hard_link(seed, path);
+						}
+						++entries;
+					}
+				}
+				return entries;
+			});
+		}
+		auto total = std::uintmax_t{ };
+		for (auto& job : jobs) {
+			total += job.get();
+		}
+		const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+		std::cout << (aRemove ? "native-entry-fixture:cleanup_ms=" : "native-entry-fixture:setup_ms=") << elapsed.count() << '\n'
+				  << std::flush;
+		return total;
+	}
+
 	void native_project_size_does_not_gate_first_or_continued_turns(const bool aManyEntries = false)
 	{
 		const auto root    = tests::make_scratch_directory("bpr-native-large-project");
@@ -2996,25 +3056,12 @@ namespace {
 		const auto length   = aManyEntries ? 0ULL : 16ULL * 1024ULL * 1024ULL * 1024ULL + 1ULL;
 		check(tests::create_sparse_file(pressure, length), "make an owned project file without filling the disk");
 		if (aManyEntries) {
-			// Empty hard links use directory entries rather than hundreds of
-			// thousands of data allocations. Each seed stays below Windows'
-			// per-file hard-link limit. Count only successful creation calls.
-			auto entries = std::size_t{ 1U };
-			for (auto group = 0U; group < 512U; ++group) {
-				const auto directory = root / ("group-" + std::to_string(group));
-				auto       error     = std::error_code{ };
-				check(std::filesystem::create_directory(directory, error) && !error, "create this course's entry group");
-				const auto seed = directory / "seed";
-				check(tests::create_sparse_file(seed, 0U), "create this group's empty seed");
-				entries += 2U;
-				for (auto item = 0U; item < 512U; ++item) {
-					std::filesystem::create_hard_link(seed, directory / ("entry-" + std::to_string(item)), error);
-					check(!error, "create an owned empty hard-link entry");
-					++entries;
-				}
-			}
+			// Count successful directory and empty-file creation calls,
+			// including every link to a shared file on Windows and Linux.
+			const auto entries = 1U + native_project_groups(root, false);
 			check(entries == 263169U && entries > 262144U, "the entry fixture actually exceeds the former profile limit");
-			std::cout << "native-entry-fixture:created_entries=" << entries << " logical_bytes=0\n";
+			std::cout << "native-entry-fixture:created_entries=" << entries << " logical_bytes=0\n"
+					  << std::flush;
 		}
 		auto test                 = harness{ root };
 		auto input                = request(core::git_host_id{ 1 }, core::claude_stream_json_profile_id);
@@ -3047,6 +3094,10 @@ namespace {
 		check(test.Processes.Starts == 4U && test.Workspaces.Starts == 1U && test.Workspaces.Inspections == 3U,
 			  "an unrelated unreadable directory is not scanned before continuing the selected valid workspace");
 #endif
+		if (aManyEntries) {
+			check(native_project_groups(root, true) == 263168U, "all 512 real groups and their entries survived the native turns and were removed");
+			std::cout << "native-entry-fixture:removed_groups=512\n";
+		}
 	}
 
 	/// [[BPR-2118]]. A continued native turn launches with the guard the

@@ -393,3 +393,30 @@ including worktree in 17.07 s and publication push in 14.05 s. I checked
 the exact selections and zero skips. The same worktree test passed
 serially before this repair, so its suite timeout remains unexplained.
 Both required complete suite passes remain open.
+
+### Third direct Windows Release suite on 2026-12-13
+
+On JaegAW at fb6e5676b, publication push passed in 25.16 seconds.
+I checked the full run and the individual repeats against the station
+artifacts under C:\bpr-winev\direct2526-d6224c89f8. The four-job suite
+directFull3 passed 1,181 of 1,185 with no skips in 5,422.07 seconds.
+The launch failure is recorded on [[BPR-2526]]. The other three passed
+on the same binaries in directSerial3.
+
+| Test | Suite result | Individual pass |
+|---|---|---:|
+| Entry limit | Timeout at 180.02 s | 160.23 s |
+| SQLite window review restoration | Timeout at 60.30 s | 8.33 s |
+| Refresh selection | The second read did not settle in phase 4, 39.87 s | 22.65 s |
+
+The first two results concern filesystem pressure. The Windows SQLite
+course shares the same 60 s deadline when run alone. The entry test
+retains 263,169 real names, including the project file. It checks
+creation and removal counts around the original turns and retains its
+180 s deadline. The changes still need Windows verification.
+
+On the Mac, the parallel hard-link version took 171 s and the smaller
+batches timed out after 180.06 s. Serial creation of empty files on APFS
+cut setup to 10.243 s and cleanup to 9.006 s. The test passed in 19.34 s.
+The agent invocation and SQLite restoration tests passed beside it.
+Windows still needs a full run with the revised fixture and scheduling.

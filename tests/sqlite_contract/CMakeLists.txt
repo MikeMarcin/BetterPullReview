@@ -550,6 +550,12 @@ endif()
 bpr_enable_warnings(test_better_pull_review_window_review_restoration_storage_tests)
 bpr_add_network_isolated_test(NAME sqlite_window_review_restoration_storage WINDOWS_UNCONTAINED COMMAND test_better_pull_review_window_review_restoration_storage_tests)
 set_tests_properties(sqlite_window_review_restoration_storage PROPERTIES TIMEOUT 60)
+if(WIN32)
+    # [[BPR-2582]]. The file-backed corruption and migration cases took 9 s
+    # alone and timed out twice alongside other writers on the Release host.
+    # Keep every case and the 60 s deadline.
+    set_tests_properties(sqlite_window_review_restoration_storage PROPERTIES RUN_SERIAL TRUE)
+endif()
 
 bpr_add_executable(test_release_maintenance_files release_maintenance_files_tests.cpp)
 target_link_libraries(test_release_maintenance_files PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::Platform)
