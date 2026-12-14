@@ -15,6 +15,7 @@
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/replies_sheet.hpp"
 #include "bpr/qt/workbench_window.hpp"
+#include "github_application/blob_sources.hpp"
 #include "local_draft_desktop.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
@@ -192,8 +193,25 @@ namespace {
 
 	struct session
 	{
-		application::manual_executor                    Lanes;
-		std::unique_ptr<qt::workbench_window>           Window;
+		application::manual_executor          Lanes;
+		std::unique_ptr<qt::workbench_window> Window;
+		// [[BPR-2574]]. This local-draft sample constructs its own window.
+		// Give its Replies excerpts the production definitions and classifier.
+		adapters::syntax::packaged_definition_catalog Definitions;
+		application::markdown_code_texts              CodeTexts;
+		app::markdown_code_blob_source                Blobs{ CodeTexts };
+		adapters::syntax::packaged_syntax_classifier  Classifier{ Definitions, Blobs };
+		application::markdown_code_syntax_host        Syntax{
+			Classifier, CodeTexts, Lanes, Lanes,
+			[this](const std::string_view aPath) -> std::optional<application::syntax_definition_version> {
+				auto definition = Definitions.definition_for_path(aPath);
+				if (definition.Name == adapters::syntax::plain_text_definition_name) {
+					return std::nullopt;
+				}
+				return definition;
+			},
+			[this](const application::markdown_code_syntax_publication& aSpans) { Window->apply_markdown_code_syntax(aSpans); }
+		};
 		std::unique_ptr<app::local_draft_desktop>       Drafts;
 		std::vector<application::local_draft_agent_run> Runs;
 		/// When set, runs while a change run is with the agent (the run's
@@ -211,6 +229,7 @@ namespace {
 					++Opens;
 				}
 			});
+			Window->set_markdown_code_dispatch([this](std::vector<application::markdown_code_syntax_request> aRequests) { Syntax.request(aRequests); });
 			Window->resize(1280, 900);
 			Window->show();
 			Drafts = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ }, &Lanes);
@@ -258,6 +277,8 @@ namespace {
 		~session()
 		{
 			Drafts->shutdown();
+			Window->set_markdown_code_dispatch({ });
+			Syntax.shutdown();
 			settle(Lanes);
 		}
 
@@ -790,6 +811,11 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 			});
 			window.feedback_replies_button()->click();
 			settle(s.Lanes);
+			for (const auto& entry : window.replies_shown().Entries) {
+				const auto tokens = window.replies_view_sheet()->coloured_code_tokens_for(entry.Id);
+				expect(!entry.Code.empty() && tokens > 0U, "the C++ excerpt in each reply has syntax colours, including held replies");
+				std::cout << "reply-code: " << entry.Path << " tokens=" << tokens << '\n';
+			}
 			expect(window.replies_open() && window.replies_view_sheet()->isVisible() && window.replies_shown().Entries.size() == 4U && github.Calls.empty(), "the four replies open together without publication");
 		} else if (aLook != "plan") {
 			const auto before = github.head();

@@ -76,3 +76,12 @@ released its candidates at event 22 and the host stopped.
 
 The owner also asked for syntax highlighting in the code blocks on the
 reply step. Verify that separately from the accepted publication actions.
+
+## Reply code colours on 2026-12-13
+
+The app already requests syntax spans. The sample constructed a separate
+window and omitted the highlighter. It now uses the packaged definitions
+and the same Markdown syntax host. The offscreen check counted 7, 3, 4
+and 7 coloured tokens in the four C++ excerpts, including the held reply.
+I checked the render and reran the response and Replies public paths.
+Both passed. The owner accepted the publication actions separately.
