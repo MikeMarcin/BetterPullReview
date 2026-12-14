@@ -104,3 +104,10 @@ preflight checks matched the selection. See [[BPR-2582]] for the seven
 serial repeats and [[BPR-2526]] for the timing failures. The same
 contract passed again in 67.42 seconds in the 15-test `directFixed2`
 selection at `fb6e5676b`. Neither run qualifies as a complete pass.
+
+### Third direct Windows Release suite on 2026-12-13
+
+The source contract passed again on JaegAW in 62.92 s, at fb6e5676b.
+I matched directFull3 timings, selection and JUnit results. The complete
+suite failed four of 1,185 checks, with no skips. See [[BPR-2526]] and
+[[BPR-2582]]. This gives no full-suite pass.

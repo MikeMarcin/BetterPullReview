@@ -439,3 +439,23 @@ CTest results and retained measurements. Four large-review rows failed.
 The source selection gap recorded zero GUI CPU and no measured wait.
 That observation does not identify the cause. No limit changed. The
 other suite failures and their repeats are recorded on [[BPR-2582]].
+
+### Third direct Windows Release suite on 2026-12-13
+
+I matched the retained reports to the executable on JaegAW at fb6e5676b.
+The four-job directFull3 run had 1,181 passes and four failures in 5,422.07
+seconds, including preflight. All 1,182 JUnit names matched the selected
+graph after preflight. None were skipped.
+
+- History finished in 431.65 s. The largest input gap was 83.74 ms.
+  Shutdown took 128.96 ms with a 14.99 ms gap. Pathological passed too.
+- Responsiveness passed. Composition took 802.39 ms, main to Home
+  819.65 ms. The longest input gap was 75.23 ms. Dark theme took
+  97.49 ms.
+- Launch failed. Composition took 988.01 ms, main to Home 1,020.30 ms,
+  process to Home 1,070.25 ms. The child also missed the large-file
+  selection limit at 3,078.02 ms, dark theme at 154.67 ms, and several
+  input limits. Rapid selection had a 444.07 ms gap with 15.625 ms of
+  GUI CPU. No startup or input limit changed.
+
+[[BPR-2582]] records the three other failures and their individual repeats.

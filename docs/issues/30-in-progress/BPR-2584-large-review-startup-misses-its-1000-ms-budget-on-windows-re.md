@@ -70,3 +70,10 @@ Both startup renders in `directFull2` passed. Responsiveness measured
 measured 917.19 and 941.94 ms, with process to Home at 971.66 ms.
 Both tests failed later in the same runs, as recorded on [[BPR-2526]].
 The earlier repeated startup misses remain open.
+
+### Third direct Windows Release suite on 2026-12-13
+
+On JaegAW at fb6e5676b both composition starts passed. The launch
+child missed main to Home at 1,020.30 ms and process to Home at
+1,070.25 ms. The separate responsiveness course passed at 819.65 ms
+from main to Home. [[BPR-2526]] records the later phases.
