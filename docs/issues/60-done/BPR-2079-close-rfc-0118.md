@@ -2,11 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2079"
 title: "Verify and close RFC-BPR-0118"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0118"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0007-close-suggest-the-change.md","draft_title":"Close Suggest the change"}
 depends_on: ["BPR-2078"]
 closeout_for: ["RFC-BPR-0118"]
+acceptance: [{"criterion":"AC01","outcome":"pass","revision":"140b5cd2d14b81c821c53042cdd0c2b033ffe442","evidence":{"kind":"command","detail":"Suggest the change was offered on the inline draft at synthetic/checks.cpp line 3 on BPR-Test #244. core_suggest_change; application_suggest_change_public_path (offered on the draft field menu where the lines take a suggestion; one call through workshop_comment with suggest_change and exactly the lines)"}},{"criterion":"AC02","outcome":"pass","revision":"140b5cd2d14b81c821c53042cdd0c2b033ffe442","evidence":{"kind":"command","detail":"The approved first proposal on #244 replaced the return value with 7 and left the comment untouched up to Keep. application_suggest_change_public_path: the applying reply opens in the head pane; the draft body is unchanged until Keep change"}},{"criterion":"AC03","outcome":"pass","revision":"140b5cd2d14b81c821c53042cdd0c2b033ffe442","evidence":{"kind":"command","detail":"The second installed-agent turn failed the exact current text check on line 3 and left the comment alone. core_suggest_change (every check, head moved first); course: one byte off and a sentence refused with their reasons, never shown in the code, reply readable as text"}},{"criterion":"AC04","outcome":"pass","revision":"140b5cd2d14b81c821c53042cdd0c2b033ffe442","evidence":{"kind":"command","detail":"Keeping added one line alongside the original prose. Undo restored the exact text and the independent GitHub read found no new comments and an unchanged head. course: Keep change adds the block with the words as written; Undo restores the body exactly; no submission or target observation"}},{"criterion":"AC05","outcome":"pass","revision":"140b5cd2d14b81c821c53042cdd0c2b033ffe442","evidence":{"kind":"command","detail":"The isolated prompt edit was acknowledged in Settings before the second turn. The launch policy separately checks its placement. application_agent_launch_policy; sqlite_workbench_settings_storage (31 to 32); qt_settings_window; stub reads system=1"}},{"criterion":"AC06","outcome":"pass","revision":"5020a8fe1c1971646202c47c5c74030b0fdeaeae","evidence":{"kind":"observation","detail":"Owner accepted suggest-change on the frozen build in session f4e6c14907ed453c50b29a1a83f25d9e. See BPR-2078 for decision IDs."}}]
 ---
 
 # BPR-2079: Verify and close RFC-BPR-0118
@@ -41,10 +42,9 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 
 ## Verification on 2026-12-13
 
-Both macOS Suggest the change application courses passed again. The remaining exercise uses an installed agent to try the replacement, Keep, Undo and refusal after an isolated prompt edit.
+The macOS Release composition from frozen commit `140b5cd2d` opened MikeMarcin/BPR-Test #244 at `7113f781a8d84781c5e7a4d47531e58ec420fa7c`. A local extension of the second-account course used a fresh profile with Claude Code 2.1.345 (Haiku) and subscription sign-in. The earlier tests-enabled reader had no live inline draft. The first Release attempt timed out opening Overview. Neither attempt launched a model.
 
-The installed-agent exercise can spend provider usage. The guide uses
-a separate live profile at `06ef6b826` and disposable test data. Its
-launcher passed the self-test and offscreen startup check. No installed
-agent was asked. The guide is active as `3a2fd1a6-47fb-4ec7-ac06-ce8224b35a03`
-at `/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/installed/state`. Enter no credentials in the guide.
+On synthetic/checks.cpp line 3 the first of two tool-free turns proposed returning 7 and removing trailing spaces. The comment was unchanged before Keep. Keep added the single replacement line to those exact words and one Undo restored them. The course saved a change to the Suggest the change prompt requesting a byte-identical replacement, then asked for a return value of 42. BPR refused the reply because the quoted current text differed from line 3. No suggestion entered that draft. The hosted head and comment counts stayed unchanged. The draft pull request was closed and the branch removed. Both composed suggestion courses passed again. [[BPR-2078]] records the owner decision.
+
+The installed-agent guide was paused before any owner step. The direct
+course supersedes its request for this card.

@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0118"
 title: "Turn a draft comment into an exact suggested change"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-10 from the agent-assistance-v1 pack, where it was RFC-DRAFT-0003","inspected_revision":"90785ae34aeccf63724b9e5e7a70446f89341ec5","milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"baseline":"a9663a706fd72061f60b615bd8e749ee0ddb66b5"}
 depends_on: ["RFC-BPR-0090", "RFC-BPR-0101"]
 ---
@@ -154,5 +154,5 @@ of the exact lines and the requirement to accept a draft still apply.
 ## Proposed delivery
 
 [Suggest the change](../issues/60-done/BPR-2078-suggest-the-change-from-a-draft-comment.md)
-and [closeout](../issues/30-in-progress/BPR-2079-close-rfc-0118.md) form the third
+and [closeout](../issues/60-done/BPR-2079-close-rfc-0118.md) form the third
 [milestone](plans/agent-assistance-v1/milestone-plan.json).
