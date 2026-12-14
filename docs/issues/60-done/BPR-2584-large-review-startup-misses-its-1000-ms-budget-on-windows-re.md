@@ -23,7 +23,7 @@ acceptance: [{"criterion":"Diagnosed with BPR-2526 and the startup render meets 
 
 ## Direct Windows checks on 2026-12-13
 
-The [Windows profile and paired measurements](../30-in-progress/BPR-2526-windows-release-large-review-timing-misses.md#direct-windows-checks-on-2026-12-13)
+The [Windows profile and paired measurements](BPR-2526-windows-release-large-review-timing-misses.md#direct-windows-checks-on-2026-12-13)
 isolate startup work on fresh profiles. At `ed0325893`, two warm
 process-to-Home runs dropped from 1,374.4 and 1,345.1 ms to 850.5 and
 814.6 ms. The first launch still took 1,093.2 ms. With the shutdown fix
@@ -33,7 +33,7 @@ force. Keep the full candidate checks with [[BPR-2526]].
 
 ### Registered Windows Release repeat on 2026-12-13
 
-In the [second series](../30-in-progress/BPR-2526-windows-release-large-review-timing-misses.md#second-registered-windows-series-on-2026-12-13)
+In the [second series](BPR-2526-windows-release-large-review-timing-misses.md#second-registered-windows-series-on-2026-12-13)
 the two composition measurements in each of runs 4 and 6 were below
 787 ms. Run 5 measured 5,140.4 and 6,551.0 ms. Its outer process reached
 main at 22.1 ms and Home at 6,588.4 ms. The large outlier is after main.
@@ -45,13 +45,13 @@ separate theme check.
 In `directFull1` on JaegAW the two composition renders took 811.0
 and 772.0 ms. The two main-to-Home times were 826.5 and 787.9 ms and
 the launch process reached Home in 811.1 ms. The 1,000 ms limit held
-on this run. [The two later misses in Launch](../30-in-progress/BPR-2526-windows-release-large-review-timing-misses.md#windows-release-suite-at-8b9101d79)
+on this run. [The two later misses in Launch](BPR-2526-windows-release-large-review-timing-misses.md#windows-release-suite-at-8b9101d79)
 remain failures. The startup outliers in the earlier repeated measures
 still need checking on the next image.
 
 ### Windows Release startup at a3a203b98
 
-In the [third series](../30-in-progress/BPR-2526-windows-release-large-review-timing-misses.md#third-registered-windows-series-on-2026-12-13)
+In the [third series](BPR-2526-windows-release-large-review-timing-misses.md#third-registered-windows-series-on-2026-12-13)
 all three launches met both the composition and main-to-Home limits.
 The separate responsiveness executions took 1,866.8, 1,023.6 and
 817.6 ms for composition, and 1,893.8, 1,056.9 and 834.5 ms from main.
@@ -59,7 +59,7 @@ Two of those three missed 1,000 ms. No budget change has been applied.
 
 ### Windows Release startup at e32a7c3a0
 
-The [three repeats after the refresh change](../30-in-progress/BPR-2526-windows-release-large-review-timing-misses.md#registered-windows-release-checks-at-e32a7c3a0)
+The [three repeats after the refresh change](BPR-2526-windows-release-large-review-timing-misses.md#registered-windows-release-checks-at-e32a7c3a0)
 still missed startup in five of six executions. In run 11, when
 neither execution reported any later limit miss, composition took
 1,068.8 and 1,222.8 ms. The startup requirement remains open.

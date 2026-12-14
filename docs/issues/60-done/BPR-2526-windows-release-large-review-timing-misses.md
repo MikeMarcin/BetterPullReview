@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2526"
 title: "Windows Release large-review launch and history courses miss their timing targets"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["win"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2525--BPR-2534--48d5c1b516e8.json","origin":"0.5.5 build 151 (19acbfd0c, release/0.5.5) qualification, accepted by the owner on condition each failure is carded (2026-12-07)","milestone_plan":{"id":"bpr-2526-windows-large-review-startup","path":"docs/rfcs/plans/bpr-2526-windows-large-review-startup/milestone-plan.json"}}
+acceptance: [{"criterion":"Measure Windows launch and fix the regression or justify a platform limit","outcome":"pass","revision":"25c87de7a1079bfe1574a3d427e985b3ece72130","evidence":{"kind":"command","detail":"Creating absent profile databases and redundant schema writes cost startup time. ed0325893 reduced settings recovery from 249.3 to 62.2 ms. Process to Home ranged from 809.82 to 838.83 ms within the unchanged 1,000 ms budget."}},{"criterion":"Identify where History shutdown blocks Windows input","outcome":"pass","revision":"25c87de7a1079bfe1574a3d427e985b3ece72130","evidence":{"kind":"command","detail":"Diagnostic log close took 116.089 ms of a 133.478 ms gap. dfe44fff3 moves close to the worker and waits for the final record. Final History shutdown gaps ranged from 13.44 to 15.44 ms."}},{"criterion":"Three standalone and three in-suite Windows Release passes for launch and History","outcome":"pass","revision":"25c87de7a1079bfe1574a3d427e985b3ece72130","evidence":{"kind":"command","detail":"JaegAW, Windows Release, directLarge20, directLarge21, directLarge22, directFull7, directFull8, directFull9. Launch and History passed all 12 runs at unchanged limits. The extra responsiveness test failed once in directLarge21 at theme_dark, 131.9 ms against the 100 ms limit. One suite passed all 1,185 checks. The others each had one unrelated failure. There were no skips. The earlier directLarge19 refresh failure remains separate."}}]
 ---
 
 # BPR-2526: Windows Release large-review launch and history courses miss their timing targets
@@ -546,3 +547,80 @@ profile read. [[BPR-2226]] records the Windows fix at `25c87de7a`.
 over 150 ms. Its input gap during close was 22.46 ms. That row passed
 in the five earlier direct suites. The limit stands. The run supplies
 one set of passing launch and History rows after the capture change.
+
+### Windows Release verification on 2026-12-14
+
+I used the same optimized MSVC build on JaegAW throughout this set,
+revision `25c87de7a`, benchmark SHA-256
+`50448a92c8cd7798ff87b3f39876f1885f1f9438eddf85bba0a36a65c388ab10`.
+I matched the four report digests per run to the preserved files and
+checked the JUnit results. The later Home layout fix in [[BPR-2627]]
+is outside this build.
+
+#### Earlier observations on this build
+
+The active-work close check missed the 150 ms limit at 312.2 ms in
+the remote shell. On the qualification account its registered test
+passed three times in 11.43, 11.50 and 11.20 seconds. I kept the 150 ms limit.
+
+Launch and responsiveness passed in `directLarge17` through
+`directLarge19`. The first two History shutdown gaps were
+13.69 and 14.21 ms. History failed in `directLarge19` at `epoch_refresh_2`
+with a 304.11 ms input gap, 46.875 ms of GUI CPU and 1.43 ms of action
+time. Scheduling delay was unavailable. The course did not reach
+shutdown. This remains a failed refresh observation with an unknown
+cause. It earns no credit in the six runs below.
+
+#### Repeat measurements
+
+The first three rows are individual Release course runs. The last
+three are comprehensive Windows Release suites. Times in the first
+three columns are seconds. Gaps are milliseconds. The last column
+is the largest input gap across launch, responsiveness and History.
+
+| Run | Launch | Responsiveness | History | First refresh gap | Shutdown gap | Largest gap |
+|---|---|---|---|---|---|---|
+| `directLarge20` | 13.75 | 13.58 | 415.80 | 88.14 | 14.38 | 88.14 |
+| `directLarge21` | 13.33 | 13.35 | 420.93 | 66.32 | 13.44 | 82.66 |
+| `directLarge22` | 13.38 | 13.50 | 406.23 | 59.73 | 15.05 | 64.01 |
+| `directFull7` | 13.23 | 13.16 | 408.86 | 87.40 | 14.01 | 87.40 |
+| `directFull8` | 13.21 | 13.37 | 408.58 | 67.79 | 13.79 | 69.08 |
+| `directFull9` | 13.12 | 13.12 | 411.36 | 79.28 | 15.44 | 79.28 |
+
+Startup measurements in milliseconds, with the 1,000 ms limit unchanged.
+The two values in each pair are launch and responsiveness, in that order.
+
+| Run | Composition 1 | Composition 2 | Main to Home 1 | Main to Home 2 | Process to Home |
+|---|---|---|---|---|---|
+| `directLarge20` | 782.53 | 853.66 | 799.20 | 870.21 | 821.99 |
+| `directLarge21` | 800.53 | 828.36 | 816.47 | 844.90 | 838.83 |
+| `directLarge22` | 770.93 | 826.80 | 787.07 | 845.07 | 809.82 |
+| `directFull7` | 782.89 | 835.64 | 798.56 | 852.41 | 820.80 |
+| `directFull8` | 790.48 | 820.03 | 806.11 | 835.97 | 829.39 |
+| `directFull9` | 785.26 | 821.97 | 801.21 | 838.09 | 823.66 |
+
+All 12 required launch and History results passed at the original
+limits. Each launch and responsiveness run captured 25 interaction
+frames. Five of six additional responsiveness results passed. In
+`directLarge21` the dark theme change took 131.9 ms against its
+100 ms limit. Its largest input gap was 49.49 ms. The elapsed time
+miss stands and the row is a failure.
+
+Each suite included three preliminary checks and 1,182 JUnit cases.
+There were no skips. `directFull7` passed all 1,185 checks.
+`directFull8` and `directFull9` each passed 1,184. Only the three
+large review rows count here for those two runs.
+
+- In `directFull8`, `application_profile_window_review_restoration_public_path`
+  failed during `auth-seed` before `auth-reading-home`. The second
+  window's review history failed to load. The 60 s wait expired
+  with epoch status 8. The same test passed in `directFull9` and
+  separately in 311.86 seconds.
+- In `directFull9`, `application_first_tab_comparison` displayed the
+  correct comparison, but its `first_tab_second_head` input gap reached
+  237.1 ms with 62.5 ms of GUI CPU and 1.3 ms of dispatch. The limit
+  remains 100 ms. `directFull2` had a 189.5 ms gap at that step.
+  Both misses reported a catalogue conflict. Neither timing passed.
+
+Total times were 4732.65, 4575.98 and 4648.81 seconds.
+I matched each selection and manifest to the timings and JUnit results.
