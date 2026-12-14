@@ -45,7 +45,7 @@ Build from committed, clean source.
 |---|---|---|
 | macOS | `macos-release`: universal x86_64/arm64, minimum macOS 14.4; app and ZIP, plus DMG for a full release | The existing Qt/macOS toolchain. Local prepare mode needs no Apple credential. |
 | Windows x64 (tested on Windows 11) | `windows-app-release`: WiX dual-context MSI, Just me or Everyone (CPack's WiX v4+ .NET-tool mode, `CPACK_WIX_VERSION 4`; pinned WiX 5.0.2) | Native MSVC x64 developer environment, Ninja, WiX 5.0.2 with matching `WixToolset.UI.wixext`, Python 3.13+, MASK, the Qt provider SBOM, `VCToolsRedistDir`, and `BPR_MSVC_REDISTRIBUTION_NOTICE` pointing to the licensed toolchain's applicable redistribution notice |
-| Ubuntu 26.04 LTS x86_64 (WSL2 can produce it) | `linux-package`: DEB and per-user archive | A C++23 compiler and library that pass the build's checks, the Qt provider SBOM, `patchelf`, `readelf`, `ldd`, Debian packaging tools, and libsecret and libxcb development files |
+| Ubuntu 26.04 LTS x86_64 (WSL2 can produce it) | `linux-package`: DEB and per-user archive | A C++23 compiler and library that pass the build's checks, the Qt provider SBOM, `patchelf`, `readelf`, `ldd`, Debian packaging tools, and OpenSSL 3, libsecret and libxcb development files |
 
 All hosts also need CMake 4.4.2, Ninja, Python 3.13+, MASK and a C++23
 compiler and library accepted by the root feature checks. MASK deploys the
@@ -519,7 +519,7 @@ joins the selected Qt producer's SPDX graph with:
 - utf8proc,
 - pinned fmt, separate from Quill's copy,
 - sha1collisiondetection, for every SHA-1 Git identity,
-- HACL*'s generated SHA-2, for the core SHA-256,
+- HACL*'s generated SHA-2, for portable core SHA-256 and the macOS and Windows fallback,
 - header-only rapidfuzz-cpp, for the diff engine's line-pair similarity,
 - header-only dtl, for intraline ranges and suggestion hunks,
 - RE2 with its Abseil LTS,
@@ -530,6 +530,14 @@ joins the selected Qt producer's SPDX graph with:
 
 `packaging/dependencies.json` pins their complete source archives; cached or
 downloaded mismatches are refused. ECM is identified as build-only.
+CommonCrypto comes from macOS libSystem and CNG from Windows bcrypt.
+The Linux application's feedback digest port uses the distribution's
+`libcrypto.so.3`, required at startup. The Linux deployer records system
+SONAMEs in `runtime-closure.json`, which the installed SPDX file inventory
+hashes. The DEB declares `libssl3t64` and the RPM configuration declares
+`openssl-libs`. The system provider supplies the libcrypto binary, licence
+notices and source. [RFC-BPR-0080's native inventory](../verification/RFC-BPR-0080.md#native-release-inventory)
+records the resolved Ubuntu package and library digest.
 
 The selected product executables also use pinned mimalloc 3.5.3 (MIT). Linux
 Runtime installs require the real `libmimalloc.so.3` beside the app and helpers;
@@ -1013,6 +1021,10 @@ Developer ID signature or notarization.
 
 Qt's libraries and plugins are bundled privately on every platform. On Linux
 the package also carries its own build of ICU 73.2.
+The Linux executable loads system `libcrypto.so.3` at startup for feedback
+body hashing ([[BPR-1449]]). The DEB declares `libssl3t64` and the RPM
+configuration declares `openssl-libs`. For the Ubuntu per-user archive,
+install `libssl3t64` through the distribution package manager before launch.
 
 ### Update detail
 

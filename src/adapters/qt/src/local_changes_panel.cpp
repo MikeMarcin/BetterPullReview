@@ -495,7 +495,7 @@ namespace bpr::qt {
 		const auto& view    = Projection;
 		const auto  idle    = view.Running == application::local_changes_operation::none;
 		const auto  request = core::local_commit_request{ .Subject = utf8(Subject->text()), .Description = utf8(Description->toPlainText()), .Amend = Amend->isChecked() };
-		const auto  plan    = core::decide_commit(view.Status, request, view.HeadOnHost);
+		const auto  plan    = core::decide_commit(view.Status, request, view.HeadOnHost, view.Subject.Branch);
 		const auto  files   = view.Status.Staged.size();
 		Commit->setText(Amend->isChecked() && files == 0U ? QStringLiteral("Amend Commit") : files == 1U ? QStringLiteral("Commit 1 File")
 																										 : QStringLiteral("Commit %1 Files").arg(files));

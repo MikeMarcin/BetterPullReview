@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0145"
 title: "Addressing feedback is three decisions: take it up, implement or iterate, then push and post"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-12-07 from the babysit-pr-v1 pack, where it was RFC-DRAFT-0008","inspected_revision":"1469e64e152b56018158513599ce24921b7406b2","milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"amends":["RFC-BPR-0122","RFC-BPR-0123","RFC-BPR-0124"],"baseline":"1469e64e152b56018158513599ce24921b7406b2"}
 depends_on: ["RFC-BPR-0114", "RFC-BPR-0115", "RFC-BPR-0122", "RFC-BPR-0123", "RFC-BPR-0124"]
 ---
@@ -277,7 +277,7 @@ P21, P22 and P24 to P27 are settled: the owner accepted each on 2026-12-07, aske
 [the stages, Address feedback and the proposal](../issues/60-done/BPR-2571-the-stages-address-feedback-and-the-proposal.md),
 [Implement and the result](../issues/60-done/BPR-2572-implement-the-result-and-iterating-again.md),
 [the replies view](../issues/60-done/BPR-2573-the-replies-view.md),
-[Push and post replies](../issues/10-backlog/BPR-2574-push-and-post-replies.md) and
-[closeout](../issues/10-backlog/BPR-2575-close-rfc-0145.md) form a
+[Push and post replies](../issues/60-done/BPR-2574-push-and-post-replies.md) and
+[closeout](../issues/60-done/BPR-2575-close-rfc-0145.md) form a
 [milestone](plans/babysit-pr-v1/milestone-plan.json) of their own that depends on no
 babysitting milestone.

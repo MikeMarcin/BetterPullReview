@@ -40,6 +40,11 @@ namespace bpr::application {
 		{ }
 		[[nodiscard]] auto project(const github_pull_request_snapshot&    aSnapshot,
 								   std::optional<review_permalink_source> aSource) -> github_pull_request_projection;
+		/// Reuse the host's prepared review when there is no matching source.
+		/// An empty result also retires every previously placed root.
+		[[nodiscard]] auto project_if_current(const github_pull_request_snapshot&    aSnapshot,
+											  std::optional<review_permalink_source> aSource) -> std::optional<github_pull_request_projection>;
+		[[nodiscard]] auto has_source() const noexcept -> bool { return Source.has_value(); }
 		void               clear();
 
 	private:

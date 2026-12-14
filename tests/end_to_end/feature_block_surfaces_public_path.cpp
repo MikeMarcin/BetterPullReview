@@ -21,6 +21,7 @@
 ///   reviewer's own pending comment.
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/render_prompt_sample.hpp"
 #include "bpr/core/feature_blocks.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -35,12 +36,16 @@
 #include "stub_claude_search.hpp"
 
 #include <QAbstractButton>
+#include <QAccessible>
 #include <QApplication>
 #include <QComboBox>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextEdit>
+#include <QTextLayout>
 #include <QToolButton>
 
 #include <algorithm>
@@ -205,12 +210,14 @@ auto main(int argc, char** argv) -> int
 				return tab->turn_count() == before + 1U;
 			},
 				 aStep + ": sent");
+			const auto declaredAtSend = tab->turn_declared_features(before);
 			wait([&] { return answered(before); }, aStep + ": answered");
+			expect(tab->turn_declared_features(before) == declaredAtSend, aStep + ": presentation retained its declaration from send to answer");
 			return before;
 		};
 		const auto note = [&](const std::size_t aTurn) {
 			auto* const label = tab->turn_feature_note(aTurn);
-			return label != nullptr && !label->isHidden() ? label->text() : QString{ };
+			return label != nullptr ? label->text() : QString{ };
 		};
 
 		// AC07 and AC03 (Answer): each declared block is a box of its own.
@@ -228,8 +235,36 @@ auto main(int argc, char** argv) -> int
 		expect(actions.Applies.size() == 1U && !actions.Applies.front()->isEnabled() && actions.Applies.front()->toolTip() == QString::fromUtf8(core::proposed_fix_apply_refusal().data(), static_cast<qsizetype>(core::proposed_fix_apply_refusal().size()))
 				   && box_name(actions.Applies.front()).startsWith(QStringLiteral("Proposed fix")),
 			   "the Proposed fix offers Apply disabled, naming its reason");
+		auto* const reason = actions.Applies.front()->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentFeatureBlockApplyReason"));
+		expect(reason && reason->isEnabled() && !reason->icon().isNull() && reason->focusPolicy() == Qt::StrongFocus
+				   && reason->accessibleName().contains(QStringLiteral("Apply")) && reason->accessibleDescription() == actions.Applies.front()->toolTip(),
+			   "a separate warning glyph explains the unavailable Apply by mouse and keyboard");
+		// Read what Qt exposes to assistive technology, including the
+		// focusable explanation next to an unavailable action.
+		const auto named = [](QAbstractButton* aButton, const QString& aName, const QString& aDescription = { }) {
+			const auto* object = QAccessible::queryAccessibleInterface(aButton);
+			expect(object && object->isValid() && !object->state().disabled && object->text(QAccessible::Name).contains(aName)
+					   && (aDescription.isEmpty() || object->text(QAccessible::Description) == aDescription),
+				   "the accessible control exposes its name and explanation: " + aName.toStdString());
+		};
+		named(comment, QStringLiteral("Draft comment"));
+		named(change, QStringLiteral("Draft suggestion"));
+		named(reason, QStringLiteral("Apply"), actions.Applies.front()->toolTip());
+		reason->click();
+		auto* const code = change->parentWidget()->findChild<QTextEdit*>(QStringLiteral("markdownCodeBlockText"));
+		wait([&] {
+			if (code == nullptr) {
+				return false;
+			}
+			const auto formats = code->document()->firstBlock().layout()->formats();
+			return std::ranges::any_of(formats, [](const QTextLayout::FormatRange& aSpan) { return aSpan.length > 0 && aSpan.format.foreground().style() != Qt::NoBrush; });
+		},
+			 "the declared change uses its C++ file's syntax colours");
 		expect(note(every).isEmpty(), "nothing is noted when every declared block came");
 		expect(tab->turn_draft_button(every) != nullptr && !tab->turn_draft_button(every)->isHidden(), "the answer's own keep action is still offered beside the blocks");
+		bpr::tests::render_prompt_sample(*comment->parentWidget(), QStringLiteral("suggested-comment"));
+		bpr::tests::render_prompt_sample(*change->parentWidget(), QStringLiteral("suggested-change"));
+		bpr::tests::render_prompt_sample(*actions.Applies.front()->parentWidget(), QStringLiteral("proposed-fix"));
 		std::cout << "feature-blocks: boxes=pass\n";
 
 		// The Suggested comment drafts at its lines.
@@ -256,23 +291,38 @@ auto main(int argc, char** argv) -> int
 		// AC07: a declared block left out is noted.
 		const auto missing = ask(QStringLiteral("Answer briefly and leave out the blocks. /bpr:suggested-comment"), "missing");
 		wait([&] { return !note(missing).isEmpty(); }, "a declared block left out is noted");
-		expect(note(missing).contains(QStringLiteral("gave no Suggested comment")) && actions_of(*tab, missing).Keeps.empty(), "the note names the Feature: " + note(missing).toStdString());
+		auto* const shortNote     = tab->turn_feature_note(missing);
+		auto* const missingToggle = shortNote->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentTurnFeatureDetails"));
+		expect(missingToggle && missingToggle->text() == QStringLiteral("Missing Suggested comment") && shortNote->isHidden() && missingToggle->accessibleDescription() == note(missing), "one short warning names the missing Feature");
+		named(missingToggle, missingToggle->text(), shortNote->text());
+		expect(note(missing).contains(QStringLiteral("requested Suggested comment")) && actions_of(*tab, missing).Keeps.empty(), "the note names the Feature: " + note(missing).toStdString());
+		bpr::tests::render_prompt_sample(*shortNote->parentWidget(), QStringLiteral("missing"));
 		std::cout << "feature-blocks: missing=pass\n";
 
 		// AC07: a malformed block is noted and offers nothing; the rest shows.
 		const auto malformed = ask(QStringLiteral("Answer with malformed blocks. /bpr:suggested-comment /bpr:suggested-change /bpr:proposed-fix"), "malformed");
 		wait([&] { return !note(malformed).isEmpty(); }, "a malformed block is noted");
 		const auto bad = actions_of(*tab, malformed);
-		expect(bad.Keeps.empty() && bad.Applies.empty() && note(malformed).contains(QStringLiteral("could not be used")) && tab->turn_answer(malformed).contains(QStringLiteral("Fixture answer")),
+		expect(bad.Keeps.empty() && bad.Applies.empty() && note(malformed).contains(QStringLiteral("Suggested change")) && note(malformed).contains(QStringLiteral("Proposed fix")) && tab->turn_answer(malformed).contains(QStringLiteral("Fixture answer")),
 			   "a malformed block offers no action, the rest of the answer presents: " + note(malformed).toStdString());
+		auto* const details = tab->turn_feature_note(malformed);
+		auto* const toggle  = details->parentWidget()->findChild<QToolButton*>(QStringLiteral("agentTurnFeatureDetails"));
+		expect(toggle && toggle->text() == QStringLiteral("3 blocks unavailable") && details->isHidden() && toggle->focusPolicy() != Qt::NoFocus, "three reasons are folded into one keyboard disclosure");
+		bpr::tests::render_prompt_sample(*details->parentWidget(), QStringLiteral("malformed"));
+		named(toggle, toggle->text());
+		toggle->click();
+		wait([&] { return !details->isHidden() && details->height() >= details->heightForWidth(details->width()); }, "all three reasons can be disclosed");
+		bpr::tests::render_prompt_sample(*details->parentWidget(), QStringLiteral("malformed-details"));
+		toggle->click();
+		expect(details->isHidden(), "the reasons fold away again");
 		std::cout << "feature-blocks: malformed=pass\n";
 
-		// AC15 (presented): an undeclared block is plain code.
-		const auto stray = ask(QStringLiteral("Answer with an undeclared block."), "undeclared");
-		const auto plain = actions_of(*tab, stray);
-		expect(tab->turn_declared_features(stray).empty() && tab->turn_answer(stray).contains(QStringLiteral("bpr-proposed-fix")) && plain.Keeps.empty() && plain.Applies.empty() && note(stray).isEmpty(),
-			   "an undeclared block is plain code with no action and no note");
-		std::cout << "feature-blocks: undeclared=pass\n";
+		// The shipped question supplies Suggested comment even when the
+		// reviewer did not type a Feature name.
+		const auto typed = ask(QStringLiteral("What should the author check?"), "typed flow");
+		expect(tab->turn_declared_features(typed).size() == 1U, "a typed turn retains its shipped declaration, got " + std::to_string(tab->turn_declared_features(typed).size()));
+		wait([&] { return keep_for(actions_of(*tab, typed), QStringLiteral("Suggested comment")) != nullptr || !note(typed).isEmpty(); }, "the shipped question's block settles");
+		expect(keep_for(actions_of(*tab, typed), QStringLiteral("Suggested comment")) != nullptr, "the shipped question contributes its own action: " + note(typed).toStdString());
 
 		// AC03: a person's own prompts answer in their Result's shape.
 		const auto saved = [&](const std::string& aId) {
@@ -299,6 +349,16 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return answered(before); }, aStep + ": answered");
 			return before;
 		};
+		access::add_own_prompt(*application, core::prompt_macro{ .Id = "own.undeclared", .Place = core::prompt_place::agent_tab, .Body = { .Name = "Undeclared example", .Template = "Answer with an undeclared block.", .Result = core::prompt_result::answer } }, { core::prompt_surface::pull_request_chips });
+		saved("own.undeclared");
+		// AC15 (presented): an undeclared block is plain code.
+		const auto stray = press(QStringLiteral("Undeclared example"), "undeclared");
+		const auto plain = actions_of(*tab, stray);
+		expect(tab->turn_declared_features(stray).empty() && tab->turn_answer(stray).contains(QStringLiteral("bpr-proposed-fix")) && plain.Keeps.empty() && plain.Applies.empty() && note(stray).isEmpty(),
+			   "an undeclared block is plain code with no action and no note");
+		bpr::tests::render_prompt_sample(*tab->turn_answer_view(stray), QStringLiteral("plain"));
+		std::cout << "feature-blocks: undeclared=pass\n";
+
 		const auto  findings = press(QStringLiteral("Look it over"), "own Findings report");
 		auto* const verdict  = tab->turn_verdict(findings);
 		expect(tab->turn_report_card(findings) != nullptr && verdict != nullptr && !verdict->isHidden() && !verdict->text().isEmpty(),

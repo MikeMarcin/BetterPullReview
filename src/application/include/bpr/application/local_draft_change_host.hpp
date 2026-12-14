@@ -7,6 +7,7 @@
 #include "bpr/application/local_presentation.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
+#include "bpr/core/local_draft_history.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -80,8 +81,9 @@ namespace bpr::application {
 		/// last run changed that the author edited since, and that is not
 		/// among `Chosen`, is named to the run as one to leave, and put back
 		/// as the author left it if the run changes it anyway.
-		bool                     LeaveHandEdits = false;
-		std::vector<std::string> Chosen;
+		bool                                LeaveHandEdits = false;
+		std::vector<std::string>            Chosen;
+		std::optional<core::history_target> History;
 	};
 
 	/// \brief What the composition knows that decides a start: the draft's
@@ -98,14 +100,16 @@ namespace bpr::application {
 	/// \brief What a run left, for the Changes session's record.
 	struct local_change_turn
 	{
-		std::string                  Agent;
-		std::string                  AgentName;
-		std::string                  Question;
-		std::string                  Answer;
-		std::string                  Handle;
-		std::optional<std::uint64_t> CostMicros;
-		core::change_run_kind        Kind = core::change_run_kind::ask_for_change;
-		std::uint64_t                Note = 0U;
+		std::string                         Agent;
+		std::string                         AgentName;
+		std::string                         Question;
+		std::string                         Answer;
+		std::string                         Handle;
+		std::optional<std::uint64_t>        CostMicros;
+		core::change_run_kind               Kind = core::change_run_kind::ask_for_change;
+		std::uint64_t                       Note = 0U;
+		std::optional<core::history_result> History;
+		core::feedback_observed_files       FeedbackFiles;
 	};
 
 	enum class local_change_stage : std::uint8_t {
@@ -134,10 +138,11 @@ namespace bpr::application {
 		std::string ConfirmQuestion;
 		/// The last run's changes, its report and the agent's own account,
 		/// which is shown as its claim.
-		std::vector<core::run_change> Changes;
-		std::vector<std::string>      Report;
-		bool                          Unasked = false;
-		std::string                   Answer;
+		std::vector<core::run_change>       Changes;
+		std::vector<std::string>            Report;
+		std::optional<core::git_commit_oid> PreviousHead;
+		bool                                Unasked = false;
+		std::string                         Answer;
 		/// [[BPR-2602]]. The run ended with nothing failed and left a clean
 		/// merge on the draft's branch (`core::update_settled`).
 		bool Settled = false;

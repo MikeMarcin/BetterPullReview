@@ -436,23 +436,17 @@ namespace bpr::qt {
 		[[nodiscard]] auto sizeHint() const -> QSize override;
 		[[nodiscard]] auto minimumSizeHint() const -> QSize override;
 		[[nodiscard]] auto heightForWidth(int aWidth) const -> int override;
-		/// \brief [[BPR-1809]]. Offers Remove at the row's end, which calls
-		/// `aRemove` with the login; none hides it. Only a person's request
-		/// that is open, not one being asked for or removed, offers it.
-		void set_remove(std::function<void(const std::string&)> aRemove);
-		/// \brief [[BPR-1809]]. The row's Remove, or none when not offered.
-		[[nodiscard]] auto remove_button() const noexcept -> QAbstractButton*;
+		/// \brief Offer removal in the context menu of a confirmed individual request.
+		void               set_remove(std::function<void(const std::string&)> aRemove);
+		[[nodiscard]] auto remove_action() const noexcept -> QAction*;
 
 	protected:
 		void paintEvent(QPaintEvent* aEvent) override;
-		void resizeEvent(QResizeEvent* aEvent) override;
 
 	private:
-		void place_remove();
-
 		application::overview_review_request    Request;
 		const overview_colours&                 Colours;
-		QAbstractButton*                        Remove = nullptr;
+		QAction*                                Remove = nullptr;
 		std::function<void(const std::string&)> RemoveDispatch;
 	};
 
@@ -740,11 +734,16 @@ namespace bpr::qt {
 		[[nodiscard]] auto people_summary() const noexcept -> QLabel*;
 		/// \brief Sends an explicit check destination gesture to the accepted host.
 		void set_check_link_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch);
-		/// \brief RFC-BPR-0119 ([[BPR-2080]]). Ask why it failed on the
-		/// selected failed check: the host opens the Agent tab with the
-		/// check attached and sends nothing. Without a dispatch the control
-		/// is never shown.
-		void               set_check_ask_dispatch(std::function<void(const std::string&)> aDispatch);
+		/// \brief The ordered check prompts come from the same catalog as the Agent tab.
+		struct check_prompt
+		{
+			std::string Id;
+			std::string Label;
+			auto        operator==(const check_prompt&) const -> bool = default;
+		};
+		using check_prompts = std::function<std::vector<check_prompt>(const std::string&)>;
+		using check_ask     = std::function<void(const std::string&, const std::string&)>;
+		void               set_check_ask_dispatch(check_prompts aPrompts, check_ask aDispatch);
 		[[nodiscard]] auto check_ask_button() const noexcept -> QPushButton* { return CheckAsk; }
 
 		/// \brief [[BPR-1089]]. Takes the host's counts for the view's request.
@@ -858,9 +857,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto draft_state_offer() const noexcept -> std::optional<core::draft_state_change>;
 		/// \brief RFC-BPR-0122 ([[BPR-2105]]). Address feedback at the title
 		/// line's end, while the window offers it (the core's
-		/// `address_feedback_offered`). It starts no agent and sends nothing.
-		void               set_address_feedback_offered(bool aOffered);
-		void               set_address_feedback_dispatch(std::function<void()> aDispatch);
+		/// `address_feedback_offered`) or an authored check-only pull request.
+		void               set_address_feedback_offered(bool aOffered, bool aAgentReady, bool aFixFailure);
+		void               set_address_feedback_dispatch(std::function<void(bool aWithoutAgent)> aDispatch);
 		[[nodiscard]] auto address_feedback_button() const noexcept -> QAbstractButton*;
 		/// \brief RFC-BPR-0145 AC07 ([[BPR-2573]]). Replies on the title line,
 		/// while the pull request has unsent draft replies of mine: it opens
@@ -968,6 +967,7 @@ namespace bpr::qt {
 		void present_people();
 		void present_request_rows();
 		void offer_request_removal();
+		void show_removal_status(const QString& aMessage);
 		void show_value(overview_value aValue, bool aShown);
 		void remember_sections();
 		void hide_status();
@@ -1036,7 +1036,8 @@ namespace bpr::qt {
 		QPlainTextEdit*                                                                 CheckDescription      = nullptr;
 		QPushButton*                                                                    CheckOpen             = nullptr;
 		QPushButton*                                                                    CheckAsk              = nullptr;
-		std::function<void(const std::string&)>                                         CheckAskDispatch;
+		check_prompts                                                                   CheckPrompts;
+		check_ask                                                                       CheckAskDispatch;
 		QHash<QString, QTreeWidgetItem*>                                                CheckItems;
 		std::function<void(const std::string&, const std::string&)>                     CheckLinkDispatch;
 		overview_colours                                                                Colours;
@@ -1134,6 +1135,7 @@ namespace bpr::qt {
 		std::function<void()>      NewConversationDispatch;
 		overview_faces*            Faces         = nullptr;
 		QLabel*                    PeopleSummary = nullptr;
+		QLabel*                    RemovalStatus = nullptr;
 		/// [[BPR-1804]]. Request review and its picker.
 		QPushButton*                                        RequestReview  = nullptr;
 		reviewer_picker*                                    ReviewerPicker = nullptr;
@@ -1144,8 +1146,8 @@ namespace bpr::qt {
 		draft_state_chip* DraftChip      = nullptr;
 		QPushButton*      ReadyForReview = nullptr;
 		/// RFC-BPR-0122. Address feedback, after Ready for review.
-		QPushButton*                                    AddressFeedback = nullptr;
-		std::function<void()>                           AddressFeedbackDispatch;
+		QToolButton*                                    AddressFeedback = nullptr;
+		std::function<void(bool)>                       AddressFeedbackDispatch;
 		QPushButton*                                    RepliesButton = nullptr;
 		std::function<void()>                           RepliesDispatch;
 		QPushButton*                                    SuggestUpdateFromTarget = nullptr;

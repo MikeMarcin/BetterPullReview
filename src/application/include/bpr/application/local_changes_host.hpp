@@ -90,7 +90,7 @@ namespace bpr::application {
 		local_changes_operation Operation = local_changes_operation::none;
 		author_git_failure      Failure   = author_git_failure::failed;
 		std::string             Message;
-		/// The push was refused before anything ran: GitHub has commits the branch lacks.
+		/// The requested Git operation was refused before it ran.
 		bool RefusedBeforeRunning                           = false;
 		bool operator==(const local_changes_failure&) const = default;
 	};
@@ -191,7 +191,7 @@ namespace bpr::application {
 		void stage_change(std::string aPath, core::local_change_hunk aChange);
 		void unstage_change(std::string aPath, core::local_change_hunk aChange);
 		void commit(core::local_commit_request aRequest);
-		void push();
+		void push(std::optional<core::git_commit_oid> aApproved = std::nullopt);
 		/// \brief Reads GitHub's branch through the author's Git.
 		void check_again();
 		/// \brief The one-time question's answer; a yes is remembered for the subject.

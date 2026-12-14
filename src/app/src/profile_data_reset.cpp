@@ -15,6 +15,7 @@
 #include "bpr/application/clone_link_host.hpp"
 #include "bpr/application/release_profile_cleanup.hpp"
 #include "bpr/application/review_skill_host.hpp"
+#include "github_application/profile_hosts.hpp"
 
 #include <QDateTime>
 #include <QString>
@@ -70,7 +71,7 @@ namespace bpr::app {
 		[[nodiscard]] auto retained_files(const std::filesystem::path& aRoot) -> std::unique_ptr<application::retained_workspace_files_port>
 		{
 #if defined(BPR_AGENT_INTEGRATIONS) && (defined(Q_OS_UNIX) || defined(Q_OS_WIN))
-			return adapters::git::make_installed_retained_workspace_files(aRoot / "agent-workspace-ownership-v1", adapters::git::make_installed_workspace_owners());
+			return adapters::git::make_installed_retained_workspace_files({ .GitExecutable = native_git_executable({ }), .IsolationRoot = aRoot, .WindowsSystemRoot = windows_system_root(), .WorkspaceOwnershipRegistry = aRoot / "agent-workspace-ownership-v1" });
 #else
 			static_cast<void>(aRoot);
 			return { };

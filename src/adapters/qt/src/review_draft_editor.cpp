@@ -1149,13 +1149,14 @@ namespace bpr::qt {
 	{
 		++Members.Statistics.MutationUpdates;
 		if (aCapabilities.ResolvesThreads && aCapabilities.RecordsViewedState) {
-			Members.MutationStatus->setText(
-				QStringLiteral("Review publication is ready."));
-			return;
+			Members.MutationStatus->setText(tr("Review publication is ready."));
+		} else if (aCapabilities.ResolvesThreads) {
+			Members.MutationStatus->setText(tr("You can publish reviews. Marking files as viewed is unavailable."));
+		} else if (aCapabilities.RecordsViewedState) {
+			Members.MutationStatus->setText(tr("You can publish reviews. Resolving review threads is unavailable."));
+		} else {
+			Members.MutationStatus->setText(tr("You can publish reviews. Resolving review threads and marking files as viewed are unavailable."));
 		}
-		Members.MutationStatus->setText(QStringLiteral(
-			"Publication is available; native thread resolution and viewed-state "
-			"recording are unavailable."));
 	}
 
 	void review_draft_editor::present(

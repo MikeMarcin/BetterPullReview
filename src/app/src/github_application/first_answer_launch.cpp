@@ -10,12 +10,12 @@ namespace bpr::app {
 								   const std::optional<core::writing_hook_settings>& aHooks)
 	{
 		aInvocation.Path               = core::agent_run_path::assistance_first_answer;
-		const auto hook                = aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_latest_upload ? core::writing_hook::review_latest_upload
-			: aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_current_file                             ? core::writing_hook::review_explain_file
-			: aInvocation.Context.EntryPoint == core::agent_entry_point::workshop_comment                                 ? core::writing_hook::review_suggest_change
-			: aInvocation.Context.EntryPoint == core::agent_entry_point::ask_about_check                                  ? core::writing_hook::review_check_failure
-																														  : core::writing_hook::review_proposed_fix;
-		aInvocation.SystemInstructions = aHooks ? std::string{ application::effective_writing_hook(*aHooks, hook) } : std::string{ application::default_writing_hook(hook) };
+		const auto hook                = aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_latest_upload ? core::flow_prompt::review_latest_upload
+			: aInvocation.Context.EntryPoint == core::agent_entry_point::analyze_current_file                             ? core::flow_prompt::review_explain_file
+			: aInvocation.Context.EntryPoint == core::agent_entry_point::workshop_comment                                 ? core::flow_prompt::review_suggest_change
+			: aInvocation.Context.EntryPoint == core::agent_entry_point::ask_about_check                                  ? core::flow_prompt::review_check_failure
+																														  : core::flow_prompt::review_proposed_fix;
+		aInvocation.SystemInstructions = application::flow_run_instructions(aHooks.value_or(core::writing_hook_settings{ }), hook);
 		aInvocation.NativeAgentIdentity.clear();
 		aInvocation.NativeScope.clear();
 		aInvocation.TranscriptReplay = false;

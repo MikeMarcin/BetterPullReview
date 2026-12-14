@@ -49,6 +49,7 @@ try {
 	const auto&                          root = scratch.path();
 
 	const auto empty = adapters::sqlite::load_pull_request_activity(root);
+	expect(!std::filesystem::exists(root / "state/v1/pull-request-activity.sqlite3"), "a first read does not create a database just to return defaults");
 	expect(empty == core::activity_memory_read{ } && empty.Memory.Enabled, "a profile with no store reads a fresh memory, enabled and writable");
 
 	auto value = memory();

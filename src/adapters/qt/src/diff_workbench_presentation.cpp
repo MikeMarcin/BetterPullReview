@@ -332,9 +332,11 @@ namespace bpr::qt {
 		declare_link_map_band();
 	}
 
-	void diff_workbench::set_one_pane_enabled(const bool aEnabled)
+	void diff_workbench::set_one_pane_enabled(const bool aRequested)
 	{
-		if (OnePaneEnabled == aEnabled) {
+		OnePaneRequested   = aRequested;
+		const auto enabled = aRequested && EarlierUnavailable->isHidden();
+		if (OnePaneEnabled == enabled) {
 			return;
 		}
 		end_head_edit();
@@ -360,13 +362,13 @@ namespace bpr::qt {
 			pane(source)->set_within_line_offset(0.0);
 		}
 		clear_source_find_document();
-		OnePaneEnabled = aEnabled;
+		OnePaneEnabled = enabled;
 		rebuild_unified_document();
-		Comparison->setVisible(!aEnabled);
-		SharedScroll->setVisible(!aEnabled);
-		UnifiedMap->setVisible(aEnabled);
-		Unified->setVisible(aEnabled);
-		if (aEnabled) {
+		Comparison->setVisible(!enabled);
+		SharedScroll->setVisible(!enabled);
+		UnifiedMap->setVisible(enabled);
+		Unified->setVisible(enabled);
+		if (enabled) {
 			synchronize_geometry_selection(true);
 		} else {
 			GeometryRevealPending = true;
@@ -956,6 +958,7 @@ namespace bpr::qt {
 							return Colors.Moved;
 						}
 						switch (segment->Kind) {
+						case core::alignment_kind::right_uncompared:
 						case core::alignment_kind::equal:
 							// Unchanged lines are left untinted on purpose. The
 							// eye should go to what moved, and a background on
@@ -1497,6 +1500,7 @@ namespace bpr::qt {
 		CurrentDetail.reset();
 		SemanticIndex.reset();
 		CurrentResult.reset();
+		present_earlier_unavailable(false);
 		rebuild_unified_document();
 		pane(Unified)->set_line_marks({ });
 		pane(Unified)->set_conversation_anchor(std::nullopt);

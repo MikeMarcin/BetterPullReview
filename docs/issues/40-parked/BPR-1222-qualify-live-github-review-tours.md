@@ -5,7 +5,7 @@ title: "Qualify live GitHub.com review tours"
 status: "Parked"
 rfcs: []
 depends_on: ["BPR-1013"]
-metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC40-07","AC41-04","AC41-06","AC42-08"],"source_card":"BPR-1013","excluded_from_terminal_scope":true}
+metadata: {"standalone_follow_up":true,"owner_amendment":"r2-20260927-close-implemented-scope","originating_pack":"bpr-review-tour-v1","originating_rfcs":["RFC-BPR-0039","RFC-BPR-0040","RFC-BPR-0041","RFC-BPR-0042","RFC-BPR-0043"],"original_criteria":["AC40-07","AC41-04","AC41-06","AC42-08"],"source_card":"BPR-1013","excluded_from_terminal_scope":true,"milestone_plan":{"id":"bpr-1222-github-tour-qualification","path":"docs/rfcs/plans/bpr-1222-github-tour-qualification/milestone-plan.json"}}
 parked_on: "human-review"
 ---
 
@@ -374,3 +374,59 @@ before the fix.
 
 Verdict: **STILL-VALID**. Owed: the owner's re-check of AC40-07's Files changed links on a freshly published tour (amendment 2026-10-09). Not filed since. Tours have shipped live since then, so file a fresh look rather than reuse the old one.
 This is a read-only tracker audit: it changes no status, folder or metadata.
+
+## Fresh website target and head advance on 2026-12-13
+
+The [two-identity evidence](../../verification/RFC-BPR-0039-0043.md#bpr-1222-live-comment-reviews-on-2026-12-13)
+records a newly published two-stop review on BPR-Test #227 and a separate
+mixed publication on #230. Both accounts read the same review bodies and
+IDs. The second review followed an actual push, refresh, comparison and
+re-pin. Both server-side checks passed. The current driver no longer
+assumes a push has reached both pull APIs, or that the editor will
+compare a stop whose place it has never opened.
+
+The website-only reviewer check is pending in wizard
+`7da40e7d-d25e-4b4b-b3b0-7b3bf0db7ad1`, two separate steps in
+`/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/tour/state`.
+It opens the submitted review on #227 with MikeMarcinTest. The first
+step follows the new Files changed anchors, code and overview links.
+The second checks that a normal website reply survives a refresh.
+Other unobserved operations remain open, including native HTTPS and
+the maintenance rows and a fresh import after multiple updates. The API reads cannot supply a
+browser verdict.
+
+All 14 registered dev `application_review_tour_publication_*` courses
+passed, as did `application_review_tour_cold_import_public_path`,
+`application_review_tour_writing`, `application_review_tour_writing_wrapper`
+and `test_waits_contract`. These runs use fixtures.
+
+## Six fresh-profile imports on 2026-12-13
+
+The [live import record](../../verification/RFC-BPR-0039-0043.md#bpr-1222-fresh-profile-imports-on-2026-12-13)
+covers #227, #230 and #231 with both accounts. The closed author could
+see Edit tour until `3a2a32898`. The fix and the original published
+bytes passed the repeat. The website-only judgment, live maintenance
+and transport-specific obligations remain open.
+
+## Draft visibility, updates and fresh imports on 2026-12-13
+
+The [live maintenance record](../../verification/RFC-BPR-0039-0043.md#bpr-1222-live-maintenance-on-2026-12-13)
+covers the two accounts' API views of pending and submitted reviews,
+two pending comment edits, an ordinary reply, two complete reorders and
+fresh imports after those updates. The first update on #232 overlapped
+a reread and sent nothing. At `9460b7c15` the driver waits for the new
+snapshot before the next preview. Both updates on #233 preserved all
+three comment IDs, reply parent, author and text. Both drafts are closed
+and all four branches removed. The existing reviewer wizard remains
+open. Neither API readback nor the fixture controls establish website
+usability, native HTTPS or the remaining operation rows.
+
+## Off-hunk stops on 2026-12-13
+
+The [conversation check](../../verification/RFC-BPR-0039-0043.md#bpr-1222-off-hunk-stops-on-2026-12-13)
+on BPR-Test #259 passed with two independent account reads. #257 sent
+nothing after the preview excluded a native batch. #258 published but
+the driver timed out. All three draft descriptions were preserved, as
+[[BPR-2274]] now requires. The manual course records each operation
+separately. AC41-06 still needs the file-subject cases. The HTTPS and
+website-only checks remain open.

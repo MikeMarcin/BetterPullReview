@@ -109,3 +109,13 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 ## Current candidate (2026-12-07)
 
 The 0.1.3 candidate `6ad71635` and its revision `80481e80` are stale. The next run binds to the current release candidate, built from the release then in progress, and records its own source, package and executable identities. The records above stay evidence for their exact 0.1.3 candidate only; none of them transfers to a later build.
+
+## Mac prerelease on 2026-12-13
+
+The [build 156 record](../../verification/RFC-BPR-0038.md#mac-package-checks-on-2026-12-13)
+binds the Apple Silicon checks to `0c428cc4b`. The matched archives, signed
+executables, tickets and native CLI passed the listed checks. All three
+criteria still require a clean standard account. The device guide
+`9a147bef-4cd8-4fbf-a6f4-acb541a0c4d7` has eleven steps for this Mac,
+including a specific comparison, first open and retained-data inspection.
+No earlier visual verdict or credential result transfers to build 156.

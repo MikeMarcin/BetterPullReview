@@ -39,6 +39,7 @@ namespace bpr::app {
 			case core::queue_pause::restarted:        return QStringLiteral("Paused since the app restarted");
 			case core::queue_pause::delivery_unknown: return QStringLiteral("Paused: a message may not have been delivered");
 			case core::queue_pause::changed_target:   return QStringLiteral("Paused: what a message is about has changed");
+			case core::queue_pause::not_saved:        return QStringLiteral("Paused because the queue change could not be saved");
 			case core::queue_pause::lost_access:      return QStringLiteral("Paused: this pull request can no longer be read with your account");
 			case core::queue_pause::none:             break;
 			}

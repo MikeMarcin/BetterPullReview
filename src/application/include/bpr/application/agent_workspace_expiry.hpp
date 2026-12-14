@@ -83,6 +83,11 @@ namespace bpr::application {
 	[[nodiscard]] auto sweep_retained_workspaces(native_agent_session_store_port& aStore, retained_workspace_files_port& aFiles, retained_workspace_sweep aSweep,
 												 const core::agent_workspace_expiry_policy& aPolicy, std::int64_t aNowSeconds, std::stop_token aStop)
 		-> retained_workspace_summary;
+
+	/// \brief [[BPR-2101]]. Only the exact PR's idle files, on the expiry lane.
+	/// Unbound, ambiguous and pending ownership is left alone.
+	[[nodiscard]] auto clean_departed_agent_files(native_agent_session_store_port& aStore, retained_workspace_files_port& aFiles,
+												  const agent_file_owner& aOwner, const std::filesystem::path& aScratchRoot, std::stop_token aStop) -> retained_workspace_summary;
 } // namespace bpr::application
 
 #endif // BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_AGENT_WORKSPACE_EXPIRY_HPP

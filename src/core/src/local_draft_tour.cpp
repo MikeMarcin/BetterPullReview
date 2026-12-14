@@ -193,6 +193,11 @@ struct glz::meta<pw::preparation>
 };
 
 namespace bpr::core {
+	auto local_proposal_contract() noexcept -> std::string_view { return "\n\n## Answer format\n\nAnswer in prose. To propose a change, end with one fenced block whose info string is bpr-proposals, holding a JSON array of "
+																		 "objects: {\"target\": \"title\"|\"description\", \"text\": the whole new text}, {\"target\": \"stop\", \"stop\": its number, "
+																		 "\"title\", \"text\"} or {\"target\": \"new_stop\", \"path\", \"first\", \"last\" (lines of this candidate), \"title\", \"text\"}. "
+																		 "The author accepts or rejects each.\n"; }
+
 	namespace {
 		constexpr auto read_options = glz::opts{ .error_on_unknown_keys = true };
 
@@ -1445,10 +1450,9 @@ namespace bpr::core {
 		auto        request  = local_request{ .FilesTotal = latest->Changes.size() };
 		request.Resumed      = aConversation != nullptr && !aConversation->Handle.empty();
 		request.Instructions = aQuestion.Instructions;
-		request.Instructions += "\n\n## Answer format\n\nAnswer in prose. To propose a change, end with one fenced block whose info string is bpr-proposals, holding a JSON array of "
-								"objects: {\"target\": \"title\"|\"description\", \"text\": the whole new text}, {\"target\": \"stop\", \"stop\": its number, "
-								"\"title\", \"text\"} or {\"target\": \"new_stop\", \"path\", \"first\", \"last\" (lines of this candidate), \"title\", \"text\"}. "
-								"The author accepts or rejects each.\n";
+		if (aQuestion.AcceptsProposals) {
+			request.Instructions += local_proposal_contract();
+		}
 		auto& out = request.Text;
 		out += "## The local draft\n\nTitle: " + aDraft.Title + "\nTarget: " + aDraft.Target.Target.Repository.Owner + "/" + aDraft.Target.Target.Repository.Name + " "
 			+ aDraft.Target.Target.Branch + ", from " + aDraft.Branch + ".\nCandidate " + std::to_string(latest->Ordinal)

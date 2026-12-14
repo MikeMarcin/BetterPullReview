@@ -274,6 +274,8 @@ namespace bpr::qt {
 		case refusal::outside_pull_request:
 			return { tr("This diff's commits are not the pull request's own, so nothing can be published on it."), true };
 		case refusal::file_subject:
+		case refusal::server_refused_line:
+		case refusal::patch_unavailable:
 		case refusal::lines_unavailable:
 		case refusal::none:
 			break;
@@ -430,6 +432,17 @@ namespace bpr::qt {
 			return;
 		}
 		if (aAction == core::unattachable_action::post_as_file_comment) {
+			const auto* const comparison = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
+			if (comparison && comparison->Alignment.Key.EarlierUnavailable) {
+				// Later-only drafts can go on the file only after this explicit
+				// gesture changes their subject. Publish uses the accepted edit.
+				const auto id   = draft->Id;
+				const auto body = core::suggestion_as_code_block(ReviewEditor->body_editor()->toPlainText().toStdString(), active_document_path().toStdString());
+				if (ReviewEditor->convert_to_file_comment(QString::fromStdString(body))) {
+					publish_when_ready(id);
+				}
+				return;
+			}
 			// Chosen: the drawer's own Publish posts it on the file, linking
 			// to its line, exactly as the warning said.
 			FilePostConsent = draft->Id;
@@ -2942,8 +2955,10 @@ namespace bpr::qt {
 	{
 		const auto offered = static_cast<bool>(QuickAskSource);
 		if (FileAskButton != nullptr) {
-			FileAskButton->setEnabled(offered && !active_document_path().isEmpty());
-			DocumentTabs->offer_active_tab_control(offered && !LocalDraftShown);
+			const auto* const result          = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
+			const auto        canAskAboutFile = offered && (!result || !result->Alignment.Key.EarlierUnavailable);
+			FileAskButton->setEnabled(canAskAboutFile && !active_document_path().isEmpty());
+			DocumentTabs->offer_active_tab_control(canAskAboutFile && !LocalDraftShown);
 		}
 		if (ReviewAskButton != nullptr) {
 			ReviewAskButton->setVisible(offered && !LocalDraftShown);

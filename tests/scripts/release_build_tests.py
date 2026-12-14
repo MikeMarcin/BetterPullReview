@@ -41,8 +41,13 @@ class ReleaseBuildTests(unittest.TestCase):
         for name in cohort.CONFIG_FILES:
             path = self.root / name
             path.parent.mkdir(exist_ok=True)
-            path.write_text("{}\n")
-        cohort.write(self.root / cohort.WINDOWS_FLOOR, windows_floor())
+            # The floor is itself a configuration input. Seed its final
+            # contents once, without replacing a just-created placeholder
+            # before the cross-worktree course even starts on Windows.
+            if path == self.root / cohort.WINDOWS_FLOOR:
+                cohort.write(path, windows_floor())
+            else:
+                path.write_text("{}\n")
         cohort.write(self.root / cohort.COUNTER, {"schema": "bpr.release-counter.v1", "product": cohort.PRODUCT, "last": 0})
         self.commit("base")
         self.inputs = {"schema": "bpr.release-inputs.v1", "previousWindows": {"marketingVersion": "0.4.0", "msiProductVersion": "0.4.0"},

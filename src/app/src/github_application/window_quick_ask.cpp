@@ -9,6 +9,7 @@
 
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
 #include "bpr/application/agent_runtime_steer.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/quick_ask.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -506,6 +507,11 @@ namespace bpr::app {
 		if (Closing || Window == nullptr || Window->agent_tab() == nullptr) {
 			return std::nullopt;
 		}
+		if (aRequest.Anchor == core::quick_ask_anchor::file && SelectedDiffPublication
+			&& SelectedDiffPublication->Key.EarlierUnavailable
+			&& aRequest.File == QString::fromStdString(SelectedDiffPublication->Request.File.PresentationPath)) {
+			return std::nullopt;
+		}
 		return core::decide_quick_asks(placed_prompts(), quick_ask_facts(aRequest), aRequest.Anchor);
 	}
 
@@ -904,6 +910,7 @@ namespace bpr::app {
 			: aQueue.Paused == core::queue_pause::restarted        ? QStringLiteral("Paused since the app restarted")
 			: aQueue.Paused == core::queue_pause::delivery_unknown ? QStringLiteral("Paused: a message may not have been delivered")
 			: aQueue.Paused == core::queue_pause::changed_target   ? QStringLiteral("Paused: what a message is about has changed")
+			: aQueue.Paused == core::queue_pause::not_saved        ? QStringLiteral("Paused because the queue change could not be saved")
 			: aQueue.Paused == core::queue_pause::lost_access      ? QStringLiteral("Paused: this pull request can no longer be read with your account")
 																   : QStringLiteral("Queued, %1").arg(state);
 		Window->agent_tab()->present_queue_rows(std::move(rows), why, aQueue.Paused != core::queue_pause::none);
@@ -1224,8 +1231,23 @@ namespace bpr::app {
 		const auto head = std::string{ core::canonical_hex(LastAcceptedHandoff->Head).view() };
 		// Every answer waits in the Agent tab; Was this addressed's also
 		// leads its conversation's chip with its claim.
-		const auto runs   = core::babysat_prepared_answers(aState, ref);
-		auto       claims = std::map<std::string, qt::thread_claim>{ };
+		auto runs = core::babysat_prepared_answers(aState, ref);
+		if (DraftDesktop) {
+			auto feedback = std::vector<core::babysat_preparation_run>{ };
+			for (auto& run : runs) {
+				if (run.Kind == core::babysat_preparation_kind::evaluate_feedback && run.Feedback) {
+					feedback.push_back(run);
+					// Only the prose continues as a chat turn. The proposal
+					// block is interpreted against the original items.
+					run.Answer = core::read_feedback_evaluation(run.Answer, run.Feedback->Asked).Prose;
+					if (run.Answer.empty()) {
+						run.Answer = "Review the prepared proposals on Feedback.";
+					}
+				}
+			}
+			DraftDesktop->host().set_prepared_feedback(std::move(feedback));
+		}
+		auto claims = std::map<std::string, qt::thread_claim>{ };
 		for (const auto& run : runs) {
 			if (run.Kind == core::babysat_preparation_kind::was_addressed) {
 				if (const auto claim = core::read_addressed_claim(run.Answer); claim && !claims.contains(run.Subject)) {
@@ -1233,13 +1255,17 @@ namespace bpr::app {
 				}
 			}
 		}
+		const auto discard = [this](const std::uint64_t aRun) {
+			if (!Closing && Profile != nullptr && Profile->Babysitting != nullptr) {
+				Profile->Babysitting->discard(aRun);
+			}
+		};
+		if (auto* mark = Window->feedback_prepared_mark()) {
+			mark->set_discard_dispatch(discard);
+		}
 		if (auto* const agentTab = Window->agent_tab(); agentTab != nullptr && agentTab->prepared_answers() != nullptr) {
 			auto* const prepared = agentTab->prepared_answers();
-			prepared->set_discard_dispatch([this](const std::uint64_t aRun) {
-				if (!Closing && Profile != nullptr && Profile->Babysitting != nullptr) {
-					Profile->Babysitting->discard(aRun);
-				}
-			});
+			prepared->set_discard_dispatch(discard);
 			prepared->present(runs, head);
 		}
 		if (claims != PreparedClaims && Window->conversation_panel() != nullptr) {

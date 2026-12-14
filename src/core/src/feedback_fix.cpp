@@ -1,5 +1,6 @@
 #include "bpr/core/feedback_fix.hpp"
 
+#include "bpr/core/epoch_model.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/utf8.hpp"
 
@@ -32,6 +33,8 @@ namespace bpr::core::detail {
 		/// RFC-BPR-0145 ([[BPR-2572]]). Written only once the result was iterated on.
 		std::optional<std::vector<std::string>> Words;
 		std::optional<std::uint64_t>            WordsRun;
+		std::optional<std::string>              Head;
+		std::optional<std::vector<std::string>> Observed;
 	};
 
 	// --- The answers' blocks ------------------------------------------------------------
@@ -85,7 +88,7 @@ struct glz::meta<bpr::core::detail::wire_fix>
 {
 	using value_type            = bpr::core::detail::wire_fix;
 	static constexpr auto value = object("run", &value_type::Run, "after", &value_type::After, "agent", &value_type::Agent, "agent_name", &value_type::AgentName, "items", &value_type::Items,
-										 "at", &value_type::At, "words", &value_type::Words, "words_run", &value_type::WordsRun);
+										 "at", &value_type::At, "words", &value_type::Words, "words_run", &value_type::WordsRun, "head", &value_type::Head, "observed", &value_type::Observed);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_fix_plan>
@@ -234,6 +237,10 @@ namespace bpr::core {
 
 	auto valid(const feedback_fix_record& aRecord) -> bool
 	{
+		const auto& files = aRecord.Observed;
+		if (files.Paths.empty() ? !files.Head.empty() : !parse_git_commit_oid(files.Head) || files.Paths.size() > maximum_response_files || std::ranges::adjacent_find(files.Paths, std::greater_equal<>{ }) != files.Paths.end() || !std::ranges::all_of(files.Paths, [](const std::string& aPath) { return !aPath.empty() && text_ok(aPath, maximum_feedback_identity_bytes); })) {
+			return false;
+		}
 		return text_ok(aRecord.Agent, maximum_feedback_agent_name_bytes) && text_ok(aRecord.AgentName, maximum_feedback_agent_name_bytes)
 			&& aRecord.Items.size() <= maximum_feedback_dispositions && std::ranges::all_of(aRecord.Items, item_ok)
 			&& std::ranges::adjacent_find(aRecord.Items, [](const feedback_fix_item& aLeft, const feedback_fix_item& aRight) { return aLeft.Item >= aRight.Item; }) == aRecord.Items.end()
@@ -248,6 +255,10 @@ namespace bpr::core {
 			return { };
 		}
 		auto wire = detail::wire_fix{ .Run = aRecord.Run, .After = aRecord.After, .Agent = aRecord.Agent, .AgentName = aRecord.AgentName, .At = aRecord.At };
+		if (!aRecord.Observed.Paths.empty()) {
+			wire.Head     = aRecord.Observed.Head;
+			wire.Observed = aRecord.Observed.Paths;
+		}
 		if (!aRecord.Words.empty()) {
 			wire.Words    = aRecord.Words;
 			wire.WordsRun = aRecord.WordsRun;
@@ -275,6 +286,12 @@ namespace bpr::core {
 			return std::nullopt;
 		}
 		auto record = feedback_fix_record{ .Run = wire.Run, .After = wire.After, .Agent = std::move(wire.Agent), .AgentName = std::move(wire.AgentName), .At = wire.At };
+		if (wire.Head || wire.Observed) {
+			if (!wire.Head || !wire.Observed || wire.Observed->empty()) {
+				return std::nullopt;
+			}
+			record.Observed = { .Head = std::move(*wire.Head), .Paths = std::move(*wire.Observed) };
+		}
 		if (wire.Words) {
 			if (wire.Words->empty()) {
 				return std::nullopt;
@@ -452,14 +469,57 @@ namespace bpr::core {
 		return out;
 	}
 
+	auto observed_feedback_files(const std::string_view aHead, const std::span<const run_change> aChanges, const std::span<const std::string> aLeft) -> feedback_observed_files
+	{
+		auto files = feedback_observed_files{ .Head = std::string{ aHead } };
+		for (const auto& change : aChanges) {
+			if (change.Revertible && change.State != run_change_state::reverted && std::ranges::find(aLeft, change.Path) == aLeft.end()) {
+				files.Paths.push_back(change.Path);
+			}
+		}
+		return files;
+	}
+
+	auto feedback_files_on_head(const std::optional<feedback_fix_record>& aFix, const std::string_view aHead) -> std::vector<std::string>
+	{
+		if (!aFix || aHead.empty() || aFix->Observed.Head != aHead) {
+			return { };
+		}
+		return aFix->Observed.Paths;
+	}
+
+	auto revert_feedback_file(const local_draft& aDraft, const std::string_view aPath, const std::int64_t aNow) -> std::optional<local_draft>
+	{
+		if (!aDraft.FeedbackFix || !std::ranges::binary_search(aDraft.FeedbackFix->Observed.Paths, aPath)) {
+			return std::nullopt;
+		}
+		auto  draft = aDraft;
+		auto& files = draft.FeedbackFix->Observed;
+		std::erase(files.Paths, aPath);
+		if (files.Paths.empty()) {
+			files.Head.clear();
+		}
+		++draft.Version;
+		draft.Updated = std::max(draft.Updated, aNow);
+		return draft;
+	}
+
 	auto record_feedback_fix(const local_draft& aDraft, const std::uint64_t aExpectedVersion, const std::span<const feedback_fix_item> aItems, const std::uint64_t aAfter,
-							 const std::string_view aAgent, const std::string_view aAgentName, const std::int64_t aNow, const std::optional<std::string_view> aWords)
+							 const std::string_view aAgent, const std::string_view aAgentName, const std::int64_t aNow, const std::optional<std::string_view> aWords, const feedback_observed_files& aObserved)
 		-> std::expected<local_draft, draft_refusal>
 	{
 		if (aDraft.Version != aExpectedVersion) {
 			return std::unexpected{ draft_refusal::stale };
 		}
-		auto record      = aDraft.FeedbackFix.value_or(feedback_fix_record{ });
+		auto record = aDraft.FeedbackFix.value_or(feedback_fix_record{ });
+		if (!aObserved.Head.empty()) {
+			auto paths = feedback_files_on_head(aDraft.FeedbackFix, aObserved.Head);
+			paths.insert(paths.end(), aObserved.Paths.begin(), aObserved.Paths.end());
+			std::ranges::sort(paths);
+			const auto duplicates = std::ranges::unique(paths);
+			paths.erase(duplicates.begin(), duplicates.end());
+			record.Observed = { .Head = paths.empty() ? std::string{ } : aObserved.Head, .Paths = std::move(paths) };
+		}
 		record.Run       = record.Run + 1U;
 		record.After     = aAfter;
 		record.Agent     = std::string{ aAgent };

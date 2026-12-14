@@ -327,11 +327,17 @@ namespace bpr::app {
 			awaiting_reviewer_refusal_listed,
 			awaiting_reviewer_refused,
 			// [[BPR-1809]].
+			awaiting_reviewer_removal_refused,
 			awaiting_reviewer_removed,
+			awaiting_team_listed,
+			awaiting_team_filtered,
+			awaiting_team_requested,
+			awaiting_team_removed,
 			// [[BPR-1852]].
 			awaiting_draft_offered,
 			awaiting_draft_ready,
 			awaiting_draft_refused,
+			awaiting_thread_receipts,
 			passed,
 			failed,
 		};
@@ -369,8 +375,8 @@ namespace bpr::app {
 		/// [[BPR-1852]]. The counters and the time as Ready for review
 		/// found them.
 		std::optional<reviewer_baseline> DraftBaseline;
-		std::optional<std::uint64_t>     DraftQuietBuilds;
-		std::size_t                      DraftQuietTicks = 0U;
+		std::optional<std::uint64_t>     OverviewQuietBuilds;
+		std::size_t                      OverviewQuietTicks = 0U;
 		/// [[BPR-1775]]. The thread's first post was given to another
 		/// account, so the course has someone else's comment to refuse.
 		bool CommentRootRestaged = false;
@@ -578,6 +584,8 @@ namespace bpr::app {
 		detail::review_mutation_fixture_evidence     AtStep;
 		std::shared_ptr<answers>                     Box   = std::make_shared<answers>();
 		bool                                         Asked = false;
+		std::string                                  FirstSeen;
+		std::string                                  ThirdSeen;
 		std::optional<core::revisioned_review_draft> First;
 		std::optional<core::revisioned_review_draft> Third;
 		std::string                                  Head;

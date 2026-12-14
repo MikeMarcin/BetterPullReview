@@ -1767,14 +1767,23 @@ namespace bpr::qt {
 		if (aSlots.Reader != nullptr) {
 			aSlots.Reader->set_code_block_dresser([this, serial = aTurn.Serial](const core::markdown_fenced_code& aFence) { return dress_feature_block(serial, aFence); });
 		}
-		auto* const featureNote = new QLabel{ reply };
+		auto* const warning = new agent_card::rounded{ agent_card::card_look::warning, reply };
+		auto* const column  = new QVBoxLayout{ warning };
+		column->setContentsMargins(8, 6, 8, 6);
+		auto* const details = new disclosure_button{ warning };
+		details->setObjectName(QStringLiteral("agentTurnFeatureDetails"));
+		column->addWidget(details);
+		auto* const featureNote = new QLabel{ warning };
 		featureNote->setObjectName(QStringLiteral("agentTurnFeatureNote"));
 		featureNote->setTextFormat(Qt::PlainText);
-		featureNote->setForegroundRole(QPalette::PlaceholderText);
 		featureNote->setWordWrap(true);
 		featureNote->hide();
-		aSlots.AfterReply->addWidget(featureNote);
-		aTurn.FeatureNote = featureNote;
+		column->addWidget(featureNote);
+		connect(details, &QToolButton::toggled, featureNote, &QWidget::setVisible);
+		warning->hide();
+		aSlots.AfterReply->addWidget(warning);
+		aTurn.FeatureNote    = featureNote;
+		aTurn.FeatureDetails = details;
 		show_feature_note(aTurn);
 	}
 
@@ -1786,11 +1795,11 @@ namespace bpr::qt {
 			switch (aProblem) {
 			case core::feature_block_problem::none:
 			case core::feature_block_problem::undeclared:  return { };
-			case core::feature_block_problem::unclosed:    return agent_tab_view::tr("its block is never closed");
-			case core::feature_block_problem::empty:       return agent_tab_view::tr("its block is empty");
-			case core::feature_block_problem::bad_place:   return agent_tab_view::tr("its place does not read as a file and lines");
-			case core::feature_block_problem::no_place:    return agent_tab_view::tr("its block names no lines");
-			case core::feature_block_problem::not_a_patch: return agent_tab_view::tr("its block is not a unified diff");
+			case core::feature_block_problem::unclosed:    return agent_tab_view::tr("unclosed block");
+			case core::feature_block_problem::empty:       return agent_tab_view::tr("empty block");
+			case core::feature_block_problem::bad_place:   return agent_tab_view::tr("invalid file or line range");
+			case core::feature_block_problem::no_place:    return agent_tab_view::tr("missing line range");
+			case core::feature_block_problem::not_a_patch: return agent_tab_view::tr("invalid unified diff");
 			}
 			return { };
 		}
@@ -1821,23 +1830,31 @@ namespace bpr::qt {
 			return;
 		}
 		auto lines = QStringList{ };
+		auto title = QString{ };
 		// Only once the answer has ended: a block still arriving is not missing.
 		if (aTurn.Done && aTurn.Outcome == core::agent_turn_outcome::answered) {
 			for (const auto& missing : aTurn.Blocks.Missing) {
 				const auto unread = std::ranges::find_if(aTurn.Blocks.Blocks, [&missing](const core::feature_block& aBlock) { return aBlock.Feature == missing && aBlock.Declared; });
-				lines << (unread != aTurn.Blocks.Blocks.end() ? tr("The agent's %1 could not be used: %2.").arg(feature_label(missing), feature_block_problem_words(unread->Problem))
-															  : tr("The agent gave no %1.").arg(feature_label(missing)));
+				title             = unread == aTurn.Blocks.Blocks.end() ? tr("Missing %1").arg(feature_label(missing)) : tr("%1 unavailable").arg(feature_label(missing));
+				lines << (unread != aTurn.Blocks.Blocks.end() ? tr("%1 — %2.").arg(feature_label(missing), feature_block_problem_words(unread->Problem))
+															  : tr("The answer omitted the requested %1 block.").arg(feature_label(missing)));
 			}
 		}
 		for (const auto& [index, state] : aTurn.BlockStates) {
 			if (state.first == block_refused && index < aTurn.Blocks.Blocks.size()) {
 				const auto& block = aTurn.Blocks.Blocks[index];
+				title             = tr("%1 not kept").arg(feature_label(block.Feature));
 				lines << (block.Place ? tr("%1 at %2 not kept: %3").arg(feature_label(block.Feature), place_words(*block.Place), state.second) : tr("%1 not kept: %2").arg(feature_label(block.Feature), state.second));
 			}
 		}
 		aTurn.FeatureNote->setText(lines.join(QLatin1Char{ '\n' }));
-		aTurn.FeatureNote->setAccessibleName(aTurn.FeatureNote->text());
-		aTurn.FeatureNote->setVisible(!lines.isEmpty());
+		if (lines.size() > 1) {
+			title = tr("%1 blocks unavailable").arg(lines.size());
+		}
+		aTurn.FeatureDetails->setText(title);
+		aTurn.FeatureDetails->setAccessibleName(title);
+		aTurn.FeatureDetails->setAccessibleDescription(aTurn.FeatureNote->text());
+		aTurn.FeatureNote->parentWidget()->setVisible(!lines.isEmpty());
 	}
 
 	auto agent_tab_view::dress_feature_block(const std::uint64_t aSerial, const core::markdown_fenced_code& aFence) -> std::optional<markdown_code_block_dress>
@@ -1864,8 +1881,11 @@ namespace bpr::qt {
 			// Q4: Apply waits for a folder the app may write to; the box's
 			// Copy copies the patch.
 			const auto why = QString::fromUtf8(core::proposed_fix_apply_refusal().data(), static_cast<qsizetype>(core::proposed_fix_apply_refusal().size()));
-			dress.Actions.push_back({ .Text = tr("Apply"), .Tip = why, .ObjectName = QStringLiteral("agentFeatureBlockApply"), .Enabled = false });
+			dress.Actions.push_back({ .Text = tr("Apply"), .Tip = why, .ObjectName = QStringLiteral("agentFeatureBlockApply"), .Enabled = false, .Explain = true });
 			return dress;
+		}
+		if (block.Action == core::feature_block_action::draft_suggestion && block.Place) {
+			dress.SyntaxPath = block.Place->Path;
 		}
 		if (!FeatureBlockDispatch) {
 			return dress;
@@ -1958,7 +1978,7 @@ namespace bpr::qt {
 
 	auto agent_tab_view::turn_feature_note(const std::size_t aTurn) const -> QLabel*
 	{
-		return aTurn < Turns.size() && Turns[aTurn].FeatureNote != nullptr && !Turns[aTurn].FeatureNote->isHidden() ? Turns[aTurn].FeatureNote.data() : nullptr;
+		return aTurn < Turns.size() && Turns[aTurn].FeatureNote != nullptr && !Turns[aTurn].FeatureNote->parentWidget()->isHidden() ? Turns[aTurn].FeatureNote.data() : nullptr;
 	}
 
 	auto agent_tab_view::turn_declared_features(const std::size_t aTurn) const -> std::vector<std::string> { return aTurn < Turns.size() ? Turns[aTurn].Declared : std::vector<std::string>{ }; }
@@ -2001,6 +2021,39 @@ namespace bpr::qt {
 			column->addWidget(label);
 			return label;
 		};
+		// [[BPR-2500]]. The review can lose its sign-in after Check.
+		// Give this entry the same outside-the-app step as setup.
+		const auto login = aTurn.Facts && aTurn.Facts->Launch == core::launch_failure::not_signed_in && FixIntents.SignInCommand
+			? FixIntents.SignInCommand(*agent)
+			: QString{ };
+		if (!login.isEmpty()) {
+			line(tr("Sign in for BetterPullReview"), QStringLiteral("agentTurnSignInTitle"), false);
+			line(tr("Copy this command into a terminal. Sign in once for this profile, then check again. Your usual Antigravity sign-in stays separate."), QStringLiteral("agentTurnSignInHelp"), false);
+			auto* const command = line(login, QStringLiteral("agentTurnSignInCommand"), false);
+			command->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+			command->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			auto* const controls = new detail::wrapping_row{ };
+			auto* const copy     = new quiet_push_button{ tr("Copy command"), box };
+			copy->setObjectName(QStringLiteral("agentTurnCopySignIn"));
+			copy->setAccessibleName(tr("Copy Antigravity sign-in command"));
+			connect(copy, &QPushButton::clicked, this, [this, agent, login] {
+				if (FixIntents.SignInCommand && FixIntents.SignInCommand(*agent) == login) {
+					QGuiApplication::clipboard()->setText(login);
+				}
+			});
+			controls->addWidget(copy);
+			auto* const check = new quiet_push_button{ tr("Check again"), box };
+			check->setObjectName(QStringLiteral("agentTurnCheckSignIn"));
+			connect(check, &QPushButton::clicked, this, [this, agent, login] {
+				if (FixIntents.CheckAgain && FixIntents.SignInCommand && FixIntents.SignInCommand(*agent) == login) {
+					FixIntents.CheckAgain(*agent);
+				}
+			});
+			controls->addWidget(check);
+			column->addLayout(controls);
+			box->show();
+			return;
+		}
 		const auto edit = std::ranges::find_if(aTurn.Remedies, core::launch_remedy_edits);
 		if (aTurn.Fix == turn::fix_stage::worked && aTurn.Tried) {
 			line(tr("That worked: %1 answered with this change: %2.").arg(name, launch_remedy_setting(*aTurn.Tried)), QStringLiteral("agentTurnFixWorked"), false);
@@ -3991,11 +4044,14 @@ namespace bpr::qt {
 			// [[BPR-1817]]. A run that ended without an answer is an error
 			// entry in the thread: what happened in words, then the tail of
 			// what the agent wrote to its error stream.
-			auto answer = stopReason.isEmpty() ? run_failure_words(Run.Outcome.value_or(application::agent_run_outcome::failed_to_start), agent) : stopReason;
+			const auto separateLogin = Run.LaunchFailure == core::launch_failure::not_signed_in && Run.Profile && FixIntents.SignInCommand
+				&& !FixIntents.SignInCommand(*Run.Profile).isEmpty();
+			auto answer = separateLogin ? tr("Antigravity needs a separate sign-in for this BetterPullReview profile.") : stopReason.isEmpty() ? run_failure_words(Run.Outcome.value_or(application::agent_run_outcome::failed_to_start), agent)
+																																			   : stopReason;
 			// A question the application refused before any agent ran has
 			// only the refusal for output: it is said once, above, and not
 			// again as what the agent wrote, in a code block that pans.
-			if (auto said = Run.Output.trimmed(); !said.isEmpty() && said != answer.trimmed() && Run.Outcome != application::agent_run_outcome::cancelled) {
+			if (auto said = Run.Output.trimmed(); !separateLogin && !said.isEmpty() && said != answer.trimmed() && Run.Outcome != application::agent_run_outcome::cancelled) {
 				// The last lines, which say why; the log keeps all of it.
 				auto lines = said.split(QLatin1Char{ '\n' });
 				if (lines.size() > 12) {

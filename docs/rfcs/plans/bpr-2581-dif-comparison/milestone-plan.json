@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2581-dif-comparison",
+  "scope": {
+    "issues": [
+      "BPR-2581"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "record-playback",
+      "outcome": "The comparison test observes that the Dif started its clip even on a busy machine.",
+      "work": [
+        {
+          "issue": "BPR-2581"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "The course reads recorded playback, with evidence for accepted and refused cues and the hostile conditions.",
+        "The course passes in two full Windows suites containing the change. Record the result of each suite separately."
+      ],
+      "boundary": "This card covers the comparison course. Full suite failures remain visible for Windows qualification."
+    }
+  ],
+  "unplanned_work": []
+}

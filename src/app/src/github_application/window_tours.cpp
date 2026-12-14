@@ -7,17 +7,18 @@
 #include "bpr/application/review_tour_source.hpp"
 #include "bpr/application/skill_guidance.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/enhance_prompts.hpp"
 #include "bpr/core/insights_agents.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_tour_publish_question.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #include "tour_observation.hpp"
 #include "tour_owner_service.hpp"
 #include "tour_publication_plan.hpp"
@@ -75,7 +76,7 @@ namespace bpr::app {
 	auto github_application::implementation::selected_tour_source() const -> std::optional<core::tour_source_range>
 	{
 		const auto* surface = Window->comparison_surface();
-		if (!TourOwner || !SelectedDiffPublication || !surface->current_context() || surface->current_context()->Key != SelectedDiffPublication->Key) {
+		if (!TourOwner || !SelectedDiffPublication || SelectedDiffPublication->Key.EarlierUnavailable || !surface->current_context() || surface->current_context()->Key != SelectedDiffPublication->Key) {
 			return std::nullopt;
 		}
 		const auto range = surface->selected_source_range();
@@ -1203,7 +1204,7 @@ namespace bpr::app {
 				options.PullRequestCheckout = std::move(*spellings);
 				// [[BPR-2602]]. A history run (Update from target) may also run
 				// the author's Git there: fetch, merge, commit, never push.
-				auto grant = application::agent_launch_grant{ .ScratchLimitMiB = aRun.ScratchLimitMiB, .Worktree = aRun.Folder, .AuthorGit = aRun.Git };
+				auto grant = application::agent_launch_grant{ .ScratchLimitMiB = aRun.ScratchLimitMiB, .Worktree = aRun.Folder, .AuthorGit = aRun.Git, .RewriteHistory = aRun.RewriteHistory };
 				if (aRun.Builds) {
 					grant.BuildWorkspace = aRun.Folder;
 				}
@@ -1372,6 +1373,10 @@ namespace bpr::app {
 		FollowUp->set_launcher([this](const application::follow_up_agent& aAgent, const std::string& aMessage, std::stop_token aStop, application::follow_up_answer aAnswer) {
 			launch_follow_up_round(aAgent, aMessage, std::move(aStop), std::move(aAnswer));
 		});
+		const auto ready = [this] {
+			const auto profile = writing_agent();
+			return !Closing && profile && writes_tool_free(*profile) && Profile->WorkbenchPreferences->accepted().has_value();
+		};
 		DraftDesktop->set_agent(std::move(runner), &TourAgentEffects, [this, style]() -> std::optional<local_draft_desktop::agent_choice> {
 			const auto  profile = writing_agent();
 			const auto& prefs   = Profile->WorkbenchPreferences->accepted();
@@ -1398,27 +1403,26 @@ namespace bpr::app {
 				.Identity                = std::move(identity),
 				.Name                    = agent_display_name(*profile).toStdString(),
 				.Profile                 = profile->value(),
-				.Description             = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_description) },
+				.Description             = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::local_description),
 				.DescriptionVersion      = std::string{ application::writing_hook_version_of(core::writing_hook::local_description) },
-				.Discussion              = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_discussion) },
+				.Discussion              = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::local_discussion),
 				.DiscussionVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_discussion) },
-				.CommitMessage           = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_commit_message) },
+				.CommitMessage           = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::local_commit_message),
 				.Delivery                = delivery,
-				.Check                   = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_run_check) },
+				.Check                   = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::local_run_check),
 				.CheckVersion            = std::string{ application::writing_hook_version_of(core::writing_hook::local_run_check) },
-				.SelfReview              = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_self_review) },
+				.SelfReview              = std::string{ application::effective_flow_prompt(prefs->WritingHooks, core::flow_prompt::local_self_review) },
 				.SelfReviewVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
-				.SelfReviewBuiltIn       = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)].empty(),
-				.FeedbackEvaluate        = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_feedback_evaluate) },
+				.SelfReviewBuiltIn       = prefs->WritingHooks.flow(core::flow_prompt::local_self_review).Text.empty(),
+				.FeedbackEvaluate        = std::string{ application::effective_flow_prompt(prefs->WritingHooks, core::flow_prompt::local_feedback_evaluate) },
 				.FeedbackEvaluateVersion = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_evaluate) },
-				.FeedbackEvaluateBuiltIn = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_feedback_evaluate)].empty(),
-				.FeedbackReply           = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_feedback_reply) },
+				.FeedbackEvaluateBuiltIn = prefs->WritingHooks.flow(core::flow_prompt::local_feedback_evaluate).Text.empty(),
+				.FeedbackReply           = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::local_feedback_reply),
 				.FeedbackReplyVersion    = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_reply) },
-				.FeedbackReplyBuiltIn    = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_feedback_reply)].empty(),
+				.FeedbackReplyBuiltIn    = prefs->WritingHooks.flow(core::flow_prompt::local_feedback_reply).Text.empty(),
 				// [[BPR-2602]]. Settings → Prompts' Update from target.
-				.UpdateFromTarget = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::review_update_from_target) },
-			};
-		});
+				.UpdateFromTarget = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::review_update_from_target),
+			}; }, ready);
 		// RFC-BPR-0120. A check's copies are scratch folders: counted,
 		// cleared and aged out with them (RFC-BPR-0104). No root, no check.
 		if (!AgentScratchRoot.empty()) {
@@ -1720,7 +1724,7 @@ namespace bpr::app {
 		PendingWriting.reset();
 		WritingState.cancel();
 		if (test) {
-			Window->writing_hooks()->show_notice("Writing request was refused by the selected agent host.");
+			Window->flow_editor()->show_notice("Writing request was refused by the selected agent host.");
 		} else {
 			Window->tour_editor()->show_writing_notice(QStringLiteral("Writing request was refused by the selected agent host. Manual editing is available."));
 		}
@@ -2102,11 +2106,15 @@ namespace bpr::app {
 		// directive is part of the prompt the bound below is checked on.
 		// RFC-BPR-0125 (AC09): a suggested prompt sent as offered names
 		// skills only in its template's own text.
-		const auto texts  = std::array{ TourAskSkillText ? std::string_view{ *TourAskSkillText } : std::string_view{ question } };
-		auto       skills = prepare_skill_run(SkillLibrary, texts);
+		const auto  key         = aPassage ? core::flow_prompt::tour_part : aThread.Kind == core::tour_thread_kind::stop ? core::flow_prompt::tour_stop
+																														 : core::flow_prompt::tour_whole;
+		const auto& preferences = Profile->WorkbenchPreferences->accepted();
+		const auto  guidance    = preferences ? application::effective_flow_prompt(preferences->WritingHooks, key) : application::default_flow_prompt(key);
+		const auto  texts       = std::array{ guidance, TourAskSkillText ? std::string_view{ *TourAskSkillText } : std::string_view{ question } };
+		auto        skills      = prepare_skill_run(SkillLibrary, texts);
 		// [[BPR-2138]]. An Enhance is fresh: no conversation goes with it.
 		const auto fresh  = TourAskFresh;
-		const auto prompt = application::build_tour_ask_prompt(snapshot->PullRequest.Title, snapshot->PullRequest.Body, files, *draft, (tour_native_agent().empty() && !fresh ? core::tour_conversation_of(TourAgent, aThread) : decltype(core::tour_conversation_of(TourAgent, aThread)){ }), aThread, aPassage, question, aUpdate, TourProposal, TourAgent.Focus, skills.Directive, capture_tour_agent_context(aThread));
+		const auto prompt = application::build_tour_ask_prompt(snapshot->PullRequest.Title, snapshot->PullRequest.Body, files, *draft, (tour_native_agent().empty() && !fresh ? core::tour_conversation_of(TourAgent, aThread) : decltype(core::tour_conversation_of(TourAgent, aThread)){ }), aThread, aPassage, question, aUpdate, TourProposal, TourAgent.Focus, skills.Directive, capture_tour_agent_context(aThread), guidance);
 		if (!prompt) {
 			refuse("This question, with the pull request and the conversation so far, is too large to send in one request.");
 			return;
@@ -2668,10 +2676,14 @@ namespace bpr::app {
 			return;
 		}
 		adopt_tour_conversation();
-		auto prompt = application::build_tour_draft_prompt(snapshot->PullRequest.Title, snapshot->PullRequest.Body, files, *draft, TourAgent.Focus, { }, capture_tour_agent_context(), route == core::tour_context_route::up_front);
+		const auto& preferences = Profile->WorkbenchPreferences->accepted();
+		const auto  guidance    = preferences ? application::effective_flow_prompt(preferences->WritingHooks, core::flow_prompt::tour_draft) : application::default_flow_prompt(core::flow_prompt::tour_draft);
+		const auto  named       = std::array{ guidance };
+		auto        skills      = prepare_skill_run(SkillLibrary, named);
+		auto        prompt      = application::build_tour_draft_prompt(snapshot->PullRequest.Title, snapshot->PullRequest.Body, files, *draft, TourAgent.Focus, skills.Directive, capture_tour_agent_context(), route == core::tour_context_route::up_front, guidance);
 		if (!prompt && route == core::tour_context_route::up_front && reads_read_only(*agent)) {
 			route  = core::tour_context_route::reads_repository_diff_too_large;
-			prompt = application::build_tour_draft_prompt(snapshot->PullRequest.Title, snapshot->PullRequest.Body, files, *draft, TourAgent.Focus, { }, capture_tour_agent_context());
+			prompt = application::build_tour_draft_prompt(snapshot->PullRequest.Title, snapshot->PullRequest.Body, files, *draft, TourAgent.Focus, skills.Directive, capture_tour_agent_context(), false, guidance);
 		}
 		if (!prompt) {
 			Window->tour_editor()->show_tour_draft_failure(QStringLiteral("This pull request is too large to describe to the agent in one request."));
@@ -2687,7 +2699,7 @@ namespace bpr::app {
 		auto parts          = application::split_tour_prompt(*prompt);
 		TourRunInstructions = std::move(parts.Instructions);
 		TourRunUpFront      = route == core::tour_context_route::up_front;
-		if (!dispatch_tour_run(*agent, core::tour_agent_request::draft_tour, "Draft Tour", parts.Message, std::nullopt)) {
+		if (!dispatch_tour_run(*agent, core::tour_agent_request::draft_tour, "Draft Tour", parts.Message, std::nullopt, std::nullopt, core::tour_thread{ }, false, std::move(skills))) {
 			TourDraftPending = false;
 			Window->tour_editor()->show_tour_draft_failure(QStringLiteral("The tour session could not start this request."));
 			return;
@@ -2891,6 +2903,14 @@ namespace bpr::app {
 
 	void github_application::implementation::present_tour_session()
 	{
+		auto owner = std::shared_ptr<const std::string>{ };
+		if (NativeAgentSessions && TourProposal && std::ranges::any_of(TourProposal->Items, [](const auto& aItem) { return aItem.Decision == core::tour_proposal_decision::pending; })) {
+			const auto run = std::ranges::find(TourAgent.Runs, TourProposal->Run, &core::tour_agent_run::Id);
+			if (run != TourAgent.Runs.end() && !run->Conversation.empty()) {
+				owner = NativeAgentSessions->protect_proposal(run->Conversation);
+			}
+		}
+		TourProposalOwner = std::move(owner);
 		if (Window != nullptr) {
 			auto       shown = TourAgent;
 			const auto agent = tour_native_agent();
@@ -3049,7 +3069,7 @@ namespace bpr::app {
 		}
 		WritingState.cancel();
 		if (operation.Test) {
-			Window->writing_hooks()->show_notice(message);
+			Window->flow_editor()->show_notice(message);
 		} else {
 			Window->tour_editor()->show_writing_notice(QString::fromStdString(message));
 			// [[BPR-1892]]. A run that failed says so beside its control,
@@ -3198,12 +3218,16 @@ namespace bpr::app {
 		auto hooks = prefs->WritingHooks;
 		if (!aRequest.Prompt.empty()) {
 			const auto macros = core::prompt_set_for_repository(PromptMacroSet, prompt_repository()).macros();
-			const auto chosen = std::ranges::find(macros, aRequest.Prompt, &core::prompt_macro::Id);
-			if (chosen == macros.end() || core::flow_of_result(chosen->Body.Result) != std::optional{ core::prompt_flow::enhance }) {
+			const auto chosen = core::enhance_prompt_override(aRequest.Prompt, macros);
+			if (!chosen) {
 				refuse(QStringLiteral("That prompt is no longer a Rewrite text prompt. Choose another from Enhance. Your text is unchanged."));
 				return;
 			}
-			hooks.Overrides[static_cast<std::size_t>(hook)] = chosen->Body.Template;
+			const auto flow = core::flow_of_hook(hook);
+			if (!flow) {
+				return;
+			}
+			hooks.flow(*flow).Text = aRequest.Prompt == "flow.enhance.shorten" ? std::string{ application::effective_flow_prompt(hooks, core::flow_prompt::enhance_shorten) } : *chosen;
 		}
 		const auto prompt = application::build_writing_prompt_parts(hooks, request, sources);
 		if (!prompt) {
@@ -3211,9 +3235,10 @@ namespace bpr::app {
 			return;
 		}
 #if defined(BPR_AGENT_INTEGRATIONS)
-		auto skills     = skill_run_for(hook);
-		PendingWriting  = writing_operation{ .Request = request, .Sources = std::move(sources), .Invocation = { }, .Test = false, .ReadOnly = false, .Enhance = id };
-		const auto text = prompt->Message + skills.Directive;
+		const auto selectedText = std::array{ application::effective_writing_hook(hooks, hook) };
+		auto       skills       = prepare_skill_run(SkillLibrary, selectedText);
+		PendingWriting          = writing_operation{ .Request = request, .Sources = std::move(sources), .Invocation = { }, .Test = false, .ReadOnly = false, .Enhance = id };
+		const auto text         = prompt->Message + skills.Directive;
 		// [[BPR-2138]], [[BPR-2140]]. A fresh run; the Enhance prompt in the
 		// system prompt.
 		if (!dispatch_agent_invocation(*agent, { }, { }, false, text, { }, core::agent_entry_point::ask_about_selection, { }, true,
@@ -3230,14 +3255,14 @@ namespace bpr::app {
 	{
 		if (aHook >= core::writing_hook::feedback) {
 			// [[BPR-1090]] The sample is a tour field; the feedback guidance is tried in the comment workshop.
-			Window->writing_hooks()->show_notice("Test uses a tour field. Ask the comment workshop to try the review-feedback guidance.");
+			Window->flow_editor()->show_notice("Test uses a tour field. Ask the comment workshop to try the review-feedback guidance.");
 			return;
 		}
 		cancel_writing();
 		const auto& prefs    = Profile->WorkbenchPreferences->accepted();
 		const auto  selected = writing_agent();
 		if (!prefs || !selected || !writes_tool_free(*selected) || !tour_session_idle()) {
-			Window->writing_hooks()->show_notice("Add an agent that speaks Claude Code's stream JSON in Settings › Agents for tool-free writing tests; wait for any running request.");
+			Window->flow_editor()->show_notice("Add an agent that speaks Claude Code's stream JSON in Settings › Agents for tool-free writing tests; wait for any running request.");
 			return;
 		}
 		core::writing_request request;
@@ -3251,18 +3276,18 @@ namespace bpr::app {
 		std::vector<application::writing_source> sources = { { "test-source", "The cache reuses previously computed results. No performance or test-success claim is supplied." } };
 		const auto                               prompt  = application::build_writing_prompt_parts(prefs->WritingHooks, request, sources);
 		if (!prompt) {
-			Window->writing_hooks()->show_notice("Hook instructions exceed the test context limit.");
+			Window->flow_editor()->show_notice("Hook instructions exceed the test context limit.");
 			return;
 		}
 		PendingWriting = writing_operation{ request, std::move(sources), { }, true, false, std::nullopt };
 		auto skills    = skill_run_for(aHook);
-		Window->writing_hooks()->show_notice(skills.Note ? "Testing saved prompt… Nothing will be inserted or published. " + *skills.Note : std::string{ "Testing saved prompt… Nothing will be inserted or published." });
+		Window->flow_editor()->show_notice(skills.Note ? "Testing saved prompt… Nothing will be inserted or published. " + *skills.Note : std::string{ "Testing saved prompt… Nothing will be inserted or published." });
 #if defined(BPR_AGENT_INTEGRATIONS)
 		const auto text = prompt->Message + skills.Directive;
 		if (!dispatch_agent_invocation(*selected, { }, { }, false, text, { }, core::agent_entry_point::ask_about_selection, { }, true,
 									   tour_launch{ .Skills = std::move(skills), .Path = core::agent_run_path::tour_enhance, .SystemInstructions = prompt->Instructions })) {
 			PendingWriting.reset();
-			Window->writing_hooks()->show_notice("An available agent and exact approved review context are required.");
+			Window->flow_editor()->show_notice("An available agent and exact approved review context are required.");
 		}
 #else
 		PendingWriting.reset();

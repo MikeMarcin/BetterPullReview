@@ -2,6 +2,7 @@
 #include "bpr/app/command_line.hpp"
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/application/github_host_authority.hpp"
+#include "bpr/core/prompt_results.hpp"
 #include "bpr/core/review_tour_destination.hpp"
 #include "bpr/core/review_tour_markdown.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
@@ -1012,8 +1013,8 @@ namespace bpr::app {
 			std::optional<core::writing_hook> hook;
 			if (aOptions.Positional.size() == 2) {
 				hook = parse_tour_hook(aOptions.Positional[1].toStdString());
-				if (!hook) {
-					return refuse("invalid_hook", "Use outline, comment or feedback.");
+				if (!hook || !core::feature_hook(*hook)) {
+					return refuse("invalid_hook", "Use writing-style or comment-labels. Edit flow prompts in Settings.");
 				}
 			}
 			auto shown = aRuntime->hooks_show();

@@ -109,6 +109,29 @@ namespace bpr::core {
 		auto operator<=>(const babysat_response&) const = default;
 	};
 
+	struct babysat_status;
+
+	/// A workflow observation is bound to a specific pull request and hosted
+	/// head. The workflow owns every run and every write. Babysitting may
+	/// only project its stage and announce a newly completed run.
+	struct babysat_workflow
+	{
+		pull_request_ref Ref;
+		std::string      Head;
+		babysat_response Response;
+		bool             Running                                    = false;
+		auto             operator<=>(const babysat_workflow&) const = default;
+	};
+
+	/// On the transition from running to a decision, record one raise
+	/// unless the author is already looking. Return its notification body.
+	[[nodiscard]] auto finish_babysat_workflow(babysat_pull_request& aPull, const babysat_workflow& aBefore, const babysat_workflow& aAfter, bool aLooking, std::int64_t aNow) -> std::string;
+
+	/// Bind the latest answers to the current read and response. The agent's
+	/// text cannot grant an action or accept a proposed disposition.
+	[[nodiscard]] auto babysat_status_with_workflow(const babysitting_state& aState, const babysat_pull_request& aPull, const std::optional<babysat_read>& aRead,
+													std::span<const babysat_workflow> aWorkflows, std::optional<authored_next_move> aMove, std::int64_t aNow) -> babysat_status;
+
 	/// \brief One line of what is wrong. A `Claim` is an agent's, shown as
 	/// such, and opens in `Full`.
 	struct babysat_status_line

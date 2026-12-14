@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0118"
 title: "Turn a draft comment into an exact suggested change"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-10 from the agent-assistance-v1 pack, where it was RFC-DRAFT-0003","inspected_revision":"90785ae34aeccf63724b9e5e7a70446f89341ec5","milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"baseline":"a9663a706fd72061f60b615bd8e749ee0ddb66b5"}
 depends_on: ["RFC-BPR-0090", "RFC-BPR-0101"]
 ---
@@ -132,6 +132,16 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 
 The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-three-scopes-reports-in-a-file-tab.md) on 2026-11-13: one Ask control at the pull request, a file and a thread listing the quick asks (macros with Quick ask ticked) filtered by context, Was this addressed? on any thread, a merge of main as one line, and a long answer read as a report in a file tab. For this RFC: Suggest the change keeps its entry on the draft field's right-click menu; the Ask model gives it no Ask-menu row and no new visible control. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0128.
 
+## Owner amendment for RFC-BPR-0129 on 2026-12-13
+
+[[BPR-2224]] amends this RFC for shipped flow prompts.
+
+Suggest the change reads `flow.review.suggest-change` from the current
+profile. Its Result is fixed at Line suggestion. The line range, current
+text, replacement shape and refusal rules accompany the editable
+guidance even when the user replaces every word. The existing validation
+of the exact lines and the requirement to accept a draft still apply.
+
 ## Acceptance criteria
 
 - **AC01:** Suggest the change is offered only on a draft comment whose lines can take a suggestion under RFC-BPR-0090's range rules, and a press sends the comment workshop entry point with the new operation and exactly those lines.
@@ -143,6 +153,6 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 ## Proposed delivery
 
-[Suggest the change](../issues/40-parked/BPR-2078-suggest-the-change-from-a-draft-comment.md)
-and [closeout](../issues/10-backlog/BPR-2079-close-rfc-0118.md) form the third
+[Suggest the change](../issues/60-done/BPR-2078-suggest-the-change-from-a-draft-comment.md)
+and [closeout](../issues/60-done/BPR-2079-close-rfc-0118.md) form the third
 [milestone](plans/agent-assistance-v1/milestone-plan.json).

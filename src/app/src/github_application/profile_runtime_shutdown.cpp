@@ -153,6 +153,12 @@ namespace bpr::app {
 		if (!ServicesClosing || ShutdownComplete) {
 			return;
 		}
+		// [[BPR-2526]]. The final record was accepted before close was
+		// posted. Keep pumping input until the log actually drains.
+		if (Diagnostics && Diagnostics->closing_log()) {
+			ShutdownComplete = Diagnostics->quiescent();
+			return;
+		}
 #if defined(BPR_AGENT_INTEGRATIONS)
 		if (AgentRuntimes && !AgentRuntimes->is_quiescent()) {
 			// [[BPR-2181]]. A runtime's workspace whose removal was refused is
@@ -284,7 +290,12 @@ namespace bpr::app {
 		if (DiagnosticLog) {
 			static_cast<void>(DiagnosticLog->record({ .Operation = application::diagnostic_operation::application, .Outcome = application::diagnostic_outcome::shutdown }));
 		}
+		if (Diagnostics) {
+			Diagnostics->close_log();
+			return;
+		}
 		if (OwnedDiagnosticLog) {
+			// The log was created but allocating its settings host failed.
 			OwnedDiagnosticLog->close();
 		}
 		ShutdownComplete = true;

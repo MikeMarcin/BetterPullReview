@@ -216,7 +216,19 @@ namespace bpr::core {
 		return std::ranges::any_of(aStatus.Staged, unmerged) || std::ranges::any_of(aStatus.Unstaged, unmerged);
 	}
 
-	auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>
+	auto include_rename_sources(const local_worktree_status& aStatus, std::vector<std::string> aPaths) -> std::vector<std::string>
+	{
+		for (const auto& entry : aStatus.Staged) {
+			if (entry.Status == local_file_status::renamed && !entry.Original.empty() && std::ranges::find(aPaths, entry.Path) != aPaths.end()) {
+				aPaths.push_back(entry.Original);
+			}
+		}
+		std::ranges::sort(aPaths);
+		aPaths.erase(std::ranges::unique(aPaths).begin(), aPaths.end());
+		return aPaths;
+	}
+
+	auto manual_commit_choices(const local_worktree_status& aStatus) -> std::vector<std::string>
 	{
 		auto paths = std::set<std::string>{ };
 		for (const auto& entry : aStatus.Staged) {
@@ -226,6 +238,11 @@ namespace bpr::core {
 			paths.insert(entry.Path);
 		}
 		return { paths.begin(), paths.end() };
+	}
+
+	auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>
+	{
+		return include_rename_sources(aStatus, manual_commit_choices(aStatus));
 	}
 
 	auto normalized(local_worktree_status aStatus) -> local_worktree_status
@@ -295,7 +312,7 @@ namespace bpr::core {
 				continue;
 			}
 			if (!open) {
-				hunks.push_back({ .LeftBegin = segment.Left.Begin, .LeftEnd = segment.Left.End, .RightBegin = segment.Right.Begin, .RightEnd = segment.Right.End });
+				hunks.push_back({ .LeftBegin = segment.Left.Begin, .LeftEnd = segment.Left.End, .RightBegin = segment.Right.Begin, .RightEnd = segment.Right.End, .Material = aDiff.Alignment.Key.Comparison });
 				open = true;
 				continue;
 			}
@@ -391,6 +408,7 @@ namespace bpr::core {
 		case local_commit_refusal::nothing_staged: return "nothing_staged";
 		case local_commit_refusal::not_changed:    return "not_changed";
 		case local_commit_refusal::no_subject:     return "no_subject";
+		case local_commit_refusal::wrong_branch:   return "wrong_branch";
 		case local_commit_refusal::detached:       return "detached";
 		case local_commit_refusal::unborn:         return "unborn";
 		case local_commit_refusal::unmerged:       return "unmerged";
@@ -422,11 +440,14 @@ namespace bpr::core {
 		return aStatus.Head.has_value() && !aStatus.Branch.empty() && !aHeadOnHost;
 	}
 
-	auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, const bool aHeadOnHost)
+	auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, const bool aHeadOnHost, const std::string_view aDraftBranch)
 		-> std::expected<local_commit_plan, local_commit_refusal>
 	{
 		if (aStatus.Branch.empty()) {
 			return std::unexpected{ local_commit_refusal::detached };
+		}
+		if (!aDraftBranch.empty() && aStatus.Branch != aDraftBranch) {
+			return std::unexpected{ local_commit_refusal::wrong_branch };
 		}
 		if (has_unmerged(aStatus)) {
 			return std::unexpected{ local_commit_refusal::unmerged };
@@ -443,6 +464,18 @@ namespace bpr::core {
 		if (!only.empty()) {
 			// [[BPR-2112]]. Exactly these paths, each with a change to take.
 			const auto changed = uncommitted_paths(aStatus);
+			// A new rename since the preview must not silently broaden it. A
+			// recreated source would commit unrelated content at the old name.
+			for (const auto& entry : aStatus.Staged) {
+				if (entry.Status != local_file_status::renamed) {
+					continue;
+				}
+				const auto oldName = std::ranges::binary_search(only, entry.Original);
+				const auto newName = std::ranges::binary_search(only, entry.Path);
+				if (oldName != newName || (oldName && std::ranges::find(aStatus.Unstaged, entry.Original, &local_status_entry::Path) != aStatus.Unstaged.end())) {
+					return std::unexpected{ local_commit_refusal::not_changed };
+				}
+			}
 			if (aRequest.Amend || std::ranges::any_of(only, [&changed](const std::string& aPath) { return aPath.empty() || std::ranges::find(changed, aPath) == changed.end(); })) {
 				return std::unexpected{ local_commit_refusal::not_changed };
 			}
@@ -475,7 +508,7 @@ namespace bpr::core {
 		return "unobserved";
 	}
 
-	auto make_push_command(const std::string_view aDirectory, const std::string_view aUrl, const std::string_view aBranch, const std::string_view aDestination)
+	auto make_push_command(const std::string_view aDirectory, const std::string_view aUrl, const std::string_view aBranch, const std::string_view aDestination, const std::optional<git_commit_oid> aSource)
 		-> std::optional<local_push_command>
 	{
 		const auto destination = aDestination.empty() ? aBranch : aDestination;
@@ -483,12 +516,17 @@ namespace bpr::core {
 			|| std::ranges::any_of(aUrl, [](const char aByte) { return static_cast<unsigned char>(aByte) <= 0x20U; })) {
 			return std::nullopt;
 		}
-		const auto refspec = "refs/heads/" + std::string{ aBranch } + ":refs/heads/" + std::string{ destination };
+		if (aSource && !aSource->valid()) {
+			return std::nullopt;
+		}
+		const auto source  = aSource ? std::string{ canonical_hex(*aSource).view() } : "refs/heads/" + std::string{ aBranch };
+		const auto refspec = source + ":refs/heads/" + std::string{ destination };
 		auto       command = local_push_command{
 			.Directory   = std::string{ aDirectory },
 			.Url         = std::string{ aUrl },
 			.Branch      = std::string{ aBranch },
 			.Destination = std::string{ destination },
+			.Source      = aSource,
 			.Arguments   = { "push", "--no-follow-tags", std::string{ aUrl }, refspec },
 			.Text        = { },
 		};

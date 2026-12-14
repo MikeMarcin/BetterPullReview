@@ -205,7 +205,11 @@ namespace {
 		host.load();
 		host.agent_changed("s");
 		expect(host.queue("s")->Paused == core::queue_pause::restarted && agents.Ran.empty(), "a restored queue opens paused and starts nothing");
-		store.Refuses      = true;
+		store.Refuses    = true;
+		const auto first = host.queue("s")->Entries.front().Id;
+		expect(host.withdraw("s", first) == core::queue_refusal::not_saved && host.queue("s")->Entries.front().Id == first, "a refused removal leaves the saved message in place");
+		expect(host.reorder("s", first, 1) == core::queue_refusal::not_saved && host.queue("s")->Entries.front().Id == first, "a refused move leaves the saved order");
+		expect(host.hold("s", first) == core::queue_refusal::not_saved && !host.queue("s")->Entries.front().Held, "a refused edit cannot hold a message");
 		agents.States["s"] = core::queue_agent::busy;
 		expect(host.enqueue("s", typed("third")) == core::queue_refusal::not_saved && host.queue("s")->Entries.size() == 2U && host.queue("s")->Entries.front().Input.Text == "kept as typed",
 			   "a refused write is a refusal: the earlier messages stay and nothing was queued (AC05)");
@@ -304,6 +308,49 @@ namespace {
 	/// effect lane: the message that write queued leaves the queue and is
 	/// handed back as asked, to return to the composer; a later write that
 	/// changes nothing new hands nothing back.
+	void test_edit_rollback()
+	{
+		auto store         = memory_store{ };
+		auto agents        = runner{ };
+		agents.States["s"] = core::queue_agent::busy;
+		auto lane          = held_decisions{ };
+		auto writes        = held_lane{ };
+		auto host          = application::agent_queue_host{ { .Store = &store, .Runner = &agents, .Effects = &writes, .DecisionLane = &lane } };
+		auto left          = window{ };
+		auto right         = window{ };
+		static_cast<void>(host.subscribe(left.subscriber()));
+		static_cast<void>(host.subscribe(right.subscriber()));
+		static_cast<void>(host.enqueue("s", typed("first")));
+		static_cast<void>(host.enqueue("s", typed("second")));
+		writes.run();
+		lane.run();
+		const auto id = host.queue("s")->Entries.front().Id;
+		store.Refuses = true;
+		static_cast<void>(host.withdraw("s", id, left.Shown["s"].Revision));
+		writes.run();
+		lane.run();
+		expect(left.Shown["s"].Paused == core::queue_pause::not_saved && right.Shown["s"].Entries.size() == 2U, "both windows see the failed removal and restored queue");
+		auto restarted = application::agent_queue_host{ { .Store = &store, .Runner = &agents } };
+		restarted.load();
+		expect(restarted.queue("s")->Entries == right.Shown["s"].Entries && restarted.queue("s")->Paused == core::queue_pause::restarted, "restart sees the same saved messages, paused");
+		static_cast<void>(host.reorder("s", id, 1, right.Shown["s"].Revision));
+		writes.run();
+		store.Refuses = false;
+		static_cast<void>(host.withdraw("s", id, left.Shown["s"].Revision));
+		writes.run();
+		lane.run();
+		expect(store.Kept["s"].Entries == host.queue("s")->Entries && host.queue("s")->Entries.size() == 1U, "a late refusal does not undo a newer saved change");
+		const auto remaining = host.queue("s")->Entries.front().Id;
+		static_cast<void>(host.hold("s", remaining));
+		writes.run();
+		lane.run();
+		store.Refuses = true;
+		static_cast<void>(host.release_hold("s", remaining, "new text"));
+		writes.run();
+		lane.run();
+		expect(!right.Shown["s"].Entries.front().Held && right.Shown["s"].Entries.front().Input.Text == "second" && agents.Ran.empty(), "a refused edit leaves the saved text and sends nothing");
+	}
+
 	void test_a_refused_write_on_the_effect_lane_hands_the_message_back()
 	{
 		auto store  = memory_store{ };
@@ -530,6 +577,7 @@ auto main() -> int
 	test_a_window_runtime_turn_begun_inside_its_start_leaves_the_pending_list();
 	test_a_paused_queue_leaves_nothing_waiting_to_go();
 	test_another_session_is_shown_its_own_empty_queue();
+	test_edit_rollback();
 	test_a_refused_write_on_the_effect_lane_hands_the_message_back();
 	test_no_window_drains_on_retirement();
 	test_windows_show_and_edit_one_queue();

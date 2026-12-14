@@ -39,6 +39,7 @@ namespace bpr::core::detail {
 		std::vector<wire_feedback_response_step>     Steps;
 		std::string                                  Made;
 		std::int64_t                                 At = 0;
+		std::string                                  Head;
 	};
 	/// The plan as its identity hashes it.
 	struct wire_feedback_plan_reply
@@ -50,6 +51,7 @@ namespace bpr::core::detail {
 		std::string   Body;
 		bool          Fixed    = false;
 		bool          HeldBack = false;
+		std::string   Seen;
 	};
 	struct wire_feedback_plan_choice
 	{
@@ -61,6 +63,7 @@ namespace bpr::core::detail {
 		std::optional<wire_feedback_response_commit> Commit;
 		std::string                                  Branch;
 		std::uint32_t                                Unpushed = 0U;
+		std::string                                  Head;
 		std::vector<wire_feedback_plan_reply>        Replies;
 		std::vector<wire_feedback_plan_choice>       Resolve;
 		std::vector<wire_feedback_plan_choice>       Rerequest;
@@ -86,14 +89,14 @@ struct glz::meta<bpr::core::detail::wire_feedback_response>
 {
 	using value_type            = bpr::core::detail::wire_feedback_response;
 	static constexpr auto value = object("plan", &value_type::Plan, "branch", &value_type::Branch, "commit", &value_type::Commit, "steps", &value_type::Steps, "made", &value_type::Made, "at",
-										 &value_type::At);
+										 &value_type::At, "head", &value_type::Head);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_feedback_plan_reply>
 {
 	using value_type            = bpr::core::detail::wire_feedback_plan_reply;
 	static constexpr auto value = object("item", &value_type::Item, "thread", &value_type::Thread, "draft", &value_type::Draft, "revision", &value_type::Revision, "body", &value_type::Body,
-										 "fixed", &value_type::Fixed, "held_back", &value_type::HeldBack);
+										 "fixed", &value_type::Fixed, "held_back", &value_type::HeldBack, "seen", &value_type::Seen);
 };
 template <>
 struct glz::meta<bpr::core::detail::wire_feedback_plan_choice>
@@ -105,7 +108,7 @@ template <>
 struct glz::meta<bpr::core::detail::wire_feedback_plan>
 {
 	using value_type            = bpr::core::detail::wire_feedback_plan;
-	static constexpr auto value = object("commit", &value_type::Commit, "branch", &value_type::Branch, "unpushed", &value_type::Unpushed, "replies", &value_type::Replies, "resolve",
+	static constexpr auto value = object("commit", &value_type::Commit, "branch", &value_type::Branch, "unpushed", &value_type::Unpushed, "head", &value_type::Head, "replies", &value_type::Replies, "resolve",
 										 &value_type::Resolve, "rerequest", &value_type::Rerequest);
 };
 
@@ -271,7 +274,7 @@ namespace bpr::core {
 
 	auto plan_feedback_response(const response_facts& aFacts) -> response_plan
 	{
-		auto plan    = response_plan{ .Branch = std::string{ aFacts.Branch }, .Unpushed = aFacts.Unpushed };
+		auto plan    = response_plan{ .Branch = std::string{ aFacts.Branch }, .Unpushed = aFacts.Unpushed, .Head = std::string{ aFacts.Head } };
 		auto run     = sorted_unique({ aFacts.RunFiles.begin(), aFacts.RunFiles.end() });
 		auto all     = sorted_unique({ aFacts.Uncommitted.begin(), aFacts.Uncommitted.end() });
 		auto files   = std::vector<std::string>{ };
@@ -289,7 +292,9 @@ namespace bpr::core {
 				const auto listed = [&reply](const std::vector<feedback_item>& aItems) { return std::ranges::find(aItems, reply.Item, &feedback_item::Id); };
 				if (const auto found = listed(aFacts.List->Items); found != aFacts.List->Items.end()) {
 					reply.Seen  = found->Latest;
-					reply.Fixed = found->Disposition == std::optional{ feedback_disposition::fix } && fixed_by_run(aFacts.Draft, reply.Item);
+					reply.Fixed = found->Disposition == std::optional{ feedback_disposition::fix } && (aFacts.Manual ? plan.Commit.has_value() : fixed_by_run(aFacts.Draft, reply.Item));
+				} else if (const auto waiting = listed(aFacts.List->Awaiting); waiting != aFacts.List->Awaiting.end()) {
+					reply.Seen = waiting->Latest;
 				}
 			}
 			plan.Replies.push_back(std::move(reply));
@@ -327,13 +332,13 @@ namespace bpr::core {
 
 	auto feedback_response_identity(const response_plan& aPlan) -> std::string
 	{
-		auto wire = detail::wire_feedback_plan{ .Branch = aPlan.Branch, .Unpushed = aPlan.Unpushed };
+		auto wire = detail::wire_feedback_plan{ .Branch = aPlan.Branch, .Unpushed = aPlan.Unpushed, .Head = aPlan.Head };
 		if (aPlan.Commit) {
 			wire.Commit = wire_commit(*aPlan.Commit);
 		}
 		for (const auto& reply : aPlan.Replies) {
 			wire.Replies.push_back(
-				{ .Item = reply.Item, .Thread = reply.Thread, .Draft = reply.Draft, .Revision = reply.Revision, .Body = reply.Body, .Fixed = reply.Fixed, .HeldBack = reply.HeldBack });
+				{ .Item = reply.Item, .Thread = reply.Thread, .Draft = reply.Draft, .Revision = reply.Revision, .Body = reply.Body, .Fixed = reply.Fixed, .HeldBack = reply.HeldBack, .Seen = reply.Seen });
 		}
 		for (const auto& choice : aPlan.Resolve) {
 			wire.Resolve.push_back({ .Name = choice.Name, .Ticked = choice.Ticked });
@@ -367,7 +372,7 @@ namespace bpr::core {
 
 	auto begin_feedback_response(const response_plan& aPlan, const std::int64_t aNow) -> feedback_response_record
 	{
-		auto record = feedback_response_record{ .Plan = feedback_response_identity(aPlan), .Branch = aPlan.Branch, .Commit = aPlan.Commit, .At = aNow };
+		auto record = feedback_response_record{ .Plan = feedback_response_identity(aPlan), .Branch = aPlan.Branch, .Commit = aPlan.Commit, .Head = aPlan.Head, .At = aNow };
 		if (aPlan.Commit) {
 			record.Steps.push_back({ .Kind = response_step_kind::commit });
 		}
@@ -464,9 +469,75 @@ namespace bpr::core {
 																																	   : response_standing::running;
 	}
 
+	auto response_holds_reread(const feedback_response_record& aRecord) noexcept -> bool
+	{
+		return std::ranges::any_of(aRecord.Steps, [](const response_step& aStep) {
+			return aStep.State == response_step_state::running
+				&& (aStep.Kind == response_step_kind::reply || aStep.Kind == response_step_kind::resolve || aStep.Kind == response_step_kind::request_review);
+		});
+	}
+
 	auto response_needs_read(const feedback_response_record& aRecord) noexcept -> bool
 	{
 		return std::ranges::any_of(aRecord.Steps, [](const response_step& aStep) { return aStep.State == response_step_state::failed && aStep.Unknown; });
+	}
+
+	auto response_head(const feedback_response_record& aRecord) noexcept -> std::string_view
+	{
+		return aRecord.Commit ? aRecord.Made : aRecord.Head;
+	}
+
+	void follow_response_replies(feedback_response_record& aRecord, const std::string_view aHead, const std::span<const thread_reply_carry> aCarried) noexcept
+	{
+		if (aHead.empty() || response_head(aRecord) != aHead || !std::ranges::any_of(aRecord.Steps, [](const response_step& aStep) {
+				return aStep.Kind == response_step_kind::observe && aStep.State == response_step_state::running;
+			})) {
+			return;
+		}
+		for (auto& step : aRecord.Steps) {
+			if (step.Kind != response_step_kind::reply || step.State != response_step_state::waiting) {
+				continue;
+			}
+			const auto found = std::ranges::find(aCarried, step.Draft, &thread_reply_carry::Previous);
+			if (found != aCarried.end() && found->Revision == step.Revision && found->Current > found->Previous) {
+				step.Draft    = found->Current;
+				step.Revision = 1U;
+			}
+		}
+	}
+
+	auto response_reply_pending_read(const response_step& aStep) noexcept -> bool
+	{
+		return aStep.Kind == response_step_kind::reply && aStep.State == response_step_state::failed && aStep.Unknown;
+	}
+
+	auto response_thread_current(const response_step& aStep, std::span<const feedback_thread_input> aThreads) noexcept -> bool
+	{
+		const auto thread = std::ranges::find(aThreads, aStep.Thread, &feedback_thread_input::Id);
+		if (thread == aThreads.end() || aStep.Seen.empty()) {
+			return false;
+		}
+		const auto latest = std::find_if_not(thread->Posts.rbegin(), thread->Posts.rend(), [](const feedback_post_input& aPost) { return aPost.Deleted; });
+		return latest != thread->Posts.rend() && latest->Id == aStep.Seen;
+	}
+
+	auto observed_response_reply(const response_step& aStep, std::span<const feedback_thread_input> aThreads, std::string_view aViewer, std::string_view aMade) -> bool
+	{
+		if (!response_reply_pending_read(aStep) || aStep.Seen.empty() || aViewer.empty()) {
+			return false;
+		}
+		const auto thread = std::ranges::find(aThreads, aStep.Thread, &feedback_thread_input::Id);
+		if (thread == aThreads.end()) {
+			return false;
+		}
+		const auto seen = std::ranges::find(thread->Posts, aStep.Seen, &feedback_post_input::Id);
+		if (seen == thread->Posts.end()) {
+			return false;
+		}
+		const auto text = response_reply_text(aStep.Text, aStep.Fixed, aMade);
+		return std::any_of(seen + 1, thread->Posts.end(), [&](const feedback_post_input& aPost) {
+			return !aPost.Deleted && !aPost.Id.empty() && aPost.Id != aStep.Seen && aPost.Author == aViewer && aPost.Body == text;
+		});
 	}
 
 	auto resume_feedback_response(feedback_response_record aRecord, const std::optional<response_observed>& aObserved)
@@ -480,7 +551,8 @@ namespace bpr::core {
 		}
 		const auto found = [](const std::vector<std::string>& aNames, const std::string_view aName) { return std::ranges::find(aNames, aName) != aNames.end(); };
 		for (auto& step : aRecord.Steps) {
-			if (step.State == response_step_state::done) {
+			// A previously observed head may have moved while stopped.
+			if (step.State == response_step_state::done && step.Kind != response_step_kind::observe) {
 				continue;
 			}
 			auto done = false;
@@ -488,8 +560,8 @@ namespace bpr::core {
 				switch (step.Kind) {
 				case response_step_kind::commit:         done = !aRecord.Made.empty(); break;
 				case response_step_kind::push:
-				case response_step_kind::observe:        done = aObserved->HeadOnHost && (!aRecord.Commit || !aRecord.Made.empty()); break;
-				case response_step_kind::reply:          done = found(aObserved->Replied, step.Subject); break;
+				case response_step_kind::observe:        done = !response_head(aRecord).empty() && aObserved->PullRequestHead == response_head(aRecord); break;
+				case response_step_kind::reply:          done = response_reply_pending_read(step) && found(aObserved->Replied, step.Subject); break;
 				case response_step_kind::resolve:        done = found(aObserved->Resolved, step.Subject); break;
 				case response_step_kind::request_review: done = found(aObserved->Requested, step.Subject); break;
 				}
@@ -497,9 +569,17 @@ namespace bpr::core {
 			if (!done && step.Kind == response_step_kind::reply && aObserved) {
 				// Only the reply the press authorized is sent: an edit, a
 				// discard or a post by other means since needs a new press.
-				const auto current = std::ranges::find(aObserved->Drafts, step.Draft, &std::pair<std::uint64_t, std::string>::first);
-				if (current == aObserved->Drafts.end() || (current->second != step.Text && current->second != response_reply_text(step.Text, step.Fixed, aRecord.Made))) {
+				const auto current = std::ranges::find(aObserved->Drafts, step.Draft, &response_reply_input::Draft);
+				if (current == aObserved->Drafts.end() || current->HeldBack || current->Thread != step.Thread || (current->Body != step.Text && current->Body != response_reply_text(step.Text, step.Fixed, aRecord.Made))) {
 					return std::unexpected{ response_resume_refusal::changed };
+				}
+				// A failed publish returns the same words to drafting at a
+				// newer revision. Bind the retry to it, with the suffix at
+				// most once even if the first attempt already saved it.
+				step.Revision = current->Revision;
+				if (current->Body != step.Text) {
+					step.Text  = current->Body;
+					step.Fixed = false;
 				}
 			}
 			step.State   = done ? response_step_state::done : response_step_state::waiting;
@@ -566,7 +646,7 @@ namespace bpr::core {
 				&& text_ok(aStep.Seen, maximum_feedback_identity_bytes) && text_ok(aStep.Why, maximum_response_why_bytes)
 				&& (aStep.Kind != response_step_kind::reply || (feedback_item_kind_of(aStep.Subject) == feedback_item_kind::conversation && aStep.Draft != 0U));
 		};
-		return text_ok(aRecord.Plan, 64U) && text_ok(aRecord.Branch, maximum_feedback_identity_bytes) && text_ok(aRecord.Made, 64U) && (!aRecord.Commit || commitOk(*aRecord.Commit))
+		return text_ok(aRecord.Plan, 64U) && text_ok(aRecord.Branch, maximum_feedback_identity_bytes) && text_ok(aRecord.Made, 64U) && text_ok(aRecord.Head, 64U) && (!aRecord.Commit || commitOk(*aRecord.Commit))
 			&& aRecord.Steps.size() <= maximum_response_steps && std::ranges::all_of(aRecord.Steps, stepOk);
 	}
 
@@ -575,7 +655,7 @@ namespace bpr::core {
 		if (!valid(aRecord)) {
 			return { };
 		}
-		auto wire = detail::wire_feedback_response{ .Plan = aRecord.Plan, .Branch = aRecord.Branch, .Made = aRecord.Made, .At = aRecord.At };
+		auto wire = detail::wire_feedback_response{ .Plan = aRecord.Plan, .Branch = aRecord.Branch, .Made = aRecord.Made, .At = aRecord.At, .Head = aRecord.Head };
 		if (aRecord.Commit) {
 			wire.Commit = wire_commit(*aRecord.Commit);
 		}
@@ -605,7 +685,7 @@ namespace bpr::core {
 		if (glz::read<record_options>(wire, aText)) {
 			return std::nullopt;
 		}
-		auto record = feedback_response_record{ .Plan = std::move(wire.Plan), .Branch = std::move(wire.Branch), .Made = std::move(wire.Made), .At = wire.At };
+		auto record = feedback_response_record{ .Plan = std::move(wire.Plan), .Branch = std::move(wire.Branch), .Made = std::move(wire.Made), .Head = std::move(wire.Head), .At = wire.At };
 		if (wire.Commit) {
 			record.Commit = response_commit{ .Subject     = std::move(wire.Commit->Subject),
 											 .Description = std::move(wire.Commit->Description),
@@ -632,6 +712,12 @@ namespace bpr::core {
 									 .Seen     = std::move(step.Seen),
 									 .Why      = std::move(step.Why),
 									 .Unknown  = step.Unknown || cut });
+		}
+		// A saved prefix may end between two effects. Nothing is running in
+		// the new process, so require an explicit Resume even for that gap.
+		if (const auto next = next_response_step(record); next && response_standing_of(record) == response_standing::running) {
+			record = start_response_step(std::move(record), *next);
+			record = settle_response_step(std::move(record), *next, response_outcome::failed, "Publication was interrupted before this step.");
 		}
 		if (!valid(record)) {
 			return std::nullopt;

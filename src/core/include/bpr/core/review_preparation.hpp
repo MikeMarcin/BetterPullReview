@@ -98,10 +98,53 @@ namespace bpr::core {
 	/// retired the tour's Problem and Solution hooks that came before them.
 	inline constexpr std::size_t review_preparation_hook_count     = 2;
 	inline constexpr std::size_t maximum_writing_instruction_bytes = 8192;
-	/// \brief Profile-owned text overrides; empty selects the shipped version.
+	/// \brief [[BPR-2224]] One fixed prompt per action. Persist only the
+	/// stable ID from the Result catalog, never an enum ordinal.
+	enum class flow_prompt : std::uint8_t {
+		question,
+		outline,
+		comment,
+		tour_draft,
+		tour_stop,
+		tour_part,
+		tour_whole,
+		enhance_stop,
+		enhance_writing,
+		workshop,
+		workshop_labels,
+		local_description,
+		local_discussion,
+		local_commit_message,
+		local_run_check,
+		review_latest_upload,
+		review_proposed_fix,
+		review_explain_file,
+		review_suggest_change,
+		review_update_from_target,
+		reconcile_move,
+		review_check_failure,
+		local_self_review,
+		local_feedback_evaluate,
+		local_feedback_reply,
+		enhance_shorten
+	};
+	inline constexpr std::size_t flow_prompt_count = 26U;
+	struct flow_edit
+	{
+		std::string Text;
+		std::string WrittenAgainst;
+		auto        operator<=>(const flow_edit&) const = default;
+	};
+
+	/// \brief Old columns hold the two editable Features and, only until
+	/// recovery, old hook edits. A flow starts with a distinct empty edit.
+
 	struct writing_hook_settings
 	{
 		std::array<std::string, writing_hook_count> Overrides;
+		std::array<flow_edit, flow_prompt_count>    Flows;
+		[[nodiscard]] auto                          flow(flow_prompt aKey) const noexcept -> const flow_edit& { return Flows[static_cast<std::size_t>(aKey)]; }
+		[[nodiscard]] auto                          flow(flow_prompt aKey) noexcept -> flow_edit& { return Flows[static_cast<std::size_t>(aKey)]; }
 		std::uint64_t                               Revision                                        = 1;
 		auto                                        operator<=>(const writing_hook_settings&) const = default;
 	};

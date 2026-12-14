@@ -186,6 +186,22 @@ ends when an official Qt release ships the fix. The deferral is not evidence of 
 fixed package, a passing scan or approval to publish. It does not cover Apple
 system zlib or D-Bus.
 
+### PCRE2 review for each package
+
+For [[BPR-1742]], include the [PCRE2 advisory](https://github.com/PCRE2Project/pcre2/security/advisories/GHSA-r9hj-j2rw-4q3m)
+in the release security record even when Grype has no match. The exact-package
+scan summary carries this question in `manualAdvisoryReviews`, separately from
+scanner counts. An independent review must cite the package and SPDX hashes,
+the bundled implementation, JIT and stack configuration for each architecture,
+and which inputs can supply regular expressions. Review both slices of a
+universal Mac archive. The version in the QtBase SPDX entry alone cannot
+establish whether Qt incorporated the fix.
+
+Keep a missing observation pending. Recheck on a changed artifact, Qt or
+PCRE2 update, JIT configuration change, new pattern source or revised advisory.
+A later scanner match stays in the raw results even if an earlier review
+already covered the advisory.
+
 ## Local IPC is not a network service
 
 Under mandate r3 the obsolete absolute “no local server” wording is replaced

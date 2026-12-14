@@ -628,6 +628,7 @@ namespace {
 		case operation::update_pull_request_branch:
 			return request_shape{ http_method::put, "/repos/MikeMarcin/BPR-Test/pulls/1/update-branch", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/update-branch", "" };
 		// RFC-BPR-0144. Ask again, pressed.
+		case operation::request_team_review:
 		case operation::request_reviewers_again:
 			return request_shape{ http_method::post, "/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers", "" };
 		}
@@ -798,6 +799,9 @@ namespace {
 		auto reviewerRemoval      = reviewerRequest;
 		reviewerRemoval.Operation = application::review_reviewer_operation::remove;
 		reviewerRemoval.User.clear();
+		auto team  = reviewerRequest;
+		team.User  = "T_tools";
+		team.Login = "MikeMarcin/tools";
 		// [[BPR-1852]].
 		const auto draftReady = application::review_draft_state_request{
 			.Target         = serverTarget.Semantic,
@@ -887,6 +891,7 @@ namespace {
 			compile_babysat_act_request(babysat_rerun(), aServer),
 			compile_babysat_act_request(babysat_merge(), aServer),
 			compile_babysat_act_request(babysat_ask_again(), aServer),
+			compile_reviewer_request(team, aServer),
 		};
 	}
 
@@ -960,6 +965,7 @@ namespace {
 			row{ operation::rerun_actions_job, http_method::post, false, 201, false },
 			row{ operation::update_pull_request_branch, http_method::put, false, 202, false },
 			row{ operation::request_reviewers_again, http_method::post, false, 201, false },
+			row{ operation::request_team_review, http_method::post, false, 201, false },
 		};
 
 		for (const auto& [op, method, graphql, status, witnessed] : rows) {
@@ -1267,7 +1273,7 @@ namespace {
 	[[nodiscard]] auto reviewer_facts_json(const std::string_view aRequested, const std::string_view aId = "PR_kwDOTyvof879G6NV") -> std::string
 	{
 		return "\"id\":\"" + std::string{ aId } + "\",\"databaseId\":4246446933,\"number\":1,\"author\":{\"login\":\"octo-author\"},"
-			+ "\"reviewRequests\":{\"nodes\":[" + std::string{ aRequested } + "{\"requestedReviewer\":{\"__typename\":\"Team\"}}]},"
+			+ "\"reviewRequests\":{\"totalCount\":" + (aRequested.empty() ? "1" : "2") + ",\"nodes\":[" + std::string{ aRequested } + "{\"requestedReviewer\":{\"__typename\":\"Bot\"}}]},"
 			+ "\"latestReviews\":{\"nodes\":[{\"author\":{\"login\":\"bea\"}},{\"author\":null}]}";
 	}
 	[[nodiscard]] auto reviewer_repository_json(const std::string_view aUsers) -> std::string
@@ -1296,7 +1302,7 @@ namespace {
 					   == "{\"query\":\"query ObserveReviewers($pullRequest:ID!,$query:String!){node(id:$pullRequest){... on PullRequest{"
 						  "id databaseId number author{login} repository{id databaseId nameWithOwner assignableUsers(query:$query,first:20){nodes{id login name}}} "
 						  "suggestedReviewers{isAuthor isCommenter reviewer{id login name}} "
-						  "reviewRequests(first:100){nodes{requestedReviewer{__typename ... on User{id login}}}} "
+						  "reviewRequests(first:100){totalCount nodes{requestedReviewer{__typename ... on User{id login} ... on Team{id slug organization{login}}}}} "
 						  "latestReviews(first:100){nodes{author{login}}}}}}\",\"variables\":{\"pullRequest\":\"PR_kwDOTyvof879G6NV\",\"query\":\"sa\\\"m\"}}",
 			   "a search is the reserved read naming the designated pull request and the exact query");
 		auto ask      = search;
@@ -1309,9 +1315,28 @@ namespace {
 				   && write->Body
 					   == "{\"query\":\"mutation RequestReviews($pullRequest:ID!,$user:ID!){requestReviews(input:{pullRequestId:$pullRequest,userIds:[$user],union:true}){"
 						  "pullRequest{id databaseId number author{login} repository{id databaseId nameWithOwner} "
-						  "reviewRequests(first:100){nodes{requestedReviewer{__typename ... on User{id login}}}} "
+						  "reviewRequests(first:100){totalCount nodes{requestedReviewer{__typename ... on User{id login} ... on Team{id slug organization{login}}}}} "
 						  "latestReviews(first:100){nodes{author{login}}}}}}\",\"variables\":{\"pullRequest\":\"PR_kwDOTyvof879G6NV\",\"user\":\"U_kgDOsam\"}}",
 			   "a request is the reserved write naming the pull request and one person");
+		auto reminder          = babysat_ask_again();
+		reminder.Act.Reviewers = { ask.Login };
+		const auto server      = application::github_server_contract::github_com_2022_11_28;
+		expect(!compile_babysat_act_request(reminder, server), "no single-user reminder without fresh identities");
+		reminder.PullRequestNode = ask.LiveBinding->Target.PullRequestNodeId;
+		reminder.ReviewerNode    = ask.User;
+		const auto person        = compile_babysat_act_request(reminder, server);
+		expect(person && person->Operation == write->Operation && person->Body == write->Body && person->Path == write->Path
+				   && validate_outbound_review_mutation_request(*person),
+			   "Ask again uses the identical fixed union write as People for one user");
+		auto redirected = *person;
+		redirected.Body.replace(redirected.Body.find(ask.User), ask.User.size(), "U_other");
+		expect(!validate_outbound_review_mutation_request(redirected), "the wire cannot switch to another user");
+		auto another         = reminder;
+		another.ReviewerNode = "U_\\other";
+		expect(!compile_babysat_act_request(another, server), "malformed node identity is not sent");
+		another = reminder;
+		another.Act.Reviewers.push_back("tom");
+		expect(!compile_babysat_act_request(another, server), "a second name cannot ride along with the single-user grant");
 		const auto before = compile_reviewer_observation_request(ask);
 		expect(before.has_value() && before->Operation == review_mutation_operation::observe_reviewers && before->Body.find("\"query\":\"sam\"") != std::string::npos,
 			   "the read before a request searches for the person's login");
@@ -1369,7 +1394,7 @@ namespace {
 		};
 		const auto observed = parse_reviewer_observation(answer("{\"requestedReviewer\":{\"__typename\":\"User\",\"id\":\"U_kgDOrui\",\"login\":\"rui\"}},", users), search);
 		expect(observed.has_value() && observed->Author == "octo-author" && observed->Requested == std::vector<std::string>{ "rui" } && observed->Reviewed == std::vector<std::string>{ "bea" },
-			   "the author, the user requests (not the team's) and the reviews by known accounts are read");
+			   "the author, the user requests (omitting a bot) and the reviews by known accounts are read");
 		expect(observed->Suggested.size() == 1U && observed->Suggested[0].Login == "bea" && observed->Suggested[0].Commenter && observed->Suggested[0].Suggested,
 			   "GitHub's suggestions are read, the author's own suggestion left out");
 		expect(observed->Matches.size() == 2U && observed->Matches[0].Name == "Ana Lima" && observed->Matches[1].Name.empty() && observed->Matches[1].NodeId == "U_kgDOsam",
@@ -1391,6 +1416,16 @@ namespace {
 		const auto written = [&](const std::string& aRequested, const std::string& aId = "PR_kwDOTyvof879G6NV") {
 			return review_mutation_wire_response{ .Status = 200, .Body = "{\"data\":{\"requestReviews\":{\"pullRequest\":{" + reviewer_facts_json(aRequested, aId) + "," + std::string{ reviewer_written_repository } + "}}}}" };
 		};
+		using reply          = babysat_act_reply;
+		const auto requested = std::string{ R"({"requestedReviewer":{"__typename":"User","id":"U_kgDOsam","login":"sam"}},)" };
+		expect(classify_babysat_reviewer_response(reminder, written(requested)) == reply::done, "the same pull request and reviewer are confirmed");
+		expect(classify_babysat_reviewer_response(reminder, written("")) == reply::unknown, "a silent refusal is not confirmation");
+		expect(classify_babysat_reviewer_response(reminder, written(requested, "PR_elsewhere")) == reply::unknown, "an answer for another pull request is not confirmation");
+		expect(classify_babysat_reviewer_response(reminder, written(R"({"requestedReviewer":{"__typename":"User","id":"U_other","login":"sam"}},)")) == reply::unknown, "a different user with the same name is not confirmation");
+		auto partial = written(requested);
+		partial.Body.insert(1U, R"("errors":[{"type":"FORBIDDEN"}],)");
+		expect(classify_babysat_reviewer_response(reminder, partial) == reply::unknown, "partial data with errors is uncertain");
+		expect(classify_babysat_reviewer_response(reminder, { .Status = 200, .Body = R"({"data":{"requestReviews":null},"errors":[{"type":"FORBIDDEN"}]})" }) == reply::refused, "an explicit refusal");
 		const auto added = parse_reviewer_response(written("{\"requestedReviewer\":{\"__typename\":\"User\",\"id\":\"U_kgDOsam\",\"login\":\"sam\"}},"), ask);
 		expect(added.has_value() && added->Requested == std::vector<std::string>{ "sam" }, "an exact write answer yields GitHub's requests after it");
 		const auto dropped = parse_reviewer_response(written(""), ask);
@@ -1465,17 +1500,40 @@ namespace {
 					+ "\"base\":{\"ref\":\"main\",\"repo\":{\"id\":1328277631,\"node_id\":\"R_kgDOTyvofw\",\"full_name\":\"" + std::string{ aRepository } + "\",\"private\":false}}}",
 			};
 		};
-		const auto removed = parse_reviewer_removal_response(answer(R"({"login":"rui","id":9})"), remove);
-		expect(removed.has_value() && removed->Author == "octo-author" && removed->Requested == std::vector<std::string>{ "rui" } && removed->Reviewed.empty(),
-			   "the author and the user requests left are read; teams are not people");
-		const auto kept = parse_reviewer_removal_response(answer(R"({"login":"sam","id":8})"), remove);
-		expect(kept.has_value() && kept->Requested == std::vector<std::string>{ "sam" }, "an answer still listing the person is read as such, for the core to say not removed");
-		expect(parse_reviewer_removal_response(answer("", 99U), remove).error() == review_mutation_contract_failure::identity_mismatch, "another pull request is a mismatch");
-		expect(parse_reviewer_removal_response(answer("", 4'246'446'933U, "Other/Repo"), remove).error() == review_mutation_contract_failure::identity_mismatch, "another repository is a mismatch");
-		expect(parse_reviewer_removal_response(answer(R"({"login":"not a login"})"), remove).error() == review_mutation_contract_failure::malformed_response, "a malformed login is malformed");
-		expect(parse_reviewer_removal_response({ .Status = 422, .Body = R"({"message":"Validation Failed"})" }, remove).error() == review_mutation_contract_failure::invalid_status,
+		for (auto team : { remove, enterprise }) {
+			const auto server      = team.LiveBinding->Target.ServerContract;
+			team.Login             = "MikeMarcin/core";
+			const auto withdrawal  = compile_reviewer_request(team, server);
+			const auto observation = compile_reviewer_observation_request(team, server);
+			expect(withdrawal && withdrawal->Method == http_method::delete_ && withdrawal->Body == R"({"reviewers":[],"team_reviewers":["core"]})" && validate_outbound_review_mutation_request(*withdrawal).has_value(), "a team removal names its slug and no person");
+			expect(observation && !observation->Body.contains("teams(first:") && observation->Body.contains("... on Team{id slug organization{login}}"), "withdrawing does not list organization teams");
+			team.Operation = application::review_reviewer_operation::request;
+			team.User      = "T_core";
+			const auto add = compile_reviewer_request(team, server);
+			expect(add && add->Method == http_method::post && add->Path == withdrawal->Path && add->Body == withdrawal->Body && validate_outbound_review_mutation_request(*add).has_value(), "POST names exactly the selected team");
+			auto spoof = *add;
+			spoof.Body = R"({"reviewers":["core"]})";
+			expect(!validate_outbound_review_mutation_request(spoof), "the same bare login cannot replace the team");
+			auto posted      = answer(R"({"login":"core"})");
+			posted.Status    = 201;
+			const auto facts = parse_reviewer_rest_response(posted, team);
+			expect(facts && facts->Requested == std::vector<std::string>{ "core", "MikeMarcin/core" }, "the reply separates the team from a same-named login");
+			posted.Body.replace(posted.Body.find("requested_teams"), 15U, "something_else");
+			expect(!parse_reviewer_rest_response(posted, team), "a missing team roster is no evidence");
+			team.Login = "Other/core";
+			expect(!compile_reviewer_request(team, server) && !compile_reviewer_observation_request(team, server), "out-of-repository team refused");
+		}
+		const auto removed = parse_reviewer_rest_response(answer(R"({"login":"rui","id":9})"), remove);
+		expect(removed.has_value() && removed->Author == "octo-author" && removed->Requested == std::vector<std::string>{ "rui", "MikeMarcin/core" } && removed->Reviewed.empty(),
+			   "the author and all open requests are read with qualified team names");
+		const auto kept = parse_reviewer_rest_response(answer(R"({"login":"sam","id":8})"), remove);
+		expect(kept.has_value() && kept->Requested == std::vector<std::string>{ "sam", "MikeMarcin/core" }, "an answer still listing the person is read as such, for the core to say not removed");
+		expect(parse_reviewer_rest_response(answer("", 99U), remove).error() == review_mutation_contract_failure::identity_mismatch, "another pull request is a mismatch");
+		expect(parse_reviewer_rest_response(answer("", 4'246'446'933U, "Other/Repo"), remove).error() == review_mutation_contract_failure::identity_mismatch, "another repository is a mismatch");
+		expect(parse_reviewer_rest_response(answer(R"({"login":"not a login"})"), remove).error() == review_mutation_contract_failure::malformed_response, "a malformed login is malformed");
+		expect(parse_reviewer_rest_response({ .Status = 422, .Body = R"({"message":"Validation Failed"})" }, remove).error() == review_mutation_contract_failure::invalid_status,
 			   "a refusal is an invalid status");
-		expect(!parse_reviewer_removal_response(answer(""), request_reviewer_for(remove)).has_value(), "a request's answer is not read as a removal's");
+		expect(!parse_reviewer_rest_response(answer(""), request_reviewer_for(remove)).has_value(), "a request's answer is not read as a removal's");
 	}
 
 	/// [[BPR-1852]]. The pull request as a draft-state answer spells it.
@@ -1527,8 +1585,8 @@ namespace {
 		expect(classify_babysat_act_response(review_mutation_operation::add_reaction, answer(200)) == reply::unknown, "only the two acts are read here");
 	}
 
-	/// RFC-BPR-0144 ([[BPR-2567]]). Ask again is one REST request naming the
-	/// awaited reviewers' logins and nothing else, sent only when pressed.
+	/// RFC-BPR-0144 ([[BPR-2569]]). A group is one REST request naming
+	/// awaited logins and team slugs separately, sent only when pressed.
 	void test_ask_again_goes_by_rest_exactly()
 	{
 		auto ask         = babysat_merge();
@@ -1541,6 +1599,15 @@ namespace {
 		auto tampered = *again;
 		tampered.Body = R"({"reviewers":["bob","carol"],"team_reviewers":["admins"]})";
 		expect(!validate_outbound_review_mutation_request(tampered).has_value(), "nothing else can ride along");
+		auto team          = ask;
+		team.Act.Reviewers = { "MikeMarcin/bob", "bob" };
+		const auto mixed   = compile_babysat_act_request(team, application::github_server_contract::github_com_2022_11_28);
+		expect(mixed && mixed->Body == R"({"reviewers":["bob"],"team_reviewers":["bob"]})" && validate_outbound_review_mutation_request(*mixed), "a team and its namesake are different reviewers in one request");
+		team.Act.Reviewers = { "MikeMarcin/core" };
+		const auto oneTeam = compile_babysat_act_request(team, application::github_server_contract::github_com_2022_11_28);
+		expect(oneTeam && oneTeam->Body == R"({"reviewers":[],"team_reviewers":["core"]})", "no user named core is asked");
+		team.Act.Reviewers = { "other/core" };
+		expect(!compile_babysat_act_request(team, application::github_server_contract::github_com_2022_11_28), "no team outside the repository owner");
 		auto bad        = ask;
 		bad.Act.Pressed = false;
 		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "Ask again is only ever pressed");

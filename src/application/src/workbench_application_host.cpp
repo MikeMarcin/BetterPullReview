@@ -1958,7 +1958,8 @@ namespace bpr::application {
 				});
 				return;
 			}
-			if (aObservation.Status != workbench_selected_diff_status::available) {
+			if (aObservation.Status != workbench_selected_diff_status::available
+				&& aObservation.Status != workbench_selected_diff_status::earlier_unavailable) {
 				deliver_projection([this, &aObservation] {
 					SelectedDiffProjections->fail(aObservation);
 				});
@@ -2691,23 +2692,25 @@ namespace bpr::application {
 	auto selected_diff_key(const workbench_selected_diff_observation& aObservation)
 		-> std::optional<core::file_comparison_key>
 	{
-		if (aObservation.Status != workbench_selected_diff_status::available
+		if ((aObservation.Status != workbench_selected_diff_status::available
+			 && aObservation.Status != workbench_selected_diff_status::earlier_unavailable)
 			|| (!aObservation.LeftBlob && !aObservation.RightBlob)) {
 			return std::nullopt;
 		}
 		const auto& diff = aObservation.Request.Diff;
 		auto        key  = core::file_comparison_key{
-			.Authority   = diff.Authority,
-			.Repository  = diff.Authority.Repository,
-			.PullRequest = diff.Authority.PullRequest,
-			.LeftAnchor  = diff.Comparison.Left.Identity,
-			.RightAnchor = diff.Comparison.Right.Identity,
-			.LeftBlob    = aObservation.LeftBlob,
-			.RightBlob   = aObservation.RightBlob,
-			.File        = aObservation.Request.File.File,
-			.Options     = diff.OptionsDigest,
-			.Algorithm   = diff.Algorithm,
-			.Filter      = aObservation.Request.Filter,
+			.Authority          = diff.Authority,
+			.Repository         = diff.Authority.Repository,
+			.PullRequest        = diff.Authority.PullRequest,
+			.LeftAnchor         = diff.Comparison.Left.Identity,
+			.RightAnchor        = diff.Comparison.Right.Identity,
+			.LeftBlob           = aObservation.LeftBlob,
+			.RightBlob          = aObservation.RightBlob,
+			.File               = aObservation.Request.File.File,
+			.Options            = diff.OptionsDigest,
+			.Algorithm          = diff.Algorithm,
+			.Filter             = aObservation.Request.Filter,
+			.EarlierUnavailable = aObservation.Status == workbench_selected_diff_status::earlier_unavailable,
 		};
 		return core::valid(key) ? std::optional{ std::move(key) } : std::nullopt;
 	}

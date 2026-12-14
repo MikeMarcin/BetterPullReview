@@ -23,6 +23,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -636,6 +637,49 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2500]]. A Linux profile gets its own outside sign-in.
+	/// The diagnostic text does not supply the program or the arguments.
+	void test_separate_antigravity_sign_in()
+	{
+		auto test                           = fixture{ };
+		test.Setup.State.Rows               = { row(core::setup_agent::antigravity_cli, "/opt/My tools/agy", core::agent_found_how::on_path) };
+		test.Setup.State.Chosen             = core::setup_agent::antigravity_cli;
+		test.Setup.State.RepositoryChosen   = true;
+		test.Setup.CheckStep                = application::agent_check_step::acp_session;
+		test.Setup.State.AgentCheck         = core::fail_check(core::agent_setup_failure::not_signed_in);
+		test.Setup.CheckDetail              = "sign in: diagnostic only";
+		test.Setup.SeparateAntigravityLogin = application::agent_setup_projection::login_location{ core::agent_host_platform::linux_arm64, "/home/user/Reviewer's profile/antigravity-v1" };
+		test.show();
+		const auto  command = QString::fromStdString(core::antigravity_sign_in_command("/opt/My tools/agy", test.Setup.SeparateAntigravityLogin->Folder, core::agent_host_platform::linux_arm64));
+		auto* const copy    = test.button(QStringLiteral("agentSetupCopyCommand"));
+		expect(copy != nullptr && test.text().contains(QStringLiteral("Sign in for BetterPullReview")) && test.text().contains(command)
+				   && !test.text().contains(QStringLiteral("diagnostic only")),
+			   "Linux offers the exact separate sign-in, independent of process output");
+		if (copy != nullptr) {
+			copy->click();
+			expect(QApplication::clipboard()->text() == command, "the copied command preserves the program, quoted profile and apostrophe");
+		}
+		auto* const again = test.button(QStringLiteral("agentSetupCheck"));
+		expect(again != nullptr && again->text() == QStringLiteral("Check again"), "the one-time step offers a fresh Check");
+		if (again != nullptr) {
+			again->click();
+			expect(!test.Intents.empty() && test.Intents.back() == "check", "only a Check intent is dispatched");
+		}
+		render(test.View, QStringLiteral("linux-antigravity-login"));
+		test.Setup.State.Rows.front().Verdict.Permitted = false;
+		expect(qt::check_sign_in_command(test.Setup).isEmpty(), "a refused executable has no login action");
+		test.Setup.State.Rows.front().Verdict.Permitted = true;
+		test.Setup.CheckedEntry                         = 42U;
+		expect(qt::check_sign_in_command(test.Setup).isEmpty(), "a removed entry cannot sign in through a different program");
+		test.Setup.CheckedEntry.reset();
+		test.Setup.State.AgentCheck = { .State = core::setup_check_state::passed };
+		test.show();
+		expect(test.button(QStringLiteral("agentSetupCopyCommand")) == nullptr, "a passed check retires the sign-in command");
+		test.Setup.State.AgentCheck = core::fail_check(core::agent_setup_failure::not_signed_in);
+		test.Setup.SeparateAntigravityLogin.reset();
+		expect(qt::check_sign_in_command(test.Setup) == QStringLiteral("agy acp --login"), "a shared Keychain sign-in stays unchanged");
+	}
+
 	void test_check_and_ready()
 	{
 		auto test               = fixture{ };
@@ -797,7 +841,10 @@ namespace {
 										saved.push_back("workspaces:" + std::to_string(aDays) + ":" + std::to_string(aCap));
 										return true;
 									},
-								.RemoveWorkspaces = [&saved] { saved.emplace_back("remove-workspaces"); } });
+								.RemoveWorkspaces      = [&saved] { saved.emplace_back("remove-workspaces"); },
+								.SetPullRequestCleanup = [&saved](const core::agent_cleanup_policy aPolicy) {
+									saved.push_back("cleanup:" + std::to_string(aPolicy.Merged) + std::to_string(aPolicy.Closed) + std::to_string(aPolicy.Removed));
+									return true; } });
 		auto preferences   = application::agent_setup_preferences{ };
 		preferences.Agents = *core::add_agent_entry({ }, { .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/work/bin/wrapper" });
 		preferences.Agents = *core::add_agent_entry(preferences.Agents, { .Name = "Work Codex", .Protocol = core::agent_protocol::codex_jsonl_exec, .Program = "/opt/work/bin/wrapper", .Arguments = { "--codex" } });
@@ -875,6 +922,20 @@ namespace {
 		expect(programs.workspace_usage_label()->text().contains(QStringLiteral("1, 4.1 GB")) && programs.workspace_usage_label()->text().endsWith(QStringLiteral("Removed 2 workspaces, 13.1 GB."))
 				   && !programs.workspace_remove_button()->isEnabled(),
 			   "the line says what is left, and Remove waits while only one in use is left");
+		auto* const merged  = programs.findChild<QCheckBox*>(QStringLiteral("settingsCleanupMerged"));
+		auto* const closed  = programs.findChild<QCheckBox*>(QStringLiteral("settingsCleanupClosed"));
+		auto* const removed = programs.findChild<QCheckBox*>(QStringLiteral("settingsCleanupRemoved"));
+		expect(merged && closed && removed && !merged->isChecked() && !closed->isChecked() && !removed->isChecked(), "departure cleanup starts off");
+		merged->click();
+		expect(saved.back() == "cleanup:100", "clean up on merge only");
+		removed->click();
+		expect(saved.back() == "cleanup:101", "also clean up on removal");
+		closed->click();
+		expect(saved.back() == "cleanup:111", "also clean up on closing");
+		preferences.PullRequestCleanup.Closed = true;
+		const auto count                      = saved.size();
+		programs.present(preferences, { });
+		expect(!merged->isChecked() && closed->isChecked() && !removed->isChecked() && saved.size() == count, "restoring the three choices sends no intent");
 		// The dialog: OK waits for an entry that may be kept, and the
 		// arguments are taken one per line, as written.
 		auto dialog = qt::agent_entry_dialog{ core::agent_entry{ } };
@@ -1061,34 +1122,7 @@ namespace {
 		folders.findChild<QPushButton*>(QStringLiteral("settingsForgetLink"))->click();
 		expect(asked.back() == "forget engine", "Forget names the link it acts on");
 
-		auto skill   = qt::review_skill_panel{ };
-		auto pressed = std::vector<std::string>{ };
-		skill.set_dispatch({ .Save       = [&pressed](std::string aText) { pressed.push_back("save " + aText); },
-							 .UseBuiltIn = [&pressed](const bool aCopy) { pressed.emplace_back(aCopy ? "built-in with copy" : "built-in"); },
-							 .KeepMine   = [&pressed] { pressed.emplace_back("keep"); } });
-		auto view            = application::review_skill_projection{ };
-		view.Source          = core::review_skill_source::profile_copy;
-		view.Text            = "---\nname: bpr-pr-review\n---\nmine";
-		view.BuiltInVersion  = 2U;
-		view.CopyBaseVersion = 1U;
-		view.Offer           = 2U;
-		view.Generation      = 1U;
-		skill.present(view, "built-in text");
-		expect(skill.editor()->toPlainText() == QString::fromStdString(view.Text) && !skill.offer()->isHidden() && skill.findChild<QPushButton*>(QStringLiteral("reviewSkillUseVersion"))->text() == QStringLiteral("Use version 2"),
-			   "the copy shows with the newer version's offer");
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillKeepMine"))->click();
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillUseVersion"))->click();
-		skill.findChild<QCheckBox*>(QStringLiteral("reviewSkillKeepCopy"))->setChecked(false);
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillRestore"))->click();
-		skill.editor()->setPlainText(QStringLiteral("edited"));
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillSave"))->click();
-		expect(pressed == std::vector<std::string>{ "keep", "built-in with copy", "built-in", "save edited" }, "Keep mine, Use version N, Restore default and Save are intents");
-		view.Refusal    = core::review_skill_refusal::name_changed;
-		view.Generation = 2U;
-		skill.present(view, "built-in text");
-		expect(skill.editor()->toPlainText() == QStringLiteral("edited") && skill.status_text().contains(QStringLiteral("must stay bpr-pr-review")), "a refused save keeps the text and says why");
-		skill.show_answer(application::review_skill_answer::copy_failed);
-		expect(skill.status_text().contains(QStringLiteral("nothing was removed")), "a failed Downloads copy says nothing was removed");
+		expect(folders.findChild<QWidget*>("reviewSkillPanel") == nullptr, "the review skill editor has been retired");
 	}
 	/// [[BPR-2305]]. A custom Codex whose check found its developer
 	/// instructions ignored: the failure says so, and one button switches the
@@ -1197,6 +1231,9 @@ namespace {
 			   "the list shows the order the host keeps, and the handles follow the rows");
 		list->setCurrentRow(1);
 		render(programs, QStringLiteral("settings-rows"));
+		programs.present_scratch_usage(std::pair<std::uint64_t, std::size_t>{ 6U * 1024U * 1024U, 2U });
+		programs.present_workspace_usage(qt::agent_programs_panel::workspace_usage{ .Count = 3U, .Bytes = 17'200'000'000ULL, .InUse = 1U });
+		render(programs, QStringLiteral("settings-cleanup"));
 		programs.hide();
 	}
 
@@ -1964,6 +2001,7 @@ auto main(int argc, char** argv) -> int
 	test_the_list_follows_settings();
 	test_repository_states();
 	test_folder_line_present_while_editing();
+	test_separate_antigravity_sign_in();
 	test_check_and_ready();
 	test_settings_rows();
 	test_settings_rows_select_open_remove_reorder();

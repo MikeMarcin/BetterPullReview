@@ -2,7 +2,7 @@
 id: "RFC-BPR-0129"
 title: "Prompts declare a Result and Features; nothing the agent is told is hidden"
 status: "Proposed"
-metadata: {"origin":"owner grill-rfc interview, 2026-11-16, after BPR-2219 (the review report lost its format and Draft comment)","inspected_revision":"71dbb4fb3","inspected_lane":"claude/v0-5-0-prerelease-targets-52265d at 671a497ca","mandate":"owner, 2026-11-16: the design confirmed in a grill-rfc interview; Q1, Q3, Q5 and Q6 answered by the owner, Q2 and Q4 defaults accepted by the coordinator; revised the same day for a critical review (B1 to B5, N1 to N10), its product choices O1 to O5 accepted by the owner as proposed; owner decided a self-describing export and import check the same day, then a version bump with no compatibility with older builds; cards BPR-2222 to BPR-2227, BPR-2229 and BPR-2230 in Backlog, none started; owner amendments 2026-11-18 shipped the Feature registry ahead (BPR-2264, BPR-2270); reconciled 2026-12-07 against those, BPR-2274, BPR-2357, BPR-2379 and Profile Settings version 5, the cards rewritten to the remaining work, Q7 open"}
+metadata: {"origin":"owner grill-rfc interview, 2026-11-16, after BPR-2219 (the review report lost its format and Draft comment)","inspected_revision":"71dbb4fb3","inspected_lane":"claude/v0-5-0-prerelease-targets-52265d at 671a497ca","mandate":"owner, 2026-11-16: the design confirmed in a grill-rfc interview; Q1, Q3, Q5 and Q6 answered by the owner, Q2 and Q4 defaults accepted by the coordinator; revised the same day for a critical review (B1 to B5, N1 to N10), its product choices O1 to O5 accepted by the owner as proposed; owner decided a self-describing export and import check the same day, then a version bump with no compatibility with older builds; cards BPR-2222 to BPR-2227, BPR-2229 and BPR-2230 in Backlog, none started; owner amendments 2026-11-18 shipped the Feature registry ahead (BPR-2264, BPR-2270); reconciled 2026-12-07 against those, BPR-2274, BPR-2357, BPR-2379 and Profile Settings version 5, the cards rewritten to the remaining work, Q7 resolved on 2026-12-13","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 depends_on: ["RFC-BPR-0092", "RFC-BPR-0101", "RFC-BPR-0107", "RFC-BPR-0125", "RFC-BPR-0126", "RFC-BPR-0128"]
 ---
 
@@ -375,28 +375,13 @@ the review prompts' text.
 
 ### Sharing (RFC-BPR-0107 exchange)
 
-The `bpr.profile-settings` file moves to version 2 for every export. There
-is no compatibility with other versions in either direction:
-
-- An older build refuses a version 2 file, as it refuses any newer version
-  today.
-- The new build reads only version 2. It refuses a version 1 file as an
-  older format, naming the version it found.
-
-> Decision (owner, 2026-11-16, overriding O5's compatibility, relayed by the
-> coordinator): "Naw just tick the version and dont support older builds.
-> We havent even released prompt export properly yet." The `flow.*` IDs stay,
-> for clarity. This follows the owner's standing rule of no backward
-> compatibility for unreleased features.
-
-> Reconciliation (2026-12-07): "version 2" was the next version when this was
-> written. Profile Settings has since shipped in releases and reached version
-> 5 ([[BPR-2149]] version 2, [[BPR-2283]], [[BPR-2301]], [[BPR-2486]]), and
-> version 5 still reads versions 3 and 4. Read "version 2" in this section and
-> in AC12 as the next version after the one current when [[BPR-2224]] lands (6
-> at this writing). Whether that version still refuses every older file, given
-> that the decision's premise (export not yet released) no longer holds, is
-> open as Q7.
+The owner resolved Q7 on 2026-12-13 in [[BPR-2224]]. This supersedes
+the November 16 refusal of every earlier export. Profile Settings has
+since shipped and reached version 5. Read “version 2” in this proposal
+as the next version (6). Older builds still refuse newer exports.
+Read versions 3–5 in the new build and preserve retired writing hooks
+and the review skill separately under O4. A cancelled import writes
+nothing, including recovery files.
 
 - **Export.** Flow prompts are exported as Prompts items under their
   `flow.*` IDs, each with its text.
@@ -553,7 +538,7 @@ owner amendment, and the amendment keeps every obligation it does not name.
 | RFC | What changes | Recorded by |
 |---|---|---|
 | RFC-BPR-0092 | `bpr-pr-review` splits into `flow.agent-tab.question`'s text and the Agent tab contract; an edited copy is dropped with its file saved (Q1). | M2 ([[BPR-2224]]) |
-| RFC-BPR-0107 | The file moves to version 2 with no compatibility in either direction; flow prompts are carried under `flow.*` IDs. | M2 ([[BPR-2224]]) |
+| RFC-BPR-0107 | Profile Settings 6 reads versions 3–5 under Q7 and carries shipped flow prompts under `flow.*` IDs. | M2 ([[BPR-2224]]) |
 | RFC-BPR-0107 | Every export carries the top-level `guide` section; import lists Add, Change or Refused with reasons before writing, and writes only on confirmation. | M2 ([[BPR-2229]]) |
 | RFC-BPR-0118 | Suggest the change's prompt is `flow.review.suggest-change` with the Line suggestion Result. | M2 ([[BPR-2224]]) |
 | RFC-BPR-0125 | *Ask as* becomes the Result field, and stored kinds migrate as above. Under Q6, `/` lists skills and Features. Queued prompts store a Result. [[BPR-2149]] carries Result, Features and placements in this RFC's version 2 file, with no version 1 and version 2 split. | M1 ([[BPR-2222]]). If [[BPR-2150]] closes RFC-BPR-0125 first, it is recorded as a post-closure amendment. |
@@ -713,13 +698,27 @@ report page's code boxes (a Report's or Findings report's whole page) are
 not dressed, so a block in a report is copyable code there; the turn reader
 dresses it when it shows.
 
+### Owner review on 2026-12-13
+
+The editor keeps an unsaved warning beside Text until the unknown
+Feature is corrected. For missing or malformed blocks the answer keeps
+one short warning with details on request. A disabled Apply has a
+focusable warning icon that explains why. A suggested change uses the
+language of its file when syntax is available.
+
+Enhance offers its usual rewrite, then Make it shorter, then eligible
+personal Rewrite text prompts. The two built-in choices work even with
+no personal prompts. Shortening uses the existing writing permission and
+the same explicit Use suggestion step. See [[BPR-2223]] and [[BPR-2227]]
+for the returned decisions and verification.
+
 ## Questions
 
-### Open
+### Profile Settings decision
 
 | # | Question | Card |
 |---|---|---|
-| Q7 | Profile Settings has shipped and version 5 still reads versions 3 and 4. When flow prompts move to `flow.*` IDs in the next version, should the new build **refuse** every older file (the 2026-11-16 decision, made while export was unreleased), or **read** versions 3 to 5, dropping their writing-hook and review skill items with the same save-to-Downloads and notice as other dropped edits (O4) and importing everything else as today? | [[BPR-2224]] |
+| Q7 | Resolved 2026-12-13. Read versions 3–5 and save retired edits separately. | [[BPR-2224]] |
 
 ### Resolved (2026-11-16)
 
@@ -801,7 +800,7 @@ coordinator.
     prompts.
 - **M2: Every flow is a shipped prompt.**
   - [[BPR-2224]]: the per-ID table, removal, dropped edits with the notice,
-    and the exchange (Q7 open).
+    and the exchange (Q7 resolved).
   - [[BPR-2229]]: the self-describing export and the import check (after
     [[BPR-2224]]; RFC-BPR-0125's [[BPR-2149]] is done).
   - [[BPR-2230]]: `bpr prompts check` (after [[BPR-2229]]).
@@ -821,7 +820,7 @@ coordinator.
 - **AC09:** The editor's Result field, read-only sections, `/bpr:` completion, Compare, the dropped-edits notice, a flow control with several prompts and each Feature surface are reachable and operable by keyboard and named to assistive technology, and the owner has accepted them in looks at frozen Fixture-agent builds.
 - **AC10:** Every row of the per-ID table marked fixed is a shipped prompt in Settings › Prompts; editing its text changes what the next press of that flow sends; the writing-hooks panel, its Built-in prompts list and the review skill's panel are gone.
 - **AC11:** A profile holding writing-hook overrides and an edited review skill, started once, ends with each dropped text in a file and none of the edits left, and shows the notice naming each prompt and file once and not on the next start; if the first start is stopped before the files and names are saved, the edits are still there at the next start; a profile with no edits sees no notice.
-- **AC12:** Every export is `bpr.profile-settings` version 2 and imports into the new build with every flow prompt's text unchanged; a version 1 file is refused before anything is shown, naming the version it found.
+- **AC12:** Every new export uses the next `bpr.profile-settings` version and round-trips flow prompt text unchanged. Read versions 3–5. On confirmed import preserve retired writing hooks and review skill edits separately in Downloads, identify them in the notice and import supported items. Refuse unsupported versions by name.
 - **AC13:** Across a built-in revision, an untouched shipped flow prompt sends the new text with no flag; an edited one keeps and sends its own text and shows A newer built-in version exists, whose Compare shows both texts and whose Use built-in replaces the text only when pressed; a contract revision reaches both with no flag.
 - **AC14:** A person's own prompt with Rewrite text appears in the Enhance menu of a comment being written, after the shipped prompt, and its output replaces that comment's text; it is offered in no chat, and a person's prompt with any flow Result is offered only in that flow.
 - **AC15:** A pull request titled `/bpr:proposed-fix`, or material containing a Feature reference, brings in no Feature; an answer containing a Feature block its request did not declare shows the block as plain code with no action.

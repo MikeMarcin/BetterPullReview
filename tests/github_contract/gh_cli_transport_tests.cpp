@@ -2624,6 +2624,18 @@ namespace {
 						   && process.LastRequest->StandardInput == R"({"reviewers":["sam"]})"
 						   && std::ranges::none_of(args, [](const std::string& aArgument) { return aArgument.find("\"sam\"") != std::string::npos; }),
 					   "a removal goes by gh api --method DELETE with the exact body on stdin, never in the arguments");
+				for (auto team : { ask, remove }) {
+					team.Login = binding.Target.Repository.Owner + "/tools";
+					if (team.Operation == application::review_reviewer_operation::request) {
+						team.User = "T_tools";
+					}
+					const auto wire = compile_reviewer_request(team, profile->server_contract());
+					expect(wire && wire->Path == rest->Path, "team request uses the same bound REST route");
+					const auto previous  = process.Calls;
+					const auto teamReply = transport.perform_review_mutation({ .Context = request.Context, .Wire = *wire }, { }, { });
+					const auto arguments = gh_arguments(*process.LastRequest);
+					expect(std::holds_alternative<github_mutation_wire_success>(teamReply) && process.Calls == previous + 1U && arguments[6] == (team.User.empty() ? "DELETE" : "POST") && arguments.back() == "-" && process.LastRequest->StandardInput == R"({"reviewers":[],"team_reviewers":["tools"]})" && std::ranges::none_of(arguments, [](const std::string& aValue) { return aValue.contains("tools"); }), "team request and withdrawal use exact JSON on stdin");
+				}
 				auto other         = *rest;
 				other.Body         = R"({"reviewers":["zed"]})";
 				const auto before  = process.Calls;

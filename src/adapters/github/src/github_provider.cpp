@@ -3738,14 +3738,21 @@ namespace bpr::adapters::github::detail {
 			return;
 		}
 		const auto& authority = accountTransport->CredentialContext.Authority;
-		auto        wire      = compile_babysat_act_request(
+		const auto& user      = aRequest.Reviewer;
+		if (user && (aRequest.Act.Kind != core::babysat_act_kind::ask_again || aRequest.Act.Reviewers.size() != 1U || user->Login != aRequest.Act.Reviewers.front())) {
+			aCompletion({ .Kind = answer_kind::not_sent });
+			return;
+		}
+		auto wire = compile_babysat_act_request(
 			babysat_act_wire{
-				.Hostname = authority.Hostname,
-				.Account  = authority.Account,
-				.Owner    = aRequest.Ref.Repository.substr(0U, slash),
-				.Name     = aRequest.Ref.Repository.substr(slash + 1U),
-				.Number   = static_cast<std::uint32_t>(aRequest.Ref.Number),
-				.Act      = aRequest.Act,
+				.Hostname        = authority.Hostname,
+				.Account         = authority.Account,
+				.Owner           = aRequest.Ref.Repository.substr(0U, slash),
+				.Name            = aRequest.Ref.Repository.substr(slash + 1U),
+				.Number          = static_cast<std::uint32_t>(aRequest.Ref.Number),
+				.Act             = aRequest.Act,
+				.PullRequestNode = user ? user->PullRequestNode : std::string{ },
+				.ReviewerNode    = user ? user->UserNode : std::string{ },
 			},
 			profile->server_contract());
 		if (!wire) {
@@ -3768,7 +3775,10 @@ namespace bpr::adapters::github::detail {
 						const auto performed = mutation->perform_review_mutation(request, job->Stop.get_token(), { });
 						if (const auto* success = std::get_if<github_mutation_wire_success>(&performed)) {
 							const auto status = static_cast<std::uint16_t>(std::clamp(success->Response.Status, 0, 599));
-							switch (classify_babysat_act_response(request.Wire.Operation, success->Response)) {
+							const auto reply  = request.Wire.Operation == review_mutation_operation::request_reviews
+								? classify_babysat_reviewer_response(std::get<babysat_act_wire>(request.Wire.Semantic), success->Response)
+								: classify_babysat_act_response(request.Wire.Operation, success->Response);
+							switch (reply) {
 							case babysat_act_reply::done:       delivered = { .Kind = answer_kind::done, .HttpStatus = status }; break;
 							case babysat_act_reply::head_moved: delivered = { .Kind = answer_kind::head_moved, .HttpStatus = status }; break;
 							case babysat_act_reply::refused:    delivered = { .Kind = answer_kind::refused, .HttpStatus = status }; break;

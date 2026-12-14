@@ -1,3 +1,4 @@
+#include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/drawer_parts.hpp"
@@ -15,6 +16,7 @@
 #include <QTreeWidget>
 
 #include "../support/resize_cursor_hold_check.hpp"
+#include "../support/test_font_stretch.hpp"
 
 #include "bpr/application/pull_request_overview.hpp"
 #include "bpr/core/file_progress_mark.hpp"
@@ -255,10 +257,21 @@ namespace {
 		QApplication::processEvents();
 		expect(ask != nullptr && ask->isHidden(), "with no host to ask, the control is never shown");
 		auto asked = std::vector<std::string>{ };
-		page.set_check_ask_dispatch([&asked](const std::string& aIdentity) { asked.push_back(aIdentity); });
-		expect(!ask->isHidden() && ask->text() == QStringLiteral("Ask why it failed"), "a failed check offers Ask why it failed");
+		page.set_check_ask_dispatch([](const std::string&) { return std::vector<qt::pull_request_overview_page::check_prompt>{ { "why", "Why?" }, { "cause", "Did this change cause it?" } }; }, [&asked](const std::string& aIdentity, const std::string& aPrompt) { asked.push_back(aIdentity + "/" + aPrompt); });
+		expect(!ask->isHidden() && qt::agent_run_control(*ask) && ask->text() == QStringLiteral("Ask why it failed"), "a failed check offers an agent action");
 		ask->click();
-		expect(asked == std::vector<std::string>{ "check:failed" }, "the press names the check, and only that");
+		expect(asked == std::vector<std::string>{ "check:failed/why" }, "the press asks the first question once");
+		list->setCurrentItem(row(QStringLiteral("check:passed")));
+		const auto local = list->visualItemRect(row(QStringLiteral("check:failed"))).center();
+		list->customContextMenuRequested(local);
+		auto* menu = list->findChild<QMenu*>(QStringLiteral("checkQuestionsMenu"));
+		expect(menu && menu->actions().size() == 2 && list->currentItem() == row(QStringLiteral("check:failed")), "the row menu selects the failed check under the pointer");
+		menu->actions().back()->trigger();
+		expect(asked.size() == 2 && asked.back() == "check:failed/cause", "the second menu item asks the other question");
+		list->setCurrentItem(row(QStringLiteral("check:passed")));
+		menu->actions().front()->trigger();
+		menu->close();
+		expect(asked.size() == 2, "changing the highlighted check invalidates the menu");
 		for (const auto* const other : { "check:passed", "required:docs:any" }) {
 			list->setCurrentItem(row(QString::fromLatin1(other)));
 			QApplication::processEvents();
@@ -3971,12 +3984,12 @@ namespace {
 	/// \brief [[BPR-1809]]. A person's open review request offers Remove in
 	/// People while reviewer requests are offered: a button the keyboard
 	/// reaches, named for the person, that only hands the composition a
-	/// remove gesture. A team's row and a row already moving offer none. In
+	/// remove gesture. A team uses the same action. A row already moving offers none. In
 	/// the picker Delete removes a requested person and nobody else.
 	void test_a_review_request_is_removed_from_people()
 	{
 		auto page = qt::pull_request_overview_page{ };
-		page.resize(1100, 760);
+		page.resize(1100, 900);
 		page.show();
 		const auto read = status_projection();
 		page.present(read);
@@ -3993,20 +4006,27 @@ namespace {
 			}
 			return nullptr;
 		};
-		expect(row("tbutler") != nullptr && row("tbutler")->remove_button() == nullptr, "nothing is offered until the composition offers reviewer requests");
+		expect(row("tbutler") != nullptr && row("tbutler")->remove_action() == nullptr, "nothing is offered until the composition offers reviewer requests");
 
 		auto gestures = std::vector<qt::reviewer_picker_gesture>{ };
 		page.set_reviewer_picker_dispatch([&gestures](const qt::reviewer_picker_gesture& aGesture) { gestures.push_back(aGesture); });
 		page.set_reviewer_requests_offered(true);
 		settle();
-		auto* const remove = row("tbutler")->remove_button();
-		expect(remove != nullptr && remove->isVisible() && remove->text() == QStringLiteral("Remove") && remove->focusPolicy() == Qt::StrongFocus
-				   && remove->accessibleName() == QStringLiteral("Remove the review request for tbutler"),
-			   "a person's request offers Remove, reachable by keyboard and named for them");
-		expect(row("EpicGames/render")->remove_button() == nullptr, "a team's request offers no Remove");
+		auto* const remove = row("tbutler")->remove_action();
+		expect(remove && row("tbutler")->actions().contains(remove) && row("tbutler")->contextMenuPolicy() == Qt::ActionsContextMenu
+				   && row("tbutler")->focusPolicy() == Qt::StrongFocus && remove->shortcut() == QKeySequence{ Qt::Key_Delete }
+				   && remove->text() == QStringLiteral("Remove review request for tbutler") && !row("tbutler")->findChild<QAbstractButton*>(),
+			   "the named context action and Delete replace the permanent button");
+		auto* const team = row("EpicGames/render")->remove_action();
+		expect(team && team->text() == QStringLiteral("Remove review request for EpicGames/render"), "the team's action keeps its organization");
+		row("EpicGames/render")->setFocus();
+		press(row("EpicGames/render"), Qt::Key_Delete);
+		settle();
+		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "EpicGames/render", "Delete names the whole team");
+		gestures.clear();
 		render_reviewer_picker(page, "people-review-request-remove-offered-light.png");
-		remove->setFocus();
-		press(remove, Qt::Key_Space, QStringLiteral(" "));
+		row("tbutler")->setFocus();
+		press(row("tbutler"), Qt::Key_Delete);
 		settle();
 		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "tbutler" && fileSignals == 0,
 			   "the keyboard presses it, and it only hands the composition the person");
@@ -4015,13 +4035,43 @@ namespace {
 		removing.ReviewRequests.back().Removing = true;
 		expect(page.present_review_requests(removing), "the same pull request takes the change in place");
 		settle();
-		expect(row("tbutler")->remove_button() == nullptr && row("tbutler")->accessibleName() == QStringLiteral("tbutler, asking GitHub to remove the review request"),
+		expect(row("tbutler")->remove_action() == nullptr && row("tbutler")->accessibleName() == QStringLiteral("tbutler, asking GitHub to remove the review request"),
 			   "a request being removed says so and offers nothing more");
 		render_reviewer_picker(page, "people-review-request-removing-light.png");
-		expect(page.present_review_requests(read) && row("tbutler")->remove_button() != nullptr, "a request GitHub kept offers Remove again");
+		expect(page.present_review_requests(read) && row("tbutler")->remove_action() != nullptr, "a request GitHub kept offers Remove again");
+		const auto attempt = core::remove_reviewer({ }, "tbutler", { "tbutler" }).State;
+		const auto refused = core::fail_reviewer_request(attempt, attempt.Request, core::reviewer_request_failure::refused);
+		page.present_reviewer_picker(refused);
+		settle();
+		auto* const status = page.findChild<QLabel*>(QStringLiteral("overviewRemovalStatus"));
+		expect(status != nullptr && status->isVisible() && status->textFormat() == Qt::PlainText && status->wordWrap()
+				   && status->text() == QStringLiteral("GitHub did not let you remove the review request for tbutler.")
+				   && page.reviewer_picker_popup() == nullptr && gestures.size() == 1U && fileSignals == 0,
+			   "People explains a refused removal beside the restored request without opening a picker or dispatching again");
+		render_reviewer_picker(page, "people-review-removal-refused-light.png");
+		const auto retry = core::remove_reviewer(refused, "tbutler", { "tbutler" }).State;
+		page.present_reviewer_picker(retry);
+		expect(status->isHidden() && status->text().isEmpty(), "a new attempt clears the previous refusal");
+		const auto stillListed = core::finish_reviewer_request(retry, retry.Request, { .Requested = { "tbutler" }, .Written = true });
+		page.present_reviewer_picker(stillListed);
+		expect(status->isVisible() && status->text() == QStringLiteral("GitHub still lists a review request for tbutler."), "People reports a request GitHub kept");
+		page.present_reviewer_picker(core::finish_reviewer_request(retry, retry.Request, { .Requested = { }, .Written = true }));
+		expect(status->isHidden() && status->text().isEmpty(), "a confirmed removal leaves no warning");
+		page.present_reviewer_picker(core::fail_reviewer_request(retry, retry.Request, core::reviewer_request_failure::connection));
+		expect(status->isVisible() && status->text().contains(QStringLiteral("tbutler")) && status->text().contains(QStringLiteral("Refresh")),
+			   "a lost answer asks the reader to check the refreshed request");
+		page.present(read);
+		expect(status->isHidden() && status->text().isEmpty(), "a fresh read retires the old warning");
+		page.present_reviewer_picker(refused);
+		auto other   = read;
+		other.Number = core::pull_request_number{ read.Number.value() + 1U };
+		page.present(other);
+		expect(status->isHidden() && status->text().isEmpty(), "the next pull request inherits no warning");
+		page.present(read);
+		page.present_reviewer_picker(refused);
 		page.set_reviewer_requests_offered(false);
 		settle();
-		expect(row("tbutler")->remove_button() == nullptr, "a withdrawn offer withdraws Remove");
+		expect(row("tbutler")->remove_action() == nullptr && status->isHidden() && status->text().isEmpty(), "withdrawing the offer withdraws Remove and its warning");
 
 		page.set_reviewer_requests_offered(true);
 		auto state = core::accept_reviewer_search(core::open_reviewer_picker({ }).State, 1U, reviewer_answer());
@@ -4031,6 +4081,17 @@ namespace {
 		auto* const list   = picker->people();
 		gestures.clear();
 		list->setCurrentRow(2);
+		const auto local = list->visualItemRect(list->currentItem()).center();
+		list->setCurrentRow(4);
+		list->customContextMenuRequested(local);
+		settle();
+		auto* menu = list->findChild<QMenu*>(QStringLiteral("reviewerRequestMenu"));
+		expect(menu && menu->isVisible() && menu->actions().size() == 1 && menu->actions().front()->text().endsWith(QStringLiteral("rui")) && list->currentRow() == 2, "the pointer names the requested person, independent of the previous highlight");
+		render_reviewer_picker(page, "people-picker-remove-light.png");
+		menu->actions().front()->trigger();
+		menu->close();
+		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "rui", "the menu withdraws only this request");
+		gestures.clear();
 		press(picker->search_field(), Qt::Key_Delete);
 		expect(gestures.size() == 1U && gestures.back().Kind == qt::reviewer_picker_gesture::kind::remove && gestures.back().Text == "rui",
 			   "Delete removes the highlighted requested person");
@@ -4045,6 +4106,14 @@ namespace {
 		expect(qt::reviewer_picker::status_text(removed) == QStringLiteral("Removed the review request for rui."), "GitHub's answer is said");
 		const auto kept = core::finish_reviewer_request(asked.State, asked.State.Request, { .Requested = { "rui" }, .Written = true });
 		expect(qt::reviewer_picker::status_text(kept) == QStringLiteral("GitHub still lists a review request for rui."), "a request GitHub kept is said plainly");
+		page.present_reviewer_picker(kept);
+		expect(status->isHidden() && picker->status()->text() == qt::reviewer_picker::status_text(kept), "an open picker says it once");
+		const auto changed = core::fail_reviewer_request(asked.State, asked.State.Request, core::reviewer_request_failure::target_changed);
+		expect(qt::reviewer_picker::status_text(changed).contains(QStringLiteral("remove")) && qt::reviewer_picker::status_text(changed).contains(QStringLiteral("rui")),
+			   "a changed target names the removal and person");
+		page.present_reviewer_picker(core::close_reviewer_picker(changed));
+		page.clear();
+		expect(status->isHidden() && status->text().isEmpty(), "clearing the page discards a closed picker's warning");
 	}
 
 	/// \brief [[BPR-1852]]. Renders the page for an attended look when
@@ -4665,8 +4734,13 @@ namespace {
 			auto* const line = page.role_line();
 			const auto& want = expected.at(name);
 			expect(line->primary() == want.first && line->chips() == want.second, "the " + name.toStdString() + " role is one short label: " + line->primary().toStdString());
-			expect(line->height() >= line->heightForWidth(line->width()) && line->heightForWidth(line->width()) < (3 * line->fontMetrics().height()) + 24 && line->toolTip().size() > 0,
-				   "the " + name.toStdString() + " role is whole at the drawer's width in at most two lines, its reason in the tooltip");
+			expect(line->height() >= line->heightForWidth(line->width()) && !line->toolTip().isEmpty(),
+				   "all role lines fit at the actual drawer width, with the reason in the tooltip");
+			// [[BPR-2599]]. Compare the two-line design at the same text
+			// capacity. Also exercise the real, unexpanded drawer above.
+			const auto room = tests::stretched_width(line->width());
+			expect(line->heightForWidth(room) < (3 * line->fontMetrics().height()) + 24,
+				   "the " + name.toStdString() + " role fits two lines at the standard text width");
 		}
 		// Negative control: the v001 sentence would not fit one line.
 		auto projected         = projection();

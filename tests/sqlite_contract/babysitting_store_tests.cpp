@@ -139,11 +139,22 @@ try {
 	const auto&                          root = scratch.path();
 
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a profile with no store babysits nothing");
+	expect(!std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "a first read does not create a database just to return defaults");
 	const auto value = state();
 	expect(adapters::sqlite::store_babysitting(root, value), "the state is written");
 	expect(std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "into its own file under state/v1");
 	expect(adapters::sqlite::load_babysitting(root) == value, "a relaunch reads it back whole: refs, options, memory, log, Pause and defaults");
 
+	auto  prepared = value;
+	auto& run      = prepared.Preparations.front();
+	run.Kind       = core::babysat_preparation_kind::evaluate_feedback;
+	run.Feedback   = core::babysat_prepared_feedback{ .Draft = "draft-four", .Candidate = 3U, .Asked = { { "a", "revision 1" }, { "b", "revision 2" } } };
+	expect(adapters::sqlite::store_babysitting(root, prepared) && adapters::sqlite::load_babysitting(root) == prepared, "a prepared evaluation keeps its original candidate and item revisions");
+	tamper(root, "DROP TABLE preparation_feedback");
+	tamper(root, "UPDATE babysitting SET version=6");
+	run.Feedback.reset();
+	expect(adapters::sqlite::load_babysitting(root) == prepared, "a version six answer cannot manufacture a feedback binding");
+	expect(adapters::sqlite::store_babysitting(root, value), "restore original runs");
 	tamper(root, "DROP TABLE preparation_answer");
 	auto unanswered = value;
 	unanswered.Preparations.front().Answer.clear();
@@ -178,7 +189,7 @@ try {
 	expect(tampered.PullRequests.size() == 1U && tampered.PullRequests.front().Ref.Number == 9, "a pull request whose memory holds a value this build does not know is left out");
 
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
-	tamper(root, "UPDATE babysitting SET version=7");
+	tamper(root, "UPDATE babysitting SET version=8");
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a newer build's store reads as none babysat");
 	expect(!adapters::sqlite::store_babysitting(root, value), "and is not overwritten");
 

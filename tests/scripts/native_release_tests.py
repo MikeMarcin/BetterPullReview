@@ -425,12 +425,18 @@ with pathlib.Path({str(log)!r}).open('a') as stream:
 if tool == 'git':
     args = args[2:] if args[:1] == ['-C'] else args
     if args[:2] == ['rev-parse', '--verify']: sys.exit(1)
+    if args[:1] == ['ls-remote']:
+        if os.environ.get('LOOKUP') == 'git-error': sys.exit(128)
+        if os.environ.get('LOOKUP') == 'git-exists': print(args[-1])
     if args[:1] == ['branch']: print('main')
     if args == ['rev-parse', 'HEAD']: print({self.revision!r})
     if args == ['remote', 'get-url', '--push', '--all', 'origin']: print('https://github.com/MikeMarcin/BetterPullReview.git')
 else:
     if args[:2] == ['repo', 'view']: print('MikeMarcin/BetterPullReview\\t' + os.environ.get('FIXTURE_VISIBILITY', 'PRIVATE'))
-    if args[:2] == ['release', 'view'] and '--json' not in args: sys.exit(1)
+    if args[:2] == ['api', '--paginate']:
+        if os.environ.get('LOOKUP') == 'gh-error': sys.exit(1)
+        print('v0.1.0')
+        if os.environ.get('LOOKUP') == 'gh-exists': print({release_cohort["allocation"]["native"]["releaseTag"]!r})
 '''
         for name in ("git", "gh"):
             path = bin_path / name
@@ -452,6 +458,15 @@ else:
             self.assertIn(message, result.stderr)
             self.assertFalse(log.exists())
         notes.write_text(shaped)
+        for lookup, message in (("git-error", "Could not check remote tags"), ("gh-error", "Could not check GitHub releases"),
+                                ("git-exists", "Remote tag already exists"), ("gh-exists", "GitHub release already exists")):
+            with self.subTest(lookup=lookup):
+                result = subprocess.run(command, env={**environment, "LOOKUP": lookup}, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                calls = list(map(json.loads, log.read_text().splitlines()))
+                self.assertFalse(any(row[:3] == ["gh", "release", "create"] or
+                                     (row[0] == "git" and row[3] in ("tag", "push")) for row in calls))
         result = subprocess.run(command + ["--dry-run"], env=environment, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(any(item[:3] == ["gh", "release", "create"] for item in map(json.loads, log.read_text().splitlines())))

@@ -18,6 +18,7 @@ class QKeyEvent;
 
 namespace bpr::qt {
 	class insights_chart;
+	class storage_breakdown;
 	class insights_calendar;
 	/// \brief Per-profile fixed-size Insights shell. All values arrive from the local snapshot host.
 	class insights_window final : public QWidget
@@ -73,6 +74,7 @@ namespace bpr::qt {
 		QLabel*                         Status               = nullptr;
 		QLabel*                         LocalData            = nullptr;
 		QLabel*                         BackgroundWork       = nullptr;
+		storage_breakdown*              StorageBreakdown     = nullptr;
 		QLabel*                         StorageStatus        = nullptr;
 		QTableWidget*                   Stores               = nullptr;
 		QTimer*                         RefreshTimer         = nullptr;

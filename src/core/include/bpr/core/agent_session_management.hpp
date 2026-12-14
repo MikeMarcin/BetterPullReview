@@ -37,9 +37,9 @@ namespace bpr::core {
 	/// at either end. Empty means "no name": the default title returns.
 	[[nodiscard]] auto tidy_agent_session_name(std::string_view aTyped) -> std::expected<std::string, agent_session_name_refusal>;
 
-	/// \brief The words History and the Agent tab show for a session: its
-	/// name, else its first question, else "New session".
-	[[nodiscard]] auto agent_session_title(std::string_view aName, std::string_view aFirstQuestion) -> std::string;
+	/// \brief The words History shows for a session: the reviewer's name,
+	/// the agent's title, the first question, or "New session", in that order.
+	[[nodiscard]] auto agent_session_title(std::string_view aName, std::string_view aReportedTitle, std::string_view aFirstQuestion) -> std::string;
 
 	/// \brief What is observed about one session before it is deleted.
 	struct agent_session_deletion_facts

@@ -437,6 +437,15 @@ namespace bpr::e2e::large_review {
 		std::size_t  BeforeSample = 0, AfterSample = 0;
 	};
 
+	/// [[BPR-1768]]. Current process footprint at like-for-like closed
+	/// observations. This diagnostic leaves the cold and peak limits intact.
+	struct reopen_footprint
+	{
+		std::uint64_t       FirstBytes = 0, LastBytes = 0, InjectedBytes = 0;
+		std::uint64_t       LimitBytes = PlatformFootprintGrowthLimitBytes;
+		std::optional<bool> Exceeded;
+	};
+
 	struct comparison_owner_tracker
 	{
 		std::vector<std::weak_ptr<const core::computed_file_diff>>  Diffs;
@@ -464,6 +473,7 @@ namespace bpr::e2e::large_review {
 		bool                                       OwnerReleaseChecked = false, ObservedDiffOwnersReleased = false, ObservedIndexOwnersReleased = false;
 		bool                                       CollectAtCleanup = false, ResourceBudgetFailed = false;
 		bool                                       ReviewReopenDiagnostic = false, RetainedReviewOwnerControl = false, ReopenOwnersReleased = false;
+		reopen_footprint                           ReopenFootprint;
 		std::vector<resource_budget_observation>   ResourceBudgets;
 		std::vector<allocator_release_observation> AllocatorReleases;
 		bool                                       AllocatorCollectDiagnostic = false;
@@ -937,7 +947,7 @@ namespace bpr::e2e::large_review {
 	template <typename Action, typename Predicate>
 	[[nodiscard]] auto measure_wait(app::github_application& aApplication, QElapsedTimer& aBudget,
 									benchmark_report& aReport, const char* aName, Action aAction, Predicate aReady,
-									const std::function<bool()>& aVisible = { }) -> bool
+									const std::function<bool()>& aVisible = { }, const std::function<void()>& aCapture = { }) -> bool
 	{
 		phase_measurement phase;
 		phase.Name = aName;
@@ -1010,6 +1020,12 @@ namespace bpr::e2e::large_review {
 			// Other callbacks in that delivery can admit work after the timer
 			// saw quiet. Return the current condition, within the same budget.
 			ready = currentReady();
+		}
+		// [[BPR-2526]]. Readiness can be observed both in the timer and
+		// again after the native event finishes. Capture the settled window
+		// exactly once, after that recheck and inside the timed interval.
+		if (ready && aCapture) {
+			aCapture();
 		}
 		const auto finished   = native_schedule_now();
 		phase.ElapsedMs       = milliseconds(completion_ns(began, finished));
@@ -2131,7 +2147,6 @@ namespace bpr::e2e::large_review {
 			frame = window.grab();
 			require(surface.isVisible() && !frame.isNull(), "interaction frame failed");
 			++aReport.InteractionFrames;
-			return true;
 		};
 		const auto saveFrame = [&](const char* aPhase) {
 			require(frame.save(QString::fromLocal8Bit(aImage) + QLatin1Char('.') + QString::fromLatin1(aPhase) + QStringLiteral(".png")), "interaction frame write failed");
@@ -2142,7 +2157,7 @@ namespace bpr::e2e::large_review {
 			require(measure_wait(aApplication, aBudget, aReport, aPhase, [&] { aAction->trigger(); }, [&] { return aAction->isChecked() == expanded
 																												&& aDrawer->state() == (expanded ? core::workbench_drawer_state::expanded : core::workbench_drawer_state::collapsed)
 																												&& (!expanded || (aDrawer->isVisible() && aDrawer->width() >= 100))
-																												&& quiet(aApplication) && rendered(); }), "drawer did not reach its rendered state");
+																												&& quiet(aApplication); }, { }, rendered), "drawer did not reach its rendered state");
 			saveFrame(aPhase);
 		};
 		// [[BPR-1295]]. The window's first entry to Review applies its preset.
@@ -2159,20 +2174,22 @@ namespace bpr::e2e::large_review {
 		const auto widths = std::pair{ window.files_drawer()->width(), window.conversations_drawer()->width() };
 		require(measure_wait(aApplication, aBudget, aReport, "drawers_hide", [&] { hideDrawers->trigger(); }, [&] { return hideDrawers->isChecked()
 																														&& !window.files_drawer()->isVisible() && !window.conversations_drawer()->isVisible()
-																														&& quiet(aApplication) && rendered(); }), "Hide Drawers did not reach its rendered state");
+																														&& quiet(aApplication); }, { }, rendered), "Hide Drawers did not reach its rendered state");
 		saveFrame("drawers_hide");
 		require(measure_wait(aApplication, aBudget, aReport, "drawers_show", [&] { hideDrawers->trigger(); }, [&] { return !hideDrawers->isChecked()
 																														&& window.files_drawer()->isVisible() && window.conversations_drawer()->isVisible()
 																														&& std::pair{ window.files_drawer()->width(), window.conversations_drawer()->width() } == widths
-																														&& quiet(aApplication) && rendered(); }), "Show Drawers did not restore both drawers at their widths");
+																														&& quiet(aApplication); }, { }, rendered), "Show Drawers did not restore both drawers at their widths");
 		saveFrame("drawers_show");
 		require(measure_wait(aApplication, aBudget, aReport, "appearance_settings_open", [&] { window.open_settings(qt::settings_page::appearance); }, [&] { return window.settings() && window.settings()->isVisible() && window.appearance_settings()->isVisible()
 																																								 && !window.settings()->grab().isNull(); }), "Appearance settings did not render");
 		for (const auto mode : { core::appearance_mode::light, core::appearance_mode::dark }) {
+			const auto  frames = aReport.InteractionFrames;
 			const auto* phase  = mode == core::appearance_mode::light ? "theme_light" : "theme_dark";
 			const auto  writes = aApplication.status().AppearanceDurableWrites;
 			require(measure_wait(aApplication, aBudget, aReport, phase, [&] { window.appearance_settings()->choose_mode(mode); }, [&] { return aApplication.status().ProfileMode == mode && aApplication.status().AppearanceDurableWrites > writes
-																																			&& quiet(aApplication) && rendered(); }), "theme did not persist and render");
+																																			&& quiet(aApplication); }, { }, rendered), "theme did not persist and render");
+			require(aReport.InteractionFrames == frames + 1U, "theme completion must capture one settled frame");
 			saveFrame(phase);
 		}
 		window.settings()->close();
@@ -2195,13 +2212,12 @@ namespace bpr::e2e::large_review {
 				frame = window.grab();
 				require(finder->isVisible() && !frame.isNull(), "Threads frame failed");
 				++aReport.InteractionFrames;
-				return true;
 			};
 			require(measure_wait(aApplication, aBudget, aReport, "conversations_enter", [&] { enter->trigger(); }, [&] { return window.discuss_list_shown() && finder->isVisible()
-																															 && rows() == 1000 && !window.files_drawer()->isVisible() && page(); }), "Threads did not render every thread");
+																															 && rows() == 1000 && !window.files_drawer()->isVisible(); }, { }, page), "Threads did not render every thread");
 			saveFrame("conversations_enter");
-			require(measure_wait(aApplication, aBudget, aReport, "conversations_search", [&] { finder->search_field()->setText(QStringLiteral("observation 0042")); }, [&] { return rows() == 1 && page(); }), "the search did not find its one conversation");
-			require(measure_wait(aApplication, aBudget, aReport, "conversations_search_clear", [&] { finder->search_field()->clear(); }, [&] { return rows() == 1000 && page(); }), "clearing the search did not show every conversation");
+			require(measure_wait(aApplication, aBudget, aReport, "conversations_search", [&] { finder->search_field()->setText(QStringLiteral("observation 0042")); }, [&] { return rows() == 1; }, { }, page), "the search did not find its one conversation");
+			require(measure_wait(aApplication, aBudget, aReport, "conversations_search_clear", [&] { finder->search_field()->clear(); }, [&] { return rows() == 1000; }, { }, page), "clearing the search did not show every conversation");
 			// RFC-BPR-0146, amended 2026-12-08: Command-J in Discuss switches
 			// layout; Esc on the empty search goes back.
 			const auto leave = [finder] {
@@ -2211,7 +2227,7 @@ namespace bpr::e2e::large_review {
 			require(measure_wait(aApplication, aBudget, aReport, "conversations_leave", leave, [&] { return window.current_modality() == qt::review_modality::review && !finder->isVisible()
 																										 && window.files_drawer()->isVisible() && window.conversations_drawer()->isVisible()
 																										 && std::pair{ window.files_drawer()->width(), window.conversations_drawer()->width() } == widthsC
-																										 && quiet(aApplication) && rendered(); }), "Esc did not return to Review as it was");
+																										 && quiet(aApplication); }, { }, rendered), "Esc did not return to Review as it was");
 			enter->trigger();
 			finder->search_field()->setText(QStringLiteral("observation 0042"));
 			QApplication::processEvents();
@@ -2220,25 +2236,25 @@ namespace bpr::e2e::large_review {
 			auto*      cards  = window.conversation_panel()->cards();
 			require(measure_wait(aApplication, aBudget, aReport, "conversations_pick", [&] {
 				auto ret = QKeyEvent{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
-				QApplication::sendEvent(finder->search_field(), &ret); }, [&] { return window.current_modality() == qt::review_modality::review && !finder->isVisible() && window.conversations_drawer()->isVisible() && rendered(); }), "a pick did not enter Review");
+				QApplication::sendEvent(finder->search_field(), &ret); }, [&] { return window.current_modality() == qt::review_modality::review && !finder->isVisible() && window.conversations_drawer()->isVisible(); }, { }, rendered), "a pick did not enter Review");
 			require(measure_wait(aApplication, aBudget, aReport, "conversations_pick_open", [] { }, [&] { return selected(surface, source_path(42)) && cards->open_thread_id() == thread
 																											  && cards->picked_post() == "review-comment:SYNTHETIC_COMMENT_900042" && cards->open_card() != nullptr
-																											  && quiet(aApplication) && rendered(); }), "the picked conversation did not open in place on its file");
+																											  && quiet(aApplication); }, { }, rendered), "the picked conversation did not open in place on its file");
 			saveFrame("conversations_pick_open");
 			finder->search_field()->clear();
 		}
-		require(measure_wait(aApplication, aBudget, aReport, "generated_source_render", [&] { select_file(window, QStringLiteral("generated/table.inc")); }, [&] { return selected(surface, QStringLiteral("generated/table.inc")) && quiet(aApplication) && rendered(); }), "generated source timed out");
+		require(measure_wait(aApplication, aBudget, aReport, "generated_source_render", [&] { select_file(window, QStringLiteral("generated/table.inc")); }, [&] { return selected(surface, QStringLiteral("generated/table.inc")) && quiet(aApplication); }, { }, rendered), "generated source timed out");
 		verify_generated(surface, aManifest);
 		aReport.Extended.ExactGeneratedSource = true;
 		saveFrame("generated_source");
-		require(measure_wait(aApplication, aBudget, aReport, "binary_fallback_render", [&] { select_file(window, QStringLiteral("assets/data.bin")); }, [&] { return selected(surface, QStringLiteral("assets/data.bin")) && quiet(aApplication) && rendered(); }), "binary fallback timed out");
+		require(measure_wait(aApplication, aBudget, aReport, "binary_fallback_render", [&] { select_file(window, QStringLiteral("assets/data.bin")); }, [&] { return selected(surface, QStringLiteral("assets/data.bin")) && quiet(aApplication); }, { }, rendered), "binary fallback timed out");
 		saveFrame("binary_fallback");
 		require(surface.current_result()->Alignment.Content == core::diff_content_state::binary
 					&& surface.status_text() == QStringLiteral("Binary file comparison")
 					&& surface.left_pane()->toPlainText().isEmpty() && surface.right_pane()->toPlainText().isEmpty(),
 				"binary fallback retained stale source or hid its reason");
 		aReport.BinaryStatusVerified = true;
-		require(measure_wait(aApplication, aBudget, aReport, "large_source_revisit_render", [&] { select_file(window, QStringLiteral("large/comparison.cpp")); }, [&] { return selected(surface, QStringLiteral("large/comparison.cpp")) && quiet(aApplication) && rendered(); }), "source recovery timed out");
+		require(measure_wait(aApplication, aBudget, aReport, "large_source_revisit_render", [&] { select_file(window, QStringLiteral("large/comparison.cpp")); }, [&] { return selected(surface, QStringLiteral("large/comparison.cpp")) && quiet(aApplication); }, { }, rendered), "source recovery timed out");
 		saveFrame("large_source_revisit");
 		verify_large(surface, aManifest);
 		require(surface.current_result()->Alignment.Key == comparison, "fallback recovery changed exact anchors");
@@ -2256,13 +2272,13 @@ namespace bpr::e2e::large_review {
 			};
 			right->setFocus(Qt::OtherFocusReason);
 			require(surface.reveal_conversation_line(core::diff_side::right, 40U), "the large source takes a selected line");
-			require(measure_wait(aApplication, aBudget, aReport, "keyboard_line_down", [&] { key(Qt::Key_Down, Qt::NoModifier); }, [&] { return line() == 41U && quiet(aApplication) && rendered(); }), "Down did not move the selected line");
+			require(measure_wait(aApplication, aBudget, aReport, "keyboard_line_down", [&] { key(Qt::Key_Down, Qt::NoModifier); }, [&] { return line() == 41U && quiet(aApplication); }, { }, rendered), "Down did not move the selected line");
 			require(measure_wait(aApplication, aBudget, aReport, "keyboard_line_extend", [&] { key(Qt::Key_Down, Qt::ShiftModifier); }, [&] {
 				const auto range = surface.line_draft_range();
-				return line() == 42U && range && range->first.Line == 41U && range->second.Line == 42U && quiet(aApplication) && rendered(); }), "Shift+Down did not extend the selection");
+				return line() == 42U && range && range->first.Line == 41U && range->second.Line == 42U && quiet(aApplication); }, { }, rendered), "Shift+Down did not extend the selection");
 			const auto far = surface.current_result()->Alignment.RightLineCount / 2U;
 			require(surface.select_conversation_line(core::diff_side::right, far) && !surface.source_line_visible(core::diff_side::right, far + 1U), "a line out of view is selected");
-			require(measure_wait(aApplication, aBudget, aReport, "keyboard_line_reveal", [&] { key(Qt::Key_Down, Qt::NoModifier); }, [&] { return line() == far + 1U && surface.source_line_visible(core::diff_side::right, far + 1U) && quiet(aApplication) && rendered(); }), "Down from a line out of view did not reveal the next");
+			require(measure_wait(aApplication, aBudget, aReport, "keyboard_line_reveal", [&] { key(Qt::Key_Down, Qt::NoModifier); }, [&] { return line() == far + 1U && surface.source_line_visible(core::diff_side::right, far + 1U) && quiet(aApplication); }, { }, rendered), "Down from a line out of view did not reveal the next");
 			saveFrame("keyboard_line_reveal");
 		}
 		// [[BPR-1336]]. Zoom In, Zoom Out and Actual Size on the 20,000-line
@@ -2290,7 +2306,7 @@ namespace bpr::e2e::large_review {
 				const auto writes = aApplication.status().AppearanceDurableWrites;
 				require(measure_wait(aApplication, aBudget, aReport, name, [&] { command->trigger(); }, [&] { return std::abs(right->font().pointSizeF() - baseSize * factor) < 0.01
 																												  && aApplication.status().AppearanceDurableWrites > writes
-																												  && quiet(aApplication) && rendered(); }), "zoom did not persist, apply and remeasure");
+																												  && quiet(aApplication); }, { }, rendered), "zoom did not persist, apply and remeasure");
 				saveFrame(name);
 			}
 			verify_large(surface, aManifest);
@@ -2557,9 +2573,10 @@ namespace bpr::e2e::large_review {
 		if (retainedPressureOwner && std::string_view{ aArgv[4] } != "--cache-entries") {
 			return EXIT_FAILURE;
 		}
-		const bool reopenControl    = aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen-control";
-		const bool reopenDiagnostic = reopenControl || (aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen");
-		const bool collectedCleanup = reopenDiagnostic || (aArgc == 6 && std::string_view{ aArgv[5] } == "--allocator-cleanup-collect");
+		const bool reopenControl     = aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen-control";
+		const bool allocationControl = aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen-allocation-control";
+		const bool reopenDiagnostic  = reopenControl || allocationControl || (aArgc == 6 && std::string_view{ aArgv[5] } == "--review-reopen");
+		const bool collectedCleanup  = reopenDiagnostic || (aArgc == 6 && std::string_view{ aArgv[5] } == "--allocator-cleanup-collect");
 		if (reopenDiagnostic && std::string_view{ aArgv[4] } != "--loaded-close") {
 			return EXIT_FAILURE;
 		}
@@ -2672,6 +2689,7 @@ namespace bpr::e2e::large_review {
 		std::vector<std::weak_ptr<const core::computed_file_diff>>   reopenedDiffs;
 		std::vector<std::weak_ptr<const core::diff_semantic_index>>  reopenedIndexes;
 		std::vector<std::shared_ptr<const core::computed_file_diff>> retainedReviewOwners;
+		std::vector<std::unique_ptr<unsigned char[]>>                retainedAllocations;
 		std::unique_ptr<app::github_application>                     application;
 		live_heap_sampler                                            heapSampler{ observeResources };
 		try {
@@ -3299,6 +3317,7 @@ namespace bpr::e2e::large_review {
 				sample_resources(report, application.get(), "after_cache_delete");
 			}
 			if (reopenDiagnostic) {
+				auto& footprint = report.Extended.ReopenFootprint;
 				for (int cycle = 0; cycle < 5; ++cycle) {
 					reopenedDiffs.push_back(surface.current_result());
 					reopenedIndexes.push_back(surface.current_semantic_index());
@@ -3313,6 +3332,17 @@ namespace bpr::e2e::large_review {
 						return !closed.ReadHoldsPullRequest && !closed.SnapshotHeld && !closed.ReadingDestination && !closed.TabDestination
 							&& closed.Tabs == 0U && !closed.LedgerComposed && window.showing_home() && quiet(*application)
 							&& access::diff_work_evidence(*application).EpochOutstandingJobs == 0U; }), "public Close review did not release its reading state");
+					// The first close is the common reference. Back one independent
+					// allocation per subsequent close, outside the comparison owners.
+					if (allocationControl && cycle != 0) {
+						constexpr std::size_t blockBytes = 64U * MiB;
+						auto                  block      = std::make_unique_for_overwrite<unsigned char[]>(blockBytes);
+						for (std::size_t offset = 0; offset < blockBytes; offset += 4096U) {
+							static_cast<volatile unsigned char*>(block.get())[offset] = static_cast<unsigned char>(cycle);
+						}
+						retainedAllocations.push_back(std::move(block));
+						footprint.InjectedBytes += blockBytes;
+					}
 					const auto phase  = fmt::format("review_closed_{}", cycle + 1);
 					const auto before = capture_resources(report, application.get(), phase.c_str(), "reopen-before-collection");
 					report.Resources.push_back(before);
@@ -3332,6 +3362,11 @@ namespace bpr::e2e::large_review {
 					report.Extended.AllocatorReleases.push_back(release);
 					std::cerr << "review-reopen-sample:" << *glz::write_json(before) << '\n'
 							  << "review-reopen-sample:" << *glz::write_json(after) << '\n';
+					require(after.PhysicalFootprintBytes != 0U, "review-reopen footprint unavailable");
+					if (cycle == 0) {
+						footprint.FirstBytes = after.PhysicalFootprintBytes;
+					}
+					footprint.LastBytes  = after.PhysicalFootprintBytes;
 					const auto openPhase = fmt::format("review_reopen_{}", cycle + 1);
 					window.home_open_bar()->setText(QStringLiteral("bpr-fixtures/large-review#17"));
 					require(measure_wait(*application, budget, report, openPhase.c_str(), [&] { window.home_open_action()->trigger(); }, [&] { return window.files_drawer()->contents_view()->model()->rowCount() == 515 && application->status().EpochStatus == core::epoch_status::ready
@@ -3341,6 +3376,8 @@ namespace bpr::e2e::large_review {
 					require(measure_wait(*application, budget, report, selectPhase.c_str(), [&] { select_file(window, QStringLiteral("large/comparison.cpp")); }, [&] { return selected(surface, QStringLiteral("large/comparison.cpp")) && quiet(*application); }), "reopened large comparison timed out");
 					verify_large(surface, manifest);
 				}
+				footprint.Exceeded = increase(footprint.FirstBytes, footprint.LastBytes) > footprint.LimitBytes;
+				std::cerr << "review-reopen-footprint:" << *glz::write_json(footprint) << '\n';
 			}
 			if (observeLoadedOwners) {
 				if (report.CacheEntryCourse || report.CacheByteCourse || reopenDiagnostic) {
@@ -3501,6 +3538,13 @@ namespace bpr::e2e::large_review {
 				std::cout << "LARGE_REVIEW_RESOURCE_CONTRACTS_OK\n"
 						  << *encoded << '\n';
 				return EXIT_SUCCESS;
+			}
+			if (allocationControl) {
+				// A negative control can never supply an acceptance marker.
+				std::cerr << (report.Extended.ReopenFootprint.Exceeded.value_or(false)
+								  ? "REVIEW_REOPEN_ALLOCATION_EXCESS_DETECTED\n"
+								  : "REVIEW_REOPEN_ALLOCATION_CONTROL_ESCAPED\n");
+				return EXIT_FAILURE;
 			}
 			if (report.Extended.CollectAtCleanup) {
 				std::cout << (report.Extended.ResourceBudgetFailed

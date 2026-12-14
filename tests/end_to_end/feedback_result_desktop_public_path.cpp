@@ -13,6 +13,7 @@
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
+#include "local_draft_fixture_remote.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QApplication>
@@ -24,6 +25,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QTabBar>
+#include <QTimer>
 
 #include <algorithm>
 #include <cstdlib>
@@ -115,7 +117,7 @@ namespace {
 		commit(aGit, seed, "README.md", "parser\n", "initial");
 		aGit(aRoot, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
 		aGit(aRoot, { "clone", "--quiet", hosted.string(), primary.string() });
-		aGit(primary, { "remote", "set-url", "origin", "https://github.com/acme/parser.git" });
+		e2e::set_local_draft_fixture_remote(aGit, primary, hosted, "https://github.com/acme/parser.git");
 		aGit(primary, { "checkout", "--quiet", "-b", "feature/tokens" });
 		commit(aGit, primary, "src/parser.cpp", "int count()\n{\n\treturn 2;\n}\n", "count tokens");
 		commit(aGit, primary, "src/lexer.cpp", "int lex()\n{\n\treturn 0;\n}\n", "lex tokens");
@@ -161,7 +163,7 @@ namespace {
 	auto source() -> core::feedback_source
 	{
 		const auto head = std::string(40U, 'e');
-		auto       read = core::feedback_source{ .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = head, .ThreadsRead = true };
+		auto       read = core::feedback_source{ .Host = "github.com", .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = head, .ThreadsRead = true };
 		read.Threads    = {
 			{ .Id = "T1", .Path = "src/parser.cpp", .Line = 3U, .Posts = { { .Id = "c1", .Author = "reviewer", .Body = "issue: The count is a constant." } } },
 			{ .Id = "T2", .Path = "src/lexer.cpp", .Line = 3U, .Posts = { { .Id = "c2", .Author = "reviewer", .Body = "issue: Lexing nothing is not lexing." } } },
@@ -492,6 +494,19 @@ try {
 		   "AC05: the redrafted reply is marked, the others are not");
 	expect(s.draft().FeedbackFix->Words.size() == 1U && core::fix_of(s.draft(), "check:build")->Outcome == core::feedback_fix_outcome::could_not, "my words are kept with the report");
 	capture(window, QStringLiteral("feedback-result-iterated"));
+	// [[BPR-2574]] Stop on the first completed round of Iterate. The
+	// attended sample takes the exact same fixture route as this test.
+	if (aArgc >= 7 && std::string_view{ aArgv[5] } == "--attended-response" && std::string_view{ aArgv[6] } == "iterated") {
+		expect(QApplication::activeModalWidget() == nullptr && feedback->isVisible(), "the iterated page is open");
+		std::cout << "ATTENDED_RESULT_iterated" << std::endl;
+		if (aArgc != 7) {
+			return aArgc == 8 && std::string_view{ aArgv[7] } == "--check" ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+		auto pump = QTimer{ };
+		QObject::connect(&pump, &QTimer::timeout, &app, [&s] { s.Lanes.drain(); });
+		pump.start(25);
+		return QApplication::exec();
+	}
 
 	// Round two, about T2, which I select: its file and its reply, though I
 	// edited both, are the round's; the notes I edited again are left.

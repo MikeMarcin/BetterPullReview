@@ -58,12 +58,29 @@ namespace bpr::app {
 		if (Window == nullptr || Window->overview_page() == nullptr) {
 			return;
 		}
-		Window->overview_page()->set_check_ask_dispatch([this](const std::string& aIdentity) { ask_agent_about_check(aIdentity); });
+		const auto questions = [this](const std::string& aIdentity) {
+			auto prompts = std::vector<qt::pull_request_overview_page::check_prompt>{ };
+			if (!Closing && Window && Window->agent_tab()) {
+				auto view  = Window->agent_tab()->prompt_view();
+				view.Place = core::prompt_place::agent_tab;
+				view.Thread.reset();
+				view.TakesReplies.reset();
+				view.Check        = aIdentity;
+				const auto offers = chat_prompts(std::move(view));
+				for (const auto& offer : offers.Chips) {
+					if (offer.Subject == core::prompt_subject::check) {
+						prompts.push_back({ offer.Id, offer.Label });
+					}
+				}
+			}
+			return prompts;
+		};
+		Window->overview_page()->set_check_ask_dispatch(questions, [this](const std::string& aIdentity, const std::string& aPrompt) { ask_agent_about_check(aIdentity, aPrompt); });
 	}
 
-	/// AC01. The press: the Agent tab opens with the check attached to the
-	/// next question. Nothing is sent until the reviewer asks.
-	void github_application::implementation::ask_agent_about_check(const std::string& aIdentity)
+	/// AC01. Attach the check, then press the chosen prompt through the
+	/// normal macro path, including its draft and readiness protections.
+	void github_application::implementation::ask_agent_about_check(const std::string& aIdentity, const std::string& aPrompt)
 	{
 		if (Closing || Window == nullptr || WindowRead == nullptr || !WindowRead->accepted_snapshot()) {
 			return;
@@ -84,6 +101,14 @@ namespace bpr::app {
 			.Check  = true,
 		});
 		Window->open_agent_question();
+		if (!aPrompt.empty() && AskedCheck && AskedCheck->Identity == aIdentity) {
+			auto* const tab     = Window->agent_tab();
+			const auto  offers  = chat_prompts(tab->prompt_view());
+			const auto  current = std::ranges::find(offers.Chips, aPrompt, &core::prompt_offer::Id);
+			if (current != offers.Chips.end() && current->Subject == core::prompt_subject::check) {
+				static_cast<void>(tab->send_decided_prompt(*current));
+			}
+		}
 	}
 
 	/// AC05. The chip as the pull request moves: it says when the head has

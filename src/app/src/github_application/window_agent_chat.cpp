@@ -156,7 +156,7 @@ namespace bpr::app {
 	auto github_application::implementation::current_agent_chat_selection() const
 		-> std::optional<core::agent_selection>
 	{
-		if (Window == nullptr || !SelectedDiffPublication.has_value()) {
+		if (Window == nullptr || !SelectedDiffPublication.has_value() || SelectedDiffPublication->Key.EarlierUnavailable) {
 			return std::nullopt;
 		}
 		const auto&       selected  = *SelectedDiffPublication;
@@ -419,7 +419,7 @@ namespace bpr::app {
 		// line in it. Not on Overview, where no file is open.
 		const auto* const surface   = Window != nullptr ? Window->comparison_surface() : nullptr;
 		const auto        reviewing = Window != nullptr && SelectedDiffPublication.has_value() && !Window->showing_overview();
-		const auto        current   = reviewing && surface != nullptr && surface->current_result() != nullptr && surface->current_result()->Alignment.Key == SelectedDiffPublication->Key;
+		const auto        current   = reviewing && !SelectedDiffPublication->Key.EarlierUnavailable && surface != nullptr && surface->current_result() != nullptr && surface->current_result()->Alignment.Key == SelectedDiffPublication->Key;
 		const auto        openPath  = reviewing ? SelectedDiffPublication->Request.File.PresentationPath : std::string{ };
 		switch (aQuestion.Subject) {
 		case core::agent_question_subject::pull_request:
@@ -603,29 +603,32 @@ namespace bpr::app {
 		if (tourPrompt) {
 			observation.TourPrompt = std::string{ aChatMessage };
 		}
-		// [[BPR-1916]]. The skills an Agent tab question names go with
-		// it. A tour writing run's come from its hook (see
-		// skill_run_for), not from its prompt's template text.
-		// RFC-BPR-0125 (AC09): a suggested prompt sent as offered names
-		// skills only in its template's own text, never in a value.
-		if (!aWritingOnly && !aChatMessage.empty()) {
-			const auto texts  = std::array{ ChatSkillText ? std::string_view{ *ChatSkillText } : std::string_view{ aChatMessage } };
-			auto       skills = prepare_skill_run(SkillLibrary, texts);
+		// [[BPR-2224]]. Freeze both the delivery and the presentation before
+		// continuation realignment. Only the template and the person's own
+		// words can name Features or skills, never values expanded into them.
+		if (!aWritingOnly) {
+			const auto* const prefs    = Profile && Profile->WorkbenchPreferences && Profile->WorkbenchPreferences->accepted() ? &*Profile->WorkbenchPreferences->accepted() : nullptr;
+			const auto        defaults = core::writing_hook_settings{ };
+			const auto&       hooks    = prefs ? prefs->WritingHooks : defaults;
+			if (aEntryPoint == core::agent_entry_point::workshop_comment && aWorkshopOperation && core::rewrites_prose(*aWorkshopOperation)) {
+				observation.FeedbackGuidance = application::workshop_feedback_supplement(hooks, prefs ? prefs->Behaviour.LabelHelper : application::review_label_helper::off);
+			}
+			const auto declared = application::agent_tab_turn_declaration_of(aEntryPoint, aWorkshopOperation, ChatQuestion ? ChatQuestion->Result : std::nullopt);
+			const auto typed    = !ChatSkillText && declared.OwnWords && declared.Result == core::prompt_result::answer;
+			const auto question = typed ? application::effective_flow_prompt(hooks, core::flow_prompt::question) : std::string_view{ };
+			const auto words    = declared.OwnWords ? (ChatSkillText ? std::string_view{ *ChatSkillText } : aChatMessage) : std::string_view{ };
+			const auto workshop = observation.FeedbackGuidance ? std::string_view{ observation.FeedbackGuidance->Text } : std::string_view{ };
+			const auto own      = std::array{ question, words, workshop };
+			const auto posted   = aEntryPoint != core::agent_entry_point::analyze_current_file && declared.Result != core::prompt_result::line_suggestion;
+			if (!question.empty()) {
+				observation.TurnInstructions = std::string{ question } + "\n\n";
+			}
+			observation.TurnInstructions += application::agent_tab_instructions(hooks, { .HumanAudience = true, .PostedComments = posted }, declared.Result, own);
+			observation.DeclaredFeatures = application::declared_block_features(declared.Result, own);
+			auto skills                  = prepare_skill_run(SkillLibrary, own);
 			if (!skills.Inline.empty() && observation.ChatMessage.size() + skills.Directive.size() <= core::maximum_chat_message_bytes) {
 				observation.Skills = std::move(skills.Inline);
 				observation.ChatMessage += skills.Directive;
-			}
-		}
-		// [[BPR-1091]]. A comment-workshop press, and nothing else, sends
-		// the profile's review-feedback guidance, read now from the
-		// preferences the profile has published, and only while its label
-		// helper is on. With the helper off the press is the request it
-		// was before the hook existed. The guidance is text for the
-		// agent's prose; the launch it rides on is the one every press
-		// already makes.
-		if (aEntryPoint == core::agent_entry_point::workshop_comment && aWorkshopOperation.has_value() && core::rewrites_prose(*aWorkshopOperation) && Profile && Profile->WorkbenchPreferences) {
-			if (const auto& preferences = Profile->WorkbenchPreferences->accepted(); preferences) {
-				observation.FeedbackGuidance = application::workshop_feedback_supplement(preferences->WritingHooks, preferences->Behaviour.LabelHelper);
 			}
 		}
 		// [[BPR-1773]]. A question about a conversation carries it,
@@ -692,32 +695,10 @@ namespace bpr::app {
 			AskMoreSeed.reset();
 		}
 		observation.CurrentDraft = current_agent_draft_observation();
-		// [[BPR-1752]], RFC-BPR-0092. A review request carries the
-		// brief: what the reviewer can read on GitHub about this pull
-		// request, bounded, and the review skill's text (Q9 A). A comment
-		// workshop press and a writing request are not review requests.
+		// [[BPR-2224]]. Only material belongs in the brief. The selected
+		// flow and its contracts follow the agent's instruction delivery.
 		if (!aWritingOnly && aEntryPoint != core::agent_entry_point::workshop_comment && WindowRead->accepted_snapshot()) {
-			// RFC-BPR-0116. A returning question's own prompt is its
-			// instructions; the review skill is not sent with it.
-			auto brief = application::read_review_brief(*WindowRead->accepted_snapshot(), ReviewSkill && !firstAnswer ? ReviewSkill->brief_skill() : std::nullopt);
-			// [[BPR-2059]]. How the reviewer wants suggested comments
-			// written, read now from the profile's saved prompts.
-			if (Profile && Profile->WorkbenchPreferences) {
-				if (const auto& preferences = Profile->WorkbenchPreferences->accepted(); preferences) {
-					brief.CommentFormat = application::suggested_comment_format(preferences->WritingHooks);
-				}
-			}
-			if (!brief.CommentFormat) {
-				brief.CommentFormat = application::suggested_comment_format(core::writing_hook_settings{ });
-			}
-			// RFC-BPR-0128 (docs/design/report-templates-v1). The report shape
-			// What could this change break? and a review keep to; the
-			// returning questions and Explain this file carry theirs in their
-			// own prompts.
-			if (!firstAnswer) {
-				brief.ReportFormat = application::report_templates_guidance();
-			}
-
+			auto brief        = application::read_review_brief(*WindowRead->accepted_snapshot(), std::nullopt);
 			observation.Brief = core::bound_review_brief(std::move(brief));
 			// A fresh first answer carries no earlier conversation.
 			if (firstAnswer && observation.Brief) {
@@ -757,7 +738,7 @@ namespace bpr::app {
 				});
 			}
 			const auto* const workbench = Window->comparison_surface();
-			const auto        pointing  = workbench->selection().has_value()
+			const auto        pointing  = !selected.Key.EarlierUnavailable && workbench->selection().has_value()
 				&& workbench->current_result() != nullptr
 				&& workbench->current_result()->Alignment.Key == selected.Key
 				&& workbench->selection()->Comparison
@@ -967,39 +948,13 @@ namespace bpr::app {
 		invocation.Instructions  = instructions;
 		invocation.SkillDelivery = skills;
 		invocation.TriedLaunch   = std::move(triedLaunch);
-		// [[BPR-2264]]. A person reads every answer a turn from this window
-		// gives: the Agent tab's answers, reports and suggested comments, the
-		// comment workshop, the returning questions, Explain this file,
-		// Suggest the change and every tour run. Each carries the Writing
-		// style, read now from the profile's saved prompts.
-		{
-			auto hooks = core::writing_hook_settings{ };
-			if (Profile && Profile->WorkbenchPreferences && Profile->WorkbenchPreferences->accepted()) {
-				hooks = Profile->WorkbenchPreferences->accepted()->WritingHooks;
-			}
-			// [[BPR-2270]]. Comment labels rides on every turn that may
-			// write a comment for the reviewer to post: the Agent tab (a
-			// review, a report, a reply, Draft comment on an answer), the
-			// comment workshop and the returning questions. Explain this file
-			// and Suggest the change write none, nor does a tour run.
-			const auto entry          = invocation.Context.EntryPoint;
-			const auto postedComments = !aWritingOnly && entry != core::agent_entry_point::analyze_current_file
-				&& !(entry == core::agent_entry_point::workshop_comment && invocation.Context.WorkshopOperation == std::optional{ core::workshop_operation::suggest_change });
-			const auto audience = application::prompt_feature_audience{ .HumanAudience = true, .PostedComments = postedComments };
-			if (aWritingOnly) {
-				invocation.WritingStyle = application::prompt_features_for(hooks, audience);
-			} else {
-				// [[BPR-2222]], RFC-BPR-0129. Every Agent tab family turn carries
-				// the Agent tab contract, whatever its text says, then the
-				// contract of each block Feature the person's own words declare:
-				// a typed question, or a suggested prompt's template text
-				// (`ChatSkillText`), never a value or material. Suggest the
-				// change answers JSON (Line suggestion), which declares none;
-				// a review answers a Findings report. [[BPR-2227]]: the Agent tab
-				// reads the same declaration to present the answer's blocks.
-				const auto declared     = application::agent_tab_turn_declaration_of(entry, invocation.Context.WorkshopOperation, ChatQuestion ? ChatQuestion->Result : std::nullopt);
-				const auto own          = std::array{ ChatSkillText ? std::string_view{ *ChatSkillText } : std::string_view{ invocation.Context.ChatMessage } };
-				invocation.WritingStyle = application::agent_tab_instructions(hooks, audience, declared.Result, declared.OwnWords ? std::span<const std::string_view>{ own } : std::span<const std::string_view>{ });
+		if (aWritingOnly) {
+			const auto settings     = Profile && Profile->WorkbenchPreferences && Profile->WorkbenchPreferences->accepted() ? Profile->WorkbenchPreferences->accepted()->WritingHooks : core::writing_hook_settings{ };
+			invocation.WritingStyle = application::prompt_features_for(settings, { .HumanAudience = true });
+		} else {
+			invocation.WritingStyle = std::move(invocation.Context.TurnInstructions);
+			if (Window && Window->agent_tab()) {
+				Window->agent_tab()->present_launch_features(std::move(invocation.Context.DeclaredFeatures));
 			}
 		}
 		// [[BPR-1900]]. Every tour writing run is the tour session's, never
@@ -1327,7 +1282,7 @@ namespace bpr::app {
 		-> std::vector<core::agent_finding_snapshot_file>
 	{
 		auto files = std::vector<core::agent_finding_snapshot_file>{ };
-		if (Window == nullptr || !SelectedDiffPublication.has_value()) {
+		if (Window == nullptr || !SelectedDiffPublication.has_value() || SelectedDiffPublication->Key.EarlierUnavailable) {
 			return files;
 		}
 		const auto* const workbench = Window->comparison_surface();

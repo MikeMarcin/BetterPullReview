@@ -3,6 +3,8 @@
 #include "bpr/core/description_edit.hpp"
 #include "bpr/core/review_role.hpp"
 #include "bpr/core/reviewer_request.hpp"
+#include "bpr/core/reviewer_team.hpp"
+
 #include "github_mutation_contract.hpp"
 #include "github_mutation_contract_support.hpp"
 #include "github_paged_read.hpp"
@@ -235,13 +237,6 @@ namespace bpr::adapters::github::detail {
 			}
 			const auto server  = Configuration.CredentialContext.Authority.ServerContract;
 			const auto observe = [&]() -> std::expected<core::reviewer_search_answer, application::review_mutation_failure> {
-				auto search = aRequest;
-				if (aRequest.Operation != application::review_reviewer_operation::search) {
-					search.Operation = application::review_reviewer_operation::search;
-					search.Query     = aRequest.Login;
-					search.User.clear();
-					search.Login.clear();
-				}
 				const auto wire = aRequest.Operation != application::review_reviewer_operation::search
 					? compile_reviewer_observation_request(aRequest, server)
 					: compile_reviewer_request(aRequest, server);
@@ -252,7 +247,11 @@ namespace bpr::adapters::github::detail {
 				if (!response.has_value()) {
 					return std::unexpected(response.error());
 				}
-				auto observed = parse_reviewer_observation(*response, search);
+				const auto& search   = std::get<application::review_reviewer_request>(wire->Semantic);
+				auto        observed = parse_reviewer_observation(*response, search);
+				if (!observed && observed.error() == review_mutation_contract_failure::unexpected_body) {
+					return std::unexpected(application::review_mutation_failure::refused_by_server);
+				}
 				if (!observed.has_value()) {
 					return std::unexpected(map_contract_failure(observed.error()));
 				}
@@ -283,6 +282,14 @@ namespace bpr::adapters::github::detail {
 			case core::reviewer_write_decision::write:
 				break;
 			}
+			// The REST endpoint names only the slug. Recheck the original team
+			// node so a renamed or replaced team cannot receive this request.
+			const auto team = core::parse_reviewer_team(aRequest.Login);
+			if (team && std::ranges::none_of(before->Matches, [&](const core::reviewer_candidate& aCandidate) {
+					return aCandidate.NodeId == aRequest.User && core::same_login(aCandidate.Login, aRequest.Login);
+				})) {
+				return std::unexpected(application::review_mutation_failure::target_unavailable);
+			}
 			const auto wire = compile_reviewer_request(aRequest, server);
 			if (!wire.has_value()) {
 				return std::unexpected(map_contract_failure(wire.error()));
@@ -290,19 +297,24 @@ namespace bpr::adapters::github::detail {
 			auto       failure  = application::review_mutation_failure::unavailable;
 			const auto response = perform(*wire, aStop, { });
 			if (response.has_value()) {
-				auto observed = parse_reviewer_response(*response, aRequest);
+				auto observed = team ? parse_reviewer_rest_response(*response, aRequest) : parse_reviewer_response(*response, aRequest);
+				if (team && observed) {
+					observed->Reviewed = before->Reviewed;
+				}
 				if (observed.has_value()) {
 					return application::review_reviewer_receipt{ .Answer = std::move(*observed), .Written = true };
 				}
 				// GraphQL refused the mutation, or the answer names another pull
 				// request: neither is ambiguous.
-				if (observed.error() == review_mutation_contract_failure::unexpected_body) {
+				if (observed.error() == review_mutation_contract_failure::unexpected_body || (team && response->Status >= 400 && response->Status < 500)) {
 					return std::unexpected(application::review_mutation_failure::refused_by_server);
 				}
 				if (observed.error() == review_mutation_contract_failure::identity_mismatch) {
 					return std::unexpected(map_contract_failure(observed.error()));
 				}
 				failure = map_contract_failure(observed.error());
+			} else if (team && LastErrorStatus >= 400U && LastErrorStatus < 500U) {
+				return std::unexpected(application::review_mutation_failure::refused_by_server);
 			} else {
 				failure = response.error();
 			}
@@ -343,7 +355,7 @@ namespace bpr::adapters::github::detail {
 		auto       failure  = application::review_mutation_failure::unavailable;
 		const auto response = perform(*wire, aStop, { });
 		if (response.has_value()) {
-			auto observed = parse_reviewer_removal_response(*response, aRequest);
+			auto observed = parse_reviewer_rest_response(*response, aRequest);
 			if (observed.has_value()) {
 				// REST names no reviews; the read before still knows them.
 				observed->Reviewed = aBefore.Reviewed;

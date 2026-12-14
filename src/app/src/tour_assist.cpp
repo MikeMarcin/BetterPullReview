@@ -197,10 +197,11 @@ namespace bpr::app {
 		if (outline && std::ranges::none_of(sources, [](const auto& aSource) { return aSource.Source.has_value(); })) {
 			return refuse("insufficient_context", "An outline needs at least one source destination. Add the code ranges to outline with --source PATH:LINES.", 2);
 		}
+		const auto                selectedHook = core::writing_instructions_for(aQuery.Hook, scope);
 		std::vector<std::uint8_t> keyed;
 		put_digest(keyed, tour_hook_name(aQuery.Hook));
 		put_digest(keyed, std::to_string(aSettings.Revision));
-		put_digest(keyed, application::effective_writing_hook(aSettings, aQuery.Hook));
+		put_digest(keyed, application::effective_writing_hook(aSettings, selectedHook));
 		for (const auto& source : sources) {
 			put_digest(keyed, source.Id);
 			put_digest(keyed, source.Text);
@@ -221,7 +222,7 @@ namespace bpr::app {
 		// the hook's instructions and format, before the evidence.
 		auto prompt = std::optional<std::string>{ };
 		if (auto parts = application::build_writing_prompt_parts(aSettings, request, sources)) {
-			prompt = parts->Instructions + application::writing_style_for(aSettings, true) + "\n" + parts->Message;
+			prompt = parts->Instructions + "\n\n" + application::writing_style_for(aSettings, true) + "\n" + parts->Message;
 		}
 		if (!prompt) {
 			return refuse("context_too_large", "This request exceeds the writing context limit. Select a smaller passage or shorten the hook instructions.", 2);
@@ -247,7 +248,7 @@ namespace bpr::app {
 		const auto        selected = std::string_view{ raw }.substr(begin, end - begin);
 		const QJsonObject packet{ { "schema", "bpr.tour.assist-context.v1" },
 								  { "ticket", id_text(issued->Id) },
-								  { "hook", QJsonObject{ { "name", text(tour_hook_name(aQuery.Hook)) }, { "version", text(application::writing_hook_version_of(aQuery.Hook)) }, { "revision", id_text(aSettings.Revision) }, { "instructions", text(application::effective_writing_hook(aSettings, aQuery.Hook)) } } },
+								  { "hook", QJsonObject{ { "name", text(tour_hook_name(aQuery.Hook)) }, { "version", text(application::writing_hook_version_of(selectedHook)) }, { "revision", id_text(aSettings.Revision) }, { "instructions", text(application::effective_writing_hook(aSettings, selectedHook)) } } },
 								  { "contract", text(application::writing_application_contract(aQuery.Hook)) },
 								  { "scope", describe_range(*issued) },
 								  { "field", outline ? QString{ } : aQuery.Hook == core::writing_hook::comment ? "stop:" + id_text(aQuery.Stop.value())
@@ -299,10 +300,10 @@ namespace bpr::app {
 		QJsonArray  hooks;
 		for (std::size_t index = 0; index < core::writing_hook_count; ++index) {
 			const auto hook = static_cast<core::writing_hook>(index);
-			// [[BPR-1090]] The feedback hook goes only with comment workshop requests, and only while the
-			// label helper is on; the review-preparation hooks apply whenever their field is assisted.
-			const bool active = hook != core::writing_hook::feedback || helper;
-			hooks.append(QJsonObject{ { "name", text(tour_hook_name(hook)) }, { "purpose", text(application::writing_hook_purpose(hook)) }, { "version", text(application::writing_hook_version_of(hook)) }, { "customized", !settings.Overrides[index].empty() }, { "active", active }, { "instructions", text(application::effective_writing_hook(settings, hook)) } });
+			if (!core::feature_hook(hook)) {
+				continue;
+			}
+			hooks.append(QJsonObject{ { "name", text(tour_hook_name(hook)) }, { "purpose", text(application::writing_hook_purpose(hook)) }, { "version", text(application::writing_hook_version_of(hook)) }, { "customized", !settings.Overrides[index].empty() }, { "active", true }, { "instructions", text(application::effective_writing_hook(settings, hook)) } });
 		}
 		return compact(QJsonObject{ { "version", text(application::writing_hook_version) }, { "revision", id_text(settings.Revision) }, { "label_helper", helper ? "on" : "off" }, { "hooks", hooks } });
 	}
@@ -324,6 +325,9 @@ namespace bpr::app {
 	}
 	auto store_tour_hook_override(const std::filesystem::path& aRoot, core::writing_hook aHook, std::string aInstructions) -> tour_cli_result<tour_hook_state>
 	{
+		if (!core::feature_hook(aHook)) {
+			return refuse("invalid_hook", "Edit flow prompts in Settings.", 7);
+		}
 		auto store = adapters::sqlite::make_workbench_defaults_store({ .StorageRoot = aRoot });
 		if (!store) {
 			return refuse("storage_unavailable", "The profile's hook settings are unavailable.", 7);

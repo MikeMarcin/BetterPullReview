@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-1222-github-tour-qualification",
+  "scope": {
+    "issues": [
+      "BPR-1222"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "tour-on-github",
+      "outcome": "Exercise the supported GitHub.com tour paths with synthetic changes and a real second reader.",
+      "work": [
+        {
+          "issue": "BPR-1222"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Verify website navigation and replies through updates, including the Files changed anchors, and reader nonmutation.",
+        "Retain the eleven exact operation results per transport, preserving the authority boundaries and explicit file and compatibility semantics."
+      ],
+      "boundary": "Confine live operations to disposable MikeMarcin/BPR-Test objects authorized by the owner. Use the product publication path. Do not use inference, change an account or touch another repository. Website observations and native sign-in require the owner."
+    }
+  ],
+  "unplanned_work": []
+}

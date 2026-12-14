@@ -99,7 +99,13 @@ namespace bpr::app {
 			if (snapshot && snapshot->Snapshot == aHandoff.Snapshot && QueueHost != nullptr
 				&& QueueRefresh != nullptr) {
 				auto observation = queue_observation_for(aHandoff, *snapshot);
-				auto session     = application::queue_session_id{
+#if defined(BPR_AGENT_INTEGRATIONS)
+				if (Profile && aHandoff.Mode == core::github_access_mode::authenticated && aHandoff.Repository == snapshot->Repository.Repository
+					&& aHandoff.PullRequest == snapshot->PullRequest.PullRequest && aHandoff.Number == snapshot->PullRequest.Number) {
+					Profile->remember_agent_pull_request(observation.Ref, aHandoff);
+				}
+#endif
+				auto session = application::queue_session_id{
 					.Host          = observation.Ref.Host,
 					.Account       = observation.Ref.Account,
 					.Generation    = aHandoff.IdentityGeneration.value(),

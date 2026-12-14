@@ -176,8 +176,10 @@ namespace bpr::adapters::github::detail {
 		update_pull_request_branch,
 		/// RFC-BPR-0144 ([[BPR-2567]]). REST: the awaited reviewers' review
 		/// requested again, `POST /pulls/{n}/requested_reviewers` with their
-		/// logins, sent once on a press of Ask again.
+		/// logins and team slugs. A single person uses request_reviews.
 		request_reviewers_again,
+		/// [[BPR-2543]]. One team slug, POST requested_reviewers.
+		request_team_review,
 	};
 
 	/// \brief [[BPR-1018]]. What a transport demands of one operation's
@@ -286,6 +288,9 @@ namespace bpr::adapters::github::detail {
 		std::string                            Name;
 		std::uint32_t                          Number = 0U;
 		core::babysat_act                      Act;
+		/// For the single-user RequestReviews document only.
+		std::string PullRequestNode;
+		std::string ReviewerNode;
 
 		auto operator<=>(const babysat_act_wire&) const = default;
 	};
@@ -657,7 +662,7 @@ namespace bpr::adapters::github::detail {
 	/// query, or `RequestReviews` for a request; refused for an unbound or
 	/// malformed request. [[BPR-1809]]. A removal compiles the REST
 	/// `DELETE .../pulls/{n}/requested_reviewers` with
-	/// `{"reviewers":[login]}`.
+	/// one login or a team slug. A team request is a POST to the same path.
 	[[nodiscard]] auto compile_reviewer_request(
 		const application::review_reviewer_request& aRequest,
 		application::github_server_contract         aServer
@@ -686,10 +691,10 @@ namespace bpr::adapters::github::detail {
 		const review_mutation_wire_response&        aResponse,
 		const application::review_reviewer_request& aExpected)
 		-> review_mutation_parse_result<core::reviewer_search_answer>;
-	/// \brief [[BPR-1809]]. A removal's REST answer, the pull request as
+	/// \brief [[BPR-1809]]. A team request or removal's REST answer, the pull request as
 	/// GitHub has it after: only the designated pull request, its author and
-	/// its open user requests (REST names no reviews, so `Reviewed` is empty).
-	[[nodiscard]] auto parse_reviewer_removal_response(
+	/// its open user and team requests (REST names no reviews, so `Reviewed` is empty).
+	[[nodiscard]] auto parse_reviewer_rest_response(
 		const review_mutation_wire_response&        aResponse,
 		const application::review_reviewer_request& aExpected)
 		-> review_mutation_parse_result<core::reviewer_search_answer>;
@@ -756,6 +761,8 @@ namespace bpr::adapters::github::detail {
 		/// Not an answer the act's contract knows: what happened is unknown.
 		unknown,
 	};
+	[[nodiscard]] auto classify_babysat_reviewer_response(const babysat_act_wire& aExpected, const review_mutation_wire_response& aResponse) -> babysat_act_reply;
+
 	[[nodiscard]] auto classify_babysat_act_response(review_mutation_operation aOperation, const review_mutation_wire_response& aResponse) noexcept -> babysat_act_reply;
 
 	/// \brief [[BPR-2329]]. Compiles `EnableAutoMerge` (with its method) or

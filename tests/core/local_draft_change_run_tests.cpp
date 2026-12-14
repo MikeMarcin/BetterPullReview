@@ -7,6 +7,7 @@
 
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
+#include "bpr/core/local_draft_history.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -318,10 +319,46 @@ namespace {
 			   "the merge moving the head is its result, not something unasked");
 		expect(holds(core::update_from_target_tooltip("Claude", "main"), "Nothing is pushed"), "the control says it pushes nothing");
 	}
+	void history_is_observed()
+	{
+		using kind        = core::change_run_kind;
+		auto       target = core::history_target{ .Head = commit('b'), .Base = commit('a'), .Remote = "origin", .Target = "main", .HostedCommits = true };
+		const auto status = core::local_worktree_status{ .Branch = "feature", .Head = commit('c') };
+		const auto refs   = core::change_run_ref_report{ .HeadMoved = true, .HeadBefore = target.Head, .HeadAfter = status.Head };
+		for (auto operation : { kind::merge_target, kind::rebase, kind::squash }) {
+			const auto question = core::history_question(operation, target);
+			expect(holds(question, "force push") == (operation != kind::merge_target), "only a rewrite of hosted commits warns");
+			auto facts = core::change_run_facts{ .Branch = "feature", .SourceBranch = "feature", .Head = target.Head, .CandidateHead = target.Head };
+			expect(core::decide_change_run(operation, facts) == core::change_run_block::none, "a clean candidate may start");
+			facts.TrackedChanges = true;
+			expect(core::decide_change_run(operation, facts) == core::change_run_block::tracked_changes, "no uncommitted tracked changes");
+			facts.TrackedChanges = false;
+			facts.Head           = status.Head;
+			expect(core::decide_change_run(operation, facts) == core::change_run_block::head_not_candidate, "stale head");
+			const auto stopped = core::assess_history(operation, target, refs, status, { .InProgress = "rebase in progress", .Complete = true });
+			expect(!stopped.After && holds(stopped.Lines.back(), "rebase in progress"), "an incomplete run yields no candidate");
+			const auto request = core::compose_change_run_request({ .Kind = operation, .SourceBranch = "feature", .Subject = std::string(40U, 'a'), .TargetRepository = "origin", .TargetRef = "main", .ExpectedHead = std::string(40U, 'b') });
+			expect(core::history_question_summary(request.Question) == std::string{ core::change_run_words(operation) } + " from bbbbbbb", "the chat abbreviates only a complete history question");
+			expect(holds(request.Instructions, "Do not push") && holds(request.Question, std::string(40U, 'b')) && holds(request.Text, "Target remote: origin"), "record the head and bind the operation");
+		}
+		target.HostedCommits = false;
+		expect(core::history_question(kind::rebase, target).empty(), "a local branch needs no force-push acknowledgement");
+		expect(!core::history_question(kind::rebase, target, target.Head).empty() && core::history_question(kind::rebase, target, target.Base).empty(), "a tracking ref also records previous publication");
+		for (auto operation : { kind::merge_target, kind::rebase }) {
+			auto       observed = core::history_observation{ .Complete = true, .DraftPaths = { "z", "a", "f", "a" }, .TargetPaths = { "f", "b", "a", "a" }, .TargetTip = commit('d') };
+			const auto result   = core::assess_history(operation, target, refs, status, observed);
+			expect(result.After == status.Head && result.Combined == std::vector<std::string>{ "a", "f" } && !result.SameMaterial, "every path changed on both sides, ordered once");
+		}
+		for (bool same : { false, true }) {
+			const auto result = core::assess_history(kind::squash, target, refs, status, { .Complete = true, .Identical = same, .Before = 3U, .After = 1U });
+			expect(result.After == status.Head && result.SameMaterial == same && holds(result.Lines.back(), "3 commits became 1"), "the tree, not the answer, determines what stays attached");
+		}
+	}
 } // namespace
 
 auto main() -> int
 {
+	history_is_observed();
 	start_is_decided();
 	grant_is_worded();
 	state_is_recorded();

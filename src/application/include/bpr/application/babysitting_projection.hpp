@@ -1,6 +1,7 @@
 #ifndef BPR_APPLICATION_BABYSITTING_PROJECTION_HPP
 #define BPR_APPLICATION_BABYSITTING_PROJECTION_HPP
 
+#include "bpr/core/babysat_status.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
 
@@ -41,7 +42,9 @@ namespace bpr::application {
 		/// The pull request whose pressed write is being read for or sent.
 		std::optional<core::pull_request_ref> Pressing;
 
-		auto operator<=>(const babysitting_projection&) const = default;
+		/// Current responses come from Address feedback. They never grant an action.
+		std::vector<core::babysat_workflow> Workflows;
+		auto                                operator<=>(const babysitting_projection&) const = default;
 	};
 
 	/// \brief RFC-BPR-0138 ([[BPR-2553]]). A window's babysitting gesture.
@@ -74,6 +77,7 @@ namespace bpr::application {
 		show_as_new,
 		/// The setting that babysits every pull request I review.
 		babysit_reviewed,
+		workflow,
 	};
 
 	struct babysitting_intent
@@ -98,7 +102,9 @@ namespace bpr::application {
 		/// For `press`: the write the status's button sends.
 		std::optional<core::babysat_act> Act;
 
-		auto operator<=>(const babysitting_intent&) const = default;
+		std::optional<core::babysat_workflow> Workflow;
+		bool                                  Looking                                      = false;
+		auto                                  operator<=>(const babysitting_intent&) const = default;
 	};
 
 } // namespace bpr::application

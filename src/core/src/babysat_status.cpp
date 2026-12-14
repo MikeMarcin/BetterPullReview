@@ -1,5 +1,9 @@
 #include "bpr/core/babysat_status.hpp"
 
+#include "bpr/core/babysat_author_preparation.hpp"
+#include "bpr/core/babysitting_preparation.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
+
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -532,7 +536,7 @@ namespace bpr::core {
 						   const babysat_response& aResponse, const std::optional<authored_next_move> aMove, const std::int64_t aNow) -> babysat_status
 	{
 		const auto raises = babysat_standing_raises(aPullRequest, aRead);
-		auto       status = babysat_status{ .Ref = aPullRequest.Ref, .Title = aPullRequest.Title, .Raised = !raises.empty(), .ReadAt = aPullRequest.Memory.LastReadAt };
+		auto       status = babysat_status{ .Ref = aPullRequest.Ref, .Title = aPullRequest.Title, .Raised = !aPullRequest.EndedAt && (!raises.empty() || aResponse.Stage == babysat_response_stage::proposal_ready || aResponse.Stage == babysat_response_stage::result_ready), .ReadAt = aPullRequest.Memory.LastReadAt };
 		if (aMove) {
 			status.Standing.push_back("Move: " + std::string(move_words(*aMove)));
 		}
@@ -554,6 +558,76 @@ namespace bpr::core {
 		status.Will   = std::move(chosen.Will);
 		status.Act    = std::move(chosen.Act);
 		return status;
+	}
+
+	auto finish_babysat_workflow(babysat_pull_request& aPull, const babysat_workflow& aBefore, const babysat_workflow& aAfter, const bool aLooking, const std::int64_t aNow) -> std::string
+	{
+		if (aPull.EndedAt || aPull.Role != babysat_role::authored || aLooking || !aBefore.Running || aAfter.Running
+			|| aBefore.Ref != aPull.Ref || aAfter.Ref != aPull.Ref || aAfter.Head.empty() || aBefore.Head != aAfter.Head
+			|| (!aPull.Memory.Head.empty() && aPull.Memory.Head != aAfter.Head)) {
+			return { };
+		}
+		const auto& response = aAfter.Response;
+		if (response.Stage != babysat_response_stage::proposal_ready && response.Stage != babysat_response_stage::result_ready) {
+			return { };
+		}
+		const auto text  = response.Stage == babysat_response_stage::proposal_ready
+			? std::string{ "A proposal is ready for your decision" }
+			: plural(response.Files, "file", "files") + " changed and " + plural(response.Replies, "reply", "replies") + " drafted, ready for you to publish";
+		const auto entry = babysat_log_entry{ .At = aNow, .Kind = babysat_log_kind::raise, .Reason = babysat_reason::prepared, .Text = response.Stage == babysat_response_stage::proposal_ready ? "Proposal ready" : plural(response.Files, "file", "files") + " changed, " + plural(response.Replies, "reply", "replies") + " drafted" };
+		append_babysat_log(aPull.Log, std::span{ &entry, 1U });
+		return "#" + std::to_string(aPull.Ref.Number) + ": " + text;
+	}
+
+	auto babysat_status_with_workflow(const babysitting_state& aState, const babysat_pull_request& aPull, const std::optional<babysat_read>& aRead,
+									  const std::span<const babysat_workflow> aWorkflows, const std::optional<authored_next_move> aMove, const std::int64_t aNow) -> babysat_status
+	{
+		const auto& head     = aRead ? aRead->Head : aPull.Memory.Head;
+		const auto  seen     = std::ranges::find(aWorkflows, aPull.Ref, &babysat_workflow::Ref);
+		const auto  known    = seen != aWorkflows.end() && (head.empty() || seen->Head == head);
+		auto        response = known ? seen->Response : babysat_response{ };
+		auto        answers  = std::vector<babysat_prepared_answer>{ };
+		for (const auto& run : babysat_prepared_answers(aState, aPull.Ref)) {
+			if (run.Head.empty() || run.Head != head || run.StartedAt < aPull.StartedAt) {
+				continue;
+			}
+			auto answer = babysat_prepared_answer{ .Kind = run.Kind, .Subject = run.Subject, .Head = run.Head, .Summary = run.Answer.substr(0, run.Answer.find('\n')), .Text = run.Answer };
+			if (run.Kind == babysat_preparation_kind::check_failure) {
+				const auto verdict = babysat_check_verdict(run.Answer);
+				if (verdict == "flaky") {
+					answer.Verdict = babysat_failure_verdict::flaky;
+				} else if (verdict == "unrelated") {
+					answer.Verdict = babysat_failure_verdict::unrelated;
+				} else if (verdict == "caused by this change") {
+					answer.Verdict = babysat_failure_verdict::caused;
+				}
+			}
+			if (run.Kind == babysat_preparation_kind::evaluate_feedback && run.Feedback) {
+				const auto evaluation = read_feedback_evaluation(run.Answer, run.Feedback->Asked);
+				if (evaluation.Malformed || evaluation.Proposals.empty()) {
+					continue;
+				}
+				answer.Summary.clear();
+				auto questions = std::uint32_t{ 0U };
+				for (const auto& item : evaluation.Proposals) {
+					if (!answer.Summary.empty()) {
+						answer.Summary += "\n";
+					}
+					auto label = std::string{ stable_name(item.Verdict) };
+					std::ranges::replace(label, '_', ' ');
+					answer.Summary += label + " — " + item.Reason;
+					if (item.Verdict == feedback_verdict::needs_your_answer) {
+						++questions;
+					}
+				}
+				answer.Text = evaluation.Prose.empty() ? answer.Summary : evaluation.Prose;
+				if (!known && response.Stage == babysat_response_stage::none && aPull.Memory.RoundRaised) {
+					response = { .Stage = babysat_response_stage::proposal_ready, .Questions = questions };
+				}
+			}
+			answers.push_back(std::move(answer));
+		}
+		return babysat_status_of(aPull, aRead, answers, response, aMove, aNow);
 	}
 
 	auto babysat_raised_unseen(const babysat_pull_request& aPullRequest) noexcept -> bool

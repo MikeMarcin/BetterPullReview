@@ -369,6 +369,9 @@ namespace bpr::core {
 			return result;
 		}
 
+		if (segment->Kind == alignment_kind::right_uncompared) {
+			return result;
+		}
 		const auto opposing     = span_for(*segment, other_side(aLine.Side));
 		result.Kind             = line_mapping_kind::opposing_boundary;
 		result.OpposingBoundary = source_boundary_ref{
@@ -765,7 +768,7 @@ namespace bpr::core {
 	{
 		const auto& aDiff   = aIndex.diff();
 		const auto  mapping = map_line(aIndex, aLine);
-		if (mapping.Kind == line_mapping_kind::unavailable) {
+		if (mapping.Kind == line_mapping_kind::unavailable && !(aDiff.Alignment.Key.EarlierUnavailable && mapping.Segment)) {
 			return std::nullopt;
 		}
 		return semantic_selection{

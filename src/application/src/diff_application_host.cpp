@@ -1090,7 +1090,9 @@ namespace bpr::application {
 			}
 			if (output.Accepted.has_value() && aCompletion.Result) {
 				try {
-					store(aCompletion.Result, aCompletion.Index);
+					if (!aCompletion.Context.Key.EarlierUnavailable) {
+						store(aCompletion.Result, aCompletion.Index);
+					}
 				} catch (...) {
 					Cache.clear();
 					CachedBytes = 0U;

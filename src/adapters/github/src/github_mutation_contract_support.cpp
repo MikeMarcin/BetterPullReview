@@ -1,5 +1,7 @@
 #include "github_mutation_contract_support.hpp"
 
+#include "bpr/core/review_role.hpp"
+#include "bpr/core/reviewer_team.hpp"
 #include "bpr/core/sha256.hpp"
 #include "github_paged_read.hpp"
 
@@ -97,7 +99,7 @@ namespace bpr::adapters::github::detail {
 	auto reviewer_standing_facts(
 		const std::optional<reviewer_login_json>& aAuthor,
 		const reviewer_request_nodes_json&        aRequests,
-		const reviewer_review_nodes_json&         aReviews)
+		const reviewer_review_nodes_json& aReviews, const std::string_view aOwner)
 		-> review_mutation_parse_result<core::reviewer_search_answer>
 	{
 		auto answer = core::reviewer_search_answer{ };
@@ -107,10 +109,23 @@ namespace bpr::adapters::github::detail {
 			}
 			answer.Author = aAuthor->Login;
 		}
-		if (aRequests.Nodes.size() > maximum_reviewer_list_items || aReviews.Nodes.size() > maximum_reviewer_list_items) {
+		if (aRequests.TotalCount != aRequests.Nodes.size() || aRequests.Nodes.size() > maximum_reviewer_list_items || aReviews.Nodes.size() > maximum_reviewer_list_items) {
 			return failed(review_mutation_contract_failure::malformed_response);
 		}
 		for (const auto& node : aRequests.Nodes) {
+			if (node.RequestedReviewer && node.RequestedReviewer->Typename == "Team") {
+				const auto& team = *node.RequestedReviewer;
+				if (!team.Id || team.Id->empty() || !team.Slug || !team.Organization || !core::same_login(team.Organization->Login, aOwner)) {
+					return failed(review_mutation_contract_failure::identity_mismatch);
+				}
+				auto key = team.Organization->Login + "/" + *team.Slug;
+				if (!core::parse_reviewer_team(key)) {
+					return failed(review_mutation_contract_failure::malformed_response);
+				}
+				answer.Requested.push_back(key);
+				answer.Matches.push_back({ .NodeId = *team.Id, .Login = std::move(key) });
+				continue;
+			}
 			if (!node.RequestedReviewer.has_value() || node.RequestedReviewer->Typename != "User") {
 				continue;
 			}

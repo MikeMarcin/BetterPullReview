@@ -225,6 +225,10 @@ function(bpr_load_cpm)
         set(FETCHCONTENT_UPDATES_DISCONNECTED ON CACHE BOOL "Offline dependency mode" FORCE)
     endif()
     set(CMAKE_MODULE_PATH "")
+    # CPM declares an older policy floor when it defines its functions.
+    # Populate DOWNLOAD_ONLY dependencies directly. An independent helper
+    # project would not inherit our Visual Studio vcpkg opt-out (BPR-1903).
+    set(CMAKE_POLICY_DEFAULT_CMP0168 NEW)
     include("${cpm_script}")
     foreach(option IN LISTS bpr_cpm_options)
         if(bpr_saved_${option}_defined)
@@ -233,4 +237,20 @@ function(bpr_load_cpm)
             unset(ENV{${option}})
         endif()
     endforeach()
+endfunction()
+
+# The caller has already found and locked the cached source. Keep that
+# offline choice explicit in FetchContent as well. With SOURCE_DIR alone,
+# CMake 4.4's direct population passes an empty first argument to the
+# download parser, which fails the Windows build's strict author checks.
+function(bpr_cpm_cached_source package version directory)
+    CPMAddPackage(
+        NAME "${package}"
+        VERSION "${version}"
+        SOURCE_DIR "${directory}"
+        UPDATE_DISCONNECTED YES
+        DOWNLOAD_ONLY YES
+        FORCE YES
+    )
+    set(${package}_SOURCE_DIR "${${package}_SOURCE_DIR}" PARENT_SCOPE)
 endfunction()

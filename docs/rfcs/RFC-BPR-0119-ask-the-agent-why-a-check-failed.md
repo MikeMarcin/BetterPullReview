@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0119"
 title: "Ask the agent why a check failed"
-status: "In Progress"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-10 from the agent-assistance-v1 pack, where it was RFC-DRAFT-0004","inspected_revision":"90785ae34aeccf63724b9e5e7a70446f89341ec5","milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"baseline":"a9663a706fd72061f60b615bd8e749ee0ddb66b5"}
 depends_on: ["RFC-BPR-0011", "RFC-BPR-0068", "RFC-BPR-0101", "RFC-BPR-0102"]
 ---
@@ -37,8 +37,11 @@ required offers **Ask why it failed**, an agent control, on its row.
 - A press opens the Agent tab with a chip naming the check and the commit
   it ran on, as asking about a conversation puts a chip there
   ([RFC-BPR-0094](RFC-BPR-0094-ask-the-agent-about-a-conversation.md)).
-  Nothing is sent. The suggested prompts are about the check: "Why did this
-  fail?" and "Did this change cause it?".
+  As requested by the owner on 2026-12-13, the button carries the
+  Agent accent and asks the first suggested question immediately. The
+  row’s context menu offers both “Why did this fail?” and “Did this
+  change cause it?”. The ordinary Agent readiness and draft rules apply.
+  When there are no applicable suggestions the button only attaches the check.
 - A question asked with the chip has the check as its subject, a fifth
   subject kind. The brief carries what BPR already holds: the check's name,
   producer, conclusion, the provider's summary text, its details address
@@ -92,7 +95,7 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 ## Acceptance criteria
 
-- **AC01:** Ask why it failed is on failed, timed-out, cancelled and action-required check rows and on no other row; a press opens the Agent tab with a chip naming the check and its commit and sends nothing.
+- **AC01:** Only failed, timed-out, cancelled and action-required check rows offer Ask why it failed. Pressing it opens the Agent tab with a chip naming the check and its commit and asks the first available suggested question. The row context menu offers the check’s suggested questions.
 - **AC02:** A question asked with the chip has the check as its subject, and its brief carries the check's name, producer, conclusion, summary and details address, with the provider's text marked as quoted data.
 - **AC03:** BPR requests no log and passes no credential for the question, and no rerun or GitHub write exists on this path.
 - **AC04:** An agent that cannot read the log produces an answer saying so, shown as a claim, and not an error state.
@@ -102,6 +105,6 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 ## Proposed delivery
 
-[Ask why it failed](../issues/40-parked/BPR-2080-ask-why-a-check-failed.md) and
-[closeout](../issues/10-backlog/BPR-2081-close-rfc-0119.md) form the fourth
+[Ask why it failed](../issues/60-done/BPR-2080-ask-why-a-check-failed.md) and
+[closeout](../issues/60-done/BPR-2081-close-rfc-0119.md) form the fourth
 [milestone](plans/agent-assistance-v1/milestone-plan.json).

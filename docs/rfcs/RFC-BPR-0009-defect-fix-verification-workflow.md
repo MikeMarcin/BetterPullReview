@@ -61,12 +61,11 @@ blocking predecessor's closeout under that amendment; the
 record its scope. RFC-BPR-0008 is already Auto-Verified.
 
 The original criterion, "A GitHub-only collaborator can understand and respond
-to every published defect," remains unobserved. [[BPR-0153]] retains that
-criterion, its original parked path, the missing unfamiliar collaborator and
-concrete disposable defect/PR, and the separately authorized publication/reply
-course as a standalone follow-up. It is outside this RFC's terminal gate and
-is not marked passed or Done. This changes acceptance, not observations or the
-product requirement that published prose stand on its own.
+to every published defect," moved to [[BPR-0153]] outside the terminal gate.
+On 2026-12-13 the owner accepted successful use of BPR-authored pull requests
+by several GitHub-only collaborators in place of the scripted defect and
+reply check. The standalone card closed on that decision. Published prose
+must still stand on its own.
 
 The implemented lifecycle, evidence policy, durable anchor history, private
 classification and shipped multi-defect workflow remain in scope. Local
@@ -78,7 +77,7 @@ readiness. Original pack sources and historical decisions remain unchanged.
 
 ## Acceptance criteria
 
-- Published defects use ordinary GitHub prose without tool-specific metadata; local severity/category remain private, and collaborator-comprehension acceptance remains with BPR-0153.
+- Published defects use ordinary GitHub prose without tool-specific metadata; local severity/category remain private. [[BPR-0153]] records the owner’s acceptance of real-world collaboration.
 - Classifying an existing thread does not mutate GitHub until the user performs a distinct shared action.
 - Nearby code movement or an author response creates `Needs verification`, never `Verified`.
 - Reviewer verification is explicit and optionally resolves the GitHub thread.
@@ -92,7 +91,7 @@ readiness. Original pack sources and historical decisions remain unchanged.
 | Claim | Direct surface | Proof |
 |---|---|---|
 | Fix is not verification | Real workflow | Push nearby change and confirm only needs-verification state |
-| Ordinary shared representation, private enrichment | Publication types and fixture path | No severity/category publication fields or tool-specific marker; BPR-0153 retains the unobserved independent-reader comprehension/reply course |
+| Ordinary shared representation, private enrichment | Publication types and fixture path | No severity/category publication fields or tool-specific marker. See [[BPR-0153]] for the separate human decision. |
 | Verify/reopen mappings are explicit | UI and mutation fixture | Exercise local-only and shared resolve/unresolve actions separately |
 | Outdated anchor is honest | Historical fixture | Remove anchor and inspect retained original context/state |
 | Defect policy is core-owned | Transition and adapter tests | Host/Qt cannot mark verified without the explicit semantic reviewer intent |

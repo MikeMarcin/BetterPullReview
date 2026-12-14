@@ -1,6 +1,8 @@
 #include "bpr/application/review_mutation_coordinator.hpp"
 #include "bpr/core/comment_edit.hpp"
+#include "bpr/core/review_role.hpp"
 #include "bpr/core/reviewer_request.hpp"
+#include "bpr/core/reviewer_team.hpp"
 #include "github_http_helpers.hpp"
 #include "github_json_preflight.hpp"
 #include "github_mutation_contract.hpp"
@@ -36,12 +38,21 @@ namespace bpr::adapters::github::detail {
 		/// its node, as GitHub's picker lists them: its suggestions, then the
 		/// repository's assignable users matching the query; with the author,
 		/// the open requests and the submitted reviews that say where each
-		/// stands. Users only: teams are not asked for here.
+		/// stands. A team already requested is visible without a team search.
 		constexpr auto observe_reviewers_document = std::string_view{
 			"query ObserveReviewers($pullRequest:ID!,$query:String!){node(id:$pullRequest){... on PullRequest{"
 			"id databaseId number author{login} repository{id databaseId nameWithOwner assignableUsers(query:$query,first:20){nodes{id login name}}} "
 			"suggestedReviewers{isAuthor isCommenter reviewer{id login name}} "
-			"reviewRequests(first:100){nodes{requestedReviewer{__typename ... on User{id login}}}} "
+			"reviewRequests(first:100){totalCount nodes{requestedReviewer{__typename ... on User{id login} ... on Team{id slug organization{login}}}}} "
+			"latestReviews(first:100){nodes{author{login}}}}}}"
+		};
+
+		/// [[BPR-2543]]. Only an explicit owner/ prefix selects organization
+		/// teams. The query variable carries the part after that slash.
+		constexpr auto observe_teams_document = std::string_view{
+			"query ObserveReviewers($pullRequest:ID!,$query:String!){node(id:$pullRequest){... on PullRequest{"
+			"id databaseId number author{login} repository{id databaseId nameWithOwner owner{__typename login ... on Organization{teams(first:20,query:$query){nodes{id slug name}}}}} "
+			"reviewRequests(first:100){totalCount nodes{requestedReviewer{__typename ... on User{id login} ... on Team{id slug organization{login}}}}} "
 			"latestReviews(first:100){nodes{author{login}}}}}}"
 		};
 
@@ -51,7 +62,7 @@ namespace bpr::adapters::github::detail {
 		constexpr auto request_reviews_document = std::string_view{
 			"mutation RequestReviews($pullRequest:ID!,$user:ID!){requestReviews(input:{pullRequestId:$pullRequest,userIds:[$user],union:true}){"
 			"pullRequest{id databaseId number author{login} repository{id databaseId nameWithOwner} "
-			"reviewRequests(first:100){nodes{requestedReviewer{__typename ... on User{id login}}}} "
+			"reviewRequests(first:100){totalCount nodes{requestedReviewer{__typename ... on User{id login} ... on Team{id slug organization{login}}}}} "
 			"latestReviews(first:100){nodes{author{login}}}}}}"
 		};
 
@@ -589,7 +600,18 @@ namespace bpr::adapters::github::detail {
 			};
 		};
 
-		// [[BPR-1809]]. A removal's REST body: the one login withdrawn.
+		// [[BPR-2543]]. DELETE requires reviewers even for a team.
+		// Both verbs name exactly one slug and no person.
+		struct team_request_body_json
+		{
+			std::vector<std::string_view>    Reviewers;
+			std::array<std::string_view, 1U> Teams;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("reviewers", &team_request_body_json::Reviewers, "team_reviewers", &team_request_body_json::Teams);
+			};
+		};
+
 		struct reviewer_removal_body_json
 		{
 			std::array<std::string_view, 1U> Reviewers;
@@ -643,33 +665,63 @@ namespace bpr::adapters::github::detail {
 			};
 		};
 
+		struct reviewer_team_json
+		{
+			std::string Id;
+			std::string Slug;
+			std::string Name;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("id", &reviewer_team_json::Id, "slug", &reviewer_team_json::Slug, "name", &reviewer_team_json::Name);
+			};
+		};
+		struct reviewer_teams_json
+		{
+			std::vector<reviewer_team_json> Nodes;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("nodes", &reviewer_teams_json::Nodes);
+			};
+		};
+		struct reviewer_owner_json
+		{
+			std::string                        Typename;
+			std::string                        Login;
+			std::optional<reviewer_teams_json> Teams;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("__typename", &reviewer_owner_json::Typename, "login", &reviewer_owner_json::Login, "teams", &reviewer_owner_json::Teams);
+			};
+		};
+
 		struct reviewer_repository_json
 		{
-			std::string              Id;
-			std::uint64_t            DatabaseId = 0U;
-			std::string              NameWithOwner;
-			reviewer_user_nodes_json AssignableUsers;
+			std::string                             Id;
+			std::uint64_t                           DatabaseId = 0U;
+			std::string                             NameWithOwner;
+			std::optional<reviewer_user_nodes_json> AssignableUsers;
+			std::optional<reviewer_owner_json>      Owner;
 			struct glaze
 			{
 				static constexpr auto value = glz::object(
 					"id", &reviewer_repository_json::Id,
 					"databaseId", &reviewer_repository_json::DatabaseId,
 					"nameWithOwner", &reviewer_repository_json::NameWithOwner,
-					"assignableUsers", &reviewer_repository_json::AssignableUsers);
+					"assignableUsers", &reviewer_repository_json::AssignableUsers, "owner", &reviewer_repository_json::Owner);
 			};
 		};
 
 		/// The pull request as `ObserveReviewers` names it.
 		struct reviewer_pull_request_json
 		{
-			std::string                           Id;
-			std::uint64_t                         DatabaseId = 0U;
-			std::uint64_t                         Number     = 0U;
-			std::optional<reviewer_login_json>    Author;
-			reviewer_repository_json              Repository;
-			std::vector<reviewer_suggestion_json> SuggestedReviewers;
-			reviewer_request_nodes_json           ReviewRequests;
-			reviewer_review_nodes_json            LatestReviews;
+			std::string                                          Id;
+			std::uint64_t                                        DatabaseId = 0U;
+			std::uint64_t                                        Number     = 0U;
+			std::optional<reviewer_login_json>                   Author;
+			reviewer_repository_json                             Repository;
+			std::optional<std::vector<reviewer_suggestion_json>> SuggestedReviewers;
+			reviewer_request_nodes_json                          ReviewRequests;
+			reviewer_review_nodes_json                           LatestReviews;
 			struct glaze
 			{
 				static constexpr auto value = glz::object(
@@ -693,12 +745,22 @@ namespace bpr::adapters::github::detail {
 			};
 		};
 
-		struct reviewer_node_response_json
+		struct reviewer_error_json
 		{
-			reviewer_node_data_json Data;
+			std::optional<std::string> Type;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("data", &reviewer_node_response_json::Data);
+				static constexpr auto value = glz::object("type", &reviewer_error_json::Type);
+			};
+		};
+
+		struct reviewer_node_response_json
+		{
+			std::optional<reviewer_node_data_json>          Data;
+			std::optional<std::vector<reviewer_error_json>> Errors;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("data", &reviewer_node_response_json::Data, "errors", &reviewer_node_response_json::Errors);
 			};
 		};
 
@@ -883,14 +945,24 @@ namespace bpr::adapters::github::detail {
 			};
 		};
 
+		struct requested_team_json
+		{
+			std::string Slug;
+			struct glaze
+			{
+				static constexpr auto value = glz::object("slug", &requested_team_json::Slug);
+			};
+		};
+
 		struct removal_response_json
 		{
-			std::uint64_t                                  Id = 0U;
-			std::string                                    NodeId;
-			std::uint64_t                                  Number = 0U;
-			std::optional<removal_login_json>              User;
-			std::vector<std::optional<removal_login_json>> RequestedReviewers;
-			recovery_base_json                             Base;
+			std::uint64_t                                   Id = 0U;
+			std::string                                     NodeId;
+			std::uint64_t                                   Number = 0U;
+			std::optional<removal_login_json>               User;
+			std::vector<std::optional<removal_login_json>>  RequestedReviewers;
+			std::optional<std::vector<requested_team_json>> RequestedTeams;
+			recovery_base_json                              Base;
 			struct glaze
 			{
 				static constexpr auto value = glz::object(
@@ -899,6 +971,7 @@ namespace bpr::adapters::github::detail {
 					"number", &removal_response_json::Number,
 					"user", &removal_response_json::User,
 					"requested_reviewers", &removal_response_json::RequestedReviewers,
+					"requested_teams", &removal_response_json::RequestedTeams,
 					"base", &removal_response_json::Base);
 			};
 		};
@@ -1260,36 +1333,64 @@ namespace bpr::adapters::github::detail {
 	namespace {
 		struct ask_again_body_json
 		{
-			std::vector<std::string> Reviewers;
+			std::vector<std::string>                     Reviewers;
+			std::optional<std::vector<std::string_view>> Teams;
 			struct glaze
 			{
-				static constexpr auto value = glz::object("reviewers", &ask_again_body_json::Reviewers);
+				static constexpr auto value = glz::object("reviewers", &ask_again_body_json::Reviewers, "team_reviewers", &ask_again_body_json::Teams);
 			};
 		};
 
-		/// RFC-BPR-0144 ([[BPR-2567]]). Ask again: the logins only, each a
-		/// reviewer's, sorted and unique, on a head the act names.
+		// The same fixed union write as People. REST rejects even a pending
+		// request for a non-collaborator who reviewed the pull request.
+		[[nodiscard]] auto request_person(const std::string_view aPull, const std::string_view aUser)
+		{
+			return glz::write<review_json_options{ }>(reviewer_write_query_json{
+				.Query     = request_reviews_document,
+				.Variables = { .PullRequest = aPull, .User = aUser },
+			});
+		}
+
+		/// RFC-BPR-0144 ([[BPR-2569]]). One press issues one request, never a
+		/// retry on another route. A team slug must never become a user login.
 		[[nodiscard]] auto compile_ask_again(const babysat_act_wire& aAct, const application::github_server_contract aServer) -> review_mutation_request_result
 		{
 			const auto& act = aAct.Act;
 			if (!valid_server(aServer) || aAct.Hostname.value().empty() || aAct.Account.value() == 0U || !repository_name(aAct.Owner) || !repository_name(aAct.Name) || aAct.Number == 0U
 				|| !object_id(act.Head) || !act.Pressed || !act.Check.empty() || !act.Rerun.empty() || !act.BaseHead.empty() || act.Reviewers.empty()
-				|| act.Reviewers.size() > core::maximum_babysat_read_items || !std::ranges::all_of(act.Reviewers, [](const std::string& aLogin) { return reviewer_login(aLogin); })
+				|| act.Reviewers.size() > core::maximum_babysat_read_items
 				|| !std::ranges::is_sorted(act.Reviewers) || std::ranges::adjacent_find(act.Reviewers) != act.Reviewers.end()) {
+				return failed(review_mutation_contract_failure::invalid_request);
+			}
+			auto group = ask_again_body_json{ };
+			for (const auto& name : act.Reviewers) {
+				if (const auto team = core::parse_reviewer_team(name); team && core::same_login(team->Organization, aAct.Owner)) {
+					if (!group.Teams) {
+						group.Teams.emplace();
+					}
+					group.Teams->push_back(team->Slug);
+				} else if (reviewer_login(name)) {
+					group.Reviewers.push_back(name);
+				} else {
+					return failed(review_mutation_contract_failure::invalid_request);
+				}
+			}
+			const auto person = !group.Teams && group.Reviewers.size() == 1U;
+			if (person ? (!graphql_token(aAct.PullRequestNode) || !graphql_token(aAct.ReviewerNode)) : (!aAct.PullRequestNode.empty() || !aAct.ReviewerNode.empty())) {
 				return failed(review_mutation_contract_failure::invalid_request);
 			}
 			auto headers = common_headers();
 			headers.push_back({ .Name = "Content-Type", .Value = "application/json" });
-			auto body = glz::write<review_json_options{ }>(ask_again_body_json{ .Reviewers = act.Reviewers });
+			auto body = person ? request_person(aAct.PullRequestNode, aAct.ReviewerNode) : glz::write<review_json_options{ }>(group);
 			if (!body.has_value() || body->empty() || body->size() > maximum_review_mutation_body_bytes) {
 				return failed(review_mutation_contract_failure::invalid_request);
 			}
 			return review_mutation_wire_request{
 				.Semantic  = aAct,
 				.Server    = aServer,
-				.Operation = review_mutation_operation::request_reviewers_again,
+				.Operation = person ? review_mutation_operation::request_reviews : review_mutation_operation::request_reviewers_again,
 				.Method    = http_method::post,
-				.Path      = std::string{ rest_prefix(aServer) } + "/repos/" + aAct.Owner + "/" + aAct.Name + "/pulls/" + std::to_string(aAct.Number) + "/requested_reviewers",
+				.Path      = person ? std::string{ graphql_path(aServer) } : std::string{ rest_prefix(aServer) } + "/repos/" + aAct.Owner + "/" + aAct.Name + "/pulls/" + std::to_string(aAct.Number) + "/requested_reviewers",
 				.Headers   = std::move(headers),
 				.Body      = std::move(*body),
 			};
@@ -1308,7 +1409,7 @@ namespace bpr::adapters::github::detail {
 		const auto digits = !act.Rerun.empty() && act.Rerun.size() <= 20U && act.Rerun.front() != '0'
 			&& std::ranges::all_of(act.Rerun, [](const char aCharacter) { return aCharacter >= '0' && aCharacter <= '9'; });
 		if (!valid_server(aServer) || aAct.Hostname.value().empty() || aAct.Account.value() == 0U || !repository_name(aAct.Owner) || !repository_name(aAct.Name) || aAct.Number == 0U
-			|| !object_id(act.Head) || !act.Reviewers.empty() || (rerun ? (!digits || !act.BaseHead.empty() || act.Check.empty()) : (!act.Rerun.empty() || !act.Check.empty() || !object_id(act.BaseHead)))) {
+			|| !object_id(act.Head) || !aAct.PullRequestNode.empty() || !aAct.ReviewerNode.empty() || !act.Reviewers.empty() || (rerun ? (!digits || !act.BaseHead.empty() || act.Check.empty()) : (!act.Rerun.empty() || !act.Check.empty() || !object_id(act.BaseHead)))) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
 		auto       headers    = common_headers();
@@ -1372,6 +1473,7 @@ namespace bpr::adapters::github::detail {
 		// [[BPR-1809]]. A removal only its login.
 		const auto search  = aRequest.Operation == application::review_reviewer_operation::search;
 		const auto removal = aRequest.Operation == application::review_reviewer_operation::remove;
+		const auto team    = core::parse_reviewer_team(aRequest.Login);
 		if (!valid_server(aServer) || !aRequest.LiveBinding.has_value()
 			|| !application::valid(aRequest.LiveBinding->Target)
 			|| !application::valid(aRequest.LiveBinding->ActingIdentity)
@@ -1379,37 +1481,37 @@ namespace bpr::adapters::github::detail {
 			|| aRequest.Target != aRequest.LiveBinding->Target.Semantic
 			|| aRequest.ActingIdentity != aRequest.LiveBinding->ActingIdentity.Account
 			|| !graphql_token(aRequest.LiveBinding->Target.PullRequestNodeId)
+			|| (team && !core::same_login(team->Organization, aRequest.LiveBinding->Target.Repository.Owner))
+			|| (!search && !removal && aRequest.Operation != application::review_reviewer_operation::request)
 			|| (search && (!aRequest.User.empty() || !aRequest.Login.empty() || aRequest.Query.size() > core::maximum_reviewer_query_bytes || core::normalize_reviewer_query(aRequest.Query) != aRequest.Query || !utf8_round_trip(aRequest.Query)))
-			|| (removal && (!aRequest.Query.empty() || !aRequest.User.empty() || !reviewer_login(aRequest.Login)))
-			|| (!search && !removal && (!aRequest.Query.empty() || !graphql_token(aRequest.User) || !reviewer_login(aRequest.Login)))) {
+			|| (removal && (!aRequest.Query.empty() || !aRequest.User.empty() || (!team && !reviewer_login(aRequest.Login))))
+			|| (!search && !removal && (!aRequest.Query.empty() || !graphql_token(aRequest.User) || (!team && !reviewer_login(aRequest.Login))))) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
 		auto headers = common_headers();
 		headers.push_back({ .Name = "Content-Type", .Value = "application/json" });
-		if (removal) {
-			auto body = glz::write<review_json_options{ }>(reviewer_removal_body_json{ .Reviewers = { aRequest.Login } });
+		if (removal || team) {
+			auto body = team ? glz::write<review_json_options{ }>(team_request_body_json{ .Teams = { team->Slug } }) : glz::write<review_json_options{ }>(reviewer_removal_body_json{ .Reviewers = { aRequest.Login } });
 			if (!body.has_value() || body->empty() || body->size() > maximum_review_mutation_body_bytes) {
 				return failed(review_mutation_contract_failure::invalid_request);
 			}
 			return review_mutation_wire_request{
 				.Semantic  = aRequest,
 				.Server    = aServer,
-				.Operation = review_mutation_operation::remove_requested_reviewers,
-				.Method    = http_method::delete_,
+				.Operation = removal ? review_mutation_operation::remove_requested_reviewers : review_mutation_operation::request_team_review,
+				.Method    = removal ? http_method::delete_ : http_method::post,
 				.Path      = pull_request_path(aRequest.LiveBinding->Target, aServer) + "/requested_reviewers",
 				.Headers   = std::move(headers),
 				.Body      = std::move(*body),
 			};
 		}
-		auto body = search
+		const auto teamQuery = core::reviewer_team_query(aRequest.Query, aRequest.LiveBinding->Target.Repository.Owner);
+		auto       body      = search
 			? glz::write<review_json_options{ }>(reviewer_observation_query_json{
-				  .Query     = observe_reviewers_document,
-				  .Variables = { .PullRequest = aRequest.LiveBinding->Target.PullRequestNodeId, .Query = aRequest.Query },
+				  .Query     = teamQuery ? observe_teams_document : observe_reviewers_document,
+				  .Variables = { .PullRequest = aRequest.LiveBinding->Target.PullRequestNodeId, .Query = teamQuery.value_or(aRequest.Query) },
 			  })
-			: glz::write<review_json_options{ }>(reviewer_write_query_json{
-				  .Query     = request_reviews_document,
-				  .Variables = { .PullRequest = aRequest.LiveBinding->Target.PullRequestNodeId, .User = aRequest.User },
-			  });
+			: request_person(aRequest.LiveBinding->Target.PullRequestNodeId, aRequest.User);
 		if (!body.has_value() || body->empty() || body->size() > maximum_review_mutation_body_bytes) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
@@ -1435,7 +1537,7 @@ namespace bpr::adapters::github::detail {
 		}
 		auto observation      = aRequest;
 		observation.Operation = application::review_reviewer_operation::search;
-		observation.Query     = aRequest.Login;
+		observation.Query     = aRequest.Operation == application::review_reviewer_operation::remove && core::parse_reviewer_team(aRequest.Login) ? std::string{ } : core::normalize_reviewer_query(aRequest.Login);
 		observation.User.clear();
 		observation.Login.clear();
 		return compile_reviewer_request(observation, aServer);
@@ -2241,22 +2343,48 @@ namespace bpr::adapters::github::detail {
 		if (!response.has_value()) {
 			return failed(review_mutation_contract_failure::malformed_response);
 		}
-		if (std::holds_alternative<std::nullptr_t>(response->Data.Node)) {
+		const auto& organization = aExpected.LiveBinding->Target.Repository.Owner;
+		const auto  listing      = core::reviewer_team_query(aExpected.Query, organization).has_value();
+		if (response->Errors && !response->Errors->empty()) {
+			const auto lacksScope = listing && std::ranges::any_of(*response->Errors, [](const reviewer_error_json& aError) { return aError.Type == "INSUFFICIENT_SCOPES"; });
+			return failed(lacksScope ? review_mutation_contract_failure::unexpected_body : review_mutation_contract_failure::malformed_response);
+		}
+		if (!response->Data || std::holds_alternative<std::nullptr_t>(response->Data->Node)) {
 			return failed(review_mutation_contract_failure::target_unavailable);
 		}
-		const auto& pull       = std::get<reviewer_pull_request_json>(response->Data.Node);
+		const auto& pull       = std::get<reviewer_pull_request_json>(response->Data->Node);
 		const auto  repository = thread_repository_json{ .Id = pull.Repository.Id, .DatabaseId = pull.Repository.DatabaseId, .NameWithOwner = pull.Repository.NameWithOwner };
 		if (!reviewer_binds(pull.Id, pull.DatabaseId, pull.Number, repository, aExpected)) {
 			return failed(review_mutation_contract_failure::identity_mismatch);
 		}
-		auto answer = reviewer_standing_facts(pull.Author, pull.ReviewRequests, pull.LatestReviews);
+		auto answer = reviewer_standing_facts(pull.Author, pull.ReviewRequests, pull.LatestReviews, organization);
 		if (!answer.has_value()) {
 			return answer;
 		}
-		if (pull.SuggestedReviewers.size() > maximum_reviewer_list_items || pull.Repository.AssignableUsers.Nodes.size() > maximum_reviewer_matches) {
+		if (listing) {
+			const auto& owner = pull.Repository.Owner;
+			if (!owner || !core::same_login(owner->Login, organization)) {
+				return failed(review_mutation_contract_failure::identity_mismatch);
+			}
+			if (owner->Typename == "User" && !owner->Teams) {
+				return answer;
+			}
+			if (owner->Typename != "Organization" || !owner->Teams || owner->Teams->Nodes.size() > maximum_reviewer_matches) {
+				return failed(review_mutation_contract_failure::malformed_response);
+			}
+			for (const auto& team : owner->Teams->Nodes) {
+				auto key = owner->Login + "/" + team.Slug;
+				if (!core::parse_reviewer_team(key) || !graphql_token(team.Id) || team.Name.size() > 512U) {
+					return failed(review_mutation_contract_failure::malformed_response);
+				}
+				answer->Matches.push_back({ .NodeId = team.Id, .Login = std::move(key), .Name = team.Name });
+			}
+			return answer;
+		}
+		if (!pull.SuggestedReviewers || !pull.Repository.AssignableUsers || pull.SuggestedReviewers->size() > maximum_reviewer_list_items || pull.Repository.AssignableUsers->Nodes.size() > maximum_reviewer_matches) {
 			return failed(review_mutation_contract_failure::malformed_response);
 		}
-		for (const auto& suggestion : pull.SuggestedReviewers) {
+		for (const auto& suggestion : *pull.SuggestedReviewers) {
 			if (!suggestion.Reviewer.has_value() || suggestion.IsAuthor) {
 				continue;
 			}
@@ -2268,7 +2396,7 @@ namespace bpr::adapters::github::detail {
 			person->Commenter = suggestion.IsCommenter;
 			answer->Suggested.push_back(std::move(*person));
 		}
-		for (const auto& user : pull.Repository.AssignableUsers.Nodes) {
+		for (const auto& user : pull.Repository.AssignableUsers->Nodes) {
 			auto person = reviewer_person(user);
 			if (!person) {
 				return failed(review_mutation_contract_failure::malformed_response);
@@ -2278,19 +2406,21 @@ namespace bpr::adapters::github::detail {
 		return answer;
 	}
 
-	auto parse_reviewer_removal_response(
+	auto parse_reviewer_rest_response(
 		const review_mutation_wire_response&        aResponse,
 		const application::review_reviewer_request& aExpected)
 		-> review_mutation_parse_result<core::reviewer_search_answer>
 	{
-		if (!aExpected.LiveBinding.has_value() || aExpected.Operation != application::review_reviewer_operation::remove
+		const auto team   = core::parse_reviewer_team(aExpected.Login);
+		const auto adding = team && aExpected.Operation == application::review_reviewer_operation::request;
+		if (!aExpected.LiveBinding.has_value() || (!adding && aExpected.Operation != application::review_reviewer_operation::remove)
 			|| !compile_reviewer_request(aExpected, aExpected.LiveBinding->Target.ServerContract).has_value()) {
 			return failed(review_mutation_contract_failure::invalid_request);
 		}
 		if (has_header(aResponse, "location") || (aResponse.Status >= 300 && aResponse.Status < 400)) {
 			return failed(review_mutation_contract_failure::redirect);
 		}
-		if (aResponse.Status != 200 || !response_headers_valid(aResponse)) {
+		if (aResponse.Status != (adding ? 201 : 200) || !response_headers_valid(aResponse)) {
 			return failed(review_mutation_contract_failure::invalid_status);
 		}
 		const auto response = document<removal_response_json>(aResponse, maximum_review_mutation_response_bytes, json_preflight_limits{ .Values = maximum_review_mutation_list_values });
@@ -2317,6 +2447,21 @@ namespace bpr::adapters::github::detail {
 				return failed(review_mutation_contract_failure::malformed_response);
 			}
 			answer.Requested.push_back(user->Login);
+		}
+		if (team && !response->RequestedTeams) {
+			return failed(review_mutation_contract_failure::malformed_response);
+		}
+		if (response->RequestedTeams) {
+			if (response->RequestedTeams->size() > maximum_reviewer_list_items) {
+				return failed(review_mutation_contract_failure::malformed_response);
+			}
+			for (const auto& item : *response->RequestedTeams) {
+				auto key = aExpected.LiveBinding->Target.Repository.Owner + "/" + item.Slug;
+				if (!core::parse_reviewer_team(key)) {
+					return failed(review_mutation_contract_failure::malformed_response);
+				}
+				answer.Requested.push_back(std::move(key));
+			}
 		}
 		return answer;
 	}

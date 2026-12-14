@@ -272,20 +272,8 @@ function(bpr_acquire_syntax_highlighting)
                 "CPM_SOURCE_CACHE='${CPM_SOURCE_CACHE}'"
             )
         endif()
-        CPMAddPackage(
-            NAME BprExtraCmakeModules
-            VERSION "${BPR_ECM_VERSION}"
-            SOURCE_DIR "${cached_ecm}"
-            DOWNLOAD_ONLY YES
-            FORCE YES
-        )
-        CPMAddPackage(
-            NAME BprKSyntaxHighlighting
-            VERSION "${BPR_KSYNTAXHIGHLIGHTING_VERSION}"
-            SOURCE_DIR "${cached_syntax}"
-            DOWNLOAD_ONLY YES
-            FORCE YES
-        )
+        bpr_cpm_cached_source(BprExtraCmakeModules "${BPR_ECM_VERSION}" "${cached_ecm}")
+        bpr_cpm_cached_source(BprKSyntaxHighlighting "${BPR_KSYNTAXHIGHLIGHTING_VERSION}" "${cached_syntax}")
     else()
         CPMAddPackage(
             NAME BprExtraCmakeModules

@@ -1,6 +1,8 @@
 #include "bpr/qt/reviewer_picker.hpp"
 
 #include "bpr/core/review_role.hpp"
+#include "bpr/core/reviewer_team.hpp"
+
 #include "bpr/qt/identity_avatar.hpp"
 
 #include <QAccessible>
@@ -11,8 +13,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QMouseEvent>
+#include <QMenu>
 #include <QPainter>
+#include <QPersistentModelIndex>
 #include <QPushButton>
 #include <QScreen>
 #include <QStyledItemDelegate>
@@ -28,14 +31,7 @@ namespace bpr::qt {
 		constexpr auto standing_role = Qt::UserRole + 2;
 		constexpr auto heading_role  = Qt::UserRole + 3;
 		/// [[BPR-1809]]. The row's request is open and can be withdrawn.
-		constexpr auto removable_role = Qt::UserRole + 4;
-		/// [[BPR-1809]]. How wide the standing word's place is at the right,
-		/// where a requested row says Remove under the pointer.
-		[[nodiscard]] auto word_slot(const QFontMetrics& aMetrics) -> int
-		{
-			return std::max(aMetrics.horizontalAdvance(QStringLiteral("Requested")), aMetrics.horizontalAdvance(QStringLiteral("Remove"))) + 16;
-		}
-
+		constexpr auto     removable_role = Qt::UserRole + 4;
 		[[nodiscard]] auto text(const std::string& aText) -> QString
 		{
 			return QString::fromStdString(aText);
@@ -72,17 +68,13 @@ namespace bpr::qt {
 				} else if ((option.state & QStyle::State_MouseOver) != 0) {
 					aPainter->fillRect(option.rect, colours.color(QPalette::Active, QPalette::AlternateBase));
 				}
-				const auto login     = aIndex.data(login_role).toString();
-				const auto name      = aIndex.data(name_role).toString();
-				const auto hovered   = (option.state & QStyle::State_MouseOver) != 0;
-				const auto removable = aIndex.data(removable_role).toBool();
-				// [[BPR-1809]]. Under the pointer a requested row offers its
-				// removal where its standing is, in the link's ink.
-				const auto word   = removable && hovered ? QStringLiteral("Remove") : aIndex.data(standing_role).toString();
+				const auto login  = aIndex.data(login_role).toString();
+				const auto name   = aIndex.data(name_role).toString();
+				const auto word   = aIndex.data(standing_role).toString();
 				const auto ink    = colours.color(QPalette::Active, selected ? QPalette::HighlightedText : QPalette::Text);
 				const auto faint  = selected ? ink : colours.color(QPalette::Active, QPalette::PlaceholderText);
 				const auto centre = QPointF{ option.rect.left() + 18.0, option.rect.center().y() + 0.5 };
-				paint_identity_avatar(*aPainter, QRectF{ centre.x() - 10.0, centre.y() - 10.0, 20.0, 20.0 }, identity_avatar_face{ .Identity = login },
+				paint_identity_avatar(*aPainter, QRectF{ centre.x() - 10.0, centre.y() - 10.0, 20.0, 20.0 }, identity_avatar_face{ .Identity = login, .InitialsFrom = login.section(QLatin1Char{ '/' }, -1), .Shape = login.contains(QLatin1Char{ '/' }) ? identity_avatar_shape::group : identity_avatar_shape::person },
 									  identity_avatar_grounds_of(colours), option.font);
 				const auto metrics   = QFontMetrics{ option.font };
 				const auto wordWidth = word.isEmpty() ? 0 : metrics.horizontalAdvance(word) + 12;
@@ -97,7 +89,7 @@ namespace bpr::qt {
 					aPainter->drawText(area.adjusted(used, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(name, Qt::ElideRight, area.width() - used));
 				}
 				if (!word.isEmpty()) {
-					aPainter->setPen(removable && hovered && !selected ? colours.color(QPalette::Active, QPalette::Link) : faint);
+					aPainter->setPen(faint);
 					aPainter->drawText(option.rect.adjusted(0, 0, -8, 0), Qt::AlignRight | Qt::AlignVCenter, word);
 				}
 				aPainter->restore();
@@ -151,8 +143,8 @@ namespace bpr::qt {
 		layout->setSpacing(4);
 		Search = new QLineEdit{ this };
 		Search->setObjectName(QStringLiteral("overviewReviewerSearch"));
-		Search->setAccessibleName(QStringLiteral("Search people"));
-		Search->setPlaceholderText(QStringLiteral("Search by login or name"));
+		Search->setAccessibleName(QStringLiteral("Search people or teams by org/slug"));
+		Search->setPlaceholderText(QStringLiteral("Login, name or org/team"));
 		Search->setClearButtonEnabled(true);
 		Search->installEventFilter(this);
 		layout->addWidget(Search);
@@ -165,7 +157,25 @@ namespace bpr::qt {
 		List->setUniformItemSizes(false);
 		List->setItemDelegate(new reviewer_row_delegate{ List });
 		List->installEventFilter(this);
-		List->viewport()->installEventFilter(this);
+		List->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(List, &QListWidget::customContextMenuRequested, this, [this](const QPoint& aPoint) {
+			const auto index = QPersistentModelIndex{ List->indexAt(aPoint) };
+			if (!index.data(removable_role).toBool()) {
+				return;
+			}
+			List->setCurrentIndex(index);
+			auto* menu = new QMenu{ List };
+			menu->setObjectName(QStringLiteral("reviewerRequestMenu"));
+			menu->setAttribute(Qt::WA_DeleteOnClose);
+			const auto login = index.data(login_role).toString();
+			menu->addAction(tr("Remove review request for %1").arg(login), this, [this, index, login] {
+				// A refresh can replace the entire list while the menu is open.
+				if (isVisible() && index.isValid() && index.data(removable_role).toBool() && index.data(login_role).toString() == login) {
+					dispatch(reviewer_picker_gesture::kind::remove, login.toStdString());
+				}
+			});
+			menu->popup(List->viewport()->mapToGlobal(aPoint));
+		});
 		layout->addWidget(List, 1);
 		// [[BPR-2601]]. The line, and beside it the one action it may offer.
 		auto* const line = new QHBoxLayout{ };
@@ -234,12 +244,14 @@ namespace bpr::qt {
 			case core::reviewer_request_failure::refused:
 				return aState.NoticeRemoval ? QStringLiteral("GitHub did not let you remove the review request for %1.").arg(who)
 											: QStringLiteral("GitHub did not let you request a review from %1.").arg(who);
-			case core::reviewer_request_failure::target_changed: return QStringLiteral("The pull request changed on GitHub, so nothing was requested. Refresh and try again.");
-			case core::reviewer_request_failure::cancelled:      return QStringLiteral("The request for %1 was stopped.").arg(who);
-			case core::reviewer_request_failure::connection:     break;
+			case core::reviewer_request_failure::target_changed: return aState.NoticeRemoval ? QStringLiteral("The pull request changed on GitHub. Refresh before trying to remove the review request for %1.").arg(who)
+																							 : QStringLiteral("The pull request changed on GitHub, so nothing was requested. Refresh and try again.");
+			case core::reviewer_request_failure::cancelled: return aState.NoticeRemoval ? QStringLiteral("Removal of the review request for %1 was stopped.").arg(who)
+																						: QStringLiteral("The request for %1 was stopped.").arg(who);
+			case core::reviewer_request_failure::connection: break;
 			}
 			return aState.NoticeRemoval
-				? QStringLiteral("The connection could not confirm removing the review request for %1; it was not sent twice. People shows the request after the next refresh.").arg(who)
+				? QStringLiteral("Could not confirm whether GitHub removed the review request for %1. Refresh to check. No retry was sent.").arg(who)
 				: QStringLiteral("The connection could not confirm a review request for %1; it was not sent twice. People shows any request after the next refresh.").arg(who);
 		case core::reviewer_notice::none: break;
 		}
@@ -247,6 +259,9 @@ namespace bpr::qt {
 			return QStringLiteral("Searching…");
 		}
 		if (aState.SearchFailure) {
+			if (aState.Query.contains('/') && *aState.SearchFailure == core::reviewer_request_failure::refused) {
+				return QStringLiteral("GitHub refused team search. Check read:org access for this sign-in.");
+			}
 			switch (*aState.SearchFailure) {
 			case core::reviewer_request_failure::refused:        return QStringLiteral("GitHub did not let this account list reviewers.");
 			case core::reviewer_request_failure::target_changed: return QStringLiteral("The pull request changed on GitHub. Refresh and try again.");
@@ -300,6 +315,9 @@ namespace bpr::qt {
 			item->setData(standing_role, standing_word(row, pending));
 			item->setData(removable_role, !aState.Pending && row.Standing == core::reviewer_standing::requested);
 			auto spoken = name.isEmpty() ? login : QStringLiteral("%1, %2").arg(login, name);
+			if (core::parse_reviewer_team(row.Candidate.Login)) {
+				spoken += QStringLiteral(", team");
+			}
 			if (row.Candidate.Suggested) {
 				spoken += QStringLiteral(", suggested");
 			}
@@ -427,18 +445,6 @@ namespace bpr::qt {
 
 	bool reviewer_picker::eventFilter(QObject* const aObject, QEvent* const aEvent)
 	{
-		// [[BPR-1809]]. A press on a requested row's Remove withdraws the
-		// request instead of choosing the person.
-		if (aObject == List->viewport() && aEvent->type() == QEvent::MouseButtonRelease) {
-			const auto* const mouse = static_cast<QMouseEvent*>(aEvent);
-			auto* const       item  = List->itemAt(mouse->position().toPoint());
-			if (mouse->button() == Qt::LeftButton && item != nullptr && item->data(removable_role).toBool()
-				&& mouse->position().x() >= List->viewport()->width() - word_slot(List->fontMetrics())) {
-				List->setCurrentItem(item);
-				dispatch(reviewer_picker_gesture::kind::remove, item->data(login_role).toString().toStdString());
-				return true;
-			}
-		}
 		if ((aObject == Search || aObject == List) && aEvent->type() == QEvent::KeyPress) {
 			const auto* const key = static_cast<QKeyEvent*>(aEvent);
 			switch (key->key()) {
@@ -460,7 +466,7 @@ namespace bpr::qt {
 				return true;
 			case Qt::Key_Delete:
 				// From the search field only where Delete would erase nothing.
-				if (aObject == List || Search->cursorPosition() == Search->text().size()) {
+				if (aObject == List || (!Search->hasSelectedText() && Search->cursorPosition() == Search->text().size())) {
 					if (List->currentItem() != nullptr && List->currentItem()->data(removable_role).toBool()) {
 						remove_highlighted();
 						return true;

@@ -33,9 +33,10 @@ namespace {
 
 	void test_titles()
 	{
-		expect(agent_session_title("Parser review", "What changed?") == "Parser review", "a name is the title");
-		expect(agent_session_title("", "What changed?") == "What changed?", "without a name, the first question");
-		expect(agent_session_title("", "") == "New session", "an empty session is a New session");
+		expect(agent_session_title("Parser review", "Check parsing", "What changed?") == "Parser review", "a name wins over an agent title");
+		expect(agent_session_title("", "Check parsing", "What changed?") == "Check parsing", "the agent title wins over the first question");
+		expect(agent_session_title("", "", "What changed?") == "What changed?", "without either name, the first question");
+		expect(agent_session_title("", "", "") == "New session", "an empty session is a New session");
 	}
 
 	void test_deletion()

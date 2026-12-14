@@ -14,6 +14,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace bpr::core {
@@ -157,6 +158,7 @@ namespace bpr::core {
 			case alignment_kind::replacement:
 			case alignment_kind::left_only:
 			case alignment_kind::right_only:
+			case alignment_kind::right_uncompared:
 				return true;
 			}
 			return false;
@@ -305,6 +307,7 @@ namespace bpr::core {
 			case alignment_kind::left_only:
 				return !aLeft.empty() && aRight.empty();
 			case alignment_kind::right_only:
+			case alignment_kind::right_uncompared:
 				return aLeft.empty() && !aRight.empty();
 			}
 			return false;
@@ -434,7 +437,7 @@ namespace bpr::core {
 			&& aKey.RightAnchor.Authority == aKey.Authority.Scope
 			&& aKey.LeftAnchor.Authority == aKey.RightAnchor.Authority
 			&& aKey.LeftAnchor.Incarnation == aKey.RightAnchor.Incarnation
-			&& blobsValid && aKey.File.valid() && aKey.Options.valid()
+			&& blobsValid && (!aKey.EarlierUnavailable || (!aKey.LeftBlob && aKey.RightBlob)) && aKey.File.valid() && aKey.Options.valid()
 			&& aKey.Algorithm.value() != 0U
 			&& (!aKey.Filter.has_value()
 				|| (bpr::core::valid(*aKey.Filter)
@@ -508,13 +511,16 @@ namespace bpr::core {
 			encoder.append(aKey.Filter->Left.bytes());
 			encoder.append(aKey.Filter->Right.bytes());
 		}
+		if (aKey.EarlierUnavailable) {
+			encoder.append_domain("BPR-earlier-unavailable-v1");
+		}
 		return identity_from<file_comparison_digest>(encoder);
 	}
 
 	auto file_material(const file_comparison_key& aKey) noexcept
 		-> file_comparison_digest
 	{
-		if (!valid(aKey)) {
+		if (!valid(aKey) || aKey.EarlierUnavailable) {
 			return { };
 		}
 		auto encoder = canonical_encoder<640U>{ };
@@ -683,6 +689,23 @@ namespace bpr::core {
 				}
 				return { };
 			}
+			if constexpr (std::is_same_v<TAlignment, file_alignment>) {
+				if (aAlignment.Key.EarlierUnavailable) {
+					const auto right   = line_span{ 0U, aAlignment.RightLineCount };
+					const auto kind    = alignment_kind::right_uncompared;
+					const auto segment = alignment_segment{
+						.Id    = segment_identity(aAlignment.Digest, kind, { }, right, 0U),
+						.Kind  = kind,
+						.Right = right,
+					};
+					const auto exactSpan = right.empty() ? aAlignment.Segments.empty()
+														 : aAlignment.Segments.size() == 1U && aAlignment.Segments.front() == segment;
+					return exactSpan && aAlignment.LeftLineCount == 0U && aAlignment.Pairs.empty()
+							&& aAlignment.Groups.empty() && aAlignment.Moves.empty()
+						? alignment_validation_result{ }
+						: failure(alignment_validation_error::invalid_content_diagnostic);
+				}
+			}
 			if ((aAlignment.Options.Pairing == pairing_policy::disabled
 				 && !aAlignment.Pairs.empty())
 				|| (aAlignment.Options.Moves == move_detection_policy::disabled
@@ -732,7 +755,7 @@ namespace bpr::core {
 				if (segment.Left.empty() && segment.Right.empty()) {
 					return failure(alignment_validation_error::empty_segment, index);
 				}
-				if (!segment_shape_valid(segment.Kind, segment.Left, segment.Right)) {
+				if (segment.Kind == alignment_kind::right_uncompared || !segment_shape_valid(segment.Kind, segment.Left, segment.Right)) {
 					return failure(
 						alignment_validation_error::segment_kind_mismatch, index);
 				}
@@ -850,6 +873,7 @@ namespace bpr::core {
 						replacedRight += segment.Right.extent();
 						break;
 					case alignment_kind::equal:
+					case alignment_kind::right_uncompared:
 						break;
 					}
 				}

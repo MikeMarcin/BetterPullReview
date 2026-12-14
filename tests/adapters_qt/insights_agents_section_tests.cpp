@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTableWidget>
@@ -103,6 +104,7 @@ try {
 	tabs->setCurrentIndex(tabs->count() - 1);
 	auto* table = window.findChild<QTableWidget*>(QStringLiteral("insightsAgentFeatures"));
 	expect(table != nullptr, "the section has its feature table");
+	expect(table->alternatingRowColors(), "alternating rows keep wide run and suggestion counts together");
 
 	// AC05. Every agent feature core counts has its row, labelled as core names it.
 	expect(table->rowCount() == static_cast<int>(core::insights_agent_feature_count), "one row per agent feature: a feature with no row fails here");
@@ -141,6 +143,35 @@ try {
 	expect(stores->item(1, 1)->text().startsWith(QStringLiteral("At least ")) && stores->item(1, 1)->text().endsWith(QStringLiteral("measure cut short")), "a measure cut short says so");
 	expect(!stores->item(2, 1)->text().contains(QStringLiteral("cut short")), "a whole measure does not");
 	expect(status != nullptr && status->text().startsWith(QStringLiteral("On disk, at least ")), "the total says it is a floor");
+	auto* breakdown = window.findChild<QWidget*>(QStringLiteral("insightsStorageBreakdown"));
+	expect(breakdown && breakdown->accessibleDescription().contains(QStringLiteral("At least"))
+			   && breakdown->accessibleDescription().contains(QStringLiteral("Agent workspaces · ≥"))
+			   && breakdown->accessibleDescription().contains(QStringLiteral("Agent scratch folders")),
+		   "the overview keeps both agent totals visible even when the table scrolls and identifies partial measurements");
+	auto example       = seeded();
+	example.CutShort   = false;
+	example.TotalBytes = 1024;
+	example.GitBytes   = 512;
+	example.Storage    = {
+		{ .Name = "Agent workspaces", .Bytes = 256 },
+		{ .Name = "Agent scratch folders", .Bytes = 128 },
+		{ .Name = "Git cache", .Bytes = 512 },
+		{ .Name = "Agent workspaces", .Bytes = 512, .Repository = true }
+	};
+	window.apply(example);
+	const auto summary = breakdown->accessibleDescription();
+	expect(summary.contains(QStringLiteral("Other local data · ") + QLocale{ }.formattedDataSize(128, 2))
+			   && summary.contains(QStringLiteral("Agent workspaces · ") + QLocale{ }.formattedDataSize(256, 2)),
+		   "repository details cannot double count Git files or impersonate a named category");
+	example.TotalBytes.reset();
+	window.apply(example);
+	expect(breakdown->accessibleDescription().contains(QStringLiteral("Unavailable")) && !breakdown->accessibleDescription().contains(QStringLiteral("%")), "unavailable totals have no shares");
+	example.TotalBytes = 0;
+	example.GitBytes   = 0;
+	example.Storage.clear();
+	window.apply(example);
+	expect(!breakdown->accessibleDescription().contains(QStringLiteral("%")) && !breakdown->accessibleDescription().contains(QStringLiteral("Unavailable")), "a measured zero has no shares and is distinct from unavailable");
+	window.apply(seeded());
 	if (const QString storage = qEnvironmentVariable("BPR_INSIGHTS_STORAGE_RENDER"); !storage.isEmpty()) {
 		tabs->setCurrentIndex(3);
 		window.setAttribute(Qt::WA_DontShowOnScreen, true);

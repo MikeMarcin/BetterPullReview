@@ -145,6 +145,15 @@ namespace bpr::core {
 		auto                                operator<=>(const feedback_fix_item&) const = default;
 	};
 
+	/// \brief [[BPR-2574]] The host's comparison against what was there
+	/// before a feedback run. Reported item attribution never supplies paths.
+	struct feedback_observed_files
+	{
+		std::string              Head;
+		std::vector<std::string> Paths;
+		auto                     operator<=>(const feedback_observed_files&) const = default;
+	};
+
 	/// \brief The draft's fix report: every item a fix run was asked to fix,
 	/// the last report on each kept until another run reports on it.
 	struct feedback_fix_record
@@ -164,7 +173,8 @@ namespace bpr::core {
 		/// and the run that took the latest of them: a report from that run
 		/// is what changed since the round before.
 		std::vector<std::string> Words;
-		std::uint64_t            WordsRun                                      = 0U;
+		std::uint64_t            WordsRun = 0U;
+		feedback_observed_files  Observed;
 		auto                     operator<=>(const feedback_fix_record&) const = default;
 	};
 

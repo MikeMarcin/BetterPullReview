@@ -29,12 +29,17 @@
 #include <utility>
 
 namespace bpr::application {
-	[[nodiscard]] auto native_scope_key(const core::pull_request_authority& aAuthority, const std::string& aAgent, const std::string& aThread) -> std::string
+	auto native_pull_request_scope(const core::pull_request_authority& aAuthority) -> std::string
 	{
 		return std::to_string(aAuthority.Profile.value()) + ":" + std::to_string(aAuthority.Account.value()) + ":"
 			+ std::to_string(aAuthority.Viewer.value()) + ":" + std::to_string(aAuthority.Host.value()) + ":" + std::to_string(aAuthority.Repository.value())
 			+ ":" + std::to_string(aAuthority.PullRequest.value()) + ":" + std::to_string(aAuthority.ProfileRevision.value()) + ":"
-			+ std::to_string(static_cast<unsigned>(aAuthority.Mode)) + ":" + aAgent + ":" + aThread;
+			+ std::to_string(static_cast<unsigned>(aAuthority.Mode)) + ":";
+	}
+
+	auto native_scope_key(const core::pull_request_authority& aAuthority, const std::string& aAgent, const std::string& aThread) -> std::string
+	{
+		return native_pull_request_scope(aAuthority) + aAgent + ":" + aThread;
 	}
 
 	auto agent_workspace_key(const core::pull_request_authority& aAuthority, const core::agent_revision_binding& aBinding) -> std::string
@@ -665,6 +670,10 @@ namespace bpr::application {
 				project_refuse("profile_unknown");
 				return;
 			}
+			if (!aRequest.PreparedFeedbackPrompt.empty() && (!aRequest.Prepared || !aRequest.WritingOnly || aRequest.Path != core::agent_run_path::address_feedback_run || aRequest.McpServers != core::agent_mcp_servers::off || aRequest.WebSearch != core::agent_web_search::off)) {
+				project_refuse("stale_or_mismatched_agent_context");
+				return;
+			}
 			if (aRequest.WritingOnly && (profile->Protocol != core::agent_protocol::claude_stream_json || aRequest.ExistingCheckoutChosen || aRequest.ContinuedSession)) {
 				project_refuse("selected_agent_has_no_qualified_writing_protocol");
 				return;
@@ -1137,9 +1146,14 @@ namespace bpr::application {
 				};
 				auto       workspaceLease     = std::unique_ptr<agent_workspace_turn_lease>{ };
 				auto       workspacePathLease = std::unique_ptr<agent_workspace_turn_lease>{ };
+				auto       conversationLease  = std::unique_ptr<agent_workspace_turn_lease>{ };
 				const auto workspaceKey       = native ? agent_workspace_key(aRequest.Authority, aInvocation->Identity.Session.Binding) : std::string{ };
 				if (native) {
-					workspaceLease = NativeSessions->try_lock_workspace(workspaceKey);
+					workspaceLease = NativeSessions->try_lock_workspace(workspaceKey, workspace_lease_owner::turn, aInvocation->Stop->get_token());
+					if (aInvocation->Stop->stop_requested()) {
+						finish_run({ .Session = aInvocation->Identity.Session.Id, .Outcome = agent_run_outcome::cancelled }, aInvocation);
+						return;
+					}
 					if (!workspaceLease) {
 						refuseNative("Another agent is using this pull request's workspace. Wait for it to finish or stop it, then send again. No question was sent.", core::operation_failure::changed_candidate);
 						return;
@@ -1165,6 +1179,10 @@ namespace bpr::application {
 						// RFC-BPR-0130's accepted words, as the chat's notice says them.
 						refuseNative(agent_words(aProfile) + " can't pick up this conversation where it stopped. Choose New session, or carry the transcript over. No question was sent.",
 									 core::operation_failure::unsupported);
+						return;
+					}
+					if (selected->Retired) {
+						refuseNative("This conversation's working files were cleared when the pull request left Home. Choose New session to continue.", core::operation_failure::changed_candidate);
 						return;
 					}
 					if (selected->Pending) {
@@ -1193,6 +1211,11 @@ namespace bpr::application {
 					// continue chatting". A resumable conversation of this review
 					// whose workspace is retained, complete or of partial history,
 					// moves it to the head under review, then the turn runs there.
+					conversationLease = NativeSessions->try_lock_workspace("conversation:" + selected->Id);
+					if (!conversationLease) {
+						refuseNative("This conversation is busy. Try again when it has finished.", core::operation_failure::changed_candidate);
+						return;
+					}
 					const auto resumable = !selected->Handle.empty() || selected->Replay;
 					const auto movable   = pinned.Pinned && selected->Workspace && selected->Workspace->Workspace.PinnedHead
 						&& *selected->Workspace->Workspace.PinnedHead == selected->Binding.HeadOid && selected->Binding.HeadOid != aInvocation->Identity.Session.Binding.HeadOid
@@ -1558,6 +1581,13 @@ namespace bpr::application {
 						aInvocation->Grant = grant;
 					}
 				}
+				if (!aRequest.PreparedFeedbackPrompt.empty()) {
+					// The press sends just the candidate question. No
+					// transcript, review context, or other private material.
+					framed.emplace();
+					framed->Session = aSupplement.Session;
+					framed->Message = aRequest.PreparedFeedbackPrompt;
+				}
 				auto launch = build_agent_launch(aProfile, framed ? *framed : aSupplement, Environment, options);
 				options.PrivateSources.clear();
 				if (aInvocation->PrivateAdmission) {
@@ -1594,6 +1624,12 @@ namespace bpr::application {
 							aInvocation->Native->Handle = aHandle;
 							return NativeSessions->store(*aInvocation->Native);
 						});
+						launch->SaveNativeTitle    = std::make_shared<std::function<void(const std::string&, const std::string&)>>(
+							[weak = weak_from_this(), id = session.Id](const std::string& aHandle, const std::string& aTitle) {
+								if (const auto self = weak.lock(); self && !self->Closing.load(std::memory_order_acquire)) {
+									static_cast<void>(self->NativeSessions->set_reported_title(id, aHandle, aTitle));
+								}
+							});
 						if (launch->Protocol == core::agent_protocol::codex_jsonl_exec) {
 							auto prepared = prepare_native_agent_turn(std::move(*launch), false);
 							if (!prepared) {
@@ -2472,12 +2508,14 @@ namespace bpr::application {
 			if (profile == self->Profiles.end()) {
 				return;
 			}
-			const auto scope      = native_scope_key(*self->Authority, aAgentIdentity, aScope);
-			const auto activation = std::to_string(self->ApplicationSession->value()) + ":" + scope;
-			if (!aChoice && self->NativeRestoreKey == activation) {
+			const auto scope         = native_scope_key(*self->Authority, aAgentIdentity, aScope);
+			const auto activation    = std::to_string(self->ApplicationSession->value()) + ":" + scope;
+			const auto titleRevision = self->NativeSessions->title_revision();
+			if (!aChoice && self->NativeRestoreKey == activation && self->NativeTitleRevision == titleRevision) {
 				return;
 			}
 			self->NativeRestoreKey     = activation;
+			self->NativeTitleRevision  = titleRevision;
 			const auto generation      = ++self->NativeRestoreGeneration;
 			const auto observed        = *self->Binding;
 			const auto nativeSupported = profile->Protocol != core::agent_protocol::external_terminal;
@@ -2737,6 +2775,7 @@ namespace bpr::application {
 		bool AdmissionCancelled = false;
 
 		std::string        NativeRestoreKey;
+		std::uint64_t      NativeTitleRevision     = 0U;
 		std::uint64_t      NativeRestoreGeneration = 0U;
 		std::atomic_bool   NativeDrainRequested    = false;
 		std::atomic_bool   Closing                 = false;

@@ -468,7 +468,7 @@ def main() -> int:
         "explain.path\tsrc/engine/renderer.cpp": "## How it works\n\n### resize()",
         "What could this change break?": "## Likely\n\n### A packaged build starts with no shaders",
         "bpr.tour-draft.v2": '"schema":"bpr.tour-draft.v2"',
-        "bpr.review-preparation": '"kind":"rewrite"',
+        "bpr.review-preparation.result.v1": '"kind":"rewrite"',
         "Write a commit message": "Clamp the resize",
         "Review this pull request; answer with a ```bpr-findings block": "```bpr-findings",
         "Review this pull request (findings in a ```bpr-findings block)": "## Must fix\n\n### issue (blocking): A zero height still asserts",

@@ -387,6 +387,13 @@ namespace {
 				tabs->setCurrentIndex(page);
 				QApplication::processEvents();
 				expect(aShell.grab().save(folder + QStringLiteral("/insights-%1-%2.png").arg(page).arg(suffix)), "composed Insights render saved");
+				if (page == 3) {
+					auto* const stores = aShell.findChild<QTableWidget*>(QStringLiteral("insightsStores"));
+					stores->scrollToBottom();
+					QApplication::processEvents();
+					expect(aShell.grab().save(folder + QStringLiteral("/insights-agent-storage-%1.png").arg(suffix)), "the measured agent folders render in the Storage table");
+					stores->scrollToTop();
+				}
 				if (page == 1) {
 					auto* range = aShell.findChild<QTabBar*>(QStringLiteral("insightsReviewsRange"));
 					for (int selected = 0; selected < 3; ++selected) {
@@ -536,6 +543,8 @@ try {
 	// grant path starts with '/'), so there the row is not required.
 	if (application::valid_agent_grant_path((root.parent_path() / scratchLeaf / "x").string())) {
 		expect(scratchRow >= 0 && table->item(scratchRow, 1)->text() == QLocale{ }.formattedDataSize(6 * 1024 * 1024, 2), "and one for the scratch folders, measured whole");
+		auto* breakdown = shell->findChild<QWidget*>(QStringLiteral("insightsStorageBreakdown"));
+		expect(breakdown && breakdown->accessibleDescription().contains(QStringLiteral("Agent scratch folders · ") + QLocale{ }.formattedDataSize(6 * 1024 * 1024, 2)), "the storage overview gives the measured scratch total above the fold");
 	}
 	// RFC-BPR-0121 AC01, AC02. The composed snapshot carries the store's agent
 	// counts to the Agents section: AI review's four runs, one failed with no

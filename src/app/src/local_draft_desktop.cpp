@@ -1,4 +1,5 @@
 #include "local_draft_desktop.hpp"
+#include "bpr/application/writing_hooks.hpp"
 
 #include "bpr/adapters/git/installed_author_git.hpp"
 #include "bpr/adapters/git/installed_git_publication.hpp"
@@ -280,10 +281,11 @@ namespace bpr::app {
 											 std::string aSeen) { Host->set_feedback_disposition(std::move(aItem), aDisposition, std::move(aSeen)); },
 			.PlaceFeedback          = [this](std::vector<core::feedback_item_anchor> aAnchors) { Host->place_feedback(std::move(aAnchors)); },
 			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback, Accept and Stop.
-			.EvaluateFeedback = [this](core::feedback_evaluation_brief aBrief) { evaluate_feedback(std::move(aBrief)); },
-			.AcceptFeedback   = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
-			.AnswerFeedback   = [this](std::string aItem, std::string aText) { Host->answer_feedback(std::move(aItem), std::move(aText)); },
-			.StopAsking       = [this] { Host->stop_asking(); },
+			.FeedbackAgentReady = [this] { return agent_ready(); },
+			.EvaluateFeedback   = [this](core::feedback_evaluation_brief aBrief) { evaluate_feedback(std::move(aBrief)); },
+			.AcceptFeedback     = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
+			.AnswerFeedback     = [this](std::string aItem, std::string aText) { Host->answer_feedback(std::move(aItem), std::move(aText)); },
+			.StopAsking         = [this] { Host->stop_asking(); },
 			// RFC-BPR-0123 ([[BPR-2109]]). Fix is a change run: not offered
 			// where the author's Git is not qualified ([[BPR-2588]]).
 			.FixFeedback   = author_git_qualified ? std::function<void(core::feedback_fix_brief)>{ [this](core::feedback_fix_brief aBrief) { fix_feedback(std::move(aBrief)); } } : nullptr,
@@ -297,9 +299,9 @@ namespace bpr::app {
 		// RFC-BPR-0124 ([[BPR-2112]]). Push and post replies commits and
 		// pushes through the worktree's own host, and keeps its steps on the draft.
 		Window.set_feedback_response_local({ .Commit     = [this](core::local_commit_request aRequest) { Changes->commit(std::move(aRequest)); },
-											 .Push       = [this] { Changes->push(); },
+											 .Push       = [this](core::git_commit_oid aApproved) { Changes->push(aApproved); },
 											 .CheckAgain = [this] { Changes->check_again(); },
-											 .Record     = [this](core::feedback_response_record aRecord) { Host->record_feedback_response(std::move(aRecord)); } });
+											 .Record     = [this](core::feedback_response_record aRecord, std::function<void(bool)> aSaved) { Host->record_feedback_response(std::move(aRecord), std::move(aSaved)); } });
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
 		Window.set_leave_guard([this](std::function<void()> aThen) { return Closing || View == nullptr || View->settle_unsaved_edits({ }, std::move(aThen)); });
@@ -536,7 +538,10 @@ namespace bpr::app {
 		return { Host->projection().AnsweredRun, Host->projection().AnsweredSteers };
 	}
 
-	auto local_draft_desktop::agent_ready() const -> bool { return AgentChooser && AgentChooser().has_value(); }
+	auto local_draft_desktop::agent_ready() const -> bool
+	{
+		return AgentReady ? AgentReady() : AgentChooser && AgentChooser().has_value();
+	}
 
 	auto local_draft_desktop::agent_name() const -> std::string
 	{
@@ -895,6 +900,16 @@ namespace bpr::app {
 		present_update(facts, choice);
 		editor->side_chat()->set_change_state(granted, block == core::change_run_block::none, QString::fromStdString(core::change_run_block_words(block, facts.SourceBranch)),
 											  QString::fromStdString(core::worktree_grant_tooltip(name, granted)));
+		const auto historyBlock = core::decide_change_run(core::change_run_kind::merge_target, facts);
+		editor->side_chat()->set_history_state([this](core::change_run_kind aKind) {
+			if (Closing || !tour_shown() || !View->projection().Draft || !Changes->projection().Active) {
+				return;
+			}
+			if (auto bound = core::plan_history(*View->projection().Draft, Changes->projection().Hosted)) {
+				start_fix({ .Kind = aKind, .History = std::move(bound) });
+			}
+		},
+											   QString::fromStdString(core::change_run_block_words(historyBlock, facts.SourceBranch)));
 		// RFC-BPR-0115 ([[BPR-2069]]). Fix on a Local comment or a finding is
 		// a change run; Check the fix is a read-only question.
 		const auto fix      = core::decide_change_run(core::change_run_kind::fix_note, facts);
@@ -978,7 +993,7 @@ namespace bpr::app {
 		// reviewers' words go as quoted data, kept on no turn.
 		ask_local({ .Thread          = std::string{ core::local_feedback_thread },
 					.Text            = std::move(aBrief.Question),
-					.Instructions    = choice->FeedbackEvaluate,
+					.Instructions    = application::with_flow_contract(core::flow_prompt::local_feedback_evaluate, choice->FeedbackEvaluate),
 					.Version         = choice->FeedbackEvaluateVersion,
 					.Brief           = core::feedback_evaluation_details(choice->FeedbackEvaluateBuiltIn, choice->FeedbackEvaluateVersion),
 					.Data            = std::move(aBrief.Data),
@@ -1038,7 +1053,7 @@ namespace bpr::app {
 			return;
 		}
 		ask_local({ .Text         = std::string{ core::self_review_question },
-					.Instructions = choice->SelfReview,
+					.Instructions = application::with_flow_contract(core::flow_prompt::local_self_review, choice->SelfReview),
 					.Version      = choice->SelfReviewVersion,
 					.Brief        = core::self_review_details(choice->SelfReviewBuiltIn, choice->SelfReviewVersion) });
 	}
@@ -1113,10 +1128,17 @@ namespace bpr::app {
 			if (aTurn.Kind == core::change_run_kind::fix_feedback) {
 				auto read = core::read_feedback_fix(aTurn.Answer, FeedbackFixAsked);
 				FeedbackFixAsked.clear();
-				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items), std::exchange(FeedbackFixWords, std::nullopt));
+				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, read.Prose, aTurn.Handle, aTurn.CostMicros, 0U, std::move(read.Items), std::exchange(FeedbackFixWords, std::nullopt), std::nullopt, aTurn.FeedbackFiles);
+				// [[BPR-2574]] A run edits the worktree outside the ordinary
+				// file editor. The result must have the current unstaged paths
+				// before the author presses Push and post replies.
+				Changes->refresh();
 				return;
 			}
-			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note);
+			Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, aTurn.Handle, aTurn.CostMicros, aTurn.Note, { }, std::nullopt, aTurn.History);
+			if (aTurn.History) {
+				Changes->refresh();
+			}
 		}
 	}
 
@@ -1130,8 +1152,10 @@ namespace bpr::app {
 
 	void local_draft_desktop::reverted(const std::string& aPath)
 	{
-		static_cast<void>(aPath);
 		if (!Closing) {
+			if (ChangeRuns->projection().Ended == core::change_run_kind::fix_feedback) {
+				Host->reverted_feedback_file(aPath);
+			}
 			Changes->refresh();
 		}
 	}
@@ -1384,6 +1408,9 @@ namespace bpr::app {
 		aQuestion.Profile     = choice->Profile;
 		// Review my change brings its own prompt (the Self-review); every
 		// other question takes its purpose's.
+		// Only an ordinary discussion invites proposals. A description, a
+		// self-review or a feedback operation has its own output contract.
+		aQuestion.AcceptsProposals = !describing && aQuestion.Instructions.empty() && aQuestion.Thread != core::local_feedback_thread;
 		if (aQuestion.Instructions.empty()) {
 			aQuestion.Instructions = describing ? choice->Description : choice->Discussion;
 			aQuestion.Version      = describing ? choice->DescriptionVersion : choice->DiscussionVersion;
@@ -1918,9 +1945,10 @@ namespace bpr::app {
 		Copier = std::move(aCopier);
 	}
 
-	void local_draft_desktop::set_agent(application::local_draft_agent_runner aRunner, application::effect_executor* const aLane, agent_chooser aChooser)
+	void local_draft_desktop::set_agent(application::local_draft_agent_runner aRunner, application::effect_executor* const aLane, agent_chooser aChooser, std::function<bool()> aReady)
 	{
 		AgentChooser = std::move(aChooser);
+		AgentReady   = std::move(aReady);
 		// The commit message is one fresh, tool-free run of the same agent:
 		// the request is its only input, and nothing resumes.
 		auto commit = aRunner ? application::local_commit_message_runner{ [aRunner](const application::local_commit_message_agent& aAgent, const std::string& aPrompt,

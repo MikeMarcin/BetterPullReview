@@ -122,12 +122,15 @@ namespace bpr::application {
 		bool                      Detailed         = false;
 		std::uint32_t             ReviewersAwaited = 0U;
 		/// Retained reads carry only the head and submitted-review evidence needed by Home.
-		std::optional<commit_oid>              HeadOid;
-		std::vector<personal_discovery_review> Reviews;
-		bool                                   Closed = false;
-		std::optional<bool>                    Draft  = std::nullopt;
-		std::optional<github_actor_id>         AuthorIdentity;
-		core::queue_waiting_facts              Waiting;
+		std::optional<commit_oid>                     HeadOid;
+		std::vector<personal_discovery_review>        Reviews;
+		std::vector<core::queue_review_request_event> ReviewRequests;
+		bool                                          Closed = false;
+		/// Read only on closure. A missing fact cannot distinguish a merge.
+		std::optional<bool>            Merged = std::nullopt;
+		std::optional<bool>            Draft  = std::nullopt;
+		std::optional<github_actor_id> AuthorIdentity;
+		core::queue_waiting_facts      Waiting;
 		/// Required title/reviews are complete; only the added summary hit a bound.
 		bool WaitingLimited = false;
 		/// [[BPR-1407]]. Age, size and comment count from the pull request read.

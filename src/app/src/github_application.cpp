@@ -1,4 +1,5 @@
 #include "bpr/app/github_application.hpp"
+#include "bpr/application/babysat_feedback.hpp"
 #include "bpr/application/review_mutation_diagnostics.hpp"
 #include "bpr/application/review_queue_facts.hpp"
 #include "bpr/application/writing_hooks.hpp"
@@ -562,7 +563,7 @@ namespace bpr::app {
 			.Agent        = "profile-" + std::to_string(profile->value()),
 			.AgentName    = agent_display_name(*profile).toStdString(),
 			.Profile      = profile->value(),
-			.Instructions = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_description) },
+			.Instructions = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::local_description),
 			.WritingStyle = application::writing_style_for(prefs->WritingHooks, true),
 		};
 		if (AgentSetup) {
@@ -1239,30 +1240,10 @@ namespace bpr::app {
 	/// Feedback and the replies view take them.
 	auto github_application::implementation::feedback_threads_now() const -> std::vector<core::feedback_thread_input>
 	{
-		auto threads = std::vector<core::feedback_thread_input>{ };
-		if (!WindowRead || !WindowRead->accepted_snapshot() || WindowRead->accepted_snapshot()->ReviewThreadsAvailability != application::github_collection_availability::available) {
-			return threads;
+		if (!WindowRead || !WindowRead->accepted_snapshot()) {
+			return { };
 		}
-		for (const auto& thread : WindowRead->accepted_snapshot()->ReviewThreads) {
-			auto input = core::feedback_thread_input{ .Id           = std::string{ thread.Thread.value() },
-													  .Path         = thread.Path,
-													  .Line         = thread.Line,
-													  .OriginalLine = thread.OriginalLine,
-													  .LeftSide     = thread.DiffSide == application::github_diff_side::left,
-													  .FileLevel    = thread.Subject == application::github_review_thread_subject::file,
-													  .Resolved     = thread.Resolved,
-													  .Outdated     = thread.Outdated };
-			if (!thread.Comments.empty()) {
-				// The lines the first comment was written on.
-				input.OriginalCommit    = thread.Comments.front().Observation.OriginalCommit;
-				input.OriginalStartLine = thread.Comments.front().Observation.OriginalStartLine;
-			}
-			for (const auto& comment : thread.Comments) {
-				input.Posts.push_back({ .Id = std::string{ comment.Comment.value() }, .Author = comment.Author ? comment.Author->Login : std::string{ }, .Body = comment.Body, .Deleted = comment.Deleted });
-			}
-			threads.push_back(std::move(input));
-		}
-		return threads;
+		return application::feedback_threads_of(*WindowRead->accepted_snapshot());
 	}
 
 	/// RFC-BPR-0145 AC07 ([[BPR-2573]]). What the replies view knows of the
@@ -1305,28 +1286,8 @@ namespace bpr::app {
 			return;
 		}
 		const auto& snapshot = *WindowRead->accepted_snapshot();
-		auto        source   = core::feedback_source{
-			.Repository  = snapshot.Repository.Owner + "/" + snapshot.Repository.Name,
-			.Number      = snapshot.PullRequest.Number.value(),
-			.Viewer      = reading->Viewer,
-			.Head        = std::string{ snapshot.PullRequest.HeadOid.value() },
-			.ThreadsRead = snapshot.ReviewThreadsAvailability == application::github_collection_availability::available,
-			.Threads     = feedback_threads_now(),
-		};
-		for (const auto& review : snapshot.Reviews) {
-			const auto kind = review.State == application::github_review_state::changes_requested ? core::feedback_review_kind::changes_requested
-				: review.State == application::github_review_state::commented                     ? core::feedback_review_kind::commented
-																								  : core::feedback_review_kind::other;
-			source.Reviews.push_back({ .Id = std::string{ review.Review.value() }, .Author = review.Author ? review.Author->Login : std::string{ }, .Body = review.Body, .Kind = kind });
-		}
-		// The checks as the Overview judged them: requiredness from the
-		// branch's policy, the commit each ran on.
-		if (PublishedOverview && OverviewResolutionsSnapshot == std::optional{ snapshot.Snapshot }) {
-			for (const auto& row : PublishedOverview->CheckRows) {
-				source.Checks.push_back(
-					{ .Name = row.Name, .Run = row.Identity, .Commit = row.Commit, .Required = row.Requirement.starts_with("Required"), .Failed = row.Failed });
-			}
-		}
+		auto        source   = application::feedback_source_of(snapshot, LastAcceptedHandoff ? std::string{ LastAcceptedHandoff->Hostname.value() } : PublishedHostname,
+															   PublishedOverview && OverviewResolutionsSnapshot == std::optional{ snapshot.Snapshot } ? &*PublishedOverview : nullptr);
 		Window->set_feedback_source(std::move(source));
 		// RFC-BPR-0124 ([[BPR-2112]]). A step waiting on GitHub's read.
 		observe_feedback_response();

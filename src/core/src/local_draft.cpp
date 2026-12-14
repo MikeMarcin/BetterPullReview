@@ -6,6 +6,7 @@
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_response.hpp"
 #include "bpr/core/feedback_result.hpp"
+#include "bpr/core/local_draft_history.hpp"
 #include "bpr/core/returning_review.hpp"
 #include "bpr/core/review_cycle_publication.hpp"
 #include "bpr/core/sha256.hpp"
@@ -785,6 +786,27 @@ namespace bpr::core {
 			.Created    = aNow,
 			.Updated    = aNow,
 		};
+		if (!valid(draft)) {
+			return std::unexpected{ draft_refusal::invalid };
+		}
+		return draft;
+	}
+
+	auto capture_history(const local_draft& aDraft, const history_result& aExpected, local_draft_candidate aObserved, std::int64_t aNow)
+		-> std::expected<local_draft, draft_refusal>
+	{
+		const auto* latest = latest_candidate(aDraft);
+		if (!latest || latest->Head != aExpected.Before || aExpected.After != aObserved.Head || !aObserved.Included.empty() || (aExpected.TargetTip && (aObserved.TargetTip != *aExpected.TargetTip || aObserved.Base != *aExpected.TargetTip))) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		if (!aExpected.SameMaterial) {
+			return add_candidate(aDraft, aDraft.Version, std::move(aObserved), aNow);
+		}
+		if (!latest->Included.empty() || aObserved.Base != latest->Base || aObserved.Changes != latest->Changes || aObserved.Qualifications != latest->Qualifications) {
+			return std::unexpected{ draft_refusal::stale };
+		}
+		auto draft                   = advanced(aDraft, aNow);
+		draft.Candidates.back().Head = aObserved.Head;
 		if (!valid(draft)) {
 			return std::unexpected{ draft_refusal::invalid };
 		}

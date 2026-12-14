@@ -14,11 +14,13 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
+#include "bpr/core/babysitting.hpp"
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
+#include "bpr/core/local_draft_history.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_draft_tour.hpp"
 #include "bpr/core/local_tour_view.hpp"
@@ -213,6 +215,7 @@ namespace bpr::application {
 		/// (`local_draft_workbench_projection::DraftedReplies`) for the pull
 		/// request's own drafts; nothing is posted. Empty for any other question.
 		std::vector<core::feedback_asked_item> FeedbackReplies;
+		bool                                   AcceptsProposals = true;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a
@@ -270,6 +273,8 @@ namespace bpr::application {
 		/// also run the author's Git in the worktree: fetch, merge and commit,
 		/// never push (`agent_launch_grant::AuthorGit`).
 		bool Git = false;
+		/// Only Squash and Rebase may run rebase.
+		bool RewriteHistory = false;
 		/// The scratch folder limit as set, for the agent's instruction.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
 		/// What the run does as it does it, on the agent lane.
@@ -448,6 +453,9 @@ namespace bpr::application {
 		std::string              Location;
 		/// The draft, when one exists (resumed, created or moved).
 		std::optional<core::local_draft> Draft;
+		/// [[BPR-2563]]. Provenance for the preview in Draft->Evaluation.
+		/// Neither is written to the local store by preparation.
+		std::optional<core::babysat_preparation_run> PreparedFeedback;
 		/// The candidate shown, by ordinal.
 		std::uint64_t Shown = 0;
 		/// What the worktree shows now, for the header and the working edits.
@@ -598,7 +606,8 @@ namespace bpr::application {
 		/// RFC-BPR-0145 ([[BPR-2572]]): with `aFeedbackWords`, the run was
 		/// Iterate… on the result, and the words are kept with the report.
 		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost,
-								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { }, std::optional<std::string> aFeedbackWords = std::nullopt);
+								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { }, std::optional<std::string> aFeedbackWords = std::nullopt, std::optional<core::history_result> aHistory = std::nullopt, const core::feedback_observed_files& aFeedbackFiles = { });
+		void reverted_feedback_file(const std::string& aPath);
 		void remove_note(std::uint64_t aNote);
 		/// \brief RFC-BPR-0115 ([[BPR-2069]]). Keep local or Keep all local:
 		/// the findings become Local comments of agent origin in one write.
@@ -617,13 +626,15 @@ namespace bpr::application {
 		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Accept the evaluation's
 		/// proposals for the items named, of the list shown, in one write.
 		/// Returns how many were accepted.
+		/// [[BPR-2563]]. An empty list also withdraws discarded answers.
+		void set_prepared_feedback(std::vector<core::babysat_preparation_run> aAnswers);
 		auto accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
 		/// \brief RFC-BPR-0145 ([[BPR-2571]]) AC02. The author's answer to an
 		/// item the evaluation proposed Needs your answer; empty takes it back.
 		void answer_feedback(std::string aItem, std::string aText);
 		/// \brief RFC-BPR-0124 ([[BPR-2112]]). Keeps the response being
 		/// published, step by step, so a stopped one resumes with what remains.
-		void record_feedback_response(core::feedback_response_record aRecord);
+		void record_feedback_response(core::feedback_response_record aRecord, std::function<void(bool)> aSaved = { });
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Places each anchor on the
 		/// latest candidate: the reviewer's lines are read from the anchor's
 		/// commit in the worktree's objects, the candidate's from the store

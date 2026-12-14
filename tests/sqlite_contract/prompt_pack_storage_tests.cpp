@@ -7,9 +7,13 @@
 // gains it and keeps its prompts.
 #include "../support/test_expectation.hpp"
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
+#include "bpr/adapters/sqlite/profile_registry_store.hpp"
+#include "bpr/adapters/sqlite/prompt_check.hpp"
 #include "bpr/application/agent_configuration_exchange.hpp"
 #include "bpr/core/prompt_pack.hpp"
+#include "platform_test_support.hpp"
 #include "scratch_root.hpp"
+#include <map>
 
 #include <sqlite3.h>
 
@@ -112,10 +116,10 @@ namespace {
 			return preview.value_or(application::agent_configuration_preview{ });
 		}
 
-		[[nodiscard]] auto apply(const application::agent_configuration_preview& aPreview, core::prompt_pack_choices aChoices) -> std::optional<application::agent_configuration_host::applied>
+		[[nodiscard]] auto apply(const application::agent_configuration_preview& aPreview, core::prompt_pack_choices aChoices, std::vector<std::size_t> aPrompts = { }) -> std::optional<application::agent_configuration_host::applied>
 		{
 			auto outcome = std::optional<application::agent_configuration_host::applied>{ };
-			Host.apply(aPreview, { }, { }, [&outcome](application::agent_configuration_host::applied aApplied) { outcome = std::move(aApplied); }, { }, std::move(aChoices));
+			Host.apply(aPreview, { }, std::move(aPrompts), [&outcome](application::agent_configuration_host::applied aApplied) { outcome = std::move(aApplied); }, { }, std::move(aChoices));
 			settle();
 			return outcome;
 		}
@@ -126,6 +130,73 @@ namespace {
 		std::unique_ptr<application::agent_configuration_store_port> Store;
 		application::agent_configuration_host                        Host;
 	};
+
+	/// [[BPR-2229]]. The file the Import dialog shows, through the exchange
+	/// host and a reopened profile. Only the two checked rows can be stored.
+	void check_mixed_import()
+	{
+		tests::sqlite_contract::scratch_root root{ "prompt-check" };
+		const auto                           inventory = [&] {
+			auto files = std::map<std::filesystem::path, std::string>{ };
+			for (const auto& entry : std::filesystem::recursive_directory_iterator(root.path())) {
+				if (entry.is_regular_file()) {
+					auto stream = std::ifstream{ entry.path(), std::ios::binary };
+					expect(stream.good(), "read each profile file for the before/after check");
+					files.emplace(entry.path(), std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{ } });
+				} else {
+					files.emplace(entry.path(), std::string{ });
+				}
+			}
+			return files;
+		};
+		const auto empty = inventory();
+		expect(!adapters::sqlite::read_profile_prompts(root.path(), "Default") && inventory() == empty, "checking a missing profile does not adopt Default");
+		expect(adapters::sqlite::make_profile_registry_store(root.path())->load({ }).has_value(), "a registered profile");
+		auto       viewer = profile{ root.path() };
+		const auto before = viewer.snapshot();
+		{
+			const auto cancelled = viewer.read(BPR_PROMPT_CHECK_FIXTURE);
+			expect(cancelled.File.PromptPack && cancelled.File.Prompts.size() == 2U && viewer.snapshot() == before, "opening the preview writes nothing");
+		}
+		auto importer = profile{ root.path() };
+		expect(importer.snapshot() == before, "closing the preview without applying it changes nothing");
+		const auto preview = importer.read(BPR_PROMPT_CHECK_FIXTURE);
+		const auto plan    = core::plan_prompt_pack_import(*preview.File.PromptPack, before.PromptMacros.Differences, core::shipped_prompt_macros());
+		const auto choices = core::default_prompt_pack_choices(plan);
+		expect(choices.Take == std::vector<std::size_t>{ 0U } && choices.Remove.empty() && plan.Items.size() == 5U && std::ranges::count(plan.Items, core::prompt_pack_standing::refused, &core::prompt_pack_item_plan::Standing) == 4, "only the new suggested prompt can be added");
+		expect(!preview.File.Prompts[0].Problem && preview.File.Prompts[1].Problem == core::configuration_item_problem::fixed_result, "only the stop comment can change");
+		const auto applied = importer.apply(preview, choices, { 0U });
+		expect(applied && applied->has_value() && (*applied)->first == application::agent_configuration_outcome::applied, "the two checked changes apply together");
+		auto saved = profile{ root.path() }.snapshot();
+		expect(saved.Hooks.flow(core::flow_prompt::comment).Text == "Explain why this change belongs in the tour." && saved.Hooks.Revision == before.Hooks.Revision + 1U, "one changed flow");
+		expect(saved.PromptMacros.Revision == before.PromptMacros.Revision + 1U && saved.PromptMacros.Differences.Own.size() == 1U && saved.PromptMacros.Differences.Own.front().Id == "e71a9f0d-b8c2-46e9-9c46-e9521f71ac01", "one added suggested prompt");
+		const auto original = inventory();
+		const auto seen     = adapters::sqlite::read_profile_prompts(root.path(), "Default");
+		expect(seen && seen->Hooks == saved.Hooks && seen->Macros == saved.PromptMacros.Differences, "the check reads edits and suggested prompts through the same codecs");
+		expect(!adapters::sqlite::read_profile_prompts(root.path(), "Missing") && inventory() == original, "checks create no files and change no profile bytes");
+		const auto again = core::plan_prompt_pack_import(*preview.File.PromptPack, seen->Macros, core::shipped_prompt_macros());
+		expect(again.Items.front().Standing == core::prompt_pack_standing::unchanged, "an imported suggestion is no longer offered as Add");
+		// The open writer has committed an edit to its WAL. A main-file
+		// copy alone would silently report the old built-in text here.
+		sqlite3*   db   = nullptr;
+		const auto file = (root.path() / "state/v1/workbench-settings.sqlite3").u8string();
+		expect(sqlite3_open(reinterpret_cast<const char*>(file.c_str()), &db) == SQLITE_OK, "an open profile");
+		expect(sqlite3_exec(db, "UPDATE workbench_preferences SET writing_style='Keep it short.' WHERE singleton=1", nullptr, nullptr, nullptr) == SQLITE_OK && sqlite3_changes(db) == 1, "the writer commits new text");
+		const auto wal             = root.path() / "state" / "v1" / "workbench-settings.sqlite3-wal";
+		const auto protectedBefore = tests::sqlite_contract::is_owner_private(wal, false);
+		const auto live            = inventory();
+		const auto changed         = adapters::sqlite::read_profile_prompts(root.path(), "1");
+		expect(changed && changed->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::writing_style)] == "Keep it short." && inventory() == live, "committed WAL edits are visible without writing to the live database, WAL or index");
+		expect(tests::sqlite_contract::is_owner_private(wal, false) == protectedBefore, "reading leaves WAL protection unchanged");
+		expect(tests::sqlite_contract::make_permissive(wal, false), "grant an extra reader on the disposable WAL");
+		expect(!adapters::sqlite::read_profile_prompts(root.path(), "1") && inventory() == live && !tests::sqlite_contract::is_owner_private(wal, false), "refuse a shared WAL without repairing it or falling back to stale settings");
+		expect(tests::sqlite_contract::make_owner_private(wal, false), "restore private access before closing the writer");
+		expect(sqlite3_close(db) == SQLITE_OK, "the writer can close normally");
+		saved.PromptMacros                           = before.PromptMacros;
+		saved.Hooks.flow(core::flow_prompt::comment) = before.Hooks.flow(core::flow_prompt::comment);
+		saved.Hooks.Revision                         = before.Hooks.Revision;
+		expect(saved == before, "no other flow, feature or profile setting changed");
+	}
 
 	/// Exports `aChosen` under `aPack` the way the composition does: the
 	/// pack recorded first, then the file written.
@@ -153,6 +224,7 @@ namespace {
 
 int main()
 try {
+	check_mixed_import();
 	tests::sqlite_contract::scratch_root scratch{ "prompt-pack-sender" };
 	tests::sqlite_contract::scratch_root second{ "prompt-pack-recipient" };
 	auto                                 sender    = profile{ scratch.path() };
@@ -178,7 +250,7 @@ try {
 	expect(std::ranges::all_of(sent.Differences.Own, [&packId](const core::prompt_macro& aMacro) { return aMacro.Pack && aMacro.Pack->Pack == packId && aMacro.Pack->Version == 1U; }),
 		   "a restart reads both linked to the pack at version 1");
 	const auto bytes = read_file(file, core::maximum_agent_configuration_bytes);
-	expect(bytes && bytes->find("\"version\": 5") != std::string::npos && bytes->find(oldId) == std::string::npos, "the file is version 5 and carries no old identity");
+	expect(bytes && bytes->find("\"version\": 6") != std::string::npos && bytes->find(oldId) == std::string::npos, "the file is version 6 and carries no old identity");
 
 	// The recipient has a prompt of their own and nothing from the pack.
 	auto mine = core::prompt_macro_differences{ };
@@ -236,7 +308,7 @@ try {
 
 	// A file with no prompt chosen holds no pack.
 	const auto plain = application::export_agent_configuration(sender.snapshot(), { }, { }, "Plain", "BetterPullReview test");
-	expect(plain && plain->find("\"version\": 5") != std::string::npos && plain->find("prompt_pack") == std::string::npos, "no prompt chosen: no pack");
+	expect(plain && plain->find("\"version\": 6") != std::string::npos && plain->find("\"prompt_pack\":") == std::string::npos, "no prompt chosen: no pack");
 
 	// A store made before the pack table: the next open makes it, and the
 	// prompts read as the reviewer's own; a link no prompt names is not read.

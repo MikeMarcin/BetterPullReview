@@ -17,6 +17,8 @@
 #include <QDateTime>
 #include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QSet>
 #include <QStatusBar>
 #include <QString>
@@ -380,8 +382,40 @@ namespace bpr::qt {
 				BabysittingStatement->present(text(core::babysat_preparation_statement(Babysitting.Agent, Babysitting.State.Budget)));
 				static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::stated }));
 			}
+			if (aItem.Membership.authored() && WorktreeDispatch.ChooseExisting) {
+				if (BabysittingStatement != nullptr && BabysittingStatement->isVisible()) {
+					connect(BabysittingStatement, &QDialog::finished, this, [this, item = aItem] { offer_babysat_folder(item); }, Qt::SingleShotConnection);
+				} else {
+					offer_babysat_folder(aItem);
+				}
+			}
 		}
 		update_babysitting_actions();
+	}
+
+	void workbench_window::offer_babysat_folder(const core::queue_item& aItem)
+	{
+		const auto& ref = aItem.Ref;
+		if (!core::babysat(Babysitting.State, ref) || std::ranges::any_of(DraftHome.Marks, [&](const auto& aMark) {
+				return core::same_login(aMark.Host, ref.Host) && core::same_login(aMark.Owner + "/" + aMark.Name, ref.Repository) && aMark.Number == static_cast<std::uint64_t>(ref.Number);
+			})) {
+			return;
+		}
+		auto* const question = new QMessageBox{ QMessageBox::Question, tr("Babysitting %1").arg(named(ref)), tr("Choose the folder where this branch is checked out?"), QMessageBox::NoButton, this };
+		question->setAttribute(Qt::WA_DeleteOnClose);
+		question->setObjectName(QStringLiteral("babysatFolderOffer"));
+		question->setInformativeText(tr("You can check now, rerun a check, merge the base or ask for review without a local folder."));
+		auto* const choose = question->addButton(tr("Choose folder…"), QMessageBox::AcceptRole);
+		question->addButton(tr("Later"), QMessageBox::RejectRole);
+		connect(question, &QMessageBox::finished, this, [this, question, choose, ref] {
+			if (question->clickedButton() != choose || !core::babysat(Babysitting.State, ref) || QueueLanding == nullptr) {
+				return;
+			}
+			if (const auto current = QueueLanding->item_for(ref)) {
+				open_author_destination(*current, author_destination::folder);
+			}
+		});
+		question->open();
 	}
 
 	void workbench_window::update_babysitting_actions()
@@ -550,14 +584,11 @@ namespace bpr::qt {
 		if (found == pullRequests.end()) {
 			return std::nullopt;
 		}
-		const auto read = std::ranges::find(Babysitting.Reads, aRef, &application::babysat_last_read::Ref);
-		const auto item = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
-		const auto move = item ? core::next_move_for(*item) : std::nullopt;
-		const auto now  = (HomeClock ? HomeClock() : std::nullopt).value_or(QDateTime::currentSecsSinceEpoch());
-		// The core assembles the status from what babysitting observed; no
-		// agent runs for it. Prepared answers and the response's stage are the
-		// hand-off's to supply (BPR-2568).
-		auto status = core::babysat_status_of(*found, read == Babysitting.Reads.end() ? std::nullopt : std::optional{ read->Read }, { }, { }, move, now);
+		const auto read   = std::ranges::find(Babysitting.Reads, aRef, &application::babysat_last_read::Ref);
+		const auto item   = QueueLanding != nullptr ? QueueLanding->item_for(aRef) : std::nullopt;
+		const auto move   = item ? core::next_move_for(*item) : std::nullopt;
+		const auto now    = (HomeClock ? HomeClock() : std::nullopt).value_or(QDateTime::currentSecsSinceEpoch());
+		auto       status = core::babysat_status_with_workflow(Babysitting.State, *found, read == Babysitting.Reads.end() ? std::nullopt : std::optional{ read->Read }, Babysitting.Workflows, move, now);
 		if (item && !item->Facts.Title.empty()) {
 			status.Title = item->Facts.Title;
 		}
@@ -636,11 +667,13 @@ namespace bpr::qt {
 		case core::babysat_button::address_feedback:
 		case core::babysat_button::fix_failure:
 		case core::babysat_button::open_conflict:
-			// Address feedback's stage, Fix the failure and the local draft at
-			// Merge target in are the hand-off's (BPR-2568); until then the
-			// press opens the pull request, writing nothing.
 			if (const auto item = QueueLanding != nullptr ? QueueLanding->item_for(ref) : std::nullopt) {
-				open_home_item(*item);
+				if (BabysittingStatus != nullptr) {
+					BabysittingStatus->close();
+				}
+				open_author_destination(*item, aStatus.Button == core::babysat_button::open_conflict ? author_destination::conflict : author_destination::feedback);
+			} else {
+				statusBar()->showMessage(tr("Refresh Home to open %1.").arg(named(ref)), 8000);
 			}
 			break;
 		}

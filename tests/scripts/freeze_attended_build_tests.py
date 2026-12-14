@@ -122,7 +122,7 @@ def frozen_root(directory: Path, name: str, *, required: list[str], next_push: b
                 extra: list[str] | None = None, ready: str = "ATTENDED_FILE_SHOWN",
                 open_file: str | None = "src/engine/renderer.cpp", fixture_agent: bool = True) -> Path:
     root = directory / name
-    executable = root / "src" / freeze.EXECUTABLE
+    executable = root / "src" / freeze.layout(sys.platform, live=False).executable
     executable.parent.mkdir(parents=True)
     # [[BPR-2177]]. The build's fixture agent, which the executable names.
     executable.write_text(stand_in + ("# names /fixture-agent\n" if fixture_agent else ""))
@@ -202,6 +202,11 @@ def windows_and_remove(script: str) -> None:
         expect(mac.preset == "app-release" and any(option.endswith("/scripts/jobserver_ninja.py") for option in mac.configure)
                and mac.executable == (freeze.LIVE_EXECUTABLE if live else freeze.EXECUTABLE) and mac.build_options == (),
                f"a macOS freeze is unchanged: app-release through the jobserver ({live}): {mac!r}")
+    linux = freeze.layout("linux", live=False)
+    expect(linux.executable == "build/app-release-tests/src/app/better_pull_review"
+           and "-DBUILD_TESTING=ON" in linux.configure
+           and any(option.endswith("/scripts/jobserver_ninja.py") for option in linux.configure),
+           f"the Linux fixture launcher needs the native executable in the tests-on tree: {linux!r}")
     expect(freeze.layout("win32", live=True).build != freeze.layout("win32", live=False).build,
            "a Windows live tree and a tests-on tree are apart")
     expect("-DCMAKE_TEST_BUILD_DEPENDS=OFF" in freeze.layout("win32", live=True).configure,
@@ -298,6 +303,16 @@ def main() -> int:
            "the path the v001 launchers checked does not exist, so a check of it can only fail")
     expect(freeze.fixture_paths(repository, "no-such-fixture-v1") == [], "an unknown fixture has no tree")
 
+    expect(freeze.overview_launches(["github-com --reviewer-request-probe", "check-failure-v1"])
+           == {"github-com": ["--reviewer-request-probe"], "check-failure-v1": []},
+           "the extra arguments belong to just one launch")
+    for bad in ([""], ["../other"], ["--flag"], ["github-com", "GitHub-com"], ["name 'unclosed"]):
+        try:
+            freeze.overview_launches(bad)
+        except ValueError:
+            continue
+        expect(False, f"unsafe, duplicate or malformed launch name was accepted: {bad}")
+
     with contained_temporary_directory() as scratch:
         directory = Path(scratch)
         wrong = frozen_root(directory, "wrong", required=["tests/fixtures/github/pull-requests/conventional-comments-v1"], next_push=False)
@@ -379,6 +394,106 @@ def main() -> int:
         checked = launch(workshop, "--check")
         expect(checked.returncode == 0 and "CHECK_OK (first head): ATTENDED_WORKSHOP_SHOWN" in checked.stdout,
                f"further arguments name the root's own build tree and the look waits for its own line: {checked.stdout!r}")
+
+        response = frozen_root(directory, "response", required=[], next_push=False)
+        plan = freeze.layout(sys.platform, live=False)
+        program = response / "src" / plan.build / "tests/end_to_end/feedback_response_desktop_public_path"
+        program.parent.mkdir(parents=True)
+        agent = response / "src" / plan.build / "src/app/bpr_fixture_agent"
+        agent.write_text("frozen fixture agent")
+        program.write_text("""#!/bin/sh
+test "$GIT_ALLOW_PROTOCOL" = file && test "$GIT_CONFIG_NOSYSTEM" = 1 || exit 1
+test "$1" = --git && test -x "$2" && test "$3" = --agent && test -f "$4" || exit 2
+test "$5" = --attended-response && test "$7" = --check || exit 3
+echo "ATTENDED_RESPONSE_$6"
+""")
+        program.chmod(0o700)
+        images = freeze.desktop_images(response / "src", plan, history=False)
+        for step in ("plan", "published", "refused", "replies", "raised-proposal", "raised-result"):
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="Feedback", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready="ATTENDED_RESPONSE_" + step, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and "ATTENDED_RESPONSE_" + step in result.stdout,
+                   f"the frozen sample verifies the requested response: {result.stdout!r} {result.stderr!r}")
+        history = program.with_name("update_from_target_desktop_public_path")
+        history.write_text(program.read_text().replace("--attended-response", "--attended-history")
+                           .replace("ATTENDED_RESPONSE_", "ATTENDED_HISTORY_"))
+        history.chmod(0o700)
+        images = freeze.desktop_images(response / "src", plan, history=True)
+        for step in ("merge_target", "squash", "rebase", "grant", "changes"):
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="History", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready="ATTENDED_HISTORY_" + step, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and "ATTENDED_HISTORY_" + step in result.stdout,
+                   f"the frozen sample verifies the requested operation: {result.stdout!r} {result.stderr!r}")
+        for key, binary in (("proposal", "feedback_evaluation_desktop_public_path"), ("result", "feedback_result_desktop_public_path")):
+            sample = program.with_name(binary)
+            sample.write_text(program.read_text().replace("ATTENDED_RESPONSE_", f"ATTENDED_{key.upper()}_"))
+            sample.chmod(0o700)
+            images = freeze.desktop_images(response / "src", plan, history=False, preparation=key)
+            ready = f"ATTENDED_{key.upper()}_iterated"
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="After Iterate", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready=ready, response={**images, "step": "iterated"}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and ready in result.stdout, f"iterated sample: {result.stdout!r} {result.stderr!r}")
+        for key, step, binary in (("preparation", "check", "check_failure_public_path"),
+                                  ("feedback", "items", "feedback_evaluation_desktop_public_path"),
+                                  ("reviewed", "report", "babysat_preparation_public_path"),
+                                  ("reviewed", "thread", "babysat_preparation_public_path")):
+            sample = program.with_name(binary)
+            sample.write_text(program.read_text().replace("--attended-response", "--attended-preparation")
+                              .replace("ATTENDED_RESPONSE_", f"ATTENDED_{key.upper()}_"))
+            sample.chmod(0o700)
+            images = freeze.desktop_images(response / "src", plan, history=False, preparation=key)
+            ready = f"ATTENDED_{key.upper()}_{step}"
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="Prepared", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready=ready, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and ready in result.stdout, f"prepared answer sample: {result.stdout!r} {result.stderr!r}")
+        versions = program.parent.parent / "adapters_qt/prompts_page"
+        versions.parent.mkdir(exist_ok=True)
+        versions.write_text('#!/bin/sh\ntest "$1" = --prompt-versions && test "$3" = --check || exit 3\necho ATTENDED_VERSIONS_$2\n')
+        versions.chmod(0o700)
+        images = freeze.desktop_images(response / "src", plan, history=False, preparation="versions")
+        for step in ("flow", "labels"):
+            ready = f"ATTENDED_VERSIONS_{step}"
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="Compare", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready=ready, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and ready in result.stdout, "the comparison opens on the selected edit")
+        prompt = program.parent.parent / "adapters_qt/agent_configuration_dialogs"
+        prompt.parent.mkdir(exist_ok=True)
+        prompt.write_text('#!/bin/sh\ntest "$1" = --prompt-check && test "$2" = --check || exit 3\necho ATTENDED_PROMPT_check\n')
+        prompt.chmod(0o700)
+        sample = response / "src/tests/fixtures/agent-configuration/prompt-check.bprsettings"
+        sample.parent.mkdir(parents=True, exist_ok=True)
+        sample.write_text("the mixed prompt fixture")
+        images = freeze.desktop_images(response / "src", plan, history=False, preparation="prompt")
+        (response / "launch.py").write_text(freeze.render_launcher(
+            root=response, title="Prompts", commit="0" * 40, fixture="parser", open_file=None,
+            required=[], next_push=False, ready="ATTENDED_PROMPT_check", response={**images, "step": "check"}))
+        result = launch(response, "--check")
+        expect(result.returncode == 0 and "ATTENDED_PROMPT_check" in result.stdout, "the preview opens without a model")
+        sample.write_text("different file")
+        expect(launch(response, "--check").returncode != 0, "the exact preview file is frozen")
+        sample.write_text("the mixed prompt fixture")
+        agent.write_text("changed")
+        result = launch(response, "--check")
+        expect(result.returncode != 0 and "RESPONSE_IMAGE_CHANGED" in result.stdout,
+               "a substituted agent cannot run in the frozen desktop sample")
+        agent.unlink()
+        agent.symlink_to(program)
+        try:
+            freeze.desktop_images(response / "src", plan, history=False)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a fixture agent must not be a symbolic link")
 
         overview = frozen_root(directory, "overview", required=[], next_push=False, stand_in=OVERVIEW_STAND_IN,
                                ready=freeze.OPENED, open_file=None)

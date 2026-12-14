@@ -8,12 +8,12 @@
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/feedback_label_settings.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/resident_filter.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/skill_completer.hpp"
 #include "bpr/qt/workbench_window.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -566,8 +566,12 @@ namespace {
 		// "Save my copy to Downloads first", the run limit its toggle, and
 		// (RFC-BPR-0104 as amended 2026-11-11) the scratch folders how long
 		// an unused one is kept, and ([[BPR-2293]]) the retained agent
-		// workspaces theirs; none is a sign-in switch.
-		const auto boxes = page->findChildren<QCheckBox*>();
+		// workspaces theirs. [[BPR-2101]] adds three independent opt-ins.
+		auto boxes = page->findChildren<QCheckBox*>();
+		for (const auto& name : { QStringLiteral("settingsCleanupMerged"), QStringLiteral("settingsCleanupClosed"), QStringLiteral("settingsCleanupRemoved") }) {
+			auto* const choice = page->findChild<QCheckBox*>(name);
+			expect(choice != nullptr && !choice->isChecked() && boxes.removeOne(choice), "each cleanup event is offered once and off by default");
+		}
 		expect(std::ranges::count_if(boxes,
 									 [](const QCheckBox* aBox) {
 										 return aBox->objectName() != QStringLiteral("reviewSkillKeepCopy") && aBox->objectName() != QStringLiteral("settingsRunLimitOn")
@@ -700,160 +704,51 @@ auto main(int argc, char** argv) -> int
 	test_every_page_exists_with_a_notice();
 	{
 		qt::workbench_window        window;
-		auto*                       panel = window.writing_hooks();
-		auto*                       hook  = panel->findChild<QListWidget*>("writingHookChoice");
-		auto*                       text  = panel->findChild<QPlainTextEdit*>("writingHookInstructions");
-		unsigned                    tests = 0, saves = 0;
+		auto* const                 panel = window.flow_editor();
+		auto* const                 text  = panel->findChild<QPlainTextEdit*>("writingHookInstructions");
+		auto* const                 badge = panel->findChild<QLabel*>("writingHookBadge");
+		auto* const                 save  = panel->findChild<QPushButton*>("writingHookSave");
+		auto* const                 reset = panel->findChild<QPushButton*>("writingHookReset");
+		auto* const                 undo  = panel->findChild<QPushButton*>("writingHookUndo");
+		auto* const                 test  = panel->findChild<QPushButton*>("writingHookTest");
 		core::writing_hook_settings settings;
-		panel->set_dispatch([&](core::writing_hook aSelected, std::string aInstructions) { ++saves;settings.Overrides[static_cast<std::size_t>(aSelected)]=std::move(aInstructions);++settings.Revision;panel->present(settings);return true; }, [&](core::writing_hook) { ++tests; });
-		expect(hook->count() == 28 && hook->item(0)->text() == "Tour tab" && hook->item(3)->text() == "Enhance a stop" && hook->item(4)->text() == "Comments and notes" && hook->item(5)->text() == "Review feedback"
-				   && hook->item(6)->text() == "Enhance writing" && hook->item(7)->text() == "Local drafts" && hook->item(8)->text() == "Description writing"
-				   && hook->item(9)->text() == "Change discussion" && hook->item(10)->text() == "Commit message" && hook->item(11)->text() == "Plan and run a check" && hook->item(12)->text() == "Self-review" && hook->item(13)->text() == "Evaluate feedback" && hook->item(14)->text() == "Draft replies" && hook->item(15)->text() == "Agent tab" && hook->item(16)->text() == "Suggested comments"
-				   && hook->item(17)->text() == "What changed" && hook->item(18)->text() == "Was this addressed" && hook->item(19)->text() == "Explain this file" && hook->item(20)->text() == "Suggest the change" && hook->item(21)->text() == "Update from target" && hook->item(22)->text() == "Reconcile after an update" && hook->item(23)->text() == "Why a check failed" && hook->item(24)->text() == "Review skill" && hook->item(25)->text() == "Features" && hook->item(26)->text() == "Writing style" && hook->item(27)->text() == "Comment labels" && !text->toPlainText().isEmpty(),
-			   "[[BPR-1917]], [[BPR-2051]], [[BPR-2059]], RFC-BPR-0110, RFC-BPR-0114, RFC-BPR-0116 every built-in prompt is listed under where it is used: [[BPR-2274]] two tour prompts and a stop's Enhance, review feedback and the one Enhance writing prompt (owner look 2026-11-10), the local-authoring prompts with RFC-BPR-0115's Self-review, the suggested-comment format, the returning questions, the update prompt, RFC-BPR-0096's reconcile prompt and the review skill, then [[BPR-2264]] the Writing style Feature under Features");
-		{
-			// RFC-BPR-0096, continue-at-latest amendment: Ask <agent> to
-			// reconcile's prompt is edited, saved and reset like the others,
-			// and is not tried on a sample passage.
-			panel->select_hook(core::writing_hook::reconcile_move);
-			const auto index = static_cast<std::size_t>(core::writing_hook::reconcile_move);
-			expect(text->toPlainText().toUtf8().toStdString() == application::default_reconcile_prompt() && !panel->findChild<QPushButton*>("writingHookTest")->isEnabled(),
-				   "the reconcile prompt shows its built-in text and has no sample test");
-			text->setPlainText(QStringLiteral("Merge the saved branch and run the tests."));
-			panel->findChild<QPushButton*>("writingHookSave")->click();
-			expect(settings.Overrides[index] == "Merge the saved branch and run the tests." && application::effective_reconcile_prompt(settings) == "Merge the saved branch and run the tests.",
-				   "a saved reconcile prompt is the one sent");
-			panel->findChild<QPushButton*>("writingHookReset")->click();
-			expect(text->toPlainText().toUtf8().toStdString() == application::default_reconcile_prompt(), "Reset brings the built-in reconcile prompt back");
+		auto                        tests = 0;
+		panel->set_dispatch([&](const std::string_view aId, std::string aText) {
+if(const auto flow=core::find_flow(aId)){settings.flow(*flow).Text=std::move(aText);}
+else if(const auto hook=application::writing_hook_of_purpose(aId);hook && core::feature_hook(*hook)){settings.Overrides[static_cast<std::size_t>(*hook)]=std::move(aText);}
+else{return false;}
+++settings.Revision;
+panel->present(settings);
+return true; }, [&tests](core::writing_hook) { ++tests; });
+		expect(window.findChild<QWidget*>("reviewSkillPanel") == nullptr && window.findChild<QWidget*>("writingHookChoice") == nullptr, "one library and no retired skill panel");
+		const auto libraryRows = panel->library_rows();
+		expect(libraryRows.size() == core::flow_prompt_count + 2U && libraryRows.back().Group == "Features", "all the shipped flow prompts and both editable Features");
+		for (const auto& flow : core::flow_definitions()) {
+			window.prompts()->select_flow(static_cast<int>(flow.Key));
+			expect(panel->selected_id() == flow.Id && text->toPlainText().toStdString() == application::default_flow_prompt(flow.Key) && !text->toPlainText().isEmpty(), "every flow starts on its own shipped text");
+			const auto& result = core::result_entry(flow.Result);
+			expect(panel->result_label()->text().contains(QString::fromUtf8(result.Label.data(), static_cast<qsizetype>(result.Label.size()))) && panel->result_label()->text().contains("Fixed"), "the flow Result is named and fixed");
+			text->setPlainText("Read this one flow.");
+			save->click();
+			expect(application::effective_flow_prompt(settings, flow.Key) == "Read this one flow." && panel->unsaved_count() == 0U && reset->isEnabled(), "the next read uses the saved edit");
+			reset->click();
+			expect(settings.flow(flow.Key).Text.empty() && text->toPlainText().toStdString() == application::default_flow_prompt(flow.Key), "reset removes just this flow's edit");
 		}
-		{
-			// [[BPR-2270]]. Comment labels shows the shipped convention;
-			// cleared and saved it is kept blank (no labels), not reset, and
-			// Reset brings the convention back.
-			panel->select_hook(core::writing_hook::comment_labels);
-			const auto index = static_cast<std::size_t>(core::writing_hook::comment_labels);
-			expect(text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(core::writing_hook::comment_labels) && text->toPlainText().contains(QStringLiteral("`suggestion`"))
-					   && !panel->findChild<QPushButton*>("writingHookTest")->isEnabled(),
-				   "Comment labels shows the Conventional Comments convention and is tried by asking the agent");
-			text->setPlainText(QString{ });
-			panel->findChild<QPushButton*>("writingHookSave")->click();
-			expect(settings.Overrides[index] == core::blank_feature_override && text->toPlainText().isEmpty()
-					   && panel->findChild<QLabel*>("writingHookSaveState")->text().startsWith(QStringLiteral("Blank for this profile")),
-				   "cleared and saved, Comment labels is kept blank and says nothing is sent");
-			expect(application::comment_labels_instructions(settings).empty(), "and a blank Comment labels sends nothing");
-			panel->findChild<QPushButton*>("writingHookReset")->click();
-			expect(settings.Overrides[index].empty() && text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(core::writing_hook::comment_labels),
-				   "Reset to built-in brings the convention back");
-		}
-		const std::array<core::writing_hook, 2> tourHooks = { core::writing_hook::outline, core::writing_hook::comment };
-		for (const auto tourHook : tourHooks) {
-			panel->select_hook(tourHook);
-			text->setPlainText("precise");
-			panel->findChild<QPushButton*>("writingHookSave")->click();
-		}
-		expect(tests == 0 && saves == 6, "loading and changing hooks never launches test: the reconcile prompt saved and reset, two tour prompts, and Comment labels blanked and reset");
-		panel->findChild<QPushButton*>("writingHookReset")->click();
-		expect(settings.Overrides[1].empty() && settings.Overrides[0] == "precise", "restore only current hook");
-		panel->findChild<QPushButton*>("writingHookTest")->click();
-		expect(tests == 1, "explicit test produces exactly one intent");
-		// [[BPR-1090]] The fifth hook: its own version, its own override, its reset, and a line that
-		// says it is sent only while the label helper is on. Test is for tour fields only.
-		auto* scope  = panel->findChild<QLabel*>("writingHookScope");
-		auto* source = panel->findChild<QLabel*>("writingHookSource");
-		auto* test   = panel->findChild<QPushButton*>("writingHookTest");
-		panel->select_hook(core::writing_hook::comment);
-		expect(scope->isHidden() && test->isEnabled() && source->text().contains("tour-stop-comment-v2"), "a tour hook shows no feedback line and can be tested");
-		panel->select_hook(core::writing_hook::feedback);
-		expect(panel->selected_hook() == core::writing_hook::feedback && text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(core::writing_hook::feedback), "the feedback row previews the shipped guidance");
-		expect(!scope->isHidden() && scope->text().startsWith("Off.") && source->text().contains("Built-in") && source->text().contains("review-feedback-v4"), "with the label helper off the row says the guidance is off");
-		expect(!test->isEnabled() && !test->toolTip().isEmpty(), "the tour-field test is unavailable for the feedback hook, with the reason");
+		panel->select_hook(core::writing_hook::comment_labels);
+		text->clear();
+		save->click();
+		expect(application::comment_labels_instructions(settings).empty() && !test->isEnabled(), "blank Comment labels disables the Feature");
+		reset->click();
+		expect(!application::comment_labels_instructions(settings).empty(), "reset brings labels back");
+		panel->select_hook(core::writing_hook::outline);
 		test->click();
-		expect(tests == 1, "and clicking it asks for nothing");
-		panel->present_label_helper(application::review_label_helper::on);
-		expect(scope->text().startsWith("On."), "turning the label helper on turns the guidance on");
-		text->setPlainText("Team rule");
-		panel->findChild<QPushButton*>("writingHookSave")->click();
-		expect(settings.Overrides[2] == "Team rule" && settings.Overrides[0] == "precise" && source->text().contains("Changed from built-in"), "the feedback override is its own");
-		panel->findChild<QPushButton*>("writingHookReset")->click();
-		expect(settings.Overrides[2].empty() && text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(core::writing_hook::feedback), "Restore default brings back the shipped guidance");
-		panel->present_label_helper(application::review_label_helper::off);
-		expect(scope->text().startsWith("Off."), "and turning the helper off again says so");
-		// [[BPR-2051]] Each Enhance prompt: its own default and version, its
-		// own override, and its restore; the others are untouched.
-		for (const auto [enhance, version] : std::array{ std::pair{ core::writing_hook::enhance_stop, "enhance-tour-stop-v1" }, std::pair{ core::writing_hook::enhance_writing, "enhance-writing-v1" } }) {
-			const auto index = static_cast<std::size_t>(enhance);
-			panel->select_hook(enhance);
-			expect(text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(enhance) && source->text().contains(QString::fromLatin1(version)) && scope->isHidden() && test->isEnabled(),
-				   "an Enhance prompt shows its shipped text and version, and can be tested");
-			text->setPlainText("Our voice");
-			panel->findChild<QPushButton*>("writingHookSave")->click();
-			expect(settings.Overrides[index] == "Our voice" && settings.Overrides[0] == "precise" && source->text().contains("Changed from built-in"), "its override is its own");
-			panel->findChild<QPushButton*>("writingHookReset")->click();
-			expect(settings.Overrides[index].empty() && text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(enhance), "Reset to built-in restores it in one click");
-		}
-		// [[BPR-2059]] The suggested-comment format: its shipped text and
-		// version, its own override and Reset; Test does not apply to it.
-		{
-			const auto index = static_cast<std::size_t>(core::writing_hook::suggested_comment);
-			panel->select_hook(core::writing_hook::suggested_comment);
-			expect(text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(core::writing_hook::suggested_comment) && source->text().contains(QStringLiteral("suggested-comment-v4"))
-					   && !test->isEnabled(),
-				   "the suggested-comment format shows its shipped text and version");
-			text->setPlainText("Short comments");
-			panel->findChild<QPushButton*>("writingHookSave")->click();
-			expect(settings.Overrides[index] == "Short comments" && settings.Overrides[0] == "precise", "its override is its own");
-			panel->findChild<QPushButton*>("writingHookReset")->click();
-			expect(settings.Overrides[index].empty() && text->toPlainText().toUtf8().toStdString() == application::default_writing_hook(core::writing_hook::suggested_comment), "Reset to built-in restores it");
-		}
-		// For a look at the row as drawn, when BPR_SETTINGS_RENDER_DIR is set.
-		if (const auto directory = qEnvironmentVariable("BPR_SETTINGS_RENDER_DIR"); !directory.isEmpty()) {
-			window.settings()->present(qt::settings_page::agents_and_context);
-			window.settings()->resize(900, 820);
-			panel->ensurePolished();
-			QApplication::processEvents();
-			expect(panel->grab().save(directory + QStringLiteral("/writing-hooks-feedback-off.png")), "the feedback row render is saved");
-			panel->present_label_helper(application::review_label_helper::on);
-			QApplication::processEvents();
-			expect(panel->grab().save(directory + QStringLiteral("/writing-hooks-feedback-on.png")), "the feedback row render is saved");
-			panel->select_hook(core::writing_hook::outline);
-			QApplication::processEvents();
-			expect(panel->grab().save(directory + QStringLiteral("/writing-hooks-outline.png")), "the outline row render is saved");
-			// [[BPR-2059]] The suggested-comment format, as shipped.
-			panel->select_hook(core::writing_hook::suggested_comment);
-			QApplication::processEvents();
-			expect(panel->grab().save(directory + QStringLiteral("/writing-hooks-suggested-comment.png")), "the suggested-comment row render is saved");
-		}
-	}
-	{
-		// [[BPR-1917]] AC1, AC2. A changed prompt is marked in the list and
-		// beside its title; unsaved edits survive moving to another prompt;
-		// Reset to built-in restores the default and Undo reset brings the
-		// text back unsaved; the preview shows what the run receives, with a
-		// skill it names brought in ([[BPR-1916]] AC3: completion lists each
-		// skill with its source).
-		qt::workbench_window        window;
-		auto*                       panel = window.writing_hooks();
-		auto*                       list  = panel->findChild<QListWidget*>("writingHookChoice");
-		auto*                       text  = panel->findChild<QPlainTextEdit*>("writingHookInstructions");
-		auto*                       badge = panel->findChild<QLabel*>("writingHookBadge");
-		auto*                       state = panel->findChild<QLabel*>("writingHookSaveState");
-		auto*                       save  = panel->findChild<QPushButton*>("writingHookSave");
-		auto*                       reset = panel->findChild<QPushButton*>("writingHookReset");
-		auto*                       undo  = panel->findChild<QPushButton*>("writingHookUndo");
-		core::writing_hook_settings settings;
-		panel->set_dispatch([&](core::writing_hook aSelected, std::string aInstructions) { settings.Overrides[static_cast<std::size_t>(aSelected)] = std::move(aInstructions); ++settings.Revision; panel->present(settings); return true; }, [](core::writing_hook) { });
-		const auto rowMarker = [list](const int aRow) { return list->item(aRow)->data(Qt::UserRole + 3).toString(); };
-		expect(badge->text() == "Built-in" && !save->isEnabled() && !reset->isEnabled() && rowMarker(1).isEmpty(), "a built-in prompt says so and has nothing to save or reset");
+		expect(tests == 1, "test a saved outline");
 		const auto builtIn = text->toPlainText();
 		text->setPlainText(builtIn + "\nUse /fixture-technical-writer.");
-		// [[BPR-2179]]: in the Prompts library a system prompt saves as it is
-		// typed; until it does, it says so.
-		expect(save->isEnabled() && rowMarker(1) == "Unsaved" && (state->text().startsWith("Unsaved") || state->text() == QStringLiteral("Saving\u2026")), "an edit is marked unsaved, in the list too");
+		expect(save->isEnabled() && panel->unsaved_ids() == std::vector<std::string>{ "flow.tour.outline" }, "an unsaved edit is named by purpose");
 		panel->select_hook(core::writing_hook::comment);
 		panel->select_hook(core::writing_hook::outline);
-		expect(text->toPlainText().endsWith("Use /fixture-technical-writer.") && panel->unsaved_count() == 1U, "moving to another prompt keeps the unsaved edit");
-		save->click();
-		expect(badge->text() == "Changed from built-in" && rowMarker(1) == "Changed" && !save->isEnabled() && reset->isEnabled() && panel->unsaved_count() == 0U, "a saved change is marked changed");
+		expect(text->toPlainText().endsWith("Use /fixture-technical-writer.") && badge->text() == "Changed from built-in" && !save->isEnabled() && reset->isEnabled() && panel->unsaved_count() == 0U, "moving to another prompt saves the pending edit");
 		auto library = application::make_skill_library(
 			{ *application::skill_document_of("---\nname: fixture-technical-writer\ndescription: Short paragraphs.\n---\nFIXTURE_WRITER_GUIDANCE\n", "fixture-technical-writer", core::skill_source::personal, "~/.claude/skills", { }) },
 			{ *application::skill_document_of("---\nname: fixture-technical-writer\ndescription: The team's.\n---\nTEAM\n", "fixture-technical-writer", core::skill_source::repository, ".claude/skills at base 1a2b3c4", { }) });
@@ -881,9 +776,9 @@ auto main(int argc, char** argv) -> int
 		const auto directory = qEnvironmentVariable("BPR_SETTINGS_RENDER_DIR");
 		const auto render    = [&](const QString& aName) {
 			if (!directory.isEmpty()) {
-				// [[BPR-2179]]: the system prompts are in Prompts' library.
+				// [[BPR-2179]]: the flow prompts are in Prompts' library.
 				window.settings()->present(qt::settings_page::prompts);
-				window.prompts()->select_system(static_cast<int>(core::writing_hook::outline));
+				window.prompts()->select_flow(static_cast<int>(core::flow_prompt::outline));
 				window.settings()->resize(1100, 900);
 				panel->resize(900, 640);
 				QApplication::processEvents();
@@ -895,7 +790,7 @@ auto main(int argc, char** argv) -> int
 		render(QStringLiteral("prompt-editor-changed.png"));
 		// Completion while typing, with each skill's source.
 		window.settings()->present(qt::settings_page::prompts);
-		window.prompts()->select_system(static_cast<int>(core::writing_hook::outline));
+		window.prompts()->select_flow(static_cast<int>(core::flow_prompt::outline));
 		window.settings()->show();
 		text->setFocus();
 		QApplication::processEvents();
@@ -918,30 +813,33 @@ auto main(int argc, char** argv) -> int
 		}
 		window.settings()->hide();
 		reset->click();
-		expect(settings.Overrides[0].empty() && badge->text() == "Built-in" && text->toPlainText() == builtIn && !undo->isHidden(), "Reset to built-in restores the default");
+		expect(settings.flow(core::flow_prompt::outline).Text.empty() && badge->text() == "Built-in" && text->toPlainText() == builtIn && !undo->isHidden(), "Reset to built-in restores the default");
 		undo->click();
-		expect(text->toPlainText().contains("Use /fixture-technical-writer.") && panel->unsaved_count() == 1U && settings.Overrides[0].empty(), "Undo reset brings the text back, unsaved");
-		// Owner look v001: the review skill reads like every other prompt. Its
-		// title, purpose, use and state come from the prompts pane, its own
-		// heading goes, and its editor and Reset are the others'.
-		panel->select_review_skill();
-		auto* const skillTitle = panel->findChild<QLabel*>("reviewSkillTitle");
-		auto* const skillBadge = panel->findChild<QLabel*>("reviewSkillBadge");
-		auto* const skill      = window.review_skill();
-		expect(skillTitle != nullptr && skillTitle->isVisibleTo(panel) && skillTitle->font() == panel->findChild<QLabel*>("writingHookTitle")->font(), "the review skill's title is the prompts' title");
-		expect(panel->findChild<QLabel*>("reviewSkillUsedBy")->isVisibleTo(panel) && skillBadge->text() == "Built-in", "it says where it is used and that it is built in");
-		expect(skill->editor()->font() == text->font() && skill->findChild<QPushButton*>("reviewSkillRestore")->text() == "Reset to built-in", "its editor and Reset are the others'");
-		const auto headings = skill->findChildren<QLabel*>();
-		expect(std::ranges::none_of(headings, [skill](const QLabel* aLabel) { return aLabel->text() == "Review skill" && aLabel->isVisibleTo(skill); }), "its own heading is not shown twice");
-		render(QStringLiteral("prompt-editor-review-skill.png"));
-		panel->present_review_skill_changed(true);
-		// [[BPR-2264]] The review skill's row ends the Agent tab's group, above Features.
-		const auto skillRows = list->findItems(QStringLiteral("Review skill"), Qt::MatchExactly);
-		expect(skillBadge->text() == "Changed from built-in" && skillRows.size() == 1 && skillRows.front()->data(Qt::UserRole + 3).toString() == "Changed"
-				   && list->item(list->row(skillRows.front()) + 1)->text() == "Features",
-			   "a changed review skill is marked as the others are");
+		expect(text->toPlainText().contains("Use /fixture-technical-writer.") && panel->unsaved_count() == 1U && settings.flow(core::flow_prompt::outline).Text.empty(), "Undo reset brings the text back, unsaved");
 	}
-
+	{
+		// [[BPR-2224]]. The storage lane may still be writing A when the
+		// author switches back to the originally loaded text.
+		auto panel = qt::flow_prompt_editor{ };
+		auto saves = std::vector<std::string>{ };
+		panel.set_dispatch([&](std::string_view, std::string aText) {saves.push_back(std::move(aText));return true; }, { });
+		panel.select_hook(core::writing_hook::outline);
+		auto* const text     = panel.findChild<QPlainTextEdit*>("writingHookInstructions");
+		auto* const save     = panel.findChild<QPushButton*>("writingHookSave");
+		const auto  original = text->toPlainText();
+		text->setPlainText("First edit.");
+		save->click();
+		text->setPlainText(original);
+		auto first                                  = core::writing_hook_settings{ };
+		first.flow(core::flow_prompt::outline).Text = saves.at(0);
+		panel.present(first);
+		expect(text->toPlainText() == original && panel.unsaved_count() == 1U, "completion of the first save cannot overwrite a newer return to the original prompt");
+		expect(!save->isHidden() && save->isEnabled(), "a pending change has a reachable save action");
+		save->click();
+		expect(saves.size() == 2U && saves.back() == original.toStdString(), "the latest text follows the in-flight save");
+		panel.present({ });
+		expect(panel.unsaved_count() == 0U && text->toPlainText() == original, "only the final acknowledgement clears the unsaved marker");
+	}
 	test_adopting_a_panel_replaces_the_notice();
 	test_the_workbench_mounts_settings_with_the_preferences_shortcut();
 	test_settings_reopens_where_it_was_left();

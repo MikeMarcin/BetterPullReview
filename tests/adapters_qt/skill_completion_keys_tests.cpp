@@ -20,6 +20,7 @@
 /// cannot carry (every one in a tour chat) is listed disabled with its reason
 /// as tooltip and accessible description, and cannot be inserted.
 
+#include "../support/render_prompt_sample.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/prompt_features.hpp"
@@ -241,6 +242,7 @@ namespace {
 				   && every.contains(QStringLiteral("/bpr:writing-style (BetterPullReview)")),
 			   "a bare slash lists the skills and the Features, each marked by source");
 		expect(completion->popup()->accessibleName() == QStringLiteral("Skills and Features"), "the list is named for what it holds");
+		bpr::tests::render_prompt_sample(*completion->popup(), QStringLiteral("feature-list"));
 		type_into(*composer, QStringLiteral("Look /bpr:"));
 		const auto features = completion->rows();
 		expect(features.size() == static_cast<qsizetype>(core::prompt_features().size()) && std::ranges::all_of(features, [](const QString& aRow) { return aRow.startsWith(QStringLiteral("/bpr:")); }),
@@ -260,6 +262,7 @@ namespace {
 		expect(first != nullptr && (first->flags() & Qt::ItemIsEnabled) == 0 && first->toolTip().contains(QStringLiteral("Tour reply"))
 				   && first->data(Qt::AccessibleDescriptionRole).toString() == first->toolTip() && completion->popup()->currentRow() < 0,
 			   "a disabled row says why as its tooltip and accessible description, and is not highlighted");
+		bpr::tests::render_prompt_sample(*completion->popup(), QStringLiteral("tour-feature-list"));
 		platform_key(window, Qt::Key_Down, Qt::NoModifier, QString{ });
 		expect(completion->popup()->currentRow() < 0, "Up and Down pass over it");
 		platform_key(window, Qt::Key_Tab, Qt::NoModifier, QStringLiteral("\t"));

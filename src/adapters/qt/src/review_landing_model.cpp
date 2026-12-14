@@ -319,6 +319,11 @@ namespace bpr::qt {
 				clauses.push_back(QStringLiteral("Still a draft"));
 				break;
 			case core::authored_next_move::waiting:
+				if (core::waiting_after_response(facts)) {
+					const auto requesters = reviewers_who(facts, core::my_review_verdict::changes_requested);
+					clauses.push_back(QStringLiteral("Asked %1 to review again").arg(bounded_list(requesters, requesters.size())));
+					break;
+				}
 				clauses.append(home_waiting_clauses(aItem));
 				// The wait explains the block; the move says so already.
 				clauses.removeAll(QStringLiteral("last known"));
@@ -872,8 +877,7 @@ namespace bpr::qt {
 			if (item->Ignored) {
 				return QStringLiteral("Puts this pull request back in its section; nothing changes on GitHub");
 			}
-			return core::address_feedback_offered(*item) ? QStringLiteral("Opens your worktree for this pull request on Feedback; nothing changes on GitHub and no agent starts")
-														 : QString{ };
+			return core::address_feedback_offered(*item) ? QStringLiteral("Open the current Feedback stage. The selected agent can evaluate new feedback.") : QString{ };
 		case home_row_role::time:
 		case home_row_role::progress:
 			return QString{ };

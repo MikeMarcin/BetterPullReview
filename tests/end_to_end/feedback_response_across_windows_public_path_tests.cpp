@@ -197,7 +197,8 @@ try {
 																		   .Thread   = thread,
 																		   .Draft    = draft.Id.value(),
 																		   .Revision = draft.Revision,
-																		   .Text     = words },
+																		   .Text     = words,
+																		   .Seen     = "PRRC_fixture_reading_review.cpp" },
 													  words, [&answered](const core::response_outcome aOutcome, std::string aWhy) { answered = std::pair{ aOutcome, std::move(aWhy) }; });
 	wait_for_state([&] { return access::review_mutation_evidence(*owner).Replies == before.Replies + 1U && access::held_review_mutation_terminals(*owner) > 0U; },
 				   "GitHub has #17's reply and its answer is held", [&] { std::cerr << "replies=" << access::review_mutation_evidence(*owner).Replies << " held=" << access::held_review_mutation_terminals(*owner)

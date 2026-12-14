@@ -239,12 +239,22 @@ namespace bpr::application {
 		void start_claimed(const std::string& aSession, std::uint64_t aId, bool aKept);
 		/// The correction claimed as `aId` was stored (or not): offer it.
 		void offer_claimed(const std::string& aSession, std::uint64_t aId, bool aKept, const agent_queue_steer_done& aDone);
+		auto save_edit(const std::string& aSession, core::agent_queue aPrevious, bool aDrain = false) -> core::queue_refusal;
 		void unsaved(const std::string& aSession, std::uint64_t aAdded);
 		void notify_waiting();
 		void drain(const std::string& aSession);
 
-		agent_queue_dependencies                        Dependencies;
-		std::map<std::string, core::agent_queue>        Queues;
+		agent_queue_dependencies                 Dependencies;
+		std::map<std::string, core::agent_queue> Queues;
+		// Serial writes can finish after a second window has already edited
+		// this session. Retain the last accepted state until the last verdict.
+		struct pending_edits
+		{
+			core::agent_queue Saved;
+			std::uint64_t     Last  = 0U;
+			bool              Drain = false;
+		};
+		std::map<std::string, pending_edits>            PendingEdits;
 		std::map<std::string, std::uint64_t>            Sending;
 		std::map<std::uint64_t, agent_queue_subscriber> Subscribers;
 		std::uint64_t                                   LastSubscriber = 0U;

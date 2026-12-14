@@ -4,6 +4,8 @@
 #include "bpr/core/hex.hpp"
 
 #include <QByteArray>
+#include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QString>
@@ -250,6 +252,57 @@ namespace bpr::adapters::git {
 				return paths;
 			}
 
+			auto changed_between(const std::string& aWorktree, const core::git_commit_oid& aFrom, const core::git_commit_oid& aTo, std::stop_token aStop)
+				-> author_git_result<std::vector<std::string>> override
+			{
+				auto run = launch(aWorktree, read_flags({ "diff", "--name-only", "-z", "--no-textconv", "--no-renames", "--no-ext-diff", std::string{ core::canonical_hex(aFrom).view() }, std::string{ core::canonical_hex(aTo).view() }, "--" }), { }, 16U * 1024U * 1024U, Deadlines.Read, aStop);
+				if (!run) {
+					return std::unexpected{ run.error() };
+				}
+				if (run->ExitCode != 0 || (!run->Output.isEmpty() && !run->Output.endsWith('\0'))) {
+					return std::unexpected{ failure(author_git_failure::failed, *run) };
+				}
+				if (run->Output.count('\0') > 65536) {
+					return std::unexpected{ failure(author_git_failure::bounds) };
+				}
+				return split_nul(run->Output);
+			}
+
+			auto history_in_progress(const std::string& aWorktree, std::stop_token aStop) -> author_git_result<std::string> override
+			{
+				// Resolve the per-worktree Git directory, including a linked
+				// worktree. A resolved index alone cannot prove the merge ended.
+				auto git = launch(aWorktree, read_flags({ "rev-parse", "--absolute-git-dir" }), { }, 32768U, Deadlines.Read, aStop);
+				if (!git) {
+					return std::unexpected{ git.error() };
+				}
+				if (git->ExitCode != 0 || !git->Output.endsWith('\n')) {
+					return std::unexpected{ failure(author_git_failure::failed, *git) };
+				}
+				git->Output.chop(1);
+				const auto folder = QDir{ QString::fromUtf8(git->Output) };
+				if (!folder.isAbsolute() || !folder.exists()) {
+					return std::unexpected{ failure(author_git_failure::malformed) };
+				}
+				const auto merge  = folder.exists(QStringLiteral("MERGE_HEAD"));
+				const auto rebase = folder.exists(QStringLiteral("rebase-merge")) || folder.exists(QStringLiteral("rebase-apply"));
+				if (!merge && !rebase) {
+					return std::string{ };
+				}
+				auto state  = launch(aWorktree, read_flags({ "-c", "color.status=false", "status", "--long", "--untracked-files=no" }), { }, 1024U * 1024U, Deadlines.Read, aStop);
+				auto reason = std::string{ merge ? "Merge in progress." : "Rebase in progress." };
+				if (state && state->ExitCode == 0) {
+					for (const auto& line : state->Output.split('\n')) {
+						const auto lower = line.toLower();
+						if (lower.contains("merging") || lower.contains("rebase in progress") || lower.contains("unmerged") || lower.contains("rebasing")) {
+							reason += " " + line.trimmed().left(512).toStdString();
+							break;
+						}
+					}
+				}
+				return reason;
+			}
+
 			auto has_commit(const std::string& aWorktree, const core::git_commit_oid& aCommit, std::stop_token aStop) -> author_git_result<bool> override
 			{
 				auto run = launch(aWorktree, read_flags({ "cat-file", "-e", std::string{ core::canonical_hex(aCommit).view() } + "^{commit}" }), { }, 4096U, Deadlines.Read, aStop);
@@ -449,7 +502,7 @@ namespace bpr::adapters::git {
 				// branch: never forced, no tags, no delete, one plain branch.
 				// Words inside the URL or branch ("salesforce", "enforce")
 				// are not options and do not refuse it.
-				if (const auto rebuilt = core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination); !rebuilt || *rebuilt != aCommand) {
+				if (const auto rebuilt = core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination, aCommand.Source); !rebuilt || *rebuilt != aCommand) {
 					return std::unexpected{ failure(author_git_failure::malformed) };
 				}
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Hooks, aStop, true));

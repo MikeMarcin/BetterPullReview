@@ -75,6 +75,9 @@ namespace bpr::core {
 	[[nodiscard]] auto permitted_agent_environment_name(
 		std::string_view aName) noexcept -> bool;
 
+	/// \brief Whether the host must omit an allowed name outside Windows.
+	[[nodiscard]] auto windows_only_agent_environment_name(std::string_view aName) noexcept -> bool;
+
 	/// \brief Explicit settings; absence never derives a value from a profile label.
 	struct agent_setting_facts
 	{

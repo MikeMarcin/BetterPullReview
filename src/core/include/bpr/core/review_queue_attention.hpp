@@ -166,12 +166,23 @@ namespace bpr::core {
 		unstable,
 	};
 
+	/// \brief [[BPR-2113]]. One dated request for an individual review.
+	struct queue_review_request_event
+	{
+		std::string  Login;
+		std::int64_t RequestedAt                                          = 0;
+		auto         operator<=>(const queue_review_request_event&) const = default;
+	};
+	inline constexpr std::size_t maximum_queue_request_events = 50U;
+
 	/// \brief [[RFC-BPR-0098]]. One reviewer's standing verdict on a pull
 	/// request, by login, as `my_review_for` decides one from their reviews.
 	struct queue_reviewer_state
 	{
 		std::string       Login;
 		my_review_verdict State = my_review_verdict::commented;
+		/// Fresh evidence only. A persisted summary cannot establish the order.
+		bool AskedAgain = false;
 
 		auto operator<=>(const queue_reviewer_state&) const = default;
 	};
@@ -354,8 +365,9 @@ namespace bpr::core {
 	/// `my_review_for` decides one, in the order they first reviewed.
 	///
 	/// \details At most `maximum_queue_reviewer_states`; a reviewer past
-	/// that is left out. Logins compare exactly, as the provider wrote them.
-	[[nodiscard]] auto latest_reviewer_states(std::span<const reviewer_submitted_review> aReviews) -> std::vector<queue_reviewer_state>;
+	/// that is left out. When the list overflows, no request is certified.
+	/// [[BPR-2113]] Only a strictly later request to that same person counts.
+	[[nodiscard]] auto latest_reviewer_states(std::span<const reviewer_submitted_review> aReviews, std::span<const queue_review_request_event> aRequests = { }) -> std::vector<queue_reviewer_state>;
 
 	/// \brief What the host read about a pull request, carried on its item.
 	///

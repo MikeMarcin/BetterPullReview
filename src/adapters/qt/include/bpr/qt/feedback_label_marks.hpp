@@ -80,7 +80,7 @@ namespace bpr::qt {
 	[[nodiscard]] auto feedback_label_letters(core::feedback_label aLabel) noexcept -> std::string_view;
 
 	/// \brief The appearance role that tints a label's mark.
-	[[nodiscard]] auto feedback_label_role(core::feedback_label aLabel) noexcept -> core::appearance_role;
+	[[nodiscard]] auto feedback_label_appearance_role(core::feedback_label aLabel) noexcept -> core::appearance_role;
 	/// \brief The twelve tints, in catalog order.
 	using feedback_label_tints = std::array<QColor, core::feedback_label_count>;
 	/// \brief The tints of one palette.

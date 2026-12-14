@@ -191,9 +191,10 @@ namespace bpr::adapters::agent::detail {
 						IdleBytes += read.Count;
 						if (stream == application::agent_protocol_event_kind::output) {
 							const auto events = Decoder.push({ Buffer.data(), read.Count });
-							if (!events || !events->empty()) {
+							if (!events || std::ranges::any_of(*events, [](const application::agent_protocol_event& aEvent) { return aEvent.Kind != application::agent_protocol_event_kind::session_title; })) {
 								return false;
 							}
+							process_messages(*events);
 						}
 					}
 				}
@@ -642,7 +643,15 @@ namespace bpr::adapters::agent::detail {
 				const std::span<const application::agent_protocol_event> aMessages)
 			{
 				for (const auto& message : aMessages) {
-					if (message.Kind == application::agent_protocol_event_kind::output) {
+					if (message.Kind == application::agent_protocol_event_kind::session_title) {
+						if (native() && Request.SaveNativeTitle) {
+							try {
+								(*Request.SaveNativeTitle)(message.Item, message.Text);
+							} catch (...) {
+								// Optional display metadata cannot fail or resend a turn.
+							}
+						}
+					} else if (message.Kind == application::agent_protocol_event_kind::output) {
 						if (!publish(message)) {
 							record_protocol_failure(
 								application::agent_protocol_failure::malformed_frame);

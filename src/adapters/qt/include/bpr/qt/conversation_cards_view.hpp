@@ -338,6 +338,9 @@ namespace bpr::qt {
 		/// or empty with why not.
 		QString LocalMakeDraft;
 		QString LocalMakeDraftWhy;
+		/// [[BPR-2174]]. My draft reply in the thread, after its published
+		/// posts: not sent, shown as a post with its words whole.
+		bool DraftReply = false;
 		/// Newer than my cursor, as the ledger decided ([[BPR-0656]]).
 		bool Unread = false;
 		/// "author" for the pull request's author, "reviewer" otherwise.
@@ -485,6 +488,9 @@ namespace bpr::qt {
 		/// reply per thread is why a Local reply cannot become one).
 		std::optional<core::review_draft_id> UnsentReplyDraft;
 		QString                              UnsentReplyBody;
+		/// [[BPR-2174]]. How much of those words is a recognized label
+		/// header, set in semibold as a post's is; zero for none.
+		qsizetype UnsentReplyHeaderLength = 0;
 		/// [[BPR-1374]]. What became of the thread an unsent reply answers, in
 		/// a sentence, drawn under the note's name; empty when nothing did.
 		QString Notice;

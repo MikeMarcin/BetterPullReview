@@ -52,6 +52,7 @@ this table wins:
 
 | Next move | Reason word | When | Whose move |
 |---|---|---|---|
+| Waiting | Waiting | Changes were requested, all requesting reviewers have been asked again since their standing reviews and no conversation awaits me ([[BPR-2113]]) | Theirs |
 | Returned | Returned | The review decision is changes requested, or at least one unresolved review conversation's latest comment is not mine | Mine |
 | Failing | Failing | A required check failed | Mine |
 | Blocked | Blocked | GitHub reports the merge blocked or conflicting, and no failed check explains it | Mine |
@@ -62,6 +63,18 @@ this table wins:
 | Waiting | Waiting | Reviewers are awaited (today's `authored_awaiting_reviewer_action`) | Theirs |
 | Checking | Checking | Approved; required checks still running | Nobody's yet |
 | Quiet | Quiet | None of the above | Nobody's |
+
+**Owner amendment under [RFC-BPR-0124](RFC-BPR-0124-one-press-publishes-the-response-push-then-replies.md), AC07.**
+The new first row names the reviewers asked again. Home compares each
+standing change review with a strictly later request for that person.
+A team request, a request at the same time or a missing timestamp proves
+nothing about the order. The authored alias reads up to 50 recent
+[review request events](https://docs.github.com/en/graphql/reference/pulls#reviewrequestedevent)
+with the threads. The ordinary request list alone has no date. Home
+keeps Returned if a requesting reviewer lacks evidence, the reviewer
+summary overflowed, the conversations were incomplete, or the relevant
+read is stale. The comparison is made again on refresh. It never relies
+on local publication history.
 
 A Returned row outranks Draft: a reviewer's reply on a draft is still mine
 to answer. The existing staleness wording ("last known") applies to every

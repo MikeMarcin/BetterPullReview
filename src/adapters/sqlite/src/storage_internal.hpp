@@ -29,6 +29,10 @@ namespace bpr::adapters::sqlite::detail {
 	/// reparse point) and makes an inherited private grant explicit. Nothing wider is repaired.
 	[[nodiscard]] auto admit_private_store_file(state_directory& aDirectory, std::string_view aName)
 		-> std::expected<void, state_directory_failure>;
+	/// [[BPR-2526]]. Only a positively absent private store can return
+	/// defaults without opening SQLite. An error still takes the normal
+	/// admission and diagnostics path.
+	[[nodiscard]] auto private_store_absent(const std::filesystem::path& aRoot, std::string_view aName) -> bool;
 	/// \brief Restricts a store file this process has just opened under state/v1 to its owner.
 	[[nodiscard]] auto restrict_private_store_file(state_directory& aDirectory, std::string_view aName)
 		-> std::expected<void, state_directory_failure>;

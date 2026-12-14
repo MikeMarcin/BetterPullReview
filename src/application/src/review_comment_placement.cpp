@@ -51,11 +51,20 @@ namespace bpr::application {
 	auto review_comment_placement::project(const github_pull_request_snapshot&    aSnapshot,
 										   std::optional<review_permalink_source> aSource) -> github_pull_request_projection
 	{
-		auto projection = project_github_pull_request(aSnapshot);
+		if (auto placed = project_if_current(aSnapshot, std::move(aSource))) {
+			return std::move(*placed);
+		}
+		return project_github_pull_request(aSnapshot);
+	}
+
+	auto review_comment_placement::project_if_current(const github_pull_request_snapshot&    aSnapshot,
+													  std::optional<review_permalink_source> aSource) -> std::optional<github_pull_request_projection>
+	{
 		if (!Decode || !aSource || !source_matches(aSnapshot, *aSource)) {
 			clear();
-			return projection;
+			return std::nullopt;
 		}
+		auto projection = project_github_pull_request(aSnapshot);
 		if (Source != aSource) {
 			Roots.clear();
 		}

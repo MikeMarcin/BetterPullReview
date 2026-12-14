@@ -80,20 +80,10 @@ namespace bpr::app {
 		std::function<std::optional<core::babysat_pull_request>(const core::pull_request_ref&)> Babysat;
 	};
 
-	/// \brief Runs What changed and Was this addressed for a reviewed babysat
-	/// pull request, read-only and tool-free, as their presses do.
-	///
-	/// \details One run at a time (the babysitting host admits one). Each run
-	/// reads its pull request the review window's way, under the profile's
-	/// accepted session and into the same Git cache, composes the pressed
-	/// question's material from that read (the change since my returning
-	/// point, less the files the update decision found uninteresting; or one
-	/// conversation's lines then and now), and launches it as the press's
-	/// fresh first answer on a review agent stack of its own, lent the read
-	/// in the run's name. The answer goes to the completion and nowhere
-	/// else; the run writes to no review store, conversation or GitHub.
-	/// Why the check failed and Evaluate feedback are not launched here
-	/// ([[BPR-2563]]): they end failed.
+	/// \brief Runs the four babysitting questions on fresh, window-independent
+	/// reads. The review stack borrows the read's authority. A prepared
+	/// evaluation reads the private draft candidate and its feedback.
+	/// No question can write to GitHub, the worktree or the draft.
 	class babysat_preparation_runner final : public application::babysat_preparation_port
 	{
 	public:

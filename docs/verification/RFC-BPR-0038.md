@@ -1,5 +1,136 @@
 # RFC-BPR-0038 qualification ledger
 
+## Ubuntu package checks on 2026-12-13
+
+For [[BPR-0961]] the newest Ubuntu pair in the release inventory is
+[0.5.5 build 151](https://github.com/MikeMarcin/BetterPullReview/releases/tag/0.5.5)
+at `19acbfd0cb028cc6494214f7b01b76c60409d54b`. The stable and build
+tags agreed on all 13 Ubuntu asset digests.
+
+| Artifact | SHA-256 |
+|---|---|
+| `BetterPullReview-0.5.5-build.151-linux-ubuntu-26.04-x64.deb` | `889082dc783a4dbde0a3acad36686a08f3c4fd608d504d87710559fc7bd804a0` |
+| `BetterPullReview-0.5.5-build.151-linux-ubuntu-26.04-x64-user.tar.gz` | `187a7f56d618fe4b3090d4adeb50710f6c43fd27b047e0f1c2899ebd4eb7a7d1` |
+| `better_pull_review` inside each runtime | `36a93bac6133470e23f2ab99705c8f2f4cd775cf78b157342ab385eead559513` |
+
+I checked the [published public key](../releases/v0.4.1.md) against
+its SHA-256 and full fingerprint, then used `gpg --verify` with
+that key alone. All six detached signatures reported `VALIDSIG` for
+`ED85BAA84A3B6D83FCD5B1F107CEC96F2688E4A8`. They cover the two
+packages, corresponding source, SPDX, provenance and checksum file.
+All eight checksum entries matched. The 29 runtime files had identical
+bytes and modes across both packages. The signed inventory accounted
+for 28 files and matched the embedded inventory byte for byte.
+
+On JaegAW I ran `dpkg-deb -x` and `tar -xzf` as an ordinary user on
+Ubuntu 26.04 x86_64, WSL2 6.18.33.2, glibc 2.43. `diff -qr` found
+no runtime differences. `desktop-file-validate` passed. The desktop
+entry names the shipped launcher and hicolor icon. For all 21 ELF files
+in each tree, `readelf --version-info -W` reported maximum requirements
+of GLIBC 2.38 and GLIBCXX 3.4.32. `ldd` resolved every dependency. All
+ten Qt and ICU library names resolved within the corresponding runtime.
+
+The first launch with `QT_QPA_PLATFORM=offscreen` aborted. These
+packages ship the XCB plugin only. I used a separate Xvfb display in
+each isolated `bwrap --unshare-all` run with fresh home and runtime
+directories. Xvfb and its missing dependencies came from temporary
+extractions checked against the Ubuntu package index. I mounted the
+DEB payload at the paths used by its launcher in that namespace and
+ran the per-user tree separately. Both `--self-test` runs exited zero
+and reported `CLI_ENTRY_OFFERED_OK` and `CLI_ENTRY_CARDS:1`. The first
+marker check expected an absent CLI on Linux. [[BPR-1791]] made the
+entry available. I checked that rule and repeated both launches. The
+temporary roots were removed.
+
+The host package database and desktop were untouched. The current
+candidate still needs the real installation, WSLg interaction, sign-in,
+Secret Service, maintenance, purge, residual and removal checks.
+Independent release trust remains open.
+
+## Mac package checks on 2026-12-13
+
+For [[BPR-0958]] and [[BPR-0959]] I checked the public
+[0.6.0 build 156 prerelease](https://github.com/MikeMarcin/BetterPullReview/releases/tag/v0.6.0-build.156)
+at `0c428cc4b03dfe5e0d3b60861b8fc6ecf184943e`. The following files
+matched the release asset hashes on Apple Silicon (macOS 26.6.2,
+25G83) and the Intel Mac (macOS 15.8.1, 24H32).
+
+| Asset | SHA-256 |
+|---|---|
+| `BetterPullReview-0.6.0-build.156-macos-universal.zip` | `3d51a5a4ad7bd0314819125b847bdb9e66b30352277d61d11851fe3937ab30bd` |
+| `BetterPullReview-0.6.0-build.156-macos-universal.dmg` | `8aadde007824c33e3e5b933165ac843641cfba0e5873f39211c9f4036671d02d` |
+
+On each host I extracted the ZIP into an empty private directory with
+`ditto -x -k`. The bundle identified itself as
+`com.gamecoretech.betterpullreview`, version 0.6.0, build 156.
+`codesign --verify --deep --strict` passed. Every executable under
+`Contents/MacOS` reported team YTQKP2V2A8 and the same two slices,
+x86_64 and arm64, in `codesign -dvv` and `lipo -archs`.
+Both hosts returned the same SHA-256 values.
+
+| Executable | SHA-256 |
+|---|---|
+| `BetterPullReview` | `47f301ab62f3673bbb0e2e442f50491296b8f7d74c63555be6e7f5d5e80e5613` |
+| `better_pull_review_agent_supervisor` | `8aeae05464c190b7b2115097ada3280f50028129aacf9110faaeaf8da06bd190` |
+| `better_pull_review_gh_avatar_helper` | `f04d704d9ded41b0d0c5048532e4e986cd01b3d02bf8298cce9ad90d1fe7c545` |
+| `better_pull_review_mcp_context_helper` | `47b0c0bb68209faf9fc4a6bcddac765183ef15e4f66532bca63df9827411f0e5` |
+| `bpr` | `69ed4a50de675f38baffe6cbc420b8a73a527be0f540da711816513372514a2c` |
+| `bpr_update_helper` | `bf11ad9e9e5a7e6f12156b2b03a07115b0deb97ae7e526760c779d5c3b428d4c` |
+
+On both machines `spctl --assess --type execute -vv` accepted the ZIP's
+app as Notarized Developer ID. `xcrun stapler validate` succeeded on the
+app and the DMG. `hdiutil verify` passed on the DMG without mounting it.
+The signed `bpr --help` reported the tour and draft commands under
+`arch -arm64` and `arch -x86_64` on the respective native hosts.
+I removed the temporary extractions. The executable hashes describe the
+ZIP. The installed copy from the DMG needs its own first-open check.
+
+Wizard `9a147bef-4cd8-4fbf-a6f4-acb541a0c4d7` opened with 22 unanswered
+steps under
+`/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/mac-package/state`.
+Each group of eleven starts with a clean standard account on its own
+architecture. The selected file is `live-session-20261213-043001/helper.cpp`
+on the synthetic BPR-Test pull request #233. No GUI launch, account
+connection, display judgment, profile purge or uninstall is credited
+by these checks. AC1, AC2 and AC3 remain open on each machine.
+
+## PCRE2 package inventory, 2026-12-12
+
+[[BPR-1742]] tracks [GHSA-r9hj-j2rw-4q3m](https://github.com/PCRE2Project/pcre2/security/advisories/GHSA-r9hj-j2rw-4q3m)
+outside the scanner feed. The [review queue](BPR-1742-qt-advisory-packages.csv)
+covers the 77 public Qt 6.12.x tags in the [release index](https://github.com/MikeMarcin/BetterPullReview/releases)
+from v0.3.1 through v0.6.0-build.156, including stable 0.5.5. Superseded
+artifacts are retained here for traceability. No earlier decision was
+transferred to a replacement artifact.
+
+For each tag, the pinned Qt version and peeled Git commit matched QtBase and
+the producer revision in its platform SPDX documents. All 101 distinct
+downloaded SPDX documents matched the release asset SHA-256 digests.
+Each row groups identical advertised binary digests, with space-separated
+tag and filename aliases. The digests of the binaries come from release
+metadata. They were not recomputed from new binary downloads. Each SPDX
+digest identifies the accompanying platform inventory. This association
+alone cannot prove the contents of a second distribution format.
+
+| QtBase | BundledPcre2 in SPDX | Mac | Windows | Ubuntu |
+|---|---|---:|---:|---:|
+| 6.12.0 | 10.48 | 110 | 34 | 20 |
+| 6.12.1 | 10.49 | 26 | 6 | 6 |
+
+The v0.3.1 Mac, Windows and Ubuntu and v0.3.2 Mac scan records agree with
+the inventory on package digest, SPDX digest and source revision. The four
+archived Grype reports match the raw hashes recorded in those summaries.
+The new scan summary names the advisory even with no matches and reports
+the bundled module separately from QtBase. Missing or ambiguous module
+identity stays unknown. Scanner findings and the original gate stand.
+
+**Independent review pending.** An SPDX version cannot establish which
+code each architecture loads, its JIT configuration or the origin of its
+patterns. The queue leaves those questions and the decision open, including
+both Mac slices. Apply the [review and recheck rules](../security/release-policy.md#pcre2-review-for-each-package)
+for each current artifact. The previous owner decision remains on record.
+No new security, trust or publication approval is recorded here.
+
 ## 0.4.2 build 60 stable publication, 2026-11-12
 
 [Release results](release-v042-results.md) bind public Latest tag `0.4.2`,

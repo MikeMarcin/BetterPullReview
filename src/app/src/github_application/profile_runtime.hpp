@@ -593,6 +593,18 @@ namespace bpr::app {
 		// both are the real ones.
 		bool InsideAutomatedTestBoundary = false;
 #endif
+		/// [[BPR-2224]]. Only automated runs redirect recovery copies.
+		/// Production uses the person's Downloads folder.
+		[[nodiscard]] auto prompt_recovery_scratch() const -> std::filesystem::path
+		{
+#if defined(BPR_BUILD_TESTING)
+			if (InsideAutomatedTestBoundary) {
+				return ApplicationDataRoot;
+			}
+#endif
+			return { };
+		}
+
 		// [[BPR-0797]]. Which browser capability this run bound, reported so a
 		// course can assert the identity rather than the mere presence.
 		composed_device_browser ComposedDeviceBrowser
@@ -755,6 +767,9 @@ namespace bpr::app {
 		std::optional<application::retained_workspace_sweep>        WorkspaceSweepQueued;
 		bool                                                        WorkspaceSweepQueuedSay = false;
 		std::unique_ptr<QTimer>                                     WorkspaceExpiryTimer;
+		/// [[BPR-2101]]. Bind a row on read and act on confirmed departures.
+		void remember_agent_pull_request(const core::pull_request_ref& aRef, const application::accepted_pull_request_handoff& aHandoff);
+		void clean_departed_agent_files(const core::pull_request_ref& aRef, core::github_account_id aAccount, core::pull_request_departure aReason);
 		/// \brief [[BPR-2293]]. Measures the retained agent workspaces and
 		/// removes those \p aSweep chooses, on their own lane; with \p aSay,
 		/// Settings says what was removed. One asked for while another runs
@@ -842,6 +857,8 @@ namespace bpr::app {
 		std::map<core::pull_request_ref, babysat_update_reading> BabysatUpdatesWaiting;
 		bool                                                     BabysatUpdatesWaitingPosted = false;
 #if defined(BPR_AGENT_INTEGRATIONS)
+		/// One window shows the startup receipts for this profile.
+		bool PromptReceiptsRequested = false;
 		/// [[BPR-2181]], RFC-BPR-0126 AC01. The review agent runtimes the
 		/// queue host starts the Agent tab's turns on: one per review session,
 		/// each on a stack of its own (`review_agent_stack`), owned here and

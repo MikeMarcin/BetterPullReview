@@ -269,6 +269,103 @@ namespace {
 		aCourse.Facts.LocalDraft = true;
 	}
 
+	/// [[BPR-2070]]. Each operation starts with a new, isolated draft. The
+	/// agent's fixed answer claims no result that Git could confirm for us.
+	void history_course(course& aCourse, const core::change_run_kind aKind, const bool aAdverse, const std::string& aName)
+	{
+		using kind       = core::change_run_kind;
+		auto& c          = aCourse;
+		c.Work           = c.Root / aName;
+		const auto& work = c.Work;
+		std::filesystem::create_directory(work);
+		c.Git(work, { "init", "--quiet", "-b", "main" });
+		c.Git(work, { "config", "user.name", "Fixture author" });
+		c.Git(work, { "config", "user.email", "author@example.invalid" });
+		const auto body = std::string{ "1\n2\n3\n4\n5\n6\n7\n8\n9\n" };
+		commit_file(c.Git, work, "shared.txt", "first\n" + body + "last\n", "Base");
+		const auto base = c.out({ "rev-parse", "HEAD" });
+		c.Git(work, { "branch", "feature" });
+		commit_file(c.Git, work, "shared.txt", "first\n" + body + "target\n", "Target");
+		c.Git(work, { "update-ref", "refs/remotes/origin/main", "HEAD" });
+		c.Git(work, { "checkout", "--quiet", "feature" });
+		const auto material = "draft\n" + body + "last\n";
+		commit_file(c.Git, work, "shared.txt", material, "Draft");
+		commit_file(c.Git, work, "extra.txt", "present\n", "Extra");
+		const auto head = c.out({ "rev-parse", "HEAD" });
+		c.Git(work, { "update-ref", "refs/remotes/origin/feature", head });
+		const auto target = core::history_target{ .Head = *core::parse_git_commit_oid(head), .Base = *core::parse_git_commit_oid(base), .Remote = "origin", .Target = "main", .HostedCommits = true };
+		c.Facts           = { .Branch = "feature", .SourceBranch = "feature", .Head = target.Head, .CandidateHead = target.Head };
+		c.Host->open({ .Draft = "abc123456789abcdef0123456789abcd", .Worktree = work.string(), .SourceBranch = "feature", .Title = "History" });
+		c.Host->set_grant("fixture", true);
+		c.drain();
+		const auto runs  = c.Runs.size();
+		const auto start = [&] {
+			c.Host->start({ .Kind = aKind, .Subject = base, .TargetRepository = "origin", .TargetRef = "main", .ExpectedHead = head, .History = target }, { .Agent = "fixture", .AgentName = "Fixture agent", .Profile = 1U });
+			c.drain();
+		};
+		c.Act = [&](const application::local_draft_agent_run& aRun) {
+			expect(aRun.Git && aRun.RewriteHistory == core::rewrites_commits(aKind), "the fixture receives only this operation's Git allowance");
+			expect(aRun.Prompt.find("\nExpected head: " + head + "\n") != std::string::npos && aRun.Prompt.find("\nTarget remote: origin\nTarget branch: main") != std::string::npos, "the bound inputs reach the agent as separate lines");
+			if (aKind == kind::merge_target) {
+				c.Git(work, { "merge", "--quiet", "--no-ff", aAdverse ? "--no-commit" : "--no-edit", "origin/main" });
+			} else if (aKind == kind::rebase) {
+				c.Git(work, { "rebase", "--quiet", "origin/main" });
+			} else {
+				if (aAdverse) {
+					write_file(work / "extra.txt", "changed\n");
+					c.Git(work, { "add", "extra.txt" });
+				}
+				const auto tree     = c.out({ "write-tree" });
+				const auto squashed = c.out({ "commit-tree", tree, "-p", base, "-m", "Combined" });
+				c.Git(work, { "update-ref", "refs/heads/feature", squashed, head });
+			}
+		};
+		if (aKind == kind::rebase) {
+			c.Git(work, { "checkout", "--quiet", "main" });
+			start();
+			expect(c.Runs.size() == runs && !c.view().Failure.empty(), "the worker refuses a switched branch even with stale presentation facts");
+			c.Git(work, { "checkout", "--quiet", "feature" });
+			c.Git(work, { "commit", "--quiet", "--allow-empty", "-m", "Moved" });
+			const auto moved = c.out({ "rev-parse", "HEAD" });
+			start();
+			expect(c.Runs.size() == runs && !c.view().Failure.empty(), "the worker refuses a new head");
+			c.Git(work, { "update-ref", "refs/heads/feature", head, moved });
+		}
+		start();
+		if (core::rewrites_commits(aKind)) {
+			expect(c.view().Stage == application::local_change_stage::confirming && c.view().ConfirmQuestion.find("force push") != std::string::npos && c.Runs.size() == runs, "a hosted rewrite waits first");
+			c.Host->answer_confirm(false);
+			c.drain();
+			expect(c.Runs.size() == runs && c.out({ "rev-parse", "HEAD" }) == head, "declining leaves history unchanged");
+			start();
+			write_file(work / "shared.txt", "edit before confirmation\n");
+			c.Host->answer_confirm(true);
+			c.drain();
+			expect(!c.view().Failure.empty() && c.Runs.size() == runs, "a later edit blocks even an accepted rewrite");
+			write_file(work / "shared.txt", material);
+			start();
+			c.Host->answer_confirm(true);
+			c.drain();
+		}
+		c.Act = { };
+		expect(c.Runs.size() == runs + 1 && !c.Port.Turns.empty(), "the confirmed run or merge ran exactly once");
+		const auto& turn = c.Port.Turns.back();
+		expect(turn.Question.find(head) != std::string::npos && turn.History && turn.History->Before == target.Head, "the record retains the full previous head");
+		const auto& report = *turn.History;
+		expect(c.out({ "rev-parse", "origin/feature" }) == head, "nothing was pushed");
+		expect(std::ranges::none_of(c.view().Changes, [](const auto& aChange) { return aChange.Revertible; }), "committed history never offers Revert");
+		if (aKind == kind::merge_target && aAdverse) {
+			expect(!report.After && !c.view().Settled && report.Lines.back().find("Merge in progress") != std::string::npos && report.Lines.back().find("merg", 20U) != std::string::npos, "a resolved index with MERGE_HEAD is still in progress in Git's own words");
+			return;
+		}
+		expect(report.After == core::parse_git_commit_oid(c.out({ "rev-parse", "HEAD" })) && c.view().Settled, "Git confirms the clean new head");
+		if (aKind == kind::squash) {
+			expect(report.SameMaterial != aAdverse && report.Lines.back().find("2 commits became 1") != std::string::npos, "same and changed content are distinguished and commits counted");
+		} else {
+			expect(report.Combined == std::vector<std::string>{ "shared.txt" } && report.TargetTip == core::parse_git_commit_oid(c.out({ "rev-parse", "origin/main" })), "the report names only shared files and the integrated target");
+		}
+	}
+
 	void exclusions(course& aCourse, const std::filesystem::path& aGitExecutable)
 	{
 		auto author    = adapters::git::make_installed_author_git(aGitExecutable);
@@ -347,6 +444,11 @@ auto main(int argc, char** argv) -> int
 	exclusions(c, std::filesystem::path{ argv[2] });
 	c.Host->set_grant("fixture", false);
 	expect(!c.Host->granted("fixture"), "the grant is withdrawn from the grant line");
+	history_course(c, core::change_run_kind::merge_target, false, "merged");
+	history_course(c, core::change_run_kind::merge_target, true, "unfinished");
+	history_course(c, core::change_run_kind::squash, false, "squashed");
+	history_course(c, core::change_run_kind::squash, true, "changed");
+	history_course(c, core::change_run_kind::rebase, false, "rebased");
 	c.Host->shutdown();
 	std::cout << "local-draft-change-run:passed\n";
 	return EXIT_SUCCESS;

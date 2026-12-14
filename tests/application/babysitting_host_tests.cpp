@@ -187,6 +187,7 @@ namespace {
 	class fixture_local final : public application::babysat_local_port
 	{
 	public:
+		void                        associated_draft(const core::pull_request_ref&, std::function<void(bool)> aDone) override { aDone(false); }
 		void                        local_commits(const core::pull_request_ref&, const std::string&, std::function<void(core::babysat_local_commits)> aCompletion) override { aCompletion(Answer); }
 		core::babysat_local_commits Answer = core::babysat_local_commits::none;
 	};
@@ -253,6 +254,40 @@ namespace {
 		expect(test.Provider.Requests.size() == 4U, "one batched request per account per cycle");
 		expect(test.Timer.Armed == 300U, "300 seconds otherwise");
 		expect(test.Sink.Posts.empty(), "the baseline and quiet notes tell nothing");
+	}
+
+	void test_workflow_observations_never_start_an_act()
+	{
+		auto test = rig{ };
+		test.Host->adopt(session());
+		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
+		static_cast<void>(test.Host->start(ref(1), true, true, "Fix the cache key"));
+		test.Lane.drain();
+		auto       seen = core::babysat_workflow{ .Ref = ref(1), .Head = quiet_read().Head };
+		const auto send = [&](const bool aRunning, const bool aLooking) {
+			seen.Running = aRunning;
+			static_cast<void>(test.Host->apply({ .Gesture = application::babysitting_gesture::workflow, .Ref = seen.Ref, .Workflow = seen, .Looking = aLooking }));
+		};
+		send(true, false);
+		seen.Response.Stage = core::babysat_response_stage::proposal_ready;
+		send(false, true);
+		send(false, false);
+		expect(test.Sink.Posts.empty(), "looking at completion stays quiet when leaving later");
+		send(true, true);
+		seen.Response = { .Stage = core::babysat_response_stage::result_ready, .Files = 2U, .Replies = 3U };
+		send(false, false);
+		send(false, false);
+		test.Lane.drain();
+		expect(test.Sink.Posts.size() == 1U && test.Sink.Posts.front().second.find("2 files changed and 3 replies drafted") != std::string::npos, "one notification for the decision");
+		expect(test.Host->activate() == ref(1) && test.Host->projection().Workflows.front() == seen, "activation reaches the recorded workflow");
+		send(true, false);
+		seen.Response.Stage = core::babysat_response_stage::published;
+		send(false, false);
+		test.Host->stop(ref(1));
+		send(true, false);
+		send(false, false);
+		expect(test.Host->projection().Workflows.empty() && test.Sink.Posts.size() == 1U, "publishing and stopping stay quiet");
+		expect(test.Provider.Requests.size() == 1U && test.Acts.Requests.empty(), "observation neither asks for another read nor performs an act");
 	}
 
 	void test_a_raise_is_told_once_with_metadata_and_opens_its_pull_request()
@@ -553,16 +588,43 @@ namespace {
 		}
 	}
 
+	void test_grants_after_sign_out()
+	{
+		auto test         = rig{ };
+		auto options      = core::babysat_options{ };
+		options.Rerun     = core::babysat_rerun::any_failed;
+		options.MergeBase = true;
+		babysitting(test, options);
+		test.Host->adopt(std::nullopt);
+		test.Host->adopt(session(3U));
+		test.Lane.drain();
+		expect(test.Host->grant(ref(1), core::babysat_act_kind::rerun_check) != nullptr, "signing straight back in keeps permission");
+		test.Host->adopt(std::nullopt);
+		auto other                = session(4U);
+		other.Queue.Account       = "someone-else";
+		other.Queue.ViewerAccount = core::github_account_id{ 79U };
+		other.Context.Account     = core::github_account_id{ 79U };
+		test.Host->adopt(other);
+		test.Lane.drain();
+		const auto& saved = test.Host->state().PullRequests.front().Options;
+		expect(!saved.MergeBase && saved.Rerun == core::babysat_rerun::never, "a different account retires both saved permissions");
+		test.Host->adopt(std::nullopt);
+		test.Provider.Script.push_back(answer({ { ref(1), failing_read() } }));
+		test.Host->adopt(session(5U));
+		test.Lane.drain();
+		expect(test.Host->grant(ref(1), core::babysat_act_kind::rerun_check) == nullptr && test.Acts.Requests.empty(), "returning after a switch issues no new grant or action");
+	}
+
 	void test_merges_are_limited_per_base_head_and_per_day()
 	{
 		auto test         = rig{ };
 		auto options      = core::babysat_options{ };
 		options.MergeBase = true;
 		babysitting(test, options);
-		auto       base    = 0;
-		const auto head_of = [](const int aN) { return std::string(40U, static_cast<char>('a' + (aN % 6))) + std::to_string(aN); };
+		auto       base   = 0;
+		const auto headOf = [](const int aN) { return std::string(40U, static_cast<char>('a' + (aN % 6))) + std::to_string(aN); };
 		for (; base < 8; ++base) {
-			auto read = behind_read(head_of(base));
+			auto read = behind_read(headOf(base));
 			read.Head = "c" + std::to_string(base);
 			test.Provider.Script.push_back(answer({ { ref(1), read } }));
 			test.Provider.Script.push_back(answer({ { ref(1), read } }));
@@ -686,12 +748,16 @@ namespace {
 		test.tick(4 * 24 * 60 * 60);
 		const auto shown = status_of(*test.Host, test.Now);
 		expect(shown.Button == core::babysat_button::ask_again && shown.Act && shown.Act->Reviewers == std::vector<std::string>{ "bob" }, "Still waiting offers Ask again");
-		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
+		auto       fresh            = answer({ { ref(1), waiting } });
+		const auto user             = application::babysat_reviewer_identity{ .Login = "bob", .PullRequestNode = "PR_1", .UserNode = "U_bob" };
+		fresh.Results.front().Users = { { .Login = "other", .PullRequestNode = "PR_1", .UserNode = "U_other" }, user };
+		test.Provider.Script.push_back(std::move(fresh));
 		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
 		test.Acts.Script.push_back({ .Kind = application::babysat_act_answer_kind::lost });
 		expect(test.Host->press(ref(1), *shown.Act), "Ask again is pressed");
 		test.Lane.drain();
 		expect(test.Acts.Requests.size() == 1U && test.Acts.Requests.front().Act.Kind == core::babysat_act_kind::ask_again, "AC03: one request of bob's review is sent");
+		expect(test.Acts.Requests.front().Reviewer == user, "Ask again carries just the named user's identity from the fresh read");
 		expect(acts_of(*test.Host).back().Outcome == core::babysat_act_outcome::lost, "its answer was lost");
 		test.Provider.Script.push_back(answer({ { ref(1), waiting } }));
 		expect(test.Host->press(ref(1), *shown.Act), "pressed again");
@@ -762,6 +828,7 @@ namespace {
 auto main() -> int
 {
 	test_babysit_reads_at_once_and_the_cycle_reads_all_together();
+	test_workflow_observations_never_start_an_act();
 	test_a_raise_is_told_once_with_metadata_and_opens_its_pull_request();
 	test_rate_floor_and_pause_stop_every_read();
 	test_catch_up_after_the_application_was_not_running();
@@ -771,6 +838,7 @@ auto main() -> int
 	test_a_rerun_is_read_for_recorded_and_sent_once();
 	test_a_lost_answer_is_read_back_and_never_resent();
 	test_no_act_when_paused_stopped_or_under_another_account();
+	test_grants_after_sign_out();
 	test_merges_are_limited_per_base_head_and_per_day();
 	test_a_declined_act_raises_why();
 	test_a_reviewed_pull_request_decides_its_update();

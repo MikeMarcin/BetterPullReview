@@ -5,6 +5,7 @@
 #include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/core/agent_turn.hpp"
 #include "bpr/core/chat_transcript.hpp"
+#include "bpr/core/local_draft_change_run.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/quick_ask.hpp"
 #include "bpr/core/review_tour.hpp"
@@ -219,6 +220,9 @@ namespace bpr::qt {
 			std::function<void(const std::string&)> Show;
 		};
 		void set_change_dispatch(change_dispatch aDispatch);
+		/// Show Merge target in without granting or starting a change.
+		void offer_merge_target();
+		void set_history_state(std::function<void(core::change_run_kind)> aStart, const QString& aReason);
 		/// \brief Whether Edits this worktree is granted to the chosen agent,
 		/// and whether a change run can start now (and why not).
 		void               set_change_state(bool aGranted, bool aAvailable, const QString& aWhy, const QString& aGrantTip);
@@ -595,6 +599,9 @@ namespace bpr::qt {
 		QString                                                                     CheckWhy;
 		QPushButton*                                                                PlanCheck = nullptr;
 		change_dispatch                                                             Changes;
+		QPushButton*                                                                BranchHistory = nullptr;
+		std::function<void(core::change_run_kind)>                                  StartHistory;
+		QString                                                                     HistoryReason;
 		QPushButton*                                                                AskChange       = nullptr;
 		QCheckBox*                                                                  EditsWorktree   = nullptr;
 		local_change_card*                                                          ChangeCard      = nullptr;

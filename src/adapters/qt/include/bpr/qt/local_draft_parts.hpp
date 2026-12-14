@@ -86,6 +86,7 @@ namespace bpr::qt {
 		/// Accept the proposals of these items of the list shown; and Stop the
 		/// question with the agent. Without EvaluateFeedback the control is
 		/// absent.
+		std::function<bool()>                                                            FeedbackAgentReady;
 		std::function<void(core::feedback_evaluation_brief)>                             EvaluateFeedback;
 		std::function<std::size_t(const core::feedback_list&, std::vector<std::string>)> AcceptFeedback;
 		/// RFC-BPR-0145 ([[BPR-2571]]). An answer to Needs your answer.
@@ -225,6 +226,8 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback, Accept and
 		/// Stop, through the dispatch.
 		[[nodiscard]] auto evaluation_offered() const -> bool;
+		/// \brief Whether the composed evaluation runner has a selected eligible agent.
+		[[nodiscard]] auto feedback_agent_ready() const -> bool;
 		void               evaluate_feedback(core::feedback_evaluation_brief aBrief);
 		auto               accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
 		void               answer_feedback(std::string aItem, std::string aText);

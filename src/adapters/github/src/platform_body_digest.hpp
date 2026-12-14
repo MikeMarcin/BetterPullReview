@@ -7,10 +7,8 @@
 #include <string_view>
 
 /// \file
-/// \brief [[BPR-1447]]. The body digest port on platform crypto: CommonCrypto
-/// on macOS. Windows and Linux have no measured backend yet (BPR-1448 and
-/// BPR-1449 add CNG and libcrypto), so there the port is the core's SHA-256,
-/// still run off the window thread.
+/// \brief [[BPR-1447]] [[BPR-1449]]. Feedback SHA-256 on the provider's worker:
+/// CommonCrypto on macOS, system libcrypto on Linux, and core SHA-256 elsewhere.
 namespace bpr::adapters::github {
 	class platform_body_digest final : public application::body_digest_port
 	{
@@ -19,7 +17,7 @@ namespace bpr::adapters::github {
 	};
 
 	/// \brief Which backend `platform_body_digest` uses on this build:
-	/// `CommonCrypto` or `core`.
+	/// `CommonCrypto`, `libcrypto`, or `core`.
 	[[nodiscard]] auto platform_body_digest_backend() noexcept -> std::string_view;
 }
 

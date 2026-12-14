@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0122"
 title: "Address feedback opens my pull request as a local draft, with each conversation as an item"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-11-11 from the address-review-feedback-v1 pack, where it was RFC-DRAFT-0001","inspected_revision":"b68e572fea0dac33c2164fdf2eea2be8e1fa8eb0","milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"baseline":"91cce126bf211865298f58c79ba86e09bc2b077a"}
 depends_on: ["RFC-BPR-0098", "RFC-BPR-0108", "RFC-BPR-0111"]
 ---
@@ -67,7 +67,9 @@ pull request's review conversations.
 
 A Returned row on Home, and the header of a pull request the signed-in
 account authored when it has the facts that make a row Returned, offer
-**Address feedback**. It is an ordinary control: it starts no agent.
+**Address feedback**. The press opens the current Feedback stage. At the first
+stage it can evaluate the items with the selected eligible agent. **Without an
+Agent** opens the current stage for manual work.
 
 - When the pull request has an associated local draft, it opens that draft
   on its Feedback area.
@@ -92,7 +94,9 @@ beside Changes, Evidence, Description and Tour. It lists **feedback items**:
 - one for each unresolved review conversation whose latest comment is not
   the author's;
 - one for each submitted review that requested changes or commented and
-  whose summary has text.
+  whose summary has text;
+- one for each required check that failed on the pull request's head. When
+  these are the only items, Overview opens Feedback as **Fix the failure**.
 
 Each item shows who raised it, the conversation as Comments renders it, and
 its place in the candidate. Conversations whose latest comment is the
@@ -116,9 +120,9 @@ GitHub's outdated mark is shown where GitHub reports one.
 ### A disposition per item
 
 The author gives an item one **disposition**: Fix, Reply only, Won't change
-or Already addressed. It is private preparation, like a note: choosing one
-changes nothing on GitHub. An item whose response has been published is
-Done.
+or Already addressed. A failed check offers Fix and Not from this change and
+has no reply. Choosing a disposition saves it with the private local draft.
+An item whose response has been published is Done.
 
 The no-agent path is complete. The author can set dispositions, edit files
 ([RFC-BPR-0113](RFC-BPR-0113-edit-and-save-files-in-a-local-pr-draft.md)),
@@ -148,9 +152,7 @@ with staging, commit and push), as amended into
 [RFC-BPR-0113](RFC-BPR-0113-edit-and-save-files-in-a-local-pr-draft.md) and
 [RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md)
 and built on lane `claude/v0-5-0-prerelease-targets-52265d`. The Feedback area
-and its dispositions in this RFC are unchanged and not yet built; where this
-RFC says "Feedback area beside Changes, Evidence, Description and Tour", read
-a drawer tab of that window (Evidence is cut from 0.5.0).
+is a drawer tab of that window. Evidence was cut from 0.5.0.
 
 ## Acceptance criteria
 
@@ -166,5 +168,11 @@ a drawer tab of that window (Evidence is cut from 0.5.0).
 
 [Address feedback and the association](../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md),
 [feedback items and their placement](../issues/60-done/BPR-2106-feedback-items-placement-and-dispositions.md)
-and [closeout](../issues/10-backlog/BPR-2107-close-rfc-0122.md) form the first
+and [closeout](../issues/60-done/BPR-2107-close-rfc-0122.md) form the first
 [milestone](plans/address-review-feedback-v1/milestone-plan.json).
+
+## Verification
+
+[[BPR-2107]] records AC01–AC07. The [verification record](../verification/RFC-BPR-0122.md)
+includes the amended workflow entry, the original owner judgment and the
+live two-account check on BPR-Test.

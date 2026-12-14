@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2548-wide-home",
+  "scope": {
+    "issues": [
+      "BPR-2548"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "compact-home",
+      "outcome": "Home keeps the input focused and yields its illustration when wide text leaves too little room.",
+      "work": [
+        {
+          "issue": "BPR-2548"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "The compact Home checks pass in all three plain and wide window layouts. Classify or resolve any remaining stretched Home list failure.",
+        "The owner judges compact Home with a 125 percent font stretch in a frozen build."
+      ],
+      "boundary": "Use the system font and keep the special sizing and stretch controls confined to tests. Preserve the production window and font defaults."
+    }
+  ],
+  "unplanned_work": []
+}

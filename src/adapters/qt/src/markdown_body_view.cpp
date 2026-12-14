@@ -1897,7 +1897,9 @@ namespace bpr::qt {
 
 	void markdown_body_view::redress_code_blocks()
 	{
-		Frames->redress(*Code);
+		if (Frames->redress(*Code)) {
+			dispatch_code();
+		}
 		Frames->place();
 	}
 

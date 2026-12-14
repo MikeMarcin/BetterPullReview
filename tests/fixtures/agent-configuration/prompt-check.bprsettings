@@ -1,0 +1,83 @@
+{
+  "format": "bpr.profile-settings",
+  "version": 6,
+  "label": "Review team",
+  "exported_by": "BetterPullReview fixture",
+  "agents": [],
+  "prompts": [
+    {
+      "purpose": "flow.tour.stop-comment",
+      "origin": "edited",
+      "result": "tour-stop-comment",
+      "text": "Explain why this change belongs in the tour."
+    },
+    {
+      "purpose": "flow.enhance.writing",
+      "origin": "edited",
+      "result": "answer",
+      "text": "Explain the change."
+    }
+  ],
+  "prompt_pack": {
+    "id": "2ee142a7-bfbd-44ec-b148-38df954e8390",
+    "label": "Review suggestions",
+    "version": 1,
+    "prompts": [
+      {
+        "id": "e71a9f0d-b8c2-46e9-9c46-e9521f71ac01",
+        "place": "agent-tab",
+        "name": "Review comments",
+        "template": "Suggest one improvement as a /bpr:suggested-comment.",
+        "about": "pull-request",
+        "ask": "answer",
+        "match": "all",
+        "when_unmet": "disable",
+        "quick_ask": false
+      },
+      {
+        "id": "e71a9f0d-b8c2-46e9-9c46-e9521f71ac02",
+        "place": "agent-tab",
+        "name": "Summarize the risks",
+        "template": "Summarize risks in the patch.",
+        "about": "pull-request",
+        "ask": "risk-summary",
+        "match": "all",
+        "when_unmet": "disable",
+        "quick_ask": false
+      },
+      {
+        "id": "e71a9f0d-b8c2-46e9-9c46-e9521f71ac03",
+        "place": "tour-stop",
+        "name": "Comment on this stop",
+        "template": "Offer a /bpr:suggested-comment.",
+        "about": "stop",
+        "ask": "tour-reply",
+        "match": "all",
+        "when_unmet": "disable",
+        "quick_ask": false
+      },
+      {
+        "id": "e71a9f0d-b8c2-46e9-9c46-e9521f71ac04",
+        "place": "tour-stop",
+        "name": "Explain this stop",
+        "template": "Explain this stop.",
+        "about": "stop",
+        "ask": "answer",
+        "match": "all",
+        "when_unmet": "disable",
+        "quick_ask": false
+      },
+      {
+        "id": "e71a9f0d-b8c2-46e9-9c46-e9521f71ac05",
+        "place": "agent-tab",
+        "name": "Check style",
+        "template": "Look for /bpr:style-lint.",
+        "about": "pull-request",
+        "ask": "answer",
+        "match": "all",
+        "when_unmet": "disable",
+        "quick_ask": false
+      }
+    ]
+  }
+}

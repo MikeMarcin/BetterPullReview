@@ -1,0 +1,33 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2582-windows-release-suites",
+  "scope": {
+    "issues": [
+      "BPR-2582",
+      "BPR-2583"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "two-complete-suites",
+      "outcome": "Verify pushed tour navigation and the source contract in two full Windows Release suites.",
+      "work": [
+        {
+          "issue": "BPR-2582"
+        },
+        {
+          "issue": "BPR-2583"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Confirm the pushed-head diagnostic, settling fix, failure control and native tour course results.",
+        "Preserve the before and after MSVC measurements and check the composition contract under its current 180 second watchdog.",
+        "Run two complete Windows Release suites to a pass and record both individual course results as well as the whole-suite results."
+      ],
+      "boundary": "Keep the interactive station offscreen and use a private native checkout. Partial runs and individual passing rows do not close the full suite requirement."
+    }
+  ],
+  "unplanned_work": []
+}

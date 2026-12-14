@@ -1,0 +1,29 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2500-linux-agent-sign-in",
+  "scope": {
+    "issues": [
+      "BPR-2500"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "linux-sign-in",
+      "outcome": "A signed-out Linux reviewer can sign in once for BetterPullReview using the exact Antigravity command and run Check again.",
+      "work": [
+        {
+          "issue": "BPR-2500"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Confirm the failed review presentation, then exercise the one-time sign-in guidance, Copy command and Check again from agent setup, Settings and a signed-out review.",
+        "Keep the terminal sign-in and credential outside the product. Verify the correct settings folder, program and command quoting on Linux. Never inspect or link the user's own settings or token.",
+        "Confirm a subsequent Check and session on Linux, preserve the shared macOS Keychain path and verify the documentation."
+      ],
+      "boundary": "No credential exchange through the app. Preserve the approved qualification records and do not relax admission for any platform or version."
+    }
+  ],
+  "unplanned_work": []
+}

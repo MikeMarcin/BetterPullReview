@@ -46,6 +46,7 @@ namespace bpr::application {
 				return agent_realignment_refusal::none;
 			// The bound revision's tree no longer answers for this path,
 			// so its objects are gone as far as this turn is concerned.
+			case workbench_selected_diff_status::earlier_unavailable:
 			case workbench_selected_diff_status::missing_left:
 			case workbench_selected_diff_status::missing_right:
 			case workbench_selected_diff_status::both_missing:

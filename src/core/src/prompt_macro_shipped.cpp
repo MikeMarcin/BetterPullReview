@@ -77,7 +77,7 @@ namespace bpr::core {
 		constexpr auto at_thread = prompt_scopes{ .Thread = true };
 		/// The review built-ins' shipped revision ([[BPR-2469]]); 3 adds their
 		/// Feature references ([[BPR-2227]]).
-		constexpr auto review_revision = std::uint32_t{ 3U };
+		constexpr auto review_revision = std::uint32_t{ 4U };
 		/// [[BPR-2227]], RFC-BPR-0129 ("Every prompt, by ID", AC08). A shipped
 		/// prompt whose row names Features names them in its own text, so its
 		/// answer's blocks are declared: its second revision.
@@ -157,7 +157,34 @@ namespace bpr::core {
 						  "Choose the label that names what the finding is: a defect is an issue however small its fix, a small change to make is a todo, a process step such as a changelog entry is a chore, a spelling or wording mistake is a typo, a small quality improvement is polish, and a larger change of approach to code that works is a suggestion.\n\n"
 						  "Verdict: Needs changes when anything stands under Must fix, Ready with comments when only smaller things do, Ready to merge when nothing does.\n\n"
 						  "Tone: plain and specific, as one engineer writes to another. No hedging.\n\n"
-						  "Write each finding's comment as /bpr:suggested-comment, and a small exact fix as /bpr:suggested-change.";
+						  "Write each finding's comment as /bpr:suggested-comment, and a small exact fix as /bpr:suggested-change.\n\n"
+						  R"BPR(<template>
+# Review of #N
+
+**Verdict:** The verdict
+
+What the change does and whether it does it well, in a sentence. Then what must be fixed before it merges, named. Then anything open.
+
+## A section the question names
+
+### grade: The finding, in a few words
+
+`path:first-last`
+
+What is wrong and what it causes. What to do.
+
+```language
+the lines at fault
+```
+
+```language
+the fix, as the lines should read
+```
+
+## The last section the question names
+
+- `path` or the thing not checked, then why it was not.
+</template>)BPR";
 		}
 
 	} // namespace
@@ -182,9 +209,9 @@ namespace bpr::core {
 				  at_file),
 			// [[BPR-2222]]. A Report (RFC-BPR-0129, "Every prompt, by ID").
 			// [[BPR-2227]]: Suggested change.
-			quick(revised(named(plain("agent-tab.what-could-break", prompt_place::agent_tab, "What could this change break? Show a small exact fix as /bpr:suggested-change.", pull_request, { }, prompt_result::report),
+			quick(revised(named(plain("agent-tab.what-could-break", prompt_place::agent_tab, "What could this change break? Show a small exact fix as /bpr:suggested-change.\n\nLook for what this change could break outside the lines it touches: callers, scripts, builds, tests that do not run, other platforms. Sort what you find by how likely it is, and say so only as Likely, Possible or Unlikely. Name each item by what would go wrong, as the person hitting it would describe it. End every item with a line that starts with Check in bold: the one thing the reviewer can do to find out. If nothing is likely, leave that section out and say so in the summary.\n\n<template>\n# What this change could break\n\nWhether the change is safe on the whole, then the most likely break, named, then how many others.\n\n## Likely\n\n### What goes wrong, as someone would report it\n\n`path:line`\n\nWhy this change causes it, and why nothing catches it.\n\n```language\nthe lines at fault\n```\n\n**Check:** The one thing to run or read to find out.\n\n## Possible\n\n### The same item shape\n\n## Unlikely\n\n### The same item shape\n\n## Not checked\n\n- `path` or the thing not checked, then why it was not.\n</template>", pull_request, { }, prompt_result::report),
 								"What could this change break?"),
-						  feature_revision),
+						  feature_revision + 1U),
 				  at_pull_request),
 			// [[BPR-2281]] (owner, 2026-11-19). The pull request's description
 			// is drafted by Draft with agent beside it in Author, from the

@@ -102,7 +102,9 @@ namespace bpr::core {
 		std::optional<response_commit> Commit;
 		std::vector<response_step>     Steps;
 		/// The commit this press made, full hex; empty until it is made.
-		std::string  Made;
+		std::string Made;
+		/// The local tip when the plan was approved, before any response commit.
+		std::string  Head;
 		std::int64_t At                                                 = 0;
 		auto         operator<=>(const feedback_response_record&) const = default;
 	};

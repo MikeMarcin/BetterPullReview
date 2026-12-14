@@ -5,6 +5,8 @@
 
 #if defined(__APPLE__)
 	#include <CommonCrypto/CommonDigest.h>
+#elif defined(__linux__)
+	#include <openssl/evp.h>
 #endif
 
 namespace bpr::adapters::github {
@@ -24,6 +26,16 @@ namespace bpr::adapters::github {
 			}
 			CC_SHA256(body.data(), static_cast<CC_LONG>(body.size()), aDigests[index].data());
 		}
+#elif defined(__linux__)
+		for (std::size_t index = 0U; index < aBodies.size(); ++index) {
+			const auto   body = aBodies[index];
+			unsigned int size = 0U;
+			if (EVP_Digest(body.data(), body.size(), aDigests[index].data(), &size, EVP_sha256(), nullptr) != 1 || size != aDigests[index].size()) {
+				// Retry the entire batch so no partial native result reaches the caller.
+				application::core_body_digest{ }.digest(aBodies, aDigests);
+				return;
+			}
+		}
 #else
 		application::core_body_digest{ }.digest(aBodies, aDigests);
 #endif
@@ -33,6 +45,8 @@ namespace bpr::adapters::github {
 	{
 #if defined(__APPLE__)
 		return "CommonCrypto";
+#elif defined(__linux__)
+		return "libcrypto";
 #else
 		return "core";
 #endif

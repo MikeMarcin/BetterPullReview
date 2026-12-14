@@ -339,7 +339,22 @@ namespace bpr::qt {
 		/// \brief The run as its presenter says it now, and what moved it: a
 		/// run that progressed is followed as it goes; any other change is
 		/// presented again, and a quiet one only kept for what reads it next.
-		void               present_run(agent_tab_run aRun, agent_tab_run_change aChange);
+		void present_run(agent_tab_run aRun, agent_tab_run_change aChange);
+		/// The composed turn includes any Features declared by a saved flow.
+		/// A launch can arrive inside the send intent or after realignment.
+		/// Consume the declaration on admission. Quiet changes can arrive
+		/// inside a send before the editor stores the pending typed words.
+		void present_launch_features(std::vector<std::string> aFeatures) { LaunchFeatures = std::move(aFeatures); }
+		void present_composed_run(agent_tab_run aRun, agent_tab_run_change aChange)
+		{
+			if (LaunchFeatures && aChange == agent_tab_run_change::progressed && aRun.Phase == agent_tab_run_phase::preparing && Live.Phase == core::agent_live_phase::idle) {
+				if (PendingQuestion) {
+					PendingDeclared = std::move(*LaunchFeatures);
+				}
+				LaunchFeatures.reset();
+			}
+			present_run(std::move(aRun), aChange);
+		}
 		[[nodiscard]] auto run() const noexcept -> const agent_tab_run& { return Run; }
 		/// \brief The session's chat as the host projects it: its session,
 		/// whether its moved head waits on a choice, its added context and
@@ -706,7 +721,10 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0128 ([[BPR-2166]]). A report card's row: the report
 		/// to open as a tab (or go to, when it is open).
 		using report_dispatch = std::function<void(const agent_report_document& aReport)>;
-		void set_report_dispatch(report_dispatch aDispatch) { ReportDispatch = std::move(aDispatch); }
+		/// [[BPR-2564]]. Prepared reports share the report reader with live
+		/// turns and need their own identity for findings and syntax colours.
+		[[nodiscard]] auto reserve_report_identity() noexcept -> std::uint64_t { return NextSerial++; }
+		void               set_report_dispatch(report_dispatch aDispatch) { ReportDispatch = std::move(aDispatch); }
 		/// \brief docs/design/report-card-v4: while a report's tab is active,
 		/// its card's row is selected; none clears it.
 		void mark_open_report(std::optional<std::uint64_t> aTurn);
@@ -1241,6 +1259,7 @@ namespace bpr::qt {
 			core::feature_blocks                           Blocks;
 			std::map<std::size_t, std::pair<int, QString>> BlockStates;
 			QPointer<QLabel>                               FeatureNote;
+			QPointer<QToolButton>                          FeatureDetails;
 			/// RFC-BPR-0127, owner look v006. Whether the answer offers its
 			/// one keep action, Draft.
 			bool KeepOffered = false;
@@ -1465,8 +1484,9 @@ namespace bpr::qt {
 		std::optional<agent_conversation_chip>   PendingAbout;
 		std::optional<agent_answer_draft_target> PendingDraftTarget;
 		/// [[BPR-2227]]. The block Features the question being sent declares.
-		std::vector<std::string>     PendingDeclared;
-		agent_feature_block_dispatch FeatureBlockDispatch;
+		std::vector<std::string>                PendingDeclared;
+		std::optional<std::vector<std::string>> LaunchFeatures;
+		agent_feature_block_dispatch            FeatureBlockDispatch;
 		/// [[BPR-2227]]. How the reader of a turn's answer dresses its code
 		/// boxes: each Feature block with its label, place and action.
 		[[nodiscard]] auto dress_feature_block(std::uint64_t aSerial, const core::markdown_fenced_code& aFence) -> std::optional<markdown_code_block_dress>;

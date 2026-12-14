@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2219", "BPR-2264", "BPR-2270"]
 priority: "P2"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M1","milestone_acceptance":"AC01-AC06, AC08, AC15-AC17","handed_on":"AC03 to BPR-2227 (Agent tab Results) and BPR-2224 (flow Results); AC04 per family to BPR-2224; AC15 presented half and AC08 Feature references to BPR-2227","reconciled":"2026-12-07: rewritten to the work BPR-2264 and BPR-2270 left; every dependency is done"}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M1","milestone_acceptance":"AC01-AC06, AC08, AC15-AC17","handed_on":"AC03 to BPR-2227 (Agent tab Results) and BPR-2224 (flow Results); AC04 per family to BPR-2224; AC15 presented half and AC08 Feature references to BPR-2227","reconciled":"2026-12-07: rewritten to the work BPR-2264 and BPR-2270 left; every dependency is done","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
 ---
 
 # Results and Features: the Result catalog, the immutable Features' contracts, family contracts, assembly, block trust and migration

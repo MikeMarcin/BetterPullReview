@@ -1767,6 +1767,27 @@ namespace bpr::core {
 													   diff_reason_code::materialization_limit);
 				}
 			}
+			if constexpr (std::is_same_v<typename TComparison::alignment, file_alignment>) {
+				if (aInput.Key.EarlierUnavailable) {
+					auto  result             = computed_file_diff{ };
+					auto& alignment          = result.Alignment;
+					alignment.Key            = aInput.Key;
+					alignment.Options        = aInput.Options;
+					alignment.Digest         = comparison_digest(aInput.Key);
+					alignment.RightLineCount = static_cast<std::uint32_t>(right.Document.Lines.size());
+					if (alignment.RightLineCount != 0U) {
+						const auto span = line_span{ 0U, alignment.RightLineCount };
+						const auto kind = alignment_kind::right_uncompared;
+						alignment.Segments.push_back({
+							.Id    = segment_identity(alignment.Digest, kind, { }, span, 0U),
+							.Kind  = kind,
+							.Right = span,
+						});
+					}
+					result.RightDocument = std::move(right.Document);
+					return { .Result = std::move(result) };
+				}
+			}
 			for (auto& side : sides) {
 				side.Normalized.reserve(side.Document.Lines.size());
 				for (const auto& line : side.Document.Lines) {
@@ -1914,6 +1935,7 @@ namespace bpr::core {
 						replacedRight += segment.Right.extent();
 						break;
 					case alignment_kind::equal:
+					case alignment_kind::right_uncompared:
 						break;
 					}
 				}

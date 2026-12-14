@@ -25,6 +25,7 @@
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
+#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
@@ -36,10 +37,16 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDir>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextEdit>
+#include <QTextLayout>
 #include <QToolButton>
 
 #include <algorithm>
@@ -96,31 +103,41 @@ namespace {
 
 auto main(int argc, char** argv) -> int
 {
-	qputenv("QT_QPA_PLATFORM", qEnvironmentVariableIsSet("QT_QPA_PLATFORM") ? qgetenv("QT_QPA_PLATFORM") : QByteArray{ "offscreen" });
+	const auto sample = argc >= 7 && std::string_view{ argv[5] } == "--attended-preparation" ? std::string_view{ argv[6] } : std::string_view{ };
+	const auto look   = sample == "report" || sample == "thread";
+	if (!look && !qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+		qputenv("QT_QPA_PLATFORM", QByteArray{ "offscreen" });
+	}
 	QApplication qtApplication{ argc, argv };
-	if (argc < 2) {
+	if ((!look && argc != 2) || (look && argc != 7 && !(argc == 8 && std::string_view{ argv[7] } == "--check"))) {
 		std::cerr << "usage: babysat_preparation_public_path STUB\n";
 		return EXIT_FAILURE;
 	}
-	const auto    stub = std::filesystem::path{ argv[1] };
+
 	QTemporaryDir data;
 	auto          dataRoot = e2e::private_data_root(data);
 	if (!dataRoot) {
 		std::cerr << "private data root refused\n";
 		return EXIT_FAILURE;
 	}
-	auto search = e2e::stub_claude_search(std::filesystem::path{ data.path().toStdString() } / "stub-claude-search", stub);
-	if (!search) {
-		std::cerr << "stub claude search refused\n";
-		return EXIT_FAILURE;
-	}
 	std::unique_ptr<app::github_application> application;
 	application::babysitting_host*           babysitting = nullptr;
 	try {
-		auto options                  = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
-		options.EpochPhase            = app::detail::github_epoch_fixture_phase::reuse;
-		options.ClaudeAgentExecutable = stub;
-		options.ClaudeSearch          = search;
+		auto options       = app::detail::github_public_path_fixture_options{ .ApplicationDataRoot = dataRoot };
+		options.EpochPhase = app::detail::github_epoch_fixture_phase::reuse;
+		if (look) {
+			options.FixtureAgentSession         = true;
+			options.CaptureBabysatNotifications = true;
+		} else {
+			const auto stub   = std::filesystem::path{ argv[1] };
+			auto       search = e2e::stub_claude_search(std::filesystem::path{ data.path().toStdString() } / "stub-claude-search", stub);
+			if (!search) {
+				std::cerr << "stub claude search refused\n";
+				return EXIT_FAILURE;
+			}
+			options.ClaudeAgentExecutable = stub;
+			options.ClaudeSearch          = search;
+		}
 		// The reader and the preparation runs read the pull request again.
 		options.RepeatReadSessions = true;
 		options.PersonalDiscovery  = app::detail::github_personal_discovery_fixture{ };
@@ -130,8 +147,14 @@ auto main(int argc, char** argv) -> int
 									  std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "startup terminal");
 		expect(application != nullptr, "startup succeeds");
-		application->show();
 		auto& window = application->window();
+		// [[BPR-2564]]. A press during setup used to trip the assertion that
+		// no interactive run began during preparation. Only hand over the
+		// window once its sample has passed that check.
+		if (look) {
+			window.setAttribute(Qt::WA_DontShowOnScreen);
+		}
+		application->show();
 		window.resize(1440, 960);
 		window.github_connect_action()->trigger();
 		wait([&] { return window.github_open_action()->isEnabled(); }, "connected");
@@ -145,7 +168,12 @@ auto main(int argc, char** argv) -> int
 
 		const auto launchesAt = [&] { return access::agent_invocation_evidence(*application).AgentProcessLauncherInvocations; };
 		expect(launchesAt() == 0U, "opening the pull request launches no agent");
-		agent_ready(window);
+		if (look) {
+			window.open_agent_question();
+			wait([&] { return window.agent_tab()->setup_readiness() == qt::agent_setup_readiness::ready; }, "the fixture agent is ready");
+		} else {
+			agent_ready(window);
+		}
 		babysitting = access::babysitting(*application);
 		expect(babysitting != nullptr, "the profile babysits");
 		wait([&] { return babysitting->projection().Agent.has_value(); }, "babysitting is told the agent set up");
@@ -195,6 +223,10 @@ auto main(int argc, char** argv) -> int
 			   "every run answered, about the head the update was decided for (stopped: " + access::babysat_preparation_stopped(*application) + ")");
 		expect(launchesAt() == 0U, "no run was launched through the window: each ran on babysitting's own stack");
 		for (const auto& run : all) {
+			if (look) {
+				expect(!run.Answer.empty() && !contains(run.Answer, "RETURNING_ECHO"), "the fixture supplies the actual sample answer");
+				continue;
+			}
 			expect(contains(run.Answer, "RETURNING_ECHO"), "AC02: the run is the pressed question's fresh first answer:\n" + run.Answer);
 			if (run.Kind == core::babysat_preparation_kind::what_changed) {
 				expect(contains(run.Answer, "system=1") && contains(run.Answer, "changes=1"), "AC02: What changed's own prompt and the change since my review were sent:\n" + run.Answer);
@@ -221,9 +253,85 @@ auto main(int argc, char** argv) -> int
 				expect(claims.contains(run.Subject), "Was this addressed's claim is on its conversation: " + run.Subject);
 			}
 		}
-		const auto discarded = prepared->run(0U);
-		prepared->mark(0U)->discard_button()->click();
+		auto reportIndex = prepared->count();
+		for (auto index = std::size_t{ }; index < prepared->count(); ++index) {
+			if (prepared->report_button(index)) {
+				reportIndex = index;
+			}
+		}
+		expect(reportIndex < prepared->count(), "What changed has a report attachment");
+		const auto openReport = [&] {
+			prepared->report_button(reportIndex)->click();
+			wait([&] { return window.report_view() && window.report_view()->isVisible() && window.report_view()->document().Answer == prepared->answer(reportIndex); }, "the prepared answer opens in a report tab");
+			const auto& document = window.report_view()->document();
+			expect(document.Byline.Ending.contains(QStringLiteral("Prepared by babysitting")) && document.Byline.Head == QStringLiteral("cd24836") && !document.Byline.When.isEmpty(), "the file retains the preparation mark, head and time");
+			expect(window.report_view()->outline()->findItems(QStringLiteral("Show in conversation"), Qt::MatchExactly).empty(), "a prepared report has no link to a nonexistent conversation");
+			return document.Turn;
+		};
+		if (look) {
+			if (sample == "thread") {
+				auto* const cards = window.conversation_panel()->cards();
+				const auto  found = std::ranges::find(all, core::babysat_preparation_kind::was_addressed, &core::babysat_preparation_run::Kind);
+				expect(found != all.end(), "a prepared thread");
+				wait([&] { return window.go_to_file_line(QStringLiteral("src/engine/renderer.cpp"), 12U, false) && std::ranges::any_of(cards->cards(), [&](const auto& aCard) { return aCard.Id == found->Subject; }); }, "the conversation's file is open");
+				window.tray_tabs()->setCurrentIndex(0);
+				cards->open_thread(found->Subject);
+				wait([&] { return cards->isVisible() && cards->thread_claims().contains(found->Subject); }, "the thread shows its claim");
+			} else {
+				window.open_agent_question();
+				wait([&] { return prepared->isVisible(); }, "Agent shows the prepared report");
+				const auto identity = openReport();
+				expect(identity != 0U && openReport() == identity && launchesAt() == 0U, "reopening a prepared report preserves identity and launches nothing");
+				wait([&] {
+					for (const auto* code : window.report_view()->findChildren<QTextEdit*>(QStringLiteral("markdownCodeBlockText"))) {
+						if (!code->isVisible()) {
+							continue;
+						}
+						const auto formats = code->document()->firstBlock().layout()->formats();
+						if (std::ranges::any_of(formats, [](const QTextLayout::FormatRange& aSpan) { return aSpan.length > 0 && aSpan.format.foreground().style() != Qt::NoBrush; })) {
+							return true;
+						}
+					}
+					return false;
+				},
+					 "the prepared report's C++ block has syntax colours");
+				prepared->report_button(reportIndex)->setFocus(Qt::OtherFocusReason);
+			}
+			expect(window.testAttribute(Qt::WA_DontShowOnScreen), "sample setup stays off screen until ready");
+			window.hide();
+			window.setAttribute(Qt::WA_DontShowOnScreen, false);
+			window.show();
+			QApplication::processEvents();
+			const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
+			if (!directory.isEmpty()) {
+				QDir{ }.mkpath(directory);
+				expect(window.grab().save(QDir{ directory }.filePath(QString::fromLatin1(sample.data(), static_cast<qsizetype>(sample.size())) + QStringLiteral(".png"))), "the fixture window rendered");
+			}
+			std::cout << "ATTENDED_REVIEWED_" << sample << std::endl;
+			if (argc == 7) {
+				return QApplication::exec();
+			}
+			if (sample == "report") {
+				auto* const tab      = window.agent_tab();
+				const auto  first    = tab->turn_count();
+				const auto  question = QStringLiteral("What changed since my review");
+				wait([&] { return tab->suggestions().contains(question); }, "What changed is offered beside the prepared report");
+				std::cout << "ATTENDED_ASK_CHANGE" << std::endl;
+				tab->choose_prompt(question, false);
+				wait([&] { return tab->turn_count() > first && !tab->turn_answer(first).isEmpty() && access::agent_invocation_evidence(*application).Quiescent; }, "What changed answers after the preparation");
+				expect(window.isVisible() && !application->status().ShutdownComplete, "the answer leaves the review open");
+				std::cout << "ATTENDED_ASK_ANSWERED" << std::endl;
+			}
+			application->begin_shutdown();
+			wait([&] { return application->status().ShutdownComplete; }, "shutdown");
+			return EXIT_SUCCESS;
+		}
+		window.open_agent_question();
+		const auto opened    = openReport();
+		const auto discarded = prepared->run(reportIndex);
+		prepared->mark(reportIndex)->discard_button()->click();
 		wait([&] { return prepared->count() + 1U == all.size(); }, "Discard takes the answer away with one press");
+		wait([&] { return !window.report_view()->isVisible() || window.report_view()->document().Turn != opened; }, "discard also closes the open report");
 		expect(std::ranges::any_of(babysitting->state().Preparations, [&](const auto& aRun) { return aRun.Id == discarded && aRun.Discarded; }), "and babysitting keeps it discarded");
 		std::cout << "babysat-preparation: waiting=" << prepared->count() << " claims=" << claims.size() << '\n';
 

@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0080"
 title: "Evaluate and replace the hand-written SHA-1 and SHA-256"
-status: "In Progress"
+status: "Auto-Verified"
 depends_on: []
 area: "BPR"
 metadata: {"mandate_revision":"hashing-replacement-r5","rfc_base_sha":"5620a9f15a391dde7750112294f7562f2f64a32f","source_draft":"RFC-DRAFT-0020","milestone_plan":{"id":"hashing-replacement-v1","path":"docs/rfcs/plans/hashing-replacement-v1/milestone-plan.json"}}
@@ -33,7 +33,7 @@ coordinating session on 2026-10-13:
   object-ID construction, verification and publication path, shown by code
   inspection and test. A Git-header collision vector is not required.
 
-Q3 is not asked: the Linux backend has not been measured. The amendment
+Q3 was deferred until the Linux station measurements. The amendment
 changes the collision-input evaluation, the sha1dc decision rule and AC03,
 each marked below; the [amendment record](assets/hashing-replacement-v1/proposed-owner-amendment-2026-10-13.md)
 keeps the text before and after. Nothing else changes: in particular the
@@ -67,10 +67,10 @@ CommonCrypto on macOS, CNG on Windows, HACL as portable fallback. The
 exact owner instructions, r5's chrono/random follow-up, prior source identities,
 changed rationale and preserved obligations. [[BPR-1617]] and its
 [additive plan](plans/deterministic-platform-sha256-v1/milestone-plan.json)
-own the new milestone. Original evaluation/adoption evidence remains historical;
-station, host window-thread and release closeout gaps remain open.
+own the platform backend milestone. [[BPR-1453]] reconciles the station,
+window-thread and release obligations against the original evaluation.
 
-## Progress, 2026-10-18
+## Implementation progress
 
 - [[BPR-1446]] (done): the macOS arm64 evaluation and its
   [report](../verification/RFC-BPR-0080.md), on loaded-machine measurements
@@ -88,8 +88,11 @@ station, host window-thread and release closeout gaps remain open.
 - [[BPR-1448]] (done 2026-12-08): the Windows station ran; CNG passes the 0.9x
   rule against the portable path (2.01x to 2.08x) and is in core since
   [[BPR-1617]].
-- Open: Q3, on which the Linux station card [[BPR-1449]] is parked (its
-  libcrypto backend passed), and closeout ([[BPR-1453]]).
+- [[BPR-1449]] (done 2026-12-12): the Linux station measured system libcrypto,
+  the owner answered Q3 **Accept**, and the GitHub adapter uses it for feedback
+  body digests.
+- [[BPR-1453]] reconciles all seven criteria with the
+  [immutable baseline evidence](../verification/RFC-BPR-0080.md#baseline-reconciliation).
 
 ## Problem and grounded current behavior
 
@@ -192,7 +195,7 @@ The core's blob identities equalled Git's in both object formats.
 
 | Role | Recommended | Why |
 |---|---|---|
-| SHA-1 Git identity and verification of fetched bytes, in every layer | **sha1dc**, pinned, in its own static C target linked by core, configured as Git configures it | Git's and GitHub's own SHA-1. Pure computation (state in a caller context, constant tables). Expected to be faster than today's byte-at-a-time code. Needs Q1. |
+| SHA-1 Git identity and verification of fetched bytes, in every layer | **sha1dc**, pinned, in its own static C target linked by core, configured as Git configures it | Git's and GitHub's own SHA-1. Pure computation (state in a caller context, constant tables). Expected to be faster than today's byte-at-a-time code. Q1 accepted 2026-10-13. |
 | SHA-256 in core: identities, keys, record digests | **CommonCrypto / CNG**, with pinned HACL* generated SHA-2 as portable fallback (owner r4) | Identical deterministic SHA-256 bytes through system-maintained acceleration. HACL remains the approved portable MIT implementation. |
 | SHA-256 over large content the host already holds | **Platform crypto behind a narrow host port**, adopted per site only if the evidence rules below pass: CommonCrypto (macOS), CNG `BCrypt*` (Windows), system libcrypto EVP (Linux) | Maintained and hardware-accelerated (7.6× the core on the M4 Pro), with no vendored code. The host port keeps bulk work off the window thread; the core now has its own narrow native SHA-256 implementation. |
 | Pack checksums | Keep `QCryptographicHash` | Not an identity; Git also uses a non-detecting SHA-1 here. |
@@ -223,7 +226,7 @@ nothing. The host's existing body-digest port and off-window scheduling remain.
 |---|---|---|---|---|
 | sha1collisiondetection | MIT | none; upstream says it "takes less than twice the amount of time as regular SHA-1" | pure C; Git-exact | SHA-1 |
 | HACL\* `Hacl_Hash_SHA2` | MIT (generated C) | none | pure; verified; the streaming API allocates, so the wrapper uses block-level calls or proves the contract | core SHA-256 |
-| CommonCrypto / CNG / libcrypto | system | yes where the CPU has it | r4 admits CommonCrypto/CNG for core SHA-256; Linux libcrypto remains a host-only proposal; no collision detection | CommonCrypto/CNG core adoption authorized; existing host-site evidence retained |
+| CommonCrypto / CNG / libcrypto | system | yes where the CPU has it | r4 admits CommonCrypto/CNG for core SHA-256; Q3 admits Linux libcrypto for feedback body digests | CommonCrypto/CNG in core; libcrypto on Linux behind the feedback body digest port |
 | `QCryptographicHash` | Qt (shipped) | none in the pinned build | Qt is barred from core and application; SHA-256 measured slower than core | keep only the existing non-identity uses |
 | Botan 3 | BSD-2-Clause | yes | OS-based CPU detection; adds nothing over platform crypto in the host | reject |
 | OpenSSL or BoringSSL vendored subset | Apache-2.0 / ISC-style | yes | perlasm build, process-global state, heavy release burden | reject; Linux uses the system libcrypto through the port |
@@ -238,9 +241,7 @@ nothing. The host's existing body-digest port and off-window scheduling remain.
 
 Each question names the candidate, its license, its layer and its fit, as
 [`AGENTS.md`](../../AGENTS.md) requires. They are asked as Accept or
-Reject. The SHA-1 question is pending in the coordinating session. A
-recommendation is not an answer, and each question's dependent scope stays
-unready until it is answered.
+Reject. The owner decisions and dates are recorded above and in the evaluation report.
 
 - **Q1 (answered Accept, 2026-10-13): add sha1collisiondetection (MIT) to core's approved
   libraries?** It would be its own static C target linked only by
@@ -256,11 +257,11 @@ unready until it is answered.
   pure, verified, widely vendored. It does not fit: no speed gain, and the
   streaming layer allocates. *Recommended: Accept.* If rejected, core keeps
   its first-party SHA-256.
-- **Q3 (unanswered; only if the Linux port backend passes its rule): may the
-  Linux build link the system libcrypto directly?** That would make libcrypto
-  a load-time requirement and add a package dependency record. Today Qt's TLS
-  plugin loads it. *Recommended: Accept if the Linux measurement passes.* If
-  rejected, Linux keeps the core path.
+- **Q3 (answered Accept, 2026-12-12): may the Linux build link the system
+  libcrypto directly?** Linux now requires the distribution's libcrypto at
+  startup for feedback body digests. This uses the OpenSSL package dependency
+  already declared for Qt's TLS plugin. See [[BPR-1449]] and the
+  [Linux adoption evidence](../verification/RFC-BPR-0080.md#linux-host-port-adoption-2026-12-12).
 
 ### Evaluation
 

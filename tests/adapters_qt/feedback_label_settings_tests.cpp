@@ -17,12 +17,12 @@
 #include "bpr/qt/feedback_label_controls.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
 #include "bpr/qt/feedback_label_settings.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/review_draft_editor.hpp"
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_window.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 
 #include <QAccessible>
 #include <QApplication>
@@ -369,7 +369,7 @@ namespace {
 		auto listed = colours->listed_roles();
 		auto tints  = std::vector<core::appearance_role>{ };
 		for (std::size_t index = 0U; index < core::feedback_label_count; ++index) {
-			tints.push_back(qt::feedback_label_role(static_cast<core::feedback_label>(index)));
+			tints.push_back(qt::feedback_label_appearance_role(static_cast<core::feedback_label>(index)));
 		}
 		std::ranges::sort(listed);
 		std::ranges::sort(tints);
@@ -506,24 +506,19 @@ namespace {
 
 		f.Window.workshop_guidance_link()->click();
 		settle();
-		auto* const hooks = f.Window.writing_hooks();
+		auto* const hooks = f.Window.flow_editor();
 		auto* const scope = hooks->findChild<QLabel*>(QStringLiteral("writingHookScope"));
 		// [[BPR-2179]]: the system prompts are in Settings › Prompts.
 		expect(f.Window.settings()->current_page() == qt::settings_page::prompts && hooks->selected_hook() == core::writing_hook::feedback,
 			   "Guidance text opens Prompts on the Review feedback hook");
-		expect(scope->isVisibleTo(hooks) && scope->text() == QStringLiteral("On. Sent with each comment workshop request: Comments › Comment workshop."),
-			   "whose line says it is sent and where that is decided");
-		// [[BPR-1959]]. The separately adopted Review skill page keeps its
-		// copy-before-reset choice; it is not the feedback prompt's switch.
-		auto* const feedbackPage = scope->parentWidget();
-		auto* const keepCopy     = hooks->findChild<QCheckBox*>(QStringLiteral("reviewSkillKeepCopy"));
-		expect(keepCopy != nullptr && !feedbackPage->isAncestorOf(keepCopy) && !keepCopy->isVisibleTo(hooks),
-			   "the separate Review skill page keeps its hidden copy-before-reset choice");
-		expect(feedbackPage->findChildren<QCheckBox*>().isEmpty(), "the feedback hook page has no switch of its own");
+		expect(scope->isVisibleTo(hooks) && hooks->selected_id() == "flow.workshop.labels" && scope->text().contains("now"), "the helper selects the workshop with labels");
+		expect(hooks->findChild<QCheckBox*>(QStringLiteral("reviewSkillKeepCopy")) == nullptr && hooks->findChildren<QCheckBox*>().isEmpty(), "there is no retired skill panel or second switch");
 		save_render(*hooks, "writing-hooks-pointer-on");
 		f.publish({ });
-		expect(scope->text() == QStringLiteral("Off. Not sent with comment workshop requests; turn it on in Comments › Comment workshop."), "and when it is not");
-
+		expect(scope->text().contains("helper is on"), "the guidance names the inactive variant");
+		f.Window.workshop_guidance_link()->click();
+		settle();
+		expect(hooks->selected_id() == "flow.workshop", "the link with labels off goes to the other flow");
 		// Review renders of the two Settings pages in the built-in Light and
 		// Dark palettes, the switch on, applied as the composition does.
 		if (!qEnvironmentVariable("BPR_FEEDBACK_RENDER_DIR").isEmpty()) {

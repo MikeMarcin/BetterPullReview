@@ -174,3 +174,22 @@ The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.
   retained path's behaviour.
 - **AC09:** The owner accepts the side chat's lower edge and the revision
   card on a frozen build.
+
+## Owner amendment (2026-12-12) — Session titles in History
+
+The owner accepted `chat-history-title` in attended review
+`87e0648c1b41789c1978a68a231a702e` (handback event 16).
+[RFC-BPR-0130](RFC-BPR-0130-one-chat-for-the-agent-tab-and-the-side-chats.md)
+already replaced the ordinal Session control with shared History. As
+tracked in [[BPR-2115]], each History row shows, in order of preference,
+the reviewer's saved name, a title the agent reports for that native
+session, the first question, or “New session” for an empty chat. Clearing
+a reviewer name reveals the current default. The Agent tab and chats
+about tour parts and review items use the same rule.
+
+History keeps the reported title with its native session. Receiving,
+changing or removing a title does not choose a session, change the
+transcript or affect how the session continues. A runtime that supplies no
+usable title keeps the same first-question fallback. The original
+acceptance criteria and evidence above remain in force. The follow-up's
+fixture verification and owner look are tracked on [[BPR-2115]].

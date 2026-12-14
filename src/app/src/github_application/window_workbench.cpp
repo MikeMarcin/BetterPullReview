@@ -6,7 +6,6 @@
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/header_source_navigation.hpp"
 #include "bpr/core/hex.hpp"
-#include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/conversation_finder.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -292,9 +291,11 @@ namespace bpr::app {
 			: nullptr;
 		if (WorkbenchHost != nullptr && comparison != nullptr
 			&& comparison->Pair.has_value()
-			&& comparison->AvailableForDiff) {
+			&& (comparison->AvailableForDiff || (comparison->Pair->Right.Availability == core::anchor_availability::available && EpochHost && !core::retained_recorded_base(EpochHost->state().AcceptedBasis)))) {
 			WorkbenchHost->refresh_selected_diff();
-			schedule_preparation();
+			if (comparison->AvailableForDiff) {
+				schedule_preparation();
+			}
 		}
 		retain_reading_position();
 		schedule_reading_restoration();
@@ -307,8 +308,9 @@ namespace bpr::app {
 
 	void github_application::implementation::clear_diff_selection()
 	{
-		const auto hadComparison = SelectedDiffPublication.has_value();
+		const auto hadPlacement = ReviewCommentPlacement.has_source() || selected_diff_filtered();
 		RetryableReviewDraft.reset();
+		RefusedLaterLine.reset();
 		if (ReviewMutationHost != nullptr
 			&& PendingReviewMutation.has_value()) {
 			DeferredReviewSelection.emplace(std::nullopt);
@@ -324,10 +326,10 @@ namespace bpr::app {
 		ReviewSourceMaterial.reset();
 		present_split_strip();
 		present_filtered_comment();
-		// [[BPR-1387]]. Clearing a displayed source removes its permalink
-		// placement. Initial PR setup has no source and already published
-		// the host's conversations, so it owes no second full publication.
-		if (hadComparison) {
+		// [[BPR-1387]], [[BPR-2526]]. The initial read and a head change
+		// already published unplaced conversations. Republish only to
+		// remove an actual permalink source or commit-filter placement.
+		if (hadPlacement) {
 			refresh_review_conversations();
 		}
 		if (ReviewLedgerHost) {
@@ -589,6 +591,7 @@ namespace bpr::app {
 			switch (aFailure.Status) {
 			case application::workbench_selected_diff_status::binary:
 				return application::workbench_host_failure::selected_file_binary;
+			case application::workbench_selected_diff_status::earlier_unavailable:
 			case application::workbench_selected_diff_status::missing_left:
 				return application::workbench_host_failure::selected_file_missing_left;
 			case application::workbench_selected_diff_status::missing_right:
@@ -1365,18 +1368,7 @@ namespace bpr::app {
 		// which is how `code_selection_background` becomes
 		// `QPalette::Highlight` - the selection colour BPR-0117 fitted for
 		// contrast and which, until now, nothing applied.
-		// [[BPR-2000]], RFC-BPR-0101. The Agent accent of the theme on
-		// screen, which every accented surface reads. A change of it alone
-		// changes no Qt palette, so the window's widgets are told as a
-		// palette change is told, and each accented surface restyles.
-		const auto accentChanged = qt::set_agent_accent(AppearanceProfile->color(core::appearance_role::agent_accent));
-		AppearanceProfile->apply_to(*Window);
-		if (accentChanged) {
-			auto changed = QEvent{ QEvent::PaletteChange };
-			for (auto* const widget : Window->findChildren<QWidget*>()) {
-				QCoreApplication::sendEvent(widget, &changed);
-			}
-		}
+		AppearanceProfile->apply_to_review_window(*Window);
 		Window->set_go_to_line_colours(AppearanceProfile->color(core::appearance_role::diff_intraline_removed_background),
 									   AppearanceProfile->color(core::appearance_role::diff_intraline_added_background), AppearanceProfile->color(core::appearance_role::application_text));
 		if (Profile->Insights && Profile->InsightsOwner == DraftWindow) {

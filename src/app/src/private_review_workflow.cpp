@@ -714,35 +714,44 @@ namespace bpr::app {
 	}
 	void private_review_workflow::restore(draft_completion aCompletion)
 	{
+		restore(std::move(aCompletion), std::make_shared<std::vector<core::thread_reply_carry>>());
+	}
+	void private_review_workflow::restore(draft_completion aCompletion, std::shared_ptr<std::vector<core::thread_reply_carry>> aCarried)
+	{
 		if (!Binding) {
 			return;
 		}
 		const auto head       = Binding->Revision.HeadOid;
 		const auto generation = Generation;
 		const auto prior      = Current;
-		post([head, binding = *Binding](context& aContext) {
+		post([head, binding = *Binding, aCarried](context& aContext) {
 			// Restore only drafts under the currently accepted head.
 			result                                           output;
 			application::review_composition_application_host host(*aContext.Store);
 			// [[BPR-1745]]. A reply bound to its outdated thread has no
 			// line, so a new head cannot move it: it is carried here first. A
 			// refused carry keeps the reply where it was and restores the rest.
-			static_cast<void>(host.carry_thread_replies(binding));
+			static_cast<void>(host.carry_thread_replies(binding,aCarried.get()));
 			output.Drafts  = accepted(host.restore(head));
 			output.Refresh = false;
 			return output; },
-			 [this, generation, prior, complete = std::move(aCompletion)](auto aCommit) mutable {
+			 [this, generation, prior, head, aCarried, complete = std::move(aCompletion)](auto aCommit) mutable {
 				 // A comparison can retire the read while it waits on either
 				 // lane. Restore current drafts once the new binding settles;
 				 // an old conflict must not leave the caller unready forever.
 				 // A store refusal, closed workflow or different PR context
 				 // answers normally and never starts a retry loop.
 				 if (!Closing && prior == Current && Binding && generation != Generation) {
-					 restore(std::move(complete));
+					 restore(std::move(complete), Binding->Revision.HeadOid == head ? aCarried : std::make_shared<std::vector<core::thread_reply_carry>>());
 					 return;
 				 }
+				 const auto restored = aCommit.has_value();
 				 if (complete) {
 					 complete(std::move(aCommit));
+				 }
+				 if (!Closing && prior == Current && generation == Generation && Restored) {
+					 const auto notify = Restored;
+					 notify(head, *aCarried, restored);
 				 }
 			 });
 	}

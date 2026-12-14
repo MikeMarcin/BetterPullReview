@@ -53,7 +53,7 @@ has eight sections, each ticked or unticked as a whole or item by item:
   version cannot read, or one that breaks a launch check for any kind of
   run, is listed under Cannot be imported with the reason.
 
-Every export is a version 5 `.bprsettings` file. Versions 3 to 5 are read; an
+Every export is a version 6 `.bprsettings` file. Versions 3 to 6 are read. An
 older Profile Settings `.json` export or a `.bprtheme` theme is not Profile
 Settings ([[BPR-2283]], owner, 2026-11-19: "don't keep legacy support").
 
@@ -74,6 +74,23 @@ is imported until you confirm it. The window shows a quiet highlight while
 one file hovers; two or more files are refused ("Drop one file at a time."),
 and a file that is not Profile Settings says why in the status bar. What a
 file is comes from its content, not its name ([[BPR-2282]]).
+
+### Checking prompts before import
+
+Run `bpr prompts check team.bprsettings` to validate each prompt against
+the built-in catalog. Each line names the prompt and reports **Valid** or
+**Refused**. Refusals include the same reason as the import preview.
+
+To compare with an existing profile, run
+`bpr prompts check team.bprsettings --profile "Work"`. The profile name
+or numeric ID must match exactly. The command reports **Add**, **Change**
+or **Unchanged** for each accepted prompt. It reads a temporary private
+copy of the relevant settings and leaves the profile and export unchanged.
+If the profile changes during the check, run the command again.
+
+Exit code 0 means all prompts passed. Code 1 means that at least one
+prompt was refused. Code 2 means the command could not complete the check.
+Import the file from Settings when you are ready to choose what to apply.
 
 ## Signing in
 
@@ -352,18 +369,20 @@ release ships:
   Standard it does) is offered nothing, and the card says its launcher does
   not pass the folder or the agent on. Settings that did not load and `auto`
   mode are never an edit: the folder was used and its contents were not.
-- **Signing in** happens outside BetterPullReview: run `agy acp --login` in
-  Terminal. On a Mac, Antigravity CLI keeps its sign-in in your Keychain and
-  shares it between folders, so BetterPullReview's reviews use the same
-  sign-in as your own Antigravity CLI. On Linux it tries the desktop keyring
-  (Secret Service) first. Without an unlocked one, as in a headless
-  session or a fresh virtual machine, the sign-in stays in the folder, so
-  BetterPullReview's folder needs a sign-in of its own:
-  `agy acp --login '--gemini-dir=FOLDER'`. When Check finds no sign-in it
-  names the exact command, with the folder everywhere but on a Mac. BetterPullReview passes no API key or credential file,
-  never reads the sign-in and never takes part in it; the agent gets only the
-  usual environment names (`HOME`, `PATH`, the language and temporary-folder
-  names).
+- **Signing in** happens in a terminal. On a Mac, run `agy acp --login`.
+  Antigravity CLI shares the sign-in in your Keychain between folders.
+  On Linux, Antigravity tries the desktop keyring first. Without an unlocked
+  keyring, each folder needs its own sign-in. If Add agent, Check or a review
+  asks you to **Sign in for BetterPullReview**, copy the command shown and
+  run it in a terminal. It includes the program and the folder for this
+  profile, for example `agy acp --login '--gemini-dir=FOLDER'`. Complete
+  Antigravity's sign-in there once, then check the agent again. From a failed
+  review, **Check again** opens Settings and checks that agent. You can send
+  your question again after the check passes. BetterPullReview never retries
+  the question automatically. Keep sign-in links and codes in the terminal.
+  BetterPullReview passes no API key or credential file and never reads the
+  sign-in. The agent gets only the usual environment names (`HOME`, `PATH`,
+  the language and temporary-folder names).
 - **BetterPullReview's own Antigravity folder.** Antigravity applies its own
   settings before it asks BetterPullReview, so a review runs with a settings
   folder of BetterPullReview's own: `antigravity-v1` in the profile folder,
@@ -453,7 +472,7 @@ check is attached to the Agent tab (**Why did this fail?** and **Did this
 change cause it?** ship there). Drag a prompt up
 from the **Prompt library**, or right-click it and choose **Add to**. The
 library holds every prompt and filters by **All**, **Built-in**, **Yours**,
-**Not on a surface** or **System**. **New prompt** adds one of your own (the
+**Not on a surface** or **Flows and Features**. **New prompt** adds one of your own (the
 library holds at most 64), and a prompt may carry conditions that decide
 where it is offered. **Restore built-ins…** gives every built-in prompt its
 shipped text, turns it on and puts the surfaces back as they shipped; your own
@@ -466,11 +485,14 @@ and the tone. **Prompts for** switches between all repositories and one
 repository, whose changes apply only to its pull requests. **Ask > Edit Quick
 Asks…** opens this page. Every change saves as it is made.
 
-The **System** prompts are the ones the app sends itself; they can be edited
-and reset but not placed on a surface. They include the review skill, the
-prompts in the sections below, and the Agent tab's **What changed**, **Was
-this addressed**, **Explain this file**, **Suggest the change** and **Why a
-check failed**. **Why a check failed** briefs a question asked with a failed
+**Flows and Features** lists the prompts the app sends for particular
+actions. Each flow has a fixed Result. Select it to see its ID, edit the
+instructions or preview what the agent receives. A saved edit applies the
+next time you use that action. Reset restores the built-in text. An action
+such as **Was this addressed?** opens the corresponding flow from the
+prompt library.
+
+**Why a check failed** briefs a question asked with a failed
 check attached (Overview's **Ask why it failed**) or the pull request's **Why
 did a check fail?**: the request carries the check's name, producer,
 conclusion, the provider's summary as quoted text, its details address and
@@ -488,7 +510,7 @@ commit the merge and run focused checks. The agent never pushes; you send
 the result with Author's **Push**, which never forces and is refused when
 GitHub's branch moved. While the update runs, its row's **Push when the merge
 finishes** pushes a clean result for that run only; it is not a setting. Add project guidance to the built-in text
-or replace it in **System**. Each request carries the pull request, target
+or replace it in **Flows and Features**. Each request carries the pull request, target
 branch and expected head independently of the saved text. Where the author's
 Git is not qualified (Windows) the row and the shortcut are absent.
 
@@ -502,55 +524,48 @@ built-in text asks the agent to bring the work onto the new head without
 deleting the saved branch or pushing, and to report what it did. Add your own
 instructions or replace it; a reset returns the built-in text.
 
-**Review skill** is how the agent reviews: the `bpr-pr-review` skill, sent
-with every review request. Edit it and **Save**; your copy is kept through
-updates. When a newer built-in version ships you can **Compare**, **Use
-version N** or **Keep mine**. **Restore default** saves your copy to Downloads
-first unless you untick it.
+### Shipped prompts and editable Features
 
-### Review preparation writing hooks
+When the app ships a newer version of instructions you edited, the
+library marks the prompt **New version**. Open it and choose **Compare**
+to read your saved text alongside the current built-in text. Your
+instructions still apply, even if you left Comment labels blank to turn
+them off. Choose **Use built-in** to replace your edit. You can undo
+the reset. Unedited prompts follow updates automatically.
 
-The **Tour tab** system prompts (**Tour outline** and **Tour-stop comment**)
-hold the instructions an agent follows when it helps write a Review Tour's
-outline and stop comments. **Test saved prompt** tries one on a sample without
-publishing.
 
-> [!NOTE]
-> Writing assistance works only with an agent that speaks Claude Code's
-> stream JSON, which it runs tool-free. With any other agent, including Codex,
-> the Tour tab says writing is unavailable.
+**Typed question** guides the Agent tab when you type a question yourself.
+The review prompts have their own guidance. The app supplies the rules for
+reading the answer even if you replace the whole prompt. For example,
+**Suggest the change** still requires a replacement for the exact lines.
 
-#### Review feedback guidance
+**Tour outline**, **Stop comment**, **Draft tour** and the three tour chats
+have separate prompts. A stop with text uses **Enhance a tour stop**.
+Comments, replies and notes use **Enhance writing**. **Make it shorter**
+has its own text. An edit to one leaves the others unchanged.
 
-The **Review feedback** hook explains comment-label conventions. It is sent
-with comment workshop requests only while **Comments > Comment workshop >
-Feedback guidance** is on; it is off by default. You can also edit it with
-`bpr tour hooks show|edit|reset feedback`.
+The comment workshop chooses **Workshop a comment with labels** when
+the label helper is on and **Workshop a comment** when it is off.
+**Guidance text** opens the prompt for the current setting. The editable
+**Comment labels** Feature sets the convention for comments the reviewer
+can post. Leave it blank for plain comments. **Writing style** guides
+writing for a person.
 
-#### Enhance prompts
+### Edits from older builds
 
-**Enhance** has two system prompts: **Enhance a stop** (a tour stop with
-text) and **Enhance writing** (a comment or a reply, local or draft). Each has
-a built-in default and **Reset to built-in**. A press uses the prompt saved at
-that moment. On a comment or a reply the result is a suggestion under the
-field, used only with **Use suggestion**; Enhance writes nothing to GitHub.
-`bpr tour hooks show|edit|reset` takes `enhance-stop` and `enhance-writing`.
+On the first start with old writing prompts or a custom review skill,
+BetterPullReview saves each edit as a separate file in Downloads. **Saved
+prompt edits** lists each prompt and file. If a save fails, the app keeps
+your old edits and retries on the next start. A profile with no edits shows
+no notice. The same recovery applies to retired edits selected when you
+confirm an import from Profile Settings 3–5. Cancelling saves nothing.
 
-#### Suggested comments
-
-The **Suggested comments** system prompt (under **Agent tab**) says
-how the agent writes the comments it suggests for you to post (a finding's
-suggested comment, or a reply written to be posted). Its built-in default asks
-for a short comment you could post as it stands: the problem in one sentence,
-then the fix, code in code spans, no severity or label prefix, and no
-restating of the finding. Every Agent tab question carries it, and the review
-skill follows it; **Reset to built-in** restores the default. Add as draft
-comment and **Draft all** on a reply start from what it writes. `bpr tour
-hooks show|edit|reset suggested-comment` edits it too.
+The CLI lists **Writing style** and **Comment labels** under
+`bpr tour hooks show`. Edit shipped flow prompts in Settings.
 
 #### Local drafts
 
-The **Local drafts** system prompts are the ones a local PR draft's agent
+The local draft prompts are the ones a local PR draft's agent
 questions carry (RFC-BPR-0110): **Description writing**, sent when you ask
 about the draft's title or description and by **Draft with agent** beside a
 pull request's description in Author ([[BPR-2281]]), and **Change discussion**, sent with
@@ -558,13 +573,13 @@ every other question in its Tour and Description areas. Both cite code as
 `path:first-last` in the candidate and keep moved behaviour described as kept.
 A third, **Commit message**, is sent when you ask the agent to fill in a
 commit; its answer fills the fields for you to edit and commits nothing.
-**Self-review** (`local-draft.self-review`, RFC-BPR-0115) is sent only with
+**Self-review** (`flow.local-draft.self-review`, RFC-BPR-0115) is sent only with
 **Review my change** in a local draft's whole-change conversation: the agent
 reviews the candidate read-only, verifies each finding against its lines,
 says what it could not verify and ends with findings you can keep as Local
 comments or Fix. The run's details name the prompt as built-in with its
 version or as your own. Editing it changes no other prompt.
-**Draft replies** (`local-draft.feedback-reply`, RFC-BPR-0123) is sent only
+**Draft replies** (`flow.local-draft.feedback-reply`, RFC-BPR-0123) is sent only
 with **Draft replies** on a local draft's Feedback: the reviewers' words and
 what was done for each item reach the agent as quoted data, and it writes one
 draft reply per item that has a disposition, naming no commit. The drafts

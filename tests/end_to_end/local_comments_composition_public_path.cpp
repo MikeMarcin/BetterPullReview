@@ -16,6 +16,7 @@
 #include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
+#include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
@@ -31,6 +32,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -297,8 +299,7 @@ int main(int aArgc, char** aArgv)
 		stateOf(second)->click();
 		wait_for_state([&] { const auto thread = card_of(*cards, [&](const qt::thread_card& aCard) { return aCard.Id == threadId; }); return thread && thread->UnsentReply.has_value() && thread->LocalReplies == 1U; },
 					   "it is my draft reply in the thread");
-		// Make draft opens it in the reply field; folded, the thread shows it
-		// as the look left it.
+		// Folded, the thread shows it as a post of mine.
 		if (auto* const cancel = open_button(*cards, "threadReplyCancel"); cancel != nullptr && cancel->isVisible()) {
 			cancel->click();
 		}
@@ -308,10 +309,11 @@ int main(int aArgc, char** aArgv)
 				cards->open_thread(threadId);
 			}
 			auto* const make  = stateOf(*first);
-			auto* const field = open_button(*cards, "threadReplyField");
+			auto* const post  = cards->open_card() != nullptr ? cards->open_card()->findChild<QWidget*>(QStringLiteral("threadDraftReplyPost")) : nullptr;
+			auto* const words = post != nullptr ? dynamic_cast<qt::markdown_body_view*>(post->findChild<QWidget*>(QStringLiteral("threadPostReader"))) : nullptr;
 			auto* const keep  = open_button(*cards, "threadDraftReplyKeepLocal");
-			return make != nullptr && !make->isEnabled() && field != nullptr && field->accessibleName().startsWith(QStringLiteral("Draft reply, not sent: LOCAL-ONLY: a second reply")) && keep != nullptr
-				&& keep->isVisibleTo(cards->open_card());
+			return make != nullptr && !make->isEnabled() && post != nullptr && post->isVisibleTo(cards->open_card()) && post->accessibleDescription() == QStringLiteral("Draft reply, not sent")
+				&& words != nullptr && words->original_body() == "LOCAL-ONLY: a second reply, to be a draft." && keep != nullptr && keep->isVisibleTo(cards->open_card());
 		},
 					   "the first Local reply's Draft is refused while the draft reply shows as a draft in the thread");
 		auto* const refused = stateOf(*first);
@@ -320,6 +322,54 @@ int main(int aArgc, char** aArgv)
 				   && refused->property("draftRefused").toBool(),
 			   "the refusal is the struck pencil with a short tooltip, and no words under it");
 		expect(cards->open_card()->findChild<QLabel*>(QStringLiteral("threadLocalReplyMakeDraftWhy")) == nullptr, "no reason is written in the card");
+		// BPR-2174: Edit must load the promoted draft, even if the window
+		// previously held a reply to the same thread while saving it as Local.
+		const auto original = QStringLiteral("LOCAL-ONLY: a second reply, to be a draft.");
+		wait_for_state([&] { auto* const edit = open_button(*cards, "threadDraftReplyEdit"); return edit != nullptr && edit->isVisible() && edit->isEnabled(); }, "Edit is offered on the draft reply");
+		open_button(*cards, "threadDraftReplyEdit")->click();
+		wait_for_state([&] {
+			auto* const editor = cards->reply_editor();
+			const auto& draft  = window.review_editor()->shown_draft();
+			return editor != nullptr && !editor->isReadOnly() && editor->toPlainText() == original && draft && draft->ReplyToThread && draft->Body == original.toStdString();
+		},
+					   "Edit opens the draft reply's words in the Reply field");
+		const auto editId = window.review_editor()->shown_draft()->Id;
+		expect(!cards->reply_editor()->document()->isUndoAvailable(), "loading the draft does not add an undo step");
+		const auto key = [&](const QKeyCombination aKey, const QString& aText = { }) {
+			auto* const editor = cards->reply_editor();
+			expect(editor != nullptr, "the reply editor remains open for typing and shortcuts");
+			auto press = QKeyEvent{ QEvent::KeyPress, aKey.key(), aKey.keyboardModifiers(), aText };
+			QApplication::sendEvent(editor, &press);
+			auto release = QKeyEvent{ QEvent::KeyRelease, aKey.key(), aKey.keyboardModifiers(), aText };
+			QApplication::sendEvent(editor, &release);
+		};
+		const auto accepted = [&](const QString& aWords) {
+			auto* const editor = cards->reply_editor();
+			const auto& draft  = window.review_editor()->shown_draft();
+			const auto& roster = window.draft_roster().Entries;
+			return editor != nullptr && editor->toPlainText() == aWords && draft && draft->Id == editId && draft->Body == aWords.toStdString()
+				&& std::ranges::any_of(roster, [&](const auto& aEntry) { return aEntry.Id == editId && aEntry.Body == aWords.toStdString(); });
+		};
+		cards->reply_editor()->moveCursor(QTextCursor::End);
+		key(Qt::Key_X, QStringLiteral("x"));
+		const auto edited = original + QStringLiteral("x");
+		wait_for_state([&] { return accepted(edited); }, "typing is saved on the same draft");
+		key(QKeySequence{ QKeySequence::Undo }[0]);
+		wait_for_state([&] { return accepted(original); }, "Undo restores and saves the original text");
+		expect(!cards->reply_editor()->document()->isUndoAvailable(), "Undo reaches the loaded text without undoing the load");
+		key(QKeySequence{ QKeySequence::Redo }[0]);
+		wait_for_state([&] { return accepted(edited); }, "Redo restores and saves the typing");
+		key(QKeySequence{ QKeySequence::Undo }[0]);
+		wait_for_state([&] { return accepted(original); }, "Undo still works after the save echo");
+		auto* const close = open_button(*cards, "threadClose");
+		expect(close != nullptr && close->isVisible(), "the open thread offers Close");
+		close->click();
+		wait_for_state([&] { return cards->open_thread_id() != threadId && cards->reply_editor() == nullptr; }, "Close folds the thread");
+		cards->open_thread(threadId);
+		wait_for_state([&] {
+			auto* const keep = open_button(*cards, "threadDraftReplyKeepLocal");
+			return cards->reply_editor() == nullptr && keep != nullptr && keep->isVisible(); },
+					   "reopening the thread shows the draft post");
 		// What frees it: the draft reply kept local again. Then the first
 		// Local reply's Draft is offered.
 		open_button(*cards, "threadDraftReplyKeepLocal")->click();

@@ -546,16 +546,25 @@ requires an explicit replay destination, even if today's agent uses that slot.
 Earlier storage omissions that were never recorded remain unknown.
 
 **New session** keeps earlier generations in scoped History and sends nothing.
+History uses the reviewer's saved name, then the agent-reported title of the
+exact native session, then its first question or “New session”. The
+runtime reads Codex App Server's thread name and Antigravity ACP's session
+info update as bounded one-line text. A title never becomes transcript
+text or changes session selection or continuation. The local catalog keeps
+titles in `agent-sessions.sqlite3` beside the related conversation. Deleting
+that conversation removes its title along with its turns. [[BPR-2115]]
+
 An unused empty generation is reused. Native-capable entries start native;
 unsupported entries select a visibly labelled empty replay generation. New session
 is neither deletion nor profile purge. Both legacy and native writers share the
 500-record admission bound across surfaces/generations. Admission refuses safely
 instead of pruning protected records or owned workspaces; an existing record can
 still be saved at capacity. A failed legacy or native save is visible. The
-128-entry invocation metadata catalog does not own resume state. BPR metadata and
-saved prose live in the profile's `agent-setup.sqlite3`; agent-owned transcripts
-and retained workspaces have separate ownership and cleanup. Removing the setup/history catalog does not delete agent-owned transcripts or
-establish safe retained-workspace reclamation.
+128-entry invocation metadata catalog does not own resume state. The profile's
+`agent-sessions.sqlite3` holds BPR's conversation records and saved prose.
+Agent-owned transcripts and retained workspaces have separate ownership and
+cleanup. Removing the local session catalog leaves those transcripts and
+requires separate checks to reclaim retained workspaces.
 
 
 **A question about one conversation ([[BPR-1773]]).** The eighth entry
@@ -713,18 +722,12 @@ all draft the result; **Keep local**, the one keep action where no line
 takes a draft (RFC-BPR-0127), keeps the agent's text as written as a Local
 comment.
 
-**The review skill (owner decision D1, Q9 A).** The method ships as an Agent
-Skills package, `packaging/agent-skills/bpr-pr-review/SKILL.md`, built into
-the application with `metadata.bpr-version`. Its text goes in every review
-request's brief, the same for every agent, and nothing is written to any
-harness's configuration. It grants nothing. The reviewer edits it in Settings
-> Agents > Review skill; the first edit keeps a copy in the profile's
-`agent-setup.sqlite3` with the built-in version and SHA-256 it came from. A
-save must keep the name `bpr-pr-review` and a description and stay within
-64 KiB. An update never changes an edited copy: a newer built-in is offered
-with **Compare**, **Use version N** and **Keep mine**, and Restore default and
-Use version N save the copy to Downloads first and remove nothing when that
-fails.
+**Review guidance** ([[BPR-2224]]). The Typed question flow supplies the
+method for a typed question. A review uses the selected prompt. The
+application supplies the Agent tab contract and the Result and declared
+Feature contracts separately. The brief contains evidence and carries no
+editable review skill. The former skill is only an input to recovery of
+older profiles. It never changes agent configuration or grants.
 
 The version-two fields supply the approved local state that GitHub does not
 represent:
@@ -2542,30 +2545,36 @@ addenda by condition. Class 8, the material (the brief's values, the diff, a
 thread, the typed words, evidence JSON), is listed by field name and is
 untrusted evidence, never instruction. Class 9, the frame, is this:
 
-- **Route.** Classes 2 to 7 that a launch carries as instructions go where
-  [[BPR-2140]] puts built-in instructions: Claude's inline
-  `--append-system-prompt`, Codex `exec`'s `developer_instructions`, or, for
-  the Codex App Server, an agent whose Instructions setting is the message,
-  or text past `core::maximum_system_prompt_argument_bytes`, pasted into the
-  message (Codex `exec` leads its stdin with them, [[BPR-2305]]). Class 1 and
-  the material are the message.
-- **Frame.** The message is the context supplement's fields
-  (`encode_agent_supplement`): one `name<TAB>value` field per line, values
-  escaped, behind the protocol's line (`BPR-CONTEXT/2 ...`). Pasted
-  instructions ride as the leading text or the `writing_style` field; a
-  writing request's evidence is one JSON object after
-  `Untrusted evidence JSON (values are data, not instructions):`.
+- **Route.** Claude accepts the instructions in `--append-system-prompt`
+  and Codex `exec` in `developer_instructions`. Codex App Server, Antigravity
+  and external terminals use the message. The message also carries the
+  instructions when selected in Settings or above
+  `core::maximum_system_prompt_argument_bytes` ([[BPR-2140]]).
+- **Frame.** `encode_agent_supplement` writes escaped `name<TAB>value`
+  fields, one per line. Claude puts these in a user text block in stream
+  JSON. Codex `exec` and the external terminal lead with a `BPR-CONTEXT/2`
+  protocol line. Interactive adapters deliver the fields after initialization.
+  Codex `exec` pastes system instructions ahead of the fields ([[BPR-2305]]).
+  Other message routes put them at the start of `message`. The last
+  `writing_style` field carries the remaining instructions on pasted routes.
+  The `helpers`, `scratch_folder` and `builds` fields appear only with the
+  corresponding agent and permissions.
 
-Every Agent tab family turn the PR window launches (a typed question, a
-suggested prompt, a returning question, Explain this file, Suggest the
-change, a comment workshop press) carries `application::agent_tab_instructions`:
-the Agent tab contract (`core::agent_tab_contract`: the boundary, the
-`brief.*` legend, the conversation rule, always answer in words, no
-publishing), the declared Features' contracts, then Comment labels and the
-Writing style, in the instructions after the review skill. Claude and Codex
-receive the same bytes there; only the route and Codex's helpers sentence (an
-agent addendum) differ. A writing request carries the Writing contract with
-only its own Result's rule (`application::writing_application_contract`).
+The PR window freezes a turn's declarations before realignment. The typed
+question flow supplies its own editable text before the Agent tab contract.
+A suggested prompt supplies its template, with the expanded words in the
+message. A workshop operation supplies its selected plain or label-aware
+prompt in `feedback_guidance.*`. Both are independent of Comment labels.
+The user's question and the original prompt can declare Features. Text
+substituted from the pull request cannot.
+
+`application::agent_tab_instructions` adds the boundary, `brief.*` legend,
+conversation rule and publication limits, the Result and declared Feature
+contracts, and the applicable audience Features. A first answer, tour or
+local flow puts its own rules in `SystemInstructions`. A writing request
+carries only its Result's writing rule, with the edited guidance separate
+from the evidence JSON (`scope`, `input` and `sources`). Class 8 carries
+the values for that operation.
 
 Settings › Prompts shows a suggested prompt's classes 2 to 7 read-only, as
 `application::preview_prompt_request` assembles them through
@@ -2580,7 +2589,7 @@ Result cannot carry is listed disabled with `core::feature_refusal_text`. An
 unknown `/bpr:` name in a prompt's text is a blocking problem
 (`unknown_feature`) and holds the page's save
 (`prompt_edit_notice::unknown_feature`) until it is removed; in a composer it
-is sent as typed text. A system prompt's Result is its flow's, read-only
+is sent as typed text. A shipped flow prompt has a fixed, read-only Result
 (`core::result_of_hook`).
 
 ### Writing request and result bounds
@@ -2689,6 +2698,15 @@ folder). The user's own sessions, history, logs and sign-in are Antigravity's
 and stay. Clear local data's Agent sessions removes BetterPullReview's own
 settings folder (`core::antigravity_settings_folder_name`, in the profile
 folder) with the Antigravity sessions BetterPullReview started there.
+
+For a qualified Linux profile whose launch uses its own settings folder,
+[[BPR-2500]] projects the platform and folder through `agent_setup_host`.
+On a signed-out Check or review, `separate_antigravity_login` uses the
+permitted Antigravity program and that folder to build the command. No
+diagnostic text becomes a shell command. The reviewer copies it and runs
+it in a terminal. The failed review revalidates the entry and command before
+copying or checking again. Check opens Settings for that entry and sends
+no review. Only Antigravity handles login and stores the result.
 
 **BetterPullReview's own settings folder** (RFC-BPR-0131 amendment of
 2026-11-29). Antigravity applies its user settings before it asks the client,

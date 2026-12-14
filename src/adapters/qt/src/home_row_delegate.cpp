@@ -399,16 +399,16 @@ namespace bpr::qt {
 				SideLineHeight              = sideMetrics.height();
 				const auto actionExtent     = row_action_size(aOption, aIndex);
 				const auto openActionExtent = Opening ? action_size(aOption, OpenAction) : QSize{ };
-				// [[BPR-1843]]. An icon action on a row that also says a time or
-				// its progress (Recently viewed's Open on GitHub) keeps a place
-				// of its own at the right, so it never covers those words; a
-				// labelled action still takes the side column's place.
-				const auto iconBeside = aIndex.data(home_row_role::row_action).toString().isEmpty()
-					&& !aIndex.data(home_row_role::icon_action).toString().isEmpty() && (!Time.isEmpty() || !Progress.isEmpty());
-				ActionWidth = iconBeside ? actionExtent.width() : 0;
-				SideWidth   = std::max({ sideMetrics.horizontalAdvance(Time),
-										 sideMetrics.horizontalAdvance(Progress),
-										 iconBeside ? 0 : actionExtent.width() });
+				// [[BPR-2627]]. Keep the GitHub icon's column on every queue
+				// row with figures. A longer action goes before the figures.
+				const auto labelled    = !aIndex.data(home_row_role::row_action).toString().isEmpty();
+				const auto hasIcon     = !aIndex.data(home_row_role::icon_action).toString().isEmpty();
+				const auto beforeFacts = labelled && hasIcon && (!Size.isEmpty() || !Age.isEmpty() || !Comments.isEmpty());
+				// [[BPR-1843]]. Recently viewed keeps its icon beside its time.
+				const auto iconBeside  = !labelled && hasIcon && (!Time.isEmpty() || !Progress.isEmpty());
+				const auto actionWidth = iconBeside ? actionExtent.width() : 0;
+				const auto sideAction  = beforeFacts ? icon_action_size(aOption) : actionExtent;
+				SideWidth              = std::max({ sideMetrics.horizontalAdvance(Time), sideMetrics.horizontalAdvance(Progress), iconBeside ? 0 : sideAction.width() });
 				// [[BPR-0783]]. The account chip: a round initial tile and the
 				// login, at the row's right before the time.
 				const auto chipExtent = home_chip_size(SideFont, Chip);
@@ -436,25 +436,27 @@ namespace bpr::qt {
 				Width            = row_width(aOption);
 				TextLeft         = home_row_delegate::inset + (aMarks ? home_row_delegate::mark_width : 0);
 				const auto right = Width - home_row_delegate::inset;
-				SideLeft         = right - (ActionWidth > 0 ? ActionWidth + home_row_delegate::column_gap : 0) - SideWidth;
+				SideLeft         = right - (actionWidth > 0 ? actionWidth + home_row_delegate::column_gap : 0) - SideWidth;
 				// [[BPR-1407]]. The facts sit beside the side column, which keeps
 				// the hover action's place, so the action never covers a figure
 				// and the column's right edge is the same on every row.
 				FactsLeft = SideLeft - (SideWidth > 0 && FactsWidth > 0 ? home_row_delegate::column_gap : 0) - FactsWidth;
 				ChipLeft  = FactsLeft - ((SideWidth > 0 || FactsWidth > 0) && ChipWidth > 0 ? home_row_delegate::column_gap : 0) - ChipWidth;
 				TagLeft   = ChipLeft - ((SideWidth > 0 || FactsWidth > 0 || ChipWidth > 0) && TagWidth > 0 ? home_row_delegate::column_gap : 0) - TagWidth;
-				// [[BPR-1505]]. Cancel/Retry precede the stable trailing columns;
-				// their changing width must not move the changes, history or tags.
-				const auto hasTrailing = SideWidth > 0 || FactsWidth > 0 || ChipWidth > 0 || TagWidth > 0;
-				OpenActionLeft         = TagLeft - (hasTrailing && openActionExtent.width() > 0 ? home_row_delegate::column_gap : 0) - openActionExtent.width();
-				const auto textRight   = hasTrailing || openActionExtent.width() > 0 ? OpenActionLeft - home_row_delegate::column_gap : right;
-				TextWidth              = std::max(1, textRight - TextLeft);
-				DraftWidth             = Draft.isEmpty() ? 0 : QFontMetrics{ aOption.font }.horizontalAdvance(Draft) + tag_pad_x * 2;
-				DraftHeight            = Draft.isEmpty() ? 0 : QFontMetrics{ aOption.font }.height() + tag_pad_y * 2;
-				BabysatLeft            = DraftWidth > 0 ? DraftWidth + open_mark_gap : 0;
-				BabysatWidth           = Babysat.isEmpty() ? 0 : QFontMetrics{ aOption.font }.horizontalAdvance(Babysat) + tag_pad_x * 2;
-				BabysatHeight          = Babysat.isEmpty() ? 0 : QFontMetrics{ aOption.font }.height() + tag_pad_y * 2;
-				FirstIndent            = BabysatWidth > 0 ? BabysatLeft + BabysatWidth + open_mark_gap : BabysatLeft;
+				// [[BPR-1505]]. Opening replaces the hover action with Cancel or
+				// Retry. Both use the same space before the tags and figures.
+				const auto hasTrailing  = SideWidth > 0 || FactsWidth > 0 || ChipWidth > 0 || TagWidth > 0;
+				const auto leadingWidth = beforeFacts && !Opening ? actionExtent.width() : openActionExtent.width();
+				OpenActionLeft          = TagLeft - (hasTrailing && leadingWidth > 0 ? home_row_delegate::column_gap : 0) - leadingWidth;
+				ActionLeft              = beforeFacts ? OpenActionLeft : right - actionExtent.width();
+				const auto textRight    = hasTrailing || leadingWidth > 0 ? OpenActionLeft - home_row_delegate::column_gap : right;
+				TextWidth               = std::max(1, textRight - TextLeft);
+				DraftWidth              = Draft.isEmpty() ? 0 : QFontMetrics{ aOption.font }.horizontalAdvance(Draft) + tag_pad_x * 2;
+				DraftHeight             = Draft.isEmpty() ? 0 : QFontMetrics{ aOption.font }.height() + tag_pad_y * 2;
+				BabysatLeft             = DraftWidth > 0 ? DraftWidth + open_mark_gap : 0;
+				BabysatWidth            = Babysat.isEmpty() ? 0 : QFontMetrics{ aOption.font }.horizontalAdvance(Babysat) + tag_pad_x * 2;
+				BabysatHeight           = Babysat.isEmpty() ? 0 : QFontMetrics{ aOption.font }.height() + tag_pad_y * 2;
+				FirstIndent             = BabysatWidth > 0 ? BabysatLeft + BabysatWidth + open_mark_gap : BabysatLeft;
 
 				auto leadFormat   = QTextLayout::FormatRange{ };
 				leadFormat.start  = 0;
@@ -633,7 +635,7 @@ namespace bpr::qt {
 			int         ReasonLength   = 0;
 			int         SideLineHeight = 0;
 			int         SideWidth      = 0;
-			int         ActionWidth    = 0;
+			int         ActionLeft     = 0;
 			int         ChipWidth      = 0;
 			int         ChipHeight     = 0;
 			int         Width          = 0;
@@ -1223,7 +1225,7 @@ namespace bpr::qt {
 			return { };
 		}
 		const row_layout layout{ aOption, aIndex, false, QColor{ } };
-		return QRect{ aOption.rect.left() + layout.Width - inset - size.width(),
+		return QRect{ aOption.rect.left() + layout.ActionLeft,
 					  aOption.rect.top() + ((layout.RowHeight - size.height()) / 2),
 					  size.width(),
 					  size.height() };

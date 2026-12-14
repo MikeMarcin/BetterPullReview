@@ -75,7 +75,7 @@ A reviewer asks the agent why a check failed, from the check's row.
 
 An author asks the agent for a check on a local draft, sees its plan, runs it in a disposable copy of the candidate and reads the result as a report.
 
-**Work:** `BPR-2082`, `BPR-2189`, `BPR-2083`
+**Work:** `BPR-2189`, `BPR-2083`
 
 **Prerequisites:** None
 
@@ -85,7 +85,7 @@ An author asks the agent for a check on a local draft, sees its plan, runs it in
 - A check runs in a check copy of the candidate and leaves the author's worktree, branch and index unchanged.
 - Every outcome, failures included, is kept as a report in the draft's conversation, and nothing from a check is published.
 
-**Boundary:** Rewritten without evidence at the owner's direction (2026-11-15, "Rewrite without evidence"); stands on built work only and waits on no other RFC. BPR-2082 stays closed as rejected; The owner accepted the rewrite on 2026-11-15; BPR-2189 is Ready.
+**Boundary:** Rewritten without evidence at the owner's direction (2026-11-15, "Rewrite without evidence"); stands on built work only and waits on no other RFC. BPR-2082 stays closed as rejected; The owner accepted the rewrite on 2026-11-15; BPR-2189 and BPR-2083 are Done (2026-11-16) and RFC-BPR-0120 is Auto-Verified.
 
 ## agent-insights
 

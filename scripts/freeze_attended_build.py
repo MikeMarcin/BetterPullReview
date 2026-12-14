@@ -68,6 +68,7 @@ Usage:
     freeze_attended_build.py freeze --live --name NAME [--commit REV --not-head-because REASON] [--title TEXT] [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--wait SECONDS] [--jobs N]
     freeze_attended_build.py freeze --name NAME --fixture FIXTURE (--open-file PATH | --open-pull-request)
+        [--also-overview "FIXTURE [ARG ...]"]... [--also-feedback-response] [--also-branch-history] [--also-prepared-answers] [--also-prompt-check] [--also-prompt-versions]
         [--commit REV --not-head-because REASON] [--title TEXT] [--next-push [--prepared LINE]] [--require RELPATH]... [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--generate COMMAND]...
         [--ready LINE] [--wait SECONDS] [--jobs N]
@@ -81,6 +82,11 @@ The root's marker records the commit, its subject and date, the branch and
 the HEAD at freeze; the launcher prints that line whenever it checks or
 opens; and the freeze prints it as `SESSION_LINE:`, for the attended
 session's content to carry verbatim.
+
+For several independent single-head looks, `--also-overview "FIXTURE [ARG ...]"`
+adds an Overview launcher with its own arguments, preflight and launch check.
+The same tests-on executable serves them all. Keep the root until every look
+using it is finished. Only the main launcher can use next-push data.
 
 `freeze` prints `FROZEN_COMMIT:<sha>`, `SESSION_LINE:<text>`, `FROZEN_ROOT:<root>` and `LAUNCH:python3 <root>/launch.py`
 (on Windows, `LAUNCH:& "<python.exe>" "<root>\\launch.py"` for PowerShell), or
@@ -96,6 +102,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -136,6 +144,7 @@ reports within seconds if the application exits.
                 shows and close it (what the freeze ran){next_push_check}
 """
 import ctypes
+import hashlib
 import os
 import shutil
 import signal
@@ -152,6 +161,7 @@ REQUIRED = [SOURCE / relative for relative in {required!r}]
 FIXTURE = {fixture!r}
 # None opens the pull request on its own opening page (its Overview).
 OPEN_FILE = {open_file!r}
+RESPONSE = {response!r}
 NEXT_PUSH = {next_push!r}
 # RFC-BPR-0140. The line that says the first head's start has made the
 # marks the look needs; None when the person makes them.
@@ -167,7 +177,7 @@ WAIT_SECONDS = {wait}
 FROZEN = {commit!r}
 DATA = ROOT / "review-data"
 PUSHED = DATA / "pushed"
-LOG = ROOT / "launch.log"
+LOG = ROOT / (Path(__file__).stem + ".log")
 # [[BPR-2177]] (owner, 2026-11-14). A tests-on look runs the fixture agent,
 # never the person's own: the build holds it, the executable names its folder,
 # and the check's launch finds a stand-in `claude`, `codex` and ([[BPR-2423]])
@@ -191,6 +201,15 @@ def preflight() -> bool:
     if b"/fixture-agent" not in EXECUTABLE.read_bytes():
         print("FIXTURE_AGENT_UNNAMED: the executable does not name the fixture agent's folder")
         return False
+    if RESPONSE:
+        for name, digest in RESPONSE["images"].items():
+            path = SOURCE / name
+            if not path.is_file() or path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                print(f"RESPONSE_IMAGE_CHANGED: {{path}}")
+                return False
+        if not Path(RESPONSE["git"]).is_file():
+            print("GIT_MISSING")
+            return False
     for path in REQUIRED:
         if not path.exists():
             print(f"FIXTURES_MISSING: {{path}}")
@@ -199,6 +218,16 @@ def preflight() -> bool:
 
 
 def arguments(data, phase):
+    if RESPONSE:
+        if RESPONSE["argument"] == "--prompt-versions":
+            return [str(SOURCE / RESPONSE["program"]), RESPONSE["argument"], RESPONSE["step"]]
+        if RESPONSE["argument"] == "--prompt-check":
+            return [str(SOURCE / RESPONSE["program"]), RESPONSE["argument"]]
+        # The desktop course creates a private worktree and local bare
+        # remote, and runs the frozen fixture agent by its absolute path.
+        return [str(SOURCE / RESPONSE["program"]), "--git", RESPONSE["git"],
+                "--agent", str(SOURCE / RESPONSE["agent"]), RESPONSE["argument"], RESPONSE["step"]]
+
     opening = ["--attended-open-pull-request"] if OPEN_FILE is None else ["--attended-open-file", OPEN_FILE]
     result = [str(EXECUTABLE), "--github-fixture", FIXTURE, "--attended-launch", *opening, *EXTRA]
     if data is not None:
@@ -228,6 +257,14 @@ def sentinels(folder, mark):
 def start(command, log_path, offscreen, path_first=None, extra_environment=None):
     environment = dict(os.environ)
     environment.update(extra_environment or {{}})
+    if RESPONSE:
+        for key in list(environment):
+            if key.startswith("GIT_") or key == "BPR_LOCAL_DRAFT_RENDER_DIR":
+                environment.pop(key)
+        environment.update(GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1",
+                           GIT_CONFIG_GLOBAL=os.devnull)
+        if path_first is not None:
+            command = [*command, "--check"]
     environment["PATH"] = os.pathsep.join([*RUNTIME_PATH, environment.get("PATH", "")])
     if path_first is not None:
         environment["PATH"] = f"{{path_first}}{{os.pathsep}}{{environment.get('PATH', '')}}"
@@ -780,7 +817,10 @@ def layout(platform: str, *, live: bool, jobs: int = WINDOWS_JOBS) -> Layout:
         return Layout(preset="windows-qualification-release", build=build, executable=f"{build}/{WINDOWS_IMAGE}",
                       configure=(testing, *(("-DCMAKE_TEST_BUILD_DEPENDS=OFF",) if live else ())),
                       build_options=("--config", "Release", "--parallel", str(jobs)))
-    return Layout(preset="app-release", build=LIVE_BUILD if live else BUILD, executable=LIVE_EXECUTABLE if live else EXECUTABLE,
+    # Linux has a plain tests-on executable. The live launcher requires
+    # platform-specific profile isolation, which this fixture path never uses.
+    fixture_image = f"{BUILD}/src/app/better_pull_review" if platform.startswith("linux") else EXECUTABLE
+    return Layout(preset="app-release", build=LIVE_BUILD if live else BUILD, executable=LIVE_EXECUTABLE if live else fixture_image,
                   configure=(testing, "-DCMAKE_MAKE_PROGRAM={source}/scripts/jobserver_ninja.py"), build_options=())
 
 
@@ -834,14 +874,15 @@ the look needs there, closes it, and opens the update for you.
 
 def render_launcher(*, root: Path, title: str, commit: str, fixture: str, open_file: str | None, required: list[str], next_push: bool,
                     extra: list[str] | None = None, ready: str = "ATTENDED_FILE_SHOWN", wait: int = 60, prepared: str | None = None,
-                    platform: str | None = None, runtime_path: list[str] | None = None) -> str:
+                    platform: str | None = None, runtime_path: list[str] | None = None, response: dict | None = None) -> str:
     """The launcher for one frozen root, from the one template.
 
     `open_file` None starts on the pull request's own opening page.
     """
     plan = layout(platform or sys.platform, live=False)
     return LAUNCHER.format(
-        opens="on its Overview" if open_file is None else f"with {open_file} open in Review",
+        opens=response["opens"] if response else "on its Overview" if open_file is None else f"with {open_file} open in Review",
+        response=response,
         build=plan.build,
         runtime_path=list(runtime_path or []),
         extra=list(extra or []),
@@ -989,12 +1030,62 @@ def runtime_path(plan: Layout, source: Path) -> list[str] | str:
     return windows_runtime_path(source / plan.build) if sys.platform == "win32" else []
 
 
+def overview_launches(specs: list[str]) -> dict[str, list[str]]:
+    """Each additional fixture is also the filename suffix, including on Windows."""
+    launches = {}
+    for spec in specs:
+        parts = shlex.split(spec)
+        if not parts or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", parts[0]):
+            raise ValueError("an additional Overview needs one fixture name followed by its arguments")
+        if any(name.casefold() == parts[0].casefold() for name in launches):
+            raise ValueError(f"duplicate Overview fixture {parts[0]}")
+        launches[parts[0]] = parts[1:]
+    return launches
+
+
+def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: str = "") -> dict:
+    """Bind only known desktop courses to the frozen fixture agent."""
+    course = "update_from_target_desktop" if history else "feedback_response_desktop"
+    if preparation and preparation not in ("prompt", "versions"):
+        course = {"preparation": "check_failure", "feedback": "feedback_evaluation_desktop", "reviewed": "babysat_preparation",
+                  "proposal": "feedback_evaluation_desktop", "result": "feedback_result_desktop"}[preparation]
+    suffix = "Release/" if plan.build == WINDOWS_BUILD else ""
+    extension = ".exe" if suffix else ""
+    program = f"{plan.build}/tests/end_to_end/{suffix}{course}_public_path{extension}"
+    if preparation == "prompt":
+        program = f"{plan.build}/tests/adapters_qt/{suffix}agent_configuration_dialogs{extension}"
+    if preparation == "versions":
+        program = f"{plan.build}/tests/adapters_qt/{suffix}prompts_page{extension}"
+    agent = f"{plan.build}/src/app/{suffix}bpr_fixture_agent{extension}"
+    git_path = shutil.which("git")
+    if not git_path:
+        raise ValueError("the desktop course requires Git")
+    images = {}
+    required = [program, agent]
+    if preparation == "prompt":
+        required.append("tests/fixtures/agent-configuration/prompt-check.bprsettings")
+    for name in required:
+        path = source / name
+        if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(source.resolve()):
+            raise ValueError(f"missing frozen desktop image: {name}")
+        images[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if preparation == "versions":
+        return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
+                "argument": "--prompt-versions", "opens": "on an edited prompt with a newer built-in version"}
+    if preparation == "prompt":
+        return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
+                "argument": "--prompt-check", "opens": "on the import preview with two changes and five refusals"}
+    return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
+            "argument": "--attended-preparation" if preparation in ("preparation", "feedback", "reviewed") else "--attended-history" if history else "--attended-response",
+            "opens": "on the reviewed pull request" if preparation == "reviewed" else "on the prepared answer" if preparation == "preparation" else "on the branch history report" if history else "in Author on Feedback"}
+
+
 def freeze(options: argparse.Namespace) -> int:
     if options.live:
         if options.fixture or options.open_file or options.open_pull_request or options.next_push or options.require \
-                or options.generate or options.ready:
+                or options.generate or options.ready or options.also_overview or options.also_feedback_response or options.also_branch_history or options.also_prepared_answers or options.also_prompt_check or options.also_prompt_versions:
             return fail("--live freezes no fixture: it takes no --fixture, --open-file, --open-pull-request, "
-                        "--next-push, --require, --generate or --ready")
+                        "--next-push, --require, --generate, --also-overview, --also-feedback-response, --also-branch-history, --also-prepared-answers, --also-prompt-check, --also-prompt-versions or --ready")
         return freeze_live(options)
     if not options.fixture or not (options.open_file or options.open_pull_request):
         return fail("a fixture look needs --fixture and one of --open-file or --open-pull-request")
@@ -1012,6 +1103,10 @@ def freeze(options: argparse.Namespace) -> int:
         return fail("--prepared opens the first head to make its marks, then the next push: it needs --next-push and --open-file")
     if not 1 <= options.jobs <= 8:
         return fail("--jobs is between 1 and 8")
+    try:
+        overviews = overview_launches(options.also_overview)
+    except ValueError as error:
+        return fail(str(error))
     commit, refusal = frozen_commit(options.commit, options.not_head_because)
     if commit is None:
         return fail(refusal)
@@ -1033,13 +1128,33 @@ def freeze(options: argparse.Namespace) -> int:
     fixtures = fixture_paths(source, options.fixture)
     if not fixtures:
         return fail(f"{options.fixture} has no fixture tree under {', '.join(FIXTURE_TREES)} in {commit}")
+    for name in overviews:
+        paths = fixture_paths(source, name)
+        if not paths:
+            return fail(f"{name} has no fixture tree in {commit}")
+        fixtures.extend(paths)
     required = ["tests/fixtures", *fixtures, *options.require]
     for relative in ["tests/fixtures", *fixtures]:
         if not (source / relative).exists():
             return fail(f"{relative} is not in the export of {commit}")
 
     plan = layout(sys.platform, live=False, jobs=options.jobs)
-    failure = configure_and_build(plan, root, source, options.target)
+    targets = list(options.target)
+    if options.also_prompt_versions:
+        targets.extend(["test_prompts_page", "bpr_fixture_agent"])
+    if options.also_prompt_check:
+        targets.extend(["test_agent_configuration_dialogs", "bpr_fixture_agent"])
+    if options.also_feedback_response:
+        targets.extend(["test_feedback_response_desktop_public_path", "test_feedback_evaluation_desktop_public_path", "test_feedback_result_desktop_public_path"])
+    if options.also_prepared_answers:
+        if plan.build == WINDOWS_BUILD:
+            return fail("the prepared answer courses run on macOS and Linux")
+        targets.extend(["test_check_failure_public_path", "test_feedback_evaluation_desktop_public_path", "test_babysat_preparation_public_path"])
+    if options.also_branch_history:
+        if plan.build == WINDOWS_BUILD:
+            return fail("the branch history course runs the fixture agent's Git on macOS and Linux")
+        targets.append("test_update_from_target_desktop_public_path")
+    failure = configure_and_build(plan, root, source, targets)
     if failure:
         return fail(failure)
     for relative in required:
@@ -1058,24 +1173,72 @@ def freeze(options: argparse.Namespace) -> int:
                                         extra=options.argument, ready=options.ready, wait=options.wait, prepared=options.prepared,
                                         runtime_path=folders), encoding="utf-8")
     launcher.chmod(0o755)
+    additional = {}
+    for name, arguments in overviews.items():
+        path = root / f"launch-{name}.py"
+        path.write_text(render_launcher(root=root, title=name, commit=session_line(record), fixture=name,
+                                        open_file=None, required=required, next_push=False, extra=arguments,
+                                        ready=OPENED, wait=options.wait, runtime_path=folders), encoding="utf-8")
+        path.chmod(0o755)
+        additional[name] = path
+    courses = {}
+    for key, enabled, steps in (
+        ("response", options.also_feedback_response, ("plan", "published", "refused", "replies", "raised-proposal", "raised-result")),
+        ("proposal", options.also_feedback_response, ("iterated",)),
+        ("result", options.also_feedback_response, ("iterated",)),
+        ("history", options.also_branch_history, ("merge_target", "squash", "rebase", "grant", "changes")),
+        ("prompt", options.also_prompt_check, ("check",)),
+        ("versions", options.also_prompt_versions, ("flow", "labels")),
+        ("preparation", options.also_prepared_answers, ("check",)),
+        ("feedback", options.also_prepared_answers, ("items",)),
+        ("reviewed", options.also_prepared_answers, ("report", "thread")),
+    ):
+        if not enabled:
+            continue
+        try:
+            courses[key] = desktop_images(source, plan, history=key == "history",
+                                          preparation=key if key in ("versions", "prompt", "preparation", "feedback", "reviewed", "proposal", "result") else "")
+        except ValueError as error:
+            return fail(str(error))
+        for step in steps:
+            name = f"{key}-{step}"
+            if name in additional:
+                return fail(f"duplicate launcher name: {name}")
+            path = root / f"launch-{name}.py"
+            path.write_text(render_launcher(root=root, title=name, commit=session_line(record), fixture="parser",
+                                            open_file=None, required=required, next_push=False,
+                                            ready=f"ATTENDED_{key.upper()}_{step}", wait=options.wait,
+                                            runtime_path=folders, response={**courses[key], "step": step}), encoding="utf-8")
+            path.chmod(0o755)
+            additional[name] = path
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
     (root / MARKER).write_text(json.dumps({
         **record, "fixture": options.fixture, "open_file": options.open_file,
         "required": required, "next_push": options.next_push, "executable_sha256": digest,
+        "additional_overviews": overviews, "feedback_response": courses.get("response"),
+        "branch_history": courses.get("history"),
+        "feedback_proposal": courses.get("proposal"), "feedback_result": courses.get("result"),
+        "prompt_check": courses.get("prompt"), "prompt_versions": courses.get("versions"),
+        "prepared_check": courses.get("preparation"),
+        "prepared_feedback": courses.get("feedback"), "prepared_reviewed": courses.get("reviewed"),
     }, indent=1) + "\n", encoding="utf-8")
     (root / PENDING).unlink()
 
     # The freeze-time check: the launcher's own preflight and its own launch.
-    checked = run_check(launcher)
-    print(checked.stdout, end="")
-    # [[BPR-2239]]. The check's own errors, which were dropped.
-    for line in checked.stderr.splitlines():
-        print(f"CHECK_STDERR| {line}")
-    if checked.returncode != 0:
-        return fail(f"the launcher's own check failed; the root is kept at {root}")
+    for path in (launcher, *additional.values()):
+        checked = run_check(path)
+        print(checked.stdout, end="")
+        # [[BPR-2239]]. Keep the check's own errors.
+        for line in checked.stderr.splitlines():
+            print(f"CHECK_STDERR| {line}")
+        if checked.returncode != 0:
+            return fail(f"{path.name} failed its own check; the root is kept at {root}")
     # Nothing in the source or build may change after the check.
     set_writable(source, False)
     report(record, digest, root, launcher)
+    for name, path in additional.items():
+        kind = "OVERVIEW_LAUNCH" if name in overviews else name.split("-", 1)[0].upper() + "_LAUNCH"
+        print(f"{kind}:{name}:{launch_command(path)}")
     return 0
 
 
@@ -1214,6 +1377,18 @@ def main() -> int:
     frozen.add_argument("--live", action="store_true",
                         help="a tests-off build that reaches live GitHub, with its own profile home in the root")
     frozen.add_argument("--fixture")
+    frozen.add_argument("--also-prompt-versions", action="store_true",
+                        help="open older edits of a flow and a blank Comment labels Feature")
+    frozen.add_argument("--also-prompt-check", action="store_true",
+                        help="open the mixed file in the Profile Settings import preview")
+    frozen.add_argument("--also-prepared-answers", action="store_true",
+                        help="build and check the prepared check and Feedback looks with the fixture agent")
+    frozen.add_argument("--also-branch-history", action="store_true",
+                        help="build and check the three branch history reports on disposable local repositories")
+    frozen.add_argument("--also-feedback-response", action="store_true",
+                        help="build and check the proposal, result, raised decisions, replies and publication against local Git")
+    frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",
+                        help="check and keep a separate launcher for this fixture on the same tests-on build")
     opening = frozen.add_mutually_exclusive_group()
     opening.add_argument("--open-file", help="the fixture file the look opens in Review")
     opening.add_argument("--open-pull-request", action="store_true",

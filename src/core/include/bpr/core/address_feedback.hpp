@@ -6,8 +6,9 @@
 /// what pressing it does, and how the author's worktree stands to the pull
 /// request it answers.
 ///
-/// \details Address feedback is an ordinary control: it starts no agent and
-/// writes nothing to GitHub. It is offered on a Returned row of Home and on
+/// \details This policy decides the entry into Feedback. The stage and
+/// whether to start evaluation are decided separately in feedback_workflow.
+/// Address feedback is offered on a Returned row of Home and on
 /// the header of a pull request the signed-in account authored when the same
 /// facts make it Returned. Pressing it opens the associated local draft on
 /// Feedback, or asks for the worktree to associate one with
@@ -28,8 +29,12 @@
 #include <string_view>
 
 namespace bpr::core {
+	/// \brief [[BPR-2113]] A complete, current response hands the next
+	/// move to the requesting reviewers, even while their verdict stands.
+	[[nodiscard]] auto waiting_after_response(const queue_waiting_facts& aFacts) noexcept -> bool;
+
 	/// \brief [[RFC-BPR-0098]]. The facts that make an authored pull request
-	/// Returned: a reviewer's change request stands, or at least one
+	/// Returned: a change request still needs a response, or at least one
 	/// unresolved review conversation's latest comment is not the author's.
 	/// `next_move_for` decides Returned by exactly this.
 	[[nodiscard]] auto pull_request_returned(const queue_waiting_facts& aFacts) noexcept -> bool;

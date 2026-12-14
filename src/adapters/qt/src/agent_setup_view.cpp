@@ -296,6 +296,27 @@ namespace bpr::qt {
 		}
 	} // namespace
 
+	auto check_sign_in_command(const application::agent_setup_projection& aSetup) -> QString
+	{
+		if (aSetup.Checking || aSetup.State.AgentCheck.Failure != core::agent_setup_failure::not_signed_in) {
+			return { };
+		}
+		const auto* const entry = checked_entry(aSetup);
+		if (aSetup.CheckedEntry && entry == nullptr) {
+			return { };
+		}
+		auto agent = aSetup.State.Chosen ? aSetup.State.Chosen : aSetup.Preferences.Chosen;
+		if (entry != nullptr) {
+			agent = core::setup_agent_of(entry->Protocol);
+		} else if (aSetup.CheckStep == application::agent_check_step::acp_session) {
+			agent = core::setup_agent::antigravity_cli;
+		}
+		if (agent == core::setup_agent::antigravity_cli && aSetup.SeparateAntigravityLogin) {
+			return text_of(application::separate_antigravity_login(aSetup, aSetup.CheckedEntry));
+		}
+		return agent ? sign_in_command(*agent) : QString{ };
+	}
+
 	auto checked_agent_name(const application::agent_setup_projection& aSetup, const QString& aFallback) -> QString
 	{
 		const auto* const entry = checked_entry(aSetup);
@@ -353,6 +374,11 @@ namespace bpr::qt {
 		if ((entry != nullptr && entry->Protocol == core::agent_protocol::antigravity_acp) || aSetup.CheckStep == step::acp_session) {
 			switch (*at.Failure) {
 			case failure::not_signed_in:
+				if (aSetup.SeparateAntigravityLogin) {
+					return check_sign_in_command(aSetup).isEmpty()
+						? QObject::tr("Check Antigravity again to get the sign-in command for this profile.")
+						: QObject::tr("Sign in for BetterPullReview. Copy the command into a terminal and sign in once for this profile. Then check again. Your usual Antigravity sign-in stays separate.");
+				}
 				// [[BPR-2429]]. The host names the exact command for the folder
 				// the review uses.
 				if (detail.startsWith(QStringLiteral("sign in: "))) {
@@ -1343,17 +1369,18 @@ namespace bpr::qt {
 			auto* const why = words(agent_check_failure_words(Setup, name), parent);
 			why->setObjectName(QStringLiteral("agentSetupCheckFailure"));
 			aBody.addWidget(why);
-			if (*Setup.State.AgentCheck.Failure == core::agent_setup_failure::not_signed_in && !sign_in_command(agent).isEmpty()) {
+			if (const auto login = check_sign_in_command(Setup); !login.isEmpty()) {
 				auto* const line    = new QHBoxLayout{ };
-				auto* const command = words(sign_in_command(agent), parent);
+				auto* const command = words(login, parent);
+				command->setTextFormat(Qt::PlainText);
 				command->setObjectName(QStringLiteral("agentSetupSignInCommand"));
 				command->setFont(code_font(font()));
 				command->setTextInteractionFlags(Qt::TextSelectableByMouse);
 				line->addWidget(command);
 				auto* const copy = new quiet_push_button{ tr("Copy"), parent };
 				copy->setObjectName(QStringLiteral("agentSetupCopyCommand"));
-				const auto text = sign_in_command(agent);
-				connect(copy, &QPushButton::clicked, this, [text] { QApplication::clipboard()->setText(text); });
+				copy->setAccessibleName(tr("Copy sign-in command"));
+				connect(copy, &QPushButton::clicked, this, [login] { QApplication::clipboard()->setText(login); });
 				line->addWidget(copy);
 				line->addStretch(1);
 				aBody.addLayout(line);

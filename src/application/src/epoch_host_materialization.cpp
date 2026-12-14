@@ -144,6 +144,9 @@ namespace bpr::application {
 				aRead.Observation.Status = diff_blob_status::cancelled;
 			} else if (fetched.error().Failure == git_smart_transport_failure::response_limit) {
 				aRead.Observation.Status = diff_blob_status::materialization_limit;
+			} else if (fetched.error().Failure == git_smart_transport_failure::unavailable
+					   && aRead.Request.Side == core::diff_side::left && aRead.SelectedGrantSequence) {
+				aRead.Observation.Status = diff_blob_status::missing;
 			}
 		} catch (...) {
 			aRead.Bytes.reset();

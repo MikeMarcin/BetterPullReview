@@ -1617,7 +1617,9 @@ auto main(int argc, char** argv) -> int
 			expect(reader->hasFocus() && on() == "src/engine/renderer.cpp:12" && !reader->textCursor().hasSelection(), "the keyboard stays on the link while the drawer is dragged; it is on \"" + on() + "\"");
 			leave_no_keyboard_behind();
 		}
-		ask(QStringLiteral("Review this pull request"));
+		// The offered review carries the Findings report contract. Typing
+		// its label into the question field requests an ordinary answer.
+		tab->send_prompt(QStringLiteral("agent-tab.review-pull-request"));
 		wait([&] { return quiet() && tab->turn_count() >= 2U; }, "the review is answered");
 		run.sweep_drawer("agent-report");
 		// The report in front, and Comments beside it. The owner: "Scrolling
@@ -1745,7 +1747,7 @@ auto main(int argc, char** argv) -> int
 		// report's. Open, then one dismissed and saying so beside its Undo.
 		{
 			const auto turn = tab->turn_count();
-			ask(QStringLiteral("Any findings worth a comment?"));
+			ask(QStringLiteral("Any findings worth a comment? Return a bpr-findings block."));
 			wait([&] { return quiet() && tab->turn_count() > turn && tab->turn_cards(turn).size() == 3U; }, "an answer with findings brings three finding cards under it");
 			const auto shown = [&run](const QWidget* const aCard) { return aCard != nullptr && aCard->isVisibleTo(run.drawer()); };
 			for (const auto* const card : tab->turn_cards(turn)) {

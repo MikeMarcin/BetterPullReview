@@ -153,13 +153,7 @@ function(bpr_acquire_sqlite output)
                 "in CPM_SOURCE_CACHE='${CPM_SOURCE_CACHE}'"
             )
         endif()
-        CPMAddPackage(
-            NAME BprSQLite
-            VERSION "${BPR_SQLITE_VERSION}"
-            SOURCE_DIR "${cached_source}"
-            DOWNLOAD_ONLY YES
-            FORCE YES
-        )
+        bpr_cpm_cached_source(BprSQLite "${BPR_SQLITE_VERSION}" "${cached_source}")
     else()
         CPMAddPackage(
             NAME BprSQLite

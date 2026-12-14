@@ -425,6 +425,7 @@ namespace bpr::application {
 		available,
 		binary,
 		missing_left,
+		earlier_unavailable,
 		missing_right,
 		both_missing,
 		ambiguous_left,

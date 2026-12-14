@@ -50,6 +50,12 @@ namespace {
 			const auto opens = offer.Label + " as a careful colleague would";
 			// [[BPR-2222]]. The Result, read as the kind today's code asked by.
 			const auto kind = offer.Result == prompt_result::findings_report ? prompt_ask::review : prompt_ask::question;
+			if (offer.Label == "What could this change break?") {
+				const auto& text = offer.Expansion.Text;
+				expect(offer.Result == prompt_result::report && text.starts_with("What could this change break? Show a small exact fix as /bpr:suggested-change.") && text.contains("<template>") && text.contains("## Likely") && text.ends_with("</template>"), "the breakage prompt sends its own template");
+				result.emplace_back(offer.Label, offer.Label, offer.Subject, kind, false);
+				continue;
+			}
 			result.emplace_back(offer.Label, kind == prompt_ask::review && offer.Expansion.Text.starts_with(opens) ? offer.Label : offer.Expansion.Text, offer.Subject, kind, offer.finish());
 		}
 		return result;
@@ -71,7 +77,7 @@ namespace {
 			offer("Review " + *aFile, prompt_subject::open_file, true);
 		}
 		// [[BPR-2227]]: its text names the Suggested change it may write.
-		offer("What could this change break?", prompt_subject::pull_request, false, "What could this change break? Show a small exact fix as /bpr:suggested-change.");
+		offer("What could this change break?", prompt_subject::pull_request, false);
 		if (aLines && aFile) {
 			const auto [first, last] = *aLines;
 			offer(first == last ? "Explain " + *aFile + " line " + std::to_string(first)
@@ -513,7 +519,7 @@ namespace {
 	/// circumstances?"). The review built-ins keep their names and send
 	/// their instructions: what to review, the focus, the sections, the
 	/// severity scheme, the verdict and the tone. The form the application
-	/// reads is not in them.
+	/// reads remains independent of the editable example.
 	void test_review_prompts_carry_their_instructions()
 	{
 		const auto set = shipped_set();
@@ -528,24 +534,24 @@ namespace {
 			// then why, in no first person, as the report format asks.
 			expect(found->Body.Template.find("you did not") == std::string::npos && found->Body.Template.find("each thing not read or not checked, named, then why") != std::string::npos,
 				   std::string{ id } + " asks for what was not reviewed by the thing, then why");
-			expect(found->Body.Template.find("**Verdict:**") == std::string::npos && found->Body.Template.find("bpr-findings") == std::string::npos && found->Body.Template.find("level-one") == std::string::npos,
-				   std::string{ id } + " leaves the form the application reads to the application");
+			expect(found->Body.Template.find("**Verdict:** The verdict") != std::string::npos && found->Body.Template.find("bpr-findings") == std::string::npos && found->Body.Template.find("level-one") == std::string::npos,
+				   std::string{ id } + " has an editable example, with the parser rules still separate");
 			expect(found->Body.Template.size() <= maximum_prompt_template_bytes && prompt_macro_valid(*found), std::string{ id } + " is a valid prompt");
 		}
 		// [[BPR-2469]] (owner, 2026-12-02). Praise only for uncommon work,
 		// routine good work in the summary; a flag-off path that matches the
 		// base goes unmentioned; an unpinned flag in a test is no finding.
 		// The text moved, so an edited copy of revision 1 is Outdated.
-		// [[BPR-2227]] (AC08). Each names the Features it writes, so revision 3.
+		// [[BPR-2227]] (AC08). Each names the Features it writes, then revision 4 adds the review template.
 		const auto shipped = shipped_prompt_macros();
 		for (const auto* const id : { "agent-tab.review-pull-request", "agent-tab.review-open-file", "commits.review" }) {
 			const auto found = std::ranges::find_if(shipped, [id](const prompt_builtin& aBuiltin) { return aBuiltin.Macro.Id == id; });
-			expect(found != shipped.end() && found->Revision == 3U, std::string{ id } + " is at shipped revision 3");
+			expect(found != shipped.end() && found->Revision == 4U, std::string{ id } + " is at shipped revision 4");
 			if (found == shipped.end()) {
 				continue;
 			}
 			const auto& text = found->Macro.Body.Template;
-			for (const auto* const part : { "- Good: only what is uncommonly clear, efficient or clever", "Work that meets expectations belongs in the summary",
+			for (const auto* const part : { "<template>", "# Review of #N", "**Verdict:**", "</template>", "- Good: only what is uncommonly clear, efficient or clever", "Work that meets expectations belongs in the summary",
 											"Feature flags:", "fast flags", "mention the flag-off path only when it differs from the base, and then as an issue",
 											"Tests can run with flags on and off", "a defect is an issue however small its fix, a small change to make is a todo, a process step such as a changelog entry is a chore", "raise a test that leaves a flag unpinned only when it works with one value of that flag alone" }) {
 				expect(text.find(part) != std::string::npos, std::string{ id } + " says " + part);

@@ -72,6 +72,7 @@
 #include "bpr/qt/explain_file_card.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
 #include "bpr/qt/files_tree.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/github_pull_request_panel.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -97,7 +98,6 @@
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_strip.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #if defined(_WIN32)
 	#include "bpr/qt/windows_caption_buttons.hpp"
 #endif
@@ -162,6 +162,7 @@ namespace bpr::qt {
 	class compose_review_sheet;
 	class replies_sheet;
 	class home_babysitting_section;
+	class prepared_answer_mark;
 	class babysitting_log_dialog;
 	class babysitting_status_dialog;
 	class babysitting_options_dialog;
@@ -1792,14 +1793,14 @@ namespace bpr::qt {
 		void set_address_feedback_offer(bool aOffered);
 		/// \brief RFC-BPR-0122. Address feedback pressed on the shown pull
 		/// request: its associated draft opens on Feedback, or the worktree is
-		/// asked for and judged (`core::decide_address_feedback`). Starts no
-		/// agent and sends nothing to GitHub.
-		void address_feedback();
+		/// asked for and judged (`core::decide_address_feedback`). Then opens
+		/// the current stage, with evaluation available as amendment A8 allows.
+		void address_feedback(bool aWithoutAgent = false);
 		/// \brief RFC-BPR-0122. Address feedback pressed on a Home row: the pull
 		/// request opens, so its conversations are read ([[BPR-2106]]), and once
 		/// its head is read its associated draft opens on Feedback, or its
 		/// worktree is asked for.
-		void               address_feedback_from_home(const core::queue_item& aItem);
+		void               address_feedback_from_home(const core::queue_item& aItem, bool aWithoutAgent = false);
 		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
 		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
 		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
@@ -1808,7 +1809,8 @@ namespace bpr::qt {
 		/// viewer's own pull request, as Feedback needs it, or none. Feedback
 		/// lists its items when the shown draft is associated with that pull
 		/// request.
-		void set_feedback_source(std::optional<core::feedback_source> aSource);
+		[[nodiscard]] auto feedback_prepared_mark() const noexcept -> prepared_answer_mark* { return FeedbackPrepared; }
+		void               set_feedback_source(std::optional<core::feedback_source> aSource);
 		/// \brief RFC-BPR-0122. The items Feedback shows, as the core selected
 		/// them, and where each conversation is on the candidate.
 		[[nodiscard]] auto feedback_shown() const noexcept -> const core::feedback_list& { return FeedbackShown; }
@@ -1905,10 +1907,10 @@ namespace bpr::qt {
 		/// through the worktree's host; the response is kept on the draft.
 		struct feedback_response_local
 		{
-			std::function<void(core::local_commit_request)>     Commit;
-			std::function<void()>                               Push;
-			std::function<void()>                               CheckAgain;
-			std::function<void(core::feedback_response_record)> Record;
+			std::function<void(core::local_commit_request)>                                Commit;
+			std::function<void(core::git_commit_oid)>                                      Push;
+			std::function<void()>                                                          CheckAgain;
+			std::function<void(core::feedback_response_record, std::function<void(bool)>)> Record;
 		};
 		void set_feedback_response_local(feedback_response_local aDispatch);
 		/// \brief Each GitHub step answers once: done, failed (known not to
@@ -1930,6 +1932,7 @@ namespace bpr::qt {
 			std::function<void(const core::feedback_response_record&, std::function<void(std::optional<core::response_observed>)>)> Read;
 		};
 		void set_feedback_response_github(feedback_response_github aDispatch);
+		void follow_feedback_replies(std::string_view aHead, std::span<const core::thread_reply_carry> aCarried);
 		/// \brief The GitHub steps as bound: what the press calls, for a
 		/// course that drives the application's own steps.
 		[[nodiscard]] auto feedback_response_github_bound() const noexcept -> const feedback_response_github& { return FeedbackResponseGitHub; }
@@ -2129,7 +2132,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto conversation_panel() const noexcept
 			-> github_conversation_panel*;
 		[[nodiscard]] auto agent_panel() const noexcept -> agent_launch_panel*;
-		[[nodiscard]] auto writing_hooks() const noexcept -> writing_hooks_panel* { return WritingHooks; }
+		[[nodiscard]] auto flow_editor() const noexcept -> flow_prompt_editor* { return WritingHooks; }
 		/// \brief [[BPR-2179]]. Settings › Prompts: Surfaces and the Prompt
 		/// library, the system prompts among them.
 		[[nodiscard]] auto prompts() const noexcept -> prompts_page* { return Prompts; }
@@ -2154,7 +2157,6 @@ namespace bpr::qt {
 		[[nodiscard]] auto agent_setup() const noexcept -> agent_setup_view* { return AgentSetup; }
 		[[nodiscard]] auto agent_programs() const noexcept -> agent_programs_panel* { return AgentPrograms; }
 		[[nodiscard]] auto clone_folders() const noexcept -> clone_folders_panel* { return CloneFolders; }
-		[[nodiscard]] auto review_skill() const noexcept -> review_skill_panel* { return ReviewSkill; }
 		/// \brief The side chat, placed beside the agent launcher it belongs to.
 		///
 		/// \details BPR-0513. The panel is composed here because the drawer is
@@ -3845,10 +3847,14 @@ namespace bpr::qt {
 		/// the menu's action, a press waiting for the pull request's head (by
 		/// repository and number), and the Feedback tab the next associated
 		/// draft shown opens on.
+		enum class author_destination : std::uint8_t { feedback,
+													   conflict,
+													   folder };
 		struct address_feedback_wait
 		{
-			std::string  Repository;
-			std::int64_t Number = 0;
+			core::pull_request_ref Ref;
+			bool                   WithoutAgent = false;
+			author_destination     Destination  = author_destination::feedback;
 		};
 		bool                                 AddressFeedbackOffered = false;
 		QAction*                             AddressFeedbackAction  = nullptr;
@@ -3878,6 +3884,12 @@ namespace bpr::qt {
 		void                                    present_author_feedback();
 		void                                    open_feedback_tab();
 		void                                    follow_address_feedback();
+		void                                    open_author_destination(const core::queue_item& aItem, author_destination aDestination);
+		void                                    offer_babysat_folder(const core::queue_item& aItem);
+		void                                    observe_babysat_feedback(bool aRunning);
+		std::optional<core::pull_request_ref>   ConflictWanted;
+		std::optional<core::babysat_workflow>   LastWorkflow;
+		std::uint64_t                           DeliveredFeedbackRun = 0U;
 		[[nodiscard]] auto                      feedback_tab_offered() const -> bool;
 		std::map<QString, review_modality>      ModeLeftIn;
 		QString                                 AuthorOpenedFor;
@@ -4075,6 +4087,7 @@ namespace bpr::qt {
 		replies_sheet*     RepliesSheet          = nullptr;
 		QPushButton*       FeedbackRepliesButton = nullptr;
 		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback.
+		prepared_answer_mark*                    FeedbackPrepared        = nullptr;
 		QLabel*                                  FeedbackEvaluationLine  = nullptr;
 		QPushButton*                             FeedbackAcceptAllButton = nullptr;
 		std::optional<core::feedback_evaluation> FeedbackEvaluationShown;
@@ -4146,10 +4159,12 @@ namespace bpr::qt {
 		void                                          run_feedback_response_step(std::size_t aStep);
 		void                                          perform_feedback_response_step(std::size_t aStep, bool aChecked);
 		std::string                                   FeedbackResponseDraft;
+		std::string                                   FeedbackManualHead;
+		std::vector<std::string>                      FeedbackManualFiles;
 		void                                          settle_feedback_response(std::size_t aStep, core::response_outcome aOutcome, std::string aWhy, std::string aMade = { });
 		void                                          follow_feedback_response_local();
 		[[nodiscard]] auto                            feedback_response_answer_for(std::size_t aStep) -> feedback_response_answer;
-		[[nodiscard]] auto                            feedback_run_files() const -> std::vector<std::string>;
+		[[nodiscard]] auto                            feedback_manual_files() const -> bool;
 		bool                                          FeedbackRepliesReplace = false;
 		void                                          iterate_feedback_result();
 		void                                          redraft_feedback_replies(const std::vector<std::string>& aSelected);
@@ -4173,9 +4188,9 @@ namespace bpr::qt {
 		bool FeedbackSelectable = false;
 		/// [[BPR-2607]]. The stage's rail, beside its name.
 		QWidget* FeedbackStageRail = nullptr;
-		/// A press of Address feedback from Home, the header or the menu,
-		/// waiting for the items to be read: whether it may start the agent.
-		std::optional<bool>                                        FeedbackPressWaiting;
+		/// Only an agent press waits for evaluation. Its target survives
+		/// opening the worktree, and cannot follow the user into another draft.
+		std::optional<core::local_draft_association>               FeedbackEvaluationWanted;
 		void                                                       press_address_feedback(bool aWithoutAgent);
 		void                                                       send_feedback_iteration();
 		void                                                       present_feedback_stage(bool aOurs);
@@ -4953,7 +4968,7 @@ namespace bpr::qt {
 		github_pull_request_panel*                         PullRequestPanel   = nullptr;
 		appearance_settings_panel*                         AppearanceSettings = nullptr;
 		QPointer<settings_window>                          MountedSettings;
-		writing_hooks_panel*                               WritingHooks = nullptr;
+		flow_prompt_editor*                                WritingHooks = nullptr;
 		prompts_page*                                      Prompts      = nullptr;
 		/// [[BPR-2148]]. Undo after a chip's Turn off, in the status bar
 		/// beside its message, and the prompt it turns back on.
@@ -4965,7 +4980,6 @@ namespace bpr::qt {
 		agent_programs_panel*                             AgentPrograms    = nullptr;
 		profiles_settings_panel*                          ProfilesSettings = nullptr;
 		clone_folders_panel*                              CloneFolders     = nullptr;
-		review_skill_panel*                               ReviewSkill      = nullptr;
 		std::function<void()>                             InsightsPresenter;
 		std::function<void(std::optional<settings_page>)> SettingsPresenter;
 		settings_window*                                  SettingsWindow          = nullptr;

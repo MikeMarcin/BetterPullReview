@@ -116,6 +116,12 @@ namespace {
 
 auto main() -> int
 {
+	using reason = core::pull_request_departure;
+	for (unsigned mask = 0; mask < 8; ++mask) {
+		const auto policy = core::agent_cleanup_policy{ .Merged = (mask & 1U) != 0, .Closed = (mask & 2U) != 0, .Removed = (mask & 4U) != 0 };
+		expect(policy.permits(reason::merged) == policy.Merged && policy.permits(reason::closed) == policy.Closed && policy.permits(reason::removed) == policy.Removed, "each confirmed departure has its own switch");
+		expect(policy.permits(reason::closed_or_merged) == (policy.Merged && policy.Closed), "a closed PR with no merge fact requires both switches");
+	}
 	test_nothing_to_expire();
 	test_unused_and_ended();
 	test_cap_oldest_first();

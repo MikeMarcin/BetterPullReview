@@ -1088,7 +1088,7 @@ namespace bpr::application {
 				if (std::ranges::find(aSaved, forgotten) != aSaved.end()) {
 					continue;
 				}
-				for (const auto [requested, assigned] : { std::pair{ false, false }, std::pair{ true, false }, std::pair{ false, true } }) {
+				for (const auto& [requested, assigned] : { std::pair{ false, false }, std::pair{ true, false }, std::pair{ false, true } }) {
 					auto withdrawn = Enrollments.observe_discovery(queue_discovery_answer{
 						.Session    = queue_session_id{ .Host = forgotten.Host, .Account = forgotten.Account },
 						.Repository = forgotten.Repository,
@@ -1269,18 +1269,21 @@ namespace bpr::application {
 							  stop,
 							  intent             = std::move(aIntent),
 							  changedRecords     = std::move(changed),
+							  session            = Scheduler.session(),
 							  pendingRules       = std::move(nextRules),
 							  pendingEnrollments = std::move(nextEnrollments)]() mutable {
 					auto result = Store.apply_rule_change(intent, changedRecords, stop);
 					DecisionLane.post(
 						[gate,
 						 id,
-						 publishedRules       = std::move(pendingRules),
+						 publishedRules = std::move(pendingRules),
+						 session, storedChanges = std::move(changedRecords),
 						 publishedEnrollments = std::move(pendingEnrollments),
 						 applyResult          = std::move(result)]() mutable {
 							if (auto* const host = locked_host(gate); host != nullptr) {
 								host->finish_rule(
 									id,
+									session, storedChanges,
 									std::move(publishedRules),
 									std::move(publishedEnrollments),
 									std::move(applyResult));
@@ -1295,7 +1298,8 @@ namespace bpr::application {
 		}
 
 		void finish_rule(
-			const std::uint64_t                             aId,
+			const std::uint64_t     aId,
+			const queue_session_id& aSession, const std::vector<enrollment_record>& aChanged,
 			std::vector<core::observer_rule>                aRules,
 			queue_enrollment_register                       aEnrollments,
 			const std::expected<void, queue_store_failure>& aResult)
@@ -1307,6 +1311,11 @@ namespace bpr::application {
 			if (!aResult) {
 				report_unavailable(aResult.error());
 				return;
+			}
+			for (const auto& record : aChanged) {
+				if (const auto prior = Enrollments.record_for(record.Ref); prior && prior->present() && record.Departed == enrollment_departure::removed_by_reviewer) {
+					notify_departure(aSession, record, std::nullopt);
+				}
 			}
 			Rules       = std::move(aRules);
 			Enrollments = std::move(aEnrollments);
@@ -1903,7 +1912,7 @@ namespace bpr::application {
 			auto prior = Enrollments;
 			if (aAnswer.Closed) {
 				Enrollments.depart(aAnswer.Ref, enrollment_departure::closed);
-				persist_record(aAnswer.Ref, std::move(prior), true);
+				persist_record(aAnswer.Ref, std::move(prior), true, { }, aAnswer.Merged);
 				return;
 			}
 			aAnswer.Facts.Authored  = aAnswer.Authored;
@@ -2071,9 +2080,24 @@ namespace bpr::application {
 			publish();
 		}
 
+		void notify_departure(const queue_session_id& aSession, const enrollment_record& aRecord, const std::optional<bool> aMerged)
+		{
+			if (!OnDeparture || Closing || aSession != Scheduler.session() || aSession.ViewerAccount.value() == 0
+				|| aRecord.Ref.Host != aSession.Host || aRecord.Ref.Account != aSession.Account) {
+				return;
+			}
+			using reason = core::pull_request_departure;
+			if (aRecord.Departed == enrollment_departure::removed_by_reviewer) {
+				OnDeparture(aRecord.Ref, aSession.ViewerAccount, reason::removed);
+			} else if (aRecord.Departed == enrollment_departure::closed) {
+				OnDeparture(aRecord.Ref, aSession.ViewerAccount, !aMerged ? reason::closed_or_merged : *aMerged ? reason::merged
+																												: reason::closed);
+			}
+		}
+
 		void persist_record(
 			const core::pull_request_ref& aRef,
-			queue_enrollment_register aPrior, const bool aKeepProviderFacts = false, std::function<void(bool)> aStored = { })
+			queue_enrollment_register aPrior, const bool aKeepProviderFacts = false, std::function<void(bool)> aStored = { }, const std::optional<bool> aMerged = std::nullopt)
 		{
 			const auto record = Enrollments.record_for(aRef);
 			if (!record.has_value()) {
@@ -2089,6 +2113,16 @@ namespace bpr::application {
 			const auto stop     = request.Stop.get_token();
 			const auto gate     = std::weak_ptr<completion_gate>{ Gate };
 			const auto previous = aPrior.record_for(aRef);
+			if (previous && previous->present() && !record->present() && OnDeparture) {
+				aStored = [this, session = Scheduler.session(), departure = *record, aMerged, stored = std::move(aStored)](const bool aAccepted) {
+					if (aAccepted && Enrollments.record_for(departure.Ref) == departure) {
+						notify_departure(session, departure, aMerged);
+					}
+					if (stored) {
+						stored(aAccepted);
+					}
+				};
+			}
 			const auto delta    = previous && previous->Membership == record->Membership && previous->Departed == record->Departed ? std::optional{ aRef } : std::nullopt;
 			const auto rollback = std::make_shared<queue_enrollment_register>(
 				std::move(aPrior));
@@ -2190,6 +2224,7 @@ namespace bpr::application {
 		decision_executor&                            DecisionLane;
 		queue_projection_hub                          Projection;
 		queue_refresh_scheduler                       Scheduler;
+		departure_observer                            OnDeparture;
 		queue_enrollment_register                     Enrollments;
 		core::home_ignore_list                        Ignored;
 		std::vector<core::observer_rule>              Rules;
@@ -2254,6 +2289,11 @@ namespace bpr::application {
 	auto review_queue_application_host::projection_delivery_failed() const noexcept -> bool { return Implementation->Projection.failed(); }
 
 	review_queue_application_host::~review_queue_application_host() = default;
+
+	void review_queue_application_host::set_departure_observer(departure_observer aObserver)
+	{
+		Implementation->OnDeparture = std::move(aObserver);
+	}
 
 	void review_queue_application_host::restore()
 	{

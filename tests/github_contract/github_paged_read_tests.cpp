@@ -5459,6 +5459,10 @@ namespace {
 			auto ghost = fixture_array{ };
 			ghost.emplace_back(fixture_object{ { "author", nullptr } });
 			threads.emplace_back(fixture_object{ { "isResolved", false }, { "comments", fixture_object{ { "nodes", ghost } } } });
+			auto events = fixture_array{ };
+			events.emplace_back(fixture_object{ { "createdAt", "2026-12-12T08:15:00Z" }, { "requestedReviewer", fixture_object{ { "__typename", "User" }, { "login", "octo-reviewer" } } } });
+			events.emplace_back(fixture_object{ { "createdAt", "2026-12-12T09:15:00Z" }, { "requestedReviewer", fixture_object{ { "__typename", "Team" } } } });
+			pull.insert_or_assign("timelineItems", fixture_object{ { "nodes", events } });
 			pull.insert_or_assign("reviewThreads", fixture_object{ { "totalCount", aTotal }, { "nodes", threads } });
 			return pull;
 		};
@@ -5467,7 +5471,7 @@ namespace {
 			transport.Home = [&mine](const github_wire_request& aRequest) {
 				expect(aRequest.Wire.Body.contains("p0:pullRequest(number:17){...HomePullRequest} p1:pullRequest(number:18){...HomePullRequest ...HomeConversations}")
 						   && aRequest.Wire.Body.contains("fragment HomeConversations on PullRequest{reviewThreads(last:50){totalCount nodes{isResolved comments(last:1)")
-						   && aRequest.Wire.Semantic.AuthoredPullRequestNumbers == std::vector<std::uint32_t>{ 18U },
+						   && aRequest.Wire.Body.contains("timelineItems(last:50,itemTypes:[REVIEW_REQUESTED_EVENT])") && aRequest.Wire.Semantic.AuthoredPullRequestNumbers == std::vector<std::uint32_t>{ 18U },
 					   "only my pull request's alias asks for its last fifty threads");
 				return home_response({ home_pull(17U), mine(18U, 5U) });
 			};
@@ -5476,6 +5480,7 @@ namespace {
 			request.Authored  = { core::pull_request_number{ 18U } };
 			const auto result = perform_personal_discovery_read(transport, profile(), request, { });
 			expect(result && result->Rows.size() == 2U && transport.Requests.size() == 1U, "the conversations cost no request of their own");
+			expect(result->Rows[0].ReviewRequests.empty() && result->Rows[1].ReviewRequests.size() == 1U && result->Rows[1].ReviewRequests[0].Login == "octo-reviewer" && result->Rows[1].ReviewRequests[0].RequestedAt > 0, "one dated user request from the authored alias, independent of team requests");
 			expect(!result->Rows[0].Waiting.AwaitingReply && result->Rows[1].Waiting.AwaitingReply == std::optional<std::uint32_t>{ 3U } && !result->Rows[1].Waiting.MoreConversations,
 				   "unresolved threads whose latest comment is not mine await my reply; another's pull request is not asked");
 			expect(result->Rows[1].Waiting.Decision == core::queue_review_decision::review_required && result->Rows[1].Waiting.Merge == core::queue_merge_state::blocked
@@ -5527,6 +5532,19 @@ namespace {
 			result.Numbers = { core::pull_request_number{ 17U }, core::pull_request_number{ 18U } };
 			return result;
 		};
+		{
+			auto transport = discovery_fixture_transport{ };
+			transport.Home = [](const github_wire_request&) {
+				auto merged     = home_pull(17U);
+				auto closed     = home_pull(18U);
+				merged["state"] = "MERGED";
+				closed["state"] = "CLOSED";
+				return home_response({ merged, closed });
+			};
+			const auto result = perform_personal_discovery_read(transport, profile(), request(), { });
+			expect(result && result->Rows.size() == 2U && result->Rows.front().Closed && result->Rows.front().Merged == true && result->Rows.back().Closed && result->Rows.back().Merged == false,
+				   "Home distinguishes a merge from closing without merging in the same request");
+		}
 		{
 			auto transport = discovery_fixture_transport{ };
 			transport.Home = [](const github_wire_request& aRequest) {
@@ -5907,6 +5925,20 @@ namespace {
 			const auto result        = perform_personal_discovery_read(transport, profile(), discovery_request(reason::retained), { }, limits, true, &work);
 			expect(result && result->Rows.size() == 1 && result->Rows.front().WaitingLimited && result->Rows.front().Waiting.Requests == 2 && transport.Requests.size() == 2 && work.Completeness == core::discovery_completeness_reason::summary_limit,
 				   "retained optional summary exhaustion is explicit and sends no extra page; complete metadata request count remains usable");
+		}
+		for (const auto merged : { std::optional{ true }, std::optional{ false }, std::optional<bool>{ } }) {
+			auto transport     = discovery_fixture_transport{ };
+			transport.Metadata = [merged](const auto&) {
+				auto metadata     = retained_metadata();
+				metadata["state"] = "closed";
+				metadata.erase("merged");
+				if (merged) {
+					metadata["merged"] = *merged;
+				}
+				return success_response(fixture_json(metadata));
+			};
+			const auto result = perform_personal_discovery_read(transport, profile(), discovery_request(reason::retained), { });
+			expect(result && result->Rows.size() == 1U && result->Rows.front().Closed && result->Rows.front().Merged == merged, "REST preserves the merge fact or its absence");
 		}
 		for (const auto closed : { true, false }) {
 			// [[BPR-2048]]. More requested reviewers than a page: a closed pull

@@ -9,6 +9,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
+#include "account_setup_course.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -271,8 +272,11 @@ try {
 	const auto previous = QAccessible::installUpdateHandler(capture);
 
 	// ---- Home's list while discovery first finds my pull requests -------------
-	window->home_landing()->primary_button()->click();
-	wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready; }, "Home sign-in reaches an account session");
+	{
+		auto driver = e2e::account_setup_driver{ *window, { .Way = core::account_setup_way::browser } };
+		driver.begin();
+		wait_for_state([&] { return window->session_panel()->status() == core::github_status::session_ready && !window->account_setup()->isVisible(); }, "Start reviewing leaves account setup");
+	}
 	delay->DiscoveryMilliseconds = 2'500U;
 	window->open_repository_addition();
 	wait_for_state([&] { return window->repository_addition_draft()->isVisible() && window->saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card");
@@ -295,14 +299,22 @@ try {
 	wait_for_state([&] { return homeVeil->look() == core::pending_look::ready; }, "and the list is ready");
 	delay->DiscoveryMilliseconds = 0U;
 
+	const auto openRow = [&](const QString& aIdentity) {
+		wait_for_state([&] {
+			const auto row = row_of(*window, aIdentity);
+			return row.View && row.View->isVisible() && row.View->isEnabled() && !row.View->visualRect(row.Index).isEmpty();
+		},
+					   "Home shows the pull request row before the double-click");
+		double_click(row_of(*window, aIdentity));
+	};
+
 	// ---- the Overview opening a pull request, section by section --------------
 	const auto opens = [&](const QString& aIdentity, const QString& aName, const bool aAssert) {
 		window->choose_home(true);
-		pause(100);
 		heard.clear();
 		delay->Milliseconds     = 1'500U;
 		delay->PageMilliseconds = 1'200U;
-		double_click(row_of(*window, aIdentity));
+		openRow(aIdentity);
 		wait_for_state([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
 		window->choose_modality(qt::review_modality::overview);
 		wait_for_state([&] { return window->showing_overview() && window->overview_page()->isVisible(); }, "the course reads the pending sections in Overview");
@@ -368,8 +380,7 @@ try {
 		const auto  open     = [&](const QString& aIdentity) {
 			window->choose_modality(qt::review_modality::overview);
 			window->choose_home(true);
-			pause(100);
-			double_click(row_of(*window, aIdentity));
+			openRow(aIdentity);
 			wait_for_state([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
 			window->choose_modality(qt::review_modality::overview);
 		};
@@ -410,33 +421,34 @@ try {
 		expect(window->overview_page()->projection().has_value() && window->statistics().PendingOpensOpened > opensBefore && window->statistics().FileSelections == selections,
 			   "it opened once the review listed it");
 		expect(!files->busy() && !files->isVisible(), "the accepted review leaves the drawer with no veil");
-		// A read that is superseded and then fails opens no review: the files
-		// it reported go, and the drawer lists the review still shown.
-		const auto paths = [&] {
-			auto listed = QStringList{ };
-			for (int row = 0; row < drawer->contents()->rowCount(); ++row) {
-				listed.push_back(drawer->contents()->index(row, 0).data().toString());
-			}
-			return listed;
-		};
+		// A new opening releases the preceding review. Its provisional
+		// files must go away on Cancel, even if the next open fails.
 		delay->Milliseconds     = 0U;
 		delay->PageMilliseconds = 0U;
 		open(second);
 		wait_for_state([&] { return window->overview_page()->projection().has_value() && window->overview_page()->projection()->Number.value() == 18U && drawer->contents()->rowCount() > 0; }, "the second pull request opens");
-		const auto shown        = paths();
 		delay->Milliseconds     = 1'500U;
 		delay->PageMilliseconds = 1'200U;
 		open(first);
 		// [[BPR-2216]]. The drawer lists them again, waiting without a sentence.
-		wait_for_state([&] { return window->pending_veils().Files->busy() && window->pending_veils().Files->look() == core::pending_look::partial && window->pending_veils().Files->shown_text().isEmpty(); }, "the first pull request's files are reported again", 60'000);
-		const auto provisional = paths();
-		std::cerr << "shown " << shown.join(QLatin1Char{ ',' }).toStdString() << " provisional " << provisional.join(QLatin1Char{ ',' }).toStdString() << '\n';
+		wait_for_state([&] { return files->busy() && files->look() == core::pending_look::partial && files->shown_text().isEmpty(); }, "the first pull request's files are reported again", 60'000);
+		expect(drawer->contents()->rowCount() > 0 && !window->overview_page()->projection(), "the rows belong to an unfinished read");
+		// [[BPR-2088]]. Only a refresh gives way to another opening.
+		// Cancel the first read on its own row before opening the second.
+		window->choose_home(true);
+		auto* const action = window->home_list()->open_action();
+		wait_for_state([&] { return action->isVisible() && action->isEnabled() && action->text() == QStringLiteral("Cancel") && window->home_list()->row_delegate()->open().Identity == first; }, "Home offers to cancel #17");
+		action->click();
+		wait_for_state([&] { return !window->home_open() && window->session_panel()->status() == core::github_status::pull_request_cancelled; }, "the unfinished read of #17 is cancelled");
+		expect(drawer->contents()->rowCount() == 0 && !files->busy(), "cancelling removes the provisional files and their wait");
 		delay->FailNumber = 18U;
-		open(second);
-		wait_for_state([&] { return window->session_panel()->status() != core::github_status::loading_pull_request; }, "the superseding read fails", 60'000);
-		pause(300);
-		expect(window->pending_veils().Files->words().Coming.isEmpty() || !window->pending_veils().Files->busy(), "nothing reported stays said");
-		expect(paths() == shown, "a read that opened no review leaves none of its reported files behind");
+		openRow(second);
+		wait_for_state([&] {
+			const auto& opening = window->home_open();
+			return opening && opening->State && opening->State->Number.value() == 18U && opening->State->Phase == core::home_open_phase::failed;
+		},
+					   "the next read of #18 fails", 60'000);
+		expect(drawer->contents()->rowCount() == 0 && !files->busy() && !window->overview_page()->projection(), "a failed open brings back neither the provisional files nor a review");
 		delay->FailNumber       = 0U;
 		delay->Milliseconds     = 0U;
 		delay->PageMilliseconds = 0U;
@@ -452,10 +464,9 @@ try {
 	{
 		window->choose_modality(qt::review_modality::overview);
 		window->choose_home(true);
-		pause(100);
 		delay->Milliseconds     = 1'500U;
 		delay->PageMilliseconds = 1'200U;
-		double_click(row_of(*window, first));
+		openRow(first);
 		wait_for_state([&] { return !window->showing_home(); }, "the pull request leaves Home once GitHub names it");
 		window->choose_modality(qt::review_modality::overview);
 		auto* const overview = window->overview_page();

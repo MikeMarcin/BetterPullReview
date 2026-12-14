@@ -2345,6 +2345,8 @@ namespace bpr::qt {
 			// so they are answered at the tag (`event`), never as the
 			// post's own tooltip, which anchors to the whole post.
 			setAccessibleDescription(comment_state_words(true, false, false));
+		} else if (aPost.DraftReply) {
+			setAccessibleDescription(QStringLiteral("Draft reply, not sent"));
 		}
 		setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 		// RFC-BPR-0036. The body reads through the shared Markdown reader, in
@@ -2921,6 +2923,16 @@ namespace bpr::qt {
 			painter.setPen(colours.Ink2);
 			painter.drawText(QRect{ x + 16, post_padding, std::max(0, tools - x - 16), name }, Qt::AlignLeft | Qt::AlignVCenter, words);
 			LocalTag = QRect{ x, post_padding, 16 + QFontMetrics{ small }.horizontalAdvance(words), name };
+		} else if (Post.DraftReply && x + 16 < tools) {
+			// [[BPR-2174]]. My draft reply wears the pencil and says Draft
+			// reply in the draft ink, as the state control's Draft does.
+			const auto small = semibold(scaled(font(), 0.92));
+			const auto words = QFontMetrics{ small }.elidedText(QStringLiteral("Draft reply"), Qt::ElideRight, std::max(0, tools - x - 16));
+			paint_conversation_glyph(painter, QRectF{ static_cast<qreal>(x), post_padding + (name - 12) / 2.0, 12.0, 12.0 }, conversation_glyph::edit, colours.SignalInk);
+			painter.setFont(small);
+			painter.setPen(colours.SignalInk);
+			painter.drawText(QRect{ x + 16, post_padding, std::max(0, tools - x - 16), name }, Qt::AlignLeft | Qt::AlignVCenter, words);
+			LocalTag = QRect{ x, post_padding, 16 + QFontMetrics{ small }.horizontalAdvance(words), name };
 		} else {
 			LocalTag = QRect{ };
 		}
@@ -2949,7 +2961,7 @@ namespace bpr::qt {
 			// Owner look v002 ([[BPR-2158]]). "Local reply" says what it
 			// means right under itself.
 			if (!LocalTag.isEmpty() && LocalTag.contains(point)) {
-				show_anchored_tooltip(*this, LocalTag, QStringLiteral("Only on this computer. Never sent."));
+				show_anchored_tooltip(*this, LocalTag, Post.DraftReply ? QStringLiteral("Not sent yet. Edit to change it.") : QStringLiteral("Only on this computer. Never sent."));
 				return true;
 			}
 			// [[BPR-1757]]. A name cut short says itself whole.
@@ -2991,15 +3003,6 @@ namespace bpr::qt {
 			return;
 		}
 		Joined = aJoined;
-		update();
-	}
-
-	void note_button::set_draft_words(const QString& aWords)
-	{
-		if (DraftWords == aWords) {
-			return;
-		}
-		DraftWords = aWords;
 		update();
 	}
 
@@ -3093,26 +3096,8 @@ namespace bpr::qt {
 			painter.setBrush(colours.CodeBackground.isValid() ? colours.CodeBackground : colours.Panel);
 			painter.drawRoundedRect(box, 7.0, 7.0);
 			paint_avatar(painter, QRectF{ 9.0, (height() - 18) / 2.0, 18.0, 18.0 }, Style.Viewer, true, colours, font());
-			if (DraftWords.isEmpty()) {
-				painter.setPen(colours.Faint);
-				painter.drawText(QRect{ 36, 0, width() - 70, height() }, Qt::AlignLeft | Qt::AlignVCenter, text());
-			} else {
-				// RFC-BPR-0127, owner look v003 ("I didnt see any other
-				// comments on there [that] were drafts"). My draft reply is
-				// shown as one: the pencil, "Draft reply" and its words.
-				paint_conversation_glyph(painter, QRectF{ 36.0, (height() - 12) / 2.0, 12.0, 12.0 }, conversation_glyph::edit, colours.SignalInk);
-				const auto lead   = QStringLiteral("Draft reply ");
-				const auto strong = semibold(font());
-				const auto leadW  = QFontMetrics{ strong }.horizontalAdvance(lead);
-				const auto room   = std::max(0, width() - 70 - 16);
-				painter.setFont(strong);
-				painter.setPen(colours.SignalInk);
-				painter.drawText(QRect{ 52, 0, room, height() }, Qt::AlignLeft | Qt::AlignVCenter, lead);
-				painter.setFont(font());
-				painter.setPen(colours.Ink2);
-				painter.drawText(QRect{ 52 + leadW, 0, std::max(0, room - leadW), height() }, Qt::AlignLeft | Qt::AlignVCenter,
-								 QFontMetrics{ font() }.elidedText(DraftWords, Qt::ElideRight, std::max(0, room - leadW)));
-			}
+			painter.setPen(colours.Faint);
+			painter.drawText(QRect{ 36, 0, width() - 70, height() }, Qt::AlignLeft | Qt::AlignVCenter, text());
 			const auto small   = semibold(scaled(font(), 0.84));
 			const auto metrics = QFontMetrics{ small };
 			const auto key     = QStringLiteral("R");
@@ -3933,9 +3918,20 @@ namespace bpr::qt {
 				ReplyField->setAccessibleName(QStringLiteral("Reply"));
 				ReplyField->set_style(Style);
 				connect(ReplyField, &QAbstractButton::clicked, this, [this] { if (Action) { Action(card_action::reply); } });
-				// RFC-BPR-0127, owner look v005. My draft reply has the same
-				// state control as every comment of mine: Local keeps it here.
-				DraftReplyState = new comment_state_toggle{ QPalette::Base, Foot };
+				// [[BPR-2174]] (owner, look v007 of RFC-BPR-0127: "why is this
+				// draft reply minimized like that?"). My draft reply is a post
+				// of mine after the thread's posts, its words whole, with Edit
+				// among its tools; under it the state control every comment of
+				// mine has (owner look v005): Local keeps it here.
+				DraftReplyBlock   = new QWidget{ this };
+				auto* const block = new QVBoxLayout{ DraftReplyBlock };
+				DraftReplyBlock->setObjectName(QStringLiteral("threadDraftReply"));
+				block->setContentsMargins(0, 0, 0, 0);
+				block->setSpacing(0);
+				auto* const stateRow = new QHBoxLayout{ };
+				stateRow->setContentsMargins(text_left, 0, text_right, 4);
+				stateRow->setSpacing(4);
+				DraftReplyState = new comment_state_toggle{ QPalette::Base, DraftReplyBlock };
 				DraftReplyState->setObjectName(QStringLiteral("threadDraftReplyState"));
 				DraftReplyState->local_button()->setObjectName(QStringLiteral("threadDraftReplyKeepLocal"));
 				DraftReplyState->draft_button()->setObjectName(QStringLiteral("threadDraftReplyDraft"));
@@ -3948,11 +3944,26 @@ namespace bpr::qt {
 						PostAction(card_action::keep_local, "draft:unpublished:" + std::to_string(DraftReplyId->value()));
 					}
 				};
-				DraftReplyState->hide();
+				stateRow->addWidget(DraftReplyState);
+				// Edit, as my draft comment's card has it: the words open in
+				// the Reply field.
+				auto* const edit = card_button(DraftReplyBlock);
+				edit->setObjectName(QStringLiteral("threadDraftReplyEdit"));
+				edit->setAutoRaise(true);
+				edit->setText(QStringLiteral("Edit"));
+				edit->setToolTip(QStringLiteral("Edit your draft reply  R"));
+				edit->setIcon(conversation_icon(conversation_glyph::edit, palette));
+				edit->setProperty("conversationGlyph", static_cast<int>(conversation_glyph::edit));
+				edit->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+				edit->setFocusPolicy(Qt::StrongFocus);
+				connect(edit, &QToolButton::clicked, this, [this] { if (Action) { Action(card_action::reply); } });
+				stateRow->addWidget(edit);
+				stateRow->addStretch(1);
+				block->addLayout(stateRow);
+				DraftReplyBlock->hide();
 				auto* const field = new QHBoxLayout{ };
 				field->setContentsMargins(0, 0, 0, 0);
 				field->setSpacing(6);
-				field->addWidget(DraftReplyState, 0, Qt::AlignVCenter);
 				field->addWidget(ReplyField, 1);
 				add_ask(*field, Foot, QStringLiteral("threadAsk"));
 				footRow->addLayout(field);
@@ -4119,6 +4130,9 @@ namespace bpr::qt {
 		}
 		if (notice != nullptr && footRow->indexOf(notice) < 0) {
 			delete notice;
+		}
+		if (DraftReplyBlock != nullptr) {
+			column->addWidget(DraftReplyBlock);
 		}
 		column->addWidget(Foot);
 		refresh_reply_controls();
@@ -4988,10 +5002,9 @@ namespace bpr::qt {
 			return;
 		}
 		Replying = aReplying;
-		ReplyField->setVisible(!aReplying);
-		if (DraftReplyState != nullptr) {
-			DraftReplyState->setVisible(!aReplying && DraftReplyId.has_value() && !ReplyField->draft_words().isEmpty());
-		}
+		// [[BPR-2174]]. While it is written its words are the field's; the
+		// post and the Reply field stand again when the field folds.
+		show_draft_reply();
 		Editor->setVisible(aReplying);
 		refresh_reply_controls();
 		if (HeightChanged) {
@@ -5375,21 +5388,65 @@ namespace bpr::qt {
 
 	void open_thread_card::present_unsent_reply(const thread_card& aCard)
 	{
-		if (ReplyField == nullptr || DraftReplyState == nullptr) {
+		if (ReplyField == nullptr || DraftReplyBlock == nullptr) {
 			return;
 		}
-		const auto words = aCard.UnsentReplyDraft.has_value() ? aCard.UnsentReplyBody.simplified() : QString{ };
-		DraftReplyId     = words.isEmpty() ? std::nullopt : aCard.UnsentReplyDraft;
-		ReplyField->set_draft_words(words);
+		const auto body = aCard.UnsentReplyDraft.has_value() && !aCard.UnsentReplyBody.simplified().isEmpty() ? aCard.UnsentReplyBody : QString{ };
+		DraftReplyId    = body.isEmpty() ? std::nullopt : aCard.UnsentReplyDraft;
 		ReplyField->setText(aCard.UnsentReply.has_value() ? QStringLiteral("Continue your reply") : QStringLiteral("Reply"));
-		ReplyField->setToolTip(words.isEmpty() ? QStringLiteral("Reply  R") : QStringLiteral("Your draft reply, not sent  R"));
-		ReplyField->setAccessibleName(words.isEmpty() ? QStringLiteral("Reply") : QStringLiteral("Draft reply, not sent: %1").arg(words));
-		const auto shown = !Replying && DraftReplyId.has_value();
-		if (DraftReplyState->isVisibleTo(this) != shown) {
-			DraftReplyState->setVisible(shown);
-			if (HeightChanged) {
-				HeightChanged();
+		ReplyField->setToolTip(QStringLiteral("Reply  R"));
+		ReplyField->setAccessibleName(QStringLiteral("Reply"));
+		if (body != DraftReplyBody || (DraftReplyPost == nullptr) != body.isEmpty()) {
+			DraftReplyBody = body;
+			if (DraftReplyPost != nullptr) {
+				// Out of the card at once; deleted once its own events are done.
+				DraftReplyPost->hide();
+				DraftReplyPost->setParent(nullptr);
+				DraftReplyPost->deleteLater();
+				DraftReplyPost = nullptr;
 			}
+			if (!body.isEmpty()) {
+				// As a post of mine shows: my name, its label's mark, its
+				// words through the reader, and Edit, which opens it in the
+				// Reply field. A draft's images and code stay text.
+				const auto mark = feedback_body_mark_of(body.toStdString());
+				DraftReplyPost  = new thread_post_view{ card_post{
+															.Id           = "draft:unpublished:" + std::to_string(DraftReplyId->value()),
+															.Author       = Style.Viewer,
+															.Body         = body,
+															.Mine         = true,
+															.DraftReply   = true,
+															.Label        = mark.Label,
+															.Emphasis     = mark.Emphasis,
+															.Name         = feedback_post_name(Style.Viewer, mark),
+															.HeaderLength = aCard.UnsentReplyHeaderLength,
+														},
+														Style, !Posts.empty(), DraftReplyBlock };
+				DraftReplyPost->setObjectName(QStringLiteral("threadDraftReplyPost"));
+				DraftReplyPost->HeightChanged = [this] {
+					if (HeightChanged) {
+						HeightChanged();
+					}
+				};
+				static_cast<QVBoxLayout*>(DraftReplyBlock->layout())->insertWidget(0, DraftReplyPost);
+			}
+		}
+		show_draft_reply();
+	}
+
+	void open_thread_card::show_draft_reply()
+	{
+		if (ReplyField == nullptr || DraftReplyBlock == nullptr) {
+			return;
+		}
+		// Its Edit continues it, so the Reply field steps aside meanwhile.
+		const auto shown   = !Replying && DraftReplyPost != nullptr;
+		const auto field   = !Replying && !shown;
+		const auto changed = DraftReplyBlock->isVisibleTo(this) != shown || ReplyField->isVisibleTo(this) != field;
+		DraftReplyBlock->setVisible(shown);
+		ReplyField->setVisible(field);
+		if (changed && HeightChanged) {
+			HeightChanged();
 		}
 	}
 

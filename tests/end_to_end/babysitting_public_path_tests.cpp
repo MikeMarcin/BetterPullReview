@@ -47,6 +47,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPoint>
 #include <QPushButton>
@@ -171,6 +172,17 @@ try {
 	// it is the Babysitting section's.
 	expect(std::ranges::none_of(window->home_row_menu()->actions(), [](const QAction* aAction) { return aAction->text().contains(QStringLiteral("Pause")); }),
 		   "no row menu item pauses babysitting");
+	const auto declineFolder = [&] {
+		const auto offers = window->findChildren<QMessageBox*>(QStringLiteral("babysatFolderOffer"));
+		expect(std::ranges::count_if(offers, [](const auto* aBox) { return aBox->isVisible(); }) == 1, "Babysit offers the missing folder once");
+		for (auto* const offer : offers) {
+			if (offer->isVisible()) {
+				offer->reject();
+			}
+		}
+		window->activateWindow();
+		wait_for_state([&] { return QApplication::activeWindow() == window; }, "after Later the window is active");
+	};
 	select(babysat_number);
 	expect(babysit->isVisible() && babysit->isEnabled() && babysit->text() == QStringLiteral("Babysit"), "my open pull request offers Babysit");
 	babysit->trigger();
@@ -190,6 +202,7 @@ try {
 		expect(host->state().PreparationStated, "and it is said once per profile");
 		expect(std::ranges::find(host->state().PullRequests, ref, &core::babysat_pull_request::Ref)->Options.Prepare, "a newly babysat pull request has preparation on");
 		statement->accept();
+		declineFolder();
 	}
 	expect(babysit->text() == QStringLiteral("Stop Babysitting") && !window->babysitting_section()->pause_button()->isHidden()
 			   && window->babysitting_section()->pause_button()->text() == QStringLiteral("Pause")
@@ -628,6 +641,7 @@ try {
 	for (std::int64_t number = 4030; number <= 4037; ++number) {
 		select(number);
 		babysit->trigger();
+		declineFolder();
 	}
 	expect(core::babysat_count(host->state()) == 8U, "eight are babysat");
 	select(4038);

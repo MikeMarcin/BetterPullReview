@@ -554,7 +554,7 @@ and no fallback to default in the folder's `acp-server` log).
   `reject_once_offered`, `no_customization_loaded` and `agent_loaded`) and
   are recorded in `core::shipped_antigravity_qualifications()`. The checkout
   remains unqualified on 1.5.20 (workspace MCP). Windows remains on
-  [BPR-2432](../issues/10-backlog/BPR-2432-antigravity-windows-qualification.md).
+  [BPR-2432](../issues/40-parked/BPR-2432-antigravity-windows-qualification.md).
 
 ## Amendment — launch profiles and the check at each start (2026-12-03)
 

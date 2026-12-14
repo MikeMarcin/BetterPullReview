@@ -67,10 +67,11 @@ function(bpr_acquire_hash_evaluation aVectors aCollisions)
     set(${aCollisions} "${BPR_SHA1DC_TEST_DIRECTORY}" PARENT_SCOPE)
 endfunction()
 
-# [[BPR-1449]]. The system libcrypto, the Linux platform arm and host-port
-# candidate. Only the evaluation links it: RFC-BPR-0080 Q3 asks before the
-# product may. Sets aTarget to its imported target.
+# [[BPR-1449]]. A core-only evaluation still needs the Linux reference arm
+# even when no GitHub adapter requested it from the product provider.
 function(bpr_find_hash_evaluation_libcrypto aTarget)
-    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    if(NOT TARGET OpenSSL::Crypto)
+        find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    endif()
     set(${aTarget} OpenSSL::Crypto PARENT_SCOPE)
 endfunction()

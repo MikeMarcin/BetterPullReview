@@ -111,6 +111,25 @@ then waits separately for the fixture worker to enter the hold. Its two
 GUI turn before that frame. `KEEP_SERIAL` in `tests/CMakeLists.txt` keeps the
 course exclusive in the measured Windows Release schedule.
 
+## Tour checks on 2026-12-13
+
+On JaegAW at `8b9101d79`, the four-job comprehensive Windows Release
+run `directFull1` scheduled both of these offscreen tests with
+`bpr_measured_overlap`. Both timed out. The same binaries in
+`directSerial1` passed with one CTest job.
+
+| Test | Four jobs | One job |
+|---|---:|---:|
+| `application_review_tour_publication_reconciliation` | 90.11 s | 11.81 s |
+| `application_review_tour_writing` | 90.08 s | 21.58 s |
+
+Both now stay on `KEEP_SERIAL` with their original 90 s deadlines.
+The measurements establish a difference between runs. They do not
+identify a shared file or a particular competing process. The manifest,
+timings and JUnit reports are under the two run names in
+`C:\bpr-winev\direct2526-d6224c89f8`. See [[BPR-2582]] for the
+other failures in the comprehensive run.
+
 ## Evidence
 
 The three JUnit reports and the run summary are kept outside source under

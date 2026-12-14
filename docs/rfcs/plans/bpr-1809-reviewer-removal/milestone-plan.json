@@ -1,0 +1,29 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-1809-reviewer-removal",
+  "scope": {
+    "issues": [
+      "BPR-1809"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "remove-request",
+      "outcome": "People and the reviewer picker both withdraw a person's open request and say when GitHub refused or did not confirm it.",
+      "work": [
+        {
+          "issue": "BPR-1809"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Retain the core, REST, one-shot and lost-answer evidence for removal on both connections and servers.",
+        "Exercise the visible People and picker actions, keyboard and accessibility, refusal and restoration, including the public path. Preserve the live BPR-Test result.",
+        "Obtain the owner's separate judgments for People and the picker in a frozen build. Retain the team scope on its allocated successor BPR-2543."
+      ],
+      "boundary": "Do not change collaborators, ask for organization access or send live requests outside the designated repository. Team support was split into BPR-2543. The optional People re-request action remains separate from removal."
+    }
+  ],
+  "unplanned_work": []
+}

@@ -74,6 +74,11 @@ namespace bpr::core {
 	[[nodiscard]] auto has_unmerged(const local_worktree_status& aStatus) noexcept -> bool;
 	/// \brief The distinct paths with any uncommitted change, staged or not.
 	[[nodiscard]] auto uncommitted_paths(const local_worktree_status& aStatus) -> std::vector<std::string>;
+	/// \brief [[BPR-2574]] One choice per change. A rename's old path
+	/// travels with its destination and cannot be selected independently.
+	[[nodiscard]] auto manual_commit_choices(const local_worktree_status& aStatus) -> std::vector<std::string>;
+	/// \brief A selected rename includes the deletion of the old path.
+	[[nodiscard]] auto include_rename_sources(const local_worktree_status& aStatus, std::vector<std::string> aPaths) -> std::vector<std::string>;
 	/// \brief Sorts both lists by path and drops exact duplicates, so equal
 	/// observations present equally.
 	[[nodiscard]] auto normalized(local_worktree_status aStatus) -> local_worktree_status;
@@ -103,11 +108,13 @@ namespace bpr::core {
 	/// zero-based half-open line ranges on each side.
 	struct local_change_hunk
 	{
-		std::uint32_t LeftBegin                                   = 0U;
-		std::uint32_t LeftEnd                                     = 0U;
-		std::uint32_t RightBegin                                  = 0U;
-		std::uint32_t RightEnd                                    = 0U;
-		auto          operator<=>(const local_change_hunk&) const = default;
+		std::uint32_t LeftBegin  = 0U;
+		std::uint32_t LeftEnd    = 0U;
+		std::uint32_t RightBegin = 0U;
+		std::uint32_t RightEnd   = 0U;
+		/// The path and both byte sequences that the author saw.
+		file_comparison_digest Material;
+		auto                   operator<=>(const local_change_hunk&) const = default;
 	};
 	/// \brief The changes of a comparison, in order.
 	[[nodiscard]] auto change_hunks(const computed_material_diff& aDiff) -> std::vector<local_change_hunk>;
@@ -182,6 +189,7 @@ namespace bpr::core {
 		not_changed,
 		no_subject,
 		detached,
+		wrong_branch,
 		/// Amend needs a commit to amend.
 		unborn,
 		unmerged,
@@ -206,7 +214,7 @@ namespace bpr::core {
 	[[nodiscard]] auto commit_message(std::string_view aSubject, std::string_view aDescription) -> std::string;
 	/// \brief Commit N Files: offered when the request can run, with the exact
 	/// message. `aHeadOnHost` says the last commit is reachable from GitHub.
-	[[nodiscard]] auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, bool aHeadOnHost)
+	[[nodiscard]] auto decide_commit(const local_worktree_status& aStatus, const local_commit_request& aRequest, bool aHeadOnHost, std::string_view aDraftBranch = { })
 		-> std::expected<local_commit_plan, local_commit_refusal>;
 	/// \brief Amend is offered: there is a last commit and GitHub does not have it.
 	[[nodiscard]] auto amend_offered(const local_worktree_status& aStatus, bool aHeadOnHost) noexcept -> bool;
@@ -258,6 +266,8 @@ namespace bpr::core {
 		/// [[BPR-2510]]. The branch it updates on the host: `Branch` unless the
 		/// local branch tracks a pull request's head under another name.
 		std::string Destination;
+		/// A feedback response authorizes exactly this commit.
+		std::optional<git_commit_oid> Source;
 		/// Git's arguments after `git`, in order.
 		std::vector<std::string> Arguments;
 		/// The command as the push line shows it.
@@ -266,7 +276,7 @@ namespace bpr::core {
 	};
 	/// \brief The push of local `aBranch` to `aDestination` on the host
 	/// (`aBranch` when empty): never forced, no tags.
-	[[nodiscard]] auto make_push_command(std::string_view aDirectory, std::string_view aUrl, std::string_view aBranch, std::string_view aDestination = { })
+	[[nodiscard]] auto make_push_command(std::string_view aDirectory, std::string_view aUrl, std::string_view aBranch, std::string_view aDestination = { }, std::optional<git_commit_oid> aSource = std::nullopt)
 		-> std::optional<local_push_command>;
 
 	struct local_push_decision

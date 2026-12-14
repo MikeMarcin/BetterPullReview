@@ -8,6 +8,7 @@
 #include "bpr/application/review_mutation_application_host.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
+#include "bpr/core/local_draft.hpp"
 #include "bpr/core/uninteresting_updates.hpp"
 
 #include <compare>
@@ -46,6 +47,18 @@ namespace bpr::application {
 		auto operator<=>(const babysat_read_request&) const = default;
 	};
 
+	/// \brief The identity of a pending user request on the fresh read.
+	/// Only the in-flight press can carry it back to the provider. The core,
+	/// saved state and status continue to name the reviewer by login.
+	struct babysat_reviewer_identity
+	{
+		std::string Login;
+		std::string PullRequestNode;
+		std::string UserNode;
+
+		auto operator<=>(const babysat_reviewer_identity&) const = default;
+	};
+
 	/// \brief What the read held for one pull request, or why it could not.
 	struct babysat_read_result
 	{
@@ -53,6 +66,8 @@ namespace bpr::application {
 		std::optional<core::babysat_read> Read;
 		/// Meaningful only without `Read`.
 		core::babysat_read_failure Failure = core::babysat_read_failure::unreachable;
+
+		std::vector<babysat_reviewer_identity> Users;
 
 		auto operator<=>(const babysat_read_result&) const = default;
 	};
@@ -94,15 +109,17 @@ namespace bpr::application {
 		core::github_session_request_context Context;
 		core::pull_request_ref               Ref;
 		/// A rerun of one check's failed jobs, or a merge of the base naming
-		/// the head it expects. Nothing else can be asked here.
+		/// the head it expects, or the pressed request for review.
 		core::babysat_act Act;
+		/// Only for Ask again naming one user.
+		std::optional<babysat_reviewer_identity> Reviewer;
 
 		auto operator<=>(const babysat_act_request&) const = default;
 	};
 
 	/// \brief What GitHub answered.
 	enum class babysat_act_answer_kind : std::uint8_t {
-		/// Done, or under way (a 201, 202 or 204).
+		/// Done, or under way. A review request needs its matching answer.
 		done,
 		/// Refused with a complete answer: nothing was done.
 		refused,
@@ -141,11 +158,15 @@ namespace bpr::application {
 	class babysat_local_port
 	{
 	public:
-		virtual ~babysat_local_port()                                                                                                                                = default;
+		virtual ~babysat_local_port() = default;
+		/// [[BPR-2563]]. Association alone requires no Git or worktree read.
+		virtual void associated_draft(const core::pull_request_ref& aRef, std::function<void(bool)> aCompletion)                                                     = 0;
 		virtual void local_commits(const core::pull_request_ref& aRef, const std::string& aHostedHead, std::function<void(core::babysat_local_commits)> aCompletion) = 0;
 	};
 
 	class local_draft_store;
+	/// A preparatory run cannot choose between two associated drafts.
+	[[nodiscard]] auto babysat_feedback_draft(local_draft_store& aStore, const core::pull_request_ref& aRef) -> std::optional<core::local_draft>;
 	class author_git_port;
 	/// \brief RFC-BPR-0139 ([[BPR-2556]]). Whether a local draft associated
 	/// with `aRef` has commits its hosted head `aHostedHead` lacks, read with
@@ -188,7 +209,8 @@ namespace bpr::application {
 		std::optional<core::agent_cost> Cost;
 		/// The answer, an agent's claim. The host never reads it for an act:
 		/// it is handed to the prepared-answer observer and nothing else (AC03).
-		std::string Text;
+		std::string                                    Text;
+		std::optional<core::babysat_prepared_feedback> Feedback;
 
 		auto operator<=>(const babysat_preparation_answer&) const = default;
 	};

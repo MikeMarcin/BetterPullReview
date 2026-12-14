@@ -485,6 +485,9 @@ namespace bpr::qt {
 		/// shown ([[BPR-2356]]), rather than the desktop's.
 		void apply_to(QWidget& aSurface);
 
+		/// \brief Applies the review window's palette and its separate Agent accent.
+		void apply_to_review_window(QWidget& aWindow);
+
 		/// \brief Applies the UI font to one surface and its children.
 		///
 		/// \details This sets a widget-local font and writes no application

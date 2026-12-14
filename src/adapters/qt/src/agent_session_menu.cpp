@@ -407,17 +407,17 @@ namespace bpr::qt {
 			name->setObjectName(QStringLiteral("agentSessionTitle"));
 			name->setTextFormat(Qt::PlainText);
 			name->setAttribute(Qt::WA_TransparentForMouseEvents);
-			name->setToolTip(title);
+			name->setToolTip(QStringLiteral("<qt>%1</qt>").arg(title.toHtmlEscaped()));
 			name->setEnabled(opens);
 			auto* const field = new rename_field{ [this, id](const QString& aTyped) { rename(id, aTyped); }, [this] { refresh(); }, row };
 			field->setObjectName(QStringLiteral("agentSessionRenameField"));
-			field->setPlaceholderText(tr("Name; empty for the first question"));
+			field->setPlaceholderText(tr("Name; empty for the default title"));
 			field->setAccessibleName(tr("Session name"));
 			field->hide();
 			line->addWidget(name, 1);
 			line->addWidget(field, 1);
 			auto* const pencil = row_tool(row, drawer_glyph::rename, tr("Rename"), QStringLiteral("agentSessionRename"));
-			pencil->setToolTip(tr("Rename. Clear the name to show the first question again."));
+			pencil->setToolTip(tr("Rename. Clear the name to use the agent’s title or the first question."));
 			connect(pencil, &QToolButton::clicked, row, [row, name, field, each] {
 				row->set_plain(true);
 				name->hide();

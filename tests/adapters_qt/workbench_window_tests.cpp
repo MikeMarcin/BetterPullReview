@@ -10,6 +10,7 @@
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/diff_semantics.hpp"
+#include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -2007,6 +2008,21 @@ namespace {
 			aWindow.set_address_feedback_offer(false);
 			expect(!button->isVisibleTo(page) && !action->isVisible(), "withdrawn, neither shows");
 			aWindow.present_author_worktree(worktree);
+			auto checks   = core::feedback_source{ .Host = "ghe.example.test", .Repository = "acme/engine", .Number = 7U, .Viewer = "me", .Head = std::string(40U, 'a'), .ThreadsRead = true };
+			checks.Checks = { { .Name = "build", .Run = "first", .Commit = std::string(40U, 'b'), .Required = true, .Failed = true } };
+			aWindow.set_feedback_source(checks);
+			expect(!button->isVisibleTo(page), "a required failure on a different head offers no entry");
+			checks.Checks.front().Commit = checks.Head;
+			checks.Host                  = "github.com";
+			aWindow.set_feedback_source(checks);
+			expect(!button->isVisibleTo(page), "a same-numbered failure on another host offers no entry");
+			checks.Host = "ghe.example.test";
+			aWindow.set_feedback_source(checks);
+			auto* const split = qobject_cast<QToolButton*>(button);
+			expect(split != nullptr && split->isVisibleTo(page) && split->text() == QStringLiteral("Fix the failure") && action->isVisible() && split->menu() != nullptr
+					   && split->menu()->actions().front()->text() == QStringLiteral("Without an Agent"),
+				   "a check-only failure on the head offers the workflow and its manual path on Overview");
+			aWindow.set_feedback_source(std::nullopt);
 			process_events();
 		}
 		worktree.Activity = core::worktree_activity::reading;
@@ -18148,7 +18164,11 @@ namespace {
 			expect(suggestionsShown->isHidden(), "and stay hidden while it writes");
 			window.agent_panel()->finish(identity, application::agent_run_result{ .Session = identity.Session.Id, .Outcome = application::agent_run_outcome::success });
 			process_events();
-			expect(agent->turn_count() == 3U && agent->turn_question(2U) == QStringLiteral("What could this change break? Show a small exact fix as /bpr:suggested-change.") && composer->toPlainText().isEmpty(),
+			const auto builtins = core::shipped_prompt_macros();
+			const auto risk     = std::ranges::find_if(builtins, [](const auto& aEntry) { return aEntry.Macro.Id == "agent-tab.what-could-break"; });
+			expect(risk != builtins.end() && risk->Macro.Body.Template.contains("<template>"), "the risk report includes the editable example");
+			const auto riskText = QString::fromStdString(risk->Macro.Body.Template);
+			expect(agent->turn_count() == 3U && agent->turn_question(2U) == riskText && composer->toPlainText().isEmpty(),
 				   "the suggestion is the next turn's question, exactly");
 			expect(!suggestionsShown->isHidden() && agent->state() != qt::agent_tab_state::working, "once the turn has finished the suggestions return");
 			expect(!agent->turn_answer(2U).contains(QStringLiteral("bpr-findings")) && agent->turn_answer(2U).endsWith(QStringLiteral("which counts resets")),
@@ -18219,7 +18239,7 @@ namespace {
 						   && agent->turn_question(3U) == QStringLiteral("Who is right?"),
 					   "the turn says which conversation it was about; a turn about the pull request says nothing");
 				auto* const about = agent->findChildren<QLabel*>(QStringLiteral("agentTurnAbout")).empty() ? nullptr : agent->findChildren<QLabel*>(QStringLiteral("agentTurnAbout")).back();
-				expect(agent->turn_asked(3U) == QStringLiteral("About src/engine/renderer.cpp line 34, 2 comments: Who is right?") && agent->turn_asked(2U) == QStringLiteral("What could this change break?: What could this change break? Show a small exact fix as /bpr:suggested-change.")
+				expect(agent->turn_asked(3U) == QStringLiteral("About src/engine/renderer.cpp line 34, 2 comments: Who is right?") && agent->turn_asked(2U) == QStringLiteral("What could this change break?: ") + riskText
 						   && about != nullptr && about->text() == QStringLiteral("About src/engine/renderer.cpp line 34, 2 comments") && about->font().weight() > QFont::Normal
 						   && about->foregroundRole() != QPalette::PlaceholderText,
 					   "the asked line reads \"About <conversation>: <question>\", the conversation named plainly in the question's colour, not greyed; a named prompt reads \"<name>: <its text>\"");
@@ -25607,13 +25627,14 @@ namespace {
 		// [[BPR-2567]]'s Babysitting Status leads the babysat row's actions and
 		// [[BPR-2559]]'s Show as New follows them; this row is not babysat.
 		auto* const markSeen = window.home_mark_seen_action();
-		expect(items.size() == 17 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
-				   && !items[3]->isVisible() && items[4] == preparation && !preparation->isVisible() && items[5]->isSeparator() && items[6] == page
-				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == window.home_babysit_action()
-				   && items[10] == window.home_babysitting_status_action() && !items[10]->isVisible() && items[11] == window.home_babysitting_options_action()
-				   && items[12] == window.home_babysitting_log_action() && items[13] == window.home_show_as_new_action() && !items[13]->isVisible() && items[14] == ignore
-				   && items[15]->isSeparator() && items[16] == drop && menu->defaultAction() == open,
-			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), Babysit, Babysitting Status, Options and Log, Show as New (hidden here), Ignore, then Remove from Recently Viewed");
+		expect(items.size() == 18 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
+				   && !items[3]->isVisible() && items[4]->objectName() == QStringLiteral("homeAddressFeedbackPlainAction") && !items[4]->isVisible()
+				   && items[5] == preparation && !preparation->isVisible() && items[6]->isSeparator() && items[7] == page
+				   && items[8]->isSeparator() && items[9] == markSeen && !markSeen->isVisible() && items[10] == window.home_babysit_action()
+				   && items[11] == window.home_babysitting_status_action() && !items[11]->isVisible() && items[12] == window.home_babysitting_options_action()
+				   && items[13] == window.home_babysitting_log_action() && items[14] == window.home_show_as_new_action() && !items[14]->isVisible() && items[15] == ignore
+				   && items[16]->isSeparator() && items[17] == drop && menu->defaultAction() == open,
+			   "the menu keeps both Address feedback paths before Open Local Preparation and hides all three on this row");
 		expect(ignore->isVisible() && ignore->isEnabled() && ignore->text() == QStringLiteral("Ignore") && ignore->shortcut().isEmpty(),
 			   "on a queue row Ignore is offered, and its Delete is the list's, never the window's");
 		expect(open->text() == QStringLiteral("Open Review") && fresh->text() == QStringLiteral("Open Review in New Window") && open->isEnabled() && fresh->isEnabled()
@@ -26447,16 +26468,24 @@ namespace {
 				   && dif->statistics().TimerWakeups == staticWakeups,
 			   "reduced motion rests on one static frame without a timer wakeup");
 
+		const auto renderLanding = [&window] {
+			const auto root = qEnvironmentVariable("BPR_COMPACT_HOME_RENDER_DIR");
+			if (!root.isEmpty() && QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+				expect(window.grab().save(root + QStringLiteral("/landing-%1.png").arg(window.width()), "PNG"), "the compact landing card renders");
+			}
+		};
 		window.resize(1'000, 600);
 		process_events();
 		expect(dif->isVisible() && dif->size() == QSize{ 72, 72 },
 			   "Home compacts the illustration before its input controls");
 		window.home_open_bar()->setFocus(Qt::OtherFocusReason);
+		renderLanding();
 		window.resize(900, 600);
 		process_events();
 		expect(!dif->isVisible() && window.home_open_bar()->isVisible()
 				   && QApplication::focusWidget() == window.home_open_bar(),
 			   "compact Home hides art while retaining the input and its focus");
+		renderLanding();
 
 		window.adopt_dif(core::resolve_dif(
 			{ .Visibility = core::dif_visibility::hidden, .Motion = core::motion_mode::full },

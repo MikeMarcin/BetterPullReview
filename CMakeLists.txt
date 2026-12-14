@@ -115,6 +115,8 @@ if(BPR_BUILD_FUZZERS)
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -fsanitize=address,undefined")
     string(APPEND CMAKE_SHARED_LINKER_FLAGS " -fsanitize=address,undefined")
 endif()
+# [[BPR-2575]]. Record the same opt-in state on cold and warm configure.
+option(BPR_BUILD_LIVE_FEEDBACK_COURSE "Build the manual BPR-Test feedback course on macOS" OFF)
 # [[BPR-1442]]. RFC-BPR-0081's C++ identifier parser evaluation harness, in
 # tests/syntax_evaluation. It acquires the candidate parser and builds only
 # evaluation executables; with it off, as by default, no target acquires or
@@ -227,4 +229,29 @@ endif()
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
+endif()
+
+# [[BPR-2575]]. Only the tests-disabled composition can post inline
+# replies on a real pull request. Never register this as a CTest row.
+if(BPR_BUILD_LIVE_FEEDBACK_COURSE)
+    if(NOT APPLE OR BUILD_TESTING OR BPR_DISTRIBUTION_BUILD OR NOT BPR_BUILD_QT OR NOT BPR_BUILD_AGENT_INTEGRATIONS)
+        message(FATAL_ERROR "Use app-release for the manual feedback course")
+    endif()
+    bpr_add_executable(test_bpr_fixture_agent EXCLUDE_FROM_ALL tests/support/fixture_agent_main.cpp)
+    target_compile_features(test_bpr_fixture_agent PRIVATE cxx_std_23)
+    bpr_add_executable(test_live_feedback EXCLUDE_FROM_ALL tests/end_to_end/live_second_account_course.cpp)
+    target_compile_definitions(test_live_feedback PRIVATE BPR_LIVE_FEEDBACK_COURSE=1)
+    target_include_directories(test_live_feedback PRIVATE tests)
+    target_link_libraries(test_live_feedback PRIVATE BetterPullReview::Composition)
+    bpr_enable_hardening(test_live_feedback)
+    bpr_enable_warnings(test_live_feedback)
+    add_dependencies(test_live_feedback test_bpr_fixture_agent)
+    foreach(helper IN ITEMS agent_supervisor gh_avatar_helper mcp_context_helper)
+        set(tool "tool_better_pull_review_${helper}")
+        add_dependencies(test_live_feedback "${tool}")
+        set_property(TARGET test_live_feedback APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${tool}>")
+        add_custom_command(TARGET test_live_feedback POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${tool}>" "$<TARGET_FILE_DIR:test_live_feedback>"
+            VERBATIM)
+    endforeach()
 endif()

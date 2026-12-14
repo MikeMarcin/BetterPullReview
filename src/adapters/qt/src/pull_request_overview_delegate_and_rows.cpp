@@ -4,6 +4,7 @@
 #include "conversation_glyphs.hpp"
 #include "pull_request_overview_support.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QBrush>
 #include <QChar>
@@ -24,6 +25,7 @@
 #include <QPersistentModelIndex>
 #include <QPoint>
 #include <QPointF>
+#include <QPointer>
 #include <QRect>
 #include <QRectF>
 #include <QResizeEvent>
@@ -36,7 +38,6 @@
 #include <QStyleOption>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
-#include <QToolButton>
 #include <QTreeView>
 #include <QVariant>
 #include <QWidget>
@@ -776,62 +777,46 @@ namespace bpr::qt {
 			: Request.CodeOwner                ? QStringLiteral("code owner")
 											   : QStringLiteral("requested");
 		const auto busy     = Request.Pending || Request.Removing;
-		paint_roster_line(*this, { .Name = name, .Face = face, .Detail = detail, .DetailInk = Request.CodeOwner && !busy ? Colours.Waiting : faint, .Elide = Qt::ElideMiddle, .Trailing = Remove != nullptr && !Remove->isHidden() ? Remove->width() + 4 : 0 });
+		paint_roster_line(*this, { .Name = name, .Face = face, .Detail = detail, .DetailInk = Request.CodeOwner && !busy ? Colours.Waiting : faint, .Elide = Qt::ElideMiddle });
 	}
 
 	void overview_request_row::set_remove(std::function<void(const std::string&)> aRemove)
 	{
 		RemoveDispatch     = std::move(aRemove);
-		const auto offered = static_cast<bool>(RemoveDispatch) && !Request.Team && !Request.Pending && !Request.Removing && !Request.Name.empty();
-		if (offered && Remove == nullptr) {
-			// A quiet word at the row's end: faint until the pointer or the
-			// keyboard is on it, and named for the person it withdraws.
-			auto* const button = new QToolButton{ this };
-			button->setObjectName(QStringLiteral("overviewReviewRequestRemove"));
-			button->setText(QStringLiteral("Remove"));
-			button->setAutoRaise(true);
-			button->setFocusPolicy(Qt::StrongFocus);
-			button->setCursor(Qt::PointingHandCursor);
-			button->setAccessibleName(QStringLiteral("Remove the review request for %1").arg(text(Request.Name)));
-			button->setToolTip(QStringLiteral("Ask GitHub to withdraw the review request for %1").arg(text(Request.Name)));
-			auto quiet = button->palette();
-			quiet.setColor(QPalette::ButtonText, quiet.color(QPalette::Active, QPalette::PlaceholderText));
-			button->setPalette(quiet);
-			connect(button, &QAbstractButton::clicked, this, [this] {
-				if (RemoveDispatch && !Request.Name.empty()) {
-					// Queued on the roster, not this row: the press may make
-					// the rows again, and a row is not deleted inside its own
-					// event.
-					auto* const roster = parentWidget() != nullptr ? parentWidget() : this;
-					QMetaObject::invokeMethod(roster, [dispatch = RemoveDispatch, login = Request.Name] { dispatch(login); }, Qt::QueuedConnection);
+		const auto offered = static_cast<bool>(RemoveDispatch) && !Request.Pending && !Request.Removing && !Request.Name.empty();
+		setFocusPolicy(offered ? Qt::StrongFocus : Qt::NoFocus);
+		setContextMenuPolicy(offered ? Qt::ActionsContextMenu : Qt::DefaultContextMenu);
+		setAccessibleDescription(offered ? tr("Use the context menu or press Delete to remove the review request.") : QString{ });
+		setToolTip(offered ? accessibleName() + QLatin1Char('\n') + accessibleDescription() : accessibleName());
+		if (offered && !Remove) {
+			Remove = new QAction{ tr("Remove review request for %1").arg(text(Request.Name)), this };
+			Remove->setObjectName(QStringLiteral("overviewReviewRequestRemove"));
+			Remove->setShortcut(QKeySequence{ Qt::Key_Delete });
+			Remove->setShortcutContext(Qt::WidgetShortcut);
+			connect(Remove, &QAction::triggered, this, [this] {
+				if (!remove_action()) {
+					return;
 				}
+				// The transition can rebuild the roster. Deliver it after the
+				// menu gesture, only while this request is still offered.
+				auto* const roster = parentWidget() ? parentWidget() : this;
+				QMetaObject::invokeMethod(roster, [row = QPointer<overview_request_row>{ this }] {
+					if (row && row->remove_action()) {
+						const auto dispatch = row->RemoveDispatch;
+						const auto login = row->Request.Name;
+						dispatch(login);
+					} }, Qt::QueuedConnection);
 			});
-			Remove = button;
+			addAction(Remove);
 		}
-		if (Remove != nullptr) {
+		if (Remove) {
+			Remove->setEnabled(offered);
 			Remove->setVisible(offered);
-			place_remove();
-			update();
 		}
 	}
 
-	auto overview_request_row::remove_button() const noexcept -> QAbstractButton*
+	auto overview_request_row::remove_action() const noexcept -> QAction*
 	{
-		return Remove != nullptr && !Remove->isHidden() ? Remove : nullptr;
-	}
-
-	void overview_request_row::place_remove()
-	{
-		if (Remove == nullptr) {
-			return;
-		}
-		const auto size = Remove->sizeHint();
-		Remove->setGeometry(width() - size.width(), (height() - size.height()) / 2, size.width(), size.height());
-	}
-
-	void overview_request_row::resizeEvent(QResizeEvent* const aEvent)
-	{
-		QWidget::resizeEvent(aEvent);
-		place_remove();
+		return Remove && Remove->isEnabled() && RemoveDispatch ? Remove : nullptr;
 	}
 }

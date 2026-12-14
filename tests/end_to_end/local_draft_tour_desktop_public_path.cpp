@@ -17,6 +17,7 @@
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
+#include "local_draft_fixture_remote.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QApplication>
@@ -102,7 +103,7 @@ namespace {
 		commit(aGit, seed, "src/helper.cpp", "int helper()\n{\n\treturn 0;\n}\n", "helper");
 		aGit(aRoot, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
 		aGit(aRoot, { "clone", "--quiet", hosted.string(), primary.string() });
-		aGit(primary, { "remote", "set-url", "origin", "https://github.com/acme/engine.git" });
+		e2e::set_local_draft_fixture_remote(aGit, primary, hosted, "https://github.com/acme/engine.git");
 		aGit(primary, { "checkout", "--quiet", "-b", "feature/cancel" });
 		commit(aGit, primary, "src/search.cpp", "int search()\n{\n\treturn 2;\n}\n", "search");
 		return primary;

@@ -15,6 +15,7 @@
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
+#include "local_draft_fixture_remote.hpp"
 
 #include <QApplication>
 #include <QComboBox>
@@ -270,7 +271,7 @@ try {
 	(*git)(root, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
 	const auto clone = [&](const std::filesystem::path& aWhere, const std::string& aBranch) {
 		(*git)(root, { "clone", "--quiet", hosted.string(), aWhere.string() });
-		(*git)(aWhere, { "remote", "set-url", "origin", "https://github.com/acme/engine.git" });
+		e2e::set_local_draft_fixture_remote(*git, aWhere, hosted, "https://github.com/acme/engine.git");
 		(*git)(aWhere, { "checkout", "--quiet", "-b", aBranch });
 		commit(*git, aWhere, "src/search.cpp", "int search() { return 2; }\n", "search");
 	};

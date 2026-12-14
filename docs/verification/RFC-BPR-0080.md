@@ -18,24 +18,23 @@ Linux x64 ran on 2026-12-07 ([[BPR-1449]]; see
 | Q2: add HACL*'s generated SHA-2 C (MIT) to core's approved libraries? | Accept | 2026-10-13 |
 | Waive the idle-machine condition for the macOS speed measurements | Accept ("the loaded macOS speed measurements are accepted for the adopt rules") | 2026-10-13 |
 | Amendment: the collision requirement is met by detection on raw byte streams plus the same library at every object-ID path, shown by inspection and test | Accept ("A Git-header collision vector is not required") | 2026-10-13 |
-| Q3: may the Linux build link the system libcrypto directly? | Pending: the Linux backend passed its throughput rule on 2026-12-07 and the question goes to the owner with that measurement ([[BPR-1449]]) | — |
+| Q3: Use the system libcrypto for feedback on Linux? | Accept ([[BPR-1449]], attended handback 16) | 2026-12-12 |
 
 ## Decisions
 
-The decisions below were made before the owner's answers. With Q1 and Q2
-accepted and the idle-machine condition waived for these macOS rows, both
-candidates meet their adopt rules on macOS; adoption is [[BPR-1450]] and
-[[BPR-1451]].
+| Component | Decision | Evidence |
+|---|---|---|
+| sha1collisiondetection | **Adopt** for Git SHA-1 identities and verification | Q1 and the raw collision amendment accepted. Known answers, object sweeps and refusal paths pass. W1–W3 beat the original core on macOS, Windows and Linux. |
+| HACL* generated SHA-2 | **Adopt** as the portable SHA-256 backend | Q2 accepted. The allocation-free block wrapper preserves all SHA-256 bytes. W1–W3 pass the 0.9x rule on macOS and Linux. Portable Windows measured 0.84x to 0.86x. The owner directly selected HACL as the native backends' fallback in r4. |
+| CommonCrypto | **Adopt** for core SHA-256 and the macOS feedback worker | The owner selected the core backend in r4. The host port passed the original 3x floor at 7.11x to 8.54x on bulk inputs and moved all 8.04 MB of the first 10k feedback observation's hashing to the worker. |
+| CNG | **Adopt** for Windows core SHA-256 and use it through the existing feedback worker port | The owner selected the core backend in r4. The station measured 2.01x to 2.08x the portable path for bulk inputs. The first 10k feedback observation uses worker-supplied digests. |
+| System libcrypto | **Adopt** for Linux feedback worker SHA-256 | Q3 accepted. Bulk throughput was 1.74x to 2.21x the portable core on the station without SHA extensions. Product tracing observed the EVP calls on the worker. |
+| `QCryptographicHash` for identities and bulk hashing | **Reject** | SHA-1 lacks collision detection. SHA-256 ran at 0.52x to 0.71x of the original core on macOS and behind the platform comparison arms on Windows and Linux. The pack reader retains its checksum use. |
+| First-party hash controls | **Reject** for product use | Whole-block SHA-1 lacks collision detection. Q1 selected the detecting library and made the first-party fallback card inapplicable. Q2 and r4 select the portable and native SHA-256 replacements. |
 
-| Component | Role | Decision | Rule result on macOS arm64 |
-|---|---|---|---|
-| sha1collisiondetection | SHA-1 Git identities and verification of fetched bytes | **Eligible pending Q1** | Gate: zero mismatches. Detection: both public pairs detected while plain SHA-1 collides; the repository sweep detected nothing. W1 to W3: 2.55x to 2.96x the current core SHA-1 (rule: at least 1.0x; run 1: 2.06x to 3.03x), and 1.53x to 1.90x the control arm. The digest-using rows and the four refusal points belong to adoption. A Q1 Accept is necessary but not sufficient: the AC03 finding below also needs an amendment or a Git-framed collision vector (the owner accepted that amendment on 2026-10-13). |
-| HACL* `Hacl_Hash_SHA2` | Core SHA-256 | **Eligible pending Q2** | Gate: zero mismatches, including `main`'s whole history as SHA-256. W1 to W3: 1.18x to 1.48x the core SHA-256 (rule: at least 0.9x; run 1: 1.32x to 1.71x). The block-level wrapper allocates nothing. |
-| CommonCrypto behind a host port | Bulk SHA-256 the host already holds, on macOS | **Throughput condition passes; site decision pending [[BPR-1447]]** | Inputs of 1 MiB or more: 7.11x to 8.54x core (rule: at least 3x on a SHA-extension target; run 1: 7.35x to 9.56x). The site condition (10 ms less window-thread hashing at 10k, or none on the window thread) can be measured only with the port built. |
-| CNG `BCrypt*` | The same, on Windows | **Passes; in core since [[BPR-1617]]** | Measured on the Windows x64 station (no SHA extensions; see [Windows x64](#windows-x64-bpr-1448-2026-12-08)): gate zero mismatches; inputs of 1 MiB or more 2.01x to 2.08x the portable core path, HACL* (rule: at least 0.9x on a target without them). The site moves the body hashing off the window thread: 23 to 26 ms less at 10k. |
-| System libcrypto behind the port | The same, on Linux | **Eligible pending Q3** | Measured on the Linux x64 station (no SHA extensions; see [Linux x64](#linux-x64-bpr-1449-2026-12-07)): gate zero mismatches; inputs of 1 MiB or more 1.74x to 2.21x core SHA-256 (rule: at least 0.9x on a target without them; run 2: 2.02x to 2.07x). The site already moves the body hashing off the window thread. |
-| `QCryptographicHash` | Identity and bulk roles | **Rejected, as before** | SHA-256 at 0.52x to 0.71x core over both runs, as the RFC's grounding table found (247 against 433 MB/s). Its SHA-1 is 2.64x to 4.84x core, also as the grounding found, but detects nothing. Its existing non-identity uses are unchanged. |
-| First-party SHA-1 hashing whole blocks | The RFC's control arm | **Measured, not adopted** | 1.45x to 1.95x core SHA-1 over both runs, below sha1dc on every workload. [[BPR-1452]] takes it up only on a Q1 Reject. |
+The candidate screening in the RFC records the library and capability fit
+for the other proposals. The historical evaluation records below retain
+the thresholds, samples and decisions as the evidence arrived.
 
 ## Stations and builds
 
@@ -100,7 +99,7 @@ a row):
 The repository sweep above detected nothing: zero sha1dc detections across
 all 106,013 objects.
 
-**Finding for AC03.** A Git identity hashes `<type> <size>\0` before the
+**Finding before the owner amended AC03.** A Git identity hashes `<type> <size>\0` before the
 content, which moves the colliding blocks off their 64-byte boundaries and
 changes the chaining value they were built for. So neither public pair
 collides as a Git object, and sha1dc rightly detects neither there; Git
@@ -277,7 +276,7 @@ explained. Windows and Linux keep the core backend until their stations
 measure CNG and libcrypto. The Review Cycle 16 MiB capture and syntax rows
 named above are not this site and were not run.
 
-## What adoption still needs
+## Adoption work identified during evaluation
 
 - **sha1dc ([[BPR-1450]], after a Q1 Accept).** Link it as its own pinned
   target, refuse a detection everywhere a SHA-1 identity is produced, run the
@@ -293,9 +292,9 @@ named above are not this site and were not run.
   update must recheck it.
 - **Host port ([[BPR-1447]]).** Built and adopted on macOS for the feedback
   body digests; see "Host port" above.
-- **Stations ([[BPR-1448]], [[BPR-1449]]).** Both ran (Windows 2026-12-08,
-  Linux 2026-12-07; sections above). CNG passes and is in core; the Linux
-  libcrypto backend waits on Q3.
+- **Stations ([[BPR-1448]], [[BPR-1449]]).** Windows ran on 2026-12-08 and
+  Linux on 2026-12-07. CNG passed and is in core. The owner accepted Q3 and
+  the GitHub adapter gained a Linux host backend on 2026-12-12.
 - **Every adoption.** The RFC's packaging (provenance, licence,
   `dependencies.json`, notices, SPDX, corresponding source) and the
   `architecture_boundaries` allow-list change happen only with the owner's
@@ -401,7 +400,7 @@ OpenSSL has no SHA-NI to use on this CPU; it runs its AVX2 code. The 2x is
 that code against HACL*'s portable C.
 
 **Window thread.** `application_feedback_counter_costs` in the same tree, the
-port's core backend (the Linux backend today), medians in ms:
+port's core backend (the Linux backend at the time), medians in ms:
 
 | Phase | Workload | Run 2 | Run 1 | Core hashed on the window thread |
 |---|---|---|---|---|
@@ -429,6 +428,59 @@ port's core backend (the Linux backend today), medians in ms:
   here, because the port's Linux backend is added only after a Q3 Accept
   ([[BPR-1449]] AC3).
 - `QCryptographicHash`: SHA-256 0.66x to 0.82x core; rejected, as before.
+
+## Linux host port adoption (2026-12-12)
+
+The owner answered **Accept** to “Use the system libcrypto for feedback on
+Linux?” in attended session `87e0648c1b41789c1978a68a231a702e`,
+candidate `linux-hashing` at `9c9cf4146`. The decision
+`995f3c0c-c673-4813-8eb9-5422c1c45ad9` was saved at 16:24 PST and recorded
+through handback event 16.
+
+The Linux GitHub adapter now uses EVP SHA-256 for the feedback body digest
+port on the provider worker. If any native call fails, the port recomputes the
+batch through the core SHA-256 port before returning. The central dependency
+audit records `OpenSSL|CMAKE_MODULE|OpenSSL::Crypto` for the Linux product
+graph. Linux packages declare system OpenSSL through the existing DEB
+`libssl3t64` and RPM `openssl-libs` requirements.
+
+**Native adoption check.** Ubuntu 26.04 x86_64 (WSL2 6.18.33.2,
+i9-10900KF without SHA-NI), GCC 15.2, Qt 6.12.1, Release, system OpenSSL
+3.5.5 (`libssl3t64` `3.5.5-1ubuntu3.8`). All tracked source hashes matched
+`19d076f3dbe4c7100e68920c9b28bdeee0bbd3ab`.
+
+- The desktop ELF directly needs `libcrypto.so.3` and imports `EVP_Digest`
+  and `EVP_sha256`. It resolved the library to the file owned by Ubuntu's
+  `libssl3t64` package. ELF SHA-256
+  `633416d353e950638b43e7eebd311e0bc0b19e081d9cb34f97c51221942e707a`.
+  The core-only configure omitted the dependency, the `core_sha256` ELF
+  lacked it, and a configure pointed at `libcrypto.a` failed.
+- `ctest --preset qualification-release` passed `core_sha256`,
+  `application_review_queue_enrollment`, `application_feedback_counter_costs`,
+  `application_body_digest_port` and `application_overview_feedback_public_path`.
+  The body digest course compared known answers, boundaries, seeded bytes and
+  composed feedback counts. The Overview course opened a recorded PR and
+  checked the label counts and drill-down. Its trace observed 75 EVP digest
+  calls, all on worker threads. The course also passed with jitter seed
+  `1449`, two contention workers, threefold wait ceilings and 125% font
+  width. A separate body digest run corrupted the first native output and
+  refused the second call. All known answers still matched after the port
+  retried the batch with core.
+- The original native build stopped at GCC's `-Werror=range-loop-construct`
+  in `review_queue_enrollment.cpp`. That loop now binds its pair by reference
+  (`f1c3d2634`). The strict Release build and queue enrollment course passed
+  after the fix. The macOS body digest course selected CommonCrypto and passed.
+
+The feedback cost course reported these medians of five in milliseconds on
+this station. The supplied 10k row used 20,015 digests and hashed zero bytes
+on the window thread.
+
+| Phase | 1k | 10k |
+|---|---:|---:|
+| Digest batch, core port | 3.671 | 40.136 |
+| Digest batch, libcrypto port | 2.660 | 29.522 |
+| Cold observation, no supplied digests | 7.534 | 81.518 |
+| Cold observation, supplied digests | 3.544 | 44.742 |
 
 ## Windows x64 (BPR-1448, 2026-12-08)
 
@@ -648,10 +700,188 @@ ownership fixture omitting its target source list. Adding that list made the
 focused contract pass; no production-boundary relaxation was needed.
 Final exact-candidate results are recorded in BPR-1617's checkpoint.
 
-RFC-BPR-0080 remains In Progress. BPR-1448 still owes its full station
-SHA-1/collision/repository sweep, W1-W3 and host window-thread course; the
-focused CNG course here is partial native correctness evidence. BPR-1449's
-Linux libcrypto evaluation and Q3 remain pending. BPR-1453 retains full RFC
-acceptance/package closeout, including the original dev-build and regression
-obligations. No Linux or universal-x86 slice result, full dev build, release
-qualification or owner judgement is claimed by this amendment milestone.
+This amendment supplied focused native correctness evidence. The later
+Windows station evaluation and Linux Q3 adoption are recorded above.
+The [baseline reconciliation](#baseline-reconciliation) records BPR-1453's
+regression and package evidence.
+
+## Baseline reconciliation
+
+[[BPR-1453]] compared the adoption paths at `a8b7f9ac8` to RFC_BASE_SHA
+`5620a9f15a391dde7750112294f7562f2f64a32f`. The baseline's byte-at-a-time
+SHA-1 and block-wise SHA-256 implementation files are gone. The replacement
+hashes preserve digest values, persisted identity formats and key versions.
+The body digest port adds transient observations. A restored snapshot can
+still use the core hash when it has no supplied digest.
+
+### Correctness and collision refusal
+
+The adoption courses in [[BPR-1450]] at `23c6b345f` and [[BPR-1451]] at
+`9a7235228` ran 47 and 144 focused rows respectively. The SHA-1 adoption
+sweep checked 107,084 objects with zero mismatches and zero detections. The
+SHA-256 adoption sweep checked the full SHA-256 conversion of main with zero
+mismatches. The Windows and Linux station sweeps above also had zero
+mismatches. Existing SQLite recovery and catalog rows, pinned digest cases
+and Review Cycle retrieval/bundle rows retain the pre-adoption identity
+values. [[BPR-1617]] checked the same public contract on CommonCrypto and
+CNG, including independent unfinished prefixes and the CNG fallback and
+failure branches.
+
+The core stream refuses all four raw SHAttered and SHA-mbles vectors. The
+plain control produces matching digests for each pair. At `a8b7f9ac8`,
+`git_object_hasher::finish` is the common SHA-1 path for object construction,
+the epoch host's `blob_matches` and the Git smart transport's
+`blob_identity`. Each propagates refusal or excludes the unverified bytes.
+The pack reader's lone `QCryptographicHash::Sha1` call checks the pack
+trailer. The object and transport courses exercise ordinary valid packets.
+[[BPR-1450]] records the same identity path through the Review Cycle
+publisher before its owner-directed retirement in [[BPR-2308]]. The local
+draft publisher retains `build_git_trees` and `git_commit_identity` and
+refuses candidate construction when either reports collision detection.
+
+### Native comparison with the original implementations
+
+The later station harnesses compared some arms with the already-adopted
+core. The [paired closeout samples](RFC-BPR-0080/closeout-native-baseline.json)
+restore the immutable first-party arms in a disposable build. Each program
+links the baseline and adopted sources side by side, verifies that every
+timed workload produces identical digests, and interleaves seven samples
+after a warm-up. The VS Release and GCC Release builds use the project's
+hardening and pinned library provider code. Both run on the same i9-10900KF
+station without SHA extensions. The throughput samples report wall time while native Windows and WSL2
+run separately.
+
+| Arm against original core | Windows x64 | Ubuntu 26.04 x64 | Result |
+|---|---|---|---|
+| sha1dc | 1.47x to 1.60x | 2.36x to 2.55x | The 1.0x SHA-1 rule passes on both stations. |
+| HACL* SHA-256 | 0.84x to 0.86x | 1.05x to 1.10x | Linux passes the 0.9x portable rule. Windows falls below it on every workload. |
+| CNG SHA-256 | 1.36x to 1.74x | — | The Windows default selected in r4 beats the original core in all five workloads. |
+
+Windows uses pinned HACL only when explicitly selected or CNG cannot
+initialize. The r4 owner instruction directly selects HACL as that portable
+fallback. The earlier Q2 answer approves library eligibility and the
+October macOS evaluation passed its 0.9x rule. The Windows fallback
+measurement is a failure of the original W1–W3 threshold and remains
+visible alongside the owner-selected backend decision. The standard Windows
+path uses CNG. macOS uses CommonCrypto with the same HACL fallback. Linux
+keeps HACL in core and uses the measured libcrypto backend for the
+feedback worker after the owner's Q3 Accept.
+
+### Window-thread work
+
+The original macOS before/after feedback and first-tab runs remain above.
+The 10k feedback observation uses 20,015 worker-supplied digests with zero
+body bytes hashed on the window thread. Both original responsiveness
+variants failed at keyboard reveal. [[BPR-1476]] traced the bug to Qt
+viewport geometry at `b85b2f48d` and passed the Release responsiveness
+course four times after the repair, including at `b97e3349a`. Keyboard
+reveal took 12.7 to 15.5 ms, with no input or completion budget failures.
+The historic Overview column variability is retained in the original table.
+The body digests feed the kept tallies before that projection runs.
+
+[[BPR-2308]] and [[BPR-2309]] retired Review Cycle capture and export in
+November. Their original 16 MiB timing rows were omitted before retirement
+and no longer describe a shipped command. The surviving local-draft syntax
+callback still hashes the full document once per request to form its cache
+key and queues classification on the syntax lane. The native samples
+include a 16 MiB Git-blob framed key with the original and adopted SHA-1
+streams. Windows medians were 54.27 ms and 34.54 ms. Linux medians were
+84.51 ms and 34.05 ms. On the loaded M4 Pro the thread-CPU medians
+were 66.25 ms and 25.91 ms. Each hash reads the same 16,777,216 source bytes
+plus the 14-byte framing. Those are hash-only timings. The classifier
+limits input to 8 MiB and returns `limit_exceeded` for 16 MiB. The composed
+syntax course checks delivery of admitted input, and the syntax pane's
+oversize course checks that no prefix is painted.
+
+### Native release inventory
+
+The vendored SHA-1 and portable SHA-256 libraries have pinned complete
+archives, MIT notices and committed provenance under
+[`third_party/sha1collisiondetection`](../../third_party/sha1collisiondetection/PROVENANCE.md)
+and [`third_party/hacl-star`](../../third_party/hacl-star/PROVENANCE.md).
+CommonCrypto ships with libSystem and CNG with Windows bcrypt. The
+[release inventory](../development/release-packaging-maintainers.md#runtime-inventory)
+records the platform split.
+
+The Linux application has an ELF startup dependency on `libcrypto.so.3`
+and imports `EVP_Digest` and `EVP_sha256`, verified at `19d076f3d`.
+The Ubuntu file is owned by `libssl3t64` 3.5.5-1ubuntu3.8 from the
+`openssl` source package. The system's copyright file names Apache-2.0.
+The measured system library SHA-256 is
+`d4e13113857c082b6b514a32e32e88eb160a4cfb654478f3fcb2078db8cc2622`.
+The selected CMake dependency audit names `OpenSSL::Crypto`, the core-only
+graph omits OpenSSL and the packaging graph declares `libssl3t64` (DEB)
+and `openssl-libs` (RPM). The Linux deployer records OS-provided SONAMEs in
+`runtime-closure.json`, which the installed file inventory hashes.
+OpenSSL bytes and source are supplied by the distribution. The packaged
+third-party source inventory covers the libraries distributed by
+BetterPullReview.
+
+The macOS audit used `513b2c0f5631b3a9939abac97495cb13bba4e33c`,
+version 0.6.1, Qt 6.12.1 and AppleClang 21.0.0 on macOS 26.6.2.
+The first local preparation reached an empty-cohort argv error in macOS
+Bash 3.2. The producer revision fixes it and adds a local preparation
+regression case. The numbered and unnumbered graph phase tests passed.
+
+`tools/release.sh --version 0.6.1 --prepare-only --skip-tests` used the
+tests-disabled universal graph and local ad-hoc seals. Its relocated
+offscreen application and bundled CLI probes passed. The normal
+`scripts/verify_release_package.py` returned `RELEASE_PACKAGE_OK` on the
+expanded app, inspecting 54 installed files, 21 native images and 917
+first-party compile units. `packaging/verify_release_sources.py` returned
+`RELEASE_SOURCE_ASSET_OK` for the app ZIP, installed references, exact SPDX
+and separate archive. Both Mach-O slices define `SHA1DCFinal` and
+`Hacl_Hash_SHA2_sha256_update_nblocks` and import `CC_SHA256_Update`.
+The installed notices and SPDX contain both MIT licences and the ZIP
+contains their complete pinned source archives, among 22 verified source
+archives. Each full MIT text matches the upstream archive, the tracked
+notice and the installed notice. The original x86_64 correctness run above exercised Rosetta.
+The current package audit inspects both slices on the arm64 station.
+
+| Local artifact | SHA-256 |
+|---|---|
+| Desktop executable | `6217a6704e980b9d4f4c51c6e9841aa6db7e91dd618620f256baae9ddadef23e` |
+| App ZIP | `553c8e1cf35e88d2839f00ffc0c6d2222331fd476fb02e4b31d68591754b15c1` |
+| SPDX | `b44632bccd57e83d5f9c2253d3c62f1251e2fb69161bb7ceeb33e3b8c91675b8` |
+| Corresponding-source ZIP | `f253968b20d665cec551dfff43132f260c91f280e4bab9960b81a644475a6a17` |
+
+### Current integration checks
+
+At `a8b7f9ac8`, the macOS `dev` desktop and focused targets built.
+Overview feedback, ten selected body digest, SQLite, syntax and publication
+rows, and the full Git cache and trimmed-pack update courses passed.
+The exact 16 MiB syntax run used the existing Qt oversize fixture with
+that input size. The classifier returned `limit_exceeded` with zero spans,
+and the pane painted no prefix. The Debug first-tab comparison passed.
+The first Debug responsiveness attempt observed exact source, keyboard
+reveal and shutdown, then reported timing-budget misses. The automatic
+retry reached CTest's 120-second limit. Debug timing is diagnostic under
+the owner's rule. The earlier Release keyboard-fix evidence remains
+recorded above.
+
+The offline `core-only` build and all seven selected rows passed,
+including SHA-256, Git objects, both architecture checks, the core
+boundary and the dependency modernization contract. Package/runtime,
+source-assets, security-audit and native-dependency audit contracts and
+the composition source check passed 5/5. The focused phase-order contract
+passed 7/7 after the Bash 3.2 correction. The documentation gate and its
+88 tests passed.
+
+The matched Release graph at `513b2c0f5` ran these three courses serially.
+First-tab comparison reached `FirstTabExact`. The larger responsiveness
+course rendered the exact initial and final source, revealed the keyboard
+selection in 15.32 ms and shut down with no input or completion misses.
+Its 24 Overview column changes performed zero provider reads, observations,
+body parses or retallies, with one publication per change. Individual column
+phase times of 12.86, 4.65 and 12.49 ms are retained. These phases use
+previously kept tallies and do no body hashing.
+
+| Feedback first observation | No supplied digest median (range) | Worker digest median (range) | Hashed bytes before / after | Supplied digests |
+|---|---|---|---|---|
+| 1k | 2.460 ms (2.309–2.700) | 1.905 ms (1.870–1.943) | 805,232 / 0 | 2,015 |
+| 10k | 24.510 ms (23.680–24.727) | 20.306 ms (19.775–21.509) | 8,043,061 / 0 | 20,015 |
+
+The two arms share the same current build and inputs. The 10k path qualifies
+through the worker placement rule in addition to the improvement in the
+original adoption trial. Historical and current timings use their recorded
+Qt and product revisions.

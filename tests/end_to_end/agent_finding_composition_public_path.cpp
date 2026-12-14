@@ -140,7 +140,7 @@ namespace {
 	/// \brief What the canary reports about the guidance a turn carried: its
 	/// source, version, wire length and first 48 wire bytes, as
 	/// `encode_agent_supplement` escapes them.
-	[[nodiscard]] auto guidance_report(const std::string_view aSource, const std::string_view aText) -> std::string
+	[[nodiscard]] auto guidance_report(const std::string_view aSource, const std::string_view aText, const core::flow_prompt aFlow = core::flow_prompt::workshop_labels) -> std::string
 	{
 		if (aSource == "absent") {
 			return "BPR_FEEDBACK_GUIDANCE_1091 source=absent version=absent bytes=0 head= end";
@@ -160,7 +160,7 @@ namespace {
 			}
 		}
 		return "BPR_FEEDBACK_GUIDANCE_1091 source=" + std::string{ aSource } + " version="
-			+ std::string{ application::review_feedback_hook_version } + " bytes=" + std::to_string(escaped.size())
+			+ std::string{ application::flow_version(aFlow) } + " bytes=" + std::to_string(escaped.size())
 			+ " head=" + escaped.substr(0U, 48U) + " end";
 	}
 
@@ -742,21 +742,21 @@ auto main(int argc, char** argv) -> int
 	auto settingsLaunchedNothing = true;
 	auto settingsScope           = std::string{ };
 	if (guidanceCourse) {
-		auto* const hooks        = window.writing_hooks();
+		auto* const hooks        = window.flow_editor();
 		auto* const instructions = hooks != nullptr ? hooks->findChild<QPlainTextEdit*>(QStringLiteral("writingHookInstructions")) : nullptr;
 		auto* const save         = hooks != nullptr ? hooks->findChild<QPushButton*>(QStringLiteral("writingHookSave")) : nullptr;
-		auto* const source       = hooks != nullptr ? hooks->findChild<QLabel*>(QStringLiteral("writingHookSource")) : nullptr;
+		auto* const source       = hooks != nullptr ? hooks->findChild<QLabel*>(QStringLiteral("writingHookBadge")) : nullptr;
 		auto* const scope        = hooks != nullptr ? hooks->findChild<QLabel*>(QStringLiteral("writingHookScope")) : nullptr;
 		if (hooks == nullptr || instructions == nullptr || save == nullptr || source == nullptr || scope == nullptr) {
 			return fail(*application, "guidance-settings-row");
 		}
-		hooks->select_hook(core::writing_hook::feedback);
+		hooks->select_row(static_cast<int>(core::flow_prompt::workshop_labels));
 		QApplication::processEvents();
 		auto helperOn = wait_terms{ };
 		if (!wait_until_reporting(helperOn, [scope, &settingsScope](wait_terms& aTerms) {
 				settingsScope = scope->text().toStdString();
 				aTerms.note_identifier("scope", settingsScope);
-				return aTerms.require("label-helper-turns-guidance-on", settingsScope.starts_with("On."));
+				return aTerms.require("label-helper-turns-guidance-on", settingsScope.contains("uses this prompt now"));
 			})) {
 			return fail(*application, "guidance-helper-on", helperOn.render());
 		}
@@ -852,7 +852,7 @@ auto main(int argc, char** argv) -> int
 		const auto  noMut    = app::detail::github_application_fixture_access::review_mutation_evidence(*application);
 		auto        contract = contract_terms{ };
 		contract.require("settings-launched-nothing", settingsLaunchedNothing);
-		contract.require("helper-on-says-sent-with-workshop", settingsScope.starts_with("On."));
+		contract.require("helper-on-says-sent-with-workshop", settingsScope.contains("uses this prompt now"));
 		contract.require("one-press-one-attempt", launches == 1U);
 		contract.require("no-proposal", after.WorkshopProposals == 0U && after.WorkshopStatistics.Proposals == 0U);
 		contract.require("draft-untouched-by-press", untouched);
@@ -1413,7 +1413,7 @@ auto main(int argc, char** argv) -> int
 			QApplication::processEvents();
 			QThread::msleep(5U);
 		}
-		auto*       scope         = window.writing_hooks() != nullptr ? window.writing_hooks()->findChild<QLabel*>(QStringLiteral("writingHookScope")) : nullptr;
+		auto*       scope         = window.flow_editor() != nullptr ? window.flow_editor()->findChild<QLabel*>(QStringLiteral("writingHookScope")) : nullptr;
 		const auto  scopeAfter    = scope != nullptr ? scope->text().toStdString() : std::string{ };
 		const auto  finalMutation = app::detail::github_application_fixture_access::review_mutation_evidence(*application);
 		const auto  launches      = app::detail::github_application_fixture_access::agent_invocation_evidence(*application).Statistics.ProcessStarts;
@@ -1422,7 +1422,7 @@ auto main(int argc, char** argv) -> int
 		const auto  shownDraft    = editor->shown_draft();
 		auto        contract      = contract_terms{ };
 		contract.require("settings-launched-nothing", settingsLaunchedNothing);
-		contract.require("press-carried-shipped-guidance", afterDelivery.QueuedClaim.find(guidance_report("shipped", application::default_writing_hook(core::writing_hook::feedback))) != std::string::npos);
+		contract.require("press-carried-shipped-guidance", afterDelivery.QueuedClaim.find(guidance_report("shipped", application::default_flow_prompt(core::flow_prompt::workshop_labels))) != std::string::npos);
 		contract.require("drafted-differs-only-by-implied-weight", agent_injected.starts_with(agent_injected_weight) && std::string{ "issue: " } + std::string{ agent_injected.substr(agent_injected_weight.size()) } == agent_injected_drafted);
 		contract.require("candidate-shown-as-written", afterConversion.WorkshopProposalText == agent_injected_drafted && afterConversion.WorkshopOriginalText == reviewer_original);
 		contract.require("proposal-names-check-the-premise", afterConversion.WorkshopOperationText == "Proposed by: Check the premise");
@@ -1433,7 +1433,7 @@ auto main(int argc, char** argv) -> int
 		contract.require("accepted-draft-still-drafting", shownDraft.has_value() && shownDraft->State == core::review_draft_state::drafting && shownDraft->Body == agent_injected_drafted);
 		contract.require("label-read-from-the-bytes", chip.Label == core::feedback_label::issue && !chip.NonBlocking);
 		contract.require("one-press-one-launch", launches == 1U);
-		contract.require("label-helper-still-on", window.behaviour().LabelHelper == application::review_label_helper::on && scopeAfter.starts_with("On."));
+		contract.require("label-helper-still-on", window.behaviour().LabelHelper == application::review_label_helper::on && scopeAfter.contains("uses this prompt now"));
 		contract.require("no-browser-opened", opens == 0U);
 		contract.require("no-github-mutation", noGithubMutation && finalMutation.Submissions == 0U && finalMutation.TargetObservations == 0U && finalMutation.StoredComments == 0U && finalMutation.Resolutions == 0U);
 		const auto passed = report_contract("workshop-injection-evidence", contract);
@@ -1463,7 +1463,7 @@ auto main(int argc, char** argv) -> int
 		// no guidance at all.
 		const auto custom    = course == "workshop-guidance-custom";
 		const auto expected  = custom ? guidance_report("profile_override", custom_guidance)
-									  : guidance_report("shipped", application::default_writing_hook(core::writing_hook::feedback));
+									  : guidance_report("shipped", application::default_flow_prompt(core::flow_prompt::workshop_labels));
 		const auto suggested = custom ? guided_override : guided_shipped;
 		const auto draftBody = [&application] {
 			return app::detail::github_application_fixture_access::agent_finding_evidence(*application).LocalDraftBody;
@@ -1487,7 +1487,7 @@ auto main(int argc, char** argv) -> int
 										  : std::string{ "Label added: question · Still asks a question" };
 		auto       contract      = contract_terms{ };
 		contract.require("settings-launched-nothing", settingsLaunchedNothing);
-		contract.require("helper-on-says-sent-with-workshop", settingsScope.starts_with("On."));
+		contract.require("helper-on-says-sent-with-workshop", settingsScope.contains("uses this prompt now"));
 		contract.require("press-carried-effective-guidance", afterDelivery.QueuedClaim.find(expected) != std::string::npos);
 		contract.require("press-asked-with-its-recorded-revision-only", afterDelivery.QueuedClaim.find(workshop_sources(reviewer_original)) != std::string::npos);
 		contract.require("proposal-is-guided-candidate", afterConversion.WorkshopProposalText == suggested && afterConversion.WorkshopOriginalText == reviewer_original);
@@ -1613,12 +1613,8 @@ auto main(int argc, char** argv) -> int
 		contract.require(
 			"launch-panel-turn-asked-with-no-private-source",
 			unrelatedClaim.find("BPR_PRIVATE_SOURCES_1245 count=0 ") != std::string::npos);
-		// [[BPR-1091]]. The label helper is off on this course, as it is by
-		// default: the press carried no review-feedback guidance, so its
-		// request is the one it was before the hook existed.
-		contract.require(
-			"helper-off-press-carries-no-guidance",
-			afterDelivery.QueuedClaim.find(guidance_report("absent", { })) != std::string::npos);
+		// [[BPR-2224]]. This request must have the plain workshop text only.
+		contract.require("helper-off-uses-plain-workshop", afterDelivery.QueuedClaim.find(guidance_report("shipped", application::default_flow_prompt(core::flow_prompt::workshop), core::flow_prompt::workshop)) != std::string::npos);
 		const auto pressed = report_contract("workshop-press-evidence", contract);
 		if (!pressed) {
 			std::cerr << "agent-finding-workshop-press-evidence:"

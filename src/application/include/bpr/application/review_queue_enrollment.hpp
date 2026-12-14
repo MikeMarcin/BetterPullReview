@@ -4,6 +4,7 @@
 #include "bpr/application/port.hpp"
 #include "bpr/application/repository_addition_input.hpp"
 #include "bpr/application/review_queue_refresh.hpp"
+#include "bpr/core/agent_workspace_expiry.hpp"
 #include "bpr/core/home_ignore.hpp"
 #include "bpr/core/profile_window.hpp"
 #include "bpr/core/repository_addition.hpp"
@@ -167,6 +168,7 @@ namespace bpr::application {
 		core::queue_item_facts           Facts;
 		core::queue_activity_observation Activity;
 		bool                             Closed = false;
+		std::optional<bool>              Merged = std::nullopt;
 		std::optional<bool>              Authored;
 
 		auto operator<=>(const queue_metadata_answer&) const = default;
@@ -775,6 +777,11 @@ namespace bpr::application {
 		review_queue_application_host(review_queue_application_host&&) = delete;
 		auto operator=(review_queue_application_host&&)
 			-> review_queue_application_host& = delete;
+
+		/// \brief [[BPR-2101]]. A confirmed transition out of Home, after
+		/// storage accepts it and while the authenticated session still holds.
+		using departure_observer = std::function<void(const core::pull_request_ref&, core::github_account_id, core::pull_request_departure)>;
+		void set_departure_observer(departure_observer aObserver);
 
 		void restore();
 		void apply(queue_rule_intent aIntent);

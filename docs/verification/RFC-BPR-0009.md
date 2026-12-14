@@ -11,9 +11,9 @@ threads and real selected comparisons to that authority and presents a durable
 multi-defect queue through the shipped workbench.
 
 Owner amendment r4 narrows terminal acceptance to the implemented scope.
-BPR-0243 is Done; BPR-0153 remains a standalone parked follow-up for
-the unobserved collaborator-comprehension/reply criterion. The amendment does
-not count that human observation as passed.
+BPR-0243 closed the RFC. On 2026-12-13 the owner accepted real-world
+GitHub-only collaboration for the [standalone follow-up](#standalone-follow-up).
+The original scripted check was superseded.
 
 ## Predecessor and historical implementation authority
 
@@ -33,16 +33,11 @@ bind that interpretation to the immutable baseline above. No product semantics,
 source code, test assertions, protected review artifacts or historical Done
 cards change in this milestone.
 
-The original first criterion, "A GitHub-only collaborator can understand and
-respond to every published defect," remains unobserved. The live RFC now
-accepts the implemented ordinary-prose/private-enrichment boundary and names
-BPR-0153 as its standalone follow-up. BPR-0153 retains its exact ID, parked
-path, original evidence requirements, unfamiliar collaborator, concrete
-defect/disposable PR and separately authorized publication/reply course.
-Existing sign-in is retained; BPR-0142's prior round-trip comment is not a
-suitable defect and no new token is requested. No contact or publication is
-authorized by this transfer. A future attended session requires those inputs;
-no review-ready candidate, new server, session or human verdict is claimed now.
+At closeout the first criterion about GitHub-only readers was unobserved.
+The r4 amendment accepted the ordinary-prose and private-enrichment
+boundary and transferred the reader judgment to [[BPR-0153]]. BPR-0142's
+prior round-trip comment was unsuitable for the original procedure.
+The transfer authorized no contact or publication.
 
 The remaining seven RFC criteria are unchanged. Local Verify/Reopen do not
 resolve/unresolve a shared thread as a side effect. The current conversation
@@ -130,7 +125,7 @@ A row is claimed only when its card lands with direct evidence.
 | Reopening is a separate explicit action | Core and host | Reopen a verified defect | Reopening never rides along with another action and may unresolve the thread only when asked | Verified. BPR-0152 drives every other command and all three evidence kinds from every state and none reaches `reopened`; the Qt card offers reopen only from `verified`. Unresolving the shared thread is a separate mutation through RFC-BPR-0008's coordinator, which this RFC's code cannot reach |
 | An outdated anchor is honest | Core and shipped workbench | Run `core_defect_workflow`, `qt_defect_card`, and `application_defect_composition_contract` | The original context and state are retained and unavailability is explicit, never repaired with a nearest-line guess | Verified. BPR-0150 supplies the structural no-substitute rule. BPR-0230 projects the fixture's outdated thread as unavailable, retains exact current/original anchors through restart, and keeps its evidence-decided lifecycle unchanged |
 | Counts and navigation agree | Shipped Qt workbench | Run `qt_workbench_window_scale_100` and `application_defect_composition_contract` | The exact queue count and previous/next selection follow stable projected defect identities across restart | Verified. The window sorts the bounded histories by stable defect ID and retains selection by ID. Component and two-process traces both require two defects, `1/2`/`2/2` navigation, different selected identities, and exact reopen state |
-| The published prose stands alone | Documentation plus fixture | Read a published defect without local metadata | Severity and category enrich the local UI only; the comment is comprehensible without them | Structurally verified. Neither `review_publication_proposal` nor `review_mutation_request` has a field for severity or category, so no publication path can carry them — the absence is the guarantee. Whether the remaining prose is *sufficient* for a GitHub-only reader is a judgement no fixture settles, and is BPR-0153 |
+| The published prose stands alone | Documentation plus fixture | Read a published defect without local metadata | Severity and category enrich the local UI only; the comment is comprehensible without them | Structurally verified. Neither `review_publication_proposal` nor `review_mutation_request` has a field for severity or category, so no publication path can carry them — the absence is the guarantee. [[BPR-0153]] records the separate reader judgment. |
 
 ## Standing composed-host linkage audit
 
@@ -162,14 +157,15 @@ CTest treats the verifier's exit status as authoritative.
 
 ## Standalone follow-up
 
-| Card | Gate | What is missing |
-|---|---|---|
-| BPR-0153 | Original collaborator-comprehension/reply criterion; outside terminal scope under r4 | A concrete defect/disposable PR, an owner-identified person who has never used this tool, and a separately authorized publication/reply course. Existing sign-in is retained; no new token request. Still Parked and unobserved. |
+On 2026-12-13 the owner reported that several GitHub-only collaborators
+had used BPR-authored pull requests, including tours, successfully.
+The owner explicitly accepted that experience in place of the scripted
+check and closed [[BPR-0153]]. The card retains both statements. No
+individual thread, reader interpretation or returned reply was collected.
 
-For *fix is not verification*, nearby change and author reply are exercised as
-typed evidence in the core/host and shipped fixture course. No live push is
-claimed. BPR-0153 owns the distinct question of whether a GitHub-only reader
-finds the published prose sufficient and replies without local metadata.
+The core, host and shipped fixture still exercise how nearby changes and
+author replies affect verification. This decision adds no live push
+evidence and changes no release or tour qualification.
 
 ## Card allocation
 
@@ -209,8 +205,7 @@ the eighth, broad `qt_workbench_window_scale_100`, fails exactly as already
 tracked by BPR-0940. No product/test source changed. No full-suite, native
 package, live service, independent-review or release acceptance is claimed.
 
-BPR-0153 remains a pending standalone follow-up, and BPR-0940 remains an
-explicitly failed broad layout course outside this milestone. Neither is newly
-accepted. BPR-0152's historical no-closeout statement remains true for its
+At that milestone BPR-0153 was pending and BPR-0940 recorded a failed
+broad layout course. BPR-0152's historical no-closeout statement remains true for its
 dated implementation slice; BPR-0243 is the current closeout authority.
 RFC-BPR-0010 is the next canonical scope for a fresh coordinator assignment.

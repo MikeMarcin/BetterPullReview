@@ -191,6 +191,8 @@ namespace bpr::qt {
 		}
 		LocalDraftShown   = false;
 		LocalChangesShown = false;
+		FeedbackEvaluationWanted.reset();
+		FeedbackTabWanted = false;
 		LocalOpenedFor.clear();
 		if (LocalDraftObserver) {
 			LocalDraftObserver(false);
@@ -248,6 +250,7 @@ namespace bpr::qt {
 		const auto previousDraft = LocalDraft->projection().Draft ? LocalDraft->projection().Draft->Id.Value : std::string{ };
 		LocalDraft->present(aProjection);
 		if (!LocalDraftShown) {
+			present_address_feedback_offer();
 			return;
 		}
 		// The Files tree holds the shown candidate's files, as it holds a pull request's.

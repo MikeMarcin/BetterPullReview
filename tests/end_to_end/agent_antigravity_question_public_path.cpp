@@ -18,18 +18,22 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "bpr/application/antigravity_settings_folder.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
+#include "bpr/qt/agent_session_menu.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/github_session_panel.hpp"
+#include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "private_data_root.hpp"
 #include "public_path_poll.hpp"
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -37,6 +41,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QToolButton>
 
 #include <algorithm>
 #include <chrono>
@@ -169,6 +174,12 @@ namespace {
 				return !now.Checking && kept != now.Preferences.EntryChecks.end();
 			},
 				 "Check all checks it");
+			{
+				const auto& checked = setup->projection();
+				const auto  kept    = std::ranges::find(checked.Preferences.EntryChecks, entry.Id, &application::agent_entry_check_record::Id);
+				expect(kept->Check.State == core::setup_check_state::passed && kept->Check.Version == "1.5.20-fixture",
+					   "the fixture check passes before the simulated loss of sign-in: " + checked.CheckDetail);
+			}
 
 			// AC18: a question through the Agent tab is checked at start in
 			// BetterPullReview's own folder, and answered.
@@ -212,13 +223,106 @@ namespace {
 				return aTurn;
 			};
 			choose(QStringLiteral("Antigravity CLI"));
+			// [[BPR-2500]]. A session that requires sign-in sends no prompt.
+			std::ofstream{ agents / "acp-script" } << "signed-out\n";
+			const auto login = ask(QStringLiteral("Which lines changed?"), "an Antigravity review with no sign-in");
+			expect(tab->turn_outcome(login) != core::agent_turn_outcome::answered && count_of(read_file(agents / "acp-received.log"), R"("method":"session/prompt")") == 0U,
+				   "a signed-out session receives no prompt");
+			auto* const failureCard = tab->turn_fix(login);
+			const auto  platform    = application::current_agent_host_platform();
+			const auto  separate    = platform == core::agent_host_platform::linux_x86_64 || platform == core::agent_host_platform::linux_arm64;
+			if (separate) {
+				const auto expected = QString::fromStdString(core::antigravity_sign_in_command(agy.string(), settings.string(), platform));
+				expect(failureCard != nullptr && failureCard->isVisibleTo(&window) && label_text(failureCard, QStringLiteral("agentTurnSignInCommand")) == expected
+						   && label_text(failureCard, QStringLiteral("agentTurnNoFix")).isEmpty() && tab->turn_answer(login).contains(QStringLiteral("separate sign-in")),
+					   "the failed review names the exact command for this profile without suggesting a launch edit");
+				auto* const copy  = failureCard->findChild<QPushButton*>(QStringLiteral("agentTurnCopySignIn"));
+				auto* const again = failureCard->findChild<QPushButton*>(QStringLiteral("agentTurnCheckSignIn"));
+				expect(copy != nullptr && copy->isVisibleTo(&window) && again != nullptr && again->isVisibleTo(&window), "the review offers Copy command and Check again");
+				copy->click();
+				expect(QApplication::clipboard()->text() == expected, "the failed review copies the scoped command");
+				again->click();
+				wait([&] {
+					const auto& now = setup->projection();
+					return !now.Checking && now.CheckedEntry == entry.Id && now.State.AgentCheck.Failure == core::agent_setup_failure::not_signed_in;
+				},
+					 "recheck the originating entry without a prompt");
+				auto* const settingsCopy = programs->findChild<QPushButton*>(QStringLiteral("settingsAgentCopyCommand"));
+				expect(settingsCopy != nullptr && settingsCopy->isVisible() && label_text(programs, QStringLiteral("settingsAgentSignInCommand")) == expected,
+					   "Settings offers the same login for the checked entry");
+				QApplication::clipboard()->clear();
+				settingsCopy->click();
+				expect(QApplication::clipboard()->text() == expected, "Settings copies the program and profile folder together");
+				// The fixture now answers as signed in. No credential exists in this course.
+				std::filesystem::remove(agents / "acp-script");
+				programs->check_button()->click();
+				wait([&] {
+					const auto& now = setup->projection();
+					return !now.Checking && now.State.AgentCheck.State == core::setup_check_state::passed;
+				},
+					 "the fresh Check passes after external sign-in");
+				expect(!settingsCopy->isVisible() && count_of(read_file(agents / "acp-received.log"), R"("method":"session/prompt")") == 0U,
+					   "no automatic resend, login controls retired");
+				window.settings()->close();
+				window.open_agent_question();
+				choose(QStringLiteral("Antigravity CLI"));
+			} else {
+				expect(label_text(failureCard, QStringLiteral("agentTurnSignInCommand")).isEmpty(), "no separate Linux sign-in step on other platforms");
+				std::filesystem::remove(agents / "acp-script");
+			}
 			const auto logsBefore = start_logs(settings);
-			const auto first      = ask(QStringLiteral("What does this pull request change?"), "the first question");
+			const auto first      = ask(QStringLiteral("What changed in the way the renderer retries?"), "the first question");
 			expect(tab->turn_outcome(first) == core::agent_turn_outcome::answered && tab->turn_answer(first).contains(QStringLiteral("Fixture session")),
 				   "Antigravity CLI answers through the Agent tab: " + tab->turn_answer(first).toStdString());
 			const auto received = read_file(agents / "acp-received.log");
 			expect(count_of(received, R"("method":"session/prompt")") == 1U, "one prompt was sent");
 			expect(start_logs(settings) > logsBefore, "its start log was written in BetterPullReview's own settings folder, which the check read");
+
+			// BPR-2115. History uses the title ACP supplied for that turn.
+			// Rename through its pencil and clear the override through the
+			// same field. The selection and existing turn stay in place.
+			auto* const history = tab->history_button()->menu();
+			history->popup(tab->history_button()->mapToGlobal(QPoint{ 0, tab->history_button()->height() }));
+			const auto titled = [&] {
+				const auto selected = QString::fromStdString(tab->session_menu()->selected());
+				for (auto* row : history->findChildren<QWidget*>(QStringLiteral("agentSessionRow"))) {
+					if (row->isVisibleTo(history) && row->property("sessionId").toString() == selected) {
+						return row;
+					}
+				}
+				return static_cast<QWidget*>(nullptr);
+			};
+			const auto title     = [&] { return label_text(titled(), QStringLiteral("agentSessionTitle")); };
+			const auto automatic = QStringLiteral("Review the renderer & retry paths");
+			if (!e2e::wait_until_plain([&] { return title() == automatic; }, e2e::extended_agent_budget)) {
+				std::cerr << "History visible=" << history->isVisible() << " rows=" << tab->session_menu()->ids().size()
+						  << " selected=" << !tab->session_menu()->selected().empty() << " shown=" << title().toStdString()
+						  << " question at ACP=" << (received.find("What changed in the way the renderer retries?") != std::string::npos) << '\n';
+				for (const auto* row : history->findChildren<QWidget*>(QStringLiteral("agentSessionRow"))) {
+					std::cerr << "History row visible=" << row->isVisibleTo(history) << " accessible title=" << row->accessibleName().toStdString() << '\n';
+				}
+				throw std::runtime_error{ "History did not show the exact agent title" };
+			}
+			const auto id     = tab->session_menu()->selected();
+			const auto rename = [&](const QString& aName, const QString& aBefore) {
+				auto* const row = titled();
+				expect(row != nullptr, "History still shows this session");
+				auto* const pencil = row->findChild<QToolButton*>(QStringLiteral("agentSessionRename"));
+				expect(pencil != nullptr, "the History row has a rename pencil");
+				pencil->click();
+				auto* const field = row->findChild<QLineEdit*>(QStringLiteral("agentSessionRenameField"));
+				expect(field != nullptr && field->isVisibleTo(history) && field->text() == aBefore, "the pencil edits the displayed name");
+				field->setText(aName);
+				QKeyEvent enter{ QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier };
+				QApplication::sendEvent(field, &enter);
+			};
+			const auto manual = QStringLiteral("My retry notes");
+			rename(manual, automatic);
+			wait([&] { return title() == manual; }, "the reviewer name wins");
+			rename(QString{ }, manual);
+			wait([&] { return title() == automatic; }, "clearing a reviewer name reveals the agent title again");
+			expect(tab->session_menu()->selected() == id && tab->turn_count() == first + 1U, "renaming keeps the session and transcript");
+			history->hide();
 
 			// A custom agent that speaks Antigravity's ACP through a launcher
 			// that passes the folder on only directly after `acp`, with the

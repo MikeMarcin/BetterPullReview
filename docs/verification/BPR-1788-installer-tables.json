@@ -1,0 +1,324 @@
+{
+  "case": "BPR-1788",
+  "cmake": "cmake version 4.4.2",
+  "packages": [
+    {
+      "artifact": "BetterPullReview-0.5.2-build.92-windows-x64.msi",
+      "ice105": 0,
+      "productProperties": {
+        "ALLUSERS": "2",
+        "BPR_INSTALL_SCOPE": "user",
+        "MSIINSTALLPERUSER": "1",
+        "ProductCode": "{9DD654DE-DF00-5C92-A7CA-9F90AE61B755}",
+        "ProductName": "BetterPullReview",
+        "ProductVersion": "0.5.92",
+        "SecureCustomProperties": "BPR_MACHINE_INSTALL_ROOT;BPR_USER_INSTALL_ROOT;BURNMSIMODIFY;BURNMSIREPAIR;BURNMSIUNINSTALL;INSTALL_ROOT;WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED",
+        "UpgradeCode": "{18DF84A8-5883-4979-B1C6-6F226934AA68}"
+      },
+      "sha256": "01d6573ae745f3efd37115b3516741aa4455170b82762dc50d6deeb3903c7b58",
+      "sourceCommit": "cee072b4a81b2778f91042006f94bcc11d4ea804"
+    },
+    {
+      "artifact": "BetterPullReview-0.5.5-build.151-windows-x64.msi",
+      "ice105": 0,
+      "productProperties": {
+        "ALLUSERS": "2",
+        "BPR_INSTALL_SCOPE": "user",
+        "MSIINSTALLPERUSER": "1",
+        "ProductCode": "{3830F187-BF8D-577B-AB13-71AC548D7B31}",
+        "ProductName": "BetterPullReview",
+        "ProductVersion": "0.5.151",
+        "SecureCustomProperties": "BPR_MACHINE_INSTALL_ROOT;BPR_USER_INSTALL_ROOT;BURNMSIMODIFY;BURNMSIREPAIR;BURNMSIUNINSTALL;INSTALL_ROOT;WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED",
+        "UpgradeCode": "{18DF84A8-5883-4979-B1C6-6F226934AA68}"
+      },
+      "sha256": "e993051125aa1b9ecc21607e1313e21f00de8ccf4b9b656a3ae08c17f531b1d7",
+      "sourceCommit": "19acbfd0cb028cc6494214f7b01b76c60409d54b"
+    }
+  ],
+  "sharedScopeRows": {
+    "ControlEvent": [
+      [
+        "BprInstallScopeDlg",
+        "Next",
+        "[ALLUSERS]",
+        "2",
+        "1",
+        "1"
+      ],
+      [
+        "BprInstallScopeDlg",
+        "Next",
+        "[MSIINSTALLPERUSER]",
+        "1",
+        "BPR_INSTALL_SCOPE=\"user\"",
+        "2"
+      ],
+      [
+        "BprInstallScopeDlg",
+        "Next",
+        "[MSIINSTALLPERUSER]",
+        "{}",
+        "BPR_INSTALL_SCOPE=\"machine\"",
+        "3"
+      ],
+      [
+        "BprInstallScopeDlg",
+        "Next",
+        "EndDialog",
+        "Return",
+        "1",
+        "4"
+      ],
+      [
+        "BprInstallScopeDlg",
+        "Cancel",
+        "EndDialog",
+        "Exit",
+        "1",
+        "1"
+      ]
+    ],
+    "CustomAction": [
+      [
+        "BprPreserveMachineScope",
+        "307",
+        "ALLUSERS",
+        "1"
+      ],
+      [
+        "BprPreserveUserScope",
+        "307",
+        "ALLUSERS",
+        "2"
+      ],
+      [
+        "BprPreserveMachineContext",
+        "307",
+        "MSIINSTALLPERUSER",
+        ""
+      ],
+      [
+        "BprPreserveUserContext",
+        "307",
+        "MSIINSTALLPERUSER",
+        "1"
+      ],
+      [
+        "BprRestoreMachineRoot",
+        "307",
+        "INSTALL_ROOT",
+        "[BPR_MACHINE_INSTALL_ROOT]"
+      ],
+      [
+        "BprRestoreUserRoot",
+        "307",
+        "INSTALL_ROOT",
+        "[BPR_USER_INSTALL_ROOT]"
+      ],
+      [
+        "SetBPR_INSTALL_SCOPE",
+        "51",
+        "BPR_INSTALL_SCOPE",
+        "machine"
+      ]
+    ],
+    "InstallExecuteSequence": [
+      [
+        "AppSearch",
+        "",
+        "50"
+      ],
+      [
+        "BprPreserveMachineScope",
+        "BPR_MACHINE_INSTALL_ROOT AND NOT BPR_USER_INSTALL_ROOT",
+        "51"
+      ],
+      [
+        "BprPreserveUserScope",
+        "BPR_USER_INSTALL_ROOT AND NOT BPR_MACHINE_INSTALL_ROOT",
+        "52"
+      ],
+      [
+        "BprPreserveMachineContext",
+        "BPR_MACHINE_INSTALL_ROOT AND NOT BPR_USER_INSTALL_ROOT",
+        "53"
+      ],
+      [
+        "BprPreserveUserContext",
+        "BPR_USER_INSTALL_ROOT AND NOT BPR_MACHINE_INSTALL_ROOT",
+        "54"
+      ],
+      [
+        "BprRestoreMachineRoot",
+        "BPR_MACHINE_INSTALL_ROOT AND NOT BPR_USER_INSTALL_ROOT",
+        "55"
+      ],
+      [
+        "BprRestoreUserRoot",
+        "BPR_USER_INSTALL_ROOT AND NOT BPR_MACHINE_INSTALL_ROOT",
+        "56"
+      ],
+      [
+        "CostInitialize",
+        "",
+        "800"
+      ],
+      [
+        "FindRelatedProducts",
+        "",
+        "57"
+      ],
+      [
+        "LaunchConditions",
+        "",
+        "100"
+      ]
+    ],
+    "InstallUISequence": [
+      [
+        "AppSearch",
+        "",
+        "50"
+      ],
+      [
+        "BprPreserveMachineScope",
+        "BPR_MACHINE_INSTALL_ROOT AND NOT BPR_USER_INSTALL_ROOT",
+        "51"
+      ],
+      [
+        "BprPreserveUserScope",
+        "BPR_USER_INSTALL_ROOT AND NOT BPR_MACHINE_INSTALL_ROOT",
+        "52"
+      ],
+      [
+        "BprPreserveMachineContext",
+        "BPR_MACHINE_INSTALL_ROOT AND NOT BPR_USER_INSTALL_ROOT",
+        "53"
+      ],
+      [
+        "BprPreserveUserContext",
+        "BPR_USER_INSTALL_ROOT AND NOT BPR_MACHINE_INSTALL_ROOT",
+        "54"
+      ],
+      [
+        "BprRestoreMachineRoot",
+        "BPR_MACHINE_INSTALL_ROOT AND NOT BPR_USER_INSTALL_ROOT",
+        "55"
+      ],
+      [
+        "BprRestoreUserRoot",
+        "BPR_USER_INSTALL_ROOT AND NOT BPR_MACHINE_INSTALL_ROOT",
+        "56"
+      ],
+      [
+        "BprInstallScopeDlg",
+        "NOT Installed AND NOT BPR_MACHINE_INSTALL_ROOT AND NOT BPR_USER_INSTALL_ROOT",
+        "799"
+      ],
+      [
+        "CostInitialize",
+        "",
+        "800"
+      ],
+      [
+        "FindRelatedProducts",
+        "",
+        "58"
+      ],
+      [
+        "LaunchConditions",
+        "",
+        "100"
+      ]
+    ],
+    "LaunchCondition": [
+      [
+        "NOT WIX_DOWNGRADE_DETECTED",
+        "A later version of [ProductName] is already installed. Setup will now exit."
+      ],
+      [
+        "Installed OR NOT (BPR_MACHINE_INSTALL_ROOT AND BPR_USER_INSTALL_ROOT)",
+        "BetterPullReview has both an Everyone and a Just me installation. Uninstall the older copy from Settings, Apps, then run this installer again. To change installation scope, uninstall and reinstall."
+      ]
+    ],
+    "RadioButton": [
+      [
+        "BPR_INSTALL_SCOPE",
+        "1",
+        "user",
+        "0",
+        "0",
+        "315",
+        "18",
+        "&Just me (recommended)"
+      ],
+      [
+        "BPR_INSTALL_SCOPE",
+        "2",
+        "machine",
+        "0",
+        "65",
+        "315",
+        "18",
+        "&Everyone who uses this computer"
+      ]
+    ],
+    "RegLocator": [
+      [
+        "FindInstallLocation",
+        "2",
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\[WIX_UPGRADE_DETECTED]",
+        "InstallLocation",
+        "18"
+      ],
+      [
+        "BprMachineInstallRoot",
+        "2",
+        "Software\\GameCoreTech\\BetterPullReview",
+        "InstallRoot",
+        "18"
+      ],
+      [
+        "BprUserInstallRoot",
+        "1",
+        "Software\\GameCoreTech\\BetterPullReview",
+        "InstallRoot",
+        "18"
+      ]
+    ],
+    "Registry": [
+      [
+        "reg0vL7Ip_H1zmrgfnBgKIZYSgGKnQ",
+        "-1",
+        "Software\\GameCoreTech\\BetterPullReview",
+        "StartMenu",
+        "#1",
+        "BprStartMenu"
+      ],
+      [
+        "regr_lNgDYkaYoTH1Cfqh4cwoBgXdw",
+        "-1",
+        "Software\\GameCoreTech\\BetterPullReview",
+        "InstallRoot",
+        "[INSTALL_ROOT]",
+        "CM_CP_better_pull_review.exe"
+      ]
+    ],
+    "Shortcut": [
+      [
+        "BprStartMenuShortcut",
+        "BprProgramMenuFolder",
+        "vdnriocy|BetterPullReview",
+        "BprStartMenu",
+        "[INSTALL_ROOT]better_pull_review.exe"
+      ]
+    ],
+    "summary": {
+      "installer_version": 500,
+      "word_count": 2
+    }
+  },
+  "station": "JaegAW",
+  "verified": "2026-12-13",
+  "wix": "5.0.2+aa65968c"
+}

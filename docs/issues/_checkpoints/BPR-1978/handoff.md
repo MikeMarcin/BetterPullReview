@@ -96,3 +96,47 @@ content. At existing250ms cadence, at most24 samples/PID,64 selected PIDs and
 1536 samples/stage, with explicit truncation. It must be a versioned copy/
 addendum to the exact original guardian, never an overwrite. Implementation
 and manifest require coordinator review before a fresh normal run.
+
+## Recovered Linux evidence, 2026-12-12
+
+The November source handoff above is historical. Main includes the
+failure-only diagnostics via `cf9413b9f`. The original Linux build mount
+was offline. I read the saved ext4 image without mounting it or writing
+to it. In `D:\BetterPullReview-release-v042-r1\ubuntu26-build-sparse-r3.ext4`,
+the directory `/build/release-run-state/build<N>-linux-compile-r1/` holds
+`receipt.json` and `focused-new-main-release.stdout.log` for each row
+below. The receipt identifies the source. The times are CTest row durations.
+
+| Linux build | Source | qt_agent_launch_canary |
+|---|---|---|
+| 49 | `712ac919a` | Failed, 5.01 s |
+| 51 | `0da2df220` | Passed, 14.79 s |
+| 52 | `801a1cf7c` | Passed, 14.53 s |
+| 53 | `ac49b0b2f` | Passed, 15.08 s |
+| 54 | `899056e7d` | Passed, 14.90 s |
+| 55 | `f42e747cf` | Passed, 14.95 s |
+| 56 | `48bd9b3f2` | Passed, 14.95 s |
+
+I matched all 92 files in the isolated Linux `archive` to the hashes in
+`projection-manifest.json`. The original row was serial, with its 120 s
+outer watchdog. Its first UUID-less assertion failed. The four-process
+parent chain in the receipt spans the failing interval. Its last two
+members started 421 ticks apart and both have a D-state observation.
+The earlier inference of slow startup remains plausible. This receipt
+cannot identify the wait channel, the process roles with certainty or
+the result fields the failed assertion lacked.
+
+For all six later rows the test source has SHA-256
+`006378556ee92c262bfc33603a4f384271429a9c988c26a5278f670a8f71ccd6`.
+I compared the sources with build 49. The Qt test registration, agent
+adapter and fixture canary are unchanged. The test adds 19 failure-only
+diagnostic lines. The 5,000 ms inner limit, handle and hidden-memory
+checks and distinct process requirement remain. The projected diagnostic
+and all six later passes supply no failing result details.
+
+**Disposition.** No transport change is supported by this evidence.
+Preserve the original failed qualification. A new failure with the
+maintained result fields and evidence identifying where the budget was
+spent is still needed to resolve the cause. Do not infer a timeout cause
+from elapsed time alone. These records were read directly. No station
+lease, test process or mount was left behind.

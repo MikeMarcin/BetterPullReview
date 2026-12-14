@@ -1,0 +1,26 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2610",
+    "BPR-2611",
+    "BPR-2612",
+    "BPR-2613",
+    "BPR-2614",
+    "BPR-2615",
+    "BPR-2616",
+    "BPR-2617",
+    "BPR-2618",
+    "BPR-2619",
+    "BPR-2620",
+    "BPR-2621",
+    "BPR-2622",
+    "BPR-2623",
+    "BPR-2624",
+    "BPR-2625",
+    "BPR-2626"
+  ],
+  "reserve_for": "review-75e0879dd",
+  "purpose": "",
+  "created": "2026-12-12T21:57:55.262061+00:00",
+  "base": "75e0879ddf41fffe75edaf1c450341249d972be9"
+}

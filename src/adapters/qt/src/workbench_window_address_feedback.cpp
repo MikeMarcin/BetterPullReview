@@ -4,8 +4,8 @@
 ///
 /// \details Address feedback is offered on a Returned row of Home and on
 /// the Overview's title line of the viewer's own pull request when the same
-/// facts make it Returned (the core decides both). It is an ordinary control:
-/// it starts no agent and sends nothing to GitHub. Pressed, the associated
+/// facts make it Returned (the core decides both). Amendment A8 also allows
+/// evaluation when the current stage and selected agent support it. The associated
 /// local draft opens in Author on Feedback; with none, Choose Existing… asks
 /// for the folder where the branch is checked out and the core judges it
 /// (repository, branch, head) before a draft is associated. The Feedback tab
@@ -32,17 +32,22 @@
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_result.hpp"
 #include "bpr/core/local_draft_publication.hpp"
+#include "bpr/core/review_role.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/bundled_code_font.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/review_landing_model.hpp"
+#include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "feedback_parts.hpp"
 #include "workbench_window_support.hpp"
@@ -50,6 +55,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFontDatabase>
@@ -80,9 +86,10 @@
 
 namespace bpr::qt {
 	namespace {
-		[[nodiscard]] auto mark_names(const application::local_draft_mark& aMark, const std::string_view aRepository, const std::int64_t aNumber) -> bool
+		[[nodiscard]] auto mark_names(const application::local_draft_mark& aMark, const core::pull_request_checkout& aPull) -> bool
 		{
-			return aMark.Owner + "/" + aMark.Name == aRepository && static_cast<std::int64_t>(aMark.Number) == aNumber;
+			return aMark.Number == aPull.Number && core::same_login(aMark.Host, aPull.Repository.Host) && core::same_login(aMark.Owner, aPull.Repository.Owner)
+				&& core::same_login(aMark.Name, aPull.Repository.Name);
 		}
 
 		/// \p aFont a step smaller, for what stands beside the words a card
@@ -151,6 +158,11 @@ namespace bpr::qt {
 		FeedbackCounts->setTextFormat(Qt::PlainText);
 		FeedbackCounts->setWordWrap(true);
 		standing->addWidget(FeedbackCounts);
+		// [[BPR-2563]]. One provenance and discard control for the
+		// whole evaluation. The items name only the agent and verdict.
+		FeedbackPrepared = new prepared_answer_mark{ head };
+		standing->addWidget(FeedbackPrepared);
+		FeedbackPrepared->hide();
 		// What the evaluation did.
 		FeedbackEvaluationLine = new QLabel{ head };
 		FeedbackEvaluationLine->setObjectName(QStringLiteral("workbenchFeedbackEvaluation"));
@@ -393,7 +405,7 @@ namespace bpr::qt {
 		// Pull Request > Address Feedback, beside the author's other actions on it.
 		AddressFeedbackAction = new QAction{ tr("Address &Feedback"), this };
 		AddressFeedbackAction->setObjectName(QStringLiteral("addressFeedbackAction"));
-		AddressFeedbackAction->setStatusTip(tr("Open your worktree for this pull request on Feedback; nothing changes on GitHub and no agent starts"));
+		AddressFeedbackAction->setStatusTip(tr("Open the current Feedback stage. The selected agent can evaluate new feedback."));
 		AddressFeedbackAction->setVisible(false);
 		AddressFeedbackAction->setEnabled(false);
 		connect(AddressFeedbackAction, &QAction::triggered, this, [this] { address_feedback(); });
@@ -403,16 +415,13 @@ namespace bpr::qt {
 		AddressFeedbackPlainAction->setStatusTip(tr("Open your worktree for this pull request on Feedback to decide each item yourself; no agent starts"));
 		AddressFeedbackPlainAction->setVisible(false);
 		AddressFeedbackPlainAction->setEnabled(false);
-		connect(AddressFeedbackPlainAction, &QAction::triggered, this, [this] {
-			FeedbackPressWaiting = false;
-			address_feedback();
-		});
+		connect(AddressFeedbackPlainAction, &QAction::triggered, this, [this] { address_feedback(true); });
 		if (PullRequestMenu != nullptr) {
 			PullRequestMenu->insertAction(DraftStateAction, AddressFeedbackAction);
 			PullRequestMenu->insertAction(DraftStateAction, AddressFeedbackPlainAction);
 		}
 		if (OverviewPage != nullptr) {
-			OverviewPage->set_address_feedback_dispatch([this] { address_feedback(); });
+			OverviewPage->set_address_feedback_dispatch([this](const bool aWithoutAgent) { address_feedback(aWithoutAgent); });
 		}
 		// Home: the Returned row's own button, and its menu.
 		if (HomeList != nullptr) {
@@ -421,17 +430,32 @@ namespace bpr::qt {
 		if (HomeRowMenu != nullptr && HomeOpenPreparationAction != nullptr) {
 			auto* const homeAction = new QAction{ home_address_feedback_text(), HomeRowMenu };
 			homeAction->setObjectName(QStringLiteral("homeAddressFeedbackAction"));
-			homeAction->setStatusTip(tr("Opens your worktree for this pull request on Feedback; nothing changes on GitHub and no agent starts"));
+			homeAction->setStatusTip(AddressFeedbackAction->statusTip());
 			homeAction->setVisible(false);
 			HomeRowMenu->insertAction(HomeOpenPreparationAction, homeAction);
-			connect(homeAction, &QAction::triggered, this, [this] {
+			auto* const plainAction = new QAction{ AddressFeedbackPlainAction->text(), HomeRowMenu };
+			plainAction->setObjectName(QStringLiteral("homeAddressFeedbackPlainAction"));
+			plainAction->setStatusTip(AddressFeedbackPlainAction->statusTip());
+			plainAction->setVisible(false);
+			HomeRowMenu->insertAction(HomeOpenPreparationAction, plainAction);
+			const auto pressHome = [this](const bool aWithoutAgent) {
 				if (const auto target = home_review_target(); target && std::holds_alternative<core::queue_item>(*target)) {
-					address_feedback_from_home(std::get<core::queue_item>(*target));
+					address_feedback_from_home(std::get<core::queue_item>(*target), aWithoutAgent);
 				}
+			};
+			connect(homeAction, &QAction::triggered, this, [pressHome] { pressHome(false); });
+			connect(plainAction, &QAction::triggered, this, [pressHome] { pressHome(true); });
+			connect(HomeRowMenu, &QMenu::aboutToShow, this, [this, homeAction, plainAction] {
+				const auto target  = home_review_target();
+				const auto offered = target && std::holds_alternative<core::queue_item>(*target) && core::address_feedback_offered(std::get<core::queue_item>(*target));
+				homeAction->setVisible(offered);
+				plainAction->setVisible(offered);
 			});
-			connect(HomeRowMenu, &QMenu::aboutToShow, this, [this, homeAction] {
-				const auto target = home_review_target();
-				homeAction->setVisible(target && std::holds_alternative<core::queue_item>(*target) && core::address_feedback_offered(std::get<core::queue_item>(*target)));
+		}
+		if (AgentPanel != nullptr) {
+			connect(AgentPanel->profile_selector(), &QComboBox::currentIndexChanged, this, [this] {
+				present_address_feedback_offer();
+				present_author_feedback();
 			});
 		}
 		present_address_feedback_offer();
@@ -447,12 +471,24 @@ namespace bpr::qt {
 
 	void workbench_window::present_address_feedback_offer()
 	{
-		// The pull request's own header: not while its draft shows in its place.
-		const auto offered = AddressFeedbackOffered && !LocalDraftShown;
+		const auto agent = LocalDraft != nullptr && LocalDraft->feedback_agent_ready();
+		if (HomeList != nullptr) {
+			HomeList->set_address_feedback_agent_ready(agent);
+		}
+		// The accepted read has the checks' requiredness and head. A check-only
+		// pull request can enter Feedback even when Home calls it Failing.
+		const auto& pull       = WorktreeShown.PullRequest;
+		const auto  fixFailure = !LocalDraftShown && pull && FeedbackSource && pull->Number == FeedbackSource->Number
+			&& core::same_login(pull->Repository.Host, FeedbackSource->Host)
+			&& pull->Head && core::parse_git_commit_oid(FeedbackSource->Head) == pull->Head
+			&& core::same_login(pull->Repository.Owner + "/" + pull->Repository.Name, FeedbackSource->Repository)
+			&& core::fix_the_failure(core::select_feedback_items(*FeedbackSource, { }));
+		const auto offered = !LocalDraftShown && (AddressFeedbackOffered || fixFailure);
 		if (OverviewPage != nullptr) {
-			OverviewPage->set_address_feedback_offered(offered);
+			OverviewPage->set_address_feedback_offered(offered, agent, fixFailure);
 		}
 		if (AddressFeedbackAction != nullptr) {
+			AddressFeedbackAction->setText(fixFailure ? tr("Fix the &Failure") : tr("Address &Feedback"));
 			AddressFeedbackAction->setVisible(offered);
 			AddressFeedbackAction->setEnabled(offered);
 		}
@@ -462,16 +498,15 @@ namespace bpr::qt {
 		}
 	}
 
-	void workbench_window::address_feedback()
+	void workbench_window::address_feedback(const bool aWithoutAgent)
 	{
 		const auto& pullRequest = WorktreeShown.PullRequest;
 		// The draft associated with the shown pull request: the host's, once
 		// it has checked it is still there; until then Home's mark.
 		auto associated = WorktreeShown.Associated;
 		if (!associated && pullRequest) {
-			const auto repository = pullRequest->Repository.Owner + "/" + pullRequest->Repository.Name;
-			const auto mark       = std::ranges::find_if(DraftHome.Marks, [&](const application::local_draft_mark& aMark) {
-				return mark_names(aMark, repository, static_cast<std::int64_t>(pullRequest->Number));
+			const auto mark = std::ranges::find_if(DraftHome.Marks, [&](const application::local_draft_mark& aMark) {
+				return mark_names(aMark, *pullRequest);
 			});
 			if (mark != DraftHome.Marks.end()) {
 				associated = mark->Id;
@@ -479,8 +514,9 @@ namespace bpr::qt {
 		}
 		// RFC-BPR-0145 AC01. Once the items are read the press is decided:
 		// Evaluate feedback starts, or the workflow only opens.
-		if (!FeedbackPressWaiting) {
-			FeedbackPressWaiting = true;
+		FeedbackEvaluationWanted.reset();
+		if (!aWithoutAgent && pullRequest && LocalDraft != nullptr && LocalDraft->feedback_agent_ready()) {
+			FeedbackEvaluationWanted = core::local_draft_association{ .Host = pullRequest->Repository.Host, .Owner = pullRequest->Repository.Owner, .Name = pullRequest->Repository.Name, .Number = pullRequest->Number, .HeadRef = pullRequest->HeadRef };
 		}
 		switch (core::decide_address_feedback(pullRequest.has_value(), associated.has_value())) {
 		case core::address_feedback_step::open_feedback:
@@ -489,6 +525,9 @@ namespace bpr::qt {
 				WorktreeDispatch.Open(*associated);
 			} else if (ResumeDraftDispatch) {
 				ResumeDraftDispatch(*associated);
+			} else {
+				FeedbackEvaluationWanted.reset();
+				FeedbackTabWanted = false;
 			}
 			return;
 		case core::address_feedback_step::choose_worktree:
@@ -497,16 +536,18 @@ namespace bpr::qt {
 				choose_modality(review_modality::author);
 			}
 			if (!WorktreeDispatch.ChooseExisting) {
+				FeedbackEvaluationWanted.reset();
 				return;
 			}
 			{
 				// The folder chooser Choose Existing… and Prepare Pull Request… use.
+				const auto target = pullRequest;
 				const auto title  = tr("Choose the Folder Where the Branch Is Checked Out");
 				const auto chosen = WorktreeFolderChooser ? WorktreeFolderChooser(title, QString{ }) : QFileDialog::getExistingDirectory(this, title);
 				// Cancelled: nothing is asked, so nothing opens on Feedback later.
-				FeedbackTabWanted = !chosen.isEmpty();
+				FeedbackTabWanted = !chosen.isEmpty() && target == WorktreeShown.PullRequest;
 				if (!FeedbackTabWanted) {
-					FeedbackPressWaiting.reset();
+					FeedbackEvaluationWanted.reset();
 				}
 				if (FeedbackTabWanted) {
 					WorktreeDispatch.ChooseExisting(chosen.toStdString());
@@ -514,13 +555,13 @@ namespace bpr::qt {
 			}
 			return;
 		case core::address_feedback_step::wait:
-			FeedbackPressWaiting.reset();
+			FeedbackEvaluationWanted.reset();
 			statusBar()->showMessage(tr("The pull request is still being read. Address feedback again in a moment."), 8000);
 			return;
 		}
 	}
 
-	void workbench_window::address_feedback_from_home(const core::queue_item& aItem)
+	void workbench_window::address_feedback_from_home(const core::queue_item& aItem, const bool aWithoutAgent)
 	{
 		if (!core::address_feedback_offered(aItem)) {
 			return;
@@ -528,29 +569,58 @@ namespace bpr::qt {
 		// The pull request opens, so its conversations are read behind the
 		// draft ([[BPR-2106]]); once its head is read its associated draft
 		// opens on Feedback, or the worktree is asked for.
-		AddressFeedbackWaiting = address_feedback_wait{ .Repository = aItem.Ref.Repository, .Number = aItem.Ref.Number };
+		AddressFeedbackWaiting = address_feedback_wait{ .Ref = aItem.Ref, .WithoutAgent = aWithoutAgent };
+		open_pull_request_item(aItem);
+		follow_address_feedback();
+	}
+
+	void workbench_window::open_author_destination(const core::queue_item& aItem, const author_destination aDestination)
+	{
+		// A check-only raise need not have a review conversation. The
+		// status, like Home, opens the current read before choosing a draft.
+		ConflictWanted.reset();
+		AddressFeedbackWaiting = address_feedback_wait{ .Ref = aItem.Ref, .WithoutAgent = aDestination != author_destination::feedback, .Destination = aDestination };
 		open_pull_request_item(aItem);
 		follow_address_feedback();
 	}
 
 	void workbench_window::follow_address_feedback()
 	{
+		const auto matches = [this](const core::pull_request_ref& aRef) {
+			return WorktreeShown.PullRequest && !LocalDraftShown && author_case().has_value()
+				&& core::same_login(WorktreeShown.PullRequest->Repository.Host, aRef.Host)
+				&& core::same_login(WorktreeShown.PullRequest->Repository.Owner + "/" + WorktreeShown.PullRequest->Repository.Name, aRef.Repository)
+				&& static_cast<std::int64_t>(WorktreeShown.PullRequest->Number) == aRef.Number;
+		};
 		// A press waiting for its pull request: acted on once the worktree
 		// host has that pull request's head.
-		if (AddressFeedbackWaiting && WorktreeShown.PullRequest && !LocalDraftShown) {
-			const auto& shown = *WorktreeShown.PullRequest;
-			if (shown.Repository.Owner + "/" + shown.Repository.Name == AddressFeedbackWaiting->Repository
-				&& static_cast<std::int64_t>(shown.Number) == AddressFeedbackWaiting->Number && author_case().has_value()) {
-				AddressFeedbackWaiting.reset();
-				// After the host's publication returns: the folder chooser is modal.
-				QTimer::singleShot(0, this, [this] { address_feedback(); });
-				return;
-			}
+		if (AddressFeedbackWaiting && matches(AddressFeedbackWaiting->Ref)) {
+			const auto waiting = *AddressFeedbackWaiting;
+			AddressFeedbackWaiting.reset();
+			// After the host's publication returns: the folder chooser is modal.
+			QTimer::singleShot(0, this, [this, waiting, matches] {
+				if (!matches(waiting.Ref)) {
+					return;
+				}
+				if (waiting.Destination == author_destination::folder) {
+					if (!WorktreeShown.Associated && core::babysat(Babysitting.State, waiting.Ref)) {
+						choose_existing_worktree();
+					}
+					return;
+				}
+				ConflictWanted = waiting.Destination == author_destination::conflict ? std::optional{ waiting.Ref } : std::nullopt;
+				address_feedback(waiting.WithoutAgent);
+				if (!FeedbackTabWanted) {
+					ConflictWanted.reset();
+				}
+			});
+			return;
 		}
 		// A folder refused: nothing opens on Feedback; the reason shows in Author.
 		if (FeedbackTabWanted && !LocalDraftShown && WorktreeShown.Activity == core::worktree_activity::idle && WorktreeShown.Outcome
 			&& WorktreeShown.Outcome->Refusal != core::worktree_refusal::none) {
 			FeedbackTabWanted = false;
+			FeedbackEvaluationWanted.reset();
 		}
 	}
 
@@ -569,6 +639,26 @@ namespace bpr::qt {
 			return;
 		}
 		FeedbackTabWanted = false;
+		if (ConflictWanted) {
+			const auto ref = *ConflictWanted;
+			ConflictWanted.reset();
+			// Present the history menu in the local Changes session. Selecting
+			// an operation remains a separate gesture, even with a grant.
+			QTimer::singleShot(0, this, [this, ref] {
+				if (!feedback_tab_offered() || showing_home() || !LocalDraft->projection().Draft->Association || !tour_editor()) {
+					return;
+				}
+				const auto& draft = *LocalDraft->projection().Draft->Association;
+				if (!core::same_login(draft.Host, ref.Host) || !core::same_login(draft.Owner + "/" + draft.Name, ref.Repository) || draft.Number != static_cast<std::uint64_t>(ref.Number)) {
+					return;
+				}
+				choose_modality(review_modality::review, core::workbench_modality_entry::choose);
+				open_tour_tab();
+				tour_editor()->open_side_chat(core::tour_thread{ });
+				tour_editor()->side_chat()->offer_merge_target();
+			});
+			return;
+		}
 		apply_author_offer();
 		if (current_modality() != review_modality::author) {
 			choose_modality(review_modality::author);
@@ -642,11 +732,6 @@ namespace bpr::qt {
 		[[nodiscard]] auto login_words(const std::string& aLogin) -> QString
 		{
 			return aLogin.empty() ? workbench_window::tr("Someone") : QStringLiteral("@") + QString::fromStdString(aLogin);
-		}
-
-		[[nodiscard]] auto same_repository(const std::string& aLeft, const std::string& aRight) -> bool
-		{
-			return QString::fromStdString(aLeft).compare(QString::fromStdString(aRight), Qt::CaseInsensitive) == 0;
 		}
 
 		/// A quiet line of words, wrapped and selectable.
@@ -1139,6 +1224,7 @@ namespace bpr::qt {
 			return;
 		}
 		FeedbackSource = std::move(aSource);
+		present_address_feedback_offer();
 		present_author_feedback();
 	}
 
@@ -1147,9 +1233,8 @@ namespace bpr::qt {
 		const auto& draft  = *LocalDraft->projection().Draft;
 		const auto* latest = core::latest_candidate(draft);
 		// The read is this draft's pull request's, or Feedback claims nothing.
-		const auto ours = FeedbackSource && draft.Association && FeedbackSource->Number == draft.Association->Number
-			&& same_repository(FeedbackSource->Repository, draft.Association->Owner + "/" + draft.Association->Name);
-		auto list = ours ? core::select_feedback_items(*FeedbackSource, draft.Feedback) : core::feedback_list{ };
+		const auto ours = FeedbackSource && draft.Association && core::feedback_belongs_to(*FeedbackSource, *draft.Association);
+		auto       list = ours ? core::select_feedback_items(*FeedbackSource, draft.Feedback) : core::feedback_list{ };
 		// RFC-BPR-0124 AC06 ([[BPR-2112]]). An item whose reply the response
 		// posted is Done until the reviewer comments again.
 		if (ours) {
@@ -1218,10 +1303,15 @@ namespace bpr::qt {
 		}
 		// RFC-BPR-0145 AC01. A press from Home, the header or the menu, now
 		// that its items are read: Evaluate feedback starts, or nothing does.
-		if (FeedbackPressWaiting && ours && !LocalDraft->projection().Asking) {
-			const auto withoutAgent = !*FeedbackPressWaiting;
-			FeedbackPressWaiting.reset();
-			press_address_feedback(withoutAgent);
+		if (FeedbackEvaluationWanted && ours) {
+			if (!core::feedback_belongs_to(*FeedbackSource, *FeedbackEvaluationWanted) || FeedbackEvaluationWanted->HeadRef != draft.Association->HeadRef) {
+				FeedbackEvaluationWanted.reset();
+			} else if (FeedbackHeadShown.State != core::feedback_head_state::unobserved) {
+				FeedbackEvaluationWanted.reset();
+				if (FeedbackHeadShown.accepted()) {
+					press_address_feedback(false);
+				}
+			}
 		}
 	}
 
@@ -1233,6 +1323,11 @@ namespace bpr::qt {
 		const auto& projection = LocalDraft->projection();
 		const auto  evaluating = projection.Asking && projection.AskingThread == core::local_feedback_thread;
 		present_feedback_stage(aOurs);
+		if (aOurs && !evaluating && FeedbackSource && projection.PreparedFeedback) {
+			FeedbackPrepared->present(*projection.PreparedFeedback, FeedbackSource->Head);
+		} else {
+			FeedbackPrepared->hide();
+		}
 		// What the evaluation did: proposed, not evaluated, accepted.
 		auto words = QString{ };
 		if (evaluating) {
@@ -1268,6 +1363,51 @@ namespace bpr::qt {
 		present_feedback_fix_controls();
 	}
 
+	void workbench_window::observe_babysat_feedback(const bool aRunning)
+	{
+		const auto& source = *FeedbackSource;
+		const auto& pulls  = Babysitting.State.PullRequests;
+		const auto  pull   = std::ranges::find_if(pulls, [&](const auto& aPull) {
+			const auto& ref = aPull.Ref;
+			return !aPull.EndedAt && aPull.Role == core::babysat_role::authored && core::same_login(ref.Host, source.Host)
+				&& core::same_login(ref.Account, source.Viewer) && core::same_login(ref.Repository, source.Repository) && ref.Number == static_cast<std::int64_t>(source.Number);
+		});
+		if (pull == pulls.end()) {
+			LastWorkflow.reset();
+			return;
+		}
+		auto seen = core::babysat_workflow{ .Ref = pull->Ref, .Head = source.Head, .Running = aRunning };
+		switch (FeedbackStageShown) {
+		case core::feedback_stage::feedback: break;
+		case core::feedback_stage::proposal:
+			seen.Response.Stage = core::babysat_response_stage::proposal_ready;
+			if (FeedbackEvaluationShown) {
+				seen.Response.Questions = static_cast<std::uint32_t>(std::ranges::count(FeedbackEvaluationShown->Proposals, core::feedback_verdict::needs_your_answer, &core::feedback_proposal::Verdict));
+			}
+			break;
+		case core::feedback_stage::changes_and_replies:
+			seen.Response.Stage   = core::babysat_response_stage::result_ready;
+			seen.Response.Files   = FeedbackFixRecordShown ? static_cast<std::uint32_t>(FeedbackFixRecordShown->Observed.Paths.size()) : 0U;
+			seen.Response.Replies = static_cast<std::uint32_t>(RepliesShown.Entries.size());
+			break;
+		case core::feedback_stage::published: seen.Response.Stage = core::babysat_response_stage::published; break;
+		}
+		if (LastWorkflow == seen) {
+			return;
+		}
+		LastWorkflow       = seen;
+		const auto looking = isActiveWindow() && !isMinimized() && !showing_home() && LocalDraftShown;
+		// Keep both sides of a short run in FIFO order, outside projection.
+		QTimer::singleShot(0, this, [this, seen, looking, started = pull->StartedAt] {
+			const auto& all   = Babysitting.State.PullRequests;
+			const auto  found = std::ranges::find(all, seen.Ref, &core::babysat_pull_request::Ref);
+			if (BabysittingDispatch && found != all.end() && !found->EndedAt && found->StartedAt == started) {
+				static_cast<void>(BabysittingDispatch(application::babysitting_intent{
+					.Gesture = application::babysitting_gesture::workflow, .Ref = seen.Ref, .Workflow = seen, .Looking = looking }));
+			}
+		});
+	}
+
 	void workbench_window::present_feedback_stage(const bool aOurs)
 	{
 		FeedbackOurs           = aOurs;
@@ -1275,14 +1415,21 @@ namespace bpr::qt {
 		const auto  evaluating = (projection.Asking && projection.AskingThread == core::local_feedback_thread) || application::running(FeedbackFixShown);
 		const auto  current    = aOurs && core::evaluation_current(FeedbackEvaluationShown, FeedbackShown);
 		const auto& local      = LocalDraft->local_projection();
-		const auto  unpushed   = local.Push.State == core::local_push_state::ahead;
+		const auto  unpushed   = local.Push.State == core::local_push_state::ahead || FeedbackHeadShown.State == core::feedback_head_state::ahead;
 		// The stage, from what exists ([[BPR-2571]]); nothing here is a mode.
 		// [[BPR-2607]]. A fix the run reports is a change before any reply is drafted.
-		const auto fixed = aOurs && projection.Draft && core::fix_reported(projection.Draft->FeedbackFix, FeedbackShown);
+		const auto fixed  = aOurs && projection.Draft && core::fix_reported(projection.Draft->FeedbackFix, FeedbackShown);
+		const auto manual = aOurs && projection.Draft && feedback_manual_files() && !core::feedback_fix_candidates(FeedbackShown).empty() && (!local.Status.Staged.empty() || !local.Status.Unstaged.empty());
 		// RFC-BPR-0124 ([[BPR-2112]]). A response published, with nothing come since.
 		const auto published = aOurs && FeedbackResponse && core::response_standing_of(*FeedbackResponse) == core::response_standing::published;
 		FeedbackStageShown   = core::decide_feedback_stage(
-			{ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U }, .Published = published });
+			{ .Evaluated = current, .Unpushed = unpushed, .Fixed = fixed, .ManualChanges = manual, .UnsentReplies = aOurs ? RepliesShown.Entries.size() : std::size_t{ 0U }, .Published = published });
+		if (aOurs && FeedbackSource && BabysittingDispatch) {
+			// The run has answered before the draft store has accepted
+			// its replies. Keep that interval in the same operation.
+			const auto delivering = projection.DraftedRepliesRun != 0U && projection.DraftedRepliesRun != DeliveredFeedbackRun;
+			observe_babysat_feedback(delivering || evaluating || FeedbackImplementPending.has_value() || FeedbackRedraftPending.has_value());
+		}
 		// The rail shows where the stage is among the four; its name is said
 		// once, beside it, and the others in its tooltip.
 		const auto stages = { core::feedback_stage::feedback, core::feedback_stage::proposal, core::feedback_stage::changes_and_replies, core::feedback_stage::published };
@@ -1302,7 +1449,7 @@ namespace bpr::qt {
 		FeedbackHeading->setVisible(aOurs);
 
 		// The stage's decision; while the agent works, only Stop.
-		const auto agent    = projection.AgentAvailable && LocalDraft->evaluation_offered();
+		const auto agent    = LocalDraft->feedback_agent_ready();
 		const auto items    = !FeedbackShown.Items.empty();
 		const auto press    = core::decide_feedback_press(FeedbackStageShown, current, agent, items, false);
 		const auto atFirst  = aOurs && !evaluating && FeedbackStageShown == core::feedback_stage::feedback;
@@ -1380,7 +1527,7 @@ namespace bpr::qt {
 			return;
 		}
 		const auto current = core::evaluation_current(FeedbackEvaluationShown, FeedbackShown);
-		const auto agent   = projection.AgentAvailable && LocalDraft->evaluation_offered();
+		const auto agent   = LocalDraft->feedback_agent_ready();
 		if (core::decide_feedback_press(FeedbackStageShown, current, agent, !FeedbackShown.Items.empty(), aWithoutAgent) != core::feedback_press::evaluate) {
 			return;
 		}
@@ -2069,6 +2216,14 @@ namespace bpr::qt {
 
 	void workbench_window::feedback_replies_drafted(std::vector<core::feedback_drafted_reply> aReplies)
 	{
+		const auto delivered = [this, run = LocalDraft ? LocalDraft->projection().DraftedRepliesRun : 0U] {
+			if (run != 0U && LocalDraft && LocalDraft->projection().DraftedRepliesRun == run) {
+				DeliveredFeedbackRun = run;
+				if (FeedbackOurs && FeedbackSource && LocalDraft->projection().Draft && feedback_tab_offered()) {
+					present_feedback_stage(true);
+				}
+			}
+		};
 		auto threads = std::vector<std::pair<std::string, std::string>>{ };
 		auto review  = QString{ };
 		auto reviews = std::vector<std::string>{ };
@@ -2124,9 +2279,11 @@ namespace bpr::qt {
 		};
 		if (threads.empty() || !FeedbackReplyDispatch) {
 			said(0U);
+			delivered();
 			return;
 		}
-		FeedbackReplyDispatch(std::move(threads), replace, [this, said](const std::optional<std::size_t> aMade) {
+		FeedbackReplyDispatch(std::move(threads), replace, [this, said, delivered](const std::optional<std::size_t> aMade) {
+			delivered();
 			if (!aMade) {
 				statusBar()->showMessage(tr("The replies could not be kept as drafts. Nothing was sent."), 8000);
 				return;

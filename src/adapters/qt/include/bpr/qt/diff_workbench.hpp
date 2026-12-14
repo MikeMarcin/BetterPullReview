@@ -758,8 +758,10 @@ namespace bpr::qt {
 		void announce_line_selection();
 		void clear_projection(QString aStatus);
 		void set_idle(bool aIdle);
+		void present_earlier_unavailable(bool aUnavailable);
 
-		QLabel* Status = nullptr;
+		QLabel* Status             = nullptr;
+		QLabel* EarlierUnavailable = nullptr;
 		struct find_presentation;
 		std::unique_ptr<find_presentation> Find;
 		void                               initialize_source_find();
@@ -867,6 +869,7 @@ namespace bpr::qt {
 		bool                                GeometryScheduled     = false;
 		bool                                ApplyingFrame         = false;
 		bool                                OnePaneEnabled        = false;
+		bool                                OnePaneRequested      = false;
 		/// [[BPR-1290]]. Thread markers in the gutter and ticks on the bar.
 		bool                                                ThreadMarkers = false;
 		std::function<void(core::diff_side, std::uint32_t)> LineMarkDispatch;

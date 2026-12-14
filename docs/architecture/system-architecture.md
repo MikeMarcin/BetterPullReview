@@ -335,6 +335,18 @@ written while it could hold evidence without it and deletes objects that only
 its artifacts pinned; core reads such a record (and a publication plan whose
 digest covered evidence, after checking that digest) and drops the evidence.
 
+For [[BPR-2070]] the change host reads the branch through the
+author-Git port before the run and again after any rewrite confirmation.
+Only the selected agent may fetch and create commits for these operations.
+The history report uses the per-worktree Git directory for an unfinished
+operation, commit reachability, tree differences and the recorded refs.
+Core intersects paths from the old base and checks the original and
+resulting heads again at Refresh. The host saves the earlier head in
+the author’s turn. It keeps the verified result for the current draft
+until Refresh. An identical squash preserves the ordinal only when the
+new capture independently matches the material. No command to reset
+or force-push is added to the author-Git runner.
+
 BPR-2171 keeps the profile's Discuss preferences in its own
 `state/v1/discuss.sqlite3`: per repository (`host/owner/name`, folded), the
 authors marked as a bot or as not one. The width of Discuss's centred column it
@@ -545,6 +557,51 @@ held waiting for the superseded position. Unavailable tabs
 retain their ordinary explanation without newer-pair fallback. No source tab
 is created by entry alone and no full-review scan/model reset is introduced.
 
+## Flow prompts and recovered edits
+
+[[BPR-2224]] assigns each shipped flow a stable purpose and a fixed
+Result. The workbench stores edits and their provenance by purpose.
+Profile Settings 6 exports these purposes and the two editable Features.
+Imports of versions 3–5 recognize retired hooks and the review skill as
+recovery choices. Reading or cancelling a preview never creates files.
+
+Settings lists the catalog once, alongside the two editable Features.
+Core maps a gesture to its Result. The application supplies the saved
+guidance and the fixed output rules. It captures the text and block
+Features before a continued conversation waits for realignment. The
+window presents the declaration from that turn. Prompt values and the
+review brief cannot add actions to an answer.
+
+After journal recovery and before the workbench reads its preferences,
+the application host gathers old edits. It also handles edits selected
+when confirming an older import. Composition writes each text to a new
+private file in Downloads. Tests use a scratch directory. SQLite stores
+the filenames first. It commits their visibility with the profile changes,
+including the journal that protects the separate workbench database.
+On interruption, recovery restores earlier edits and ignores incomplete
+receipts. An already written file may remain after an interrupted attempt.
+The window acknowledges only the receipts it showed. A clean profile has
+no notice.
+
+## Feedback publication and worktree evidence
+
+[[BPR-2574]] The change host compares the before and after bytes of a
+feedback fix. Core keeps the observed paths and local tip in the draft's
+fix record, independently of the agent's per-item file attribution.
+Old records have no such evidence. Reopening never promotes a claim into
+a path. Core intersects the selected paths with current worktree status
+and expands a staged rename to both paths. Qt presents this plan and
+holds the author's explicit choices on the manual route.
+
+The local changes host keeps a SHA-256 digest or observed absence per
+readable changed path alongside the status observation. It uses the
+unstaged bytes already read for line counts and reads remaining paths
+through the bounded worktree port. On a named commit the host compares
+the selected paths again after consent, before staging. Missing evidence
+or changed bytes stop the commit. No file contents enter the response
+journal. Author Git still checks the branch, tip and status, and the
+normal response journal governs hosted readback and retries.
+
 ## Feedback body digest port
 
 BPR-1447 (RFC-BPR-0080) adds `application::body_digest_port`, a batch SHA-256
@@ -558,15 +615,18 @@ the core uses it instead of hashing, and hashes as before when a digest is
 absent or does not match. Snapshots compare without the digests, which are a
 derived cache of the bodies.
 
-The concrete backend is `adapters::github::platform_body_digest`: CommonCrypto
-on macOS and the core's SHA-256 elsewhere (CNG on Windows, HACL on other
-platforms after RFC-BPR-0080 r4) (`application::core_body_digest`), still off the window
-thread. Composition owns one per profile and passes it to each window read
-host. `architecture_boundaries` admits CommonCrypto SHA-2 only in the native
-core wrapper, this adapter and the existing designated test-tool owners; CNG
-SHA-256 belongs only to the native core wrapper. Application contracts
-remain free of OS types. The core still owns every identity it derives; only
-this classifier cache key is supplied by the host.
+The concrete backend is `adapters::github::platform_body_digest`. It uses
+CommonCrypto on macOS, system libcrypto's EVP SHA-256 on Linux ([[BPR-1449]]),
+and `application::core_body_digest` elsewhere (CNG on Windows, HACL on other
+platforms). A failed Linux batch is recomputed through the core digest port
+on the provider's worker. Composition owns one port per profile and passes it
+to each window read host.
+
+`architecture_boundaries` restricts libcrypto to the Linux GitHub adapter
+and keeps CNG SHA-256 in the native core wrapper. CommonCrypto SHA-2 is scoped
+to the native core wrapper, this adapter and the designated test tools.
+Application contracts stay free of OS types. The host supplies the feedback
+classifier's cache key and the core owns its derived identities.
 
 ## Diagnostic logging boundary
 
@@ -1220,11 +1280,11 @@ type-changed and unchanged facts require both selected endpoints; a mismatch
 reports the missing side explicitly, without fabricating empty source or
 substituting a merge base. Two absent endpoints and non-blob tree entries fail
 closed. A present zero-byte blob remains material, distinct from an absent tree
-entry. The current missing-side presentation clears both panes and displays
-the typed explanation above them. BPR-0944 separately tracks the owner-deferred
-partial-pane design (retain readable right material and explain missing earlier
-material in the left pane) and comparison-basis decision. That follow-up changes
-no current source or anchor authority. Qt retains the opaque file identity in its list model
+entry. When only the earlier side is missing, a selected read can show
+the independently verified later file beside an explanation in the left
+pane ([[BPR-0944]]). If the later side cannot be verified, the missing-side
+presentation clears both panes and explains the failure. Qt retains the
+opaque file identity in its list model
 and emits a semantic selection without parsing row text or running Git on the
 presentation lane.
 
@@ -1316,6 +1376,20 @@ authority lock. The diff worker checks the left side first. Both reads are the r
 admitted while the job is queued or running. Only the reviewer's own stop (a
 superseded selection) or shutdown stops either read. Any other pair, including
 preparation's, is read one side at a time.
+
+[[BPR-0944]] When a selected comparison has unavailable earlier material and
+the later endpoint can independently be verified, the host seals only the
+later endpoint. Its diff key distinguishes it from a legitimate addition
+and from a recovered comparison. The core decodes the later document into
+selectable source lines without any change groups, counterpart coordinates,
+or complete-file receipt. Only selected reads can show this result. Partial
+results stay out of the diff cache and preparation so the next selection or
+refresh can recover both sides. Qt presents the source and accessible left
+pane notice under the same cancellation and identity checks as both-side
+material. A plain comment uses the sealed right endpoint and the accepted
+provider patch's head hunks. Existing publication revalidates the acting
+identity, PR and head. A confirmed placement refusal or missing patch uses
+the existing warning and explicit file-comment gesture.
 
 [[BPR-1370]] Through the connected GitHub CLI, the GraphQL response for an
 exact text read names the account that made it. The transport checks the
@@ -2371,6 +2445,13 @@ second mutation lane, or full model reset is introduced.
 
 The core's `home_section_for` classifies each accepted queue row from its own author-role/authored-discovery membership and unchanged attention bucket. Waiting-only authored rows stay in Waiting on others; other authored rows go to My pull requests. The owner, 2026-12-08: "There are PRs that were uploaded by a bot but assigned to me. They don't show up on home at all. Assigned to me should either be its own section or included in my PRs". `queue_membership::Assigned` is a fourth discovery reason, from a third personal search (`assignee:LOGIN -author:LOGIN`), persisted in queue enrollment schema 12. `queue_membership::responsible()` is authorship, or assignment without a direct review request of the viewer; the section, the next move and the waiting bucket read it, while everything that hides the viewer's own reviews still reads authorship, since an assignee may review. The Qt landing model projects this decision separately from its attention color role, and the existing window publication restores exact selected identity after accepted refresh. No new provider work, enrollment, notification policy or repository-drawer attention is introduced.
 
+[[BPR-2113]] The authored Home alias also supplies at most 50 dated
+requests to review. The core compares each request with that person's
+standing change review. Only the current read carries the result of the
+comparison. The last-known queue record has no authority to clear a
+returned pull request. A complete read with all reviewers asked again
+and no outstanding conversation puts it in Waiting on others.
+
 [[BPR-2326]] adds one input: `home_draft_placement`, the profile's Settings › Review › Home choice (`review_behaviour_settings::OthersDrafts`, workbench settings schema 37, `others_drafts` in the `.bprsettings` Review section). With Following, the default, a row another author still holds as a draft (`queue_item_facts::Draft` read true) whose section would be Needs me is in Following; Needs me keeps the earlier placement. The bucket, reason, ordering and notification eligibility are unchanged, so the row returns to Needs me on the first read that says it is ready for review. The landing model holds the published placement and reports only rows whose section moves; authored drafts keep their Draft next move in My pull requests.
 
 [[BPR-2330]] (owner, 2026-11-20: "Yes, stay quiet") makes the same row silent: `core::draft_waits_quietly` holds for another author's draft read as one while Others' drafts is Following, and `application::notification_active` then refuses it whatever its bucket. `application::step_queue_notifications` keeps the profile runtime's active set (one key per session, pull request and bucket); a quiet draft is never active, so when a read says it is ready its pending state is due then, once. With Needs me notifications are as before.
@@ -2577,6 +2658,26 @@ snapshot, not a transactional filesystem-wide snapshot across active writers.
 [[BPR-2101]]. The agent workspace neighbourhood and scratch root, outside the
 profile root, are measured on the same lane by a walk that follows no link and
 stops after a fixed entry count, reporting a lower bound marked cut short.
+
+Only an accepted authenticated snapshot binds a Home reference and account
+to the native session scope. The profile retains at most 8,192 such mappings.
+A missing or ambiguous mapping cannot authorize deletion. The queue reports
+a departure after its write succeeds and the current session still agrees.
+The expiry worker rechecks persisted membership and the three opt-in
+preferences. A closed pull request with unknown merge state requires both
+closure options. Losing a search result or a session supplies no permission.
+
+The worker requires all holders and keys of a tree to agree on the pull
+request. It takes the path, key and conversation leases again for removal.
+An unfinished turn or an open proposal keeps its files. The Git adapter
+checks the ownership journal and directory identity, then checks the pinned
+head, saved refs, index flags and working tree through the isolated Git
+runner. Local changes, untracked or ignored files and failed verification
+prevent removal. When the tree is gone, the session store clears its
+workspace and native handle and marks the conversation read-only in one
+transaction. Idle scratch-only chats use the same conversation lease.
+The transcript and explicit New session path remain available. Ordinary
+age and capacity sweeps retain their existing workspace replacement policy.
 
 RFC-BPR-0121's agent counts flow through `insights_observer::record_agent` on
 the same recorder. Core (`insights_agents.hpp`) owns the closed feature list,

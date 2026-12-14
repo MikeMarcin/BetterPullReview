@@ -214,6 +214,8 @@ namespace bpr::qt {
 
 	/// \brief The command a reviewer runs to sign the agent in.
 	[[nodiscard]] auto sign_in_command(core::setup_agent aAgent) -> QString;
+	/// [[BPR-2500]]. The checked entry's program and folder only.
+	[[nodiscard]] auto check_sign_in_command(const application::agent_setup_projection& aSetup) -> QString;
 	/// \brief The command the check runs, as the setup names it.
 	[[nodiscard]] auto status_command(core::setup_agent aAgent) -> QString;
 

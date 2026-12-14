@@ -1,4 +1,5 @@
 #include "bpr/application/workbench_preferences_host.hpp"
+#include "bpr/application/writing_hooks.hpp"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -198,8 +199,37 @@ namespace bpr::application {
 		}
 		return Implementation->submit(candidate);
 	}
+	auto workbench_preferences_host::apply_flow_prompt(const core::flow_prompt aKey, std::string aInstructions) -> bool
+	{
+		auto& host = *Implementation;
+		if (host.Closing || !host.Accepted || static_cast<std::size_t>(aKey) >= core::flow_prompt_count) {
+			return false;
+		}
+		auto  candidate = host.QueuedCandidate.value_or(host.PendingCandidate.value_or(*host.Accepted));
+		auto& edit      = candidate.WritingHooks.flow(aKey);
+		if (aInstructions == default_flow_prompt(aKey)) {
+			aInstructions.clear();
+		}
+		edit.Text           = std::move(aInstructions);
+		edit.WrittenAgainst = edit.Text.empty() ? std::string{ } : std::string{ flow_version(aKey) };
+		++candidate.WritingHooks.Revision;
+		if (!core::valid(candidate.WritingHooks)) {
+			return false;
+		}
+		if (host.Pending) {
+			host.QueuedCandidate = std::move(candidate);
+			return true;
+		}
+		return host.submit(candidate);
+	}
 	auto workbench_preferences_host::apply_writing_hook(core::writing_hook aHook, std::string aInstructions) -> bool
 	{
+		if (const auto flow = core::flow_of_hook(aHook)) {
+			return apply_flow_prompt(*flow, std::move(aInstructions));
+		}
+		if (!core::feature_hook(aHook)) {
+			return false;
+		}
 		auto&      host  = *Implementation;
 		const auto index = static_cast<std::size_t>(aHook);
 		if (host.Closing || !host.Accepted || index >= core::writing_hook_count) {

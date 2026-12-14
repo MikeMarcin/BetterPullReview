@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0141"
 title: "Babysitting has an agent prepare the answer I will want, under a budget"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-12-07 from the babysit-pr-v1 pack, where it was RFC-DRAFT-0004","inspected_revision":"9054d41629d9adf489dcc04a8e2904d8cebe9ce7","milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"baseline":"1469e64e152b56018158513599ce24921b7406b2"}
 depends_on: ["RFC-BPR-0101", "RFC-BPR-0107", "RFC-BPR-0116", "RFC-BPR-0119", "RFC-BPR-0123", "RFC-BPR-0138", "RFC-BPR-0140", "RFC-BPR-0143"]
 ---
@@ -192,6 +192,6 @@ P19 is settled: the owner accepted it on 2026-12-07, asked as its own question (
 
 [Consent, budget and admission](../issues/60-done/BPR-2561-preparation-runs-consent-budget-and-admission.md),
 [answers for a pull request I reviewed](../issues/60-done/BPR-2562-prepared-answers-for-a-pull-request-i-reviewed.md),
-[answers for a pull request of mine](../issues/10-backlog/BPR-2563-prepared-answers-for-a-pull-request-of-mine.md)
-and [closeout](../issues/10-backlog/BPR-2564-close-rfc-0141.md) form the fourth
+[answers for a pull request of mine](../issues/60-done/BPR-2563-prepared-answers-for-a-pull-request-of-mine.md)
+and [closeout](../issues/60-done/BPR-2564-close-rfc-0141.md) form the fourth
 [milestone](plans/babysit-pr-v1/milestone-plan.json).

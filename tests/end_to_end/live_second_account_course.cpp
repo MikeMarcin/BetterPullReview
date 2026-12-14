@@ -3,9 +3,9 @@
 // account (MikeMarcinTest) authored or reviews.
 //
 // Run by hand on macOS, never as a registered row: it signs in through the
-// GitHub CLI account `gh` has active and reads live GitHub. It asks for no
-// write, and a tests-enabled composition could not make one: its review
-// composer is read-only without a fixture. Between steps the course writes
+// GitHub CLI account `gh` has active. Only the named publication courses
+// write to the disposable target. Tests-on builds cannot publish inline
+// replies against live GitHub. Between steps the course writes
 // `at-STEP` into its root and waits for `go-STEP`, so an independent client
 // can read GitHub's own state at exactly that point.
 //
@@ -14,6 +14,20 @@
 //       author and a path observer rule in turn through the queue controls.
 //   --course reader --root DIR --pull N
 //       Opens MikeMarcin/BPR-Test#N and stays a while, asking for nothing.
+//   --course tour-import --root DIR --pull N --login LOGIN
+//       Load a single published BPR-Test tour into a fresh profile. Record
+//       the raw index and ordered stop baselines for an independent check.
+//   --course failed-check --root DIR --pull N --login MikeMarcin
+//       [[BPR-2081]]. Read the synthetic failed and successful checks on
+//       BPR-Test. Stop at the offered question, before starting any agent.
+//   --course feedback-response --root DIR --pull N --path WORKTREE
+//       --login MikeMarcin --agent FIXTURE --author EXPECTED_BRANCH
+//       [[BPR-2575]]. Only through feedback_response_publication_live.py.
+//       Posts replies and pushes to the disposable BPR-Test branch.
+//   --course address-feedback --root DIR --pull N --path WORKTREE --login LOGIN
+//       RFC-BPR-0122. From Overview, opens the author's verified worktree
+//       on Feedback without an agent and checks the two review threads and
+//       review summary, placement and a private disposition. Read-only.
 //   --course epoch --root DIR --pull N
 //       Opens MikeMarcin/BPR-Test#N in Review and drags each handle of the
 //       Updates line onto the oldest update, saying where the handles are and
@@ -89,6 +103,11 @@
 //       `tests/end_to_end/babysit_live_course.py`, which makes the pull
 //       request, fails and passes its required check, reviews it as the test
 //       account and closes it. The course itself writes nothing to GitHub.
+//   --course babysit-reminder --root DIR --pull N --login MikeMarcin --expected-head SHA
+//       [[BPR-2569]]. The operator requests MikeMarcinTest only after
+//       the baseline. The sole press is Ask again for that same person.
+//       Use the draft from live_session_course.py --reminder.
+//
 //   --course babysit-acts --root DIR --pull N
 //       RFC-BPR-0139 AC11 ([[BPR-2557]]). Saves MikeMarcin/BPR-Test, presses
 //       Babysit on #N's Home row, and in Babysitting Options… sets Rerun
@@ -122,6 +141,7 @@
 //   `fixture-agent/claude` runs the course without spending an agent account.
 //   --course live-session --root DIR --pull N --path FILE --second FILE
 //            --first-stop L --second-stop L --reads A,B,C [--approve M] [--agent PROGRAM]
+//            [--tour-case navigation|maintenance] for two file anchors without a push.
 //       RFC-BPR-0099 AC08, RFC-BPR-0105 AC08. The one course that writes:
 //       a session over the --reads pull requests (agent and tour use), a
 //       two-stop tour written and published on #N, then Approve on #M. The
@@ -129,6 +149,7 @@
 //       the window's own Publish and Approve. Driven by
 //       `tests/end_to_end/live_session_course.py`, which makes and closes
 //       the disposable pull requests and checks GitHub's answer with `gh`.
+#include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/wait_for_state.hpp"
 #include "bpr/app/github_application.hpp"
 #include "bpr/app/profile_desktop.hpp"
@@ -147,6 +168,7 @@
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/commit_filter_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/epoch_line.hpp"
 #include "bpr/qt/files_tree.hpp"
@@ -155,6 +177,7 @@
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
+#include "bpr/qt/overview_tour_summary.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_landing_model.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
@@ -200,6 +223,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QWindow>
 #include <algorithm>
 #include <array>
@@ -277,12 +301,16 @@ namespace {
 		std::string      Model  = "sonnet";
 		std::string      Effort = "medium";
 		std::vector<int> Reads;
-		int              Approve    = 0;
-		std::uint32_t    FirstStop  = 0U;
-		std::uint32_t    SecondStop = 0U;
+		bool             Navigation        = false;
+		bool             Maintenance       = false;
+		bool             ConversationStops = false;
+		int              Approve           = 0;
+		std::uint32_t    FirstStop         = 0U;
+		std::uint32_t    SecondStop        = 0U;
 		/// The gh account the course's own profile connects; empty: the
 		/// one the setup chooses (gh's active account).
 		std::string Login;
+		std::string ExpectedHead;
 	};
 
 	auto parse(const QStringList& aArguments) -> options
@@ -301,6 +329,8 @@ namespace {
 				result.Author = value;
 			} else if (key == "--path") {
 				result.Path = value;
+			} else if (key == "--expected-head") {
+				result.ExpectedHead = value;
 			} else if (key == "--login") {
 				result.Login = value;
 			} else if (key == "--second") {
@@ -317,6 +347,10 @@ namespace {
 				result.FirstStop = static_cast<std::uint32_t>(std::stoul(value));
 			} else if (key == "--second-stop") {
 				result.SecondStop = static_cast<std::uint32_t>(std::stoul(value));
+			} else if (key == "--tour-case" && (value == "navigation" || value == "maintenance" || value == "off-hunk-comments")) {
+				result.Maintenance       = value == "maintenance";
+				result.ConversationStops = value == "off-hunk-comments";
+				result.Navigation        = true;
 			} else if (key == "--reads") {
 				for (const auto& number : aArguments[i + 1].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
 					result.Reads.push_back(number.toInt());
@@ -325,13 +359,21 @@ namespace {
 				fail("unknown argument " + key.toStdString());
 			}
 		}
-		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update")
+		if (result.Navigation && (result.Course != "live-session" || result.Approve != 0 || !result.Agent.empty())) {
+			fail("the navigation course cannot approve a pull request or ask an agent");
+		}
+		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "tour-import" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-reminder" && result.Course != "babysit-update" && result.Course != "feedback-response" && result.Course != "address-feedback" && result.Course != "failed-check")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
+			|| (result.Course == "tour-import" && (result.Login != "MikeMarcin" && result.Login != "MikeMarcinTest"))
+			|| (result.Course == "babysit-reminder" && (result.Login != "MikeMarcin" || result.ExpectedHead.size() != 40U || !result.Agent.empty() || std::filesystem::exists(result.Root / "data")))
+			|| (result.Course == "failed-check" && (result.Login != "MikeMarcin" || !result.Agent.empty()))
+			|| (result.Course == "feedback-response" && (result.Path.empty() || result.Login != "MikeMarcin" || !result.Author.starts_with("bpr-three-presses/") || std::filesystem::canonical(result.Agent).filename() != "bpr_fixture_agent" || std::filesystem::exists(result.Root / "data")))
+			|| (result.Course == "address-feedback" && (result.Path.empty() || result.Login != "MikeMarcin"))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
 			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update") && result.Path.empty())) {
-			fail("usage: --course observer|reader|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
+			fail("usage: --course observer|reader|failed-check|tour-import|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
 		}
 		return result;
 	}
@@ -634,7 +676,7 @@ namespace {
 	/// both acts turned on as a person turns them on, and reports every read
 	/// until the operator says stop. It forces no cycle and sends nothing
 	/// itself.
-	void babysit_acts_course(const options& aOptions, qt::workbench_window& aWindow)
+	void babysit_acts_course(const options& aOptions, app::github_application& aApp, qt::workbench_window& aWindow)
 	{
 		aWindow.open_repository_addition();
 		require([&] { return aWindow.repository_addition_draft()->isVisible() && aWindow.saved_repository_name()->isEnabled(); }, "Settings opens the new-repository card", std::chrono::seconds{ 60 });
@@ -673,6 +715,68 @@ namespace {
 		};
 		babysit->trigger();
 		require([&] { return readAt() != 0; }, "Babysit reads at once", std::chrono::seconds{ 120 });
+		if (aOptions.Course == "babysit-reminder") {
+			const auto ref = mine()->Ref;
+			if (ref.Host != "github.com" || ref.Repository != "MikeMarcin/BPR-Test" || mine()->Memory.Head != aOptions.ExpectedHead || !mine()->Title.starts_with("BPR-2569 ") || !mine()->Memory.Acts.empty()) {
+				fail("the first read did not match the disposable reminder sample");
+			}
+			auto* const host = app::detail::github_application_fixture_access::babysitting(aApp);
+			if (!host) {
+				fail("the reminder needs the profile's host");
+			}
+			// The live reviewer has just reviewed. Shorten only this disposable
+			// pull request's reminder interval, leaving both act grants off.
+			auto options        = mine()->Options;
+			options.WaitSeconds = 1;
+			host->set_options(ref, options);
+			require([&] { return host->quiescent() && mine() && mine()->Options.WaitSeconds == 1; }, "the short course interval");
+			checkpoint(aOptions.Root, "baseline", aOptions.ExpectedHead);
+			if (!aWindow.open_babysitting_status(ref)) {
+				fail("the watched draft needs a status");
+			}
+			auto* const status = aWindow.babysitting_status();
+			require([&] { return status && status->isVisible() && status->check_now()->isEnabled(); }, "Check now on the watched draft");
+			status->check_now()->click();
+			require([&] { return status->status() && status->status()->Button == core::babysat_button::ask_again && status->primary()->isEnabled(); }, "Ask again after the independent review request");
+			const auto shown = *status->status();
+			if (shown.Ref != ref || !shown.Act || !shown.Act->Pressed || shown.Act->Kind != core::babysat_act_kind::ask_again || shown.Act->Head != aOptions.ExpectedHead || shown.Act->Reviewers != std::vector<std::string>{ "MikeMarcinTest" }) {
+				fail("the press must request just the test reviewer on the original head");
+			}
+			status->primary()->click();
+			require([&] {
+				return mine() && host->quiescent() && !aWindow.babysitting().Pressing && !mine()->Memory.Acts.empty();
+			},
+					"the review request settles");
+			const auto verify = [&] {
+				const auto counts = host->statistics();
+				if (counts.Presses != 1U || counts.PressesSent != 1U || counts.ActsSent != 1U || counts.Prepared != 0U) {
+					fail("expected one sent press and no preparation");
+				}
+				const auto* pull = mine();
+				if (!pull || pull->Memory.Head != aOptions.ExpectedHead || pull->Memory.Acts.size() != 1U || std::ranges::count(pull->Log, core::babysat_reason::pressed, &core::babysat_log_entry::Reason) != 1) {
+					fail("expected one recorded press on the same head");
+				}
+				const auto& act = pull->Memory.Acts.front();
+				if (act.Kind != core::babysat_act_kind::ask_again || act.Subject != "MikeMarcinTest" || act.Outcome != core::babysat_act_outcome::sent) {
+					fail("GitHub did not confirm the single reminder");
+				}
+			};
+			verify();
+			checkpoint(aOptions.Root, "reminded", aOptions.ExpectedHead);
+			const auto last = readAt();
+			if (!aWindow.open_babysitting_status(ref)) {
+				fail("the watched draft must still have a status");
+			}
+			require([&] { return status->isVisible() && status->check_now()->isEnabled(); }, "Check now after the reminder");
+			status->check_now()->click();
+			require([&] { return readAt() > last && host->quiescent(); }, "a later read on the same draft");
+			verify();
+			status->close();
+			aWindow.stop_babysitting(ref);
+			require([&] { return mine() == nullptr || mine()->EndedAt.has_value(); }, "stop watching the disposable draft");
+			say("reminder:confirmed");
+			return;
+		}
 		// Both acts on, in Babysitting Options… as a person turns them on.
 		aWindow.open_babysitting_options(mine()->Ref);
 		auto* const dialog = aWindow.babysitting_options();
@@ -734,6 +838,159 @@ namespace {
 		wait_for([] { return false; }, "a reader's dwell (expected)", std::chrono::seconds{ 20 });
 		dump(aWindow);
 		checkpoint(aOptions.Root, "read", "{\"status\":\"" + aWindow.github_status_text() + "\"}");
+	}
+
+	void failed_check_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		auto* const page   = aWindow.overview_page();
+		auto* const list   = page->findChild<QTreeWidget*>(QStringLiteral("overviewCheckList"));
+		auto* const checks = page->status_section_header(qt::overview_status_section::checks);
+		auto* const ask    = page->check_ask_button();
+		require([&] { return list && checks && checks->isVisible() && checks->isEnabled() && list->topLevelItemCount() >= 2; }, "the two published statuses in Checks");
+		if (!checks->isChecked()) {
+			checks->click();
+		}
+		require([&] { return list->isVisible(); }, "the checks list is visible");
+		for (const auto& [name, offer] : { std::pair{ "bpr-whitespace", true }, std::pair{ "bpr-file-present", false } }) {
+			const auto rows = list->findItems(QString::fromLatin1(name), Qt::MatchContains);
+			if (rows.size() != 1) {
+				fail(std::string{ "expected one row for " } + name);
+			}
+			list->setCurrentItem(rows.front());
+			require([&] { return ask && ask->isVisible() == offer; }, std::string{ "the correct question state for " } + name);
+			say(std::string{ "failed-check:" } + name + (offer ? ":offered" : ":absent"));
+		}
+	}
+
+	/// [[BPR-2575]]. A separate profile, the fixture agent, and the real
+	/// Git and GitHub dispatches. The driver owns the branch and reads
+	/// both the commits and the threads back independently after exit.
+	void feedback_response_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		require([&] {
+			return aWindow.showing_overview() && aWindow.author_worktree().PullRequest && aWindow.address_feedback_action()->isEnabled();
+		},
+				"Address feedback on the sample");
+		const auto sample = [&] {
+			const auto& pull = aWindow.author_worktree().PullRequest;
+			return pull && pull->Repository.Host == "github.com" && pull->Repository.Owner == "MikeMarcin" && pull->Repository.Name == "BPR-Test" && pull->HeadRepository == pull->Repository && pull->Number == static_cast<std::uint64_t>(aOptions.Pull) && pull->HeadRef == aOptions.Author;
+		};
+		if (!sample()) {
+			fail("unexpected live pull request or branch");
+		}
+		aWindow.agent_programs()->set_editor([&](const core::agent_entry& aStart, QWidget*) -> std::optional<core::agent_entry> {
+			auto entry    = aStart;
+			entry.Program = aOptions.Agent;
+			entry.Model   = "haiku";
+			return entry;
+		});
+		auto*      panel = aWindow.agent_panel();
+		const auto id    = QVariant::fromValue<qulonglong>(core::entry_profile_id(core::agent_protocol::claude_stream_json, 1U).value());
+		require([&] {
+			if (panel->profile_selector()->findData(id) < 0) {
+				aWindow.agent_programs()->add_agent(core::setup_agent::claude_code);
+			}
+			return panel->profile_selector()->findData(id) >= 0;
+		},
+				"the fixture agent is offered", std::chrono::seconds{ 60 });
+		panel->profile_selector()->setCurrentIndex(panel->profile_selector()->findData(id));
+		aWindow.settings()->hide();
+
+		require([&] { return aWindow.local_draft() && aWindow.local_draft()->feedback_agent_ready(); }, "the fixture agent is ready for Feedback", std::chrono::seconds{ 45 });
+		aWindow.set_author_folder_chooser([path = QString::fromStdString(aOptions.Path)](const QString&, const QString&) { return path; });
+		const auto observe = QObject::connect(aWindow.statusBar(), &QStatusBar::messageChanged, &aWindow, [](const QString& aMessage) {
+			if (aMessage.contains(QStringLiteral("repl"), Qt::CaseInsensitive)) {
+				say("feedback-response:notice " + text(aMessage.left(140)));
+			}
+		});
+		say("feedback-response:1 Address feedback");
+		aWindow.address_feedback_action()->trigger();
+		require([&] { return aWindow.showing_local_draft() && aWindow.author_feedback_page()->isVisible(); }, "the associated draft");
+		auto* const implement = aWindow.feedback_implement_button();
+		if (!wait_for([&] { return aWindow.feedback_stage_shown() == core::feedback_stage::proposal && implement->isVisible() && implement->isEnabled(); }, "the fixture agent proposed fixes", std::chrono::seconds{ 90 })) {
+			fail("proposal unavailable: " + text(aWindow.feedback_evaluation_line()->text()) + " " + text(implement->toolTip()));
+		}
+		say("feedback-response:2 Implement");
+		implement->click();
+		auto* const send  = aWindow.feedback_respond_button();
+		const auto  ready = wait_for([&] {
+			if (aWindow.feedback_stage_shown() != core::feedback_stage::changes_and_replies || !send->isVisible() || !send->isEnabled()) {
+				return false;
+			}
+			const auto now = aWindow.feedback_response_plan();
+			return now && now->Commit && now->Replies.size() == 2U;
+		},
+									 "the commit and two saved replies", std::chrono::seconds{ 60 });
+		const auto  plan  = aWindow.feedback_response_plan();
+		say("feedback-response:plan sample=" + std::to_string(sample()) + " button=" + text(send->text()) + " commit=" + std::to_string(plan && plan->Commit) + " replies=" + std::to_string(plan ? plan->Replies.size() : 0U) + " branch=" + std::to_string(plan && plan->Branch == aOptions.Author) + " unpushed=" + std::to_string(plan ? plan->Unpushed : 0U) + " items=" + std::to_string(aWindow.feedback_shown().Items.size()));
+		if (!ready || !sample() || !plan || plan->Branch != aOptions.Author || !plan->Commit || plan->Unpushed != 0U || plan->Replies.size() != 2U || std::ranges::any_of(plan->Replies, &core::response_reply::HeldBack) || std::ranges::any_of(plan->Resolve, &core::response_choice::Ticked) || std::ranges::any_of(plan->Rerequest, [](const auto& aChoice) { return aChoice.Ticked && aChoice.Name != "MikeMarcinTest"; }) || send->text() != QStringLiteral("Push and post replies")) {
+			fail("expected one commit and two replies on the disposable branch, no resolutions, only the sample reviewer");
+		}
+		say("feedback-response:3 Push and post replies");
+		send->click();
+		const auto standing = [&] { return aWindow.feedback_response_shown() ? core::response_standing_of(*aWindow.feedback_response_shown()) : core::response_standing::none; };
+		require([&] { return standing() == core::response_standing::published || standing() == core::response_standing::stopped; }, "the response is terminal");
+		if (standing() != core::response_standing::published) {
+			for (const auto& step : aWindow.feedback_response_shown()->Steps) {
+				say("feedback-response:step " + std::to_string(static_cast<int>(step.Kind)) + " state=" + std::to_string(static_cast<int>(step.State)));
+			}
+			fail("the response stopped: " + text(send->text()) + " " + text(send->toolTip()));
+		}
+		say("feedback-response:published");
+	}
+
+	void address_feedback_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		require([&] {
+			return aWindow.showing_overview() && aWindow.author_worktree().PullRequest && aWindow.address_feedback_plain_action()->isEnabled()
+				&& aWindow.overview_page()->address_feedback_button()->isVisible();
+		},
+				"Address feedback on the authored pull request");
+		aWindow.set_author_folder_chooser([path = QString::fromStdString(aOptions.Path)](const QString&, const QString&) { return path; });
+		aWindow.address_feedback_plain_action()->trigger();
+		require([&] {
+			const auto& worktree = aWindow.author_worktree();
+			if (worktree.Outcome && worktree.Outcome->Refusal != core::worktree_refusal::none) {
+				fail("the worktree was refused: " + std::string{ core::stable_name(worktree.Outcome->Refusal) });
+			}
+			return aWindow.showing_local_draft() && aWindow.author_feedback_page()->isVisible();
+		},
+				"the associated draft open on Feedback", std::chrono::seconds{ 45 });
+		say("address-feedback:associated");
+		require([&] { return aWindow.feedback_head_shown().State != core::feedback_head_state::unobserved; }, "the hosted head relation", std::chrono::seconds{ 45 });
+		if (aWindow.feedback_head_shown().State != core::feedback_head_state::ahead) {
+			fail("expected an ahead worktree, got " + std::string{ core::stable_name(aWindow.feedback_head_shown().State) });
+		}
+		require([&] { return aWindow.feedback_shown().ThreadsRead; }, "Feedback's live conversations", std::chrono::seconds{ 45 });
+		say("address-feedback:threads-read");
+		require([&] { return !aWindow.feedback_placing() && aWindow.feedback_placements_shown().size() == 2U; }, "the two placement results", std::chrono::seconds{ 45 });
+		const auto& items = aWindow.feedback_shown();
+		if (items.Items.size() != 3U || !items.Awaiting.empty() || items.Resolved != 0U || aWindow.local_draft()->projection().Asking) {
+			fail("expected two unanswered conversations and one review summary, with no agent run");
+		}
+		const auto& placements = aWindow.feedback_placements_shown();
+		if (std::ranges::count(placements, core::feedback_place_state::placed, &core::feedback_placement::State) != 1
+			|| std::ranges::count(placements, core::feedback_place_state::lines_changed, &core::feedback_placement::State) != 1) {
+			fail("expected one unchanged placement and one reviewer line changed locally");
+		}
+		const auto changed = std::ranges::find(placements, core::feedback_place_state::lines_changed, &core::feedback_placement::State);
+		if (changed->First != 0U || changed->ReviewerLines.find("return 0;") == std::string::npos) {
+			fail("the changed item must show the original reviewer line without a candidate placement");
+		}
+		auto* const disposition = aWindow.author_feedback_page()->findChild<QToolButton*>(QStringLiteral("workbenchFeedbackDisposition"));
+		auto* const menu        = disposition ? disposition->menu() : nullptr;
+		if (!menu || menu->actions().size() < 2 || menu->actions()[1]->text() != QStringLiteral("Fix")) {
+			fail("expected a private Fix disposition on Feedback");
+		}
+		menu->actions()[1]->trigger();
+		require([&] {
+			return std::ranges::count_if(aWindow.feedback_shown().Items, [](const core::feedback_item& aItem) { return aItem.Disposition == core::feedback_disposition::fix; }) == 1;
+		},
+				"the local Fix disposition");
+		say("address-feedback:items=3 conversations=2 review-summary=1 unchanged-placement=1 changed-lines=1 private-fix=1 head=ahead");
 	}
 
 	/// [[BPR-2004]] AC07. One request that makes the installed agent start
@@ -1195,6 +1452,78 @@ namespace {
 			}
 		}
 		return result + "\"";
+	}
+
+	/// [[BPR-1222]]. Import only. Never confirm a write, edit a stop, or
+	/// choose among ambiguous roots. Compare the raw bodies outside the app.
+	void tour_import_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		require([&] {
+			const auto& projection = aWindow.overview_page()->projection();
+			return aWindow.github_status_text() == "Pull request ready." && projection && static_cast<int>(projection->Number.value()) == aOptions.Pull;
+		},
+				"the designated pull request is ready");
+		say("tour-import:pull-ready");
+		auto* const editor  = aWindow.tour_editor();
+		auto* const drawer  = aWindow.overview_page()->status_drawer();
+		auto* const summary = drawer->tour_summary();
+		require([&] { return drawer->tour_tab_shown() && !editor->shown().Loading && !editor->shown().ImportChoices.empty(); }, "the published tour on Overview", std::chrono::seconds{ 45 });
+		if (editor->shown().ImportChoices.size() != 1U) {
+			fail("expected exactly one published index");
+		}
+		aWindow.open_overview_tab(qt::overview_drawer_tab::tour);
+		require([&] { return summary->action()->isVisible() && summary->action()->isEnabled(); }, "the tour action is visible", std::chrono::seconds{ 30 });
+		const auto prepare = summary->shown().Kind == core::overview_tour_kind::prepare;
+		if (!prepare && summary->shown().Kind != core::overview_tour_kind::reader) {
+			fail("expected a cold profile with no draft in progress");
+		}
+		// On a closed pull request even the author follows Start tour.
+		// An open pull request also offers the author an explicit import.
+		summary->action()->click();
+		if (prepare) {
+			auto* const choices = editor->findChild<QComboBox*>(QStringLiteral("tourImportChoices"));
+			auto* const load    = editor->findChild<QPushButton*>(QStringLiteral("tourImport"));
+			require([&] { return choices && choices->isVisible() && choices->count() == 1 && load && load->isVisible() && load->isEnabled(); }, "the published index can be selected", std::chrono::seconds{ 45 });
+			choices->setCurrentIndex(0);
+			load->click();
+		}
+		say(prepare ? "tour-import:prepare" : "tour-import:start");
+		require([&] {
+			const auto& p = editor->shown();
+			return p.Draft && p.Draft->Remote && p.Draft->IndexBaseline && !p.Draft->Stops.empty() && !p.Loading && !p.Saving;
+		},
+				"the selected tour is imported", std::chrono::seconds{ 45 });
+		const auto draft  = *editor->shown().Draft;
+		auto       result = std::string{ "{\"root\":" } + std::to_string(draft.Remote->DatabaseId) + ",\"body\":" + json_text(draft.IndexBaseline->Raw)
+			+ ",\"read_only\":" + (draft.ReadOnly ? "true" : "false") + ",\"stops\":[";
+		if (!prepare && (editor->edit_tour_button()->isVisible() || aWindow.prepare_tour_action()->isVisible())) {
+			fail("a follower was offered writing controls: edit=" + std::to_string(editor->edit_tour_button()->isVisible())
+				 + " prepare=" + std::to_string(aWindow.prepare_tour_action()->isVisible()) + " offered=" + std::to_string(aWindow.tour_writing_offered())
+				 + " editor=" + std::to_string(editor->writing_offered()) + " readonly=" + std::to_string(draft.ReadOnly));
+		}
+		for (std::size_t i = 0; i < draft.Stops.size(); ++i) {
+			const auto& stop = draft.Stops[i];
+			if (!stop.Remote || !stop.Baseline || stop.Suggestion || stop.Acceptance || stop.CompletionOrigin != core::tour_completion_origin::unspecified) {
+				fail("each stop must retain its remote baseline without inferred private history");
+			}
+			editor->outline()->setCurrentRow(static_cast<int>(i), QItemSelectionModel::ClearAndSelect);
+			require([&] { return editor->selected_stop() && editor->selected_stop()->Id == stop.Id; }, "the selected imported stop");
+			if (i != 0) {
+				result += ',';
+			}
+			result += "{\"id\":" + std::to_string(stop.Remote->DatabaseId) + ",\"body\":" + json_text(stop.Baseline->Raw) + "}";
+		}
+		if (!editor->shown().Draft || *editor->shown().Draft != draft) {
+			fail("reading the imported stops changed the draft");
+		}
+		auto evidence = std::ofstream{ aOptions.Root / "tour-import.json", std::ios::binary };
+		evidence << result << "]}\n";
+		evidence.close();
+		if (!evidence) {
+			fail("could not record the imported tour");
+		}
+		say("tour-import:stops=" + std::to_string(draft.Stops.size()));
 	}
 
 	/// The changed lines of one side: `[number, text]` for every line a
@@ -2050,43 +2379,73 @@ namespace {
 		};
 		// The stop's own Accept, as the author presses it.
 		const auto acceptAll = [&] {
-			const auto count = static_cast<int>(editor->shown().Draft->Stops.size());
-			for (int row = 0; row < count; ++row) {
-				editor->outline()->setCurrentRow(row);
-				wait_for([] { return false; }, "the stop shows (expected)", std::chrono::seconds{ 1 });
-				const auto& draft = editor->shown().Draft;
-				const auto& stop  = draft->Stops[static_cast<std::size_t>(row)];
-				if (core::tour_stop_accepted(*draft, stop)) {
+			aWindow.open_tour_tab();
+			const auto count = editor->shown().Draft->Stops.size();
+			for (std::size_t row = 0; row < count; ++row) {
+				const auto id = editor->shown().Draft->Stops.at(row).Id;
+				editor->go_to_stop(id);
+				const auto selected = [&] { return editor->selected_stop() && editor->selected_stop()->Id == id; };
+				require(selected, "the requested stop is open");
+				const auto accepted = [&] { return selected() && core::tour_stop_accepted(*editor->shown().Draft, *editor->selected_stop()); };
+				if (accepted()) {
 					continue;
 				}
 				auto* const accept = editor->accept_button();
 				record("accept", "\"stop\":" + std::to_string(row + 1) + ",\"enabled\":" + (accept->isEnabled() ? "true" : "false") + ",\"visible\":" + (accept->isVisible() ? "true" : "false") + ",\"text\":" + json_text(text(accept->text())) + ",\"reason\":" + json_text(text(editor->accept_reason()->text())));
-				if (accept->isEnabled()) {
-					accept->click();
-					saved();
-				}
+				require([&] { return selected() && accept->isVisible() && accept->isEnabled(); }, "Accept is offered for the selected stop");
+				accept->click();
+				require(accepted, "the selected stop is accepted");
+				saved();
 			}
 			record("stops", "\"stops\":" + stopStates());
 		};
 		acceptAll();
-		const auto head   = [&] { return std::string{ core::canonical_hex(editor->shown().Draft->ObservedHead.value_or(editor->shown().Draft->Head)).view() }; };
-		const auto before = head();
-		checkpoint(aOptions.Root, "push", "{\"head\":" + json_text(before) + "}");
+		if (aOptions.Navigation) {
+			const auto& draft = *editor->shown().Draft;
+			if (draft.Stops.size() != 2U || !std::ranges::all_of(draft.Stops, [&](const core::tour_stop& aStop) {
+					return core::tour_stop_accepted(draft, aStop) && aStop.Original && aStop.Original->Commit == draft.Head;
+				})) {
+				fail("navigation requires two accepted stops at the original head");
+			}
+			record("navigation", "\"stops\":" + stopStates());
+		} else {
+			const auto head   = [&] { return std::string{ core::canonical_hex(editor->shown().Draft->ObservedHead.value_or(editor->shown().Draft->Head)).view() }; };
+			const auto before = head();
+			checkpoint(aOptions.Root, "push", "{\"head\":" + json_text(before) + "}");
 
-		// 3. After the push, as the author refreshes.
-		aWindow.github_refresh_action()->trigger();
-		require([&] { return editor->shown().Draft && head() != before && !editor->shown().Loading; }, "the tour sees the new head", std::chrono::seconds{ 300 });
-		// The window compares each stop's lines at the new head on its own;
-		// Accept waits for that, as an author would.
-		const auto compared = [&] {
-			const auto& draft = editor->shown().Draft;
-			return draft && std::ranges::none_of(draft->Stops, [&](const core::tour_stop& aStop) { return core::decide_tour_stop_acceptance(*draft, aStop).Reason == core::tour_acceptance_reason::unchecked; });
-		};
-		const auto checked = wait_for(compared, "the stops are compared at the new head", std::chrono::seconds{ 240 });
-		record("compared", std::string{ "\"compared\":" } + (checked ? "true" : "false"));
-		record("pushed", "\"head\":" + json_text(head()) + ",\"stops\":" + stopStates());
-		acceptAll();
-
+			// 3. After the push, as the author refreshes.
+			aWindow.github_refresh_action()->trigger();
+			require([&] { return editor->shown().Draft && head() != before && !editor->shown().Loading; }, "the tour sees the new head", std::chrono::seconds{ 300 });
+			// The window checks a stop against the displayed comparison. Open
+			// each place as in application_review_tour_publication_push.
+			const auto show = [&](const std::size_t aIndex, const std::string& aPath) {
+				aWindow.open_tour_tab();
+				editor->go_to_stop(editor->shown().Draft->Stops.at(aIndex).Id);
+				editor->trigger(qt::tour_editor_action::navigate_stop);
+				const auto        file    = core::file_identity_of(aPath);
+				const auto* const surface = aWindow.comparison_surface();
+				require([&] {
+					const auto& context = surface->current_context();
+					const auto& result  = surface->current_result();
+					return context && result && result->Alignment.Key == context->Key && context->Key.File == file
+						&& surface->current_semantic_index() && !surface->geometry_pending();
+				},
+						"the stop opens " + aPath, std::chrono::seconds{ 120 });
+			};
+			show(1U, aOptions.Second);
+			show(0U, aOptions.Path);
+			const auto compared = [&] {
+				const auto& draft = editor->shown().Draft;
+				return draft && std::ranges::none_of(draft->Stops, [&](const core::tour_stop& aStop) { return core::decide_tour_stop_acceptance(*draft, aStop).Reason == core::tour_acceptance_reason::unchecked; });
+			};
+			const auto checked = wait_for(compared, "the stops are compared at the new head", std::chrono::seconds{ 240 });
+			record("compared", std::string{ "\"compared\":" } + (checked ? "true" : "false"));
+			record("pushed", "\"head\":" + json_text(head()) + ",\"stops\":" + stopStates());
+			if (!checked) {
+				fail("a stop was not compared with the new head");
+			}
+			acceptAll();
+		}
 		// 4. Prepare and Publish.
 		aWindow.open_tour_tab();
 		aWindow.tour_editor()->show_publication(true);
@@ -2115,7 +2474,14 @@ namespace {
 		// tour to one review for it: Keep it to one review instead, then
 		// Re-pin to current head on stop 1, and prepares again. Stop 2's lines
 		// are no longer in the diff and stay at the earlier version.
-		if (!form->text().contains(QStringLiteral("one review"))) {
+		if (aOptions.ConversationStops) {
+			if (aOptions.FirstStop != 28U || aOptions.SecondStop != 20U || !form->text().contains(QStringLiteral("Every stop goes as its own conversation comment.")) || !form->text().contains(QStringLiteral("Stop 1 sits outside")) || !status->text().contains(QStringLiteral("non-atomic"))) {
+				fail("the off-hunk check needs the explicit conversation plan with stop 1 outside the patch");
+			}
+		} else if (aOptions.Navigation && (!editor->publication_shown().KeepOneReview.empty() || !form->text().contains(QStringLiteral("All two stops go in one review.")))) {
+			fail("a navigation check needs both stops in one review");
+		}
+		if (!aOptions.Navigation && !form->text().contains(QStringLiteral("one review"))) {
 			auto* const keep = editor->findChild<QPushButton*>(QStringLiteral("tourKeepOneReview"));
 			if (keep != nullptr && keep->isVisible() && !keep->isChecked()) {
 				keep->click();
@@ -2160,15 +2526,76 @@ namespace {
 					aWindow.grab().save(QString::fromStdString((aOptions.Root / ("tour-step-" + std::to_string(++rendered) + ".png")).string()));
 				}
 			}
-			return status->text().startsWith(QStringLiteral("Published")) || (editor->publication_banner() != nullptr && editor->publication_banner()->isVisible());
+			const auto& state = editor->publication_shown();
+			// The compatibility publication has its own success copy.
+			// Both plans report the same terminal phase.
+			return state.Phase == application::tour_publication_phase::published || state.Phase == application::tour_publication_phase::attention
+				|| state.Phase == application::tour_publication_phase::stopped || state.Banner.has_value();
 		};
 		watch();
+		auto updated = aWindow.pull_request_refresh().UpdatedAt;
 		find("tourPublish")->click();
 		require(watch, "the publication ends", std::chrono::seconds{ 300 });
 		record("published", panel() + ",\"link\":" + json_text(text(editor->findChild<QLabel*>(QStringLiteral("tourPublicationLink"))->text())));
 		aWindow.grab().save(QString::fromStdString((aOptions.Root / "tour-published.png").string()));
-		if (!status->text().startsWith(QStringLiteral("Published"))) {
+		if (editor->publication_shown().Phase != application::tour_publication_phase::published) {
 			fail("the tour did not publish");
+		}
+		if (aOptions.Maintenance) {
+			// [[BPR-1222]]. The second client reads the exact submitted IDs,
+			// replies once, and checks each subsequent ordering independently.
+			saved();
+			const auto original = editor->shown().Draft;
+			if (!original || !original->Remote || original->Stops.size() != 2U || !original->Stops[0].Remote || !original->Stops[1].Remote) {
+				fail("maintenance requires the original review and both published comments");
+			}
+			for (int round = 1; round <= 2; ++round) {
+				const auto step = "maintenance-" + std::to_string(round);
+				checkpoint(aOptions.Root, step, std::to_string(original->Remote->DatabaseId));
+				// Publishing requests a fresh pull read. Its completion renews the
+				// connection. A second press during that read can lose its lease
+				// before the first update request reaches GitHub.
+				require([&] {
+					const auto& refresh = aWindow.pull_request_refresh();
+					return refresh.Phase == core::refresh_phase::updated && refresh.Trigger == core::refresh_trigger::automatic
+						&& refresh.UpdatedAt && refresh.UpdatedAt != updated;
+				},
+						"the published snapshot settles before maintenance", std::chrono::seconds{ 180 });
+				editor->show_publication(false);
+				editor->show_stops();
+				const auto before = editor->shown().Draft;
+				if (!before || before->Remote != original->Remote || before->Stops.size() != 2U || before->Head != original->Head) {
+					fail("the submitted tour changed before maintenance");
+				}
+				const auto second = before->Stops[1].Id;
+				editor->outline()->setCurrentRow(1);
+				auto* const up = editor->findChild<QAction*>(QStringLiteral("tourMoveUp"));
+				require([&] { return up && up->isEnabled() && editor->selected_stop() && editor->selected_stop()->Id == second; }, "the second stop can move up");
+				up->trigger();
+				saved();
+				const auto reversed = [&] {
+					const auto& draft = editor->shown().Draft;
+					return draft && draft->Remote == original->Remote && draft->Head == original->Head && draft->Stops.size() == 2U
+						&& draft->Stops[0].Remote == before->Stops[1].Remote && draft->Stops[1].Remote == before->Stops[0].Remote;
+				};
+				require(reversed, "the local order reverses without replacing either comment");
+				acceptAll();
+				find("tourPreparePublication")->click();
+				require([&] { return find("tourPublish")->isEnabled(); }, "maintenance offers a separate preview");
+				if (!reversed() || !editor->publication_preview()->original_body().contains("non-atomic")) {
+					fail("maintenance must preview separate edits on the same two comments");
+				}
+				record(step + "-prepared", panel());
+				updated = aWindow.pull_request_refresh().UpdatedAt;
+				find("tourPublish")->click();
+				require(watch, "the update ends", std::chrono::seconds{ 300 });
+				record(step, panel());
+				if (!status->text().startsWith(QStringLiteral("Published:"))) {
+					fail("the tour update did not publish");
+				}
+				saved();
+				require(reversed, "the submitted order retains the original review and comments");
+			}
 		}
 
 		// 5. Approve, as the reviewer presses it. A window with a published
@@ -2622,6 +3049,18 @@ try {
 	QApplication qtApplication{ argc, argv };
 	QApplication::setQuitOnLastWindowClosed(false);
 	const auto chosen = parse(QCoreApplication::arguments());
+#if defined(BPR_LIVE_FEEDBACK_COURSE)
+	if (chosen.Course != "feedback-response" || std::filesystem::canonical(chosen.Agent) != std::filesystem::canonical(std::filesystem::path{ QCoreApplication::applicationDirPath().toStdString() } / "bpr_fixture_agent")) {
+		fail("this executable only runs the feedback course with its adjacent fixture agent");
+	}
+#else
+	if (chosen.Course == "feedback-response") {
+		fail("use the tests-disabled live_feedback course for inline publication");
+	}
+#endif
+	if (chosen.Course == "tour-import" && (std::filesystem::exists(chosen.Root / "data") || std::filesystem::exists(chosen.Root / "tour-import.json"))) {
+		fail("tour import needs a fresh root");
+	}
 	std::filesystem::create_directories(chosen.Root / "data");
 	std::filesystem::permissions(chosen.Root / "data", std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
 
@@ -2659,7 +3098,7 @@ try {
 
 	app::github_application* owner    = nullptr;
 	auto                     terminal = false;
-	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "live-draft" || chosen.Course == "live-draft-push" }, [&](app::profile_desktop_startup_result aResult) {
+	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "live-draft" || chosen.Course == "live-draft-push" || chosen.Course == "feedback-response" }, [&](app::profile_desktop_startup_result aResult) {
 		terminal = true;
 		if (aResult) {
 			owner = *aResult;
@@ -2676,7 +3115,19 @@ try {
 	auto* const window = owner->window(owner->windows().front());
 	const auto  login  = sign_in(*window, chosen.Login);
 	say("login:" + login);
-	if (chosen.Course == "observer") {
+	if (chosen.Course == "tour-import") {
+		answer.stop();
+		try {
+			if (login != chosen.Login) {
+				fail("the requested account was not connected");
+			}
+			tour_import_course(chosen, *window);
+		} catch (...) {
+			owner->begin_shutdown();
+			wait_for([&] { return owner->status().ShutdownComplete; }, "shutdown after import refusal", std::chrono::seconds{ 60 });
+			throw;
+		}
+	} else if (chosen.Course == "observer") {
 		observer_course(chosen, *window);
 	} else if (chosen.Course == "epoch") {
 		epoch_course(chosen, *window);
@@ -2706,10 +3157,28 @@ try {
 		live_draft_push_course(chosen, *owner, *window);
 	} else if (chosen.Course == "babysit") {
 		babysit_course(chosen, *window);
-	} else if (chosen.Course == "babysit-acts") {
-		babysit_acts_course(chosen, *window);
+	} else if (chosen.Course == "babysit-acts" || chosen.Course == "babysit-reminder") {
+		if (chosen.Course == "babysit-reminder" && login != chosen.Login) {
+			fail("the reminder requires the author account");
+		}
+		babysit_acts_course(chosen, *owner, *window);
 	} else if (chosen.Course == "babysit-update") {
 		babysit_update_course(chosen, *window);
+	} else if (chosen.Course == "failed-check") {
+		if (login != "MikeMarcin") {
+			fail("the failed-check course requires the designated author");
+		}
+		failed_check_course(chosen, *window);
+	} else if (chosen.Course == "feedback-response") {
+		if (login != chosen.Login) {
+			fail("the owner must be the active account");
+		}
+		feedback_response_course(chosen, *window);
+	} else if (chosen.Course == "address-feedback") {
+		if (login != "MikeMarcin") {
+			fail("the Address feedback course requires the designated author");
+		}
+		address_feedback_course(chosen, *window);
 	} else {
 		reader_course(chosen, *window);
 	}

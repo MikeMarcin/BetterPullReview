@@ -28,13 +28,13 @@
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/event_loop_executor.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/motion_observer.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/source_find_bar.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #include "github_application/profile_hosts.hpp"
 #include "github_application/queue_notifications.hpp"
 #include "github_application/session_settings.hpp"
@@ -440,7 +440,7 @@ namespace bpr::app {
 		Window->set_enhance_prompts([this] {
 			auto offered = std::vector<qt::enhance_prompt>{ };
 			for (const auto& choice : core::flow_prompt_choices(core::prompt_flow::enhance, core::prompt_set_for_repository(PromptMacroSet, prompt_repository()).macros())) {
-				offered.push_back({ .Id = choice.Shipped ? std::string{ } : choice.Id, .Name = QString::fromStdString(choice.Name) });
+				offered.push_back({ .Id = choice.Id == core::shipped_flow_prompt(core::prompt_flow::enhance).Id ? std::string{ } : choice.Id, .Name = QString::fromStdString(choice.Name) });
 			}
 			return offered;
 		});
@@ -969,7 +969,7 @@ namespace bpr::app {
 					PendingWriting.reset();
 					WritingState.cancel();
 					if (test) {
-						Window->writing_hooks()->show_notice("Writing request was refused by the selected agent host.");
+						Window->flow_editor()->show_notice("Writing request was refused by the selected agent host.");
 					} else {
 						Window->tour_editor()->show_writing_notice(QStringLiteral("Writing request was refused by the selected agent host. Manual editing is available."));
 					}
@@ -1402,6 +1402,12 @@ namespace bpr::app {
 							core::diff_side::right));
 				}
 				observe_base_numbering();
+				if (ReviewSourceMaterial && ReviewSourceMaterial->Key.EarlierUnavailable) {
+					present_filtered_comment();
+					if (SelectedSemanticSelection) {
+						present_review_draft(*SelectedSemanticSelection);
+					}
+				}
 				refresh_review_conversations();
 				// Before the ledger observation, because it is about the
 				// panes rather than about the review, and because
@@ -1423,6 +1429,18 @@ namespace bpr::app {
 			},
 			[this](const application::diff_failure_publication& aFailure) {
 				const auto current = SelectedDiffPublication && SelectedDiffPublication->Key == aFailure.Context.Key;
+				if (current && aFailure.Reason == core::diff_reason_code::missing_left_blob
+					&& SelectedDiffRequest == std::optional{ SelectedDiffPublication->Request }
+					&& EpochHost && EpochHost->context(SelectedDiffPublication->Request.WorkbenchAuthority) == std::optional{ SelectedDiffPublication->Request.Diff }
+					&& SelectedDiffPublication->Key.RightBlob && SelectedDiffPublication->RightEndpoint) {
+					auto& publication = *SelectedDiffPublication;
+					publication.Key.LeftBlob.reset();
+					publication.Key.EarlierUnavailable = true;
+					publication.LeftPath.reset();
+					publication.LeftEndpoint.reset();
+					request_diff(publication.Key, publication.Request.Diff.Comparison, publication.Request.Diff.Options, publication.Request.File.PresentationPath);
+					return;
+				}
 				if (current) {
 					SelectedDiffRequest.reset();
 				}
@@ -1547,9 +1565,8 @@ namespace bpr::app {
 				if (PendingWriting && !PendingWriting->Enhance && PendingWriting->Request.Target.HookRevision != aPreferences.WritingHooks.Revision) {
 					cancel_writing();
 				}
-				Window->writing_hooks()->present(aPreferences.WritingHooks);
-				// [[BPR-1090]] The feedback hook's row says whether the label helper sends it.
-				Window->writing_hooks()->present_label_helper(aPreferences.Behaviour.LabelHelper);
+				Window->flow_editor()->present(aPreferences.WritingHooks);
+				Window->flow_editor()->present_label_helper(aPreferences.Behaviour.LabelHelper);
 #if defined(BPR_AGENT_INTEGRATIONS)
 				// [[BPR-1301]]. The next Claude launch reads what this
 				// profile has just published, and so does the row.
@@ -1684,31 +1701,15 @@ namespace bpr::app {
 				return application::clone_lookup{ .Links = std::move(view.Links), .Folders = std::move(view.Folders), .Reads = reads };
 			});
 		}
-		// [[BPR-1752]], RFC-BPR-0092 D1. The review skill: the
-		// built-in default until the profile edits it.
-		ReviewSkillStore = adapters::sqlite::make_review_skill_store(ApplicationDataRoot);
-		{
-			auto dependencies     = application::review_skill_dependencies{ };
-			dependencies.Store    = ReviewSkillStore.get();
-			dependencies.BuiltIn  = std::string{ application::built_in_review_skill() };
-			dependencies.SaveCopy = [](const std::string& aText) { return save_review_skill_copy(aText); };
-			dependencies.Effects  = &WorkbenchEffects;
-			dependencies.Decision = &DecisionLane;
-			dependencies.Publish  = [this](const application::review_skill_projection& aProjection) {
-				if (!Closing && Window != nullptr) {
-					Window->review_skill()->present(aProjection, std::string{ application::built_in_review_skill() });
-					Window->writing_hooks()->present_review_skill_changed(Window->review_skill()->changed());
-				}
-			};
-			ReviewSkill = std::make_unique<application::review_skill_host>(std::move(dependencies));
-		}
-		ReviewSkill->load();
 		// [[BPR-2016]], RFC-BPR-0107. Import and export of agents and
 		// prompts: the file and the stores on the effect lane, no process.
 		AgentConfigurationStore = adapters::sqlite::make_agent_configuration_store(ApplicationDataRoot);
 		{
-			auto dependencies  = application::agent_configuration_dependencies{ };
-			dependencies.Store = AgentConfigurationStore.get();
+			auto dependencies           = application::agent_configuration_dependencies{ };
+			dependencies.Store          = AgentConfigurationStore.get();
+			dependencies.SavePromptCopy = [root = Profile->prompt_recovery_scratch()](const std::string_view aName, const std::string_view aText) {
+				return save_prompt_copy(root, aName, aText);
+			};
 			// [[BPR-2283]]. A regular file only: a FIFO or a folder dropped or
 			// chosen is refused, never waited on.
 			dependencies.ReadFile  = [](const std::string& aPath, const std::size_t aLimit) { return read_bounded_regular_file(aPath, aLimit + 1U); };
@@ -1728,6 +1729,12 @@ namespace bpr::app {
 			dependencies.Effects  = &WorkbenchEffects;
 			dependencies.Decision = &DecisionLane;
 			AgentConfiguration    = std::make_unique<application::agent_configuration_host>(std::move(dependencies));
+			QTimer::singleShot(0, Window.get(), [this] {
+				if (!Closing && !Profile->PromptReceiptsRequested) {
+					Profile->PromptReceiptsRequested = true;
+					present_saved_prompts();
+				}
+			});
 		}
 		// [[BPR-1753]], owner decision (b) 2026-10-23. One
 		// conversation per pull request, kept with the setup.
@@ -1884,15 +1891,25 @@ namespace bpr::app {
 		compose_agent_setup_view();
 		observe_conversation();
 #endif
-		Window->writing_hooks()->set_dispatch(
-			[this](core::writing_hook aHook, std::string aText) {
-				if (Closing || !Profile->WorkbenchPreferences->apply_writing_hook(aHook, aText)) {
+		Window->flow_editor()->set_dispatch(
+			[this](const std::string_view aId, std::string aText) {
+				if (Closing) {
+					return false;
+				}
+				if (const auto key = core::find_flow(aId)) {
+					return Profile->WorkbenchPreferences->apply_flow_prompt(*key, std::move(aText));
+				}
+				const auto feature = application::writing_hook_of_purpose(aId);
+				if (!feature || !core::feature_hook(*feature)) {
+					return false;
+				}
+				if (!Profile->WorkbenchPreferences->apply_writing_hook(*feature, aText)) {
 					return false;
 				}
 #if defined(BPR_AGENT_INTEGRATIONS)
 				// [[BPR-2016]]. A saved override was written against today's built-in.
 				if (AgentConfiguration) {
-					AgentConfiguration->record_written_against(aHook, std::move(aText));
+					AgentConfiguration->record_written_against(*feature, std::move(aText));
 				}
 #endif
 				return true;

@@ -4,6 +4,7 @@
 #include "bpr/core/appearance_contrast.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/diff_semantics.hpp"
+#include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/comparison_scroll_controller.hpp"
 #include "bpr/qt/diff_link_map.hpp"
@@ -684,6 +685,47 @@ namespace {
 				}
 			}
 		}
+	}
+
+	class palette_probe final : public QWidget
+	{
+	public:
+		using QWidget::QWidget;
+		int    Changes = 0;
+		QColor Accent;
+
+	protected:
+		void changeEvent(QEvent* aEvent) override
+		{
+			if (aEvent->type() == QEvent::PaletteChange) {
+				++Changes;
+				Accent = qt::agent_accent(palette());
+			}
+			QWidget::changeEvent(aEvent);
+		}
+	};
+
+	auto test_review_palette_notifies_each_child_once() -> void
+	{
+		auto          profile = qt::appearance_profile{ };
+		QWidget       window;
+		palette_probe inherited{ &window };
+		palette_probe separate{ &window, Qt::Window };
+		palette_probe unrelated;
+		profile.apply_to_review_window(window);
+		const auto separatePalette = separate.palette();
+		inherited.Changes = separate.Changes = 0;
+		expect(profile.select_mode(core::appearance_mode::dark), "the test switches to the dark theme");
+		profile.apply_to_review_window(window);
+		expect(inherited.Changes == 1, "a widget inheriting the new palette needs only Qt's notification");
+		expect(separate.Changes == 1 && separate.palette() == separatePalette, "a separate child window learns the accent without inheriting the palette");
+		expect(inherited.Accent == profile.color(role::agent_accent) && separate.Accent == inherited.Accent, "both read the new accent during delivery");
+		expect(profile.customise(role::agent_accent, { 80U, 90U, 100U, 255U }), "a custom accent can change alone");
+		profile.apply_to_review_window(window);
+		expect(inherited.Changes == 2 && separate.Changes == 2 && inherited.Accent == QColor{ 80, 90, 100 } && separate.Accent == inherited.Accent, "an accent-only change still reaches both children");
+		profile.apply_to_review_window(window);
+		expect(inherited.Changes == 2 && separate.Changes == 2 && unrelated.Changes == 0, "an identical reapplication and widgets outside the window need no notification");
+		static_cast<void>(qt::set_agent_accent(std::nullopt));
 	}
 
 	auto test_immediate_preview_updates_without_restart() -> void
@@ -2783,6 +2825,7 @@ auto main(int argc, char** argv) -> int
 	test_the_core_decides_which_variant_applies();
 	test_applies_semantic_colors_without_forcing_style_or_stylesheet();
 	test_navigation_icons_follow_every_profile_palette();
+	test_review_palette_notifies_each_child_once();
 	test_immediate_preview_updates_without_restart();
 	test_customisation_round_trips_through_the_durable_record();
 	test_a_stored_palette_customises_exactly_one_variant();

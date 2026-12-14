@@ -338,6 +338,7 @@ namespace bpr::application {
 		std::stop_source         FullHeadStop;
 		std::uint64_t            FullHeadGeneration = 0U;
 		std::vector<std::string> Existing;
+		std::uint64_t            FolderRevision     = 0U;
 		std::uint64_t            VerifyGeneration   = 0U;
 		std::uint64_t            DiscoverGeneration = 0U;
 		std::uint64_t            ChoiceGeneration   = 0U;
@@ -376,8 +377,11 @@ namespace bpr::application {
 				}
 				return answer;
 			},
-			[self = Implementation](loaded aLoaded) {
-				if (aLoaded.Folders) {
+			[self = Implementation, revision = host.FolderRevision](loaded aLoaded) {
+				// [[BPR-2603]]. Settings can accept a new list before the
+				// initial read returns. Keep that edit, even if the reviewer
+				// removed the last folder. Links and suggestions still load.
+				if (aLoaded.Folders && revision == self->FolderRevision) {
 					self->Projection.Folders = std::move(*aLoaded.Folders);
 				}
 				if (aLoaded.Links) {
@@ -614,6 +618,7 @@ namespace bpr::application {
 		if (kept == host.Projection.Folders) {
 			return;
 		}
+		++host.FolderRevision;
 		host.Projection.Folders = std::move(kept);
 		host.save_folders();
 		host.discover();

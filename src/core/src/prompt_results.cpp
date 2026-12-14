@@ -1,5 +1,6 @@
 #include "bpr/core/prompt_results.hpp"
 
+#include "bpr/core/enhance_prompts.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/skill_references.hpp"
@@ -249,38 +250,55 @@ namespace bpr::core {
 		return rows;
 	}
 
+	namespace {
+		constexpr auto Flows = std::array{
+			flow_definition{ .Key = flow_prompt::question, .Id = "flow.agent-tab.question", .Name = "Typed question", .Result = prompt_result::answer, .Action = std::nullopt, .SuggestedComment = true },
+			flow_definition{ .Key = flow_prompt::outline, .Id = "flow.tour.outline", .Name = "Tour outline", .Result = prompt_result::tour_outline, .Action = writing_hook::outline },
+			flow_definition{ .Key = flow_prompt::comment, .Id = "flow.tour.stop-comment", .Name = "Stop comment", .Result = prompt_result::tour_stop_comment, .Action = writing_hook::comment },
+			flow_definition{ .Key = flow_prompt::tour_draft, .Id = "flow.tour.draft", .Name = "Draft tour", .Result = prompt_result::tour_draft, .Action = std::nullopt },
+			flow_definition{ .Key = flow_prompt::tour_stop, .Id = "flow.tour.chat-stop", .Name = "Chat about a tour stop", .Result = prompt_result::tour_reply, .Action = std::nullopt },
+			flow_definition{ .Key = flow_prompt::tour_part, .Id = "flow.tour.chat-part", .Name = "Chat about part of a tour", .Result = prompt_result::tour_reply, .Action = std::nullopt },
+			flow_definition{ .Key = flow_prompt::tour_whole, .Id = "flow.tour.chat-whole", .Name = "Chat about a tour", .Result = prompt_result::tour_reply, .Action = std::nullopt },
+			flow_definition{ .Key = flow_prompt::enhance_stop, .Id = "flow.enhance.tour-stop", .Name = "Enhance a tour stop", .Result = prompt_result::rewrite_text, .Action = writing_hook::enhance_stop },
+			flow_definition{ .Key = flow_prompt::enhance_writing, .Id = "flow.enhance.writing", .Name = "Enhance writing", .Result = prompt_result::rewrite_text, .Action = writing_hook::enhance_writing },
+			flow_definition{ .Key = flow_prompt::workshop, .Id = "flow.workshop", .Name = "Workshop a comment", .Result = prompt_result::answer, .Action = writing_hook::feedback, .SuggestedComment = true },
+			flow_definition{ .Key = flow_prompt::workshop_labels, .Id = "flow.workshop.labels", .Name = "Workshop a comment with labels", .Result = prompt_result::answer, .Action = std::nullopt, .SuggestedComment = true },
+			flow_definition{ .Key = flow_prompt::local_description, .Id = "flow.local.description", .Name = "Description", .Result = prompt_result::description, .Action = writing_hook::local_description },
+			flow_definition{ .Key = flow_prompt::local_discussion, .Id = "flow.local.discussion", .Name = "Discuss the draft", .Result = prompt_result::draft_proposals, .Action = writing_hook::local_discussion },
+			flow_definition{ .Key = flow_prompt::local_commit_message, .Id = "flow.local.commit-message", .Name = "Commit message", .Result = prompt_result::commit_message, .Action = writing_hook::local_commit_message },
+			flow_definition{ .Key = flow_prompt::local_run_check, .Id = "flow.local-draft.run-check", .Name = "Run a check", .Result = prompt_result::check_plan_report, .Action = writing_hook::local_run_check },
+			flow_definition{ .Key = flow_prompt::review_latest_upload, .Id = "flow.review.latest-upload", .Name = "What changed since my review", .Result = prompt_result::report, .Action = writing_hook::review_latest_upload },
+			flow_definition{ .Key = flow_prompt::review_proposed_fix, .Id = "flow.review.was-addressed", .Name = "Was this addressed?", .Result = prompt_result::thread_claims, .Action = writing_hook::review_proposed_fix },
+			flow_definition{ .Key = flow_prompt::review_explain_file, .Id = "flow.review.explain-file", .Name = "Explain this file", .Result = prompt_result::report, .Action = writing_hook::review_explain_file },
+			flow_definition{ .Key = flow_prompt::review_suggest_change, .Id = "flow.review.suggest-change", .Name = "Suggest the change", .Result = prompt_result::line_suggestion, .Action = writing_hook::review_suggest_change },
+			flow_definition{ .Key = flow_prompt::review_update_from_target, .Id = "flow.review.update-from-target", .Name = "Update from target with agent", .Result = prompt_result::answer, .Action = writing_hook::review_update_from_target },
+			flow_definition{ .Key = flow_prompt::reconcile_move, .Id = "flow.agent.reconcile-move", .Name = "Reconcile after an update", .Result = prompt_result::answer, .Action = writing_hook::reconcile_move },
+			flow_definition{ .Key = flow_prompt::review_check_failure, .Id = "flow.review.check-failure", .Name = "Why the check failed", .Result = prompt_result::answer, .Action = writing_hook::review_check_failure },
+			flow_definition{ .Key = flow_prompt::local_self_review, .Id = "flow.local-draft.self-review", .Name = "Review my draft", .Result = prompt_result::findings_report, .Action = writing_hook::local_self_review },
+			flow_definition{ .Key = flow_prompt::local_feedback_evaluate, .Id = "flow.local-draft.feedback-evaluate", .Name = "Evaluate feedback", .Result = prompt_result::answer, .Action = writing_hook::local_feedback_evaluate },
+			flow_definition{ .Key = flow_prompt::local_feedback_reply, .Id = "flow.local-draft.feedback-reply", .Name = "Draft feedback replies", .Result = prompt_result::answer, .Action = writing_hook::local_feedback_reply },
+			flow_definition{ .Key = flow_prompt::enhance_shorten, .Id = "flow.enhance.shorten", .Name = "Make it shorter", .Result = prompt_result::rewrite_text, .Action = std::nullopt },
+		};
+		static_assert(Flows.size() == flow_prompt_count);
+	}
+	auto flow_definitions() noexcept -> std::span<const flow_definition> { return Flows; }
+	auto find_flow(const std::string_view aId) noexcept -> std::optional<flow_prompt>
+	{
+		const auto found = std::ranges::find(Flows, aId, &flow_definition::Id);
+		return found == Flows.end() ? std::nullopt : std::optional{ found->Key };
+	}
+	auto flow_of_hook(const writing_hook aAction) noexcept -> std::optional<flow_prompt>
+	{
+		const auto found = std::ranges::find(Flows, std::optional{ aAction }, &flow_definition::Action);
+		return found == Flows.end() ? std::nullopt : std::optional{ found->Key };
+	}
 	auto result_of_hook(const writing_hook aHook) noexcept -> std::optional<prompt_result>
 	{
-		switch (aHook) {
-		case writing_hook::outline:              return prompt_result::tour_outline;
-		case writing_hook::comment:              return prompt_result::tour_stop_comment;
-		case writing_hook::enhance_stop:
-		case writing_hook::enhance_writing:      return prompt_result::rewrite_text;
-		case writing_hook::local_description:    return prompt_result::description;
-		case writing_hook::local_discussion:     return prompt_result::draft_proposals;
-		case writing_hook::local_commit_message: return prompt_result::commit_message;
-		case writing_hook::review_latest_upload:
-		case writing_hook::review_explain_file:  return prompt_result::report;
-		// The old ID's "proposed fix" is Was this addressed?, not the Feature.
-		case writing_hook::review_proposed_fix:   return prompt_result::thread_claims;
-		case writing_hook::review_suggest_change: return prompt_result::line_suggestion;
-		case writing_hook::local_run_check:       return prompt_result::check_plan_report;
-		// RFC-BPR-0115 ([[BPR-2069]]). Review my change: prose, then the
-		// bpr-findings block its cards are made from.
-		case writing_hook::local_self_review: return prompt_result::findings_report;
-		// The comment workshop, the typed question's comment style, and the
-		// two update runs answer in words. RFC-BPR-0123 ([[BPR-2108]],
-		// [[BPR-2110]]): Evaluate feedback and Draft replies answer in prose,
-		// then the block their own prompts define.
-		case writing_hook::local_feedback_evaluate:
-		case writing_hook::local_feedback_reply:
-		case writing_hook::feedback:
-		case writing_hook::suggested_comment:
-		case writing_hook::review_update_from_target:
-		case writing_hook::reconcile_move:
-		case writing_hook::review_check_failure:      return prompt_result::answer;
-		case writing_hook::writing_style:
-		case writing_hook::comment_labels:            return std::nullopt;
+		if (aHook == writing_hook::suggested_comment) {
+			return prompt_result::answer;
+		}
+		if (const auto key = flow_of_hook(aHook)) {
+			return Flows[static_cast<std::size_t>(*key)].Result;
 		}
 		return std::nullopt;
 	}
@@ -335,11 +353,35 @@ namespace bpr::core {
 		return { };
 	}
 
+	namespace {
+		constexpr auto shorten_id = std::string_view{ "flow.enhance.shorten" };
+
+		[[nodiscard]] auto offered_in(const prompt_macro& aMacro, const prompt_flow aFlow) -> bool
+		{
+			return !aMacro.BuiltIn && aMacro.On && flow_of_result(aMacro.Body.Result) == std::optional{ aFlow };
+		}
+	}
+
+	auto enhance_prompt_override(const std::string_view aId, const std::span<const prompt_macro> aMacros) -> std::optional<std::string>
+	{
+		if (aId == shorten_id) {
+			return std::string{ shorten_instructions };
+		}
+		const auto chosen = std::ranges::find_if(aMacros, [aId](const prompt_macro& aMacro) { return offered_in(aMacro, prompt_flow::enhance) && aMacro.Id == aId; });
+		if (chosen == aMacros.end() || aId == shipped_flow_prompt(prompt_flow::enhance).Id) {
+			return std::nullopt;
+		}
+		return chosen->Body.Template;
+	}
+
 	auto flow_prompt_choices(const prompt_flow aFlow, const std::span<const prompt_macro> aMacros) -> std::vector<flow_prompt_choice>
 	{
 		auto choices = std::vector{ shipped_flow_prompt(aFlow) };
+		if (aFlow == prompt_flow::enhance) {
+			choices.push_back({ .Id = std::string{ shorten_id }, .Name = "Make it shorter", .Shipped = true });
+		}
 		for (const auto& macro : aMacros) {
-			if (macro.BuiltIn || !macro.On || flow_of_result(macro.Body.Result) != std::optional{ aFlow } || std::ranges::contains(choices, macro.Id, &flow_prompt_choice::Id)) {
+			if (!offered_in(macro, aFlow) || std::ranges::contains(choices, macro.Id, &flow_prompt_choice::Id)) {
 				continue;
 			}
 			choices.push_back({ .Id = macro.Id, .Name = macro.Body.Name, .Shipped = false });

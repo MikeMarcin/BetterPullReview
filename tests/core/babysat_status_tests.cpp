@@ -148,7 +148,13 @@ namespace {
 
 	void test_a_failure_this_change_caused_or_with_no_answer_is_fixed()
 	{
-		const auto now    = failed();
+		const auto now      = failed();
+		auto       prepared = after(now);
+		prepared.Preparations.push_back({ .Ref = ref, .Kind = core::babysat_preparation_kind::check_failure, .Subject = "build-linux", .Head = head, .StartedAt = start + 30, .Outcome = core::babysat_preparation_outcome::answered, .Answer = "**Flaky.** Runner disconnected." });
+		const auto selected = [&] { return core::babysat_status_with_workflow(prepared, prepared.PullRequests.front(), now, { }, std::nullopt, start + 80).Button; };
+		expect(selected() == babysat_button::rerun, "the stored verdict on this head offers Rerun");
+		prepared.Preparations.front().Discarded = true;
+		expect(selected() == babysat_button::fix_failure, "discarded answers offer no write");
 		const auto caused = status(after(now), now, { verdict(core::babysat_failure_verdict::caused) });
 		expect(caused.Button == babysat_button::fix_failure && !caused.Act, "AC02: the agent says this change caused it: Fix the failure, which writes nothing");
 		const auto* claim = wrong(caused, "The agent says this change caused it");
@@ -172,6 +178,35 @@ namespace {
 		expect(wrong(shown, "Returned: alice requested changes; 2 conversations await your reply") != nullptr, "what is wrong says who returned it");
 		const auto* proposal = wrong(shown, "The agent's proposal: fix 2, answer 1");
 		expect(proposal != nullptr && proposal->Claim, "the prepared proposal is the agent's claim");
+	}
+
+	void test_the_workflow_raises_only_on_its_own_completion()
+	{
+		auto       state    = babysat();
+		auto&      pull     = state.PullRequests.front();
+		const auto running  = core::babysat_workflow{ .Ref = ref, .Head = head, .Running = true };
+		auto       done     = running;
+		done.Running        = false;
+		done.Response.Stage = core::babysat_response_stage::proposal_ready;
+		const auto count    = pull.Log.size();
+		expect(core::finish_babysat_workflow(pull, running, done, true, start + 20).empty(), "a proposal already in front stays quiet");
+		auto stale = done;
+		stale.Head = base1;
+		expect(core::finish_babysat_workflow(pull, running, stale, false, start + 20).empty(), "a different head cannot complete the run");
+		stale = done;
+		stale.Ref.Number += 1;
+		expect(core::finish_babysat_workflow(pull, running, stale, false, start + 20).empty(), "another pull request cannot complete the run");
+		expect(core::finish_babysat_workflow(pull, done, done, false, start + 20).empty(), "a projection is not a completion");
+		expect(pull.Log.size() == count, "no quiet or unrelated completion changes the log");
+		expect(core::finish_babysat_workflow(pull, running, done, false, start + 20).find("proposal") != std::string::npos && core::babysat_raised_unseen(pull), "an away proposal raises");
+		const auto shown = core::babysat_status_with_workflow(state, pull, read(), std::span{ &done, 1U }, std::nullopt, start + 21);
+		expect(shown.Raised && shown.Button == babysat_button::address_feedback && !shown.Act, "a pending decision offers no write");
+		done.Response.Stage   = core::babysat_response_stage::result_ready;
+		done.Response.Files   = 3U;
+		done.Response.Replies = 7U;
+		expect(core::finish_babysat_workflow(pull, running, done, false, start + 30).find("3 files changed and 7 replies drafted") != std::string::npos, "an away result raises with the actual counts");
+		done.Response.Stage = core::babysat_response_stage::published;
+		expect(core::finish_babysat_workflow(pull, running, done, false, start + 40).empty() && pull.Log.size() == count + 2U, "publication never raises");
 	}
 
 	void test_a_proposal_or_result_waiting_is_addressed()
@@ -386,6 +421,7 @@ auto main() -> int
 	test_a_failure_the_agent_says_is_flaky_or_unrelated_is_rerun();
 	test_a_failure_this_change_caused_or_with_no_answer_is_fixed();
 	test_returned_is_addressed();
+	test_the_workflow_raises_only_on_its_own_completion();
 	test_a_proposal_or_result_waiting_is_addressed();
 	test_behind_a_base_that_must_be_merged_in_is_merged();
 	test_a_conflict_is_opened();

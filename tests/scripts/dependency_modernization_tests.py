@@ -580,6 +580,10 @@ class DependencyModernizationTests(unittest.TestCase):
         )
         targets = {record.split("|", 2)[2] for record in records}
         self.assertIn("Threads::Threads", targets)
+        self.assertEqual(
+            "OpenSSL|CMAKE_MODULE|OpenSSL::Crypto" in records,
+            sys.platform == "linux" and "Qt6::Network" in targets,
+        )
         # [[BPR-1618]]. Source matching is also a core dependency.
         self.assertIn("RE2|PINNED_ARCHIVE|BetterPullReview::RE2", records)
         # [[BPR-1450]]. Every graph, Qt or not, builds the core's SHA-1.
@@ -624,7 +628,7 @@ class DependencyModernizationTests(unittest.TestCase):
             ).read_text(encoding="utf-8")
             self.assertIn("Threads|TOOLCHAIN|Threads::Threads", audit)
             self.assertIn("RE2|PINNED_ARCHIVE|BetterPullReview::RE2", audit)
-            for dependency in ("Python3", "Git", "Qt6", "LibSecret"):
+            for dependency in ("Python3", "Git", "Qt6", "LibSecret", "OpenSSL"):
                 self.assertNotIn(dependency, audit)
 
     def test_qt_provider_off_requires_a_caller_installed_qt(self) -> None:
@@ -1092,6 +1096,43 @@ class DependencyModernizationTests(unittest.TestCase):
         self.assertIn("GUARD FUNCTION", bootstrap)
         self.assertIn("bpr_cpm_cache_default_directory", bootstrap)
         self.assertIn("bpr_resolve_cpm_source_cache", bootstrap)
+
+    def test_cpm_download_only_uses_no_independent_build(self) -> None:
+        # A separate FetchContent project would miss the parent project's
+        # Visual Studio globals, including the vcpkg opt-out.
+        with contained_temporary_directory() as directory:
+            root = Path(directory)
+            cache = root / "cache"
+            shutil.copytree(CPM_SOURCE_CACHE / "cpm", cache / "cpm")
+            source = root / "source"
+            source.mkdir()
+            (source / "local").mkdir()
+            (source / "local/content.txt").write_text("fixture", encoding="utf-8")
+            (source / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.4.2)\n"
+                "project(DownloadOnly LANGUAGES NONE)\n"
+                "set(BPR_DEPENDENCY_OFFLINE ON)\n"
+                f"include([==[{(ROOT / 'cmake/AitoCpm.cmake').as_posix()}]==])\n"
+                "bpr_load_cpm()\n"
+                'bpr_cpm_cached_source(BprProbe 1.0.0 "${CMAKE_CURRENT_SOURCE_DIR}/local")\n'
+                'file(READ "${BprProbe_SOURCE_DIR}/content.txt" content)\n'
+                'if(NOT content STREQUAL "fixture")\n'
+                '    message(FATAL_ERROR "CPM did not provide the fixture")\n'
+                "endif()\n",
+                encoding="utf-8",
+            )
+            build = root / "build"
+            configured = subprocess.run(
+                [
+                    str(CMAKE_COMMAND), "-Werror=author", "-S", str(source), "-B", str(build),
+                    "-G", "Ninja", f"-DCPM_SOURCE_CACHE={cache}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+            self.assertEqual(list(build.rglob("CMakeCache.txt")), [build / "CMakeCache.txt"])
 
     def test_presets_do_not_hardcode_repo_local_cpm_cache(self) -> None:
         presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))

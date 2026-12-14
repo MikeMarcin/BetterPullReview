@@ -4,6 +4,7 @@
 #include "../../src/adapters/sqlite/src/sqlite_connection.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
+#include "bpr/adapters/sqlite/testing.hpp"
 #if defined(BPR_TEST_AGENT_SETUP_HOST)
 	#include "bpr/application/agent_setup_host.hpp"
 #endif
@@ -13,6 +14,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -422,7 +424,17 @@ try {
 	const auto sessionsPath = scratch.path() / "state/v1/agent-sessions.sqlite3";
 	auto       store        = adapters::sqlite::make_agent_setup_store(scratch.path());
 	expect(!std::filesystem::exists(path), "construction writes nothing");
-	const auto first = store->load();
+	// [[BPR-2526]]. The schema is one transaction, regardless of how many
+	// tables it contains. Opening a current schema writes nothing.
+	static std::atomic_uint commits{ 0U };
+	adapters::sqlite::detail::testing::set_write_commit_observer([] { ++commits; });
+	const auto first     = store->load();
+	const auto bootstrap = commits.exchange(0U);
+	const auto repeated  = store->load();
+	adapters::sqlite::detail::testing::set_write_commit_observer(nullptr);
+	std::cout << "agent setup write commits on first and second read: " << bootstrap << ", " << commits.load() << std::endl;
+	expect(bootstrap > 0U && bootstrap <= 2U, "at most the journal mode and one fresh schema commit");
+	expect(repeated && first && *repeated == *first && commits.load() == 0U, "a second read only observes the current schema");
 	expect(first && *first == application::agent_setup_preferences{ }, "a profile with nothing stored reads defaults");
 
 	auto chosen           = application::agent_setup_preferences{ };
@@ -659,6 +671,8 @@ try {
 	expect(store->load()->WorkspaceKeepDays == 7U && store->load()->WorkspaceCapGb == 20U, "the workspace policy starts at 7 days and 20 GB");
 	listed.WorkspaceKeepDays = 0U;
 	listed.WorkspaceCapGb    = 55U;
+	expect(store->load()->PullRequestCleanup == core::agent_cleanup_policy{ }, "an older or new profile opts in to no departure cleanups");
+	listed.PullRequestCleanup = { .Merged = true, .Removed = true };
 	expect(store->store(listed), "an agent list is stored");
 	store = adapters::sqlite::make_agent_setup_store(scratch.path());
 	expect(store->load() == listed, "and reads back in order with its fixed arguments, preset and choice after a restart");
@@ -1024,10 +1038,15 @@ try {
 		expect(!natives->shared_workspace(keptKey, movedHead), "a conversation at another head is refused it");
 		firstTurn->Workspace    = **found;
 		firstTurn->WorkspaceKey = keptKey;
+		firstTurn->Handle       = "retained-handle";
 		expect(natives->store(*firstTurn), "the first turn holds it");
 		const auto held = keptListing();
 		expect(held.size() == 1U && held.front().Keys == std::vector<std::string>{ keptKey }, "held, it is listed once, as the conversation's");
-		expect(natives->forget_workspace(probed) && keptListing().empty(), "forgotten, nothing lists it");
+		expect(natives->forget_workspace(probed, application::workspace_loss::retire_conversations) && keptListing().empty(), "forgotten, nothing lists it");
+		natives                 = adapters::sqlite::make_native_agent_session_store(scratch.path());
+		const auto afterRemoval = natives->select("authority:agent-c:agent-tab", "claude", binding);
+		expect(afterRemoval && afterRemoval->Id == firstTurn->Id && afterRemoval->Retired && afterRemoval->Handle.empty() && !afterRemoval->Workspace, "a restart before scratch cleanup cannot resume the removed workspace");
+		expect(natives->erase("authority:agent-c:agent-tab", afterRemoval->Id), "deleting a retired chat also deletes its marker with SQLite triggers disabled");
 		auto later = natives->select("authority:agent-d:agent-tab", "claude", binding);
 		expect(later && natives->shared_workspace(keptKey, *later).value_or(std::optional{ probed }) == std::nullopt, "and no turn reads it again");
 		// Kept for a head its pull request's selected conversation has moved

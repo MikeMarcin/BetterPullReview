@@ -1,8 +1,11 @@
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 
+#include "bpr/adapters/sqlite/prompt_check.hpp"
+#include "prompt_check_snapshot.hpp"
 #include "sqlite_connection.hpp"
 #include "storage_internal.hpp"
+#include "workbench_settings_database.hpp"
 
 #include <sqlite3.h>
 
@@ -380,6 +383,23 @@ namespace bpr::adapters::sqlite {
 			return static_cast<std::uint32_t>(std::clamp<sqlite3_int64>(sqlite3_column_int64(aRow, aColumn), 0, UINT32_MAX));
 		}
 
+		/// [[BPR-2436]], [[BPR-2526]]. Only an entry from an earlier build
+		/// needs this write. INSERT OR IGNORE alone still commits on every
+		/// launch, even for a current or empty store.
+		[[nodiscard]] auto complete_web_search_settings(sqlite3* aDatabase) -> bool
+		{
+			const auto missing = detail::scalar_integer(aDatabase,
+														"SELECT EXISTS(SELECT 1 FROM agent_entries e WHERE NOT EXISTS("
+														"SELECT 1 FROM agent_entry_web_search s WHERE s.id=e.id))");
+			if (!missing) {
+				return false;
+			}
+			// Claude Code and Codex retain their own configuration (2).
+			// Antigravity CLI and the harness default to Off (0).
+			return *missing == 0 || detail::execute(aDatabase, "INSERT OR IGNORE INTO agent_entry_web_search(id,web_search) "
+															   "SELECT id, CASE WHEN protocol IN (0,1,2) THEN 2 ELSE 0 END FROM agent_entries");
+		}
+
 		[[nodiscard]] auto open(const std::filesystem::path& aRoot) -> std::unique_ptr<connection>
 		{
 			if (!detail::sqlite_runtime_ready()) {
@@ -403,7 +423,14 @@ namespace bpr::adapters::sqlite {
 			if (!identity || (*identity != 0 && *identity != agent_setup_application_id)) {
 				return { };
 			}
-			if (!detail::execute(db, "PRAGMA application_id=" + std::to_string(agent_setup_application_id))
+			// [[BPR-2526]]. Bootstrap a fresh store in one durable transaction.
+			// Older stores keep their own table-rebuild transactions below.
+			// On failure the connection closes and rolls back the new schema.
+			const auto fresh = *identity == 0 && detail::scalar_integer(db, "SELECT count(*) FROM sqlite_schema") == 0;
+			if (fresh && !detail::execute(db, "BEGIN IMMEDIATE")) {
+				return { };
+			}
+			if ((*identity == 0 && !detail::execute(db, "PRAGMA application_id=" + std::to_string(agent_setup_application_id)))
 				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS agent_setup(" } + std::string{ agent_setup_columns } + ") STRICT")
 				// [[BPR-1750]]. The listed clone folders, in order, and each
 				// repository's remembered clone or private copy.
@@ -556,12 +583,7 @@ namespace bpr::adapters::sqlite {
 				// RFC-BPR-0131 ([[BPR-2422]]), [[BPR-2440]]. An earlier build's
 				// three tables are widened together.
 				|| !widen_agent_tables(db)
-				// RFC-BPR-0132 ([[BPR-2436]]). Migrate carried-over entries
-				// without disturbing existing rows: Claude Code and Codex get
-				// own configuration (2), Antigravity CLI and harness get Off (0).
-				|| !detail::execute(db,
-									"INSERT OR IGNORE INTO agent_entry_web_search(id,web_search) "
-									"SELECT id, CASE WHEN protocol IN (0,1,2) THEN 2 ELSE 0 END FROM agent_entries")
+				|| !complete_web_search_settings(db)
 				// [[BPR-2261]]. The pull request workspaces whose check passed,
 				// by the key their retained workspace is kept under, latest last.
 				|| !detail::execute(db,
@@ -584,6 +606,18 @@ namespace bpr::adapters::sqlite {
 									"hook INTEGER PRIMARY KEY CHECK(hook >= 0 AND hook <= 21),"
 									"revision_after INTEGER NOT NULL CHECK(revision_after >= 1),"
 									"text TEXT NOT NULL CHECK(length(CAST(text AS BLOB)) <= 8192)) STRICT")
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS flow_import_journal("
+									"purpose TEXT PRIMARY KEY CHECK(length(CAST(purpose AS BLOB)) BETWEEN 1 AND 96),"
+									"instructions TEXT NOT NULL CHECK(length(CAST(instructions AS BLOB)) BETWEEN 1 AND 65536),"
+									"written_against TEXT NOT NULL CHECK(length(CAST(written_against AS BLOB)) <= 64)) STRICT")
+				// [[BPR-2224]]. Stage receipts before dropping edits. Only a committed batch is visible.
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS saved_prompt_copies("
+									"id INTEGER PRIMARY KEY AUTOINCREMENT,"
+									"purpose TEXT NOT NULL CHECK(length(CAST(purpose AS BLOB)) BETWEEN 1 AND 64),"
+									"filename TEXT NOT NULL CHECK(length(CAST(filename AS BLOB)) BETWEEN 1 AND 255),"
+									"ready INTEGER NOT NULL CHECK(ready IN (0,1))) STRICT")
 				// [[BPR-2032]], RFC-BPR-0112. The profile's optional workflows,
 				// each with this computer's bindings, in their order.
 				|| !detail::execute(db,
@@ -609,6 +643,12 @@ namespace bpr::adapters::sqlite {
 									"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
 									"keep_days INTEGER NOT NULL CHECK(keep_days BETWEEN 0 AND 3650),"
 									"cap_gb INTEGER NOT NULL CHECK(cap_gb BETWEEN 1 AND 100000)) STRICT")
+				|| !detail::execute(db,
+									"CREATE TABLE IF NOT EXISTS agent_pull_request_cleanup("
+									"singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
+									"merged INTEGER NOT NULL CHECK(merged IN (0,1)),"
+									"closed INTEGER NOT NULL CHECK(closed IN (0,1)),"
+									"removed INTEGER NOT NULL CHECK(removed IN (0,1))) STRICT")
 				// Owner look v004: whether the Agent tab's suggestions are hidden.
 				|| !detail::execute(db,
 									"CREATE TABLE IF NOT EXISTS agent_suggestions("
@@ -683,6 +723,9 @@ namespace bpr::adapters::sqlite {
 				// made there still reads as edited here, and a prompt deleted
 				// there leaves a row no prompt names, which is not read.
 				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS prompt_macro_packs(" } + std::string{ prompt_macro_packs_columns } + ") STRICT")) {
+				return { };
+			}
+			if (fresh && !detail::execute(db, "COMMIT")) {
 				return { };
 			}
 			// RFC-BPR-0110: two more writing hooks; RFC-BPR-0114 as amended
@@ -1016,6 +1059,10 @@ namespace bpr::adapters::sqlite {
 									"left_epoch INTEGER NOT NULL, right_epoch INTEGER NOT NULL, handle TEXT NOT NULL, turn INTEGER NOT NULL, pending INTEGER NOT NULL,"
 									"workspace TEXT NOT NULL, parent TEXT NOT NULL, marker TEXT NOT NULL, application INTEGER NOT NULL, session INTEGER NOT NULL,"
 									"directory BLOB NOT NULL, guard TEXT NOT NULL, guard_identity BLOB NOT NULL, shallow INTEGER NOT NULL, revision INTEGER NOT NULL) STRICT")
+				// [[BPR-2101]]. Only an authenticated accepted PR read can bind
+				// Home's names to the exact authority used for native sessions.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_pull_requests(scope TEXT PRIMARY KEY, host TEXT NOT NULL, login TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL, account TEXT NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_retired(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id)) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_workspaces(scope TEXT PRIMARY KEY, conversation TEXT NOT NULL REFERENCES native_agent_sessions(id)) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_sparse_objects(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), missing TEXT NOT NULL CHECK(length(CAST(missing AS BLOB)) <= 67108864)) STRICT")
 				|| !detail::execute(db, std::string{ "CREATE TABLE IF NOT EXISTS native_agent_turns(" } + std::string{ native_agent_turns_columns } + ") STRICT")
@@ -1031,9 +1078,10 @@ namespace bpr::adapters::sqlite {
 				// last figure for the session it resumes.
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_costs(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), total INTEGER NOT NULL CHECK(total >= 0), known INTEGER NOT NULL CHECK(known IN (0,1)), reported INTEGER CHECK(reported >= 0)) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_selection(scope TEXT PRIMARY KEY, conversation TEXT NOT NULL REFERENCES native_agent_sessions(id)) STRICT")
-				// [[BPR-2377]]. The name the reviewer gave a conversation; one
-				// with no row shows its first question.
+				// [[BPR-2377]]. The name the reviewer gave a conversation.
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_session_names(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) BETWEEN 1 AND 120)) STRICT")
+				// [[BPR-2115]]. Each title belongs to the handle that reported it.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS native_agent_session_titles(conversation TEXT PRIMARY KEY REFERENCES native_agent_sessions(id), handle TEXT NOT NULL, title TEXT NOT NULL CHECK(length(CAST(title AS BLOB)) BETWEEN 1 AND 120)) STRICT")
 				// RFC-BPR-0096, owner continue-at-latest amendment (owner,
 				// 2026-11-24: "a session in the same PR? yes single checkout").
 				// A conversation whose checkout another conversation's turn
@@ -1658,6 +1706,16 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 			if (committed) {
+				auto policy = detail::prepare(aDatabase, "INSERT OR REPLACE INTO agent_pull_request_cleanup VALUES(1,?1,?2,?3)");
+				committed   = policy.has_value();
+				if (committed) {
+					sqlite3_bind_int(policy->Value, 1, aPreferences.PullRequestCleanup.Merged);
+					sqlite3_bind_int(policy->Value, 2, aPreferences.PullRequestCleanup.Closed);
+					sqlite3_bind_int(policy->Value, 3, aPreferences.PullRequestCleanup.Removed);
+					committed = sqlite3_step(policy->Value) == SQLITE_DONE;
+				}
+			}
+			if (committed) {
 				auto hidden = detail::prepare(aDatabase, "INSERT OR REPLACE INTO agent_suggestions VALUES(1,?1)");
 				committed   = hidden.has_value();
 				if (committed) {
@@ -2167,6 +2225,9 @@ namespace bpr::adapters::sqlite {
 						loaded.ScratchLimitMiB = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 0), core::minimum_agent_scratch_limit_mib, core::maximum_agent_scratch_limit_mib));
 						loaded.ScratchKeepDays = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 1), 0, core::maximum_agent_scratch_keep_days));
 					}
+					if (auto policy = detail::prepare(store->Database.get(), "SELECT merged,closed,removed FROM agent_pull_request_cleanup WHERE singleton=1"); policy && sqlite3_step(policy->Value) == SQLITE_ROW) {
+						loaded.PullRequestCleanup = { .Merged = sqlite3_column_int(policy->Value, 0) == 1, .Closed = sqlite3_column_int(policy->Value, 1) == 1, .Removed = sqlite3_column_int(policy->Value, 2) == 1 };
+					}
 					if (auto policy = detail::prepare(store->Database.get(), "SELECT keep_days,cap_gb FROM agent_workspace_policy WHERE singleton=1"); policy && sqlite3_step(policy->Value) == SQLITE_ROW) {
 						loaded.WorkspaceKeepDays = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 0), 0, core::maximum_agent_workspace_keep_days));
 						loaded.WorkspaceCapGb    = static_cast<std::uint32_t>(std::clamp<std::int64_t>(sqlite3_column_int64(policy->Value, 1), core::minimum_agent_workspace_cap_gb, core::maximum_agent_workspace_cap_gb));
@@ -2535,7 +2596,7 @@ namespace bpr::adapters::sqlite {
 						&& column_text(row->Value, 3) == std::optional{ std::string{ core::canonical_hex(aBinding.HeadOid).view() } } && sqlite3_column_int64(row->Value, 4) == aBinding.LeftEpoch.value()
 						&& sqlite3_column_int64(row->Value, 5) == aBinding.RightEpoch.value();
 					if (replaySource.empty() && readsBinding && sqlite3_column_int(row->Value, 8) == 0 && sqlite3_column_int64(row->Value, 7) == 2) {
-						auto unused = detail::prepare(db, "SELECT 1 FROM native_agent_replays WHERE conversation=?1 AND source='' AND NOT EXISTS(SELECT 1 FROM native_agent_turns WHERE conversation=?1)");
+						auto unused = detail::prepare(db, "SELECT 1 FROM native_agent_replays WHERE conversation=?1 AND source='' AND NOT EXISTS(SELECT 1 FROM native_agent_turns WHERE conversation=?1) AND NOT EXISTS(SELECT 1 FROM native_agent_retired WHERE conversation=?1)");
 						if (!unused) {
 							return std::unexpected(failure::unavailable);
 						}
@@ -2584,7 +2645,7 @@ namespace bpr::adapters::sqlite {
 				} else if (aChoice) {
 					if (aChoice->empty()) {
 						if (status == SQLITE_ROW) {
-							auto used = detail::prepare(db, "SELECT (SELECT count(*) FROM native_agent_turns WHERE conversation=?1)+(SELECT count(*) FROM native_agent_replays WHERE conversation=?1)");
+							auto used = detail::prepare(db, "SELECT (SELECT count(*) FROM native_agent_turns WHERE conversation=?1)+(SELECT count(*) FROM native_agent_replays WHERE conversation=?1)+(SELECT count(*) FROM native_agent_retired WHERE conversation=?1)");
 							if (!used) {
 								return std::unexpected(failure::unavailable);
 							}
@@ -2651,8 +2712,18 @@ namespace bpr::adapters::sqlite {
 						return std::unexpected(workspace.error());
 					}
 					value.Workspace = *workspace;
-					value.Revision  = static_cast<std::uint64_t>(sqlite3_column_int64(row->Value, 18));
-					auto mode       = detail::prepare(db, "SELECT source FROM native_agent_replays WHERE conversation=?1");
+					auto retired    = detail::prepare(db, "SELECT 1 FROM native_agent_retired WHERE conversation=?1");
+					if (!retired) {
+						return std::unexpected(failure::unavailable);
+					}
+					bind_text(retired->Value, 1, value.Id);
+					const auto retirement = sqlite3_step(retired->Value);
+					if (retirement != SQLITE_ROW && retirement != SQLITE_DONE) {
+						return std::unexpected(failure::unavailable);
+					}
+					value.Retired  = retirement == SQLITE_ROW;
+					value.Revision = static_cast<std::uint64_t>(sqlite3_column_int64(row->Value, 18));
+					auto mode      = detail::prepare(db, "SELECT source FROM native_agent_replays WHERE conversation=?1");
 					if (!mode) {
 						return std::unexpected(failure::unavailable);
 					}
@@ -2812,7 +2883,12 @@ namespace bpr::adapters::sqlite {
 				} else if (selectionStatus != SQLITE_DONE) {
 					return std::unexpected(failure::unavailable);
 				}
-				auto rows = detail::prepare(db, "SELECT id,base,head,left_epoch,right_epoch,pending,(SELECT count(*) FROM native_agent_turns WHERE conversation=id),(SELECT asked FROM native_agent_turns WHERE conversation=id ORDER BY ordinal LIMIT 1),(SELECT name FROM native_agent_session_names WHERE conversation=id) FROM native_agent_sessions WHERE scope=?1 AND configuration=?2 ORDER BY rowid DESC LIMIT 500");
+				auto rows = detail::prepare(db,
+											"SELECT id,base,head,left_epoch,right_epoch,pending,(SELECT count(*) FROM native_agent_turns WHERE conversation=s.id),"
+											"(SELECT asked FROM native_agent_turns WHERE conversation=s.id ORDER BY ordinal LIMIT 1),"
+											"(SELECT name FROM native_agent_session_names WHERE conversation=s.id),"
+											"(SELECT title FROM native_agent_session_titles WHERE conversation=s.id AND handle=s.handle) "
+											"FROM native_agent_sessions AS s WHERE scope=?1 AND configuration=?2 ORDER BY rowid DESC LIMIT 500");
 				if (!rows) {
 					return std::unexpected(failure::unavailable);
 				}
@@ -2834,7 +2910,7 @@ namespace bpr::adapters::sqlite {
 					entry.Pending            = sqlite3_column_int(rows->Value, 5) != 0;
 					entry.Turns              = static_cast<std::size_t>(sqlite3_column_int64(rows->Value, 6));
 					entry.Name               = column_text(rows->Value, 8).value_or("");
-					entry.Title              = core::agent_session_title(entry.Name, column_text(rows->Value, 7).value_or(""));
+					entry.Title              = core::agent_session_title(entry.Name, column_text(rows->Value, 9).value_or(""), column_text(rows->Value, 7).value_or(""));
 					auto mode                = detail::prepare(db, "SELECT source FROM native_agent_replays WHERE conversation=?1");
 					if (!mode) {
 						return std::unexpected(failure::unavailable);
@@ -2878,7 +2954,11 @@ namespace bpr::adapters::sqlite {
 				if (tour != std::string::npos) {
 					const auto draftEnd = aScope.find(':', tour + 6U);
 					const auto prefix   = aScope.substr(0, draftEnd + 1U);
-					auto       chats    = detail::prepare(db, "SELECT id,scope,(SELECT asked FROM native_agent_turns WHERE conversation=id ORDER BY ordinal LIMIT 1),(SELECT name FROM native_agent_session_names WHERE conversation=id) FROM native_agent_sessions WHERE substr(scope,1,length(?1))=?1 AND configuration=?2 AND scope!=?3 ORDER BY rowid DESC LIMIT 500");
+					auto       chats    = detail::prepare(db,
+														  "SELECT id,scope,(SELECT asked FROM native_agent_turns WHERE conversation=s.id ORDER BY ordinal LIMIT 1),"
+														  "(SELECT name FROM native_agent_session_names WHERE conversation=s.id),"
+														  "(SELECT title FROM native_agent_session_titles WHERE conversation=s.id AND handle=s.handle) "
+														  "FROM native_agent_sessions AS s WHERE substr(scope,1,length(?1))=?1 AND configuration=?2 AND scope!=?3 ORDER BY rowid DESC LIMIT 500");
 					if (!chats) {
 						return std::unexpected(failure::unavailable);
 					}
@@ -2890,7 +2970,7 @@ namespace bpr::adapters::sqlite {
 						entry.Id    = column_text(chats->Value, 0).value_or("");
 						entry.Scope = column_text(chats->Value, 1).value_or("").substr(tour + 1U);
 						entry.Name  = column_text(chats->Value, 3).value_or("");
-						entry.Title = core::agent_session_title(entry.Name, column_text(chats->Value, 2).value_or(""));
+						entry.Title = core::agent_session_title(entry.Name, column_text(chats->Value, 4).value_or(""), column_text(chats->Value, 2).value_or(""));
 						view.OtherChats.push_back(std::move(entry));
 					}
 					if (status != SQLITE_DONE) {
@@ -2909,6 +2989,16 @@ namespace bpr::adapters::sqlite {
 					return std::unexpected(failure::unavailable);
 				}
 				const auto conversation = aView.empty() ? view.Selected : aView;
+				auto       retired      = detail::prepare(db, "SELECT 1 FROM native_agent_retired WHERE conversation=?1");
+				if (!retired) {
+					return std::unexpected(failure::unavailable);
+				}
+				bind_text(retired->Value, 1, conversation);
+				const auto retirement = sqlite3_step(retired->Value);
+				if (retirement != SQLITE_ROW && retirement != SQLITE_DONE) {
+					return std::unexpected(failure::unavailable);
+				}
+				view.ReadOnly = view.ReadOnly || retirement == SQLITE_ROW;
 				bind_text(turns->Value, 1, conversation);
 				while ((status = sqlite3_step(turns->Value)) == SQLITE_ROW) {
 					auto turn     = application::agent_conversation_turn{ };
@@ -3108,6 +3198,99 @@ namespace bpr::adapters::sqlite {
 				return true;
 			}
 
+			static void bind_owner(sqlite3_stmt* aRow, const application::agent_file_owner& aOwner)
+			{
+				bind_text(aRow, 1, aOwner.Ref.Host);
+				bind_text(aRow, 2, aOwner.Ref.Account);
+				bind_text(aRow, 3, aOwner.Ref.Repository);
+				sqlite3_bind_int64(aRow, 4, aOwner.Ref.Number);
+				bind_text(aRow, 5, std::to_string(aOwner.Account.value()));
+			}
+
+			auto remember_pull_request(const application::agent_file_owner& aOwner, const core::pull_request_authority& aAuthority) -> bool override
+			{
+				if (aOwner.Account != aAuthority.Account || aOwner.Account.value() == 0 || aAuthority.Mode != core::github_access_mode::authenticated
+					|| aOwner.Ref.Host.empty() || aOwner.Ref.Account.empty() || aOwner.Ref.Repository.empty() || aOwner.Ref.Number <= 0 || aOwner.Ref.Number != aAuthority.Number.value()
+					|| !aAuthority.Host.value() || !aAuthority.Repository.value() || !aAuthority.PullRequest.value() || !aAuthority.Viewer.value()) {
+					return false;
+				}
+				auto store = open_sessions(Root);
+				if (!store) {
+					return false;
+				}
+				// The index is a bounded cache. Loss of a binding keeps files.
+				auto* const db  = store->Database.get();
+				auto        row = detail::prepare(db, "INSERT OR REPLACE INTO native_agent_pull_requests(host,login,repository,number,account,scope) VALUES(?1,?2,?3,?4,?5,?6)");
+				if (!row || !detail::execute(db, "BEGIN IMMEDIATE")) {
+					return false;
+				}
+				bind_owner(row->Value, aOwner);
+				bind_text(row->Value, 6, application::native_pull_request_scope(aAuthority));
+				return sqlite3_step(row->Value) == SQLITE_DONE && detail::execute(db, "DELETE FROM native_agent_pull_requests WHERE rowid IN (SELECT rowid FROM native_agent_pull_requests ORDER BY rowid DESC LIMIT -1 OFFSET 8192)") && detail::execute(db, "COMMIT");
+			}
+
+			auto pull_request_scope(const application::agent_file_owner& aOwner) -> std::optional<std::string> override
+			{
+				auto store = open_sessions(Root);
+				if (!store || !aOwner.Account.value()) {
+					return std::nullopt;
+				}
+				auto row = detail::prepare(store->Database.get(), "SELECT scope FROM native_agent_pull_requests WHERE host=?1 AND login=?2 AND repository=?3 AND number=?4 AND account=?5 LIMIT 2");
+				if (!row) {
+					return std::nullopt;
+				}
+				bind_owner(row->Value, aOwner);
+				if (sqlite3_step(row->Value) != SQLITE_ROW) {
+					return std::nullopt;
+				}
+				const auto scope = column_text(row->Value, 0);
+				// A reused repository name, or multiple authorities, is ambiguous.
+				return scope && std::ranges::count(*scope, ':') == 8 && scope->ends_with(':') && sqlite3_step(row->Value) == SQLITE_DONE ? scope : std::nullopt;
+			}
+
+			auto idle_conversations(const std::string& aScope) -> std::optional<std::vector<std::string>> override
+			{
+				auto store = open_sessions(Root);
+				if (!store || aScope.empty()) {
+					return std::nullopt;
+				}
+				auto row = detail::prepare(store->Database.get(), "SELECT id,scope FROM native_agent_sessions WHERE pending=0 AND workspace='' AND (handle<>'' OR turn>2 OR EXISTS(SELECT 1 FROM native_agent_retired WHERE conversation=id) OR EXISTS(SELECT 1 FROM native_agent_turns WHERE conversation=id)) ORDER BY id");
+				if (!row) {
+					return std::nullopt;
+				}
+				auto ids = std::vector<std::string>{ };
+				for (auto status = sqlite3_step(row->Value); status != SQLITE_DONE; status = sqlite3_step(row->Value)) {
+					if (status != SQLITE_ROW || ids.size() >= application::maximum_conversations) {
+						return std::nullopt;
+					}
+					if (pull_request_of(column_text(row->Value, 1).value_or("")) == aScope) {
+						ids.push_back(column_text(row->Value, 0).value_or(""));
+					}
+				}
+				return ids;
+			}
+
+			auto retire_conversation(const std::string& aScope, const std::string& aId) -> bool override
+			{
+				auto store = open_sessions(Root);
+				if (!store || aScope.empty() || aId.empty()) {
+					return false;
+				}
+				auto* const db = store->Database.get();
+				if (!detail::execute(db, "BEGIN IMMEDIATE")) {
+					return false;
+				}
+				auto row     = detail::prepare(db, "UPDATE native_agent_sessions SET handle='',revision=revision+(NOT EXISTS(SELECT 1 FROM native_agent_retired WHERE conversation=?1)) WHERE id=?1 AND substr(scope,1,length(?2))=?2 AND workspace='' AND pending=0");
+				auto retired = detail::prepare(db, "INSERT OR IGNORE INTO native_agent_retired VALUES(?1)");
+				if (!row || !retired) {
+					return false;
+				}
+				bind_text(row->Value, 1, aId);
+				bind_text(row->Value, 2, aScope);
+				bind_text(retired->Value, 1, aId);
+				return sqlite3_step(row->Value) == SQLITE_DONE && sqlite3_changes(db) == 1 && sqlite3_step(retired->Value) == SQLITE_DONE && detail::execute(db, "COMMIT");
+			}
+
 			auto retained_workspaces() -> std::expected<std::vector<application::retained_workspace_record>, application::native_agent_storage_failure> override
 			{
 				using failure   = application::native_agent_storage_failure;
@@ -3168,9 +3351,15 @@ namespace bpr::adapters::sqlite {
 						found = std::prev(records.end());
 					}
 					found->Ended = found->Ended && !reached;
+					found->Scopes.push_back(pullRequest);
+					found->Conversations.push_back(column_text(row->Value, 0).value_or(""));
+					found->Pending = found->Pending || sqlite3_column_int(row->Value, 8) != 0;
 					sqlite3_reset(keys->Value);
 					bind_text(keys->Value, 1, column_text(row->Value, 0).value_or(""));
-					for (auto keyStatus = sqlite3_step(keys->Value); keyStatus == SQLITE_ROW; keyStatus = sqlite3_step(keys->Value)) {
+					for (auto keyStatus = sqlite3_step(keys->Value); keyStatus != SQLITE_DONE; keyStatus = sqlite3_step(keys->Value)) {
+						if (keyStatus != SQLITE_ROW) {
+							return std::unexpected(failure::unavailable);
+						}
 						if (auto key = column_text(keys->Value, 0); key && std::ranges::find(found->Keys, *key) == found->Keys.end()) {
 							found->Keys.push_back(std::move(*key));
 						}
@@ -3193,11 +3382,14 @@ namespace bpr::adapters::sqlite {
 					if (!workspace || !*workspace) {
 						continue;
 					}
-					const auto held = std::ranges::any_of(records, [&](const application::retained_workspace_record& aRecord) {
+					const auto held = std::ranges::find_if(records, [&](const application::retained_workspace_record& aRecord) {
 						return aRecord.Workspace.Workspace.Path == (**workspace).Workspace.Path && aRecord.Workspace.OwnershipMarker == (**workspace).OwnershipMarker
 							&& aRecord.Workspace.DirectoryIdentity == (**workspace).DirectoryIdentity;
 					});
-					if (held) {
+					if (held != records.end()) {
+						if (std::ranges::find(held->Keys, key) == held->Keys.end()) {
+							held->Keys.push_back(key);
+						}
 						continue;
 					}
 					const auto pullRequest = pull_request_of(key);
@@ -3399,7 +3591,7 @@ namespace bpr::adapters::sqlite {
 				bind_text(row->Value, 1, aId);
 				return sqlite3_step(row->Value) == SQLITE_DONE;
 			}
-			auto forget_workspace(const application::owned_agent_workspace& aWorkspace) -> bool override
+			auto forget_workspace(const application::owned_agent_workspace& aWorkspace, const application::workspace_loss aLoss) -> bool override
 			{
 				if (aWorkspace.Workspace.Path.empty() || aWorkspace.Workspace.Path.size() > 4096U) {
 					return false;
@@ -3414,6 +3606,23 @@ namespace bpr::adapters::sqlite {
 					bind_text(aRow, 2, aWorkspace.OwnershipMarker);
 					sqlite3_bind_blob(aRow, 3, aWorkspace.DirectoryIdentity.Opaque.data(), 32, SQLITE_TRANSIENT);
 				};
+				if (aLoss == application::workspace_loss::retire_conversations) {
+					// Commit the marker and clear the handle with the workspace.
+					// A stop before scratch cleanup cannot resurrect a native session.
+					for (const auto* const statement : {
+							 "INSERT OR IGNORE INTO native_agent_retired SELECT id FROM native_agent_sessions WHERE workspace=?1 AND marker=?2 AND directory=?3",
+							 "UPDATE native_agent_sessions SET handle='' WHERE workspace=?1 AND marker=?2 AND directory=?3",
+						 }) {
+						auto row = detail::prepare(db, statement);
+						if (!row) {
+							return false;
+						}
+						bind(row->Value);
+						if (sqlite3_step(row->Value) != SQLITE_DONE) {
+							return false;
+						}
+					}
+				}
 				for (const auto* const statement : {
 						 "DELETE FROM native_agent_workspaces WHERE conversation IN (SELECT id FROM native_agent_sessions WHERE workspace=?1 AND marker=?2 AND directory=?3)",
 						 "DELETE FROM native_agent_sparse_objects WHERE conversation IN (SELECT id FROM native_agent_sessions WHERE workspace=?1 AND marker=?2 AND directory=?3)",
@@ -3580,6 +3789,8 @@ namespace bpr::adapters::sqlite {
 						 "DELETE FROM native_agent_costs WHERE conversation=?1",
 						 "DELETE FROM native_agent_sparse_objects WHERE conversation=?1",
 						 "DELETE FROM native_agent_session_names WHERE conversation=?1",
+						 "DELETE FROM native_agent_retired WHERE conversation=?1",
+						 "DELETE FROM native_agent_session_titles WHERE conversation=?1",
 						 "DELETE FROM native_agent_moved_conversations WHERE conversation=?1",
 						 "DELETE FROM native_agent_review_scopes WHERE conversation=?1",
 						 unused,
@@ -3606,8 +3817,9 @@ namespace bpr::adapters::sqlite {
 				for (const auto* const statement : {
 						 "DELETE FROM native_agent_workspaces", "DELETE FROM native_agent_selection", "DELETE FROM native_agent_turn_steers", "DELETE FROM native_agent_turns",
 						 "DELETE FROM native_agent_replays", "DELETE FROM native_agent_costs", "DELETE FROM native_agent_sparse_objects", "DELETE FROM native_agent_session_names",
+						 "DELETE FROM native_agent_session_titles",
 						 "DELETE FROM native_agent_moved_conversations", "DELETE FROM native_agent_review_scopes",
-						 "DELETE FROM native_agent_workspace_use", "DELETE FROM native_agent_kept_workspaces", "DELETE FROM native_agent_sessions",
+						 "DELETE FROM native_agent_workspace_use", "DELETE FROM native_agent_kept_workspaces", "DELETE FROM native_agent_retired", "DELETE FROM native_agent_pull_requests", "DELETE FROM native_agent_sessions",
 						 // The conversations kept before native sessions, and what
 						 // they recorded beside their turns.
 						 "DELETE FROM agent_conversation_outcomes", "DELETE FROM agent_conversation_turns", "DELETE FROM agent_conversation_choice",
@@ -3620,6 +3832,29 @@ namespace bpr::adapters::sqlite {
 			}
 
 		private:
+			auto write_reported_title(const std::string& aId, const std::string& aHandle, const std::string& aTitle) -> bool override
+			{
+				if (aId.empty() || aHandle.empty() || aTitle.size() > core::maximum_agent_session_name_bytes) {
+					return false;
+				}
+				auto connection = open_sessions(Root);
+				if (!connection) {
+					return false;
+				}
+				auto* const db  = connection->Database.get();
+				auto        row = detail::prepare(db, aTitle.empty() ? "DELETE FROM native_agent_session_titles WHERE conversation=?1 AND handle=?2 AND EXISTS(SELECT 1 FROM native_agent_sessions WHERE id=?1 AND handle=?2)" : "INSERT INTO native_agent_session_titles(conversation,handle,title) SELECT id,handle,?3 FROM native_agent_sessions WHERE id=?1 AND handle=?2 "
+																																																								 "ON CONFLICT(conversation) DO UPDATE SET handle=excluded.handle,title=excluded.title WHERE handle<>excluded.handle OR title<>excluded.title");
+				if (!row) {
+					return false;
+				}
+				bind_text(row->Value, 1, aId);
+				bind_text(row->Value, 2, aHandle);
+				if (!aTitle.empty()) {
+					bind_text(row->Value, 3, aTitle);
+				}
+				return sqlite3_step(row->Value) == SQLITE_DONE && sqlite3_changes(db) == 1;
+			}
+
 			/// The pull request part of a selection scope (`native_scope_key`):
 			/// its profile, account, viewer, host, repository, pull request,
 			/// profile revision and mode, the first eight fields.
@@ -5327,7 +5562,7 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 
-			[[nodiscard]] auto apply(const application::agent_configuration_snapshot& aBefore, const application::agent_configuration_snapshot& aAfter)
+			[[nodiscard]] auto apply(const application::agent_configuration_snapshot& aBefore, const application::agent_configuration_snapshot& aAfter, const std::span<const application::saved_prompt_copy> aCopies)
 				-> application::agent_configuration_outcome override
 			{
 				using outcome = application::agent_configuration_outcome;
@@ -5350,6 +5585,10 @@ namespace bpr::adapters::sqlite {
 					}
 					auto* const db          = store->Database.get();
 					const auto  hooksChange = aAfter.Hooks != aBefore.Hooks;
+					const auto  first       = stage_copies(db, aCopies);
+					if (!first) {
+						return outcome::storage_failed;
+					}
 					// The hooks live in another file. Their earlier text is kept
 					// here first, so a crash before this file's commit is undone.
 					if (hooksChange) {
@@ -5360,8 +5599,8 @@ namespace bpr::adapters::sqlite {
 					}
 					auto committed = detail::execute(db, "BEGIN IMMEDIATE").has_value();
 					if (committed) {
-						committed = write_agents(db, aAfter.Agents) && write_skill(db, aAfter.ReviewSkill) && write_provenance(db, aAfter) && write_workflows(db, aAfter.Workflows)
-							&& detail::execute(db, "DELETE FROM configuration_import_journal").has_value();
+						committed = confirm_copies(db, *first, aCopies.size()) && write_agents(db, aAfter.Agents) && write_skill(db, aAfter.ReviewSkill) && write_provenance(db, aAfter) && write_workflows(db, aAfter.Workflows)
+							&& detail::execute(db, "DELETE FROM flow_import_journal").has_value() && detail::execute(db, "DELETE FROM configuration_import_journal").has_value();
 						// RFC-BPR-0125 AC24. The prompt pack's changes, in the same
 						// transaction, from the revision the preview read.
 						if (committed && aAfter.PromptMacros.Differences != aBefore.PromptMacros.Differences) {
@@ -5385,6 +5624,43 @@ namespace bpr::adapters::sqlite {
 				}
 			}
 
+			[[nodiscard]] auto pending_prompt_copies() -> std::vector<application::saved_prompt_copy> override
+			{
+				auto copies = std::vector<application::saved_prompt_copy>{ };
+				auto store  = open(Root);
+				if (!store) {
+					return copies;
+				}
+				auto row = detail::prepare(store->Database.get(), "SELECT id,purpose,filename FROM saved_prompt_copies WHERE ready=1 ORDER BY id LIMIT 64");
+				if (!row) {
+					return copies;
+				}
+				auto step = sqlite3_step(row->Value);
+				while (step == SQLITE_ROW) {
+					auto purpose  = column_text(row->Value, 1);
+					auto filename = column_text(row->Value, 2);
+					if (!purpose || !filename) {
+						return { };
+					}
+					copies.push_back({ .Purpose = std::move(*purpose), .Filename = std::move(*filename), .Sequence = sqlite3_column_int64(row->Value, 0) });
+					step = sqlite3_step(row->Value);
+				}
+				if (step != SQLITE_DONE) {
+					return { };
+				}
+				return copies;
+			}
+
+			[[nodiscard]] auto acknowledge_prompt_copies(const std::int64_t aThrough) -> bool override
+			{
+				auto store = open(Root);
+				if (!store) {
+					return false;
+				}
+				auto row = detail::prepare(store->Database.get(), "DELETE FROM saved_prompt_copies WHERE ready=1 AND id<=?1");
+				return row && sqlite3_bind_int64(row->Value, 1, aThrough) == SQLITE_OK && sqlite3_step(row->Value) == SQLITE_DONE;
+			}
+
 			[[nodiscard]] auto record_written_against(const core::writing_hook aHook, const std::string_view aText, const std::string_view aVersion) -> bool override
 			{
 				try {
@@ -5405,8 +5681,15 @@ namespace bpr::adapters::sqlite {
 			[[nodiscard]] auto recover() -> bool override
 			{
 				try {
+					// There cannot be an interrupted import before this store exists.
+					if (detail::private_store_absent(Root, agent_setup_file)) {
+						return true;
+					}
 					auto store = open(Root);
 					if (!store) {
+						return false;
+					}
+					if (!detail::execute(store->Database.get(), "DELETE FROM saved_prompt_copies WHERE ready=0")) {
 						return false;
 					}
 					auto row = detail::prepare(store->Database.get(), "SELECT hook,revision_after,text FROM configuration_import_journal ORDER BY hook");
@@ -5435,18 +5718,60 @@ namespace bpr::adapters::sqlite {
 					}
 					if (rows == core::writing_hook_count && static_cast<std::int64_t>(hooks->Revision) == after) {
 						hooks->Overrides = earlier;
+						if (!detail::read_flow_edits(store->Database.get(), detail::flow_table::import_journal, *hooks)) {
+							return false;
+						}
 						++hooks->Revision;
 						if (!store_hooks(*hooks)) {
 							return false;
 						}
 					}
-					return detail::execute(store->Database.get(), "DELETE FROM configuration_import_journal").has_value();
+					return detail::execute(store->Database.get(), "DELETE FROM configuration_import_journal").has_value() && detail::execute(store->Database.get(), "DELETE FROM flow_import_journal").has_value();
 				} catch (...) {
 					return false;
 				}
 			}
 
 		private:
+			/// The names must be durable before store_hooks can remove a single edit.
+			/// One write transaction gives this batch consecutive IDs. Journal recovery
+			/// discards incomplete receipts and restores the edits for the next start.
+			[[nodiscard]] static auto stage_copies(sqlite3* const aDb, const std::span<const application::saved_prompt_copy> aCopies) -> std::optional<std::int64_t>
+			{
+				if (aCopies.empty()) {
+					return 0;
+				}
+				if (aCopies.size() > core::maximum_configuration_prompts || !detail::execute(aDb, "BEGIN IMMEDIATE")) {
+					return std::nullopt;
+				}
+				auto first = std::int64_t{ };
+				for (const auto& copy : aCopies) {
+					auto row = detail::prepare(aDb, "INSERT INTO saved_prompt_copies(purpose,filename,ready) VALUES(?1,?2,0)");
+					if (row) {
+						bind_text(row->Value, 1, copy.Purpose);
+						bind_text(row->Value, 2, copy.Filename);
+					}
+					if (!row || sqlite3_step(row->Value) != SQLITE_DONE) {
+						static_cast<void>(detail::execute(aDb, "ROLLBACK"));
+						return std::nullopt;
+					}
+					if (first == 0) {
+						first = sqlite3_last_insert_rowid(aDb);
+					}
+				}
+				if (!detail::execute(aDb, "COMMIT")) {
+					return std::nullopt;
+				}
+				return first;
+			}
+			[[nodiscard]] static auto confirm_copies(sqlite3* const aDb, const std::int64_t aFirst, const std::size_t aCount) -> bool
+			{
+				if (aCount == 0U) {
+					return true;
+				}
+				auto row = detail::prepare(aDb, "UPDATE saved_prompt_copies SET ready=1 WHERE ready=0 AND id>=?1 AND id-?1<?2");
+				return row && sqlite3_bind_int64(row->Value, 1, aFirst) == SQLITE_OK && sqlite3_bind_int64(row->Value, 2, static_cast<std::int64_t>(aCount)) == SQLITE_OK && sqlite3_step(row->Value) == SQLITE_DONE && sqlite3_changes64(aDb) == static_cast<std::int64_t>(aCount);
+			}
 			[[nodiscard]] auto load_hooks() const -> std::optional<core::writing_hook_settings>
 			{
 				auto settings = make_workbench_defaults_store({ .StorageRoot = Root });
@@ -5476,7 +5801,7 @@ namespace bpr::adapters::sqlite {
 				if (!detail::execute(aDatabase, "BEGIN IMMEDIATE")) {
 					return false;
 				}
-				auto committed = detail::execute(aDatabase, "DELETE FROM configuration_import_journal").has_value();
+				auto committed = detail::execute(aDatabase, "DELETE FROM configuration_import_journal").has_value() && detail::write_flow_edits(aDatabase, detail::flow_table::import_journal, aBefore);
 				for (std::size_t index = 0U; committed && index < core::writing_hook_count; ++index) {
 					auto row  = detail::prepare(aDatabase, "INSERT INTO configuration_import_journal VALUES(?1,?2,?3)");
 					committed = row.has_value();
@@ -5581,6 +5906,48 @@ namespace bpr::adapters::sqlite {
 			std::filesystem::path Root;
 		};
 	} // namespace
+
+	auto detail::read_prompt_settings(const std::filesystem::path& aRoot, prompt_check_settings& aSettings) -> bool
+	{
+		const auto state = aRoot / "state";
+		if (!validate_private_storage_root(aRoot) || !validate_private_storage_root(state)) {
+			return false;
+		}
+		const auto settings = [&](sqlite3* const aDatabase) {
+			if (!aDatabase) {
+				return true;
+			}
+			if (!configure_connection(aDatabase, true)) {
+				return false;
+			}
+			const auto loaded = workbench_settings_database::read_settings(aDatabase, { });
+			if (!loaded) {
+				return false;
+			}
+			aSettings.Hooks = loaded->WritingHooks;
+			return true;
+		};
+		// Nest the reads. Both sources must be unchanged throughout
+		// the inner visit, and an unfinished import needs desktop recovery.
+		return visit_store_snapshot(state / "v1" / agent_setup_file, [&](sqlite3* const aDatabase) {
+			if (aDatabase) {
+				if (!configure_connection(aDatabase, true)) {
+					return false;
+				}
+				const auto id      = scalar_integer(aDatabase, "PRAGMA application_id");
+				const auto pending = scalar_integer(aDatabase, "SELECT EXISTS (SELECT 1 FROM configuration_import_journal) OR EXISTS (SELECT 1 FROM flow_import_journal)");
+				if (!id || *id != agent_setup_application_id || !pending || *pending != 0) {
+					return false;
+				}
+				auto macros = prompt_macro_store::read(aDatabase);
+				if (!macros) {
+					return false;
+				}
+				aSettings.Macros = std::move(macros->Differences);
+			}
+			return visit_store_snapshot(state / "v1" / "workbench-settings.sqlite3", settings);
+		});
+	}
 
 	auto make_agent_configuration_store(const std::filesystem::path& aRoot) -> std::unique_ptr<application::agent_configuration_store_port>
 	{

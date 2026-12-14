@@ -1161,7 +1161,7 @@ namespace bpr::app {
 		/// pull request's quick ask about every failed check, and the
 		/// material a check question carries. `window_check_asks.cpp`.
 		void               bind_check_asks();
-		void               ask_agent_about_check(const std::string& aIdentity);
+		void               ask_agent_about_check(const std::string& aIdentity, const std::string& aPrompt);
 		void               present_asked_check();
 		void               ask_why_checks_failed(const std::string& aLabel);
 		[[nodiscard]] auto compose_check(application::agent_context_observation& aObservation) -> bool;
@@ -1394,6 +1394,8 @@ namespace bpr::app {
 		[[nodiscard]] auto reply_threads() const -> core::reply_thread_observation;
 
 		[[nodiscard]] auto saved_draft_values() const -> std::vector<core::review_comment_draft>;
+
+		auto reopen_written_reply(std::string_view aThread) -> bool;
 
 		void describe_held_reply();
 
@@ -1640,7 +1642,7 @@ namespace bpr::app {
 		/// again; asked again when a newer read took the draft store's turn
 		/// first, a bounded number of times.
 		[[nodiscard]] auto resolved_on_github(bool aRead, const std::string& aIdentity) const -> bool;
-		void               settle_response_draft(core::review_draft_id aDraft, bool aPublished, std::uint32_t aAttempts);
+		void               settle_response_draft(core::review_draft_id aDraft, std::uint64_t aRevision, bool aPublished, std::uint32_t aAttempts);
 		void               post_response_reply(core::response_step aStep, std::string aText, qt::workbench_window::feedback_response_answer aAnswer);
 		void               send_response_reply(core::review_draft_id aDraft);
 		[[nodiscard]] auto finish_response_reply(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aOutcome) -> bool;
@@ -1655,16 +1657,23 @@ namespace bpr::app {
 		struct response_reply_pending
 		{
 			core::review_draft_id                                       Draft;
-			std::string                                                 Thread;
+			core::response_step                                         Step;
 			std::string                                                 Text;
+			std::uint64_t                                               Revision;
 			std::optional<application::review_mutation_request_context> Context;
 			qt::workbench_window::feedback_response_answer              Answer;
 		};
-		std::optional<response_observation>                                                                                 ResponseObservation;
-		std::vector<std::pair<core::feedback_response_record, std::function<void(std::optional<core::response_observed>)>>> ResponseReads;
-		std::optional<response_reply_pending>                                                                               ResponseReply;
-		std::map<std::string, qt::workbench_window::feedback_response_answer>                                               ResponseResolutions;
-		std::map<std::uint64_t, qt::workbench_window::feedback_response_answer>                                             ResponseRequests;
+		std::optional<response_observation> ResponseObservation;
+		struct response_read
+		{
+			core::feedback_response_record                              Record;
+			std::function<void(std::optional<core::response_observed>)> Answer;
+			core::provider_snapshot_id                                  Asked;
+		};
+		std::vector<response_read>                                              ResponseReads;
+		std::optional<response_reply_pending>                                   ResponseReply;
+		std::map<std::string, qt::workbench_window::feedback_response_answer>   ResponseResolutions;
+		std::map<std::uint64_t, qt::workbench_window::feedback_response_answer> ResponseRequests;
 
 		void observe_draft_state_change();
 
@@ -1999,6 +2008,7 @@ namespace bpr::app {
 
 		[[nodiscard]] auto whole_diff_commits() const -> std::optional<std::pair<core::git_commit_oid, core::git_commit_oid>>;
 
+		[[nodiscard]] auto later_file_comment_source() const -> std::optional<core::later_file_comment_source>;
 		[[nodiscard]] auto whole_diff_source(const std::string& aHeadPath) const -> std::optional<core::whole_diff_comment_source>;
 
 		[[nodiscard]] auto shown_github_diff_lines() -> std::optional<std::optional<core::line_correspondence>>;
@@ -3046,6 +3056,7 @@ namespace bpr::app {
 		std::optional<std::optional<core::semantic_selection>>
 																	 DeferredReviewSelection;
 		std::optional<core::semantic_selection>                      SelectedSemanticSelection;
+		std::optional<core::source_line_ref>                         RefusedLaterLine;
 		std::optional<core::review_comment_draft>                    ReviewDraft;
 		std::optional<retryable_review_draft_record>                 RetryableReviewDraft;
 		std::uint64_t                                                ReviewDraftRevision = 0U;
@@ -3140,12 +3151,10 @@ namespace bpr::app {
 		bool                                      WorktreeClonesLoaded = false;
 		std::vector<application::repository_link> WorktreeCloneLinks;
 		std::vector<std::string>                  WorktreeCloneFolders;
-		/// [[BPR-1752]]. The review skill: store, then host.
-		std::unique_ptr<application::review_skill_store_port> ReviewSkillStore;
-		std::unique_ptr<application::review_skill_host>       ReviewSkill;
 		/// [[BPR-2016]], RFC-BPR-0107. Import and export of agents and prompts.
 		std::unique_ptr<application::agent_configuration_store_port> AgentConfigurationStore;
 		std::unique_ptr<application::agent_configuration_host>       AgentConfiguration;
+		void                                                         present_saved_prompts();
 		void                                                         export_agent_configuration();
 		/// [[BPR-2282]]. `aDropped`: a file dropped onto the window, read
 		/// without the open dialog; empty for Import Profile Settings….
@@ -3435,6 +3444,7 @@ namespace bpr::app {
 		[[nodiscard]] auto                                                        tour_footer_place() const -> qt::agent_footer_place;
 		void                                                                      finish_tour_footer(const application::agent_run_result& aResult);
 		std::optional<core::tour_proposal>                                        TourProposal;
+		std::shared_ptr<const std::string>                                        TourProposalOwner;
 		/// [[BPR-2138]]. Draft Tour's first draft runs fresh; its answer
 		/// seeds the whole-tour conversation's next turn, and is the answer
 		/// of the run named here.

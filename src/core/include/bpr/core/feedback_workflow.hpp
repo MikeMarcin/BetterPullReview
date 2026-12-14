@@ -45,6 +45,8 @@ namespace bpr::core {
 		/// A fix run says it changed something for a listed item
 		/// (`fix_reported`): changes in the worktree, not yet committed.
 		bool Fixed = false;
+		/// [[BPR-2574]] Files can also be committed without a change run.
+		bool ManualChanges = false;
 		/// Draft replies on the pull request not yet sent.
 		std::size_t UnsentReplies = 0U;
 		/// The last response was published and nothing new has come since.

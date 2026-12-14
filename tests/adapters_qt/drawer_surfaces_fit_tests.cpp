@@ -1237,7 +1237,7 @@ namespace {
 							// required check, one waiting on the reviewer.
 							{
 								const auto path   = std::string{ "src/engine/renderer/a-directory-name-long-enough-to-matter/frame_resize_budget.cpp" };
-								auto       source = core::feedback_source{ .Repository = "synthetic-owner/synthetic-repository", .Number = 4096U, .Viewer = "synthetic-author", .Head = std::string(40U, 'e'), .ThreadsRead = true };
+								auto       source = core::feedback_source{ .Host = "github.com", .Repository = "synthetic-owner/synthetic-repository", .Number = 4096U, .Viewer = "synthetic-author", .Head = std::string(40U, 'e'), .ThreadsRead = true };
 								source.Threads    = {
 									{ .Id = "T1", .Path = path, .Line = 42U, .OriginalLine = 42U, .Posts = { { .Id = "c1", .Author = "synthetic-reviewer", .Body = "issue: The budget is read before the resize settles, so a frame of the old size can still be drawn at the new one." }, { .Id = "c2", .Author = "synthetic-author", .Body = "Good catch. Is reading it after `settle()` enough?" }, { .Id = "c3", .Author = "synthetic-reviewer", .Body = "Yes, after `settle()` it holds." } } },
 									{ .Id = "T2", .Path = path, .Line = 77U, .OriginalLine = 77U, .Outdated = true, .Posts = { { .Id = "c4", .Author = "second-synthetic-reviewer", .Body = "nit: This name says *budget* but holds a deadline." } } },

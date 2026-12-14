@@ -124,6 +124,19 @@ BetterPullReview is implemented as a deterministic functional core inside an imp
 - BetterPullReview must tolerate comments, edits, deletions, replies, resolutions, and reviews created by other clients.
 - Uninstalling BetterPullReview may lose private workflow state but cannot lose or corrupt shared review history.
 
+## Reading a file when the earlier revision is unavailable
+
+If the selected earlier version cannot be read, Review can still show a
+verified later file. The left pane explains how to recover. The later file
+uses its original line numbers and has no change marks or change navigation.
+
+A plain comment on this view uses the current PR head and the exact path and
+line on screen. GitHub's file patch determines whether the line can take
+the comment. If GitHub cannot attach it or its patch is unavailable, the
+draft is kept and **Post on file** explicitly posts a comment with a link to
+the head line. The partial view never supplies a base anchor or moves a
+retained comment.
+
 ## Local maintenance and removal
 
 Settings → Storage & privacy provides a local diagnostic preview/export and
@@ -317,6 +330,11 @@ the comment's exact text; nothing is sent until Save. A comment changed on
 GitHub since editing began is never overwritten: the editor says so and offers
 GitHub's newer text. Blank text is refused; deleting a comment is not offered.
 
+My draft reply appears after the other replies in its thread, with my name,
+the full comment body, and its Draft reply state. Edit opens the saved text
+in the reply editor. The platform's Undo and Redo affect typing and editing.
+Loading the draft and saving edits leave that history alone ([[BPR-2174]]).
+
 ## Requesting reviewers
 
 People in Overview's Status drawer has Request review in a signed-in session
@@ -335,13 +353,20 @@ ordinary read. Up and Down move through the people from the search field,
 Return chooses and Escape closes. The mutation's contract is in the
 [provider contract](github-provider-contract.md#normalized-provider-surface).
 
-A person's open request in People's roster has Remove at the row's end
-([[BPR-1809]]), reached by Tab and named for the person. Pressing it marks the
-row removing at once and asks GitHub once to withdraw the request; GitHub's
-answer takes the row away, or puts it back if GitHub kept it. In the picker a
-requested person says Remove under the pointer, and Delete withdraws the
-highlighted person's request. Nothing is sent when GitHub has no open request
-for them. A team's request is shown but not removable here.
+To search for a team, type the repository owner and a slash, then the
+team's name or slug ([[BPR-2543]]). A leading @ is optional. A team appears
+as organization/slug with a group avatar. Searching for people and showing
+an existing team request need no organization directory lookup. If GitHub
+reports insufficient scope for that lookup, the picker explains which
+access to check.
+
+A person's or team's open request in People offers Remove review request
+in its context menu ([[BPR-1809]], [[BPR-2543]]). Focus the row with Tab
+and press Delete for the same action. The picker offers it on requested
+rows too. People marks the request as removing until GitHub answers.
+A refusal or unconfirmed change restores the row with an explanation
+beside it or in the open picker. The app sends no withdrawal if GitHub
+already shows the request gone.
 
 ## Publishing a draft
 
@@ -416,6 +441,25 @@ A remembered worktree is checked before it is reopened: if its folder is gone
 or it is on another branch, the row says so in plain words and the clones are
 looked in again.
 
+### Branch history in a local draft
+
+In the whole-tour chat for a local draft, **History** offers **Merge
+target in**, **Squash commits…** and **Rebase onto target** ([[BPR-2070]]).
+The draft must describe the checked-out branch at its committed head.
+Save or discard editor changes and commit tracked edits first. The
+worktree grant is specific to this agent and draft. Squash and Rebase
+ask again for this operation when the branch has published commits.
+That warning explains why a later Push may refuse the rewritten branch.
+
+The chat records the previous head. The Git report gives a copy button,
+identifies an unfinished operation, counts commits and compares content
+for a squash, or names files changed on both sides for a merge or rebase.
+The agent’s account is separate. Review the result and press **Refresh**
+to capture it. A verified identical squash keeps the candidate and its
+notes, checks and tour. A changed result creates a new candidate. These
+actions never push, reset the branch or offer to revert a commit by
+restoring a file.
+
 ### Update from target
 
 With the pull request's worktree open, Author's Workflow has an **Update from
@@ -475,7 +519,10 @@ someone else's) offers **Address feedback** on its Home row (on hover and
 focus, and in the row's menu) and at the end of its Overview title line and in
 Pull Request > Address Feedback, decided from the same facts
 (RFC-BPR-0122, [[BPR-2105]]). Nobody else's pull request offers it. It is an
-ordinary control: it starts no agent and sends nothing to GitHub.
+entry to the Feedback workflow described below. Home's row menu and the
+Overview control also offer **Without an Agent**. If the pull request's only
+items are failed required checks on the head, Overview offers **Fix the
+failure**. Opening Feedback sends nothing to GitHub.
 
 With a local draft already associated with the pull request it opens that
 draft in Author on its **Feedback** tab. With none it asks for the folder
@@ -514,8 +561,8 @@ the counts, asks the chosen agent one read-only question about every item, or
 only the items the author selected ([[BPR-2607]]: an item's leading **Select**
 box, or a click on its card; the press then says **Evaluate N selected**, and
 the selection was for that press): a tool-free run over the captured
-candidate, on the draft's own `feedback` conversation, briefed by the built-in prompt `local-draft.feedback-evaluate`
-(Settings › Agents › Built-in prompts, Local drafts) alone. The reviewers' and
+candidate, on the draft's own `feedback` conversation, briefed by the built-in prompt `flow.local-draft.feedback-evaluate`
+(Settings › Prompts › Flows and Features) and its fixed response rules. The reviewers' and
 checks' words go after the question as marked quoted data, JSON strings in one
 fenced block, and are kept on no turn; a conversation that instructs the
 agent changes neither the question, the prompt, the run's path nor its grant.
@@ -555,6 +602,30 @@ question, and the last proposal, my earlier words and answers and the
 dispositions I set go as quoted data with the reviewers'. The revision
 replaces the proposal, marks **Changed** where it differs from the round
 before, and leaves every disposition as it was.
+
+### Publishing the response
+
+On **Changes and replies**, [[BPR-2574]] uses the worktree comparison
+from each feedback run to list the files to commit. The agent's account
+of which item a file addresses is separate. It cannot add a file to
+the commit. The selection follows the draft across rounds on the same
+local head. Revert removes a file. A file that the comparison could
+not establish as changed stays out.
+
+Without an agent, set a disposition and write the reply as usual.
+For a hand-written fix, choose the files to include and write the commit
+subject. Every file starts unchecked. A staged rename includes its old
+path. A selected file whose contents changed after the preview requires
+a new press. Other staged work remains staged.
+
+**Push and post replies** runs the author's Git, including its hooks.
+The one-time Git permission in RFC-BPR-0114 still applies to a new
+draft. With permissions already given and a current evaluation on an
+associated draft, the three presses are **Address feedback** on Home,
+**Implement**, then **Push and post replies**. With nothing to push the
+last button reads **Post replies**. When pushing, the app first observes
+the new head on GitHub before sending any replies, resolutions or review
+requests. The record of each step lets Resume skip confirmed writes.
 
 ### The replies view
 
@@ -682,3 +753,12 @@ empty replay generation when starting fresh. Failed saves,
 uncertain sends and unsafe storage admission remain visible and preserve existing
 ownership. [RFC-BPR-0096 qualification](../verification/RFC-BPR-0096.md) scopes the
 actual installed versions, permissions, retention limits and remaining gaps.
+
+[[BPR-2101]] adds three optional cleanup events for agent files. A saved
+merge, closure without a merge or explicit removal from Home may retire
+idle files of that exact pull request. Each option starts off. The app
+preserves files for active turns, pending proposals and workspaces with
+local changes or uncertain ownership. A conversation retired this way
+keeps its transcript and loses native continuation. New session is
+available. The [Insights and Settings contract](../ux/insights.md)
+records the limits and the treatment of incomplete observations.

@@ -535,7 +535,7 @@ def author_git_catalogue(g: Gate) -> Iterator[str]:
             "CreateNewSession",
             "unix_descriptor_sweep::bound()",
             "kill_process_group_and_reap",
-            "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination)",
+            "core::make_push_command(aCommand.Directory, aCommand.Url, aCommand.Branch, aCommand.Destination, aCommand.Source)",
             "*rebuilt != aCommand",
             "core::make_worktree_fetch_command(aCommand.Directory, aCommand.Remote, aCommand.Branches, aCommand.PullRequest)",
             "core::make_worktree_add_command(aCommand.Directory, aCommand.Path, aCommand.Branch, aCommand.Remote, aCommand.Create, aCommand.Start)",
@@ -767,6 +767,21 @@ effect_owner(
     "platform crypto (CNG SHA-256)",
     "src/core/src/sha256_cng.cpp",
 )
+
+
+@rule("effect.libcrypto")
+def libcrypto_ownership(g: Gate) -> Iterator[str]:
+    owner = "src/adapters/github/src/platform_body_digest.cpp"
+    for path in g.glob(*SOURCE_GLOBS):
+        if path == owner:
+            continue
+        code = g.view(path, "code")
+        if g.m(code, "#[ \t]*include[ \t]*[<\"]openssl/") or (
+            "EVP_" in code and g.m(g.view(path, "bare"), "(^|[^A-Za-z0-9_])EVP_[A-Za-z0-9_]+")
+        ):
+            yield say(f"libcrypto ownership violation in {path}; only {owner} may use it")
+
+
 effect_owner(
     "qnetwork-access-manager",
     "QNetworkAccessManager",

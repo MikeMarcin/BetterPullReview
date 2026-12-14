@@ -253,6 +253,8 @@ namespace bpr::app::detail {
 			/// Review threads: unresolved with another's latest comment,
 			/// unresolved with mine, and resolved.
 			std::uint32_t Awaiting = 0U, Answered = 0U, Resolved = 0U;
+			/// Login and UTC time of each request on the authored timeline.
+			std::vector<std::pair<std::string_view, std::string_view>> Asked;
 		};
 		struct pull_request
 		{
@@ -1307,6 +1309,7 @@ namespace bpr::app::detail {
 		bool ReviewerRemovingAtOnce     = false;
 		bool ReviewerRemovedOnce        = false;
 		bool ReviewerRemovalNotRepeated = false;
+		bool TeamReviewCompleted        = false;
 		/// [[BPR-2601]]. Choosing someone who reviewed already asked nothing
 		/// and offered Request re-review, which the picker says beside its
 		/// line; pressing it asked GitHub exactly once.

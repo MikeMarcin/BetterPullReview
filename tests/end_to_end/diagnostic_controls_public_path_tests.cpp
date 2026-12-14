@@ -62,7 +62,9 @@ namespace {
 		QButtonGroup*                         Detail   = nullptr;
 		QButtonGroup*                         Privacy  = nullptr;
 		QLabel*                               Status   = nullptr;
+		std::filesystem::path                 Root;
 		explicit running(const std::filesystem::path& aRoot)
+			: Root{ aRoot }
 		{
 			app::detail::github_public_path_fixture_options options;
 			options.ApplicationDataRoot    = aRoot;
@@ -89,11 +91,18 @@ namespace {
 			until([this] { return Enabled->isEnabled(); }, "settings persistence admitted independently of sign-in");
 			expect(!Settings->grab().isNull(), "full Settings paints with controls");
 		}
-		void stop()
+		void stop(bool aExpectShutdownRecord = false)
 		{
 			Desktop->quit();
 			until([this] { return Desktop->is_quiescent(); }, "controls and profile effects quiesce before destruction");
 			expect(Desktop->exit_code() == 0, "orderly shutdown succeeds");
+			if (aExpectShutdownRecord) {
+				const auto     logs        = tests::read_diagnostic_logs(Root);
+				constexpr auto finalRecord = "\"op\":\"application\",\"outcome\":\"shutdown\"";
+				const auto     first       = logs.find(finalRecord);
+				expect(first != std::string::npos && logs.find(finalRecord, first + 1) == std::string::npos,
+					   "the final record is flushed exactly once before desktop destruction");
+			}
 			Desktop.reset();
 			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 			QApplication::processEvents();
@@ -188,7 +197,7 @@ try {
 		expect(app.Status->text().contains(QStringLiteral("safe defaults")), "migration refusal visible on public UI");
 		app.Enabled->click();
 		until([&] { return app.Enabled->isEnabled() && app.Enabled->isChecked(); }, "explicit choice repairs compatible invalid preferences");
-		app.stop();
+		app.stop(true);
 	}
 	expect(adapters::sqlite::load_diagnostic_preferences(root).Preferences == application::diagnostic_preferences{ }, "explicit repaired preference persists");
 	expect(e2e::remove_course_root(temporary), "native course removes its isolated profile after deferred cleanup");

@@ -16,9 +16,8 @@ if(TARGET Qt6::Core)
     target_link_libraries(bench_hash_evaluation PRIVATE Qt6::Core)
     target_compile_definitions(bench_hash_evaluation PRIVATE BPR_HASH_EVALUATION_QT)
 endif()
-# [[BPR-1449]] On Linux the system libcrypto's EVP digests are the platform
-# reference and the host-port candidate. Only this evaluation links it; the
-# product does not (RFC-BPR-0080 Q3).
+# [[BPR-1449]] The Linux evaluation measures the system libcrypto's EVP
+# digests, including SHA-1 as a comparison arm.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     bpr_find_hash_evaluation_libcrypto(bpr_hash_evaluation_libcrypto)
     target_link_libraries(bench_hash_evaluation PRIVATE ${bpr_hash_evaluation_libcrypto})

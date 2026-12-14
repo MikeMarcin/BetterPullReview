@@ -472,11 +472,14 @@ namespace bpr::app {
 				cards->open_thread(identity);
 				QCoreApplication::processEvents();
 			}
-			auto* const field = button("threadReplyField");
-			if (field == nullptr || !field->isEnabled()) {
+			auto* action = button("threadDraftReplyEdit");
+			if (action == nullptr || !action->isVisibleTo(window)) {
+				action = button("threadReplyField");
+			}
+			if (action == nullptr || !action->isEnabled() || !action->isVisibleTo(window)) {
 				return false;
 			}
-			field->click();
+			action->click();
 			QCoreApplication::processEvents();
 			return true;
 		};
@@ -901,11 +904,14 @@ namespace bpr::app {
 				cards->open_thread(identity);
 				QCoreApplication::processEvents();
 			}
-			auto* const field = button("threadReplyField");
-			if (field == nullptr || !field->isEnabled() || !field->isVisibleTo(window)) {
+			auto* action = button("threadDraftReplyEdit");
+			if (action == nullptr || !action->isVisibleTo(window)) {
+				action = button("threadReplyField");
+			}
+			if (action == nullptr || !action->isEnabled() || !action->isVisibleTo(window)) {
 				return false;
 			}
-			field->click();
+			action->click();
 			QCoreApplication::processEvents();
 			return true;
 		};

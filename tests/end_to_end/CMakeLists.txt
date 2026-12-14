@@ -1281,6 +1281,25 @@ if(UNIX AND NOT APPLE)
     )
 endif()
 
+# [[BPR-1768]]. A short calibration independent of any UI, PR cache
+# or counted comparison owner, using the benchmark's native observers.
+if(APPLE OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    bpr_add_executable(test_large_review_counter_controls large_review_counter_controls.cpp large_review_native_memory.cpp)
+    target_compile_features(test_large_review_counter_controls PRIVATE cxx_std_23)
+    target_link_libraries(test_large_review_counter_controls PRIVATE Threads::Threads)
+    bpr_attach_selected_allocator(test_large_review_counter_controls)
+    if(BPR_MIMALLOC_ACTIVE)
+        target_compile_definitions(test_large_review_counter_controls PRIVATE BPR_BENCH_MIMALLOC=1)
+    endif()
+    if(WIN32)
+        target_link_libraries(test_large_review_counter_controls PRIVATE psapi)
+    endif()
+    bpr_enable_hardening(test_large_review_counter_controls)
+    bpr_enable_warnings(test_large_review_counter_controls)
+    bpr_add_network_isolated_test(NAME large_review_counter_controls COMMAND test_large_review_counter_controls)
+    set_tests_properties(large_review_counter_controls PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "MEMORY_COUNTER_CONTROLS_COMPLETE")
+endif()
+
 bpr_add_executable(bench_better_pull_review_large_review large_review_benchmark.cpp large_review_native_memory.cpp)
 target_link_libraries(bench_better_pull_review_large_review PRIVATE BetterPullReview::Composition BetterPullReview::Fmt glaze::glaze)
 bpr_attach_selected_allocator(bench_better_pull_review_large_review)
@@ -4924,6 +4943,13 @@ target_compile_definitions(test_suggest_change_public_path PRIVATE BPR_BUILD_TES
 bpr_enable_hardening(test_suggest_change_public_path)
 bpr_enable_warnings(test_suggest_change_public_path)
 add_dependencies(test_suggest_change_public_path test_scoped_writing_agent)
+if(APPLE OR UNIX)
+    add_dependencies(test_suggest_change_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_suggest_change_fixture_public_path
+        COMMAND test_suggest_change_public_path suggest --fixture)
+    set_tests_properties(application_suggest_change_fixture_public_path PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 150 PASS_REGULAR_EXPRESSION "suggest-change:pass")
+endif()
 bpr_add_network_isolated_test(NAME application_suggest_change_public_path
     WINDOWS_UNCONTAINED
     COMMAND test_suggest_change_public_path suggest "$<TARGET_FILE:test_scoped_writing_agent>")
@@ -4934,6 +4960,13 @@ bpr_add_network_isolated_test(NAME application_review_tour_writing
     COMMAND test_review_tour_composition_public_path --writing "$<TARGET_FILE:test_scoped_writing_agent>" "${CMAKE_CURRENT_BINARY_DIR}/review-tour-outline.png")
 set_tests_properties(application_review_tour_writing PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 90 PASS_REGULAR_EXPRESSION "review-tour-writing:pass")
+# [[BPR-1225]]. Exercise the qualification driver with an isolated stub.
+# The installed account path is opt-in only and never registered with CTest.
+bpr_add_network_isolated_test(NAME application_review_tour_writing_qualification_fixture
+    WINDOWS_UNCONTAINED
+    COMMAND test_review_tour_composition_public_path --writing-qualification-fixture "$<TARGET_FILE:test_scoped_writing_agent>")
+set_tests_properties(application_review_tour_writing_qualification_fixture PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 90 PASS_REGULAR_EXPRESSION "review-tour-writing-qualification-fixture:pass")
 # [[BPR-1301]]. The shipped bare claude, then the same writing request
 # through a Claude process wrapper saved on Settings > Agents.
 bpr_add_network_isolated_test(NAME application_review_tour_writing_wrapper
@@ -4981,6 +5014,9 @@ endif()
 if(APPLE)
     bpr_add_executable(test_live_second_account_course live_second_account_course.cpp)
     target_link_libraries(test_live_second_account_course PRIVATE BetterPullReview::Composition)
+    # [[BPR-2569]]. Observe the real profile's press counts and shorten
+    # only the disposable draft's wait through the test fixture interface.
+    target_compile_definitions(test_live_second_account_course PRIVATE BPR_BUILD_TESTING=1)
     bpr_enable_hardening(test_live_second_account_course)
     bpr_enable_warnings(test_live_second_account_course)
 endif()
@@ -5905,6 +5941,16 @@ if(TARGET Git::Git)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/update-from-target-desktop"
             PASS_REGULAR_EXPRESSION "update-from-target-desktop-public-path:pass"
             TIMEOUT 180)
+        # [[BPR-2070]]. The five look launchers run these same courses.
+        foreach(operation IN ITEMS merge_target squash rebase grant changes)
+            bpr_add_network_isolated_test(NAME application_local_history_${operation}_desktop_public_path
+                COMMAND test_update_from_target_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>"
+                        --attended-history "${operation}" --check)
+            set_tests_properties(application_local_history_${operation}_desktop_public_path PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/history-${operation}"
+                PASS_REGULAR_EXPRESSION "ATTENDED_HISTORY_${operation}"
+                TIMEOUT 180)
+        endforeach()
     endif()
     # RFC-BPR-0112 ([[BPR-2032]], [[BPR-2033]], [[BPR-2034]]): the synthetic
     # organization companion, run as the author's terminal would.

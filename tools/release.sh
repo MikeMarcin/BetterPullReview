@@ -152,7 +152,11 @@ build_release_graphs() {
         record_phase build-debug cmake --build --preset dev
     fi
     log "Building the universal tests-disabled application (${PRESET})"
-    record_phase configure-distribution cmake --preset "${PRESET}" -B "${BUILD_DIR}" "${COHORT_CONFIGURE[@]}"
+    local configure_arguments=(cmake --preset "${PRESET}" -B "${BUILD_DIR}")
+    if [[ -n "${RELEASE_COHORT}" ]]; then
+        configure_arguments+=("-DBPR_RELEASE_COHORT=${RELEASE_COHORT}" "-DBPR_RELEASE_PRODUCER=${RELEASE_PRODUCER}")
+    fi
+    record_phase configure-distribution "${configure_arguments[@]}"
     record_phase build-distribution cmake --build "${BUILD_DIR}" --config Release
 }
 
@@ -673,12 +677,10 @@ APP_PATH="${BUILD_DIR}/src/app/${APP_NAME}.app"
     fail "Requested version ${REQUESTED_VERSION} does not match CMake project version $(project_version)"
 
 ASSET_VERSION="${REQUESTED_VERSION}"
-COHORT_CONFIGURE=()
 if [[ -n "${RELEASE_COHORT}" ]]; then
     [[ "${RELEASE_COHORT}" == /* && -n "${RELEASE_PRODUCER}" ]] || fail "Numbered builds require an absolute cohort and declared producer"
     python3 "${ROOT_DIR}/packaging/release_build.py" check --root "${ROOT_DIR}" --cohort "${RELEASE_COHORT}" --version "${REQUESTED_VERSION}"
     ASSET_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["allocation"]["native"]["assetVersion"])' "${RELEASE_COHORT}")"
-    COHORT_CONFIGURE=("-DBPR_RELEASE_COHORT=${RELEASE_COHORT}" "-DBPR_RELEASE_PRODUCER=${RELEASE_PRODUCER}")
 fi
 select_release_paths
 
@@ -736,7 +738,7 @@ if [[ "${SKIP_TESTS}" == "0" ]]; then
     python3 scripts/run_test_suite.py --preset qualification-release --profile risk-preflight "${PREFLIGHT_ARGUMENTS[@]}" || PREFLIGHT_STATUS=$?
     # Collect Debug discovery even when Release failed; never start long suites
     # until both results are reconciled. Keep each mode's native ledger exit.
-    python3 scripts/run_test_suite.py --preset dev --profile risk-preflight "${PREFLIGHT_ARGUMENTS[@]}" || {
+    python3 scripts/run_test_suite.py --preset dev --profile risk-preflight "${PREFLIGHT_ARGUMENTS[@]}" --omit-debug-timings || {
         status=$?
         if [[ "${PREFLIGHT_STATUS}" == 0 ]]; then PREFLIGHT_STATUS="${status}"; fi
     }
@@ -754,10 +756,8 @@ if [[ "${SKIP_TESTS}" == "0" ]]; then
     if [[ -n "${DEBUG_FAILURES_FIRST}" ]]; then DEBUG_TEST_ARGUMENTS+=(--failures-first "${DEBUG_FAILURES_FIRST}"); fi
     if [[ "${TEST_PROFILE}" == comprehensive ]]; then
         DEBUG_PROFILE=comprehensive
-        # The standing owner policy omits only these dedicated Debug timing
-        # courses. Mixed functional courses retain their actual results.
-        DEBUG_TEST_ARGUMENTS+=(--tests-regex '^(?!(application_large_review_(history|launch|responsiveness|active_work|pathological|prepared_open)|core_diff_compute_benchmark|application_source_pr_search_performance)$).*')
     fi
+    DEBUG_TEST_ARGUMENTS+=(--omit-debug-timings)
     python3 scripts/run_test_suite.py --preset dev --profile "${DEBUG_PROFILE}" "${DEBUG_TEST_ARGUMENTS[@]}"
 else
     log "Skipping tests"

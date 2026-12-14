@@ -900,6 +900,23 @@ namespace bpr::qt {
 		Left->setObjectName(QStringLiteral("diffLeftSource"));
 		Left->setAccessibleName(QStringLiteral("Earlier source"));
 		Left->setAccessibleDescription(QStringLiteral("Read-only earlier file version. ") + line_keys_description());
+		EarlierUnavailable = new QLabel{ Left };
+		EarlierUnavailable->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+		EarlierUnavailable->setAutoFillBackground(true);
+		EarlierUnavailable->setBackgroundRole(QPalette::Base);
+		EarlierUnavailable->setMargin(16);
+		EarlierUnavailable->setIndent(0);
+		static_cast<void>(new resize_follower{ *Left, [this] {
+												  if (!EarlierUnavailable->isHidden()) {
+													  EarlierUnavailable->setGeometry(Left->rect());
+												  }
+											  } });
+		EarlierUnavailable->setObjectName(QStringLiteral("diffEarlierUnavailable"));
+		EarlierUnavailable->setForegroundRole(QPalette::Text);
+		EarlierUnavailable->setTextFormat(Qt::PlainText);
+		EarlierUnavailable->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+		EarlierUnavailable->setWordWrap(true);
+		EarlierUnavailable->hide();
 		Right = new source_pane{ Comparison };
 		Right->setObjectName(QStringLiteral("diffRightSource"));
 		Right->setAccessibleName(QStringLiteral("Later source"));
@@ -1142,7 +1159,7 @@ namespace bpr::qt {
 	auto diff_workbench::begin_head_edit(const head_edit_request& aRequest) -> suggestion_editor*
 	{
 		end_head_edit();
-		if (!CurrentResult || !CurrentResult->RightDocument.has_value() || aRequest.First > aRequest.Last) {
+		if (!CurrentResult || CurrentResult->Alignment.Key.EarlierUnavailable || !CurrentResult->RightDocument.has_value() || aRequest.First > aRequest.Last) {
 			return nullptr;
 		}
 		const auto& document = *CurrentResult->RightDocument;
@@ -1443,6 +1460,24 @@ namespace bpr::qt {
 		queue_publication_continuation();
 	}
 
+	void diff_workbench::present_earlier_unavailable(const bool aUnavailable)
+	{
+		const auto description = aUnavailable
+			? QStringLiteral("The earlier version of this file is unavailable. You can read the later version on the right. Refresh the pull request or choose another comparison to try again.")
+			: QString{ };
+		EarlierUnavailable->setText(description);
+		EarlierUnavailable->setAccessibleDescription(description);
+		if (aUnavailable) {
+			EarlierUnavailable->setFont(font());
+			EarlierUnavailable->setGeometry(Left->rect());
+			EarlierUnavailable->raise();
+		}
+		EarlierUnavailable->setVisible(aUnavailable);
+		Detail->setPlaceholderText(aUnavailable ? QString{ } : QStringLiteral("Select a line to see its base and head versions in full."));
+		Left->setAccessibleDescription(aUnavailable ? description : QStringLiteral("Read-only earlier file version. ") + line_keys_description());
+		set_one_pane_enabled(OnePaneRequested);
+	}
+
 	void diff_workbench::adopt_publication(const application::diff_publication& aPublication,
 										   QTextDocument* const aLeft, QTextDocument* const aRight)
 	{
@@ -1478,6 +1513,7 @@ namespace bpr::qt {
 			Left->setPlainText(text_document(CurrentResult->LeftDocument));
 			Right->setPlainText(text_document(CurrentResult->RightDocument));
 		}
+		present_earlier_unavailable(CurrentResult->Alignment.Key.EarlierUnavailable && CurrentResult->RightDocument.has_value());
 		rebuild_unified_document();
 		++Statistics.SemanticQueries;
 		static_cast<void>(core::reconcile_diff_interaction(Interaction, *SemanticIndex));
@@ -1518,7 +1554,8 @@ namespace bpr::qt {
 		}
 		++Statistics.Publications;
 		// [[BPR-0719]]: a work limit degrades the alignment; the status says so.
-		const auto status = CurrentResult->Alignment.Content == core::diff_content_state::text
+		const auto status = !EarlierUnavailable->isHidden() ? QStringLiteral("Earlier version unavailable")
+			: CurrentResult->Alignment.Content == core::diff_content_state::text
 			? (CurrentResult->AlignmentApproximate
 				   ? QStringLiteral("Diff ready — %1 semantic changes (approximate alignment)")
 				   : QStringLiteral("Diff ready — %1 semantic changes"))
@@ -1527,7 +1564,7 @@ namespace bpr::qt {
 		// [[BPR-1132]]. A ready, exact alignment is routine; a header that
 		// shows the status only when it says more leaves it unsaid.
 		update_status(status + (aPublication.CacheHit ? QStringLiteral(" (cached)") : QString{ }),
-					  CurrentResult->Alignment.Content == core::diff_content_state::text && !CurrentResult->AlignmentApproximate);
+					  CurrentResult->Alignment.Content == core::diff_content_state::text && !CurrentResult->AlignmentApproximate && EarlierUnavailable->isHidden());
 		update_detail();
 		update_selection_paint();
 		schedule_geometry_rebuild(

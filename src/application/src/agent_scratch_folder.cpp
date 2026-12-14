@@ -177,14 +177,24 @@ namespace bpr::application {
 
 	auto remove_agent_scratch_folder(const std::filesystem::path& aRoot, const std::string_view aKey) -> bool
 	{
-		if (aRoot.empty() || !valid_agent_scratch_key(aKey) || !plain_folder(aRoot)) {
+		if (!aRoot.is_absolute() || !valid_agent_scratch_key(aKey)) {
+			return false;
+		}
+		auto       error = std::error_code{ };
+		const auto root  = std::filesystem::symlink_status(aRoot, error);
+		if (root.type() == std::filesystem::file_type::not_found) {
+			return true;
+		}
+		if (error || !std::filesystem::is_directory(root)) {
 			return false;
 		}
 		const auto folder = aRoot / std::string{ aKey };
-		auto       error  = std::error_code{ };
 		const auto status = std::filesystem::symlink_status(folder, error);
-		if (!std::filesystem::exists(status)) {
+		if (status.type() == std::filesystem::file_type::not_found) {
 			return true;
+		}
+		if (error) {
+			return false;
 		}
 		if (std::filesystem::is_symlink(status)) {
 			// Never followed: only the link goes.

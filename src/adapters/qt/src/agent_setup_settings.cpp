@@ -71,18 +71,6 @@ namespace bpr::qt {
 
 		[[nodiscard]] auto refusal_words(const core::agent_wrapper_refusal aRefusal) -> QString { return text_of(core::describe(aRefusal)); }
 
-		[[nodiscard]] auto skill_refusal_words(const core::review_skill_refusal aRefusal) -> QString
-		{
-			switch (aRefusal) {
-			case core::review_skill_refusal::too_large:       return QObject::tr("The skill is larger than 64 KiB. Shorten it, then save.");
-			case core::review_skill_refusal::not_text:        return QObject::tr("The skill is not UTF-8 text.");
-			case core::review_skill_refusal::no_front_matter: return QObject::tr("The skill needs its front matter: a --- block at the top with its name and description.");
-			case core::review_skill_refusal::name_changed:    return QObject::tr("The skill's name must stay bpr-pr-review.");
-			case core::review_skill_refusal::no_description:  return QObject::tr("The skill needs a description in its front matter.");
-			}
-			return { };
-		}
-
 		/// [[BPR-2051]]. The roster row's roles.
 		enum roster_role : int {
 			ring_role = Qt::UserRole + 1,
@@ -504,7 +492,7 @@ namespace bpr::qt {
 		workspaceKeepRow->set_last_trails(true);
 		WorkspaceKeepOn = new QCheckBox{ tr("Remove agent workspaces unused for"), this };
 		WorkspaceKeepOn->setObjectName(QStringLiteral("settingsWorkspaceKeepOn"));
-		WorkspaceKeepOn->setToolTip(tr("Checked when BetterPullReview starts and once a day. A workspace whose conversation was replaced goes too. Off, only the limit removes them."));
+		WorkspaceKeepOn->setToolTip(tr("Checked when BetterPullReview starts and once a day. A workspace whose conversation was replaced goes too. The size limit still applies when this is off."));
 		workspaceKeepRow->addWidget(WorkspaceKeepOn);
 		WorkspaceKeepDays = new QSpinBox{ this };
 		WorkspaceKeepDays->setObjectName(QStringLiteral("settingsWorkspaceKeepDays"));
@@ -523,6 +511,25 @@ namespace bpr::qt {
 		WorkspaceRemove->setToolTip(tr("Open Clear local data with Agent workspaces checked: every retained agent workspace not in use goes; the sessions stay."));
 		workspaceRow->addWidget(WorkspaceRemove);
 		column->addLayout(workspaceRow);
+		column->addWidget(note(tr("Remove idle workspaces and scratch folders when a pull request is"), this));
+		auto* const cleanupRow = new detail::wrapping_row{ nullptr, 12, 4 };
+		CleanupMerged          = new QCheckBox{ tr("Merged"), this };
+		CleanupClosed          = new QCheckBox{ tr("Closed without merging"), this };
+		CleanupRemoved         = new QCheckBox{ tr("Removed from Home by me"), this };
+		CleanupMerged->setObjectName(QStringLiteral("settingsCleanupMerged"));
+		CleanupClosed->setObjectName(QStringLiteral("settingsCleanupClosed"));
+		CleanupRemoved->setObjectName(QStringLiteral("settingsCleanupRemoved"));
+		for (auto* choice : { CleanupMerged, CleanupClosed, CleanupRemoved }) {
+			choice->setAccessibleName(tr("Remove idle agent files when a pull request is %1").arg(choice->text()));
+			cleanupRow->addWidget(choice);
+			connect(choice, &QCheckBox::clicked, this, [this] {
+				if (Dispatch.SetPullRequestCleanup) {
+					static_cast<void>(Dispatch.SetPullRequestCleanup({ .Merged = CleanupMerged->isChecked(), .Closed = CleanupClosed->isChecked(), .Removed = CleanupRemoved->isChecked() }));
+				}
+			});
+		}
+		column->addLayout(cleanupRow);
+		column->addWidget(note(tr("Transcripts stay readable. Removing a workspace ends the agent’s ability to resume there."), this));
 		connect(WorkspaceCap, &QSpinBox::editingFinished, this, [this] { send_workspace_policy(); });
 		connect(WorkspaceKeepDays, &QSpinBox::editingFinished, this, [this] { send_workspace_policy(); });
 		connect(WorkspaceKeepOn, &QCheckBox::toggled, this, [this](const bool aOn) {
@@ -734,7 +741,10 @@ namespace bpr::qt {
 			}
 		}
 		{
-			const auto blockCap    = QSignalBlocker{ WorkspaceCap };
+			const auto blockCap = QSignalBlocker{ WorkspaceCap };
+			CleanupMerged->setChecked(aPreferences.PullRequestCleanup.Merged);
+			CleanupClosed->setChecked(aPreferences.PullRequestCleanup.Closed);
+			CleanupRemoved->setChecked(aPreferences.PullRequestCleanup.Removed);
 			const auto blockToggle = QSignalBlocker{ WorkspaceKeepOn };
 			const auto blockDays   = QSignalBlocker{ WorkspaceKeepDays };
 			if (!WorkspaceCap->hasFocus()) {
@@ -861,7 +871,9 @@ namespace bpr::qt {
 					: which == core::agent_setup_failure::instructions_dropped       ? tr("Ignores developer instructions")
 					: which == core::agent_setup_failure::working_directory_mismatch ? tr("Folder check failed")
 																					 : tr("Check failed");
-				if (which == core::agent_setup_failure::not_signed_in && !sign_in_command(agent).isEmpty()) {
+				if (which == core::agent_setup_failure::not_signed_in && agent == core::setup_agent::antigravity_cli && ShownCheck && ShownCheck->Setup.SeparateAntigravityLogin) {
+					under = tr("Check this agent to sign in for BetterPullReview.");
+				} else if (which == core::agent_setup_failure::not_signed_in && !sign_in_command(agent).isEmpty()) {
 					under = tr("Run %1 in a terminal, then check again.").arg(sign_in_command(agent));
 				}
 			}
@@ -1008,14 +1020,18 @@ namespace bpr::qt {
 		signInLine->setContentsMargins(0, 0, 0, 0);
 		SignInCommand = new QLabel{ SignInLine };
 		SignInCommand->setObjectName(QStringLiteral("settingsAgentSignInCommand"));
-		SignInCommand->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		SignInCommand->setTextFormat(Qt::PlainText);
+		SignInCommand->setWordWrap(true);
+		SignInCommand->setMinimumWidth(0);
+		SignInCommand->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+		SignInCommand->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
 		SignInCommand->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-		signInLine->addWidget(SignInCommand);
+		signInLine->addWidget(SignInCommand, 1);
 		auto* const copy = new quiet_push_button{ tr("Copy"), SignInLine };
 		copy->setObjectName(QStringLiteral("settingsAgentCopyCommand"));
+		copy->setAccessibleName(tr("Copy sign-in command"));
 		connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(SignInCommand->text()); });
 		signInLine->addWidget(copy);
-		signInLine->addStretch(1);
 		under->addWidget(SignInLine);
 		// [[BPR-2305]]. A custom Codex that ignores its developer
 		// instructions and follows the start of the prompt: one button
@@ -1143,7 +1159,7 @@ namespace bpr::qt {
 		const auto agentFailed = state.AgentCheck.State == core::setup_check_state::failed && state.AgentCheck.Failure.has_value();
 		CheckFailure->setVisible(agentFailed);
 		CheckFailure->setText(agentFailed ? agent_check_failure_words(setup, name) : QString{ });
-		const auto signIn = agentFailed && *state.AgentCheck.Failure == core::agent_setup_failure::not_signed_in && saved ? sign_in_command(*saved) : QString{ };
+		const auto signIn = agentFailed ? check_sign_in_command(setup) : QString{ };
 		SignInCommand->setText(signIn);
 		SignInLine->setVisible(!signIn.isEmpty());
 		SwitchingEntry = agentFailed && *state.AgentCheck.Failure == core::agent_setup_failure::instructions_dropped ? setup.InstructionsSwitch : std::nullopt;
@@ -1247,144 +1263,4 @@ namespace bpr::qt {
 		Forget->setEnabled(Links->currentRow() >= 0);
 	}
 
-	review_skill_panel::review_skill_panel(QWidget* aParent)
-		: QWidget{ aParent }
-	{
-		setObjectName(QStringLiteral("reviewSkillPanel"));
-		auto* const column = new QVBoxLayout{ this };
-		column->setContentsMargins(0, 0, 0, 0);
-		Heading = heading(tr("Review skill"), this);
-		column->addWidget(Heading);
-		Intro = note(tr("How the agent reviews: sent with every review request, the same for every agent, and written to no harness's configuration. It grants nothing; the agent's own tools and permissions still govern."), this);
-		column->addWidget(Intro);
-		Source = note({ }, this);
-		Source->setObjectName(QStringLiteral("reviewSkillSource"));
-		column->addWidget(Source);
-		Offer                = new QWidget{ this };
-		auto* const offerRow = new QHBoxLayout{ Offer };
-		offerRow->setContentsMargins(0, 0, 0, 0);
-		OfferText = new QLabel{ Offer };
-		OfferText->setObjectName(QStringLiteral("reviewSkillOfferText"));
-		offerRow->addWidget(OfferText, 1);
-		auto* const compare = new quiet_push_button{ tr("Compare"), Offer };
-		compare->setObjectName(QStringLiteral("reviewSkillCompare"));
-		compare->setCheckable(true);
-		offerRow->addWidget(compare);
-		UseVersion = new QPushButton{ Offer };
-		UseVersion->setObjectName(QStringLiteral("reviewSkillUseVersion"));
-		connect(UseVersion, &QPushButton::clicked, this, [this] {
-			if (Dispatch.UseBuiltIn) {
-				Dispatch.UseBuiltIn(true);
-			}
-		});
-		offerRow->addWidget(UseVersion);
-		auto* const keep = new quiet_push_button{ tr("Keep mine"), Offer };
-		keep->setObjectName(QStringLiteral("reviewSkillKeepMine"));
-		connect(keep, &QPushButton::clicked, this, [this] {
-			if (Dispatch.KeepMine) {
-				Dispatch.KeepMine();
-			}
-		});
-		offerRow->addWidget(keep);
-		Offer->hide();
-		column->addWidget(Offer);
-		auto* const texts = new QHBoxLayout{ };
-		Editor            = new QPlainTextEdit{ this };
-		Editor->setObjectName(QStringLiteral("reviewSkillEditor"));
-		Editor->setAccessibleName(tr("Review skill text"));
-		Editor->setMinimumHeight(220);
-		Editor->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-		texts->addWidget(Editor, 1);
-		Default = new QPlainTextEdit{ this };
-		Default->setObjectName(QStringLiteral("reviewSkillDefault"));
-		Default->setAccessibleName(tr("The newer default"));
-		Default->setReadOnly(true);
-		Default->hide();
-		texts->addWidget(Default, 1);
-		column->addLayout(texts);
-		connect(compare, &QPushButton::toggled, Default, &QWidget::setVisible);
-		auto* const row  = new QHBoxLayout{ };
-		auto* const save = new QPushButton{ tr("Save"), this };
-		save->setObjectName(QStringLiteral("reviewSkillSave"));
-		connect(save, &QPushButton::clicked, this, [this] {
-			if (Dispatch.Save) {
-				Dispatch.Save(Editor->toPlainText().toStdString());
-			}
-		});
-		row->addWidget(save);
-		auto* const restore = new quiet_push_button{ tr("Restore default"), this };
-		Restore             = restore;
-		restore->setObjectName(QStringLiteral("reviewSkillRestore"));
-		connect(restore, &QPushButton::clicked, this, [this] {
-			if (Dispatch.UseBuiltIn) {
-				Dispatch.UseBuiltIn(KeepCopy->isChecked());
-			}
-		});
-		row->addWidget(restore);
-		KeepCopy = new QCheckBox{ tr("Save my copy to Downloads first"), this };
-		KeepCopy->setObjectName(QStringLiteral("reviewSkillKeepCopy"));
-		KeepCopy->setChecked(true);
-		row->addWidget(KeepCopy);
-		row->addStretch(1);
-		column->addLayout(row);
-		Status = note({ }, this);
-		Status->setObjectName(QStringLiteral("reviewSkillStatus"));
-		column->addWidget(Status);
-	}
-
-	void review_skill_panel::set_dispatch(dispatch aDispatch) { Dispatch = std::move(aDispatch); }
-
-	void review_skill_panel::show_as_built_in_prompt(const QFont& aEditorFont)
-	{
-		Heading->hide();
-		Intro->hide();
-		Editor->setFont(aEditorFont);
-		Default->setFont(aEditorFont);
-		Editor->setMinimumHeight(300);
-		// The other prompts' words for the same action.
-		Restore->setText(tr("Reset to built-in"));
-	}
-
-	auto review_skill_panel::status_text() const -> QString { return Status->text(); }
-
-	void review_skill_panel::show_answer(const application::review_skill_answer aAnswer)
-	{
-		switch (aAnswer) {
-		case application::review_skill_answer::done:
-		case application::review_skill_answer::refused:     return;
-		case application::review_skill_answer::copy_failed: Status->setText(tr("Your copy could not be saved to Downloads, so nothing was removed.")); return;
-		case application::review_skill_answer::not_saved:   Status->setText(tr("The skill could not be saved. Your text is still here.")); return;
-		}
-	}
-
-	void review_skill_panel::present(const application::review_skill_projection& aProjection, const std::string& aBuiltIn)
-	{
-		if (aProjection.Generation == Generation) {
-			return;
-		}
-		Generation = aProjection.Generation;
-		Changed    = aProjection.Source == core::review_skill_source::profile_copy;
-		// A refused save keeps what the reviewer wrote.
-		if (!aProjection.Refusal) {
-			Editor->setPlainText(text_of(aProjection.Text));
-		}
-		Source->setText(aProjection.Source == core::review_skill_source::built_in
-							? tr("The built-in bpr-pr-review, version %1. Editing it makes your own copy, which updates never change.").arg(aProjection.BuiltInVersion)
-							: tr("Your copy, made from version %1 of the built-in skill.").arg(aProjection.CopyBaseVersion.value_or(0U)));
-		Offer->setVisible(aProjection.Offer.has_value());
-		if (aProjection.Offer) {
-			OfferText->setText(tr("Version %1 is available").arg(*aProjection.Offer));
-			UseVersion->setText(tr("Use version %1").arg(*aProjection.Offer));
-			Default->setPlainText(text_of(aBuiltIn));
-		}
-		auto status = QString{ };
-		if (aProjection.Refusal) {
-			status = skill_refusal_words(*aProjection.Refusal);
-		} else if (aProjection.StoredProblem) {
-			status = tr("Your saved copy can't be used: %1 Requests carry the built-in skill until it is fixed.").arg(skill_refusal_words(*aProjection.StoredProblem));
-		} else if (aProjection.SavedCopy) {
-			status = tr("Your copy was saved to %1.").arg(QDir::toNativeSeparators(text_of(*aProjection.SavedCopy)));
-		}
-		Status->setText(status);
-	}
 } // namespace bpr::qt

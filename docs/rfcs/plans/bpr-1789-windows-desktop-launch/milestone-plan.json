@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-1789-windows-desktop-launch",
+  "scope": {
+    "issues": [
+      "BPR-1789"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "desktop-launch",
+      "outcome": "A Windows desktop launch shows the application without a console, while redirected diagnostics and the command-line program remain available.",
+      "work": [
+        {
+          "issue": "BPR-1789"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Recheck desktop and command-line subsystem configuration and MSVC startup.",
+        "Verify a Windows Explorer or Start menu launch and that a parent capturing standard error still receives application diagnostics."
+      ],
+      "boundary": "Use the original card\u2019s native launch criterion. Keep the MSI installation and scope tests with BPR-1788."
+    }
+  ],
+  "unplanned_work": []
+}

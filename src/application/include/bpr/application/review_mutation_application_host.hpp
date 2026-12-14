@@ -51,6 +51,8 @@ namespace bpr::application {
 		/// the file at both, the merge base to the head, which the core places
 		/// a new comment by. Absent on a filtered diff.
 		std::optional<core::whole_diff_comment_source> WholeDiff;
+		/// The provider's hunks for the exact current-head later file.
+		std::optional<core::later_file_comment_source> LaterFile;
 		/// [[BPR-1736]]. What the profile has learned about a single comment
 		/// outside GitHub's diff on this server and repository, as presented:
 		/// supported places such a line natively, unsupported as a file comment

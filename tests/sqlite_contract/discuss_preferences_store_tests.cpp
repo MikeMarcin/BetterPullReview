@@ -37,6 +37,7 @@ try {
 	const auto&                          root = scratch.path();
 
 	expect(adapters::sqlite::load_discuss_preferences(root) == core::discuss_preferences_read{ }, "a profile with no store reads nothing chosen, writable");
+	expect(!std::filesystem::exists(root / "state/v1/discuss.sqlite3"), "a first read does not create a database just to return defaults");
 
 	const auto repository = core::repository_mark_key("github.com", "bpr-fixtures", "conversations");
 	auto       chosen     = core::mark_author({ }, repository, "renovate-helper", true);

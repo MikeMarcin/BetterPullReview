@@ -39,6 +39,19 @@ namespace bpr::app {
 #endif
 	}
 
+	void babysat_local_drafts::associated_draft(const core::pull_request_ref& aRef, std::function<void(bool)> aCompletion)
+	{
+		Effects.post([root = Root, ref = aRef, completion = std::move(aCompletion)] {
+			auto associated = false;
+			try {
+				if (auto store = adapters::sqlite::open_local_draft_store(root)) {
+					associated = application::babysat_feedback_draft(*store, ref).has_value();
+				}
+			} catch (...) { }
+			completion(associated);
+		});
+	}
+
 	void babysat_local_drafts::local_commits(const core::pull_request_ref& aRef, const std::string& aHostedHead, std::function<void(core::babysat_local_commits)> aCompletion)
 	{
 		Effects.post([root = Root, git = Git, ref = aRef, hosted = aHostedHead, completion = std::move(aCompletion)] {

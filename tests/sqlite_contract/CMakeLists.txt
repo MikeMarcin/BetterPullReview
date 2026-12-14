@@ -550,6 +550,12 @@ endif()
 bpr_enable_warnings(test_better_pull_review_window_review_restoration_storage_tests)
 bpr_add_network_isolated_test(NAME sqlite_window_review_restoration_storage WINDOWS_UNCONTAINED COMMAND test_better_pull_review_window_review_restoration_storage_tests)
 set_tests_properties(sqlite_window_review_restoration_storage PROPERTIES TIMEOUT 60)
+if(WIN32)
+    # [[BPR-2582]]. The file-backed corruption and migration cases took 9 s
+    # alone and timed out twice alongside other writers on the Release host.
+    # Keep every case and the 60 s deadline.
+    set_tests_properties(sqlite_window_review_restoration_storage PROPERTIES RUN_SERIAL TRUE)
+endif()
 
 bpr_add_executable(test_release_maintenance_files release_maintenance_files_tests.cpp)
 target_link_libraries(test_release_maintenance_files PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::Platform)
@@ -712,6 +718,7 @@ set_tests_properties(sqlite_insights_agents_storage PROPERTIES PASS_REGULAR_EXPR
 
 # [[BPR-1749]]. RFC-BPR-0092's agent setup preferences store.
 bpr_add_executable(test_agent_setup_storage agent_setup_storage_tests.cpp)
+target_compile_definitions(test_agent_setup_storage PRIVATE BPR_SQLITE_TESTING=1)
 target_link_libraries(test_agent_setup_storage PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::SQLite3)
 # [[BPR-2254]]'s check through the setup host needs the agent integrations;
 # an agent-free graph checks the store alone.
@@ -801,6 +808,10 @@ endif()
 if(BPR_BUILD_AGENT_INTEGRATIONS)
     bpr_add_executable(test_prompt_pack_storage prompt_pack_storage_tests.cpp)
     target_link_libraries(test_prompt_pack_storage PRIVATE BetterPullReview::AdapterSQLite BetterPullReview::Application BetterPullReview::SQLite3)
+    target_compile_definitions(
+        test_prompt_pack_storage PRIVATE
+        "BPR_PROMPT_CHECK_FIXTURE=\"${PROJECT_SOURCE_DIR}/tests/fixtures/agent-configuration/prompt-check.bprsettings\""
+    )
     bpr_enable_hardening(test_prompt_pack_storage)
     if(WIN32)
         target_link_libraries(test_prompt_pack_storage PRIVATE advapi32 BetterPullReview::Platform)

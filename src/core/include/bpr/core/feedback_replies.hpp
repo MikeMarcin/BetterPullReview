@@ -30,6 +30,8 @@
 #include <vector>
 
 namespace bpr::core {
+	/// Output syntax shared by the request and its read-only preview.
+	[[nodiscard]] auto feedback_reply_contract() noexcept -> std::string_view;
 	/// \brief The control's name. It starts a run, so it wears the agent accent.
 	inline constexpr std::string_view draft_replies_words = "Draft replies";
 	/// \brief The longest reply kept: GitHub's comment body bound, less room

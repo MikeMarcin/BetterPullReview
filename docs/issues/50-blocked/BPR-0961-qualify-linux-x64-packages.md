@@ -109,3 +109,12 @@ This is a read-only tracker audit: it changes no status, folder or metadata.
 The Ubuntu 24.04 and RHEL 10 baseline text is replaced by the current target
 above, as the 2026-11-15 audit asked. No criterion changes and nothing is
 newly qualified.
+
+## Direct check on 2026-12-13
+
+The [Ubuntu package checks](../../verification/RFC-BPR-0038.md#ubuntu-package-checks-on-2026-12-13)
+bind both 0.5.5 build 151 artifacts to their signed inventory. Both
+extracted runtimes passed their self-test under Xvfb on the specified
+distribution. Installation, the WSLg desktop and account, Secret
+Service, purge and removal remain open. AC1 to AC3 still require the
+selected candidate on the installed system.

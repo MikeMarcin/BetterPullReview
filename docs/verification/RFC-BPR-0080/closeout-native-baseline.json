@@ -1,0 +1,1123 @@
+{
+  "comparison": "Both arms use exact production source. Baseline SHA-1 and SHA-256 sources and public headers are from rfc_base_sha. The adopted SHA-1 and SHA-256 stream sources and verified C providers come from candidate_revision. Baseline symbols are namespaced to link both arms in one binary.",
+  "workloads": {
+    "W1": "64 MiB in one update",
+    "W2": "20,015 distinct 400-byte bodies",
+    "W3-1": "1 MiB in 64 KiB chunks",
+    "W3-16": "16 MiB in 64 KiB chunks",
+    "W3-256": "256 MiB in 64 KiB chunks",
+    "syntax-blob": "16 MiB in one update after the Git blob header. This measures the key hash only."
+  },
+  "method": "Each digest is matched against the baseline before timing. Seven timed steady-clock samples per pair, alternating order, with a digest checksum equality check in every timed pair. The deterministic input generator starts at seed 20261013.",
+  "rfc_base_sha": "5620a9f15a391dde7750112294f7562f2f64a32f",
+  "candidate_revision": "a8b7f9ac81d9730a2a31e67df3dd030cd429f17c",
+  "date": "2026-12-12",
+  "cpu": "Intel Core i9-10900KF, 20 logical CPUs, AVX2, no SHA extensions",
+  "inputs": {
+    "source.sha256": {
+      "baseline_arm.cpp": "fc676ef53caf2dc1150670faf4e518f512f46d27a12e374ae81dc0331508bd0d",
+      "candidate/cmake/AitoCpm.cmake": "6e1408a59bc7964fb7ba6e9a238a8adcf2a65f3bb5c34368692c550541009b7b",
+      "candidate/cmake/BprHaclSha2Provider.cmake": "eada61b0038d8631b730898b452d21a4f416d65a127e6682165f71a877d73436",
+      "candidate/cmake/BprSha1dcProvider.cmake": "3d82b5ce109ae947fd5aa8380041bc633cc57548d8fd7dd5d38d9f6662565670",
+      "candidate/cmake/Hardening.cmake": "41549ca1d43c29c6135bb05c92490b6e6d4880d2be57ddf10571b0a1730f063f",
+      "candidate/CMakeLists.txt": "f2325d896a74555f4062d1fc896cdda4063c1d31ff4fbbcc94307780b777f265",
+      "candidate/cpm/CPM-0.43.1.cmake": "1c40fc102ce9625d7de7eb14f541cab30cc3138dca627f0b0ec40293ce6c2934",
+      "candidate/hacl-star-504c2987452f87fe44bce9b9f12e19d6e051761f.tar.gz": "e32f7add802f44e12c3f347824ddfd074abfe5cd5ccb291a942786a8c36af52c",
+      "candidate/sha1collisiondetection-a06f1adbe5522f3c939cd6a3f13d5ec7f4c1a988.tar.gz": "b9c89e19a1b02cb623d81515b5a281781a8c3f2296a2548854f5e1455b1b1729",
+      "candidate/third_party/sha1collisiondetection/sha1dc_includes.h": "f0399ebdc40ba68f3eb461bc3ffbbf17cc9e0b9e605e4ff24ddd057eda33647d",
+      "CMakeLists.txt": "c992c76cb709c0eb4e28aa8233c1240ae3d0b2804adfdb8e09b7d968badb1802",
+      "compare.cpp": "7f3ff6b5de57c9b33cc78e5b33d5c31f9b5fad7a133303a898861a4e766e75c9",
+      "new/include/bpr/core/sha1.hpp": "d0de21446372968b653f4112fdbd380b3c3f4ec4d56af4c93c648bbfb44e980f",
+      "new/include/bpr/core/sha256.hpp": "5d3784c562d30937b3a03b4b2426f7491bcdc6fc9b66ba4b4a1b04d506516f67",
+      "new/sha1_collision_detecting.cpp": "cf3095678fd42075a81ef74f0a29cc8d4dff8a5399afd73a0c78c405954a04a6",
+      "new/sha256_hacl.cpp": "a477ec7c7beb6a31041c1b8bbf709b5a7523a57a3a461bd74a9929f4463ba695",
+      "new/sha256_portable.cpp": "331132eddda71e90ac9fae10de9863dafc6bded77cee4e7ad77200c4eb005081",
+      "old/include/bpr/core/sha1.hpp": "535ee8e5b1e71311574e0e8bbb461b11fb2fcf4872368976e396e6ae45a5acab",
+      "old/include/bpr/core/sha256.hpp": "94b60c1ce56f22d3139b968eaf476bef5d95f4ffffd3f57b333cadbec9bc3c0e",
+      "old/sha1.cpp": "d8ed6217400536cd1110579df63e4d3464815b49007ae7cc4c02fadf8a8d41ab",
+      "old/sha256.cpp": "7132f1579c616db2506aeb82f5bd99115f5346e34ccbdd1a82c3099c93f719a9",
+      "workloads.hpp": "361cd8ecd8b149366654a25a2026fcbc90c390bd83a55b1d2d91e5a586c012a9"
+    },
+    "source-cng.sha256": {
+      "baseline_arm.cpp": "fc676ef53caf2dc1150670faf4e518f512f46d27a12e374ae81dc0331508bd0d",
+      "candidate/cmake/AitoCpm.cmake": "6e1408a59bc7964fb7ba6e9a238a8adcf2a65f3bb5c34368692c550541009b7b",
+      "candidate/cmake/BprHaclSha2Provider.cmake": "eada61b0038d8631b730898b452d21a4f416d65a127e6682165f71a877d73436",
+      "candidate/cmake/BprSha1dcProvider.cmake": "3d82b5ce109ae947fd5aa8380041bc633cc57548d8fd7dd5d38d9f6662565670",
+      "candidate/cmake/Hardening.cmake": "41549ca1d43c29c6135bb05c92490b6e6d4880d2be57ddf10571b0a1730f063f",
+      "candidate/CMakeLists.txt": "f2325d896a74555f4062d1fc896cdda4063c1d31ff4fbbcc94307780b777f265",
+      "candidate/cpm/CPM-0.43.1.cmake": "1c40fc102ce9625d7de7eb14f541cab30cc3138dca627f0b0ec40293ce6c2934",
+      "candidate/hacl-star-504c2987452f87fe44bce9b9f12e19d6e051761f.tar.gz": "e32f7add802f44e12c3f347824ddfd074abfe5cd5ccb291a942786a8c36af52c",
+      "candidate/sha1collisiondetection-a06f1adbe5522f3c939cd6a3f13d5ec7f4c1a988.tar.gz": "b9c89e19a1b02cb623d81515b5a281781a8c3f2296a2548854f5e1455b1b1729",
+      "candidate/third_party/sha1collisiondetection/sha1dc_includes.h": "f0399ebdc40ba68f3eb461bc3ffbbf17cc9e0b9e605e4ff24ddd057eda33647d",
+      "CMakeLists.txt": "434883eef3963731f4453bb2b1824c9d1ea3f26b97d550fe7a17fa69eaf05189",
+      "compare.cpp": "fc7a54f6f2e847ad34a625d8f06f1d60ceffe9f8da6fcbae1a31b55290a375d9",
+      "new/include/bpr/core/sha1.hpp": "d0de21446372968b653f4112fdbd380b3c3f4ec4d56af4c93c648bbfb44e980f",
+      "new/include/bpr/core/sha256.hpp": "5d3784c562d30937b3a03b4b2426f7491bcdc6fc9b66ba4b4a1b04d506516f67",
+      "new/sha1_collision_detecting.cpp": "cf3095678fd42075a81ef74f0a29cc8d4dff8a5399afd73a0c78c405954a04a6",
+      "new/sha256_cng.cpp": "9aeb7aafb97fc46edd87c236ef9beafb70aa30c16f23906df2f0417812a273ae",
+      "new/sha256_hacl.cpp": "a477ec7c7beb6a31041c1b8bbf709b5a7523a57a3a461bd74a9929f4463ba695",
+      "new/sha256_portable.cpp": "331132eddda71e90ac9fae10de9863dafc6bded77cee4e7ad77200c4eb005081",
+      "old/include/bpr/core/sha1.hpp": "535ee8e5b1e71311574e0e8bbb461b11fb2fcf4872368976e396e6ae45a5acab",
+      "old/include/bpr/core/sha256.hpp": "94b60c1ce56f22d3139b968eaf476bef5d95f4ffffd3f57b333cadbec9bc3c0e",
+      "old/sha1.cpp": "d8ed6217400536cd1110579df63e4d3464815b49007ae7cc4c02fadf8a8d41ab",
+      "old/sha256.cpp": "7132f1579c616db2506aeb82f5bd99115f5346e34ccbdd1a82c3099c93f719a9",
+      "workloads.hpp": "361cd8ecd8b149366654a25a2026fcbc90c390bd83a55b1d2d91e5a586c012a9"
+    },
+    "source-macos.sha256": {
+      "baseline_arm.cpp": "fc676ef53caf2dc1150670faf4e518f512f46d27a12e374ae81dc0331508bd0d",
+      "candidate/cmake/AitoCpm.cmake": "6e1408a59bc7964fb7ba6e9a238a8adcf2a65f3bb5c34368692c550541009b7b",
+      "candidate/cmake/BprHaclSha2Provider.cmake": "eada61b0038d8631b730898b452d21a4f416d65a127e6682165f71a877d73436",
+      "candidate/cmake/BprSha1dcProvider.cmake": "3d82b5ce109ae947fd5aa8380041bc633cc57548d8fd7dd5d38d9f6662565670",
+      "candidate/cmake/Hardening.cmake": "41549ca1d43c29c6135bb05c92490b6e6d4880d2be57ddf10571b0a1730f063f",
+      "candidate/CMakeLists.txt": "f2325d896a74555f4062d1fc896cdda4063c1d31ff4fbbcc94307780b777f265",
+      "candidate/cpm/CPM-0.43.1.cmake": "1c40fc102ce9625d7de7eb14f541cab30cc3138dca627f0b0ec40293ce6c2934",
+      "candidate/hacl-star-504c2987452f87fe44bce9b9f12e19d6e051761f.tar.gz": "e32f7add802f44e12c3f347824ddfd074abfe5cd5ccb291a942786a8c36af52c",
+      "candidate/sha1collisiondetection-a06f1adbe5522f3c939cd6a3f13d5ec7f4c1a988.tar.gz": "b9c89e19a1b02cb623d81515b5a281781a8c3f2296a2548854f5e1455b1b1729",
+      "candidate/third_party/sha1collisiondetection/sha1dc_includes.h": "f0399ebdc40ba68f3eb461bc3ffbbf17cc9e0b9e605e4ff24ddd057eda33647d",
+      "CMakeLists.txt": "434883eef3963731f4453bb2b1824c9d1ea3f26b97d550fe7a17fa69eaf05189",
+      "compare.cpp": "f3b550cf5c2afc8b028e502c0546eb3cc33297c9143e3280f9dca95b0f7d6e04",
+      "new/include/bpr/core/sha1.hpp": "d0de21446372968b653f4112fdbd380b3c3f4ec4d56af4c93c648bbfb44e980f",
+      "new/include/bpr/core/sha256.hpp": "5d3784c562d30937b3a03b4b2426f7491bcdc6fc9b66ba4b4a1b04d506516f67",
+      "new/sha1_collision_detecting.cpp": "cf3095678fd42075a81ef74f0a29cc8d4dff8a5399afd73a0c78c405954a04a6",
+      "new/sha256_cng.cpp": "9aeb7aafb97fc46edd87c236ef9beafb70aa30c16f23906df2f0417812a273ae",
+      "new/sha256_hacl.cpp": "a477ec7c7beb6a31041c1b8bbf709b5a7523a57a3a461bd74a9929f4463ba695",
+      "new/sha256_portable.cpp": "331132eddda71e90ac9fae10de9863dafc6bded77cee4e7ad77200c4eb005081",
+      "old/include/bpr/core/sha1.hpp": "535ee8e5b1e71311574e0e8bbb461b11fb2fcf4872368976e396e6ae45a5acab",
+      "old/include/bpr/core/sha256.hpp": "94b60c1ce56f22d3139b968eaf476bef5d95f4ffffd3f57b333cadbec9bc3c0e",
+      "old/sha1.cpp": "d8ed6217400536cd1110579df63e4d3464815b49007ae7cc4c02fadf8a8d41ab",
+      "old/sha256.cpp": "7132f1579c616db2506aeb82f5bd99115f5346e34ccbdd1a82c3099c93f719a9",
+      "workloads.hpp": "361cd8ecd8b149366654a25a2026fcbc90c390bd83a55b1d2d91e5a586c012a9"
+    }
+  },
+  "runs": {
+    "windows-baseline": {
+      "platform": "Windows 11 Home 10.0.26300 x64",
+      "generator": "Visual Studio 18 2026 x64",
+      "compiler": "MSVC 19.51.36260",
+      "optimization": "Release /O2 /Ob2 /DNDEBUG",
+      "link": "portable SHA-256 with pinned HACL",
+      "build_parallelism": 1,
+      "binary_sha256": "30c428e4962678bdeac9b6d85884fc48a88ed51a72c927f46f3e9db8a3fd5cd4",
+      "measurements": [
+        ["sha1dc", "W1", 1, 67108864, 67108864, 218.8792, 140.1225],
+        ["sha1dc", "W1", 2, 67108864, 67108864, 216.0251, 153.5332],
+        ["sha1dc", "W1", 3, 67108864, 67108864, 217.5708, 140.3848],
+        ["sha1dc", "W1", 4, 67108864, 67108864, 223.6709, 139.437],
+        ["sha1dc", "W1", 5, 67108864, 67108864, 226.9107, 142.7112],
+        ["sha1dc", "W1", 6, 67108864, 67108864, 223.245, 142.4869],
+        ["sha1dc", "W1", 7, 67108864, 67108864, 222.4502, 139.7675],
+        ["hacl", "W1", 1, 67108864, 67108864, 210.5526, 248.4614],
+        ["hacl", "W1", 2, 67108864, 67108864, 208.6179, 248.0229],
+        ["hacl", "W1", 3, 67108864, 67108864, 210.7577, 248.5505],
+        ["hacl", "W1", 4, 67108864, 67108864, 212.9382, 249.0033],
+        ["hacl", "W1", 5, 67108864, 67108864, 208.8256, 251.2824],
+        ["hacl", "W1", 6, 67108864, 67108864, 207.7567, 246.679],
+        ["hacl", "W1", 7, 67108864, 67108864, 208.2345, 250.5701],
+        ["sha1dc", "W2", 1, 8006000, 400, 29.9099, 20.1923],
+        ["sha1dc", "W2", 2, 8006000, 400, 29.8183, 20.2197],
+        ["sha1dc", "W2", 3, 8006000, 400, 29.554, 20.1439],
+        ["sha1dc", "W2", 4, 8006000, 400, 29.342, 20.0499],
+        ["sha1dc", "W2", 5, 8006000, 400, 29.1346, 20.046],
+        ["sha1dc", "W2", 6, 8006000, 400, 29.236, 19.8035],
+        ["sha1dc", "W2", 7, 8006000, 400, 29.4068, 19.7306],
+        ["hacl", "W2", 1, 8006000, 400, 30.3787, 35.3071],
+        ["hacl", "W2", 2, 8006000, 400, 30.0627, 34.8362],
+        ["hacl", "W2", 3, 8006000, 400, 30.5761, 34.7159],
+        ["hacl", "W2", 4, 8006000, 400, 29.8926, 34.9499],
+        ["hacl", "W2", 5, 8006000, 400, 29.8177, 36.0636],
+        ["hacl", "W2", 6, 8006000, 400, 30.0187, 34.817],
+        ["hacl", "W2", 7, 8006000, 400, 31.2758, 35.1492],
+        ["sha1dc", "W3-1", 1, 1048576, 65536, 3.4963, 2.1646],
+        ["sha1dc", "W3-1", 2, 1048576, 65536, 3.3743, 2.167],
+        ["sha1dc", "W3-1", 3, 1048576, 65536, 3.3768, 2.2168],
+        ["sha1dc", "W3-1", 4, 1048576, 65536, 3.3829, 2.1621],
+        ["sha1dc", "W3-1", 5, 1048576, 65536, 3.385, 2.1611],
+        ["sha1dc", "W3-1", 6, 1048576, 65536, 3.4227, 2.1619],
+        ["sha1dc", "W3-1", 7, 1048576, 65536, 3.3708, 2.1619],
+        ["hacl", "W3-1", 1, 1048576, 65536, 3.3282, 3.8635],
+        ["hacl", "W3-1", 2, 1048576, 65536, 3.2599, 3.8592],
+        ["hacl", "W3-1", 3, 1048576, 65536, 3.3839, 3.8636],
+        ["hacl", "W3-1", 4, 1048576, 65536, 3.2593, 3.8657],
+        ["hacl", "W3-1", 5, 1048576, 65536, 3.2543, 3.9385],
+        ["hacl", "W3-1", 6, 1048576, 65536, 3.5693, 3.954],
+        ["hacl", "W3-1", 7, 1048576, 65536, 3.295, 4.0994],
+        ["sha1dc", "W3-16", 1, 16777216, 65536, 54.379, 34.4866],
+        ["sha1dc", "W3-16", 2, 16777216, 65536, 54.1341, 34.5267],
+        ["sha1dc", "W3-16", 3, 16777216, 65536, 55.4006, 35.049],
+        ["sha1dc", "W3-16", 4, 16777216, 65536, 54.1915, 34.9581],
+        ["sha1dc", "W3-16", 5, 16777216, 65536, 54.2522, 35.2683],
+        ["sha1dc", "W3-16", 6, 16777216, 65536, 54.5743, 35.0542],
+        ["sha1dc", "W3-16", 7, 16777216, 65536, 53.9074, 35.7042],
+        ["hacl", "W3-16", 1, 16777216, 65536, 52.0031, 61.9455],
+        ["hacl", "W3-16", 2, 16777216, 65536, 52.7173, 61.8195],
+        ["hacl", "W3-16", 3, 16777216, 65536, 53.4369, 63.5348],
+        ["hacl", "W3-16", 4, 16777216, 65536, 51.9599, 62.4402],
+        ["hacl", "W3-16", 5, 16777216, 65536, 51.8732, 61.465],
+        ["hacl", "W3-16", 6, 16777216, 65536, 52.2458, 61.6657],
+        ["hacl", "W3-16", 7, 16777216, 65536, 52.533, 62.5251],
+        ["sha1dc", "W3-256", 1, 268435456, 65536, 886.1119, 559.516],
+        ["sha1dc", "W3-256", 2, 268435456, 65536, 883.7979, 575.8818],
+        ["sha1dc", "W3-256", 3, 268435456, 65536, 874.364, 561.7037],
+        ["sha1dc", "W3-256", 4, 268435456, 65536, 877.75, 567.1614],
+        ["sha1dc", "W3-256", 5, 268435456, 65536, 866.2248, 560.1308],
+        ["sha1dc", "W3-256", 6, 268435456, 65536, 880.2908, 558.0596],
+        ["sha1dc", "W3-256", 7, 268435456, 65536, 873.7903, 555.0159],
+        ["hacl", "W3-256", 1, 268435456, 65536, 853.0536, 999.4949],
+        ["hacl", "W3-256", 2, 268435456, 65536, 840.7621, 1002.1037],
+        ["hacl", "W3-256", 3, 268435456, 65536, 842.9005, 997.8167],
+        ["hacl", "W3-256", 4, 268435456, 65536, 842.6399, 991.1661],
+        ["hacl", "W3-256", 5, 268435456, 65536, 845.5722, 996.0509],
+        ["hacl", "W3-256", 6, 268435456, 65536, 846.6297, 999.8143],
+        ["hacl", "W3-256", 7, 268435456, 65536, 851.4087, 1001.0229],
+        ["sha1dc", "syntax-blob", 1, 16777216, 16777216, 54.5849, 35.1717],
+        ["sha1dc", "syntax-blob", 2, 16777216, 16777216, 53.863, 34.4825],
+        ["sha1dc", "syntax-blob", 3, 16777216, 16777216, 54.2668, 36.6196],
+        ["sha1dc", "syntax-blob", 4, 16777216, 16777216, 54.5622, 34.8444],
+        ["sha1dc", "syntax-blob", 5, 16777216, 16777216, 54.3723, 34.3726],
+        ["sha1dc", "syntax-blob", 6, 16777216, 16777216, 53.9652, 34.4192],
+        ["sha1dc", "syntax-blob", 7, 16777216, 16777216, 54.1488, 34.5418]
+      ],
+      "timing": "Run independently of the other station courses on the shared physical machine."
+    },
+    "windows-cng": {
+      "platform": "Windows 11 Home 10.0.26300 x64",
+      "generator": "Visual Studio 18 2026 x64",
+      "compiler": "MSVC 19.51.36260",
+      "optimization": "Release /O2 /Ob2 /DNDEBUG",
+      "link": "native system bcrypt with pinned HACL fallback",
+      "build_parallelism": 1,
+      "binary_sha256": "73bcef6e68764f1d712e3e67ef1362b986a924fe861a8e1cb0392d0f29154e4b",
+      "measurements": [
+        ["sha1dc", "W1", 1, 67108864, 67108864, 216.7374, 141.8767],
+        ["sha1dc", "W1", 2, 67108864, 67108864, 218.2654, 141.2291],
+        ["sha1dc", "W1", 3, 67108864, 67108864, 221.4475, 140.4431],
+        ["sha1dc", "W1", 4, 67108864, 67108864, 220.129, 137.0346],
+        ["sha1dc", "W1", 5, 67108864, 67108864, 220.8945, 141.7692],
+        ["sha1dc", "W1", 6, 67108864, 67108864, 218.108, 140.0],
+        ["sha1dc", "W1", 7, 67108864, 67108864, 219.259, 139.161],
+        ["cng", "W1", 1, 67108864, 67108864, 210.065, 123.9213],
+        ["cng", "W1", 2, 67108864, 67108864, 211.5915, 118.6077],
+        ["cng", "W1", 3, 67108864, 67108864, 209.4455, 120.6143],
+        ["cng", "W1", 4, 67108864, 67108864, 207.7142, 118.9052],
+        ["cng", "W1", 5, 67108864, 67108864, 207.5084, 122.048],
+        ["cng", "W1", 6, 67108864, 67108864, 219.9574, 122.0993],
+        ["cng", "W1", 7, 67108864, 67108864, 214.0412, 125.1429],
+        ["sha1dc", "W2", 1, 8006000, 400, 29.9033, 19.8529],
+        ["sha1dc", "W2", 2, 8006000, 400, 29.3858, 19.9249],
+        ["sha1dc", "W2", 3, 8006000, 400, 30.6046, 20.7747],
+        ["sha1dc", "W2", 4, 8006000, 400, 30.0886, 20.8008],
+        ["sha1dc", "W2", 5, 8006000, 400, 30.3085, 20.2473],
+        ["sha1dc", "W2", 6, 8006000, 400, 29.8441, 21.5631],
+        ["sha1dc", "W2", 7, 8006000, 400, 29.8276, 20.2758],
+        ["cng", "W2", 1, 8006000, 400, 30.3485, 22.0741],
+        ["cng", "W2", 2, 8006000, 400, 29.9058, 21.883],
+        ["cng", "W2", 3, 8006000, 400, 30.3351, 22.4471],
+        ["cng", "W2", 4, 8006000, 400, 31.0352, 22.3134],
+        ["cng", "W2", 5, 8006000, 400, 30.5739, 22.3365],
+        ["cng", "W2", 6, 8006000, 400, 30.1917, 22.5293],
+        ["cng", "W2", 7, 8006000, 400, 29.8809, 25.0302],
+        ["sha1dc", "W3-1", 1, 1048576, 65536, 3.4024, 2.1274],
+        ["sha1dc", "W3-1", 2, 1048576, 65536, 4.0077, 2.224],
+        ["sha1dc", "W3-1", 3, 1048576, 65536, 4.306, 2.232],
+        ["sha1dc", "W3-1", 4, 1048576, 65536, 3.5005, 2.2267],
+        ["sha1dc", "W3-1", 5, 1048576, 65536, 3.674, 2.1298],
+        ["sha1dc", "W3-1", 6, 1048576, 65536, 3.4159, 2.1619],
+        ["sha1dc", "W3-1", 7, 1048576, 65536, 3.3595, 2.1862],
+        ["cng", "W3-1", 1, 1048576, 65536, 3.3251, 1.9234],
+        ["cng", "W3-1", 2, 1048576, 65536, 3.3226, 1.94],
+        ["cng", "W3-1", 3, 1048576, 65536, 3.3516, 1.9255],
+        ["cng", "W3-1", 4, 1048576, 65536, 3.3222, 1.9175],
+        ["cng", "W3-1", 5, 1048576, 65536, 3.3226, 1.9255],
+        ["cng", "W3-1", 6, 1048576, 65536, 3.319, 1.9471],
+        ["cng", "W3-1", 7, 1048576, 65536, 3.3239, 1.9291],
+        ["sha1dc", "W3-16", 1, 16777216, 65536, 58.5761, 35.8723],
+        ["sha1dc", "W3-16", 2, 16777216, 65536, 56.2468, 35.7347],
+        ["sha1dc", "W3-16", 3, 16777216, 65536, 55.7749, 35.7473],
+        ["sha1dc", "W3-16", 4, 16777216, 65536, 56.7751, 35.6904],
+        ["sha1dc", "W3-16", 5, 16777216, 65536, 55.7577, 35.7043],
+        ["sha1dc", "W3-16", 6, 16777216, 65536, 55.1123, 35.8491],
+        ["sha1dc", "W3-16", 7, 16777216, 65536, 55.7444, 35.7573],
+        ["cng", "W3-16", 1, 16777216, 65536, 53.2526, 30.5885],
+        ["cng", "W3-16", 2, 16777216, 65536, 53.7485, 30.7264],
+        ["cng", "W3-16", 3, 16777216, 65536, 54.0551, 30.8583],
+        ["cng", "W3-16", 4, 16777216, 65536, 52.01, 30.4754],
+        ["cng", "W3-16", 5, 16777216, 65536, 52.8988, 30.9308],
+        ["cng", "W3-16", 6, 16777216, 65536, 53.1069, 31.4117],
+        ["cng", "W3-16", 7, 16777216, 65536, 53.3758, 30.7544],
+        ["sha1dc", "W3-256", 1, 268435456, 65536, 874.4537, 557.1934],
+        ["sha1dc", "W3-256", 2, 268435456, 65536, 879.9499, 564.6192],
+        ["sha1dc", "W3-256", 3, 268435456, 65536, 873.9031, 560.1083],
+        ["sha1dc", "W3-256", 4, 268435456, 65536, 874.7798, 568.9156],
+        ["sha1dc", "W3-256", 5, 268435456, 65536, 875.9885, 563.0838],
+        ["sha1dc", "W3-256", 6, 268435456, 65536, 901.4627, 568.6422],
+        ["sha1dc", "W3-256", 7, 268435456, 65536, 877.7712, 564.3541],
+        ["cng", "W3-256", 1, 268435456, 65536, 846.1838, 483.7572],
+        ["cng", "W3-256", 2, 268435456, 65536, 843.8502, 485.7115],
+        ["cng", "W3-256", 3, 268435456, 65536, 840.2786, 483.1691],
+        ["cng", "W3-256", 4, 268435456, 65536, 840.4987, 491.8921],
+        ["cng", "W3-256", 5, 268435456, 65536, 834.6464, 484.8768],
+        ["cng", "W3-256", 6, 268435456, 65536, 853.8125, 490.7586],
+        ["cng", "W3-256", 7, 268435456, 65536, 852.8561, 494.7103],
+        ["sha1dc", "syntax-blob", 1, 16777216, 16777216, 54.1602, 34.7043],
+        ["sha1dc", "syntax-blob", 2, 16777216, 16777216, 54.6371, 34.6383],
+        ["sha1dc", "syntax-blob", 3, 16777216, 16777216, 53.6985, 34.6791],
+        ["sha1dc", "syntax-blob", 4, 16777216, 16777216, 53.9488, 36.238],
+        ["sha1dc", "syntax-blob", 5, 16777216, 16777216, 54.8784, 35.1712],
+        ["sha1dc", "syntax-blob", 6, 16777216, 16777216, 54.5625, 35.2079],
+        ["sha1dc", "syntax-blob", 7, 16777216, 16777216, 54.6877, 37.2846]
+      ],
+      "timing": "Run independently of the other station courses on the shared physical machine."
+    },
+    "linux-baseline": {
+      "platform": "Ubuntu 26.04 x64 under WSL2 6.18.33.2",
+      "generator": "Ninja",
+      "compiler": "GCC 15.2.0",
+      "optimization": "Release -O3 -DNDEBUG",
+      "link": "portable SHA-256 with pinned HACL",
+      "build_parallelism": 1,
+      "binary_sha256": "fdba06d607ed43dc2185317f78bc18ea974fc2c92b8449668aad5cdb7b336666",
+      "measurements": [
+        ["sha1dc", "W1", 1, 67108864, 67108864, 339.032429, 134.787212],
+        ["sha1dc", "W1", 2, 67108864, 67108864, 338.517029, 133.685312],
+        ["sha1dc", "W1", 3, 67108864, 67108864, 346.68303, 133.296911],
+        ["sha1dc", "W1", 4, 67108864, 67108864, 339.577929, 136.080612],
+        ["sha1dc", "W1", 5, 67108864, 67108864, 342.49163, 138.717711],
+        ["sha1dc", "W1", 6, 67108864, 67108864, 336.354929, 133.322412],
+        ["sha1dc", "W1", 7, 67108864, 67108864, 339.112229, 136.896412],
+        ["hacl", "W1", 1, 67108864, 67108864, 234.49672, 216.552719],
+        ["hacl", "W1", 2, 67108864, 67108864, 233.33532, 221.186419],
+        ["hacl", "W1", 3, 67108864, 67108864, 243.331321, 224.495619],
+        ["hacl", "W1", 4, 67108864, 67108864, 234.46032, 217.810319],
+        ["hacl", "W1", 5, 67108864, 67108864, 233.65392, 218.906619],
+        ["hacl", "W1", 6, 67108864, 67108864, 232.80962, 217.317819],
+        ["hacl", "W1", 7, 67108864, 67108864, 239.96602, 222.59742],
+        ["sha1dc", "W2", 1, 8006000, 400, 46.460604, 19.913102],
+        ["sha1dc", "W2", 2, 8006000, 400, 46.338204, 19.976202],
+        ["sha1dc", "W2", 3, 8006000, 400, 46.198904, 19.498101],
+        ["sha1dc", "W2", 4, 8006000, 400, 46.132204, 19.588902],
+        ["sha1dc", "W2", 5, 8006000, 400, 46.066807, 19.546607],
+        ["sha1dc", "W2", 6, 8006000, 400, 45.515916, 19.453506],
+        ["sha1dc", "W2", 7, 8006000, 400, 45.471915, 19.319907],
+        ["hacl", "W2", 1, 8006000, 400, 32.666911, 30.06141],
+        ["hacl", "W2", 2, 8006000, 400, 33.165611, 30.13031],
+        ["hacl", "W2", 3, 8006000, 400, 32.589811, 29.62801],
+        ["hacl", "W2", 4, 8006000, 400, 33.005412, 30.07371],
+        ["hacl", "W2", 5, 8006000, 400, 33.938011, 30.12231],
+        ["hacl", "W2", 6, 8006000, 400, 33.307811, 30.933911],
+        ["hacl", "W2", 7, 8006000, 400, 34.507312, 30.67091],
+        ["sha1dc", "W3-1", 1, 1048576, 65536, 5.462401, 2.147201],
+        ["sha1dc", "W3-1", 2, 1048576, 65536, 5.328902, 2.116201],
+        ["sha1dc", "W3-1", 3, 1048576, 65536, 5.381402, 2.1411],
+        ["sha1dc", "W3-1", 4, 1048576, 65536, 5.411602, 2.110601],
+        ["sha1dc", "W3-1", 5, 1048576, 65536, 5.406202, 2.1288],
+        ["sha1dc", "W3-1", 6, 1048576, 65536, 5.411402, 2.117401],
+        ["sha1dc", "W3-1", 7, 1048576, 65536, 5.456302, 2.1257],
+        ["hacl", "W3-1", 1, 1048576, 65536, 3.675901, 3.435401],
+        ["hacl", "W3-1", 2, 1048576, 65536, 3.563202, 3.437401],
+        ["hacl", "W3-1", 3, 1048576, 65536, 3.536801, 3.295601],
+        ["hacl", "W3-1", 4, 1048576, 65536, 3.569501, 3.378601],
+        ["hacl", "W3-1", 5, 1048576, 65536, 3.538302, 3.302701],
+        ["hacl", "W3-1", 6, 1048576, 65536, 3.535001, 3.508801],
+        ["hacl", "W3-1", 7, 1048576, 65536, 3.529301, 3.303801],
+        ["sha1dc", "W3-16", 1, 16777216, 65536, 83.592828, 33.257312],
+        ["sha1dc", "W3-16", 2, 16777216, 65536, 84.174528, 33.172711],
+        ["sha1dc", "W3-16", 3, 16777216, 65536, 83.810329, 35.687412],
+        ["sha1dc", "W3-16", 4, 16777216, 65536, 84.829529, 33.948311],
+        ["sha1dc", "W3-16", 5, 16777216, 65536, 84.935429, 34.046811],
+        ["sha1dc", "W3-16", 6, 16777216, 65536, 84.286328, 33.923912],
+        ["sha1dc", "W3-16", 7, 16777216, 65536, 84.561529, 35.665512],
+        ["hacl", "W3-16", 1, 16777216, 65536, 58.57622, 54.753918],
+        ["hacl", "W3-16", 2, 16777216, 65536, 58.294319, 57.99102],
+        ["hacl", "W3-16", 3, 16777216, 65536, 58.01332, 55.502319],
+        ["hacl", "W3-16", 4, 16777216, 65536, 57.823219, 55.533319],
+        ["hacl", "W3-16", 5, 16777216, 65536, 57.86152, 53.676918],
+        ["hacl", "W3-16", 6, 16777216, 65536, 58.11502, 53.857618],
+        ["hacl", "W3-16", 7, 16777216, 65536, 58.87722, 54.769918],
+        ["sha1dc", "W3-256", 1, 268435456, 65536, 1364.624862, 537.755982],
+        ["sha1dc", "W3-256", 2, 268435456, 65536, 1364.061116, 542.576983],
+        ["sha1dc", "W3-256", 3, 268435456, 65536, 1360.419575, 555.393813],
+        ["sha1dc", "W3-256", 4, 268435456, 65536, 1362.564976, 552.157811],
+        ["sha1dc", "W3-256", 5, 268435456, 65536, 1359.845375, 540.741909],
+        ["sha1dc", "W3-256", 6, 268435456, 65536, 1366.498276, 536.440509],
+        ["sha1dc", "W3-256", 7, 268435456, 65536, 1357.677829, 543.86775],
+        ["hacl", "W3-256", 1, 268435456, 65536, 941.754986, 887.763482],
+        ["hacl", "W3-256", 2, 268435456, 65536, 1013.782893, 884.985081],
+        ["hacl", "W3-256", 3, 268435456, 65536, 935.452791, 873.474194],
+        ["hacl", "W3-256", 4, 268435456, 65536, 930.5185, 866.813394],
+        ["hacl", "W3-256", 5, 268435456, 65536, 942.710102, 868.884194],
+        ["hacl", "W3-256", 6, 268435456, 65536, 940.742701, 860.941693],
+        ["hacl", "W3-256", 7, 268435456, 65536, 946.648502, 875.224008],
+        ["sha1dc", "syntax-blob", 1, 16777216, 16777216, 86.566412, 34.725505],
+        ["sha1dc", "syntax-blob", 2, 16777216, 16777216, 83.667111, 34.589205],
+        ["sha1dc", "syntax-blob", 3, 16777216, 16777216, 83.436312, 33.637005],
+        ["sha1dc", "syntax-blob", 4, 16777216, 16777216, 84.803112, 33.506604],
+        ["sha1dc", "syntax-blob", 5, 16777216, 16777216, 83.743512, 34.165305],
+        ["sha1dc", "syntax-blob", 6, 16777216, 16777216, 84.740511, 34.054705],
+        ["sha1dc", "syntax-blob", 7, 16777216, 16777216, 84.509712, 33.967405]
+      ],
+      "load_average_before_after": [
+        "0.13, 0.53, 1.98",
+        "0.59, 0.60, 1.93"
+      ],
+      "timing": "Run independently of the other station courses on the shared physical machine."
+    },
+    "macos-syntax": {
+      "platform": "macOS 26.6.2 arm64, Darwin 25.6.0",
+      "cpu": "Apple M4 Pro, 14 logical CPUs, FEAT_SHA1 and FEAT_SHA256",
+      "generator": "Ninja",
+      "compiler": "AppleClang 21.0.0",
+      "optimization": "Release -O3 -DNDEBUG",
+      "timing": "Per-thread CPU time on the loaded Mac. The selected rows are the SHA-1 syntax-key arms only.",
+      "binary_sha256": "326d5ce7247afd08bcc14e00a91cfba6c2d507a0c9c7c2248fa07828646fc5f8",
+      "measurements": [
+        [
+          "sha1dc",
+          "syntax-blob",
+          1,
+          16777216,
+          16777216,
+          71.767041,
+          25.740333
+        ],
+        [
+          "sha1dc",
+          "syntax-blob",
+          2,
+          16777216,
+          16777216,
+          65.520792,
+          25.191875
+        ],
+        [
+          "sha1dc",
+          "syntax-blob",
+          3,
+          16777216,
+          16777216,
+          64.678042,
+          24.349292
+        ],
+        [
+          "sha1dc",
+          "syntax-blob",
+          4,
+          16777216,
+          16777216,
+          65.350208,
+          25.914791
+        ],
+        [
+          "sha1dc",
+          "syntax-blob",
+          5,
+          16777216,
+          16777216,
+          69.265708,
+          28.43875
+        ],
+        [
+          "sha1dc",
+          "syntax-blob",
+          6,
+          16777216,
+          16777216,
+          66.246833,
+          28.460875
+        ],
+        [
+          "sha1dc",
+          "syntax-blob",
+          7,
+          16777216,
+          16777216,
+          66.88325,
+          29.782666
+        ]
+      ]
+    }
+  },
+  "measurement_fields": [
+    "algorithm",
+    "workload",
+    "run",
+    "bytes",
+    "chunk",
+    "baseline_ms",
+    "adopted_ms"
+  ],
+  "macos_window_release": {
+    "first-tab-comparison": {
+      "BuildConfiguration": "Release",
+      "FirstTabExact": true,
+      "ExactLargeSource": true,
+      "ExactFinalSource": true,
+      "ShutdownComplete": true,
+      "InputBudgetFailures": [],
+      "CompletionBudgets": [],
+      "PhaseTimings": [
+        {
+          "Name": "fixture_connect",
+          "ElapsedMs": 48.649667,
+          "WallElapsedMs": 51.729583
+        },
+        {
+          "Name": "paged_review_and_git_load",
+          "ElapsedMs": 1336.517124,
+          "WallElapsedMs": 1371.356666
+        },
+        {
+          "Name": "first_tab_second_head",
+          "ElapsedMs": 1488.212541,
+          "WallElapsedMs": 1653.107166
+        },
+        {
+          "Name": "review_modality",
+          "ElapsedMs": 40.384,
+          "WallElapsedMs": 40.545834
+        },
+        {
+          "Name": "first_tab_history",
+          "ElapsedMs": 125.30475,
+          "WallElapsedMs": 254.370042
+        },
+        {
+          "Name": "first_tab_base",
+          "ElapsedMs": 1042.662834,
+          "WallElapsedMs": 1217.604542
+        },
+        {
+          "Name": "first_tab_head",
+          "ElapsedMs": 863.01975,
+          "WallElapsedMs": 1288.970333
+        },
+        {
+          "Name": "first_tab_file",
+          "ElapsedMs": 1005.088542,
+          "WallElapsedMs": 1077.349917
+        },
+        {
+          "Name": "shutdown",
+          "ElapsedMs": 20.014417,
+          "WallElapsedMs": 22.78425
+        }
+      ]
+    },
+    "large-review-responsiveness": {
+      "BuildConfiguration": "Release",
+      "FirstTabExact": false,
+      "ExactLargeSource": true,
+      "ExactFinalSource": true,
+      "ShutdownComplete": true,
+      "InputBudgetFailures": [],
+      "CompletionBudgets": [
+        {
+          "Name": "composition_startup_render",
+          "MeasuredMs": 473.260208,
+          "LimitMs": 1000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "qapplication_startup",
+          "MeasuredMs": 4.560083,
+          "LimitMs": 50,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "main_to_home_render",
+          "MeasuredMs": 478.953875,
+          "LimitMs": 1000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "provisional_metadata_render",
+          "MeasuredMs": 30.578999,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "accepted_metadata_render",
+          "MeasuredMs": 94.536416,
+          "LimitMs": 250,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "main_to_first_source_render",
+          "MeasuredMs": 2836.938,
+          "LimitMs": 15000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "paged_review_and_git_load",
+          "MeasuredMs": 1161.4535,
+          "LimitMs": 12000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "large_file_selection",
+          "MeasuredMs": 486.814459,
+          "LimitMs": 2500,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "binary_fallback_render",
+          "MeasuredMs": 153.966208,
+          "LimitMs": 1250,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "generated_source_render",
+          "MeasuredMs": 212.746,
+          "LimitMs": 2500,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "large_source_revisit_render",
+          "MeasuredMs": 433.363542,
+          "LimitMs": 1000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "paged_review_and_git_load_input_gap",
+          "MeasuredMs": 31.953541,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "large_file_selection_input_gap",
+          "MeasuredMs": 28.12175,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "large_source_revisit_render_input_gap",
+          "MeasuredMs": 26.505708,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "generated_source_render_input_gap",
+          "MeasuredMs": 24.973248,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "rapid_selection_supersession",
+          "MeasuredMs": 1182.414917,
+          "LimitMs": 10000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "supersession_final_drain",
+          "MeasuredMs": 177.597959,
+          "LimitMs": 1250,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "review_modality",
+          "MeasuredMs": 42.498542,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "files_drawer_open",
+          "MeasuredMs": 60.194169,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "files_drawer_close",
+          "MeasuredMs": 54.434499,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_drawer_open",
+          "MeasuredMs": 55.91871,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_drawer_close",
+          "MeasuredMs": 52.868085,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "drawers_hide",
+          "MeasuredMs": 37.304125,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "drawers_show",
+          "MeasuredMs": 63.476292,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "appearance_settings_open",
+          "MeasuredMs": 29.379708,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "theme_light",
+          "MeasuredMs": 63.42475,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "theme_dark",
+          "MeasuredMs": 49.085542,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_enter",
+          "MeasuredMs": 16.389542,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_search",
+          "MeasuredMs": 5.999583,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_search_clear",
+          "MeasuredMs": 7.013,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_leave",
+          "MeasuredMs": 32.633708,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_pick",
+          "MeasuredMs": 35.094458,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_zoom_in_dispatch",
+          "MeasuredMs": 9.212916,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_zoom_in_input_gap",
+          "MeasuredMs": 22.7465,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_zoom_in",
+          "MeasuredMs": 216.406,
+          "LimitMs": 1000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_zoom_out_dispatch",
+          "MeasuredMs": 5.882833,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_zoom_out_input_gap",
+          "MeasuredMs": 15.813667,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_zoom_out",
+          "MeasuredMs": 220.642,
+          "LimitMs": 1000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_actual_size_from_125_dispatch",
+          "MeasuredMs": 6.0685,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_actual_size_from_125_input_gap",
+          "MeasuredMs": 15.666834,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "diff_actual_size_from_125",
+          "MeasuredMs": 217.675209,
+          "LimitMs": 1000,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_pick_open",
+          "MeasuredMs": 213.112499,
+          "LimitMs": 2500,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "conversations_pick_open_input_gap",
+          "MeasuredMs": 41.433873,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "overview_counts_all",
+          "MeasuredMs": 0.80275,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "overview_counts_open",
+          "MeasuredMs": 0.427292,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "overview_sort_by_comments",
+          "MeasuredMs": 5.1245,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "overview_file_order",
+          "MeasuredMs": 5.022292,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "overview_columns_3",
+          "MeasuredMs": 12.765541,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "overview_columns_12",
+          "MeasuredMs": 4.5775,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "overview_columns_0",
+          "MeasuredMs": 13.730833,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "next_change_dispatch",
+          "MeasuredMs": 16.860083,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "wheel_dispatch",
+          "MeasuredMs": 4.050833,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        },
+        {
+          "Name": "measurement_input_gap",
+          "MeasuredMs": 16.387374,
+          "LimitMs": 100,
+          "Passed": true,
+          "Enforced": true
+        }
+      ],
+      "PhaseTimings": [
+        {
+          "Name": "fixture_connect",
+          "ElapsedMs": 43.010583,
+          "WallElapsedMs": 48.103042
+        },
+        {
+          "Name": "paged_review_and_git_load",
+          "ElapsedMs": 1161.4535,
+          "WallElapsedMs": 1212.594584
+        },
+        {
+          "Name": "overview_counts_all",
+          "ElapsedMs": 0.814333,
+          "WallElapsedMs": 0.814333
+        },
+        {
+          "Name": "overview_counts_open",
+          "ElapsedMs": 0.427292,
+          "WallElapsedMs": 0.427292
+        },
+        {
+          "Name": "overview_sort_by_comments",
+          "ElapsedMs": 5.174959,
+          "WallElapsedMs": 5.174959
+        },
+        {
+          "Name": "overview_file_order",
+          "ElapsedMs": 5.03925,
+          "WallElapsedMs": 5.03925
+        },
+        {
+          "Name": "overview_columns_3",
+          "ElapsedMs": 12.860833,
+          "WallElapsedMs": 12.860833
+        },
+        {
+          "Name": "overview_columns_12",
+          "ElapsedMs": 4.654833,
+          "WallElapsedMs": 4.654833
+        },
+        {
+          "Name": "overview_columns_0",
+          "ElapsedMs": 12.491458,
+          "WallElapsedMs": 14.290958
+        },
+        {
+          "Name": "review_modality",
+          "ElapsedMs": 42.498542,
+          "WallElapsedMs": 42.811583
+        },
+        {
+          "Name": "large_file_selection",
+          "ElapsedMs": 486.814459,
+          "WallElapsedMs": 554.454542
+        },
+        {
+          "Name": "files_drawer_close",
+          "ElapsedMs": 54.535959,
+          "WallElapsedMs": 59.017459
+        },
+        {
+          "Name": "files_drawer_open",
+          "ElapsedMs": 64.804083,
+          "WallElapsedMs": 67.39975
+        },
+        {
+          "Name": "conversations_drawer_close",
+          "ElapsedMs": 53.828501,
+          "WallElapsedMs": 57.038084
+        },
+        {
+          "Name": "conversations_drawer_open",
+          "ElapsedMs": 55.743708,
+          "WallElapsedMs": 58.371917
+        },
+        {
+          "Name": "drawers_hide",
+          "ElapsedMs": 37.303458,
+          "WallElapsedMs": 39.251958
+        },
+        {
+          "Name": "drawers_show",
+          "ElapsedMs": 60.881249,
+          "WallElapsedMs": 66.163833
+        },
+        {
+          "Name": "appearance_settings_open",
+          "ElapsedMs": 29.379708,
+          "WallElapsedMs": 29.612625
+        },
+        {
+          "Name": "theme_light",
+          "ElapsedMs": 68.325083,
+          "WallElapsedMs": 68.55025
+        },
+        {
+          "Name": "theme_dark",
+          "ElapsedMs": 49.085542,
+          "WallElapsedMs": 49.273833
+        },
+        {
+          "Name": "conversations_enter",
+          "ElapsedMs": 16.389542,
+          "WallElapsedMs": 16.449
+        },
+        {
+          "Name": "conversations_search",
+          "ElapsedMs": 5.999583,
+          "WallElapsedMs": 6.073333
+        },
+        {
+          "Name": "conversations_search_clear",
+          "ElapsedMs": 7.027208,
+          "WallElapsedMs": 7.027208
+        },
+        {
+          "Name": "conversations_leave",
+          "ElapsedMs": 32.652,
+          "WallElapsedMs": 32.891292
+        },
+        {
+          "Name": "conversations_pick",
+          "ElapsedMs": 35.888917,
+          "WallElapsedMs": 40.428542
+        },
+        {
+          "Name": "conversations_pick_open",
+          "ElapsedMs": 213.112499,
+          "WallElapsedMs": 222.167541
+        },
+        {
+          "Name": "generated_source_render",
+          "ElapsedMs": 212.746,
+          "WallElapsedMs": 242.89425
+        },
+        {
+          "Name": "binary_fallback_render",
+          "ElapsedMs": 153.966208,
+          "WallElapsedMs": 167.224208
+        },
+        {
+          "Name": "large_source_revisit_render",
+          "ElapsedMs": 433.363542,
+          "WallElapsedMs": 522.562166
+        },
+        {
+          "Name": "keyboard_line_down",
+          "ElapsedMs": 8.162,
+          "WallElapsedMs": 8.245083
+        },
+        {
+          "Name": "keyboard_line_extend",
+          "ElapsedMs": 8.450375,
+          "WallElapsedMs": 8.450375
+        },
+        {
+          "Name": "keyboard_line_reveal",
+          "ElapsedMs": 15.320167,
+          "WallElapsedMs": 15.320167
+        },
+        {
+          "Name": "diff_zoom_in",
+          "ElapsedMs": 216.406,
+          "WallElapsedMs": 218.460708
+        },
+        {
+          "Name": "diff_zoom_out",
+          "ElapsedMs": 220.642,
+          "WallElapsedMs": 236.678125
+        },
+        {
+          "Name": "diff_zoom_setup",
+          "ElapsedMs": 189.8515,
+          "WallElapsedMs": 193.962417
+        },
+        {
+          "Name": "diff_actual_size_from_125",
+          "ElapsedMs": 217.675209,
+          "WallElapsedMs": 262.409667
+        },
+        {
+          "Name": "rapid_selection_supersession",
+          "ElapsedMs": 1182.414917,
+          "WallElapsedMs": 1549.700625
+        },
+        {
+          "Name": "shutdown",
+          "ElapsedMs": 27.220708,
+          "WallElapsedMs": 31.225333
+        }
+      ]
+    },
+    "feedback-first-observation": [
+      {
+        "workload": "1k",
+        "phase": "observe_cold",
+        "bodies_hashed": "2015",
+        "bytes_hashed": "805232",
+        "bodies_supplied": "0",
+        "min_us": "2309",
+        "median_us": "2460",
+        "max_us": "2700"
+      },
+      {
+        "workload": "1k",
+        "phase": "observe_cold_supplied",
+        "bodies_hashed": "0",
+        "bytes_hashed": "0",
+        "bodies_supplied": "2015",
+        "min_us": "1870",
+        "median_us": "1905",
+        "max_us": "1943"
+      },
+      {
+        "workload": "10k",
+        "phase": "observe_cold",
+        "bodies_hashed": "20015",
+        "bytes_hashed": "8043061",
+        "bodies_supplied": "0",
+        "min_us": "23680",
+        "median_us": "24510",
+        "max_us": "24727"
+      },
+      {
+        "workload": "10k",
+        "phase": "observe_cold_supplied",
+        "bodies_hashed": "0",
+        "bytes_hashed": "0",
+        "bodies_supplied": "20015",
+        "min_us": "19775",
+        "median_us": "20306",
+        "max_us": "21509"
+      }
+    ],
+    "source_revision": "513b2c0f5631b3a9939abac97495cb13bba4e33c",
+    "build": "macOS arm64, AppleClang 21.0.0, Qt 6.12.1, qualification-release, selected tests serial"
+  }
+}

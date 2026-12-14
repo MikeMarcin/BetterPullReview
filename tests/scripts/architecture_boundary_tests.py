@@ -296,8 +296,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     target_link_libraries(
         better_pull_review_adapter_github
-        INTERFACE
+        PRIVATE
             LibSecret::LibSecret
+            OpenSSL::Crypto
     )
 endif()
 """
@@ -1843,6 +1844,31 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 self.assert_failure("platform crypto (CNG SHA-256) ownership violation",
                                     {path: "BCryptHashData(handle, bytes, size, 0);\n"})
 
+    def test_linux_libcrypto_is_owned_by_the_feedback_adapter(self) -> None:
+        path = "src/adapters/github/src/platform_body_digest.cpp"
+        crypto = "#include <openssl/evp.h>\nEVP_Digest(data, size, digest, nullptr, EVP_sha256(), nullptr);\n"
+        result = self.run_check({
+            path: crypto,
+            "src/application/src/sample.cpp":
+                '// EVP_Digest(...)\nconst auto sample = R"cpp(EVP_Digest(...))cpp";\n',
+        })
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_failure("libcrypto ownership violation", {
+            "src/core/src/other.cpp": (" " * 65536) + "#include <openssl/evp.h>\n",
+        })
+        self.assert_failure("libcrypto ownership violation", {
+            "src/application/src/other.cpp": "EVP_sha256();\n",
+        })
+        self.assert_failure("libcrypto link ownership violation", {
+            "src/application/CMakeLists.txt":
+                "target_link_libraries(better_pull_review_application PRIVATE OpenSSL::Crypto)\n",
+        })
+        github = "src/adapters/github/CMakeLists.txt"
+        self.assert_failure("libcrypto link ownership violation", {
+            github: GITHUB_TARGET +
+                "\ntarget_link_libraries(better_pull_review_adapter_github PRIVATE OpenSSL::Crypto)\n",
+        })
+
     def test_native_release_helper_launch_owner_is_exact(self) -> None:
         source = "posix_spawn(pid, path, actions, attr, argv, envp);\n"
         result = self.run_check({
@@ -2168,6 +2194,17 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         )
         result = self.run_check({"src/core/src/agent_profile.cpp": policy})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        declaration = 'constexpr auto antigravity_system_root = "SystemRoot";\n'
+        result = self.run_check({"src/core/src/agent_profile.cpp": policy + declaration})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for source, text in (
+            ("src/core/src/agent_profile.cpp", policy + declaration * 2),
+            ("src/core/src/agent_profile.cpp", policy + 'const char* other = "SystemRoot";\n'),
+            ("src/application/src/agent_launch.cpp", declaration),
+        ):
+            with self.subTest(source=source, text=text):
+                self.assert_failure("environment construction ownership violation", {source: text})
 
         for neighboring_source in (
             "src/core/src/other.cpp",

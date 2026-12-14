@@ -340,13 +340,13 @@ int main()
 		decision.drain();
 		effects.drain();
 		decision.drain();
-		expect(firstState.Preferences.WritingHooks.Revision == 3 && firstState.Preferences.WritingHooks.Overrides[0] == "keep precise" && firstState.Preferences.WritingHooks.Overrides[1] == "keep qualified", "distinct hook overrides survive coalesced store");
+		expect(firstState.Preferences.WritingHooks.Revision == 3 && firstState.Preferences.WritingHooks.flow(core::flow_prompt::outline).Text == "keep precise" && firstState.Preferences.WritingHooks.flow(core::flow_prompt::comment).Text == "keep qualified", "distinct hook overrides survive coalesced store");
 		expect(otherState.Preferences.WritingHooks == core::writing_hook_settings{ }, "sibling profile unaffected");
 		expect(!owner.apply_writing_hook(core::writing_hook::outline, std::string(8193, 'x')) && !owner.apply_writing_hook(core::writing_hook::comment, std::string(1, static_cast<char>(0xff))), "oversize and malformed instructions refused");
 		expect(owner.apply_writing_hook(core::writing_hook::outline, { }), "reset selected hook");
 		effects.drain();
 		decision.drain();
-		expect(firstState.Preferences.WritingHooks.Overrides[0].empty() && firstState.Preferences.WritingHooks.Overrides[1] == "keep qualified", "reset preserves other hooks");
+		expect(firstState.Preferences.WritingHooks.flow(core::flow_prompt::outline).Text.empty() && firstState.Preferences.WritingHooks.flow(core::flow_prompt::comment).Text == "keep qualified", "reset preserves other hooks");
 		owner.shutdown();
 		other.shutdown();
 		expect(owner.is_quiescent() && other.is_quiescent(), "settings drained");

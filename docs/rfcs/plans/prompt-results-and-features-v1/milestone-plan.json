@@ -1,0 +1,109 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "prompt-results-and-features-v1",
+  "scope": {
+    "rfcs": [
+      "RFC-BPR-0129"
+    ],
+    "issues": [
+      "BPR-2264",
+      "BPR-2270",
+      "BPR-2222",
+      "BPR-2223",
+      "BPR-2227",
+      "BPR-2224",
+      "BPR-2229",
+      "BPR-2230",
+      "BPR-2225",
+      "BPR-2226"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "results-and-features",
+      "outcome": "A prompt declares a Result and names Features. Authors see the instructions sent with it and can use only the actions the declared blocks allow.",
+      "work": [
+        {
+          "issue": "BPR-2264"
+        },
+        {
+          "issue": "BPR-2270"
+        },
+        {
+          "issue": "BPR-2222"
+        },
+        {
+          "issue": "BPR-2223"
+        },
+        {
+          "issue": "BPR-2227"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Verify the catalog, migration, queue, immutable contracts and the editable Writing style and Comment labels Features. References in material grant no actions.",
+        "Exercise the Result field, unsaved invalid text, read-only sections, placement rules, completion and keyboard navigation. Verify the answers and the Enhance menu through the composed application.",
+        "Collect the owner judgments for the editor, picker, flow controls and each Feature surface under AC09 on frozen Fixture agent builds."
+      ],
+      "boundary": "The review report fix BPR-2219 is already delivered. Keep the remaining flow conversion and import changes in M2."
+    },
+    {
+      "id": "shipped-flow-prompts",
+      "outcome": "The same editors and contracts govern the shipped flow prompts. People can check a shared file before importing it.",
+      "work": [
+        {
+          "issue": "BPR-2224"
+        },
+        {
+          "issue": "BPR-2229"
+        },
+        {
+          "issue": "BPR-2230"
+        }
+      ],
+      "depends_on": [
+        "results-and-features"
+      ],
+      "exit_criteria": [
+        "Exercise all fixed flows and their request contents, removal of the legacy editors and recovery of the old edits under AC03, AC04, AC09, AC10, AC11 and AC16.",
+        "Apply the owner decision on Q7 to the next Profile Settings version. Check the round trip, guide and worked example, import preview and confirmation, and identical read-only CLI results under AC12 and AC18 through AC21."
+      ],
+      "boundary": "Resolve Q7 before changing compatibility. BPR-2149 supplies the exchange foundation. A preview makes no changes."
+    },
+    {
+      "id": "built-in-revisions",
+      "outcome": "Authors can compare an edited flow or Feature with a newer built-in version and choose which to keep.",
+      "work": [
+        {
+          "issue": "BPR-2225"
+        }
+      ],
+      "depends_on": [
+        "shipped-flow-prompts"
+      ],
+      "exit_criteria": [
+        "Exercise untouched, edited and contract-only revisions and an explicit Use built-in under AC13. Obtain the keyboard and accessibility judgment under AC09."
+      ],
+      "boundary": "Keep edited text until the author chooses to replace it."
+    },
+    {
+      "id": "closeout",
+      "outcome": "The catalog, editor, requests and sharing surfaces meet the adopted prompt contract.",
+      "work": [
+        {
+          "issue": "BPR-2226"
+        }
+      ],
+      "depends_on": [
+        "built-in-revisions"
+      ],
+      "exit_criteria": [
+        "Verify all AC01 through AC21 against the current RFC, including request isolation, provider coverage and AC17 boundary evidence.",
+        "Confirm BPR-2150 and every explicit dependency, retain the owner verdicts and pass documentation checks."
+      ],
+      "boundary": "Close only after RFC-BPR-0125 and its other prerequisites. Distinguish the earlier delivery of shared contracts from the final composed paths."
+    }
+  ],
+  "unplanned_work": []
+}

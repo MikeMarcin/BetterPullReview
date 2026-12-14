@@ -44,7 +44,7 @@ class QVBoxLayout;
 ///
 /// \details Surfaces are where prompts appear: the pull request, file and
 /// thread Ask menus and their suggested chips, and the tour's three chats.
-/// The library holds every prompt, the system prompts included. A prompt is
+/// The library holds every prompt, the flow prompts included. A prompt is
 /// placed by dragging it up from the library or by Add to; a placement is
 /// reordered by dragging it or with Option-Up and Option-Down, and removed
 /// with Delete. Every change saves as it is made. [[BPR-2185]]: the page
@@ -54,7 +54,7 @@ class QVBoxLayout;
 /// page presents, translates gestures, and sends the save the core makes.
 namespace bpr::qt {
 	class skill_completer;
-	class writing_hooks_panel;
+	class flow_prompt_editor;
 
 	/// \brief The library's filter.
 	enum class prompt_library_filter : std::uint8_t {
@@ -62,7 +62,7 @@ namespace bpr::qt {
 		built_in,
 		yours,
 		not_on_a_surface,
-		system,
+		flows,
 	};
 
 	class prompts_page final : public QWidget
@@ -86,9 +86,9 @@ namespace bpr::qt {
 		/// \brief Where a new prompt's identity comes from: the host mints it.
 		using identity_source = std::function<std::string()>;
 		void set_identity_source(identity_source aSource);
-		/// \brief The system prompts' editor (today's Built-in prompts): its
-		/// rows join the library under System, and it edits the one chosen.
-		void adopt_system_prompts(writing_hooks_panel* aPanel);
+		/// \brief The flow prompts' editor (today's Built-in prompts): its
+		/// rows join the library under Flows, and it edits the one chosen.
+		void adopt_flow_editor(flow_prompt_editor* aPanel);
 		/// \brief Ask › Edit Quick Asks…: the page brought into view, the
 		/// library's filter field focused.
 		void reveal();
@@ -121,8 +121,8 @@ namespace bpr::qt {
 		/// library unfiltered, `aId` chosen in the editor and brought into
 		/// view; false when there is no such prompt.
 		auto reveal_prompt(const std::string& aId) -> bool;
-		/// \brief Selects a system prompt by its key.
-		void               select_system(int aKey);
+		/// \brief Selects a flow prompt by its key.
+		void               select_flow(int aKey);
 		[[nodiscard]] auto selected() const -> std::optional<std::string>;
 		/// \brief Places a prompt, as a drop or Add to does; a prompt already
 		/// on the surface moves.
@@ -135,7 +135,7 @@ namespace bpr::qt {
 		/// identity is at hand.
 		auto new_prompt() -> std::string;
 		/// \brief Duplicate: the reviewer's own copy, on no surface; none for
-		/// a system prompt.
+		/// a flow prompt.
 		auto duplicate(const std::string& aId) -> std::optional<std::string>;
 		/// \brief Reset to default: a built-in's shipped name, text, Answer
 		/// as and conditions; On and placements are untouched.
@@ -238,11 +238,11 @@ namespace bpr::qt {
 		void add_group_rows(QVBoxLayout& aColumn, const core::prompt_macro_body& aBody, const core::prompt_condition_path& aPath);
 		void fill_condition_menu(QMenu& aMenu, const core::prompt_condition_path& aPath);
 		/// \brief Shows what a transition did, and sends the save it made.
-		auto               applied(const core::prompt_edit_outcome& aOutcome, bool aTyping = false) -> bool;
+		auto               applied(const core::prompt_edit_outcome& aOutcome, bool aTyping = false, QString aSuccess = { }) -> bool;
 		void               refresh_all();
 		void               flush();
 		void               show_status();
-		void               show_system(bool aShown);
+		void               show_flow(bool aShown);
 		[[nodiscard]] auto find(const std::string& aId) const -> const core::prompt_macro*;
 		[[nodiscard]] auto shown_in_library(const core::prompt_macro& aMacro) const -> bool;
 		[[nodiscard]] auto eventFilter(QObject* aWatched, QEvent* aEvent) -> bool override;
@@ -263,37 +263,41 @@ namespace bpr::qt {
 		QLabel*                                                     RepositoryMark  = nullptr;
 		std::array<QLabel*, core::prompt_surface_count>             OrderTags{ };
 		std::optional<std::string>                                  Selected;
-		std::optional<int>                                          SelectedSystem;
+		std::optional<int>                                          SelectedFlow;
 		std::optional<std::pair<core::prompt_surface, std::size_t>> SelectedPlacement;
 		prompt_library_filter                                       Filter = prompt_library_filter::all;
 		save_dispatch                                               Save;
-		writing_hooks_panel*                                        System  = nullptr;
+		flow_prompt_editor*                                         Flows   = nullptr;
 		bool                                                        Filling = false;
 		QString                                                     Refusal;
-		std::array<QListWidget*, core::prompt_surface_count>        Lists{ };
+		// The next batch may be edited while the previous one is writing.
+		QString                                              PendingAnnouncement;
+		QString                                              WritingAnnouncement;
+		std::array<QListWidget*, core::prompt_surface_count> Lists{ };
 		/// Which condition rows are open, by their place in the tree.
 		QSet<QString> OpenConditions;
 		/// RFC-BPR-0136 ([[BPR-2539]]). Patterns being typed, kept by a
 		/// rebuild of the conditions for the same condition.
 		std::vector<QPointer<QLineEdit>> KeptPatterns;
-		QToolButton*                     UndoButton   = nullptr;
-		QToolButton*                     RedoButton   = nullptr;
-		QWidget*                         WhenUnmetRow = nullptr;
-		QToolButton*                     UnmetHide    = nullptr;
-		QToolButton*                     UnmetDisable = nullptr;
-		QComboBox*                       PromptsFor   = nullptr;
-		QLabel*                          Caption      = nullptr;
-		QLineEdit*                       Search       = nullptr;
-		QButtonGroup*                    Filters      = nullptr;
-		QListWidget*                     LibraryList  = nullptr;
-		QStackedWidget*                  EditorPages  = nullptr;
-		QLineEdit*                       Name         = nullptr;
-		QLabel*                          BuiltInTag   = nullptr;
-		QComboBox*                       ResultChoice = nullptr;
-		QLabel*                          FeatureNote  = nullptr;
-		skill_completer*                 Completer    = nullptr;
-		QWidget*                         SentParts    = nullptr;
-		QLabel*                          SentSize     = nullptr;
+		QToolButton*                     UndoButton     = nullptr;
+		QToolButton*                     RedoButton     = nullptr;
+		QWidget*                         WhenUnmetRow   = nullptr;
+		QToolButton*                     UnmetHide      = nullptr;
+		QToolButton*                     UnmetDisable   = nullptr;
+		QComboBox*                       PromptsFor     = nullptr;
+		QLabel*                          Caption        = nullptr;
+		QLineEdit*                       Search         = nullptr;
+		QButtonGroup*                    Filters        = nullptr;
+		QListWidget*                     LibraryList    = nullptr;
+		QStackedWidget*                  EditorPages    = nullptr;
+		QLineEdit*                       Name           = nullptr;
+		QLabel*                          BuiltInTag     = nullptr;
+		QComboBox*                       ResultChoice   = nullptr;
+		QLabel*                          UnknownFeature = nullptr;
+		QLabel*                          FeatureNote    = nullptr;
+		skill_completer*                 Completer      = nullptr;
+		QWidget*                         SentParts      = nullptr;
+		QLabel*                          SentSize       = nullptr;
 		QString                          ReviewFormat;
 		application::skill_library       Skills;
 		core::prompt_request             Sent;

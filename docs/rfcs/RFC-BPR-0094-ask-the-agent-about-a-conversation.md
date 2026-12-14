@@ -1,15 +1,15 @@
 ---
 id: "RFC-BPR-0094"
 title: "Ask the agent about a conversation"
-status: "In Progress"
+status: "Auto-Verified"
 area: "BPR"
 depends_on: ["RFC-BPR-0012", "RFC-BPR-0023", "RFC-BPR-0092"]
-metadata: {"origin": {"date": "2026-10-26", "channel": "owner chat"}, "card": "BPR-1773", "revision": "r2 2026-10-27, owner look rejected: Draft comment on every answer replaces Use as reply", "authoring": "implement-rfc; frontend-design:frontend-design loaded for the Qt surfaces"}
+metadata: {"origin":{"date":"2026-10-26","channel":"owner chat"},"card":"BPR-1773","revision":"r3 2026-10-27, owner accepted the revised footer and r2 question line","authoring":"implement-rfc; frontend-design:frontend-design loaded for the Qt surfaces","milestone_plan":{"id":"ask-about-a-conversation","path":"docs/rfcs/plans/ask-about-a-conversation/milestone-plan.json"}}
 ---
 
 # Ask the agent about a conversation
 
-In Progress, revision r2. Card [[BPR-1773]].
+Auto-Verified. [[BPR-1773]] records the original delivery and both revisions.
 
 ## Problem
 
@@ -147,7 +147,8 @@ The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026
 - AC5. Owner look on a frozen build: the thread's Ask agent, the chip, a turn
   about a conversation (its asked line) and the answers' Draft comment / Go
   to draft beside Save as note (attended review, one question each). r1's
-  look was rejected on 2026-10-27; r2 awaits a fresh look.
+  look was rejected on 2026-10-27. The owner accepted the r2 question line
+  and then the r3 footer after the Copy glyph was corrected in dark mode.
 
 ## Not claimed
 
@@ -157,3 +158,19 @@ review bodies (no Ask agent yet); REST-only anonymous reads; the asked line's
 conversation and Draft comment's place after the thread is reloaded (neither
 is kept with the turn; a restored turn drafts on the pull request); Windows and Linux
 native runs.
+
+## Closeout on 2026-12-12
+
+RFC-BPR-0012, RFC-BPR-0023 and RFC-BPR-0092 are Auto-Verified. From the
+parent of the first integrated change (`3e2634ba4ad3f95409dd2a4f206884135264eb90`),
+the code and test patches in `9a0651581`, `d02286873`, `4780b6442` and
+`244b0cea9` match the original delivery, rework and glyph fix recorded on
+[[BPR-1773]]. That card binds AC1–AC5 to the tests and both owner verdicts.
+
+The macOS dev recheck covered chat scope and bounded context, agent launch,
+private history, submission, conversation cards, and the conversation and
+invocation composition tests. The later comments amendment is Auto-Verified
+under RFC-BPR-0127 ([[BPR-2160]], [[BPR-2162]]). Its single keep action and
+local comment path were rechecked with `application_agent_keep_action_public_path`
+and `application_local_comments_composition_public_path`. The original limits
+above still apply.

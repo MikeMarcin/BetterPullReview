@@ -6,6 +6,7 @@
 namespace bpr::adapters::sqlite {
 	namespace {
 		using namespace application;
+		constexpr auto StoreFile = "diagnostic-preferences.sqlite3";
 		struct connection
 		{
 			detail::state_directory                               Directory;
@@ -20,7 +21,7 @@ namespace bpr::adapters::sqlite {
 			if (!directory) {
 				return { };
 			}
-			auto handle = detail::open_private_store_database(*directory, "diagnostic-preferences.sqlite3",
+			auto handle = detail::open_private_store_database(*directory, StoreFile,
 															  SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_EXRESCODE | SQLITE_OPEN_NOFOLLOW);
 			if (!handle) {
 				return { };
@@ -45,6 +46,9 @@ namespace bpr::adapters::sqlite {
 	{
 		diagnostic_preference_load result{ .Preferences = { .Enabled = false }, .Recovered = true };
 		try {
+			if (detail::private_store_absent(aRoot, StoreFile)) {
+				return { { }, true, false };
+			}
 			auto connection = open(aRoot);
 			if (!connection) {
 				return result;

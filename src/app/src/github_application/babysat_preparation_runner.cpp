@@ -1,10 +1,13 @@
 #include "github_application/babysat_preparation_runner.hpp"
 
 #if defined(BPR_AGENT_INTEGRATIONS)
+	#include "bpr/adapters/sqlite/local_draft_store.hpp"
+	#include "bpr/application/babysat_feedback.hpp"
 	#include "bpr/application/diff_line_matcher.hpp"
 	#include "bpr/application/review_brief.hpp"
 	#include "bpr/application/writing_hooks.hpp"
 	#include "bpr/core/agent_report.hpp"
+	#include "bpr/core/check_failure.hpp"
 	#include "bpr/core/diff_compute.hpp"
 	#include "bpr/core/diff_line_matcher.hpp"
 	#include "bpr/core/github_model.hpp"
@@ -248,9 +251,62 @@ namespace bpr::app {
 			switch (Launch.Kind) {
 			case core::babysat_preparation_kind::what_changed:      read_what_changed(); return;
 			case core::babysat_preparation_kind::was_addressed:     read_thread(); return;
-			case core::babysat_preparation_kind::check_failure:
-			case core::babysat_preparation_kind::evaluate_feedback: fail("not a question for a pull request I reviewed"); return;
+			case core::babysat_preparation_kind::check_failure:     read_check(); return;
+			case core::babysat_preparation_kind::evaluate_feedback: read_feedback(); return;
 			}
+		}
+
+		void read_check()
+		{
+			auto inputs = std::vector<core::check_failure_input>{ };
+			for (auto& failed : application::failed_checks(*Read->accepted_snapshot())) {
+				if (failed.Input.Name == Launch.Subject) {
+					inputs.push_back(std::move(failed.Input));
+				}
+			}
+			Check = core::bound_check_failures(std::move(inputs), Launch.Head);
+			if (!Check) {
+				fail("the raised check is no longer failing");
+				return;
+			}
+			launch();
+		}
+
+		void read_feedback()
+		{
+			const auto& snapshot = *Read->accepted_snapshot();
+			if (!snapshot.PullRequest.Author || !core::same_login(snapshot.PullRequest.Author->Login, snapshot.Viewer.Login) || snapshot.PullRequest.State != application::github_pull_request_state::open) {
+				fail("no longer an open pull request of mine");
+				return;
+			}
+			const auto overview     = application::project_pull_request_overview(snapshot, { });
+			auto       source       = application::feedback_source_of(snapshot, Launch.Ref.Host, &overview);
+			const auto hooks        = Sources.Hooks ? Sources.Hooks() : core::writing_hook_settings{ };
+			auto       instructions = std::string{ application::effective_flow_prompt(hooks, core::flow_prompt::local_feedback_evaluate) };
+			auto       version      = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_evaluate) };
+			ReadingDraft            = true;
+			Ports.LedgerEffects.post([this, alive = std::weak_ptr<bool>{ Alive }, decisions = &Ports.DecisionLane, root = Ports.ApplicationDataRoot, ref = Launch.Ref, feedbackSource = std::move(source), prompt = std::move(instructions), revision = std::move(version)]() mutable {
+				auto question = std::optional<application::babysat_feedback_question>{ };
+				try {
+					if (auto store = adapters::sqlite::open_local_draft_store(root)) {
+						question = application::prepare_babysat_feedback(*store, ref, feedbackSource, std::move(prompt), std::move(revision));
+					}
+				} catch (...) { }
+				decisions->post([this, alive, prepared = std::move(question)]() mutable {
+					if (const auto live = alive.lock(); live && *live) {
+						ReadingDraft = false;
+						if (Phase != phase::material) {
+							return;
+						}
+						if (!prepared) {
+							fail("no associated candidate or feedback to evaluate");
+							return;
+						}
+						Feedback = std::move(prepared);
+						launch();
+					}
+				});
+			});
 		}
 
 		/// What changed since my review, as the press reads it, less the files
@@ -532,19 +588,18 @@ namespace bpr::app {
 				.ApplicationSession = StackSession,
 				.Binding            = binding,
 				.PullRequestUrl     = "https://" + std::string{ Handoff->Hostname.value() } + "/" + Handoff->Locator.Owner + "/" + Handoff->Locator.Name + "/pull/" + std::to_string(Handoff->Number.value()),
-				.ChatMessage        = Launch.Kind == core::babysat_preparation_kind::what_changed ? std::string{ "What changed since my review" } : std::string{ "Was this addressed?" },
-				.EntryPoint         = *Launch.EntryPoint,
+				.ChatMessage        = Check ? std::string{ "Why did this check fail?" } : Feedback ? std::string{ "Evaluate feedback" }
+					: Launch.Kind == core::babysat_preparation_kind::what_changed                  ? std::string{ "What changed since my review" }
+																								   : std::string{ "Was this addressed?" },
+				.EntryPoint         = Launch.EntryPoint.value_or(core::agent_entry_point::ask_about_selection),
 			};
+			observation.CheckFailure = Check;
 			observation.Returning    = Returning;
 			observation.Conversation = Conversation;
 			// The review brief, as a press's: the returning question's own
 			// prompt is its instructions, so no review skill rides with it, and
 			// a fresh first answer carries no earlier conversation.
-			auto brief          = application::read_review_brief(snapshot, std::nullopt);
-			brief.CommentFormat = application::suggested_comment_format(hooks);
-			if (!brief.CommentFormat) {
-				brief.CommentFormat = application::suggested_comment_format(core::writing_hook_settings{ });
-			}
+			auto brief        = application::read_review_brief(snapshot, std::nullopt);
 			observation.Brief = core::bound_review_brief(std::move(brief));
 			if (observation.Brief) {
 				observation.Brief->Conversation.clear();
@@ -558,8 +613,8 @@ namespace bpr::app {
 				.Context            = std::move(observation),
 				.RequestedSettings  = Agent->Requested,
 			};
-			invocation.McpServers    = entry.McpServers;
-			invocation.WebSearch     = entry.WebSearch;
+			invocation.McpServers    = core::agent_mcp_servers::off;
+			invocation.WebSearch     = core::agent_web_search::off;
 			invocation.Instructions  = entry.Instructions;
 			invocation.SkillDelivery = entry.Skills;
 			invocation.Prepared      = true;
@@ -569,6 +624,17 @@ namespace bpr::app {
 																		   declared.OwnWords ? std::span<const std::string_view>{ own } : std::span<const std::string_view>{ });
 			invocation.Path          = core::agent_run_path::agent_tab;
 			apply_first_answer_launch(invocation, Agent->Profile, entry.Protocol, hooks);
+			if (Check) {
+				invocation.WritingOnly = true;
+				invocation.SystemInstructions += "\nBegin with exactly one verdict followed by a period. Choose from caused by this change, unrelated, flaky, stale base, cannot tell. This unattended run has no tools. Use only the supplied evidence. For a build reported by an external server, begin with cannot tell and explain which log you could not read.";
+			}
+			if (Feedback) {
+				invocation.WritingOnly            = true;
+				invocation.Path                   = core::agent_run_path::address_feedback_run;
+				invocation.SystemInstructions     = std::move(Feedback->Request.Instructions);
+				invocation.PreparedFeedbackPrompt = std::move(Feedback->Request.Text);
+				invocation.WritingStyle           = application::writing_style_for(hooks, true);
+			}
 			Phase   = phase::running;
 			Stopped = "running";
 			Stack->dispatch(std::move(invocation));
@@ -605,6 +671,9 @@ namespace bpr::app {
 				}
 				answer.End  = application::babysat_preparation_end::answered;
 				answer.Text = std::move(Answer);
+				if (Feedback) {
+					answer.Feedback = std::move(Feedback->Binding);
+				}
 			} else if (aResult.ProtocolFailure == application::agent_protocol_failure::usage_limit) {
 				answer.End = application::babysat_preparation_end::usage_limited;
 			}
@@ -658,7 +727,7 @@ namespace bpr::app {
 
 		[[nodiscard]] auto quiescent() const -> bool
 		{
-			return Phase == phase::done && (Stack == nullptr || Stack->is_quiescent()) && (Read == nullptr || Read->is_quiescent()) && (Epoch == nullptr || Epoch->is_quiescent());
+			return Phase == phase::done && !ReadingDraft && (Stack == nullptr || Stack->is_quiescent()) && (Read == nullptr || Read->is_quiescent()) && (Epoch == nullptr || Epoch->is_quiescent());
 		}
 
 		babysat_preparation_runner_ports                          Ports;
@@ -677,6 +746,9 @@ namespace bpr::app {
 		thread_lines                                              Lines;
 		std::optional<core::supplement_returning>                 Returning;
 		std::optional<core::supplement_conversation>              Conversation;
+		std::optional<core::supplement_check_failure>             Check;
+		std::optional<application::babysat_feedback_question>     Feedback;
+		bool                                                      ReadingDraft = false;
 		std::string                                               Answer;
 		// Declared in dependency order: the stack goes first, then the read.
 		std::shared_ptr<application::github_window_read_host> Read;
@@ -698,7 +770,7 @@ namespace bpr::app {
 	{
 		reap();
 		const auto ports = Sources.Ports ? Sources.Ports() : std::nullopt;
-		if (Closing || Active != nullptr || !ports || !aLaunch.EntryPoint || !aCompletion) {
+		if (Closing || Active != nullptr || !ports || (aLaunch.Kind != core::babysat_preparation_kind::evaluate_feedback && !aLaunch.EntryPoint) || !aCompletion) {
 			Stopped = Closing ? "closing" : Active != nullptr ? "a run is still going"
 				: !ports                                      ? "the profile is not composed"
 															  : "no pressed control";

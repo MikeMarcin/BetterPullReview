@@ -97,7 +97,7 @@ namespace bpr::app {
 			return window->github_refresh_action()->isEnabled() && window->github_status_text() == "Pull request ready." && implementation->WorkbenchHost->outstanding_requests() == 0U
 				&& !implementation->PendingReviewMutation.has_value() && !implementation->PrivateDraftCommandPending && !implementation->PrivateDraftSelectionPending && implementation->PrivateDraftsReady;
 		};
-		const auto draft_of = [&](const std::string_view aThread) -> std::optional<core::revisioned_review_draft> {
+		const auto draftOf = [&](const std::string_view aThread) -> std::optional<core::revisioned_review_draft> {
 			if (!implementation->SharedDrafts) {
 				return std::nullopt;
 			}
@@ -108,7 +108,7 @@ namespace bpr::app {
 			}
 			return std::nullopt;
 		};
-		const auto now_draft = [&](const core::revisioned_review_draft& aDraft) -> std::optional<core::revisioned_review_draft> {
+		const auto nowDraft = [&](const core::revisioned_review_draft& aDraft) -> std::optional<core::revisioned_review_draft> {
 			if (!implementation->SharedDrafts) {
 				return std::nullopt;
 			}
@@ -119,7 +119,7 @@ namespace bpr::app {
 		constexpr auto third      = std::string_view{ "PRRT_fixture_3" };
 		const auto     firstWords = std::string{ "Snapshot identity is kept across refreshes now; the read keys it by the snapshot." };
 		const auto     thirdWords = std::string{ "The second current-head anchor is exact again." };
-		const auto     step_of    = [&](const core::revisioned_review_draft& aDraft, const std::string_view aThread, std::string aText, const bool aFixed) {
+		const auto     stepOf     = [&](const core::revisioned_review_draft& aDraft, const std::string_view aThread, std::string aText, const bool aFixed) {
 			return core::response_step{ .Kind     = core::response_step_kind::reply,
 										.State    = core::response_step_state::running,
 										.Subject  = "thread:" + std::string{ aThread },
@@ -127,12 +127,17 @@ namespace bpr::app {
 										.Draft    = aDraft.Draft.Id.value(),
 										.Revision = aDraft.Revision,
 										.Text     = std::move(aText),
-										.Fixed    = aFixed };
+										.Fixed    = aFixed,
+										.Seen     = aThread == first ? probe.FirstSeen : probe.ThirdSeen };
 		};
 		const auto record = [&] {
 			auto made  = core::feedback_response_record{ };
 			made.Made  = probe.Head;
-			made.Steps = { step_of(*probe.First, first, firstWords, false), step_of(*probe.Third, third, thirdWords, true) };
+			made.Steps = { stepOf(*probe.First, first, firstWords, false), stepOf(*probe.Third, third, thirdWords, true) };
+			for (auto& step : made.Steps) {
+				step.Unknown = step.Thread == first || probe.Phase == phase::reading_all;
+				step.State   = step.Unknown ? core::response_step_state::failed : core::response_step_state::not_run;
+			}
 			return made;
 		};
 		const auto contains  = [](const std::vector<std::string>& aList, const std::string_view aValue) { return std::ranges::find(aList, aValue) != aList.end(); };
@@ -164,14 +169,19 @@ namespace bpr::app {
 				probe.Asked = true;
 				return result::pending;
 			}
-			probe.First     = draft_of(first);
-			probe.Third     = draft_of(third);
+			probe.First     = draftOf(first);
+			probe.Third     = draftOf(third);
 			const auto kept = probe.First && probe.Third && probe.First->Draft.Body == firstWords && probe.Third->Draft.Body == thirdWords
 				&& probe.First->Draft.State == core::review_draft_state::drafting && probe.Third->Draft.State == core::review_draft_state::drafting;
 			if (!kept) {
 				return waiting("first=" + stateName(probe.First) + " third=" + stateName(probe.Third) + " private=" + std::to_string(implementation->PrivateReview ? 1 : 0) + " status=" + window->statusBar()->currentMessage().toStdString());
 			}
 			probe.Evidence.Drafted = mutations().Replies == probe.Before.Replies && mutations().Submissions == probe.Before.Submissions;
+			for (const auto& thread : implementation->feedback_threads_now()) {
+				if (!thread.Posts.empty() && (thread.Id == first || thread.Id == third)) {
+					(thread.Id == first ? probe.FirstSeen : probe.ThirdSeen) = thread.Posts.back().Id;
+				}
+			}
 			note("head=" + probe.Head + " drafts=" + std::to_string(probe.First->Draft.Id.value()) + "," + std::to_string(probe.Third->Draft.Id.value()) + " designated="
 				 + (implementation->InlineReviewBinding ? std::string{ core::canonical_hex(implementation->InlineReviewBinding->Target.Semantic.ExpectedHead).view() } : std::string{ "-" })
 				 + " written=" + (implementation->thread_reply_binding_of(first, true) ? std::string{ core::canonical_hex(implementation->thread_reply_binding_of(first, true)->OriginalCommit).view() } : std::string{ "-" }));
@@ -209,14 +219,14 @@ namespace bpr::app {
 				probe.Asked  = true;
 				probe.AtStep = mutations();
 				// The press authorized other words than the draft holds now.
-				steps.Reply(step_of(*probe.First, first, "Words the press never saw.", false), "Words the press never saw.", answer);
+				steps.Reply(stepOf(*probe.First, first, "Words the press never saw.", false), "Words the press never saw.", answer);
 			}
 			if (!box.Answer) {
 				return waiting("changed");
 			}
 			note("changed=" + box.Answer->second);
 			probe.Evidence.Changed = box.Answer->first == core::response_outcome::failed && box.Answer->second == "the reply changed since you pressed"
-				&& mutations().Submissions == probe.AtStep.Submissions && stateName(now_draft(*probe.First)) == "drafting";
+				&& mutations().Submissions == probe.AtStep.Submissions && stateName(nowDraft(*probe.First)) == "drafting";
 			next(phase::refusing);
 			return result::pending;
 		case phase::refusing: {
@@ -224,9 +234,9 @@ namespace bpr::app {
 				probe.Asked  = true;
 				probe.AtStep = mutations();
 				fixture.stage_reply_refusal();
-				steps.Reply(step_of(*probe.First, first, firstWords, false), firstWords, answer);
+				steps.Reply(stepOf(*probe.First, first, firstWords, false), firstWords, answer);
 			}
-			const auto now = now_draft(*probe.First);
+			const auto now = nowDraft(*probe.First);
 			if (!box.Answer || stateName(now) != "drafting" || !ready()) {
 				return waiting("refusing answered=" + std::to_string(box.Answer ? 1 : 0) + " draft=" + stateName(now));
 			}
@@ -240,17 +250,17 @@ namespace bpr::app {
 			if (!probe.Asked) {
 				probe.Asked  = true;
 				probe.AtStep = mutations();
-				probe.First  = now_draft(*probe.First);
+				probe.First  = nowDraft(*probe.First);
 				fixture.stage_reply_answer_lost();
-				steps.Reply(step_of(*probe.First, first, firstWords, false), firstWords, answer);
+				steps.Reply(stepOf(*probe.First, first, firstWords, false), firstWords, answer);
 			}
-			const auto now = now_draft(*probe.First);
+			const auto now = nowDraft(*probe.First);
 			if (!box.Answer || stateName(now) != "drafting" || !ready()) {
 				return waiting("losing answered=" + std::to_string(box.Answer ? 1 : 0) + " draft=" + stateName(now));
 			}
 			note("lost=" + std::string{ core::stable_name(box.Answer->first) } + ":" + box.Answer->second);
 			probe.Evidence.Lost = box.Answer->first == core::response_outcome::unknown && mutations().Replies == probe.AtStep.Replies + 1U && mutations().LastReplyThread == first;
-			probe.First         = now;
+
 			next(phase::reading_first);
 			return result::pending;
 		}
@@ -260,7 +270,7 @@ namespace bpr::app {
 				probe.AtStep = mutations();
 				steps.Read(record(), read);
 			}
-			const auto now = now_draft(*probe.First);
+			const auto now = nowDraft(*probe.First);
 			if (!box.Read || stateName(now) == "drafting" || stateName(now) == "publishing" || !ready()) {
 				return waiting("reading-first read=" + std::to_string(box.Read ? 1 : 0) + " draft=" + stateName(now));
 			}
@@ -276,10 +286,10 @@ namespace bpr::app {
 			if (!probe.Asked) {
 				probe.Asked  = true;
 				probe.AtStep = mutations();
-				probe.Third  = now_draft(*probe.Third);
-				steps.Reply(step_of(*probe.Third, third, thirdWords, true), posted, answer);
+				probe.Third  = nowDraft(*probe.Third);
+				steps.Reply(stepOf(*probe.Third, third, thirdWords, true), posted, answer);
 			}
-			const auto now = now_draft(*probe.Third);
+			const auto now = nowDraft(*probe.Third);
 			if (!box.Answer || stateName(now) == "publishing" || !ready()) {
 				return waiting("posting answered=" + std::to_string(box.Answer ? 1 : 0) + " draft=" + stateName(now));
 			}
@@ -352,7 +362,7 @@ namespace bpr::app {
 			}
 			note(said + " replies=" + std::to_string(mutations().Replies - probe.Before.Replies));
 			probe.Evidence.ReadAll = observed && contains(observed->Replied, "thread:" + std::string{ first }) && contains(observed->Replied, "thread:" + std::string{ third })
-				&& contains(observed->Resolved, first) && mutations().Replies == probe.Before.Replies + 2U;
+				&& contains(observed->Resolved, first) && contains(observed->Requested, "octo-reviewer") && mutations().Replies == probe.Before.Replies + 2U;
 			next(phase::resolving_again);
 			return result::pending;
 		}
@@ -370,7 +380,7 @@ namespace bpr::app {
 			next(phase::requesting_again);
 			return result::pending;
 		case phase::requesting_again:
-			// A resumed request whose read did not list it: GitHub is read
+			// Even if a caller asks again after the read, GitHub is read
 			// first, the request is open, and nothing is written again.
 			if (!probe.Asked) {
 				probe.Asked  = true;

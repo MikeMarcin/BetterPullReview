@@ -605,6 +605,21 @@ namespace bpr::qt::detail {
 		place_inline(aDocument);
 	}
 
+	auto markdown_code_store::set_change_path(const std::size_t aOrdinal, const std::string& aPath) -> bool
+	{
+		if (aOrdinal >= Blocks.size()) {
+			return false;
+		}
+		auto& entry = Blocks[aOrdinal];
+		if (!entry.Framed || !entry.Placed || entry.Fence.Ordinal != aOrdinal || entry.Language.Kind != core::markdown_code_kind::suggestion || entry.Suggestion || entry.Selector == aPath) {
+			return false;
+		}
+		entry.Selector = aPath;
+		entry.Spans.reset();
+		entry.Text = aPath.empty() ? nullptr : std::make_shared<const std::string>(entry.Fence.text());
+		return true;
+	}
+
 	auto markdown_code_store::requests() const -> std::vector<application::markdown_code_syntax_request>
 	{
 		auto       requests = std::vector<application::markdown_code_syntax_request>{ };
@@ -617,7 +632,7 @@ namespace bpr::qt::detail {
 			}
 		};
 		for (const auto& entry : Blocks) {
-			if (entry.Placed && (entry.Language.Kind == core::markdown_code_kind::language || entry.Suggestion || entry.Snippet)) {
+			if (entry.Placed && !entry.Selector.empty()) {
 				add(entry.Selector, entry.Text);
 				add(entry.Selector, entry.Removed);
 			}
@@ -868,8 +883,9 @@ namespace bpr::qt::detail {
 			return line_formats(aBlock.Fence.Lines[aLine], aBlock.Spans, aLine, aRoles);
 		case core::markdown_code_kind::diff:
 			return diff_formats(aBlock.Fence.Lines[aLine], Colours);
-		case core::markdown_code_kind::plain:
 		case core::markdown_code_kind::suggestion:
+			return line_formats(aBlock.Fence.Lines[aLine], aBlock.Spans, aLine, aRoles);
+		case core::markdown_code_kind::plain:
 			break;
 		}
 		return { };

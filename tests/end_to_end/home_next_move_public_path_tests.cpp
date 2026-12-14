@@ -103,6 +103,13 @@ try {
 	for (auto& pull : app::detail::home_next_move_fixture_pull_requests("octo-reviewer")) {
 		options.PersonalDiscovery->OpenPullRequests.push_back(std::move(pull));
 	}
+	// [[BPR-2113]] Both requests follow the change reviews. Other rows
+	// exercise the original ordering, including a conversation awaiting me.
+	auto responded     = app::detail::github_personal_discovery_fixture::pull_request{ .Number = 4040U, .Author = "octo-reviewer", .RequestedUsers = { "alice", "bo" } };
+	responded.NextMove = app::detail::github_personal_discovery_fixture::next_move_facts{
+		.Decision = "CHANGES_REQUESTED", .MergeState = "BLOCKED", .Reviews = { { "alice", "CHANGES_REQUESTED" }, { "bo", "CHANGES_REQUESTED" } }, .Answered = 1U, .Asked = { { "alice", "2026-11-09T11:00:00Z" }, { "bo", "2026-11-09T11:01:00Z" } }
+	};
+	options.PersonalDiscovery->OpenPullRequests.push_back(std::move(responded));
 	const auto listed    = static_cast<int>(options.PersonalDiscovery->OpenPullRequests.size());
 	const auto arguments = QApplication::arguments();
 	const auto renderAt  = arguments.indexOf(QStringLiteral("--render"));
@@ -188,7 +195,7 @@ try {
 	for (const auto& operation : operations) {
 		log += operation + ' ';
 	}
-	// Eleven pull requests are two batches of at most ten, as before; the
+	// Twelve pull requests are two batches of at most ten, as before; the
 	// searches are the refresh's own. Nothing else is read.
 	const auto counted = [&operations](const std::string_view aName) { return std::ranges::count_if(operations, [aName](const std::string& aOperation) { return aOperation.ends_with(aName); }); };
 	expect(counted("ListHomePullRequests") == 2 && counted("SearchPersonalPullRequests") == 3 && operations.size() == 5U,
@@ -203,8 +210,8 @@ try {
 	const auto mine    = rows_of(*window, qt::home_group::my_pull_requests);
 	const auto waiting = rows_of(*window, qt::home_group::waiting_on_others);
 	expect(needs.size() == 1U && needs.front().Identity.endsWith(QStringLiteral("#17")), "Needs me holds only the review I was asked for:\n" + described(needs));
-	expect(waiting.size() == 1U && waiting.front().Identity.endsWith(QStringLiteral("#4037")) && waiting.front().Word == QStringLiteral("Waiting"),
-		   "Waiting on others holds the one pull request waiting on reviewers:\n" + described(waiting));
+	expect(waiting.size() == 2U && row(waiting, 4037).Word == QStringLiteral("Waiting") && row(waiting, 4040).Word == QStringLiteral("Waiting") && row(waiting, 4040).Why == QStringLiteral("Asked alice and bo to review again."),
+		   "Waiting on others holds the review request and the response naming both reviewers:\n" + described(waiting));
 	expect(mine.size() == 9U, "every other pull request of mine is in My pull requests:\n" + described(mine));
 	// The table's order: Returned, Failing, Blocked, Ready, Unassigned, Draft,
 	// Checking, Quiet; within a move, the existing order.

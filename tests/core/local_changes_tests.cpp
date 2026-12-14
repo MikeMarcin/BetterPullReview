@@ -52,9 +52,12 @@ namespace {
 		const auto diff     = compare(index, worktree);
 		const auto hunks    = core::change_hunks(diff);
 		expect(hunks.size() == 2U, "two changes");
-		expect(hunks[0] == core::local_change_hunk{ 1U, 2U, 1U, 2U }, "the first change replaces line 2");
-		expect(hunks[1] == core::local_change_hunk{ 7U, 7U, 7U, 8U }, "the second adds a last line");
+		expect(hunks[0] == core::local_change_hunk{ 1U, 2U, 1U, 2U, diff.Alignment.Key.Comparison }, "the first change replaces line 2");
+		expect(hunks[1] == core::local_change_hunk{ 7U, 7U, 7U, 8U, diff.Alignment.Key.Comparison }, "the second adds a last line");
 
+		const auto replaced = compare(index, "one\nNEW\nthree\nfour\nfive\nsix\nseven\neight\n");
+		expect(core::apply_change(replaced, hunks[0]).error() == core::local_stage_refusal::stale, "same range now holds different text");
+		expect(core::revert_change(replaced, hunks[0]).error() == core::local_stage_refusal::stale, "a changed index also invalidates unstage");
 		const auto first = core::apply_change(diff, hunks[0]);
 		expect(first && text(*first) == "one\nTWO\nthree\nfour\nfive\nsix\nseven\n", "staging the first change takes only it");
 		const auto second = core::apply_change(diff, hunks[1]);
@@ -70,7 +73,7 @@ namespace {
 		const auto counts = core::line_counts(diff);
 		expect(counts.Added == 2U && counts.Removed == 1U, "line counts");
 
-		const auto stale = core::apply_change(diff, core::local_change_hunk{ 3U, 4U, 3U, 4U });
+		const auto stale = core::apply_change(diff, core::local_change_hunk{ 3U, 4U, 3U, 4U, { } });
 		expect(!stale && stale.error() == core::local_stage_refusal::stale, "a change that is not one of the file's is refused as stale");
 	}
 
@@ -131,6 +134,13 @@ namespace {
 
 		const auto plan = core::decide_commit(one, { .Subject = "Test leading zeros", .Description = "" }, false);
 		expect(plan && plan->Files == 1U && plan->Message == "Test leading zeros\n" && !plan->Amend, "Commit 1 File");
+		expect(core::decide_commit(one, { .Subject = "x" }, false, "another").error() == core::local_commit_refusal::wrong_branch, "a different branch cannot take the draft commit");
+		const auto renamed = status({ { .Path = "new", .Original = "old", .Status = core::local_file_status::renamed } }, { });
+		expect(core::uncommitted_paths(renamed) == std::vector<std::string>{ "new", "old" }, "the preview names both sides of a rename");
+		expect(!core::decide_commit(renamed, { .Subject = "x", .Only = { "new" } }, false), "a partial selection cannot split a rename");
+		auto recreated = renamed;
+		recreated.Unstaged.push_back({ .Path = "old", .Status = core::local_file_status::added });
+		expect(!core::decide_commit(recreated, { .Subject = "x", .Only = { "old", "new" } }, false), "a recreated source cannot join the rename");
 		expect(core::decide_commit(clean, { .Subject = "x" }, false).error() == core::local_commit_refusal::nothing_staged, "nothing staged");
 		expect(core::decide_commit(one, { .Subject = "  " }, false).error() == core::local_commit_refusal::no_subject, "no subject");
 		auto detached   = one;
@@ -190,6 +200,9 @@ namespace {
 
 		const auto command = core::make_push_command("/work/repo", "git@github.com:owner/repo.git", "fix/port-parsing");
 		expect(command.has_value(), "a push command");
+		const auto pinned = core::make_push_command("/work/repo", command->Url, command->Branch, "published", commit('a'));
+		expect(pinned && pinned->Arguments.back() == std::string(40U, 'a') + ":refs/heads/published" && pinned->Source == commit('a'), "the approved commit, never a movable source branch");
+		expect(!core::make_push_command("/work/repo", command->Url, command->Branch, "published", core::git_commit_oid{ }), "an invalid commit cannot form a push");
 		expect(command->Arguments == std::vector<std::string>{ "push", "--no-follow-tags", "git@github.com:owner/repo.git", "refs/heads/fix/port-parsing:refs/heads/fix/port-parsing" },
 			   "the push names the branch on both sides, never forced");
 		expect(command->Text == "git push --no-follow-tags git@github.com:owner/repo.git refs/heads/fix/port-parsing:refs/heads/fix/port-parsing", "the shown command is the run one");

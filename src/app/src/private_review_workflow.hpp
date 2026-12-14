@@ -4,6 +4,7 @@
 #include "bpr/application/port.hpp"
 #include "bpr/application/private_publication_application_host.hpp"
 #include "bpr/application/private_review_application_host.hpp"
+#include "bpr/core/thread_reply_carry.hpp"
 #include "bpr/qt/private_composition_editor.hpp"
 #include "bpr/qt/private_review_panel.hpp"
 #include <QPointer>
@@ -42,6 +43,8 @@ namespace bpr::app {
 		/// request's, for this profile, host and account.
 		auto serves(const adapters::sqlite::private_review_configuration& aConfiguration) const -> bool;
 		auto default_run(const core::agent_revision_binding&, bool aConversation) const -> std::optional<application::private_run_intent>;
+		using restore_observer = std::function<void(core::git_commit_oid, std::span<const core::thread_reply_carry>, bool)>;
+		void on_restore(restore_observer aObserver) { Restored = std::move(aObserver); }
 		void restore(draft_completion);
 		void select_draft(core::source_line_ref, draft_completion);
 		void select_reply(core::source_line_ref, std::string, draft_completion);
@@ -101,6 +104,8 @@ namespace bpr::app {
 		auto complete_observed(const application::private_publication_record&, std::string_view, const application::review_mutation_receipt&) -> bool override;
 
 	private:
+		restore_observer Restored;
+		void             restore(draft_completion, std::shared_ptr<std::vector<core::thread_reply_carry>>);
 		struct context;
 		struct result;
 		using operation = std::function<result(context&)>;

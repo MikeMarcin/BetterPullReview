@@ -2897,8 +2897,17 @@ function(bpr_verify_full_application_digest source_variable)
 	# review request with the grants Resolve and People already issue; and a
 	# read of the accepted snapshot before resuming. No new provider, grant
 	# kind, admission or mutation branch.
-	set(bpr_expected_full_application_digest
-        "643e095b37f7f8cae6c99a324fc22d16c499a1b3c7f325989ecd2cdc20d41e75"
+    # [[BPR-2107]] over cff8d049b. Feedback takes the same accepted hostname
+    # as the author checkout, so a draft on a different server cannot consume
+    # its items. No publication, credential or mutation branch changes.
+    # [[BPR-2563]]. The same accepted snapshot, hostname and overview
+    # supply the Feedback tab and preparation via feedback_source_of.
+    # No mutation or credential admission changes.
+	# [[BPR-2224]] from b82c847dc. The description now receives the
+    # profile's flow text with the required Markdown format. The profile,
+    # delivery route and private inputs are unchanged.
+    set(bpr_expected_full_application_digest
+        "6abbc63152cdbcefa8642787453aea31f27af69161e8d4acfdaf88620db1a86a"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -3275,6 +3284,10 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/profile_data_reset.cpp"
         "src/profile_desktop.cpp"
         "src/profile_window_layout_port.hpp"
+        # [[BPR-2230]]. Terminal-only prompt validation. A bounded file
+        # and optional snapshot feed the desktop import planners.
+        "src/prompt_check_cli.cpp"
+        "src/prompt_check_cli.hpp"
         "src/release_maintenance_controls.cpp"
         "src/release_update_desktop.cpp"
         "src/review_submission_fixture.cpp"
@@ -4853,8 +4866,74 @@ function(bpr_verify_app_source_tree app_source_root)
 	# since, counts as resolved before a read shows it. No new GitHub
 	# write, grant, provider or transport; the production mutation branch
 	# is unchanged.
-	set(bpr_expected_production_app_manifest_digest
-        "d97770502b9e192583e70c20849fcbb1077845fa027e7950b64f4ffe4f1896d4"
+    # [[BPR-2575]] The response observes its new head together with the
+    # private store's transfer of approved replies. Its background reread
+    # waits for the last remote step or a stop. The same publication host
+    # still checks each draft, conversation and grant.
+    # [[BPR-2174]] reseal over d6bfd4ed3..608c9ab5c plus this slice.
+    # The intervening 56ca5a558 adds queue-save refusal wording. The
+    # intervening dfb5f2c49 journals Feedback steps, rechecks the observed
+    # head, conversation and draft revision before a send, and binds draft
+    # settlement to the attempted revision. Their board cards retain the
+    # integration evidence. This slice reopens the written reply through
+    # the shared draft owner and updates the fixture gestures to use Edit.
+    # The source inventory, full-application pin and production mutation
+    # branch pin are unchanged.
+    # [[BPR-2107]]. The local draft desktop gives the Feedback control a
+    # readiness observation for the selected evaluation agent. The window
+    # composition derives it from the same profile and writing capability
+    # used to admit the existing run. The provider and mutation pins remain.
+    # [[BPR-2526]] over ed0325893. After the final record, the existing
+    # diagnostics worker drains the profile's own log. The shutdown poll
+    # waits for that effect before reporting completion. Source inventory,
+    # provider selection, grants and the mutation branch are unchanged.
+    # [[BPR-2526]] over 5b2247bd1. The review window delegates palette
+    # delivery to its Qt appearance profile. It refreshes the separate
+    # Agent accent without notifying inheriting widgets twice. The
+    # provider, publication, grant and mutation boundaries are unchanged.
+    # [[BPR-2526]] over 0c9861285. The accepted review already has its
+    # server conversations. Reuse them when the selected source belongs
+    # to a different head. Clearing the selection removes only an actual
+    # source or filter placement. Markdown authority, provider selection,
+    # the grant and the production mutation branch are unchanged.
+    # [[BPR-1809]], [[BPR-2080]]. The fixture triggers the named removal
+    # action and measures gestures after the publication read and Overview
+    # receipts settle. The check button and menu send a current, enabled
+    # offer through the existing Agent tab. No new capability, provider,
+    # grant or GitHub mutation path.
+    # [[BPR-2227]]. Make it shorter supplies a second shipped Rewrite
+    # text instruction to the same writing hook. Revalidate personal
+    # choices at dispatch. No change to provider, mutation or grant paths.
+    # [[BPR-2112]]. The tests-on review roster returns the requests
+    # recorded by its own mutation fixture. The response course now
+    # requires that read before its duplicate-write check. No live
+    # provider, mutation dispatch or grant changed.
+	# [[BPR-2070]]. The local draft Desktop binds a history request to
+	# the observed candidate, records the previous head and refreshes
+	# the worktree observation. window_tours passes the separate rewrite
+	# permission only for Squash or Rebase on the granted worktree.
+	# [[BPR-2543]]. The tests-on provider serves one synthetic team and
+	# keeps its slug separate from person logins on a roster read. The
+	# probe requests it from the picker and withdraws it from People.
+	# Only probe states, fixture data and their evidence marker changed.
+    # [[BPR-2563]]. The background stack composes the raised check or
+    # a fresh feedback question from a private candidate. Session settings
+    # read the association without running Git. The window projects and
+    # discards unaccepted answers. No grant or mutation path was added.
+	# [[BPR-2224]]. The profile recovers retired prompts before restoring
+    # its preferences. The window offers each receipt once and binds
+    # unsaved prompts by ID. Only a confirmed import or upgrade creates
+    # private files in Downloads. No hosted grant or mutation change.
+    # [[BPR-2224]] from b82c847dc. One prompt library replaces the old
+    # editors. Questions keep the chosen instructions through realignment
+    # and a tour reads its own flow. The CLI exposes the two Features.
+    # Authoring and first answers receive the required output shapes.
+    # No grant, target, credential or mutation branch changes.
+    # [[BPR-2225]]. Settings reads the two editable Features' saved
+    # text revisions for Compare. The latest snapshot must match the
+    # override in the editor. No new grant or publication path.
+    set(bpr_expected_production_app_manifest_digest
+        "c169fd0cb0c87e87b8a46e19ce27eb9ed51e3b6851936fdde49c34fea3c42520"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -41,6 +41,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY_ROOT))
+from skip_report import SkipReportingTestRunner  # noqa: E402
 from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
 from scripts.verify_architecture_boundaries import STAGE_RECORD, STAGE_VARIABLE, chosen_engine  # noqa: E402
 
@@ -295,4 +296,4 @@ class AlwaysPassControlTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testRunner=SkipReportingTestRunner)

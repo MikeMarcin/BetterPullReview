@@ -1,5 +1,6 @@
 #include "workbench_settings_database.hpp"
 
+#include "bpr/core/prompt_results.hpp"
 #include "storage_internal.hpp"
 
 #include <sqlite3.h>
@@ -16,6 +17,73 @@
 #include <vector>
 
 namespace bpr::adapters::sqlite::detail {
+	namespace {
+		constexpr auto FlowSql = std::string_view{
+			"CREATE TABLE flow_edits("
+			"purpose TEXT PRIMARY KEY CHECK(length(CAST(purpose AS BLOB)) BETWEEN 1 AND 96),"
+			"instructions TEXT NOT NULL CHECK(length(CAST(instructions AS BLOB)) BETWEEN 1 AND 65536),"
+			"written_against TEXT NOT NULL CHECK(length(CAST(written_against AS BLOB)) <= 64)) STRICT"
+		};
+		[[nodiscard]] auto flow_column(sqlite3_stmt* const aRow, const int aColumn, const int aBound) -> std::optional<std::string_view>
+		{
+			if (sqlite3_column_type(aRow, aColumn) != SQLITE_TEXT) {
+				return std::nullopt;
+			}
+			const auto* data  = reinterpret_cast<const char*>(sqlite3_column_text(aRow, aColumn));
+			const auto  bytes = sqlite3_column_bytes(aRow, aColumn);
+			if (!data || bytes < 0 || bytes > aBound) {
+				return std::nullopt;
+			}
+			return std::string_view{ data, static_cast<std::size_t>(bytes) };
+		}
+	}
+	auto read_flow_edits(sqlite3* const aDatabase, const flow_table aTable, core::writing_hook_settings& aSettings) -> bool
+	{
+		auto rows = prepare(aDatabase, aTable == flow_table::profile ? "SELECT purpose,instructions,written_against FROM flow_edits" : "SELECT purpose,instructions,written_against FROM flow_import_journal");
+		if (!rows) {
+			return false;
+		}
+		aSettings.Flows = { };
+		for (auto step = sqlite3_step(rows->Value); step != SQLITE_DONE; step = sqlite3_step(rows->Value)) {
+			if (step != SQLITE_ROW) {
+				return false;
+			}
+			const auto key     = core::find_flow(flow_column(rows->Value, 0, 96).value_or(std::string_view{ }));
+			const auto text    = flow_column(rows->Value, 1, 65536);
+			const auto version = flow_column(rows->Value, 2, 64);
+			if (!key || !text || text->empty() || !version || !aSettings.flow(*key).Text.empty()) {
+				return false;
+			}
+			aSettings.flow(*key) = { .Text = std::string{ *text }, .WrittenAgainst = std::string{ *version } };
+		}
+		return core::valid(aSettings);
+	}
+
+	auto write_flow_edits(sqlite3* const aDatabase, const flow_table aTable, const core::writing_hook_settings& aSettings) -> bool
+	{
+		const bool profile = aTable == flow_table::profile;
+		if (!execute(aDatabase, profile ? "DELETE FROM flow_edits" : "DELETE FROM flow_import_journal")) {
+			return false;
+		}
+		auto row = prepare(aDatabase, profile ? "INSERT INTO flow_edits VALUES(?1,?2,?3)" : "INSERT INTO flow_import_journal VALUES(?1,?2,?3)");
+		if (!row) {
+			return false;
+		}
+		for (const auto& definition : core::flow_definitions()) {
+			const auto& edit = aSettings.flow(definition.Key);
+			if (edit.Text.empty()) {
+				continue;
+			}
+			if (sqlite3_reset(row->Value) != SQLITE_OK || sqlite3_bind_text(row->Value, 1, definition.Id.data(), static_cast<int>(definition.Id.size()), SQLITE_STATIC) != SQLITE_OK
+				|| sqlite3_bind_text(row->Value, 2, edit.Text.data(), static_cast<int>(edit.Text.size()), SQLITE_TRANSIENT) != SQLITE_OK
+				|| sqlite3_bind_text(row->Value, 3, edit.WrittenAgainst.data(), static_cast<int>(edit.WrittenAgainst.size()), SQLITE_TRANSIENT) != SQLITE_OK
+				|| sqlite3_step(row->Value) != SQLITE_DONE) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	namespace {
 		// "BPRW". Distinct from the ledger's "BPRD" and the queue's "BPRQ" so
 		// that pointing one store at another's file fails at the identity check
@@ -531,7 +599,7 @@ namespace bpr::adapters::sqlite::detail {
 		}
 		[[nodiscard]] auto schema_version_1() -> std::vector<std::string>
 		{
-			return { std::string{ MetaSql }, layout_table("workbench_preferences"), window_table() };
+			return { std::string{ MetaSql }, layout_table("workbench_preferences"), window_table(), std::string{ FlowSql } };
 		}
 		/// \brief Carries one older version's profile row into today's table.
 		///
@@ -552,7 +620,7 @@ namespace bpr::adapters::sqlite::detail {
 				+ (aVersion >= 6 ? ",drawer_controls" : "") + (aVersion >= 7 ? ",one_pane" : "")
 				+ (aVersion >= 11 ? ",writing_revision,writing_problem,writing_solution,writing_outline,writing_stop" : "")
 				+ (aVersion >= 12 ? ",feedback_marks" : "") + (aVersion >= 13 ? ",label_helper,overview_counts,label_columns" : "")
-				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "") + (aVersion >= 41 ? ",writing_check_failure" : "") + (aVersion >= 42 ? ",writing_local_self_review" : "") + (aVersion >= 43 ? ",quick_filters" : "") + (aVersion >= 44 ? ",writing_local_feedback_evaluate" : "");
+				+ (aVersion >= 14 ? ",claude_wrapper" : "") + (aVersion >= 16 ? ",writing_feedback" : "") + (aVersion >= 17 ? ",line_details" : "") + (aVersion >= 18 ? ",claude_model" : "") + (aVersion >= 20 ? ",center_ribbon_width" : "") + (aVersion >= 21 ? ",markdown_images" : "") + (aVersion >= 22 ? ",reading_width" : "") + (aVersion >= 24 ? ",finish_review" : "") + (aVersion >= 25 ? ",writing_enhance_stop,writing_enhance_draft,writing_enhance_note" : "") + (aVersion >= 26 ? ",writing_suggestion_format" : "") + (aVersion >= 28 ? ",writing_local_description,writing_local_discussion" : "") + (aVersion >= 29 ? ",writing_local_commit_message" : "") + (aVersion >= 30 ? ",writing_review_latest_upload,writing_review_proposed_fix" : "") + (aVersion >= 31 ? ",writing_review_explain_file" : "") + (aVersion >= 32 ? ",writing_review_suggest_change" : "") + (aVersion >= 33 ? ",writing_local_run_check" : "") + (aVersion >= 34 ? ",writing_style" : "") + (aVersion >= 35 ? ",writing_label_convention" : "") + (aVersion >= 36 ? ",reading_threads,reading_discuss,reading_reports" : "") + (aVersion >= 37 ? ",others_drafts" : "") + (aVersion >= 39 ? ",writing_update_from_target" : "") + (aVersion >= 40 ? ",writing_reconcile_move" : "") + (aVersion >= 41 ? ",writing_check_failure" : "") + (aVersion >= 42 ? ",writing_local_self_review" : "") + (aVersion >= 43 ? ",quick_filters" : "") + (aVersion >= 44 ? ",writing_local_feedback_evaluate" : "") + (aVersion >= 45 ? ",writing_local_feedback_reply" : "");
 			std::vector<std::string> statements;
 			if (aVersion >= 5) {
 				statements.emplace_back("ALTER TABLE workbench_preferences RENAME TO workbench_layout");
@@ -574,6 +642,7 @@ namespace bpr::adapters::sqlite::detail {
 				statements.push_back("INSERT INTO window_layout(" + windowColumns + ") SELECT " + windowColumns + " FROM old_window_layout");
 				statements.emplace_back("DROP TABLE old_window_layout");
 			}
+			statements.emplace_back(FlowSql);
 			statements.push_back("UPDATE workbench_meta SET schema_format="
 								 + std::to_string(workbench_settings_schema_version) + " WHERE singleton=1");
 			return statements;
@@ -798,13 +867,13 @@ namespace bpr::adapters::sqlite::detail {
 			if (!version || !app || *version < 0 || *version > workbench_settings_schema_version) {
 				return std::unexpected(failure::schema_mismatch);
 			}
-			auto schema = prepare(aDatabase, "SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 4");
+			auto schema = prepare(aDatabase, "SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 5");
 			if (!schema) {
 				return std::unexpected(failure::schema_mismatch);
 			}
 			std::size_t count = 0;
 			for (auto step = sqlite3_step(schema->Value); step != SQLITE_DONE; step = sqlite3_step(schema->Value)) {
-				if (step != SQLITE_ROW || ++count > 3U || *version == 0) {
+				if (step != SQLITE_ROW || ++count > 4U || *version == 0) {
 					return std::unexpected(failure::schema_mismatch);
 				}
 				const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(schema->Value, 0));
@@ -818,6 +887,12 @@ namespace bpr::adapters::sqlite::detail {
 					expected = MetaSql;
 				} else if (table == (*version < 5 ? "workbench_layout" : "workbench_preferences")) {
 					expected = profile_table(*version);
+				} else if (*version >= 46 && table == "flow_edits") {
+					core::writing_hook_settings settings;
+					if (normalized_sql(sql) != normalized_sql(FlowSql) || !read_flow_edits(aDatabase, flow_table::profile, settings)) {
+						return std::unexpected(failure::schema_mismatch);
+					}
+					continue;
 				} else if (*version >= 5 && table == "window_layout") {
 					expected = window_table(*version);
 				} else {
@@ -832,7 +907,9 @@ namespace bpr::adapters::sqlite::detail {
 				return *app == 0 && count == 0 ? std::expected<void, failure>{ } : std::unexpected(failure::schema_mismatch);
 			}
 			const auto meta = scalar_integer(aDatabase, "SELECT schema_format FROM workbench_meta WHERE singleton=1");
-			if (*app != WorkbenchApplicationId || count != (*version >= 5 ? 3U : 2U) || !meta || *meta != *version) {
+			if (*app != WorkbenchApplicationId || count != (*version >= 46 ? 4U : *version >= 5 ? 3U
+																								: 2U)
+				|| !meta || *meta != *version) {
 				return std::unexpected(failure::schema_mismatch);
 			}
 			return { };
@@ -967,7 +1044,8 @@ namespace bpr::adapters::sqlite::detail {
 			// quick filters, so forty-two is rebuilt too.
 			// RFC-BPR-0123 ([[BPR-2108]]): version forty-four adds Evaluate
 			// feedback's prompt, so forty-three is rebuilt too.
-			if (*current < 0 || *current > 44) {
+			// Version 46 adds flow edits, preserving all 22 old columns until recovery.
+			if (*current < 0 || *current > 45) {
 				rollback();
 				return std::unexpected(failure::schema_mismatch);
 			}
@@ -1310,6 +1388,9 @@ namespace bpr::adapters::sqlite::detail {
 		write_transaction transaction{ Handle };
 		const auto        guard = progress_scope{ Handle, aStop };
 
+		if (!write_flow_edits(Handle, flow_table::profile, aSettings.WritingHooks)) {
+			return std::unexpected(aStop.stop_requested() ? failure::cancelled : failure::integrity_failure);
+		}
 		auto statement = prepare(
 			Handle,
 			"INSERT INTO workbench_preferences("
@@ -1694,13 +1775,19 @@ namespace bpr::adapters::sqlite::detail {
 	auto workbench_settings_database::load(std::stop_token aStop)
 		-> std::expected<application::workbench_layout_settings, failure>
 	{
+		return read_settings(Handle, aStop);
+	}
+
+	auto workbench_settings_database::read_settings(sqlite3* aDatabase, std::stop_token aStop)
+		-> std::expected<application::workbench_layout_settings, failure>
+	{
 		if (aStop.stop_requested()) {
 			return std::unexpected(failure::cancelled);
 		}
-		const auto guard = progress_scope{ Handle, aStop };
+		const auto guard = progress_scope{ aDatabase, aStop };
 
 		auto statement = prepare(
-			Handle,
+			aDatabase,
 			"SELECT files_state, conversations_state, files_width,"
 			"conversations_width, line_numbers, repositories_state,"
 			"repositories_width, open_modality, continue_modality, mark_read,"
@@ -1725,7 +1812,7 @@ namespace bpr::adapters::sqlite::detail {
 			return application::workbench_layout_settings{ };
 		}
 		if (stepped != SQLITE_ROW) {
-			return std::unexpected(catalog_sql_failure(Handle));
+			return std::unexpected(catalog_sql_failure(aDatabase));
 		}
 
 		const auto files = drawer_state_of(
@@ -1846,7 +1933,7 @@ namespace bpr::adapters::sqlite::detail {
 			}
 			hooks.Overrides[i].assign(text, static_cast<std::size_t>(count));
 		}
-		if (!core::valid(hooks)) {
+		if (!read_flow_edits(aDatabase, flow_table::profile, hooks)) {
 			return std::unexpected(failure::integrity_failure);
 		}
 		// [[BPR-1301]]. Read as stored, the CHECK having bounded it; whether
@@ -1915,7 +2002,7 @@ namespace bpr::adapters::sqlite::detail {
 		auto tables = prepare(
 			aDatabase,
 			"SELECT name FROM sqlite_schema WHERE type = 'table' "
-			"AND name NOT LIKE 'sqlite_%' LIMIT 4");
+			"AND name NOT LIKE 'sqlite_%' LIMIT 5");
 		if (!tables) {
 			return std::unexpected(tables.error());
 		}
@@ -1930,11 +2017,11 @@ namespace bpr::adapters::sqlite::detail {
 			if (stepped != SQLITE_ROW) {
 				return std::unexpected(failure::integrity_failure);
 			}
-			if (names.size() >= 3U) {
+			if (names.size() >= 4U) {
 				return std::unexpected(failure::schema_mismatch);
 			}
 			const auto name = text_of(tables->Value, 0);
-			if (name != "workbench_meta" && name != "workbench_preferences" && name != "window_layout" && name != "workbench_layout") {
+			if (name != "workbench_meta" && name != "workbench_preferences" && name != "window_layout" && name != "workbench_layout" && name != "flow_edits") {
 				return std::unexpected(failure::schema_mismatch);
 			}
 			names.push_back(name);
@@ -1960,7 +2047,7 @@ namespace bpr::adapters::sqlite::detail {
 				// Three admissible tables, each bounded by the connection's own
 				// column limit, so this cap follows the schema rather than
 				// having to be remembered whenever a column is added.
-				if (found.size() >= 3U * MaximumTableColumns) {
+				if (found.size() >= 4U * MaximumTableColumns) {
 					return std::unexpected(failure::schema_mismatch);
 				}
 				found.push_back(table + "." + text_of(columns->Value, 1));

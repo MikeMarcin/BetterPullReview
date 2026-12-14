@@ -2372,6 +2372,52 @@ namespace {
 		fixture.Queue.shutdown();
 	}
 
+	void test_confirmed_departures()
+	{
+		using reason    = core::pull_request_departure;
+		auto fixture    = discovery_fixture{ { }, { { .Ref = ref(17), .Membership = { .Followed = true } } } };
+		auto departures = std::vector<reason>{ };
+		auto session    = discovery_session().Queue;
+		fixture.Queue.set_departure_observer([&](const core::pull_request_ref& aRef, const core::github_account_id aAccount, const reason aReason) {
+			expect(aRef == ref(17) && aAccount == session.ViewerAccount, "cleanup has the exact queue ref and authenticated account");
+			departures.push_back(aReason);
+		});
+		fixture.Queue.adopt(session);
+		const auto follow = [&](const bool aOn) {
+			fixture.Queue.apply(application::queue_follow_intent{ .Ref = ref(17), .Follow = aOn });
+		};
+		fixture.Store.FailEnrollmentStore = true;
+		follow(false);
+		fixture.settle();
+		expect(departures.empty() && fixture.record(17)->present(), "a failed removal cannot clean up");
+		fixture.Store.FailEnrollmentStore = false;
+		follow(false);
+		follow(true);
+		fixture.settle();
+		expect(departures.empty(), "following again before the save cancels cleanup");
+		follow(false);
+		++session.Generation;
+		fixture.Queue.adopt(session);
+		fixture.settle();
+		expect(departures.empty(), "a stale completion cannot clean up");
+		follow(true);
+		fixture.settle();
+		follow(false);
+		expect(departures.empty(), "the departure waits for storage");
+		fixture.settle();
+		expect(departures == std::vector{ reason::removed }, "removing a followed row reports one departure");
+		for (const auto merged : { std::optional{ true }, std::optional{ false }, std::optional<bool>{ } }) {
+			follow(true);
+			fixture.settle();
+			const auto answer = application::queue_metadata_answer{ .Session = session, .Ref = ref(17), .Closed = true, .Merged = merged };
+			fixture.Queue.apply(answer);
+			fixture.Queue.apply(answer);
+			fixture.settle();
+		}
+		expect(departures == std::vector{ reason::removed, reason::merged, reason::closed, reason::closed_or_merged }, "merge, close and an unavailable merge fact stay distinct and fire once");
+		fixture.Queue.shutdown();
+	}
+
 	void test_closed_metadata_cannot_be_revived_by_the_same_search_cycle()
 	{
 		auto fixture = discovery_fixture{ { { "github.com", "reviewer", "octo/app" } }, { { .Ref = ref(17), .Membership = { .Requested = true } } } };
@@ -3763,6 +3809,7 @@ auto main() -> int
 	test_draft_metadata_retains_only_accepted_exact_account_facts();
 	test_retained_metadata_budget_and_restore_after_session();
 	test_retained_failure_and_foreign_envelopes_preserve_accepted_state();
+	test_confirmed_departures();
 	test_closed_metadata_cannot_be_revived_by_the_same_search_cycle();
 	test_ignore_is_durable_and_moves_only_the_section();
 	test_ignores_survive_restart_and_closed_ones_are_pruned();

@@ -2276,6 +2276,19 @@ namespace {
 			const auto  removed  = perform(wire(compile_reviewer_request(removal, server)), true);
 			const auto* answered = std::get_if<github_mutation_wire_success>(&removed.Completion);
 			expect(answered && answered->Response.Status == 200 && removed.Consulted == 0U, "reviewer-removal-delete-carries-its-body-unwitnessed");
+			for (const bool adding : { true, false }) {
+				auto team  = removal;
+				team.Login = team.LiveBinding->Target.Repository.Owner + "/tools";
+				if (adding) {
+					team.Operation = application::review_reviewer_operation::request;
+					team.User      = "T_tools";
+				}
+				const auto compiled = compile_reviewer_request(team, server);
+				expect(compiled && compiled->Body == R"({"reviewers":[],"team_reviewers":["tools"]})", "the team body is exact");
+				const auto  sentTeam  = perform(wire(compiled), true);
+				const auto* replyTeam = std::get_if<github_mutation_wire_success>(&sentTeam.Completion);
+				expect(replyTeam && replyTeam->Response.Status == (adding ? 201 : 200) && sentTeam.Consulted == 0U, "team request and removal are unwitnessed REST writes");
+			}
 			return;
 		}
 		if (aScenario == fixture_scenario::mutation_graphql_witness_failure) {

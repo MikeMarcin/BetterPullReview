@@ -236,6 +236,32 @@ namespace {
 		return { aText.toStdString(), core::decide_agent_question({ .LinesAttached = aLinesAttached, .LinesSelected = aContext.Lines.has_value(), .Suggested = aSubject, .Review = aReview, .OpenFile = aContext.OpenFile.toStdString() }) };
 	}
 
+	// [[BPR-2224]]. Quiet updates may arrive in a send, before the composer
+	// has finished storing the pending typed words.
+	void test_composed_features_survive_an_interleaved_send()
+	{
+		auto       view  = harness{ };
+		auto&      tab   = view.tab();
+		const auto typed = QStringLiteral("What should the author check?");
+		view.field().setPlainText(typed);
+		tab.ask_button()->click();
+		view.Window.side_chat()->set_dispatch([&tab](qt::side_chat_intent aIntent) {
+			if (std::holds_alternative<qt::send_chat_message_intent>(aIntent)) {
+				tab.present_launch_features({ "suggested-comment" });
+				tab.present_composed_run(tab.run(), qt::agent_tab_run_change::quiet);
+			}
+		});
+		view.field().setPlainText(typed);
+		tab.ask_button()->click();
+		view.answer(QStringLiteral("A first answer."));
+		expect(tab.turn_count() == 1U && tab.turn_declared_features(0U) == std::vector<std::string>{ "suggested-comment" }, "only admission consumes the declaration frozen at launch");
+		view.Window.side_chat()->set_dispatch([](qt::side_chat_intent) { });
+		view.field().setPlainText(QStringLiteral("A different question"));
+		tab.ask_button()->click();
+		view.answer(QStringLiteral("A second answer."));
+		expect(tab.turn_count() == 2U && tab.turn_declared_features(1U).empty(), "the next turn cannot inherit a consumed declaration");
+	}
+
 	void test_ac05_shipped_chips_send_todays_requests(harness& aHarness)
 	{
 		auto& tab = aHarness.tab();
@@ -277,14 +303,17 @@ namespace {
 			// body: its instructions, which open with the name.
 			// [[BPR-2227]]. What could this change break? names the Suggested
 			// change it may write, and every prompt's Result rides its question.
-			const auto breaks = label == QStringLiteral("What could this change break?");
-			const auto words  = breaks ? was.first + " Show a small exact fix as /bpr:suggested-change." : was.first;
-			const auto text   = review ? send.Text.starts_with(label.toStdString() + " as a careful colleague would") && send.Text.find("Sections, in this order") != std::string::npos : send.Text == words;
-			auto       asked  = send.Question;
+			const auto breaks   = label == QStringLiteral("What could this change break?");
+			const auto builtins = shipped();
+			const auto breaking = std::ranges::find(builtins, "agent-tab.what-could-break", &core::prompt_macro::Id);
+			expect(breaking != builtins.end() && breaking->Body.Template.starts_with("What could this change break? Show a small exact fix as /bpr:suggested-change.") && breaking->Body.Template.contains("<template>"), "the shipped risk report includes its editable template");
+			const auto words = breaks ? breaking->Body.Template : was.first;
+			const auto text  = review ? send.Text.starts_with(label.toStdString() + " as a careful colleague would") && send.Text.find("Sections, in this order") != std::string::npos : send.Text == words;
+			auto       asked = send.Question;
 			if (asked) {
 				asked->Result.reset();
 			}
-			expect(text && asked == was.second && send.Action.entry_point() == was.second->EntryPoint, "AC05 the request equals today's, byte for byte: " + label.toStdString());
+			expect(text && asked == was.second && send.Action.entry_point() == was.second->EntryPoint, "AC05 the chip sends its complete prompt and context: " + label.toStdString());
 			const auto result = review ? core::prompt_result::findings_report : breaks ? core::prompt_result::report
 																					   : core::prompt_result::answer;
 			expect(send.Question && send.Question->Result == std::optional{ result }, "the prompt's Result rides its question: " + label.toStdString());
@@ -797,7 +826,8 @@ namespace {
 auto main(int aArgc, char** aArgv) -> int
 {
 	auto application = QApplication{ aArgc, aArgv };
-	auto harnessed   = harness{ };
+	test_composed_features_survive_an_interleaved_send();
+	auto harnessed = harness{ };
 	test_ac05_shipped_chips_send_todays_requests(harnessed);
 	test_ac06_expansion_draft_and_finish(harnessed);
 	test_ac08_more_and_focus(harnessed);

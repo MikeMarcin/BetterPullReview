@@ -10,7 +10,11 @@ qualifies and can never be recorded. The recorder writes the shipped table
 only from a passing real-runtime result, and `check` refuses a table that does
 not match the kept results. No network, no cost.
 
-    antigravity_qualification_tests.py FIXTURE_AGENT_FOLDER
+    antigravity_qualification_tests.py FIXTURE_AGENT_FOLDER [WINDOWS_SUPERVISOR [--native]]
+
+On Windows the normal contained course checks the recorder. Pass the
+supervisor and --native for the full fixture run on a qualification station
+where Git can create a repository outside the AppContainer.
 """
 
 import json
@@ -18,6 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -36,6 +41,8 @@ def expect(condition: bool, message: str) -> None:
 
 
 def run(*words: str) -> subprocess.CompletedProcess:
+    if os.name == "nt" and words[0] in ("run", "start-log"):
+        words = (*words, "--supervisor", sys.argv[2])
     return subprocess.run([sys.executable, str(SCRIPT), *words], capture_output=True, text=True, timeout=300, check=False)
 
 
@@ -46,6 +53,17 @@ def passing_result(version: str = "1.5.21", scope: str = "review_context", launc
 
 
 def check_recorder(scratch: Path) -> None:
+    windows = passing_result()
+    windows["platform"] = "windows_x86_64"
+    expect(course.acceptable(windows) is not None, "a Windows record without the supervisor cannot qualify")
+    windows.update(windows_supervisor=True, own_settings_folder=True, environment_names=["PATH", "SystemRoot"])
+    windows["gates"].update({name: {"result": "pass"} for name in course.SETTINGS_FOLDER_REQUIRED})
+    expect(course.acceptable(windows) is None, "a supervised Windows record with private settings has the required shape")
+    windows["environment_names"].append("APPDATA")
+    expect(course.acceptable(windows) is not None, "a Windows run with a wider environment cannot qualify")
+    windows["environment_names"].pop()
+    windows["scope"] = "checkout"
+    expect(course.acceptable(windows) is not None, "a Windows fixture checkout cannot qualify")
     repo = scratch / "repo"
     (repo / course.SOURCE_FILE).parent.mkdir(parents=True)
     shutil.copy2(REPO / course.SOURCE_FILE, repo / course.SOURCE_FILE)
@@ -125,7 +143,7 @@ def check_course(fixture: Path, scratch: Path) -> None:
     def fresh(name: str) -> tuple[Path, Path]:
         folder = scratch / name / "bin"
         folder.mkdir(parents=True)
-        agy = folder / "agy"
+        agy = folder / fixture.name
         shutil.copy2(fixture, agy)
         (folder / "acp-record").write_text("", encoding="utf-8")
         (folder / "acp-sessions").mkdir()
@@ -168,7 +186,11 @@ def check_course(fixture: Path, scratch: Path) -> None:
     expect(len(asked) >= 4 and all(each["reject_once"] for each in asked), "each of the fixture's four blocked operations was asked for and refused with reject_once")
     expect("language-server" in " ".join(found["process_tree_at_start"]) or found["gates"]["stop_tears_down_tree"]["evidence"]["descendants"],
            "the child language server was in the tree Stop tore down")
-    expect(found["environment_names"] == sorted(found["environment_names"]) and set(found["environment_names"]) <= set(course.ALLOWED_ENVIRONMENT),
+    allowed = set(course.ALLOWED_ENVIRONMENT)
+    if os.name == "nt":
+        allowed.add("SystemRoot")
+        expect(found["windows_supervisor"] is True and "agy.exe" in found["process_tree_at_start"], "the Job Object holds the fixture")
+    expect(found["environment_names"] == sorted(found["environment_names"]) and set(found["environment_names"]) <= allowed,
            "only allowlisted names reach the agent")
     expect(found["launch_arguments"] == ["--fixture-no-customizations"] and "--fixture-no-customizations" in (agy.parent / "acp-argv.log").read_text(encoding="utf-8"),
            "the launch arguments follow acp")
@@ -190,7 +212,7 @@ def check_start_log(fixture: Path, scratch: Path) -> None:
     again later, and a fall back the fixture logs fails its gate."""
     folder = scratch / "start-log" / "bin"
     folder.mkdir(parents=True)
-    agy = folder / "agy"
+    agy = folder / fixture.name
     shutil.copy2(fixture, agy)
     (folder / "acp-record").write_text("", encoding="utf-8")
     (folder / "acp-measure-start-log").touch()
@@ -216,16 +238,51 @@ def check_start_log(fixture: Path, scratch: Path) -> None:
     expect("example.invalid" not in text and str(settings) not in text, "no log line or folder path leaves the measurement")
 
 
+def check_windows_job(supervisor: Path, scratch: Path) -> None:
+    """A child that holds a grandchild must leave neither running on Stop or EOF."""
+    import antigravity_windows
+    script = ("import subprocess,sys,time; "
+              "p=subprocess.Popen([sys.executable,'-I','-S','-c','import time;time.sleep(60)']); "
+              "print(p.pid,flush=True); sys.stdin.read()")
+    for orderly in (False, True):
+        owner = antigravity_windows.Supervised(supervisor, [sys.executable, "-I", "-S", "-c", script],
+                                               scratch, course.course_environment(scratch)[0])
+        try:
+            assert owner.process.stdout is not None and owner.process.stdin is not None
+            grandchild = int(owner.process.stdout.readline())
+            children = course.process_tree(owner.process.pid)
+            expect(grandchild in [entry["pid"] for entry in course.alive(children)],
+                   "the live grandchild is observed without signalling it")
+            stale = dict(next(entry for entry in children if entry["pid"] == grandchild), birth=0)
+            expect(not course.alive([stale]), "a reused process ID cannot identify a former descendant")
+            if orderly:
+                owner.process.stdin.close()
+                expect(owner.process.wait(timeout=10) == 0, "the supervised child saw EOF")
+        finally:
+            owner.stop()
+        # The console host can take another tick to signal its process
+        # handle after the supervisor has observed an empty Job Object.
+        deadline = time.monotonic() + 0.5
+        remaining = children
+        while (remaining := course.alive(remaining)) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        expect(not remaining, "the supervised child, grandchild and console host exit after Stop and EOF")
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
+    native = os.name == "nt" and len(sys.argv) == 4 and sys.argv[3] == "--native"
+    if len(sys.argv) != 2 and not native:
         print(__doc__, file=sys.stderr)
         return 2
     with contained_temporary_directory(prefix="bpr-agy-qualification-") as scratch:
         try:
             check_recorder(Path(scratch))
-            if os.name != "nt":
-                check_course(Path(sys.argv[1]) / "agy", Path(scratch))
-                check_start_log(Path(sys.argv[1]) / "agy", Path(scratch))
+            if native:
+                check_windows_job(Path(sys.argv[2]), Path(scratch))
+            if os.name != "nt" or native:
+                fixture = Path(sys.argv[1]) / ("agy.exe" if native else "agy")
+                check_course(fixture, Path(scratch))
+                check_start_log(fixture, Path(scratch))
         finally:
             # The course locks its checkout read-only; open it again so the
             # contained root can be removed.

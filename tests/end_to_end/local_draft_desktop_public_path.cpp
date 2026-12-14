@@ -12,6 +12,7 @@
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
+#include "local_draft_fixture_remote.hpp"
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QAction>
@@ -93,7 +94,7 @@ namespace {
 		commit(aGit, seed, "src/engine.cpp", "int engine()\n{\n\treturn 1;\n}\n", "engine");
 		aGit(aRoot, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
 		aGit(aRoot, { "clone", "--quiet", hosted.string(), primary.string() });
-		aGit(primary, { "remote", "set-url", "origin", "https://github.com/acme/engine.git" });
+		e2e::set_local_draft_fixture_remote(aGit, primary, hosted, "https://github.com/acme/engine.git");
 		commit(aGit, seed, "docs/main-only.md", "main moved\n", "main moves");
 		aGit(seed, { "push", "--quiet", hosted.string(), "main" });
 		aGit(primary, { "fetch", "--quiet", hosted.string(), "+refs/heads/main:refs/remotes/origin/main" });

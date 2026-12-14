@@ -1215,6 +1215,20 @@ namespace {
 		expect(node(unplaced, "review-comment:C_root").Body == body
 				   && node(projected, "review-comment:C_root").ReviewerProse == "Root prose.\nSecond line.",
 			   "Discuss before source selection and Review after placement both retain the same comment's real raw body");
+		// [[BPR-2526]]. The new head's ordinary review is already prepared.
+		// Invalidate the old placement without constructing a second review.
+		expect(host.has_source(), "the current source owns the published placement");
+		auto moved                = snapshot;
+		moved.PullRequest.HeadOid = application::commit_oid{ std::string{ core::canonical_hex(commit(0x22U)).view() } };
+		const auto beforeMove     = placementDecodes;
+		expect(!host.project_if_current(moved, source) && !host.has_source() && placementDecodes == beforeMove,
+			   "a new head uses the prepared review and retires the old source without decoding");
+		const auto movedReview = host.project(moved, source);
+		expect(!node(movedReview, "review-thread:T_file").SemanticAnchor && node(movedReview, "review-comment:C_root").Body == body,
+			   "an explicit unplaced projection still preserves the new head's ordinary server content");
+		const auto returned = host.project_if_current(snapshot, source);
+		expect(returned && host.has_source() && node(*returned, "review-comment:C_reply").SemanticAnchor == permalink_anchor(source) && placementDecodes > beforeMove,
+			   "return to the exact head decodes the root again and restores the reply");
 		const auto decoded = placementDecodes;
 		projected          = host.project(snapshot, source);
 		expect(placementDecodes == decoded, "unchanged root is not decoded again");

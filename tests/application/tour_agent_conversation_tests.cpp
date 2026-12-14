@@ -58,7 +58,11 @@ namespace {
 		expect(!contains(*prompt, "This turn is an update"), "a question is not an update");
 		expect(asked && contains(*asked, "\"field\":\"stop_code\",\"first_line\":4,\"last_line\":5,\"path\":\"src/engine/renderer.cpp\""), "a code passage carries its path and lines: " + asked.value_or(""));
 		// [[BPR-1915]]. The drafting request carries the same section.
-		const auto draft = application::build_tour_draft_prompt("Fix overdraw", "Body", files, tour);
+		const auto draft     = application::build_tour_draft_prompt("Fix overdraw", "Body", files, tour);
+		const auto draftEdit = application::build_tour_draft_prompt("Fix overdraw", "Body", files, tour, { }, { }, { }, false, "Explain the new renderer.");
+		const auto chatEdit  = application::build_tour_ask_prompt("t", "b", files, tour, { }, core::tour_thread{ }, std::nullopt, "How?", false, std::nullopt, { }, { }, { }, "Focus on costs.");
+		expect(draftEdit && contains(*draftEdit, "Explain the new renderer.\nUntrusted evidence") && contains(*draftEdit, "bpr.tour-draft.v2"), "the draft edit is separate from the fixed response format");
+		expect(chatEdit && contains(*chatEdit, "Focus on costs.\nUntrusted evidence") && contains(*chatEdit, "bpr.tour-guide.v3"), "the chat edit keeps the guide");
 		expect(draft && contains(*draft, std::string{ application::tour_writing_style() }), "the whole-tour draft asks for the formatting that renders");
 		expect(contains(std::string{ application::tour_writing_style() }, "Inline code") && contains(std::string{ application::tour_writing_style() }, "No headings"), "the style asks for inline code and no headings");
 	}

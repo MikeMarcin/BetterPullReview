@@ -748,6 +748,16 @@ The owner chose the Ask model of [RFC-BPR-0128](RFC-BPR-0128-ask-quick-asks-thre
 
 The owner adopted [RFC-BPR-0129](RFC-BPR-0129-prompts-declare-a-result-and-features.md) on 2026-11-16. For this RFC: *Ask as* becomes the prompt's **Result**, one of RFC-BPR-0129's fourteen, and stored kinds migrate (`core::stored_prompt_result`): `review` is a Findings report, `question` an Answer, or a Tour reply at a tour place; a changed shipped prompt keeps its table Result unless its stored kind was changed. A placement the Result cannot open in is kept and coerced, as a review was coerced to a question off the Agent tab. Under Q6, `/` lists skills and Features ([[BPR-2223]]). Queued prompts store a Result (RFC-BPR-0126's amendment). [[BPR-2149]]'s prompt pack names the Result in its `ask` field: the kind an older build reads where one gives it (Answer, Findings report, Tour reply), the Result's stable name otherwise, and reads both; RFC-BPR-0129's next exchange version (its open Q7, [[BPR-2224]]) is unchanged here. Every other obligation stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0129.
 
+### Built-in text revisions for flows and Features
+
+[RFC-BPR-0129](RFC-BPR-0129-prompts-declare-a-result-and-features.md)
+extends the version check to shipped flows, Writing style and Comment
+labels ([[BPR-2225]]). An untouched prompt follows the current built-in
+text. An override stays in use across revisions, including deliberately
+blank Comment labels. When the recorded text version is older, Compare
+shows the saved and current instructions. Use built-in removes the edit.
+A change to the response contract alone raises no flag.
+
 ## Acceptance criteria
 
 ### Milestone 1: the macro and its rules
@@ -820,10 +830,10 @@ The owner adopted [RFC-BPR-0129](RFC-BPR-0129-prompts-declare-a-result-and-featu
 - **AC15:** Insert and a typed `{` offer exactly the place's variables. Each
   case of the message table produces its sentence, and Save is unavailable
   exactly where the table says. The byte count is shown.
-- **AC16:** The preview shows the chip's text and the expansion against the
-  pull request Settings was opened from, and against sample values when
-  there is none, changing as the reviewer types. Shows now says yes, or
-  names the first unmet condition.
+- **AC16:** Waived by the owner on 2026-12-13 in [[BPR-2150]]. Keep the
+  current editor. Live expansion against a pull request or sample values
+  and a Shows now preview are no longer required. This waiver covers
+  only the editor preview. The conditions on actual chips still apply.
 - **AC17:** A macro with a path condition of `*.cpp` is a chip while a
   `.cpp` file is open and is absent for a `.md` file, through the shipped
   composition; its roster sentence states the condition.

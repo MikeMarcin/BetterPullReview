@@ -593,6 +593,7 @@ namespace {
 		case review_mutation_operation::edit_review_body:                   return "edit_review_body";
 		case review_mutation_operation::observe_reviewers:                  return "observe_reviewers";
 		case review_mutation_operation::request_reviews:                    return "request_reviews";
+		case review_mutation_operation::request_team_review:                return "request_team_review";
 		case review_mutation_operation::remove_requested_reviewers:         return "remove_requested_reviewers";
 		case review_mutation_operation::observe_pull_request_draft_state:   return "observe_pull_request_draft_state";
 		case review_mutation_operation::mark_pull_request_ready_for_review: return "mark_pull_request_ready_for_review";
@@ -2515,7 +2516,7 @@ namespace {
 			requests += std::string{ requests.empty() ? "" : "," } + R"({"requestedReviewer":{"__typename":"User","id":"U_)" + login + R"(","login":")" + login + R"("}})";
 		}
 		return std::string{ R"("id":")" } + (aDesignated ? "PR_kwDOTyvof879G6NV" : "PR_kwDOTyvof879Gzzz")
-			+ R"(","databaseId":4246446933,"number":1,"author":{"login":"octo-author"},"reviewRequests":{"nodes":[)" + requests
+			+ R"(","databaseId":4246446933,"number":1,"author":{"login":"octo-author"},"reviewRequests":{"totalCount":)" + std::to_string(aRequested.size()) + R"(,"nodes":[)" + requests
 			+ R"(]},"latestReviews":{"nodes":[{"author":{"login":"bea"}}]})";
 	}
 
@@ -2666,6 +2667,66 @@ namespace {
 		result.Operation = application::review_reviewer_operation::remove;
 		result.User.clear();
 		return result;
+	}
+
+	// [[BPR-2543]]. A synthetic organization occupies the fixture
+	// repository. The bare login "tools" is a different reviewer.
+	void test_team_review_requests()
+	{
+		const auto observe = [](const bool aListed, const bool aDirectory) {
+			auto facts = reviewer_facts({ "tools" }, true);
+			if (aListed) {
+				const auto count = facts.find(R"("totalCount":1)");
+				facts.replace(count, 14U, R"("totalCount":2)");
+				facts.insert(facts.find("[") + 1U, R"({"requestedReviewer":{"__typename":"Team","id":"T_tools","slug":"tools","organization":{"login":"MikeMarcin"}}},)");
+			}
+			const auto repository = aDirectory
+				? R"("owner":{"__typename":"Organization","login":"MikeMarcin","teams":{"nodes":[{"id":"T_tools","slug":"tools","name":"Tools"}]}}})"
+				: R"("assignableUsers":{"nodes":[]}},"suggestedReviewers":[])";
+			return github_mutation_wire_success{ .Response = { .Status = 200, .Body = R"({"data":{"node":{)" + facts + R"(,"repository":{"id":"R_kgDOTyvofw","databaseId":1328277631,"nameWithOwner":"MikeMarcin/BPR-Test",)" + repository + "}}}" } };
+		};
+		auto ask          = reviewer_request(application::review_reviewer_operation::request, "MikeMarcin/tools");
+		ask.User          = "T_tools";
+		const auto remove = reviewer_removal("MikeMarcin/tools");
+		auto       add    = requested_reviewers_delete();
+		add.Method        = http_method::post;
+		for (const auto adding : { true, false }) {
+			const auto& request  = adding ? ask : remove;
+			const auto  endpoint = adding ? add : requested_reviewers_delete();
+			auto        current  = fake_transport{ };
+			current.answer(graphql("ObserveReviewers"), observe(adding, adding));
+			auto       currentSession = review_mutation_session{ current, configuration(), mutation_lease(), make_recovery() };
+			const auto unchanged      = currentSession.reviewers(request);
+			expect(unchanged && !unchanged->Written && current.Requests.size() == 1U, "an already settled team request costs one read");
+			for (const auto lost : { true, false }) {
+				auto transport = fake_transport{ };
+				transport.answer(graphql("ObserveReviewers"), observe(!adding, adding));
+				if (lost) {
+					transport.answer(endpoint, github_mutation_wire_error{ .Failure = application::review_mutation_failure::unavailable, .Transmission = github_mutation_transmission::indeterminate });
+					transport.answer(graphql("ObserveReviewers"), observe(adding, adding));
+				} else {
+					auto reply            = std::get<github_mutation_wire_success>(reviewer_removal_response({ "tools" }));
+					reply.Response.Status = adding ? 201 : 200;
+					reply.Response.Body.insert(1U, adding ? R"("requested_teams":[{"slug":"tools"}],)" : R"("requested_teams":[],)");
+					transport.answer(endpoint, reply);
+				}
+				auto       session = review_mutation_session{ transport, configuration(), mutation_lease(), make_recovery() };
+				const auto receipt = session.reviewers(request);
+				expect(receipt && receipt->Written && receipt->ConfirmedByReadBack == lost && receipt->Answer.Requested.size() == (adding ? 2U : 1U) && receipt->Answer.Reviewed == std::vector<std::string>{ "bea" }, "a team change preserves user requests and reviews");
+				expect(transport.Requests.size() == (lost ? 3U : 2U) && transport.Requests[1].Wire.Body == R"({"reviewers":[],"team_reviewers":["tools"]})" && count_operation(transport, adding ? review_mutation_operation::request_team_review : review_mutation_operation::remove_requested_reviewers) == 1U, "ambiguous team writes read back once and never repeat");
+			}
+		}
+		auto stale = fake_transport{ };
+		stale.answer(graphql("ObserveReviewers"), observe(false, true));
+		auto staleSession  = review_mutation_session{ stale, configuration(), mutation_lease(), make_recovery() };
+		ask.User           = "T_previous";
+		const auto refused = staleSession.reviewers(ask);
+		expect(!refused && refused.error() == application::review_mutation_failure::target_unavailable && stale.Requests.size() == 1U, "a reassigned slug is refused before a write");
+		auto denied = fake_transport{ };
+		denied.answer(graphql("ObserveReviewers"), github_mutation_wire_success{ .Response = { .Status = 200, .Body = R"({"errors":[{"type":"INSUFFICIENT_SCOPES"}]})" } });
+		auto       deniedSession = review_mutation_session{ denied, configuration(), mutation_lease(), make_recovery() };
+		const auto blocked       = deniedSession.reviewers(reviewer_request(application::review_reviewer_operation::search, "MikeMarcin/"));
+		expect(!blocked && blocked.error() == application::review_mutation_failure::refused_by_server && denied.Requests.size() == 1U, "the sign-in scope is raised only for a refused directory lookup");
 	}
 
 	// [[BPR-1809]]. A removal is observed first and sent once, by REST with
@@ -3384,6 +3445,7 @@ namespace {
 		row{ "the_coordinator_confirms_the_target_before_a_reaction", &test_the_coordinator_confirms_the_target_before_a_reaction },
 		row{ "a_description_is_observed_then_written_once", &test_a_description_is_observed_then_written_once },
 		row{ "a_published_comment_is_observed_then_written_once", &test_a_published_comment_is_observed_then_written_once },
+		row{ "team_review_requests", &test_team_review_requests },
 		row{ "a_review_request_is_observed_then_written_once", &test_a_review_request_is_observed_then_written_once },
 		row{ "a_review_request_removal_is_observed_then_written_once", &test_a_review_request_removal_is_observed_then_written_once },
 		row{ "the_draft_state_is_observed_then_written_once", &test_the_draft_state_is_observed_then_written_once },

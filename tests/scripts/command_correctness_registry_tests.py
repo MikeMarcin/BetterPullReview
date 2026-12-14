@@ -81,7 +81,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(actual, data["selector_cases"])
         self.assertEqual(len(actual["<default>"]), 138)
         root, _, _ = self.current_workbench_fixture()
-        for platform, count in (("Windows", 47), ("Darwin", 46), ("Linux", 46)):
+        for platform, count in (("Windows", 54), ("Darwin", 53), ("Linux", 53)):
             self.assertEqual(len(inventory.expected_rows(platform, root)), count)
 
     def test_missing_duplicate_extra_reordered_and_zero_cases_are_not_credit(self):
@@ -102,7 +102,7 @@ class RegistryTests(unittest.TestCase):
                          "command": [directory + "/" + declaration["executable"] + ".exe", *declaration["arguments"]],
                          "properties": [{"name": "WORKING_DIRECTORY", "value": directory},
                                         {"name": "ENVIRONMENT", "value": [item.replace("{binary_dir}", directory) for item in declaration["environment"]]}]})
-        self.assertEqual(len(inventory.validate_manifest({"tests": rows}, "Windows", root)), 47)
+        self.assertEqual(len(inventory.validate_manifest({"tests": rows}, "Windows", root)), 54)
         for changed in (rows[:-1], rows + [rows[0]], rows + [{**rows[0], "name": "unknown"}]):
             with self.subTest(count=len(changed)), self.assertRaisesRegex(ValueError, "Missing, duplicate or unknown"):
                 inventory.validate_manifest({"tests": changed}, "Windows", root)

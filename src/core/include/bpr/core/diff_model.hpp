@@ -166,6 +166,9 @@ namespace bpr::core {
 		/// comparison digest, and only when present, so every unfiltered key
 		/// keeps its digest; it does not enter the material, which is the blobs.
 		std::optional<filtered_diff_endpoints> Filter;
+		/// The selected earlier material could not be read. A missing blob
+		/// without this flag is the legitimate absence in an addition.
+		bool EarlierUnavailable = false;
 
 		auto operator<=>(const file_comparison_key&) const = default;
 	};
@@ -222,6 +225,7 @@ namespace bpr::core {
 		replacement,
 		left_only,
 		right_only,
+		right_uncompared,
 	};
 
 	/// \brief Describes the alignment segment record.

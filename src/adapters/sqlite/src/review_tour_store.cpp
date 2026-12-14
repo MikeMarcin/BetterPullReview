@@ -62,14 +62,19 @@ namespace bpr::adapters::sqlite {
 		}
 		auto establish(sqlite3* aDatabase, std::stop_token aStop) -> bool
 		{
-			sqlite3_limit(aDatabase, SQLITE_LIMIT_LENGTH, static_cast<int>(maximum_state_bytes + 4096U));
-			sqlite3_limit(aDatabase, SQLITE_LIMIT_SQL_LENGTH, 4096);
+			const auto applyTourLimits = [aDatabase] {
+				sqlite3_limit(aDatabase, SQLITE_LIMIT_LENGTH, static_cast<int>(maximum_state_bytes + 4096U));
+				sqlite3_limit(aDatabase, SQLITE_LIMIT_SQL_LENGTH, 4096);
+			};
+			applyTourLimits();
 			const auto empty        = detail::scalar_integer(aDatabase, "PRAGMA user_version") == 0 && detail::scalar_integer(aDatabase, "PRAGMA application_id") == 0 && detail::scalar_integer(aDatabase, "SELECT count(*) FROM sqlite_schema") == 0;
 			const auto legacy       = schema_valid(aDatabase, 1) || schema_valid(aDatabase, 2);
 			const bool needsTargets = empty || schema_valid(aDatabase, 1);
 			if ((!empty && !legacy && !schema_valid(aDatabase)) || !detail::configure_connection(aDatabase) || aStop.stop_requested()) {
 				return false;
 			}
+			// Shared connection setup resets both limits. A tour row also holds the bounded undo and redo journals.
+			applyTourLimits();
 			if (!empty && !legacy) {
 				return true;
 			}

@@ -115,3 +115,13 @@ Runs: `local_changes`, `application_local_draft_author_desktop_public_path`,
 `application_profile_multi_window_public_path`, `architecture_boundaries`,
 `test_waits_contract` (`scripts/verify_test_waits.py`), the documentation gate.
 Not run: the whole suite, Windows and Linux.
+
+## Owner review on 2026-12-13
+
+Session `87060aa21543d247117bfd661d7df8dc` returned through event 21.
+The reviewed revision was `c6c156c0254c682790cb40e01e0218c60a3ec1d1`.
+
+- Accepted `binary-edit-reason` (`551527e2-467f-414e-bbba-46a88f67dbd7`).
+- Accepted `edit-changed-on-disk` (`ddf52ec3-959f-4d3c-8431-59fb58b063a8`).
+
+AC07 now passes. The earlier acceptance of Edit and the view picker stands. The desktop test, profile Close and Quit, both suggestion editor scales, local changes, core decisions and architecture boundaries passed again on macOS.

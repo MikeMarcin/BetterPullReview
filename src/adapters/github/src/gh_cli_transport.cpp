@@ -2434,6 +2434,7 @@ namespace bpr::adapters::github::detail {
 			// RFC-BPR-0139. Babysitting's acts, recorded before they are sent.
 			|| aRequest.Wire.Operation == review_mutation_operation::rerun_actions_job || aRequest.Wire.Operation == review_mutation_operation::update_pull_request_branch
 			// RFC-BPR-0144. Ask again, pressed.
+			|| aRequest.Wire.Operation == review_mutation_operation::request_team_review
 			|| aRequest.Wire.Operation == review_mutation_operation::request_reviewers_again;
 		const auto sent = writes || stateWrite || restStateWrite ? transmission::indeterminate : transmission::definitely_not_sent;
 

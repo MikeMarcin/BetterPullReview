@@ -190,7 +190,7 @@ namespace bpr::core {
 	/// \brief RFC-BPR-0141 ([[BPR-2562]]). Keeps an answered run's answer,
 	/// cut to `maximum_babysat_prepared_answer_bytes` at a character boundary.
 	/// Nothing for a run that did not answer.
-	[[nodiscard]] auto keep_babysat_prepared_answer(babysitting_state aState, std::uint64_t aId, std::string_view aAnswer) -> babysitting_state;
+	[[nodiscard]] auto keep_babysat_prepared_answer(babysitting_state aState, std::uint64_t aId, std::string_view aAnswer, std::optional<babysat_prepared_feedback> aFeedback = std::nullopt) -> babysitting_state;
 
 	/// \brief The answered runs of a pull request whose answers wait there,
 	/// not discarded, newest first: where each is shown with its mark.

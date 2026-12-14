@@ -57,9 +57,11 @@
 	#include "bpr/qt/agent_run_settings_picker.hpp"
 	#include "bpr/qt/agent_setup_settings.hpp"
 	#include "bpr/qt/agent_setup_view.hpp"
+	#include "bpr/qt/flow_prompt_editor.hpp"
 	#include <QChar>
 	#include <QDir>
 	#include <QLatin1Char>
+	#include <QPointer>
 	#if defined(BPR_BUILD_TESTING)
 		#include <thread>
 	#endif
@@ -2091,15 +2093,38 @@ namespace bpr::app {
 	}
 
 	/// [[BPR-1753]], RFC-BPR-0092. The Agent tab's setup and its
-	/// Settings rows: every press is a request to the setup, clone link or
-	/// review skill host, and their projections are all the view shows.
+	/// Settings rows dispatch to the setup and clone link hosts. The view
+	/// presents their projections.
 	void github_application::implementation::compose_agent_setup_view()
 	{
-		if (Window == nullptr || !AgentSetup || !CloneLinks || !ReviewSkill) {
+		if (Window == nullptr || !AgentSetup || !CloneLinks) {
 			return;
 		}
 		auto* const tab = Window->agent_tab();
 		tab->adopt_setup(*Window->agent_setup());
+		if (auto* const editor = Window->flow_editor()) {
+			// A later refresh supersedes every older snapshot, including a
+			// return to the same override text after another edit.
+			editor->set_provenance_request([this, target = QPointer<qt::flow_prompt_editor>{ editor }, request = std::make_shared<std::uint64_t>(0U)] {
+				if (Closing || !AgentConfiguration || !target) {
+					return;
+				}
+				const auto  stamp = ++*request;
+				const auto& edits = target->settings().Overrides;
+				if (edits[static_cast<std::size_t>(core::writing_hook::writing_style)].empty() && edits[static_cast<std::size_t>(core::writing_hook::comment_labels)].empty()) {
+					return;
+				}
+				AgentConfiguration->snapshot([target, request, stamp](std::optional<application::agent_configuration_snapshot> aSnapshot) {
+					if (!target || *request != stamp || !aSnapshot) {
+						return;
+					}
+					for (const auto feature : { core::writing_hook::writing_style, core::writing_hook::comment_labels }) {
+						const auto index = static_cast<std::size_t>(feature);
+						target->present_provenance(feature, aSnapshot->Hooks.Overrides[index], std::move(aSnapshot->WrittenAgainst[index]));
+					}
+				});
+			});
+		}
 		tab->set_run_settings_dispatch([this](const std::uint64_t aProfile, std::optional<std::string> aModel, std::optional<std::string> aEffort) {
 			return apply_run_settings(aProfile, std::move(aModel), std::move(aEffort));
 		});
@@ -2507,9 +2532,17 @@ namespace bpr::app {
 							host.StopTest();
 						}
 					},
-				.LaunchReport = [entryOf](const core::agent_profile_id aProfile, const application::launch_report_facts& aFacts, const bool aIncludeOwn) {
+				.LaunchReport  = [entryOf](const core::agent_profile_id aProfile, const application::launch_report_facts& aFacts, const bool aIncludeOwn) {
 					const auto entry = entryOf(aProfile);
 					return entry ? QString::fromStdString(application::launch_report(*entry, aFacts, aIncludeOwn)) : QString{ }; },
+				.SignInCommand = [this, entryOf](const core::agent_profile_id aProfile) {
+					const auto entry = entryOf(aProfile);
+					return entry ? QString::fromStdString(application::separate_antigravity_login(AgentSetup->projection(), entry->Id)) : QString{ }; },
+				.CheckAgain    = [this, entryOf](const core::agent_profile_id aProfile) {
+					if (const auto entry = entryOf(aProfile); entry && Window != nullptr) {
+						Window->open_settings(qt::settings_page::agents_and_context);
+						AgentSetup->check_entry(entry->Id);
+					} },
 			});
 		}
 		Window->agent_programs()->set_dispatch(qt::agent_programs_panel::dispatch{
@@ -2561,26 +2594,27 @@ namespace bpr::app {
 						AgentSetup->move_agent(aId, aDelta);
 					}
 				},
-			.SetRunLimit        = [this](const std::uint32_t aMinutes) { return !Closing && AgentSetup && AgentSetup->set_run_limit(aMinutes); },
-			.SetFollowUpSteer   = [this](const bool aSteer) {
+			.SetRunLimit           = [this](const std::uint32_t aMinutes) { return !Closing && AgentSetup && AgentSetup->set_run_limit(aMinutes); },
+			.SetFollowUpSteer      = [this](const bool aSteer) {
                 if (!Closing && AgentSetup) {
                     AgentSetup->set_follow_up_steer(aSteer);
                 } },
-			.SetScratchPolicy   = [this](const std::uint32_t aLimitMiB, const std::uint32_t aKeepDays) {
+			.SetScratchPolicy      = [this](const std::uint32_t aLimitMiB, const std::uint32_t aKeepDays) {
 				const auto taken = !Closing && AgentSetup && AgentSetup->set_scratch_policy(aLimitMiB, aKeepDays);
 				present_run_settings();
 				return taken; },
-			.ClearScratch       = [this] { clear_agent_scratch(std::nullopt, true); },
-			.SetWorkspacePolicy = [this](const std::uint32_t aKeepDays, const std::uint32_t aCapGb) {
+			.ClearScratch          = [this] { clear_agent_scratch(std::nullopt, true); },
+			.SetWorkspacePolicy    = [this](const std::uint32_t aKeepDays, const std::uint32_t aCapGb) {
 				const auto taken = !Closing && AgentSetup && AgentSetup->set_workspace_policy(aKeepDays, aCapGb);
 				if (taken) {
 					Profile->sweep_agent_workspaces(application::retained_workspace_sweep::policy);
 				}
 				return taken; },
-			.RemoveWorkspaces   = [this] {
+			.RemoveWorkspaces      = [this] {
 				if (!Closing) {
 					open_clear_local_data(core::profile_data_reset::agent_workspaces);
 				} },
+			.SetPullRequestCleanup = [this](const core::agent_cleanup_policy aPolicy) { return !Closing && AgentSetup && AgentSetup->set_pull_request_cleanup(aPolicy); },
 			.SetProgram =
 				[this](const core::setup_agent aAgent, std::string aPath) {
 					if (Closing || !AgentSetup) {
@@ -2621,33 +2655,6 @@ namespace bpr::app {
 					}
 				},
 		});
-		const auto answered = [this](const application::review_skill_answer aAnswer) {
-			if (!Closing && Window != nullptr) {
-				Window->review_skill()->show_answer(aAnswer);
-			}
-		};
-		Window->review_skill()->set_dispatch(qt::review_skill_panel::dispatch{
-			.Save =
-				[this, answered](std::string aText) {
-					if (!Closing && ReviewSkill) {
-						ReviewSkill->save(std::move(aText), answered);
-					}
-				},
-			.UseBuiltIn =
-				[this, answered](const bool aSaveCopy) {
-					if (!Closing && ReviewSkill) {
-						ReviewSkill->use_built_in(aSaveCopy, answered);
-					}
-				},
-			.KeepMine =
-				[this, answered] {
-					if (!Closing && ReviewSkill) {
-						ReviewSkill->keep_mine(answered);
-					}
-				},
-		});
-		Window->review_skill()->present(ReviewSkill->projection(), std::string{ application::built_in_review_skill() });
-		Window->writing_hooks()->present_review_skill_changed(Window->review_skill()->changed());
 		present_setup_view();
 	}
 
@@ -3467,6 +3474,21 @@ namespace bpr::app {
 		return facts;
 	}
 
+	void github_application::implementation::present_saved_prompts()
+	{
+		if (Closing || !AgentConfiguration || Window == nullptr) {
+			return;
+		}
+		AgentConfiguration->present_saved_prompts([this](const std::vector<application::saved_prompt_copy>& aCopies) {
+			if (Closing || Window == nullptr) {
+				return false;
+			}
+			auto* const notice = new qt::saved_prompts_dialog{ aCopies, Window.get() };
+			notice->setAttribute(Qt::WA_DeleteOnClose);
+			notice->open();
+			return notice->isVisible();
+		});
+	}
 	// [[BPR-2016]], [[BPR-2017]], RFC-BPR-0107; [[BPR-2198]]. Export Profile
 	// Settings…: the stored snapshot and the profile's names, the dialog's
 	// choice, then the bytes written where the reviewer chose. Nothing else
@@ -3484,10 +3506,7 @@ namespace bpr::app {
 				Window->profiles_settings()->present_exchange(QObject::tr("The agent settings could not be read, so nothing was exported."));
 				return;
 			}
-			auto unsaved = std::array<bool, core::writing_hook_count + 1U>{ };
-			for (std::size_t index = 0U; index < core::writing_hook_count; ++index) {
-				unsaved[index] = Window->writing_hooks()->has_unsaved(static_cast<core::writing_hook>(index));
-			}
+			auto unsaved = Window->flow_editor()->unsaved_ids();
 			// [[BPR-2283]]. The theme on screen is the Theme section.
 			auto theme = std::optional<core::portable_theme>{ };
 			if (AppearanceProfile) {
@@ -3726,6 +3745,7 @@ namespace bpr::app {
 			}
 			if (aApplied && aApplied->first == application::agent_configuration_outcome::applied) {
 				apply_profile_changes(changes);
+present_saved_prompts();
 				if (theme && AppearanceHost) {
 					AppearanceHost->apply(*theme, themeVariant);
 				}
@@ -3744,9 +3764,6 @@ namespace bpr::app {
 				}
 				if (AgentSetup) {
 					AgentSetup->load();
-				}
-				if (ReviewSkill) {
-					ReviewSkill->load();
 				}
 				// RFC-BPR-0112. A draft's Workflow list follows the profile's.
 				if (DraftDesktop) {

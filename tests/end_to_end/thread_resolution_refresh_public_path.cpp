@@ -89,22 +89,28 @@ namespace {
 			const auto step = [&] {
 				expect(fixture_access::exercise_threaded_reply(*owner) != app::detail::threaded_reply_probe_result::failed, "public threaded course advances");
 			};
+			// Seed the discussion through the shared public course. Its normal
+			// Resolve step waits for an idle read lane. This regression instead
+			// presses Resolve during a second, deliberately held read.
 			wait_for_state([&] {
 				step();
-				return fixture_access::threaded_reply_diagnostic(*owner).find("phase=6 body=Agreed, will do. publish=1") != std::string::npos;
+				return fixture_access::threaded_reply_evidence(*owner).ReplyUnderThread;
 			},
-						   "a public reply is published");
-			wait_for_state([&] { return fixture_access::review_mutation_evidence(*owner).Replies == 1U
-									 && window.conversation_model()->index_for_id("review-comment:fixture-comment-1").isValid() && window.github_refresh_action()->isEnabled(); }, "reply refresh completes before the controlled read");
+						   "the published reply has been read under its thread");
+			expect(fixture_access::review_mutation_evidence(*owner).Replies == 1U && window.github_refresh_action()->isEnabled(), "reply refresh completes before the controlled read");
 			{
 				const auto lock = std::scoped_lock{ mutex };
 				holdRead        = true;
 			}
 			fixture_access::hold_review_mutation_terminals(*owner, true);
-			step();
+			window.github_refresh_action()->trigger();
 			wait_for_state([&] { return entered.load(); }, "second refresh is held at its files read");
 			expect(!window.github_refresh_action()->isEnabled(), "a read really is in flight");
-			step();
+			auto* const cards = window.conversation_panel()->cards();
+			cards->open_thread("review-thread:PRRT_fixture_1");
+			auto* const resolve = cards->open_card() != nullptr ? cards->open_card()->findChild<QAbstractButton*>(QStringLiteral("threadResolve")) : nullptr;
+			expect(resolve != nullptr && resolve->isEnabled(), "Resolve is available during the read");
+			resolve->click();
 			wait_for_state([&] { return fixture_access::held_review_mutation_terminals(*owner) == 1U
 									 && fixture_access::review_mutation_evidence(*owner).Resolutions == 1U; }, "Resolve is admitted and its provider answer is independently held");
 			const auto pending = [&] {
@@ -121,11 +127,12 @@ namespace {
 			expect(pending(), "accepting the read retains the admitted pending change");
 			fixture_access::hold_review_mutation_terminals(*owner, false);
 			wait_for_state([&] {
-				step();
-				return fixture_access::threaded_reply_diagnostic(*owner).find("completions=1 refusals=0 failures=0 resolutions=1") != std::string::npos && !pending();
+				const auto result = fixture_access::thread_resolution_evidence(*owner);
+				const auto thread = window.conversation_model()->index_for_id("review-thread:PRRT_fixture_1");
+				return result.Completions == 1U && result.Refusals == 0U && result.Failures == 0U && !pending()
+					&& thread.isValid() && thread.data(qt::github_conversation_model::resolved_role).toBool();
 			},
-						   "the original terminal settles exactly once across accepted refresh");
-			wait_for_state([&] { return fixture_access::exercise_threaded_reply(*owner) == app::detail::threaded_reply_probe_result::passed; }, "the composed course reaches its final resolved-thread assertions");
+						   "the original terminal settles exactly once across accepted refresh and marks the thread resolved");
 			expect(fixture_access::review_mutation_evidence(*owner).Resolutions == 1U, "no second resolution write is sent");
 			stop();
 		} catch (...) {

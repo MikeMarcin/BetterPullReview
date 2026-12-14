@@ -123,3 +123,28 @@ and both live files unchanged.
 
 The owner's wizard on intel-mbp shares a disposable standard account with
 [[BPR-0959]].
+
+## Signed candidate identities on 2026-12-13
+
+I verified the [three Mac packages](../../verification/RFC-BPR-0035.md#native-intel-packages-on-2026-12-13)
+on native Intel hardware. The universal executables and signed helpers
+are bound to builds 111, 151 and 156 and their exact source commits.
+Each contains the native menu correction. For the next updater checks
+the baseline is 0.5.5 build 151 and the target is 0.6.0 build 156.
+The earlier rollback remains evidence for 111 to 151 only.
+
+## Intel recovery on 2026-12-13
+
+The [Intel record](../../verification/RFC-BPR-0035.md#intel-interrupted-rename-on-2026-12-13)
+binds the current native drivers, the six passing fixture tests, signed
+staging of 156 and recovery of 151 after the old application moved.
+The restored executable and helper matched exactly. Both synthetic
+drafts and the unresolved write survived. AC-03 still needs the signed
+timeout and missing receipt cases. The interactive AC-02 checks, signed
+success and final AC-04 qualification remain open.
+
+The disposable login and private root guide is active in session
+`76ff3731-84bf-4033-8651-62592bf739f4`, with state at
+`/Users/jaeger/.attended-review-state/bpr-native-accounts-20261213.ysy05o8c/intel-update/state`. It
+establishes the console prerequisites only. The owner’s installed app
+must remain untouched.

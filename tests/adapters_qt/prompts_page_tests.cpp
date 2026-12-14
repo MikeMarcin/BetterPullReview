@@ -15,16 +15,20 @@
 
 #include "../support/present_while_editing.hpp"
 #include "../support/wait_for_state.hpp"
+#include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
+#include "bpr/core/prompt_text_revision.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/prompt_words.hpp"
 #include "bpr/qt/prompts_page.hpp"
 #include "bpr/qt/skill_completer.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 
 #include <QAbstractItemView>
+#include <QAccessible>
+#include <QAccessibleEvent>
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -69,6 +73,17 @@ namespace {
 		}
 	}
 
+	// [[BPR-2150]], AC18. Listen to the same Qt announcement events
+	// assistive technology receives. Projection replays must be quiet.
+	QStringList heard;
+	void        hear_prompt_change(QAccessibleEvent* const aEvent)
+	{
+		if (aEvent != nullptr && aEvent->type() == QAccessible::Announcement && aEvent->object() != nullptr
+			&& aEvent->object()->objectName() == QStringLiteral("promptsStatus")) {
+			heard.push_back(static_cast<const QAccessibleAnnouncementEvent*>(aEvent)->message());
+		}
+	}
+
 	void settle()
 	{
 		for (int pass = 0; pass < 4; ++pass) {
@@ -85,7 +100,7 @@ namespace {
 	{
 		QScrollArea                                                                    Scroll;
 		qt::prompts_page*                                                              Page  = nullptr;
-		qt::writing_hooks_panel*                                                       Hooks = nullptr;
+		qt::flow_prompt_editor*                                                        Hooks = nullptr;
 		std::vector<std::pair<std::vector<core::prompt_macro>, core::prompt_surfaces>> Saves;
 		std::vector<std::uint64_t>                                                     From;
 		core::prompt_macro_differences                                                 Stored;
@@ -103,9 +118,9 @@ namespace {
 		harness()
 		{
 			Page  = new qt::prompts_page;
-			Hooks = new qt::writing_hooks_panel{ Page };
-			Hooks->adopt_review_skill(new qt::review_skill_panel{ Page });
-			Page->adopt_system_prompts(Hooks);
+			Hooks = new qt::flow_prompt_editor{ Page };
+
+			Page->adopt_flow_editor(Hooks);
 			Page->set_identity_source([this] { return "own.minted-" + std::to_string(++Minted); });
 			Page->set_save_dispatch([this](core::prompt_save_request aRequest) {
 				From.push_back(aRequest.From);
@@ -331,6 +346,10 @@ namespace {
 			for (const auto* const widget : { static_cast<const QWidget*>(filter), static_cast<const QWidget*>(restore), static_cast<const QWidget*>(create), static_cast<const QWidget*>(segment), static_cast<const QWidget*>(segment0) }) {
 				expect(box(widget).left() >= 0 && box(widget).right() < right && widget->width() >= widget->minimumSizeHint().width(), here + widget->objectName().toStdString() + " fits unclipped");
 			}
+			for (auto index = 0; index < 5; ++index) {
+				const auto* option = page.findChild<QWidget*>(QStringLiteral("promptsFilter-%1").arg(index));
+				expect(option && option->width() >= option->minimumSizeHint().width() && box(option).left() >= 0 && box(option).right() < right && option->parentWidget()->rect().contains(option->geometry()), here + "each filter fits inside its wrapped row");
+			}
 			expect(sameRow(restore, filter) && sameRow(create, filter), here + "New prompt and Restore built-ins are on the filter's row");
 			expect(box(restore).left() > box(filter).right() && box(create).left() > box(restore).right(), here + "at its right, Restore then New prompt");
 			expect(box(create).right() >= right - 24, here + "New prompt ends the row");
@@ -360,12 +379,12 @@ namespace {
 		expect(page.library_list()->height() >= 360, "the library keeps its full height");
 		aHarness.Scroll.resize(1180, 840);
 		settle();
-		// The system prompts are in the library, under System.
+		// The flow prompts are in the library, under Flows.
 		auto system = false;
 		for (int row = 0; row < page.library_list()->count(); ++row) {
-			system = system || page.library_list()->item(row)->text() == QStringLiteral("System");
+			system = system || page.library_list()->item(row)->text() == QStringLiteral("Flows");
 		}
-		expect(system, "the system prompts are in the library");
+		expect(system, "the flow prompts are in the library");
 		render(aHarness, QStringLiteral("01-page"));
 	}
 
@@ -384,6 +403,11 @@ namespace {
 		expect(page.name_field()->text() == QStringLiteral("Summarize this conversation") && page.name_field()->isEnabled(), "the editor shows it, no hover or double-click");
 		const auto name = page.placement_name(core::prompt_surface::thread_menu, 0U);
 		expect(name.startsWith(QStringLiteral("Thread menu, 1 of ")), "a placement is named with its surface and position: " + name.toStdString());
+		const auto* const entry       = page.library_list()->currentItem();
+		const auto        description = entry != nullptr ? entry->data(Qt::AccessibleDescriptionRole).toString() : QString{ };
+		expect(entry != nullptr && entry->data(Qt::AccessibleTextRole).toString() == page.name_field()->text() && description.contains(QStringLiteral("On"))
+				   && description.contains(qt::prompt_surface_name(core::prompt_surface::thread_menu)) && description.contains(qt::prompt_surface_name(core::prompt_surface::thread_chips)),
+			   "a prompt exposes its name, state and both placements to a screen reader");
 		render(aHarness, QStringLiteral("02-selected"));
 	}
 
@@ -422,11 +446,16 @@ namespace {
 		list->setFocus();
 		list->setCurrentRow(1);
 		settle();
+		const auto previous = QAccessible::installUpdateHandler(hear_prompt_change);
+		heard.clear();
 		{
 			auto up = QKeyEvent{ QEvent::KeyPress, Qt::Key_Up, Qt::AltModifier };
 			QApplication::sendEvent(list, &up);
 		}
 		settle();
+		static_cast<void>(QAccessible::installUpdateHandler(previous));
+		expect(heard == QStringList{ QStringLiteral("Moved to 1 of %1 in %2.").arg(before.size()).arg(qt::prompt_surface_name(core::prompt_surface::thread_chips)) },
+			   "a keyboard move announces its new position and destination once");
 		expect(aHarness.ids(core::prompt_surface::thread_chips).front() == before.at(1), "Option-Up moves a placement up");
 		list->setCurrentRow(0);
 		settle();
@@ -474,12 +503,12 @@ namespace {
 		page.fill_library_menu(menu, "agent-tab.what-could-break");
 		expect(std::ranges::none_of(menu.actions(), [](const QAction* aAction) { return aAction->text().startsWith(QStringLiteral("Delete")); }), "a built-in's menu has no Delete…");
 		// Filters.
-		page.set_filter(qt::prompt_library_filter::system);
+		page.set_filter(qt::prompt_library_filter::flows);
 		auto placeable = 0;
 		for (int row = 0; row < page.library_list()->count(); ++row) {
 			placeable += page.library_list()->item(row)->data(Qt::UserRole + 1).isValid() ? 1 : 0;
 		}
-		expect(placeable == 0 && page.library_list()->count() > 3, "System lists only the system prompts");
+		expect(placeable == 0 && page.library_list()->count() > 3, "Flows lists only the flow prompts");
 		page.set_filter(qt::prompt_library_filter::all);
 	}
 
@@ -653,6 +682,10 @@ namespace {
 			}
 			return nullptr;
 		};
+		const auto* const editedPattern = pattern.Editor();
+		const auto* const comparison    = editedPattern != nullptr ? editedPattern->parentWidget()->findChild<QComboBox*>() : nullptr;
+		expect(comparison != nullptr && comparison->accessibleName().contains(QStringLiteral("comparison")) && editedPattern->accessibleName().contains(QStringLiteral("patterns")),
+			   "the pattern editor and its comparison have distinct accessible names");
 		// Another window turns a different built-in off and saves.
 		auto other = std::string{ };
 		for (const auto& builtin : core::shipped_prompt_macros()) {
@@ -757,22 +790,35 @@ namespace {
 		const auto id   = std::string{ "agent-tab.what-could-break" };
 		const auto on   = [&page, &id] { return std::ranges::find(page.library(), id, &core::prompt_macro::Id)->On; };
 		settle();
+		const auto previous = QAccessible::installUpdateHandler(hear_prompt_change);
+		heard.clear();
+		page.present(aHarness.projection());
+		settle();
+		expect(heard.isEmpty(), "refreshing the prompt library announces no edit");
 		// A failed write keeps the edit.
 		aHarness.Refuse = true;
 		page.set_on(id, false);
 		settle();
 		auto* const status = page.findChild<QLabel*>(QStringLiteral("promptsStatus"));
 		expect(!on() && status->text().contains(QStringLiteral("couldn't be saved")), "review N1(a): a failed write keeps the edit and says so");
+		expect(heard == QStringList{ status->text() }, "a rejected save announces its explanation once");
+		heard.clear();
 		aHarness.Refuse = false;
 		page.set_on("agent-tab.review-pull-request", false);
 		settle();
 		const auto stored = core::merge_prompt_macros(core::shipped_prompt_macros(), aHarness.Stored).macros();
 		expect(std::ranges::find(stored, id, &core::prompt_macro::Id)->On == false && page.saved_text() == QStringLiteral("Saved"), "it saves with the next edit");
+		page.settle_save(core::prompt_save_outcome::stored);
+		page.present(aHarness.projection());
+		settle();
+		expect(heard == QStringList{ QStringLiteral("Prompts saved.") }, "a successful save announces once, even across a readback and a repeated completion");
+		heard.clear();
 		// Undo covers On, and clears Redo.
 		expect(page.undo() && std::ranges::find(page.library(), std::string{ "agent-tab.review-pull-request" }, &core::prompt_macro::Id)->On, "review N2: Undo turns a prompt back on");
 		page.set_on(id, true);
 		expect(!page.redo(), "an edit clears Redo");
 		settle();
+		heard.clear();
 		// Another window writes; this window's edit was made before it read it.
 		const auto from = aHarness.Revision;
 		aHarness.Stored.Own.push_back(core::prompt_macro{ .Id = "own.theirs", .Body = { .Name = "Theirs", .Template = "Theirs" } });
@@ -782,6 +828,8 @@ namespace {
 		expect(aHarness.From.back() == from, "review N1(b): the save names the revision its edit came from");
 		expect(std::ranges::any_of(page.library(), [](const core::prompt_macro& aMacro) { return aMacro.Id == "own.theirs"; }) && status->text().contains(QStringLiteral("Another window")),
 			   "the store refuses it as stale and the page shows theirs");
+		expect(heard == QStringList{ status->text() }, "a stale save announces the conflicting edit once");
+		static_cast<void>(QAccessible::installUpdateHandler(previous));
 		// The host mints a new prompt's identity.
 		const auto minted = page.new_prompt();
 		expect(minted.starts_with("own.minted-"), "review N2: a new prompt's identity comes from the host");
@@ -792,21 +840,118 @@ namespace {
 		settle();
 	}
 
+	constexpr auto labelsIndex = static_cast<std::size_t>(core::writing_hook::comment_labels);
+	constexpr auto styleIndex  = static_cast<std::size_t>(core::writing_hook::writing_style);
+	constexpr auto flowIndex   = static_cast<int>(core::flow_prompt::comment);
+	constexpr auto labelsRow   = static_cast<int>(core::flow_prompt_count + 1U);
+
+	void version_sample(harness& aHarness, const bool aLabels)
+	{
+		auto settings                             = core::writing_hook_settings{ };
+		settings.flow(core::flow_prompt::comment) = { .Text = "Start with what changed. Explain why a reviewer needs to know.", .WrittenAgainst = "tour-stop-comment-v1" };
+		settings.Overrides[labelsIndex]           = core::blank_feature_override;
+		settings.Overrides[styleIndex]            = "Use one short paragraph.";
+		auto* const editor                        = aHarness.Hooks;
+		editor->set_dispatch([editor](const std::string_view aId, std::string aText) {
+			auto next = editor->settings();
+			if (const auto key = core::find_flow(aId)) {
+				next.flow(*key) = { .Text = std::move(aText), .WrittenAgainst = std::string{ application::flow_version(*key) } };
+			} else {
+				next.Overrides[aId == "feature.comment-labels" ? labelsIndex : styleIndex] = std::move(aText);
+			}
+			QTimer::singleShot(0, editor, [editor, next] { editor->present(next); });
+			return true;
+		},
+							 { });
+		editor->present(settings);
+		editor->present_provenance(core::writing_hook::comment_labels, settings.Overrides[labelsIndex], "comment-labels-v2");
+		editor->present_provenance(core::writing_hook::writing_style, settings.Overrides[styleIndex], "writing-style-v0");
+		aHarness.Page->set_filter(qt::prompt_library_filter::flows);
+		aHarness.Page->select_flow(aLabels ? labelsRow : flowIndex);
+		settle();
+		aHarness.Scroll.ensureWidgetVisible(editor, 8, 12);
+		settle();
+	}
+
+	void check_versions(harness& aHarness)
+	{
+		expect(core::newer_prompt_text("team-v9", "team-v10") && !core::newer_prompt_text("team-v10", "team-v9")
+				   && !core::newer_prompt_text("team-v1", "team-v1") && !core::newer_prompt_text("result-v1", "team-v2")
+				   && !core::newer_prompt_text("team-v1-old", "team-v2") && !core::newer_prompt_text({ }, "team-v2"),
+			   "only a newer text revision of this prompt counts");
+		auto&       page    = *aHarness.Page;
+		auto* const editor  = aHarness.Hooks;
+		const auto  button  = [editor](const char* aName) { return editor->findChild<QPushButton*>(QString::fromLatin1(aName)); };
+		auto* const compare = button("writingHookCompare");
+		auto* const reset   = button("writingHookReset");
+		auto* const source  = editor->findChild<QLabel*>(QStringLiteral("writingHookSource"));
+		auto* const saved   = editor->findChild<QPlainTextEdit*>(QStringLiteral("writingHookSavedCopy"));
+		auto* const builtin = editor->findChild<QPlainTextEdit*>(QStringLiteral("writingHookBuiltInCopy"));
+		const auto  press   = [](QPushButton* aButton) {
+			aButton->setFocus(Qt::TabFocusReason);
+			for (const auto type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+				auto key = QKeyEvent{ type, Qt::Key_Space, Qt::NoModifier };
+				QApplication::sendEvent(aButton, &key);
+			}
+			settle();
+		};
+		page.select_flow(flowIndex);
+		settle();
+		expect(!compare->isVisible() && application::effective_flow_prompt(editor->settings(), core::flow_prompt::comment) == application::default_flow_prompt(core::flow_prompt::comment), "untouched flows follow the current text");
+		version_sample(aHarness, false);
+		const auto first = editor->settings();
+		expect(compare->isVisible() && source->text() == QStringLiteral("A newer built-in version exists") && reset->text() == QStringLiteral("Use built-in"), "an older edit offers the choice");
+		press(button("writingHookPreviewMode"));
+		press(compare);
+		expect(saved->isVisible() && saved->isReadOnly() && builtin->isVisible() && builtin->isReadOnly() && compare->isChecked()
+				   && saved->accessibleName() == QStringLiteral("Your saved text") && builtin->accessibleName() == QStringLiteral("Current built-in text"),
+			   "the keyboard opens two named, read-only texts from Preview");
+		expect(saved->toPlainText().toStdString() == first.flow(core::flow_prompt::comment).Text && builtin->toPlainText().toStdString() == application::default_flow_prompt(core::flow_prompt::comment)
+				   && editor->settings() == first && application::effective_flow_prompt(first, core::flow_prompt::comment) == first.flow(core::flow_prompt::comment).Text,
+			   "Compare keeps the saved request intact");
+		render(aHarness, QStringLiteral("compare-flow"));
+		press(button("writingHookEditMode"));
+		expect(!saved->isVisible() && editor->settings() == first, "Edit returns without a write");
+		press(compare);
+		press(reset);
+		expect(!compare->isVisible() && editor->settings().flow(core::flow_prompt::comment).Text.empty() && editor->unsaved_count() == 0U, "Use built-in removes the override");
+		page.select_flow(labelsRow);
+		settle();
+		press(compare);
+		expect(compare->isVisible() && saved->isVisible() && saved->toPlainText().isEmpty() && !builtin->toPlainText().isEmpty()
+				   && editor->settings().Overrides[labelsIndex] == core::blank_feature_override,
+			   "disabled labels remain a distinct, blank override");
+		render(aHarness, QStringLiteral("compare-labels"));
+		press(reset);
+		expect(!compare->isVisible() && editor->settings().Overrides[labelsIndex].empty(), "using the built-in re-enables labels");
+		page.select_flow(labelsRow - 1);
+		settle();
+		expect(compare->isVisible(), "Writing style has the same affordance");
+		editor->present_provenance(core::writing_hook::writing_style, "another edit", "writing-style-v1");
+		expect(compare->isVisible(), "late provenance for other text is ignored");
+		editor->present_provenance(core::writing_hook::writing_style, first.Overrides[styleIndex], std::string{ application::writing_hook_version_of(core::writing_hook::writing_style) });
+		expect(!compare->isVisible(), "the contract alone cannot raise a text flag");
+	}
+
 	void test_system_prompts(harness& aHarness)
 	{
 		auto& page = *aHarness.Page;
-		page.select_system(static_cast<int>(core::writing_hook::feedback));
+		page.select_flow(static_cast<int>(core::flow_prompt::workshop));
 		settle();
-		expect(!page.selected() && aHarness.Hooks->isVisible() && aHarness.Hooks->selected_hook() == core::writing_hook::feedback, "a system prompt opens its own editor");
+		expect(!page.selected() && aHarness.Hooks->isVisible() && aHarness.Hooks->selected_hook() == core::writing_hook::feedback, "a flow prompt opens its own editor");
 		QListWidgetItem* row = nullptr;
 		for (int at = 0; at < page.library_list()->count(); ++at) {
-			if (page.library_list()->item(at)->data(Qt::UserRole + 2).toInt() == static_cast<int>(core::writing_hook::feedback) && page.library_list()->item(at)->data(Qt::UserRole + 2).isValid()) {
+			if (page.library_list()->item(at)->data(Qt::UserRole + 2).toInt() == static_cast<int>(core::flow_prompt::workshop) && page.library_list()->item(at)->data(Qt::UserRole + 2).isValid()) {
 				row = page.library_list()->item(at);
 			}
 		}
 		expect(row != nullptr && (row->flags() & Qt::ItemIsDragEnabled) == 0 && (row->flags() & Qt::ItemIsUserCheckable) == 0, "a system row is never dragged and has no on/off");
-		expect(row != nullptr && row->text().contains(QStringLiteral("System")), "and is marked System");
+		expect(row != nullptr && row->text().contains(QStringLiteral("Built-in")), "and is a built-in");
 		render(aHarness, QStringLiteral("04-system"));
+		page.select_flow(static_cast<int>(core::flow_prompt::enhance_writing));
+		settle();
+		expect(aHarness.Hooks->selected_hook() == core::writing_hook::enhance_writing, "Enhance writing is a flow prompt");
+		render(aHarness, QStringLiteral("enhance-writing"));
 	}
 } // namespace
 
@@ -834,8 +979,11 @@ namespace {
 			   "it lists the Results that open where the prompt asks");
 		expect(std::ranges::none_of(listed, [](const QString& aLabel) { return aLabel.contains(QStringLiteral("skill"), Qt::CaseInsensitive); }), "AC01: no Result is called a skill");
 		expect(field->focusPolicy() != Qt::NoFocus, "the field is reachable by keyboard");
+		render(aHarness, QStringLiteral("result-field"));
 
 		// AC02: a Result a placement cannot open is refused, naming it.
+		const auto previous = QAccessible::installUpdateHandler(hear_prompt_change);
+		heard.clear();
 		const auto saves = aHarness.Saves.size();
 		expect(!page.choose_result(core::prompt_result::thread_claims) && page.editor().Document.Library.end() != std::ranges::find(page.editor().Document.Library, "agent-tab.review-pull-request", &core::prompt_macro::Id)
 				   && field->currentText() == QStringLiteral("Findings report"),
@@ -845,6 +993,7 @@ namespace {
 			   "the refusal names the placements");
 		settle();
 		expect(aHarness.Saves.size() == saves, "and nothing is saved");
+		expect(heard == QStringList{ status->text() }, "the Result refusal is announced once");
 
 		// AC04 (the editor half): classes 2 to 7 verbatim, by part.
 		auto* const toggle = page.findChild<QToolButton*>(QStringLiteral("promptsResultToggle"));
@@ -894,21 +1043,33 @@ namespace {
 		// comment already, so both added names are repeats.
 		expect(page.feature_note()->isVisibleTo(&page) && page.feature_note()->text().contains(QStringLiteral("/bpr:suggested-comment is named again")) && text->extraSelections().size() == 2,
 			   "the repeat is marked in the text and said under it");
+		heard.clear();
 		const auto before = aHarness.Saves.size();
 		page.edit_selected([](core::prompt_macro& aMacro) { aMacro.Body.Template += " /bpr:nope"; });
 		settle();
-		expect(page.feature_note()->text().contains(QStringLiteral("/bpr:nope isn't a Feature")) && text->extraSelections().size() == 3, "an unknown name is marked");
+		auto* const warning = page.findChild<QLabel*>(QStringLiteral("promptsUnknownFeature"));
+		expect(warning && warning->isVisibleTo(&page) && warning->textFormat() == Qt::PlainText && warning->font().bold()
+				   && warning->text().contains(QStringLiteral("/bpr:nope")) && warning->text().contains(QStringLiteral("Not saved")) && warning->text().contains(QStringLiteral("type /"))
+				   && warning->parentWidget()->parentWidget() == text->parentWidget() && text->extraSelections().size() == 3,
+			   "an unknown name is marked and the correction appears in a warning below the text");
 		// A run of typing saves when it pauses: wait for the pause to end.
 		tests::wait_for_state([&page] { return page.editor().Notice == core::prompt_edit_notice::unknown_feature; }, "the save after the pause is refused");
 		expect(aHarness.Saves.size() == before && status->text().contains(QStringLiteral("/bpr:nope")) && page.saved_text() == QStringLiteral("Not saved"), "saving is refused, naming it");
+		expect(heard == QStringList{ status->text() }, "a save held on an unknown Feature announces its reason once");
+		static_cast<void>(QAccessible::installUpdateHandler(previous));
 		render(aHarness, QStringLiteral("prompts-unknown-feature"));
+		if (const auto root = qEnvironmentVariable("BPR_PROMPT_RENDER_ROOT"); !root.isEmpty() && warning != nullptr) {
+			auto* const editorParent = text->parentWidget();
+			const auto  area         = text->geometry().united(warning->parentWidget()->geometry()).adjusted(-4, -4, 4, 4);
+			static_cast<void>(editorParent->grab(area).save(QDir{ root }.filePath(QStringLiteral("prompts-warning-detail.png"))));
+		}
 		page.edit_selected([](core::prompt_macro& aMacro) {
 			const auto at = aMacro.Body.Template.find("\n/bpr:suggested-comment");
 			aMacro.Body.Template.erase(at);
 		});
 		tests::wait_for_state([&] { return aHarness.Saves.size() > before; }, "the prompt saves once the unknown name is gone");
 		settle();
-		expect(aHarness.Saves.size() > before && !page.feature_note()->isVisibleTo(&page) && text->extraSelections().isEmpty(), "once it is gone the prompt saves");
+		expect(aHarness.Saves.size() > before && !page.feature_note()->isVisibleTo(&page) && warning && !warning->isVisibleTo(&page) && text->extraSelections().isEmpty(), "once it is gone the prompt saves");
 
 		// AC05 in the editor: `/` lists the Features the Result can carry.
 		auto* const completion = page.skill_completion();
@@ -922,6 +1083,24 @@ auto main(int aArgc, char** aArgv) -> int
 {
 	auto application = QApplication{ aArgc, aArgv };
 	auto harnessed   = harness{ };
+	if (aArgc >= 3 && std::string_view{ aArgv[1] } == "--prompt-versions") {
+		const auto step = std::string_view{ aArgv[2] };
+		if (step != "flow" && step != "labels") {
+			return EXIT_FAILURE;
+		}
+		version_sample(harnessed, step == "labels");
+		auto* const compare = harnessed.Hooks->findChild<QPushButton*>(QStringLiteral("writingHookCompare"));
+		if (!compare || !compare->isVisible()) {
+			return EXIT_FAILURE;
+		}
+		compare->setFocus(Qt::TabFocusReason);
+		settle();
+		std::cout << "ATTENDED_VERSIONS_" << step << std::endl;
+		if (aArgc == 4 && std::string_view{ aArgv[3] } == "--check") {
+			return EXIT_SUCCESS;
+		}
+		return QApplication::exec();
+	}
 	test_always_selected(harnessed);
 	test_tools_row(harnessed);
 	test_layout(harnessed);
@@ -935,6 +1114,8 @@ auto main(int aArgc, char** aArgv) -> int
 	test_saving(harnessed);
 	test_system_prompts(harnessed);
 	test_result_and_sent(harnessed);
+	auto versions = harness{ };
+	check_versions(versions);
 	if (failures != 0) {
 		return EXIT_FAILURE;
 	}

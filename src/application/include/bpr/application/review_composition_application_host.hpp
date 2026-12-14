@@ -1,6 +1,7 @@
 #ifndef BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_REVIEW_COMPOSITION_APPLICATION_HOST_HPP
 #define BPR_SRC_APPLICATION_INCLUDE_BPR_APPLICATION_REVIEW_COMPOSITION_APPLICATION_HOST_HPP
 #include "bpr/application/private_review_application_host.hpp"
+#include "bpr/core/thread_reply_carry.hpp"
 namespace bpr::application {
 	/// \brief A bounded local workspace request. Bodies and provenance are reloaded by identity.
 	struct review_composition_request
@@ -93,7 +94,7 @@ namespace bpr::application {
 		/// and the earlier one discarded. A reply has no line, so a head change
 		/// cannot move it. One whose thread already has an unsent reply on this
 		/// head, or one being published, stays where it is.
-		[[nodiscard]] auto carry_thread_replies(const core::private_review_binding&) -> private_run_result<durable_draft_commit>;
+		[[nodiscard]] auto carry_thread_replies(const core::private_review_binding&, std::vector<core::thread_reply_carry>* aCarried = nullptr) -> private_run_result<durable_draft_commit>;
 		/// \brief Explicitly frees only never-edited empty placeholders; retains all authored and publishing records.
 		[[nodiscard]] auto clear_unused_drafts() -> private_run_result<durable_draft_commit>;
 		[[nodiscard]] auto restore(std::optional<core::git_commit_oid> aHead = { }, std::optional<core::review_draft_id> aDraft = { }) -> private_run_result<durable_draft_commit>;

@@ -948,6 +948,47 @@ namespace {
 } // namespace
 
 namespace {
+	void test_native_title_can_arrive_after_the_turn()
+	{
+		class connection final : public application::agent_native_connection_port
+		{
+		public:
+			std::size_t Completed = 0U, NextCalls = 0U;
+			auto        next() -> std::optional<application::agent_launch_request> override
+			{
+				++NextCalls;
+				return std::nullopt;
+			}
+			void complete(application::agent_run_result) override { ++Completed; }
+			auto timeout_milliseconds() const -> int override { return 1000; }
+			auto cancelled() const noexcept -> bool override { return false; }
+		} port;
+		auto wire   = fake_transport{ };
+		wire.Output = {
+			{ .Status = agent_protocol_pipe_read_status::data, .Bytes = "{\"id\":0,\"result\":{}}\n" },
+			{ .Status = agent_protocol_pipe_read_status::data, .Bytes = "{\"id\":1,\"result\":{\"thread\":{\"id\":\"t\"}}}\n" },
+			{ .Status = agent_protocol_pipe_read_status::data,
+			  .Bytes  = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"turn\",\"status\":\"inProgress\",\"items\":[]}}}\n"
+						"{\"method\":\"item/completed\",\"params\":{\"threadId\":\"t\",\"turnId\":\"turn\",\"item\":{\"type\":\"agentMessage\",\"id\":\"a\",\"text\":\"answer\"}}}\n"
+						"{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"turn\",\"status\":\"completed\",\"items\":[]}}}\n" },
+			{ },
+			{ .Status = agent_protocol_pipe_read_status::data, .Bytes = "{\"method\":\"thread/name/updated\",\"params\":{\"threadId\":\"t\",\"threadName\":\"Renderer review\"}}\n" },
+		};
+		auto launched               = request(core::agent_protocol::codex_app_server);
+		launched.NativeConversation = "kept-conversation";
+		launched.NativeConnection   = &port;
+		auto saved                  = std::string{ };
+		launched.SaveNativeTitle    = std::make_shared<std::function<void(const std::string&, const std::string&)>>(
+			[&](const std::string& aHandle, const std::string& aTitle) {
+				expect(aHandle == "t" && port.Completed == 1U, "the title arrives for the completed thread while idle");
+				saved = aTitle;
+			});
+		const auto result = run_agent_protocol_loop(launched, { }, wire);
+		expect(result.Outcome == application::agent_run_outcome::success && result.AssistantItems == std::vector<std::string>{ "answer" } && wire.Writes.size() == 3U,
+			   "the late title neither changes output nor writes another question");
+		expect(saved == "Renderer review" && port.Completed == 1U && port.NextCalls == 1U, "a title is saved while the connection waits for a later turn");
+	}
+
 	void test_native_idle_output_bound_and_no_inference()
 	{
 		class connection final : public application::agent_native_connection_port
@@ -1491,6 +1532,7 @@ int main()
 	test_connected_turns_retain_claude_frame_fences();
 	test_native_turns_leave_the_stream_open_and_fence_the_prior_turn();
 	test_native_idle_output_bound_and_no_inference();
+	test_native_title_can_arrive_after_the_turn();
 	test_a_catalog_run_lists_the_harness_models();
 	test_codex_warnings_and_failed_writes_reach_the_result();
 	test_claude_help_names_its_efforts();

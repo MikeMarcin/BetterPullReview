@@ -1,0 +1,33 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2526-windows-large-review-startup",
+  "scope": {
+    "issues": [
+      "BPR-2526",
+      "BPR-2584"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "startup-and-history",
+      "outcome": "Identify the Windows large-review regression and verify the first Home render and history shutdown under the optimized Release workload.",
+      "work": [
+        {
+          "issue": "BPR-2526"
+        },
+        {
+          "issue": "BPR-2584"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Compare native startup measurements, isolate the regression and fix it against the existing Windows limits or obtain an explicit owner decision on a justified platform budget.",
+        "Identify the cause of history shutdown input gaps and verify the fix or exclusion with native evidence.",
+        "Run the relevant Windows Release courses solo and in the full suite across three runs. Retain failures and distinguish the specific rows from whole-suite success."
+      ],
+      "boundary": "Do not relax a timing limit or infer a waiver. Use a private profiling copy and leave the native qualification source and evidence intact."
+    }
+  ],
+  "unplanned_work": []
+}

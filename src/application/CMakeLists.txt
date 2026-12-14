@@ -33,6 +33,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/comment-labe
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/review-update-from-target.md" WRITING_REVIEW_UPDATE_FROM_TARGET)
 # RFC-BPR-0128: the report shape the Agent tab's requests carry.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/report-templates.md" WRITING_REPORT_TEMPLATES)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/findings-report.md" WRITING_FINDINGS_REPORT)
 # RFC-BPR-0096, owner continue-at-latest amendment: Ask the agent to reconcile.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/reconcile-move.md" WRITING_RECONCILE_MOVE)
 # RFC-BPR-0119: Why a check failed.
@@ -43,7 +44,13 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/local-self-r
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/local-feedback-evaluate.md" WRITING_LOCAL_FEEDBACK_EVALUATE)
 # RFC-BPR-0123 ([[BPR-2110]]): Draft replies' prompt.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/local-feedback-reply.md" WRITING_LOCAL_FEEDBACK_REPLY)
-foreach(resource IN ITEMS application-contract application-contract-rewrite application-contract-outline tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move review-check-failure local-self-review local-feedback-evaluate local-feedback-reply)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/result-local-description.md" RESULT_LOCAL_DESCRIPTION)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/result-local-commit-message.md" RESULT_LOCAL_COMMIT_MESSAGE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/result-local-feedback-evaluate.md" RESULT_LOCAL_FEEDBACK_EVALUATE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/result-local-self-review.md" RESULT_LOCAL_SELF_REVIEW)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/result-review-suggest-change.md" RESULT_REVIEW_SUGGEST_CHANGE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/result-review-proposed-fix.md" RESULT_REVIEW_PROPOSED_FIX)
+foreach(resource IN ITEMS findings-report result-local-description result-local-commit-message result-local-feedback-evaluate result-local-self-review result-review-suggest-change result-review-proposed-fix application-contract application-contract-rewrite application-contract-outline tour-outline tour-stop-comment review-feedback enhance-tour-stop enhance-writing suggested-comment local-description local-discussion local-commit-message review-latest-upload review-proposed-fix review-explain-file review-suggest-change local-run-check report-templates writing-style comment-labels review-update-from-target reconcile-move review-check-failure local-self-review local-feedback-evaluate local-feedback-reply)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/review-preparation/${resource}.md")
 endforeach()
 configure_file(resources/writing_hooks_data.hpp.in writing_hooks_data.hpp @ONLY)

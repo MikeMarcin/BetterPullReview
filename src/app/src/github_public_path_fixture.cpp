@@ -7,6 +7,7 @@
 #include "bpr/core/description_edit.hpp"
 #include "bpr/core/review_tour_markdown.hpp"
 #include "bpr/core/reviewer_request.hpp"
+#include "bpr/core/reviewer_team.hpp"
 #include "github_capability_probe.hpp"
 #include "github_device_authorization_contract.hpp"
 #include "github_mutation_contract.hpp"
@@ -335,6 +336,7 @@ namespace bpr::app::detail {
 			/// branch and a served head, when the recorded base is ahead of it.
 			/// Empty: the recorded base is the merge base.
 			std::string_view MergeBaseOid;
+			bool             LaterFilePatch = false;
 			/// [[BPR-1572]]. A stacked course: the base branch's tip, one of the
 			/// head's own commits, which its compare names as merge base, and
 			/// the pull request's commit count. Empty: the base branch's tip is
@@ -1344,6 +1346,13 @@ namespace bpr::app::detail {
 				QJsonArray files;
 				files.append(QJsonObject{ { QStringLiteral("filename"), QStringLiteral("review.cpp") }, { QStringLiteral("status"), QStringLiteral("modified") }, { QStringLiteral("additions"), 6 }, { QStringLiteral("deletions"), 6 } });
 				files.append(QJsonObject{ { QStringLiteral("filename"), QStringLiteral("secondary.cpp") }, { QStringLiteral("status"), QStringLiteral("modified") }, { QStringLiteral("additions"), 6 }, { QStringLiteral("deletions"), 6 } });
+				if (aDescriptor.LaterFilePatch) {
+					auto file = files.at(0).toObject();
+					file.insert(QStringLiteral("patch"), QStringLiteral("@@ -1,2 +1,2 @@\n-int review_line_1 = 11;\n+int review_line_1 = 21;\n int review_line_2 = 22;"));
+					file.insert(QStringLiteral("additions"), 1);
+					file.insert(QStringLiteral("deletions"), 1);
+					files[0] = file;
+				}
 				if (aDescriptor.TourRepairHunks) {
 					for (qsizetype i = 0; i < files.size(); ++i) {
 						auto       file   = files[i].toObject();
@@ -3021,6 +3030,13 @@ namespace bpr::app::detail {
 						thread(true, QStringLiteral("alice"), QStringLiteral("U_alice"));
 					}
 					pull.insert("reviewThreads", QJsonObject{ { "totalCount", threads.size() }, { "nodes", threads } });
+					auto events = QJsonArray{ };
+					if (moved != nullptr) {
+						for (const auto& [who, when] : moved->Asked) {
+							events.append(QJsonObject{ { "createdAt", utf8(when) }, { "requestedReviewer", QJsonObject{ { "__typename", "User" }, { "login", utf8(who) } } } });
+						}
+					}
+					pull.insert("timelineItems", QJsonObject{ { "nodes", events } });
 				}
 				repository.insert(QStringLiteral("p%1").arg(index), pull);
 			}
@@ -4107,6 +4123,26 @@ namespace bpr::app::detail {
 					return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::unsupported_capability) };
 				}
 				if (aRequest.Wire.Operation == read_operation::list_requested_reviewers && !State->PersonalDiscovery) {
+					// [[BPR-2112]]. The reviewer mutation and the fallback REST
+					// roster observe the same fixture, including removals.
+					if (State->ReviewersServed && Role == fixture_transport_role::account && validate_github_wire_request(State->Profile, aRequest)) {
+						auto users = QJsonArray{ };
+						auto teams = QJsonArray{ };
+						{
+							const std::scoped_lock lock{ State->Mutex };
+							for (const auto& login : State->RequestedReviewers) {
+								if (const auto team = core::parse_reviewer_team(login)) {
+									teams.append(QJsonObject{ { "slug", QString::fromUtf8(team->Slug.data(), static_cast<qsizetype>(team->Slug.size())) }, { "node_id", "T_tools" }, { "name", "Tools" } });
+									continue;
+								}
+								users.append(QJsonObject{ { "login", QString::fromStdString(login) }, { "node_id", QString::fromStdString("U_" + login) } });
+							}
+						}
+						const auto body     = QJsonDocument{ QJsonObject{ { "users", users }, { "teams", teams } } }.toJson(QJsonDocument::Compact);
+						auto       response = wire_response{ .Status = 200, .Headers = response_headers(), .Body = body.toStdString(), .Completeness = page_completeness::complete };
+						append_rate_limit_headers(response, aRequest.Wire.Operation);
+						return github_wire_success{ .Correlation = aRequest.Correlation, .Response = std::move(response) };
+					}
 					return github_wire_error{ .Correlation = aRequest.Correlation, .Error = provider_error(application::github_provider_failure::unavailable) };
 				}
 				if (aRequest.Wire.Operation == read_operation::list_commit_statuses && !State->Descriptor.Paged) {
@@ -6623,6 +6659,9 @@ namespace bpr::app::detail {
 					}
 				}
 				if (aRequest.Operation == application::review_reviewer_operation::search) {
+					if (core::reviewer_team_query(query, "octo-org")) {
+						answer.Matches.push_back({ .NodeId = "T_tools", .Login = "octo-org/tools", .Name = "Tools" });
+					}
 					++Evidence.ReviewerSearches;
 					return application::review_reviewer_receipt{ .Answer = std::move(answer) };
 				}
@@ -6631,6 +6670,9 @@ namespace bpr::app::detail {
 				if (aRequest.Operation == application::review_reviewer_operation::remove) {
 					if (core::decide_reviewer_removal(answer, aRequest.Login) == core::reviewer_removal_decision::not_requested) {
 						return application::review_reviewer_receipt{ .Answer = std::move(answer) };
+					}
+					if (std::exchange(State->RefuseNextReviewerRequest, false)) {
+						return std::unexpected{ application::review_mutation_failure::refused_by_server };
 					}
 					++Evidence.ReviewerRemovals;
 					std::erase_if(State->RequestedReviewers, [&](const std::string& aLogin) { return core::same_login(aLogin, aRequest.Login); });
@@ -6855,11 +6897,12 @@ namespace bpr::app::detail {
 					|| aOptions.EpochPhase != github_epoch_fixture_phase::single) {
 					throw std::runtime_error{ "Missing endpoint course requires the single reading fixture" };
 				}
-				served.BaseOid    = "3360e4b77ededc45be518f46a428dac9cffedf85";
-				served.HeadOneOid = "523f7a961e06657890c604bce7ea86e4fef1a16a";
-				served.HeadTwoOid = "";
-				served.BaseBlob   = "";
-				served.Packs      = { .File = "modified-missing-endpoint-v1/objects.pack" };
+				served.BaseOid        = "3360e4b77ededc45be518f46a428dac9cffedf85";
+				served.HeadOneOid     = "523f7a961e06657890c604bce7ea86e4fef1a16a";
+				served.HeadTwoOid     = "";
+				served.BaseBlob       = "";
+				served.Packs          = { .File = "modified-missing-endpoint-v1/objects.pack" };
+				served.LaterFilePatch = true;
 			}
 			if (aOptions.GhesCliSourceUpdateCourse) {
 				if (aFixture != github_public_path_fixture::ghes_3_18) {

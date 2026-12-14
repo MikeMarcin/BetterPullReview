@@ -1,0 +1,32 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-0944-later-file",
+  "scope": {
+    "issues": [
+      "BPR-0944"
+    ]
+  },
+  "milestones": [
+    {
+      "id": "later-file",
+      "outcome": "A verified later file remains readable with a recovery explanation on the left. Plain comments on exact current-head lines use GitHub placement and the existing explicit file-comment fallback.",
+      "work": [
+        {
+          "issue": "BPR-0944",
+          "criteria": [
+            "AC4",
+            "AC5"
+          ]
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "The installed-Git application composition proves partial text, exact head comment placement and warning, stale-work rejection, and recovery to a genuine comparison.",
+        "The owner accepts the missing-earlier presentation in a frozen fixture build."
+      ],
+      "boundary": "Standalone owner decision at handback 16. Preserve the RFC-BPR-0013 terminal amendment, original comparison basis, and exact publication authority. Fixture-only verification."
+    }
+  ],
+  "coverage": "complete",
+  "unplanned_work": []
+}

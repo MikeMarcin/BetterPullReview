@@ -343,10 +343,6 @@ namespace bpr::qt {
 		void               set_joined(bool aJoined);
 		[[nodiscard]] auto sizeHint() const -> QSize override;
 		[[nodiscard]] auto minimumSizeHint() const -> QSize override;
-		/// \brief RFC-BPR-0127. A Reply field holding my draft reply shows
-		/// its words after a pencil; empty for none.
-		void               set_draft_words(const QString& aWords);
-		[[nodiscard]] auto draft_words() const noexcept -> const QString& { return DraftWords; }
 
 	protected:
 		void paintEvent(QPaintEvent* aEvent) override;
@@ -355,7 +351,6 @@ namespace bpr::qt {
 		kind            Kind;
 		open_card_style Style;
 		bool            Joined = false;
-		QString         DraftWords;
 	};
 
 	/// \brief [[BPR-1290]]. The open thread, in place at its line: the header
@@ -465,9 +460,9 @@ namespace bpr::qt {
 		void present_read_state(const thread_card& aCard);
 		/// \brief Updates the support note when the GitHub diff observation arrives.
 		void present_support_note(const thread_card& aCard);
-		/// \brief RFC-BPR-0127, owner look v003. My draft reply in this
-		/// thread, shown in its Reply field with its words and the state
-		/// control; nothing when none stands. Updated in place.
+		/// \brief [[BPR-2174]]. My draft reply in this thread, shown after
+		/// its posts as a post of mine with its words whole, its Edit and
+		/// the state control; nothing when none stands. Updated in place.
 		void present_unsent_reply(const thread_card& aCard);
 		/// \brief Whether \p aWatched is a post's rendered or source text,
 		/// where the arrow keys move the reading caret.
@@ -603,9 +598,13 @@ namespace bpr::qt {
 		/// RFC-BPR-0127 ([[BPR-2158]]). The composer's state control (Local,
 		/// Draft), Save for Local and the sentence beside it.
 		comment_state_toggle* StateToggle = nullptr;
-		/// RFC-BPR-0127. My draft reply's state, beside the Reply field.
+		/// [[BPR-2174]]. My draft reply as a post, and under it its state.
+		QWidget*                             DraftReplyBlock = nullptr;
+		thread_post_view*                    DraftReplyPost  = nullptr;
+		QString                              DraftReplyBody;
 		comment_state_toggle*                DraftReplyState = nullptr;
 		std::optional<core::review_draft_id> DraftReplyId;
+		void                                 show_draft_reply();
 		QToolButton*                         StateLocal  = nullptr;
 		QToolButton*                         StateDraft  = nullptr;
 		note_button*                         SaveLocal   = nullptr;

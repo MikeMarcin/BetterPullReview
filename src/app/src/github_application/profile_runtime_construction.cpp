@@ -722,7 +722,7 @@ namespace bpr::app {
 			.WorkspaceOwners = AgentWorkspaceOwners,
 		});
 #if defined(BPR_AGENT_INTEGRATIONS) && (defined(Q_OS_UNIX) || defined(Q_OS_WIN))
-		RetainedWorkspaceFiles = adapters::git::make_installed_retained_workspace_files(applicationDataRoot / "agent-workspace-ownership-v1", AgentWorkspaceOwners);
+		RetainedWorkspaceFiles = adapters::git::make_installed_retained_workspace_files({ .GitExecutable = gitExecutable, .IsolationRoot = applicationDataRoot, .WindowsSystemRoot = windows_system_root(), .WorkspaceOwnershipRegistry = applicationDataRoot / "agent-workspace-ownership-v1", .WorkspaceOwners = AgentWorkspaceOwners });
 #endif
 		auto catalog = adapters::sqlite::make_epoch_catalog({
 			.StorageRoot = applicationDataRoot,
@@ -805,7 +805,26 @@ namespace bpr::app {
 		// [[BPR-2016]], RFC-BPR-0107. An agent and prompt import a crash cut
 		// off between its two settings files is undone before either is read.
 		if (const auto exchange = adapters::sqlite::make_agent_configuration_store(applicationDataRoot)) {
-			static_cast<void>(exchange->recover());
+			if (exchange->recover()) {
+	#if defined(BPR_BUILD_TESTING)
+				if (Fixture && QCoreApplication::arguments().contains(QStringLiteral("--attended-saved-prompts"))) {
+					const auto before = exchange->load();
+					if (!before) {
+						throw std::runtime_error{ "Prompt fixture could not load" };
+					}
+					auto old                                                                    = *before;
+					old.Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::outline)]  = "Start with the change in behaviour.";
+					old.Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::feedback)] = "Ask a short question first.";
+					++old.Hooks.Revision;
+					old.ReviewSkill = application::stored_review_skill{ .Text = std::string{ application::built_in_review_skill() } + "\nCheck the parser tests.\n", .Record = { .BaseVersion = 5U } };
+					if (exchange->apply(*before, old) != application::agent_configuration_outcome::applied) {
+						throw std::runtime_error{ "Prompt fixture could not stage its edits" };
+					}
+				}
+	#endif
+				const auto scratch = prompt_recovery_scratch();
+				static_cast<void>(application::recover_retired_prompts(*exchange, [&scratch](const std::string_view aName, const std::string_view aText) { return save_prompt_copy(scratch, aName, aText); }));
+			}
 		}
 #endif
 		WorkbenchPreferences = std::make_unique<application::workbench_preferences_host>(*WorkbenchSettings, WorkbenchEffects, DecisionLane, Config.Profile);
@@ -834,6 +853,11 @@ namespace bpr::app {
 			DecisionLane,
 			Config.Profile, *this, application::queue_session_id{ },
 			std::shared_ptr<application::queue_landing_projection_port>(this, [](auto*) { }));
+#if defined(BPR_AGENT_INTEGRATIONS)
+		QueueHost->set_departure_observer([this](const core::pull_request_ref& aRef, const core::github_account_id aAccount, const core::pull_request_departure aReason) {
+			clean_departed_agent_files(aRef, aAccount, aReason);
+		});
+#endif
 		// [[BPR-0990]]. One discovery per profile, over the authenticated
 		// provider's personal reads and this profile's queue. It adopts the
 		// accepted account session as each presentation publishes.
@@ -1592,6 +1616,67 @@ namespace bpr::app {
 	}
 
 #if defined(BPR_AGENT_INTEGRATIONS)
+	void github_profile_runtime::remember_agent_pull_request(const core::pull_request_ref& aRef, const application::accepted_pull_request_handoff& aHandoff)
+	{
+		if (ServicesClosing || !NativeAgentSessions || aHandoff.Account.value() == 0) {
+			return;
+		}
+		// Exactly the fields native_pull_request_scope uses, from the same
+		// accepted snapshot that names this Home row. No smart Git lease.
+		const auto authority = core::pull_request_authority{
+			.Profile = aHandoff.Profile, .ProfileRevision = aHandoff.ProfileRevision, .Host = aHandoff.Host, .HostAuthority = aHandoff.HostAuthority, .Account = aHandoff.Account, .Viewer = aHandoff.Viewer, .Repository = aHandoff.Repository, .PullRequest = aHandoff.PullRequest, .Number = aHandoff.Number, .Mode = aHandoff.Mode
+		};
+		try {
+			WorkspaceExpiryEffects.post([this, aRef, authority, stop = WorkspaceExpiryStop.get_token()] {
+				if (!stop.stop_requested()) {
+					static_cast<void>(NativeAgentSessions->remember_pull_request({ .Ref = aRef, .Account = authority.Account }, authority));
+				}
+			});
+		} catch (...) { }
+	}
+
+	void github_profile_runtime::clean_departed_agent_files(const core::pull_request_ref& aRef, const core::github_account_id aAccount, const core::pull_request_departure aReason)
+	{
+		if (ServicesClosing || !NativeAgentSessions || !RetainedWorkspaceFiles) {
+			return;
+		}
+		try {
+			WorkspaceExpiryEffects.post([this, aRef, aAccount, aReason, root = ApplicationDataRoot, stop = WorkspaceExpiryStop.get_token()] {
+				if (stop.stop_requested()) {
+					return;
+				}
+				const auto store       = adapters::sqlite::make_agent_setup_store(root);
+				const auto preferences = store ? store->load() : std::nullopt;
+				if (!preferences || !preferences->PullRequestCleanup.permits(aReason)) {
+					return;
+				}
+				// The expiry lane may have waited behind a survey. A later
+				// durable follow or an unavailable queue must keep the files.
+				const auto queue = adapters::sqlite::make_queue_enrollment_store({ .StorageRoot = root });
+				if (!queue) {
+					return;
+				}
+				const auto state    = queue->load(stop);
+				const auto expected = aReason == core::pull_request_departure::removed ? application::enrollment_departure::removed_by_reviewer : application::enrollment_departure::closed;
+				if (!state || !std::ranges::any_of(state->Enrollments, [&](const auto& aItem) { return aItem.Ref == aRef && aItem.Departed == expected; })) {
+					return;
+				}
+				const auto summary = application::clean_departed_agent_files(*NativeAgentSessions, *RetainedWorkspaceFiles, { .Ref = aRef, .Account = aAccount },
+																			 agent_scratch_root(root).value_or(std::filesystem::path{ }), stop);
+				if (!stop.stop_requested() && !summary.Unavailable) {
+					DecisionLane.post([this, summary] {
+						if (!ServicesClosing) {
+							if (summary.InUse || summary.Failed) {
+								RetainedWorkspacesSaid = QStringLiteral("Kept agent files that were in use or could not be safely removed.");
+							}
+							sweep_agent_workspaces(application::retained_workspace_sweep::survey);
+						}
+					});
+				}
+			});
+		} catch (...) { }
+	}
+
 	void github_profile_runtime::sweep_agent_workspaces(const application::retained_workspace_sweep aSweep, const bool aSay)
 	{
 		if (ServicesClosing || !NativeAgentSessions || !RetainedWorkspaceFiles) {

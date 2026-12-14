@@ -117,6 +117,8 @@ namespace bpr::application {
 		std::string Delivery;
 		auto        operator<=>(const writing_hook_preview&) const = default;
 	};
+	/// Editor rendering of the same flow and conditions used by the request.
+	[[nodiscard]] auto preview_flow_prompt(const core::writing_hook_settings& aSettings, core::flow_prompt aKey, std::string_view aText, const skill_library& aLibrary, const skill_preview_agent& aAgent) -> writing_hook_preview;
 	[[nodiscard]] auto preview_writing_hook(core::writing_hook aHook, std::string_view aInstructions, const skill_library& aLibrary, const skill_preview_agent& aAgent = { })
 		-> writing_hook_preview;
 }

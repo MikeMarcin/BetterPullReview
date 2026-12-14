@@ -6,8 +6,9 @@ status: "Parked"
 rfcs: []
 depends_on: []
 priority: P1
-metadata: {"source":"BPR-0943 exact selected endpoint diagnosis","decision_required":"product comparison contract","owner_deferral":"2026-09-20 RFC-0013 closeout amendment; investigate later, do not implement in the selected-diff closeout","origin_rfc":"RFC-BPR-0013","mandate_revision":"r4","disposition":"owner-deferred follow-up; not an RFC0013 closeout dependency","trimmed_20261207":"AC1-AC3 moved to BPR-1560 (Done); AC4 and AC5 remain"}
+metadata: {"source":"BPR-0943 exact selected endpoint diagnosis","owner_decision":"B: show the later file and allow line comments (2026-12-12, attended handback 16)","owner_deferral":"2026-09-20 RFC-0013 closeout amendment; investigate later, do not implement in the selected-diff closeout","origin_rfc":"RFC-BPR-0013","mandate_revision":"r4","disposition":"owner-deferred follow-up; not an RFC0013 closeout dependency","trimmed_20261207":"AC1-AC3 moved to BPR-1560 (Done); AC4 and AC5 remain","milestone_plan":{"id":"bpr-0944-later-file","path":"docs/rfcs/plans/bpr-0944-later-file/milestone-plan.json"}}
 parked_on: "human-review"
+acceptance: [{"criterion":"AC4","outcome":"pass","revision":"adcf27754e2ae67c631499b869e00836ca45c248","evidence":{"kind":"command","detail":"application_selected_file_safety_public_path and its jitter rerun with seed 944. The composed installed-Git fixture opened the verified later file without an earlier document or change markers, posted on the exact head path and line, held an off-hunk comment until explicit Post on file, and recovered both panes. The epoch host, review mutation host, genuine merge-base path, core and Qt checks also passed."}},{"criterion":"AC5","outcome":"pending","revision":"adcf27754e2ae67c631499b869e00836ca45c248","evidence":{"kind":"artifact","detail":"Native Cocoa offscreen capture and protected look 3d8a754f3ad17c61bbca6ae54c750582 at /Users/jaeger/.attended-review-state/bpr-0944-2026-12-12.vQ8JXRTa/state. Candidate missing-earlier-file-look, fingerprint f1ab1cf3f499479a61f78afb0eed9ec49f9defce1c4972805c88af2c95e92777, setup cursor 3, frozen executable SHA-256 4e21bb9d1c8df9e7c82f6836a72d3ce00e046a5d65234858f8818ec8baea6dfc."}}]
 ---
 
 # Keep the available later file when the earlier side is missing, and explain it in the left pane
@@ -39,21 +40,6 @@ acceptance; the
 [amended RFC](../../rfcs/RFC-BPR-0013-performance-resilience-resource-limits.md#owner-amendment-r4--2026-09-21)
 and [ledger](../../verification/RFC-BPR-0013.md#owner-amended-closeout-r4--2026-09-21)
 retain its origin. It is no RFC's closeout dependency.
-
-## Acceptance
-
-- AC4: When the earlier selected material is unavailable but the later file is
-  verified and readable, preserve/render the available right-side file rather
-  than clearing both panes. Keep the partial/unavailable comparison explicit;
-  do not fabricate a two-sided diff, correspondence or publication anchor.
-- AC5: Put the missing-earlier explanation in the left pane, with accessible
-  text and appropriate dark/light/high-contrast presentation. Prove loading,
-  cancellation, file/epoch changes and recovery cannot retain stale source or
-  stale explanations through the production composition and safe native renders.
-
-Load `frontend-design:frontend-design` before the Qt work. An owner look on a
-frozen build with a fixture that holds a missing-earlier file closes AC5's
-presentation.
 
 ## Parked on the owner's decision (2026-12-08)
 
@@ -114,3 +100,45 @@ the read-only file proves too limiting.
 When answered: A or B moves the card to Ready with the chosen anchoring rule
 written into AC4; C trims AC4; D closes it in Done with
 `metadata.resolution: "superseded"` naming [[BPR-1560]].
+
+## Owner decision — 2026-12-12
+
+The owner selected B, “Show the later file and allow line comments,” in session
+`87e0648c1b41789c1978a68a231a702e`, handback 16, at question revision
+`6959a3f73`. This adopts option A's later-file presentation and recovery
+guidance, plus exact-head plain line comments and their existing placement
+and warning flow. AC5 still requires the frozen implementation look.
+
+## Acceptance
+
+- AC4: When the earlier selected material is unavailable but the later file is
+  verified and readable, preserve/render the available right-side file rather
+  than clearing both panes. Keep the partial/unavailable comparison explicit;
+  do not fabricate a two-sided diff, correspondence or publication anchor.
+  Allow plain line comments on the exact, verified current head path and line.
+  Use GitHub's own diff to check placement and the existing BPR-2454 warning
+  and explicit Post on file action when a plain comment cannot attach.
+- AC5: Put the missing-earlier explanation in the left pane, with accessible
+  text and appropriate dark/light/high-contrast presentation. Prove loading,
+  cancellation, file/epoch changes and recovery cannot retain stale source or
+  stale explanations through the production composition and safe native renders.
+
+Load `frontend-design:frontend-design` before the Qt work. An owner look on a
+frozen build with a fixture that holds a missing-earlier file closes the presentation criterion.
+
+## Verification and execution record
+
+Candidate `adcf27754e2ae67c631499b869e00836ca45c248` passed
+`application_selected_file_safety_public_path` through the installed-Git and
+GitHub fixture composition. It renders the verified later file, rejects stale
+file selection, and restores both panes when another comparison is available.
+The course posted an inline comment at the exact head line and held an off-hunk
+comment until the reviewer chose Post on file, with the exact head line link.
+The jitter rerun passed with seed 944, time scale 3, two contention workers and
+font stretch 125.
+
+The composed captures covered light, dark and high contrast. The frozen Release
+launcher opened the missing-earlier fixture on `review.cpp`. Cocoa offscreen
+reproduced its left explanation and later file with the same frozen executable.
+AC5 awaits the owner's look in attended review `3d8a754f3ad17c61bbca6ae54c750582`,
+state `/Users/jaeger/.attended-review-state/bpr-0944-2026-12-12.vQ8JXRTa/state`, handoff cursor 3.

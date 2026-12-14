@@ -5,9 +5,9 @@
 #include "bpr/adapters/git/installed_git_publication.hpp"
 #include "bpr/adapters/sqlite/storage_root.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #include "github_application/profile_hosts.hpp"
 
 #include <array>
@@ -69,7 +69,7 @@ namespace bpr::app {
 			return;
 		}
 		SkillLibrary = aLibrary;
-		Window->writing_hooks()->present_skills(SkillLibrary);
+		Window->flow_editor()->present_skills(SkillLibrary);
 		present_skill_agent();
 		if (auto* const tab = Window->agent_tab(); tab != nullptr) {
 			tab->present_skills(SkillLibrary.Catalog);
@@ -103,7 +103,7 @@ namespace bpr::app {
 			}
 #endif
 		}
-		Window->writing_hooks()->present_skill_agent(agent);
+		Window->flow_editor()->present_skill_agent(agent);
 	}
 
 	auto github_application::implementation::skill_run_for(const core::writing_hook aHook) const -> skill_run

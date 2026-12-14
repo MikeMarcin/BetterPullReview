@@ -168,6 +168,10 @@ namespace bpr::qt {
 		/// The launch report's text, with the reviewer's own arguments when
 		/// asked.
 		std::function<QString(core::agent_profile_id, const application::launch_report_facts&, bool aIncludeOwn)> LaunchReport;
+		/// [[BPR-2500]]. Only the failing entry can supply a command.
+		/// A recheck sends no prompt and never runs the login command.
+		std::function<QString(core::agent_profile_id)> SignInCommand;
+		std::function<void(core::agent_profile_id)>    CheckAgain;
 	};
 } // namespace bpr::qt
 

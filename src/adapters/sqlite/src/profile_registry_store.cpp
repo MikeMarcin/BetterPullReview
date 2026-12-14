@@ -1,5 +1,8 @@
 #include "bpr/adapters/sqlite/profile_registry_store.hpp"
 
+#include "bpr/adapters/sqlite/prompt_check.hpp"
+#include "bpr/application/profile_storage_authority.hpp"
+#include "prompt_check_snapshot.hpp"
 #include "sqlite_connection.hpp"
 #include "state_directory.hpp"
 #include "storage_internal.hpp"
@@ -521,6 +524,51 @@ namespace bpr::adapters::sqlite {
 			std::optional<detail::state_directory> Directory;
 			sqlite3*                               Database = nullptr;
 		};
+	}
+
+	auto read_profile_prompts(const std::filesystem::path& aBase, const std::string_view aName) -> std::optional<prompt_check_settings>
+	{
+		try {
+			if (aName.empty() || !detail::validate_private_storage_root(aBase) || !detail::validate_private_storage_root(aBase / "state")) {
+				return std::nullopt;
+			}
+			auto       result = prompt_check_settings{ };
+			const auto read   = [&](sqlite3* const aDatabase) {
+				if (!aDatabase) {
+					return false;
+				}
+				restrict_registry_reads(aDatabase);
+				auto registry = read_snapshot(aDatabase, { });
+				if (!registry) {
+					return false;
+				}
+				const auto matches = [&](const auto& aEntry) {
+					return aName == aEntry.Profile.Label || aName == std::to_string(aEntry.Profile.Id.value());
+				};
+				if (std::ranges::count_if(registry->Profiles, matches) != 1) {
+					return false;
+				}
+				const auto entry     = std::ranges::find_if(registry->Profiles, matches);
+				const auto authority = application::profile_storage_authority::select(*registry, entry->Profile.Id);
+				if (!authority) {
+					return false;
+				}
+				if (authority->root_mode() == application::profile_root_mode::legacy) {
+					return detail::read_prompt_settings(aBase, result);
+				}
+				const auto profiles = aBase / "profiles";
+				if (!detail::validate_private_storage_root(profiles)) {
+					return false;
+				}
+				return detail::read_prompt_settings(profiles / authority->root_identity(), result);
+			};
+			if (detail::visit_store_snapshot(aBase / "state" / "v1" / "profile-registry.sqlite3", read)) {
+				return result;
+			}
+		} catch (...) {
+			return std::nullopt;
+		}
+		return std::nullopt;
 	}
 
 	auto make_profile_registry_store(std::filesystem::path aStorageRoot) -> std::unique_ptr<application::profile_registry_port>

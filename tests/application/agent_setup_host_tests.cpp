@@ -1043,10 +1043,14 @@ namespace {
 			   "Claude Code's effort levels are read from its own --help");
 
 		expect(f.Host->set_run_limit(30U), "a run limit is set");
+		const auto cleanup = core::agent_cleanup_policy{ .Merged = true, .Removed = true };
+		expect(f.Host->set_pull_request_cleanup(cleanup), "departure policy is accepted");
+		f.settle();
+		expect(f.state().Preferences.PullRequestCleanup == cleanup && f.Store.Stored->PullRequestCleanup == cleanup, "the host projects and stores the policy");
 		f.Host->reset();
 		f.settle();
 		expect(f.state().Preferences.Agents.empty() && f.state().Preferences.PreferredAgent == 0U && f.state().Preferences.RunLimitMinutes == 0U && f.state().Preferences.AgentsMoved
-				   && f.state().Catalogs.empty() && f.Store.Stored->Agents.empty() && f.state().Step == core::setup_step::agent,
+				   && f.state().Catalogs.empty() && f.Store.Stored->Agents.empty() && f.Store.Stored->PullRequestCleanup == core::agent_cleanup_policy{ } && f.state().Step == core::setup_step::agent,
 			   "Reset agents clears every agent and setting, keeps the list from moving back in, and setup starts at Agent");
 	}
 
@@ -1317,7 +1321,7 @@ namespace {
 		f.Host->choose(setup_agent::claude_code);
 		f.Host->prefer_agent(1U);
 		f.Host->reset();
-		expect(!f.Host->set_run_limit(30U) && !f.Host->set_scratch_policy(512U, 7U), "and every other setting");
+		expect(!f.Host->set_run_limit(30U) && !f.Host->set_scratch_policy(512U, 7U) && !f.Host->set_pull_request_cleanup({ .Merged = true }), "and every other setting");
 		f.settle();
 		expect(f.state().Preferences.Agents.empty() && f.Store.Stores == 0, "nothing was added in memory or written over the file");
 		f.Host->check();

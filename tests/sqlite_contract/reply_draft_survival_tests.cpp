@@ -345,7 +345,7 @@ namespace {
 		expect(decision.Standing == reply_draft_standing::answerable && decision.Sendable && !decision.KeepableAsComment, "it stands on its thread and can be sent");
 	}
 
-	void outdated_reply_head_change()
+	void outdated_reply_head_change(const bool aFileOpen)
 	{
 		fixture    f;
 		const auto id = write_thread_reply(f);
@@ -360,14 +360,23 @@ namespace {
 		auto       host        = review_composition_application_host{ *f.Store };
 		const auto before      = host.restore(moved.Revision.HeadOid);
 		expect(before && before->records().empty(), "before the carry, the new head has no drafts: a draft on a line stays on its own head");
-		const auto carried = host.carry_thread_replies(moved);
+		auto       receipts  = std::vector<thread_reply_carry>{ };
+		const auto original  = f.Store->load_draft(id);
+		auto       restoring = moved;
+		if (!aFileOpen) {
+			restoring.Comparison.reset();
+		}
+		const auto carried = host.carry_thread_replies(restoring, &receipts);
 		expect(carried && carried->records().size() == 1U, "the new head carries the one unsent thread-bound reply");
-		const auto again = host.carry_thread_replies(moved);
+		expect(original && receipts.size() == 1U && receipts.front().Previous == id.value() && receipts.front().Revision == original->Draft.Revision && receipts.front().Current == carried->records().front().Draft.Draft.Id.value(), "the carry identifies the original revision and its new draft");
+		auto       later = std::vector<thread_reply_carry>{ };
+		const auto again = host.carry_thread_replies(moved, &later);
+		expect(later.empty(), "a second restore confers no authority over an existing draft");
 		expect(again && again->records().empty(), "carrying again carries nothing more");
 		composition app(f);
 		const auto  drafts = app.drafts();
 		const auto  shown  = std::ranges::find_if(drafts, [](const review_comment_draft& aDraft) { return thread_bound_reply(aDraft); });
-		expect(shown != drafts.end() && shown->Id != id && shown->Body == outdated_words && shown->Anchor == thread_reply_anchor(*moved.Comparison)
+		expect(shown != drafts.end() && shown->Id != id && shown->Body == outdated_words && shown->Anchor == thread_reply_anchor(aFileOpen ? *moved.Comparison : *earlier.Comparison)
 				   && shown->ReplyToThread == std::optional<std::string>{ std::string{ outdated_thread } },
 			   "on the new head the reply is restored with its words, bound to the same thread");
 		const auto reopened = select_thread_reply(app, f);
@@ -417,7 +426,8 @@ int main()
 	run("thread deleted", thread_deleted);
 	run("thread resolved", thread_resolved);
 	run("outdated thread reply restart", outdated_reply_restart);
-	run("outdated thread reply head change", outdated_reply_head_change);
+	run("outdated thread reply head change", [] { outdated_reply_head_change(true); });
+	run("thread reply restore before a file opens", [] { outdated_reply_head_change(false); });
 	run("drafted feedback replies", drafted_feedback_replies);
 	if (Failures != 0) {
 		std::cerr << Failures << " expectations failed\n";

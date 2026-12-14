@@ -99,9 +99,9 @@ were not closed by that step.
 The same explicit r4 assignment now closes RFC-BPR-0009 through BPR-0243.
 Its [ledger](../verification/RFC-BPR-0009.md#owner-amended-closeout-r4--2026-09-21)
 records passing lifecycle, persistence, Qt defect-card and shipped multi-defect
-composition evidence. BPR-0153 remains a standalone parked follow-up for the
-unobserved GitHub-only collaborator comprehension/reply criterion; no human
-verdict is inferred. The existing broad workbench layout failure remains open
+composition evidence. The owner closed [[BPR-0153]] on 2026-12-13 by
+accepting real-world GitHub-only collaboration in place of the scripted
+defect and reply check. The existing broad workbench layout failure remains open
 on BPR-0940, now a standalone r4 follow-up, and is not described as a passing suite.
 
 RFC-BPR-0010 now closes through BPR-0244 under the same explicit r4 assignment.
@@ -184,7 +184,7 @@ tracked on the issue board's backlog, in the same way as other RFC work.
 | [RFC-BPR-0029](RFC-BPR-0029-machine-independent-epoch-identity-update-history.md) | Machine-Independent Epoch Identity and Pull Request Update History | Auto-Verified | Closed 2026-09-23 by [BPR-0750](../issues/60-done/BPR-0750-close-rfc-0029.md) once RFC-BPR-0008 closed and its own dependencies RFC-BPR-0002, RFC-BPR-0003 and RFC-BPR-0017 were `Auto-Verified`. All nine criteria have direct evidence; the closing pass at `58a2d885` was 24/24 across core, host, provider, SQLite, migration, Qt and composed-application rows. Only evidenced update occurrences receive portable identities; incomplete history and unknown historical bases remain explicit; migration is lossless even where identity is unresolved. Supersedes RFC-BPR-0003 in part. The GHES-origin legacy catalogue is synthetic and the agent-process course is macOS-local |
 | [RFC-BPR-0030](RFC-BPR-0030-dif-production-animation-revision.md) | Dif Production Animation Revision: Ten Registered Prop-Free Clips | Auto-Verified | Closed in canonical order by BPR-0769: the exact ten-clip production revision, provenance, deterministic regeneration, measured bounds, and bound art/derivative decisions pass after RFC-BPR-0006 |
 | [RFC-BPR-0031](RFC-BPR-0031-dif-workbench-animation-integration.md) | Dif Workbench Integration: Profile Preferences, Bounded Qt Playback, and Truthful Cues | Auto-Verified | Closed after RFC-BPR-0030 by BPR-0769: accepted art is composed on Home and the explicit AI tools surface with profile preferences, bounded cues, focused native/rendered evidence, resource/core-only checks, and qualified memory observations. Owner amendment 2026-09-25 (placement only; criteria text kept): Dif leaves the conversations drawer and rests in the status bar's corner unless a screen gives him a prime spot, built by BPR-1209 |
-| [RFC-BPR-0032](RFC-BPR-0032-calm-home-and-accounts-surfaces.md) | Calm Home and Accounts & Hosts: One Language for the Surfaces Before a Review | Proposed | Imported 2026-09-13 from the owner's brief for later implementation, Home revised the same day after owner review; a presentation revision that implements the accepted RFC-BPR-0028 Settings and Home statements as one card per server and state-ordered Home panels with grouping, and records the owner's amendment placing Home's Group, State headers, Filter and refresh in the strip; RFC-BPR-0016, RFC-BPR-0018 and RFC-BPR-0028 |
+| [RFC-BPR-0032](RFC-BPR-0032-calm-home-and-accounts-surfaces.md) | Calm Home and Accounts & Hosts: One Language for the Surfaces Before a Review | Auto-Verified | Imported 2026-09-13 from the owner's brief for later implementation, Home revised the same day after owner review; a presentation revision that implements the accepted RFC-BPR-0028 Settings and Home statements as one card per server and state-ordered Home panels with grouping, and records the owner's amendment placing Home's Group, State headers, Filter and refresh in the strip; RFC-BPR-0016, RFC-BPR-0018 and RFC-BPR-0028 |
 | [RFC-BPR-0033](RFC-BPR-0033-profile-chooser-and-the-last-window.md) | Profile Chooser and the Last Window: Profiles Are a Menu, Not a Gate | Auto-Verified | Closed 2026-09-23 by [BPR-0782](../issues/60-done/BPR-0782-close-rfc-0033.md) once RFC-BPR-0024 was `Auto-Verified`. Closing the last window presents no chooser; macOS stays resident with its full menu bar, and Windows and Linux quit at exit 0 ([BPR-0798](../issues/60-done/BPR-0798-windows-native-empty-desktop-quit-evidence.md), [BPR-0799](../issues/60-done/BPR-0799-linux-native-empty-desktop-quit-evidence.md), and BPR-0817 under the owner-delegated amendment). The chooser is a sheet of rows. The closing recheck at `871c1185` passed 18/18 after [BPR-1035](../issues/60-done/BPR-1035-the-windowless-macos-menu-bar-drops-the-pull-request-menu.md) restored the windowless bar's Pull Request menu. The owner's 2026-09-16 verdicts stay bound to their candidates, and native activation was last observed unlocked at `a78eefcf` |
 | [RFC-BPR-0034](RFC-BPR-0034-appearance-page-and-per-theme-colours.md) | Appearance Page and Per-Theme Colour Customisation | Auto-Verified | Closed 2026-09-22 by [BPR-0791](../issues/60-done/BPR-0791-close-rfc-0034.md) once RFC-BPR-0006 and RFC-BPR-0018 were `Auto-Verified`. The page is a theme strip, one-line rows with info-glyph popovers, a labelled preview and a colours card for the theme on screen, and the store keeps one customised palette per theme after a migration. The owner accepted the macOS candidate built from `ed2b3f14`, and the focused and end-to-end appearance courses pass again at `f06088b8`. The real macOS colour panel has no automated course, C1's two storage limitations stand, and C4's painter drift is standalone [BPR-0986](../issues/60-done/BPR-0986-paint-the-hunk-header-and-current-line-roles-in-the-review-panes.md). On 2026-09-24 the owner amended C5 from 47 offered roles to 45 (the two hunk-header roles leave the card, not the theme documents; BPR-0986 builds it) and rejected the panes' tab markers for Sublime Text's white-space model with a setting (BPR-1107) |
 | [RFC-BPR-0035](RFC-BPR-0035-github-release-auto-updater.md) | GitHub Release Auto-Updater | Auto-Verified | Closed 2026-11-29 by [BPR-0912](../issues/60-done/BPR-0912-close-rfc-0035.md). The 12 updater, boundary and look rows pass on `main` at `048a92207`, and a live anonymous read of the pinned release routes passes, under the 2026-11-16 AC-03 amendment (public lease, no vault-backed private route). The signed Apple Silicon upgrade, timeout and recovery courses (M3, `b7e2df46`) and the M4 Cocoa menu row stand unchanged, and the owner updated in-app on 2026-11-23. Intel is not claimed: owner amendment r3 defers it to the nonblocking BPR-0950. BPR-2043 and BPR-2044 are open follow-up defects |
@@ -404,9 +404,11 @@ the note closes the question rather than reporting a fresh observation, and the
 card says so.
 RFC-BPR-0034 closed on 2026-09-22. Its own criteria were already met and its
 closeout rows complete, and its only gate was RFC-BPR-0018. [BPR-0791](../issues/60-done/BPR-0791-close-rfc-0034.md)
-records the recheck at the closing head. RFC-BPR-0032's own criteria are met
-and its closeout rows are complete. It stays `Proposed` because its explicit dependency
-RFC-BPR-0028 is not `Auto-Verified`. RFC-BPR-0033 closed on
+records the recheck at the closing head. RFC-BPR-0032 closed on 2026-12-12.
+[BPR-0781](../issues/60-done/BPR-0781-close-rfc-0032.md)
+records the original checks and owner verdicts. Its remaining dependencies,
+RFC-BPR-0018 and RFC-BPR-0028, are now Auto-Verified.
+RFC-BPR-0033 closed on
 2026-09-23. Its recorded gate, RFC-BPR-0024, is `Auto-Verified`, and
 [BPR-0782](../issues/60-done/BPR-0782-close-rfc-0033.md) records the recheck of
 its closeout rows at the closing head `871c1185`. That recheck first found the
@@ -594,7 +596,7 @@ Mandate `cpp-identifier-parser-evaluation-r1` adopts RFC-DRAFT-0021. [Import and
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0080](RFC-BPR-0080-hashing-replacement.md) | Evaluate and replace the hand-written SHA-1 and SHA-256 | In Progress | None |
+| [RFC-BPR-0080](RFC-BPR-0080-hashing-replacement.md) | Evaluate and replace the hand-written SHA-1 and SHA-256 | Auto-Verified | None |
 
 [Import and provenance](assets/hashing-replacement-v1.LIVE_IMPORT.md); [plan](plans/hashing-replacement-v1/milestone-plan.json). Q1 to Q3 are unanswered owner questions.
 
@@ -740,7 +742,7 @@ the review skill in each request's brief. Milestones BPR-1748 to AQ9.
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0094](RFC-BPR-0094-ask-the-agent-about-a-conversation.md) | Ask the agent about a conversation | In Progress | RFC-BPR-0012, RFC-BPR-0023, RFC-BPR-0092 |
+| [RFC-BPR-0094](RFC-BPR-0094-ask-the-agent-about-a-conversation.md) | Ask the agent about a conversation | Auto-Verified | RFC-BPR-0012, RFC-BPR-0023, RFC-BPR-0092 |
 
 From the owner's request of 2026-10-26 ([BPR-1773](../issues/60-done/BPR-1773-ask-the-agent-about-a-conversation.md)).
 The owner chose in chat: the pull request's own Agent thread with a removable
@@ -796,11 +798,11 @@ Mandate `v0-5-0-prerelease-targets-r1` (owner, 2026-11-10) implements the pack i
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0113](RFC-BPR-0113-edit-and-save-files-in-a-local-pr-draft.md) | Edit and save files in a local PR draft | Proposed | RFC-BPR-0108 |
-| [RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md) | Commit and push a local PR draft through the author's own Git | Proposed | RFC-BPR-0108, RFC-BPR-0111 |
-| [RFC-BPR-0115](RFC-BPR-0115-agent-changes-in-a-local-pr-draft-worktree.md) | The agent changes a local PR draft's worktree: fixes and history operations | In Progress | RFC-BPR-0096, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0108, RFC-BPR-0110, RFC-BPR-0113, RFC-BPR-0114 |
+| [RFC-BPR-0113](RFC-BPR-0113-edit-and-save-files-in-a-local-pr-draft.md) | Edit and save files in a local PR draft | Auto-Verified | RFC-BPR-0108 |
+| [RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md) | Commit and push a local PR draft through the author's own Git | Auto-Verified | RFC-BPR-0108, RFC-BPR-0111 |
+| [RFC-BPR-0115](RFC-BPR-0115-agent-changes-in-a-local-pr-draft-worktree.md) | The agent changes a local PR draft's worktree: fixes and history operations | Auto-Verified | RFC-BPR-0096, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0108, RFC-BPR-0110, RFC-BPR-0113, RFC-BPR-0114 |
 
-Imported 2026-11-10 at the owner's request. BPR-2062 (RFC-BPR-0113) and BPR-2065 and BPR-2182 (RFC-BPR-0114) are Done; the pack's other cards wait in Backlog. [Import](assets/local-draft-authoring-v1.LIVE_IMPORT.md); [authored plan](plans/local-draft-authoring-v1/milestone-plan.json). RFC-BPR-0114 reopens PUBLISH-01 of RFC-BPR-0111; the [proposed amendments](assets/local-draft-authoring-v1/AMENDMENTS.md) to RFC-BPR-0104, 0108 and 0111 are applied by the owning milestones, not at import.
+Imported 2026-11-10 at the owner's request. RFC-BPR-0113 and RFC-BPR-0114 closed on 2026-12-13. RFC-BPR-0115 still needs the agent history operations and closeout. [Import](assets/local-draft-authoring-v1.LIVE_IMPORT.md); [authored plan](plans/local-draft-authoring-v1/milestone-plan.json). RFC-BPR-0114 reopens PUBLISH-01 of RFC-BPR-0111; the [proposed amendments](assets/local-draft-authoring-v1/AMENDMENTS.md) to RFC-BPR-0104, 0108 and 0111 are applied by the owning milestones, not at import.
 
 ## Agent assistance
 
@@ -808,10 +810,10 @@ Imported 2026-11-10 at the owner's request. BPR-2062 (RFC-BPR-0113) and BPR-2065
 |---|---|---|---|
 | [RFC-BPR-0116](RFC-BPR-0116-a-returning-pull-request-says-what-changed-and-whether-a-comment-was-addressed.md) | A returning pull request says what changed, and whether a comment was addressed | Auto-Verified | RFC-BPR-0009, RFC-BPR-0094, RFC-BPR-0101, RFC-BPR-0102 |
 | [RFC-BPR-0117](RFC-BPR-0117-explain-this-file-where-i-am-reading.md) | Explain this file where I am reading | Auto-Verified | RFC-BPR-0101, RFC-BPR-0102 |
-| [RFC-BPR-0118](RFC-BPR-0118-turn-a-draft-comment-into-an-exact-suggested-change.md) | Turn a draft comment into an exact suggested change | In Progress | RFC-BPR-0090, RFC-BPR-0101 |
-| [RFC-BPR-0119](RFC-BPR-0119-ask-the-agent-why-a-check-failed.md) | Ask the agent why a check failed | In Progress | RFC-BPR-0011, RFC-BPR-0068, RFC-BPR-0101, RFC-BPR-0102 |
+| [RFC-BPR-0118](RFC-BPR-0118-turn-a-draft-comment-into-an-exact-suggested-change.md) | Turn a draft comment into an exact suggested change | Auto-Verified | RFC-BPR-0090, RFC-BPR-0101 |
+| [RFC-BPR-0119](RFC-BPR-0119-ask-the-agent-why-a-check-failed.md) | Ask the agent why a check failed | Auto-Verified | RFC-BPR-0011, RFC-BPR-0068, RFC-BPR-0101, RFC-BPR-0102 |
 | [RFC-BPR-0120](RFC-BPR-0120-the-agent-runs-a-planned-check-on-a-local-pr-draft.md) | The agent runs a planned check on a local PR draft | Auto-Verified | RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0104, RFC-BPR-0107, RFC-BPR-0108, RFC-BPR-0110, RFC-BPR-0128 |
-| [RFC-BPR-0121](RFC-BPR-0121-insights-shows-what-the-agents-did-and-what-was-kept.md) | Insights shows what the agents did and which suggestions were kept | Proposed | RFC-BPR-0086, RFC-BPR-0101 |
+| [RFC-BPR-0121](RFC-BPR-0121-insights-shows-what-the-agents-did-and-what-was-kept.md) | Insights shows what the agents did and which suggestions were kept | Auto-Verified | RFC-BPR-0086, RFC-BPR-0101 |
 
 Imported 2026-11-10 at the owner's request. RFC-BPR-0116 and RFC-BPR-0117 closed 2026-11-16 on the owner's decision, delivered through RFC-BPR-0128's Ask ([[BPR-2075]]; [[BPR-2077]], whose answer card criteria AC02 and AC03 are superseded, not passed); BPR-2074 and BPR-2076 closed as superseded by it. BPR-2078 is parked for owner review. [Import](assets/agent-assistance-v1.LIVE_IMPORT.md); [authored plan](plans/agent-assistance-v1/milestone-plan.json). The [proposed amendments](assets/agent-assistance-v1/AMENDMENTS.md) change the subject rule of two agent entry points and are applied by the owning milestones, not at import.
 
@@ -819,11 +821,11 @@ Imported 2026-11-10 at the owner's request. RFC-BPR-0116 and RFC-BPR-0117 closed
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md) | Address feedback opens my pull request as a local draft, with each conversation as an item | Proposed | RFC-BPR-0098, RFC-BPR-0108, RFC-BPR-0111 |
-| [RFC-BPR-0123](RFC-BPR-0123-the-agent-evaluates-feedback-fixes-what-i-accept-and-drafts-the-replies.md) | The agent evaluates feedback, fixes what I accept and drafts the replies | Proposed | RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0107, RFC-BPR-0110, RFC-BPR-0115, RFC-BPR-0122 |
-| [RFC-BPR-0124](RFC-BPR-0124-one-press-publishes-the-response-push-then-replies.md) | One press publishes the response: push, then replies | Proposed | RFC-BPR-0069, RFC-BPR-0091, RFC-BPR-0098, RFC-BPR-0099, RFC-BPR-0105, RFC-BPR-0111, RFC-BPR-0114, RFC-BPR-0122 |
+| [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md) | Address feedback opens my pull request as a local draft, with each conversation as an item | Auto-Verified | RFC-BPR-0098, RFC-BPR-0108, RFC-BPR-0111 |
+| [RFC-BPR-0123](RFC-BPR-0123-the-agent-evaluates-feedback-fixes-what-i-accept-and-drafts-the-replies.md) | The agent evaluates feedback, fixes what I accept and drafts the replies | Auto-Verified | RFC-BPR-0101, RFC-BPR-0103, RFC-BPR-0107, RFC-BPR-0110, RFC-BPR-0115, RFC-BPR-0122 |
+| [RFC-BPR-0124](RFC-BPR-0124-one-press-publishes-the-response-push-then-replies.md) | One press publishes the response: push, then replies | Auto-Verified | RFC-BPR-0069, RFC-BPR-0091, RFC-BPR-0098, RFC-BPR-0099, RFC-BPR-0105, RFC-BPR-0111, RFC-BPR-0114, RFC-BPR-0122 |
 
-Imported 2026-11-11 at the owner's request ("/author-rfc a pack for this and message the other session to add it to it's work"); no implementation mandate has been given. [Import](assets/address-review-feedback-v1.LIVE_IMPORT.md); [authored plan](plans/address-review-feedback-v1/milestone-plan.json). P01 to P09 of the [decision record](assets/address-review-feedback-v1/DECISIONS.md) are unconfirmed proposals; P09 changes an adopted rule of RFC-BPR-0098 and is put to the owner before BPR-2113 is built. The [proposed amendments](assets/address-review-feedback-v1/AMENDMENTS.md) are applied by the owning milestones, not at import. Amendment A8 of the babysit-pr-v1 pack (owner, 2026-12-07) makes the Feedback area a workflow of three decisions defined by [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md); it is published on all three RFCs and the plan ([record](assets/address-review-feedback-v1.LIVE_IMPORT.md#amendment-a8-2026-12-07)).
+Imported 2026-11-11 at the owner's request ("/author-rfc a pack for this and message the other session to add it to it's work"); no implementation mandate has been given. [Import](assets/address-review-feedback-v1.LIVE_IMPORT.md); [authored plan](plans/address-review-feedback-v1/milestone-plan.json). The [decision record](assets/address-review-feedback-v1/DECISIONS.md) proposed P01 through P09. On 2026-12-13 the owner adopted P09, the Waiting rule in RFC-BPR-0098 ([[BPR-2113]]). The [proposed amendments](assets/address-review-feedback-v1/AMENDMENTS.md) are applied by the owning milestones, not at import. Amendment A8 of the babysit-pr-v1 pack (owner, 2026-12-07) makes the Feedback area a workflow of three decisions defined by [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md); it is published on all three RFCs and the plan ([record](assets/address-review-feedback-v1.LIVE_IMPORT.md#amendment-a8-2026-12-07)).
 
 ## Suggested prompts as macros
 
@@ -936,11 +938,11 @@ Imported 2026-12-07 from `AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfc
 | [RFC-BPR-0138](RFC-BPR-0138-babysit-a-pull-request-from-home.md) | Babysit a pull request from Home: BPR watches it and tells me when it is my move | Auto-Verified | RFC-BPR-0010, RFC-BPR-0068, RFC-BPR-0069, RFC-BPR-0098 |
 | [RFC-BPR-0139](RFC-BPR-0139-babysitting-reruns-a-check-and-merges-the-base-in.md) | Babysitting reruns a check that did not finish, and merges the base in when that is all that is left | Auto-Verified | RFC-BPR-0068, RFC-BPR-0069, RFC-BPR-0138 |
 | [RFC-BPR-0140](RFC-BPR-0140-an-uninteresting-update-is-marked-seen-for-me.md) | An uninteresting update to a pull request I reviewed is marked seen for me | Auto-Verified | RFC-BPR-0007, RFC-BPR-0089, RFC-BPR-0116, RFC-BPR-0138 |
-| [RFC-BPR-0141](RFC-BPR-0141-babysitting-has-an-agent-prepare-the-answer.md) | Babysitting has an agent prepare the answer I will want, under a budget | Proposed | RFC-BPR-0101, RFC-BPR-0107, RFC-BPR-0116, RFC-BPR-0119, RFC-BPR-0123, RFC-BPR-0138, RFC-BPR-0140, RFC-BPR-0143 |
+| [RFC-BPR-0141](RFC-BPR-0141-babysitting-has-an-agent-prepare-the-answer.md) | Babysitting has an agent prepare the answer I will want, under a budget | Auto-Verified | RFC-BPR-0101, RFC-BPR-0107, RFC-BPR-0116, RFC-BPR-0119, RFC-BPR-0123, RFC-BPR-0138, RFC-BPR-0140, RFC-BPR-0143 |
 | [RFC-BPR-0142](RFC-BPR-0142-each-kind-of-preparation-runs-on-the-agent-model-and-effort-i-chose.md) | Each kind of preparation runs on the agent, model and effort I chose for it | Deferred | RFC-BPR-0107, RFC-BPR-0134, RFC-BPR-0141 |
 | [RFC-BPR-0143](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md) | A check question can use the tools I named, so it can read the build it asks about | Auto-Verified | RFC-BPR-0104, RFC-BPR-0119, RFC-BPR-0134 |
-| [RFC-BPR-0144](RFC-BPR-0144-a-raise-comes-with-one-decision-and-one-button.md) | A raise comes with its status and one button: the write itself, or the decision that is waiting | Proposed | RFC-BPR-0069, RFC-BPR-0115, RFC-BPR-0122, RFC-BPR-0138, RFC-BPR-0139, RFC-BPR-0141, RFC-BPR-0145 |
-| [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md) | Addressing feedback is three decisions: take it up, implement or iterate, then push and post | Proposed | RFC-BPR-0114, RFC-BPR-0115, RFC-BPR-0122, RFC-BPR-0123, RFC-BPR-0124 |
+| [RFC-BPR-0144](RFC-BPR-0144-a-raise-comes-with-one-decision-and-one-button.md) | A raise comes with its status and one button: the write itself, or the decision that is waiting | Auto-Verified | RFC-BPR-0069, RFC-BPR-0115, RFC-BPR-0122, RFC-BPR-0138, RFC-BPR-0139, RFC-BPR-0141, RFC-BPR-0145 |
+| [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md) | Addressing feedback is three decisions: take it up, implement or iterate, then push and post | Auto-Verified | RFC-BPR-0114, RFC-BPR-0115, RFC-BPR-0122, RFC-BPR-0123, RFC-BPR-0124 |
 
 Imported 2026-12-07 from the babysit-pr-v1 pack at the owner's request ("Import the pack ... Start with watch-and-raise or address-feedback"). BPR turns babysitting on per authored pull request from Home, decides quiet or raise in the core, may rerun a check or merge the base in only where allowed, marks uninteresting updates seen, prepares agent answers under a budget, and gives each raise one button. RFC-BPR-0142 (tiers) is Deferred by the owner, with no cards and in no milestone. RFC-BPR-0145 is not babysitting: it makes Address feedback a workflow of three decisions and published amendment A8 on RFC-BPR-0122 to 0124 and their plan. The owner accepted P19, P21, P22 and P24 to P27 on 2026-12-07, one question each; the other proposals remain unconfirmed. [Import](assets/babysit-pr-v1.LIVE_IMPORT.md); [plan](plans/babysit-pr-v1/MILESTONES.md), eight milestones; cards [[BPR-2551]] to [[BPR-2575]]. RFC-BPR-0138 closed 2026-12-08 by [BPR-2554](../issues/60-done/BPR-2554-close-rfc-0138.md): all ten criteria pass, Auto-Verified on `main`.
 

@@ -169,7 +169,9 @@ keeps Copy and has no History.
 5. **Copy conversation**; **Show every run…** (Agent tab only).
 6. Last, greyed: "Reads the pull request at 3f9c2ab".
 
-A session's name is its first question until it is renamed.
+A session's row uses its reviewer-given name, its agent-reported title,
+its first question, or “New session”, in that order. See the
+[session titles amendment](RFC-BPR-0100-tour-conversation-that-changes-the-tour-in-one-turn.md#owner-amendment-2026-12-12--session-titles-in-history).
 
 Where each fact lives after this:
 

@@ -146,7 +146,7 @@ WINDOWS_UNCONTAINED_LABEL = "bpr_windows_uncontained"
 # docs/verification/release-v050-windows-containment.md.
 WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # [[BPR-2609]]. Reopening the shown pull request from Home reads nothing.
-    "application_home_reopen_public_path": "unmeasured (registered on macOS)",
+    "application_home_reopen_public_path": "private-desktop-root-refused",
     # [[BPR-2151]], [[BPR-2153]], [[BPR-2181]]. The queue and steer public
     # paths, registered on macOS without their pins until now.
     "application_agent_steer_sent_public_path": "unmeasured (registered on macOS)",
@@ -717,6 +717,8 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # exits 1 before printing a line. Not traced further; the same composed tour
     # course as application_review_tour_composition_public_path.
     "application_review_tour_writing": "dos-volume-name",
+    # [[BPR-1225]]. Replays the opt-in course on a private writing stub.
+    "application_review_tour_writing_qualification_fixture": "private-data-root-refused",
     # [[BPR-1301]]. Measured on bpr-main-win 2026-10-07 at e31a3f357, registered
     # contained for the measurement: like application_review_tour_writing, the
     # same composed tour course, it exits 1 before printing a line (0.09 s).

@@ -36,6 +36,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -73,19 +74,19 @@ namespace {
 
 	[[nodiscard]] auto sender() -> application::agent_configuration_snapshot
 	{
-		auto snapshot               = application::agent_configuration_snapshot{ };
-		auto work                   = core::agent_entry{ .Id = 1U, .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/Users/me/bin/work-claude" };
-		work.Arguments              = { "--profile", "work" };
-		work.Model                  = "opus";
-		work.StrictRunChecks        = false;
-		work.BuildsAndTests         = true;
-		work.ScratchStarts          = false;
-		work.Identity               = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-		auto lint                   = core::agent_entry{ .Id = 2U, .Name = "Lint bot", .Protocol = core::agent_protocol::external_terminal, .Program = "/opt/tools/lint-bot" };
-		lint.Identity               = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-		snapshot.Agents.Agents      = { work, lint };
-		snapshot.Hooks.Overrides[1] = "Say what is wrong today in two sentences. /team-style";
-		snapshot.WrittenAgainst[1]  = std::string{ application::writing_hook_version };
+		auto snapshot                                                  = application::agent_configuration_snapshot{ };
+		auto work                                                      = core::agent_entry{ .Id = 1U, .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/Users/me/bin/work-claude" };
+		work.Arguments                                                 = { "--profile", "work" };
+		work.Model                                                     = "opus";
+		work.StrictRunChecks                                           = false;
+		work.BuildsAndTests                                            = true;
+		work.ScratchStarts                                             = false;
+		work.Identity                                                  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+		auto lint                                                      = core::agent_entry{ .Id = 2U, .Name = "Lint bot", .Protocol = core::agent_protocol::external_terminal, .Program = "/opt/tools/lint-bot" };
+		lint.Identity                                                  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+		snapshot.Agents.Agents                                         = { work, lint };
+		snapshot.Hooks.flow(core::flow_prompt::comment).Text           = "Say what is wrong today in two sentences. /team-style";
+		snapshot.Hooks.flow(core::flow_prompt::comment).WrittenAgainst = std::string{ application::writing_hook_version };
 		return snapshot;
 	}
 
@@ -172,8 +173,8 @@ namespace {
 
 	[[nodiscard]] auto test_export(const std::string& aRoot) -> std::string
 	{
-		auto unsaved = std::array<bool, core::writing_hook_count + 1U>{ };
-		unsaved[0]   = true;
+		auto unsaved = std::vector<std::string>{ "flow.tour.outline" };
+
 		// [[BPR-2198]]. A profile signed in to github.com, remembering an
 		// enterprise server, with a saved and a followed repository.
 		auto facts         = core::profile_facts{ .ProfileName = "Work" };
@@ -206,7 +207,7 @@ namespace {
 		agents->setCheckState(0, Qt::Checked);
 		expect(dialog.agents() == std::vector<std::uint32_t>{ 1U, 2U }, "and ticking it ticks each again");
 		auto prompts = dialog.prompts();
-		expect(prompts.size() == 1U && prompts[0].Purpose == "tour.stop-comment" && !prompts[0].BuiltIn, "the edited prompt starts chosen; built-in ones do not");
+		expect(prompts.size() == 1U && prompts[0].Purpose == "flow.tour.stop-comment" && !prompts[0].BuiltIn, "the edited prompt starts chosen; built-in ones do not");
 		const auto& text = dialog.bytes();
 		expect(text.find("/Users/me") == std::string::npos && text.find("aaaaaaaa") == std::string::npos, "no path or identity in the exact text");
 		expect(dialog.exact_text()->toPlainText().toStdString() == text && dialog.exact_text()->isReadOnly(), "the exact text shown is what is written");
@@ -221,8 +222,8 @@ namespace {
 		expect(unsavedRow != nullptr && !unsavedRow->flags().testFlag(Qt::ItemIsEnabled) && unsavedRow->text(1).contains(QStringLiteral("not saved")), "unsaved edits are named, not substituted");
 		dialog.all_prompts_button()->click();
 		prompts = dialog.prompts();
-		expect(prompts.size() == core::writing_hook_count, "every prompt but the unsaved one: the seven others and the review skill");
-		expect(std::ranges::count_if(prompts, &application::exported_prompt::BuiltIn) == static_cast<long>(core::writing_hook_count - 1U), "the shipped defaults go as built-in");
+		expect(prompts.size() == core::flow_prompt_count + 1U, "the other flow prompts and both editable Features");
+		expect(std::ranges::count_if(prompts, &application::exported_prompt::BuiltIn) == static_cast<long>(core::flow_prompt_count), "the shipped defaults go as built-in");
 		expect(dialog.bytes().find("\"origin\": \"built-in\"") != std::string::npos, "marked built-in in the file");
 		dialog.label_field()->setText(QStringLiteral("Team"));
 		expect(dialog.bytes().find("\"label\": \"Team\"") != std::string::npos, "the label is in the text");
@@ -328,14 +329,14 @@ namespace {
 	void test_import(const std::string& aBytes, const std::string& aRoot)
 	{
 		// The recipient has its own Work Claude and an edited Stop comment prompt.
-		auto mine               = application::agent_configuration_snapshot{ };
-		auto work               = core::agent_entry{ .Id = 3U, .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/me/work-claude" };
-		work.Arguments          = { "--profile", "work" };
-		work.Identity           = "cccccccccccccccccccccccccccccccc";
-		mine.Agents.Agents      = { work };
-		mine.Hooks.Overrides[1] = "My own problem prompt.";
-		auto preview            = application::agent_configuration_preview{ .Snapshot = mine, .Prompts = application::local_prompts(mine) };
-		auto decoded            = core::decode_agent_configuration(aBytes, preview.Prompts);
+		auto mine                                        = application::agent_configuration_snapshot{ };
+		auto work                                        = core::agent_entry{ .Id = 3U, .Name = "Work Claude", .Protocol = core::agent_protocol::claude_stream_json, .Program = "/opt/me/work-claude" };
+		work.Arguments                                   = { "--profile", "work" };
+		work.Identity                                    = "cccccccccccccccccccccccccccccccc";
+		mine.Agents.Agents                               = { work };
+		mine.Hooks.flow(core::flow_prompt::comment).Text = "My own problem prompt.";
+		auto preview                                     = application::agent_configuration_preview{ .Snapshot = mine, .Prompts = application::local_prompts(mine) };
+		auto decoded                                     = core::decode_agent_configuration(aBytes, preview.Prompts);
 		expect(decoded.has_value(), "the export reads back");
 		preview.File = std::move(*decoded);
 		// [[BPR-2198]]. The file's Identity and Repositories, on a computer
@@ -363,7 +364,7 @@ namespace {
 		expect(dialog.summary()->text().contains(QStringLiteral("1 agent waits for its program")), "the waiting agent is said");
 		auto problem = std::size_t{ 0U };
 		for (std::size_t index = 0U; index < preview.File.Prompts.size(); ++index) {
-			if (preview.File.Prompts[index].Prompt.Purpose == "tour.stop-comment") {
+			if (preview.File.Prompts[index].Prompt.Purpose == "flow.tour.stop-comment") {
 				problem = index;
 			}
 		}
@@ -454,7 +455,7 @@ namespace {
 		expect(workflowRow != nullptr && workflowRow->checkState(0) == Qt::Checked, "a workflow is offered for export, ticked with its section");
 		workflowRow->setCheckState(0, Qt::Checked);
 		const auto bytes = exporter.bytes();
-		expect(bytes.find("\"version\": 5") != std::string::npos && bytes.find("\"Work Claude\"") != std::string::npos && bytes.find("/opt/org") == std::string::npos,
+		expect(bytes.find("\"version\": 6") != std::string::npos && bytes.find("\"Work Claude\"") != std::string::npos && bytes.find("/opt/org") == std::string::npos,
 			   "the workflow travels with the agent it asks, without its program path");
 		render(exporter, aRoot, QStringLiteral("export-workflow"));
 
@@ -637,8 +638,8 @@ namespace {
 			delete dialog;
 			// [[BPR-2204]]. Export in the same language: its list and its
 			// file each sit on the Prompts page's panel, in this theme.
-			auto unsaved         = std::array<bool, core::writing_hook_count + 1U>{ };
-			unsaved[0]           = true;
+			auto unsaved = std::vector<std::string>{ "flow.tour.outline" };
+
 			auto facts           = core::profile_facts{ .ProfileName = "Work" };
 			facts.SignedIn       = { { .Host = "github.com", .Login = "octo" } };
 			facts.Repositories   = { { .Host = "github.com", .Repository = "octo/app", .Saved = true }, { .Repository = "octo/lib", .Followed = true } };
@@ -691,7 +692,7 @@ namespace {
 		snapshot.PromptMacros.Differences.Own = { suggested("own.0123456789abcdef0123456789abcdef", "Look again", "Look again at {pr.title}."),
 												  linked_to_pack(a_uuid, "Risks", "What could this break?", 2U) };
 		auto dialog                           = qt::agent_configuration_export_dialog{ snapshot, { }, "BetterPullReview test" };
-		expect(dialog.suggested_prompts().empty() && dialog.bytes().find("\"version\": 5") != std::string::npos && dialog.bytes().find("prompt_pack") == std::string::npos,
+		expect(dialog.suggested_prompts().empty() && dialog.bytes().find("\"version\": 6") != std::string::npos && dialog.bytes().find("\"prompt_pack\":") == std::string::npos,
 			   "no suggested prompt starts ticked, so the file holds no pack");
 		dialog.set_minted_identities(std::string{ pack_uuid }.replace(0U, 1U, "1"), { std::string{ fresh_uuid } });
 		auto* section = static_cast<QTreeWidgetItem*>(nullptr);
@@ -1006,6 +1007,47 @@ namespace {
 	/// whose launch leaves the writing settings unsent, and the same launch
 	/// on its own, which may go to either of the two custom Claude agents
 	/// here, each with its hardening tick.
+	// [[BPR-2229]]. The same file is used by the read-only CLI check.
+	auto prompt_check(const std::string& aRoot, const bool aAttend) -> int
+	{
+		auto       in      = std::ifstream{ std::filesystem::path{ BPR_TEAM_LAUNCH_PROFILE_FIXTURE }.parent_path() / "prompt-check.bprsettings", std::ios::binary };
+		const auto bytes   = std::string{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+		auto       preview = application::agent_configuration_preview{ };
+		preview.Prompts    = application::local_prompts(preview.Snapshot);
+		auto decoded       = core::decode_agent_configuration(bytes, preview.Prompts);
+		expect(decoded.has_value() && decoded->PromptPack && decoded->PromptPack->Macros.size() == 5U && decoded->Prompts.size() == 2U, "the mixed file contains seven prompts");
+		preview.File  = std::move(*decoded);
+		auto importer = qt::agent_configuration_import_dialog{ preview, { } };
+		importer.select_suggested(2U);
+		settle();
+		const auto row = [&](const QString& aName, const QString& aTag, const QString& aReason) {
+			auto* const seen = row_named(importer, aName);
+			if (!seen || !seen->text().contains(aTag) || !seen->text().contains(aReason)) {
+				std::cerr << "import check " << aName.toStdString() << ": " << (seen ? seen->text().toStdString() : "missing") << '\n';
+				std::exit(EXIT_FAILURE);
+			}
+			expect((aTag == QStringLiteral("Refused")) == seen->data(Qt::CheckStateRole).isNull(), "only accepted prompts can be checked");
+		};
+		row(QStringLiteral("Review comments"), QStringLiteral("Add"), QStringLiteral("New prompt"));
+		row(QStringLiteral("Summarize the risks"), QStringLiteral("Refused"), QStringLiteral("unknown Result"));
+		row(QStringLiteral("Comment on this stop"), QStringLiteral("Refused"), QStringLiteral("cannot carry"));
+		row(QStringLiteral("Explain this stop"), QStringLiteral("Refused"), QStringLiteral("placement"));
+		row(QStringLiteral("Check style"), QStringLiteral("Refused"), QStringLiteral("unknown /bpr:"));
+		expect(importer.prompt_choices() == std::vector<std::size_t>{ 0U } && importer.prompt_pack_choices().Take == std::vector<std::size_t>{ 0U }, "only the changed flow and new suggested prompt are selected");
+		expect(!preview.File.Prompts[0].Problem && preview.File.Prompts[1].Problem == core::configuration_item_problem::fixed_result, "the flow with a changed result is refused");
+		render(importer, aRoot, QStringLiteral("prompt-check"));
+		if (aAttend) {
+			importer.show();
+			settle();
+			expect(importer.isVisible(), "the frozen preview opens");
+			std::cout << "ATTENDED_PROMPT_check" << std::endl;
+			return QApplication::exec();
+		}
+		importer.reject();
+		expect(importer.result() == QDialog::Rejected, "Cancel rejects the proposed import");
+		return EXIT_SUCCESS;
+	}
+
 	void test_look_fixture(const std::string& aRoot)
 	{
 		auto       in          = std::ifstream{ BPR_TEAM_LAUNCH_PROFILE_FIXTURE, std::ios::binary };
@@ -1040,8 +1082,28 @@ namespace {
 auto main(int argc, char** argv) -> int
 {
 	QApplication application{ argc, argv };
-	const auto   root  = argc > 2 && std::string_view{ argv[1] } == "--render" ? std::string{ argv[2] } : std::string{ };
-	const auto   bytes = test_export(root);
+	const auto   root   = argc > 2 && std::string_view{ argv[1] } == "--render" ? std::string{ argv[2] } : std::string{ };
+	const auto   copies = std::vector<bpr::application::saved_prompt_copy>{
+		{ .Purpose = "tour.outline", .Filename = "BetterPullReview tour.outline d3ac81bf04.md" },
+		{ .Purpose = "review.feedback", .Filename = "BetterPullReview review.feedback 038a25dbd1.md" },
+		{ .Purpose = "review.skill", .Filename = "BetterPullReview review.skill e2a559bf79.md" }
+	};
+	auto notice = bpr::qt::saved_prompts_dialog{ copies };
+	render(notice, root, QStringLiteral("saved-prompts"));
+	if (argc > 1 && std::string_view{ argv[1] } == "--saved-prompts") {
+		notice.show();
+		return QApplication::exec();
+	}
+	for (const auto& copy : copies) {
+		const auto labels = notice.findChildren<QLabel*>();
+		expect(std::ranges::any_of(labels, [&copy](const QLabel* aLabel) { return aLabel->text() == QString::fromStdString(copy.Filename); }), "the notice names each file");
+	}
+	notice.close();
+	if (argc > 1 && std::string_view{ argv[1] } == "--prompt-check") {
+		return prompt_check(root, true);
+	}
+	static_cast<void>(prompt_check(root, false));
+	const auto bytes = test_export(root);
 	test_import(bytes, root);
 	const auto update = test_workflow(root);
 	test_theme_matches_prompts(update, root);

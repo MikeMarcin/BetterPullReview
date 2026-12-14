@@ -21,14 +21,14 @@ with their provisional IDs.
 | RFC-DRAFT-0003 | [RFC-BPR-0124](../RFC-BPR-0124-one-press-publishes-the-response-push-then-replies.md) |
 | DRAFT-0001 | [BPR-2105](../../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md) |
 | DRAFT-0002 | [BPR-2106](../../issues/60-done/BPR-2106-feedback-items-placement-and-dispositions.md) |
-| DRAFT-0003 | [BPR-2107](../../issues/10-backlog/BPR-2107-close-rfc-0122.md) (closeout) |
+| DRAFT-0003 | [BPR-2107](../../issues/60-done/BPR-2107-close-rfc-0122.md) (closeout) |
 | DRAFT-0004 | [BPR-2108](../../issues/60-done/BPR-2108-evaluate-feedback.md) |
 | DRAFT-0005 | [BPR-2109](../../issues/60-done/BPR-2109-fix-accepted-items-in-one-run.md) |
 | DRAFT-0006 | [BPR-2110](../../issues/60-done/BPR-2110-draft-replies-and-the-commit-reference-check.md) |
-| DRAFT-0007 | [BPR-2111](../../issues/10-backlog/BPR-2111-close-rfc-0123.md) (closeout) |
-| DRAFT-0008 | [BPR-2112](../../issues/10-backlog/BPR-2112-publish-response-in-order.md) |
-| DRAFT-0009 | [BPR-2113](../../issues/10-backlog/BPR-2113-home-reads-waiting-after-a-response.md) |
-| DRAFT-0010 | [BPR-2114](../../issues/10-backlog/BPR-2114-close-rfc-0124.md) (closeout) |
+| DRAFT-0007 | [BPR-2111](../../issues/60-done/BPR-2111-close-rfc-0123.md) (closeout) |
+| DRAFT-0008 | [BPR-2112](../../issues/60-done/BPR-2112-publish-response-in-order.md) |
+| DRAFT-0009 | [BPR-2113](../../issues/60-done/BPR-2113-home-reads-waiting-after-a-response.md) |
+| DRAFT-0010 | [BPR-2114](../../issues/60-done/BPR-2114-close-rfc-0124.md) (closeout) |
 
 The machine map is [address-review-feedback-v1.id-map.json](address-review-feedback-v1.id-map.json)
 and [the plan's source record](../plans/address-review-feedback-v1/source.json).
@@ -75,11 +75,15 @@ reconciled with that change".
 ## Decisions carried
 
 D01 and D02 of the pack's [decision record](address-review-feedback-v1/DECISIONS.md)
-are the owner's. **P01 to P09 are the pack author's proposals and are
-unconfirmed.** P03, P07 and P08 were shown to the owner as defaults before
-the pack was requested, without comment. **P09 changes an adopted rule of
-RFC-BPR-0098 and must be asked of the owner before BPR-2113 is built**; the
-card says so. The pack was not reviewed or grilled before import.
+are the owner's. P01 through P09 were proposals at import. P03,
+P07 and P08 were shown to the owner as defaults before the pack was
+requested, without comment. The pack was not reviewed or grilled before
+import.
+
+On 2026-12-13 the owner adopted P09 in a separate decision on [[BPR-2113]].
+RFC-BPR-0098 now gives Waiting priority when every standing request for
+changes has a later review request for that person and no conversation
+needs the author's reply.
 
 ## Drift
 

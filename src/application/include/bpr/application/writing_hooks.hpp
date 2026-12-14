@@ -133,6 +133,15 @@ namespace bpr::application {
 	[[nodiscard]] auto default_writing_hook_digest(core::writing_hook aHook) -> std::array<std::uint8_t, 32>;
 	/// \brief The version of one hook's shipped default.
 	[[nodiscard]] auto writing_hook_version_of(core::writing_hook aHook) noexcept -> std::string_view;
+	/// [[BPR-2224]]. Text only. The Result and Features supply the contract.
+	[[nodiscard]] auto flow_version(core::flow_prompt aKey) -> std::string_view;
+	[[nodiscard]] auto default_flow_prompt(core::flow_prompt aKey) -> std::string_view;
+	/// Fixed answer syntax travels even when a person replaces the entire prompt.
+	[[nodiscard]] auto flow_output_contract(core::flow_prompt aKey) noexcept -> std::string_view;
+	/// Attach the Result at the point where the request is assembled.
+	[[nodiscard]] auto with_flow_contract(core::flow_prompt aKey, std::string aGuidance) -> std::string;
+	[[nodiscard]] auto flow_run_instructions(const core::writing_hook_settings& aSettings, core::flow_prompt aKey) -> std::string;
+	[[nodiscard]] auto effective_flow_prompt(const core::writing_hook_settings& aSettings, core::flow_prompt aKey) -> std::string_view;
 	/// \brief Shipped instruction resource; no runtime file or repository lookup.
 	[[nodiscard]] auto default_writing_hook(core::writing_hook aHook) -> std::string_view;
 	/// \brief [[BPR-2222]], RFC-BPR-0129. The Writing family contract as one
@@ -144,26 +153,11 @@ namespace bpr::application {
 	[[nodiscard]] auto effective_writing_hook(const core::writing_hook_settings& aSettings, core::writing_hook aHook) -> std::string_view;
 
 	enum class review_label_helper : std::uint8_t;
-	/// \brief [[BPR-1090]] The review-feedback guidance a comment workshop
-	/// request carries: the effective `feedback` hook while the label helper is
-	/// on, and nothing while it is off. Sending it is the workshop's
-	/// (BPR-1091); no other request carries it.
+	/// The workshop chooses a separate prompt for each label-helper state.
 	[[nodiscard]] auto workshop_feedback_guidance(const core::writing_hook_settings& aSettings, review_label_helper aHelper) -> std::string_view;
-	/// \brief [[BPR-1091]] The guidance one comment-workshop press sends, as
-	/// the supplement carries it: `workshop_feedback_guidance`'s text, the
-	/// shipped version it was taken from, and whether it is the profile's
-	/// override. None while the label helper is off, which leaves the press's
-	/// request byte for byte what it was before the hook existed.
-	/// \brief [[BPR-2059]] The suggested-comment format every Agent tab
-	/// request's brief carries: the profile's override, or the shipped
-	/// default, with its version and which of the two it is.
-	[[nodiscard]] auto suggested_comment_format(const core::writing_hook_settings& aSettings) -> std::optional<core::supplement_feedback_guidance>;
-	/// \brief RFC-BPR-0128 (docs/design/report-templates-v1). The report shape an
-	/// Agent tab request carries for the asks answered as reports outside the
-	/// returning questions (What could this change break?, a review): the
-	/// shared rules and those two templates,
-	/// `resources/review-preparation/report-templates.md`.
-	inline constexpr std::string_view report_templates_version = "report-templates-v3";
+	/// The built-in report contract and its findings-specific instructions.
+	inline constexpr std::string_view report_templates_version = "report-templates-v4";
+	[[nodiscard]] auto                result_instructions(core::prompt_result aResult) -> std::string;
 	[[nodiscard]] auto                report_templates_guidance() -> core::supplement_feedback_guidance;
 	/// \brief RFC-BPR-0096, owner continue-at-latest amendment, 2026-11-24:
 	/// "a few non-agentic options and then a system prompt to just fix it".

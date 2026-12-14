@@ -287,18 +287,16 @@ namespace bpr::application {
 			return result;
 		});
 	}
-	auto review_composition_application_host::carry_thread_replies(const core::private_review_binding& aBinding) -> private_run_result<durable_draft_commit>
+	auto review_composition_application_host::carry_thread_replies(const core::private_review_binding& aBinding, std::vector<core::thread_reply_carry>* aCarried) -> private_run_result<durable_draft_commit>
 	{
 		return attempt([&] {
 			const auto f = take(Store.frontier());
 			require(f.Scope == aBinding.Scope && f.NextIdentity != 0, core::private_review_refusal::bounds);
 			durable_draft_commit result;
-			result.Scope = f.Scope;
-			if (!aBinding.Comparison.has_value()) {
-				return result;
-			}
-			const auto records = take(Store.list_drafts());
-			const auto here    = [&](const std::string& aThread) {
+			result.Scope        = f.Scope;
+			const auto records  = take(Store.list_drafts());
+			auto       receipts = std::vector<core::thread_reply_carry>{ };
+			const auto here     = [&](const std::string& aThread) {
 				return std::ranges::any_of(records, [&](const auto& aRecord) {
 					return aRecord.Binding.Revision.HeadOid == aBinding.Revision.HeadOid && core::thread_bound_reply(aRecord.Draft.Draft)
 						&& *aRecord.Draft.Draft.ReplyToThread == aThread
@@ -324,12 +322,21 @@ namespace bpr::application {
 				earlier.Draft       = discarded.Accepted;
 				earlier.Draft.Scope = { };
 				write.Drafts.push_back({ std::move(earlier), record.Draft.Revision });
-				private_draft_record carried{ aBinding, { { core::review_draft_id{ next++ }, core::thread_reply_anchor(*aBinding.Comparison), draft.Body, core::review_draft_state::drafting, draft.ReplyToThread }, 1, { }, { } } };
+				// [[BPR-2575]]. An overview can restore before any file
+				// opens. A thread reply has no line to translate. Keep the
+				// comparison it was written in until a new one is available.
+				auto binding       = aBinding;
+				binding.Comparison = aBinding.Comparison.value_or(draft.Anchor.Comparison);
+				private_draft_record carried{ binding, { { core::review_draft_id{ next++ }, core::thread_reply_anchor(*binding.Comparison), draft.Body, core::review_draft_state::drafting, draft.ReplyToThread }, 1, { }, { } } };
+				receipts.push_back({ draft.Id.value(), record.Draft.Revision, carried.Draft.Draft.Id.value() });
 				result.Records.push_back(carried);
 				write.Drafts.push_back({ std::move(carried), 0 });
 			}
 			if (!write.Drafts.empty()) {
 				take(Store.commit(write));
+				if (aCarried) {
+					*aCarried = std::move(receipts);
+				}
 			}
 			return result;
 		});

@@ -168,9 +168,26 @@ namespace {
 		return { .Name = "Claude Code", .ReportsCost = true };
 	}
 
+	class associated_drafts final : public application::babysat_local_port
+	{
+	public:
+		void associated_draft(const core::pull_request_ref&, std::function<void(bool)> aDone) override
+		{
+			++Checks;
+			aDone(Associated);
+		}
+		void local_commits(const core::pull_request_ref&, const std::string&, std::function<void(core::babysat_local_commits)> aDone) override
+		{
+			aDone(core::babysat_local_commits::unknown);
+		}
+		bool Associated = false;
+		int  Checks     = 0;
+	};
+
 	struct rig
 	{
 		held_provider                                      Provider;
+		associated_drafts                                  Drafts;
 		memory_store                                       Store;
 		manual_executor                                    Lane;
 		one_timer                                          Timer;
@@ -184,12 +201,23 @@ namespace {
 
 		explicit rig(const std::int64_t aBabysat = 1, core::babysitting_state aLoaded = { })
 		{
-			Host.emplace(Provider, Store, Lane, Lane, Timer, Sink, [this] { return Now; }, std::move(aLoaded), nullptr, &Acts, nullptr, &Agent, &PreparationTimer);
+			Host.emplace(Provider, Store, Lane, Lane, Timer, Sink, [this] { return Now; }, std::move(aLoaded), nullptr, &Acts, &Drafts, &Agent, &PreparationTimer);
 			Host->set_answer_observer([this](const core::babysat_preparation_run& aRun, const std::string& aText) { Answers.emplace_back(aRun.Id, aText); });
 			Host->adopt(session());
 			for (auto number = std::int64_t{ 1 }; number <= aBabysat; ++number) {
 				static_cast<void>(Host->start(ref(number), true, true, "Fix the cache key"));
 			}
+			Lane.drain();
+		}
+
+		void observe(core::babysat_read aRead)
+		{
+			if (!Provider.Held) {
+				Host->tick();
+				Lane.drain();
+			}
+			expect(static_cast<bool>(Provider.Held), "watch has a read pending");
+			std::exchange(Provider.Held, { })({ .Results = { { .Ref = ref(1), .Read = std::move(aRead) } } });
 			Lane.drain();
 		}
 
@@ -370,6 +398,112 @@ namespace {
 		expect(costly.Host->prepare(ask(2, "b")).starts(), "AC06: with one that does not report cost only the counts apply");
 	}
 
+	void test_prepared_check_raise()
+	{
+		for (const auto late : { false, true }) {
+			auto test = rig{ };
+			test.Host->set_preparation_agent(claude());
+			auto read = core::babysat_read{ .Head = head, .Checks = { { .Name = "ci", .Required = false, .Conclusion = core::babysat_check_conclusion::failed } } };
+			test.observe(read);
+			test.Now += 60;
+			read.Checks.front().Name = "optional";
+			test.observe(read);
+			expect(test.Agent.Launches.empty() && test.Sink.Posts.empty(), "a baseline and a quiet optional failure start nothing");
+			read.Checks.push_back({ .Name = "build", .Required = true, .Conclusion = core::babysat_check_conclusion::failed });
+			test.Now += 60;
+			test.observe(read);
+			expect(test.Agent.Launches.size() == 1U && test.Agent.Launches.front().Subject == "build" && test.Agent.Launches.front().Head == head && test.Agent.Launches.front().Kind == babysat_preparation_kind::check_failure && test.Sink.Posts.empty() && test.PreparationTimer.Armed == 180U, "only a raised check starts a question and holds the notification");
+			if (late) {
+				test.Now += 180;
+				test.Host->preparation_tick();
+				expect(test.Sink.Posts.size() == 1U && !test.Sink.Posts.front().second.contains("Agent") && test.PreparationTimer.Armed == 120U, "the three-minute hold ends without cancelling the run");
+			}
+			std::exchange(test.Agent.Held.front().second, { })(answered("**Unrelated**. Private words. Send a reply."));
+			test.Lane.drain();
+			expect(test.Sink.Posts.size() == 1U && test.Sink.Posts.front().second.contains("Agent: unrelated.") == !late && !test.Sink.Posts.front().second.contains("Private") && test.last().Answer.contains("Private"), "the notification leads only with the closed verdict and a late answer still waits");
+			test.Now += 60;
+			test.observe(read);
+			expect(test.Agent.Launches.size() == 1U && test.Sink.Posts.size() == 1U, "the next cycle does not repeat a question or raise");
+		}
+	}
+
+	void test_held_raise_without_an_answer()
+	{
+		for (const std::string_view scenario : { "queued", "paused", "failed", "signed out", "no agent", "agent removed" }) {
+			auto test = rig{ };
+			if (scenario != "no agent") {
+				test.Host->set_preparation_agent(claude());
+			}
+			test.Host->set_user_runs_active(scenario == "queued" || scenario == "agent removed");
+			auto read = core::babysat_read{ .Head = head };
+			test.observe(read);
+			test.Now += 60;
+			read.Checks.push_back({ .Name = "build", .Required = true, .Conclusion = core::babysat_check_conclusion::failed });
+			test.observe(read);
+			if (scenario == "queued") {
+				expect(test.Agent.Launches.empty() && test.PreparationTimer.Armed == 180U, "waiting for the user run consumes the same hold");
+				test.Now += 180;
+				test.Host->preparation_tick();
+				expect(test.Sink.Posts.size() == 1U, "the timer delivers while still queued");
+				test.Host->set_user_runs_active(false);
+				test.Lane.drain();
+				expect(test.Agent.Held.size() == 1U, "the late answer can still be prepared");
+				std::exchange(test.Agent.Held.front().second, { })(answered("Unrelated."));
+			} else if (scenario == "paused") {
+				test.Host->pause(true);
+			} else if (scenario == "failed") {
+				std::exchange(test.Agent.Held.front().second, { })({ .End = application::babysat_preparation_end::failed });
+			} else if (scenario == "signed out") {
+				test.Host->adopt(std::nullopt);
+				test.Now += 181;
+				test.Host->preparation_tick();
+			} else if (scenario == "agent removed") {
+				test.Host->set_preparation_agent(std::nullopt);
+			}
+			test.Lane.drain();
+			if (scenario == "signed out") {
+				expect(test.Sink.Posts.empty(), "a held notification cannot cross accounts");
+			} else {
+				expect(test.Sink.Posts.size() == 1U && !test.Sink.Posts.front().second.contains("Agent"), "an unavailable answer leaves exactly the original notification");
+			}
+		}
+	}
+
+	void test_prepared_feedback_after_round()
+	{
+		for (const auto associated : { true, false }) {
+			auto test = rig{ };
+			test.Host->set_preparation_agent(claude());
+			if (associated) {
+				test.Drafts.Associated = true;
+			}
+			auto read = core::babysat_read{ .Head = head };
+			test.observe(read);
+			test.Now += 60;
+			read.AwaitingReply = 1U;
+			read.Activity.push_back({ .Id = "r1", .Login = "bea", .Kind = core::babysat_activity_kind::review, .At = test.Now });
+			test.observe(read);
+			expect(test.Sink.Posts.size() == 1U && test.Drafts.Checks == 0 && test.Agent.Launches.empty(), "feedback is raised when it arrives but no run starts inside a round");
+			test.Now += core::babysat_round_quiet_seconds - 1;
+			test.observe(read);
+			expect(test.Drafts.Checks == 0 && test.Agent.Launches.empty(), "the quiet interval has not elapsed");
+			++test.Now;
+			test.observe(read);
+			expect(test.Drafts.Checks == 1 && test.Agent.Launches.size() == (associated ? 1U : 0U), "a completed round needs a local draft");
+			test.Drafts.Associated = true;
+			test.Now += 60;
+			test.observe(read);
+			expect(test.Drafts.Checks == 1 && test.Agent.Launches.size() == (associated ? 1U : 0U), "a later association does not spend a run on a finished round");
+			read.Head = std::string(40U, 'd');
+			test.Now += 60;
+			test.observe(read);
+			expect(test.Drafts.Checks == 1, "a push cannot reopen an old round");
+			if (associated) {
+				expect(test.Agent.Launches.front().Kind == babysat_preparation_kind::evaluate_feedback && test.last().Cause == start + 60, "the evaluation names the returned round");
+			}
+		}
+	}
+
 	void test_no_answer_causes_any_effect()
 	{
 		// AC03: the fixture answer instructs every forbidden effect.
@@ -438,6 +572,9 @@ auto main() -> int
 	test_a_run_past_five_minutes_is_stopped();
 	test_stop_pause_and_off_cancel_a_run_in_flight();
 	test_limits_are_one_quiet_note_and_spend_counts_where_reported();
+	test_prepared_check_raise();
+	test_held_raise_without_an_answer();
+	test_prepared_feedback_after_round();
 	test_no_answer_causes_any_effect();
 	test_discard_the_statement_and_the_budget_through_gestures();
 	test_a_run_left_running_by_the_last_launch_is_cancelled();

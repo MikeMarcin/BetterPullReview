@@ -106,6 +106,8 @@ namespace bpr::core {
 	/// it as Feedback needs.
 	struct feedback_source
 	{
+		/// An owner, repository and number can recur on another server.
+		std::string Host;
 		/// `owner/name`, and the pull request's number.
 		std::string   Repository;
 		std::uint64_t Number = 0U;
@@ -120,6 +122,9 @@ namespace bpr::core {
 		std::vector<feedback_check_input>  Checks;
 		auto                               operator<=>(const feedback_source&) const = default;
 	};
+
+	/// \brief Only an accepted read from the draft's own server and pull request can supply its feedback.
+	[[nodiscard]] auto feedback_belongs_to(const feedback_source& aSource, const local_draft_association& aPull) -> bool;
 
 	// --- Items ----------------------------------------------------------------
 
