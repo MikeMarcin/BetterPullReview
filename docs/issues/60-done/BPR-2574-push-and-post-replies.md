@@ -2,10 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2574"
 title: "Push and post replies"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0145"]
 depends_on: ["BPR-2572", "BPR-2573", "BPR-2066", "BPR-2112"]
 metadata: {"criteria":["AC08","AC09","AC11","AC12","AC16"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0026-push-and-post-replies.md"}
+acceptance: [{"criterion":"AC08","outcome":"pass","revision":"e010ef9738f8c35cf78c09a8865442aa65accc41","evidence":{"kind":"command","detail":"The worktree and desktop courses track observed changes through Iterate and exclude reverted and falsely claimed files. A same-size change after consent refused staging."}},{"criterion":"AC09","outcome":"pass","revision":"e010ef9738f8c35cf78c09a8865442aa65accc41","evidence":{"kind":"command","detail":"The response contract and desktop courses cover a refused hook and push, a failed reply, resumption, head drift, a held reply and preserving unrelated staged work."}},{"criterion":"AC11","outcome":"pass","revision":"e010ef9738f8c35cf78c09a8865442aa65accc41","evidence":{"kind":"command","detail":"From Home the composed path took three presses, posted four replies, re-requested one review, resolved nothing and asked no questions with prior grants."}},{"criterion":"AC12","outcome":"pass","revision":"e010ef9738f8c35cf78c09a8865442aa65accc41","evidence":{"kind":"command","detail":"The no-agent course selected only parser.cpp by hand and left staged private.txt untouched with real Git and fixture GitHub."}},{"criterion":"AC16","outcome":"pass","revision":"e010ef9738f8c35cf78c09a8865442aa65accc41","evidence":{"kind":"observation","detail":"Owner accepted proposal and result after Iterate and the Replies view in b99ec5594aa1e9f0f2a4303cd67889cb. Completed publication was accepted in e629a9306d3517d2bc107e158228a843. The additional colour check passed for all four code blocks at 5dc636ca1."}}]
 ---
 
 # Push and post replies
