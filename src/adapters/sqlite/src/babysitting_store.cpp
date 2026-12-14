@@ -21,19 +21,31 @@ namespace bpr::adapters::sqlite {
 		/// RFC-BPR-0141 ([[BPR-2561]]): 3 adds preparation runs, Agent
 		/// preparation and the budget. A build that knows only 2 neither reads
 		/// nor writes a store with them.
-		constexpr std::int64_t Version          = 3;
+		/// RFC-BPR-0144 ([[BPR-2567]]): 4 adds Ask again among the acts and the
+		/// pressed log reasons. A build that knows only 3 neither reads nor
+		/// writes a store with them.
+		/// RFC-BPR-0140 ([[BPR-2559]]): 5 adds a pull request's role, its last
+		/// update, the returning point and Babysit every pull request I
+		/// review. A build that knows only 4 would leave those rows behind
+		/// when it rewrites the store, so it neither reads nor writes it.
+		/// RFC-BPR-0141 ([[BPR-2562]]): 6 adds each answered run's prepared
+		/// answer. A build that knows only 5 would drop them when it rewrites
+		/// the store, so it neither reads nor writes it.
+		constexpr std::int64_t Version          = 6;
 		constexpr std::int64_t last_kind        = static_cast<std::int64_t>(core::babysat_preparation_kind::was_addressed);
 		constexpr std::int64_t last_preparation = static_cast<std::int64_t>(core::babysat_preparation_outcome::cancelled);
 
 		// The largest stored value of each enumeration this build knows.
-		constexpr std::int64_t last_conclusion = static_cast<std::int64_t>(core::babysat_check_conclusion::did_not_finish);
-		constexpr std::int64_t last_reason     = static_cast<std::int64_t>(core::babysat_reason::act_unknown);
-		constexpr std::int64_t last_rerun      = static_cast<std::int64_t>(core::babysat_rerun::any_failed);
-		constexpr std::int64_t last_act_kind   = static_cast<std::int64_t>(core::babysat_act_kind::merge_base);
-		constexpr std::int64_t last_outcome    = static_cast<std::int64_t>(core::babysat_act_outcome::lost);
-		constexpr std::int64_t last_refusal    = static_cast<std::int64_t>(core::babysat_act_refusal::no_grant);
-		constexpr std::int64_t last_end        = static_cast<std::int64_t>(core::babysat_end::lost_access);
-		constexpr std::int64_t last_log_kind   = static_cast<std::int64_t>(core::babysat_log_kind::withdrawn);
+		constexpr std::int64_t last_conclusion    = static_cast<std::int64_t>(core::babysat_check_conclusion::did_not_finish);
+		constexpr std::int64_t last_reason        = static_cast<std::int64_t>(core::babysat_reason::update_shown_as_new);
+		constexpr std::int64_t last_role          = static_cast<std::int64_t>(core::babysat_role::reviewed);
+		constexpr std::int64_t last_uninteresting = static_cast<std::int64_t>(core::uninteresting_reason::left_pull_request);
+		constexpr std::int64_t last_rerun         = static_cast<std::int64_t>(core::babysat_rerun::any_failed);
+		constexpr std::int64_t last_act_kind      = static_cast<std::int64_t>(core::babysat_act_kind::ask_again);
+		constexpr std::int64_t last_outcome       = static_cast<std::int64_t>(core::babysat_act_outcome::lost);
+		constexpr std::int64_t last_refusal       = static_cast<std::int64_t>(core::babysat_act_refusal::no_grant);
+		constexpr std::int64_t last_end           = static_cast<std::int64_t>(core::babysat_end::lost_access);
+		constexpr std::int64_t last_log_kind      = static_cast<std::int64_t>(core::babysat_log_kind::withdrawn);
 
 		struct connection
 		{
@@ -80,6 +92,15 @@ namespace bpr::adapters::sqlite {
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_grant(babysat INTEGER PRIMARY KEY, rerun INTEGER NOT NULL, merge_base INTEGER NOT NULL, merge_blocked INTEGER NOT NULL) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_act(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, kind INTEGER NOT NULL, head TEXT NOT NULL, subject TEXT NOT NULL,"
 										" outcome INTEGER NOT NULL, why INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
+				// RFC-BPR-0140 ([[BPR-2559]]). Babysitting a pull request I
+				// reviewed: its role, its last update and the setting.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_role(babysat INTEGER PRIMARY KEY, role INTEGER NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_update(babysat INTEGER PRIMARY KEY, head TEXT NOT NULL, returning_head TEXT NOT NULL, classified INTEGER NOT NULL, changed INTEGER NOT NULL,"
+										" interesting INTEGER NOT NULL, commits INTEGER NOT NULL, only_merged_base INTEGER NOT NULL, seen INTEGER NOT NULL, prior_seen TEXT NOT NULL, shown_as_new INTEGER NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_update_file(babysat INTEGER NOT NULL, ordinal INTEGER NOT NULL, path TEXT NOT NULL, reason INTEGER NOT NULL,"
+										" PRIMARY KEY(babysat, ordinal)) STRICT, WITHOUT ROWID")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_returning(babysat INTEGER PRIMARY KEY, head TEXT NOT NULL, base TEXT NOT NULL) STRICT")
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysitting_setting(singleton INTEGER PRIMARY KEY CHECK(singleton=1), babysit_reviewed INTEGER NOT NULL) STRICT")
 				// RFC-BPR-0141 ([[BPR-2561]]). Agent preparation per pull request,
 				// the profile's preparation settings, and every preparation run.
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS babysat_prepare(babysat INTEGER PRIMARY KEY, prepare INTEGER NOT NULL) STRICT")
@@ -87,7 +108,9 @@ namespace bpr::adapters::sqlite {
 										" per_pull_request INTEGER NOT NULL, per_profile INTEGER NOT NULL, window_seconds INTEGER NOT NULL, spend INTEGER NOT NULL, timeout_seconds INTEGER NOT NULL) STRICT")
 				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_run(id INTEGER PRIMARY KEY, host TEXT NOT NULL, account TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL,"
 										" kind INTEGER NOT NULL, subject TEXT NOT NULL, head TEXT NOT NULL, agent TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, outcome INTEGER NOT NULL,"
-										" cost INTEGER, cause INTEGER, discarded INTEGER NOT NULL) STRICT")) {
+										" cost INTEGER, cause INTEGER, discarded INTEGER NOT NULL) STRICT")
+				// RFC-BPR-0141 ([[BPR-2562]]). Its own table, so a store written before it opens.
+				|| !detail::execute(db, "CREATE TABLE IF NOT EXISTS preparation_answer(run INTEGER PRIMARY KEY, answer TEXT NOT NULL) STRICT")) {
 				return { };
 			}
 			return result;
@@ -168,6 +191,9 @@ namespace bpr::adapters::sqlite {
 				state.Defaults.RaiseReady        = integer(head->Value, 2) != 0;
 				state.Defaults.RaiseStillWaiting = integer(head->Value, 3) != 0;
 				state.Defaults.WaitSeconds       = integer(head->Value, 4);
+			}
+			if (auto setting = detail::prepare(db, "SELECT babysit_reviewed FROM babysitting_setting WHERE singleton=1"); setting && sqlite3_step(setting->Value) == SQLITE_ROW) {
+				state.BabysitReviewed = integer(setting->Value, 0) != 0;
 			}
 			auto rows = detail::prepare(db, "SELECT id,host,account,repository,number,raise_ready,raise_still_waiting,wait_seconds,started_at,ended_at,end_kind,last_looked_at,base,baseline,head,"
 											"round_last_at,round_raised,last_movement_at,wait_decided_for,last_read_at,unreadable_since,not_watched_raised FROM babysat ORDER BY id");
@@ -263,10 +289,48 @@ namespace bpr::adapters::sqlite {
 											.Why     = static_cast<core::babysat_act_refusal>(why),
 											.At      = integer(aRow, 5) });
 				});
+				const auto role          = each(db, "SELECT role FROM babysat_role WHERE babysat=?1", id, [&](sqlite3_stmt* aRow) {
+					const auto value = integer(aRow, 0);
+					if (!in_range(value, last_role)) {
+						known = false;
+						return;
+					}
+					pullRequest.Role = static_cast<core::babysat_role>(value);
+				});
+				const auto update        = each(db, "SELECT head,returning_head,classified,changed,interesting,commits,only_merged_base,seen,prior_seen,shown_as_new FROM babysat_update WHERE babysat=?1", id,
+												[&](sqlite3_stmt* aRow) {
+											 const auto count = [aRow](const int aColumn) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(integer(aRow, aColumn), 0, UINT32_MAX)); };
+											 memory.Update    = core::babysat_update{ .Head           = text(aRow, 0),
+																					  .Returning      = text(aRow, 1),
+																					  .Classified     = integer(aRow, 2) != 0,
+																					  .Changed        = count(3),
+																					  .Interesting    = count(4),
+																					  .Commits        = count(5),
+																					  .OnlyMergedBase = integer(aRow, 6) != 0,
+																					  .Seen           = integer(aRow, 7) != 0,
+																					  .PriorSeen      = text(aRow, 8),
+																					  .ShownAsNew     = integer(aRow, 9) != 0 };
+												});
+				const auto updateFiles   = each(db, "SELECT path,reason FROM babysat_update_file WHERE babysat=?1 ORDER BY ordinal", id, [&](sqlite3_stmt* aRow) {
+					const auto reason = integer(aRow, 1);
+					// A file of an update this build does not read is left out.
+					if (!memory.Update) {
+						return;
+					}
+					if (reason < 1 || reason > last_uninteresting) {
+						known = false;
+						return;
+					}
+					memory.Update->Uninteresting.push_back({ .Path = text(aRow, 0), .Reason = static_cast<core::uninteresting_reason>(reason) });
+				});
+				const auto returning     = each(db, "SELECT head,base FROM babysat_returning WHERE babysat=?1", id, [&](sqlite3_stmt* aRow) {
+					pullRequest.ReturningHead = text(aRow, 0);
+					pullRequest.ReturningBase = text(aRow, 1);
+				});
 				const auto prepare       = each(db, "SELECT prepare FROM babysat_prepare WHERE babysat=?1", id, [&](sqlite3_stmt* aRow) {
 					pullRequest.Options.Prepare = integer(aRow, 0) != 0;
 				});
-				if (!checks || !conditions || !seen || !log || !title || !grant || !acts || !prepare || !known) {
+				if (!checks || !conditions || !seen || !log || !title || !grant || !acts || !role || !update || !updateFiles || !returning || !prepare || !known) {
 					continue;
 				}
 				if (pullRequest.Log.size() > core::maximum_babysat_log_entries) {
@@ -319,6 +383,18 @@ namespace bpr::adapters::sqlite {
 				});
 				state.NextPreparation = std::max(state.NextPreparation, state.Preparations.back().Id + 1U);
 			}
+			auto answers = detail::prepare(db, "SELECT run,answer FROM preparation_answer ORDER BY run");
+			if (!answers) {
+				return { };
+			}
+			while (sqlite3_step(answers->Value) == SQLITE_ROW) {
+				const auto id    = static_cast<std::uint64_t>(integer(answers->Value, 0));
+				const auto found = std::ranges::find(state.Preparations, id, &core::babysat_preparation_run::Id);
+				if (found != state.Preparations.end()) {
+					auto answer   = text(answers->Value, 1);
+					found->Answer = answer.size() <= core::maximum_babysat_prepared_answer_bytes ? std::move(answer) : std::string{ };
+				}
+			}
 			return state;
 		} catch (...) {
 			return { };
@@ -357,21 +433,32 @@ namespace bpr::adapters::sqlite {
 				return rollback();
 			}
 			for (const auto* table : { "DELETE FROM babysat", "DELETE FROM babysat_check", "DELETE FROM babysat_condition", "DELETE FROM babysat_seen", "DELETE FROM babysat_log", "DELETE FROM babysat_title",
-									   "DELETE FROM babysat_grant", "DELETE FROM babysat_act", "DELETE FROM babysat_prepare", "DELETE FROM preparation_run" }) {
+									   "DELETE FROM babysat_grant", "DELETE FROM babysat_act", "DELETE FROM babysat_role", "DELETE FROM babysat_update",
+									   "DELETE FROM babysat_returning", "DELETE FROM babysat_update_file", "DELETE FROM babysat_prepare", "DELETE FROM preparation_run",
+									   "DELETE FROM preparation_answer" }) {
 				if (!detail::execute(db, table)) {
 					return rollback();
 				}
 			}
-			auto row       = detail::prepare(db, "INSERT INTO babysat VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)");
-			auto check     = detail::prepare(db, "INSERT INTO babysat_check VALUES(?1,?2,?3,?4,?5,?6)");
-			auto condition = detail::prepare(db, "INSERT INTO babysat_condition VALUES(?1,?2,?3,?4)");
-			auto seen      = detail::prepare(db, "INSERT OR IGNORE INTO babysat_seen VALUES(?1,?2)");
-			auto log       = detail::prepare(db, "INSERT INTO babysat_log VALUES(?1,?2,?3,?4,?5,?6)");
-			auto title     = detail::prepare(db, "INSERT INTO babysat_title VALUES(?1,?2)");
-			auto grant     = detail::prepare(db, "INSERT INTO babysat_grant VALUES(?1,?2,?3,?4)");
-			auto act       = detail::prepare(db, "INSERT INTO babysat_act VALUES(?1,?2,?3,?4,?5,?6,?7,?8)");
-			auto prepare   = detail::prepare(db, "INSERT INTO babysat_prepare VALUES(?1,?2)");
-			if (!row || !check || !condition || !seen || !log || !title || !grant || !act || !prepare) {
+			auto row        = detail::prepare(db, "INSERT INTO babysat VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)");
+			auto check      = detail::prepare(db, "INSERT INTO babysat_check VALUES(?1,?2,?3,?4,?5,?6)");
+			auto condition  = detail::prepare(db, "INSERT INTO babysat_condition VALUES(?1,?2,?3,?4)");
+			auto seen       = detail::prepare(db, "INSERT OR IGNORE INTO babysat_seen VALUES(?1,?2)");
+			auto log        = detail::prepare(db, "INSERT INTO babysat_log VALUES(?1,?2,?3,?4,?5,?6)");
+			auto title      = detail::prepare(db, "INSERT INTO babysat_title VALUES(?1,?2)");
+			auto grant      = detail::prepare(db, "INSERT INTO babysat_grant VALUES(?1,?2,?3,?4)");
+			auto act        = detail::prepare(db, "INSERT INTO babysat_act VALUES(?1,?2,?3,?4,?5,?6,?7,?8)");
+			auto role       = detail::prepare(db, "INSERT INTO babysat_role VALUES(?1,?2)");
+			auto update     = detail::prepare(db, "INSERT INTO babysat_update VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)");
+			auto returning  = detail::prepare(db, "INSERT INTO babysat_returning VALUES(?1,?2,?3)");
+			auto updateFile = detail::prepare(db, "INSERT INTO babysat_update_file VALUES(?1,?2,?3,?4)");
+			auto prepare    = detail::prepare(db, "INSERT INTO babysat_prepare VALUES(?1,?2)");
+			auto setting    = detail::prepare(db, "INSERT INTO babysitting_setting VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET babysit_reviewed=excluded.babysit_reviewed");
+			if (!row || !check || !condition || !seen || !log || !title || !grant || !act || !role || !update || !returning || !updateFile || !prepare || !setting) {
+				return rollback();
+			}
+			sqlite3_bind_int64(setting->Value, 1, aState.BabysitReviewed ? 1 : 0);
+			if (sqlite3_step(setting->Value) != SQLITE_DONE) {
 				return rollback();
 			}
 			auto id = std::int64_t{ 0 };
@@ -475,6 +562,56 @@ namespace bpr::adapters::sqlite {
 					}
 				}
 				{
+					auto* const value = role->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					sqlite3_bind_int64(value, 2, static_cast<std::int64_t>(pullRequest.Role));
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
+				if (memory.Update) {
+					const auto& item  = *memory.Update;
+					auto* const value = update->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					bind_text(value, 2, item.Head);
+					bind_text(value, 3, item.Returning);
+					sqlite3_bind_int64(value, 4, item.Classified ? 1 : 0);
+					sqlite3_bind_int64(value, 5, item.Changed);
+					sqlite3_bind_int64(value, 6, item.Interesting);
+					sqlite3_bind_int64(value, 7, item.Commits);
+					sqlite3_bind_int64(value, 8, item.OnlyMergedBase ? 1 : 0);
+					sqlite3_bind_int64(value, 9, item.Seen ? 1 : 0);
+					bind_text(value, 10, item.PriorSeen);
+					sqlite3_bind_int64(value, 11, item.ShownAsNew ? 1 : 0);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+					auto fileOrdinal = std::int64_t{ 0 };
+					for (const auto& file : item.Uninteresting) {
+						auto* const entry = updateFile->Value;
+						sqlite3_reset(entry);
+						sqlite3_bind_int64(entry, 1, id);
+						sqlite3_bind_int64(entry, 2, fileOrdinal++);
+						bind_text(entry, 3, file.Path);
+						sqlite3_bind_int64(entry, 4, static_cast<std::int64_t>(file.Reason));
+						if (sqlite3_step(entry) != SQLITE_DONE) {
+							return rollback();
+						}
+					}
+				}
+				if (!pullRequest.ReturningHead.empty()) {
+					auto* const value = returning->Value;
+					sqlite3_reset(value);
+					sqlite3_bind_int64(value, 1, id);
+					bind_text(value, 2, pullRequest.ReturningHead);
+					bind_text(value, 3, pullRequest.ReturningBase);
+					if (sqlite3_step(value) != SQLITE_DONE) {
+						return rollback();
+					}
+				}
+				{
 					auto* const value = prepare->Value;
 					sqlite3_reset(value);
 					sqlite3_bind_int64(value, 1, id);
@@ -503,7 +640,8 @@ namespace bpr::adapters::sqlite {
 			// RFC-BPR-0141 ([[BPR-2561]]).
 			auto settings = detail::prepare(db, "INSERT OR REPLACE INTO babysitting_preparation VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8)");
 			auto run      = detail::prepare(db, "INSERT INTO preparation_run VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)");
-			if (!settings || !run) {
+			auto answer   = detail::prepare(db, "INSERT INTO preparation_answer VALUES(?1,?2)");
+			if (!settings || !run || !answer) {
 				return rollback();
 			}
 			const auto& budget = aState.Budget;
@@ -538,6 +676,14 @@ namespace bpr::adapters::sqlite {
 				sqlite3_bind_int64(value, 15, item.Discarded ? 1 : 0);
 				if (sqlite3_step(value) != SQLITE_DONE) {
 					return rollback();
+				}
+				if (!item.Answer.empty()) {
+					sqlite3_reset(answer->Value);
+					sqlite3_bind_int64(answer->Value, 1, static_cast<std::int64_t>(std::min<std::uint64_t>(item.Id, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
+					bind_text(answer->Value, 2, item.Answer);
+					if (sqlite3_step(answer->Value) != SQLITE_DONE) {
+						return rollback();
+					}
 				}
 			}
 			return detail::execute(db, "COMMIT").has_value() || rollback();

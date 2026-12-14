@@ -1909,6 +1909,29 @@ namespace {
 				bootstrapCancelled->store(true);
 			};
 		}
+		// [[BPR-2228]]. The Enterprise setup's Continue is pressed while the
+		// queue still restores, as a loaded start left it: the server is held
+		// as being added, not refused, and is added once the queue is ready.
+		struct queue_restore_gate
+		{
+			std::mutex                  Mutex;
+			std::condition_variable_any Changed;
+			bool                        Released = false;
+		};
+		const auto queueGate = std::make_shared<queue_restore_gate>();
+		if (aEnterprise) {
+			options.BeforeQueueRestore = [queueGate](const std::stop_token aStop) {
+				std::unique_lock lock{ queueGate->Mutex };
+				static_cast<void>(queueGate->Changed.wait_for(lock, aStop, std::chrono::seconds{ 120 }, [&] { return queueGate->Released; }));
+			};
+		}
+		const auto releaseQueue = [queueGate] {
+			{
+				const std::scoped_lock lock{ queueGate->Mutex };
+				queueGate->Released = true;
+			}
+			queueGate->Changed.notify_all();
+		};
 		std::unique_ptr<bpr::app::github_application> application;
 		auto                                          startupTerminal = false;
 		auto                                          startup         = github_application_fixture_access::start(aEnterprise ? app::detail::github_public_path_fixture::ghes_3_18 : app::detail::github_public_path_fixture::github_com, options, [&](auto aResult) {
@@ -1994,8 +2017,24 @@ namespace {
 		expect(window.home_open_bar()->text() == url && button(window, "homeSetupContinue")->isHidden(), "cancel retains editable input and dismisses setup");
 		submit(window, url);
 		if (aEnterprise) {
+			// [[BPR-2228]]. The queue is still restoring (held since start):
+			// Continue holds the server as being added rather than refusing
+			// it, and a pasted link's setup does not begin again over it.
+			expect(github_application_fixture_access::scaling_evidence(*application).Queue.Publications == 1U, "the Enterprise course's queue is still restoring at Continue");
 			press_setup(window, QStringLiteral("accountSetupServerContinue"));
-			wait_for_state([&] { return window.server_cards().size() == 2U; }, "the setup's Continue adds the server durably, without restart");
+			{
+				const auto& state = window.account_setup()->projection().State;
+				expect(state.Phase == core::account_setup_phase::preparing_server && state.Problem == core::account_setup_problem::none && window.server_cards().size() == 1U,
+					   "Continue while the queue restores is held as adding the server, not refused");
+			}
+			releaseQueue();
+			const auto describeAdd = [&] {
+				const auto& setup = window.account_setup()->projection().State;
+				const auto  queue = github_application_fixture_access::scaling_evidence(*application).Queue;
+				std::cerr << "server add: cards=" << window.server_cards().size() << " setup-phase=" << static_cast<int>(setup.Phase) << " problem=" << static_cast<int>(setup.Problem)
+						  << " request=" << setup.Request << " server-intents=" << queue.SavedServerIntents << " publications=" << queue.Publications << " failures=" << queue.Failures << '\n';
+			};
+			wait_for_state([&] { return window.server_cards().size() == 2U; }, "the setup's Continue adds the server durably, without restart", describeAdd);
 			evidence = github_application_fixture_access::evidence(*application);
 			expect(evidence.VaultStores == 0U && !evidence.BootstrapTransportSelected, "configuration alone never signs in");
 			// [[BPR-0772]]. The added server is a second card; it joins no other.

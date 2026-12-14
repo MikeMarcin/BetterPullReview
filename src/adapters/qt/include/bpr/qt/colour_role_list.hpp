@@ -17,6 +17,8 @@
 #include <vector>
 
 class QAbstractButton;
+class QAction;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QResizeEvent;
@@ -168,6 +170,7 @@ namespace bpr::qt {
 	protected:
 		void resizeEvent(QResizeEvent* aEvent) override;
 		void showEvent(QShowEvent* aEvent) override;
+		void changeEvent(QEvent* aEvent) override;
 
 	private:
 		/// \brief One role's row: the swatch, the words, the value, the old value.
@@ -194,6 +197,8 @@ namespace bpr::qt {
 		void refresh_rows();
 		void refresh_counts();
 		void refresh_sticky_header();
+		/// \brief Redraws the filter's magnifier in the placeholder ink of the palette in effect.
+		void refresh_filter_icon();
 		void apply_value_font();
 		void open_picker(core::appearance_role aRole);
 		void report(core::appearance_role aRole, const QColor& aColour);
@@ -201,9 +206,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto colour_of(core::appearance_role aRole) const
 			-> core::appearance_color;
 
-		QLineEdit*   Filter = nullptr;
-		QScrollArea* Well   = nullptr;
-		QWidget*     Rows   = nullptr;
+		QLineEdit*   Filter     = nullptr;
+		QAction*     FilterIcon = nullptr;
+		QScrollArea* Well       = nullptr;
+		QWidget*     Rows       = nullptr;
 
 		std::array<row, core::appearance_role_count>          RoleRows{ };
 		std::array<group_header, appearance_role_group_count> GroupHeaders{ };

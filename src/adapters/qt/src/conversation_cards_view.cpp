@@ -1494,6 +1494,27 @@ namespace bpr::qt {
 		ActionDispatch = std::move(aDispatch);
 	}
 
+	void conversation_cards_view::set_discuss_notes(std::vector<discuss_note> aNotes)
+	{
+		if (DiscussNotes == aNotes) {
+			return;
+		}
+		DiscussNotes = std::move(aNotes);
+		if (timeline() && !PullRequestComments) {
+			relayout();
+		}
+	}
+
+	auto conversation_cards_view::discuss_notes() const noexcept -> const std::vector<discuss_note>&
+	{
+		return DiscussNotes;
+	}
+
+	void conversation_cards_view::set_note_dispatch(std::function<void(const std::string&)> aDispatch)
+	{
+		NoteDispatch = std::move(aDispatch);
+	}
+
 	void conversation_cards_view::set_feed(const bool aFeed)
 	{
 		if (Feed == aFeed) {
@@ -3076,6 +3097,16 @@ namespace bpr::qt {
 			item.Kept        = card.Id == Open;
 			items.push_back(std::move(item));
 		}
+		// RFC-BPR-0146 ([[BPR-2578]]). My drafts and Local comments that
+		// Discuss lists, each a note in its file's place.
+		if (Feed && !PullRequestComments) {
+			for (const auto& note : DiscussNotes) {
+				items.push_back(core::timeline_item{ .Id   = note.Id,
+													 .Kind = core::timeline_item_kind::note,
+													 .Path = note.Path.toStdString(),
+													 .Line = note.Line > 0U ? std::optional{ note.Line } : std::nullopt });
+			}
+		}
 		// The filters act on the comments. [[BPR-1808]]. Overview's Comments
 		// takes Only new and Hide resolved too; a drill-down is Discuss's.
 		// [[BPR-2171]]. Each file once over its threads. In Discuss a file's
@@ -3089,7 +3120,8 @@ namespace bpr::qt {
 													 .Files          = true,
 													 .FoldResolved   = discuss,
 													 .FoldBots       = discuss && Filters.FoldBots,
-													 .Unfolded       = Unfolded };
+													 .Unfolded       = Unfolded,
+													 .NotOnAFile     = discuss && Filters.NotOnAFile };
 		TimelineSummary    = core::summarize_conversation_timeline(items, filters);
 		auto arranged      = core::arrange_conversation_timeline(items, filters);
 		FoldedComments     = 0U;
@@ -3211,6 +3243,36 @@ namespace bpr::qt {
 				afterHead = true;
 				first     = false;
 				filePath  = text(row.Path);
+				continue;
+			}
+			if (row.Kind == core::timeline_row_kind::note) {
+				// RFC-BPR-0146 ([[BPR-2578]]). One line in its file's place.
+				const auto note = std::ranges::find(DiscussNotes, row.Id, &discuss_note::Id);
+				if (note == DiscussNotes.end()) {
+					continue;
+				}
+				const auto onFile = !filePath.isEmpty() && note->Path == filePath;
+				const auto top    = bottom + (first ? 0 : afterHead ? 2
+												  : onFile          ? note_gap
+																	: unitGap);
+				TimelineLines.push_back(timeline_line{
+					.Kind        = timeline_line::kind::note,
+					.Id          = note->Id,
+					.Path        = note->Path,
+					.Tag         = note->Tag,
+					.Line        = note->Line,
+					.Words       = note->Words,
+					.NotInReview = note->NotInReview,
+					.Rect        = rowRect(top),
+				});
+				bottom = top + path_row_height;
+				bundle.reset();
+				previous  = { };
+				afterHead = false;
+				first     = false;
+				if (!onFile) {
+					filePath.clear();
+				}
 				continue;
 			}
 			if (row.Kind == core::timeline_row_kind::bots) {
@@ -3390,9 +3452,59 @@ namespace bpr::qt {
 			return nullptr;
 		}
 		const auto point = to_content(aViewportPoint);
-		const auto found = std::ranges::find_if(TimelineLines, [&point](const timeline_line& aLine) { return (aLine.Kind == timeline_line::kind::path || aLine.Kind == timeline_line::kind::bots) && aLine.Rect.contains(point); });
+		const auto found = std::ranges::find_if(TimelineLines, [&point](const timeline_line& aLine) {
+			return (aLine.Kind == timeline_line::kind::path || aLine.Kind == timeline_line::kind::bots || aLine.Kind == timeline_line::kind::note) && aLine.Rect.contains(point);
+		});
 		return found == TimelineLines.end() ? nullptr : &*found;
 	}
+
+	namespace {
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). My draft or Local comment as
+		/// one line, labelled as its Tree row is: the tag in a dashed pill
+		/// (Not in review beside it in the attention amber), its line, then
+		/// its first words, quiet.
+		void paint_note_line(QPainter& aPainter, const timeline_line& aLine, const QRect& aRect, const note_colours& aColours, const QFont& aSmall, const bool aHovered,
+							 const QPalette& aPalette)
+		{
+			auto       x       = aRect.left() + 4;
+			const auto tagFont = semibold(aSmall);
+			const auto pillOf  = [&](const QString& aText) {
+				return QRect{ x, aRect.center().y() - 8, QFontMetrics{ tagFont }.horizontalAdvance(aText) + 18, 16 };
+			};
+			const auto tag  = pillOf(aLine.Tag);
+			const auto pill = QRectF{ tag }.adjusted(0.5, 0.5, -0.5, -0.5);
+			auto       edge = QPen{ aColours.Faint, 1.0 };
+			edge.setStyle(Qt::DashLine);
+			aPainter.setPen(edge);
+			aPainter.setBrush(Qt::NoBrush);
+			aPainter.drawRoundedRect(pill, pill.height() / 2.0, pill.height() / 2.0);
+			aPainter.setFont(tagFont);
+			aPainter.setPen(aColours.Ink2);
+			aPainter.drawText(tag, Qt::AlignCenter, aLine.Tag);
+			x = tag.right() + 7;
+			if (aLine.NotInReview) {
+				const auto words = QStringLiteral("Not in review");
+				const auto box   = pillOf(words);
+				const auto amber = default_feedback_state_colours(aPalette).Open;
+				const auto frame = QRectF{ box }.adjusted(0.5, 0.5, -0.5, -0.5);
+				aPainter.setPen(QPen{ amber, 1.0 });
+				aPainter.drawRoundedRect(frame, frame.height() / 2.0, frame.height() / 2.0);
+				aPainter.drawText(box, Qt::AlignCenter, words);
+				x = box.right() + 7;
+			}
+			aPainter.setFont(aSmall);
+			if (aLine.Line > 0U) {
+				const auto where = QStringLiteral("line %1").arg(aLine.Line);
+				aPainter.setPen(aColours.Faint);
+				aPainter.drawText(QRect{ x, aRect.top(), std::max(0, aRect.right() - x), aRect.height() }, Qt::AlignLeft | Qt::AlignVCenter, where);
+				x += QFontMetrics{ aSmall }.horizontalAdvance(where) + 10;
+			}
+			aPainter.setPen(aHovered ? aColours.Ink : aColours.Ink2);
+			const auto room = std::max(0, aRect.right() - 4 - x);
+			aPainter.drawText(QRect{ x, aRect.top(), room, aRect.height() }, Qt::AlignLeft | Qt::AlignVCenter,
+							  QFontMetrics{ aSmall }.elidedText(aLine.Words.simplified(), Qt::ElideRight, room));
+		}
+	} // namespace
 
 	void conversation_cards_view::paint_timeline(QPainter& aPainter, const QRect& aClip)
 	{
@@ -3472,6 +3584,7 @@ namespace bpr::qt {
 								  QFontMetrics{ small }.elidedText(line.Author, Qt::ElideRight, std::max(0, rect.right() - x)));
 				break;
 			}
+			case timeline_line::kind::note:    paint_note_line(aPainter, line, rect, colours, small, !HoveredPath.empty() && line.Id == HoveredPath, palette()); break;
 			case timeline_line::kind::bundle:
 			case timeline_line::kind::verdict: {
 				if (line.Merged) {
@@ -5302,7 +5415,8 @@ namespace bpr::qt {
 			const auto focused = HasFocus && card.Id == Current;
 			paint_closed(painter, card, card.Id == Hovered, focused);
 		}
-		if (Cards.empty()) {
+		// RFC-BPR-0146 ([[BPR-2578]]). A list of my notes alone is not empty.
+		if (Cards.empty() && (!timeline() || std::ranges::none_of(TimelineLines, [](const timeline_line& aLine) { return aLine.Kind == timeline_line::kind::note; }))) {
 			painter.setFont(font());
 			painter.setPen(colours.Faint);
 			// In Discuss the words start where the band's chips and the notes
@@ -5319,7 +5433,7 @@ namespace bpr::qt {
 							 Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
 							 Feed && Filters.RepliesToMe && !Filters.Listed ? QStringLiteral("No new replies to you. Clear filters to show every thread.")
 								 : Feed && Filters.Mine && !Filters.Listed  ? mineWords
-								 : Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed || Filters.Found
+								 : Filters.UnreadOnly || Filters.UnresolvedOnly || Filters.Listed || Filters.Found || Filters.NotOnAFile
 								 ? QStringLiteral("No threads match these filters.")
 								 : Scope == cards_scope::this_file ? QStringLiteral("No threads on this file.")
 																   : QStringLiteral("No threads on this pull request."));
@@ -6243,6 +6357,16 @@ namespace bpr::qt {
 			// [[BPR-2171]]. A bots row, and a file row's resolved count, open
 			// and close their fold; the file's name opens it in Review.
 			const auto rect = to_viewport(path->Rect);
+			// RFC-BPR-0146 ([[BPR-2578]]). A note, or the file row only notes
+			// stand under, goes where the note's Tree row goes.
+			if (path->Kind == timeline_line::kind::note || std::ranges::contains(DiscussNotes, path->Id, &discuss_note::Id)) {
+				const auto id = path->Id;
+				if (NoteDispatch) {
+					NoteDispatch(id);
+				}
+				aEvent->accept();
+				return;
+			}
 			if (!path->Fold.empty() && (path->Kind == timeline_line::kind::bots || aEvent->position().x() >= rect.right() - 120)) {
 				const auto fold = path->Fold;
 				toggle_fold(fold);

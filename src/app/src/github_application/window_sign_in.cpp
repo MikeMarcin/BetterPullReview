@@ -156,6 +156,12 @@ namespace bpr::app {
 			}
 			load_defects();
 			LastAcceptedHandoff = clone_without_smart_git(aHandoff);
+#if defined(BPR_AGENT_INTEGRATIONS)
+			// RFC-BPR-0141 ([[BPR-2562]]). What babysitting prepared for it.
+			if (Profile != nullptr && Profile->Babysitting != nullptr) {
+				present_prepared_answers(Profile->Babysitting->state());
+			}
+#endif
 			// [[BPR-1527]]. This observation retires every workbench
 			// selection. A tab driver that already selected its file is
 			// waiting for retired material and cannot select it again.
@@ -211,7 +217,6 @@ namespace bpr::app {
 		AcceptedReadingPosition.reset();
 		AgentReview.reset();
 #if defined(BPR_AGENT_INTEGRATIONS)
-		PendingTargetUpdate.reset();
 		observe_setup_policy();
 		observe_clone_repository();
 		observe_conversation();
@@ -817,8 +822,9 @@ namespace bpr::app {
 			Window->add_setup_profile(option);
 		}
 		// RFC-BPR-0032 amendment r1. A server the account setup asked for now
-		// has its profile.
+		// has its profile; one that waited for the queue to restore is added.
 		settle_account_setup_server(false);
+		submit_account_setup_server();
 		if (const auto pending = SetupDestination->pending(); pending && pending->Stage == core::setup_destination_stage::add_server) {
 			SetupDestination->configured(pending->Request);
 			if (SetupDestination->pending() && SetupDestination->pending()->Stage != core::setup_destination_stage::add_server) {

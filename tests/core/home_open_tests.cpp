@@ -290,6 +290,47 @@ namespace {
 		expect(decide_home_open_presence(home, home_open_facts{ .Listed = row, .Answered = true }) == home_open_presence{ },
 			   "a failed read is neither shown nor active");
 	}
+
+	// [[BPR-2609]]. A Home row naming the review this window shows goes back
+	// to it and reads nothing; a head Home has seen move is said, not read;
+	// the pull request being opened asks nothing again; anything else reads.
+	void test_a_row_of_the_shown_review_goes_back_to_it()
+	{
+		auto shown       = home_reopen_facts{ };
+		shown.Repository = locator();
+		shown.Number     = pull_request_number{ 42 };
+		shown.Shown      = true;
+		shown.ShownHead  = "1111111111111111111111111111111111111111";
+		shown.RowHead    = shown.ShownHead;
+		expect(decide_home_reopen(std::nullopt, shown) == home_reopen::shown, "the shown review is gone back to, reading nothing");
+
+		auto moved    = shown;
+		moved.RowHead = "2222222222222222222222222222222222222222";
+		expect(decide_home_reopen(std::nullopt, moved) == home_reopen::shown_moved, "a head Home has seen move is said, and still nothing is read");
+
+		auto recent    = shown;
+		recent.RowHead = std::string{ };
+		expect(decide_home_reopen(std::nullopt, recent) == home_reopen::shown, "a row that knows no head goes back as it is");
+		auto unread      = shown;
+		unread.ShownHead = std::string{ };
+		expect(decide_home_reopen(std::nullopt, unread) == home_reopen::shown, "nor does an unknown shown head say it moved");
+
+		auto other  = moved;
+		other.Shown = false;
+		expect(decide_home_reopen(std::nullopt, other) == home_reopen::read, "a row of another pull request reads it");
+
+		auto       state  = ready_state();
+		const auto opened = transition(state, open_pull_request_intent{ .Repository = locator(), .Number = pull_request_number{ 42 } });
+		const auto home   = apply_home_open(std::nullopt, opened);
+		expect(decide_home_reopen(home, other) == home_reopen::opening, "the pull request being opened asks nothing again");
+		expect(decide_home_reopen(home, shown) == home_reopen::opening, "even when an older read of it is shown");
+		auto elsewhere   = other;
+		elsewhere.Number = pull_request_number{ 43 };
+		expect(decide_home_reopen(home, elsewhere) == home_reopen::read, "another pull request reads while one is opening");
+		const auto failed = apply_home_open(home, transition(state, pull_request_load_failed_event{ .Context = fetch_of(opened), .Failure = github_failure::network }));
+		expect(decide_home_reopen(failed, other) == home_reopen::read, "a failed open is read again");
+		expect(decide_home_reopen(failed, shown) == decide_home_reopen(failed, shown), "the same facts decide the same");
+	}
 } // namespace
 
 auto main() -> int
@@ -301,6 +342,7 @@ auto main() -> int
 	test_home_loading_yields_to_a_window_read();
 	test_a_return_to_home_reads_what_the_core_decides();
 	test_an_opening_is_the_window_s_from_the_request_on();
+	test_a_row_of_the_shown_review_goes_back_to_it();
 	std::cout << "core home open tests passed\n";
 	return EXIT_SUCCESS;
 }

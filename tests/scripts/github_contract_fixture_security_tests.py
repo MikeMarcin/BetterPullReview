@@ -257,6 +257,33 @@ FIXTURES = {
         "mirrors": None,
         "response_fields": {"ListReviews": "synthetic", "ListReviewThreads": "synthetic-commits", "ListChecks": "with-provider-text"},
     },
+    # RFC-BPR-0140 ([[BPR-2559]]). Two reviewed pull requests at their first
+    # head and at an update that merges the base branch in, written by
+    # scripts/build_returning_review_fixture.py.
+    "babysat-update-v1": {
+        "host": HOSTS["github-com"],
+        "identity": Identity("bpr-fixtures", "babysat-update", 31),
+        "mirrors": None,
+        "response_fields": {"ListPullRequestCommits": "with-parents", "ListReviews": "synthetic"},
+    },
+    "babysat-update-later-v1": {
+        "host": HOSTS["github-com"],
+        "identity": Identity("bpr-fixtures", "babysat-update", 31),
+        "mirrors": None,
+        "response_fields": {"ListPullRequestCommits": "with-parents", "ListReviews": "synthetic"},
+    },
+    "babysat-quiet-update-v1": {
+        "host": HOSTS["github-com"],
+        "identity": Identity("bpr-fixtures", "babysat-update", 32),
+        "mirrors": None,
+        "response_fields": {"ListPullRequestCommits": "with-parents", "ListReviews": "synthetic"},
+    },
+    "babysat-quiet-update-later-v1": {
+        "host": HOSTS["github-com"],
+        "identity": Identity("bpr-fixtures", "babysat-update", 32),
+        "mirrors": None,
+        "response_fields": {"ListPullRequestCommits": "with-parents", "ListReviews": "synthetic"},
+    },
     # RFC-BPR-0116. conventional-comments-v1 read by a returning reviewer,
     # written by scripts/build_returning_review_fixture.py.
     "returning-review-v1": {

@@ -30,6 +30,8 @@ namespace bpr::application {
 		/// [[BPR-0733]]. The title of a listed destination, once a snapshot showed it.
 		void accepted_draft(const core::window_review_destination& aDestination, std::optional<bool> aDraft);
 		void accepted_title(const core::window_review_destination& aDestination, std::string_view aTitle);
+		/// [[BPR-2605]]. The author login of a listed destination, once a read named it.
+		void accepted_author(const core::window_review_destination& aDestination, std::string_view aAuthor);
 		/// [[BPR-0733]]. A window's gesture on its recently viewed list.
 		void open_recent(core::bpr_window_context aContext, std::size_t aIndex);
 		/// \brief A reviewer's removal of one destination from the recently viewed list, persisted.

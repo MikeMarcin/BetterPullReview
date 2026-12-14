@@ -158,7 +158,14 @@ works wherever the author's Git does, which does not qualify native creation
 on that host.
 
 The runner is qualified per platform. Where it is not yet qualified, Commit…
-and Push are absent and the named commands remain.
+and Push are absent and the named commands remain. It is qualified on macOS
+and Linux, and on Windows since [[BPR-2603]]: there each launch inherits only
+its standard handles, opens no console window and runs inside a
+kill-on-close job, the review runner's own two rules shared through the
+platform target, and the worktree file Save writes is reached without
+following a reparse point. The job ends with the launch, so a helper Git
+starts and means to outlive it (an fsmonitor daemon, a credential cache) is
+ended too and started again by the next command that needs it.
 
 ### Architecture
 

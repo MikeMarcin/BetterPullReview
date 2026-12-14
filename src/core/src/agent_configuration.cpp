@@ -38,10 +38,7 @@ namespace bpr::core::detail {
 		/// RFC-BPR-0132 ([[BPR-2436]]). Optional on read so files written
 		/// before it read as Off.
 		std::optional<std::string> WebSearch;
-		/// RFC-BPR-0143 ([[BPR-2565]]). The names only; left out when empty,
-		/// so a file written before it reads as none.
-		std::optional<std::vector<std::string>> CheckTools;
-		std::string                             Instructions;
+		std::string                Instructions;
 		/// [[BPR-2307]]. Left out when off.
 		std::optional<bool> LauncherSandbox;
 		/// [[BPR-2463]]. Left out when native.
@@ -172,7 +169,7 @@ struct glz::meta<bpr::core::detail::wire_agent>
 	static constexpr auto value = object("id", &value_type::PortableId, "name", &value_type::Name, "protocol", &value_type::Protocol, "preset", &value_type::Preset, "program_name", &value_type::ProgramName,
 										 "arguments", &value_type::Arguments, "check_arguments", &value_type::CheckArguments, "model", &value_type::Model, "effort", &value_type::Effort,
 										 "strict_run_checks", &value_type::StrictRunChecks, "scratch_starts", &value_type::ScratchStarts, "builds_and_tests", &value_type::BuildsAndTests,
-										 "mcp_servers", &value_type::McpServers, "web_search", &value_type::WebSearch, "check_tools", &value_type::CheckTools, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox, "skills", &value_type::Skills,
+										 "mcp_servers", &value_type::McpServers, "web_search", &value_type::WebSearch, "instructions", &value_type::Instructions, "launcher_sandbox", &value_type::LauncherSandbox, "skills", &value_type::Skills,
 										 "launch", &value_type::Launch);
 };
 template <>
@@ -1012,7 +1009,6 @@ namespace bpr::core {
 		case agent_field::instructions:      return "instructions";
 		case agent_field::skills:            return "skills";
 		case agent_field::launch:            return "launch";
-		case agent_field::check_tools:       return "check_tools";
 		}
 		return "name";
 	}
@@ -1087,7 +1083,6 @@ namespace bpr::core {
 		agent.BuildsAndTests        = aEntry.BuildsAndTests;
 		agent.McpServers            = aEntry.McpServers;
 		agent.WebSearch             = aEntry.WebSearch;
-		agent.CheckTools            = aEntry.CheckTools;
 		agent.Instructions          = aEntry.Instructions;
 		agent.Skills                = aEntry.Skills;
 		agent.RelyOnLauncherSandbox = aEntry.RelyOnLauncherSandbox;
@@ -1189,7 +1184,6 @@ namespace bpr::core {
 			wire.BuildsAndTests  = agent.BuildsAndTests;
 			wire.McpServers      = std::string{ stable_name(agent.McpServers) };
 			wire.WebSearch       = std::string{ stable_name(agent.WebSearch) };
-			wire.CheckTools      = agent.CheckTools.empty() ? std::nullopt : std::optional{ agent.CheckTools };
 			wire.Instructions    = std::string{ stable_name(agent.Instructions) };
 			wire.LauncherSandbox = agent.RelyOnLauncherSandbox ? std::optional{ true } : std::nullopt;
 			wire.Skills          = agent.Skills == skill_delivery::copy ? std::optional{ std::string{ stable_name(agent.Skills) } } : std::nullopt;
@@ -1375,7 +1369,6 @@ namespace bpr::core {
 			}
 			item.Agent.McpServers   = *mcp;
 			item.Agent.WebSearch    = *webSearch;
-			item.Agent.CheckTools   = wire.CheckTools.value_or(std::vector<std::string>{ });
 			item.Agent.Instructions = *instructions;
 			item.Agent.Skills       = *skills;
 			if (wire.Launch && !launches) {
@@ -1583,7 +1576,6 @@ namespace bpr::core {
 		differ(aBefore.RelyOnLauncherSandbox != aAfter.RelyOnLauncherSandbox, agent_field::launcher_sandbox);
 		differ(aBefore.Skills != aAfter.Skills, agent_field::skills);
 		differ(fit_entry_launch(aBefore).Launch != fit_entry_launch(aAfter).Launch, agent_field::launch);
-		differ(aBefore.CheckTools != aAfter.CheckTools, agent_field::check_tools);
 		return fields;
 	}
 
@@ -1610,7 +1602,6 @@ namespace bpr::core {
 		// setting and applied as the file says.
 		entry.McpServers   = aAgent.McpServers;
 		entry.WebSearch    = aAgent.WebSearch;
-		entry.CheckTools   = aAgent.CheckTools;
 		entry.Instructions = aAgent.Instructions;
 		entry.Skills       = aAgent.Skills;
 		// [[BPR-2307]]. Codex's own sandbox is never turned off by a file

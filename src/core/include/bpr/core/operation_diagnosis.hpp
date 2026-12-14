@@ -2,6 +2,7 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_OPERATION_DIAGNOSIS_HPP
 
 #include "bpr/core/agent_follow_up.hpp"
+#include "bpr/core/agent_profile.hpp"
 #include "bpr/core/review_submission_refusal.hpp"
 
 #include <compare>
@@ -263,6 +264,15 @@ namespace bpr::core {
 		/// [[BPR-2323]]. Discard on a side chat's proposal or proposed edit
 		/// of a finding: the apply action it was for, and lengths only.
 		side_chat_discard,
+		/// [[BPR-2323]]. Update draft on a finding whose updated comment its
+		/// changed draft did not take: `update_draft`, and the draft's
+		/// length before and after; refused (`target_changed`) when the
+		/// draft changed again before the edit was kept.
+		side_chat_update_draft,
+		/// [[BPR-2323]]. Restore original on a finding a side chat updated
+		/// or edited: the apply action it undoes, and the comment's length
+		/// before and after.
+		side_chat_restore,
 	};
 
 	/// \brief [[RFC-BPR-0105]]. What a review submission line is about: what
@@ -824,6 +834,11 @@ namespace bpr::core {
 		std::uint32_t AnswerChars   = 0U;
 		std::uint32_t BeforeChars   = 0U;
 		std::uint32_t AfterChars    = 0U;
+		/// [[BPR-2323]]. The protocol of the agent the item's chat last ran
+		/// with, never its program or profile; none when it has not run one
+		/// (a Restore original or Update draft from the report alone). A
+		/// line written before it reads back with none.
+		std::optional<agent_protocol> Agent;
 
 		auto operator<=>(const side_chat_trace&) const = default;
 	};

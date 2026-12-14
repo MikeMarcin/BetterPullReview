@@ -83,6 +83,8 @@ namespace bpr::qt {
 		if (ReviewSubmissionEditor != nullptr) {
 			ReviewSubmissionEditor->set_outside_drafts(std::move(out));
 		}
+		// RFC-BPR-0145 AC07 ([[BPR-2573]]). The replies view lists the roster's replies.
+		present_replies();
 	}
 
 	void workbench_window::present_mine_counts()

@@ -23,6 +23,7 @@
 /// it is. Enumerations are stored by value and only ever appended to.
 
 #include "bpr/core/agent_cost.hpp"
+#include "bpr/core/review_ledger.hpp"
 #include "bpr/core/review_queue.hpp"
 #include "bpr/core/review_queue_attention.hpp"
 
@@ -36,6 +37,8 @@
 #include <vector>
 
 namespace bpr::core {
+	struct update_classification;
+
 	/// \brief At most this many pull requests are babysat per profile.
 	inline constexpr std::size_t maximum_babysat_pull_requests = 8U;
 	/// \brief An activity log keeps this many entries, newest last.
@@ -68,6 +71,8 @@ namespace bpr::core {
 	/// \brief RFC-BPR-0141 ([[BPR-2561]]). The profile keeps this many
 	/// preparation runs, newest last.
 	inline constexpr std::size_t maximum_babysat_preparation_runs = 400U;
+	/// \brief The longest prepared answer a run keeps; a longer one is cut.
+	inline constexpr std::size_t maximum_babysat_prepared_answer_bytes = 32U * 1024U;
 
 	/// \brief How one check of the head concluded, as the babysat read says.
 	enum class babysat_check_conclusion : std::uint8_t {
@@ -317,6 +322,21 @@ namespace bpr::core {
 		/// Quiet: a limit of the budget stopped preparation for now (`Count`
 		/// is a `babysat_preparation_refusal`).
 		preparation_limit,
+		/// RFC-BPR-0144 ([[BPR-2567]]). Quiet: I pressed a button that sends
+		/// one write (`Names`: the button's words and what it is about).
+		pressed,
+		/// Quiet: a pressed write was not sent, or GitHub refused it
+		/// (`Names` as for `pressed`; `Count` is a `babysat_act_refusal`).
+		press_not_sent,
+		/// RFC-BPR-0140 ([[BPR-2559]]). Quiet: a reviewed pull request's new
+		/// head changed nothing new to me (`Count` changed files).
+		update_uninteresting,
+		/// Quiet: some of its changed files are new to me.
+		update_interesting,
+		/// Quiet: what is new could not be told; every file is new to me.
+		update_unclassified,
+		/// Lifecycle: I said Show as new on the row.
+		update_shown_as_new,
 	};
 
 	/// \brief Returns the stable name for the supplied value.
@@ -350,6 +370,9 @@ namespace bpr::core {
 	enum class babysat_act_kind : std::uint8_t {
 		rerun_check,
 		merge_base,
+		/// RFC-BPR-0144 ([[BPR-2567]]). Ask again: the review of the awaited
+		/// reviewers requested again. Only ever pressed: no option turns it on.
+		ask_again,
 	};
 
 	/// \brief One act the core decided is due: a rerun of one check's failed
@@ -365,6 +388,11 @@ namespace bpr::core {
 		std::string Rerun;
 		/// The base head merged in.
 		std::string BaseHead;
+		/// RFC-BPR-0144 ([[BPR-2567]]). The logins Ask again asks, sorted.
+		std::vector<std::string> Reviewers;
+		/// I pressed it on the status: sent under a press's one-shot grant,
+		/// not the babysitting grant, with no daily limit.
+		bool Pressed = false;
 
 		auto operator<=>(const babysat_act&) const = default;
 	};
@@ -421,7 +449,8 @@ namespace bpr::core {
 	};
 
 	/// \brief An act babysitting made, kept so it is never made twice: a
-	/// rerun of `Subject` on `Head`, or a merge of the base head `Subject`.
+	/// rerun of `Subject` on `Head`, a merge of the base head `Subject`, or
+	/// the reviewers `Subject` (logins joined by commas) asked again on `Head`.
 	struct babysat_act_record
 	{
 		babysat_act_kind    Kind = babysat_act_kind::rerun_check;
@@ -442,6 +471,45 @@ namespace bpr::core {
 		std::string    Subject;
 
 		auto operator<=>(const babysat_condition&) const = default;
+	};
+
+	/// \brief RFC-BPR-0140 ([[BPR-2559]]). What babysitting decided about the
+	/// last update to a pull request I reviewed.
+	/// \brief RFC-BPR-0140 AC07. One changed file of an update that is not
+	/// new to me, and why: its receipt is carried to the new head with that
+	/// origin when the review next shows it.
+	struct babysat_uninteresting_file
+	{
+		std::string          Path;
+		uninteresting_reason Reason = uninteresting_reason::same_shown_change;
+
+		auto operator<=>(const babysat_uninteresting_file&) const = default;
+	};
+
+	struct babysat_update
+	{
+		/// The new head the update was decided for.
+		std::string Head;
+		/// The head of my returning point (my last review or Seen).
+		std::string Returning;
+		/// The files could be classified; false makes every file new to me.
+		bool Classified = false;
+		/// Files the update changed, and how many of them are new to me.
+		std::uint32_t Changed     = 0U;
+		std::uint32_t Interesting = 0U;
+		/// The update's commits, and whether they only merged the base in.
+		std::uint32_t Commits        = 0U;
+		bool          OnlyMergedBase = false;
+		/// The new head was marked Seen for me, and the head Seen named
+		/// before, which Show as new restores.
+		bool        Seen = false;
+		std::string PriorSeen;
+		/// I said Show as new.
+		bool ShownAsNew = false;
+		/// The changed files that are not new to me, sorted by path.
+		std::vector<babysat_uninteresting_file> Uninteresting;
+
+		auto operator<=>(const babysat_update&) const = default;
 	};
 
 	/// \brief What is remembered about one babysat pull request between reads.
@@ -474,6 +542,8 @@ namespace bpr::core {
 		std::vector<babysat_act_record> Acts;
 		/// Merge the base in reached its limit and stops until I look.
 		bool MergeBlocked = false;
+		/// RFC-BPR-0140. A reviewed pull request's last update.
+		std::optional<babysat_update> Update;
 
 		auto operator<=>(const babysat_memory&) const = default;
 	};
@@ -608,14 +678,29 @@ namespace bpr::core {
 		std::optional<std::int64_t> Cause;
 		/// I discarded its answer.
 		bool Discarded = false;
+		/// RFC-BPR-0141 ([[BPR-2562]]). The prepared answer, an agent's claim,
+		/// at most `maximum_babysat_prepared_answer_bytes`; empty until it is
+		/// answered. Shown where it waits and read for nothing else (AC03).
+		std::string Answer;
 
 		auto operator<=>(const babysat_preparation_run&) const = default;
 	};
 
 	/// \brief One babysat pull request of the profile.
+	/// \brief RFC-BPR-0140 ([[BPR-2559]]). Why a pull request is babysat.
+	/// Stored by value: append only.
+	enum class babysat_role : std::uint8_t {
+		/// I authored it: RFC-BPR-0138's raises and RFC-BPR-0139's acts.
+		authored,
+		/// I reviewed it: babysitting decides which files of each update are
+		/// new to me, and its only raise is Not watched.
+		reviewed,
+	};
+
 	struct babysat_pull_request
 	{
 		pull_request_ref Ref;
+		babysat_role     Role = babysat_role::authored;
 		babysat_options  Options;
 		babysat_memory   Memory;
 		/// The activity log, oldest first, at most `maximum_babysat_log_entries`.
@@ -633,6 +718,12 @@ namespace bpr::core {
 		/// the Babysitting section and the notification's title; empty when
 		/// not known. The babysat read asks for no title.
 		std::string Title;
+		/// RFC-BPR-0140 ([[BPR-2559]]). On a reviewed pull request, my
+		/// returning point: the head I last reviewed or marked Seen, and the
+		/// merge base it was shown against. Empty when not known; an update
+		/// then cannot be told.
+		std::string ReturningHead;
+		std::string ReturningBase;
 
 		auto operator<=>(const babysat_pull_request&) const = default;
 	};
@@ -646,6 +737,9 @@ namespace bpr::core {
 		bool Paused = false;
 		/// What new babysitting takes (Settings).
 		babysat_options Defaults;
+		/// RFC-BPR-0140. Babysit every pull request I review, from the moment
+		/// I submit a review on it (Settings, off by default).
+		bool BabysitReviewed = false;
 		/// RFC-BPR-0141 ([[BPR-2561]]). Every preparation run of the profile,
 		/// oldest first: at most `maximum_babysat_preparation_runs`, and none
 		/// whose pull request's babysitting is gone.
@@ -670,7 +764,8 @@ namespace bpr::core {
 
 	/// \brief Why Babysit was refused.
 	enum class babysit_refusal : std::uint8_t {
-		/// Only open pull requests the account authored are babysat.
+		/// Only open pull requests the account authored or reviewed are
+		/// babysat.
 		not_authored,
 		not_open,
 		/// `maximum_babysat_pull_requests` are babysat already.
@@ -692,9 +787,20 @@ namespace bpr::core {
 	};
 
 	/// \brief Turns babysitting on for one open pull request the account
-	/// authored, or refuses with the reason. A pull request whose earlier
+	/// authored or (RFC-BPR-0140) reviewed, or refuses with the reason. One I
+	/// authored is babysat as authored. A pull request whose earlier
 	/// babysitting ended starts again with a new log.
-	[[nodiscard]] auto start_babysitting(babysitting_state aState, const pull_request_ref& aRef, bool aAuthored, bool aOpen, const babysat_options& aOptions, std::int64_t aNow) -> babysit_start;
+	[[nodiscard]] auto start_babysitting(babysitting_state aState, const pull_request_ref& aRef, bool aAuthored, bool aOpen, const babysat_options& aOptions, std::int64_t aNow,
+										 bool aReviewed = false) -> babysit_start;
+
+	/// \brief RFC-BPR-0140 ([[BPR-2559]]). Whether Babysit is offered for a
+	/// row: an open pull request I authored or have submitted a review on.
+	[[nodiscard]] auto babysit_offered(const queue_item& aItem) noexcept -> bool;
+
+	/// \brief RFC-BPR-0140. I submitted a review: with the setting on, the
+	/// pull request is babysat as reviewed; otherwise nothing changes. One
+	/// babysat already, or past the limit, is left as it is.
+	[[nodiscard]] auto babysit_on_review(babysitting_state aState, const pull_request_ref& aRef, std::int64_t aNow) -> babysitting_state;
 
 	/// \brief Stop babysitting: ends it now and keeps its log for the
 	/// retention period. Nothing for a pull request that is not babysat.
@@ -770,6 +876,81 @@ namespace bpr::core {
 	/// declined or refused merge raises Blocked with why.
 	[[nodiscard]] auto settle_babysat_act(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, babysat_act_outcome aOutcome,
 										  babysat_act_refusal aWhy, std::int64_t aNow) -> babysat_applied;
+
+	// --- RFC-BPR-0140: uninteresting updates -----------------------------------
+
+	/// \brief What the host observed of an update besides its files.
+	struct babysat_update_facts
+	{
+		/// The head of my returning point.
+		std::string Returning;
+		/// The update's commits, and whether every one of them only merged
+		/// the base in.
+		std::uint32_t Commits        = 0U;
+		bool          OnlyMergedBase = false;
+
+		auto operator<=>(const babysat_update_facts&) const = default;
+	};
+
+	/// \brief What deciding one update did.
+	struct babysat_update_step
+	{
+		babysitting_state State;
+		/// Mark `aItem`'s head Seen for me now: every changed file is
+		/// uninteresting, and Seen is mine to say (my approval, change request
+		/// or comments stand; it was not dismissed and my review was not
+		/// requested again). It marks no comment read.
+		bool MarkSeen = false;
+	};
+
+	/// \brief Records one classified update of a reviewed babysat pull
+	/// request whose row is `aItem` (its head is the update's), with one log
+	/// entry. Nothing for one not babysat as reviewed, or paused.
+	[[nodiscard]] auto decide_babysat_update(babysitting_state aState, const queue_item& aItem, const update_classification& aClassification, const babysat_update_facts& aFacts,
+											 std::int64_t aNow) -> babysat_update_step;
+
+	/// \brief RFC-BPR-0140. Records my returning point on a reviewed babysat
+	/// pull request: `aHead` shown against the merge base `aBase`, as I
+	/// reviewed it, marked it Seen or had it marked Seen for me.
+	[[nodiscard]] auto note_babysat_returning(babysitting_state aState, const pull_request_ref& aRef, std::string aHead, std::string aBase) -> babysitting_state;
+
+	/// \brief RFC-BPR-0140 AC07. Why `aPath` is not new to me at `aHead`, as
+	/// babysitting decided the update to `aHead`: the review carries the
+	/// file's receipt with that origin. None when the update is another
+	/// head's, I said Show as new, or the file is new to me.
+	[[nodiscard]] auto babysat_carry_reason(const babysitting_state& aState, const pull_request_ref& aRef, std::string_view aHead, std::string_view aPath)
+		-> std::optional<uninteresting_reason>;
+
+	/// \brief Reviewed babysat pull requests whose last read head has no
+	/// decided update yet: the host reads their update next. Sorted.
+	[[nodiscard]] auto babysat_updates_due(const babysitting_state& aState) -> std::vector<pull_request_ref>;
+
+	/// \brief What Show as new on the row did.
+	struct babysat_shown_as_new
+	{
+		babysitting_state State;
+		/// The head Seen named before the automatic Seen, to restore; none
+		/// when nothing was marked Seen for me.
+		std::optional<std::string> RestoreSeen;
+	};
+
+	/// \brief RFC-BPR-0140 AC06. Show as new on a reviewed row: the update's
+	/// automatic Seen is undone and the row says nothing more about it.
+	[[nodiscard]] auto show_babysat_update_as_new(babysitting_state aState, const pull_request_ref& aRef, std::int64_t aNow) -> babysat_shown_as_new;
+
+	/// \brief The row's sentence about the update at `aHead`: "Up to date: 3
+	/// new commits only merged main. Marked seen for you.", or "4 of 11
+	/// changed files are new to you."; empty for none.
+	[[nodiscard]] auto babysat_update_note(const babysat_pull_request& aPullRequest, std::string_view aHead) -> std::string;
+
+	/// \brief Whether Show as new is offered on the row: the update at
+	/// `aHead` was marked Seen for me.
+	[[nodiscard]] auto babysat_update_shown_as_seen(const babysat_pull_request& aPullRequest, std::string_view aHead) noexcept -> bool;
+	/// \brief RFC-BPR-0144 ([[BPR-2567]]). A pressed act the read just
+	/// before declined, or that could not be begun: logged with why, and
+	/// nothing recorded, so babysitting's own acts are unchanged.
+	[[nodiscard]] auto decline_babysat_press(babysitting_state aState, const pull_request_ref& aRef, const babysat_act& aAct, babysat_act_refusal aWhy, std::int64_t aNow)
+		-> babysat_applied;
 
 	/// \brief Drops ended babysitting whose log is past retention.
 	[[nodiscard]] auto prune_babysitting(babysitting_state aState, std::int64_t aNow) -> babysitting_state;

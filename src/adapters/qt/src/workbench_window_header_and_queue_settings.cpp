@@ -25,6 +25,7 @@
 #include "bpr/qt/usage_ring.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "github_presentation_text.hpp"
+#include "settings_card.hpp"
 #include "wrapping_row.hpp"
 
 #include <QAbstractButton>
@@ -40,7 +41,6 @@
 #include <QFlags>
 #include <QFont>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QItemSelectionModel>
@@ -297,13 +297,17 @@ namespace bpr::qt {
 		reviews->setAccessibleName(QStringLiteral("Home and queue"));
 		auto* const reviewsColumn = new QVBoxLayout{ reviews };
 		reviewsColumn->setContentsMargins(0, 0, 0, 0);
+		// RFC-BPR-0140 ([[BPR-2559]]), the owner at the AC09 look: "it needs
+		// the same section headers styling as the other tabs like Review".
+		// Each section is Review's card, spaced as Review's are.
+		reviewsColumn->setSpacing(detail::settings_card_gap);
+		// The page's sentence is a panel of its own, first on the page, so a
+		// section the profile adds (Babysitting) is laid in under it.
 		auto* const reviewsSubtitle = new QLabel{
-			QStringLiteral("Local behaviour only. Nothing here changes assignments or subscriptions on GitHub."),
-			reviews
+			QStringLiteral("Local behaviour only. Nothing here changes assignments or subscriptions on GitHub.")
 		};
 		reviewsSubtitle->setObjectName(QStringLiteral("reviewsSubtitle"));
 		reviewsSubtitle->setWordWrap(true);
-		reviewsColumn->addWidget(reviewsSubtitle);
 		const auto settingsPage = [](const QString& aName, const QString& aAccessible, const QString& aSubtitle) {
 			auto* const page = new QWidget;
 			page->setObjectName(aName);
@@ -322,25 +326,22 @@ namespace bpr::qt {
 		reviewColumn->addStretch(1);
 		commentsColumn->addStretch(1);
 		build_queue_settings(reviews, reviewsColumn);
-		auto* const rulesHeading = new QLabel{ QStringLiteral("Observer rules"), reviews };
-		rulesHeading->setObjectName(QStringLiteral("reviewsRulesHeading"));
-		auto headingFont = rulesHeading->font();
-		headingFont.setWeight(QFont::DemiBold);
-		rulesHeading->setFont(headingFont);
-		reviewsColumn->addWidget(rulesHeading);
+		auto rules = detail::make_settings_card(reviews, QStringLiteral("Observer rules"), QStringLiteral("reviewsRulesCard"));
+		rules.Title->setObjectName(QStringLiteral("reviewsRulesHeading"));
+		rules.Body->setContentsMargins(detail::settings_card_inset, detail::settings_row_inset, detail::settings_card_inset, detail::settings_row_inset);
 		if (RulesEditor != nullptr) {
-			RulesEditor->setParent(reviews);
-			reviewsColumn->addWidget(RulesEditor);
+			RulesEditor->setParent(rules.Body->parentWidget());
+			rules.Body->addWidget(RulesEditor);
 		}
+		reviewsColumn->addWidget(rules.Frame);
 		// [[BPR-0659]]. Saved repositories moved to a page of their own
 		// (RFC-BPR-0062, owner direction 2026-10-07). Observer rules stay: they
 		// are queue behaviour over any repository, not the saved list. Home's
 		// empty sentence still links here, so the page says where they went.
-		auto* const savedHeading = new QLabel{ QStringLiteral("Saved repositories"), reviews };
-		savedHeading->setObjectName(QStringLiteral("reviewsSavedHeading"));
-		savedHeading->setFont(headingFont);
-		reviewsColumn->addWidget(savedHeading);
-		auto* const savedPointer = new QWidget{ reviews };
+		auto saved = detail::make_settings_card(reviews, QStringLiteral("Saved repositories"), QStringLiteral("reviewsSavedCard"));
+		saved.Title->setObjectName(QStringLiteral("reviewsSavedHeading"));
+		saved.Body->setContentsMargins(detail::settings_card_inset, detail::settings_row_inset, detail::settings_card_inset, detail::settings_row_inset);
+		auto* const savedPointer = new QWidget{ saved.Body->parentWidget() };
 		savedPointer->setObjectName(QStringLiteral("reviewsRepositoriesPointer"));
 		auto* const savedPointerRow = new QHBoxLayout{ savedPointer };
 		savedPointerRow->setContentsMargins(0, 0, 0, 0);
@@ -354,8 +355,10 @@ namespace bpr::qt {
 		openRepositories->setAutoDefault(false);
 		savedPointerRow->addWidget(openRepositories, 0, Qt::AlignRight);
 		connect(openRepositories, &QPushButton::clicked, this, [this] { open_settings(settings_page::repositories); });
-		reviewsColumn->addWidget(savedPointer);
+		saved.Body->addWidget(savedPointer);
+		reviewsColumn->addWidget(saved.Frame);
 		SettingsWindow->adopt_panel(settings_page::home_and_queue, reviews);
+		SettingsWindow->adopt_panel(settings_page::home_and_queue, reviewsSubtitle);
 		SettingsWindow->adopt_panel(settings_page::review, reviewPage);
 		SettingsWindow->adopt_panel(settings_page::comments, commentsPage);
 		build_capability_settings();
@@ -771,7 +774,7 @@ namespace bpr::qt {
 		// The built-in state colours until the composition hands over the
 		// profile it resolved.
 		HomeList->set_state_colours(home_state_colours_for(appearance_profile{ }));
-		HomeList->set_open_dispatch([this](const core::queue_item& aItem) { open_pull_request_item(aItem); });
+		HomeList->set_open_dispatch([this](const core::queue_item& aItem) { open_home_item(aItem); });
 		// [[BPR-1357]]. Cancel or Retry on the row being opened.
 		HomeList->set_open_action_dispatch([this] { dispatch_home_open_action(); });
 		// [[BPR-1338]]. Open on GitHub from a queue row: its icon names the row
@@ -913,8 +916,10 @@ namespace bpr::qt {
 		// mine to set on the row, and neither reaches GitHub.
 		build_babysitting_actions();
 		HomeRowMenu->addAction(HomeBabysitAction);
+		HomeRowMenu->addAction(HomeBabysittingStatus);
 		HomeRowMenu->addAction(HomeBabysittingOptions);
 		HomeRowMenu->addAction(HomeBabysittingLog);
+		HomeRowMenu->addAction(HomeShowAsNew);
 		HomeRowMenu->addAction(HomeIgnoreAction);
 		if (HomeRecentRemoveAction != nullptr) {
 			HomeRowMenu->addSeparator();
@@ -1260,11 +1265,20 @@ namespace bpr::qt {
 
 	void workbench_window::build_queue_settings(QWidget* const aReviews, QVBoxLayout* const aColumn)
 	{
-		auto* const group = new QGroupBox{ QStringLiteral("Queue defaults"), aReviews };
-		auto* const form  = new QFormLayout{ group };
+		// RFC-BPR-0140 ([[BPR-2559]]). Review's card: its title and Reset in
+		// the header strip, the six controls in the body.
+		auto card = detail::make_settings_card(aReviews, QStringLiteral("Queue defaults"), QStringLiteral("queueDefaultsCard"));
+		card.Title->setObjectName(QStringLiteral("queueDefaultsHeading"));
+		card.Body->setContentsMargins(detail::settings_card_inset, detail::settings_row_inset, detail::settings_card_inset, detail::settings_row_inset);
+		auto* const group = new QWidget{ card.Body->parentWidget() };
+		group->setObjectName(QStringLiteral("queueDefaultsGroup"));
+		auto* const form = new QFormLayout{ group };
+		form->setContentsMargins(0, 0, 0, 0);
 		// RFC-BPR-0136 ([[BPR-2547]]). A selector that has no room beside its
 		// name at a wide font goes under it rather than widen Settings.
 		form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+		// Names lead their rows, as Review's do.
+		form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 		const auto sources = std::array{ QueueRoleFilter, QueueObserverFilter, QueueBucketFilter, QueueRepositoryFilter, QueueQuietFilter, QueueSort };
 		const auto labels  = std::array{ QStringLiteral("Role"), QStringLiteral("Observer reason"), QStringLiteral("Attention"), QStringLiteral("Repository"), QStringLiteral("Quiet reviews"), QStringLiteral("Sort") };
 		// [[BPR-0783]]. The six controls themselves, in place of the selectors that
@@ -1275,9 +1289,17 @@ namespace bpr::qt {
 			sources[i]->setParent(group);
 			form->addRow(labels[i], sources[i]);
 		}
-		QueueDefaultsReset = new quiet_push_button{ QStringLiteral("Reset queue defaults"), group };
-		form->addRow(QueueDefaultsReset);
-		connect(QueueDefaultsReset, &QPushButton::clicked, this, [this] {
+		card.Body->addWidget(group);
+		auto* const reset  = new quiet_tool_button{ card.Header->parentWidget() };
+		QueueDefaultsReset = reset;
+		reset->setObjectName(QStringLiteral("resetQueueDefaults"));
+		reset->set_surface(QPalette::Light);
+		reset->setText(QStringLiteral("Reset"));
+		reset->setAccessibleName(QStringLiteral("Reset queue defaults"));
+		reset->setAccessibleDescription(QStringLiteral("Returns the queue filters and sort to their defaults; notification choices are left alone"));
+		reset->setFocusPolicy(Qt::StrongFocus);
+		card.Header->addWidget(reset);
+		connect(reset, &QToolButton::clicked, this, [this] {
 			if (!QueueReady || !QueuePreferencesDispatch) {
 				return;
 			}
@@ -1285,12 +1307,15 @@ namespace bpr::qt {
 			defaults.Notifications = QueueProjection.Preferences.Notifications;
 			QueuePreferencesDispatch(application::queue_preferences_intent{ std::move(defaults), application::queue_preference_field::queue_filters });
 		});
-		aColumn->addWidget(group);
-		SettingsQueueStatus = new QLabel{ aReviews };
+		// What the queue shows under these defaults, in their card.
+		SettingsQueueStatus = new QLabel{ card.Body->parentWidget() };
 		SettingsQueueStatus->setObjectName(QStringLiteral("settingsQueueStatus"));
 		SettingsQueueStatus->setAccessibleName(QStringLiteral("Queue settings status"));
 		SettingsQueueStatus->setWordWrap(true);
-		aColumn->addWidget(SettingsQueueStatus);
+		SettingsQueueStatus->setForegroundRole(QPalette::PlaceholderText);
+		card.Body->addSpacing(6);
+		card.Body->addWidget(SettingsQueueStatus);
+		aColumn->addWidget(card.Frame);
 
 		auto* const notifications = new QWidget;
 		auto* const column        = new QVBoxLayout{ notifications };

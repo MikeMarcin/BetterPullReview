@@ -228,7 +228,7 @@ RFC's mentions of evidence are void.)
 - A change run records the worktree through the author's own Git before it
   starts, so change runs are qualified where that runner is
   ([RFC-BPR-0114](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md):
-  macOS and Linux). Where it is not (Windows), no change run is offered, as
+  macOS, Linux and, since [[BPR-2603]], Windows). Where it is not, no change run is offered, as
   Commit… and Push are not: Fix and Check the fix on a Local comment, a
   finding card's Fix, Ask for a change… and the Edits this worktree grant are
   absent, and the history runs with them. Review my change, Keep local and
@@ -251,6 +251,42 @@ P10 and P11.
 ### Owner amendment (2026-11-13): comments absorb notes
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: owner answer Q8 (card BPR-2069): Keep as note reads Keep local; Fix on a note and Check the fix act on a Local comment and are otherwise unchanged. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
+
+### Owner amendment (2026-12-09): Update from target is an author history run
+
+[[BPR-2602]]. The owner: "I think we should move this option into the Author
+tab and I think we should use the workspace of the author"; and "let's remove
+it from overview, but we can have status still have a shortcut that takes you
+to author tab and does it". **Update from target with agent**, on a pull
+request the author opened into its own worktree, is a fourth history run
+(`update_from_target`). It is offered in Author's Workflow as the **Update
+from <target>** row, just before the push row, only where the author's Git is
+qualified (`author_git_qualified`, [[BPR-2588]]), the draft is associated with
+its own pull request and the worktree's change runs are available. Overview
+carries no update action; Overview's Status keeps a shortcut, shown with a
+merge conflict and only where Author offers the update, that brings Author
+forward on Workflow and starts the same run. The run carries the pull
+request, target repository, target branch, expected head and the Settings →
+Prompts guidance; the agent may run the author's Git in that worktree to fetch
+the target and merge it in, and is told never to push, force, reset, rebase,
+switch branches or write the target. Claude Code's tool rules allow the named
+Git reads, `fetch`, `merge`, `add` and `commit`, and deny `git push`. The
+history-run preconditions and reports above apply unchanged, and a merge's
+files offer no Revert. Pushing stays
+[Push](RFC-BPR-0114-commit-and-push-a-local-pr-draft-through-the-authors-own-git.md#push),
+which rechecks GitHub's branch, sends only a fast-forward and never forces.
+On 2026-12-10 the owner added a per-run choice: "check box is right after you
+start the merge. Where the push will show up... like github auto-merge
+option". While the update runs, its row offers **Push when the merge
+finishes**, off for each new run and changeable until the run ends. When the
+run leaves a clean merge (`core::update_settled`: the head moved, the branch
+is still the draft's, no other ref moved, nothing tracked uncommitted or
+unmerged), GitHub's branch is read again and `core::decide_update_push`
+decides: off, Push is offered; on, BetterPullReview presses that same Push;
+on but GitHub's branch moved, nothing is pushed and the row says so. The
+choice is not stored. The earlier Agent tab turn in the review session, which told the agent to
+push, is removed. No acceptance criterion is rewritten; the card holds the
+evidence.
 
 ## Acceptance criteria
 

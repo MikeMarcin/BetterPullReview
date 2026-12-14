@@ -34,7 +34,7 @@ Earlier wording of the amended criteria:
 
 [BPR-2105](../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md)
 is Done and stands; its control gains the behaviour of the first row through
-[BPR-2571](../issues/10-backlog/BPR-2571-the-stages-address-feedback-and-the-proposal.md).
+[BPR-2571](../issues/60-done/BPR-2571-the-stages-address-feedback-and-the-proposal.md).
 
 ## Problem and grounded current behavior
 
@@ -165,6 +165,6 @@ a drawer tab of that window (Evidence is cut from 0.5.0).
 ## Proposed delivery
 
 [Address feedback and the association](../issues/60-done/BPR-2105-address-feedback-and-the-pull-request-association.md),
-[feedback items and their placement](../issues/40-parked/BPR-2106-feedback-items-placement-and-dispositions.md)
+[feedback items and their placement](../issues/60-done/BPR-2106-feedback-items-placement-and-dispositions.md)
 and [closeout](../issues/10-backlog/BPR-2107-close-rfc-0122.md) form the first
 [milestone](plans/address-review-feedback-v1/milestone-plan.json).

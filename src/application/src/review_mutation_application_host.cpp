@@ -98,7 +98,7 @@ namespace bpr::application {
 	{
 		// RFC-BPR-0139 AC10. A babysitting grant permits its one act through
 		// the babysitting host and nothing here: it never binds.
-		if (Kind == kind::babysitting || Revoked.load(std::memory_order_acquire)
+		if (Kind == kind::babysitting || Kind == kind::babysitting_press || Revoked.load(std::memory_order_acquire)
 			|| aScope.ApplicationSession.value() == 0U
 			|| aScope.WorkbenchGeneration.value() == 0U
 			// [[BPR-1826]]. A closed or merged pull request's binding binds
@@ -599,6 +599,38 @@ namespace bpr::application {
 		}
 	}
 
+	review_mutation_execution_authority::review_mutation_execution_authority(core::pull_request_ref aRef, const core::babysat_act_kind aAct, const std::chrono::steady_clock::time_point aExpiresAt) noexcept
+		: BabysatRef{ std::move(aRef) }
+		, BabysatAct{ aAct }
+		, ExpiresAt{ aExpiresAt }
+		, Kind{ kind::babysitting_press }
+	{
+	}
+
+	auto review_mutation_execution_authority::consume_press(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) noexcept -> bool
+	{
+		std::scoped_lock lock{ Mutex };
+		if (Kind != kind::babysitting_press || Revoked.load(std::memory_order_acquire) || BabysatRef != std::optional{ aRef } || BabysatAct != aAct) {
+			return false;
+		}
+		if (std::chrono::steady_clock::now() >= ExpiresAt) {
+			Revoked.store(true, std::memory_order_release);
+			return false;
+		}
+		auto expected = false;
+		return Consumed.compare_exchange_strong(expected, true, std::memory_order_acq_rel, std::memory_order_acquire);
+	}
+
+	auto issue_babysitting_press_grant(const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) -> babysitting_grant
+	{
+		return std::shared_ptr<review_mutation_execution_authority>{ new review_mutation_execution_authority{ aRef, aAct, std::chrono::steady_clock::now() + std::chrono::minutes{ 5 } } };
+	}
+
+	auto consume_babysitting_press_grant(const babysitting_grant& aGrant, const core::pull_request_ref& aRef, const core::babysat_act_kind aAct) noexcept -> bool
+	{
+		return aGrant != nullptr && aGrant->consume_press(aRef, aAct);
+	}
+
 	void review_mutation_execution_authority::revoke() noexcept
 	{
 		std::scoped_lock lock{ Mutex };
@@ -1038,6 +1070,9 @@ namespace bpr::application {
 		/// held to the thread: its path and the commit it was written on, the
 		/// designated target and actor. No line, selection or source is read,
 		/// and none is published: GitHub takes the reply by the thread alone.
+		/// RFC-BPR-0123 and RFC-BPR-0124 ([[BPR-2112]]). Draft replies binds
+		/// a reply to a thread that is not outdated too, so the thread may have
+		/// been written on the head.
 		[[nodiscard]] auto validate_thread_reply(
 			const review_mutation_publication_request& aRequest) const
 			-> std::expected<validated_publication, review_mutation_failure>
@@ -1049,9 +1084,7 @@ namespace bpr::application {
 				return std::unexpected(review_mutation_failure::unsupported);
 			}
 			const auto& thread = *aRequest.ThreadReply;
-			// A thread written on the head is not outdated: it has a line.
-			if (!thread.OriginalCommit.valid() || thread.OriginalCommit == Coordinator.designated().ExpectedHead
-				|| thread.OriginalCommit.algorithm() != Coordinator.designated().ExpectedHead.algorithm()) {
+			if (!thread.OriginalCommit.valid() || thread.OriginalCommit.algorithm() != Coordinator.designated().ExpectedHead.algorithm()) {
 				return std::unexpected(review_mutation_failure::unsupported);
 			}
 			auto path = portable_path_text(std::filesystem::path{ thread.Path, std::filesystem::path::generic_format });

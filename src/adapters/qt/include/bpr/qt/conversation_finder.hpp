@@ -383,6 +383,13 @@ namespace bpr::qt {
 		/// \details A saved draft names its card's identity in Cards (its
 		/// thread for a reply), a Local comment its Local card's.
 		[[nodiscard]] auto found_threads() const -> std::optional<std::set<std::string>>;
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). My drafts and Local comments
+		/// that Tree lists under every filter, as Cards' notes, labelled as
+		/// their rows are.
+		[[nodiscard]] auto listed_notes() const -> std::vector<conversation_cards_view::discuss_note>;
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). Goes where Return on my row \p aId
+		/// goes; false when it has nowhere to go (a comment on no file).
+		auto open_mine(const std::string& aId) -> bool;
 		/// \brief Told after every change of what Tree lists.
 		void set_filters_observer(std::function<void()> aObserver);
 		/// \brief The search field's frame: its lens, the field, Clear and

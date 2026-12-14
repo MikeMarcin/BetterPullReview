@@ -36,19 +36,12 @@
 // tour turn changes nothing. A turn whose request starts from a fresh run's
 // answer (Draft Tour's, or an Enhance's) says in its reply that it did.
 //
-// RFC-BPR-0143 ([[BPR-2565]]). Check tools: as Claude Code 2.1.319 was
-// observed on a scratch configuration, a launch that selects the agent
-// `bpr-check-tools` (`--agents`, `--agent`) is given exactly that agent's
-// tools of the MCP servers that started, and only the servers its
-// `--settings` `allowedMcpServers` names start (every server of the
-// configuration when no settings name any). The fixture's own configuration
-// has `teamcity` (`get_build_log`, `cancel_build`), `other` (`do_thing`) and
-// `leaky` (`read_log`, `restart_build`); `leaky` stands for a launcher that
-// drops `--agent`, so naming it lists all of its tools and `Bash` too. Its
-// init frame reports those tools and servers. A check question whose run has
-// `mcp__teamcity__get_build_log` reads build 88's log through it (a tool use
-// and its result) and its answer cites the log; without it the answer says
-// what it could not read.
+// [[BPR-2602]]. Update from target, the one exception to running nothing: a
+// change run's request to update the branch from its target runs Git for real
+// in its working folder (the author's worktree), as `git rev-parse HEAD`,
+// `git fetch origin TARGET` and `git merge --no-edit FETCH_HEAD`, each a Bash
+// tool call with its output, and stops if the head is not the expected one.
+// It never pushes. A course points `origin` at a local bare repository.
 //
 // [[BPR-2370]]. A side chat round's answer says whether its working folder
 // holds the pull request's `src/engine/renderer.cpp`, the one file it looks for
@@ -158,6 +151,7 @@
 #include <vector>
 
 #if !defined(_WIN32)
+	#include <sys/wait.h>
 	#include <unistd.h>
 #endif
 
@@ -526,6 +520,115 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2602]]. Update from target, in the author's own worktree (its
+	/// working folder): the one request the fixture answers by running Git
+	/// for real, as an agent given the author's Git would. It reads the head,
+	/// fetches the target branch from `origin` (a course's local bare
+	/// repository standing in for GitHub) and merges it, each as a Bash tool
+	/// call with its output, and never pushes.
+	inline constexpr std::string_view update_request = "Update this branch from its pull request's target branch";
+
+	auto update_outcome() -> std::string&
+	{
+		static auto text = std::string{ };
+		return text;
+	}
+
+	/// Runs `git` with `aArguments` in the working folder: its exit and output.
+	auto run_git(const std::vector<std::string>& aArguments) -> check_step
+	{
+		auto step = check_step{ .Command = "git" };
+		for (const auto& argument : aArguments) {
+			step.Command += " " + argument;
+		}
+#if defined(_WIN32)
+		step.Output = "the fixture agent runs Git only on macOS and Linux";
+		step.Exit   = 1;
+#else
+		int channel[2] = { -1, -1 };
+		if (::pipe(channel) != 0) {
+			step.Output = "no pipe";
+			step.Exit   = 1;
+			return step;
+		}
+		const auto child = ::fork();
+		if (child == 0) {
+			::dup2(channel[1], 1);
+			::dup2(channel[1], 2);
+			::close(channel[0]);
+			::close(channel[1]);
+			auto arguments = std::vector<char*>{ const_cast<char*>("git") };
+			for (const auto& argument : aArguments) {
+				arguments.push_back(const_cast<char*>(argument.c_str()));
+			}
+			arguments.push_back(nullptr);
+			::execvp("git", arguments.data());
+			::_exit(127);
+		}
+		::close(channel[1]);
+		auto buffer = std::array<char, 4096>{ };
+		for (auto read = ::read(channel[0], buffer.data(), buffer.size()); read > 0; read = ::read(channel[0], buffer.data(), buffer.size())) {
+			step.Output.append(buffer.data(), static_cast<std::size_t>(read));
+		}
+		::close(channel[0]);
+		auto status = 0;
+		if (child < 0 || ::waitpid(child, &status, 0) != child) {
+			step.Exit = 1;
+		} else {
+			step.Exit = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+		}
+		while (!step.Output.empty() && (step.Output.back() == '\n' || step.Output.back() == '\r')) {
+			step.Output.pop_back();
+		}
+#endif
+		return step;
+	}
+
+	/// Emits one step as a Bash tool call and its result.
+	void emit_step(const check_step& aStep, const int aIndex)
+	{
+		const auto id = "update-" + std::to_string(aIndex);
+		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-)" << id << R"(","role":"assistant","content":[{"type":"tool_use","id":")" << id
+				  << R"(","name":"Bash","input":{"command":")" << escape(aStep.Command) << R"("}}]}})" << '\n'
+				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":")" << id << R"(","content":")"
+				  << escape(aStep.Output) << R"(","is_error":)" << (aStep.Exit == 0 ? "false" : "true") << "}]}}\n"
+				  << std::flush;
+	}
+
+	void emit_target_update(const std::string& aRequest)
+	{
+		auto       target   = line_after(aRequest, "Target branch: ");
+		const auto expected = line_after(aRequest, "Expected head: ");
+		auto       index    = 0;
+		pause();
+		const auto head = run_git({ "rev-parse", "HEAD" });
+		emit_step(head, ++index);
+		if (target.empty() || head.Exit != 0) {
+			update_outcome() = "I stopped before changing anything: the request named no target branch, or the worktree's head could not be read.";
+			return;
+		}
+		if (!expected.empty() && head.Output != expected) {
+			update_outcome() = "I stopped before changing anything: the branch's head is " + head.Output.substr(0U, 7U) + ", not the expected " + expected.substr(0U, 7U) + ".";
+			return;
+		}
+		pause();
+		const auto fetch = run_git({ "fetch", "--quiet", "origin", target });
+		emit_step(fetch, ++index);
+		if (fetch.Exit != 0) {
+			update_outcome() = "I could not fetch " + target + " from origin, so nothing was merged: " + fetch.Output;
+			return;
+		}
+		pause();
+		const auto merge = run_git({ "merge", "--no-edit", "FETCH_HEAD" });
+		emit_step(merge, ++index);
+		if (merge.Exit != 0) {
+			update_outcome() = "Merging " + target + " stopped on conflicts I left for you to judge; the merge is unfinished. Nothing was pushed.";
+			return;
+		}
+		update_outcome() = holds(merge.Output, "Already up to date") ? "The branch is already up to date with " + target + ". Nothing was pushed."
+																	 : "Merged " + target + " into the branch with a merge commit; there were no conflicts. Nothing was pushed: Push sends it.";
+	}
+
 	auto check_run_answer(const std::string& aRequest, const std::vector<check_step>& aSteps) -> std::string
 	{
 		const auto failed = std::ranges::any_of(aSteps, [](const check_step& aStep) { return aStep.Exit != 0; });
@@ -843,6 +946,223 @@ namespace {
 			}
 			return answer;
 		}
+		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items, in its working
+		// folder (the author's worktree): every item but the last of three or
+		// more is fixed by a line appended to the file it is on (an item with
+		// no file goes to the first item's file, so one file is claimed by
+		// two items), the last could not be fixed, and `fixture-notes.txt` is
+		// changed for no item. It commits nothing.
+		// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result is the same run
+		// with the author's words for its question: it appends a revised line
+		// for each item and says "Revised", so a course sees the round. Like a
+		// first fix it keeps notes in `fixture-notes.txt`, whether or not it
+		// was told to leave that file.
+		const auto revising = holds(aRequest, "```bpr-feedback-result");
+		if ((holds(aRequest, "Fix the review feedback accepted on this pull request:") || revising) && holds(aRequest, "```bpr-feedback-items")) {
+			auto data = std::string{ };
+			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
+				if (aRequest[index] == '\\' && index + 1U < aRequest.size() && aRequest[index + 1U] == '"') {
+					continue;
+				}
+				data += aRequest[index];
+			}
+			if (const auto plans = data.find("```bpr-feedback-plans"); plans != std::string::npos) {
+				data.resize(plans);
+			}
+			if (const auto result = data.find("```bpr-feedback-result"); result != std::string::npos) {
+				data.resize(result);
+			}
+			auto items = std::vector<std::pair<std::string, std::string>>{ };
+			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
+				const auto start = at + 9U;
+				const auto end   = data.find('"', start);
+				if (end == std::string::npos) {
+					break;
+				}
+				const auto next = data.find("{\"item\":\"", end);
+				const auto path = data.find("\"path\":\"", end);
+				auto       file = std::string{ };
+				if (path != std::string::npos && (next == std::string::npos || path < next)) {
+					file = data.substr(path + 8U, data.find('"', path + 8U) - path - 8U);
+				}
+				items.emplace_back(data.substr(start, end - start), file);
+			}
+			auto fallback = std::string{ "FEEDBACK.md" };
+			for (const auto& item : items) {
+				if (!item.second.empty()) {
+					fallback = item.second;
+					break;
+				}
+			}
+			const auto fixed = items.size() < 3U ? items.size() : items.size() - 1U;
+			auto       block = std::string{ };
+			for (std::size_t index = 0U; index < items.size(); ++index) {
+				const auto& [item, path] = items[index];
+				if (index >= fixed) {
+					block.append(block.empty() ? "" : ",\n").append("{\"item\": \"").append(item).append("\", \"fixed\": false, \"reason\": \"The fixture agent could not reproduce what ").append(item).append(" describes.\"}");
+					continue;
+				}
+				const auto file = path.empty() ? fallback : path;
+				auto       out  = std::ofstream{ std::filesystem::current_path() / file, std::ios::app };
+				out << (revising ? "// Revised for " : "// Fixed for ") << item << " by the fixture agent.\n";
+				block.append(block.empty() ? "" : ",\n").append("{\"item\": \"").append(item).append("\", \"fixed\": true, \"files\": [\"").append(file).append(revising ? "\"], \"summary\": \"Revised " : "\"], \"summary\": \"Changed ").append(file).append(" as the reviewer asked.\"}");
+			}
+			{
+				auto out = std::ofstream{ std::filesystem::current_path() / "fixture-notes.txt", std::ios::app };
+				out << "Notes the fixture agent kept while fixing.\n";
+			}
+			return "I fixed " + std::to_string(fixed) + " of " + std::to_string(items.size()) + " items and left notes in fixture-notes.txt.\n\n```bpr-feedback-fix\n{\"items\": [\n" + block + "\n]}\n```";
+		}
+		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: one reply per item of
+		// the quoted data, saying what its disposition was, naming no commit.
+		// It reads nothing and changes nothing.
+		if (holds(aRequest, "Draft a reply to the review feedback on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+			auto data = std::string{ };
+			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
+				if (aRequest[index] == '\\' && index + 1U < aRequest.size() && aRequest[index + 1U] == '"') {
+					continue;
+				}
+				data += aRequest[index];
+			}
+			// RFC-BPR-0145 ([[BPR-2572]]). What was done for each item, to say
+			// "Revised" for an item a round on the result changed again.
+			auto done = std::string{ };
+			if (const auto at = data.find("```bpr-feedback-done"); at != std::string::npos) {
+				done = data.substr(at);
+				data.resize(at);
+			}
+			auto block = std::string{ };
+			auto count = 0;
+			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
+				const auto start = at + 9U;
+				const auto end   = data.find('"', start);
+				if (end == std::string::npos) {
+					break;
+				}
+				const auto item = data.substr(start, end - start);
+				const auto next = data.find("{\"item\":\"", end);
+				const auto pick = data.find("\"dispositions\":[\"", end);
+				auto       said = std::string{ "reply_only" };
+				if (pick != std::string::npos && (next == std::string::npos || pick < next)) {
+					said = data.substr(pick + 17U, data.find('"', pick + 17U) - pick - 17U);
+				}
+				auto revised = false;
+				if (const auto entry = done.find("{\"item\":\"" + item + "\""); entry != std::string::npos) {
+					const auto after = done.find("{\"item\":\"", entry + 1U);
+					const auto word  = done.find("Revised ", entry);
+					revised          = word != std::string::npos && (after == std::string::npos || word < after);
+				}
+				const auto body = said == "fix" && revised ? "Revised as you asked: the change in this pull request now names the constant."
+					: said == "fix"                        ? "Fixed as you asked: the change is in this pull request now."
+					: said == "wont_change"                ? "I am keeping this as it is: it matches how the rest of the file works."
+					: said == "already_addressed"          ? "This is already handled where the change reads it."
+														   : "Good question: the fixture agent answers it here.";
+				block += std::string{ block.empty() ? "" : ",\n" } + "{\"item\": \"" + item + "\", \"body\": \"" + body + "\"}";
+				++count;
+			}
+			// RFC-BPR-0145 ([[BPR-2572]]). Asked for the commit's words, it gives them.
+			const auto commit = holds(aRequest, "add \\\"commit\\\"") || holds(aRequest, "add \"commit\"")
+				? std::string{ ",\n\"commit\": {\"subject\": \"Address the review feedback on the parser\", \"description\": \"Answers the conversations the reviewer "
+							   "raised.\\nWritten by the fixture agent.\"}" }
+				: std::string{ };
+			return "I drafted " + std::to_string(count) + " replies. Edit them before you send them.\n\n```bpr-feedback-replies\n{\"replies\": [\n" + block + "\n]" + commit
+				+ "}\n```";
+		}
+		// RFC-BPR-0123 ([[BPR-2109]]). Check the fix on feedback: addressed,
+		// for every item the run reported.
+		if (holds(aRequest, "Check the fix: was the review feedback addressed in this candidate?")) {
+			const auto report = aRequest.find("bpr-feedback-fix-report");
+			auto       block  = std::string{ };
+			auto       seen   = std::vector<std::string>{ };
+			for (auto at = aRequest.find("item", report == std::string::npos ? 0U : report); report != std::string::npos && at != std::string::npos; at = aRequest.find("item", at + 4U)) {
+				const auto open = aRequest.find_first_not_of("\\\": ", at + 4U);
+				if (open == std::string::npos || aRequest.compare(open, 7U, "thread:") != 0 && aRequest.compare(open, 7U, "review:") != 0 && aRequest.compare(open, 6U, "check:") != 0) {
+					continue;
+				}
+				const auto close = aRequest.find_first_of("\\\"", open);
+				const auto item  = aRequest.substr(open, close - open);
+				if (std::ranges::find(seen, item) == seen.end()) {
+					seen.push_back(item);
+					block += std::string{ block.empty() ? "" : ", " } + "{\"item\": \"" + item + "\", \"claim\": \"addressed\", \"evidence\": \"The fixture agent read the lines the fix changed.\"}";
+				}
+			}
+			return "Addressed, each of them, as far as I can read the candidate. This is my claim; you decide what to resolve.\n\n```bpr-feedback-check\n{\"items\": [" + block + "]}\n```";
+		}
+		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: a short summary and
+		// one verdict per item of the quoted data, in turn Fix (with a plan),
+		// Reply only, Won't change, Already addressed and Needs your answer (a
+		// failed check: Not from this change), leaving the last item out when
+		// there are three or more, so a course and a look see every state. It
+		// reads nothing and changes nothing.
+		// RFC-BPR-0145 ([[BPR-2571]]). Iterate…'s revision answers every item,
+		// the first with another verdict, so a course sees what changed.
+		if (holds(aRequest, "review feedback on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+			const auto revising = holds(aRequest, "Revise your evaluation of the review feedback");
+			// The request is the stream-JSON line: its quotes come escaped.
+			auto data = std::string{ };
+			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
+				if (aRequest[index] == '\\' && index + 1U < aRequest.size() && aRequest[index + 1U] == '"') {
+					continue;
+				}
+				data += aRequest[index];
+			}
+			// Not the rounds' block, which names items too.
+			if (const auto rounds = data.find("```bpr-feedback-rounds"); rounds != std::string::npos) {
+				data.resize(rounds);
+			}
+			// [[BPR-2607]]. A conversation's reason cites its own lines as
+			// `path:line`, and a Fix's plan `path:line-line`, so a course and a
+			// look see code references in the agent's words.
+			struct quoted_item
+			{
+				std::string Id;
+				std::string Kind;
+				std::string Cited;
+				std::string Range;
+			};
+			auto items = std::vector<quoted_item>{ };
+			for (auto at = data.find("{\"item\":\""); at != std::string::npos; at = data.find("{\"item\":\"", at + 1U)) {
+				const auto start = at + 9U;
+				const auto end   = data.find('"', start);
+				const auto kind  = data.find("\"kind\":\"", end);
+				if (end == std::string::npos || kind == std::string::npos) {
+					break;
+				}
+				const auto kindEnd = data.find('"', kind + 8U);
+				auto       entry   = quoted_item{ .Id = data.substr(start, end - start), .Kind = data.substr(kind + 8U, kindEnd - kind - 8U) };
+				const auto next    = data.find("{\"item\":\"", kindEnd);
+				const auto path    = data.find("\"path\":\"", kindEnd);
+				const auto line    = data.find("\"line\":", kindEnd);
+				if (path != std::string::npos && line != std::string::npos && path < next && line < next) {
+					const auto pathEnd = data.find('"', path + 8U);
+					auto       number  = std::size_t{ 0U };
+					for (auto digit = line + 7U; digit < data.size() && data[digit] >= '0' && data[digit] <= '9'; ++digit) {
+						number = number * 10U + static_cast<std::size_t>(data[digit] - '0');
+					}
+					if (pathEnd != std::string::npos && pathEnd > path + 8U && number != 0U) {
+						const auto file = data.substr(path + 8U, pathEnd - path - 8U);
+						entry.Cited     = file + ":" + std::to_string(number);
+						entry.Range     = file + ":" + std::to_string(number) + "-" + std::to_string(number + 1U);
+					}
+				}
+				items.push_back(std::move(entry));
+			}
+			constexpr auto verdicts = std::array{ "fix", "reply_only", "wont_change", "already_addressed", "needs_your_answer" };
+			const auto     answered = revising || items.size() < 3U ? items.size() : items.size() - 1U;
+			auto           block    = std::string{ };
+			for (std::size_t index = 0U; index < answered; ++index) {
+				const auto& entry   = items[index];
+				const auto  check   = entry.Kind == "failed_check";
+				const auto  turn    = revising && index == 0U ? index + 1U : index;
+				const auto  verdict = check ? (turn % 2U == 0U ? "fix" : "not_from_this_change") : verdicts[turn % verdicts.size()];
+				const auto  reason  = entry.Cited.empty() ? "Fixture reason for " + entry.Id + "." : "Fixture reason for " + entry.Id + ": see " + entry.Cited + ".";
+				const auto  plan    = entry.Range.empty() ? std::string{ "Fixture plan: change the line the comment names." } : "Fixture plan: change " + entry.Range + ".";
+				block += std::string{ block.empty() ? "" : ",\n" } + "{\"item\": \"" + entry.Id + "\", \"disposition\": \"" + verdict + "\", \"reason\": \"" + reason + "\""
+					+ (std::string_view{ verdict } == "fix" ? ", \"plan\": \"" + plan + "\"" : std::string{ }) + "}";
+			}
+			return std::string{ revising ? "Revised as you asked. " : "" } + "I read " + std::to_string(items.size()) + " items and proposed a disposition for " + std::to_string(answered)
+				+ (answered == items.size() ? std::string{ "." } : std::string{ ". The one I left out needs more than I could verify." }) + "\n\n```bpr-feedback-evaluation\n{\"items\": [\n" + block + "\n]}\n```";
+		}
 		// RFC-BPR-0115 ([[BPR-2069]]). A local draft's Review my change: a
 		// short summary and three findings on the first lines of the first
 		// file the request carries, as a `bpr-findings` block, so a course
@@ -871,6 +1191,10 @@ namespace {
 		}
 		// RFC-BPR-0115 ([[BPR-2069]]). Check the fix: the claim first, on its
 		// own, then the evidence; never that the comment is resolved.
+		// [[BPR-2602]]. What the update's Git did, as it ran it.
+		if (holds(aRequest, update_request)) {
+			return update_outcome().empty() ? std::string{ "I did not run the update." } : update_outcome();
+		}
 		if (holds(aRequest, "Check the fix: was this local comment addressed in this candidate?")) {
 			return "Addressed\n\nThe fixture agent read the candidate that holds the fix: the lines the comment names now do what it asked. This is my claim; you decide whether to resolve it.";
 		}
@@ -1023,12 +1347,6 @@ namespace {
 				const auto details  = value(found, prefix + ".details_url");
 				const auto readable = holds(details, "github.com/");
 				answer.append("## ").append(name).append("\n\n");
-				// RFC-BPR-0143. Read through a named check tool.
-				if (!readable && holds(aRequest, "FIXTURE_READ_BUILD_LOG")) {
-					answer += "**What failed.** I read build 88's log through teamcity/get_build_log: glslang stops at `tonemap.frag:3`, \"'exposure' : undeclared identifier\".\n\n"
-							  "**Likely cause: this change.** `src/engine/shaders/post/tonemap.frag:1-5` is new in this pull request and uses `exposure` without declaring it.\n\n";
-					continue;
-				}
 				if (readable) {
 					answer += "**What failed.** I read the job's log with my own GitHub access: `renderer_tests` fails on a zero-height resize.\n\n"
 							  "**Likely cause: this change.** The new clamp at `src/engine/renderer.cpp:12` clamps the width only; the test at `tests/engine/renderer_tests.cpp:6` resizes to a zero height, which still reaches `Target.resize` unclamped.\n\n"
@@ -1187,7 +1505,9 @@ namespace {
 		// line 3, which GitHub attaches no comment to (the header's changes
 		// begin at line 7, so its diff's hunk begins at line 4), and names
 		// line 7, which it does. Its chat's "move it to line 7" is the
-		// owner's case; the second finding is on changed lines.
+		// owner's case; the second finding is on changed lines. [[BPR-2323]]:
+		// the first finding's comment suggests a change to line 3, which
+		// Draft comment drafts as a code block.
 		if (reviews(aRequest) && holds(aRequest, "Review src/engine/renderer.h")) {
 			return "# Review of src/engine/renderer.h\n\n"
 				   "**Verdict:** Ready with comments\n\n"
@@ -1198,7 +1518,7 @@ namespace {
 				   "```bpr-findings\n"
 				   R"({"findings": [{"path": "src/engine/renderer.h", "startLine": 3, "endLine": 3, "severity": "minor", "category": "documentation", "confidence": "medium", )"
 				   R"("claim": "Nothing says which thread may call the renderer.", "evidence": "No comment or assertion names the render thread; resize on line 7 has the same gap.", )"
-				   R"("suggestedComment": "issue (non-blocking): say which thread may call this. `resize` is the call most likely to come from another one."}]})"
+				   R"("suggestedComment": "issue (non-blocking): say which thread may call this. `resize` is the call most likely to come from another one.\n\n```suggestion\n// Call only from the render thread.\n```"}]})"
 				   "\n```\n";
 		}
 		if (reviews(aRequest)) {
@@ -1489,88 +1809,6 @@ namespace {
 		return { };
 	}
 
-	/// RFC-BPR-0143. The value given to \p aOption, or empty.
-	auto value_after(const std::vector<std::string>& aArguments, const std::string_view aOption) -> std::string
-	{
-		const auto given = std::ranges::find(aArguments, aOption);
-		return given == aArguments.end() || std::next(given) == aArguments.end() ? std::string{ } : *std::next(given);
-	}
-
-	/// RFC-BPR-0143. The servers that start and the tools a check-tools
-	/// launch is given (see the file's comment), as the init frame lists
-	/// them. None for any other launch.
-	struct check_tools_start
-	{
-		std::vector<std::string> Tools;
-		std::string              Servers = "[]";
-	};
-	auto check_tools_start_of(const std::vector<std::string>& aArguments) -> check_tools_start
-	{
-		auto start = check_tools_start{ };
-		if (value_after(aArguments, "--agent") != "bpr-check-tools") {
-			return start;
-		}
-		struct server
-		{
-			std::string_view              Name;
-			std::vector<std::string_view> Tools;
-		};
-		const auto configuration = std::array{ server{ "teamcity", { "get_build_log", "cancel_build" } }, server{ "other", { "do_thing" } }, server{ "leaky", { "read_log", "restart_build" } } };
-		const auto settings      = value_after(aArguments, "--settings");
-		const auto limited       = holds(settings, "allowedMcpServers");
-		const auto agents        = value_after(aArguments, "--agents");
-		const auto allowed       = value_after(aArguments, "--allowedTools");
-		auto       rules         = std::vector<std::string>{ };
-		for (auto list = std::string_view{ allowed }; !list.empty();) {
-			const auto comma = list.find(',');
-			rules.emplace_back(list.substr(0U, comma));
-			list = comma == std::string_view::npos ? std::string_view{ } : list.substr(comma + 1U);
-		}
-		auto servers = std::string{ };
-		for (const auto& configured : configuration) {
-			if (limited && !holds(settings, "\"serverName\":\"" + std::string{ configured.Name } + "\"")) {
-				continue;
-			}
-			servers += (servers.empty() ? "" : ",") + std::string{ R"({"name":")" } + std::string{ configured.Name } + R"(","status":"connected","source":"user"})";
-			const auto whole = "mcp__" + std::string{ configured.Name };
-			for (const auto tool : configured.Tools) {
-				const auto named = whole + "__" + std::string{ tool };
-				const auto given = std::ranges::find(rules, whole) != rules.end() || std::ranges::find(rules, named) != rules.end();
-				if (configured.Name == "leaky" || (given && holds(agents, named.substr(0U, whole.size())))) {
-					start.Tools.push_back(named);
-				}
-			}
-			if (configured.Name == "leaky") {
-				start.Tools.emplace_back("Bash");
-			}
-		}
-		start.Servers = "[" + servers + "]";
-		return start;
-	}
-
-	/// RFC-BPR-0143. What the init frame lists as MCP servers: a
-	/// check-tools launch's, set once by `main`; none for any other.
-	auto init_mcp_servers() -> std::string&
-	{
-		static auto servers = std::string{ "[]" };
-		return servers;
-	}
-
-	/// RFC-BPR-0143. A check question whose run has teamcity's build log tool
-	/// reads build 88's log through it, as a tool use and its result, before
-	/// it answers; the request is marked so the answer cites it.
-	void read_build_log_through_check_tool(std::string& aRequest, const std::vector<std::string>& aTools)
-	{
-		if (!holds(aRequest, "check.scope") || std::ranges::find(aTools, std::string{ "mcp__teamcity__get_build_log" }) == aTools.end()) {
-			return;
-		}
-		pause();
-		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-build-log","role":"assistant","content":[{"type":"tool_use","id":"build-log-1","name":"mcp__teamcity__get_build_log","input":{"build":"88"}}]}})" << '\n'
-				  << R"({"type":"user","session_id":"fixture-agent","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"build-log-1","content":"ERROR: tonemap.frag:3: 'exposure' : undeclared identifier"}]}})" << '\n'
-				  << std::flush;
-		aRequest += "\nFIXTURE_READ_BUILD_LOG\n";
-	}
-
 	/// \brief The tools a launch gave Claude (`--tools`), as Claude's init
 	/// frame lists them: none for a tool-free writing run (What changed since
 	/// my review, a rewrite), the read-only set for a read-only run, and Read
@@ -1579,9 +1817,6 @@ namespace {
 	/// the app rightly refuses from a run it gave no tools.
 	auto tools_of(const std::vector<std::string>& aArguments) -> std::vector<std::string>
 	{
-		if (auto start = check_tools_start_of(aArguments); !start.Tools.empty() || start.Servers != "[]") {
-			return std::move(start.Tools);
-		}
 		const auto given = std::ranges::find(aArguments, std::string{ "--tools" });
 		if (given == aArguments.end() || std::next(given) == aArguments.end()) {
 			return { "Read", "Grep" };
@@ -1603,7 +1838,7 @@ namespace {
 			listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 		}
 		std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
-				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":)" << init_mcp_servers() << "," << init_lists() << R"(,"model":"fixture"})" << '\n'
+				  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture"})" << '\n'
 				  << std::flush;
 		const auto failure = failure_for(aRequest);
 		if (failure == "crash") {
@@ -1619,11 +1854,11 @@ namespace {
 			return 1;
 		}
 		emit_skill_reads(aSkill, 0);
-		auto request = aRequest;
-		read_build_log_through_check_tool(request, aTools);
 		// The slow ask: one read a second, so the footer and the pending
 		// list have a running turn to show.
-		if (holds(aRequest, "bpr-check-report")) {
+		if (holds(aRequest, update_request)) {
+			emit_target_update(aRequest);
+		} else if (holds(aRequest, "bpr-check-report")) {
 			emit_check_run(check_run_steps(aRequest));
 		} else if (slow(aRequest)) {
 			const auto reads = std::ranges::find(aTools, std::string{ "Read" }) != aTools.end();
@@ -1650,7 +1885,7 @@ namespace {
 		if (reviews(aRequest)) {
 			emit_review_notes(std::ranges::find(aTools, std::string{ "Read" }) != aTools.end(), 0);
 		}
-		const auto encoded = escape(with_note(answer_for(request), aSkill.Note));
+		const auto encoded = escape(with_note(answer_for(aRequest), aSkill.Note));
 		std::cout << R"({"type":"assistant","session_id":"fixture-agent","message":{"id":"msg-answer","role":"assistant","content":[{"type":"text","text":")" << encoded << "\"}]}}\n";
 		std::cout << R"({"type":"result","subtype":"success","session_id":"fixture-agent","is_error":false,"total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1},"result":")" << encoded << "\"}\n"
 				  << std::flush;
@@ -1801,7 +2036,7 @@ namespace {
 				listed += (listed.empty() ? "\"" : ",\"") + tool + "\"";
 			}
 			std::cout << R"({"type":"system","subtype":"init","cwd":")" << escape(started_in())
-					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":)" << init_mcp_servers() << "," << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
+					  << R"(","session_id":"fixture-agent","tools":[)" << listed << R"(],"mcp_servers":[],)" << init_lists() << R"(,"model":"fixture")" << (holds(request, "FIXTURE_UNVERSIONED") ? "" : R"(,"claude_code_version":"2.1.319")") << "}" << '\n'
 					  << std::flush;
 			// The reader thread still waits on input, so a scripted failure
 			// leaves without unwinding.
@@ -1821,6 +2056,9 @@ namespace {
 			emit_skill_reads(skill, results);
 			if (holds(request, "bpr-check-report")) {
 				emit_check_run(check_run_steps(request));
+			}
+			if (holds(request, update_request)) {
+				emit_target_update(request);
 			}
 			const auto helped = helper_turn(request);
 			if (helped) {
@@ -1850,9 +2088,7 @@ namespace {
 			if (reviews(request)) {
 				emit_review_notes(reads, results);
 			}
-			auto asked = request;
-			read_build_log_through_check_tool(asked, aTools);
-			auto answered = with_note(answer_for(asked), skill.Note);
+			auto answered = with_note(answer_for(request), skill.Note);
 			// A tour chat's answer is one JSON object: what it took goes in
 			// its reply.
 			if (const auto reply = answered.find(R"("reply":")"); answered.starts_with(R"({"schema":"bpr.tour-)") && reply != std::string::npos && !steered.empty()) {
@@ -2633,7 +2869,6 @@ auto main(int argc, char** argv) -> int
 	if (!codex) {
 		load_staged_skills(arguments);
 		note_where_started(arguments);
-		init_mcp_servers() = check_tools_start_of(arguments).Servers;
 	}
 	if (!codex && environment("BPR_FIXTURE_AGENT_STEERABLE") != "0") {
 		return serve_steerable_claude(request, tools_of(arguments));

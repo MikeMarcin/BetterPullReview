@@ -64,6 +64,24 @@ namespace bpr::application {
 		std::uint32_t LastLine  = 0U;
 		/// The Local comment a Fix started from, or zero.
 		std::uint64_t Note = 0U;
+		/// [[BPR-2602]]. Update from target: the pull request, its target
+		/// repository (`host/owner/name`) and branch, the head the branch
+		/// must still be at, and Settings → Prompts' guidance.
+		std::uint64_t PullRequest = 0U;
+		std::string   TargetRepository;
+		std::string   TargetRef;
+		std::string   ExpectedHead;
+		std::string   Guidance;
+		/// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix: the answer's form and
+		/// the marked quoted data, sent after `Subject` (the question) and kept
+		/// on no turn.
+		std::string Data;
+		/// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result: a file the
+		/// last run changed that the author edited since, and that is not
+		/// among `Chosen`, is named to the run as one to leave, and put back
+		/// as the author left it if the run changes it anyway.
+		bool                     LeaveHandEdits = false;
+		std::vector<std::string> Chosen;
 	};
 
 	/// \brief What the composition knows that decides a start: the draft's
@@ -120,6 +138,9 @@ namespace bpr::application {
 		std::vector<std::string>      Report;
 		bool                          Unasked = false;
 		std::string                   Answer;
+		/// [[BPR-2602]]. The run ended with nothing failed and left a clean
+		/// merge on the draft's branch (`core::update_settled`).
+		bool Settled = false;
 		/// The run's kind once it ended.
 		std::optional<core::change_run_kind> Ended;
 		/// Why the last press or run did not go as asked.
@@ -127,6 +148,9 @@ namespace bpr::application {
 		/// The last Revert refused, and why.
 		std::string RevertPath;
 		std::string RevertRefusal;
+		/// RFC-BPR-0145 ([[BPR-2572]]). Files the author edited by hand that
+		/// the run was told to leave, sorted.
+		std::vector<std::string> Left;
 		/// The change shown, as the viewer reads it.
 		std::string                               Shown;
 		std::shared_ptr<const local_presentation> Presented;

@@ -34,6 +34,11 @@ namespace bpr::core {
 		review,
 		/// An inline comment thread, on a file and line.
 		thread,
+		/// RFC-BPR-0146 ([[BPR-2578]]). My draft or Local comment, which
+		/// Discuss's Cards lists as a one-line note in its file's place. No
+		/// filter here acts on it: Discuss lists the notes `discuss_lists`
+		/// leaves, and they never fold.
+		note,
 	};
 
 	/// \brief A review's verdict as GitHub states it.
@@ -107,6 +112,11 @@ namespace bpr::core {
 		bool FoldBots = false;
 		/// [[BPR-2171]]. The folds opened by hand, by their rows' `Fold` key.
 		std::set<std::string> Unfolded;
+		/// RFC-BPR-0146 ([[BPR-2578]]). File's Not on a file: only what is on
+		/// no file, the pull request's comments and reviews' summaries. It
+		/// narrows a kept comment too: it is where the list is, not a filter
+		/// on what is in it.
+		bool NotOnAFile = false;
 
 		auto operator==(const timeline_filters&) const -> bool = default;
 	};
@@ -128,6 +138,10 @@ namespace bpr::core {
 		/// [[BPR-2171]]. A run of bot comments folded to one row: how many,
 		/// and whose.
 		bots,
+		/// RFC-BPR-0146 ([[BPR-2578]]). My draft or Local comment, as a
+		/// one-line note: after the last row on its file, or under a file row
+		/// of its own after the conversation; one on no file last of all.
+		note,
 	};
 
 	/// \brief One row of the timeline.
@@ -147,7 +161,7 @@ namespace bpr::core {
 		timeline_verdict Verdict = timeline_verdict::none;
 		/// A comment row's item kind.
 		timeline_item_kind Item = timeline_item_kind::pull_request_comment;
-		/// [[BPR-2171]]. A file row's path.
+		/// [[BPR-2171]]. A file row's path; RFC-BPR-0146, a note's.
 		std::string Path;
 		/// [[BPR-2171]]. What a file or bots row folds: its key, the same
 		/// across arrangements while its first member stays; empty when the
@@ -181,6 +195,9 @@ namespace bpr::core {
 		/// [[BPR-2171]]. Comments held in a closed fold: not listed and not
 		/// counted in `Comments`.
 		std::size_t Folded = 0U;
+		/// RFC-BPR-0146 ([[BPR-2578]]). Note rows: not comments, and not
+		/// counted in `Comments`.
+		std::size_t Notes = 0U;
 
 		auto operator==(const conversation_timeline&) const -> bool = default;
 	};
@@ -227,6 +244,13 @@ namespace bpr::core {
 	/// author is a bot (a comment, a lone thread, or a bundle by its review's
 	/// author) take one `bots` row and are listed only when it is unfolded.
 	/// Folding never hides what a filter shows on its own: it acts after them.
+	///
+	/// RFC-BPR-0146 ([[BPR-2578]]). Notes are not units. Each is placed after
+	/// the last row on its file (a file row or a thread's), after the notes
+	/// already placed there; a note whose file has no row follows the
+	/// conversation under a file row of its own (with `Files`), files in path
+	/// order; a note on no file comes last. Notes on one file keep line
+	/// order. With `NotOnAFile`, a note on a file is left out.
 	[[nodiscard]] auto arrange_conversation_timeline(std::span<const timeline_item> aItems, const timeline_filters& aFilters = { })
 		-> conversation_timeline;
 

@@ -389,7 +389,7 @@ An accepted folder becomes the pull request's worktree: its local draft is
 associated with the pull request, targets the pull request's base, and the
 window shows it in Author. Opening the pull request again offers **Open
 Worktree** instead. Setting a worktree up is available where the author's
-own Git runs (macOS and Linux).
+own Git runs: macOS, Linux and, since [[BPR-2603]], Windows.
 
 Author finds the clone the way agent setup does ([[BPR-2510]]): the clone
 linked for the agent's review of the repository, otherwise the clones in
@@ -415,6 +415,31 @@ checked out and says to pull there.
 A remembered worktree is checked before it is reopened: if its folder is gone
 or it is on another branch, the row says so in plain words and the clones are
 looked in again.
+
+### Update from target
+
+With the pull request's worktree open, Author's Workflow has an **Update from
+<target>** row just before the push row, with **Update with Agent**
+([[BPR-2602]], RFC-BPR-0115's owner amendment of 2026-12-09). The press is a
+change run in that worktree: after the change-run grant, the selected agent
+fetches the target branch through the author's own Git and remotes, merges it
+in, resolves conflicts and commits the merge, following Settings → Prompts'
+**Update from target**. It never pushes; the row says "Merges <target> here;
+you push it". While it runs the row shows **Push when the merge finishes**,
+off for each new run and changeable until it ends, where the push will show up,
+as GitHub's auto-merge choice does (owner, 2026-12-10: "check box is right
+after you start the merge. Where the push will show up... like github
+auto-merge option"). When the merge finishes cleanly GitHub's branch is read
+again; with the choice off, Author's **Push** is offered and the author
+presses it; with it on, BetterPullReview presses that same Push for this run.
+Push sends only a fast-forward and never forces: when GitHub's branch moved
+meanwhile nothing is pushed and the row says so. A merge that did not finish
+(conflicts left, uncommitted files, nothing merged) offers no push. Overview offers no update action. When GitHub reports
+a merge conflict, Overview's Status offers **Update from target with agent**
+as a shortcut: it brings Author forward on Workflow and starts the same run.
+The row and the shortcut are absent where the author's Git is not qualified
+(Windows), where the pull request has no worktree of its own yet (Open
+Worktree is not offered), and to anyone but the author.
 
 ### The Unpublished mark on Home
 
@@ -483,6 +508,96 @@ is guessed. GitHub's outdated mark is shown where GitHub gives it. Each item
 takes a private **disposition** (Fix, Reply only, Won't change or Already
 addressed; a failed check Fix or Not from this change), kept with the draft
 like a note: choosing one sends nothing to GitHub.
+
+**Evaluate feedback** (RFC-BPR-0123, [[BPR-2108]]), in the agent accent beside
+the counts, asks the chosen agent one read-only question about every item, or
+only the items the author selected ([[BPR-2607]]: an item's leading **Select**
+box, or a click on its card; the press then says **Evaluate N selected**, and
+the selection was for that press): a tool-free run over the captured
+candidate, on the draft's own `feedback` conversation, briefed by the built-in prompt `local-draft.feedback-evaluate`
+(Settings › Agents › Built-in prompts, Local drafts) alone. The reviewers' and
+checks' words go after the question as marked quoted data, JSON strings in one
+fenced block, and are kept on no turn; a conversation that instructs the
+agent changes neither the question, the prompt, the run's path nor its grant.
+For each item the agent proposes a disposition or **Needs your answer**, with
+its reason, a plan for Fix and the lines it cites, shown on the item in the
+agent's ink as the agent's. A `path:line` or `path:first-last` in the reason or
+plan that names a file the candidate changes is a link that opens those lines
+of the candidate ([[BPR-2607]]); the link names its place in a list, never an
+address. An item asked about and not answered says **Not
+evaluated**; a comment after the evaluation is marked on the proposal. No
+disposition changes until the author presses **Accept** on an item, or
+**Accept all (N)**, which takes the proposal of every item the author has not
+decided and keeps a disposition set by hand. The latest evaluation is kept
+with the draft and a new one replaces it; Stop ends a run and keeps the last.
+The agent resolves nothing, posts nothing and marks nothing Done.
+
+Feedback is a workflow of four **stages** (RFC-BPR-0145, [[BPR-2571]]): The
+feedback, The proposal, Changes and replies, Published. A strip at the top
+marks the current one and holds its decision. The core decides the stage
+from what exists: changes not pushed or draft replies not sent put it at
+Changes and replies; otherwise an evaluation current for some item at The
+proposal; otherwise The feedback. It is not a mode. At The feedback the
+decision is **Address feedback** (**Fix the failure** when the only items are
+failed required checks): with no current evaluation and an agent set up it
+starts Evaluate feedback and is drawn in the agent accent; its menu's
+**Without an Agent**, or no agent, opens the items and starts nothing. A press
+from Home, the pull request's header or Pull Request › Address Feedback is
+decided the same way once the items are read; Pull Request › Address Feedback
+Without an Agent never starts one. An evaluation prepared beforehand is
+current, so the press opens on the proposal. The proposal's only stage
+buttons are **Implement** and **Iterate…**. An item proposed Needs your answer
+has a one-line place to answer, kept with the evaluation. Iterate… opens a
+one-line field under the strip, never a dialog; clicking an item's card (or
+Space on it) makes the words about the selected items. Return sends them as a
+further read-only turn of the evaluation's conversation: my words are the
+question, and the last proposal, my earlier words and answers and the
+dispositions I set go as quoted data with the reviewers'. The revision
+replaces the proposal, marks **Changed** where it differs from the round
+before, and leaves every disposition as it was.
+
+### The replies view
+
+Every unsent draft reply of the pull request is read together on one
+**Replies** sheet over the window (RFC-BPR-0145 AC07, [[BPR-2573]]; the
+owner's design-round choice B). It opens from Feedback's **Replies** and from
+the Overview's title line (**3 replies**), on a pull request the viewer
+authored or one they review. Each reply shows who raised the conversation, its
+file and line, the comment it answers (the latest that is not the viewer's),
+the code that comment is on from the file's patch, and, on the viewer's own
+pull request, the item's disposition; beneath, the draft, editable where it
+stands. The code wears the comparison's syntax colours, code font and gutter,
+classified by the same highlighter by the file's path, with the commented
+line marked; a file no definition reads is in plain ink. The sheet is as long
+as its replies, up to the window's height. **Hold back** keeps a reply a draft that is not sent with the rest
+(kept with the draft, so it survives a restart) and **Send with the rest**
+lets it go; **Discard** asks once and deletes it. The sheet is a presentation
+of the draft roster, not a second store. An edit is saved when the keyboard
+leaves the reply; Tab walks each reply's words, Hold back and Discard in
+order (where the platform tabs to every control; otherwise the words); Escape
+or Done closes the sheet. Nothing here is sent to GitHub, and no reply needs a
+press of its own to be sent.
+
+## Discuss: one page for the conversation (RFC-BPR-0146)
+
+The window's modes are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4
+on my own pull request or local draft. Discuss is the one page for the whole
+pull request's conversation, with two layouts of the same conversations:
+**Tree**, one line per post on rails, grouped by file (the page that was
+Threads), and **Cards**, each thread a card that reads and answers in place.
+One bar serves both, the same widget in either layout: Find a thread, the
+quick filters the reviewer chose in Settings, a Filters menu holding every
+filter, a pill for each filter on and not quick, Clear filters, the counts,
+Collapse all, Expand all and the Tree | Cards switch. Every filter means the
+same in both layouts, and both list the same conversations, save the runs of
+bot comments Cards folds under Hide bots. ⌘J switches the layout in Discuss
+and opens Tree from Overview or Review; ⌘F finds a thread while Discuss
+shows. The layout and Discuss's filters are remembered for the profile and
+taken when a window opens a pull request; the quick filters are a profile
+setting every open window follows. Nothing here reaches GitHub beyond what
+Reply, Quote, Resolve and the composer already send. The
+[workbench specification](../ux/workbench-specification.md) holds the
+detail.
 
 ## Explicit non-goals
 

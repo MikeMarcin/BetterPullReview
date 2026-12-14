@@ -65,7 +65,7 @@ namespace bpr::app {
 			// [[BPR-1365]]. The entry this window is reading, so Home can tell
 			// the open review from a selected row.
 			const auto open = ReadingDestination.has_value() && entry.Destination == *ReadingDestination;
-			projection.Entries.push_back({ entry.Destination, entry.Title, entry.ViewedAt, resumable, open, entry.Draft });
+			projection.Entries.push_back({ entry.Destination, entry.Title, entry.ViewedAt, resumable, open, entry.Draft, entry.Author });
 			map.push_back(index);
 		}
 		RecentIndexMap = std::move(map);
@@ -244,9 +244,9 @@ namespace bpr::app {
 		const auto& destination = recent[index].Destination;
 		retire_setup_effects();
 		cancel_restoration(true);
-		// [[BPR-1475]]. Even the pull request this window already shows is
-		// read fresh: the owner chose a read per reopen over a stale view
-		// (2026-10-13), replacing BPR-0987's reuse here.
+		// [[BPR-1475]]. What reaches here is read fresh. [[BPR-2609]]: the
+		// row of the review this window shows does not reach here; the window
+		// goes back to it as it was left (owner, 2026-12-11).
 		SetupDestination->submit("https://" + destination.Hostname + "/" + destination.Repository.Owner + "/" + destination.Repository.Name + "/pull/" + std::to_string(destination.Number.value()));
 	}
 
@@ -1326,6 +1326,10 @@ namespace bpr::app {
 				Profile->ReviewRestoration->accepted_read(DraftWindow, destination, std::max<qint64>(0, QDateTime::currentSecsSinceEpoch()));
 				Profile->ReviewRestoration->accepted_title(destination, std::string_view{ snapshot->PullRequest.Title }.substr(0, core::maximum_recent_review_title));
 				Profile->ReviewRestoration->accepted_draft(destination, snapshot->PullRequest.Draft);
+				// [[BPR-2605]]. The author Home's byline names on the row.
+				if (snapshot->PullRequest.Author) {
+					Profile->ReviewRestoration->accepted_author(destination, snapshot->PullRequest.Author->Login);
+				}
 				// [[BPR-1688]]. The destination may be known after its review.
 				retain_filters();
 				// [[BPR-1365]]. Which recent entry is open moved with it.
@@ -1570,11 +1574,33 @@ DefectThreadNames.reset();
 		Profile->Observers.at(DraftWindow).PresentBabysitting = [this, weak](const application::babysitting_projection& aProjection) {
 			if (!weak.expired() && !Closing && Window) {
 				Window->present_babysitting(aProjection);
+#if defined(BPR_AGENT_INTEGRATIONS)
+				present_prepared_answers(aProjection.State);
+#endif
 			}
+		};
+		Profile->Observers.at(DraftWindow).OpenBabysittingStatus = [this, weak](const core::pull_request_ref& aRef) {
+			if (weak.expired() || Closing || !Window || !Window->open_babysitting_status(aRef)) {
+				return false;
+			}
+			Window->raise();
+			Window->activateWindow();
+			return true;
 		};
 		Window->set_babysitting_dispatch([this, weak](const application::babysitting_intent& aIntent) -> std::optional<core::babysit_refusal> {
 			if (weak.expired() || Closing || Profile->Babysitting == nullptr) {
 				return core::babysit_refusal::not_open;
+			}
+			// RFC-BPR-0140 ([[BPR-2559]]). Show as new undoes the Seen
+			// babysitting recorded in Home's queue, and only that one.
+			if (aIntent.Gesture == application::babysitting_gesture::show_as_new) {
+				const auto& pullRequests = Profile->Babysitting->state().PullRequests;
+				const auto  found        = std::ranges::find(pullRequests, aIntent.Ref, &core::babysat_pull_request::Ref);
+				const auto  head         = found != pullRequests.end() && found->Memory.Update ? found->Memory.Update->Head : std::string{ };
+				if (const auto restore = Profile->Babysitting->show_as_new(aIntent.Ref); restore && QueueHost != nullptr) {
+					QueueHost->unsee(aIntent.Ref, head, *restore);
+				}
+				return std::nullopt;
 			}
 			return Profile->Babysitting->apply(aIntent);
 		});

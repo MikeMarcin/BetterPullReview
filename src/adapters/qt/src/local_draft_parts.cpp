@@ -506,6 +506,59 @@ namespace bpr::qt {
 		}
 	}
 
+	auto local_draft_parts::evaluation_offered() const -> bool { return static_cast<bool>(Dispatch.EvaluateFeedback); }
+
+	void local_draft_parts::evaluate_feedback(core::feedback_evaluation_brief aBrief)
+	{
+		if (Dispatch.EvaluateFeedback) {
+			Dispatch.EvaluateFeedback(std::move(aBrief));
+		}
+	}
+
+	void local_draft_parts::answer_feedback(std::string aItem, std::string aText)
+	{
+		if (Dispatch.AnswerFeedback) {
+			Dispatch.AnswerFeedback(std::move(aItem), std::move(aText));
+		}
+	}
+
+	auto local_draft_parts::accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t
+	{
+		return Dispatch.AcceptFeedback ? Dispatch.AcceptFeedback(aList, std::move(aItems)) : 0U;
+	}
+
+	auto local_draft_parts::feedback_fix_offered() const -> bool { return static_cast<bool>(Dispatch.FixFeedback); }
+
+	void local_draft_parts::fix_feedback(core::feedback_fix_brief aBrief)
+	{
+		if (Dispatch.FixFeedback) {
+			Dispatch.FixFeedback(std::move(aBrief));
+		}
+	}
+
+	void local_draft_parts::check_feedback(core::feedback_check_question aQuestion)
+	{
+		if (Dispatch.CheckFeedback) {
+			Dispatch.CheckFeedback(std::move(aQuestion));
+		}
+	}
+
+	auto local_draft_parts::feedback_replies_offered() const -> bool { return static_cast<bool>(Dispatch.DraftReplies); }
+
+	void local_draft_parts::draft_replies(core::feedback_reply_brief aBrief)
+	{
+		if (Dispatch.DraftReplies) {
+			Dispatch.DraftReplies(std::move(aBrief));
+		}
+	}
+
+	void local_draft_parts::stop_asking()
+	{
+		if (Dispatch.StopAsking) {
+			Dispatch.StopAsking();
+		}
+	}
+
 	void local_draft_parts::reveal(const std::string& aPath, const std::uint32_t aFirst, const std::uint32_t aLast, const std::uint64_t aCandidate)
 	{
 		const auto* latest = Projection.Draft ? core::latest_candidate(*Projection.Draft) : nullptr;

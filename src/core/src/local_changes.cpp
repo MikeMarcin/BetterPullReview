@@ -389,6 +389,7 @@ namespace bpr::core {
 	{
 		switch (aRefusal) {
 		case local_commit_refusal::nothing_staged: return "nothing_staged";
+		case local_commit_refusal::not_changed:    return "not_changed";
 		case local_commit_refusal::no_subject:     return "no_subject";
 		case local_commit_refusal::detached:       return "detached";
 		case local_commit_refusal::unborn:         return "unborn";
@@ -436,16 +437,27 @@ namespace bpr::core {
 		if (aRequest.Amend && aHeadOnHost) {
 			return std::unexpected{ local_commit_refusal::amend_pushed };
 		}
-		if (!aRequest.Amend && aStatus.Staged.empty()) {
+		auto only = aRequest.Only;
+		std::ranges::sort(only);
+		only.erase(std::ranges::unique(only).begin(), only.end());
+		if (!only.empty()) {
+			// [[BPR-2112]]. Exactly these paths, each with a change to take.
+			const auto changed = uncommitted_paths(aStatus);
+			if (aRequest.Amend || std::ranges::any_of(only, [&changed](const std::string& aPath) { return aPath.empty() || std::ranges::find(changed, aPath) == changed.end(); })) {
+				return std::unexpected{ local_commit_refusal::not_changed };
+			}
+		} else if (!aRequest.Amend && aStatus.Staged.empty()) {
 			return std::unexpected{ local_commit_refusal::nothing_staged };
 		}
 		if (trimmed(aRequest.Subject).empty()) {
 			return std::unexpected{ local_commit_refusal::no_subject };
 		}
+		const auto files = only.empty() ? aStatus.Staged.size() : only.size();
 		return local_commit_plan{
 			.Message = commit_message(aRequest.Subject, aRequest.Description),
 			.Amend   = aRequest.Amend,
-			.Files   = static_cast<std::uint32_t>(aStatus.Staged.size()),
+			.Files   = static_cast<std::uint32_t>(files),
+			.Only    = std::move(only),
 		};
 	}
 

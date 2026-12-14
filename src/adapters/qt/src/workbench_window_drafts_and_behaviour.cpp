@@ -1344,10 +1344,10 @@ namespace bpr::qt {
 		readingAdvanced->setObjectName(QStringLiteral("readingWidthAdvancedOpen"));
 		readingAdvanced->setText(QStringLiteral("Advanced…"));
 		readingAdvanced->setAccessibleName(QStringLiteral("Reading width: Advanced"));
-		readingAdvanced->setToolTip(QStringLiteral("Give Threads, Discuss or reports a width of its own"));
+		readingAdvanced->setToolTip(QStringLiteral("Give Discuss's Tree, its Cards or reports a width of its own"));
 		readingAdvanced->setFocusPolicy(Qt::StrongFocus);
 		connect(readingAdvanced, &QToolButton::clicked, this, &workbench_window::open_reading_width_advanced);
-		auto* const readingInfo = new info_glyph{ QStringLiteral("Threads, Discuss and reports stop at this width on a wide screen. The code comparison always uses the whole window."), readingTrailing };
+		auto* const readingInfo = new info_glyph{ QStringLiteral("Discuss and reports stop at this width on a wide screen. The code comparison always uses the whole window."), readingTrailing };
 		readingInfo->setObjectName(QStringLiteral("readingWidthInfo"));
 		readingLine->addWidget(readingAdvanced);
 		readingLine->addWidget(readingInfo);

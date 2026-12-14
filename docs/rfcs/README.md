@@ -935,10 +935,10 @@ Imported 2026-12-07 from `AgentSkills/docs/rfcs/assets/disk-hygiene-draft-v1/rfc
 |---|---|---|---|
 | [RFC-BPR-0138](RFC-BPR-0138-babysit-a-pull-request-from-home.md) | Babysit a pull request from Home: BPR watches it and tells me when it is my move | Auto-Verified | RFC-BPR-0010, RFC-BPR-0068, RFC-BPR-0069, RFC-BPR-0098 |
 | [RFC-BPR-0139](RFC-BPR-0139-babysitting-reruns-a-check-and-merges-the-base-in.md) | Babysitting reruns a check that did not finish, and merges the base in when that is all that is left | Auto-Verified | RFC-BPR-0068, RFC-BPR-0069, RFC-BPR-0138 |
-| [RFC-BPR-0140](RFC-BPR-0140-an-uninteresting-update-is-marked-seen-for-me.md) | An uninteresting update to a pull request I reviewed is marked seen for me | Proposed | RFC-BPR-0007, RFC-BPR-0089, RFC-BPR-0116, RFC-BPR-0138 |
+| [RFC-BPR-0140](RFC-BPR-0140-an-uninteresting-update-is-marked-seen-for-me.md) | An uninteresting update to a pull request I reviewed is marked seen for me | Auto-Verified | RFC-BPR-0007, RFC-BPR-0089, RFC-BPR-0116, RFC-BPR-0138 |
 | [RFC-BPR-0141](RFC-BPR-0141-babysitting-has-an-agent-prepare-the-answer.md) | Babysitting has an agent prepare the answer I will want, under a budget | Proposed | RFC-BPR-0101, RFC-BPR-0107, RFC-BPR-0116, RFC-BPR-0119, RFC-BPR-0123, RFC-BPR-0138, RFC-BPR-0140, RFC-BPR-0143 |
 | [RFC-BPR-0142](RFC-BPR-0142-each-kind-of-preparation-runs-on-the-agent-model-and-effort-i-chose.md) | Each kind of preparation runs on the agent, model and effort I chose for it | Deferred | RFC-BPR-0107, RFC-BPR-0134, RFC-BPR-0141 |
-| [RFC-BPR-0143](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md) | A check question can use the tools I named, so it can read the build it asks about | Proposed | RFC-BPR-0104, RFC-BPR-0119, RFC-BPR-0134 |
+| [RFC-BPR-0143](RFC-BPR-0143-a-check-question-can-use-the-tools-i-named.md) | A check question can use the tools I named, so it can read the build it asks about | Auto-Verified | RFC-BPR-0104, RFC-BPR-0119, RFC-BPR-0134 |
 | [RFC-BPR-0144](RFC-BPR-0144-a-raise-comes-with-one-decision-and-one-button.md) | A raise comes with its status and one button: the write itself, or the decision that is waiting | Proposed | RFC-BPR-0069, RFC-BPR-0115, RFC-BPR-0122, RFC-BPR-0138, RFC-BPR-0139, RFC-BPR-0141, RFC-BPR-0145 |
 | [RFC-BPR-0145](RFC-BPR-0145-addressing-feedback-is-three-decisions.md) | Addressing feedback is three decisions: take it up, implement or iterate, then push and post | Proposed | RFC-BPR-0114, RFC-BPR-0115, RFC-BPR-0122, RFC-BPR-0123, RFC-BPR-0124 |
 
@@ -948,6 +948,6 @@ Imported 2026-12-07 from the babysit-pr-v1 pack at the owner's request ("Import 
 
 | RFC | Title | Status | Depends on |
 |---|---|---|---|
-| [RFC-BPR-0146](RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md) | Threads becomes a layout of Discuss: one page, one bar, two layouts | In Progress | RFC-BPR-0028, RFC-BPR-0052, RFC-BPR-0085, RFC-BPR-0127 |
+| [RFC-BPR-0146](RFC-BPR-0146-threads-becomes-a-layout-of-discuss.md) | Threads becomes a layout of Discuss: one page, one bar, two layouts | Auto-Verified | RFC-BPR-0028, RFC-BPR-0052, RFC-BPR-0085, RFC-BPR-0127 |
 
 Imported 2026-12-08 at the owner's request ("Implement the RFC"), from RFC-DRAFT-0031 r9. The Threads modality is removed; Discuss gets a List layout and a Cards layout under one bar of quick filters, in three stages that each end in the owner's look. It amends RFC-BPR-0028, RFC-BPR-0052 and the workbench specification as it is built. [Import](assets/discuss-absorbs-threads-v1.LIVE_IMPORT.md); [plan](plans/discuss-absorbs-threads-v1/MILESTONES.md), three milestones; cards [[BPR-2576]] to [[BPR-2579]].

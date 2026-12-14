@@ -175,6 +175,9 @@ namespace bpr::core {
 		std::vector<feedback_item> Awaiting;
 		/// Resolved conversations, counted and not listed.
 		std::uint32_t Resolved = 0U;
+		/// RFC-BPR-0124 AC06 ([[BPR-2112]]). Items whose reply the last
+		/// response posted, with nothing new since (`apply_feedback_response`).
+		std::vector<feedback_item> Done;
 		/// Whether the conversations were read at all.
 		bool ThreadsRead                             = false;
 		auto operator<=>(const feedback_list&) const = default;

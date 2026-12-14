@@ -115,8 +115,10 @@ namespace bpr::application {
 	/// [[BPR-2276]] v2: only `issue` blocks on its own.
 	/// [[BPR-2469]] v3: a defect is an `issue`, not a `suggestion`;
 	/// `praise` only for uncommon work.
-	inline constexpr std::string_view comment_labels_hook_version            = "comment-labels-v3";
-	inline constexpr std::string_view review_update_from_target_hook_version = "review-update-from-target-v1";
+	inline constexpr std::string_view comment_labels_hook_version = "comment-labels-v3";
+	/// \brief [[BPR-2602]] v2: the update runs in the author's own worktree
+	/// from Author, fetches and merges there and pushes nothing.
+	inline constexpr std::string_view review_update_from_target_hook_version = "review-update-from-target-v2";
 	/// \brief [[BPR-2051]] The stable purpose ID of one prompt, as
 	/// RFC-BPR-0107's exchange names it: it never changes with the prompt's
 	/// text, version, position in this enumeration or display name.
@@ -175,6 +177,12 @@ namespace bpr::application {
 	/// \brief RFC-BPR-0115 ([[BPR-2069]]). Version of the Self-review
 	/// prompt Review my change sends, `resources/review-preparation/local-self-review.md`.
 	inline constexpr std::string_view local_self_review_hook_version = "local-self-review-v1";
+	/// \brief RFC-BPR-0123 ([[BPR-2108]]). Version of the prompt Evaluate
+	/// feedback sends, `resources/review-preparation/local-feedback-evaluate.md`.
+	inline constexpr std::string_view local_feedback_evaluate_hook_version = "local-feedback-evaluate-v1";
+	/// \brief RFC-BPR-0123 ([[BPR-2110]]). Version of the prompt Draft replies
+	/// sends, `resources/review-preparation/local-feedback-reply.md`.
+	inline constexpr std::string_view local_feedback_reply_hook_version = "local-feedback-reply-v1";
 	[[nodiscard]] auto                default_reconcile_prompt() -> std::string_view;
 	/// \brief The profile's override of Ask <agent> to reconcile's prompt, or
 	/// the shipped one.

@@ -285,6 +285,17 @@ namespace bpr::core {
 			// [[BPR-2508]]. The pull request is on GitHub; what may not be is
 			// the author's latest commits. One row says so, and offers Push
 			// only while commits wait.
+			// [[BPR-2602]]. Update from target with agent, before the push
+			// that sends its merge: an agent row, in the author's worktree.
+			if (aFacts.UpdateTarget && !aFacts.UpdateTarget->empty()) {
+				checklist.Rows.push_back({
+					.Id      = std::string{ update_checklist_row_id },
+					.Task    = "Update from " + *aFacts.UpdateTarget,
+					.Section = checklist_section::publish,
+					.Runner  = checklist_runner::agent,
+					.Mark    = aFacts.UpdateRunning ? checklist_mark::in_hand : checklist_mark::not_yet,
+				});
+			}
 			if (aFacts.Push) {
 				checklist.Rows.push_back({
 					.Id      = std::string{ push_checklist_row_id },

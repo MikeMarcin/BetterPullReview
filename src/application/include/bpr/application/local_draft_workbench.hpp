@@ -14,7 +14,9 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
+#include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
+#include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
 #include "bpr/core/local_draft_publication.hpp"
@@ -191,6 +193,26 @@ namespace bpr::application {
 		/// answer's claim is recorded on it as the agent's claim. Zero for any
 		/// other question.
 		std::uint64_t CheckNote = 0;
+		/// RFC-BPR-0123 ([[BPR-2108]]). Marked quoted data sent after the
+		/// question and kept on no turn.
+		std::string Data;
+		/// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: the items asked
+		/// about, with what was latest on each. The answer's verdicts are kept
+		/// as the draft's evaluation, in the same write as its turns. Empty
+		/// for any other question.
+		std::vector<core::feedback_asked_item> Evaluation;
+		/// RFC-BPR-0145 ([[BPR-2571]]). An Iterate… round's words, kept with
+		/// the revised evaluation. Empty for a first evaluation.
+		std::string EvaluationWords;
+		/// RFC-BPR-0123 ([[BPR-2109]]). Check the fix on feedback items: the
+		/// items asked about; the answer's claims are kept on their reports.
+		/// Empty for any other question.
+		std::vector<std::string> FeedbackCheck;
+		/// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: the items asked
+		/// about. The answer's replies are published
+		/// (`local_draft_workbench_projection::DraftedReplies`) for the pull
+		/// request's own drafts; nothing is posted. Empty for any other question.
+		std::vector<core::feedback_asked_item> FeedbackReplies;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a
@@ -244,6 +266,10 @@ namespace bpr::application {
 		/// worktree (`Folder`), under the Edits this worktree grant, never a
 		/// check copy. Its session is the draft's Changes session.
 		bool Change = false;
+		/// [[BPR-2602]], RFC-BPR-0115's history runs. A change run that may
+		/// also run the author's Git in the worktree: fetch, merge and commit,
+		/// never push (`agent_launch_grant::AuthorGit`).
+		bool Git = false;
 		/// The scratch folder limit as set, for the agent's instruction.
 		std::uint32_t ScratchLimitMiB = core::default_agent_scratch_limit_mib;
 		/// What the run does as it does it, on the agent lane.
@@ -486,6 +512,14 @@ namespace bpr::application {
 		/// anchors they answer so a changed question is asked again.
 		std::vector<core::feedback_item_anchor> FeedbackAnchors;
 		std::vector<core::feedback_placement>   FeedbackPlacements;
+		/// RFC-BPR-0123 ([[BPR-2110]]). The replies the last Draft replies
+		/// answer drafted, and that answer's run: a new run is new replies for
+		/// the composition to keep as the pull request's drafts.
+		std::vector<core::feedback_drafted_reply> DraftedReplies;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The commit's words that answer gave,
+		/// for the commit box.
+		std::optional<core::commit_message_suggestion> DraftedCommit;
+		std::uint64_t                                  DraftedRepliesRun = 0;
 		/// A write lost to another writer was re-read.
 		bool Reread                                                     = false;
 		bool Busy                                                       = false;
@@ -559,8 +593,12 @@ namespace bpr::application {
 		/// RFC-BPR-0115 ([[BPR-2069]]): a Fix on a Local comment
 		/// (`aFixedNote`) is recorded on it in the same write, so the next
 		/// candidate captured holds it.
+		/// RFC-BPR-0123 ([[BPR-2109]]): a feedback fix run's report per item
+		/// (`aFeedbackFix`) is kept as the draft's fix report in the same write.
+		/// RFC-BPR-0145 ([[BPR-2572]]): with `aFeedbackWords`, the run was
+		/// Iterate… on the result, and the words are kept with the report.
 		void record_change_turns(std::string aAgent, std::string aAgentName, std::string aQuestion, std::string aAnswer, std::string aHandle, std::optional<std::uint64_t> aCost,
-								 std::uint64_t aFixedNote = 0U);
+								 std::uint64_t aFixedNote = 0U, std::vector<core::feedback_fix_item> aFeedbackFix = { }, std::optional<std::string> aFeedbackWords = std::nullopt);
 		void remove_note(std::uint64_t aNote);
 		/// \brief RFC-BPR-0115 ([[BPR-2069]]). Keep local or Keep all local:
 		/// the findings become Local comments of agent origin in one write.
@@ -576,6 +614,16 @@ namespace bpr::application {
 		/// a feedback item's private disposition: the draft changes, and
 		/// nothing is sent anywhere.
 		void set_feedback_disposition(std::string aItem, std::optional<core::feedback_disposition> aDisposition, std::string aSeen);
+		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Accept the evaluation's
+		/// proposals for the items named, of the list shown, in one write.
+		/// Returns how many were accepted.
+		auto accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
+		/// \brief RFC-BPR-0145 ([[BPR-2571]]) AC02. The author's answer to an
+		/// item the evaluation proposed Needs your answer; empty takes it back.
+		void answer_feedback(std::string aItem, std::string aText);
+		/// \brief RFC-BPR-0124 ([[BPR-2112]]). Keeps the response being
+		/// published, step by step, so a stopped one resumes with what remains.
+		void record_feedback_response(core::feedback_response_record aRecord);
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Places each anchor on the
 		/// latest candidate: the reviewer's lines are read from the anchor's
 		/// commit in the worktree's objects, the candidate's from the store

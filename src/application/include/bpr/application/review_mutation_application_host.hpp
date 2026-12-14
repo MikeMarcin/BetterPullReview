@@ -385,6 +385,15 @@ namespace bpr::application {
 	[[nodiscard]] auto issue_babysitting_grant(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) -> babysitting_grant;
 	[[nodiscard]] auto babysitting_grant_permits(const babysitting_grant& aGrant, const core::pull_request_ref& aRef, core::babysat_act_kind aAct) noexcept -> bool;
 	void               revoke_babysitting_grant(const babysitting_grant& aGrant) noexcept;
+	/// \brief RFC-BPR-0144 ([[BPR-2567]]). The one-shot grant of a press of
+	/// Rerun, Merge the base in or Ask again: one write of that act on that
+	/// pull request, consumed by the send, ended by five minutes or a revoke.
+	/// \details Like the babysitting grant it binds to no review-mutation
+	/// scope, so this host refuses every operation presented under it.
+	[[nodiscard]] auto issue_babysitting_press_grant(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) -> babysitting_grant;
+	/// \brief Whether the press grant permits that write now, consuming it:
+	/// true once at most.
+	[[nodiscard]] auto consume_babysitting_press_grant(const babysitting_grant& aGrant, const core::pull_request_ref& aRef, core::babysat_act_kind aAct) noexcept -> bool;
 
 #if defined(BPR_APPLICATION_TESTING) || defined(BPR_BUILD_TESTING)
 	/// \brief Mints the bounded execution authority used only by fixture builds.

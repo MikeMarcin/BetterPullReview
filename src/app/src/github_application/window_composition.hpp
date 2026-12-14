@@ -938,20 +938,9 @@ namespace bpr::app {
 		void read_addressed_lines(const std::string& aIdentity, bool aThen);
 		void retry_addressed_lines();
 		void ask_what_changed();
-		/// [[BPR-2361]]. An authored update waiting for this window's Agent setup.
-		struct pending_target_update
-		{
-			core::provider_snapshot_id               Snapshot;
-			std::optional<core::epoch_generation>    Epoch;
-			core::comparison_selection               Selection;
-			std::optional<core::comparison_revision> Comparison;
-		};
-		std::optional<pending_target_update> PendingTargetUpdate;
-		bool                                 TargetUpdateScheduled = false;
-
+		/// [[BPR-2602]]. Overview Status's shortcut to Author's Update from
+		/// target with agent.
 		void               update_pull_request_from_target(core::provider_snapshot_id aOffered);
-		void               schedule_target_update();
-		void               settle_target_update();
 		[[nodiscard]] auto accepted_target_update(core::provider_snapshot_id aOffered) const -> const application::github_pull_request_snapshot*;
 		[[nodiscard]] auto has_update_from_target_authority(const application::github_pull_request_snapshot& aSnapshot) const noexcept -> bool;
 		void               ask_was_addressed(const std::string& aIdentity);
@@ -1136,6 +1125,12 @@ namespace bpr::app {
 		std::map<std::string, std::uint64_t>    ChatQueueSeen;
 		void                                    record_thread_claim(const std::string& aThread, core::addressed_claim aClaim, std::size_t aTurn);
 		std::map<std::string, qt::thread_claim> ThreadClaims;
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). The answers babysitting
+		/// prepared for the pull request this window shows: in its Agent tab,
+		/// and Was this addressed's claim on its conversation. A pressed
+		/// answer's claim on the same thread stands over a prepared one.
+		void                                    present_prepared_answers(const core::babysitting_state& aState);
+		std::map<std::string, qt::thread_claim> PreparedClaims;
 		/// RFC-BPR-0125 milestone 3 ([[BPR-2146]]). The profile's suggested
 		/// prompts reach the window.
 		void present_prompt_macros(const application::prompt_macro_projection& aProjection);
@@ -1344,6 +1339,14 @@ namespace bpr::app {
 		void apply_follow_up_edit(std::uint64_t aProposal, core::finding_edit_scope aScope);
 		/// Restore original: the finding's edit is dropped.
 		void restore_finding(const qt::report_draft& aFinding);
+		/// [[BPR-2323]]. The side chat key of a report's finding, as the
+		/// report on screen holds it, and of a finding card.
+		[[nodiscard]] auto        report_side_chat_key(const qt::report_draft& aFinding) const -> std::string;
+		[[nodiscard]] static auto card_side_chat_key(std::uint64_t aSession, std::size_t aOrdinal) -> std::string;
+		/// [[BPR-2323]]. One `agent.side_chat` line about the item `aKey` for
+		/// what the window did outside its chat (Update draft, Restore
+		/// original).
+		void note_side_chat(core::operation_action aAction, const std::string& aKey, const core::side_chat_trace& aTrace) const;
 		/// The draft `aOld` a finding made goes where its comment now goes
 		/// (`aFinding`'s place), with `aBody`: the new draft is made first,
 		/// then the old one is deleted, and the new one joins the review the
@@ -1396,7 +1399,10 @@ namespace bpr::app {
 
 		[[nodiscard]] auto thread_reply_facts_of(const application::github_review_thread_record& aThread) const -> core::thread_reply_facts;
 
-		[[nodiscard]] auto thread_reply_binding_of(const std::string_view aThread) const -> std::optional<application::review_mutation_thread_reply_binding>;
+		/// RFC-BPR-0123 ([[BPR-2110]]): `aAnyRoute` takes a thread whose reply
+		/// could go on its line too: a reply Draft replies made is bound to
+		/// its thread wherever the thread is.
+		[[nodiscard]] auto thread_reply_binding_of(std::string_view aThread, bool aAnyRoute = false) const -> std::optional<application::review_mutation_thread_reply_binding>;
 
 		void begin_thread_bound_reply(const std::string& aIdentity);
 
@@ -1434,6 +1440,11 @@ namespace bpr::app {
 		[[nodiscard]] auto start_review_on_shown_draft() -> bool;
 
 		void change_review_drafts(std::vector<core::revisioned_review_draft_command> aCommands, std::function<void(bool)> aDone);
+		/// \brief RFC-BPR-0123 ([[BPR-2110]]). Draft replies' answer: a
+		/// thread-bound reply with its words for each conversation that has
+		/// no unsent reply, kept privately like any reply. `aDone` has how
+		/// many were made, or none when they could not be kept. Nothing is sent.
+		void draft_feedback_replies(std::vector<std::pair<std::string, std::string>> aReplies, bool aReplace, std::function<void(std::optional<std::size_t>)> aDone);
 
 		void hold_review_comments(const application::review_submission_request& aRequest, std::function<void(bool)> aDone);
 
@@ -1615,7 +1626,45 @@ namespace bpr::app {
 		void present_draft_state_offer();
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Feedback's read: the viewer's
 		/// own pull request's conversations, reviews and checks, or none.
-		void present_feedback_source();
+		void               present_feedback_source();
+		void               present_replies_context();
+		[[nodiscard]] auto feedback_threads_now() const -> std::vector<core::feedback_thread_input>;
+		/// \brief RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub
+		/// steps, through the pull request's own paths: GitHub's head read
+		/// until it is the commit pushed, a reply posted as the replies path
+		/// posts one, a resolution, a review request, and a read before
+		/// resuming. Each answers the window once.
+		void bind_feedback_response();
+		void observe_feedback_response();
+		/// A reply's draft settled as GitHub answered, published or unsent
+		/// again; asked again when a newer read took the draft store's turn
+		/// first, a bounded number of times.
+		[[nodiscard]] auto resolved_on_github(bool aRead, const std::string& aIdentity) const -> bool;
+		void               settle_response_draft(core::review_draft_id aDraft, bool aPublished, std::uint32_t aAttempts);
+		void               post_response_reply(core::response_step aStep, std::string aText, qt::workbench_window::feedback_response_answer aAnswer);
+		void               send_response_reply(core::review_draft_id aDraft);
+		[[nodiscard]] auto finish_response_reply(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aOutcome) -> bool;
+		void               request_for_response(const std::string& aLogin, qt::workbench_window::feedback_response_answer aAnswer);
+		struct response_observation
+		{
+			std::string                                    Head;
+			std::optional<core::provider_snapshot_id>      Asked;
+			std::uint32_t                                  Rereads = 0U;
+			qt::workbench_window::feedback_response_answer Answer;
+		};
+		struct response_reply_pending
+		{
+			core::review_draft_id                                       Draft;
+			std::string                                                 Thread;
+			std::string                                                 Text;
+			std::optional<application::review_mutation_request_context> Context;
+			qt::workbench_window::feedback_response_answer              Answer;
+		};
+		std::optional<response_observation>                                                                                 ResponseObservation;
+		std::vector<std::pair<core::feedback_response_record, std::function<void(std::optional<core::response_observed>)>>> ResponseReads;
+		std::optional<response_reply_pending>                                                                               ResponseReply;
+		std::map<std::string, qt::workbench_window::feedback_response_answer>                                               ResponseResolutions;
+		std::map<std::uint64_t, qt::workbench_window::feedback_response_answer>                                             ResponseRequests;
 
 		void observe_draft_state_change();
 
@@ -1699,7 +1748,16 @@ namespace bpr::app {
 
 		void publish(
 			const application::review_mutation_terminal& aTerminal) override;
-		void finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome);
+		void               finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome);
+		[[nodiscard]] auto publish_review_request(application::review_mutation_publication_request aRequest) -> application::review_mutation_request_context;
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). The open pull request's
+		/// accepted head, shown against its merge base, is my returning point:
+		/// I reviewed it (`aReviewed`, which with the setting on babysits it)
+		/// or marked `aSeenHead` Seen.
+		void note_babysat_returning(bool aReviewed, const std::string& aSeenHead = { });
+		/// \brief RFC-BPR-0140 AC07. Why babysitting decided the shown file is
+		/// not new to me at the accepted head; none otherwise.
+		[[nodiscard]] auto babysat_carry_reason(const application::workbench_selected_diff_publication& aPublication) const -> std::optional<core::uninteresting_reason>;
 
 		/// \brief Retires the ledger and what reads it.
 		/// \details [[BPR-2269]]. \p aKeepPrivateReview keeps the private
@@ -2116,6 +2174,7 @@ namespace bpr::app {
 		void               answer_account_setup_cli(const std::vector<adapters::github::detail::gh_cli_inventory_account>* aDiscovered, qt::github_cli_discovery_state aFailure);
 		void               observe_account_setup_projection(const application::account_setup_projection& aProjection);
 		void               settle_account_setup_server(bool aFailed);
+		void               submit_account_setup_server();
 		void               begin_account_setup_for(const adapters::github::validated_github_host_profile& aProfile);
 		[[nodiscard]] auto native_enterprise_profile(const std::string& aHostname) const -> std::optional<core::host_profile_id>;
 		void               prepare_enterprise_server(std::uint64_t aRequest, const std::string& aHostname) override;
@@ -2591,6 +2650,9 @@ namespace bpr::app {
 		/// runs then: one checked meanwhile was answered failed.
 		bool                                                 AccountSetupCliDeferred = false;
 		std::optional<std::pair<std::uint64_t, std::string>> AccountSetupServerRequest;
+		/// [[BPR-2228]]. Its add was handed to the queue; until then it waits
+		/// for the queue to finish restoring.
+		bool AccountSetupServerSubmitted = false;
 		/// The token the setup's field handed over, held only until its enroll.
 		std::optional<application::github_credential_material> AccountSetupToken;
 		/// The window's account when the setup opened, and the setup's last phase.
@@ -2660,10 +2722,12 @@ namespace bpr::app {
 		std::optional<label_authoring_probe_state>       LabelAuthoringProbe;
 		std::optional<published_file_switch_probe_state> PublishedFileSwitchProbe;
 		std::optional<reply_draft_probe_state>           ReplyDraftProbe;
+		std::optional<feedback_response_probe_state>     FeedbackResponseProbe;
 		std::optional<refresh_pick_probe_state>          RefreshPickProbe;
 		std::optional<draft_delete_probe_state>          DraftDeleteProbe;
 		std::optional<start_review_probe_state>          StartReviewProbe;
 		std::optional<review_progress_push_probe_state>  ReviewProgressPushProbe;
+		std::optional<babysat_update_preparation_state>  BabysatUpdatePreparation;
 		std::optional<defect_composition_probe_state>    DefectCompositionProbe;
 		std::size_t                                      WorkbenchIntentDispatches = 0U;
 		std::size_t                                      WorkbenchChangeDispatches = 0U;
@@ -3668,7 +3732,12 @@ namespace bpr::app {
 		decltype(github_profile_runtime::DisableNotificationSelectionWire)& DisableNotificationSelectionWire = Profile->DisableNotificationSelectionWire;
 		decltype(github_profile_runtime::CapturedNotificationDisplays)&     CapturedNotificationDisplays     = Profile->CapturedNotificationDisplays;
 		// RFC-BPR-0138 ([[BPR-2552]]). Babysitting, for courses.
-		decltype(github_profile_runtime::Babysitting)&                  Babysitting                  = Profile->Babysitting;
+		decltype(github_profile_runtime::Babysitting)&           Babysitting           = Profile->Babysitting;
+		decltype(github_profile_runtime::BabysatUpdates)&        BabysatUpdates        = Profile->BabysatUpdates;
+		decltype(github_profile_runtime::BabysatUpdatesWaiting)& BabysatUpdatesWaiting = Profile->BabysatUpdatesWaiting;
+	#if defined(BPR_AGENT_INTEGRATIONS)
+		decltype(github_profile_runtime::BabysatPreparation)& BabysatPreparation = Profile->BabysatPreparation;
+	#endif
 		decltype(github_profile_runtime::BabysittingTimer)&             BabysittingTimer             = Profile->BabysittingTimer;
 		decltype(github_profile_runtime::BabysittingSink)&              BabysittingSink              = Profile->BabysittingSink;
 		decltype(github_profile_runtime::CapturedBabysatNotifications)& CapturedBabysatNotifications = Profile->CapturedBabysatNotifications;

@@ -1,0 +1,62 @@
+[
+	{
+		"author": {
+			"login": "octo-author",
+			"node_id": "U_octo-author"
+		},
+		"commit": {
+			"committer": {
+				"date": "2026-12-01T10:00:00Z"
+			},
+			"message": "Clamp sizes and keys before the frame"
+		},
+		"node_id": "C_4bbd0fad",
+		"parents": [
+			{
+				"sha": "9e12a358380a6720eae1af3ca954352dbbb4691e"
+			}
+		],
+		"sha": "4bbd0fad253c9b2c36bef16658f677480b677d3e"
+	},
+	{
+		"author": {
+			"login": "octo-author",
+			"node_id": "U_octo-author"
+		},
+		"commit": {
+			"committer": {
+				"date": "2026-12-03T09:30:00Z"
+			},
+			"message": "Merge branch 'main' into clamp-sizes"
+		},
+		"node_id": "C_8ee02ef7",
+		"parents": [
+			{
+				"sha": "4bbd0fad253c9b2c36bef16658f677480b677d3e"
+			},
+			{
+				"sha": "1111111111111111111111111111111111111111"
+			}
+		],
+		"sha": "8ee02ef7f122910c97d65eb11ecba5aad7cd601e"
+	},
+	{
+		"author": {
+			"login": "octo-author",
+			"node_id": "U_octo-author"
+		},
+		"commit": {
+			"committer": {
+				"date": "2026-12-03T09:45:00Z"
+			},
+			"message": "Ignore repeated keys"
+		},
+		"node_id": "C_22222222",
+		"parents": [
+			{
+				"sha": "8ee02ef7f122910c97d65eb11ecba5aad7cd601e"
+			}
+		],
+		"sha": "2222222222222222222222222222222222222222"
+	}
+]

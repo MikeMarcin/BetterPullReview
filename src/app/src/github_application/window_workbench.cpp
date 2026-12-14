@@ -20,6 +20,7 @@
 #include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/insights_window.hpp"
 #include "bpr/qt/progress_mark.hpp"
+#include "bpr/qt/replies_sheet.hpp"
 #include "bpr/qt/source_search_panel.hpp"
 #include "github_application/queue_notifications.hpp"
 
@@ -1401,6 +1402,11 @@ namespace bpr::app {
 		Window->adopt_text_zoom(AppearanceProfile->typography().Ui);
 		if (auto* const overview = Window->overview_page(); overview != nullptr) {
 			overview->adopt_appearance(*AppearanceProfile);
+		}
+		// [[BPR-2573]]. The replies view's code excerpts in the panes'
+		// colours and code font.
+		if (auto* const replies = Window->replies_view_sheet(); replies != nullptr) {
+			replies->adopt_appearance(*AppearanceProfile);
 		}
 		// [[BPR-1919]]. Fenced code in the tour's rendered text, its
 		// proposals and the agent's replies, in the panes' colours.

@@ -29,3 +29,7 @@ implementation revision or passing result has been assigned. Follow the
 ## Owner decision P19 (2026-12-07)
 
 Accepted, asked as its own question: one Check tools list serves the pressed and the prepared check question, and naming a tool is the owner's statement that it is safe unattended ([import record](../../rfcs/assets/babysit-pr-v1.LIVE_IMPORT.md#owner-answers)). This card's use of check tools no longer waits on the owner; it still waits on BPR-2080 and BPR-2108.
+
+## Check tools withdrawn (2026-12-10, [[BPR-2606]])
+
+The owner removed check tools (RFC-BPR-0143 is superseded; RFC-BPR-0141 AC11 is amended). A prepared Why the check failed launches with no tools at all, Babysitting options… names none, and the check-tools parts of the scope and verification above no longer apply.

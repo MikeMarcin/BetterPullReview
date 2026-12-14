@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 /// [[BPR-1736]] (owner, 2026-10-22, D1 to D4). Whether GitHub accepts a line
@@ -143,6 +144,24 @@ namespace bpr::core {
 	/// range outside, otherwise            -> refused
 	/// ```
 	[[nodiscard]] auto route_github_comment(github_diff_placement aPlacement, off_hunk_creation_capability aFact) noexcept -> github_comment_route;
+
+	/// \brief [[BPR-2323]]. Whether a comment that goes `aRoute` may carry a
+	/// suggested change: only a native line comment can, inside a hunk or
+	/// where GitHub has accepted one outside every hunk. A file comment
+	/// cannot, and an attempt whose answer is not yet known may be refused.
+	[[nodiscard]] constexpr auto takes_suggestion(const github_comment_route aRoute) noexcept -> bool
+	{
+		return aRoute == github_comment_route::native || aRoute == github_comment_route::native_off_hunk;
+	}
+
+	/// \brief [[BPR-2323]]. The body a finding is drafted with when its
+	/// comment goes `aRoute`: as written where a suggested change can go,
+	/// otherwise every suggestion a code block in `aPath`'s language
+	/// (`suggestion_as_code_block`), so nothing is drafted that GitHub must
+	/// refuse. The owner, 2026-11-20: a finding on lines 14055-14056, which
+	/// the pull request does not change, was drafted as a suggestion and
+	/// refused twice.
+	[[nodiscard]] auto finding_draft_for_route(std::string_view aBody, std::string_view aPath, github_comment_route aRoute) -> std::string;
 
 	/// \brief [[BPR-1736]]. Whether a comment pending in a review is held back:
 	/// a review never probes, so a line outside the diff is carried only when

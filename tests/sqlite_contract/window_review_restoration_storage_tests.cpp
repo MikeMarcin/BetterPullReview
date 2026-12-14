@@ -270,7 +270,7 @@ namespace {
 		auto       store     = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
 		auto       stop      = std::stop_source{ };
 		interruption::Stop   = &stop;
-		interruption::Prefix = "PRAGMA user_version=7";
+		interruption::Prefix = "PRAGMA user_version=8";
 		const auto first     = store->load(stop.get_token());
 		expect(stop.stop_requested() && !first && first.error().Failure == window_review_store_failure::cancelled, "initialization cancels after schema stamp");
 		interruption::Stop = nullptr;
@@ -376,10 +376,12 @@ namespace {
 									 refusal{ "UPDATE recent_reviews SET position=x'' WHERE ordinal=0", window_review_store_failure::corrupt },
 									 refusal{ "UPDATE recent_reviews SET owner='../bad' WHERE ordinal=1", window_review_store_failure::corrupt },
 									 refusal{ "PRAGMA ignore_check_constraints=ON; UPDATE recent_reviews SET mode=9 WHERE ordinal=1", window_review_store_failure::corrupt },
-									 refusal{ "PRAGMA ignore_check_constraints=ON; WITH RECURSIVE ids(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM ids WHERE n<10) INSERT INTO recent_reviews SELECT n,0,'github.com','octo','repo'||n,'17','',0,NULL,'0',NULL FROM ids", window_review_store_failure::corrupt },
+									 refusal{ "PRAGMA ignore_check_constraints=ON; WITH RECURSIVE ids(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM ids WHERE n<10) INSERT INTO recent_reviews SELECT n,0,'github.com','octo','repo'||n,'17','',0,NULL,'0',NULL,'' FROM ids", window_review_store_failure::corrupt },
 									 refusal{ "PRAGMA ignore_check_constraints=ON; UPDATE recent_reviews SET draft=3 WHERE ordinal=0", window_review_store_failure::corrupt },
+									 // [[BPR-2605]]. An author longer than any login.
+									 refusal{ "UPDATE recent_reviews SET author=substr(hex(zeroblob(200)),1,257) WHERE ordinal=0", window_review_store_failure::corrupt },
 									 refusal{ "DROP TABLE recent_reviews", window_review_store_failure::schema_mismatch },
-									 refusal{ "PRAGMA user_version=8", window_review_store_failure::schema_mismatch },
+									 refusal{ "PRAGMA user_version=9", window_review_store_failure::schema_mismatch },
 									 // A future stamp over a shape this build could otherwise migrate.
 									 refusal{ "DROP TABLE review_filters; DROP TABLE review_tabs; DROP TABLE review_tab_sets; DROP TABLE recent_reviews; ALTER TABLE restoration_records DROP COLUMN account; PRAGMA user_version=5", window_review_store_failure::schema_mismatch },
 									 // [[BPR-1131]]. A version 3 stamp over the version 4 shape.
@@ -533,7 +535,7 @@ namespace {
 			expect(store->load({ }).has_value() && store->save(saved, 1, { }) == saved, "legacy account fixture saved");
 			store.reset();
 			auto* raw = raw_open(scratch.database());
-			execute(raw, "DROP TABLE review_filters; ALTER TABLE restoration_records DROP COLUMN account; ALTER TABLE recent_reviews DROP COLUMN draft; ALTER TABLE recent_reviews DROP COLUMN account; PRAGMA user_version=4");
+			execute(raw, "DROP TABLE review_filters; ALTER TABLE restoration_records DROP COLUMN account; ALTER TABLE recent_reviews DROP COLUMN author; ALTER TABLE recent_reviews DROP COLUMN draft; ALTER TABLE recent_reviews DROP COLUMN account; PRAGMA user_version=4");
 			const auto before = snapshot(raw);
 			sqlite3_close(raw);
 			std::stop_source stop;
@@ -548,7 +550,7 @@ namespace {
 			interruption::Stop = nullptr;
 			raw                = raw_open(scratch.database());
 			if (std::string_view{ prefix } == "COMMIT") {
-				expect(adapters::sqlite::detail::scalar_integer(raw, "PRAGMA user_version") == 7, "commit may finish before cancellation is observed");
+				expect(adapters::sqlite::detail::scalar_integer(raw, "PRAGMA user_version") == 8, "commit may finish before cancellation is observed");
 			} else {
 				expect(snapshot(raw) == before, "pre-commit cancellation preserves schema and records");
 			}
@@ -574,21 +576,21 @@ namespace {
 		expect(store->load({ }).has_value() && store->save(saved, 1, { }) == saved, "version 3 fixture persists");
 		store.reset();
 		auto* raw = raw_open(scratch.database());
-		execute(raw, "DROP TABLE review_filters; DROP TABLE review_tabs; DROP TABLE review_tab_sets; ALTER TABLE restoration_records DROP COLUMN account; ALTER TABLE recent_reviews DROP COLUMN draft; ALTER TABLE recent_reviews DROP COLUMN account; PRAGMA user_version=3");
+		execute(raw, "DROP TABLE review_filters; DROP TABLE review_tabs; DROP TABLE review_tab_sets; ALTER TABLE restoration_records DROP COLUMN account; ALTER TABLE recent_reviews DROP COLUMN author; ALTER TABLE recent_reviews DROP COLUMN draft; ALTER TABLE recent_reviews DROP COLUMN account; PRAGMA user_version=3");
 		sqlite3_close(raw);
 		store = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
 		expect(store->load({ }) == saved, "a version 3 file migrates with its records and list intact");
 		store.reset();
 		raw = raw_open(scratch.database());
-		expect(adapters::sqlite::detail::scalar_integer(raw, "PRAGMA user_version") == 7
+		expect(adapters::sqlite::detail::scalar_integer(raw, "PRAGMA user_version") == 8
 				   && adapters::sqlite::detail::scalar_integer(raw, "SELECT count(*) FROM review_tabs") == 0
 				   && adapters::sqlite::detail::scalar_integer(raw, "SELECT count(*) FROM review_filters") == 0,
-			   "the migrated file is version 7 with no tabs and no filters");
+			   "the migrated file is version 8 with no tabs and no filters");
 		sqlite3_close(raw);
 	}
 	void test_recent_draft_migration_and_rollback()
 	{
-		for (const auto prefix : { "CREATE TEMP TABLE draft_recent_migration", "DROP TABLE recent_reviews", "INSERT INTO recent_reviews", "PRAGMA user_version=6", "CREATE TABLE review_filters", "PRAGMA user_version=7", "COMMIT" }) {
+		for (const auto prefix : { "CREATE TEMP TABLE draft_recent_migration", "DROP TABLE recent_reviews", "INSERT INTO recent_reviews", "PRAGMA user_version=6", "CREATE TABLE review_filters", "PRAGMA user_version=7", "CREATE TEMP TABLE author_recent_migration", "PRAGMA user_version=8", "COMMIT" }) {
 			const auto scratch    = scratch_directory{ };
 			auto       store      = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
 			auto       saved      = listed();
@@ -600,7 +602,7 @@ namespace {
 			expect(store->load({ }) == saved, "recent draft metadata survives reopening");
 			store.reset();
 			auto* raw = raw_open(scratch.database());
-			execute(raw, "DROP TABLE review_filters; ALTER TABLE recent_reviews DROP COLUMN draft; PRAGMA user_version=5");
+			execute(raw, "DROP TABLE review_filters; ALTER TABLE recent_reviews DROP COLUMN author; ALTER TABLE recent_reviews DROP COLUMN draft; PRAGMA user_version=5");
 			const auto before = snapshot(raw);
 			sqlite3_close(raw);
 			saved.Recent[0].Draft.reset();
@@ -677,7 +679,7 @@ namespace {
 		expect(store->load({ }).has_value() && store->save(saved, 1, { }) == saved, "version 6 fixture persists");
 		store.reset();
 		auto* raw = raw_open(scratch.database());
-		execute(raw, "DROP TABLE review_filters; PRAGMA user_version=6");
+		execute(raw, "DROP TABLE review_filters; ALTER TABLE recent_reviews DROP COLUMN author; PRAGMA user_version=6");
 		sqlite3_close(raw);
 		store = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
 		expect(store->load({ }) == saved, "a version 6 file migrates with its records, list and tabs intact");
@@ -686,8 +688,52 @@ namespace {
 		expect(store->save(next, 2, { }) == next && store->load({ }) == next, "the migrated file keeps filters");
 		store.reset();
 		raw = raw_open(scratch.database());
-		expect(adapters::sqlite::detail::scalar_integer(raw, "PRAGMA user_version") == 7, "the migrated file is version 7");
+		expect(adapters::sqlite::detail::scalar_integer(raw, "PRAGMA user_version") == 8, "the migrated file is version 8");
 		sqlite3_close(raw);
+	}
+	// [[BPR-2605]]. A listed entry's author survives a restart; a version 7
+	// file keeps every entry, each with no author until a read names one, and
+	// a cancelled migration leaves the file as it was.
+	void test_recent_author_round_trip_and_migration()
+	{
+		for (const auto prefix : { "CREATE TEMP TABLE author_recent_migration", "DROP TABLE recent_reviews", "INSERT INTO recent_reviews", "PRAGMA user_version=8", "COMMIT" }) {
+			const auto scratch     = scratch_directory{ };
+			auto       store       = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
+			auto       saved       = filtered();
+			saved.Recent[0].Author = "octo-cat";
+			saved.Recent[0].Draft  = true;
+			expect(store->load({ }).has_value() && store->save(saved, 1, { }) == saved, "an author saves");
+			store.reset();
+			store = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
+			expect(store->load({ }) == saved, "the author survives reopening");
+			store.reset();
+			auto* raw = raw_open(scratch.database());
+			execute(raw, "ALTER TABLE recent_reviews DROP COLUMN author; PRAGMA user_version=7");
+			const auto before = snapshot(raw);
+			sqlite3_close(raw);
+			saved.Recent[0].Author.clear();
+			std::stop_source stop;
+			interruption::Stop   = &stop;
+			interruption::Prefix = prefix;
+			expect(sqlite3_auto_extension(reinterpret_cast<void (*)()>(&interruption::install)) == SQLITE_OK, "author migration trace installed");
+			store             = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
+			const auto result = store->load(stop.get_token());
+			expect(!result && result.error().Failure == window_review_store_failure::cancelled, "author migration cancellation is explicit");
+			store.reset();
+			sqlite3_reset_auto_extension();
+			interruption::Stop = nullptr;
+			raw                = raw_open(scratch.database());
+			if (std::string_view{ prefix } != "COMMIT") {
+				expect(snapshot(raw) == before, "a cancelled author migration rolls back all changes");
+			}
+			sqlite3_close(raw);
+			store = adapters::sqlite::make_window_review_restoration_store(scratch.Root);
+			expect(store->load({ }) == saved, "a version 7 file keeps its list, reading, draft and filters with no author");
+			store.reset();
+			raw = raw_open(scratch.database());
+			expect(adapters::sqlite::detail::scalar_integer(raw, "PRAGMA user_version") == 8, "the migrated file is version 8");
+			sqlite3_close(raw);
+		}
 	}
 }
 int main()
@@ -708,6 +754,7 @@ try {
 	test_tabs_migration();
 	test_account_migration();
 	test_recent_draft_migration_and_rollback();
+	test_recent_author_round_trip_and_migration();
 	test_filters_round_trip();
 	test_filters_migration();
 	std::cout << "window-review-restoration-storage-tests:pass\n";

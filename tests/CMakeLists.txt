@@ -194,6 +194,45 @@ bpr_add_designated_live_mutation_test()
 # table (scripts/architecture_boundaries) on the MASK-pinned engine
 # cpp-architecture-rules. Without that engine, or at a version other than
 # .mask.lock.json pins, the gate exits 2 and names `mask repair`.
+#
+# The Windows AppContainer reads the checkout but not the MASK store under the
+# user's profile that the deployed link points into, and this build does not
+# widen that profile's ACLs. Configure, which runs uncontained, copies the
+# verified deployment into the build tree the container already reads, and
+# the rows that load the engine name that copy. The gate reads it only while
+# the deployment's link still names what was copied and the copy is the
+# pinned payload, so a missing or changed deployment still refuses. macOS and
+# Linux contain only the network, so their rows read the deployment itself.
+set(bpr_architecture_engine_stage_environment "")
+if(BPR_AUTOMATED_TEST_ISOLATION_BACKEND STREQUAL "windows-appcontainer")
+    set(bpr_architecture_engine_stage "${CMAKE_BINARY_DIR}/architecture-engine")
+    get_target_property(bpr_architecture_engine_python Python3::Interpreter IMPORTED_LOCATION)
+    execute_process(
+        COMMAND
+            "${bpr_architecture_engine_python}" -I -B
+            "${PROJECT_SOURCE_DIR}/scripts/verify_architecture_boundaries.py"
+            --stage-engine
+            "${bpr_architecture_engine_stage}"
+        RESULT_VARIABLE bpr_architecture_engine_stage_result
+        OUTPUT_VARIABLE bpr_architecture_engine_stage_log
+        ERROR_VARIABLE bpr_architecture_engine_stage_log
+    )
+    if(NOT bpr_architecture_engine_stage_result EQUAL 0)
+        # Not fatal: the boundary rows then refuse at test time and name
+        # `mask repair`, as they do anywhere the engine is missing.
+        message(WARNING "${bpr_architecture_engine_stage_log}")
+    endif()
+    # A new pin reconfigures, which restages.
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/.mask.lock.json"
+    )
+    set(
+        bpr_architecture_engine_stage_environment
+        "BPR_ARCHITECTURE_ENGINE_STAGE=set:${bpr_architecture_engine_stage}"
+    )
+endif()
 bpr_add_network_isolated_test(
     NAME core_dependency_boundary
     COMMAND
@@ -240,6 +279,23 @@ bpr_add_network_isolated_test(
         Python3::Interpreter
         "${PROJECT_SOURCE_DIR}/tests/scripts/verify_architecture_boundaries_tests.py"
 )
+
+if(bpr_architecture_engine_stage_environment)
+    foreach(
+        bpr_engine_row
+        core_dependency_boundary
+        core_boundary_contract
+        architecture_boundaries
+        architecture_boundary_contract
+        architecture_boundary_entry_contract
+    )
+        set_property(
+            TEST "${bpr_engine_row}"
+            APPEND
+            PROPERTY ENVIRONMENT_MODIFICATION "${bpr_architecture_engine_stage_environment}"
+        )
+    endforeach()
+endif()
 
 # The rules' CMake regex dialect against vectors the real cmake produced.
 bpr_add_network_isolated_test(
@@ -1555,8 +1611,19 @@ bpr_add_network_isolated_test(NAME test_runtime_root_contract
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_runtime_root_tests.py")
 set_tests_properties(test_runtime_root_contract PROPERTIES TIMEOUT 30)
 
+# Its fixtures configure with the Ninja generator, which resolves ninja even
+# for a project that builds nothing. Visual Studio carries one that its own
+# environment puts on PATH; a plain shell does not, so the course is handed
+# the program and the build's own CMake and CTest.
+find_program(BPR_TEST_NINJA NAMES ninja
+    HINTS "${CMAKE_GENERATOR_INSTANCE}/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja")
+set(bpr_command_registry_tools --cmake "${CMAKE_COMMAND}" --ctest "${CMAKE_CTEST_COMMAND}")
+if(BPR_TEST_NINJA)
+    list(APPEND bpr_command_registry_tools --ninja "${BPR_TEST_NINJA}")
+endif()
 bpr_add_network_isolated_test(NAME command_correctness_registry_contract
-    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/command_correctness_registry_tests.py")
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/scripts/command_correctness_registry_tests.py"
+        ${bpr_command_registry_tools})
 # The qualification case inventory is bound to its sources' hashes; run it so
 # a changed host or drawer source cannot leave it stale unnoticed.
 bpr_add_network_isolated_test(NAME qualification_case_inventory_contract

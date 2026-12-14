@@ -271,6 +271,7 @@ namespace {
 			case timeline_row_kind::file:    result.push_back("file:" + row.Path + (row.Members.empty() ? "" : "+" + std::to_string(row.Members.size())) + (row.Open ? "(open)" : "")); break;
 			case timeline_row_kind::bots:    result.push_back("bots:" + std::to_string(row.Members.size()) + (row.Open ? "(open)" : "")); break;
 			case timeline_row_kind::comment: result.push_back(row.Id); break;
+			case timeline_row_kind::note:    result.push_back("note:" + row.Id); break;
 			}
 		}
 		return result;

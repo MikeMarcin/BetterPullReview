@@ -1,0 +1,718 @@
+#include "../git_contract/windows_system_root.hpp"
+#include "../sqlite_contract/scratch_root.hpp"
+#include "../support/test_expectation.hpp"
+#include "../support/wait_for_state.hpp"
+#include "../workspace_contract/workspace_fixture.hpp"
+#include "bpr/application/manual_executor.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/feedback_response.hpp"
+#include "bpr/core/feedback_result.hpp"
+#include "bpr/core/feedback_workflow.hpp"
+#include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/local_change_card.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/workbench_window.hpp"
+#include "local_draft_desktop.hpp"
+#include "local_draft_open_diagnostic.hpp"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QTabBar>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+/// \file
+/// \brief RFC-BPR-0124 as amended by A8 ([[BPR-2112]]) through the real
+/// workbench window and the real local-draft composition, on a real Git
+/// worktree whose pull request's branch lives in a local bare repository that
+/// answers GitHub's address, with the fixture agent (`bpr_fixture_agent`)
+/// implementing the feedback and a course-held GitHub answering the observe,
+/// reply, resolve, review-request and read steps.
+///
+/// The result page is the plan: the commit of exactly the files the run
+/// changed (the author's own file named and left out), the push, each reply as
+/// posted (a fixed item's ending with the commit, one held back shown and not
+/// posted), a resolution the author ticks and the review asked again of the
+/// reviewer who requested changes, ticked by default. One press of Push and
+/// post replies: a hook that refuses the commit posts nothing; a branch GitHub
+/// moved on refuses the push and posts nothing; a reply GitHub refuses leaves
+/// the earlier one posted and the later ones unsent; a lost answer is read on
+/// GitHub before anything is sent again, and nothing is sent twice. Each step
+/// reads waiting, running, done, failed or not run, and the window takes other
+/// gestures while a step waits on GitHub. Items whose reply was posted read
+/// Done.
+
+namespace {
+	using namespace bpr;
+	using tests::expect;
+	using tests::workspace_contract::git_runner;
+	using tests::workspace_contract::write_file;
+
+	constexpr auto changes_session = std::string_view{ "fixture-changes-session" };
+
+	void settle(application::manual_executor& aLanes)
+	{
+		for (int round = 0; round < 12; ++round) {
+			aLanes.drain();
+			QApplication::processEvents();
+			QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		}
+	}
+
+	/// The window and Feedback's own column (`<name>-feedback.png`), into
+	/// `BPR_LOCAL_DRAFT_RENDER_DIR`.
+	void capture(qt::workbench_window& aWindow, const QString& aName)
+	{
+		const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
+		const auto image     = aWindow.grab().toImage();
+		expect(!image.isNull(), "rendered window");
+		if (!directory.isEmpty()) {
+			QDir{ }.mkpath(directory);
+			expect(image.save(QDir{ directory }.filePath(aName + QStringLiteral(".png"))), "render saved");
+			if (auto* const feedback = aWindow.author_feedback_page(); feedback != nullptr && feedback->isVisible()) {
+				const auto scale = image.devicePixelRatio();
+				const auto place = QRect{ feedback->mapTo(&aWindow, QPoint{ 0, 0 }), feedback->size() };
+				expect(image.copy(QRect{ place.topLeft() * scale, place.size() * scale }).save(QDir{ directory }.filePath(aName + QStringLiteral("-feedback.png"))), "Feedback's column saved");
+			}
+		}
+		std::cout << "RENDER " << aName.toStdString() << ' ' << image.width() << 'x' << image.height() << '\n';
+	}
+
+	auto read_file(const std::filesystem::path& aPath) -> std::string
+	{
+		auto in = std::ifstream{ aPath, std::ios::binary };
+		return { std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{ } };
+	}
+
+	void commit(const git_runner& aGit, const std::filesystem::path& aCheckout, const std::string& aPath, const std::string& aBytes, const std::string& aMessage)
+	{
+		write_file(aCheckout / aPath, aBytes);
+		aGit(aCheckout, { "add", "-A" });
+		aGit(aCheckout, { "commit", "--quiet", "-m", aMessage });
+	}
+
+	auto make_worktree(const git_runner& aGit, const std::filesystem::path& aRoot) -> std::filesystem::path
+	{
+		const auto seed    = aRoot / "seed";
+		const auto hosted  = aRoot / "hosted.git";
+		const auto primary = aRoot / "parser";
+		std::filesystem::create_directories(seed);
+		aGit(seed, { "init", "--quiet" });
+		commit(aGit, seed, "README.md", "parser\n", "initial");
+		aGit(aRoot, { "clone", "--quiet", "--bare", seed.string(), hosted.string() });
+		aGit(aRoot, { "clone", "--quiet", hosted.string(), primary.string() });
+		// GitHub's address, answered by the bare repository beside it.
+		aGit(primary, { "remote", "set-url", "origin", "https://github.com/acme/parser.git" });
+		aGit(primary, { "config", "url." + hosted.string() + ".insteadOf", "https://github.com/acme/parser.git" });
+		aGit(primary, { "checkout", "--quiet", "-b", "feature/tokens" });
+		commit(aGit, primary, "src/parser.cpp", "int count()\n{\n\treturn 2;\n}\n", "count tokens");
+		commit(aGit, primary, "src/lexer.cpp", "int lex()\n{\n\treturn 0;\n}\n", "lex tokens");
+		aGit(primary, { "push", "--quiet", "-u", "origin", "feature/tokens" });
+		return primary;
+	}
+
+	/// Runs the fixture agent as Claude Code's one-shot stream JSON. A change
+	/// run answers with the Changes session's handle, so a further turn is
+	/// seen to resume it.
+	auto run_fixture(const QString& aAgent, const application::local_draft_agent_run& aRun) -> application::local_draft_agent_answer
+	{
+		auto process     = QProcess{ };
+		auto environment = QProcessEnvironment::systemEnvironment();
+		environment.insert(QStringLiteral("BPR_FIXTURE_AGENT_STEERABLE"), QStringLiteral("0"));
+		environment.insert(QStringLiteral("BPR_FIXTURE_AGENT_PAUSE_MS"), QStringLiteral("0"));
+		process.setProcessEnvironment(environment);
+		if (!aRun.Folder.empty()) {
+			process.setWorkingDirectory(QString::fromStdString(aRun.Folder));
+		}
+		process.start(aAgent, { QStringLiteral("-p"), QStringLiteral("--output-format"), QStringLiteral("stream-json"), QStringLiteral("--append-system-prompt"), QString::fromStdString(aRun.Instructions) });
+		auto message = QJsonObject{ { QStringLiteral("type"), QStringLiteral("user") },
+									{ QStringLiteral("message"), QJsonObject{ { QStringLiteral("role"), QStringLiteral("user") }, { QStringLiteral("content"), QString::fromStdString(aRun.Prompt) } } } };
+		process.write(QJsonDocument{ message }.toJson(QJsonDocument::Compact) + '\n');
+		process.closeWriteChannel();
+		expect(process.waitForFinished(bpr::tests::scaled_ms(30000)), "the fixture agent finished");
+		auto answer = application::local_draft_agent_answer{ };
+		for (const auto& line : process.readAllStandardOutput().split('\n')) {
+			const auto object = QJsonDocument::fromJson(line).object();
+			if (object.value(QStringLiteral("type")).toString() == QStringLiteral("result")) {
+				answer.Answered = true;
+				answer.Text     = object.value(QStringLiteral("result")).toString().toStdString();
+			}
+		}
+		if (aRun.Change) {
+			answer.Handle = std::string{ changes_session };
+		}
+		return answer;
+	}
+
+	/// Five conversations, a review asking for changes and a failed required
+	/// check. The fixture proposes, in turn, Fix, Reply only, Won't change,
+	/// Already addressed and Needs your answer for the conversations.
+	auto source() -> core::feedback_source
+	{
+		const auto head = std::string(40U, 'e');
+		auto       read = core::feedback_source{ .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = head, .ThreadsRead = true };
+		read.Threads    = {
+			{ .Id = "T1", .Path = "src/parser.cpp", .Line = 3U, .Posts = { { .Id = "c1", .Author = "reviewer", .Body = "issue: The count is a constant." } } },
+			{ .Id = "T2", .Path = "src/lexer.cpp", .Line = 3U, .Posts = { { .Id = "c2", .Author = "reviewer", .Body = "issue: Lexing nothing is not lexing." } } },
+			{ .Id = "T3", .Path = "src/parser.cpp", .Line = 1U, .Posts = { { .Id = "c3", .Author = "reviewer", .Body = "nit: count is a vague name." } } },
+			{ .Id = "T4", .Path = "src/parser.cpp", .Line = 2U, .Posts = { { .Id = "c4", .Author = "reviewer", .Body = "Is the brace on its own line on purpose?" } } },
+			{ .Id = "T5", .Path = "src/lexer.cpp", .Line = 1U, .Posts = { { .Id = "c5", .Author = "reviewer", .Body = "Should lex be public?" } } },
+		};
+		read.Reviews = { { .Id = "R1", .Author = "reviewer", .Body = "Close. One more look at the counting.", .Kind = core::feedback_review_kind::changes_requested } };
+		read.Checks  = { { .Name = "build", .Run = "run-1", .Commit = head, .Required = true, .Failed = true } };
+		return read;
+	}
+
+	struct session
+	{
+		application::manual_executor                    Lanes;
+		std::unique_ptr<qt::workbench_window>           Window;
+		std::unique_ptr<app::local_draft_desktop>       Drafts;
+		std::vector<application::local_draft_agent_run> Runs;
+		/// When set, runs while a change run is with the agent (the run's
+		/// work visible, Stop pressed) and makes it answer nothing.
+		std::function<void()> DuringChange;
+
+		session(const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const std::filesystem::path& aWorktree, const QString& aAgent)
+		{
+			Window = std::make_unique<qt::workbench_window>();
+			Window->resize(1280, 900);
+			Window->show();
+			Drafts = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ }, &Lanes);
+			Drafts->set_change_questions([](const std::string&) { return true; }, [](const std::string&) { return true; });
+			Drafts->set_consent_question([] { return true; });
+			Drafts->set_folder_chooser([chosen = QString::fromStdString(aWorktree.string())] { return chosen; });
+			Drafts->set_agent(
+				[this, aAgent](const application::local_draft_agent_run& aRun, const std::stop_token) {
+					Runs.push_back(aRun);
+					if (aRun.Change && DuringChange) {
+						std::exchange(DuringChange, nullptr)();
+						return application::local_draft_agent_answer{ .Answered = false, .Failure = "The agent stopped." };
+					}
+					return run_fixture(aAgent, aRun);
+				},
+				&Lanes,
+				[] {
+					return std::optional{ app::local_draft_desktop::agent_choice{ .Identity                = "fixture-claude",
+																				  .Name                    = "Fixture agent",
+																				  .Profile                 = 1U,
+																				  .Discussion              = "DISCUSSION-PROMPT",
+																				  .DiscussionVersion       = "local-discussion-v1",
+																				  .SelfReview              = "SELF-REVIEW-PROMPT",
+																				  .SelfReviewVersion       = "local-self-review-v1",
+																				  .FeedbackEvaluate        = "FEEDBACK-EVALUATE-PROMPT bpr-feedback-evaluation",
+																				  .FeedbackEvaluateVersion = "local-feedback-evaluate-v1",
+																				  .FeedbackReply           = "FEEDBACK-REPLY-PROMPT bpr-feedback-replies",
+																				  .FeedbackReplyVersion    = "local-feedback-reply-v1" } };
+				});
+			settle(Lanes);
+		}
+
+		~session()
+		{
+			Drafts->shutdown();
+			settle(Lanes);
+		}
+
+		session(const session&)                    = delete;
+		auto operator=(const session&) -> session& = delete;
+		session(session&&)                         = delete;
+		auto operator=(session&&) -> session&      = delete;
+
+		[[nodiscard]] auto draft() const -> const core::local_draft& { return *Window->local_draft()->projection().Draft; }
+		[[nodiscard]] auto item(const std::string_view aId) const -> const core::feedback_item&
+		{
+			const auto& items = Window->feedback_shown().Items;
+			const auto  found = std::ranges::find(items, aId, &core::feedback_item::Id);
+			expect(found != items.end(), "the item is listed");
+			return *found;
+		}
+	};
+
+	/// The pull request's unsent replies, as the composition keeps them: a
+	/// redraft takes the place of a reply's words.
+	struct replies_kept
+	{
+		std::vector<std::pair<std::string, std::string>> Threads;
+		std::vector<std::string>                         HeldBack;
+		/// The draft of each thread, fixed when it is first kept.
+		std::vector<std::pair<std::string, std::uint64_t>> Ids;
+
+		[[nodiscard]] auto body(const std::string& aThread) const -> std::string
+		{
+			const auto found = std::ranges::find(Threads, aThread, &std::pair<std::string, std::string>::first);
+			return found == Threads.end() ? std::string{ } : found->second;
+		}
+		void keep(const std::string& aThread, std::string aBody)
+		{
+			if (std::ranges::find(Ids, aThread, &std::pair<std::string, std::uint64_t>::first) == Ids.end()) {
+				Ids.emplace_back(aThread, 100U + Ids.size());
+			}
+			Threads.emplace_back(aThread, std::move(aBody));
+		}
+		/// Posted: the draft is no longer an unsent reply.
+		void posted(const std::string& aThread)
+		{
+			std::erase_if(Threads, [&aThread](const std::pair<std::string, std::string>& aKept) { return aKept.first == aThread; });
+		}
+		void present(qt::workbench_window& aWindow) const
+		{
+			auto roster = core::draft_roster{ };
+			for (const auto& [thread, body] : Threads) {
+				const auto id = std::ranges::find(Ids, thread, &std::pair<std::string, std::uint64_t>::first)->second;
+				roster.Entries.push_back({ .Id            = core::review_draft_id{ id },
+										   .Revision      = 1U,
+										   .Standing      = core::draft_standing::reply,
+										   .Path          = "src/parser.cpp",
+										   .ReplyToThread = thread,
+										   .Body          = body,
+										   .HeldBack      = std::ranges::find(HeldBack, thread) != HeldBack.end() });
+			}
+			aWindow.present_draft_roster(std::move(roster));
+		}
+	};
+
+	/// GitHub as this course holds it: each call in order with the branch's
+	/// head on the bare repository at that moment, a reply refused or its
+	/// answer lost once on request, and a step's answer held back on request.
+	struct github_held
+	{
+		const git_runner*                                             Git = nullptr;
+		std::filesystem::path                                         Hosted;
+		std::filesystem::path                                         Scratch;
+		replies_kept*                                                 Kept   = nullptr;
+		qt::workbench_window*                                         Window = nullptr;
+		std::vector<std::pair<std::string, std::string>>              Calls;
+		std::vector<std::pair<std::string, std::string>>              Posted;
+		std::vector<std::string>                                      Resolved;
+		std::vector<std::string>                                      Requested;
+		std::set<std::string>                                         Refuse;
+		std::set<std::string>                                         Lose;
+		bool                                                          Hold = false;
+		std::optional<qt::workbench_window::feedback_response_answer> Held;
+		std::size_t                                                   Reads = 0U;
+
+		[[nodiscard]] auto head() const -> std::string
+		{
+			auto text = Git->output(Hosted, { "rev-parse", "refs/heads/feature/tokens" }, Scratch);
+			while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+				text.pop_back();
+			}
+			return text;
+		}
+		[[nodiscard]] auto posted(const std::string& aThread) const -> std::size_t
+		{
+			return static_cast<std::size_t>(std::ranges::count(Posted, aThread, &std::pair<std::string, std::string>::first));
+		}
+		[[nodiscard]] auto text(const std::string& aThread) const -> std::string
+		{
+			const auto found = std::ranges::find(Posted, aThread, &std::pair<std::string, std::string>::first);
+			return found == Posted.end() ? std::string{ } : found->second;
+		}
+		void answer(qt::workbench_window::feedback_response_answer aAnswer, const core::response_outcome aOutcome, std::string aWhy)
+		{
+			if (Hold) {
+				Hold = false;
+				Held = [answer = std::move(aAnswer), aOutcome, why = std::move(aWhy)](core::response_outcome, std::string) { answer(aOutcome, why); };
+				return;
+			}
+			aAnswer(aOutcome, std::move(aWhy));
+		}
+		void release()
+		{
+			auto held = std::exchange(Held, std::nullopt);
+			(*held)(core::response_outcome::done, { });
+		}
+
+		auto dispatch() -> qt::workbench_window::feedback_response_github
+		{
+			return {
+				.Observe =
+					[this](const std::string& aHead, qt::workbench_window::feedback_response_answer aAnswer) {
+						Calls.emplace_back("observe", head());
+						answer(std::move(aAnswer), aHead == head() ? core::response_outcome::done : core::response_outcome::failed, "GitHub's head differs");
+					},
+				.Reply =
+					[this](const core::response_step& aStep, const std::string& aText, qt::workbench_window::feedback_response_answer aAnswer) {
+						Calls.emplace_back("reply:" + aStep.Thread, head());
+						if (Refuse.erase(aStep.Thread) > 0U) {
+							answer(std::move(aAnswer), core::response_outcome::failed, "GitHub refused the reply (refused_by_server)");
+							return;
+						}
+						Posted.emplace_back(aStep.Thread, aText);
+						if (Lose.erase(aStep.Thread) > 0U) {
+							// Posted on GitHub; the answer never came, so the
+							// draft is still an unsent reply here.
+							answer(std::move(aAnswer), core::response_outcome::unknown, "GitHub's answer was lost");
+							return;
+						}
+						Kept->posted(aStep.Thread);
+						Kept->present(*Window);
+						answer(std::move(aAnswer), core::response_outcome::done, { });
+					},
+				.Resolve =
+					[this](const std::string& aThread, qt::workbench_window::feedback_response_answer aAnswer) {
+						Calls.emplace_back("resolve:" + aThread, head());
+						Resolved.push_back(aThread);
+						answer(std::move(aAnswer), core::response_outcome::done, { });
+					},
+				.Request =
+					[this](const std::string& aLogin, qt::workbench_window::feedback_response_answer aAnswer) {
+						Calls.emplace_back("request:" + aLogin, head());
+						Requested.push_back(aLogin);
+						answer(std::move(aAnswer), core::response_outcome::done, { });
+					},
+				.Read =
+					[this](const core::feedback_response_record& aRecord, const std::function<void(std::optional<core::response_observed>)>& aRead) {
+						++Reads;
+						auto observed = core::response_observed{ .Resolved = Resolved, .Requested = Requested };
+						for (const auto& step : aRecord.Steps) {
+							if (step.Kind == core::response_step_kind::reply && std::ranges::find(Posted, step.Thread, &std::pair<std::string, std::string>::first) != Posted.end()) {
+								observed.Replied.push_back(step.Subject);
+							}
+						}
+						aRead(std::move(observed));
+					},
+			};
+		}
+	};
+
+	/// The steps as the window lists them: kind, subject and state.
+	auto steps_shown(const QWidget& aPage) -> std::vector<std::string>
+	{
+		auto out = std::vector<std::string>{ };
+		for (auto* const line : aPage.findChildren<QLabel*>(QStringLiteral("workbenchFeedbackResponseStep"))) {
+			if (line->isVisibleTo(&aPage)) {
+				out.push_back(line->property("bprKind").toString().toStdString() + ":" + line->property("bprSubject").toString().toStdString() + "="
+							  + line->property("bprState").toString().toStdString());
+			}
+		}
+		return out;
+	}
+
+	void print_steps(const QWidget& aPage)
+	{
+		for (const auto& line : steps_shown(aPage)) {
+			std::cout << "STEP " << line << '\n';
+		}
+	}
+
+	auto shows(const QWidget& aPage, const std::string& aStep) -> bool
+	{
+		const auto shown = steps_shown(aPage);
+		return std::ranges::find(shown, aStep) != shown.end();
+	}
+
+	auto standing(const qt::workbench_window& aWindow) -> core::response_standing
+	{
+		return aWindow.feedback_response_shown() ? core::response_standing_of(*aWindow.feedback_response_shown()) : core::response_standing::none;
+	}
+
+	auto trimmed(std::string aText) -> std::string
+	{
+		while (!aText.empty() && (aText.back() == '\n' || aText.back() == '\r')) {
+			aText.pop_back();
+		}
+		return aText;
+	}
+
+	auto lines_of(const std::string& aText) -> std::vector<std::string>
+	{
+		auto out = std::vector<std::string>{ };
+		for (auto at = std::size_t{ 0U }; at < aText.size();) {
+			const auto end = aText.find('\n', at);
+			auto       one = aText.substr(at, end == std::string::npos ? std::string::npos : end - at);
+			if (!one.empty()) {
+				out.push_back(std::move(one));
+			}
+			at = end == std::string::npos ? aText.size() : end + 1U;
+		}
+		std::ranges::sort(out);
+		return out;
+	}
+}
+
+auto main(int aArgc, char** aArgv) -> int
+try {
+	QApplication app{ aArgc, aArgv };
+	const auto   git = tests::workspace_contract::git_from(aArgc, aArgv);
+	if (!git || aArgc < 5) {
+		std::cout << "feedback-response-desktop-public-path:skipped (no Git or fixture agent)\n";
+		return EXIT_SUCCESS;
+	}
+	const auto gitExecutable = std::filesystem::canonical(std::filesystem::path{ aArgv[2] });
+	const auto agent         = QString::fromStdString(std::filesystem::canonical(std::filesystem::path{ aArgv[4] }).string());
+	auto       profileRoot   = tests::sqlite_contract::scratch_root{ "feedback-response-profile" };
+	auto       scratchRoot   = tests::sqlite_contract::scratch_root{ "feedback-response-worktrees" };
+	const auto root          = std::filesystem::canonical(scratchRoot.path());
+	const auto worktree      = make_worktree(*git, root);
+	const auto hosted        = root / "hosted.git";
+	const auto scratch       = root / "git-output.txt";
+	auto       s             = session{ profileRoot.path(), gitExecutable, worktree, agent };
+	auto&      window        = *s.Window;
+	window.home_prepare_button()->click();
+	settle(s.Lanes);
+	auto* const page = window.local_draft();
+	if (page != nullptr && !page->projection().Draft) {
+		bpr::tests::end_to_end::print_local_draft_open(page->projection());
+	}
+	expect(page != nullptr && page->projection().Draft, "a local draft, signed out");
+	s.Drafts->associate_for_look(7U);
+	settle(s.Lanes);
+	window.set_feedback_source(source());
+	window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
+	settle(s.Lanes);
+	auto* const tabs = window.author_tabs();
+	expect(tabs != nullptr && tabs->isTabVisible(3), "the associated draft has Feedback");
+	tabs->setCurrentIndex(3);
+	settle(s.Lanes);
+	auto* const feedback = window.author_feedback_page();
+	auto        kept     = replies_kept{ };
+	window.set_replies_context({ .Number = 7U, .Viewer = "author", .Threads = source().Threads });
+	window.set_feedback_reply_dispatch([&kept, &window](std::vector<std::pair<std::string, std::string>> aReplies, const bool aReplace, std::function<void(std::optional<std::size_t>)> aDone) {
+		auto made = std::size_t{ 0U };
+		for (auto& [thread, body] : aReplies) {
+			const auto found = std::ranges::find(kept.Threads, thread, &std::pair<std::string, std::string>::first);
+			if (found == kept.Threads.end()) {
+				kept.keep(thread, body);
+				++made;
+			} else if (aReplace) {
+				found->second = body;
+				++made;
+			}
+		}
+		kept.present(window);
+		aDone(made);
+	});
+	auto github = github_held{ .Git = &*git, .Hosted = hosted, .Scratch = scratch, .Kept = &kept, .Window = &window };
+	window.set_feedback_response_github(github.dispatch());
+	const auto pushedBefore = github.head();
+
+	// GitHub's branch is read: the worktree is at it.
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			const auto& changes = s.Drafts->changes().projection();
+			return changes.Active && changes.HeadOnHost && changes.Running == application::local_changes_operation::none;
+		},
+		"GitHub's branch is read", [&] { std::cout << "PUSH state=" << core::name(s.Drafts->changes().projection().Push.State) << '\n'; });
+
+	// Implement, to the result: the fix run, the replies and the commit's words.
+	page->set_feedback_disposition("check:build", core::feedback_disposition::fix, "run-1");
+	settle(s.Lanes);
+	window.feedback_address_button()->click();
+	settle(s.Lanes);
+	expect(window.feedback_stage_shown() == core::feedback_stage::proposal, "the proposal");
+	window.feedback_implement_button()->click();
+	settle(s.Lanes);
+	expect(window.feedback_stage_shown() == core::feedback_stage::changes_and_replies, "the result: Changes and replies");
+	expect(kept.Threads.size() == 4U, "four replies drafted");
+	const auto runFiles = [&] {
+		auto files = std::vector<std::string>{ };
+		for (const auto& change : s.Drafts->change_runs().projection().Changes) {
+			files.push_back(change.Path);
+		}
+		std::ranges::sort(files);
+		return files;
+	}();
+	expect(!runFiles.empty(), "the run changed files");
+	const auto t2Body = kept.body("T2");
+
+	// My own file, which the run did not touch, and T3's reply held back.
+	const auto notes = worktree / "my-notes.txt";
+	write_file(notes, "My own notes, not for this commit.\n");
+	kept.HeldBack = { "T3" };
+	kept.present(window);
+	s.Drafts->changes().refresh();
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			const auto plan = window.feedback_response_plan();
+			return plan && plan->Commit && std::ranges::find(plan->Commit->LeftOut, std::string{ "my-notes.txt" }) != plan->Commit->LeftOut.end();
+		},
+		"the worktree's status names my file");
+
+	// AC01: the result page is the plan.
+	auto* const part    = window.feedback_response_part();
+	auto* const respond = window.feedback_respond_button();
+	expect(part->isVisibleTo(feedback) && respond->isVisibleTo(feedback) && respond->isEnabled() && respond->text() == QStringLiteral("Push and post replies"),
+		   "AC01: the result page shows the plan, and Push and post replies is the one press");
+	const auto plan = *window.feedback_response_plan();
+	expect(plan.Commit->Files == runFiles && plan.Commit->LeftOut == std::vector<std::string>{ "my-notes.txt" }, "AC01, AC03: the commit takes exactly the run's files; mine is named and left out");
+	expect(plan.Commit->Subject == "Address the review feedback on the parser" && window.feedback_response_subject()->text() == QString::fromStdString(plan.Commit->Subject)
+			   && !window.feedback_response_subject()->isReadOnly(),
+		   "AC01: the commit's words are the drafted ones, and editable");
+	expect(window.findChild<QLabel*>(QStringLiteral("workbenchFeedbackResponseFiles"))->text().contains(QStringLiteral("Not included, left as they are: my-notes.txt")),
+		   "AC03: the page names what is left out");
+	auto replyItems = std::vector<std::pair<std::string, bool>>{ };
+	for (const auto& reply : plan.Replies) {
+		replyItems.emplace_back(reply.Item, reply.HeldBack);
+	}
+	expect(replyItems == std::vector<std::pair<std::string, bool>>{ { "thread:T2", false }, { "thread:T3", true }, { "thread:T4", false }, { "thread:T1", false } },
+		   "AC01: each reply as it will be posted, in the replies' order, the held-back one shown");
+	expect(std::ranges::find(plan.Replies, std::string{ "thread:T1" }, &core::response_reply::Item)->Fixed, "AC01: a fixed item's reply ends with the commit");
+	auto* const request = window.feedback_response_tick("request:reviewer");
+	auto* const resolve = window.feedback_response_tick("resolve:T1");
+	expect(request != nullptr && request->isChecked(), "AC05: re-request review is ticked by default for the reviewer who requested changes");
+	expect(resolve != nullptr && !resolve->isChecked(), "AC05: nothing is resolved unless ticked");
+	resolve->click();
+	settle(s.Lanes);
+	expect(window.feedback_response_tick("resolve:T1")->isChecked(), "T1 ticked to resolve");
+	capture(window, QStringLiteral("feedback-response-plan"));
+
+	const auto headBefore = trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch));
+
+	// AC03: a hook that refuses the commit: nothing is pushed or posted.
+	const auto hook = worktree / ".git" / "hooks" / "pre-commit";
+	write_file(hook, "#!/bin/sh\necho 'The course refuses this commit.' >&2\nexit 1\n");
+	std::filesystem::permissions(hook, std::filesystem::perms::owner_all);
+	respond->click();
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			return standing(window) == core::response_standing::stopped;
+		},
+		"the refused commit stops the response", [&] { print_steps(*feedback); });
+	expect(steps_shown(*feedback).front().starts_with("commit:") && steps_shown(*feedback).front().ends_with("=failed") && shows(*feedback, "push:=not_run"),
+		   "AC08: the commit failed and every later step is not run");
+	expect(github.Calls.empty() && github.head() == pushedBefore && trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch)) == headBefore,
+		   "AC03: a refused hook commits, pushes and posts nothing");
+	expect(respond->text() == QStringLiteral("Resume") && respond->isEnabled(), "Resume is offered");
+	capture(window, QStringLiteral("feedback-response-hook-refused"));
+	std::filesystem::remove(hook);
+
+	// AC02: GitHub's branch moved on: the commit is made, the push refused, nothing posted.
+	const auto other = root / "other";
+	(*git)(root, { "clone", "--quiet", "--branch", "feature/tokens", hosted.string(), other.string() });
+	commit(*git, other, "OTHER.md", "someone else\n", "another push");
+	(*git)(other, { "push", "--quiet", "origin", "feature/tokens" });
+	const auto moved = github.head();
+	respond->click();
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			return standing(window) == core::response_standing::stopped && shows(*feedback, "push:=failed");
+		},
+		"the refused push stops the response", [&] { print_steps(*feedback); });
+	const auto made = trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch));
+	expect(made != headBefore && window.feedback_response_shown()->Made == made && steps_shown(*feedback).front() == "commit:=done", "the commit was made");
+	expect(github.Calls.empty() && github.head() == moved, "AC02: a refused push is never forced, and nothing is posted");
+	expect(trimmed(git->output(worktree, { "log", "-1", "--format=%s" }, scratch)) == "Address the review feedback on the parser", "the commit carries its subject");
+	expect(lines_of(git->output(worktree, { "show", "--name-only", "--format=", "HEAD" }, scratch)) == runFiles, "AC03: the commit holds exactly the run's files");
+	expect(read_file(notes) == "My own notes, not for this commit.\n" && git->output(worktree, { "status", "--porcelain" }, scratch).find("my-notes.txt") != std::string::npos,
+		   "AC03: my own file is left in place, uncommitted");
+	capture(window, QStringLiteral("feedback-response-push-refused"));
+	// GitHub's branch back where it was, as when the other push is undone.
+	(*git)(hosted, { "update-ref", "refs/heads/feature/tokens", pushedBefore });
+
+	// AC02, AC04: resumed, the push and the replies in order; GitHub refuses T4.
+	github.Refuse = { "T4" };
+	respond->click();
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			return standing(window) == core::response_standing::stopped && github.Calls.size() >= 3U;
+		},
+		"the refused reply stops the response", [&] { print_steps(*feedback); });
+	expect(github.head() == made, "AC02: the push sent the commit");
+	expect(github.Calls == std::vector<std::pair<std::string, std::string>>{ { "observe", made }, { "reply:T2", made }, { "reply:T4", made } },
+		   "AC02: GitHub's head observed at the commit before any reply, then the replies in order");
+	expect(github.text("T2") == t2Body, "AC01: a reply to an item not fixed is posted as drafted");
+	expect(github.posted("T2") == 1U && github.posted("T4") == 0U && github.posted("T1") == 0U, "AC04: the earlier reply stays posted, the later ones unsent");
+	expect(shows(*feedback, "reply:thread:T2=done") && shows(*feedback, "reply:thread:T4=failed") && shows(*feedback, "reply:thread:T1=not_run") && shows(*feedback, "resolve:T1=not_run"),
+		   "AC08: done, failed and not run, each step");
+	capture(window, QStringLiteral("feedback-response-reply-refused"));
+
+	// AC04: resumed, T4's answer is lost: GitHub is read before anything is sent again.
+	github.Lose = { "T4" };
+	respond->click();
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			return standing(window) == core::response_standing::stopped && core::response_needs_read(*window.feedback_response_shown());
+		},
+		"the lost answer stops the response", [&] { print_steps(*feedback); });
+	expect(github.posted("T2") == 1U && github.posted("T4") == 1U && github.posted("T1") == 0U && github.Calls.size() == 4U, "AC04: resume sent only the remainder, and stopped at the lost answer");
+	expect(window.feedback_response_note()->isVisibleTo(feedback) && window.feedback_response_note()->text().contains(QStringLiteral("reads GitHub first")),
+		   "the page says GitHub is read before resuming");
+	capture(window, QStringLiteral("feedback-response-answer-lost"));
+
+	// AC08: while a step waits on GitHub, the window takes other gestures.
+	github.Hold     = true;
+	const auto read = github.Reads;
+	respond->click();
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			return github.Held.has_value();
+		},
+		"a step waits on GitHub", [&] { print_steps(*feedback); });
+	expect(github.Reads == read + 1U && github.posted("T4") == 1U && github.Calls.size() == 5U && github.Calls[4].first == "reply:T1",
+		   "AC04: GitHub was read first, and T4, which it has, is not sent again");
+	expect(respond->text() == QStringLiteral("Publishing…") && !respond->isEnabled() && standing(window) == core::response_standing::running, "AC08: the press shows it is publishing");
+	expect(shows(*feedback, "reply:thread:T4=done") && shows(*feedback, "reply:thread:T1=running") && shows(*feedback, "resolve:T1=waiting"),
+		   "AC08: the read found T4 done; T1 runs; the rest waits");
+	window.toggle_feedback_selection("thread:T5");
+	settle(s.Lanes);
+	expect(window.feedback_selected() == std::vector<std::string>{ "thread:T5" }, "AC08: other work does not wait on the response");
+	window.toggle_feedback_selection("thread:T5");
+	settle(s.Lanes);
+	capture(window, QStringLiteral("feedback-response-running"));
+	github.release();
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			return standing(window) == core::response_standing::published;
+		},
+		"the response is published", [&] { print_steps(*feedback); });
+	expect(github.Calls.size() == 7U && github.Calls[5].first == "resolve:T1" && github.Calls[6].first == "request:reviewer",
+		   "AC05: the rest in order: the last reply, the resolution ticked, the review asked again");
+	expect(github.posted("T1") == 1U && github.posted("T2") == 1U && github.posted("T4") == 1U && github.posted("T3") == 0U, "AC04, AC05: every reply posted once, the held-back one never");
+	expect(github.text("T1").ends_with("\n\nFixed in " + made + "."), "AC01: a fixed item's reply ends with the commit");
+	expect(s.draft().FeedbackResponse && core::response_standing_of(*s.draft().FeedbackResponse) == core::response_standing::published, "the response is kept on the draft");
+
+	// AC06: each item whose reply was posted is Done.
+	auto done = std::vector<std::string>{ };
+	for (const auto& item : window.feedback_shown().Done) {
+		done.push_back(item.Id);
+	}
+	std::ranges::sort(done);
+	expect(done == std::vector<std::string>{ "thread:T1", "thread:T2", "thread:T4" }, "AC06: the items whose reply was posted are Done");
+	expect(std::ranges::none_of(window.feedback_shown().Items, [](const core::feedback_item& aItem) { return aItem.Id == "thread:T1"; }), "AC06: a Done item leaves the list");
+	expect(read_file(notes) == "My own notes, not for this commit.\n", "my own file still left as it was");
+	capture(window, QStringLiteral("feedback-response-published"));
+
+	// With nothing to push, the press reads Post replies.
+	kept.keep("T5", "I will open a separate pull request for that.");
+	kept.present(window);
+	tests::wait_for_state(
+		[&] {
+			settle(s.Lanes);
+			return respond->isVisibleTo(feedback) && respond->text() == QStringLiteral("Post replies");
+		},
+		"Post replies, with nothing to push", [&] { std::cout << "BUTTON " << respond->text().toStdString() << " visible=" << respond->isVisibleTo(feedback) << '\n'; });
+	std::cout << "feedback-response-desktop-public-path:pass\n";
+	return EXIT_SUCCESS;
+} catch (const std::exception& aError) {
+	std::cerr << "feedback-response-desktop-public-path:fail " << aError.what() << '\n';
+	return EXIT_FAILURE;
+}

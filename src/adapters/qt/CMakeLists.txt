@@ -27,6 +27,10 @@ add_library(
         src/application_menu_wording.cpp
         src/workbench_window_author_mode.cpp
         src/workbench_window_address_feedback.cpp
+        src/workbench_window_feedback_response.cpp
+        src/feedback_parts.cpp
+        src/workbench_window_replies.cpp
+        src/replies_sheet.cpp
         src/author_description_editor.cpp
         src/local_draft_parts.cpp
         src/anchored_tooltip.cpp
@@ -67,10 +71,12 @@ add_library(
         src/bundled_code_font.cpp
         src/appearance_settings_panel.cpp
         src/settings_card.cpp
+        src/magnifier_icon.cpp
         src/github_cli_consent.cpp
         src/github_session_panel.cpp
         src/system_tray_notification_sink.cpp
         src/pull_request_activity_notifications.cpp
+        src/babysat_count.cpp
         src/review_queue_model.cpp
         src/review_landing_model.cpp
         src/home_row_delegate.cpp

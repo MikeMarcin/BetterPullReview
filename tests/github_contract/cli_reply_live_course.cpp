@@ -23,6 +23,13 @@
 //                  returns it: the reconciliation finds it in the thread
 //   --recover      that reply again, a new process: from the journal
 //   --decide       the core's decision for viewerCanReply/locked as given
+//   --response     [[BPR-2112]]. Push and post replies' GitHub steps as the
+//                  application sends them, in order, through one application
+//                  host: each reply bound to its thread (`responseReplies`),
+//                  one at a time, then Resolve (`resolveThread`), then
+//                  Re-request review (`requestLogin`, `requestUser`). Run
+//                  again, over the same journal, the replies are answered
+//                  from it and nothing is written twice.
 // It prints one `CLI_REPLY_LIVE:` line per step and `X-RateLimit-Remaining`
 // per answer, and stops below the floor.
 #include "gh_cli_transport.hpp"
@@ -40,6 +47,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
@@ -275,8 +283,46 @@ namespace {
 	class recording_projection final : public application::review_mutation_projection_port
 	{
 	public:
-		void                                               publish(const application::review_mutation_terminal& aTerminal) override { Published.push_back(aTerminal); }
-		std::vector<application::review_mutation_terminal> Published;
+		void                                                        publish(const application::review_mutation_terminal& aTerminal) override { Published.push_back(aTerminal); }
+		void                                                        publish_resolution(const application::review_thread_resolution_terminal& aTerminal) override { Resolutions.push_back(aTerminal); }
+		void                                                        publish_reviewers(const application::review_reviewer_terminal& aTerminal) override { Reviewers.push_back(aTerminal); }
+		std::vector<application::review_mutation_terminal>          Published;
+		std::vector<application::review_thread_resolution_terminal> Resolutions;
+		std::vector<application::review_reviewer_terminal>          Reviewers;
+	};
+
+	/// [[BPR-2112]]. The session as the live provider offers it to the
+	/// response: replies, Resolve and review requests.
+	class response_port final : public application::review_mutation_port
+	{
+	public:
+		explicit response_port(review_mutation_session& aSession) noexcept
+			: Session{ &aSession }
+		{
+		}
+		auto observe_target() -> std::expected<core::review_mutation_target, application::review_mutation_failure> override { return Session->observe_target(); }
+		auto observe_target(const std::stop_token aStop) -> std::expected<core::review_mutation_target, application::review_mutation_failure> override { return Session->observe_target(aStop); }
+		auto submit(const application::review_mutation_request& aRequest) -> std::expected<application::review_mutation_receipt, application::review_mutation_failure> override { return Session->submit(aRequest); }
+		auto submit_and_reconcile(const application::review_mutation_request& aRequest, const std::stop_token aStop) -> application::review_mutation_submission override
+		{
+			return Session->submit_and_reconcile(aRequest, aStop);
+		}
+		auto resolve_thread(const application::review_thread_resolution_request& aRequest, const std::stop_token aStop)
+			-> std::expected<application::review_thread_resolution_receipt, application::review_mutation_failure> override
+		{
+			return Session->resolve_thread(aRequest, aStop);
+		}
+		auto reviewers(const application::review_reviewer_request& aRequest, const std::stop_token aStop) -> std::expected<application::review_reviewer_receipt, application::review_mutation_failure> override
+		{
+			return Session->reviewers(aRequest, aStop);
+		}
+		[[nodiscard]] auto capabilities() const -> application::review_provider_capabilities override
+		{
+			return { .ResolvesThreads = true, .RecordsViewedState = false, .RequestsReviewers = true };
+		}
+
+	private:
+		review_mutation_session* Session = nullptr;
 	};
 
 	/// The app's gh path for the signed-in account: the live gh found the way
@@ -491,6 +537,113 @@ namespace {
 		}
 		report_journal(aJournal, application::idempotency_key_for(aRequest.Proposal, target().Semantic), aName);
 	}
+	/// [[BPR-2112]]. Push and post replies' GitHub steps, in the order the
+	/// press runs them, each settled before the next is sent.
+	auto respond(const std::filesystem::path& aJournal, const bool aAgain) -> void
+	{
+		auto       path       = open_gh_path();
+		auto       counts     = meter{ };
+		auto       metered    = metered_transport{ *path.Transport, counts };
+		auto       session    = review_mutation_session{ metered, configuration(), std::make_shared<lease>(), open_journal(aJournal) };
+		auto       effects    = application::manual_executor{ };
+		auto       decisions  = application::manual_executor{ };
+		auto       projection = recording_projection{ };
+		const auto grant      = [](std::optional<application::review_mutation_publication_request> aRequest = std::nullopt) {
+			return application::make_review_mutation_testing_grant(core::application_session_id{ 32U }, core::request_generation{ 8U }, target(), actor(), std::move(aRequest));
+		};
+		auto host = application::review_mutation_application_host{
+			std::make_unique<response_port>(session),
+			target(),
+			actor(),
+			core::application_session_id{ 32U },
+			core::request_generation{ 8U },
+			grant(),
+			effects,
+			decisions,
+			projection,
+			nullptr,
+		};
+		const auto settle = [&] {
+			effects.drain();
+			decisions.drain();
+		};
+		auto draft   = std::uint64_t{ 1201U };
+		auto written = std::ptrdiff_t{ 0 };
+		for (const auto& value : course().Json.value(QStringLiteral("responseReplies")).toArray()) {
+			const auto reply   = value.toObject();
+			auto       request = application::review_mutation_publication_request{ };
+			request.Proposal   = core::review_publication_proposal{
+				.Draft         = core::review_draft_id{ draft++ },
+				.Anchor        = core::thread_reply_anchor(comparison()),
+				.Body          = reply.value(QStringLiteral("body")).toString().toStdString(),
+				.ReplyToThread = reply.value(QStringLiteral("thread")).toString().toStdString(),
+			};
+			request.Acknowledged = true;
+			request.ThreadReply  = application::review_mutation_thread_reply_binding{ .Path           = reply.value(QStringLiteral("path")).toString().toStdString(),
+																					  .OriginalCommit = oid(reply.value(QStringLiteral("originalCommit")).toString().toStdString()) };
+			const auto key       = application::idempotency_key_for(request.Proposal, target().Semantic);
+			const auto before    = std::ranges::count(counts.Operations, review_mutation_operation::reply_review_thread);
+			if (host.publish(request, grant(request)).Request.value() == 0U) {
+				fail("reply-refused-by-host");
+			}
+			settle();
+			if (projection.Published.empty()) {
+				fail("reply-no-terminal");
+			}
+			const auto& terminal = projection.Published.back();
+			const auto  writes   = std::ranges::count(counts.Operations, review_mutation_operation::reply_review_thread) - before;
+			written += writes;
+			std::cout << "CLI_REPLY_LIVE:response-reply:" << *request.Proposal.ReplyToThread << ":result="
+					  << (terminal.Result ? terminal.Result->ServerCommentId : std::string{ application::name(terminal.Result.error()) })
+					  << " duplicate=" << (terminal.Result && terminal.Result->Duplicate) << " writes=" << writes << '\n'
+					  << std::flush;
+			if (!terminal.Result || terminal.Result->Duplicate != aAgain || writes != (aAgain ? 0 : 1)) {
+				fail("response-reply");
+			}
+			report_journal(aJournal, key, "response-reply");
+		}
+		if (aAgain) {
+			std::cout << "CLI_REPLY_LIVE:response-again:writes=" << written << '\n'
+					  << std::flush;
+			host.shutdown();
+			return;
+		}
+		if (host.resolve({ .Thread = text("resolveThread"), .Resolve = true, .Acknowledged = true }, grant()).Request.value() == 0U) {
+			fail("resolve-refused-by-host");
+		}
+		settle();
+		if (projection.Resolutions.empty()) {
+			fail("resolve-no-terminal");
+		}
+		const auto& resolved = projection.Resolutions.back();
+		std::cout << "CLI_REPLY_LIVE:response-resolve:" << text("resolveThread") << ":result="
+				  << (resolved.Result ? (resolved.Result->Resolved ? std::string{ "resolved" } : std::string{ "open" }) : std::string{ application::name(resolved.Result.error()) }) << '\n'
+				  << std::flush;
+		if (!resolved.Result || !resolved.Result->Resolved) {
+			fail("response-resolve");
+		}
+		auto asked = application::review_reviewer_publication_request{ .Operation = application::review_reviewer_operation::request, .User = text("requestUser"), .Login = text("requestLogin") };
+		if (host.reviewers(asked, grant()).Request.value() == 0U) {
+			fail("request-refused-by-host");
+		}
+		settle();
+		host.shutdown();
+		if (projection.Reviewers.empty()) {
+			fail("request-no-terminal");
+		}
+		const auto& requested = projection.Reviewers.back();
+		auto        listed    = std::string{ };
+		if (requested.Result) {
+			for (const auto& login : requested.Result->Answer.Requested) {
+				listed += login + ",";
+			}
+		}
+		// Reported, not required: GitHub may refuse to ask someone who is not
+		// a collaborator, and the response then stops at this step.
+		std::cout << "CLI_REPLY_LIVE:response-request:" << text("requestLogin") << ":result="
+				  << (requested.Result ? std::string{ "written=" } + (requested.Result->Written ? "1" : "0") + " requested=" + listed : std::string{ application::name(requested.Result.error()) }) << '\n'
+				  << std::flush;
+	}
 } // namespace
 
 auto main(int aCount, char** aValues) -> int
@@ -498,7 +651,7 @@ auto main(int aCount, char** aValues) -> int
 	QCoreApplication application{ aCount, aValues };
 	const auto       arguments = QCoreApplication::arguments();
 	if (arguments.size() < 4) {
-		std::cerr << "usage: cli_reply_live_course (--current|--outdated|--again|--lose-answer|--recover|--decide) CONFIG JOURNAL [FLOOR]\n";
+		std::cerr << "usage: cli_reply_live_course (--current|--outdated|--again|--lose-answer|--recover|--decide|--response|--response-again) CONFIG JOURNAL [FLOOR]\n";
 		return EXIT_FAILURE;
 	}
 	auto file = QFile{ arguments[2] };
@@ -517,19 +670,24 @@ auto main(int aCount, char** aValues) -> int
 	}
 	const auto  journal = std::filesystem::canonical(journalPath);
 	const auto& mode    = arguments[1];
-	const auto  first   = outdated_request(901U, text("outdatedBody"));
-	const auto  second  = outdated_request(902U, text("lostBody"));
+	// The outdated thread's replies, made only by the modes that send them.
+	const auto first  = [] { return outdated_request(901U, text("outdatedBody")); };
+	const auto second = [] { return outdated_request(902U, text("lostBody")); };
 	if (mode == QStringLiteral("--current")) {
 		submit_current(journal, false);
 	} else if (mode == QStringLiteral("--outdated")) {
-		publish_outdated(journal, first, "outdated", false, false);
+		publish_outdated(journal, first(), "outdated", false, false);
 	} else if (mode == QStringLiteral("--again")) {
 		submit_current(journal, true);
-		publish_outdated(journal, first, "outdated-again", true, false);
+		publish_outdated(journal, first(), "outdated-again", true, false);
 	} else if (mode == QStringLiteral("--lose-answer")) {
-		publish_outdated(journal, second, "lose-answer", false, true);
+		publish_outdated(journal, second(), "lose-answer", false, true);
 	} else if (mode == QStringLiteral("--recover")) {
-		publish_outdated(journal, second, "recover", true, false);
+		publish_outdated(journal, second(), "recover", true, false);
+	} else if (mode == QStringLiteral("--response")) {
+		respond(journal, false);
+	} else if (mode == QStringLiteral("--response-again")) {
+		respond(journal, true);
 	} else if (mode == QStringLiteral("--decide")) {
 		const auto current  = decide(false);
 		const auto outdated = decide(true);

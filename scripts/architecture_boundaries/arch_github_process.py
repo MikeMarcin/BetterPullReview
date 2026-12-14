@@ -562,6 +562,14 @@ def github_process_runner_surface(g: Gate) -> Iterator[str]:
     )
 
 
+KEPT_RUNNER_MARKERS = (
+    "WithoutFileLimit",
+    "fetch_into_linked_clone",
+    "make_github_cli_managed_clone_process_runner",
+    '"update-ref"',
+)
+
+
 @rule("arch.github-kept-runner")
 def github_kept_runner(g: Gate) -> Iterator[str]:
     """[[BPR-2499]] Only the kept clone and the reviewer's Fetch the full head
@@ -571,6 +579,12 @@ def github_kept_runner(g: Gate) -> Iterator[str]:
         where = g.absolute(source)
         if g.m(where, "/src/adapters/github/src/github_cli_process_runner\\.(cpp|hpp)$"):
             continue
+        if g.prefilter:
+            # The lexer and compaction leave a space where they remove text.
+            # Every finding needs one of these intact tokens in the raw source.
+            raw = g.read(source)
+            if not any(marker in raw for marker in KEPT_RUNNER_MARKERS):
+                continue
         code = g.view(source, "code_compact")
         if g.m(code, "WithoutFileLimit"):
             yield say(

@@ -325,37 +325,6 @@ namespace bpr::app {
 		return std::nullopt;
 	}
 
-	auto detail::github_application_fixture_access::set_agent_check_tools(github_application& aApplication, std::vector<std::string> aNames) -> bool
-	{
-	#if defined(BPR_AGENT_INTEGRATIONS)
-		auto* const implementation = aApplication.Implementation.get();
-		if (implementation == nullptr || !implementation->AgentSetup || implementation->AgentSetup->projection().Preferences.Agents.empty()) {
-			return false;
-		}
-		auto entry       = implementation->AgentSetup->projection().Preferences.Agents.front();
-		entry.CheckTools = std::move(aNames);
-		implementation->AgentSetup->update_agent(std::move(entry));
-		return true;
-	#else
-		static_cast<void>(aApplication);
-		static_cast<void>(aNames);
-		return false;
-	#endif
-	}
-
-	auto detail::github_application_fixture_access::agent_check_tools(const github_application& aApplication) -> std::vector<std::string>
-	{
-	#if defined(BPR_AGENT_INTEGRATIONS)
-		const auto* const implementation = aApplication.Implementation.get();
-		if (implementation != nullptr && implementation->AgentSetup && !implementation->AgentSetup->projection().Preferences.Agents.empty()) {
-			return implementation->AgentSetup->projection().Preferences.Agents.front().CheckTools;
-		}
-	#else
-		static_cast<void>(aApplication);
-	#endif
-		return { };
-	}
-
 	auto detail::github_application_fixture_access::review_ledger_available(
 		github_application& aApplication) -> std::optional<bool>
 	{

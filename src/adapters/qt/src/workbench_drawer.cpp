@@ -5,6 +5,8 @@
 #include <QAbstractItemView>
 #include <QByteArray>
 #include <QEvent>
+#include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QLabel>
@@ -20,6 +22,7 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <utility>
@@ -660,7 +663,7 @@ namespace bpr::qt {
 		Collapse->setVisible(expanded && ControlsShown);
 		Rail->setVisible(!expanded && ControlsShown);
 		if (expanded) {
-			setMinimumWidth(ExpandedMinimum >= 0 ? ExpandedMinimum : static_cast<int>(application::minimum_workbench_drawer_width));
+			setMinimumWidth(expanded_minimum());
 			setMaximumWidth(ExpandedMaximum >= 0 ? ExpandedMaximum : QWIDGETSIZE_MAX);
 		} else {
 			setFixedWidth(workbench_drawer_rail::width_pixels);
@@ -679,9 +682,30 @@ namespace bpr::qt {
 		ExpandedMinimum = aMinimum;
 		ExpandedMaximum = aMaximum;
 		if (State == core::workbench_drawer_state::expanded) {
-			setMinimumWidth(aMinimum);
+			setMinimumWidth(expanded_minimum());
 			setMaximumWidth(aMaximum);
 		}
+	}
+
+	auto font_widened_width(const QWidget& aWidget, const int aWidth) -> int
+	{
+		const auto sample   = QStringLiteral("Approve or comment\u2026 Comparing exact anchors, File 1111 of 1111");
+		const auto platform = QFontMetricsF{ QFontDatabase::systemFont(QFontDatabase::GeneralFont) }.horizontalAdvance(sample);
+		// The window's font: the system's and the profile's, not a pane's
+		// text zoom, which rewraps reading text and moves no floor.
+		const auto shown = QFontMetricsF{ aWidget.window()->font() }.horizontalAdvance(sample);
+		return platform <= 0.0 || shown <= platform ? aWidth : static_cast<int>(std::ceil(aWidth * shown / platform));
+	}
+
+	auto workbench_drawer_panel::expanded_minimum() const -> int
+	{
+		if (ExpandedMinimum < 0) {
+			return static_cast<int>(application::minimum_workbench_drawer_width);
+		}
+		// [[BPR-2599]]. The floor grows with the font, as the Status drawer's
+		// does, so a wider font never clips a row budgeted to the platform's.
+		const auto floor = font_widened_width(*this, ExpandedMinimum);
+		return ExpandedMaximum >= 0 ? std::min(floor, ExpandedMaximum) : floor;
 	}
 
 	void workbench_drawer_panel::apply_visibility()
@@ -706,6 +730,9 @@ namespace bpr::qt {
 		QWidget::changeEvent(aEvent);
 		if (aEvent->type() == QEvent::ParentChange) {
 			apply_visibility();
+		}
+		if (aEvent->type() == QEvent::FontChange && State == core::workbench_drawer_state::expanded && minimumWidth() != expanded_minimum()) {
+			setMinimumWidth(expanded_minimum());
 		}
 	}
 }

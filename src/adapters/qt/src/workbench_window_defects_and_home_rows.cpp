@@ -114,6 +114,10 @@ namespace bpr::qt {
 			// Return, since the row itself opens the pull request.
 			item->setData(home_row_role::identity, identity);
 			item->setData(home_row_role::title, QString::fromStdString(aEntry.Title));
+			// [[BPR-2605]]. The queue row's byline: "by" and the author's login,
+			// drawn by the same delegate; an entry recorded before authors were
+			// kept has none until a read names it.
+			item->setData(home_row_role::author, QString::fromStdString(aEntry.Author));
 			item->setData(home_row_role::why, aEntry.Resumable ? QStringLiteral("My reading is saved.") : QStringLiteral("Viewed."));
 			item->setData(home_row_role::state, -1);
 			item->setData(home_row_role::time, viewed);
@@ -261,6 +265,49 @@ namespace bpr::qt {
 		const auto listed = *ListedOpen;
 		GithubDispatch(std::move(intent));
 		name_listed_open(listed, QString::fromStdString(aItem.Facts.Title), aItem.Facts.Draft.value_or(false));
+	}
+
+	void workbench_window::open_home_item(const core::queue_item& aItem)
+	{
+		// [[BPR-2609]]. The facts the core decides from: the row's exact
+		// identity against the review this window shows, and both heads.
+		const auto slash = aItem.Ref.Repository.find('/');
+		if (slash != std::string::npos && slash > 0U && aItem.Ref.Number > 0) {
+			auto facts             = core::home_reopen_facts{ };
+			facts.Repository.Owner = aItem.Ref.Repository.substr(0U, slash);
+			facts.Repository.Name  = aItem.Ref.Repository.substr(slash + 1U);
+			facts.Number           = core::pull_request_number{ static_cast<std::uint32_t>(aItem.Ref.Number) };
+			facts.Shown            = open_queue_ref() == std::optional{ aItem.Ref };
+			facts.ShownHead        = RefreshLatest.Head;
+			facts.RowHead          = aItem.Facts.Waiting.Head;
+			if (return_from_home(facts)) {
+				return;
+			}
+		}
+		open_pull_request_item(aItem);
+	}
+
+	auto workbench_window::return_from_home(const core::home_reopen_facts& aFacts) -> bool
+	{
+		const auto decided = core::decide_home_reopen(HomeOpen.has_value() ? HomeOpen->State : std::nullopt, aFacts);
+		if (decided == core::home_reopen::read) {
+			return false;
+		}
+		// The owner, 2026-12-11: "if you open a PR on home that is already
+		// opened in that window it just goes back to it instead of reloading
+		// it from scratch". Back to the review as Return leaves it: its
+		// modality, file, scroll, selection and drafts. Nothing is read.
+		if (HomeRequested) {
+			choose_home(false);
+		}
+		if (decided == core::home_reopen::shown_moved) {
+			statusBar()->showMessage(
+				tr("Back to %1/%2#%3 as you left it. GitHub has newer commits on it; Refresh to read them.")
+					.arg(QString::fromStdString(aFacts.Repository.Owner), QString::fromStdString(aFacts.Repository.Name))
+					.arg(aFacts.Number.value()),
+				12000);
+		}
+		return true;
 	}
 
 	void workbench_window::name_listed_open(const core::home_open_listed& aListed, const QString& aTitle, const bool aDraft)
@@ -493,6 +540,20 @@ namespace bpr::qt {
 		const auto index = static_cast<std::size_t>(aRow);
 		if (aResume && !RecentReviews.Entries[index].Resumable) {
 			return;
+		}
+		// [[BPR-2609]]. The row of the review this window shows, by the
+		// application's own mark, goes back to it, Open and Resume alike:
+		// the review is already where the reviewer left it.
+		{
+			const auto& entry = RecentReviews.Entries[index];
+			auto        facts = core::home_reopen_facts{ };
+			facts.Repository  = entry.Destination.Repository;
+			facts.Number      = entry.Destination.Number;
+			facts.Shown       = entry.Open && HasGithubPullRequest;
+			facts.ShownHead   = RefreshLatest.Head;
+			if (return_from_home(facts)) {
+				return;
+			}
 		}
 		// [[BPR-1357]]. A row already being opened asks for nothing again.
 		if (const auto* const item = HomeRecentList->item(aRow);
@@ -955,11 +1016,11 @@ namespace bpr::qt {
 		enter_discuss_list(core::discuss_gesture::list_entry);
 		auto cleared = false;
 		if (!Finder->reveal(aThread, aPost, &cleared)) {
-			statusBar()->showMessage(tr("Discuss's List has no row for this thread."));
+			statusBar()->showMessage(tr("Discuss's Tree has no line for this thread."));
 			return false;
 		}
 		if (cleared) {
-			statusBar()->showMessage(tr("To show this thread, the List cleared its search and filters."));
+			statusBar()->showMessage(tr("To show this thread, Discuss cleared its search and filters."));
 		}
 		return true;
 	}

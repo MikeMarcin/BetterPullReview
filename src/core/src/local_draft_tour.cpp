@@ -1,5 +1,6 @@
 #include "bpr/core/local_draft_tour.hpp"
 
+#include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
@@ -367,7 +368,8 @@ namespace bpr::core {
 		[[nodiscard]] auto thread_ok(const std::string_view aThread) -> bool
 		{
 			// [[BPR-2068]]. The Changes session's thread.
-			if (aThread == local_change_thread || aThread == local_changes_thread) {
+			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback's conversation.
+			if (aThread == local_change_thread || aThread == local_changes_thread || aThread == local_feedback_thread) {
 				return true;
 			}
 			constexpr auto prefix = std::string_view{ "stop:" };
@@ -1451,7 +1453,8 @@ namespace bpr::core {
 		out += "## The local draft\n\nTitle: " + aDraft.Title + "\nTarget: " + aDraft.Target.Target.Repository.Owner + "/" + aDraft.Target.Target.Repository.Name + " "
 			+ aDraft.Target.Target.Branch + ", from " + aDraft.Branch + ".\nCandidate " + std::to_string(latest->Ordinal)
 			+ (latest->Included.empty() ? std::string{ ", the committed branch." } : std::string{ ", the branch with uncommitted files the author included." })
-			+ " No pull request exists yet.\n";
+			+ (aDraft.Association ? " It is pull request #" + std::to_string(aDraft.Association->Number) + " on " + aDraft.Association->Owner + "/" + aDraft.Association->Name + ".\n"
+								  : std::string{ " No pull request exists yet.\n" });
 		if (!prep.Description.Body.empty()) {
 			out += "\n## Description\n\n" + prep.Description.Body + "\n";
 		}
@@ -1493,6 +1496,9 @@ namespace bpr::core {
 			break;
 		}
 		question += "\n\n" + aQuestion.Text + "\n";
+		if (!aQuestion.Data.empty()) {
+			question += "\n" + aQuestion.Data;
+		}
 		const auto fixed = request.Instructions.size() + out.size() + question.size();
 		if (fixed > maximum_local_request_bytes) {
 			return std::nullopt;

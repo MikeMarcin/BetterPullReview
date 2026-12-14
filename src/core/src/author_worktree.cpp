@@ -36,25 +36,51 @@ namespace bpr::core {
 			return plain_branch(aRemote) && aRemote.find('/') == std::string_view::npos && aRemote.find('+') == std::string_view::npos;
 		}
 
-		/// An absolute POSIX path with no `.` or `..` component and no control byte.
+		/// [[BPR-2603]]. A drive-absolute Windows path, `C:/…` or `C:\…`, as Git
+		/// for Windows lists a worktree and a Windows folder chooser names one.
+		[[nodiscard]] auto windows_drive_path(const std::string_view aPath) -> bool
+		{
+			return aPath.size() >= 3U && ((aPath[0] >= 'A' && aPath[0] <= 'Z') || (aPath[0] >= 'a' && aPath[0] <= 'z')) && aPath[1] == ':' && (aPath[2] == '/' || aPath[2] == '\\');
+		}
+
+		/// The bytes that separate a path's folders: `/`, and in a Windows
+		/// drive path `\` as well.
+		[[nodiscard]] auto separators(const std::string_view aPath) -> std::string_view { return windows_drive_path(aPath) ? std::string_view{ "/\\" } : std::string_view{ "/" }; }
+
+		/// The separator a path joins a folder with: its root's, so `C:\work`
+		/// keeps backslashes and `C:/work` and `/work` keep slashes.
+		[[nodiscard]] auto joiner(const std::string_view aPath) -> char { return windows_drive_path(aPath) ? aPath[2] : '/'; }
+
+		/// The length of a path's root: `/`, or `C:/` in a Windows drive path.
+		[[nodiscard]] auto root_length(const std::string_view aPath) -> std::size_t { return windows_drive_path(aPath) ? 3U : 1U; }
+
+		/// An absolute POSIX path, or ([[BPR-2603]]) a drive-absolute Windows
+		/// path, with no `.` or `..` component and no control byte.
 		[[nodiscard]] auto plain_absolute_path(const std::string_view aPath) -> bool
 		{
-			if (aPath.size() < 2U || aPath.size() > 4096U || aPath.front() != '/' || !utf8::valid(aPath)
+			if (aPath.size() < 2U || aPath.size() > 4096U || (aPath.front() != '/' && !windows_drive_path(aPath)) || !utf8::valid(aPath)
 				|| std::ranges::any_of(aPath, [](const char aByte) { return static_cast<unsigned char>(aByte) < 0x20U || aByte == 0x7F; })) {
 				return false;
 			}
-			for (const auto part : std::views::split(aPath.substr(1U), '/')) {
-				const auto segment = std::string_view{ part.begin(), part.end() };
+			const auto separator = separators(aPath);
+			auto       rest      = aPath.substr(root_length(aPath));
+			while (true) {
+				const auto end     = rest.find_first_of(separator);
+				const auto segment = rest.substr(0U, end);
 				if (segment == "." || segment == "..") {
 					return false;
 				}
+				if (end == std::string_view::npos) {
+					return true;
+				}
+				rest.remove_prefix(end + 1U);
 			}
-			return true;
 		}
 
 		[[nodiscard]] auto without_trailing_slashes(std::string_view aPath) -> std::string_view
 		{
-			while (aPath.size() > 1U && aPath.back() == '/') {
+			const auto separator = separators(aPath);
+			while (aPath.size() > root_length(aPath) && separator.find(aPath.back()) != std::string_view::npos) {
 				aPath.remove_suffix(1U);
 			}
 			return aPath;
@@ -290,7 +316,7 @@ namespace bpr::core {
 	auto make_worktree_add_command(const std::string_view aDirectory, const std::string_view aPath, const std::string_view aBranch, const std::string_view aRemote, const bool aCreate,
 								   const std::string_view aStart) -> std::optional<worktree_add_command>
 	{
-		if (!plain_absolute_path(aDirectory) || !plain_absolute_path(aPath) || aPath.back() == '/' || !plain_branch(aBranch) || !plain_remote(aRemote)
+		if (!plain_absolute_path(aDirectory) || !plain_absolute_path(aPath) || separators(aPath).find(aPath.back()) != std::string_view::npos || !plain_branch(aBranch) || !plain_remote(aRemote)
 			|| (!aStart.empty() && (!aStart.starts_with("refs/remotes/") || !plain_branch(aStart)))) {
 			return std::nullopt;
 		}
@@ -323,7 +349,7 @@ namespace bpr::core {
 	auto worktree_folder_name(const std::string_view aClone, const std::uint64_t aNumber) -> std::string
 	{
 		const auto clone = without_trailing_slashes(aClone);
-		const auto slash = clone.find_last_of('/');
+		const auto slash = clone.find_last_of(separators(clone));
 		auto       name  = std::string{ slash == std::string_view::npos ? clone : clone.substr(slash + 1U) };
 		if (name.empty() || name == "." || name == "..") {
 			name = "worktree";
@@ -334,11 +360,12 @@ namespace bpr::core {
 	auto default_worktree_parent(const std::string_view aClone) -> std::string
 	{
 		const auto clone = without_trailing_slashes(aClone);
-		const auto slash = clone.find_last_of('/');
-		if (slash == std::string_view::npos || clone.size() < 2U) {
+		const auto slash = clone.find_last_of(separators(clone));
+		if (slash == std::string_view::npos || clone.size() <= root_length(clone)) {
 			return { };
 		}
-		return slash == 0U ? std::string{ "/" } : std::string{ clone.substr(0U, slash) };
+		// The root is the parent of a folder directly in it: `/`, or `C:/`.
+		return slash + 1U == root_length(clone) ? std::string{ clone.substr(0U, slash + 1U) } : std::string{ clone.substr(0U, slash) };
 	}
 
 	auto plan_worktree_setup(const pull_request_checkout& aPullRequest, const std::string_view aClone, const std::span<const git_remote> aRemotes, const std::string_view aParent)
@@ -371,7 +398,7 @@ namespace bpr::core {
 		}
 		auto plan = worktree_setup_plan{
 			.Clone        = std::string{ clone },
-			.Path         = (parent == "/" ? std::string{ } : std::string{ parent }) + "/" + worktree_folder_name(clone, aPullRequest.Number),
+			.Path         = std::string{ parent } + (parent.size() == root_length(parent) ? std::string{ } : std::string(1U, joiner(parent))) + worktree_folder_name(clone, aPullRequest.Number),
 			.Branch       = aPullRequest.HeadRef,
 			.HeadRemote   = *head,
 			.BaseRemote   = *base,
@@ -515,7 +542,7 @@ namespace bpr::core {
 				continue;
 			}
 			if (line.starts_with("worktree ")) {
-				if (worktrees.size() >= maximum_listed_worktrees || line.size() == 9U || line[9] != '/' || !utf8::valid(line)) {
+				if (worktrees.size() >= maximum_listed_worktrees || line.size() == 9U || (line[9] != '/' && !windows_drive_path(line.substr(9U))) || !utf8::valid(line)) {
 					return std::nullopt;
 				}
 				worktrees.push_back({ .Path = std::string{ line.substr(9U) } });

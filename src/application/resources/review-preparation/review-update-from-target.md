@@ -1,3 +1,3 @@
-Fetch the current target branch and the pull request's head branch from the named repositories. Start from the verified head in the agent's disposable workspace, then merge the target into it. Resolve conflicts while preserving both branches' intent. Run focused checks where practical and stop if a resolution needs the author's judgment.
+Fetch the pull request's target branch from the worktree's remote for the target repository, then merge it into the checked-out branch. Resolve conflicts while preserving both branches' intent, and commit the merge. Run focused checks where practical. If a resolution needs the author's judgment, stop and leave the merge unfinished.
 
-Push the resulting commit to the pull request's head branch with a normal fast-forward push. If the head changed, stop and report it. If the branches are already up to date, say so. Report the result, any conflicts resolved, and the checks you ran.
+Do not push; the author pushes the result from Author. If the branch is already up to date, say so. Report the result, any conflicts you resolved and the checks you ran.

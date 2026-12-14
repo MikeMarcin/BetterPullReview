@@ -8,15 +8,15 @@
 #include "bpr/application/review_queue_refresh.hpp"
 #include "bpr/core/anonymous_read_policy.hpp"
 #include "bpr/core/appearance_model.hpp"
+#include "bpr/core/babysat_status.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/pull_request_activity.hpp"
 #include "bpr/core/review_queue_attention.hpp"
+#include "bpr/qt/babysat_count.hpp"
 
+#include <QCheckBox>
 #include <QDesktopServices>
-#include <QGroupBox>
-#include <QLabel>
 #include <QUrl>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <limits>
@@ -151,35 +151,35 @@ namespace bpr::app {
 		}
 		// RFC-BPR-0138: what new babysitting takes; Babysitting Options… on a
 		// babysat row changes one pull request's.
-		auto* const group = new QGroupBox{ QStringLiteral("Babysitting") };
-		group->setObjectName(QStringLiteral("babysittingSettingsGroup"));
-		auto* const column = new QVBoxLayout{ group };
-		auto* const lead   = new QLabel{ QStringLiteral("For pull requests I start babysitting. A failed required check, a conflict, a review that asks for changes and a pull request that cannot be read are always told."), group };
-		lead->setWordWrap(true);
-		column->addWidget(lead);
-		BabysittingDefaults = new qt::babysitting_options_form{ group };
-		BabysittingDefaults->setObjectName(QStringLiteral("babysittingDefaultsForm"));
+		auto* const card    = new qt::babysitting_settings_card;
+		BabysittingDefaults = card->form();
 		BabysittingDefaults->set_options(Babysitting->defaults());
 		BabysittingDefaults->set_change_observer([this] {
 			if (!Closing && Babysitting != nullptr && BabysittingDefaults) {
 				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::defaults, .Options = BabysittingDefaults->options() }));
 			}
 		});
-		column->addWidget(BabysittingDefaults);
+		// RFC-BPR-0140 ([[BPR-2559]]). Off by default.
+		auto* const reviewed = card->babysit_reviewed();
+		reviewed->setChecked(Babysitting->babysit_reviewed());
+		QObject::connect(reviewed, &QCheckBox::toggled, card, [this](const bool aOn) {
+			if (!Closing && Babysitting != nullptr) {
+				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::babysit_reviewed, .Reviewed = aOn }));
+			}
+		});
 		// RFC-BPR-0141 ([[BPR-2561]]). The preparation budget's numbers are
 		// settings (P15).
-		auto* const budgetLead = new QLabel{ QStringLiteral("Agent preparation stops for the day when it reaches any of these."), group };
-		budgetLead->setWordWrap(true);
-		column->addWidget(budgetLead);
-		auto* const budget = new qt::babysitting_budget_form{ group };
+		auto* const budget = card->budget();
 		budget->set_budget(Babysitting->state().Budget);
 		budget->set_change_observer([this, form = QPointer<qt::babysitting_budget_form>{ budget }] {
 			if (!Closing && Babysitting != nullptr && form) {
 				static_cast<void>(Babysitting->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::budget, .Budget = form->budget() }));
 			}
 		});
-		column->addWidget(budget);
-		aSettings.adopt_panel(qt::settings_page::home_and_queue, group);
+		// Under the page's sentence, above the window's sections.
+		const auto* const page     = aSettings.page_widget(qt::settings_page::home_and_queue);
+		const auto* const sentence = page != nullptr ? page->findChild<QWidget*>(QStringLiteral("reviewsSubtitle"), Qt::FindDirectChildrenOnly) : nullptr;
+		aSettings.adopt_panel_below(qt::settings_page::home_and_queue, card, sentence);
 	}
 
 	void github_profile_runtime::present_diagnostic_export(core::bpr_window_context aContext, core::diagnostic_export_policy aPolicy)
@@ -320,6 +320,154 @@ namespace bpr::app {
 				aObserver.PresentBabysitting(projection);
 			}
 		});
+		// RFC-BPR-0144 ([[BPR-2567]]). The raised, unseen babysat pull
+		// requests, counted by the core, on the icon and the tray.
+		qt::show_babysat_count(this, BabysittingSink != nullptr ? BabysittingSink->tray_icon() : nullptr, core::babysat_raised_unseen_count(projection.State));
+		read_babysat_updates();
+	}
+
+	void github_profile_runtime::read_babysat_updates()
+	{
+		if (Closing || Babysitting == nullptr || QueueHost == nullptr || Host == nullptr || Provider == nullptr || !EpochActors || !EpochCatalogs || !EpochEntropy || !EpochClock
+			|| (BabysatUpdates != nullptr && BabysatUpdates->busy())) {
+			return;
+		}
+		const auto& state = Babysitting->state();
+		for (const auto& ref : Babysitting->updates_due()) {
+			const auto pullRequest = std::ranges::find(state.PullRequests, ref, &core::babysat_pull_request::Ref);
+			if (pullRequest == state.PullRequests.end() || BabysatUpdatesTried.contains({ ref, pullRequest->Memory.Head })) {
+				continue;
+			}
+			if (BabysatUpdates == nullptr) {
+				// Above every window's session and every agent runtime's.
+				BabysatUpdates = babysat_update_reader::make(babysat_update_reader_ports{
+					.Host                = *Host,
+					.Reads               = *Provider,
+					.DecisionLane        = DecisionLane,
+					.Actors              = *EpochActors,
+					.Catalogs            = *EpochCatalogs,
+					.Entropy             = *EpochEntropy,
+					.Clock               = *EpochClock,
+					.EpochEffects        = EpochEffects,
+					.ClassifyEffects     = WorkbenchEffects,
+					.LedgerEffects       = ReviewLedgerStoreEffects,
+					.ApplicationDataRoot = ApplicationDataRoot,
+					.Log                 = DiagnosticLog,
+					.Profile             = Config.Profile,
+					.Session             = core::application_session_id{ std::uint64_t{ 1U } << 41U },
+				});
+				if (BabysatUpdates == nullptr) {
+					return;
+				}
+			}
+			auto target = babysat_update_target{ .Ref = ref, .ReturningHead = pullRequest->ReturningHead, .ReturningBase = pullRequest->ReturningBase, .Head = pullRequest->Memory.Head };
+			// A read not started (no session yet) is asked again on the next
+			// change; one started is not sent again for the same head.
+			if (BabysatUpdates->read(std::move(target), [this](std::optional<babysat_update_reading> aReading) { settle_babysat_update(std::move(aReading)); })) {
+				BabysatUpdatesTried.insert({ ref, pullRequest->Memory.Head });
+				return;
+			}
+		}
+	}
+
+	void github_profile_runtime::settle_babysat_update(std::optional<babysat_update_reading> aReading)
+	{
+		if (Closing || Babysitting == nullptr || QueueHost == nullptr) {
+			return;
+		}
+		if (aReading) {
+			// The update decided is the head the reader read. Until Home's row
+			// is at that head ([[BPR-2560]]) there is no Seen to say: a row
+			// at the head I reviewed says nothing changed since my review.
+			// The files are decided now, so the review carries their
+			// progress; an update with nothing new waits for the row and is
+			// decided again against it, whose facts (a dismissed approval, a
+			// request again) say whether the Seen is mine.
+			const auto queue        = QueueHost->queue();
+			const auto item         = std::ranges::find(queue, aReading->Ref, &core::queue_item::Ref);
+			const auto atRow        = item != queue.end() && item->Facts.Waiting.Head == aReading->Head;
+			auto       read         = atRow ? *item : core::queue_item{ .Ref = aReading->Ref };
+			read.Facts.Waiting.Head = aReading->Head;
+			if (!atRow && aReading->Classification.uninteresting()) {
+				BabysatUpdatesWaiting.insert_or_assign(aReading->Ref, *aReading);
+			} else {
+				BabysatUpdatesWaiting.erase(aReading->Ref);
+			}
+			if (Babysitting->decide_update(read, aReading->Classification, aReading->Facts) && atRow) {
+				// RFC-BPR-0140 AC06. The row's Seen alone: no comment is read.
+				QueueHost->apply(application::queue_seen_intent{ .Ref = aReading->Ref, .Head = aReading->Head });
+				Babysitting->returning(aReading->Ref, aReading->Head, aReading->Base);
+			}
+			prepare_babysat_update(*aReading);
+		}
+		// The next one, off this answer.
+		DecisionLane.post([this] { read_babysat_updates(); });
+	}
+
+	void github_profile_runtime::prepare_babysat_update(const babysat_update_reading& aReading)
+	{
+		if (Closing || Babysitting == nullptr) {
+			return;
+		}
+		const auto& state = Babysitting->state();
+		const auto  found = std::ranges::find(state.PullRequests, aReading.Ref, &core::babysat_pull_request::Ref);
+		if (found == state.PullRequests.end()) {
+			return;
+		}
+		// A copy: asking may change the state the pull request is read from.
+		const auto pullRequest = *found;
+		for (const auto& request : core::babysat_update_preparations(pullRequest, aReading.Classification, aReading.Head, aReading.Conversations)) {
+			static_cast<void>(Babysitting->prepare(request));
+		}
+	}
+
+#if defined(BPR_AGENT_INTEGRATIONS)
+	void github_profile_runtime::set_preparation_agent(std::optional<babysat_preparation_agent_context> aAgent)
+	{
+		PreparationAgent = std::move(aAgent);
+	}
+#endif
+
+	void github_profile_runtime::settle_waiting_babysat_updates(const application::queue_landing_projection& aProjection)
+	{
+		if (BabysatUpdatesWaiting.empty() || BabysatUpdatesWaitingPosted) {
+			return;
+		}
+		const auto items  = aProjection.UpdatedItem ? std::span<const core::queue_item>{ &*aProjection.UpdatedItem, 1U } : std::span<const core::queue_item>{ aProjection.Items };
+		const auto listed = std::ranges::any_of(items, [this](const core::queue_item& aItem) {
+			const auto waiting = BabysatUpdatesWaiting.find(aItem.Ref);
+			return waiting != BabysatUpdatesWaiting.end() && waiting->second.Head == aItem.Facts.Waiting.Head;
+		});
+		if (!listed) {
+			return;
+		}
+		// Posted, so nothing is applied to the queue while its projection is
+		// delivered; settled once the row is there.
+		BabysatUpdatesWaitingPosted = true;
+		try {
+			DecisionLane.post([this] {
+				BabysatUpdatesWaitingPosted = false;
+				if (Closing || Babysitting == nullptr || QueueHost == nullptr) {
+					return;
+				}
+				const auto queue = QueueHost->queue();
+				auto       ready = std::vector<babysat_update_reading>{ };
+				for (auto each = BabysatUpdatesWaiting.begin(); each != BabysatUpdatesWaiting.end();) {
+					const auto row = std::ranges::find(queue, each->first, &core::queue_item::Ref);
+					if (row != queue.end() && row->Facts.Waiting.Head == each->second.Head) {
+						ready.push_back(std::move(each->second));
+						each = BabysatUpdatesWaiting.erase(each);
+					} else {
+						++each;
+					}
+				}
+				for (auto& reading : ready) {
+					settle_babysat_update(std::move(reading));
+				}
+			});
+		} catch (...) {
+			BabysatUpdatesWaitingPosted = false;
+		}
 	}
 
 	void github_profile_runtime::activate_babysitting()
@@ -328,13 +476,17 @@ namespace bpr::app {
 			return;
 		}
 		// RFC-BPR-0138: activating a raise opens that pull request, in the
-		// focused window first, then any.
+		// focused window first, then any. RFC-BPR-0144 ([[BPR-2567]]): its
+		// status, where a window can show it; the pull request otherwise.
 		const auto target = Babysitting->activate();
 		if (!target) {
 			return;
 		}
 		auto       opened = false;
 		const auto open   = [&](const window_observer& aObserver) {
+			if (!opened && aObserver.OpenBabysittingStatus) {
+				opened = aObserver.OpenBabysittingStatus(*target);
+			}
 			if (!opened && aObserver.OpenNotified) {
 				opened = aObserver.OpenNotified(target);
 			}
@@ -480,7 +632,7 @@ namespace bpr::app {
 		}
 	}
 
-	void github_profile_runtime::observe_recent_drafts(const application::queue_landing_projection& aProjection)
+	void github_profile_runtime::observe_recent_facts(const application::queue_landing_projection& aProjection)
 	{
 		const auto session   = Host->access_mode() == core::github_access_mode::authenticated ? Host->accepted_profile_session() : std::nullopt;
 		const auto discovery = session ? application::personal_discovery_session_of(*session) : std::nullopt;
@@ -488,8 +640,13 @@ namespace bpr::app {
 			const auto observed = aProjection.UpdatedItem ? std::span<const core::queue_item>{ &*aProjection.UpdatedItem, 1U } : std::span<const core::queue_item>{ aProjection.Items };
 			for (const auto& item : observed) {
 				const auto split = item.Ref.Repository.find('/');
-				if (item.Facts.Draft && item.Ref.Host == discovery->Queue.Host && item.Ref.Account == discovery->Queue.Account && split != std::string::npos && item.Ref.Number > 0 && item.Ref.Number <= core::maximum_pull_request_number) {
-					ReviewRestoration->accepted_draft({ core::github_access_mode::authenticated, item.Ref.Host, { item.Ref.Repository.substr(0, split), item.Ref.Repository.substr(split + 1) }, core::pull_request_number{ static_cast<std::uint32_t>(item.Ref.Number) }, discovery->Viewer.Account }, item.Facts.Draft);
+				if ((item.Facts.Draft || !item.Facts.Author.empty()) && item.Ref.Host == discovery->Queue.Host && item.Ref.Account == discovery->Queue.Account && split != std::string::npos && item.Ref.Number > 0 && item.Ref.Number <= core::maximum_pull_request_number) {
+					const auto destination = core::window_review_destination{ core::github_access_mode::authenticated, item.Ref.Host, { item.Ref.Repository.substr(0, split), item.Ref.Repository.substr(split + 1) }, core::pull_request_number{ static_cast<std::uint32_t>(item.Ref.Number) }, discovery->Viewer.Account };
+					ReviewRestoration->accepted_draft(destination, item.Facts.Draft);
+					// [[BPR-2605]]. A listed pull request the queue also holds
+					// takes its author from there, so a row recorded before
+					// authors were kept gains its byline without being opened.
+					ReviewRestoration->accepted_author(destination, item.Facts.Author);
 				}
 			}
 		}
@@ -519,7 +676,8 @@ namespace bpr::app {
 			}
 		}
 
-		observe_recent_drafts(aProjection);
+		observe_recent_facts(aProjection);
+		settle_waiting_babysat_updates(aProjection);
 
 		// Presentation receives the exact accepted projection before any
 		// notification can activate back into it.

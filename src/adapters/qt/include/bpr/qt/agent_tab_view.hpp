@@ -68,6 +68,7 @@ class QLayout;
 class QVBoxLayout;
 
 namespace bpr::qt {
+	class prepared_answers_view;
 	class skill_completer;
 	class agent_setup_view;
 	class drawer_empty_state;
@@ -668,9 +669,14 @@ namespace bpr::qt {
 		/// \brief `aThreads`: how many threads an `addressed_threads` ask carries.
 		void ask_returning(core::returning_operation aOperation, std::size_t aThreads = 0U);
 		/// [[BPR-2138]]. Ask more on a returning answer: the host keeps its
-		/// question and answer for the next question here.
-		void               set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer)> aDispatch) { AskMoreDispatch = std::move(aDispatch); }
+		/// question and answer for the next question here. RFC-BPR-0143 AC09
+		/// ([[BPR-2604]]): \p aCheckAnswer, the answer was to a check
+		/// question (pressed, or prepared by babysitting).
+		void               set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer, bool aCheckAnswer)> aDispatch) { AskMoreDispatch = std::move(aDispatch); }
 		[[nodiscard]] auto turn_claim(std::size_t aTurn) const -> QLabel*;
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). The answers babysitting
+		/// prepared for this pull request, above the conversation.
+		[[nodiscard]] auto prepared_answers() const noexcept -> prepared_answers_view* { return Prepared; }
 		/// \brief [[BPR-2236]]. A report's verdict, above its summary, in its
 		/// tone's colour; hidden when the report gives none.
 		[[nodiscard]] auto turn_verdict(std::size_t aTurn) const -> QLabel*;
@@ -1247,6 +1253,9 @@ namespace bpr::qt {
 			/// RFC-BPR-0118. The file Suggest the change asked about; empty
 			/// for every other turn.
 			QString SuggestChange;
+			/// [[BPR-2604]], [[BPR-2606]]. A check question's fresh first
+			/// answer: Ask more continues it as an Agent tab turn.
+			bool Check = false;
 			/// The turn asked where a comment GitHub cannot attach goes.
 			bool             PlaceComment = false;
 			QPointer<QLabel> Claim;
@@ -1486,15 +1495,16 @@ namespace bpr::qt {
 		bool          AnswerPending = false;
 		QElapsedTimer Started;
 		/// The last request ended well and nothing has run since.
-		bool               Finished        = false;
-		QWidget*           ReadyCard       = nullptr;
-		QLabel*            ReadyTitle      = nullptr;
-		QLabel*            ReadyText       = nullptr;
-		QLabel*            ReadyGets       = nullptr;
-		QPushButton*       Ask             = nullptr;
-		skill_completer*   SkillCompletion = nullptr;
-		quiet_tool_button* Context         = nullptr;
-		QLabel*            Chips           = nullptr;
+		bool                   Finished        = false;
+		QWidget*               ReadyCard       = nullptr;
+		prepared_answers_view* Prepared        = nullptr;
+		QLabel*                ReadyTitle      = nullptr;
+		QLabel*                ReadyText       = nullptr;
+		QLabel*                ReadyGets       = nullptr;
+		QPushButton*           Ask             = nullptr;
+		skill_completer*       SkillCompletion = nullptr;
+		quiet_tool_button*     Context         = nullptr;
+		QLabel*                Chips           = nullptr;
 		/// [[BPR-1773]]. The conversation chip and what it is now.
 		QWidget*                               ConversationChip  = nullptr;
 		QLabel*                                ConversationText  = nullptr;
@@ -1569,27 +1579,28 @@ namespace bpr::qt {
 		QString                                           SendingExplain;
 		bool                                              SendingCheck = false;
 		QString                                           PendingExplain;
+		bool                                              PendingCheck = false;
 		std::function<void(const explain_file_progress&)> ExplainObserver;
 		/// RFC-BPR-0118. The file Suggest the change is being sent for, the
 		/// one the next turn takes, and who hears of it.
-		QString                                             SendingSuggest;
-		QString                                             PendingSuggest;
-		bool                                                SendingPlace = false;
-		bool                                                PendingPlace = false;
-		std::function<void(const suggest_change_turn&)>     PlaceObserver;
-		std::function<void(const suggest_change_turn&)>     SuggestObserver;
-		void                                                publish_explain(std::size_t aTurn, std::optional<agent_run_status> aRunning, const QString& aEnding, bool aAnswered, qint64 aSeconds);
-		core::latest_upload_offer                           LatestUpload;
-		std::function<void()>                               LatestUploadDispatch;
-		std::function<void(const QString&, const QString&)> AskMoreDispatch;
-		std::optional<core::agent_question>                 LastQuestion;
-		[[nodiscard]] auto                                  current_suggestion_context() const -> agent_suggestion_context;
-		void                                                present_lines_chip(const agent_suggestion_context& aContext);
-		std::function<void()>                               ConversationDismiss;
-		std::function<agent_answer_draft_target()>          DraftTargetSource;
-		agent_answer_draft_dispatch                         DraftDispatch;
-		agent_answer_draft_navigation                       DraftNavigate;
-		QPlainTextEdit*                                     Log = nullptr;
+		QString                                                   SendingSuggest;
+		QString                                                   PendingSuggest;
+		bool                                                      SendingPlace = false;
+		bool                                                      PendingPlace = false;
+		std::function<void(const suggest_change_turn&)>           PlaceObserver;
+		std::function<void(const suggest_change_turn&)>           SuggestObserver;
+		void                                                      publish_explain(std::size_t aTurn, std::optional<agent_run_status> aRunning, const QString& aEnding, bool aAnswered, qint64 aSeconds);
+		core::latest_upload_offer                                 LatestUpload;
+		std::function<void()>                                     LatestUploadDispatch;
+		std::function<void(const QString&, const QString&, bool)> AskMoreDispatch;
+		std::optional<core::agent_question>                       LastQuestion;
+		[[nodiscard]] auto                                        current_suggestion_context() const -> agent_suggestion_context;
+		void                                                      present_lines_chip(const agent_suggestion_context& aContext);
+		std::function<void()>                                     ConversationDismiss;
+		std::function<agent_answer_draft_target()>                DraftTargetSource;
+		agent_answer_draft_dispatch                               DraftDispatch;
+		agent_answer_draft_navigation                             DraftNavigate;
+		QPlainTextEdit*                                           Log = nullptr;
 		/// The log and the room over it, shown and hidden as one.
 		QWidget* LogBox   = nullptr;
 		bool     LogShown = false;

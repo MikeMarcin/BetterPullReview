@@ -2880,8 +2880,25 @@ function(bpr_verify_full_application_digest source_variable)
 	# core::feedback_source for Feedback's items; main.cpp's attended
 	# --address-feedback-worktree course prints those items. Read-only: no
 	# provider, grant, admission, mutation branch or publication change.
+	# [[BPR-2573]] reseal: github_application.cpp gains
+	# feedback_threads_now and present_replies_context, which hand the window
+	# the read's conversations, the viewer's login and the files' patches for
+	# the replies view; present_feedback_source uses the same threads.
+	# window_construction.cpp sends the sheet's edit, hold back and discard
+	# through change_review_drafts, the private draft path the drawer uses.
+	# Read-only: no provider, grant, admission, mutation branch or
+	# publication change.
+	# [[BPR-2112]] reseal: github_application.cpp and the new
+	# window_feedback_response.cpp compose Push and post replies' GitHub steps
+	# through the pull request's own paths: a reread until GitHub's head is the
+	# pushed commit; each reply through the existing thread-bound reply
+	# publication (ReviewMutationHost->publish with the gesture grant, the
+	# commit-reference check, begin/complete/fail publish); a resolution and a
+	# review request with the grants Resolve and People already issue; and a
+	# read of the accepted snapshot before resuming. No new provider, grant
+	# kind, admission or mutation branch.
 	set(bpr_expected_full_application_digest
-        "21f6427bec04b74447a7f6b0b1e80173f3f2ddab851331d96749faa9a2d1bba4"
+        "643e095b37f7f8cae6c99a324fc22d16c499a1b3c7f325989ecd2cdc20d41e75"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -2928,6 +2945,8 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/application_startup.cpp"
         "src/github_application/application_startup.hpp"
         "src/github_application/application_windows.cpp"
+        "src/github_application/babysat_update_reader.cpp"
+        "src/github_application/babysat_update_reader.hpp"
         "src/github_application/blob_sources.cpp"
         "src/github_application/blob_sources.hpp"
         "src/github_application/cli_accounts.cpp"
@@ -2942,6 +2961,7 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/fixture_course_support.hpp"
         "src/github_application/fixture_defect_course.cpp"
         "src/github_application/fixture_effect_holds_and_agent_evidence.cpp"
+        "src/github_application/fixture_feedback_response_course.cpp"
         "src/github_application/fixture_label_authoring_course.cpp"
         "src/github_application/fixture_reply_and_draft_courses.cpp"
         "src/github_application/fixture_review_ledger_course.cpp"
@@ -3000,6 +3020,7 @@ function(bpr_compute_production_app_manifest_digest app_source_root out_variable
         "src/github_application/window_defects.cpp"
         "src/github_application/window_device_authorization.cpp"
         "src/github_application/window_explain_file.cpp"
+        "src/github_application/window_feedback_response.cpp"
         "src/github_application/window_follow_up.cpp"
         "src/github_application/window_github_reads.cpp"
         "src/github_application/window_local_comments.cpp"
@@ -3117,6 +3138,10 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/application_startup.cpp"
         "src/github_application/application_startup.hpp"
         "src/github_application/application_windows.cpp"
+        "src/github_application/babysat_preparation_runner.cpp"
+        "src/github_application/babysat_preparation_runner.hpp"
+        "src/github_application/babysat_update_reader.cpp"
+        "src/github_application/babysat_update_reader.hpp"
         "src/github_application/blob_sources.cpp"
         "src/github_application/blob_sources.hpp"
         "src/github_application/cli_accounts.cpp"
@@ -3125,12 +3150,15 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/defect_identity.hpp"
         "src/github_application/device_authorization_composition.cpp"
         "src/github_application/device_authorization_composition.hpp"
+        "src/github_application/first_answer_launch.cpp"
+        "src/github_application/first_answer_launch.hpp"
         "src/github_application/fixture_appearance_course.cpp"
         "src/github_application/fixture_course_modality.cpp"
         "src/github_application/fixture_course_support.cpp"
         "src/github_application/fixture_course_support.hpp"
         "src/github_application/fixture_defect_course.cpp"
         "src/github_application/fixture_effect_holds_and_agent_evidence.cpp"
+        "src/github_application/fixture_feedback_response_course.cpp"
         "src/github_application/fixture_label_authoring_course.cpp"
         "src/github_application/fixture_reply_and_draft_courses.cpp"
         "src/github_application/fixture_review_ledger_course.cpp"
@@ -3189,6 +3217,7 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/github_application/window_defects.cpp"
         "src/github_application/window_device_authorization.cpp"
         "src/github_application/window_explain_file.cpp"
+        "src/github_application/window_feedback_response.cpp"
         "src/github_application/window_follow_up.cpp"
         "src/github_application/window_github_reads.cpp"
         "src/github_application/window_local_comments.cpp"
@@ -4617,6 +4646,22 @@ function(bpr_verify_app_source_tree app_source_root)
 	# in time order, and its render also captures the Babysitting line's menu
 	# and a row shown in Home from it (tests-on only).
 	# Merged over main: both reseals above.
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal: Settings' "Babysit every pull
+	# request I review" checkbox (profile_runtime.cpp) and the window's Show
+	# as new dispatch, which undoes babysitting's local Seen in Home's queue
+	# (window_navigation.cpp). Local state only: no grant, provider,
+	# transport, mutation or publication change; the other two digests are
+	# unchanged. Merged over main at c3bc81396 (its fixture_course_modality.cpp).
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal: babysat_update_reader.cpp/.hpp, a
+	# profile-owned GitHub read host under the accepted session handing its
+	# handoff (smart Git bound as a window's) to a profile-owned epoch host
+	# on the profile's actors and catalogs, so it reads the review window's
+	# clone; profile_runtime*.cpp make it and shut it down before the epoch
+	# actors; window_construction.cpp and window_review_ledger.cpp babysit a
+	# reviewed pull request when its review is published, record the
+	# returning point on a review or a Seen, and pass babysitting's reason
+	# on a file's material observation. Reads only: no grant, mutation or
+	# publication change; the other two digests are unchanged.
 	# [[BPR-2582]] reseal: window_tours.cpp's tour-place deferral also waits
 	# while the epoch has not yet adopted the accepted pull request's head,
 	# so a stop pressed in that gap no longer opens on the earlier head. No
@@ -4649,8 +4694,167 @@ function(bpr_verify_app_source_tree app_source_root)
 	# the full application digest above says (Feedback's read, dispositions
 	# and placement dispatched to the local draft host). No grant, provider,
 	# transport, mutation or publication change.
+	# [[BPR-2602]] reseal over 2373b9b58 (one commit): Update from target
+	# leaves the Agent tab. window_quick_ask.cpp, window_composition.hpp,
+	# window_shutdown.cpp, window_sign_in.cpp, window_agent_setup.cpp and
+	# window_agent_chat.cpp drop the turn that told the review session's agent
+	# to push; Status's press calls local_draft_desktop's shortcut, which opens
+	# the pull request's associated worktree and starts an author change run
+	# there (RFC-BPR-0115). window_tours.cpp passes the run's AuthorGit grant
+	# (Claude rules: the author's Git reads, fetch, merge, add, commit; git
+	# push denied) and the Update from target prompt; window_construction.cpp
+	# republishes Overview when the offer changes. A chosen push goes through
+	# local_changes_host's existing Push after its recheck. No provider,
+	# transport, GitHub mutation or publication path changes; the full
+	# application and production mutation-branch pins are unchanged.
+	# Merged over main at 7bd6d1e17: both reseals above.
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal: babysat_update_reader.cpp reads the
+	# new head's .gitattributes through the epoch host, and my generated marks
+	# and exclusions from the window's review ledger store on its ledger lane,
+	# so all four reasons are supplied; profile_runtime.cpp passes the ledger
+	# lane and data root. The babysat update fixture's descriptor, Home row
+	# head and preparation probe are testing-only. Reads only: no grant,
+	# mutation or publication change; the other two digests are unchanged.
+	# RFC-BPR-0140 ([[BPR-2559]]) reseal after the AC09 look: profile_runtime.cpp
+	# adopts the Qt adapter's Babysitting card (Review's card style) under the
+	# Home & queue page's sentence in place of its own group box; main.cpp's
+	# testing-only look also renders the whole Settings page. Presentation
+	# only: no grant, effect, mutation or publication change.
+	# Merged over main at c6b263bf5: both sides' reseals above. The
+	# Babysitting card also holds RFC-BPR-0141's preparation budget form.
+	# RFC-BPR-0140 ([[BPR-2560]]) reseal: profile_runtime.cpp decides a
+	# babysat update read before Home's row is at its head without a Seen,
+	# keeps one with nothing new until a queue projection shows the row at
+	# that head, and decides it again against the row (posted on the
+	# decision lane); window_composition.hpp and the fixture access name the
+	# waiting updates for tests. Reads only: no grant, mutation or
+	# publication change; the other two digests are unchanged.
+	# [[BPR-2573]] reseal: window_composition.hpp and window_construction.cpp
+	# compose the replies view (above). No grant, provider, transport,
+	# mutation or publication change; the mutation-branch pin is unchanged.
+	# [[BPR-2567]] reseal over 5b3e4c223: RFC-BPR-0144's status.
+	# profile_runtime.hpp gains the window observer OpenBabysittingStatus,
+	# which window_navigation.cpp sets to the window's
+	# open_babysitting_status; profile_runtime.cpp's activate_babysitting
+	# opens a raise's status there before the pull request, and
+	# present_babysitting shows the core's count of raised, unseen babysat
+	# pull requests on the icon and the tray (qt::show_babysat_count), which
+	# profile_runtime_shutdown.cpp clears. Babysitting's pressed writes go
+	# through the existing babysitting dispatch to the application host. No
+	# provider, transport or publication change here; the full application
+	# and production mutation-branch pins are unchanged.
+	# [[BPR-2573]] reseal over 9b42a311f (the owner's Reject: "need syntax
+	# highlighting"): window_workbench.cpp's adopt_appearance_settings hands
+	# the replies sheet the appearance profile (qt::replies_sheet::
+	# adopt_appearance), so its code excerpts wear the panes' role colours,
+	# code font and tab stops. Presentation only: the excerpts are classified
+	# through the markdown code host window_construction.cpp already composes.
+	# No provider, grant, transport, mutation or publication change; the full
+	# application and production mutation-branch pins are unchanged.
+	# Merged over main at 805d12757: both sides' reseals above.
+	# Merged over main again for the uninteresting-updates landing: resealed.
+	# RFC-BPR-0141 ([[BPR-2562]]) reseal: the profile composes the
+	# babysitting preparation port (babysat_preparation_runner), which reads
+	# a reviewed babysat pull request under the accepted session into the
+	# profile's Git cache, and launches What changed or Was this addressed?
+	# as the press's fresh, tool-free first answer (first_answer_launch,
+	# shared with the window's launch_returning) on a review agent stack of
+	# its own, lent through github_application_host::
+	# lend_background_review_authority. The update reader reports the
+	# conversations; windows hand the profile their agent setup and show the
+	# prepared answers in the Agent tab and as thread claims; Discard goes to
+	# the babysitting host. No GitHub write, grant, transport, mutation or
+	# publication change; the full application and production
+	# mutation-branch pins are unchanged.
+	# [[BPR-2605]] reseal over 4a2e4279a: window_navigation.cpp's accepted
+	# read records the snapshot's author login with the recently viewed entry
+	# (window_review_restoration_host::accepted_author) and publish_recent
+	# carries it on the entry; profile_runtime.cpp's observe_recent_facts
+	# (was observe_recent_drafts) also takes a queue row's author for a
+	# listed entry. Local restoration state only: no GitHub write, grant,
+	# provider, transport, mutation or publication change; the full
+	# application and production mutation-branch pins are unchanged.
+	# [[BPR-2604]] reseal over 8bf8b2ca8: RFC-BPR-0143 AC09. The window
+	# keeps core::check_tools_conversation (window_composition.hpp); Ask more
+	# notes whether the answer was a check's and takes the check's chip away
+	# (window_agent_setup.cpp, window_explain_file.cpp); an Agent tab turn
+	# asks core::decide_check_tools_turn and sets the request's
+	# ContinuesCheckAnswer (window_agent_chat.cpp); the turn's result settles
+	# the conversation it ran in (window_construction.cpp). Agent launch
+	# only: no GitHub write, grant, provider, transport, mutation or
+	# publication change; the full application and production
+	# mutation-branch pins are unchanged.
+	# [[BPR-2108]] reseal over 25bf40bc7 (merged with [[BPR-2604]]'s):
+	# local_draft_desktop.cpp/.hpp gain evaluate_feedback (a read-only local question on the draft's feedback
+	# thread, briefed by the new Evaluate feedback prompt) and the dispatch of
+	# Accept and Stop to the workbench; application_desktop.cpp,
+	# window_tours.cpp and tour_assist.cpp carry the new built-in prompt like
+	# the other local-draft hooks. Local agent question and private draft
+	# state only: no GitHub write, grant, provider, transport, mutation or
+	# publication change; the full application and production
+	# mutation-branch pins are unchanged.
+	# [[BPR-2228]] reseal over 427003420: window_account_setup.cpp holds the
+	# account setup's Enterprise server add while the queue restores and
+	# submits it from synchronize_setup_servers (window_sign_in.cpp) once the
+	# queue is ready, instead of answering it unavailable; profile_runtime's
+	# test-only queue store wrapper runs a course's gate before the restore
+	# reads. Local saved-server state only: no GitHub write, grant, provider,
+	# transport, mutation or publication change; the full application and
+	# production mutation-branch pins are unchanged.
+	# [[BPR-2606]] reseal over 95de9839d: check tools removed (owner, 2026-12-10). The
+	# window no longer keeps core::check_tools_conversation or hands an
+	# entry's Check tools to the invocation request (window_composition.hpp,
+	# window_agent_chat.cpp, window_construction.cpp, window_explain_file.cpp,
+	# window_agent_setup.cpp, babysat_preparation_runner.cpp); Ask more on a
+	# check answer still takes the check's chip away; the fixture access
+	# loses set_agent_check_tools and agent_check_tools (tests-on only).
+	# Agent launch only: no GitHub write, grant, provider, transport,
+	# mutation or publication change.
+	# RFC-BPR-0123 ([[BPR-2109]], [[BPR-2110]]) reseal over 3fa6c71b9:
+	# local_draft_desktop composes Fix accepted items as a change run and
+	# Draft replies as a read-only local question; the window's drafted
+	# replies are kept as private thread-bound drafts in one store
+	# transaction (private_review_workflow::draft_thread_replies); a
+	# thread-bound reply is published by its thread whatever its route, and
+	# a reply naming a commit not on the pull request is refused before any
+	# mutation. No new GitHub write, grant, provider or transport; the full
+	# application and production mutation-branch pins are unchanged.
+	# [[BPR-2609]] reseal over d88c99c72: only a comment in
+	# window_navigation.cpp's open_recent changes (a Home row of the review
+	# the window shows no longer reaches it; the window goes back instead).
+	# The tests-on start-review course expects that return. No code path,
+	# provider, grant, admission, mutation branch or publication change.
+	# [[BPR-2572]] reseal over 4bad7faa8: the feedback reply dispatch takes a
+	# replace flag (window_construction.cpp, window_review_drafts.cpp,
+	# private_review_workflow.cpp), so a redraft edits the agent's unsent
+	# reply in place through draft_thread_replies; local_draft_desktop.cpp
+	# passes Iterate… words to the fix record, leaves hand-edited files and
+	# offers the drafted commit's words to the commit box. Nothing commits,
+	# pushes or posts; no new GitHub write, grant, provider or transport.
+	# [[BPR-2112]] reseal: window_feedback_response.cpp joins the production
+	# sources (Push and post replies' GitHub steps, as above);
+	# window_construction.cpp binds them; window_review_ledger.cpp's one
+	# publication site moves into publish_review_request (the same gesture
+	# grant and ReviewMutationHost->publish, still one of each), which the
+	# editor's Publish and the response's replies share, and routes a
+	# reply's terminal to the response that posted it; local_draft_desktop.cpp
+	# maps the response's commit, push and Check Again to the worktree's own
+	# Git host. The production mutation branch is unchanged.
+	# [[BPR-2112]] reseal: fixture_feedback_response_course.cpp joins the
+	# sources (the tests-on `--feedback-response-course`, which presses the
+	# window's own bound GitHub steps over the github-com fixture; empty in a
+	# production build); main.cpp parses and reports it; the fixture serves
+	# a staged reply refusal and a lost reply answer, and the commit each
+	# recorded thread comment was written on; window_feedback_response.cpp's
+	# Resolve step asks with the connection's thread capability, as the
+	# conversation's own Resolve does, rather than an unknown one; a reply's
+	# draft is settled with bounded retries when a newer read takes the
+	# draft store's turn; a conversation this window resolved, confirmed
+	# since, counts as resolved before a read shows it. No new GitHub
+	# write, grant, provider or transport; the production mutation branch
+	# is unchanged.
 	set(bpr_expected_production_app_manifest_digest
-        "bf1c1a1d5554eaccf692595a59f7d2344b24073f925fb684555a42614231f106"
+        "d97770502b9e192583e70c20849fcbb1077845fa027e7950b64f4ffe4f1896d4"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

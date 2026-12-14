@@ -5,6 +5,9 @@
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/code_sample_painter.hpp"
@@ -79,6 +82,23 @@ namespace bpr::qt {
 		/// where Feedback's conversations are on the latest candidate.
 		std::function<void(std::string, std::optional<core::feedback_disposition>, std::string)> SetFeedbackDisposition;
 		std::function<void(std::vector<core::feedback_item_anchor>)>                             PlaceFeedback;
+		/// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback with this brief;
+		/// Accept the proposals of these items of the list shown; and Stop the
+		/// question with the agent. Without EvaluateFeedback the control is
+		/// absent.
+		std::function<void(core::feedback_evaluation_brief)>                             EvaluateFeedback;
+		std::function<std::size_t(const core::feedback_list&, std::vector<std::string>)> AcceptFeedback;
+		/// RFC-BPR-0145 ([[BPR-2571]]). An answer to Needs your answer.
+		std::function<void(std::string, std::string)> AnswerFeedback;
+		std::function<void()>                         StopAsking;
+		/// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items (or one item's
+		/// Fix): a change run with this brief; and Check the fix, a read-only
+		/// question. Without FixFeedback, Fix and Implement are absent.
+		std::function<void(core::feedback_fix_brief)>      FixFeedback;
+		std::function<void(core::feedback_check_question)> CheckFeedback;
+		/// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: a read-only question
+		/// with this brief. Without it the control is absent.
+		std::function<void(core::feedback_reply_brief)> DraftReplies;
 	};
 
 	/// \brief [[BPR-2196]]. What the window decided for Author, through the core.
@@ -202,6 +222,20 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). Feedback's gestures, through the dispatch.
 		void set_feedback_disposition(std::string aItem, std::optional<core::feedback_disposition> aDisposition, std::string aSeen);
 		void place_feedback(std::vector<core::feedback_item_anchor> aAnchors);
+		/// \brief RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback, Accept and
+		/// Stop, through the dispatch.
+		[[nodiscard]] auto evaluation_offered() const -> bool;
+		void               evaluate_feedback(core::feedback_evaluation_brief aBrief);
+		auto               accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
+		void               answer_feedback(std::string aItem, std::string aText);
+		void               stop_asking();
+		/// \brief RFC-BPR-0123 ([[BPR-2109]]). Fix and Check the fix on
+		/// feedback items, through the dispatch.
+		[[nodiscard]] auto feedback_fix_offered() const -> bool;
+		void               fix_feedback(core::feedback_fix_brief aBrief);
+		void               check_feedback(core::feedback_check_question aQuestion);
+		[[nodiscard]] auto feedback_replies_offered() const -> bool;
+		void               draft_replies(core::feedback_reply_brief aBrief);
 		/// \brief The lines selected in the window's comparison of the latest
 		/// candidate, for a tour stop.
 		[[nodiscard]] auto selected_lines() const -> std::optional<local_draft_lines>;

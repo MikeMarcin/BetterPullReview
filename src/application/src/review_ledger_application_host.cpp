@@ -758,7 +758,7 @@ namespace bpr::application {
 						}
 						self->remember_read(aObservation.File, *aLoaded, serial);
 						auto       observed = aLoaded->has_value()
-							? core::carry_over(**aLoaded, aObservation).Receipt
+							? core::carry_babysat(**aLoaded, aObservation, aObservation.Uninteresting).Receipt
 							: core::file_receipt{ .File = aObservation.File, .Material = aObservation.Material };
 						const auto finish   = [self, latest](const core::file_receipt& aReceipt, ledger_completion<core::file_receipt> aReply) {
 							const auto still = latest == self->MaterialGeneration;

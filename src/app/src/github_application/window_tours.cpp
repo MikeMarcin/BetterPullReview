@@ -1201,7 +1201,9 @@ namespace bpr::app {
 				}
 				options.WritingOnly         = false;
 				options.PullRequestCheckout = std::move(*spellings);
-				auto grant                  = application::agent_launch_grant{ .ScratchLimitMiB = aRun.ScratchLimitMiB, .Worktree = aRun.Folder };
+				// [[BPR-2602]]. A history run (Update from target) may also run
+				// the author's Git there: fetch, merge, commit, never push.
+				auto grant = application::agent_launch_grant{ .ScratchLimitMiB = aRun.ScratchLimitMiB, .Worktree = aRun.Folder, .AuthorGit = aRun.Git };
 				if (aRun.Builds) {
 					grant.BuildWorkspace = aRun.Folder;
 				}
@@ -1393,20 +1395,28 @@ namespace bpr::app {
 				}
 			}
 			return local_draft_desktop::agent_choice{
-				.Identity           = std::move(identity),
-				.Name               = agent_display_name(*profile).toStdString(),
-				.Profile            = profile->value(),
-				.Description        = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_description) },
-				.DescriptionVersion = std::string{ application::writing_hook_version_of(core::writing_hook::local_description) },
-				.Discussion         = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_discussion) },
-				.DiscussionVersion  = std::string{ application::writing_hook_version_of(core::writing_hook::local_discussion) },
-				.CommitMessage      = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_commit_message) },
-				.Delivery           = delivery,
-				.Check              = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_run_check) },
-				.CheckVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_run_check) },
-				.SelfReview         = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_self_review) },
-				.SelfReviewVersion  = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
-				.SelfReviewBuiltIn  = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)].empty(),
+				.Identity                = std::move(identity),
+				.Name                    = agent_display_name(*profile).toStdString(),
+				.Profile                 = profile->value(),
+				.Description             = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_description) },
+				.DescriptionVersion      = std::string{ application::writing_hook_version_of(core::writing_hook::local_description) },
+				.Discussion              = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_discussion) },
+				.DiscussionVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_discussion) },
+				.CommitMessage           = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_commit_message) },
+				.Delivery                = delivery,
+				.Check                   = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_run_check) },
+				.CheckVersion            = std::string{ application::writing_hook_version_of(core::writing_hook::local_run_check) },
+				.SelfReview              = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_self_review) },
+				.SelfReviewVersion       = std::string{ application::writing_hook_version_of(core::writing_hook::local_self_review) },
+				.SelfReviewBuiltIn       = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)].empty(),
+				.FeedbackEvaluate        = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_feedback_evaluate) },
+				.FeedbackEvaluateVersion = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_evaluate) },
+				.FeedbackEvaluateBuiltIn = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_feedback_evaluate)].empty(),
+				.FeedbackReply           = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_feedback_reply) },
+				.FeedbackReplyVersion    = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_reply) },
+				.FeedbackReplyBuiltIn    = prefs->WritingHooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_feedback_reply)].empty(),
+				// [[BPR-2602]]. Settings → Prompts' Update from target.
+				.UpdateFromTarget = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::review_update_from_target) },
 			};
 		});
 		// RFC-BPR-0120. A check's copies are scratch folders: counted,

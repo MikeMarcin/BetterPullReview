@@ -24,9 +24,11 @@
 #include "bpr/core/agent_cost.hpp"
 #include "bpr/core/agent_setup.hpp"
 #include "bpr/core/babysitting.hpp"
+#include "bpr/core/uninteresting_updates.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,9 +57,6 @@ namespace bpr::core {
 		/// As the setup names it: "Claude Code".
 		std::string Name;
 		bool        ReportsCost = false;
-		/// RFC-BPR-0143. The check tools a prepared Why the check failed would
-		/// use: exactly those named, or none.
-		std::vector<std::string> CheckTools;
 
 		auto operator<=>(const babysat_preparation_agent&) const = default;
 	};
@@ -188,6 +187,15 @@ namespace bpr::core {
 	/// the same limit was noted in the window.
 	[[nodiscard]] auto note_babysat_preparation_limit(babysitting_state aState, const pull_request_ref& aRef, babysat_preparation_refusal aRefusal, std::int64_t aNow) -> babysitting_state;
 
+	/// \brief RFC-BPR-0141 ([[BPR-2562]]). Keeps an answered run's answer,
+	/// cut to `maximum_babysat_prepared_answer_bytes` at a character boundary.
+	/// Nothing for a run that did not answer.
+	[[nodiscard]] auto keep_babysat_prepared_answer(babysitting_state aState, std::uint64_t aId, std::string_view aAnswer) -> babysitting_state;
+
+	/// \brief The answered runs of a pull request whose answers wait there,
+	/// not discarded, newest first: where each is shown with its mark.
+	[[nodiscard]] auto babysat_prepared_answers(const babysitting_state& aState, const pull_request_ref& aRef) -> std::vector<babysat_preparation_run>;
+
 	/// \brief I discarded a prepared answer with one press.
 	[[nodiscard]] auto discard_babysat_preparation(babysitting_state aState, std::uint64_t aId) -> babysitting_state;
 
@@ -207,18 +215,58 @@ namespace bpr::core {
 	/// kinds' words of its answered runs, "Why the check failed".
 	[[nodiscard]] auto babysat_prepared_for(const babysitting_state& aState, const pull_request_ref& aRef, std::int64_t aCause) -> std::vector<std::string>;
 
+	// --- RFC-BPR-0141 ([[BPR-2562]]): a pull request I reviewed ------------------
+
+	/// \brief The most conversations one update asks Was this addressed about.
+	inline constexpr std::size_t maximum_babysat_addressed_per_update = 5U;
+
+	/// \brief One review conversation of a reviewed pull request, as an update
+	/// left it.
+	struct babysat_update_conversation
+	{
+		/// The conversation's identity in the pull request; the run's subject.
+		std::string Identity;
+		/// The file it is on; empty for one on no file.
+		std::string Path;
+		bool        Resolved = false;
+		/// I commented in it.
+		bool Mine = false;
+		/// Whether the update changed its lines; none when that could not be
+		/// read, and then whether its file is interesting stands for it.
+		std::optional<bool> LinesChanged;
+
+		auto operator<=>(const babysat_update_conversation&) const = default;
+	};
+
+	/// \brief The files an update changed that are new to me, sorted by path:
+	/// every changed file when the classification was not computed.
+	[[nodiscard]] auto babysat_interesting_paths(const update_classification& aClassification) -> std::vector<std::string>;
+
+	/// \brief The preparation runs one classified update of a reviewed babysat
+	/// pull request asks for, in the order they are asked.
+	///
+	/// \details What changed when the update has at least one interesting
+	/// file, then Was this addressed for each unresolved conversation on a
+	/// file that I commented in and whose lines the update changed, at most
+	/// `maximum_babysat_addressed_per_update`, by path and identity. An update
+	/// whose files are all uninteresting asks for nothing. Nothing for a pull
+	/// request that is not babysat as reviewed. Whether a run starts is
+	/// `admit_babysat_preparation`'s: this says only what is due.
+	[[nodiscard]] auto babysat_update_preparations(const babysat_pull_request& aPullRequest, const update_classification& aClassification, std::string_view aHead,
+												   std::span<const babysat_update_conversation> aConversations) -> std::vector<babysat_preparation_request>;
+
 	// --- Words ----------------------------------------------------------------
 
 	/// \brief What turning Babysit on starts, said once at the profile's first
 	/// Babysit and shown again in Babysitting Options…: which questions may
-	/// run, with which agent and its check tools, under what budget; without
+	/// run, with which agent, under what budget; without
 	/// an agent, why nothing runs.
 	[[nodiscard]] auto babysat_preparation_statement(const std::optional<babysat_preparation_agent>& aAgent, const babysat_preparation_budget& aBudget) -> std::string;
 
-	/// \brief The budget in words: "At most 6 runs per pull request and 20
-	/// in 24 hours, one at a time, each stopped after 5 minutes, and none once
-	/// they cost $5.00 in 24 hours." Without a reported cost the last clause
-	/// is "the cost is not known, so only the counts apply".
+	/// \brief The budget in words: "Limits: 6 runs per pull request and 20
+	/// in 24 hours, 5 minutes each, $5.00 in 24 hours." Without a reported
+	/// cost the spend is left out and "The cost is not known, so only the run
+	/// limits apply." follows.
 	[[nodiscard]] auto babysat_preparation_budget_words(const babysat_preparation_budget& aBudget, bool aReportsCost) -> std::string;
 
 	/// \brief A refusal as a sentence.

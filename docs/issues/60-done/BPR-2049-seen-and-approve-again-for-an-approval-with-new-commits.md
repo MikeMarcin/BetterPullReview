@@ -31,6 +31,16 @@ row moves at once after Seen, not at the next refresh. No Unapprove action
 Load frontend-design before the Qt work; the owner's look on a frozen build
 is filed, not waited on.
 
+Amended by [RFC-BPR-0140](../../rfcs/RFC-BPR-0140-an-uninteresting-update-is-marked-seen-for-me.md)
+(amendment A5 of the babysit-pr-v1 pack): on a babysat pull request whose
+update has only uninteresting files, BPR marks the new head Seen without a
+press. That Seen covers the commits and never a comment, the row says it was
+automatic and why, and Show as new undoes it. A Seen I press is unchanged:
+it marks the new commits and comments seen. The product contract's non-goal
+"automatically changing review disposition" stands as written: a local Seen
+and a file's receipt are not a review disposition, and no verdict, defect
+state or GitHub state changes.
+
 ## Evidence
 
 Record: [RFC-BPR-0098 verification, owner fix round](../../verification/RFC-BPR-0098.md#owner-fix-round-bpr-2048-and-bpr-2049-2026-11-10).

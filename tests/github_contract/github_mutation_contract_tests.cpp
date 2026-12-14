@@ -627,6 +627,9 @@ namespace {
 			return request_shape{ http_method::post, "/repos/MikeMarcin/BPR-Test/actions/jobs/4242/rerun", "/api/v3/repos/MikeMarcin/BPR-Test/actions/jobs/4242/rerun", "" };
 		case operation::update_pull_request_branch:
 			return request_shape{ http_method::put, "/repos/MikeMarcin/BPR-Test/pulls/1/update-branch", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/update-branch", "" };
+		// RFC-BPR-0144. Ask again, pressed.
+		case operation::request_reviewers_again:
+			return request_shape{ http_method::post, "/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers", "/api/v3/repos/MikeMarcin/BPR-Test/pulls/1/requested_reviewers", "" };
 		}
 		return std::nullopt;
 	}
@@ -708,6 +711,14 @@ namespace {
 	{
 		auto act = babysat_rerun();
 		act.Act  = { .Kind = core::babysat_act_kind::merge_base, .Head = std::string(40U, 'a'), .Check = { }, .Rerun = { }, .BaseHead = std::string(40U, 'b') };
+		return act;
+	}
+
+	/// RFC-BPR-0144 ([[BPR-2567]]). Ask again, pressed.
+	[[nodiscard]] auto babysat_ask_again() -> babysat_act_wire
+	{
+		auto act = babysat_rerun();
+		act.Act  = { .Kind = core::babysat_act_kind::ask_again, .Head = std::string(40U, 'a'), .Check = { }, .Rerun = { }, .BaseHead = { }, .Reviewers = { "bob", "carol" }, .Pressed = true };
 		return act;
 	}
 
@@ -875,6 +886,7 @@ namespace {
 			compile_review_submission_request(pendingDiscard, aServer),
 			compile_babysat_act_request(babysat_rerun(), aServer),
 			compile_babysat_act_request(babysat_merge(), aServer),
+			compile_babysat_act_request(babysat_ask_again(), aServer),
 		};
 	}
 
@@ -947,6 +959,7 @@ namespace {
 			row{ operation::discard_pending_review, http_method::delete_, false, 200, true },
 			row{ operation::rerun_actions_job, http_method::post, false, 201, false },
 			row{ operation::update_pull_request_branch, http_method::put, false, 202, false },
+			row{ operation::request_reviewers_again, http_method::post, false, 201, false },
 		};
 
 		for (const auto& [op, method, graphql, status, witnessed] : rows) {
@@ -1512,6 +1525,40 @@ namespace {
 		expect(classify_babysat_act_response(review_mutation_operation::rerun_actions_job, answer(403, R"({"message":"Must have admin rights to Repository."})")) == reply::refused, "refused");
 		expect(classify_babysat_act_response(review_mutation_operation::rerun_actions_job, answer(502)) == reply::unknown, "a server error says nothing certain");
 		expect(classify_babysat_act_response(review_mutation_operation::add_reaction, answer(200)) == reply::unknown, "only the two acts are read here");
+	}
+
+	/// RFC-BPR-0144 ([[BPR-2567]]). Ask again is one REST request naming the
+	/// awaited reviewers' logins and nothing else, sent only when pressed.
+	void test_ask_again_goes_by_rest_exactly()
+	{
+		auto ask         = babysat_merge();
+		ask.Act          = core::babysat_act{ .Kind = core::babysat_act_kind::ask_again, .Head = std::string(40U, 'a'), .Reviewers = { "bob", "carol" }, .Pressed = true };
+		const auto again = compile_babysat_act_request(ask, application::github_server_contract::github_com_2022_11_28);
+		expect(again.has_value() && again->Operation == review_mutation_operation::request_reviewers_again && again->Method == http_method::post
+				   && again->Path.ends_with("/pulls/" + std::to_string(ask.Number) + "/requested_reviewers") && again->Body == R"({"reviewers":["bob","carol"]})"
+				   && validate_outbound_review_mutation_request(*again).has_value(),
+			   "Ask again is POST requested_reviewers with the logins");
+		auto tampered = *again;
+		tampered.Body = R"({"reviewers":["bob","carol"],"team_reviewers":["admins"]})";
+		expect(!validate_outbound_review_mutation_request(tampered).has_value(), "nothing else can ride along");
+		auto bad        = ask;
+		bad.Act.Pressed = false;
+		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "Ask again is only ever pressed");
+		bad               = ask;
+		bad.Act.Reviewers = { "carol", "bob" };
+		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "logins sorted");
+		bad.Act.Reviewers = { "bob\"" };
+		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "a login is a login");
+		bad.Act.Reviewers = { };
+		expect(!compile_babysat_act_request(bad, application::github_server_contract::github_com_2022_11_28).has_value(), "someone is asked");
+		auto merge          = babysat_merge();
+		merge.Act.Reviewers = { "bob" };
+		expect(!compile_babysat_act_request(merge, application::github_server_contract::github_com_2022_11_28).has_value(), "a merge asks nobody");
+		using reply       = babysat_act_reply;
+		const auto answer = [](const int aStatus) { return review_mutation_wire_response{ .Status = aStatus, .Headers = { }, .Body = { } }; };
+		expect(classify_babysat_act_response(review_mutation_operation::request_reviewers_again, answer(201)) == reply::done, "requested: 201");
+		expect(classify_babysat_act_response(review_mutation_operation::request_reviewers_again, answer(422)) == reply::refused, "a reviewer who may not review: refused");
+		expect(classify_babysat_act_response(review_mutation_operation::request_reviewers_again, answer(502)) == reply::unknown, "a server error: lost");
 	}
 
 	void test_auto_merge_goes_by_graphql_exactly()
@@ -3351,6 +3398,7 @@ auto main() -> int
 	test_the_draft_state_goes_by_graphql_exactly();
 	test_auto_merge_goes_by_graphql_exactly();
 	test_babysitting_acts_go_by_rest_exactly();
+	test_ask_again_goes_by_rest_exactly();
 	test_recorded_reaction_and_resolution_answers();
 
 	test_a_reply_is_reconciled_through_its_thread();

@@ -62,17 +62,43 @@ namespace {
 									  .Subject = "bbbbbbb1111111111111111111111111111111111",
 									  .Outcome = core::babysat_act_outcome::refused,
 									  .Why     = core::babysat_act_refusal::head_moved,
-									  .At      = 1'800'000'620 } };
+									  .At      = 1'800'000'620 },
+									// RFC-BPR-0144 ([[BPR-2567]]): a pressed Ask again.
+									{ .Kind = core::babysat_act_kind::ask_again, .Head = memory.Head, .Subject = "bob,carol", .Outcome = core::babysat_act_outcome::lost, .At = 1'800'000'630 } };
 		memory.MergeBlocked     = true;
 		first.Log               = { { .At = 1'800'000'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::started, .Text = "Babysitting started" },
-									{ .At = 1'800'000'600, .Kind = core::babysat_log_kind::raise, .Reason = core::babysat_reason::failing, .Text = "Failing: build-linux" } };
+									{ .At = 1'800'000'600, .Kind = core::babysat_log_kind::raise, .Reason = core::babysat_reason::failing, .Text = "Failing: build-linux" },
+									{ .At = 1'800'000'630, .Kind = core::babysat_log_kind::quiet, .Reason = core::babysat_reason::pressed, .Text = "You pressed Ask again: bob and carol" },
+									{ .At = 1'800'000'640, .Kind = core::babysat_log_kind::quiet, .Reason = core::babysat_reason::press_not_sent, .Text = "Ask again: bob and carol not sent: it was done once already" } };
 		auto ended              = core::babysat_pull_request{ };
 		ended.Ref               = { .Host = "github.com", .Account = "me", .Repository = "octo/widgets", .Number = 12 };
 		ended.StartedAt         = 1'799'000'000;
 		ended.EndedAt           = 1'799'500'000;
 		ended.End               = core::babysat_end::merged;
 		ended.Log               = { { .At = 1'799'500'000, .Kind = core::babysat_log_kind::lifecycle, .Reason = core::babysat_reason::merged, .Text = "Merged; babysitting ended" } };
-		value.PullRequests      = { first, ended };
+		// RFC-BPR-0140 ([[BPR-2559]]): a reviewed pull request, its last update
+		// and the setting round-trip.
+		auto reviewed          = core::babysat_pull_request{ };
+		reviewed.Ref           = { .Host = "github.com", .Account = "me", .Repository = "octo/gears", .Number = 9 };
+		reviewed.Role          = core::babysat_role::reviewed;
+		reviewed.StartedAt     = 1'800'000'000;
+		reviewed.Base          = "main";
+		reviewed.Memory.Update = core::babysat_update{ .Head           = "ccccccc3333333333333333333333333333333333",
+													   .Returning      = "bbbbbbb2222222222222222222222222222222222",
+													   .Classified     = true,
+													   .Changed        = 11U,
+													   .Interesting    = 0U,
+													   .Commits        = 3U,
+													   .OnlyMergedBase = true,
+													   .Seen           = true,
+													   .PriorSeen      = "",
+													   .ShownAsNew     = false,
+													   .Uninteresting  = { { .Path = "lib/a.cpp", .Reason = core::uninteresting_reason::same_shown_change },
+																		   { .Path = "lib/gen.pb.cc", .Reason = core::uninteresting_reason::generated } } };
+		reviewed.ReturningHead = "bbbbbbb2222222222222222222222222222222222";
+		reviewed.ReturningBase = "aaaaaaa1111111111111111111111111111111111";
+		value.BabysitReviewed  = true;
+		value.PullRequests     = { first, reviewed, ended };
 		// RFC-BPR-0141 ([[BPR-2561]]): Agent preparation, its default, the
 		// budget, the statement said once and every run round-trip.
 		value.Defaults.Prepare                     = false;
@@ -93,6 +119,7 @@ namespace {
 		answered.Cost                              = core::agent_cost{ 123'456'789ULL };
 		answered.Cause                             = 1'800'000'600;
 		answered.Discarded                         = true;
+		answered.Answer                            = "**Unrelated.** The failure is in a test this change does not touch.";
 		auto running                               = core::babysat_preparation_run{ };
 		running.Id                                 = 2U;
 		running.Ref                                = first.Ref;
@@ -117,9 +144,15 @@ try {
 	expect(std::filesystem::exists(root / "state/v1/babysitting.sqlite3"), "into its own file under state/v1");
 	expect(adapters::sqlite::load_babysitting(root) == value, "a relaunch reads it back whole: refs, options, memory, log, Pause and defaults");
 
+	tamper(root, "DROP TABLE preparation_answer");
+	auto unanswered = value;
+	unanswered.Preparations.front().Answer.clear();
+	expect(adapters::sqlite::load_babysitting(root) == unanswered, "a store written before prepared answers opens with none kept");
+	expect(adapters::sqlite::store_babysitting(root, value) && adapters::sqlite::load_babysitting(root) == value, "a prepared answer is kept across a relaunch");
+
 	tamper(root, "DELETE FROM babysat_prepare; DELETE FROM babysitting_preparation; DELETE FROM preparation_run");
 	const auto earlier = adapters::sqlite::load_babysitting(root);
-	expect(earlier.PullRequests.size() == 2U && earlier.PullRequests.front().Options.Prepare && earlier.Defaults.Prepare && earlier.Preparations.empty()
+	expect(earlier.PullRequests.size() == 3U && earlier.PullRequests.front().Options.Prepare && earlier.Defaults.Prepare && earlier.Preparations.empty()
 			   && earlier.Budget == core::babysat_preparation_budget{ },
 		   "a store written before preparation reads with it on and the proposed budget");
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again whole");
@@ -129,11 +162,23 @@ try {
 	fewer.Paused = false;
 	expect(adapters::sqlite::store_babysitting(root, fewer) && adapters::sqlite::load_babysitting(root) == fewer, "a write replaces the whole state");
 
+	auto legacy = value;
+	expect(adapters::sqlite::store_babysitting(root, legacy), "the reviewed state is written");
+	tamper(root, "DROP TABLE babysat_role; DROP TABLE babysat_update; DROP TABLE babysat_returning; DROP TABLE babysitting_setting");
+	const auto older = adapters::sqlite::load_babysitting(root);
+	expect(older.PullRequests.size() == 3U && older.PullRequests[1].Role == core::babysat_role::authored && !older.PullRequests[1].Memory.Update && older.PullRequests[1].ReturningHead.empty() && !older.BabysitReviewed,
+		   "a store written before RFC-BPR-0140 opens: every pull request authored, no update, the setting off");
+	expect(adapters::sqlite::store_babysitting(root, fewer), "it is written again");
+	tamper(root, "UPDATE babysat_role SET role=9");
+	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a role this build does not know is left out");
+	expect(adapters::sqlite::store_babysitting(root, fewer), "and again");
+
 	tamper(root, "UPDATE babysat_check SET conclusion=99 WHERE name='lint'");
-	expect(adapters::sqlite::load_babysitting(root).PullRequests.empty(), "a pull request whose memory holds a value this build does not know is left out");
+	const auto tampered = adapters::sqlite::load_babysitting(root);
+	expect(tampered.PullRequests.size() == 1U && tampered.PullRequests.front().Ref.Number == 9, "a pull request whose memory holds a value this build does not know is left out");
 
 	expect(adapters::sqlite::store_babysitting(root, value), "it is written again");
-	tamper(root, "UPDATE babysitting SET version=4");
+	tamper(root, "UPDATE babysitting SET version=7");
 	expect(adapters::sqlite::load_babysitting(root) == core::babysitting_state{ }, "a newer build's store reads as none babysat");
 	expect(!adapters::sqlite::store_babysitting(root, value), "and is not overwritten");
 

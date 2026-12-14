@@ -2827,6 +2827,38 @@ bpr_bound_automated_run(
     RESERVE_MS 5000
 )
 
+# RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub steps through the
+# composed application: observe, replies (refused, lost, read before
+# resuming, posted), resolve and review request. The course reads the pull
+# request again a dozen times (six of them the observation that never sees
+# its head), each read a few dozen effects; under the hostile profile's
+# jitter (up to 200 ms per effect, completion and commit) that outgrows the
+# fixture rows' 40 s, so it has its own budget.
+set(bpr_feedback_response_budget_ms 150000)
+bpr_add_network_isolated_test(
+    NAME application_feedback_response_contract
+    WINDOWS_UNCONTAINED
+    COMMAND
+        "${CMAKE_COMMAND}"
+        "-DBPR_APPLICATION=$<TARGET_FILE:app_better_pull_review>"
+        "-DBPR_RUN_BUDGET_MS=${bpr_feedback_response_budget_ms}"
+        -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/application_feedback_response_contract.cmake"
+)
+set_tests_properties(
+    application_feedback_response_contract
+    PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}"
+        PASS_REGULAR_EXPRESSION "FEEDBACK_RESPONSE_CONTRACT_OK"
+)
+bpr_bound_automated_run(
+    application_feedback_response_contract
+    TIMEOUT 210
+    BUDGET_MS ${bpr_feedback_response_budget_ms}
+    RUNS 1
+    RESERVE_MS 5000
+)
+
 # [[BPR-1345]]. Start a review: pending drafts sent with the review as its
 # line comments, kept across a restart, refused, lost and reconciled; v002
 # adds the owner's discard flow (`again`).
@@ -3035,6 +3067,7 @@ set_tests_properties(
 if(TARGET Git::Git)
     bpr_add_network_isolated_test(
         NAME application_author_worktree_public_path
+        WINDOWS_UNCONTAINED
         COMMAND
             Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/author_worktree_public_path.py"
@@ -4752,6 +4785,45 @@ foreach(course IN ITEMS latest addressed gone mark)
     set_tests_properties(application_returning_review_${course}_public_path PROPERTIES
         ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120 PASS_REGULAR_EXPRESSION "returning-review-${course}:pass")
 endforeach()
+# RFC-BPR-0141 ([[BPR-2562]]). Prepared answers for a babysat reviewed pull
+# request's update, launched with no window as the pressed questions, on
+# returning-review-v1 with the scoped writing stub as the installed Claude.
+bpr_add_executable(test_babysat_preparation_public_path babysat_preparation_public_path.cpp)
+target_link_libraries(test_babysat_preparation_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_babysat_preparation_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_babysat_preparation_public_path)
+bpr_enable_warnings(test_babysat_preparation_public_path)
+add_dependencies(test_babysat_preparation_public_path test_scoped_writing_agent)
+bpr_add_network_isolated_test(NAME application_babysat_preparation_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_babysat_preparation_public_path "$<TARGET_FILE:test_scoped_writing_agent>")
+set_tests_properties(application_babysat_preparation_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180 PASS_REGULAR_EXPRESSION "babysat-preparation:pass")
+# RFC-BPR-0140 ([[BPR-2559]]). A babysat reviewed pull request's update, read
+# in the background into the review window's clone, on returning-review-v1.
+bpr_add_executable(test_babysat_update_public_path babysat_update_public_path.cpp)
+target_link_libraries(test_babysat_update_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_babysat_update_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_babysat_update_public_path)
+bpr_enable_warnings(test_babysat_update_public_path)
+bpr_add_network_isolated_test(NAME application_babysat_update_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_babysat_update_public_path)
+set_tests_properties(application_babysat_update_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120 PASS_REGULAR_EXPRESSION "babysat-update:pass")
+# RFC-BPR-0140 ([[BPR-2559]]). The babysat update fixtures: an update that
+# merges the base branch in, each of the four reasons, a carried receipt and
+# an automatic Seen.
+bpr_add_executable(test_babysat_update_reasons_public_path babysat_update_reasons_public_path.cpp)
+target_link_libraries(test_babysat_update_reasons_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_babysat_update_reasons_public_path PRIVATE BPR_BUILD_TESTING=1)
+bpr_enable_hardening(test_babysat_update_reasons_public_path)
+bpr_enable_warnings(test_babysat_update_reasons_public_path)
+bpr_add_network_isolated_test(NAME application_babysat_update_reasons_public_path
+    WINDOWS_UNCONTAINED
+    COMMAND test_babysat_update_reasons_public_path)
+set_tests_properties(application_babysat_update_reasons_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300 PASS_REGULAR_EXPRESSION "babysat-reasons:pass")
 # RFC-BPR-0117 ([[BPR-2076]]). Explain this file, on nested-folders-v1 with
 # the scoped writing stub as the installed Claude.
 bpr_add_executable(test_explain_file_public_path explain_file_public_path.cpp)
@@ -5261,6 +5333,19 @@ set_tests_properties(application_dependable_session_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
     PASS_REGULAR_EXPRESSION "dependable-session-public-path:pass")
 
+# RFC-BPR-0124 AC08 ([[BPR-2112]]). Approve on another pull request, in a
+# second window, completes while Push and post replies' reply step runs.
+bpr_add_executable(test_feedback_response_across_windows_public_path feedback_response_across_windows_public_path_tests.cpp)
+target_link_libraries(test_feedback_response_across_windows_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+target_compile_definitions(test_feedback_response_across_windows_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_feedback_response_across_windows_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_feedback_response_across_windows_public_path)
+bpr_enable_warnings(test_feedback_response_across_windows_public_path)
+bpr_add_network_isolated_test(NAME application_feedback_response_across_windows_public_path WINDOWS_UNCONTAINED COMMAND test_feedback_response_across_windows_public_path)
+set_tests_properties(application_feedback_response_across_windows_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "feedback-response-across-windows-public-path:pass")
+
 # [[BPR-1865]]. Home's fuzzy filter through the composed application: Command-F,
 # a number, a title word, an author, nothing, Escape twice, typing from the
 # list, and Return opening the current result; no filtering reads GitHub.
@@ -5422,6 +5507,26 @@ set_tests_properties(application_discuss_busy_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_DISCUSS_RENDER_ROOT=${PROJECT_BINARY_DIR}/discuss-busy-renders" TIMEOUT 180
     PASS_REGULAR_EXPRESSION "DISCUSS_BUSY_PUBLIC_PATH_OK")
 
+# RFC-BPR-0146 Stage 3 ([[BPR-2578]]). Every filter in both layouts: each of
+# Find, Label, Show, Replies to you, Threads you're in and File changes what Tree
+# and Cards list, and under combinations of the bar's filters both list the
+# same conversations, save the bot runs Cards folds; my draft and Local comment
+# are notes in Cards. On conversations-v1 and on bot-threads-v1.
+bpr_add_executable(test_discuss_every_filter_public_path discuss_every_filter_public_path.cpp)
+target_link_libraries(test_discuss_every_filter_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_discuss_every_filter_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_discuss_every_filter_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_discuss_every_filter_public_path)
+bpr_enable_warnings(test_discuss_every_filter_public_path)
+foreach(bpr_every_filter_fixture IN ITEMS conversations-v1 bot-threads-v1)
+    string(REPLACE "-" "_" bpr_every_filter_name "${bpr_every_filter_fixture}")
+    bpr_add_network_isolated_test(NAME application_discuss_every_filter_public_path_${bpr_every_filter_name} WINDOWS_UNCONTAINED
+        COMMAND test_discuss_every_filter_public_path ${bpr_every_filter_fixture})
+    set_tests_properties(application_discuss_every_filter_public_path_${bpr_every_filter_name} PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 600
+        PASS_REGULAR_EXPRESSION "DISCUSS_EVERY_FILTER_PUBLIC_PATH_OK")
+endforeach()
+
 # RFC-BPR-0146 ([[BPR-2576]]). Discuss is one page: List and Cards share the
 # page's ground, the bar's place and height, the switch's place and the column
 # the threads are read in, in every theme; a thread open under its row is drawn
@@ -5474,6 +5579,25 @@ bpr_add_network_isolated_test(NAME application_replies_to_me_public_path WINDOWS
 set_tests_properties(application_replies_to_me_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_REPLIES_RENDER_ROOT=${PROJECT_BINARY_DIR}/replies-to-me-renders" TIMEOUT 180
     PASS_REGULAR_EXPRESSION "REPLIES_TO_ME_PUBLIC_PATH_OK")
+
+# RFC-BPR-0145 AC07 ([[BPR-2573]]). The replies view through the composed
+# window, on a pull request I authored and one I review: every unsent reply on
+# one sheet, edited in place, held back and discarded, walked by the keyboard;
+# nothing sent. Renders into BPR_REPLIES_VIEW_RENDER_ROOT.
+bpr_add_executable(test_replies_view_public_path replies_view_public_path.cpp)
+if(APPLE)
+    target_sources(test_replies_view_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+endif()
+target_link_libraries(test_replies_view_public_path PRIVATE BetterPullReview::Composition)
+target_compile_definitions(test_replies_view_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_replies_view_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_replies_view_public_path)
+bpr_enable_warnings(test_replies_view_public_path)
+bpr_add_network_isolated_test(NAME application_replies_view_public_path WINDOWS_UNCONTAINED
+    COMMAND test_replies_view_public_path)
+set_tests_properties(application_replies_view_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment};BPR_REPLIES_VIEW_RENDER_ROOT=${PROJECT_BINARY_DIR}/replies-view-renders" TIMEOUT 240
+    PASS_REGULAR_EXPRESSION "REPLIES_VIEW_PUBLIC_PATH_OK")
 
 # [[BPR-2471]]. threads-im-in-v1: Discuss's Threads you're in lists exactly the
 # viewer's threads, outdated and resolved ones included; Hide resolved beside
@@ -5646,6 +5770,68 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-self-review-desktop"
         PASS_REGULAR_EXPRESSION "local-draft-self-review-desktop-public-path:(pass|skipped)"
         TIMEOUT 180)
+    # RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on Feedback.
+    bpr_add_executable(test_feedback_evaluation_desktop_public_path feedback_evaluation_desktop_public_path.cpp)
+    if(APPLE)
+        # A look of Feedback is drawn by Cocoa, kept off the screen (BPR_NATIVE_LOOK=1).
+        target_sources(test_feedback_evaluation_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    endif()
+    target_link_libraries(test_feedback_evaluation_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_feedback_evaluation_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    target_compile_features(test_feedback_evaluation_desktop_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_feedback_evaluation_desktop_public_path)
+    if(WIN32)
+        target_link_libraries(test_feedback_evaluation_desktop_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_feedback_evaluation_desktop_public_path)
+    add_dependencies(test_feedback_evaluation_desktop_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_feedback_evaluation_desktop_public_path WINDOWS_UNCONTAINED
+        COMMAND test_feedback_evaluation_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_feedback_evaluation_desktop_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-evaluation-desktop"
+        PASS_REGULAR_EXPRESSION "feedback-evaluation-desktop-public-path:(pass|skipped)"
+        TIMEOUT 180)
+    # RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix.
+    bpr_add_executable(test_feedback_fix_desktop_public_path feedback_fix_desktop_public_path.cpp)
+    if(APPLE)
+        # A look of Feedback is drawn by Cocoa, kept off the screen (BPR_NATIVE_LOOK=1).
+        target_sources(test_feedback_fix_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    endif()
+    target_link_libraries(test_feedback_fix_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_feedback_fix_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    target_compile_features(test_feedback_fix_desktop_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_feedback_fix_desktop_public_path)
+    if(WIN32)
+        target_link_libraries(test_feedback_fix_desktop_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_feedback_fix_desktop_public_path)
+    add_dependencies(test_feedback_fix_desktop_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_feedback_fix_desktop_public_path WINDOWS_UNCONTAINED
+        COMMAND test_feedback_fix_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_feedback_fix_desktop_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-fix-desktop"
+        PASS_REGULAR_EXPRESSION "feedback-fix-desktop-public-path:(pass|skipped)"
+        TIMEOUT 240)
+    # RFC-BPR-0145 ([[BPR-2572]]). Implement's result and Iterate… on it.
+    bpr_add_executable(test_feedback_result_desktop_public_path feedback_result_desktop_public_path.cpp)
+    if(APPLE)
+        target_sources(test_feedback_result_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    endif()
+    target_link_libraries(test_feedback_result_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_feedback_result_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    target_compile_features(test_feedback_result_desktop_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_feedback_result_desktop_public_path)
+    if(WIN32)
+        target_link_libraries(test_feedback_result_desktop_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_feedback_result_desktop_public_path)
+    add_dependencies(test_feedback_result_desktop_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_feedback_result_desktop_public_path WINDOWS_UNCONTAINED
+        COMMAND test_feedback_result_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_feedback_result_desktop_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-result-desktop"
+        PASS_REGULAR_EXPRESSION "feedback-result-desktop-public-path:(pass|skipped)"
+        TIMEOUT 240)
     # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
     bpr_add_executable(test_local_draft_publication_desktop_public_path local_draft_publication_desktop_public_path.cpp)
     target_link_libraries(test_local_draft_publication_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
@@ -5678,6 +5864,46 @@ if(TARGET Git::Git)
         set_tests_properties(application_local_tour_publish_desktop_public_path PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-tour-publish-desktop"
             PASS_REGULAR_EXPRESSION "local-tour-publish-desktop-public-path:pass"
+            TIMEOUT 180)
+        # RFC-BPR-0124 as amended by A8 ([[BPR-2112]]). Push and post
+        # replies from Feedback's result: the author's own commit and push to
+        # a local bare repository standing in for GitHub, then the replies,
+        # resolutions and review requests in order, through a course-held
+        # GitHub. Not on Windows, where the author-Git runner is not qualified.
+        bpr_add_executable(test_feedback_response_desktop_public_path feedback_response_desktop_public_path.cpp)
+        if(APPLE)
+            target_sources(test_feedback_response_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+        endif()
+        target_link_libraries(test_feedback_response_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+        target_include_directories(test_feedback_response_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+        target_compile_features(test_feedback_response_desktop_public_path PRIVATE cxx_std_23)
+        bpr_enable_hardening(test_feedback_response_desktop_public_path)
+        bpr_enable_warnings(test_feedback_response_desktop_public_path)
+        add_dependencies(test_feedback_response_desktop_public_path bpr_fixture_agent)
+        bpr_add_network_isolated_test(NAME application_feedback_response_desktop_public_path
+            COMMAND test_feedback_response_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_feedback_response_desktop_public_path PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-response-desktop"
+            PASS_REGULAR_EXPRESSION "feedback-response-desktop-public-path:(pass|skipped)"
+            TIMEOUT 240)
+        # [[BPR-2602]]. Update from target with agent in Author, and Status's
+        # shortcut to it: an author change run in the author's own worktree,
+        # where the fixture agent runs real `git fetch` and `git merge`
+        # against a local bare repository standing in for GitHub, and
+        # Author's Push sends the merge. Not on Windows, where the author-Git
+        # runner is not qualified and the update is not offered.
+        bpr_add_executable(test_update_from_target_desktop_public_path update_from_target_desktop_public_path.cpp)
+        target_link_libraries(test_update_from_target_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+        target_include_directories(test_update_from_target_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+        target_compile_features(test_update_from_target_desktop_public_path PRIVATE cxx_std_23)
+        bpr_enable_hardening(test_update_from_target_desktop_public_path)
+        bpr_enable_warnings(test_update_from_target_desktop_public_path)
+        add_dependencies(test_update_from_target_desktop_public_path bpr_fixture_agent)
+        bpr_add_network_isolated_test(NAME application_update_from_target_desktop_public_path
+            COMMAND test_update_from_target_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_update_from_target_desktop_public_path PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/update-from-target-desktop"
+            PASS_REGULAR_EXPRESSION "update-from-target-desktop-public-path:pass"
             TIMEOUT 180)
     endif()
     # RFC-BPR-0112 ([[BPR-2032]], [[BPR-2033]], [[BPR-2034]]): the synthetic
@@ -6120,6 +6346,20 @@ bpr_add_network_isolated_test(NAME application_home_open_responsive_public_path 
 set_tests_properties(application_home_open_responsive_public_path PROPERTIES
     ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180
     PASS_REGULAR_EXPRESSION "home-open-responsive-public-path:pass")
+
+# [[BPR-2609]]. Opening from Home the pull request this window shows goes back
+# to it as it was left (Review, file, scroll, a comment being written) and
+# reads nothing, by every way a Home row opens a review.
+bpr_add_executable(test_home_reopen_public_path home_reopen_public_path_tests.cpp)
+target_link_libraries(test_home_reopen_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+target_compile_definitions(test_home_reopen_public_path PRIVATE BPR_BUILD_TESTING=1)
+target_compile_features(test_home_reopen_public_path PRIVATE cxx_std_23)
+bpr_enable_hardening(test_home_reopen_public_path)
+bpr_enable_warnings(test_home_reopen_public_path)
+bpr_add_network_isolated_test(NAME application_home_reopen_public_path WINDOWS_UNCONTAINED COMMAND test_home_reopen_public_path)
+set_tests_properties(application_home_reopen_public_path PROPERTIES
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "home-reopen-public-path:pass")
 
 # [[BPR-2221]]. Every prompt condition reads the window's real state: own
 # prompts conditioned on each fact are listed in the Ask menus exactly where

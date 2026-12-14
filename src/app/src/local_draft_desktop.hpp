@@ -10,6 +10,8 @@
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/port.hpp"
 #include "bpr/application/workspace_source_port.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/local_tour_view.hpp"
 #include "bpr/qt/local_tour_publish_question.hpp"
@@ -138,6 +140,18 @@ namespace bpr::app {
 			std::string SelfReview;
 			std::string SelfReviewVersion;
 			bool        SelfReviewBuiltIn = true;
+			/// RFC-BPR-0123 ([[BPR-2108]]): `local-draft.feedback-evaluate`'s
+			/// effective text and version, and whether it is the built-in.
+			std::string FeedbackEvaluate;
+			std::string FeedbackEvaluateVersion;
+			bool        FeedbackEvaluateBuiltIn = true;
+			/// RFC-BPR-0123 ([[BPR-2110]]): `local-draft.feedback-reply`'s.
+			std::string FeedbackReply;
+			std::string FeedbackReplyVersion;
+			bool        FeedbackReplyBuiltIn = true;
+			/// [[BPR-2602]]. `review-update-from-target`'s effective text:
+			/// the guidance an Update from target run is briefed with.
+			std::string UpdateFromTarget;
 		};
 		using agent_chooser = std::function<std::optional<agent_choice>()>;
 		/// \brief Composes the agent runs; a null runner leaves authoring by hand only.
@@ -183,6 +197,25 @@ namespace bpr::app {
 		void reverted(const std::string& aPath) override;
 		/// \brief The change runs' host, for a course.
 		[[nodiscard]] auto change_runs() noexcept -> application::local_draft_change_host&;
+		/// \brief [[BPR-2602]], owner 2026-12-09. Whether Author offers Update
+		/// from target with agent for the shown draft: a pull request the
+		/// author opened, in their own worktree, where their Git is qualified.
+		/// Overview Status's shortcut is offered only when this is.
+		[[nodiscard]] auto update_from_target_offered() const -> bool;
+		/// \brief Update from target with agent: an author change run in the
+		/// draft's own worktree that fetches the target and merges it in, and
+		/// pushes nothing. Refused, with the reason in Author, when it may not
+		/// start now.
+		void update_from_target();
+		/// \brief Overview Status's shortcut (owner, 2026-12-09: "status still
+		/// have a shortcut that takes you to author tab and does it"): Author,
+		/// on its Workflow tab, and the same update started there. While the
+		/// pull request shows rather than its worktree's draft, the worktree
+		/// set up for it is opened first and the update starts once it shows.
+		void update_from_target_shortcut();
+		/// \brief Told, after the change, when the update becomes offered or
+		/// stops being offered: Overview's Status shortcut follows it.
+		void set_update_observer(std::function<void()> aObserver) { UpdateObserver = std::move(aObserver); }
 		/// \brief Replaces the Edits this worktree question and the
 		/// unrecorded-files question, for a course.
 		void               set_change_questions(std::function<bool(const std::string&)> aGrant, std::function<bool(const std::string&)> aConfirm);
@@ -368,14 +401,50 @@ namespace bpr::app {
 		std::function<bool(const std::string&)>               ConfirmQuestion;
 		std::uint64_t                                         ChangeAsked = 0U;
 		void                                                  present_change_state();
-		void                                                  ask_change(const QString& aWords);
+		/// [[BPR-2602]]. The Author row's offer, to the window.
+		void                  present_update(const core::change_run_facts& aFacts, const std::optional<agent_choice>& aChoice);
+		[[nodiscard]] auto    update_facts() const -> core::update_from_target_facts;
+		[[nodiscard]] auto    pull_request_update_facts(const application::author_worktree_projection& aWorktree) const -> core::update_from_target_facts;
+		std::function<void()> UpdateObserver;
+		bool                  UpdateOfferedSeen = false;
+		/// Status's shortcut opened the worktree: Author starts the update
+		/// once the draft shows and offers it.
+		bool UpdatePending = false;
+		void note_update_offered(bool aOffered);
+		/// [[BPR-2602]], owner 2026-12-10. This run's Push when the merge
+		/// finishes, and where its result stands: an update is watched from
+		/// its press until it ends, GitHub's branch is then read again
+		/// (`UpdateAwaitingRead`), and a chosen push is watched to its end.
+		bool                   UpdatePushWhenDone = false;
+		bool                   UpdateWatching     = false;
+		bool                   UpdateAwaitingRead = false;
+		std::uint64_t          UpdateReadAfter    = 0U;
+		bool                   UpdatePushing      = false;
+		bool                   UpdatePushStarted  = false;
+		core::update_push_step UpdateStep         = core::update_push_step::none;
+		void                   follow_update_end(const application::local_change_projection& aProjection);
+		void                   follow_update_push(const application::local_changes_projection& aProjection);
+		void                   ask_change(const QString& aWords);
 		// RFC-BPR-0115 ([[BPR-2069]]). Review my change, its finding cards,
 		// Fix on a note or finding, and Check the fix.
 		void review_change();
-		void start_fix(application::local_change_ask aAsk);
-		void fix_note(std::uint64_t aNote);
-		void check_fix(std::uint64_t aNote);
-		auto keep_findings(core::tour_agent_run_id aRun, const std::vector<core::local_finding>& aFindings, const std::vector<std::uint32_t>& aOrdinals)
+		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on Feedback.
+		void evaluate_feedback(core::feedback_evaluation_brief aBrief);
+		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items as a change run, its
+		// report per item kept with the Changes session's turns; Check the fix.
+		void                                   fix_feedback(core::feedback_fix_brief aBrief);
+		void                                   check_feedback(core::feedback_check_question aQuestion);
+		std::vector<core::feedback_asked_item> FeedbackFixAsked;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The words of an Iterate… on the result running now.
+		std::optional<std::string> FeedbackFixWords;
+		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies, and the answer's run
+		// whose replies went to the window.
+		void          draft_replies(core::feedback_reply_brief aBrief);
+		std::uint64_t DraftedRepliesSeen = 0U;
+		void          start_fix(application::local_change_ask aAsk);
+		void          fix_note(std::uint64_t aNote);
+		void          check_fix(std::uint64_t aNote);
+		auto          keep_findings(core::tour_agent_run_id aRun, const std::vector<core::local_finding>& aFindings, const std::vector<std::uint32_t>& aOrdinals)
 			-> std::expected<std::size_t, QString>;
 		[[nodiscard]] auto               change_facts() const -> core::change_run_facts;
 		std::unique_ptr<worker_executor> CommitAgentLane;

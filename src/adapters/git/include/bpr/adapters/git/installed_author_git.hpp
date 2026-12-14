@@ -12,14 +12,17 @@
 /// [[BPR-2065]]) and the worktree file Save writes (RFC-BPR-0113, [[BPR-2062]]).
 /// \details Separate from `installed_git_process` in code, state and
 /// configuration: no isolation root, no private home, the author's
-/// configuration, hooks and credential helpers apply. Each launch is its own
-/// session leader with a bounded descriptor sweep, a deadline and a stop
-/// check; on either its whole process group is killed and reaped. Git's
+/// configuration, hooks and credential helpers apply. Each launch has a
+/// deadline and a stop check. On Unix it is its own session leader with a
+/// bounded descriptor sweep, and on either its whole process group is killed
+/// and reaped. On Windows ([[BPR-2603]]) it inherits only its standard
+/// handles, opens no console window and is created inside a kill-on-close
+/// job, which a stop, a deadline or the launch's end terminates. Git's
 /// terminal prompt is off and variables that would point Git at another
 /// repository are removed. A pull request's new worktree ([[BPR-2460]]) is one
 /// fetch per remote and one `worktree add`, each run only as the core builds
-/// it and with the clone's hooks off. Qualified on macOS and Linux; on Windows every
-/// call answers `unavailable` and the named commands remain.
+/// it and with the clone's hooks off. Qualified on macOS, Linux and, since
+/// [[BPR-2603]], Windows.
 namespace bpr::adapters::git {
 	/// \brief The bounds each kind of call waits for.
 	struct author_git_deadlines

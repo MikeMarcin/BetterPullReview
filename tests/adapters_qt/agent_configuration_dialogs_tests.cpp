@@ -902,7 +902,7 @@ namespace {
 		importer.select_review();
 		settle();
 		expect(importer.findChild<QWidget*>(QStringLiteral("agentConfigurationReviewChanges")) != nullptr && importer.outcome() != nullptr
-				   && importer.outcome()->text().contains(QStringLiteral("changes 3 of your Settings › Review settings")) && importer.outcome()->text().contains(QStringLiteral("Threads width"))
+				   && importer.outcome()->text().contains(QStringLiteral("changes 3 of your Settings › Review settings")) && importer.outcome()->text().contains(QStringLiteral("Tree width"))
 				   && importer.outcome()->text().contains(QStringLiteral("zoom")),
 			   "the detail lists each change and names what was held and what was left out");
 		auto values = QStringList{ };

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace bpr::core {
@@ -294,6 +295,35 @@ namespace bpr::core {
 		return aState;
 	}
 
+	auto keep_babysat_prepared_answer(babysitting_state aState, const std::uint64_t aId, const std::string_view aAnswer) -> babysitting_state
+	{
+		const auto found = std::ranges::find(aState.Preparations, aId, &babysat_preparation_run::Id);
+		if (found == aState.Preparations.end() || found->Outcome != babysat_preparation_outcome::answered) {
+			return aState;
+		}
+		auto kept = aAnswer.substr(0U, std::min(aAnswer.size(), maximum_babysat_prepared_answer_bytes));
+		if (kept.size() < aAnswer.size()) {
+			// Not inside a character: back off the continuation bytes and their lead.
+			while (!kept.empty() && (static_cast<unsigned char>(aAnswer[kept.size()]) & 0xC0U) == 0x80U) {
+				kept.remove_suffix(1U);
+			}
+		}
+		found->Answer = std::string{ kept };
+		return aState;
+	}
+
+	auto babysat_prepared_answers(const babysitting_state& aState, const pull_request_ref& aRef) -> std::vector<babysat_preparation_run>
+	{
+		auto answers = std::vector<babysat_preparation_run>{ };
+		for (const auto& run : aState.Preparations) {
+			if (run.Ref == aRef && run.Outcome == babysat_preparation_outcome::answered && !run.Discarded && !run.Answer.empty()) {
+				answers.push_back(run);
+			}
+		}
+		std::ranges::reverse(answers);
+		return answers;
+	}
+
 	auto state_babysat_preparation(babysitting_state aState) -> babysitting_state
 	{
 		aState.PreparationStated = true;
@@ -347,29 +377,24 @@ namespace bpr::core {
 
 	auto babysat_preparation_budget_words(const babysat_preparation_budget& aBudget, const bool aReportsCost) -> std::string
 	{
+		// [[BPR-2561]] (owner, 2026-12-10: "Too long, too slop"). The limits
+		// and nothing else, in one sentence; the queue's one at a time is the
+		// log's to show.
 		const auto window = hours(aBudget.WindowSeconds);
-		auto       words  = "At most " + runs(aBudget.PerPullRequest) + " per pull request and " + std::to_string(aBudget.PerProfile) + " in " + window + ", one at a time, each stopped after "
-			+ minutes(aBudget.TimeoutSeconds);
+		auto       words  = "Limits: " + runs(aBudget.PerPullRequest) + " per pull request and " + std::to_string(aBudget.PerProfile) + " in " + window + ", " + minutes(aBudget.TimeoutSeconds) + " each";
 		if (aReportsCost) {
-			return words + ", and none once they cost " + agent_cost_words(aBudget.Spend) + " in " + window + ".";
+			return words + ", " + agent_cost_words(aBudget.Spend) + " in " + window + ".";
 		}
-		return words + ". The cost is not known: this agent does not report what a run costs, so only the counts apply.";
+		return words + ". The cost is not known, so only the run limits apply.";
 	}
 
 	auto babysat_preparation_statement(const std::optional<babysat_preparation_agent>& aAgent, const babysat_preparation_budget& aBudget) -> std::string
 	{
 		if (!aAgent) {
-			return "No agent is set up, so babysitting prepares no answers. Set one up in Settings and babysat pull requests have answers prepared.";
+			return "No agent is set up, so babysitting prepares no answers. Set one up in Settings.";
 		}
-		auto tools = std::string{ };
-		for (const auto& tool : aAgent->CheckTools) {
-			tools += (tools.empty() ? "" : ", ") + tool;
-		}
-		return "While it babysits a pull request, " + aAgent->Name
-			+ " may prepare the answer you will want: Why the check failed, Evaluate feedback, What changed and Was this addressed. "
-			  "It reads only, and writes nothing to GitHub or your files. "
-			+ (tools.empty() ? std::string{ "Why the check failed uses no check tools. " } : "Why the check failed may use these check tools: " + tools + ". ")
-			+ babysat_preparation_budget_words(aBudget, aAgent->ReportsCost) + " Turn Agent preparation off in Babysitting Options…, or for new ones in Settings.";
+		return "While babysitting, " + aAgent->Name + " prepares answers to Why the check failed, Evaluate feedback, What changed and Was this addressed. It writes nothing to GitHub or your files. "
+			+ babysat_preparation_budget_words(aBudget, aAgent->ReportsCost) + " Turn this off in Babysitting Options or Settings.";
 	}
 
 	auto explanation(const babysat_preparation_refusal aRefusal, const babysat_preparation_budget& aBudget) -> std::string
@@ -387,6 +412,52 @@ namespace bpr::core {
 		case babysat_preparation_refusal::spend_limit:        return agent_cost_words(aBudget.Spend) + " spent in " + window;
 		}
 		return { };
+	}
+
+	auto babysat_interesting_paths(const update_classification& aClassification) -> std::vector<std::string>
+	{
+		const auto computed = aClassification.Verdict == update_verdict::computed;
+		auto       paths    = std::vector<std::string>{ };
+		for (const auto& file : aClassification.Files) {
+			if (!computed || (file.Changed && !file.Uninteresting)) {
+				paths.push_back(file.Path);
+			}
+		}
+		std::ranges::sort(paths);
+		paths.erase(std::ranges::unique(paths).begin(), paths.end());
+		return paths;
+	}
+
+	auto babysat_update_preparations(const babysat_pull_request& aPullRequest, const update_classification& aClassification, const std::string_view aHead,
+									 const std::span<const babysat_update_conversation> aConversations) -> std::vector<babysat_preparation_request>
+	{
+		auto requests = std::vector<babysat_preparation_request>{ };
+		// AC04: an update whose files are all uninteresting starts nothing.
+		if (aPullRequest.Role != babysat_role::reviewed || aPullRequest.EndedAt || aHead.empty() || aClassification.uninteresting()) {
+			return requests;
+		}
+		const auto interesting = babysat_interesting_paths(aClassification);
+		requests.push_back({ .Ref     = aPullRequest.Ref,
+							 .Kind    = babysat_preparation_kind::what_changed,
+							 .Subject = aPullRequest.ReturningHead.empty() ? std::string{ "the update" } : "since " + babysat_short_commit(aPullRequest.ReturningHead),
+							 .Head    = std::string{ aHead } });
+		auto asked = std::vector<const babysat_update_conversation*>{ };
+		for (const auto& conversation : aConversations) {
+			const auto changed = conversation.LinesChanged.value_or(std::ranges::binary_search(interesting, conversation.Path));
+			if (!conversation.Resolved && conversation.Mine && changed && !conversation.Path.empty() && !conversation.Identity.empty()) {
+				asked.push_back(&conversation);
+			}
+		}
+		std::ranges::sort(asked, [](const auto* aLeft, const auto* aRight) { return std::tie(aLeft->Path, aLeft->Identity) < std::tie(aRight->Path, aRight->Identity); });
+		asked.erase(std::ranges::unique(asked, [](const auto* aLeft, const auto* aRight) { return aLeft->Identity == aRight->Identity; }).begin(), asked.end());
+		// AC04: a sixth changed conversation in one update is not asked about.
+		if (asked.size() > maximum_babysat_addressed_per_update) {
+			asked.resize(maximum_babysat_addressed_per_update);
+		}
+		for (const auto* conversation : asked) {
+			requests.push_back({ .Ref = aPullRequest.Ref, .Kind = babysat_preparation_kind::was_addressed, .Subject = conversation->Identity, .Head = std::string{ aHead } });
+		}
+		return requests;
 	}
 
 	auto babysat_short_commit(const std::string_view aHead) -> std::string

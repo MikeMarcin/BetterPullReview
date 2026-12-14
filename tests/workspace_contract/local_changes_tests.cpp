@@ -21,7 +21,14 @@
 #include <thread>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+	#include "../support/wait_for_state.hpp"
+	#include "windows_junction.hpp"
+
+	#include <optional>
+	#include <stop_token>
+	#include <windows.h>
+#else
 	#include <sys/resource.h>
 #endif
 
@@ -463,7 +470,12 @@ namespace {
 		aGit(isolated, { "checkout", "--quiet", "-b", "fix/isolated" });
 		commit_file(aGit, isolated, "b.txt", "b\n", "Isolated");
 		const auto hook = isolated / ".git" / "hooks" / "pre-push";
+#if defined(_WIN32)
+		// [[BPR-2603]]. Git for Windows' shell names the folder as Windows does.
+		write_file(hook, "#!/bin/sh\npwd -W > .git/pre-push-ran\n");
+#else
 		write_file(hook, "#!/bin/sh\npwd -P > .git/pre-push-ran\n");
+#endif
 		std::filesystem::permissions(hook, std::filesystem::perms::owner_all);
 		expect(out(isolated, { "remote", "get-url", "origin" }) == primary.string(), "the isolated clone's origin is the primary clone");
 		const auto head          = out(isolated, { "rev-parse", "HEAD" });
@@ -500,7 +512,8 @@ namespace {
 		expect(!port.Last.Failure, "the push from the isolated clone ran");
 		expect(out(hosted, { "rev-parse", "refs/heads/fix/isolated" }) == head, "the hosted repository has the isolated clone's head");
 		expect(out(primary, { "for-each-ref", "--format=%(refname) %(objectname)" }) == primaryBefore, "nothing was pushed to the primary clone");
-		expect(std::filesystem::exists(isolated / ".git" / "pre-push-ran") && read_file(isolated / ".git" / "pre-push-ran") == isolated.string() + "\n", "the pre-push hook ran from the isolated worktree");
+		const auto ranIn = std::filesystem::exists(isolated / ".git" / "pre-push-ran") ? read_file(isolated / ".git" / "pre-push-ran") : std::string{ };
+		expect(ranIn.ends_with('\n') && std::filesystem::path{ ranIn.substr(0U, ranIn.size() - 1U) } == isolated, "the pre-push hook ran from the isolated worktree");
 		expect(port.Last.Push.State == core::local_push_state::up_to_date, "up to date with the hosted head after the push");
 		expect(out(isolated, { "config", "--list", "--local" }) == configBefore, "the isolated clone's configuration is unchanged");
 		expect(out(isolated, { "for-each-ref", "--format=%(refname) %(objectname)" }) == refsBefore, "the isolated clone's branches and remote-tracking refs are unchanged");
@@ -551,9 +564,20 @@ namespace {
 	/// branch with commits and on an unborn one.
 	void literal_paths(const git_runner& aGit, const std::filesystem::path& aRoot, const std::filesystem::path& aGitExecutable)
 	{
-		const auto special = std::vector<std::string>{ "pages/[id].tsx", "a*.txt", "q?.txt", ":top.txt" };
-		const auto plain   = std::vector<std::string>{ "pages/i.tsx", "pages/d.tsx", "ab.txt", "qz.txt", "top.txt" };
-		auto       author  = adapters::git::make_installed_author_git(aGitExecutable);
+#if defined(_WIN32)
+		// [[BPR-2603]]. `*`, `?` and `:` cannot name a Windows file; the
+		// bracket that reads as a pattern can, and is staged as itself.
+		const auto special       = std::vector<std::string>{ "pages/[id].tsx" };
+		const auto plain         = std::vector<std::string>{ "pages/i.tsx", "pages/d.tsx", "ab.txt" };
+		const auto specialStaged = std::string{ "pages/[id].tsx" };
+		const auto plainStaged   = std::string{ "ab.txt,pages/d.tsx,pages/i.tsx" };
+#else
+		const auto special       = std::vector<std::string>{ "pages/[id].tsx", "a*.txt", "q?.txt", ":top.txt" };
+		const auto plain         = std::vector<std::string>{ "pages/i.tsx", "pages/d.tsx", "ab.txt", "qz.txt", "top.txt" };
+		const auto specialStaged = std::string{ ":top.txt,a*.txt,pages/[id].tsx,q?.txt" };
+		const auto plainStaged   = std::string{ "ab.txt,pages/d.tsx,pages/i.tsx,qz.txt,top.txt" };
+#endif
+		auto author = adapters::git::make_installed_author_git(aGitExecutable);
 		for (const auto born : { true, false }) {
 			const auto work = aRoot / (born ? "literal-born" : "literal-unborn");
 			std::filesystem::create_directories(work);
@@ -573,10 +597,10 @@ namespace {
 				return text;
 			};
 			expect(author->stage_paths(work.string(), special, { }).has_value(), "Stage runs");
-			expect(staged() == ":top.txt,a*.txt,pages/[id].tsx,q?.txt", born ? "only the named paths are staged" : "only the named paths are staged on an unborn branch");
+			expect(staged() == specialStaged, born ? "only the named paths are staged" : "only the named paths are staged on an unborn branch");
 			expect(author->stage_paths(work.string(), plain, { }).has_value(), "the others stage too");
 			expect(author->unstage_paths(work.string(), special, { }).has_value(), "Unstage runs");
-			expect(staged() == "ab.txt,pages/d.tsx,pages/i.tsx,qz.txt,top.txt", born ? "only the named paths are unstaged" : "only the named paths are unstaged on an unborn branch");
+			expect(staged() == plainStaged, born ? "only the named paths are unstaged" : "only the named paths are unstaged on an unborn branch");
 		}
 		std::cout << "literal-paths:pass\n";
 	}
@@ -595,7 +619,14 @@ namespace {
 		aGit(work, { "config", "user.email", "author@example.invalid" });
 		commit_file(aGit, work, "src/a.cpp", "int a;\n", "A");
 		commit_file(aGit, work, "with space.txt", "spaced\n", "Space");
-		commit_file(aGit, work, "a:colon.txt", "colon\n", "Colon");
+#if defined(_WIN32)
+		// [[BPR-2603]]. A colon cannot name a Windows file; a path with
+		// another sign stands in, and the colon is read on Unix.
+		const auto colon = std::string{ "a;semicolon.txt" };
+#else
+		const auto colon = std::string{ "a:colon.txt" };
+#endif
+		commit_file(aGit, work, colon, "colon\n", "Colon");
 		commit_file(aGit, work, "big.bin", std::string(4096U, 'x'), "Big");
 		commit_file(aGit, work, "empty.txt", "", "Empty");
 		const auto head = core::parse_git_commit_oid(aGit.output(work, { "rev-parse", "HEAD" }, aRoot / "batched-head.txt"));
@@ -606,7 +637,7 @@ namespace {
 			{ .Commit = head, .Path = "src/a.cpp" },
 			{ .Commit = std::nullopt, .Path = "src/a.cpp" },
 			{ .Commit = head, .Path = "with space.txt" },
-			{ .Commit = head, .Path = "a:colon.txt" },
+			{ .Commit = head, .Path = colon },
 			{ .Commit = head, .Path = "big.bin" },
 			{ .Commit = head, .Path = "missing.txt" },
 			{ .Commit = head, .Path = "src" },
@@ -705,6 +736,139 @@ namespace {
 	}
 #endif
 
+#if defined(_WIN32)
+	/// [[BPR-2603]]. The worktree file port on Windows: a junction on the way
+	/// and a file with a second hard link are refused, a name Windows would
+	/// reinterpret is outside and never opened, and a long path, a
+	/// non-ASCII name and CRLF bytes are read, compared and replaced exactly.
+	void windows_worktree_files(course& aCourse)
+	{
+		const auto root  = aCourse.Work.string();
+		auto&      files = *aCourse.Files;
+		const auto bytes = [](const std::string_view aText) { return std::vector<std::uint8_t>(aText.begin(), aText.end()); };
+
+		// A junction to a folder of the worktree is a link, never followed.
+		expect(tests::workspace_contract::try_junction(aCourse.Work / "src", aCourse.Work / "junction"), "a junction is made");
+		const auto through = files.read(root, "junction/port.cpp", 1U << 20U);
+		expect(!through && through.error() == application::worktree_file_failure::link, "a read through a junction is refused as a link");
+		const auto written = files.write(root, "junction/port.cpp", bytes("x"), bytes("y"));
+		expect(!written && written.error() == application::worktree_file_failure::link, "a write through a junction is refused as a link");
+		const auto created = files.create(root, "junction/new.cpp", bytes("new\n"));
+		expect(!created && created.error() == application::worktree_file_failure::link && !std::filesystem::exists(aCourse.Work / "src" / "new.cpp"),
+			   "nothing is created through a junction");
+		const auto itself = files.read(root, "junction", 1U << 20U);
+		expect(itself && itself->Exists && itself->Link && !itself->Regular, "the junction itself reads as a link");
+		std::filesystem::remove(aCourse.Work / "junction");
+
+		// A second hard link makes a file no regular file here.
+		write_file(aCourse.Work / "linked.txt", "one\n");
+		std::filesystem::create_hard_link(aCourse.Work / "linked.txt", aCourse.Work / "linked-too.txt");
+		const auto linked = files.read(root, "linked.txt", 1U << 20U);
+		expect(linked && linked->Exists && !linked->Regular && linked->Bytes.empty(), "a hard-linked file is not read as a regular file");
+		const auto overLink = files.write(root, "linked.txt", bytes("one\n"), bytes("two\n"));
+		expect(!overLink && overLink.error() == application::worktree_file_failure::not_a_file && read_file(aCourse.Work / "linked-too.txt") == "one\n",
+			   "a hard-linked file is not replaced");
+		const auto removeLink = files.remove(root, "linked.txt", bytes("one\n"));
+		expect(!removeLink && removeLink.error() == application::worktree_file_failure::changed && std::filesystem::exists(aCourse.Work / "linked.txt"), "nor removed");
+		std::filesystem::remove(aCourse.Work / "linked.txt");
+		std::filesystem::remove(aCourse.Work / "linked-too.txt");
+
+		// Names Windows would reinterpret never reach the file system.
+		for (const auto* const name : { "src/CON", "aux.c", "src/com1.txt", "src/a:b", "src\\port.cpp", "src/trailing.", "src/trailing ", "C:/Windows/win.ini", "../escape.txt", "src/./port.cpp" }) {
+			const auto read = files.read(root, name, 1U << 20U);
+			expect(!read && read.error() == application::worktree_file_failure::outside, std::string{ "outside: " } + name);
+			const auto made = files.create(root, name, bytes("x"));
+			expect(!made && made.error() == application::worktree_file_failure::outside, std::string{ "not created: " } + name);
+		}
+
+		// A long path, past MAX_PATH, is created, read, replaced and removed.
+		auto longPath = std::string{ "long" };
+		while (root.size() + longPath.size() < 320U) {
+			longPath += "/" + std::string(40U, 'd');
+		}
+		longPath += "/file.txt";
+		expect(files.create(root, longPath, bytes("deep\r\n")).has_value(), "a file past MAX_PATH is created with its folders");
+		const auto deep = files.read(root, longPath, 1U << 20U);
+		expect(deep && deep->Regular && deep->Bytes == bytes("deep\r\n"), "and read back exactly");
+		expect(files.write(root, longPath, bytes("deep\r\n"), bytes("deeper\r\n")).has_value() && files.remove(root, longPath, bytes("deeper\r\n")).has_value(),
+			   "and replaced and removed");
+
+		// A non-ASCII name; CRLF bytes are the worktree's, compared as they are.
+		const auto name = std::string{ "src/\xC3\xBC"
+									   "ber-\xE6\x96\x87.txt" };
+		expect(files.create(root, name, bytes("a\r\nb\r\n")).has_value(), "a non-ASCII name is created");
+		expect(std::filesystem::exists(aCourse.Work / std::filesystem::path{ std::u8string{ u8"src/\u00FCber-\u6587.txt" } }), "under its own name");
+		const auto lf = files.write(root, name, bytes("a\nb\n"), bytes("c\r\n"));
+		expect(!lf && lf.error() == application::worktree_file_failure::changed, "LF bytes are not the CRLF file on disk");
+		expect(files.write(root, name, bytes("a\r\nb\r\n"), bytes("c\r\n")).has_value(), "the CRLF bytes it holds are replaced");
+		const auto after = files.read(root, name, 1U << 20U);
+		expect(after && after->Bytes == bytes("c\r\n"), "exactly");
+		expect(files.remove(root, name, bytes("c\r\n")).has_value() && !std::filesystem::exists(aCourse.Work / std::filesystem::path{ std::u8string{ u8"src/\u00FCber-\u6587.txt" } }),
+			   "and removed");
+		std::cout << "windows-worktree-files:pass\n";
+	}
+
+	/// [[BPR-2603]]. The author's Git on Windows inherits no handle but its
+	/// standard three, and a stop ends Git and its hook with it: the hook's
+	/// shell and its `sleep` hold a file open, and once the stop returns
+	/// nothing does.
+	void windows_launch(const git_runner& aGit, const std::filesystem::path& aRoot, const std::filesystem::path& aGitExecutable)
+	{
+		const auto work = aRoot / "windows-launch";
+		std::filesystem::create_directories(work);
+		aGit(work, { "init", "--quiet", "-b", "main" });
+		aGit(work, { "config", "user.name", "Author" });
+		aGit(work, { "config", "user.email", "author@example.invalid" });
+		commit_file(aGit, work, "a.txt", "a\n", "Initial");
+		write_file(work / ".git" / "hooks" / "pre-commit", "#!/bin/sh\nexec 3>> .git/held-by-hook\nprintf '%s\\n' ran > .git/pre-commit-ran\nsleep 30\nprintf '%s\\n' done > .git/pre-commit-done\n");
+		write_file(work / "a.txt", "b\n");
+		aGit(work, { "add", "a.txt" });
+
+		// An inheritable handle, as a C runtime stream is, on a file of our own.
+		const auto held       = aRoot / "inheritable.txt";
+		auto       attributes = SECURITY_ATTRIBUTES{ .nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE };
+		const auto handle     = CreateFileW(held.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &attributes, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		expect(handle != INVALID_HANDLE_VALUE, "an inheritable handle is open");
+
+		auto author = adapters::git::make_installed_author_git(aGitExecutable);
+		auto result = std::optional<application::author_git_result<void>>{ };
+		auto done   = std::atomic<bool>{ false };
+		auto stop   = std::stop_source{ };
+		auto runner = std::jthread{ [&] {
+			result = author->commit(work.string(), { .Message = "Slow\n", .Files = 1U }, stop.get_token());
+			done   = true;
+		} };
+		tests::wait_for_state([&] { return std::filesystem::exists(work / ".git" / "pre-commit-ran") || done.load(); }, "the commit's hook runs");
+		expect(!done.load(), "the commit waits on its hook");
+		CloseHandle(handle);
+		const auto exclusive = CreateFileW(held.c_str(), GENERIC_READ | GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		const auto error     = exclusive == INVALID_HANDLE_VALUE ? GetLastError() : DWORD{ 0U };
+		if (exclusive != INVALID_HANDLE_VALUE) {
+			CloseHandle(exclusive);
+		}
+		expect(exclusive != INVALID_HANDLE_VALUE, "BPR-2603: no Git or hook inherited the handle (error " + std::to_string(error) + ")");
+
+		stop.request_stop();
+		runner.join();
+		expect(result && !result->has_value() && result->error().Failure == application::author_git_failure::cancelled, "the stopped commit says it was stopped");
+		// The job ended the hook's shell and its sleep with Git: the file they
+		// held opens exclusively. Without the job they would hold it 30 s.
+		const auto hookFile = (work / ".git" / "held-by-hook").wstring();
+		tests::wait_for_state(
+			[&] {
+				const auto opened = CreateFileW(hookFile.c_str(), GENERIC_READ, 0U, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+				if (opened == INVALID_HANDLE_VALUE) {
+					return false;
+				}
+				CloseHandle(opened);
+				return true;
+			},
+			"BPR-2603: the stop ended the hook's shell and sleep with Git", 10'000);
+		expect(!std::filesystem::exists(work / ".git" / "pre-commit-done"), "the hook did not finish");
+		std::cout << "windows-launch:pass\n";
+	}
+#endif
+
 	void declined(course& aCourse)
 	{
 		aCourse.Allowed.clear();
@@ -774,12 +938,6 @@ auto main(int argc, char** argv) -> int
 		std::cout << "local-changes:skipped (no Git)\n";
 		return EXIT_SUCCESS;
 	}
-#if defined(_WIN32)
-	// [[BPR-2215]]. The course is POSIX-only; on Windows it ran nothing and
-	// printed nothing, so the row failed its pass expression without saying why.
-	static_cast<void>(git);
-	std::cout << "local-changes:skipped (the course runs on POSIX only)\n";
-#else
 	auto scratch = tests::sqlite_contract::scratch_root{ "local-changes" };
 	auto root    = std::filesystem::canonical(scratch.path());
 	auto hosted  = root / "hosted.git";
@@ -836,7 +994,12 @@ auto main(int argc, char** argv) -> int
 	commit_with_hooks(c);
 	push_and_refusal(c);
 	save_and_agent(c);
+#if defined(_WIN32)
+	windows_worktree_files(c);
+	windows_launch(*git, root, std::filesystem::path{ argv[2] });
+#else
 	interrupted_save(c);
+#endif
 	declined(c);
 	c.Host->shutdown();
 	stopped_and_timed_out_pushes(*git, root, std::filesystem::path{ argv[2] });
@@ -846,6 +1009,5 @@ auto main(int argc, char** argv) -> int
 	signed_commit(*git, root, std::filesystem::path{ argv[2] });
 	isolated_clone_push(*git, root, std::filesystem::path{ argv[2] });
 	std::cout << "local-changes:pass\n";
-#endif
 	return EXIT_SUCCESS;
 }

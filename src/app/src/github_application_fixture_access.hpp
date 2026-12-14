@@ -22,6 +22,7 @@
 #include "bpr/core/agent_profile.hpp"
 #include "bpr/core/agent_queue.hpp"
 #include "bpr/core/document_tabs.hpp"
+#include "bpr/core/epoch_model.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/qt/workbench_strip.hpp"
@@ -143,6 +144,14 @@ namespace bpr::app::detail {
 		/// read by a reviewer who reviewed its first head and commented in its
 		/// line-12 thread there. See `scripts/build_returning_review_fixture.py`.
 		returning_review_v1,
+		/// RFC-BPR-0140 ([[BPR-2559]]). bpr-fixtures/babysat-update#31, read by
+		/// a reviewer who reviewed its first head; under an epoch phase its
+		/// update merges the base branch in and changes one file anew. See
+		/// `scripts/build_returning_review_fixture.py`.
+		babysat_update_v1,
+		/// RFC-BPR-0140. #32 of the same repository, whose update merges the
+		/// base branch in and changes nothing new to the reviewer.
+		babysat_quiet_update_v1,
 		/// RFC-BPR-0119 ([[BPR-2080]]). returning-review-v1 whose head has
 		/// failed, timed-out, passed and skipped check runs carrying provider
 		/// text. See `scripts/build_check_failure_fixture.py`.
@@ -274,6 +283,9 @@ namespace bpr::app::detail {
 			/// Its assignees' logins (owner, 2026-12-08: a bot's pull request
 			/// assigned to the viewer).
 			std::vector<std::string> Assignees;
+			/// RFC-BPR-0140. The head the babysat read serves; forty `a`s when
+			/// empty.
+			std::string BabysatHead;
 		};
 		std::vector<pull_request> OpenPullRequests;
 		/// [[BPR-1681]]. While set, a personal search of any saved
@@ -656,6 +668,9 @@ namespace bpr::app::detail {
 		std::function<void(std::stop_token)> BeforeReviewRequests, BeforeBranchRules;
 		/// BPR-1514: controls the remembered connection validation on the fixture transport.
 		std::function<void(std::stop_token)> BeforeViewerIdentity;
+		/// [[BPR-2228]]. Test-owned gate before the profile's queue restore
+		/// reads its store, so a course can act while the queue restores.
+		std::function<void(std::stop_token)> BeforeQueueRestore;
 		/// [[BPR-0922]]. Refuses exactly the first valid smart-Git acquisition.
 		/// The next application course is served normally, making the boundary
 		/// and the supported path independently observable.
@@ -796,6 +811,10 @@ namespace bpr::app::detail {
 		/// [[BPR-1804]]. The fixture's mutation provider searches reviewers
 		/// and requests reviews; off, no course offers Request review.
 		bool RequestsReviewers = false;
+		/// [[BPR-2112]]. Each recorded review-thread comment without an
+		/// `originalCommit` reads as written on the answer's head, as GitHub
+		/// gives every comment one, so a reply can be bound to its thread.
+		bool ThreadOriginalCommits = false;
 		/// [[BPR-1852]]. The fixture names the viewer the pull request's
 		/// author, reads it as a draft, and its mutation provider changes the
 		/// draft state; off, no course offers Ready for review.
@@ -1541,6 +1560,53 @@ namespace bpr::app::detail {
 		auto operator<=>(const reply_draft_probe_evidence&) const = default;
 	};
 
+	/// \brief RFC-BPR-0124 ([[BPR-2112]]). Push and post replies' GitHub
+	/// steps, through the composed application over the `github-com`
+	/// fixture: the window's own `feedback_response_github` dispatch (the one
+	/// its press calls), with two replies drafted as Feedback drafts them
+	/// (`feedback_replies_drafted`).
+	enum class feedback_response_probe_result {
+		pending,
+		passed,
+		failed,
+	};
+
+	struct feedback_response_probe_evidence
+	{
+		/// Observe answers done at once for the head GitHub shows, and for
+		/// another head reads the pull request again and fails, posting
+		/// nothing.
+		bool Observed = false;
+		/// Two replies are drafted on `PRRT_fixture_1` and `PRRT_fixture_3`
+		/// through Feedback's dispatch, unsent.
+		bool Drafted = false;
+		/// A reply whose draft changed since the press is refused; GitHub is
+		/// not asked.
+		bool Changed = false;
+		/// A reply GitHub refuses fails with GitHub's words, writes nothing,
+		/// and its draft is an unsent reply again.
+		bool Refused = false;
+		/// A reply whose answer is lost reads unknown; GitHub has it.
+		bool Lost = false;
+		/// The read before resuming finds that reply on GitHub and marks its
+		/// draft published, so it is never sent again.
+		bool ReadFirst = false;
+		/// A fixed item's reply is posted once, bound to its thread, ending
+		/// `Fixed in <commit>.`, and its draft is published.
+		bool Posted = false;
+		/// Resolve resolves the conversation; asked again, it answers done
+		/// without a second resolution.
+		bool Resolved = false;
+		/// Re-request review asks GitHub once for the reviewer; a login with
+		/// no review fails without asking.
+		bool Requested = false;
+		/// The last read finds both replies, the resolution and the request;
+		/// GitHub received exactly two replies.
+		bool ReadAll = false;
+
+		auto operator<=>(const feedback_response_probe_evidence&) const = default;
+	};
+
 	/// [[BPR-1478]]. A reread of the shown pull request lands just after the
 	/// reviewer picks another file, in the composed application over
 	/// `conventional-comments-v1`. Review shows `src/engine/renderer.cpp`
@@ -1705,8 +1771,9 @@ namespace bpr::app::detail {
 		/// open in the drawer, with its words.
 		bool NoteKept = false;
 		/// [[BPR-1472]]. Home, then the pull request's Recently viewed row,
-		/// read it again (BPR-1475: every reopen reads fresh).
-		bool ReopenedFresh = false;
+		/// went back to the review as it was left, in Review on the same
+		/// selection, and read nothing ([[BPR-2609]]).
+		bool ReopenedAsLeft = false;
 		// `refused`.
 		/// A refused review left its draft pending, with its text.
 		bool RefusedKept = false;
@@ -2328,6 +2395,34 @@ namespace bpr::app::detail {
 		[[nodiscard]] static auto babysitting_timer(github_application& aApplication) noexcept -> QTimer*;
 		[[nodiscard]] static auto babysitting_tray(github_application& aApplication) noexcept -> QSystemTrayIcon*;
 		[[nodiscard]] static auto babysat_notifications(const github_application& aApplication) -> std::vector<std::pair<std::string, std::string>>;
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). The authority the window's epoch
+		/// host accepted, and the one the babysat update reader's accepted:
+		/// each one's cache scope names the clone it reads, under the
+		/// profile's one Git cache.
+		[[nodiscard]] static auto window_epoch_authority(const github_application& aApplication) -> std::optional<core::pull_request_authority>;
+		[[nodiscard]] static auto babysat_update_authority(const github_application& aApplication) -> std::optional<core::pull_request_authority>;
+		/// \brief The merge base the window's accepted revision is shown
+		/// against, and Home's queue as the profile's queue host keeps it.
+		[[nodiscard]] static auto window_accepted_base(const github_application& aApplication) -> std::string;
+		[[nodiscard]] static auto window_accepted_head(const github_application& aApplication) -> std::string;
+		[[nodiscard]] static auto babysat_update_stopped(const github_application& aApplication) -> std::string;
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). Where the last preparation run stopped.
+		[[nodiscard]] static auto babysat_preparation_stopped(const github_application& aApplication) -> std::string;
+		/// \brief [[BPR-2560]]. Updates read before Home lists their pull request.
+		[[nodiscard]] static auto babysat_updates_waiting(const github_application& aApplication) -> std::size_t;
+		[[nodiscard]] static auto queue_items(const github_application& aApplication) -> std::vector<core::queue_item>;
+		/// \brief The open pull request as Home and babysitting name it.
+		[[nodiscard]] static auto open_pull_request_ref(const github_application& aApplication) -> std::optional<core::pull_request_ref>;
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). On the babysat update
+		/// fixtures' first head: opens each file in Review and accepts it,
+		/// excluding `docs/notes.md` instead, then babysits the pull request
+		/// as a submitted review does (the setting on) and records my
+		/// returning point there. Pending until done.
+		[[nodiscard]] static auto exercise_babysat_update_preparation(github_application& aApplication) -> review_progress_push_result;
+		[[nodiscard]] static auto babysat_update_preparation_diagnostic(const github_application& aApplication) -> std::string;
+		/// \brief The receipt the window's review ledger holds for the shown
+		/// file; empty without one.
+		[[nodiscard]] static auto review_ledger_retained(const github_application& aApplication) -> core::file_receipt;
 		/// \brief [[BPR-1867]]. Whether the window still owes a reread.
 		[[nodiscard]] static auto reread_owed(const github_application& aApplication) noexcept -> bool;
 		[[nodiscard]] static auto held_syntax_blob_reads(const github_application& aApplication) -> std::size_t;
@@ -2530,12 +2625,6 @@ namespace bpr::app::detail {
 		/// absent when that host is not composed, distinct from loaded false.
 		[[nodiscard]] static auto agent_conversation_loaded(
 			const github_application& aApplication) -> std::optional<bool>;
-		/// \brief RFC-BPR-0143 ([[BPR-2565]]). Sets the first agent's Check
-		/// tools as Launch Options would save them; false when there is no
-		/// agent to set. The list lands when `agent_check_tools` shows it.
-		[[nodiscard]] static auto set_agent_check_tools(github_application& aApplication, std::vector<std::string> aNames) -> bool;
-		/// \brief RFC-BPR-0143. The first agent's Check tools as saved.
-		[[nodiscard]] static auto agent_check_tools(const github_application& aApplication) -> std::vector<std::string>;
 		/// \brief [[BPR-2040]]. A one-shot late hold on the existing Tour
 		/// effects queue, after its result but before cleanup; release before
 		/// shutdown or thirty seconds. Never present in a distribution build.
@@ -2739,6 +2828,11 @@ namespace bpr::app::detail {
 			-> reply_draft_probe_evidence;
 		[[nodiscard]] static auto reply_draft_diagnostic(const github_application& aApplication)
 			-> std::string;
+		/// \brief RFC-BPR-0124 ([[BPR-2112]]). One tick of the course through
+		/// Push and post replies' GitHub steps.
+		[[nodiscard]] static auto exercise_feedback_response(github_application& aApplication) -> feedback_response_probe_result;
+		[[nodiscard]] static auto feedback_response_evidence(const github_application& aApplication) -> feedback_response_probe_evidence;
+		[[nodiscard]] static auto feedback_response_diagnostic(const github_application& aApplication) -> std::string;
 		/// \brief [[BPR-1478]]. One tick of the course in which a reread lands
 		/// just after the reviewer picks another file.
 		[[nodiscard]] static auto exercise_refresh_pick(github_application& aApplication, refresh_pick_course aCourse)

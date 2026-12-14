@@ -583,9 +583,15 @@ namespace bpr::app {
 			// RFC-BPR-0130 stage 7: the open item's session.
 			.Session = follow_up_scope(),
 		};
+		// [[BPR-2323]]. The protocol its side chat lines name.
+		agent.Protocol = *profile == core::claude_stream_json_profile_id ? core::agent_protocol::claude_stream_json
+			: *profile == core::codex_jsonl_profile_id                   ? core::agent_protocol::codex_jsonl_exec
+			: *profile == core::codex_app_server_profile_id              ? core::agent_protocol::codex_app_server
+																		 : std::optional<core::agent_protocol>{ };
 		if (AgentSetup) {
 			if (const auto* const entry = core::entry_of_profile(AgentSetup->projection().Preferences.Agents, *profile); entry != nullptr) {
 				agent.Delivery = entry->Instructions;
+				agent.Protocol = entry->Protocol;
 			}
 		}
 		return agent;
@@ -913,11 +919,20 @@ namespace bpr::app {
 		auto none     = core::finding_edit_record{ };
 		none.Findings = aFinding.Key.Findings;
 		none.Ordinal  = aFinding.Key.Ordinal;
+		// [[BPR-2323]]. What is undone, and the comment's length either side.
+		const auto key     = report_key(report->document().Turn, aFinding);
+		const auto updated = FollowUpRevisions.contains(key);
+		const auto before  = core::character_count(aFinding.Comment.toStdString());
 		static_cast<void>(FindingEdits->remember(none));
-		const auto key = report_key(report->document().Turn, aFinding);
 		FollowUpRevisions.erase(key);
 		std::erase(OutdatedFindingDrafts, aFinding.Key);
 		report->refresh_edits();
+		const auto restored = report->finding_request(aFinding.Outline);
+		note_side_chat(core::operation_action::side_chat_restore, key,
+					   { .Item        = core::follow_up_subject_kind::suggested_comment,
+						 .Apply       = updated ? core::follow_up_apply::update_suggestion : core::follow_up_apply::edit_finding,
+						 .BeforeChars = before,
+						 .AfterChars  = restored ? core::character_count(restored->Comment.toStdString()) : 0U });
 		// Its chat, when it is the one open, is about the finding as it now is.
 		if (FollowUp != nullptr && FollowUp->projection().Open && FollowUp->projection().Open->Subject.Key == key) {
 			if (const auto now = report->finding_request(aFinding.Outline)) {
@@ -925,6 +940,21 @@ namespace bpr::app {
 			}
 		}
 		Window->statusBar()->showMessage(QStringLiteral("The finding is as its agent wrote it again. A draft already made from it was left where it is."), 8000);
+	}
+
+	auto github_application::implementation::report_side_chat_key(const qt::report_draft& aFinding) const -> std::string
+	{
+		const auto* const report = Window != nullptr ? Window->report_view() : nullptr;
+		return report_key(report != nullptr ? report->document().Turn : 0U, aFinding);
+	}
+
+	auto github_application::implementation::card_side_chat_key(const std::uint64_t aSession, const std::size_t aOrdinal) -> std::string { return card_key(aSession, aOrdinal); }
+
+	void github_application::implementation::note_side_chat(const core::operation_action aAction, const std::string& aKey, const core::side_chat_trace& aTrace) const
+	{
+		if (FollowUp != nullptr) {
+			FollowUp->note(aAction, aKey, aTrace);
+		}
 	}
 #endif
 } // namespace bpr::app

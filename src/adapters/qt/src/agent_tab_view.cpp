@@ -33,6 +33,7 @@
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/line_bounded_label.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
@@ -777,6 +778,17 @@ namespace bpr::qt {
 		});
 		ReadyCard->hide();
 		lead->addWidget(ReadyCard);
+		// RFC-BPR-0141 ([[BPR-2562]]). What babysitting prepared waits here,
+		// each answer marked as prepared, until discarded.
+		Prepared = new prepared_answers_view{ content };
+		Prepared->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer, const bool aCheckAnswer) {
+			if (AskMoreDispatch) {
+				AskMoreDispatch(aQuestion, aAnswer, aCheckAnswer);
+			}
+			Composer->setPlaceholderText(tr("Ask more about this answer…"));
+			Composer->setFocus(Qt::OtherFocusReason);
+		});
+		lead->addWidget(Prepared);
 		// Owner look v003: with nothing asked, an icon and a line, as the
 		// agent drawers show it; the suggested prompts wait above the field.
 		EmptyIntro              = new QWidget{ content };
@@ -1243,8 +1255,10 @@ namespace bpr::qt {
 		PendingAbout      = ConversationShown;
 		PendingReturning  = SendingReturning;
 		PendingExplain    = SendingExplain;
-		PendingSuggest    = SendingSuggest;
-		PendingPlace      = SendingPlace;
+		// RFC-BPR-0143 AC09. A check question, by the chip or the menu.
+		PendingCheck   = SendingCheck || (ConversationShown.has_value() && ConversationShown->Check);
+		PendingSuggest = SendingSuggest;
+		PendingPlace   = SendingPlace;
 		// [[BPR-1773]]. Where its answer's Draft comment would go is
 		// decided now, while what it was asked on is on screen.
 		PendingDraftTarget = DraftTargetSource ? std::optional{ DraftTargetSource() } : std::nullopt;
@@ -1488,6 +1502,7 @@ namespace bpr::qt {
 			next.DraftTarget = PendingDraftTarget;
 			next.Returning   = PendingReturning;
 			next.Explain     = PendingExplain;
+			next.Check       = PendingCheck;
 			if (!next.Explain.isEmpty()) {
 				next.ContextFile = next.Explain;
 			}
@@ -1512,6 +1527,7 @@ namespace bpr::qt {
 		PendingDraftTarget.reset();
 		PendingReturning.reset();
 		PendingExplain.clear();
+		PendingCheck = false;
 		PendingSuggest.clear();
 		PendingReview  = false;
 		FindingsAtTurn = FindingsPresented;
@@ -2329,7 +2345,7 @@ namespace bpr::qt {
 			for (const auto& kept : Turns) {
 				if (kept.AskMore == askMore) {
 					if (AskMoreDispatch) {
-						AskMoreDispatch(kept.Question, kept.AnswerText);
+						AskMoreDispatch(kept.Question, kept.AnswerText, kept.Check);
 					}
 					Composer->setPlaceholderText(tr("Ask more about this answer…"));
 					Composer->setFocus(Qt::OtherFocusReason);
@@ -4169,7 +4185,7 @@ namespace bpr::qt {
 			kept.KeepOffered = actions.Keep;
 			present_keep(kept);
 			if (kept.AskMore != nullptr) {
-				kept.AskMore->setVisible((kept.Returning.has_value() || !kept.Explain.isEmpty() || !kept.SuggestChange.isEmpty()) && actions.Keep);
+				kept.AskMore->setVisible((kept.Returning.has_value() || !kept.Explain.isEmpty() || !kept.SuggestChange.isEmpty() || kept.Check) && actions.Keep);
 			}
 			kept.RecoveryKind = actions.Recovery;
 			if (latest && LatestFixedSince != actions.FixedSince) {
@@ -6050,6 +6066,7 @@ namespace bpr::qt {
 		// RFC-BPR-0117. An Explain this file refused says so on its card.
 		const auto explained = !SendingExplain.isEmpty() ? SendingExplain : PendingExplain;
 		PendingExplain.clear();
+		PendingCheck = false;
 		// RFC-BPR-0118. So does a Suggest the change, in its panel.
 		const auto suggested = !SendingSuggest.isEmpty() || !PendingSuggest.isEmpty();
 		PendingSuggest.clear();

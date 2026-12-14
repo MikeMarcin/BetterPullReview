@@ -346,6 +346,25 @@ try {
 																	 "BetterPullReview test");
 	expect(selfShipped && selfShipped->find("local-self-review-v1") != std::string::npos, "the shipped one goes with its version");
 
+	// RFC-BPR-0123 ([[BPR-2108]]) AC07. Evaluate feedback is its own prompt:
+	// its edit exports alone under its purpose, and the Self-review's text
+	// is not its.
+	store_hook(sender, core::writing_hook::local_feedback_evaluate, "Propose Needs your answer whenever a name is in question.");
+	const auto evaluateSnapshot = senderStore->load();
+	expect(evaluateSnapshot && evaluateSnapshot->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::local_self_review)] == "Look hardest at error paths.",
+		   "the Self-review keeps its own text");
+	const auto evaluateBytes = application::export_agent_configuration(*evaluateSnapshot, { }, std::vector<application::exported_prompt>{ { .Purpose = "local-draft.feedback-evaluate" } },
+																	   "Evaluate", "BetterPullReview test");
+	expect(evaluateBytes && evaluateBytes->find("Propose Needs your answer whenever a name is in question.") != std::string::npos
+			   && evaluateBytes->find("Look hardest at error paths.") == std::string::npos,
+		   "Evaluate feedback exports alone under its own purpose");
+	const auto evaluateDecoded = core::decode_agent_configuration(*evaluateBytes, application::local_prompts(*store->load()));
+	expect(evaluateDecoded && evaluateDecoded->Prompts.size() == 1U && !evaluateDecoded->Prompts[0].Problem, "and is recognized on import");
+	const auto evaluateShipped = application::export_agent_configuration(*evaluateSnapshot, { },
+																		 std::vector<application::exported_prompt>{ { .Purpose = "local-draft.feedback-evaluate", .BuiltIn = true } },
+																		 "Evaluate", "BetterPullReview test");
+	expect(evaluateShipped && evaluateShipped->find("local-feedback-evaluate-v1") != std::string::npos, "the shipped one goes with its version");
+
 	// [[BPR-2264]]. The Writing style Feature exports under its purpose ID
 	// with its text as written (here naming a skill), and an import applies
 	// it to the recipient's profile, where every request then sends it.
@@ -453,7 +472,7 @@ try {
 		auto* db = static_cast<sqlite3*>(nullptr);
 		expect(sqlite3_open((recipient / "state/v1/agent-setup.sqlite3").string().c_str(), &db) == SQLITE_OK, "the widened profile opens");
 		auto* statement = static_cast<sqlite3_stmt*>(nullptr);
-		expect(sqlite3_prepare_v2(db, "SELECT count(*) FROM prompt_provenance WHERE (hook = 15 AND version = 'comment-labels-v2') OR (hook = 16 AND version = 'review-update-from-target-v1')", -1, &statement, nullptr) == SQLITE_OK
+		expect(sqlite3_prepare_v2(db, "SELECT count(*) FROM prompt_provenance WHERE (hook = 15 AND version = 'comment-labels-v2') OR (hook = 16 AND version = 'review-update-from-target-v2')", -1, &statement, nullptr) == SQLITE_OK
 				   && sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 0) == 2,
 			   "existing provenance retains its identity beside the update prompt");
 		sqlite3_finalize(statement);

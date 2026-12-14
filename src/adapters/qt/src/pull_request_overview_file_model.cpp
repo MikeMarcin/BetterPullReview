@@ -199,7 +199,7 @@ namespace bpr::qt {
 		} else {
 			where = QStringLiteral("%1 in your review, %2 not.").arg(in).arg(aChip.NotInReview);
 		}
-		return QStringLiteral("%1 here. %2\nClick or press Enter to list them in Threads.").arg(drafts, where);
+		return QStringLiteral("%1 here. %2\nClick or press Enter to list them in Discuss's Tree.").arg(drafts, where);
 	}
 
 	auto overview_local_text(const overview_comment_chip& aChip) -> QString

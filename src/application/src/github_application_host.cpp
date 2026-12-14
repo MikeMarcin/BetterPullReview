@@ -451,6 +451,11 @@ namespace bpr::application {
 	{
 		return Implementation->lend_review_authority(aLender, aHolder, std::move(aRevoked), aAccepted);
 	}
+	auto github_application_host::lend_background_review_authority(const std::shared_ptr<github_window_read_host>& aLender, const core::application_session_id aHolder,
+																   std::function<void(lent_review_authority_end)> aRevoked) -> std::optional<lent_review_authority>
+	{
+		return Implementation->lend_review_authority(aLender, aHolder, std::move(aRevoked), nullptr, true);
+	}
 
 	lent_review_lease::lent_review_lease(std::shared_ptr<lent_review_record> aRecord) noexcept
 		: Record{ std::move(aRecord) }

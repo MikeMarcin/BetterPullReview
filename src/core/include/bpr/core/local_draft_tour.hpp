@@ -465,6 +465,9 @@ namespace bpr::core {
 		/// The prompt purpose's effective text and version.
 		std::string Instructions;
 		std::string Version;
+		/// RFC-BPR-0123 ([[BPR-2108]]). Marked quoted data sent after the
+		/// question and kept on no turn: Evaluate feedback's review comments.
+		std::string Data;
 		auto        operator<=>(const local_question&) const = default;
 	};
 	/// \brief The request's text and what it left out.

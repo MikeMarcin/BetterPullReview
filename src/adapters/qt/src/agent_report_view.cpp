@@ -584,6 +584,7 @@ namespace bpr::qt {
 		connect(Sections, &QListWidget::itemClicked, this, [this](QListWidgetItem* const aItem) { choose(Sections->row(aItem)); });
 		Popover->installEventFilter(this);
 		Scroll->verticalScrollBar()->installEventFilter(this);
+		Scroll->viewport()->installEventFilter(this);
 		apply_colours();
 	}
 
@@ -777,6 +778,27 @@ namespace bpr::qt {
 		if (auto* const centre = qobject_cast<QBoxLayout*>(Column->parentWidget()->layout()); centre != nullptr && centre->count() == 3) {
 			centre->setStretch(0, aLimit.has_value() ? 1 : 0);
 			centre->setStretch(2, aLimit.has_value() ? 1 : 0);
+		}
+	}
+
+	void agent_report_view::fit_gutter()
+	{
+		// The bar's room comes out of the right margin, which already keeps
+		// the column clear of the floating menu button: the column's edges
+		// stay where they were when the bar comes and goes. A Windows run
+		// zoomed a report to 150% in a 900 pixel pane, the page grew past the
+		// pane, and the bar narrowed the column by its 14 pixels; at a height
+		// near the pane's the column flipped between the two widths. An
+		// overlay bar (macOS) takes no room, so nothing changes there.
+		auto* const centre = Column->parentWidget()->layout();
+		if (centre == nullptr) {
+			return;
+		}
+		const auto gutter  = std::clamp(Scroll->width() - Scroll->viewport()->width(), 0, 24 + button_width + button_right);
+		auto       margins = centre->contentsMargins();
+		margins.setRight(24 + button_width + button_right - gutter);
+		if (margins != centre->contentsMargins()) {
+			centre->setContentsMargins(margins);
 		}
 	}
 
@@ -1952,6 +1974,10 @@ namespace bpr::qt {
 
 	auto agent_report_view::eventFilter(QObject* const aObject, QEvent* const aEvent) -> bool
 	{
+		// Before the scroll area gives the page the viewport's new width.
+		if (Scroll != nullptr && aObject == Scroll->viewport() && aEvent->type() == QEvent::Resize) {
+			fit_gutter();
+		}
 		if (aObject == Column && aEvent->type() == QEvent::Resize) {
 			if (const auto* const resized = static_cast<QResizeEvent*>(aEvent); resized->oldSize().width() != resized->size().width()) {
 				// The column's own layout gives its children the new width

@@ -1364,6 +1364,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         omit_cli_transport: bool = False,
         omit_paths: tuple[str, ...] = (),
         on_disk: bool = False,
+        prefilter: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         files = {
             "CMakeLists.txt": "",
@@ -1442,7 +1443,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         for omitted in omit_paths:
             files.pop(omitted)
 
-        return run_gate("architecture", files, on_disk=on_disk)
+        return run_gate("architecture", files, on_disk=on_disk, prefilter=prefilter)
 
     def assert_failure(
         self,
@@ -2427,7 +2428,8 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             "QProcess::SeparateChannels",
             "QProcess::ManagedInputChannel",
             "QProcess::UnixProcessFlag::CreateNewSession",
-            "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE",
+            # [[BPR-2603]] The kill-on-close job is the platform target's.
+            "using windows_job = bpr::platform::windows_kill_on_close_job;",
             "process_support::finish_background_reap",
             "empty_private_directory",
             "class private_input_file final",
@@ -2476,7 +2478,10 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             # found outside it.
             "inheritance.place_in_job(job.native())",
             "!inheritance.placed_in_job()",
-            "IsProcessInJob(",
+            # [[BPR-2603]]. The job is the platform target's, which the
+            # author's own Git runner shares.
+            '#include "bpr/platform/windows_kill_on_close_job.hpp"',
+            "job.holds(",
         ):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, GIT_PROCESS_RUNNER_SOURCE)
@@ -4929,6 +4934,31 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     },
                 )
 
+    def test_process_rule_prefilters_preserve_ordered_findings(self) -> None:
+        alternate = "src/adapters/github/src/alternate.cpp"
+        boundary = "src/adapters/github/src/identifier_boundary.cpp"
+        transport = "src/adapters/github/src/gh_cli_git_smart_transport.cpp"
+        sources = {
+            alternate: 'fork();\nNSTask* task;\n#include <boost/process.hpp>\nsh\t-c\n"/usr/bin/pwsh.exe"\n',
+            boundary: 'safe_fork();\n_wsystematic();\nxsh -c\nsh -child\n',
+            transport: 'auto ref = local_request(root, { scope, "update-ref", "refs/heads/main", hex });\n',
+            "src/adapters/github/src/commented.cpp":
+                "/* WithoutFileLimit; fetch_into_linked_clone(); make_github_cli_managed_clone_process_runner(); */\n",
+        }
+        filtered = self.run_check(sources)
+        unfiltered = self.run_check(sources, prefilter=False)
+        self.assertEqual(filtered.returncode, 1, filtered.stderr)
+        self.assertEqual(filtered.returncode, unfiltered.returncode)
+        self.assertEqual(filtered.stdout, unfiltered.stdout)
+        self.assertEqual(filtered.stderr, unfiltered.stderr)
+        self.assertIn("The GitHub CLI Git transport names a fetched head only by a", filtered.stderr)
+        self.assertNotIn("A workspace delta always keeps the per-file limit", filtered.stderr)
+        self.assertNotIn("may write to a reviewer's linked clone", filtered.stderr)
+        self.assertNotIn("launch on the kept clone's runner", filtered.stderr)
+        prefix = f"Alternate process or shell API is forbidden in {alternate}: "
+        self.assertEqual(filtered.stderr.count(prefix), 3, filtered.stderr)
+        self.assertNotIn(f"Alternate process or shell API is forbidden in {boundary}", filtered.stderr)
+
     def test_designated_live_public_observer_is_the_only_curl_owner(
         self,
     ) -> None:
@@ -7106,6 +7136,36 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         self.assert_reported(
             "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone or pull",
             {"src/core/src/author_worktree.cpp": 'auto command = "clone";\n'},
+        )
+
+    def test_author_git_runner_keeps_its_windows_launch(self) -> None:
+        # [[BPR-2603]]. The author's Windows Git takes the platform target's
+        # handle list and kill-on-close job, as the review runner's does.
+        runner = (REPOSITORY_ROOT / "src/adapters/git/src/installed_author_git.cpp").read_text(encoding="utf-8")
+        for fragment in (
+            "bpr::platform::windows_standard_handles::launch_restriction inheritance",
+            "inheritance.place_in_job(job.native())",
+            "!job.holds(process.processId())",
+            "FILE_FLAG_OPEN_REPARSE_POINT",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, runner)
+                self.assert_reported(
+                    f"The author-Git runner lost its {fragment} boundary",
+                    {"src/adapters/git/src/installed_author_git.cpp": runner.replace(fragment, "REMOVED")},
+                )
+
+    def test_platform_kill_on_close_job_keeps_its_boundary(self) -> None:
+        # [[BPR-2603]]. The job both Git runners share.
+        path = "src/platform/include/bpr/platform/windows_kill_on_close_job.hpp"
+        job = (REPOSITORY_ROOT / path).read_text(encoding="utf-8")
+        self.assert_reported(
+            "The platform kill-on-close job lost its JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE boundary",
+            {path: job.replace("JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE", "0")},
+        )
+        self.assert_reported(
+            "The platform kill-on-close job assigns no process by id and uses no Qt",
+            {path: job + "\n// AssignProcessToJobObject\n"},
         )
 
     def test_gh_avatar_helper_keeps_its_boundary_and_target(self) -> None:

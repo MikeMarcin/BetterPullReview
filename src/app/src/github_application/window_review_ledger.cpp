@@ -1,3 +1,4 @@
+#include "github_application/queue_notifications.hpp"
 #include "github_application/window_composition.hpp"
 
 #include "bpr/adapters/sqlite/review_ledger_store.hpp"
@@ -6,6 +7,7 @@
 #include "bpr/application/private_review_store.hpp"
 #include "bpr/core/anonymous_read_policy.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/insights.hpp"
 #include "bpr/core/private_review.hpp"
 #include "bpr/core/private_thread_lineage.hpp"
@@ -18,6 +20,7 @@
 
 #include <QDesktopServices>
 #include <QModelIndex>
+#include <QStatusBar>
 #include <QVariant>
 #include <QWidget>
 
@@ -455,6 +458,22 @@ namespace bpr::app {
 		if (aCommand.Kind != core::review_draft_command_kind::begin_publish) {
 			return;
 		}
+		// RFC-BPR-0123 AC06 ([[BPR-2110]]). A reply naming a commit that is
+		// not on the pull request's branch is refused, with the commit named.
+		if (ReviewDraft->ReplyToThread && WindowRead && WindowRead->accepted_snapshot()) {
+			const auto& snapshot = *WindowRead->accepted_snapshot();
+			auto        branch   = std::vector<std::string>{ };
+			for (const auto& commit : snapshot.Commits) {
+				branch.emplace_back(commit.Oid.value());
+			}
+			branch.emplace_back(snapshot.PullRequest.HeadOid.value());
+			if (const auto refusal = core::reply_commit_refusal(core::check_reply_commits(ReviewDraft->Body, branch, branch), snapshot.PullRequest.HeadRef)) {
+				complete_shared_draft(false, { }, aPriorOutcome == core::review_publication_outcome::indeterminate);
+				editor->present(core::revisioned_review_draft{ *ReviewDraft, ReviewDraftRevision, DraftScope });
+				Window->statusBar()->showMessage(QString::fromStdString(*refusal), 10000);
+				return;
+			}
+		}
 		auto proposal = core::propose_publication(
 			*ReviewDraft, core::review_disposition::comment);
 		if (proposal && PrivateReview && PrivateDraftsReady && !ReviewDraft->ReplyToThread) {
@@ -473,7 +492,9 @@ namespace bpr::app {
 		// resolution: a thread belongs to the pull request, not a commit.
 		auto threadReply = std::optional<application::review_mutation_thread_reply_binding>{ };
 		if (core::thread_bound_reply(*ReviewDraft)) {
-			threadReply = thread_reply_binding_of(*ReviewDraft->ReplyToThread);
+			// RFC-BPR-0123 ([[BPR-2110]]). Draft replies binds a reply to a
+			// thread that is not outdated too; it goes by the thread the same way.
+			threadReply = thread_reply_binding_of(*ReviewDraft->ReplyToThread, true);
 			if (!threadReply) {
 				complete_shared_draft(false, { }, aPriorOutcome == core::review_publication_outcome::indeterminate);
 				editor->present(core::revisioned_review_draft{ *ReviewDraft, ReviewDraftRevision, DraftScope });
@@ -505,16 +526,7 @@ namespace bpr::app {
 			request.Selection    = *SelectedSemanticSelection;
 			request.SelectedDiff = *SelectedDiffPublication;
 		}
-		auto grant = review_mutation_gesture_grant(
-			request,
-			[&request](const core::application_session_id           aSession,
-					   const core::request_generation               aGeneration,
-					   application::review_mutation_target_binding  aTarget,
-					   application::review_mutation_acting_identity aActor) {
-				return application::detail::review_mutation_user_authority_issuer::issue(
-					aSession, aGeneration, std::move(aTarget), std::move(aActor), request);
-			});
-		const auto context = ReviewMutationHost->publish(std::move(request), std::move(grant));
+		const auto context = publish_review_request(std::move(request));
 		if (context.Request.value() == 0U) {
 			complete_shared_draft(false, { }, aPriorOutcome == core::review_publication_outcome::indeterminate);
 			editor->present(core::revisioned_review_draft{ *ReviewDraft, ReviewDraftRevision, DraftScope });
@@ -776,8 +788,61 @@ namespace bpr::app {
 		refresh_agent_private_context_choices();
 	}
 
+	auto github_application::implementation::babysat_carry_reason(const application::workbench_selected_diff_publication& aPublication) const -> std::optional<core::uninteresting_reason>
+	{
+		// A commit filter's diff is another comparison: its receipt is its own.
+		if (Profile->Babysitting == nullptr || aPublication.Key.Filter || !LastAcceptedHandoff || !WindowRead || !WindowRead->accepted_snapshot()) {
+			return std::nullopt;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		if (snapshot.Snapshot != LastAcceptedHandoff->Snapshot) {
+			return std::nullopt;
+		}
+		const auto observed = queue_observation_for(*LastAcceptedHandoff, snapshot);
+		return core::babysat_carry_reason(Profile->Babysitting->state(), observed.Ref, core::canonical_hex(LastAcceptedHandoff->Head).view(), aPublication.Request.File.CurrentPath.generic_string());
+	}
+
+	void github_application::implementation::note_babysat_returning(const bool aReviewed, const std::string& aSeenHead)
+	{
+		if (Closing || Profile->Babysitting == nullptr || !LastAcceptedHandoff || !WindowRead || !WindowRead->accepted_snapshot()) {
+			return;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		const auto  head     = std::string{ core::canonical_hex(LastAcceptedHandoff->Head).view() };
+		if (snapshot.Snapshot != LastAcceptedHandoff->Snapshot || (!aReviewed && aSeenHead != head)) {
+			return;
+		}
+		const auto observed = queue_observation_for(*LastAcceptedHandoff, snapshot);
+		if (aReviewed && (!snapshot.PullRequest.Author || snapshot.PullRequest.Author->Actor != snapshot.Viewer.Actor)) {
+			Profile->Babysitting->reviewed(observed.Ref, observed.Title);
+		}
+		Profile->Babysitting->returning(observed.Ref, head, std::string{ core::canonical_hex(LastAcceptedHandoff->Base).view() });
+	}
+
+	/// \brief The one publication of a draft to GitHub: the gesture's grant,
+	/// issued for exactly this request, and the mutation host's publish. The
+	/// editor's Publish and Push and post replies' replies ([[BPR-2112]]) both
+	/// come here.
+	auto github_application::implementation::publish_review_request(application::review_mutation_publication_request aRequest) -> application::review_mutation_request_context
+	{
+		auto grant = review_mutation_gesture_grant(
+			aRequest,
+			[&aRequest](const core::application_session_id           aSession,
+						const core::request_generation               aGeneration,
+						application::review_mutation_target_binding  aTarget,
+						application::review_mutation_acting_identity aActor) {
+				return application::detail::review_mutation_user_authority_issuer::issue(
+					aSession, aGeneration, std::move(aTarget), std::move(aActor), aRequest);
+			});
+		return ReviewMutationHost->publish(std::move(aRequest), std::move(grant));
+	}
+
 	void github_application::implementation::finish_review_terminal(const application::review_mutation_terminal& aTerminal, core::review_publication_outcome aPublicationOutcome)
 	{
+		// RFC-BPR-0124 ([[BPR-2112]]). A reply Push and post replies posted.
+		if (!Closing && finish_response_reply(aTerminal, aPublicationOutcome)) {
+			return;
+		}
 
 		if (Closing
 			|| PendingReviewMutation != std::optional{ aTerminal.Context }) {
@@ -1266,8 +1331,9 @@ namespace bpr::app {
 		// draft is presented against it then.
 		ReviewLedgerHost->observe_material(
 			core::file_material_observation{
-				.File     = receipt_file(*SelectedDiffPublication),
-				.Material = material,
+				.File          = receipt_file(*SelectedDiffPublication),
+				.Material      = material,
+				.Uninteresting = babysat_carry_reason(*SelectedDiffPublication),
 			},
 			ledger_answer([this, presented = *SelectedDiffPublication](const std::expected<core::file_receipt, application::ledger_store_failure>& aReceipt) {
 				if (aReceipt) {

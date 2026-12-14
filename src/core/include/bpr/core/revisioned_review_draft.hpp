@@ -63,6 +63,12 @@ namespace bpr::core {
 		/// instead of leaving the review: Post on file while a review is in
 		/// progress makes the draft a file comment that review carries.
 		bool ToFileSubject = false;
+		/// [[BPR-2573]]. With an edit, holds the reply back (`HeldBack`) or
+		/// lets it go with the rest, in the same revision as its words.
+		/// \details An invalid command with any other kind or a reply target
+		/// change, and for a draft that answers no thread.
+		bool ChangeHeldBack = false;
+		bool HeldBack       = false;
 	};
 
 	/// \brief [[BPR-1732]]. Whether a draft may be a file comment: a new
@@ -71,6 +77,11 @@ namespace bpr::core {
 	[[nodiscard]] constexpr auto valid_file_subject(const review_comment_draft& aDraft) noexcept -> bool
 	{
 		return !aDraft.FileSubject || (!aDraft.ReplyToThread && !aDraft.StartLine && !thread_bound_anchor(aDraft.Anchor));
+	}
+	/// \brief [[BPR-2573]]. Whether a draft may be held back: only a reply is.
+	[[nodiscard]] constexpr auto valid_held_back(const review_comment_draft& aDraft) noexcept -> bool
+	{
+		return !aDraft.HeldBack || aDraft.ReplyToThread.has_value();
 	}
 	enum class revisioned_draft_refusal : std::uint8_t { none,
 														 conflict,

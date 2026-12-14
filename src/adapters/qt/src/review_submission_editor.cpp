@@ -1368,7 +1368,7 @@ namespace bpr::qt {
 		show->setToolButtonStyle(Qt::ToolButtonTextOnly);
 		show->setFocusPolicy(Qt::StrongFocus);
 		show->setText(tr("Show"));
-		show->setToolTip(tr("List your local comments in Threads"));
+		show->setToolTip(tr("List your local comments in Discuss's Tree"));
 		LocalShowButton = show;
 		connect(show, &QToolButton::clicked, this, [this] {
 			if (LocalShow) {
@@ -2732,7 +2732,7 @@ namespace bpr::qt {
 		const auto words = local == 1U ? tr("1 local comment stays on this computer") : tr("%1 local comments stay on this computer").arg(local);
 		LocalLabel->setText(words);
 		LocalLabel->setAccessibleName(words);
-		LocalShowButton->setAccessibleName(tr("Show your local comments in Threads"));
+		LocalShowButton->setAccessibleName(tr("Show your local comments in Discuss's Tree"));
 		LocalLine->setVisible(local != 0U);
 	}
 

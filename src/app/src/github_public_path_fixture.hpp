@@ -98,6 +98,12 @@ namespace bpr::app::detail {
 		void stage_server_comment(const std::string& aComment, std::string aBody);
 		/// [[BPR-1849]]. GitHub refuses the next review request; nothing is written.
 		void stage_reviewer_request_refusal();
+		/// [[BPR-2112]]. GitHub refuses the next thread reply; nothing is written.
+		void stage_reply_refusal();
+		/// [[BPR-2112]]. GitHub writes the next thread reply and its answer is
+		/// lost: the reply is on the server's next read, and the provider
+		/// answers that GitHub could not be reached.
+		void stage_reply_answer_lost();
 		/// [[BPR-1852]]. GitHub refuses the next draft-state change, writing nothing.
 		void               stage_draft_state_refusal();
 		void               report_review_mutation_target(core::review_mutation_target aTarget);

@@ -25,6 +25,9 @@ namespace bpr::core {
 
 		[[nodiscard]] auto shown(const timeline_item& aItem, const timeline_filters& aFilters) -> bool
 		{
+			if (aFilters.NotOnAFile && !aItem.Path.empty()) {
+				return false;
+			}
 			if (aItem.Kept) {
 				return true;
 			}
@@ -38,7 +41,7 @@ namespace bpr::core {
 		/// \brief Whether any filter narrows the comments.
 		[[nodiscard]] auto narrows(const timeline_filters& aFilters) noexcept -> bool
 		{
-			return aFilters.UnreadOnly || aFilters.UnresolvedOnly || aFilters.RepliesToMe || aFilters.Mine || aFilters.Listed.has_value();
+			return aFilters.UnreadOnly || aFilters.UnresolvedOnly || aFilters.RepliesToMe || aFilters.Mine || aFilters.Listed.has_value() || aFilters.NotOnAFile;
 		}
 
 		/// \brief Whether no fold may hold the item: it is kept, Replies to
@@ -47,6 +50,59 @@ namespace bpr::core {
 		[[nodiscard]] auto never_folds(const timeline_item& aItem, const timeline_filters& aFilters) noexcept -> bool
 		{
 			return aItem.Kept || (aFilters.RepliesToMe && aItem.RepliesToMe) || (aFilters.Mine && aItem.Mine);
+		}
+
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). Places the notes in \p aNotes,
+		/// already in path and line order, among \p aRows.
+		void place_notes(conversation_timeline& aTimeline, const std::span<const timeline_item> aItems, const std::vector<const timeline_item*>& aNotes,
+						 const timeline_filters& aFilters)
+		{
+			if (aNotes.empty()) {
+				return;
+			}
+			auto pathOf = std::unordered_map<std::string_view, std::string_view>{ };
+			for (const auto& item : aItems) {
+				if (item.Kind != timeline_item_kind::note) {
+					pathOf.try_emplace(item.Id, item.Path);
+				}
+			}
+			const auto onFile = [&pathOf](const timeline_row& aRow, const std::string_view aPath) {
+				if (aRow.Kind == timeline_row_kind::file || aRow.Kind == timeline_row_kind::note) {
+					return aRow.Path == aPath;
+				}
+				const auto found = pathOf.find(aRow.Id);
+				return aRow.Kind == timeline_row_kind::comment && found != pathOf.end() && found->second == aPath;
+			};
+			auto& rows   = aTimeline.Rows;
+			auto  placed = std::vector<bool>(aNotes.size(), false);
+			for (std::size_t at = 0U; at < aNotes.size(); ++at) {
+				const auto& note = *aNotes[at];
+				if (note.Path.empty() || (aFilters.NotOnAFile && !note.Path.empty())) {
+					continue;
+				}
+				const auto last = std::ranges::find_if(rows.rbegin(), rows.rend(), [&onFile, &note](const timeline_row& aRow) { return onFile(aRow, note.Path); });
+				if (last == rows.rend()) {
+					continue;
+				}
+				rows.insert(last.base(), timeline_row{ .Kind = timeline_row_kind::note, .Id = note.Id, .Item = timeline_item_kind::note, .Path = note.Path });
+				placed[at] = true;
+				++aTimeline.Notes;
+			}
+			// The rest follow the conversation: each file's under its own row,
+			// then those on no file.
+			for (const auto onNoFile : { false, true }) {
+				for (std::size_t at = 0U; at < aNotes.size(); ++at) {
+					const auto& note = *aNotes[at];
+					if (placed[at] || note.Path.empty() != onNoFile || (aFilters.NotOnAFile && !note.Path.empty())) {
+						continue;
+					}
+					if (aFilters.Files && !onNoFile && (rows.empty() || rows.back().Path != note.Path)) {
+						rows.push_back(timeline_row{ .Kind = timeline_row_kind::file, .Id = note.Id, .Path = note.Path });
+					}
+					rows.push_back(timeline_row{ .Kind = timeline_row_kind::note, .Id = note.Id, .Item = timeline_item_kind::note, .Path = note.Path });
+					++aTimeline.Notes;
+				}
+			}
 		}
 	}
 
@@ -62,8 +118,13 @@ namespace bpr::core {
 		auto units = std::vector<unit>{ };
 		units.reserve(aItems.size());
 		auto bundle = std::unordered_map<std::size_t, std::size_t>{ };
+		auto notes  = std::vector<const timeline_item*>{ };
 		for (std::size_t index = 0U; index < aItems.size(); ++index) {
 			const auto& item = aItems[index];
+			if (item.Kind == timeline_item_kind::note) {
+				notes.push_back(&item);
+				continue;
+			}
 			if (item.Kind == timeline_item_kind::review) {
 				if (!bundle.contains(index)) {
 					bundle.emplace(index, units.size());
@@ -250,6 +311,11 @@ namespace bpr::core {
 			}
 			at = end;
 		}
+		std::ranges::stable_sort(notes, [](const timeline_item* aLeft, const timeline_item* aRight) {
+			return std::tuple{ aLeft->Path.empty(), std::string_view{ aLeft->Path }, aLeft->Line.value_or(0U) }
+			< std::tuple{ aRight->Path.empty(), std::string_view{ aRight->Path }, aRight->Line.value_or(0U) };
+		});
+		place_notes(result, aItems, notes, aFilters);
 		return result;
 	}
 
@@ -264,6 +330,9 @@ namespace bpr::core {
 		// Verdict-only reviews add no comment. Resolution uses the first item
 		// of each identity, as when matching the arranged rows back to items.
 		for (const auto& item : aItems) {
+			if (item.Kind == timeline_item_kind::note) {
+				continue;
+			}
 			const auto resolved = resolvedById.try_emplace(item.Id, item.Resolved).first;
 			if (item.Kind == timeline_item_kind::review && !item.HasBody) {
 				continue;
@@ -275,11 +344,14 @@ namespace bpr::core {
 			mineUnresolved += item.Mine && !resolved->second ? 1U : 0U;
 		}
 		const auto filtering = narrows(aFilters);
-		summary.Shown        = filtering ? arrange_conversation_timeline(aItems, aFilters).Comments : summary.Comments;
-		if (summary.Shown > 0U || summary.Comments == 0U || !filtering) {
+		const auto arranged  = filtering ? arrange_conversation_timeline(aItems, aFilters) : conversation_timeline{ };
+		summary.Shown        = filtering ? arranged.Comments : summary.Comments;
+		// RFC-BPR-0146 ([[BPR-2578]]). A list holding only my notes is not
+		// empty.
+		if (summary.Shown > 0U || arranged.Notes > 0U || summary.Comments == 0U || !filtering) {
 			return summary;
 		}
-		if (aFilters.Listed.has_value()) {
+		if (aFilters.Listed.has_value() || aFilters.NotOnAFile) {
 			summary.Empty = timeline_empty::no_match;
 		} else if (aFilters.RepliesToMe) {
 			summary.Empty = timeline_empty::no_replies_to_me;

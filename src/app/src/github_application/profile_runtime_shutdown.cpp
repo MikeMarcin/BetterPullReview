@@ -2,6 +2,8 @@
 
 #include "github_application/cli_accounts.hpp"
 
+#include "bpr/qt/babysat_count.hpp"
+
 #include <QObject>
 
 #include <algorithm>
@@ -70,11 +72,20 @@ namespace bpr::app {
 		if (Activity) {
 			Activity->shutdown();
 		}
+		if (BabysatUpdates) {
+			BabysatUpdates->shutdown();
+		}
+#if defined(BPR_AGENT_INTEGRATIONS)
+		if (BabysatPreparation) {
+			BabysatPreparation->shutdown();
+		}
+#endif
 		if (InsightsRecorder) {
 			InsightsRecorder->set_agent_runs_observer({ });
 		}
 		if (Babysitting) {
 			Babysitting->shutdown();
+			qt::show_babysat_count(this, BabysittingSink != nullptr ? BabysittingSink->tray_icon() : nullptr, 0);
 		}
 		if (Discovery) {
 			Discovery->shutdown();
@@ -117,6 +128,17 @@ namespace bpr::app {
 			return;
 		}
 #endif
+		// RFC-BPR-0140. And so is the babysat update reader's epoch host.
+		if (BabysatUpdates && !BabysatUpdates->is_quiescent()) {
+			return;
+		}
+#if defined(BPR_AGENT_INTEGRATIONS)
+		// RFC-BPR-0141 ([[BPR-2562]]). And a preparation run's read and stack.
+		if (BabysatPreparation && !BabysatPreparation->is_quiescent()) {
+			BabysatPreparation->retry_cleanup();
+			return;
+		}
+#endif
 		if (EpochActorsClosed) {
 			return;
 		}
@@ -148,7 +170,11 @@ namespace bpr::app {
 			|| (DevicePersistence && !DevicePersistence->is_quiescent()) || (QueueHost && !QueueHost->is_quiescent()) || (Discovery && !Discovery->is_quiescent())
 			|| (AppearancePreferences && !AppearancePreferences->is_quiescent()) || (WorkbenchPreferences && !WorkbenchPreferences->is_quiescent())
 			|| (ViewFilterMemory && !ViewFilterMemory->quiescent()) || (DiscussPreferences && !DiscussPreferences->quiescent())
-			|| (EpochActors && !EpochActors->is_quiescent()) || AgentWorkspaceRecoveryPending.load(std::memory_order_acquire)
+			|| (EpochActors && !EpochActors->is_quiescent()) || (BabysatUpdates && !BabysatUpdates->is_quiescent())
+#if defined(BPR_AGENT_INTEGRATIONS)
+			|| (BabysatPreparation && !BabysatPreparation->is_quiescent())
+#endif
+			|| AgentWorkspaceRecoveryPending.load(std::memory_order_acquire)
 			|| (Images && !Images->quiescent())) {
 			return;
 		}

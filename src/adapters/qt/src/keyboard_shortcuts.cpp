@@ -99,10 +99,11 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::leave_composer, .Group = comments, .Binding = bound, .Title = "Back from the composer", .Place = "In Discuss's composer", .Keys = "Escape", .Objects = "composeReviewPageEscape;composeInlineDraftPageEscape;workbenchWorkshopHeaderEscape;composeReviewSheetEscape;workbenchTourPageEscape" },
 			shortcut_entry{ .Command = command::label_menu, .Group = comments, .Binding = read, .Title = "Choose the comment's label", .Place = "In a comment editor", .Keys = "Ctrl+L" },
 			shortcut_entry{ .Command = command::label_key, .Group = comments, .Binding = bound, .Title = "Show the label key", .Place = "On Overview", .Keys = "Alt+K", .Objects = "overviewLabelKeyShortcut" },
-			shortcut_entry{ .Command = command::thread_open_review, .Group = comments, .Binding = read, .Title = "Open the thread in Review", .Place = "In Discuss's List", .Keys = "Return", .Objects = "threadFinderOpenInReviewAction" },
-			shortcut_entry{ .Command = command::thread_open_discuss, .Group = comments, .Binding = read, .Title = "Read the thread here: under its row in List, in the composer on a pending comment", .Place = "In Discuss's List", .Keys = "Shift+Return", .Objects = "threadFinderReadHereAction" },
-			// RFC-BPR-0146 ([[BPR-2576]]). One thread at a time opens under its row.
-			shortcut_entry{ .Command = command::thread_read_here, .Group = comments, .Binding = read, .Title = "Open or close the thread under its row", .Place = "In Discuss's List", .Keys = "Space" },
+			shortcut_entry{ .Command = command::thread_open_review, .Group = comments, .Binding = read, .Title = "Open the post in Review", .Place = "In Discuss's Tree", .Keys = "Return", .Objects = "threadFinderOpenInReviewAction" },
+			shortcut_entry{ .Command = command::thread_open_discuss, .Group = comments, .Binding = read, .Title = "Open the post under its line, or a pending comment in the composer", .Place = "In Discuss's Tree", .Keys = "Shift+Return", .Objects = "threadFinderReadHereAction" },
+			// RFC-BPR-0146 ([[BPR-2576]]). One post at a time opens under its line in
+			// Tree; in Cards the same key opens or closes the current card.
+			shortcut_entry{ .Command = command::thread_read_here, .Group = comments, .Binding = read, .Title = "Open or close the post under its line in Tree, or the current card in Cards", .Place = "In Discuss", .Keys = "Space" },
 			// [[BPR-1719]]. The pending rows read these ahead of any window shortcut.
 			shortcut_entry{ .Command = command::extend_pending_comments, .Group = comments, .Binding = read, .Title = "Select more comments", .Place = in_pending, .Keys = "Shift+Up;Shift+Down" },
 			shortcut_entry{ .Command = command::select_pending_comments, .Group = comments, .Binding = read, .Title = "Select every comment", .Place = in_pending, .Standard = QKeySequence::SelectAll },
@@ -155,7 +156,7 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::overview, .Group = views, .Binding = bound, .Title = "Overview", .Keys = "Ctrl+1", .Objects = "reviewModalityOverviewAction" },
 			shortcut_entry{ .Command = command::review, .Group = views, .Binding = bound, .Title = "Review", .Keys = "Ctrl+2", .Objects = "reviewModalityReviewAction" },
 			shortcut_entry{ .Command = command::discuss, .Group = views, .Binding = bound, .Title = "Discuss", .Keys = "Ctrl+3", .Objects = "reviewModalityDiscussAction" },
-			// RFC-BPR-0146 ([[BPR-2576]]). Threads is Discuss's List: Command-J
+			// RFC-BPR-0146 ([[BPR-2576]]). Threads is Discuss's Tree: Command-J
 			// while Discuss shows switches layout (owner amendment, 2026-12-08;
 			// Command-3 only opens Discuss), and Author moved up to 4.
 			shortcut_entry{ .Command = command::author, .Group = views, .Binding = bound, .Title = "Author", .Place = "On your own pull request or local draft", .Keys = "Ctrl+4", .Objects = "reviewModalityAuthorAction" },

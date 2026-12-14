@@ -203,6 +203,23 @@ namespace {
 			   "viewing a listed destination bumps it and keeps its title and reading");
 		expect(policy.accepted_title(first, "New title") && policy.recent()[0].Title == "New title" && !policy.accepted_title(first, "New title"), "a seen title is recorded once");
 		expect(!policy.accepted_title(first, std::string(maximum_recent_review_title + 1U, 't')), "an overlong title is refused");
+		// [[BPR-2605]]. The author a read names is kept with the entry, once,
+		// and a revisit keeps it; nothing empty or overlong replaces it.
+		expect(policy.recent()[0].Author.empty() && policy.accepted_author(first, "octocat") && policy.recent()[0].Author == "octocat"
+				   && !policy.accepted_author(first, "octocat"),
+			   "a named author is recorded once");
+		expect(!policy.accepted_author(first, { }) && !policy.accepted_author(first, std::string(maximum_recent_review_author + 1U, 'a'))
+				   && policy.recent()[0].Author == "octocat",
+			   "an empty or overlong author is refused and the known one kept");
+		auto unlisted   = destination();
+		unlisted.Number = pull_request_number{ 4242 };
+		expect(!policy.accepted_author(unlisted, "octocat"), "an author for an unlisted destination records nothing");
+		expect(policy.accepted_read(context(1), unlisted, 11) && policy.recent()[0].Author.empty() && policy.accepted_read(context(1), first, 12)
+				   && policy.recent()[0].Destination == first && policy.recent()[0].Author == "octocat",
+			   "viewing again keeps the author, and another entry has none of its own");
+		auto overlong   = window_recent_review{ first, { }, 0 };
+		overlong.Author = std::string(maximum_recent_review_author + 1U, 'a');
+		expect(!valid(overlong), "a stored entry with an overlong author is invalid");
 		for (std::uint32_t number = 100; number < 100 + maximum_recent_reviews; ++number) {
 			auto next   = destination();
 			next.Number = pull_request_number{ number };
@@ -235,11 +252,13 @@ namespace {
 		older.Number                     = pull_request_number{ 42 };
 		expect(policy.accepted_read(context(1), opened, 20) && policy.accepted_title(opened, "New title"),
 			   "the first review may open before the store responds");
-		static_cast<void>(policy.load({ }, { { older, "Older review", 10 }, { opened, "Old title", 5, position() } }));
+		auto stored   = window_recent_review{ opened, "Old title", 5, position() };
+		stored.Author = "stored-author";
+		static_cast<void>(policy.load({ }, { { older, "Older review", 10 }, stored }));
 		expect(policy.recent().size() == 2 && policy.recent()[0].Destination == opened
 				   && policy.recent()[0].Title == "New title" && policy.recent()[0].ViewedAt == 20
-				   && policy.recent()[0].Position == position() && policy.recent()[1].Destination == older,
-			   "the initial load keeps the new visit and merges older stored entries");
+				   && policy.recent()[0].Position == position() && policy.recent()[0].Author == "stored-author" && policy.recent()[1].Destination == older,
+			   "the initial load keeps the new visit and merges older stored entries, the stored author with them");
 		window_review_restoration removed{ default_bpr_profile_id, { context(1) }, { "github.com" } };
 		expect(removed.accepted_read(context(1), opened, 20) && removed.forget_recent(opened),
 			   "the new visit can be removed before the store responds");

@@ -273,6 +273,7 @@ namespace {
 		case review_mutation_operation::discard_pending_review:             return "discard_pending_review";
 		case review_mutation_operation::rerun_actions_job:                  return "rerun_actions_job";
 		case review_mutation_operation::update_pull_request_branch:         return "update_pull_request_branch";
+		case review_mutation_operation::request_reviewers_again:            return "request_reviewers_again";
 		}
 		return "unknown";
 	}

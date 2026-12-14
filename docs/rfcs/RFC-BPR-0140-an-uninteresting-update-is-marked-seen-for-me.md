@@ -1,7 +1,7 @@
 ---
 id: "RFC-BPR-0140"
 title: "An uninteresting update to a pull request I reviewed is marked seen for me"
-status: "Proposed"
+status: "Auto-Verified"
 metadata: {"origin":"imported 2026-12-07 from the babysit-pr-v1 pack, where it was RFC-DRAFT-0003","inspected_revision":"9054d41629d9adf489dcc04a8e2904d8cebe9ce7","milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"baseline":"1469e64e152b56018158513599ce24921b7406b2"}
 depends_on: ["RFC-BPR-0007", "RFC-BPR-0089", "RFC-BPR-0116", "RFC-BPR-0138"]
 ---
@@ -152,6 +152,6 @@ suggestion, not confirmed: P10, P12 and P13 in the
 ## Proposed delivery
 
 [Classification and receipt origin](../issues/60-done/BPR-2558-uninteresting-updates-classification-and-receipt-origin.md),
-[the automatic Seen on Home and in the review](../issues/30-in-progress/BPR-2559-automatic-seen-on-home-and-in-the-review.md)
-and [closeout](../issues/10-backlog/BPR-2560-close-rfc-0140.md) form the
+[the automatic Seen on Home and in the review](../issues/60-done/BPR-2559-automatic-seen-on-home-and-in-the-review.md)
+and [closeout](../issues/60-done/BPR-2560-close-rfc-0140.md) form the
 third [milestone](plans/babysit-pr-v1/milestone-plan.json).

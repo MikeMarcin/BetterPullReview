@@ -167,12 +167,19 @@ namespace bpr::core {
 	{
 		std::string Subject;
 		std::string Description;
-		bool        Amend                                          = false;
-		auto        operator<=>(const local_commit_request&) const = default;
+		bool        Amend = false;
+		/// RFC-BPR-0124 AC03 ([[BPR-2112]]). When not empty, the commit takes
+		/// exactly these paths as they are on disk, and whatever else is
+		/// staged stays staged and uncommitted.
+		std::vector<std::string> Only;
+		auto                     operator<=>(const local_commit_request&) const = default;
 	};
 
 	enum class local_commit_refusal : std::uint8_t {
 		nothing_staged,
+		/// [[BPR-2112]]. A path the commit is to take alone has no change, or
+		/// is asked for with Amend.
+		not_changed,
 		no_subject,
 		detached,
 		/// Amend needs a commit to amend.
@@ -187,9 +194,11 @@ namespace bpr::core {
 	{
 		/// The message exactly as Git receives it.
 		std::string   Message;
-		bool          Amend                                       = false;
-		std::uint32_t Files                                       = 0U;
-		auto          operator<=>(const local_commit_plan&) const = default;
+		bool          Amend = false;
+		std::uint32_t Files = 0U;
+		/// The paths the commit takes alone, sorted (`local_commit_request::Only`).
+		std::vector<std::string> Only;
+		auto                     operator<=>(const local_commit_plan&) const = default;
 	};
 
 	/// \brief The message Git records: the subject's one line, a blank line

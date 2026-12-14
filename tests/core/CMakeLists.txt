@@ -1978,6 +1978,12 @@ target_link_libraries(test_draft_roster PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_draft_roster)
 bpr_enable_warnings(test_draft_roster)
 bpr_add_network_isolated_test(NAME core_draft_roster COMMAND test_draft_roster)
+bpr_add_executable(test_replies_view replies_view_tests.cpp)
+target_link_libraries(test_replies_view PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_replies_view)
+bpr_enable_warnings(test_replies_view)
+bpr_add_network_isolated_test(NAME core_replies_view COMMAND test_replies_view)
+set_tests_properties(core_replies_view PROPERTIES PASS_REGULAR_EXPRESSION "replies-view-tests:pass")
 
 # [[BPR-2007]], [[BPR-2008]], RFC-BPR-0104. The grant a turn launches with.
 bpr_add_executable(test_better_pull_review_agent_grant_core_tests agent_grant_tests.cpp)
@@ -2075,12 +2081,6 @@ target_link_libraries(test_better_pull_review_check_failure_core_tests PRIVATE B
 bpr_enable_hardening(test_better_pull_review_check_failure_core_tests)
 bpr_enable_warnings(test_better_pull_review_check_failure_core_tests)
 bpr_add_network_isolated_test(NAME core_check_failure COMMAND test_better_pull_review_check_failure_core_tests)
-# RFC-BPR-0143 ([[BPR-2565]]). Check tools and the check question's launch.
-bpr_add_executable(test_better_pull_review_check_tools_core_tests check_tools_tests.cpp)
-target_link_libraries(test_better_pull_review_check_tools_core_tests PRIVATE BetterPullReview::Core)
-bpr_enable_hardening(test_better_pull_review_check_tools_core_tests)
-bpr_enable_warnings(test_better_pull_review_check_tools_core_tests)
-bpr_add_network_isolated_test(NAME core_check_tools COMMAND test_better_pull_review_check_tools_core_tests)
 # RFC-BPR-0125 milestone 1. Suggested prompts as macros: the shipped set,
 # the template scan, conditions, order and the merge.
 # [[BPR-2179]]: surfaces and placements over the prompt library.
@@ -2211,6 +2211,57 @@ bpr_enable_warnings(test_better_pull_review_feedback_items_core_tests)
 bpr_add_network_isolated_test(NAME core_feedback_items COMMAND test_better_pull_review_feedback_items_core_tests)
 set_tests_properties(core_feedback_items PROPERTIES PASS_REGULAR_EXPRESSION "feedback-items-tests:pass")
 
+# RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback: the brief's quoted data,
+# the answer's proposals, the kept evaluation and Accept.
+bpr_add_executable(test_better_pull_review_feedback_evaluation_core_tests feedback_evaluation_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_evaluation_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_evaluation_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_evaluation_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_evaluation COMMAND test_better_pull_review_feedback_evaluation_core_tests)
+set_tests_properties(core_feedback_evaluation PROPERTIES PASS_REGULAR_EXPRESSION "feedback-evaluation-tests:pass")
+
+# RFC-BPR-0145 ([[BPR-2571]]). The workflow's stage, the press and Iterate….
+bpr_add_executable(test_better_pull_review_feedback_workflow_core_tests feedback_workflow_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_workflow_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_workflow_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_workflow_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_workflow COMMAND test_better_pull_review_feedback_workflow_core_tests)
+set_tests_properties(core_feedback_workflow PROPERTIES PASS_REGULAR_EXPRESSION "feedback-workflow-tests:pass")
+
+# RFC-BPR-0123 ([[BPR-2109]]): Fix accepted items' brief, report, attribution and Check the fix.
+bpr_add_executable(test_better_pull_review_feedback_fix_core_tests feedback_fix_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_fix_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_fix_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_fix_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_fix COMMAND test_better_pull_review_feedback_fix_core_tests)
+set_tests_properties(core_feedback_fix PROPERTIES PASS_REGULAR_EXPRESSION "feedback-fix-tests:pass")
+
+# RFC-BPR-0123 ([[BPR-2110]]): Draft replies' brief and answer, and the commit reference check.
+bpr_add_executable(test_better_pull_review_feedback_replies_core_tests feedback_replies_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_replies_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_replies_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_replies_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_replies COMMAND test_better_pull_review_feedback_replies_core_tests)
+set_tests_properties(core_feedback_replies PROPERTIES PASS_REGULAR_EXPRESSION "feedback-replies-tests:pass")
+
+# RFC-BPR-0145 ([[BPR-2572]]): Implement's items, the replies the agent drafted,
+# what was not done, Iterate… on the result and the files edited by hand.
+bpr_add_executable(test_better_pull_review_feedback_result_core_tests feedback_result_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_result_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_result_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_result_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_result COMMAND test_better_pull_review_feedback_result_core_tests)
+set_tests_properties(core_feedback_result PROPERTIES PASS_REGULAR_EXPRESSION "feedback-result-tests:pass")
+
+# RFC-BPR-0124 ([[BPR-2112]]): Publish the response, in order: the plan, the
+# steps of one press, failures, a lost answer, resuming and Done items.
+bpr_add_executable(test_better_pull_review_feedback_response_core_tests feedback_response_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_response_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_response_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_response_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_response COMMAND test_better_pull_review_feedback_response_core_tests)
+set_tests_properties(core_feedback_response PROPERTIES PASS_REGULAR_EXPRESSION "feedback-response-tests:pass")
+
 # RFC-BPR-0138 ([[BPR-2551]]). Babysitting's state and its quiet-or-raise
 # decision, row by row of the table, with no clock, request or Qt.
 bpr_add_executable(test_better_pull_review_babysitting_core_tests babysitting_tests.cpp)
@@ -2221,12 +2272,29 @@ bpr_add_network_isolated_test(NAME core_babysitting COMMAND test_better_pull_rev
 set_tests_properties(core_babysitting PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-tests:pass")
 
 # RFC-BPR-0139 ([[BPR-2555]], [[BPR-2556]]): the acts decided by the core.
+# RFC-BPR-0140 ([[BPR-2559]]). Babysitting a pull request I reviewed.
+bpr_add_executable(test_better_pull_review_babysitting_reviewed_core_tests babysitting_reviewed_tests.cpp)
+target_link_libraries(test_better_pull_review_babysitting_reviewed_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysitting_reviewed_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysitting_reviewed_core_tests)
+bpr_add_network_isolated_test(NAME core_babysitting_reviewed COMMAND test_better_pull_review_babysitting_reviewed_core_tests)
+set_tests_properties(core_babysitting_reviewed PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-reviewed-tests:pass")
+
 bpr_add_executable(test_better_pull_review_babysitting_acts_core_tests babysitting_acts_tests.cpp)
 target_link_libraries(test_better_pull_review_babysitting_acts_core_tests PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_better_pull_review_babysitting_acts_core_tests)
 bpr_enable_warnings(test_better_pull_review_babysitting_acts_core_tests)
 bpr_add_network_isolated_test(NAME core_babysitting_acts COMMAND test_better_pull_review_babysitting_acts_core_tests)
 set_tests_properties(core_babysitting_acts PROPERTIES PASS_REGULAR_EXPRESSION "babysitting-acts-tests:pass")
+
+# RFC-BPR-0144 ([[BPR-2567]]): a babysat pull request's status and its one
+# button, row by row of the table, and the three pressed writes.
+bpr_add_executable(test_better_pull_review_babysat_status_core_tests babysat_status_tests.cpp)
+target_link_libraries(test_better_pull_review_babysat_status_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_babysat_status_core_tests)
+bpr_enable_warnings(test_better_pull_review_babysat_status_core_tests)
+bpr_add_network_isolated_test(NAME core_babysat_status COMMAND test_better_pull_review_babysat_status_core_tests)
+set_tests_properties(core_babysat_status PROPERTIES PASS_REGULAR_EXPRESSION "babysat-status-tests:pass")
 
 # RFC-BPR-0141 ([[BPR-2561]]): preparation runs' admission, budget and
 # once-per-subject memory, decided by the core with supplied times.
@@ -2279,6 +2347,15 @@ bpr_enable_hardening(test_discuss_bar)
 bpr_enable_warnings(test_discuss_bar)
 bpr_add_network_isolated_test(NAME core_discuss_bar COMMAND test_discuss_bar)
 set_tests_properties(core_discuss_bar PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_BAR_OK")
+
+# RFC-BPR-0146 ([[BPR-2578]]). One rule lists Discuss's conversations in both
+# layouts; Cards' notes and Not on a file.
+bpr_add_executable(test_discuss_listing discuss_listing_tests.cpp)
+target_link_libraries(test_discuss_listing PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_discuss_listing)
+bpr_enable_warnings(test_discuss_listing)
+bpr_add_network_isolated_test(NAME core_discuss_listing COMMAND test_discuss_listing)
+set_tests_properties(core_discuss_listing PROPERTIES PASS_REGULAR_EXPRESSION "DISCUSS_LISTING_OK")
 
 bpr_add_executable(test_discuss_tree discuss_tree_tests.cpp)
 target_link_libraries(test_discuss_tree PRIVATE BetterPullReview::Core)

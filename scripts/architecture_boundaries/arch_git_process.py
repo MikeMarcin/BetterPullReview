@@ -180,7 +180,9 @@ REQUIRED_GIT_PROCESS_PATTERNS = (
     "QProcess::UnixProcessFlag::DisableCoreDumps",
     "QProcess::UnixProcessFlag::ResetSignalHandlers",
     "QProcess::UnixProcessFlag::CreateNewSession",
-    "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE",
+    # [[BPR-2603]] The kill-on-close job is the platform target's
+    # (arch.platform-kill-on-close-job), named here as the runner's job.
+    "using[ \t]+windows_job[ \t]*=[ \t]*bpr::platform::windows_kill_on_close_job;",
     "class[ \t]+process_worker[ \t]+final",
     # [[BPR-1436]] The lane's quarantine and abandonment are the shared supervision's.
     "process_support::serialized_process_lane<process_lane_traits>[ \t\r\n]+Lane",
@@ -239,7 +241,9 @@ REQUIRED_GIT_PROCESS_PATTERNS = (
     "restrict_to_standard_handles[ \t\r\n]*\\([ \t\r\n]*\\*process",
     "inheritance\\.place_in_job[ \t\r\n]*\\([ \t\r\n]*job\\.native[ \t\r\n]*\\([ \t]*\\)[ \t\r\n]*\\)",
     "!inheritance\\.placed_in_job[ \t\r\n]*\\([ \t]*\\)",
-    "IsProcessInJob[ \t\r\n]*\\(",
+    # [[BPR-2603]] The job is the platform target's, shared with the author's Git.
+    "#[ \t]*include[ \t]*\"bpr/platform/windows_kill_on_close_job\\.hpp\"",
+    "job\\.holds[ \t\r\n]*\\(",
 )
 
 FORBIDDEN_GIT_PROCESS_PATTERNS = (

@@ -20,17 +20,8 @@
 /// - AC05: the chip is gone once the check is no longer in the result set.
 /// - Why did a check fail? on the pull request's Ask menu asks about every
 ///   failed check of the head.
-///
-/// RFC-BPR-0143 ([[BPR-2565]]), Check tools, with the fixture agent's own
-/// MCP configuration (`tests/support/fixture_agent_main.cpp`):
-///
-/// - AC06: with `teamcity/get_build_log` named, the question reads build
-///   88's log through that tool, and the answer cites it; nothing more is
-///   read from GitHub (AC07).
-/// - AC05: a named server that is absent (`jenkins`) is recorded in the
-///   turn's activity, and the answer says what it could not read; a tool
-///   that was not named (`leaky`, a launcher that drops the limit) stops the
-///   run before anything is answered.
+/// - [[BPR-2606]]: Ask more on that answer is offered, takes the check chip
+///   away, and the typed question after it is an ordinary Agent tab turn.
 ///
 ///     check_failure_public_path
 #include "../../src/app/src/github_application_fixture_access.hpp"
@@ -45,6 +36,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QMenu>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTreeWidget>
@@ -55,7 +47,6 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace {
 	using namespace bpr;
@@ -214,45 +205,25 @@ auto main(int argc, char** argv) -> int
 			   "the agent reads the log it can reach and says which it could not:\n" + all);
 		expect(access::evidence(*application).AccountReadOperations.size() == readsBefore.size(), "and read nothing from GitHub");
 
-		// RFC-BPR-0143. Check tools: each named list, then the chip's check.
-		const auto readsBeforeTools = access::evidence(*application).AccountReadOperations;
-		const auto ask_with         = [&](std::vector<std::string> aNames, const std::string& aStage) -> std::size_t {
-			const auto expected = aNames;
-			expect(access::set_agent_check_tools(*application, std::move(aNames)), aStage + ": the fixture agent takes Check tools");
-			wait([&] { return access::agent_check_tools(*application) == expected; }, aStage + ": Check tools saved");
-			list->setCurrentItem(item(*list, QStringLiteral("shader-lint")));
-			QApplication::processEvents();
-			ask->click();
-			QApplication::processEvents();
-			const auto at = tab->turn_count();
-			tab->send_prompt(QStringLiteral("Why did this fail?"));
-			wait([&] { return tab->turn_count() == at + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(at).has_value() && access::agent_invocation_evidence(*application).Quiescent; },
-				 aStage + ": answered or stopped");
-			return at;
-		};
-
-		// AC06: read through a named tool, and cited.
-		const auto read  = ask_with({ "teamcity/get_build_log" }, "a named tool");
-		const auto cited = tab->turn_answer(read).toStdString();
-		expect(tab->turn_outcome(read) == core::agent_turn_outcome::answered && cited.find("I read build 88's log through teamcity/get_build_log") != std::string::npos && cited.find("tonemap.frag:3") != std::string::npos,
-			   "the answer cites the log it read through the named tool:\n" + cited);
-		render(window, QStringLiteral("check-tools-answer"));
-
-		// AC05: a named server that is absent is recorded; the run goes on.
-		const auto missing = ask_with({ "jenkins" }, "an absent server");
-		const auto unread  = tab->turn_answer(missing).toStdString();
-		expect(tab->turn_outcome(missing) == core::agent_turn_outcome::answered && unread.find("I could not read this check's log") != std::string::npos, "the answer says what it could not read:\n" + unread);
-		const auto& warnings = window.agent_panel()->activity().Warnings;
-		expect(std::ranges::any_of(warnings, [](const std::string& aWarning) { return aWarning.find("jenkins") != std::string::npos; }), "the absent server is recorded in the turn's activity");
-
-		// AC05: a tool that was not named stops the run before an answer.
-		const auto leaked = ask_with({ "leaky/read_log" }, "a tool not named");
-		const auto said   = (tab->turn_answer(leaked) + QLatin1Char('\n') + tab->turn_footer(leaked) + QLatin1Char('\n') + window.agent_panel()->status_text()).toStdString();
-		expect(tab->turn_outcome(leaked) != core::agent_turn_outcome::answered && said.find("Why the check failed") == std::string::npos, "the run is stopped and nothing is answered:\n" + said);
-		render(window, QStringLiteral("check-tools-stopped"));
-
-		// AC07: nothing more was read from GitHub for any of them.
-		expect(access::evidence(*application).AccountReadOperations.size() == readsBeforeTools.size(), "the check tools questions read nothing from GitHub");
+		// [[BPR-2606]] AC2. Ask more on a check answer stays offered, and the
+		// question after it is an ordinary Agent tab turn, not another check
+		// question (its launch shape: `application_agent_launch_policy`).
+		auto* const more = tab->turn_ask_more_button(pullAt);
+		expect(more != nullptr && more->isVisible(), "Ask more is offered on the check's answer");
+		more->click();
+		QApplication::processEvents();
+		expect(tab->conversation_chip()->isHidden(), "Ask more leaves no check chip: the next question is the conversation's");
+		const auto continued = tab->turn_count();
+		tab->question_editor()->setPlainText(QStringLiteral("Which line failed?"));
+		wait([&] { return tab->ask_button()->isEnabled(); }, "Ask is enabled for the typed question");
+		tab->ask_button()->click();
+		wait([&] { return tab->turn_count() == continued + 1U && tab->state() != qt::agent_tab_state::working && tab->turn_outcome(continued).has_value() && access::agent_invocation_evidence(*application).Quiescent; },
+			 "Ask more's question is answered");
+		const auto followed = access::agent_chat_evidence(*application).LastTurn;
+		expect(tab->turn_outcome(continued) == core::agent_turn_outcome::answered, "the Agent tab turn is answered:\n" + tab->turn_answer(continued).toStdString() + "\n" + tab->turn_footer(continued).toStdString());
+		expect(followed && followed->EntryPoint != core::agent_entry_point::ask_about_check && (!followed->Question || followed->Question->Subject != core::agent_question_subject::check),
+			   "it is an Agent tab turn, not another check question");
+		render(window, QStringLiteral("check-failure-ask-more"));
 
 		application->begin_shutdown();
 		wait([&] { return application->status().ShutdownComplete; }, "shutdown");

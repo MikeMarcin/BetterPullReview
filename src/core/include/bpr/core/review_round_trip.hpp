@@ -140,6 +140,11 @@ namespace bpr::core {
 		/// comment (`review_submission_comment::FileSubject`); otherwise it is
 		/// published on its own.
 		bool FileSubject = false;
+		/// [[BPR-2573]]. A reply I held back in the replies view: it stays a
+		/// draft and is not sent with the rest (RFC-BPR-0145). Only a reply
+		/// can be held back; its own Publish still sends it. Kept with the
+		/// draft, so a restart, an edit or a reread keeps it held back.
+		bool HeldBack = false;
 
 		[[nodiscard]] auto shared() const noexcept -> bool
 		{

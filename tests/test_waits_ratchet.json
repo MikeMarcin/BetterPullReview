@@ -131,8 +131,7 @@
    "fixed_sleep": 1
   },
   "tests/end_to_end/inline_publish_cli_consent_tests.cpp": {
-   "fixed_sleep": 2,
-   "local_wait_for": 1
+   "fixed_sleep": 2
   },
   "tests/end_to_end/insights_public_path_tests.cpp": {
    "fixed_sleep": 2

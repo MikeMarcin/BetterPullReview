@@ -793,9 +793,19 @@ auto main(int argc, char** argv) -> int
 			for (const auto* const line : { "action=side_chat_ask failure=none", "action=side_chat_propose failure=none", "action=side_chat_apply failure=none", "apply=update_suggestion", "apply=update_draft", "apply=draft_reply",
 											"action=side_chat_apply failure=refused", "refusal=target_changed", "item=thread", "item=draft", "item=suggested_comment",
 											// [[BPR-2325]].
-											"action=finding_draft_cleared failure=none process=none exit=none duration_ms=0 count=1" }) {
+											"action=finding_draft_cleared failure=none process=none exit=none duration_ms=0 count=1",
+											// [[BPR-2323]]. The report's Update draft, and the agent.
+											"action=side_chat_update_draft failure=none", "apply=update_draft refusal=none", " agent=" }) {
 				expect(logs.find(line) != std::string::npos, std::string{ "the log has a side chat line with " } + line);
 			}
+			// [[BPR-2323]]. Every question names the agent it ran with, and no
+			// line names an item's key.
+			for (auto at = logs.find("action=side_chat_ask failure=none"); at != std::string::npos; at = logs.find("action=side_chat_ask failure=none", at + 1U)) {
+				const auto end = logs.find('"', at);
+				const auto row = logs.substr(at, end - at);
+				expect(row.find(" agent=") != std::string::npos && row.find(" agent=none") == std::string::npos, "a question names its agent's protocol: " + row);
+			}
+			expect(logs.find("finding:") == std::string::npos && logs.find("report:") == std::string::npos, "no line names an item's key");
 			const auto document = application::prepare_diagnostic_export(logs, core::release_maintenance_revision{ 1U }, { .Policy = core::diagnostic_export_policy::anonymized }, *capture, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 			expect(document && document->Descriptor.Records > 0U && document->Bytes.find("\"op\":\"agent.side_chat\"") != std::string::npos && document->Bytes.find("side_chat_apply") != std::string::npos,
 				   "the anonymized export keeps the side chat lines");

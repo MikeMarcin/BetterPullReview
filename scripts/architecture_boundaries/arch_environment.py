@@ -22,10 +22,37 @@ from .arch_common import (
 from .arch_github_process import runner
 from .arch_sources import effect_owner
 
-ALTERNATE_PROCESS_PATTERNS = (
-    "(NSTask|GSubprocess|g_subprocess_|ShellExecute(Ex)?[AW]?|WinExec|posix_spawnp|(^|[^A-Za-z0-9_])(_?w?system|_?w?popen|fork|vfork|clone3?|exec(l|le|lp|v|ve|vp|vpe)|_?w?spawn(l|le|lp|lpe|v|ve|vp|vpe))[ \t\r\n]*\\()",
-    "(#[ \t]*include[ \t]*[<\"]boost/process|boost::process|Poco::Process|wx(Process|Execute)|uv_spawn|g_spawn[A-Za-z0-9_]*)",
-    "(/bin/(ba|z|k|c)?sh|\"(/usr/bin/)?(sh|bash|zsh|ksh|csh|fish|cmd(\\.exe)?|powershell(\\.exe)?|pwsh(\\.exe)?)\"|(^|[^A-Za-z0-9_])(sh|bash|zsh|cmd)[ \t]+(-c|/c)([^A-Za-z0-9_]|$))",
+ALTERNATE_PROCESS_ALTERNATIVES = (
+    (
+        "NSTask",
+        "GSubprocess",
+        "g_subprocess_",
+        "ShellExecute(Ex)?[AW]?",
+        "WinExec",
+        "posix_spawnp",
+        "(^|[^A-Za-z0-9_])(_?w?system|_?w?popen|fork|vfork|clone3?|exec(l|le|lp|v|ve|vp|vpe)|_?w?spawn(l|le|lp|lpe|v|ve|vp|vpe))[ \t\r\n]*\\(",
+    ),
+    (
+        "#[ \t]*include[ \t]*[<\"]boost/process",
+        "boost::process",
+        "Poco::Process",
+        "wx(Process|Execute)",
+        "uv_spawn",
+        "g_spawn[A-Za-z0-9_]*",
+    ),
+    (
+        "/bin/(ba|z|k|c)?sh",
+        "\"(/usr/bin/)?(sh|bash|zsh|ksh|csh|fish|cmd(\\.exe)?|powershell(\\.exe)?|pwsh(\\.exe)?)\"",
+        "(^|[^A-Za-z0-9_])(sh|bash|zsh|cmd)[ \t]+(-c|/c)([^A-Za-z0-9_]|$)",
+    ),
+)
+
+# Keep the reported patterns and the unfiltered check as before. The
+# filtered check only needs a boolean result, so each alternative can use
+# its own literal prefilter and search only when that literal is present.
+ALTERNATE_PROCESS_CHECKS = tuple(
+    ("(" + "|".join(alternatives) + ")", alternatives)
+    for alternatives in ALTERNATE_PROCESS_ALTERNATIVES
 )
 
 MARKDOWN_LANGUAGE_ROWS = (
@@ -50,8 +77,9 @@ def alternate_process(g: Gate) -> Iterator[str]:
                 contents = contents.replace(row, "")
         if source == "src/adapters/qt/src/painted_glyph_icon.cpp":
             contents = contents.replace("auto clone() const -> QIconEngine* override", "")
-        for pattern in ALTERNATE_PROCESS_PATTERNS:
-            if g.m(contents, pattern):
+        for pattern, alternatives in ALTERNATE_PROCESS_CHECKS:
+            patterns = alternatives if g.prefilter else (pattern,)
+            if any(g.m(contents, part) for part in patterns):
                 yield say("Alternate process or shell API is forbidden in ", f"{source}: {pattern}")
 
 

@@ -1,5 +1,8 @@
 #include "bpr/application/local_draft_change_host.hpp"
 
+#include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_result.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -48,6 +51,8 @@ namespace bpr::application {
 			std::vector<core::run_change> Changes;
 			core::change_run_ref_report   Report;
 			std::string                   Failure;
+			/// [[BPR-2602]]. The run left a clean merge (`core::update_settled`).
+			bool Settled = false;
 		};
 
 		/// What a Revert did.
@@ -113,6 +118,9 @@ namespace bpr::application {
 		std::optional<local_change_ask>        Ask;
 		local_change_agent                     Agent;
 		std::optional<core::recorded_worktree> Recorded;
+		/// RFC-BPR-0145 ([[BPR-2572]]). The last run's changes, as they were
+		/// when a run that leaves hand edits was pressed.
+		std::vector<core::run_change> Earlier;
 
 		void publish()
 		{
@@ -182,6 +190,7 @@ namespace bpr::application {
 			Projection.RevertPath.clear();
 			Projection.RevertRefusal.clear();
 			Projection.Kind = aAsk.Kind;
+			Earlier         = aAsk.LeaveHandEdits ? Projection.Changes : std::vector<core::run_change>{ };
 			Ask             = std::move(aAsk);
 			Agent           = std::move(aAgent);
 			// The first change run for this draft and agent asks.
@@ -218,8 +227,10 @@ namespace bpr::application {
 		{
 			Projection.Stage = local_change_stage::recording;
 			Projection.Changes.clear();
+			Projection.Left.clear();
 			Projection.Report.clear();
 			Projection.Unasked = false;
+			Projection.Settled = false;
 			Projection.Answer.clear();
 			Projection.Ended.reset();
 			Projection.Shown.clear();
@@ -285,15 +296,30 @@ namespace bpr::application {
 				publish();
 				return;
 			}
-			const auto request  = core::compose_change_run_request({ .Kind         = Ask->Kind,
-																	 .Title        = Projection.Subject.Title,
-																	 .SourceBranch = Projection.Subject.SourceBranch,
-																	 .Words        = Ask->Words,
-																	 .Subject      = Ask->Subject,
-																	 .Path         = Ask->Path,
-																	 .FirstLine    = Ask->FirstLine,
-																	 .LastLine     = Ask->LastLine,
-																	 .Builds       = Agent.Builds });
+			// RFC-BPR-0145 ([[BPR-2572]]). What I edited by hand since the last
+			// run, and did not choose, the run is told to leave.
+			if (Ask->LeaveHandEdits) {
+				auto left = core::hand_edited(Earlier, *Recorded);
+				std::erase_if(left, [this](const std::string& aPath) { return std::ranges::find(Ask->Chosen, aPath) != Ask->Chosen.end(); });
+				Ask->Data += core::feedback_leave_data(left);
+				Projection.Left = std::move(left);
+			}
+			Earlier.clear();
+			const auto request  = core::compose_change_run_request({ .Kind             = Ask->Kind,
+																	 .Title            = Projection.Subject.Title,
+																	 .SourceBranch     = Projection.Subject.SourceBranch,
+																	 .Words            = Ask->Words,
+																	 .Subject          = Ask->Subject,
+																	 .Path             = Ask->Path,
+																	 .FirstLine        = Ask->FirstLine,
+																	 .LastLine         = Ask->LastLine,
+																	 .Builds           = Agent.Builds,
+																	 .PullRequest      = Ask->PullRequest,
+																	 .TargetRepository = Ask->TargetRepository,
+																	 .TargetRef        = Ask->TargetRef,
+																	 .ExpectedHead     = Ask->ExpectedHead,
+																	 .Guidance         = Ask->Guidance,
+																	 .Data             = Ask->Data });
 			Projection.Stage    = local_change_stage::running;
 			Projection.Question = request.Question;
 			Projection.Activity.reset();
@@ -310,7 +336,9 @@ namespace bpr::application {
 													  .Delivery     = Agent.Delivery,
 													  .Folder       = Projection.Subject.Worktree,
 													  .Builds       = Agent.Builds,
-													  .Change       = true };
+													  .Change       = true,
+													  // [[BPR-2602]]. A history run may run the author's Git.
+													  .Git = core::history_run(Ask->Kind) };
 			planned.Progress = [owner, generation = Generation](const core::agent_turn_activity& aActivity) {
 				owner->Decisions.post([host = owner, activity = aActivity, generation] {
 					if (!host->Stopped && generation == host->Generation && host->Projection.Stage == local_change_stage::running) {
@@ -390,7 +418,9 @@ namespace bpr::application {
 						observed.push_back(std::move(item));
 					}
 					static_cast<void>(aStop);
-					return { .Changes = core::compare_change_run(observed), .Report = core::report_ref_changes(record, aSubject.SourceBranch, status->Branch, status->Head, *refs) };
+					auto report  = core::report_ref_changes(record, aSubject.SourceBranch, status->Branch, status->Head, *refs);
+					auto settled = core::update_settled(report, *status);
+					return { .Changes = core::compare_change_run(observed), .Report = std::move(report), .Settled = settled };
 				},
 				[answer = std::move(aAnswer)](implementation& aSelf, observation aObserved) mutable {
 					const auto kind = aSelf.Ask->Kind;
@@ -403,13 +433,38 @@ namespace bpr::application {
 														 .Kind       = kind,
 														 .Note       = aSelf.Ask->Note };
 					aSelf.settle(std::move(aObserved.Failure));
-					aSelf.Projection.Ended   = kind;
-					aSelf.Projection.Answer  = turn.Answer;
+					aSelf.Projection.Ended = kind;
+					// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix's account without
+					// its report block; the turn keeps the whole answer for the report.
+					aSelf.Projection.Answer  = kind == core::change_run_kind::fix_feedback ? core::read_feedback_fix(turn.Answer, { }).Prose : turn.Answer;
 					aSelf.Projection.Changes = std::move(aObserved.Changes);
+					// [[BPR-2602]]. A history run's changes are commits on the
+					// branch: writing a file's old bytes back would not undo
+					// them, so none is offered Revert.
+					if (core::history_run(kind)) {
+						for (auto& change : aSelf.Projection.Changes) {
+							change.Revertible = false;
+						}
+					}
 					aSelf.Projection.Report  = core::ref_report_lines(kind, aObserved.Report);
 					aSelf.Projection.Unasked = core::reports_unasked(kind, aObserved.Report);
+					aSelf.Projection.Settled = aSelf.Projection.Failure.empty() && aObserved.Settled;
+					// RFC-BPR-0145 ([[BPR-2572]]). A file I edited by hand and did
+					// not choose is left as I left it: if the run changed it anyway,
+					// what was recorded before the run (my version) goes back.
+					auto putBack = std::vector<std::string>{ };
+					for (const auto& path : aSelf.Projection.Left) {
+						const auto found = std::ranges::find(aSelf.Projection.Changes, path, &core::run_change::Path);
+						if (found != aSelf.Projection.Changes.end() && found->Revertible) {
+							putBack.push_back(path);
+							aSelf.Projection.Report.push_back("Left as you edited it: " + path + ". The run changed it, so your version is put back.");
+						}
+					}
 					aSelf.Port.record(turn);
 					aSelf.publish();
+					for (const auto& path : putBack) {
+						aSelf.revert(path);
+					}
 				});
 		}
 

@@ -50,7 +50,11 @@ Tests are direct evidence, not naming evidence.
   the shipped publishing connection only for MikeMarcin/BPR-Test, and writes
   only through the window's own Publish and Approve with the grant those
   gestures issue. It makes, and with `--cleanup` closes, its own disposable
-  pull requests.
+  pull requests. `tests/end_to_end/author_git_live_course.py` ([[BPR-2603]])
+  pushes through the author's own Git rather than the application's GitHub
+  connection, so the publication grant does not cover it: by hand and opt-in
+  as well, it pushes one disposable `bpr-winauthor-*` branch to BPR-Test and
+  always deletes it again.
 - A scratch root in the system temporary directory is made by the test at a
   random name, only if nothing is at that name, owner-private, and removed
   only by the test that made it: `mkdtemp`, `QTemporaryDir`, the SQLite

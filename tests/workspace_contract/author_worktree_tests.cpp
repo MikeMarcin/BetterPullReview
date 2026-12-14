@@ -48,6 +48,13 @@ namespace {
 
 	constexpr auto hosted_url = std::string_view{ "https://ghe.example.test/acme/engine.git" };
 
+	/// [[BPR-2603]]. A worktree's path as the author's Git lists it names the
+	/// folder; on Windows Git writes `/` where the folder was made with `\`.
+	[[nodiscard]] bool same_folder(const std::string& aListed, const std::filesystem::path& aFolder)
+	{
+		return std::filesystem::path{ aListed }.lexically_normal() == aFolder.lexically_normal();
+	}
+
 	struct fixture
 	{
 		const git_runner&                                   Git;
@@ -278,7 +285,7 @@ namespace {
 		const auto renamed = aFixture.Root / "finder-ranking";
 		aFixture.Git(finder, { "worktree", "add", "--quiet", "--track", "-b", "ranking-local", renamed.string(), "refs/remotes/origin/" + aPullRequest.HeadRef });
 		auto selection = select();
-		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == renamed.string()
+		expect(selection.State == core::worktree_selection_state::found && same_folder(selection.Candidates.front().Path, renamed)
 				   && selection.Candidates.front().Basis == core::worktree_match_basis::tracking_branch && selection.Candidates.front().Branch == "ranking-local",
 			   "the worktree whose branch tracks the head under another name is found");
 		const auto untracked = aFixture.adopt(renamed, aPullRequest);
@@ -293,7 +300,7 @@ namespace {
 		const auto atHead = aFixture.Root / "finder-try";
 		aFixture.Git(finder, { "worktree", "add", "--quiet", "-b", "try-it", atHead.string(), std::string{ core::canonical_hex(*aPullRequest.Head).view() } });
 		selection = select();
-		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == renamed.string(), "a branch match outranks a commit match");
+		expect(selection.State == core::worktree_selection_state::found && same_folder(selection.Candidates.front().Path, renamed), "a branch match outranks a commit match");
 
 		// A second on the pull request's branch: the author chooses.
 		const auto named = aFixture.Root / "finder-named";
@@ -304,7 +311,7 @@ namespace {
 		// A worktree whose folder is gone is never offered.
 		std::filesystem::remove_all(named);
 		selection = select();
-		expect(selection.State == core::worktree_selection_state::found && selection.Candidates.front().Path == renamed.string(), "a worktree whose folder is gone is not one");
+		expect(selection.State == core::worktree_selection_state::found && same_folder(selection.Candidates.front().Path, renamed), "a worktree whose folder is gone is not one");
 		aFixture.Git(finder, { "worktree", "prune" });
 	}
 
@@ -586,11 +593,11 @@ namespace {
 		host.set_pull_request(pullRequest);
 		expect(port.Last.Discovery && port.Last.Discovery->State == application::worktree_discovery_state::looking, "a pull request read starts the look");
 		drain();
-		expect(port.Last.Discovery && port.Last.Discovery->State == application::worktree_discovery_state::done && port.Last.Discovery->Clone == first.string()
+		expect(port.Last.Discovery && port.Last.Discovery->State == application::worktree_discovery_state::done && same_folder(port.Last.Discovery->Clone, first)
 				   && !port.Last.Discovery->Linked,
-			   "the first clone in the folders is the dialog's, found in the clone folders");
-		expect(port.Last.Discovery->Selection.State == core::worktree_selection_state::found && port.Last.Discovery->Selection.Candidates.front().Path == worktree.string()
-				   && port.Last.Discovery->Selection.Candidates.front().Clone == linked.string(),
+			   "the first clone in the folders is the dialog's, found in the clone folders: " + (port.Last.Discovery ? port.Last.Discovery->Clone : std::string{ "none" }));
+		expect(port.Last.Discovery->Selection.State == core::worktree_selection_state::found && same_folder(port.Last.Discovery->Selection.Candidates.front().Path, worktree)
+				   && same_folder(port.Last.Discovery->Selection.Candidates.front().Clone, linked),
 			   "the worktree on the pull request's branch is found in whichever clone has it");
 		expect(port.Last.Offer.UseFound && !port.Last.Offer.SetUp && port.Last.Offer.ChooseExisting, "found: Use Found Worktree…, and no Set Up");
 
@@ -598,16 +605,16 @@ namespace {
 		links = { application::repository_link{ .Host = "ghe.example.test", .Repository = 0U, .Owner = "acme", .Name = "engine", .Path = linked.string(), .Remote = "origin" } };
 		host.look_again();
 		drain();
-		expect(port.Last.Discovery && port.Last.Discovery->Clone == linked.string() && port.Last.Discovery->Linked, "the clone linked for agent setup comes first, and says so");
+		expect(port.Last.Discovery && same_folder(port.Last.Discovery->Clone, linked) && port.Last.Discovery->Linked, "the clone linked for agent setup comes first, and says so");
 		links.front().Path = (aFixture.Root / "absent").string();
 		host.look_again();
 		drain();
-		expect(port.Last.Discovery && port.Last.Discovery->Clone == first.string() && !port.Last.Discovery->Linked, "a link that no longer serves is passed over for the folders'");
+		expect(port.Last.Discovery && same_folder(port.Last.Discovery->Clone, first) && !port.Last.Discovery->Linked, "a link that no longer serves is passed over for the folders'");
 
 		// The dialog's clone: its worktree on the pull request, and no plan for a second.
 		host.plan(linked.string(), { });
 		drain();
-		expect(port.Last.Planning && port.Last.Planning->Clone == linked.string() && !port.Last.Planning->Plan
+		expect(port.Last.Planning && same_folder(port.Last.Planning->Clone, linked) && !port.Last.Planning->Plan
 				   && port.Last.Planning->Existing.State == core::worktree_selection_state::found,
 			   "a clone that already has the worktree offers it and plans no set-up");
 		host.plan(first.string(), { });
@@ -655,9 +662,6 @@ try {
 		std::cout << "author-worktree:skipped (no Git)\n";
 		return EXIT_SUCCESS;
 	}
-#if defined(_WIN32)
-	std::cout << "author-worktree:skipped (the author's Git runs on POSIX only)\n";
-#else
 	auto scratch = tests::sqlite_contract::scratch_root{ "author-worktree" };
 	auto root    = std::filesystem::canonical(scratch.path());
 	auto profile = root / "profile";
@@ -710,7 +714,6 @@ try {
 	test_the_host_finds_and_rechecks(f, profile, executable);
 	test_batched_blobs(f, engine);
 	std::cout << "author-worktree:pass\n";
-#endif
 	return EXIT_SUCCESS;
 } catch (...) {
 	return bpr::tests::failing_exit();

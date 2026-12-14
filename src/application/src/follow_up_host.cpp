@@ -30,9 +30,11 @@ namespace bpr::application {
 		/// Each follow-up's run going, by key.
 		std::map<std::string, std::stop_source> Stops;
 		std::map<std::string, std::string>      Failures;
-		follow_up_projection                    Projection;
-		bool                                    Stopped = false;
-		std::atomic_size_t                      Outstanding{ 0U };
+		/// [[BPR-2323]]. The protocol each follow-up last ran its agent with.
+		std::map<std::string, core::agent_protocol> Agents;
+		follow_up_projection                        Projection;
+		bool                                        Stopped = false;
+		std::atomic_size_t                          Outstanding{ 0U };
 
 		void publish()
 		{
@@ -69,14 +71,32 @@ namespace bpr::application {
 
 		/// [[BPR-2322]]. One `agent.side_chat` line: what it was about and how
 		/// it ended, with lengths and no words.
-		void log(const core::operation_action aAction, const core::side_chat_trace& aTrace, const std::uint32_t aMilliseconds, const bool aStarted = false,
+		/// [[BPR-2323]]. It names the follow-up `aKey` by its subject, and the
+		/// agent it last ran with.
+		void log(const std::string& aKey, const core::operation_action aAction, core::side_chat_trace aTrace, const std::uint32_t aMilliseconds, const bool aStarted = false,
 				 const core::operation_failure aRunFailure = core::operation_failure::none) const noexcept
 		{
 			auto failure = aRunFailure;
 			if (failure == core::operation_failure::none && aTrace.Refusal != core::follow_up_refusal::none) {
 				failure = core::operation_failure::refused;
 			}
-			record_operation(Log.get(), { .Action = aAction, .Failure = aStarted ? core::operation_failure::none : failure, .DurationMilliseconds = aMilliseconds, .SideChat = aStarted ? core::side_chat_trace{ .Item = aTrace.Item, .Round = aTrace.Round, .Apply = aTrace.Apply, .QuestionChars = aTrace.QuestionChars, .BeforeChars = aTrace.BeforeChars } : aTrace }, aStarted);
+			if (const auto agent = Agents.find(aKey); !aTrace.Agent && agent != Agents.end()) {
+				aTrace.Agent = agent->second;
+			}
+			auto line = aTrace;
+			if (aStarted) {
+				line = core::side_chat_trace{ .Item = aTrace.Item, .Round = aTrace.Round, .Apply = aTrace.Apply, .QuestionChars = aTrace.QuestionChars, .BeforeChars = aTrace.BeforeChars, .Agent = aTrace.Agent };
+			}
+			record_operation(Log.get(), { .Action = aAction, .Failure = aStarted ? core::operation_failure::none : failure, .DurationMilliseconds = aMilliseconds, .SideChat = line }, aStarted, side_chat_subject(aKey));
+		}
+
+		/// [[BPR-2323]]. Every line about `aKey` names `aAgent`'s protocol
+		/// from now on.
+		void note_agent(const std::string& aKey, const follow_up_agent& aAgent)
+		{
+			if (aAgent.Protocol) {
+				Agents[aKey] = *aAgent.Protocol;
+			}
 		}
 
 		/// Settles the answer to the run `aId` of the follow-up `aKey`, on the
@@ -105,8 +125,8 @@ namespace bpr::application {
 			if (const auto& proposal = found->second.Proposal; aAction == core::operation_action::side_chat_propose && proposal && proposal->Id == aId) {
 				aTrace.AfterChars = core::character_count(proposal->Text);
 			}
-			log(aAction, aTrace, aWatch.milliseconds(), false, aStopped ? core::operation_failure::cancelled : !aReply ? core::operation_failure::operation_failed
-																													   : core::operation_failure::none);
+			log(aKey, aAction, aTrace, aWatch.milliseconds(), false, aStopped ? core::operation_failure::cancelled : !aReply ? core::operation_failure::operation_failed
+																															 : core::operation_failure::none);
 			Stops.erase(aKey);
 			if (aStopped) {
 				Failures[aKey] = "Stopped.";
@@ -123,7 +143,8 @@ namespace bpr::application {
 		void run(const std::string& aKey, follow_up_agent aAgent, core::follow_up_request aRequest, core::side_chat_trace aTrace)
 		{
 			const auto action = aTrace.Apply ? core::operation_action::side_chat_propose : core::operation_action::side_chat_ask;
-			log(action, aTrace, 0U, true);
+			note_agent(aKey, aAgent);
+			log(aKey, action, aTrace, 0U, true);
 			auto stop   = std::stop_source{ };
 			Stops[aKey] = stop;
 			Failures.erase(aKey);
@@ -207,8 +228,9 @@ namespace bpr::application {
 			aAgent.Asked = state->PendingQuestion;
 			self.run(self.Open, std::move(aAgent), std::move(*step.Request), trace);
 		} else {
+			self.note_agent(self.Open, aAgent);
 			trace.Refusal = step.Refusal;
-			self.log(core::operation_action::side_chat_ask, trace, 0U);
+			self.log(self.Open, core::operation_action::side_chat_ask, trace, 0U);
 		}
 		self.publish();
 		return step.Refusal;
@@ -227,8 +249,9 @@ namespace bpr::application {
 			aAgent.Asked = core::follow_up_apply_words(aApply);
 			self.run(self.Open, std::move(aAgent), std::move(*step.Request), trace);
 		} else {
+			self.note_agent(self.Open, aAgent);
 			trace.Refusal = step.Refusal;
-			self.log(core::operation_action::side_chat_propose, trace, 0U);
+			self.log(self.Open, core::operation_action::side_chat_propose, trace, 0U);
 		}
 		self.publish();
 		return step.Refusal;
@@ -259,7 +282,7 @@ namespace bpr::application {
 		const auto proposed = state->Proposal ? std::optional{ state->Proposal->Apply } : std::nullopt;
 		const auto after    = state->Proposal ? core::character_count(state->Proposal->Text) : 0U;
 		auto       decided  = core::apply_follow_up(*state, aProposal, aCurrent);
-		self.log(core::operation_action::side_chat_apply,
+		self.log(self.Open, core::operation_action::side_chat_apply,
 				 { .Item        = state->Subject.Kind,
 				   .Round       = static_cast<std::uint32_t>(state->Rounds.size()),
 				   .Apply       = decided.Refusal == core::follow_up_refusal::none ? decided.Apply : proposed.value_or(decided.Apply),
@@ -284,7 +307,7 @@ namespace bpr::application {
 		if (!core::discard_follow_up(*state, aProposal)) {
 			return false;
 		}
-		self.log(core::operation_action::side_chat_discard, trace, 0U);
+		self.log(self.Open, core::operation_action::side_chat_discard, trace, 0U);
 		self.publish();
 		return true;
 	}
@@ -316,7 +339,7 @@ namespace bpr::application {
 		const auto before  = state->Edit ? core::character_count(state->Edit->Before.Comment) : 0U;
 		const auto after   = state->Edit ? core::character_count(state->Edit->After.Comment) : 0U;
 		auto       decided = core::apply_follow_up_edit(*state, aProposal, aScope, self.facts_of(*state));
-		self.log(core::operation_action::side_chat_apply,
+		self.log(self.Open, core::operation_action::side_chat_apply,
 				 { .Item        = state->Subject.Kind,
 				   .Round       = static_cast<std::uint32_t>(state->Rounds.size()),
 				   .Apply       = core::follow_up_apply::edit_finding,
@@ -341,10 +364,20 @@ namespace bpr::application {
 			return false;
 		}
 		// [[BPR-2323]]. A proposed edit of a finding, discarded.
-		self.log(core::operation_action::side_chat_discard,
+		self.log(self.Open, core::operation_action::side_chat_discard,
 				 { .Item = state->Subject.Kind, .Round = static_cast<std::uint32_t>(state->Rounds.size()), .Apply = core::follow_up_apply::edit_finding, .BeforeChars = before, .AfterChars = after }, 0U);
 		self.publish();
 		return true;
+	}
+
+	void follow_up_host::note(const core::operation_action aAction, const std::string& aKey, core::side_chat_trace aTrace) const noexcept
+	{
+		const auto& self = *Implementation;
+		if (const auto found = self.Held.find(aKey); found != self.Held.end()) {
+			aTrace.Item  = found->second.Subject.Kind;
+			aTrace.Round = static_cast<std::uint32_t>(found->second.Rounds.size());
+		}
+		self.log(aKey, aAction, aTrace, 0U);
 	}
 
 	void follow_up_host::stop()

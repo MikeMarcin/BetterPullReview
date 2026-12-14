@@ -63,7 +63,12 @@ namespace {
 		[[nodiscard]] auto submit_and_reconcile(const application::review_mutation_request&, std::stop_token) -> application::review_mutation_submission override
 		{
 			++Calls;
-			auto submission              = application::review_mutation_submission{ };
+			auto submission = application::review_mutation_submission{ };
+			if (RefuseBody) {
+				// [[BPR-2323]]. The publication policy's refusal: nothing sent.
+				submission.Result = std::unexpected(review_mutation_failure::incompatible_body);
+				return submission;
+			}
 			submission.Result            = application::review_mutation_receipt{ .ServerCommentId = std::string{ canary } };
 			submission.Reconciliation    = std::vector<application::review_comment_projection>(3U);
 			submission.MutationAttempted = true;
@@ -114,7 +119,8 @@ namespace {
 		void               repair_pending_publications(std::stop_token) override { ++Calls; }
 		[[nodiscard]] auto capabilities() const -> application::review_provider_capabilities override { return { .Reacts = true, .RequestsReviewers = true }; }
 
-		int Calls = 0;
+		int  Calls      = 0;
+		bool RefuseBody = false;
 	};
 
 	void expect_private(const recording_log& aLog)
@@ -200,6 +206,21 @@ namespace {
 		auto* const bare     = unlogged.get();
 		expect(application::with_review_mutation_diagnostics(std::move(unlogged), nullptr).get() == bare, "no log leaves the provider as it is");
 		expect(application::with_review_mutation_diagnostics(nullptr, log) == nullptr, "no provider stays none");
+
+		// [[BPR-2323]]. A publish the policy refuses before any request (a
+		// suggestion that can only go on the file) is a failed line naming
+		// why, and that nothing was written.
+		auto        policy  = std::make_shared<recording_log>();
+		auto        refuser = std::make_unique<scripted_provider>();
+		auto* const refused = refuser.get();
+		refused->RefuseBody = true;
+		auto checked        = application::with_review_mutation_diagnostics(std::move(refuser), policy);
+		expect(checked->submit_and_reconcile({ }, { }).Result.error() == review_mutation_failure::incompatible_body, "the refusal passes through");
+		const auto line = core::parse_operation_diagnosis(policy->line(policy->Events.size() - 1U));
+		expect(policy->Events.size() == 2U && policy->Events.back().Outcome == diagnostic_outcome::failed && line && line->Action == core::operation_action::publish_comment
+				   && line->Failure == core::operation_failure::incompatible_body && !line->Written,
+			   "a publish refused before any request is one failed line with its reason, nothing written");
+		expect_private(*policy);
 	}
 
 	void test_failure_names()

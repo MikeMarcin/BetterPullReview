@@ -265,6 +265,18 @@ namespace bpr::qt {
 				AddressFeedbackDispatch();
 			}
 		});
+		// RFC-BPR-0145 AC07 ([[BPR-2573]]). My unsent replies, read together.
+		RepliesButton = new QPushButton{ main };
+		RepliesButton->setObjectName(QStringLiteral("overviewReplies"));
+		RepliesButton->setAccessibleDescription(QStringLiteral("Opens every unsent reply of yours on this pull request in one view; nothing is sent"));
+		RepliesButton->setToolTip(QStringLiteral("Read and edit your unsent replies together. Nothing is sent."));
+		RepliesButton->hide();
+		titleRow->addWidget(RepliesButton, 0, Qt::AlignTop);
+		connect(RepliesButton, &QPushButton::clicked, this, [this] {
+			if (RepliesDispatch) {
+				RepliesDispatch();
+			}
+		});
 		headerLayout->addLayout(titleRow);
 
 		Summary = new QLabel{ main };
@@ -274,13 +286,17 @@ namespace bpr::qt {
 		Summary->setWordWrap(true);
 		Summary->setForegroundRole(QPalette::PlaceholderText);
 		headerLayout->addWidget(Summary);
+		// [[BPR-2602]], owner 2026-12-09: "let's remove it from overview, but
+		// we can have status still have a shortcut that takes you to author
+		// tab and does it". Status's suggestion is the one button: it opens
+		// Author and starts the update there, in the author's own worktree.
 		const auto makeUpdateButton = [this](QWidget* aContainer, const QString& aObjectName, const bool aRequireConflict) {
 			auto* const button = new quiet_push_button{ tr("Update from target with agent"), aContainer };
 			// The chip paints its whole rect, including space Cocoa reserves for a native bezel.
 			button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 			wear_agent_accent(*button, palette());
 			button->setObjectName(aObjectName);
-			button->setToolTip(tr("Ask the agent to merge the target branch and push the updated pull request branch"));
+			button->setToolTip(tr("Open Author and ask the agent to merge the target branch into your worktree. Nothing is pushed until you Push."));
 			button->hide();
 			connect(button, &QPushButton::clicked, this, [this, aRequireConflict] {
 				if (Projection && Projection->UpdateFromTarget && UpdateFromTargetDispatch
@@ -290,8 +306,6 @@ namespace bpr::qt {
 			});
 			return button;
 		};
-		UpdateFromTarget = makeUpdateButton(main, QStringLiteral("overviewUpdateFromTarget"), false);
-		headerLayout->addWidget(UpdateFromTarget, 0, Qt::AlignLeft);
 		// What GitHub said when it refused, under the summary.
 		ReadyStatus = new QLabel{ main };
 		ReadyStatus->setObjectName(QStringLiteral("overviewReadyForReviewStatus"));
@@ -1015,7 +1029,7 @@ namespace bpr::qt {
 			return std::pair{ row, link };
 		};
 		std::tie(NewThreadsRow, NewThreadsGo) = addLink(QStringLiteral("overviewNewThreads"), QStringLiteral("overviewGoToNewThreads"), QStringLiteral("overviewNewThreadsText"),
-														QStringLiteral("Open Threads with Only new on"));
+														QStringLiteral("Open Discuss's Tree with Only new on"));
 		connect(NewThreadsGo, &QAbstractButton::clicked, this, [this] {
 			if (NewThreadsDispatch) {
 				NewThreadsDispatch();
@@ -1255,5 +1269,30 @@ namespace bpr::qt {
 	auto pull_request_overview_page::address_feedback_button() const noexcept -> QAbstractButton*
 	{
 		return AddressFeedback;
+	}
+
+	void pull_request_overview_page::set_replies_offered(const std::size_t aReplies)
+	{
+		if (RepliesButton == nullptr) {
+			return;
+		}
+		const auto words = aReplies == 1U ? QStringLiteral("1 reply") : QStringLiteral("%1 replies").arg(aReplies);
+		if (RepliesButton->text() != words) {
+			RepliesButton->setText(words);
+			RepliesButton->setAccessibleName(QStringLiteral("Read your %1").arg(words));
+		}
+		if (RepliesButton->isVisibleTo(this) != (aReplies > 0U)) {
+			RepliesButton->setVisible(aReplies > 0U);
+		}
+	}
+
+	void pull_request_overview_page::set_replies_dispatch(std::function<void()> aDispatch)
+	{
+		RepliesDispatch = std::move(aDispatch);
+	}
+
+	auto pull_request_overview_page::replies_button() const noexcept -> QAbstractButton*
+	{
+		return RepliesButton;
 	}
 }

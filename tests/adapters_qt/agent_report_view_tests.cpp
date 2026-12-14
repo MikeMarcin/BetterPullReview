@@ -34,6 +34,7 @@
 #include <QMouseEvent>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStyleFactory>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -343,7 +344,13 @@ namespace {
 	/// takes more lines in the same column, zoomed out fewer, and nothing
 	/// pans sideways. A report first shown at a zoom (the window's stored
 	/// zoom at start) wraps as one zoomed live.
-	void check_text_zoom_rewraps()
+	///
+	/// `aBarTakesRoom`: run under a style whose scroll bar takes room
+	/// (Fusion, as Windows' own). A Windows run found the 900 pixel pane's
+	/// column 14 pixels narrower at 150%, where the zoomed page first needs
+	/// the bar: "the column keeps its width at 150% in a 900 pixel pane: 754
+	/// not 768". The bar stands in the page's right margin instead.
+	void check_text_zoom_rewraps(const bool aBarTakesRoom = false)
 	{
 		namespace core      = bpr::core;
 		const auto opening  = QStringLiteral("Every reader of this paragraph");
@@ -364,6 +371,15 @@ namespace {
 			host.show();
 			present(*view);
 			bpr::tests::wait_for_state([&] { return view->dressed_shown() && paragraph_on_page(*view, opening).Lines > 0; }, "the report is a page with its paragraph" + pane, { });
+			auto* const scroll       = view->findChild<QScrollArea*>(QStringLiteral("agentReportScroll"));
+			const auto  barTakesRoom = [&] { return scroll->verticalScrollBar()->isVisible() && scroll->viewport()->width() < scroll->width(); };
+			if (aBarTakesRoom && paneWidth < 1'200) {
+				// The pane just taller than the page at Actual Size: no bar
+				// there, and the zoomed page needs one, whatever the fonts.
+				expect(scroll != nullptr && scroll->widget() != nullptr, "the report's page scrolls in its scroll area" + pane);
+				host.resize(paneWidth, host.height() - scroll->viewport()->height() + scroll->widget()->minimumSizeHint().height() + 2);
+				bpr::tests::wait_for_state([&] { return !scroll->verticalScrollBar()->isVisible() && paragraph_on_page(*view, opening).Lines > 0; }, "at Actual Size the page fits without the bar" + pane, { });
+			}
 			const auto actual = paragraph_on_page(*view, opening);
 			const auto column = actual.Column;
 			std::cout << "BPR text zoom" << pane << ": 100% " << actual.Lines << " lines, column " << column << "\n";
@@ -382,6 +398,11 @@ namespace {
 				return zoomed;
 			};
 			const auto larger = check(150U, "150%");
+			if (aBarTakesRoom && paneWidth < 1'200) {
+				// Negative control: the bar is there and takes its room, so
+				// the column's steady width above is the margin's doing.
+				expect(barTakesRoom(), "zoomed in, the page needs the scroll bar and the bar takes room" + pane);
+			}
 			expect(larger.Lines > actual.Lines, "zoomed in, the paragraph takes more lines" + pane + ": " + std::to_string(larger.Lines) + " against " + std::to_string(actual.Lines));
 			const auto smaller = check(67U, "67%");
 			expect(smaller.Lines < actual.Lines, "zoomed out, the paragraph takes fewer lines" + pane + ": " + std::to_string(smaller.Lines) + " against " + std::to_string(actual.Lines));
@@ -1373,6 +1394,9 @@ try {
 	check_text_zoom_rewraps();
 	check_question_link();
 	check_long_report_renders();
+	// Last: the style stays Fusion for the rest of the run.
+	QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+	check_text_zoom_rewraps(true);
 	std::cout << "AGENT_REPORT_VIEW_OK\n";
 	return EXIT_SUCCESS;
 } catch (const std::exception& aError) {

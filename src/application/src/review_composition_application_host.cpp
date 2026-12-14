@@ -235,6 +235,58 @@ namespace bpr::application {
 			return result;
 		});
 	}
+	auto review_composition_application_host::draft_thread_replies(const core::private_review_binding& aBinding, std::vector<std::pair<std::string, std::string>> aReplies,
+																   const bool aReplace) -> private_run_result<durable_draft_commit>
+	{
+		return attempt([&] {
+			const auto f = take(Store.frontier());
+			require(f.Scope == aBinding.Scope && f.NextIdentity != 0 && aBinding.Comparison.has_value(), core::private_review_refusal::bounds);
+			auto records = take(Store.list_drafts());
+			std::erase_if(records, [&](const auto& aRecord) { return aRecord.Binding.Revision.HeadOid != aBinding.Revision.HeadOid; });
+			auto drafts = std::vector<review_comment_draft>{ };
+			for (const auto& record : records) {
+				drafts.push_back(record.Draft.Draft);
+			}
+			durable_draft_commit result;
+			result.Scope = f.Scope;
+			auto write   = private_store_write{ .ExpectedNextIdentity = f.NextIdentity };
+			auto next    = f.NextIdentity;
+			auto taken   = std::set<std::string>{ };
+			for (auto& [thread, body] : aReplies) {
+				require(!thread.empty() && thread.size() <= core::maximum_shared_draft_reply_bytes, core::private_review_refusal::bounds);
+				if (!taken.insert(thread).second) {
+					continue;
+				}
+				if (const auto open = core::reopen_thread_reply(drafts, thread)) {
+					// RFC-BPR-0145 ([[BPR-2572]]). A redraft takes the place of
+					// the unsent reply's words; it is still the same draft.
+					const auto found = std::ranges::find_if(records, [&](const auto& aRecord) { return aRecord.Draft.Draft.Id == *open; });
+					if (!aReplace || found == records.end() || found->Draft.Draft.State != core::review_draft_state::drafting || found->Draft.Draft.Body == body) {
+						continue;
+					}
+					auto held      = found->Draft;
+					held.Scope     = core::review_draft_scope_id{ 1 };
+					const auto now = core::apply(held, { .Command = { held.Draft.Id, core::review_draft_command_kind::edit, std::move(body) }, .ExpectedRevision = held.Revision, .Scope = held.Scope });
+					require(now.Refusal == core::revisioned_draft_refusal::none && now.Changed, core::private_review_refusal::bounds);
+					auto edited        = *found;
+					edited.Draft       = now.Accepted;
+					edited.Draft.Scope = { };
+					result.Records.push_back(edited);
+					write.Drafts.push_back({ std::move(edited), found->Draft.Revision });
+					continue;
+				}
+				require(next < maximum_private_identity, core::private_review_refusal::bounds);
+				private_draft_record record{ aBinding,
+											 { { core::review_draft_id{ next++ }, core::thread_reply_anchor(*aBinding.Comparison), std::move(body), core::review_draft_state::drafting, thread }, 1, { }, { } } };
+				result.Records.push_back(record);
+				write.Drafts.push_back({ std::move(record), 0 });
+			}
+			if (!write.Drafts.empty()) {
+				take(Store.commit(write));
+			}
+			return result;
+		});
+	}
 	auto review_composition_application_host::carry_thread_replies(const core::private_review_binding& aBinding) -> private_run_result<durable_draft_commit>
 	{
 		return attempt([&] {

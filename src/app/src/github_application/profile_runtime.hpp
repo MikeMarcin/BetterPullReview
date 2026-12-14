@@ -80,6 +80,8 @@
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/system_tray_notification_sink.hpp"
 #include "gh_cli_transport.hpp"
+#include "github_application/babysat_preparation_runner.hpp"
+#include "github_application/babysat_update_reader.hpp"
 #include "github_application/device_authorization_composition.hpp"
 #include "github_application/github_presentation_projections.hpp"
 #include "github_application/observed_completion_lane.hpp"
@@ -275,6 +277,9 @@ namespace bpr::app {
 			std::function<void(bool, const QString&)>                         PresentActivity;
 			/// RFC-BPR-0138 ([[BPR-2553]]). The profile's babysitting, as windows show it.
 			std::function<void(const application::babysitting_projection&)> PresentBabysitting;
+			/// RFC-BPR-0144 ([[BPR-2567]]). A raise's notification opens the
+			/// pull request's status in the window.
+			std::function<bool(const core::pull_request_ref&)> OpenBabysittingStatus;
 			/// [[BPR-1867]]. Pull requests a poll found new activity on: a
 			/// window showing one reads it again by itself.
 			std::function<void(const std::vector<core::pull_request_ref>&)> ActivityArrived;
@@ -300,6 +305,21 @@ namespace bpr::app {
 		void activate_babysitting();
 		/// \brief [[BPR-2553]]. Hands every window the babysitting it shows.
 		void present_babysitting();
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). Reads the next due update of a
+		/// babysat reviewed pull request, one at a time, and records what
+		/// it decided: an automatic Seen marks no comment read.
+		void read_babysat_updates();
+		void settle_babysat_update(std::optional<babysat_update_reading> aReading);
+		void settle_waiting_babysat_updates(const application::queue_landing_projection& aProjection);
+		/// \brief RFC-BPR-0141 ([[BPR-2562]]). The runs a decided update of a
+		/// reviewed babysat pull request asks for, as the core decides them;
+		/// whether each starts is the babysitting host's admission.
+		void prepare_babysat_update(const babysat_update_reading& aReading);
+#if defined(BPR_AGENT_INTEGRATIONS)
+		/// \brief [[BPR-2562]]. The agent a window composed for babysitting
+		/// to run preparation on, or none.
+		void set_preparation_agent(std::optional<babysat_preparation_agent_context> aAgent);
+#endif
 		/// \brief RFC-BPR-0138 ([[BPR-2553]]). The Settings defaults new
 		/// babysitting takes, on Home & queue.
 		void attach_babysitting_settings(qt::settings_window& aSettings);
@@ -344,7 +364,7 @@ namespace bpr::app {
 		std::optional<core::bpr_window_context>               Focused;
 		[[nodiscard]] auto                                    current(const core::bpr_window_context& aContext) const noexcept -> bool override;
 		void                                                  publish(const application::queue_landing_projection& aProjection) override;
-		void                                                  observe_recent_drafts(const application::queue_landing_projection& aProjection);
+		void                                                  observe_recent_facts(const application::queue_landing_projection& aProjection);
 		class epoch_contexts final : public application::epoch_window_context_port
 		{
 		public:
@@ -697,6 +717,8 @@ namespace bpr::app {
 #if defined(BPR_BUILD_TESTING)
 		/// [[BPR-2249]]. Set, the queue store refuses one-record writes.
 		std::shared_ptr<std::atomic<bool>> QueueStoreRefusesForTesting = std::make_shared<std::atomic<bool>>(false);
+		/// [[BPR-2228]]. Runs before the queue restore reads the store.
+		std::function<void(std::stop_token)> BeforeQueueRestoreForTesting;
 #endif
 		std::unique_ptr<composition_queue_refresh> QueueRefresh;
 		// [[BPR-0990]]. The profile's one discovery scheduler and its clock.
@@ -794,8 +816,31 @@ namespace bpr::app {
 		std::unique_ptr<qt::pull_request_activity_notification_sink> BabysittingSink;
 		std::unique_ptr<qt::pull_request_activity_timer>             BabysittingTimer;
 		std::unique_ptr<babysat_local_drafts>                        BabysittingLocal;
-		std::unique_ptr<application::babysitting_host>               Babysitting;
-		QPointer<qt::babysitting_options_form>                       BabysittingDefaults;
+#if defined(BPR_AGENT_INTEGRATIONS)
+		/// RFC-BPR-0141 ([[BPR-2562]]). The preparation runs' machinery, the
+		/// timer that stops one past its time, and the agent a window
+		/// composed for them. They outlive the host.
+		std::optional<babysat_preparation_agent_context> PreparationAgent;
+		std::unique_ptr<babysat_preparation_runner>      BabysatPreparation;
+		std::unique_ptr<qt::pull_request_activity_timer> BabysatPreparationTimer;
+#endif
+		std::unique_ptr<application::babysitting_host> Babysitting;
+		QPointer<qt::babysitting_options_form>         BabysittingDefaults;
+		/// RFC-BPR-0140 ([[BPR-2559]]). Reads a babysat reviewed pull
+		/// request's update with no window open, into the clone the review
+		/// window uses. Made on the first due update; after the babysitting
+		/// host, so it goes first. The heads it tried, so a failed read is
+		/// not sent again until the head moves.
+		std::unique_ptr<babysat_update_reader>                   BabysatUpdates;
+		std::set<std::pair<core::pull_request_ref, std::string>> BabysatUpdatesTried;
+		/// RFC-BPR-0140 ([[BPR-2560]]). An update with nothing new, read
+		/// before Home's row is at its head: decided at once without a
+		/// Seen, and kept (the latest per pull request) until a queue
+		/// projection holds the row at that head, then decided again against it,
+		/// whose facts (a dismissed approval, a new request) say whether the
+		/// Seen is mine.
+		std::map<core::pull_request_ref, babysat_update_reading> BabysatUpdatesWaiting;
+		bool                                                     BabysatUpdatesWaitingPosted = false;
 #if defined(BPR_AGENT_INTEGRATIONS)
 		/// [[BPR-2181]], RFC-BPR-0126 AC01. The review agent runtimes the
 		/// queue host starts the Agent tab's turns on: one per review session,

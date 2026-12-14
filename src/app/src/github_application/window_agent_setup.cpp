@@ -488,10 +488,22 @@ namespace bpr::app {
 		}
 		// [[BPR-1861]]. The draft opens with the Conventional Comments
 		// label the agent wrote already in the label control.
-		const auto text    = core::read_agent_comment_suggestion(finding.SuggestedComment && !finding.SuggestedComment->empty() ? *finding.SuggestedComment : finding.Claim).Body;
-		const auto lines   = agent_draft_lines(*surface->current_result(), side, finding.Lines, text);
-		const auto at      = lines.Anchor;
-		auto       refused = [state] { state(qt::agent_finding_card_state::refused, QStringLiteral("Not drafted: resolve the draft open at that line first.")); };
+		auto       text  = core::read_agent_comment_suggestion(finding.SuggestedComment && !finding.SuggestedComment->empty() ? *finding.SuggestedComment : finding.Claim).Body;
+		auto       lines = agent_draft_lines(*surface->current_result(), side, finding.Lines, text);
+		const auto at    = lines.Anchor;
+		// [[BPR-2323]]. On the whole pull request's diff, a suggestion on
+		// lines GitHub attaches no line comment to is drafted as a code
+		// block, which a file comment can carry, and the card says so.
+		if (const auto source = !SelectedDiffPublication->Key.Filter ? whole_diff_source(finding.Path) : std::nullopt) {
+			const auto route = core::route_github_comment(core::place_on_github_diff(source->BaseToHead, at.Side, at.Line, lines.StartLine), presented_off_hunk_fact(false));
+			if (auto drawn = core::finding_draft_for_route(text, finding.Path, route); drawn != text) {
+				const auto first = lines.StartLine.value_or(at.Line) + 1U;
+				const auto where = first == at.Line + 1U ? QStringLiteral("Line %1 is").arg(first) : QStringLiteral("Lines %1–%2 are").arg(first).arg(at.Line + 1U);
+				text             = std::move(drawn);
+				lines.Said       = QStringLiteral("%1 not in this pull request's changes, so its suggested change was drafted as a code block: Post on file posts it, without Commit suggestion.").arg(where);
+			}
+		}
+		auto refused = [state] { state(qt::agent_finding_card_state::refused, QStringLiteral("Not drafted: resolve the draft open at that line first.")); };
 		// [[BPR-2325]]. The draft it made is kept with it, so deleting that
 		// draft opens the finding again.
 		auto done = [this, state, said = lines.Said] { state(qt::agent_finding_card_state::drafted, said, ReviewDraft && ReviewDraft->Id.value() <= core::maximum_private_identity ? ReviewDraft->Id.value() : 0U); };
@@ -947,7 +959,13 @@ namespace bpr::app {
 			return;
 		}
 		std::erase(OutdatedFindingDrafts, aFinding.Key);
-		write_finding_draft(now->Draft, core::finding_draft_body(aFinding.Comment.toStdString()), [this, key = aFinding.Key](const bool aChanged) {
+		auto body = core::finding_draft_body(aFinding.Comment.toStdString());
+		// [[BPR-2323]]. Logged once the edit is kept or refused.
+		const auto trace = core::side_chat_trace{ .Item = core::follow_up_subject_kind::suggested_comment, .Apply = core::follow_up_apply::update_draft, .BeforeChars = core::character_count(now->Draft.Draft.Body), .AfterChars = core::character_count(body) };
+		write_finding_draft(now->Draft, std::move(body), [this, key = aFinding.Key, chat = report_side_chat_key(aFinding), trace](const bool aChanged) {
+			auto line    = trace;
+			line.Refusal = aChanged ? core::follow_up_refusal::none : core::follow_up_refusal::target_changed;
+			note_side_chat(core::operation_action::side_chat_update_draft, chat, line);
 			if (Closing || Window == nullptr || Window->report_view() == nullptr) {
 				return;
 			}
@@ -992,7 +1010,13 @@ namespace bpr::app {
 		if (!now || now->Decided.Kind != core::finding_draft_revision_kind::edited) {
 			return;
 		}
-		write_finding_draft(now->Draft, core::finding_draft_body(aRevised), [this, aSession, aOrdinal](const bool aChanged) {
+		auto body = core::finding_draft_body(aRevised);
+		// [[BPR-2323]]. Logged once the edit is kept or refused.
+		const auto trace = core::side_chat_trace{ .Item = core::follow_up_subject_kind::suggested_comment, .Apply = core::follow_up_apply::update_draft, .BeforeChars = core::character_count(now->Draft.Draft.Body), .AfterChars = core::character_count(body) };
+		write_finding_draft(now->Draft, std::move(body), [this, aSession, aOrdinal, trace](const bool aChanged) {
+			auto line    = trace;
+			line.Refusal = aChanged ? core::follow_up_refusal::none : core::follow_up_refusal::target_changed;
+			note_side_chat(core::operation_action::side_chat_update_draft, card_side_chat_key(aSession, aOrdinal), line);
 			if (!aChanged && !Closing && Window != nullptr && Window->agent_tab() != nullptr) {
 				Window->agent_tab()->present_finding_draft_outdated(aSession, aOrdinal, true);
 			}
@@ -1927,7 +1951,6 @@ namespace bpr::app {
 	/// workspace's.
 	void github_application::implementation::stop_agent_setup_check()
 	{
-		PendingTargetUpdate.reset();
 		if (!Closing && AgentSetup) {
 			AgentSetupWorkspaceStop.request_stop();
 			if (std::exchange(AgentSetupWorkspaceWaiting, false)) {
@@ -2151,8 +2174,15 @@ namespace bpr::app {
 		bind_suggest_change();
 		// A comment GitHub cannot attach: Ask the agent to place it.
 		bind_agent_placement();
-		tab->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer) {
+		tab->set_ask_more_dispatch([this](const QString& aQuestion, const QString& aAnswer, const bool aCheckAnswer) {
 			AskMoreSeed = std::pair{ aQuestion.toStdString(), aAnswer.toStdString() };
+			// [[BPR-2604]], [[BPR-2606]]. Ask more on a check answer continues
+			// as an ordinary Agent tab turn, its MCP servers as the agent's
+			// setting says: the check's chip goes, so the next question is
+			// that conversation's turn and not another check question.
+			if (aCheckAnswer) {
+				dismiss_asked_conversation();
+			}
 		});
 		tab->set_conversation_dismiss([this] { dismiss_asked_conversation(); });
 		tab->set_answer_draft_target([this] { return decide_answer_draft(); });
@@ -2971,19 +3001,70 @@ namespace bpr::app {
 		}
 		Window->agent_programs()->present(aProjection.Preferences, std::move(found));
 		// RFC-BPR-0141 ([[BPR-2561]]). The agent babysitting would have prepare
-		// answers is the one set up: the preferred entry, or the first. Check
-		// tools are RFC-BPR-0143's and none are named yet.
+		// answers is the one set up: the preferred entry, or the first.
 		if (Profile != nullptr && Profile->Babysitting != nullptr) {
 			const auto& agents = aProjection.Preferences.Agents;
 			const auto  chosen = std::ranges::find(agents, aProjection.Preferences.PreferredAgent, &core::agent_entry::Id);
 			const auto* entry  = chosen != agents.end() ? &*chosen : agents.empty() ? nullptr
 																					: &agents.front();
-			auto        agent  = std::optional<core::babysat_preparation_agent>{ };
+			// [[BPR-2562]]. With no agent added, the installed one the setup
+			// found and the window offers, as a press with none added asks.
+			auto installed        = std::optional<core::agent_entry>{ };
+			auto installedProfile = core::agent_profile_id{ };
+			if (entry == nullptr) {
+				for (const auto& row : aProjection.State.Rows) {
+					const auto composed = std::ranges::find(ComposedAgentProfiles, row.Profile, &core::agent_profile::Id);
+					if (!row.Path.empty() && composed != ComposedAgentProfiles.end()) {
+						installed        = core::agent_entry{ .Name = std::string{ core::plain_name(row.Agent) }, .Protocol = composed->Protocol };
+						installedProfile = row.Profile;
+						entry            = &*installed;
+						break;
+					}
+				}
+			}
+			auto agent = std::optional<core::babysat_preparation_agent>{ };
 			if (entry != nullptr) {
 				agent.emplace();
 				agent->Name        = entry->Name;
 				agent->ReportsCost = core::setup_agent_reports_cost(core::setup_agent_of(entry->Protocol));
 			}
+	#if defined(BPR_AGENT_INTEGRATIONS)
+			// [[BPR-2562]]. What a preparation run launches on: this window's
+			// agent setup, as values and shared sources, and the settings a
+			// press would ask with.
+			if (entry == nullptr) {
+				Profile->set_preparation_agent(std::nullopt);
+			} else if (!ComposedAgentProfiles.empty()) {
+				auto context            = babysat_preparation_agent_context{ .Seed = agent_stack_seed(), .Entry = *entry, .Profile = installed ? installedProfile : core::entry_profile_id(*entry) };
+				context.Seed.Ledger     = { };
+				context.Seed.Private    = { };
+				auto&       requested   = context.Requested;
+				const auto& preferences = aProjection.Preferences;
+				if (context.Profile == core::claude_stream_json_profile_id) {
+					if (!ClaudeModel.empty()) {
+						requested.Model = ClaudeModel;
+					}
+					if (!preferences.ClaudeEffort.empty()) {
+						requested.Effort = preferences.ClaudeEffort;
+					}
+				}
+				if (context.Profile == core::codex_app_server_profile_id || context.Profile == core::codex_jsonl_profile_id) {
+					if (!preferences.CodexModel.empty()) {
+						requested.Model = preferences.CodexModel;
+					}
+					if (!preferences.CodexEffort.empty()) {
+						requested.Effort = preferences.CodexEffort;
+					}
+				}
+				if (!requested.Model && !entry->Model.empty()) {
+					requested.Model = entry->Model;
+				}
+				if (!requested.Effort && !entry->Effort.empty()) {
+					requested.Effort = entry->Effort;
+				}
+				Profile->set_preparation_agent(std::move(context));
+			}
+	#endif
 			Profile->Babysitting->set_preparation_agent(std::move(agent));
 		}
 		// [[BPR-2254]]. Settings › Agents and the footer say the saved agents
@@ -3058,7 +3139,6 @@ namespace bpr::app {
 			QTimer::singleShot(0, Window.get(), [this] { check_agent_setup(true); });
 		}
 	#endif
-		schedule_target_update();
 	}
 
 	auto github_application::implementation::grant_key(const std::uint32_t aAgent) const -> std::optional<application::agent_conversation_key>

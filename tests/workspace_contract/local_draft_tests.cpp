@@ -483,14 +483,27 @@ namespace {
 		std::filesystem::last_write_time(primary / "bulk/replacing.tmp", past);
 		std::filesystem::rename(primary / "bulk/replacing.tmp", primary / file(1));
 
+		// Whether Git's own stat comparison sees the replacement (diff-files
+		// compares without refreshing or writing the index). Off Windows the
+		// new inode shows it. On Windows Git records no inode and takes the
+		// creation time as its ctime, and NTFS tunnels the replaced name's
+		// creation time onto the file renamed over it: the replacement keeps
+		// every stat Git compares, so Git takes it as unchanged, and so does
+		// the trust the owner accepted. The source must agree with Git.
+		const auto gitSees = !aFixture.Git.output(primary, { "diff-files", "--name-only", "--", file(1) }, aFixture.Root / "diff-files.txt").empty();
+#if !defined(_WIN32)
+		expect(gitSees, "control: Git's stat sees the same-size replacement");
+#endif
 		const auto [edited, editedReads] = discover(false);
-		const auto expected              = std::vector<std::string>{ file(0) + ":modified", file(1) + ":modified", file(3) + ":modified" };
-		expect(edits(edited) == expected, "the edit, the same-size replacement and the staged edit are listed, the racy entry is not");
-		expect(editedReads.Files == std::vector<std::string>{ file(0), file(1), file(2), file(3) } && edited.Vouched == tracked - 4U,
-			   "exactly those four files are read; the index vouches for the rest: read " + std::to_string(editedReads.Files.size()));
+		const auto everyEdit             = std::vector<std::string>{ file(0) + ":modified", file(1) + ":modified", file(3) + ":modified" };
+		const auto expected              = gitSees ? everyEdit : std::vector<std::string>{ file(0) + ":modified", file(3) + ":modified" };
+		const auto expectedReads         = gitSees ? std::vector<std::string>{ file(0), file(1), file(2), file(3) } : std::vector<std::string>{ file(0), file(2), file(3) };
+		expect(edits(edited) == expected, "the edit, the same-size replacement (when Git's stat sees it) and the staged edit are listed, the racy entry is not");
+		expect(editedReads.Files == expectedReads && edited.Vouched == tracked - expectedReads.size(),
+			   "exactly those files and the racy entry are read; the index vouches for the rest: read " + std::to_string(editedReads.Files.size()));
 		const auto [editedBlind, editedBlindReads] = discover(true);
-		expect(edits(editedBlind) == expected && editedBlind.Working == edited.Working && editedBlindReads.Files.size() == tracked,
-			   "control: reading every file lists exactly the same edits");
+		expect(edits(editedBlind) == everyEdit && editedBlindReads.Files.size() == tracked && (!gitSees || editedBlind.Working == edited.Working),
+			   "control: reading every file lists every edit, the same edits where Git's stat sees them");
 		std::cout << "index-vouches:pass\n";
 	}
 

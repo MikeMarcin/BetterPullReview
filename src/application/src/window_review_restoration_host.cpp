@@ -314,6 +314,13 @@ namespace bpr::application {
 			Implementation->notify_recent();
 		}
 	}
+	void window_review_restoration_host::accepted_author(const core::window_review_destination& aDestination, std::string_view aAuthor)
+	{
+		if (!Implementation->Closing && Implementation->Policy.accepted_author(aDestination, aAuthor)) {
+			Implementation->changed();
+			Implementation->notify_recent();
+		}
+	}
 	void window_review_restoration_host::accepted_draft(const core::window_review_destination& aDestination, std::optional<bool> aDraft)
 	{
 		if (!Implementation->Closing && Implementation->Policy.accepted_draft(aDestination, aDraft)) {

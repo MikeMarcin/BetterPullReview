@@ -920,8 +920,10 @@ namespace bpr::app {
 		}
 		case state_type::phase::awaiting_recent_open: {
 			// [[BPR-1472]]. The owner's course: Home, then this pull request's
-			// Recently viewed row. The shown read predates the review just
-			// submitted, so the row reads the pull request again.
+			// Recently viewed row. [[BPR-2609]]: the window already read it
+			// again after the review was submitted, so the row goes back to
+			// the review as it was left and reads nothing (owner, 2026-12-11,
+			// replacing BPR-1475's read per reopen for Home's rows).
 			const auto& snapshot = implementation->WindowRead->accepted_snapshot();
 			auto* const recent   = window->home_recent_list();
 			if (!snapshot || recent == nullptr) {
@@ -952,16 +954,19 @@ namespace bpr::app {
 			return result::pending;
 		}
 		case state_type::phase::awaiting_recent_read: {
-			const auto& snapshot = implementation->WindowRead->accepted_snapshot();
-			const auto  reads    = implementation->Fixture->evidence().AccountReadCount;
+			const auto& snapshot  = implementation->WindowRead->accepted_snapshot();
+			const auto  reads     = implementation->Fixture->evidence().AccountReadCount;
+			const auto  selection = window->comparison_surface()->selection() == probe.SelectionBefore;
 			note("reads=" + std::to_string(reads) + " before=" + std::to_string(probe.ReadsBefore) + " ready=" + std::to_string(ready() ? 1 : 0)
-				 + " home=" + std::to_string(window->showing_home() ? 1 : 0));
-			if (reads == probe.ReadsBefore || !snapshot || snapshot->Snapshot == probe.ShownBefore || !ready()) {
-				return ++probe.Waited < 400U ? result::pending : fail("reopen-reused-the-stale-read");
+				 + " home=" + std::to_string(window->showing_home() ? 1 : 0) + " modality=" + std::to_string(static_cast<int>(window->current_modality()))
+				 + " selection=" + std::to_string(selection ? 1 : 0));
+			if (window->showing_home()) {
+				return ++probe.Waited < 400U ? result::pending : fail("reopen-stayed-on-home");
 			}
-			probe.Evidence.ReopenedFresh = !window->showing_home() && window->current_modality() == qt::review_modality::overview;
-			if (!probe.Evidence.ReopenedFresh) {
-				return fail("reopen-not-on-overview");
+			probe.Evidence.ReopenedAsLeft = reads == probe.ReadsBefore && snapshot && snapshot->Snapshot == probe.ShownBefore && ready()
+				&& window->current_modality() == qt::review_modality::review && selection;
+			if (!probe.Evidence.ReopenedAsLeft) {
+				return fail("reopen-did-not-return-as-left");
 			}
 			probe.Phase = state_type::phase::passed;
 			return result::passed;

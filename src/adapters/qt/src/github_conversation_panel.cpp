@@ -41,6 +41,13 @@
 
 namespace bpr::qt {
 	namespace {
+		/// \brief RFC-BPR-0146 ([[BPR-2578]]). File's last choice, as Tree
+		/// names its group.
+		[[nodiscard]] auto not_on_a_file_text() -> QString
+		{
+			return QStringLiteral("Not on a file");
+		}
+
 		[[nodiscard]] auto endpoint_is_current(
 			const application::github_conversation_projection& aNode,
 			const bool                                         aLeftHasCurrentDiffRevision,
@@ -309,7 +316,14 @@ namespace bpr::qt {
 		scopeLayout->addWidget(DiscussFileChoice);
 		DiscussFlow->addWidget(scopeBox);
 		connect(DiscussFileChoice, &QComboBox::currentTextChanged, this, [this](const QString& aPath) {
-			DiscussFile = aPath.isEmpty() ? std::nullopt : std::optional{ core::file_identity_of(aPath.toStdString()) };
+			// RFC-BPR-0146 ([[BPR-2578]]). Not on a file is the whole pull
+			// request's time order, narrowed to what is on no file.
+			const auto offFile = discuss_not_on_a_file();
+			DiscussFile        = aPath.isEmpty() || offFile ? std::nullopt : std::optional{ core::file_identity_of(aPath.toStdString()) };
+			if (ScopeThisFile->isChecked()) {
+				Cards->set_scope(offFile ? cards_scope::whole_pull_request : cards_scope::this_file);
+				apply_filters();
+			}
 			if (Discuss) {
 				refresh_projection();
 			}
@@ -697,12 +711,15 @@ namespace bpr::qt {
 			DiscussFileChoice->setVisible(aChecked);
 			if (aChecked) {
 				ScopeWholePr->setChecked(false);
-				Cards->set_scope(cards_scope::this_file);
+				Cards->set_scope(discuss_not_on_a_file() ? cards_scope::whole_pull_request : cards_scope::this_file);
 				filtersChanged();
 			} else {
 				// [[BPR-2171]]. Off is the whole pull request.
 				ScopeWholePr->setChecked(true);
 			}
+			// RFC-BPR-0146 ([[BPR-2578]]). Not on a file is a filter on Cards'
+			// list, on or off with File.
+			apply_filters();
 		});
 		connect(ScopeWholePr, &QToolButton::toggled, this, [this](const bool aChecked) {
 			if (aChecked) {
@@ -820,6 +837,7 @@ namespace bpr::qt {
 		filters.Mine           = Discuss && FilterMine != nullptr && FilterMine->isChecked();
 		filters.FoldBots       = Discuss && FilterBots != nullptr && FilterBots->isChecked();
 		filters.Found          = Discuss ? Found : std::nullopt;
+		filters.NotOnAFile     = Discuss && discuss_not_on_a_file();
 		Cards->set_filters(std::move(filters));
 		arrange_bar();
 		if (DiscussFilterObserver) {
@@ -852,7 +870,12 @@ namespace bpr::qt {
 		if (!Discuss || !ScopeThisFile->isChecked() || DiscussFileChoice->currentText().isEmpty()) {
 			return std::nullopt;
 		}
-		return DiscussFileChoice->currentText();
+		return discuss_not_on_a_file() ? QString{ } : DiscussFileChoice->currentText();
+	}
+
+	auto github_conversation_panel::discuss_not_on_a_file() const -> bool
+	{
+		return ScopeThisFile->isChecked() && DiscussFileChoice->currentIndex() >= 0 && DiscussFileChoice->currentData().toBool();
 	}
 
 	auto github_conversation_panel::discuss_within() const -> std::optional<std::set<std::string>>
@@ -1074,7 +1097,9 @@ namespace bpr::qt {
 		if (ScopeThisFile->isChecked()) {
 			auto files = std::vector<QString>{ };
 			for (auto at = 0; at < DiscussFileChoice->count(); ++at) {
-				files.push_back(DiscussFileChoice->itemText(at));
+				if (!DiscussFileChoice->itemData(at).toBool()) {
+					files.push_back(DiscussFileChoice->itemText(at));
+				}
 			}
 			return files;
 		}
@@ -1084,7 +1109,8 @@ namespace bpr::qt {
 	auto github_conversation_panel::discuss_file_at() const -> std::optional<std::size_t>
 	{
 		if (ScopeThisFile->isChecked()) {
-			return DiscussFileChoice->currentIndex() < 0 ? std::nullopt : std::optional{ static_cast<std::size_t>(DiscussFileChoice->currentIndex()) };
+			// Not on a file comes after every file, and is not one.
+			return DiscussFileChoice->currentIndex() < 0 || discuss_not_on_a_file() ? std::nullopt : std::optional{ static_cast<std::size_t>(DiscussFileChoice->currentIndex()) };
 		}
 		const auto files   = Cards->listed_files();
 		const auto current = Cards->current_file();
@@ -1519,7 +1545,10 @@ namespace bpr::qt {
 		connect(whole, &QAction::triggered, this, [this] { turn_off(core::discuss_filter::file); });
 		files->addSeparator();
 		for (int index = 0; index < DiscussFileChoice->count(); ++index) {
-			const auto  path   = DiscussFileChoice->itemText(index);
+			const auto path = DiscussFileChoice->itemText(index);
+			if (DiscussFileChoice->itemData(index).toBool()) {
+				files->addSeparator();
+			}
 			auto* const action = files->addAction(path);
 			action->setCheckable(true);
 			action->setChecked(ScopeThisFile->isChecked() && DiscussFileChoice->currentIndex() == index);
@@ -1588,22 +1617,28 @@ namespace bpr::qt {
 		{
 			const QSignalBlocker blocker{ DiscussFileChoice };
 			DiscussFileChoice->clear();
-			auto paths = std::set<std::string>{ };
+			auto paths   = std::set<std::string>{ };
+			auto offFile = false;
 			for (const auto& node : Retained) {
 				if (!node.ParentId && !node.Path.empty()) {
 					paths.insert(node.Path);
 				}
+				offFile = offFile || (!node.ParentId && node.Path.empty() && !node.Deleted);
 			}
 			for (const auto& path : paths) {
 				DiscussFileChoice->addItem(QString::fromStdString(path));
+			}
+			// RFC-BPR-0146 ([[BPR-2578]]). After the files, as Tree lists it.
+			if (offFile) {
+				DiscussFileChoice->addItem(not_on_a_file_text(), true);
 			}
 			const auto restored = DiscussFileChoice->findText(filePath);
 			if (restored >= 0) {
 				DiscussFileChoice->setCurrentIndex(restored);
 			}
 		}
-		DiscussFile = DiscussFileChoice->currentText().isEmpty() ? std::nullopt
-																 : std::optional{ core::file_identity_of(DiscussFileChoice->currentText().toStdString()) };
+		DiscussFile = DiscussFileChoice->currentText().isEmpty() || discuss_not_on_a_file() ? std::nullopt
+																							: std::optional{ core::file_identity_of(DiscussFileChoice->currentText().toStdString()) };
 		index_retained();
 		refresh_projection();
 	}
@@ -2090,7 +2125,7 @@ namespace bpr::qt {
 		ClearFilters->setVisible(filtering);
 		// The availability line speaks for an empty conversation, not for one
 		// the filters emptied.
-		AvailabilityLabel->setVisible(Retained.empty() || (Cards->cards().empty() && summary.Empty == core::timeline_empty::none));
+		AvailabilityLabel->setVisible(Retained.empty() || (Cards->cards().empty() && Cards->discuss_notes().empty() && summary.Empty == core::timeline_empty::none));
 
 		auto title  = QString{ };
 		auto detail = QString{ };

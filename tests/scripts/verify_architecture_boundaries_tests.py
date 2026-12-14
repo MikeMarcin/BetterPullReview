@@ -3,8 +3,10 @@
 
 Covers what holds whether or not the cpp-architecture-rules engine is
 deployed: without the engine the gate exits 2, names the skill and says to
-run `mask repair`, and neither passes nor reports violations. The rules
-themselves are covered by the boundary contracts.
+run `mask repair`, and neither passes nor reports violations. A build-tree
+copy staged for the Windows test container stands in only for the deployment
+it was staged from. The rules themselves are covered by the boundary
+contracts.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ if sys.version_info < MINIMUM_PYTHON:
     )
     raise SystemExit(2)
 
+import json
 import os
 import re
 import shutil
@@ -39,11 +42,14 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY_ROOT))
 from scripts.contained_temporary_support import contained_temporary_directory  # noqa: E402
+from scripts.verify_architecture_boundaries import STAGE_RECORD, STAGE_VARIABLE, chosen_engine  # noqa: E402
 
 ENTRY = REPOSITORY_ROOT / "scripts" / "verify_architecture_boundaries.py"
 RULES = REPOSITORY_ROOT / "scripts" / "architecture_boundaries"
-ENGINE = REPOSITORY_ROOT / ".agents" / "skills" / "cpp-architecture-rules"
+# The deployment, or inside the Windows test container its staged copy.
+ENGINE = chosen_engine()
 LOCK = REPOSITORY_ROOT / ".mask.lock.json"
+SKILL = "cpp-architecture-rules"
 
 
 def copy_engine(destination: Path) -> None:
@@ -67,16 +73,30 @@ def stage(root: Path, *, engine: bool, lock: bool = True) -> None:
     shutil.copytree(RULES, root / "scripts" / RULES.name, ignore=shutil.ignore_patterns("__pycache__"))
     (root / "src" / "core").mkdir(parents=True)
     if engine:
-        copy_engine(root / ".agents" / "skills" / ENGINE.name)
+        copy_engine(root / ".agents" / "skills" / SKILL)
     if lock:
         shutil.copy2(LOCK, root / LOCK.name)
 
 
-def run(root: Path, gate: str) -> subprocess.CompletedProcess[str]:
+def run(root: Path, gate: str, stage: Path | None = None) -> subprocess.CompletedProcess[str]:
+    environment = {key: value for key, value in os.environ.items() if key != STAGE_VARIABLE}
+    if stage is not None:
+        environment[STAGE_VARIABLE] = str(stage)
     return subprocess.run(
         [sys.executable, "-B", str(root / "scripts" / ENTRY.name), "--root", str(root), "--gate", gate],
         capture_output=True,
         text=True,
+        env=environment,
+    )
+
+
+def stage_command(root: Path, destination: Path) -> subprocess.CompletedProcess[str]:
+    environment = {key: value for key, value in os.environ.items() if key != STAGE_VARIABLE}
+    return subprocess.run(
+        [sys.executable, "-B", str(root / "scripts" / ENTRY.name), "--stage-engine", str(destination)],
+        capture_output=True,
+        text=True,
+        env=environment,
     )
 
 
@@ -104,7 +124,7 @@ class EngineDeploymentTests(unittest.TestCase):
         with contained_temporary_directory() as directory:
             root = Path(directory)
             stage(root, engine=True)
-            deployed = root / ".agents" / "skills" / ENGINE.name
+            deployed = root / ".agents" / "skills" / SKILL
             # The pinned copy itself runs the gate (this small tree violates it).
             accepted = run(root, "core")
             self.assertEqual(accepted.returncode, 1, accepted.stderr)
@@ -128,6 +148,99 @@ class EngineDeploymentTests(unittest.TestCase):
             self.assert_refused(run(root, "core"), ".mask.lock.json pins no cpp-architecture-rules payload")
             (root / LOCK.name).write_text('{"packages": []}', encoding="utf-8")
             self.assert_refused(run(root, "architecture"), ".mask.lock.json pins no cpp-architecture-rules payload")
+
+
+class StagedEngineTests(unittest.TestCase):
+    """The Windows test container reads the checkout but not the MASK store a
+    deployed link points into, so configure stages a verified copy in the
+    build tree. Here the store is renamed away after staging, which leaves the
+    link as unreadable as the container finds it."""
+
+    def assert_refused(self, outcome: subprocess.CompletedProcess[str], *causes: str) -> None:
+        self.assertEqual(outcome.returncode, 2, outcome.stderr)
+        for cause in causes:
+            self.assertIn(cause, outcome.stderr)
+        self.assertIn("run `mask repair`", outcome.stderr)
+        self.assertEqual(outcome.stdout, "")
+
+    def deploy(self, directory: Path) -> tuple[Path, Path, Path]:
+        """A checkout whose engine is a link into a store, the store, and
+        where a build tree would stage it."""
+        root = directory / "checkout"
+        root.mkdir()
+        stage(root, engine=False)
+        store = directory / "store" / SKILL
+        copy_engine(store)
+        link = root / ".agents" / "skills" / SKILL
+        link.parent.mkdir(parents=True)
+        try:
+            os.symlink(store, link, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"this host cannot make a directory link ({error})")
+        return root, store, directory / "build" / "architecture-engine"
+
+    def test_a_stage_stands_in_only_for_the_deployment_it_copied(self):
+        with contained_temporary_directory() as directory:
+            root, store, destination = self.deploy(Path(directory))
+            staged = stage_command(root, destination)
+            self.assertEqual(staged.returncode, 0, staged.stderr)
+            self.assertTrue((destination / STAGE_RECORD).is_file())
+            self.assertTrue((destination / SKILL / "SKILL.md").is_file())
+            store.rename(store.with_name("hidden"))
+            link = root / ".agents" / "skills" / SKILL
+
+            # The link cannot be read and no stage is named: refused.
+            self.assert_refused(run(root, "core"), "cannot be read here")
+            # The stage stands in; this small tree violates the core gate.
+            for gate in ("architecture", "core"):
+                with self.subTest(gate):
+                    accepted = run(root, gate, destination)
+                    self.assertEqual(accepted.returncode, 1, accepted.stderr)
+                    self.assertNotIn("mask repair", accepted.stderr)
+
+            # A stage from another checkout does not.
+            record = json.loads((destination / STAGE_RECORD).read_text(encoding="utf-8"))
+            other = {**record, "repository_root": str(Path(directory) / "elsewhere")}
+            (destination / STAGE_RECORD).write_text(json.dumps(other), encoding="utf-8")
+            self.assert_refused(run(root, "core", destination), "cannot be read here", "was staged for")
+            (destination / STAGE_RECORD).write_text(json.dumps(record), encoding="utf-8")
+
+            # A changed copy is not the pinned payload.
+            skill = destination / SKILL / "SKILL.md"
+            original = skill.read_bytes()
+            skill.write_bytes(original + b"\n")
+            self.assert_refused(run(root, "core", destination), "is not the version .mask.lock.json pins")
+            skill.write_bytes(original)
+
+            # A link that now names something else needs a new stage.
+            link.unlink()
+            os.symlink(Path(directory) / "store" / "elsewhere", link, target_is_directory=True)
+            self.assert_refused(run(root, "core", destination), "cannot be read here", "configure again")
+
+            # A deployment that is gone is refused, stage or not.
+            link.unlink()
+            for stage_named in (None, destination):
+                self.assert_refused(run(root, "core", stage_named), "the cpp-architecture-rules skill is not deployed")
+
+    def test_staging_refuses_a_missing_deployment_and_drops_the_old_stage(self):
+        with contained_temporary_directory() as directory:
+            root, _store, destination = self.deploy(Path(directory))
+            self.assertEqual(stage_command(root, destination).returncode, 0)
+            (root / ".agents" / "skills" / SKILL).unlink()
+            refused = stage_command(root, destination)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn("the cpp-architecture-rules skill is not deployed", refused.stderr)
+            self.assertFalse(destination.exists())
+
+    def test_staging_refuses_to_replace_what_it_did_not_make(self):
+        with contained_temporary_directory() as directory:
+            root, _store, destination = self.deploy(Path(directory))
+            destination.mkdir(parents=True)
+            (destination / "keep.txt").write_text("not a stage", encoding="utf-8")
+            refused = stage_command(root, destination)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn("is not an engine stage", refused.stderr)
+            self.assertTrue((destination / "keep.txt").is_file())
 
 
 class AlwaysPassControlTests(unittest.TestCase):

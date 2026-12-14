@@ -35,6 +35,7 @@
 #include "bpr/qt/epoch_history_model.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
@@ -58,6 +59,7 @@
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/view_picker.hpp"
+#include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
@@ -81,6 +83,7 @@
 #include <QFont>
 #include <QFontInfo>
 #include <QFontMetricsF>
+#include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QGuiApplication>
@@ -190,6 +193,14 @@ namespace {
 			std::cerr << "FAILED: " << aMessage << '\n';
 			std::exit(EXIT_FAILURE);
 		}
+	}
+
+	/// \brief [[BPR-2599]] (owner, 2026-12-10, A). \p aWidth, or the
+	/// conversations drawer's 280 floor where a wider font has grown it past
+	/// \p aWidth: the width a drawer asked for \p aWidth takes.
+	[[nodiscard]] auto conversations_floor_or(const qt::workbench_window& aWindow, const int aWidth) -> int
+	{
+		return std::max(aWidth, qt::font_widened_width(aWindow, 280));
 	}
 
 	/// [[BPR-2546]]. A window width the design names was budgeted to the
@@ -1179,12 +1190,14 @@ namespace {
 				   && reviewButton->toolTip().contains(reviewButton->shortcut().toString(QKeySequence::NativeText))
 				   && reviewButton->toolTip().contains(QStringLiteral("Seen, Read, Accept or Exclude")),
 			   "private progress is one keyboard-accessible icon popup whose tooltip names its key and its four actions");
-		expect(reviewMenu->actions()
-				   == QList<QAction*>{ window.seen_action(),
-									   window.read_action(),
-									   window.accept_action(),
-									   window.exclude_action() },
-			   "the popup reuses the four existing receipt actions without duplicating policy");
+		expect(reviewMenu->actions().mid(0, 4)
+					   == QList<QAction*>{ window.seen_action(),
+										   window.read_action(),
+										   window.accept_action(),
+										   window.exclude_action() }
+				   && reviewMenu->actions().size() == 6 && reviewMenu->actions()[4]->isSeparator() && !reviewMenu->actions()[4]->isVisible()
+				   && reviewMenu->actions()[5]->objectName() == QStringLiteral("showSelectedFileAsNewAction") && !reviewMenu->actions()[5]->isVisible(),
+			   "the popup reuses the four existing receipt actions without duplicating policy; Show as new waits hidden for a carried file");
 		const auto secondaryIcons = std::array{
 			files->icon().pixmap(QSize{ 24, 24 }).toImage(),
 			conversations->icon().pixmap(QSize{ 24, 24 }).toImage(),
@@ -1796,12 +1809,16 @@ namespace {
 			}
 		};
 
-		auto opened    = both_files_enabled();
-		opened.Drawers = drawer_states(core::workbench_drawer_state::expanded,
-									   core::workbench_drawer_state::expanded);
-		opened.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. The conversations drawer's 280 floor grows with the
+		// font; the width published is 300 or, in a wider font, that floor.
+		const auto floor  = qt::font_widened_width(window, 280);
+		const auto talk   = std::max(300, floor);
+		auto       opened = both_files_enabled();
+		opened.Drawers    = drawer_states(core::workbench_drawer_state::expanded,
+										  core::workbench_drawer_state::expanded);
+		opened.Layout     = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(talk),
 		};
 		opened.Behaviour = drawer_controls_shown();
 		// [[BPR-0651]]. Wide enough for three open drawers and a centre above
@@ -1814,7 +1831,7 @@ namespace {
 
 		auto* const centre = window.comparison_surface();
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 300,
+				   && window.conversations_drawer()->width() == talk,
 			   "each drawer takes exactly the width the host published");
 		const auto openCentre = centre->width();
 		expect(openCentre > 0, "the centre has a measurable width when open");
@@ -1839,7 +1856,7 @@ namespace {
 				   && window.files_drawer()->rail()->focusPolicy() == Qt::StrongFocus
 				   && window.focus_order().contains(window.files_drawer()->rail()),
 			   "the rail is a named, focusable stop");
-		expect(window.conversations_drawer()->width() == 300,
+		expect(window.conversations_drawer()->width() == talk,
 			   "collapsing one drawer leaves the other drawer's width alone");
 
 		auto reopened    = application::workbench_projection{ };
@@ -1860,7 +1877,7 @@ namespace {
 		auto widened   = application::workbench_projection{ };
 		widened.Layout = application::workbench_layout_delta{
 			.FilesWidth         = 420U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(talk),
 		};
 		window.publish(widened);
 		window.publish(reopened);
@@ -1870,7 +1887,7 @@ namespace {
 		// [[BPR-1290]]. The conversations drawer drags from 280 to 760 pixels:
 		// a persisted width outside that range opens at its nearest bound.
 		window.resize(2'400, 720);
-		for (const auto& [persisted, shown] : { std::pair{ 200U, 280 }, std::pair{ 900U, 760 }, std::pair{ 300U, 300 } }) {
+		for (const auto& [persisted, shown] : { std::pair{ 200U, floor }, std::pair{ 900U, 760 }, std::pair{ static_cast<std::uint32_t>(talk), talk } }) {
 			auto bounded   = application::workbench_projection{ };
 			bounded.Layout = application::workbench_layout_delta{ .FilesWidth = 420U, .ConversationsWidth = persisted };
 			window.publish(bounded);
@@ -2539,7 +2556,7 @@ namespace {
 		expect(window.findChild<QAction*>(QStringLiteral("reviewModalityThreadsAction")) == nullptr
 				   && window.findChild<QAbstractButton*>(QStringLiteral("reviewModalityThreadsButton")) == nullptr
 				   && modality->button(qt::review_modality::discuss)->toolTip()
-					   == QStringLiteral("Read and answer the pull request's threads, as a List or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
+					   == QStringLiteral("Read and answer the pull request's threads, as a Tree or as Cards (%1; %2 switches layout, and finds a thread from elsewhere).")
 							  .arg(QKeySequence{ QStringLiteral("Ctrl+3") }.toString(QKeySequence::NativeText), QKeySequence{ QStringLiteral("Ctrl+J") }.toString(QKeySequence::NativeText))
 				   && modality->button(qt::review_modality::discuss)->objectName() == QStringLiteral("reviewModalityDiscussButton"),
 			   "the strip offers no Threads; Discuss's tooltip names its keys and its names are unchanged");
@@ -3900,9 +3917,11 @@ namespace {
 		auto opened    = both_files_enabled();
 		opened.Drawers = drawer_states(core::workbench_drawer_state::expanded,
 									   core::workbench_drawer_state::expanded);
-		opened.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. 300, or the conversations drawer's floor where a
+		// wider font has grown it past that.
+		opened.Layout = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(std::max(300, qt::font_widened_width(window, 280))),
 		};
 		window.resize(font_width(1'280), 720);
 		window.show();
@@ -3961,12 +3980,15 @@ namespace {
 				log.Width.push_back({ .Drawer = aDrawer, .Width = aWidth });
 			}
 		};
-		auto opened    = both_files_enabled();
-		opened.Drawers = drawer_states(core::workbench_drawer_state::expanded,
-									   core::workbench_drawer_state::expanded);
-		opened.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. 375, or the conversations drawer's floor where a
+		// wider font has grown it past that.
+		const auto talk   = std::max(375, qt::font_widened_width(window, 280));
+		auto       opened = both_files_enabled();
+		opened.Drawers    = drawer_states(core::workbench_drawer_state::expanded,
+										  core::workbench_drawer_state::expanded);
+		opened.Layout     = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 375U,
+			.ConversationsWidth = static_cast<std::uint32_t>(talk),
 		};
 		// Published before the window is shown, as the composed host restores
 		// the layout before presentation: the splitter has only its default
@@ -3978,7 +4000,7 @@ namespace {
 		expect(log.Width.empty(),
 			   "laying out a hidden splitter reports no width to the host");
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 375,
+				   && window.conversations_drawer()->width() == talk,
 			   "shown, the drawers take the widths the host persisted");
 
 		// Narrower than the drawers and the centre's minimum together: the
@@ -3990,7 +4012,7 @@ namespace {
 		window.resize(1'600, 720);
 		process_events();
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 375,
+				   && window.conversations_drawer()->width() == talk,
 			   "the drawers return to the persisted widths once there is room");
 		expect(log.Width.empty(),
 			   "returning to the persisted widths reports nothing either");
@@ -4102,16 +4124,17 @@ namespace {
 		process_events();
 		window.choose_modality(qt::review_modality::review);
 		process_events();
-		expect(window.conversations_drawer()->width() == 375,
+		expect(window.conversations_drawer()->width() == conversations_floor_or(window, 375),
 			   "Review opens the conversations drawer at its default width");
 
+		// [[BPR-2599]]. In a font wide enough to lift the floor past 375 the
+		// drawer opens at its floor, and a drag below it stops there.
+		const auto floor = conversations_floor_or(window, 280);
 		drag_conversations_handle(window, 280);
 		process_events();
-		expect(window.conversations_drawer()->width() == 280,
+		expect(window.conversations_drawer()->width() == floor,
 			   "the handle drags the conversations drawer below 375, to 280");
-		expect(!log.Width.empty()
-				   && log.Width.back().Drawer == core::workbench_drawer::conversations
-				   && log.Width.back().Width == 280U,
+		expect(!log.Width.empty() && log.Width.back().Drawer == core::workbench_drawer::conversations && log.Width.back().Width == static_cast<std::uint32_t>(floor),
 			   "the host hears the dragged conversations width");
 		expect(every_control_is_reachable(window),
 			   "no Comments tab control is clipped at 280 pixels; the column scrolls");
@@ -4127,9 +4150,8 @@ namespace {
 
 		drag_conversations_handle(window, 100);
 		process_events();
-		expect(window.conversations_drawer()->width() == 280
-				   && window.conversations_drawer()->minimumWidth() == 280
-				   && log.Width.back().Width == 280U,
+		expect(window.conversations_drawer()->width() == floor && window.conversations_drawer()->minimumWidth() == floor
+				   && log.Width.back().Width == static_cast<std::uint32_t>(floor),
 			   "the drawer stops at 280 pixels, and the host hears where it stopped");
 		drag_conversations_handle(window, 900);
 		process_events();
@@ -4149,7 +4171,7 @@ namespace {
 		expect(window.showing_home(), "Home shows over the open review");
 		window.choose_modality(qt::review_modality::review);
 		process_events();
-		expect(!window.showing_home() && window.conversations_drawer()->width() == 300,
+		expect(!window.showing_home() && window.conversations_drawer()->width() == conversations_floor_or(window, 300),
 			   "back in Review the drawer keeps the persisted 300 rather than lifting to 375");
 		window.hide();
 	}
@@ -4532,7 +4554,7 @@ namespace {
 		window.publish(opened);
 		process_events();
 		expect(window.files_drawer()->width() == 320
-				   && window.conversations_drawer()->width() == 375
+				   && window.conversations_drawer()->width() == conversations_floor_or(window, 375)
 				   && window.central_splitter()->sizes()[0] == 300,
 			   "a width at the host's floor opens at the drawer's design width");
 		expect(log.Width.empty(),
@@ -6300,7 +6322,8 @@ namespace {
 			   "the fixture carries several canonical change groups");
 
 		qt::workbench_window window;
-		window.resize(1'280, 820);
+		// [[BPR-2599]]. Widened with the font, as the drawers' floors are.
+		window.resize(font_width(1'280), 820);
 		window.show();
 		process_events();
 
@@ -9145,6 +9168,26 @@ namespace {
 					   QStringLiteral("Private progress: seen, accepted")),
 			   "accepted receipt projection decides checked state, inverse gesture, and status");
 
+		// RFC-BPR-0140 AC07. A receipt babysitting carried says why, and only
+		// it offers Show as new, which emits the semantic command.
+		auto* const showAsNew = window.findChild<QAction*>(QStringLiteral("showSelectedFileAsNewAction"));
+		expect(showAsNew != nullptr && !showAsNew->isVisible(), "Show as new is not offered on my own progress");
+		auto carried   = advanced;
+		carried.Origin = core::uninteresting_reason::same_shown_change;
+		window.publish(application::project_file_receipt_actions(carried));
+		process_events();
+		expect(showAsNew->isVisible() && showAsNew->isEnabled() && showAsNew->toolTip().contains(QStringLiteral("same change as you saw")),
+			   "a carried receipt offers Show as new and says why it was kept");
+		expect(window.findChild<QToolButton*>(QStringLiteral("workbenchReviewControlsButton"))->toolTip().contains(QStringLiteral("Carried by babysitting: same change as you saw.")),
+			   "the progress button says the progress was carried by babysitting");
+		log.Receipt.clear();
+		showAsNew->trigger();
+		expect(log.Receipt == std::vector{ core::file_receipt_command{ .File = carried.File, .Material = carried.Material, .Kind = core::file_receipt_command_kind::show_as_new } },
+			   "Show as new emits the exact file, material and command");
+		window.publish(application::project_file_receipt_actions(advanced));
+		process_events();
+		expect(!showAsNew->isVisible(), "and is gone once the progress is mine");
+
 		window.clear_review_ledger();
 		process_events();
 		expect(!window.seen_action()->isEnabled()
@@ -10949,9 +10992,10 @@ namespace {
 		auto persisted    = both_files_enabled();
 		persisted.Drawers = drawer_states(core::workbench_drawer_state::expanded,
 										  core::workbench_drawer_state::expanded);
-		persisted.Layout  = application::workbench_layout_delta{
+		// [[BPR-2599]]. 300, or the drawer's floor in a wider font.
+		persisted.Layout = application::workbench_layout_delta{
 			.FilesWidth         = 320U,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(conversations_floor_or(*window, 300)),
 		};
 		window->publish(persisted);
 		process_events();
@@ -11020,7 +11064,7 @@ namespace {
 										 core::workbench_drawer_state::collapsed);
 		reloaded.Layout  = application::workbench_layout_delta{
 			.FilesWidth         = persistedWidth,
-			.ConversationsWidth = 300U,
+			.ConversationsWidth = static_cast<std::uint32_t>(conversations_floor_or(restarted, 300)),
 		};
 		reloaded.Behaviour = drawer_controls_shown();
 		restarted.publish(reloaded);
@@ -12499,7 +12543,7 @@ namespace {
 		window.publish(application::github_presentation_update{ .PullRequest = pull });
 		static_cast<void>(publish_fixture(window, diff));
 		process_events();
-		expect(window.conversations_drawer()->width() == 375 && !window.conversation_panel()->discuss(),
+		expect(window.conversations_drawer()->width() == conversations_floor_or(window, 375) && !window.conversation_panel()->discuss(),
 			   "Review keeps the persisted conversation width and the Read arrangement");
 		window.set_conversation_endpoint_placement(false, true);
 
@@ -12582,7 +12626,7 @@ namespace {
 					   == core::diff_side::right
 				   && window.comparison_surface()->conversation_anchor()->Line == 21U,
 			   "Open in code returns to Read with the thread current, so its line is revealed");
-		expect(window.conversations_drawer()->width() == 375,
+		expect(window.conversations_drawer()->width() == conversations_floor_or(window, 375),
 			   "leaving Discuss returns the conversation to its persisted width");
 		window.choose_modality(qt::review_modality::discuss);
 		process_events();
@@ -20482,7 +20526,8 @@ namespace {
 			.FilesWidth         = 320U,
 			.ConversationsWidth = 300U,
 		};
-		window.resize(1'280, 720);
+		// [[BPR-2599]]. Widened with the font, as the drawers' floors are.
+		window.resize(font_width(1'280), 720);
 		window.show();
 		process_events();
 		window.publish(opened);
@@ -23842,9 +23887,14 @@ namespace {
 			tests::wait_for_state([&] { return reading_of(document, opening).Lines > 0; }, "the tour's tab shows the stop's explanation" + pane);
 			// The tab fits its margins on a resize or a font change, not when
 			// a scroll bar left over from loading goes: a step out and back
-			// fits them to the room the page has now.
+			// fits them to the room the page has now. Where a scroll bar takes
+			// room (Windows; not macOS's overlay bars) a narrow tab whose page
+			// nearly fits is bistable: shown, the bar narrows the column and the
+			// page grows to need it; hidden, the page fits without it. Which one
+			// the tab keeps depends on the zoom it came from, so Actual Size is
+			// reached from 67% here as on the way back below: the same room.
 			const auto loadedPoints = reading_of(document, opening).Points;
-			for (const auto percent : { 110U, core::actual_text_zoom_percent }) {
+			for (const auto percent : { 67U, core::actual_text_zoom_percent }) {
 				ui.ZoomPercent = percent;
 				window.adopt_text_zoom(ui);
 				tests::wait_for_state([&] { return std::abs(reading_of(document, opening).Points - loadedPoints * percent / 100.0) < 0.05; }, "the tour's tab settles at " + std::to_string(percent) + "%" + pane);
@@ -24667,11 +24717,7 @@ namespace {
 		expect(intents.back().Preferences.Notifications == core::notification_preferences{ }
 				   && intents.back().Preferences.Role == projection.Preferences.Role,
 			   "notification reset leaves queue filters intact");
-		for (auto* button : window.findChildren<QPushButton*>()) {
-			if (button->text() == QStringLiteral("Reset queue defaults")) {
-				button->click();
-			}
-		}
+		window.findChild<QAbstractButton*>(QStringLiteral("resetQueueDefaults"))->click();
 		expect(!intents.back().Preferences.Role && intents.back().Preferences.Notifications.Paused,
 			   "queue reset leaves accepted notification choices intact");
 	}
@@ -25558,13 +25604,16 @@ namespace {
 		// Mark New Commits Seen and [[BPR-2553]]'s Babysitting actions precede
 		// Ignore; Mark New Commits Seen shows only while the core
 		// offers Seen on the row; this row, never reviewed, has nothing to see.
+		// [[BPR-2567]]'s Babysitting Status leads the babysat row's actions and
+		// [[BPR-2559]]'s Show as New follows them; this row is not babysat.
 		auto* const markSeen = window.home_mark_seen_action();
-		expect(items.size() == 15 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
+		expect(items.size() == 17 && items[0] == open && items[1] == fresh && items[2] == again && items[3]->objectName() == QStringLiteral("homeAddressFeedbackAction")
 				   && !items[3]->isVisible() && items[4] == preparation && !preparation->isVisible() && items[5]->isSeparator() && items[6] == page
-				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == window.home_babysit_action() && items[10] == window.home_babysitting_options_action() && items[11] == window.home_babysitting_log_action()
-				   && items[12] == ignore && items[13]->isSeparator() && items[14] == drop
-				   && menu->defaultAction() == open,
-			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), the three Babysitting actions, Ignore, then Remove from Recently Viewed");
+				   && items[7]->isSeparator() && items[8] == markSeen && !markSeen->isVisible() && items[9] == window.home_babysit_action()
+				   && items[10] == window.home_babysitting_status_action() && !items[10]->isVisible() && items[11] == window.home_babysitting_options_action()
+				   && items[12] == window.home_babysitting_log_action() && items[13] == window.home_show_as_new_action() && !items[13]->isVisible() && items[14] == ignore
+				   && items[15]->isSeparator() && items[16] == drop && menu->defaultAction() == open,
+			   "the menu is Open Review (the default), Open Review in New Window, Resume, Address feedback and Open Local Preparation (both hidden here), Open on GitHub, Mark New Commits Seen (hidden here), Babysit, Babysitting Status, Options and Log, Show as New (hidden here), Ignore, then Remove from Recently Viewed");
 		expect(ignore->isVisible() && ignore->isEnabled() && ignore->text() == QStringLiteral("Ignore") && ignore->shortcut().isEmpty(),
 			   "on a queue row Ignore is offered, and its Delete is the list's, never the window's");
 		expect(open->text() == QStringLiteral("Open Review") && fresh->text() == QStringLiteral("Open Review in New Window") && open->isEnabled() && fresh->isEnabled()
@@ -26204,6 +26253,48 @@ namespace {
 		window.hide();
 	}
 
+	// RFC-BPR-0140 ([[BPR-2559]]), the owner at the AC09 look: "Ewww why are
+	// those checkmarks misaligned. And it needs the same section headers
+	// styling as the other tabs like Review". Every Home & queue section is
+	// Review's card, and Babysitting's three switches share one left edge.
+	void test_home_and_queue_sections_are_review_cards()
+	{
+		qt::workbench_window window;
+		auto* const          page = window.settings()->page_widget(qt::settings_page::home_and_queue);
+		expect(page->findChildren<QGroupBox*>().isEmpty(), "Home & queue draws no group box");
+		for (const auto& [name, title] : std::array{ std::pair{ "queueDefaultsCard", "Queue defaults" }, std::pair{ "reviewsRulesCard", "Observer rules" }, std::pair{ "reviewsSavedCard", "Saved repositories" } }) {
+			auto* const card   = page->findChild<QFrame*>(QString::fromLatin1(name));
+			auto* const header = page->findChild<QWidget*>(QString::fromLatin1(name) + QStringLiteral("Header"));
+			auto* const label  = page->findChild<QLabel*>(QString::fromLatin1(name).replace(QStringLiteral("Card"), QStringLiteral("Heading")));
+			expect(card != nullptr && card->frameShape() == QFrame::StyledPanel && header != nullptr && header->backgroundRole() == QPalette::Light
+					   && header->autoFillBackground() && card->accessibleName() == QString::fromLatin1(title)
+					   && label != nullptr && label->text() == QString::fromLatin1(title) && header->isAncestorOf(label),
+				   "each section is Review's card, its title in the header strip");
+		}
+		auto* const reset = qobject_cast<QToolButton*>(page->findChild<QWidget*>(QStringLiteral("resetQueueDefaults")));
+		expect(reset != nullptr && page->findChild<QWidget*>(QStringLiteral("queueDefaultsCardHeader"))->isAncestorOf(reset)
+				   && reset->text() == QStringLiteral("Reset") && reset->accessibleName() == QStringLiteral("Reset queue defaults"),
+			   "Queue defaults' Reset is in its header, as Review's are");
+
+		qt::babysitting_settings_card babysitting;
+		babysitting.resize(640, babysitting.sizeHint().height());
+		babysitting.show();
+		process_events();
+		auto* const card = babysitting.findChild<QFrame*>(QStringLiteral("babysittingSettingsCard"));
+		expect(babysitting.objectName() == QStringLiteral("babysittingSettingsGroup") && card != nullptr
+				   && babysitting.findChild<QWidget*>(QStringLiteral("babysittingSettingsCardHeader"))->backgroundRole() == QPalette::Light
+				   && card->accessibleName() == QStringLiteral("Babysitting"),
+			   "Babysitting is Review's card too");
+		const auto  left = [card](const QWidget* const aBox) { return aBox->mapTo(card, QPoint{ 0, 0 }).x(); };
+		auto* const form = babysitting.form();
+		expect(left(form->raise_ready()) == left(form->raise_still_waiting()) && left(form->raise_ready()) == left(babysitting.babysit_reviewed()),
+			   "the three switches start at one left edge");
+		for (auto* const box : { static_cast<QWidget*>(form->raise_ready()), static_cast<QWidget*>(form->raise_still_waiting()), static_cast<QWidget*>(babysitting.babysit_reviewed()) }) {
+			expect(box->testAttribute(Qt::WA_LayoutUsesWidgetRect), "each is laid out by its own rect, whatever the style's inset");
+		}
+		expect(!babysitting.babysit_reviewed()->isChecked(), "Babysit every pull request I review is off by default");
+	}
+
 	// A7 and Decisions (e): the six typed controls are Settings' Queue defaults,
 	// with their reset unchanged.
 	void test_the_six_queue_controls_live_on_settings_queue_defaults()
@@ -26217,16 +26308,10 @@ namespace {
 		window.publish(projection);
 		process_events();
 
-		auto* const page  = window.settings()->page_widget(qt::settings_page::home_and_queue);
-		auto* const group = [page] {
-			for (auto* const box : page->findChildren<QGroupBox*>()) {
-				if (box->title() == QStringLiteral("Queue defaults")) {
-					return box;
-				}
-			}
-			return static_cast<QGroupBox*>(nullptr);
-		}();
-		expect(group != nullptr, "Home & queue has a Queue defaults group");
+		auto* const page = window.settings()->page_widget(qt::settings_page::home_and_queue);
+		// RFC-BPR-0140 ([[BPR-2559]]): the group is Review's card.
+		auto* const group = page->findChild<QFrame*>(QStringLiteral("queueDefaultsCard"));
+		expect(group != nullptr && group->accessibleName() == QStringLiteral("Queue defaults"), "Home & queue has a Queue defaults card");
 		const auto selectors = std::array{ window.queue_role_filter(), window.queue_observer_filter(),
 										   window.queue_bucket_filter(), window.queue_repository_filter(),
 										   window.queue_quiet_filter(), window.queue_sort_selector() };
@@ -26247,11 +26332,7 @@ namespace {
 		expect(intents.size() == 1U && intents.back().Field == application::queue_preference_field::role
 				   && intents.back().Preferences.Role == core::github_role::author,
 			   "a Queue defaults gesture is the same typed profile intent it always was");
-		for (auto* const button : window.findChildren<QPushButton*>()) {
-			if (button->text() == QStringLiteral("Reset queue defaults")) {
-				button->click();
-			}
-		}
+		window.findChild<QAbstractButton*>(QStringLiteral("resetQueueDefaults"))->click();
 		expect(!intents.back().Preferences.Role
 				   && intents.back().Field == application::queue_preference_field::queue_filters
 				   && intents.back().Preferences.Notifications == projection.Preferences.Notifications,
@@ -28199,6 +28280,7 @@ auto main(int argc, char** argv) -> int
 	runCase("test_home_strip_holds_view_and_refresh", &test_home_strip_holds_view_and_refresh);
 	runCase("test_home_view_menu_and_its_gestures", &test_home_view_menu_and_its_gestures);
 	runCase("test_a_published_home_view_is_restored_without_a_second_dispatch", &test_a_published_home_view_is_restored_without_a_second_dispatch);
+	runCase("test_home_and_queue_sections_are_review_cards", &test_home_and_queue_sections_are_review_cards);
 	runCase("test_the_six_queue_controls_live_on_settings_queue_defaults", &test_the_six_queue_controls_live_on_settings_queue_defaults);
 	runCase("test_home_captures_every_accepted_view", &test_home_captures_every_accepted_view);
 	runCase("test_home_composes_the_production_catalog_and_respects_motion_and_width", &test_home_composes_the_production_catalog_and_respects_motion_and_width);

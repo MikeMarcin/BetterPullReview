@@ -6,12 +6,14 @@
 // BPR-Test #125's: an 80-line file whose line 10 changed, so lines 7 to 13 are
 // the hunk and line 14 is the first line past it.
 #include "bpr/core/off_hunk_fact.hpp"
+#include "bpr/core/pull_request_suggestion.hpp"
 
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <optional>
+#include <string>
 
 namespace {
 	using namespace bpr;
@@ -117,6 +119,34 @@ namespace {
 			   "inside a hunk, or with no merge base read, nothing is said");
 	}
 
+	/// [[BPR-2323]]. A finding's suggestion on lines outside every hunk is
+	/// drafted as a code block in the file's language, where the comment can
+	/// only be a file comment or an attempt GitHub may refuse; inside a hunk,
+	/// or where GitHub took such a comment, it is drafted as written.
+	void finding_drafts_by_route()
+	{
+		const auto body    = std::string{ "issue: the size is read twice.\n\n```suggestion\nconst auto size = read();\n```\n" };
+		const auto outside = core::place_on_github_diff(pr125(), diff_side::right, 40U, std::nullopt);
+		expect(outside == github_diff_placement::outside_diff, "line 41 is outside every hunk");
+		for (const auto known : { fact::unknown, fact::unsupported }) {
+			const auto route = core::route_github_comment(outside, known);
+			const auto drawn = core::finding_draft_for_route(body, "src/review.cpp", route);
+			expect(!core::takes_suggestion(route) && drawn == "issue: the size is read twice.\n\n```cpp\nconst auto size = read();\n```\n",
+				   "outside the diff, unless GitHub took such a comment, the suggestion is drafted as a cpp code block");
+			expect(core::classify_review_body(drawn) == core::review_body_compatibility::portable, "which a file comment can carry");
+		}
+		const auto range = core::place_on_github_diff(pr125(), diff_side::right, 40U, std::optional{ 8U });
+		expect(!core::takes_suggestion(core::route_github_comment(range, fact::unknown)) && core::finding_draft_for_route(body, "notes.txt", core::route_github_comment(range, fact::unknown)).contains("```text\n"),
+			   "a range across the hunk's edge is drafted as code too, in text where the language is not known");
+		const auto inside = core::place_on_github_diff(pr125(), diff_side::right, 9U, std::nullopt);
+		expect(core::takes_suggestion(core::route_github_comment(inside, fact::unknown)) && core::finding_draft_for_route(body, "src/review.cpp", core::route_github_comment(inside, fact::unknown)) == body,
+			   "inside a hunk it is drafted as written");
+		expect(core::finding_draft_for_route(body, "src/review.cpp", core::route_github_comment(outside, fact::supported)) == body, "where GitHub took a comment outside the diff, as written");
+		expect(core::finding_draft_for_route(body, "src/review.cpp", core::route_github_comment(github_diff_placement::unknown, fact::unknown)) == body, "and with nothing known of the diff, as written");
+		const auto plain = std::string{ "nit: a plain comment." };
+		expect(core::finding_draft_for_route(plain, "src/review.cpp", core::route_github_comment(outside, fact::unknown)) == plain, "a comment with no suggestion is unchanged");
+	}
+
 	void versions()
 	{
 		expect(core::valid_github_server_version(product::github_com, ""), "GitHub.com has no version");
@@ -139,6 +169,7 @@ auto main() -> int
 	newest_wins();
 	accepted_threads();
 	versions();
+	finding_drafts_by_route();
 	std::cout << "core_off_hunk_fact:pass\n";
 	return 0;
 }

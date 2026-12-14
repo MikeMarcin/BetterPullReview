@@ -4,6 +4,7 @@
 #include "bpr/qt/thread_pick_gestures.hpp"
 
 #include "bpr/core/conversation_timeline.hpp"
+#include "bpr/core/discuss_listing.hpp"
 #include "bpr/core/feedback_convention.hpp"
 #include "bpr/core/feedback_conversation.hpp"
 
@@ -2226,45 +2227,73 @@ namespace bpr::qt {
 
 	auto conversation_finder::matches(const finder_conversation& aConversation, const finder_filters& aFilters) const -> bool
 	{
-		// RFC-BPR-0146. Only this file and Threads you're in or Replies to
-		// you, as Cards decides them.
-		if (aFilters.File.has_value() && aConversation.Path != *aFilters.File) {
+		// RFC-BPR-0146 ([[BPR-2578]]). The core's one rule, which Cards' notes
+		// follow too; the words, the label's members and the threads Threads
+		// you're in or Replies to you leave are decided here.
+		const auto  search  = aFilters.Search.trimmed();
+		const auto* members = label_members(aFilters);
+		const auto  path    = aConversation.Path.toStdString();
+		const auto  file    = aFilters.File.has_value() ? std::optional{ aFilters.File->toStdString() } : std::nullopt;
+		const auto  found   = !search.isEmpty()
+			&& (aConversation.Path.contains(search, Qt::CaseInsensitive)
+				|| std::ranges::any_of(aConversation.Posts, [&search](const finder_post& aPost) { return finder_post_found(aPost, search); })
+				|| (aConversation.Line != 0U && QString::number(aConversation.Line) == search));
+		return core::discuss_lists(
+			core::discuss_listed{
+				.Path      = path,
+				.Mine      = aConversation.Draft,
+				.Local     = aConversation.Local,
+				.Unread    = aConversation.Unread > 0U,
+				.Resolved  = aConversation.Resolved,
+				.BotsAlone = aConversation.BotsAlone,
+				.Within    = aFilters.Within.has_value() && aFilters.Within->contains(aConversation.Id),
+				.Labelled  = members != nullptr && members->contains(aConversation.Id),
+				.Found     = found,
+			},
+			core::discuss_listing{
+				.OnlyNew      = aFilters.OnlyNew,
+				.HideResolved = aFilters.HideResolved,
+				.HideBots     = aFilters.HideBots,
+				.Within       = aFilters.Within.has_value(),
+				.Label        = members != nullptr,
+				.Finding      = !search.isEmpty(),
+				.Show         = aFilters.State == finder_state::published ? core::discuss_show::published
+					: aFilters.State == finder_state::draft               ? core::discuss_show::draft
+					: aFilters.State == finder_state::local               ? core::discuss_show::local
+																		  : core::discuss_show::all,
+				.File         = file,
+			});
+	}
+
+	auto conversation_finder::listed_notes() const -> std::vector<conversation_cards_view::discuss_note>
+	{
+		auto notes = std::vector<conversation_cards_view::discuss_note>{ };
+		for (const auto& conversation : Conversations) {
+			if (!conversation.Draft || conversation.Posts.empty() || !matches(conversation)) {
+				continue;
+			}
+			notes.push_back(conversation_cards_view::discuss_note{
+				.Id          = conversation.Id,
+				.Path        = conversation.Path,
+				.Line        = conversation.Line,
+				.Tag         = finder_draft_tag_text(conversation.Reply, conversation.Local),
+				.Words       = conversation.Posts.front().Body,
+				.NotInReview = conversation.DraftId != 0U && !conversation.InReview && !conversation.Reply,
+			});
+		}
+		return notes;
+	}
+
+	auto conversation_finder::open_mine(const std::string& aId) -> bool
+	{
+		const auto found = std::ranges::find(Conversations, aId, &finder_conversation::Id);
+		if (found == Conversations.end() || found->Posts.empty() || found->Path.isEmpty() || !PickDispatch) {
 			return false;
 		}
-		if (aFilters.Within.has_value() && !aConversation.Draft && !aFilters.Within->contains(aConversation.Id)) {
-			return false;
-		}
-		if (aFilters.State == finder_state::draft || aFilters.State == finder_state::local) {
-			// [[BPR-2092]]. Draft shows every draft of mine and nothing else,
-			// and RFC-BPR-0127's Local every Local comment, so no other
-			// filter can hide one.
-			if (!aConversation.Draft || aConversation.Local != (aFilters.State == finder_state::local)) {
-				return false;
-			}
-		} else {
-			if (aFilters.State == finder_state::published && aConversation.Draft) {
-				return false;
-			}
-			if (aFilters.OnlyNew && aConversation.Unread == 0U) {
-				return false;
-			}
-			if (aFilters.HideResolved && aConversation.Resolved) {
-				return false;
-			}
-			if (aFilters.HideBots && aConversation.BotsAlone) {
-				return false;
-			}
-			if (const auto* const members = label_members(aFilters); members != nullptr && !members->contains(aConversation.Id)) {
-				return false;
-			}
-		}
-		const auto search = aFilters.Search.trimmed();
-		if (search.isEmpty()) {
-			return true;
-		}
-		return aConversation.Path.contains(search, Qt::CaseInsensitive)
-			|| std::ranges::any_of(aConversation.Posts, [&search](const finder_post& aPost) { return finder_post_found(aPost, search); })
-			|| (aConversation.Line != 0U && QString::number(aConversation.Line) == search);
+		// A copy: the dispatch leaves this page, which may rebuild it.
+		const auto location = finder_location{ .Thread = found->Id, .Post = found->Posts.front().Id, .Path = found->Path };
+		PickDispatch(location, core::workbench_thread_destination::review);
+		return true;
 	}
 
 	auto conversation_finder::shown_items() const -> std::vector<std::size_t>

@@ -1235,6 +1235,59 @@ namespace bpr::app {
 		return draft_state_reading{ .Author = std::move(author), .Viewer = std::move(viewer), .Open = snapshot.PullRequest.State == application::github_pull_request_state::open, .Draft = shown.Draft };
 	}
 
+	/// RFC-BPR-0122 ([[BPR-2106]]). The read's review conversations, as
+	/// Feedback and the replies view take them.
+	auto github_application::implementation::feedback_threads_now() const -> std::vector<core::feedback_thread_input>
+	{
+		auto threads = std::vector<core::feedback_thread_input>{ };
+		if (!WindowRead || !WindowRead->accepted_snapshot() || WindowRead->accepted_snapshot()->ReviewThreadsAvailability != application::github_collection_availability::available) {
+			return threads;
+		}
+		for (const auto& thread : WindowRead->accepted_snapshot()->ReviewThreads) {
+			auto input = core::feedback_thread_input{ .Id           = std::string{ thread.Thread.value() },
+													  .Path         = thread.Path,
+													  .Line         = thread.Line,
+													  .OriginalLine = thread.OriginalLine,
+													  .LeftSide     = thread.DiffSide == application::github_diff_side::left,
+													  .FileLevel    = thread.Subject == application::github_review_thread_subject::file,
+													  .Resolved     = thread.Resolved,
+													  .Outdated     = thread.Outdated };
+			if (!thread.Comments.empty()) {
+				// The lines the first comment was written on.
+				input.OriginalCommit    = thread.Comments.front().Observation.OriginalCommit;
+				input.OriginalStartLine = thread.Comments.front().Observation.OriginalStartLine;
+			}
+			for (const auto& comment : thread.Comments) {
+				input.Posts.push_back({ .Id = std::string{ comment.Comment.value() }, .Author = comment.Author ? comment.Author->Login : std::string{ }, .Body = comment.Body, .Deleted = comment.Deleted });
+			}
+			threads.push_back(std::move(input));
+		}
+		return threads;
+	}
+
+	/// RFC-BPR-0145 AC07 ([[BPR-2573]]). What the replies view knows of the
+	/// shown pull request, mine or one I review: its conversations and its
+	/// files' patches from the accepted read.
+	void github_application::implementation::present_replies_context()
+	{
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		auto context = qt::workbench_window::replies_context{ };
+		if (WindowRead && WindowRead->accepted_snapshot()) {
+			const auto& snapshot = *WindowRead->accepted_snapshot();
+			context.Number       = snapshot.PullRequest.Number.value();
+			context.Viewer       = snapshot.Viewer.Login;
+			context.Threads      = feedback_threads_now();
+			for (const auto& file : snapshot.Files) {
+				if (file.Patch) {
+					context.Patches.emplace_back(file.Path, *file.Patch);
+				}
+			}
+		}
+		Window->set_replies_context(std::move(context));
+	}
+
 	/// \brief [[BPR-1852]]. Ready for review or Convert to draft is
 	/// offered to the pull request's author, the core decides, when the
 	/// connection in use can change the draft state; everyone else sees the
@@ -1244,9 +1297,11 @@ namespace bpr::app {
 		if (Closing || Window == nullptr) {
 			return;
 		}
+		present_replies_context();
 		const auto reading = draft_state_reading_now();
 		if (!reading || !core::author_case_of({ .PullRequest = true, .Author = reading->Author, .Viewer = reading->Viewer, .Open = reading->Open, .Draft = reading->Draft })) {
 			Window->set_feedback_source(std::nullopt);
+			observe_feedback_response();
 			return;
 		}
 		const auto& snapshot = *WindowRead->accepted_snapshot();
@@ -1256,29 +1311,8 @@ namespace bpr::app {
 			.Viewer      = reading->Viewer,
 			.Head        = std::string{ snapshot.PullRequest.HeadOid.value() },
 			.ThreadsRead = snapshot.ReviewThreadsAvailability == application::github_collection_availability::available,
+			.Threads     = feedback_threads_now(),
 		};
-		if (source.ThreadsRead) {
-			for (const auto& thread : snapshot.ReviewThreads) {
-				auto input = core::feedback_thread_input{ .Id           = std::string{ thread.Thread.value() },
-														  .Path         = thread.Path,
-														  .Line         = thread.Line,
-														  .OriginalLine = thread.OriginalLine,
-														  .LeftSide     = thread.DiffSide == application::github_diff_side::left,
-														  .FileLevel    = thread.Subject == application::github_review_thread_subject::file,
-														  .Resolved     = thread.Resolved,
-														  .Outdated     = thread.Outdated };
-				if (!thread.Comments.empty()) {
-					// The lines the first comment was written on.
-					input.OriginalCommit    = thread.Comments.front().Observation.OriginalCommit;
-					input.OriginalStartLine = thread.Comments.front().Observation.OriginalStartLine;
-				}
-				for (const auto& comment : thread.Comments) {
-					input.Posts.push_back(
-						{ .Id = std::string{ comment.Comment.value() }, .Author = comment.Author ? comment.Author->Login : std::string{ }, .Body = comment.Body, .Deleted = comment.Deleted });
-				}
-				source.Threads.push_back(std::move(input));
-			}
-		}
 		for (const auto& review : snapshot.Reviews) {
 			const auto kind = review.State == application::github_review_state::changes_requested ? core::feedback_review_kind::changes_requested
 				: review.State == application::github_review_state::commented                     ? core::feedback_review_kind::commented
@@ -1294,6 +1328,8 @@ namespace bpr::app {
 			}
 		}
 		Window->set_feedback_source(std::move(source));
+		// RFC-BPR-0124 ([[BPR-2112]]). A step waiting on GitHub's read.
+		observe_feedback_response();
 	}
 
 	void github_application::implementation::present_draft_state_offer()
@@ -1745,6 +1781,17 @@ namespace bpr::app {
 			present_reviewer_picker();
 			return;
 		}
+		// RFC-BPR-0124 ([[BPR-2112]]). A review request Push and post replies made.
+		if (const auto asked = ResponseRequests.find(key); asked != ResponseRequests.end()) {
+			auto answer = std::move(asked->second);
+			ResponseRequests.erase(asked);
+			if (aTerminal.Result.has_value()) {
+				answer(core::response_outcome::done, { });
+			} else {
+				answer(core::response_outcome::failed, std::string{ "GitHub refused the request (" } + std::string{ application::name(aTerminal.Result.error()) } + ")");
+			}
+			return;
+		}
 		const auto found = PendingReviewerRequests.find(key);
 		if (found == PendingReviewerRequests.end()) {
 			return;
@@ -1924,6 +1971,13 @@ namespace bpr::app {
 												{ aTerminal.Context.Request, aTerminal.Context.Session, aTerminal.Context.Generation },
 												{ .Subject = "review-thread:" + aTerminal.Request.Thread, .Add = aTerminal.Request.Resolve }, aTerminal.Result.has_value())) {
 			return;
+		}
+		// RFC-BPR-0124 ([[BPR-2112]]). A resolution Push and post replies made.
+		if (const auto asked = ResponseResolutions.find(aTerminal.Request.Thread); asked != ResponseResolutions.end() && aTerminal.Request.Resolve) {
+			auto answer = std::move(asked->second);
+			ResponseResolutions.erase(asked);
+			answer(aTerminal.Result.has_value() ? core::response_outcome::done : core::response_outcome::failed,
+				   aTerminal.Result.has_value() ? std::string{ } : thread_resolution_failure_text(aTerminal.Result.error(), true).toStdString());
 		}
 		present_conversation_state();
 		auto* const panel = Window->conversation_panel();

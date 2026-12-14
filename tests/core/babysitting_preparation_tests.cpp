@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -314,12 +315,13 @@ namespace {
 	void test_the_statement_and_the_entry_points()
 	{
 		const auto budget = core::babysat_preparation_budget{ };
-		const auto said   = core::babysat_preparation_statement(core::babysat_preparation_agent{ .Name = "Claude Code", .ReportsCost = true, .CheckTools = { "teamcity" } }, budget);
-		for (const auto* part : { "Claude Code", "Why the check failed", "Evaluate feedback", "What changed", "Was this addressed", "teamcity", "6 runs per pull request", "20 in 24 hours", "one at a time",
-								  "5 minutes", "$5.00", "writes nothing to GitHub" }) {
-			expect(said.find(part) != std::string::npos, "AC01: the statement says which questions, which agent, its check tools and the budget");
+		const auto said   = core::babysat_preparation_statement(core::babysat_preparation_agent{ .Name = "Claude Code", .ReportsCost = true }, budget);
+		for (const auto* part : { "Claude Code", "Why the check failed", "Evaluate feedback", "What changed", "Was this addressed", "6 runs per pull request", "20 in 24 hours", "5 minutes", "$5.00",
+								  "writes nothing to GitHub", "Turn this off" }) {
+			expect(said.find(part) != std::string::npos, "AC01: the statement says which questions, which agent and the budget");
 		}
-		expect(core::babysat_preparation_statement(core::babysat_preparation_agent{ .Name = "Codex" }, budget).find("uses no check tools") != std::string::npos, "with no check tools it says so");
+		// [[BPR-2606]]. Check tools are gone: the statement names no tools.
+		expect(said.find("can use") == std::string::npos, "the statement names no check tools");
 		expect(core::babysat_preparation_statement(std::nullopt, budget).starts_with("No agent is set up"), "AC01: with no agent set up the options say why nothing runs");
 		auto state = core::state_babysat_preparation(babysat(1));
 		expect(state.PreparationStated, "said once per profile");
@@ -330,6 +332,79 @@ namespace {
 		expect(core::setup_agent_reports_cost(core::setup_agent::claude_code) && !core::setup_agent_reports_cost(core::setup_agent::codex)
 				   && !core::setup_agent_reports_cost(core::setup_agent::antigravity_cli) && !core::setup_agent_reports_cost(core::setup_agent::plain_text_harness),
 			   "only Claude Code reports a cost");
+	}
+
+	/// RFC-BPR-0141 ([[BPR-2562]]). A reviewed pull request's update asks
+	/// What changed only with an interesting file, and Was this addressed for
+	/// at most five changed, unresolved conversations I commented in.
+	void test_a_reviewed_update_asks_on_its_conditions_and_no_other()
+	{
+		auto state = core::start_babysitting(core::babysitting_state{ }, ref(1), false, true, { }, start, true).State;
+		expect(state.PullRequests.size() == 1U && state.PullRequests.front().Role == core::babysat_role::reviewed, "babysat as reviewed");
+		state.PullRequests.front().ReturningHead = head;
+		const auto& reviewed                     = state.PullRequests.front();
+		const auto  file                         = [](std::string aPath, const bool aChanged, std::optional<core::uninteresting_reason> aWhy = std::nullopt) {
+			return core::update_file_decision{ .Path = std::move(aPath), .Changed = aChanged, .Uninteresting = aWhy };
+		};
+		auto       quiet         = core::update_classification{ .Files = { file("a.cpp", true, core::uninteresting_reason::same_shown_change), file("b.cpp", false) }, .Changed = 1U, .Interesting = 0U };
+		const auto mine          = [](std::string aIdentity, std::string aPath) { return core::babysat_update_conversation{ .Identity = std::move(aIdentity), .Path = std::move(aPath), .Mine = true }; };
+		auto       conversations = std::vector<core::babysat_update_conversation>{ mine("review-thread:1", "a.cpp") };
+		expect(core::babysat_update_preparations(reviewed, quiet, moved, conversations).empty(), "AC04: an update whose files are all uninteresting starts nothing");
+
+		auto update = core::update_classification{ .Files = { file("a.cpp", true, core::uninteresting_reason::generated), file("c.cpp", true), file("d.cpp", true) }, .Changed = 3U, .Interesting = 2U };
+		expect(core::babysat_interesting_paths(update) == std::vector<std::string>{ "c.cpp", "d.cpp" }, "the brief is about the interesting files only");
+		conversations.clear();
+		for (const auto* identity : { "review-thread:7", "review-thread:6", "review-thread:5", "review-thread:4", "review-thread:3", "review-thread:2" }) {
+			conversations.push_back(mine(identity, "c.cpp"));
+		}
+		conversations.push_back(mine("review-thread:on-uninteresting", "a.cpp"));
+		auto resolved     = mine("review-thread:resolved", "d.cpp");
+		resolved.Resolved = true;
+		conversations.push_back(resolved);
+		auto theirs = mine("review-thread:theirs", "d.cpp");
+		theirs.Mine = false;
+		conversations.push_back(theirs);
+		auto untouched         = mine("review-thread:untouched", "d.cpp");
+		untouched.LinesChanged = false;
+		conversations.push_back(untouched);
+		auto relined         = mine("review-thread:lines-changed-on-uninteresting", "a.cpp");
+		relined.LinesChanged = true;
+		conversations.push_back(relined);
+		const auto asked = core::babysat_update_preparations(reviewed, update, head, conversations);
+		expect(asked.size() == 6U && asked.front().Kind == babysat_preparation_kind::what_changed && asked.front().Subject == "since aaaaaaa" && asked.front().Head == head,
+			   "What changed first, about the update since my returning point");
+		auto subjects = std::vector<std::string>{ };
+		for (const auto& each : asked | std::views::drop(1)) {
+			expect(each.Kind == babysat_preparation_kind::was_addressed && each.Ref == ref(1) && each.Head == head, "then Was this addressed per conversation");
+			subjects.push_back(each.Subject);
+		}
+		expect(subjects == std::vector<std::string>{ "review-thread:lines-changed-on-uninteresting", "review-thread:2", "review-thread:3", "review-thread:4", "review-thread:5" },
+			   "AC04: five changed, unresolved conversations I commented in, by path; the sixth is not asked about");
+
+		auto authored = babysat(1);
+		expect(core::babysat_update_preparations(authored.PullRequests.front(), update, head, conversations).empty(), "a pull request of mine gets no reviewed runs");
+		auto unknown = core::update_classification{ .Verdict = core::update_verdict::too_many_files, .Files = { file("e.cpp", true) }, .Changed = 1U, .Interesting = 1U };
+		expect(core::babysat_update_preparations(reviewed, unknown, head, { }).size() == 1U, "an update that cannot be told is interesting");
+	}
+
+	/// [[BPR-2562]]. An answered run keeps its answer, cut at a character,
+	/// and the answers that wait are the pull request's answered, kept ones.
+	void test_a_prepared_answer_waits_with_its_run()
+	{
+		auto       state    = babysat(2);
+		const auto answered = run(state, request(1, "a"), start + 60);
+		const auto failed   = run(state, request(1, "b"), start + 120, babysat_preparation_outcome::failed);
+		const auto other    = run(state, request(2, "c"), start + 180);
+		state               = core::keep_babysat_prepared_answer(std::move(state), answered, "Unrelated: a flaky test.");
+		state               = core::keep_babysat_prepared_answer(std::move(state), failed, "never kept");
+		auto longAnswer     = std::string(core::maximum_babysat_prepared_answer_bytes - 1U, 'x') + "\xC3\xA9 more";
+		state               = core::keep_babysat_prepared_answer(std::move(state), other, longAnswer);
+		const auto waiting  = core::babysat_prepared_answers(state, ref(1));
+		expect(waiting.size() == 1U && waiting.front().Id == answered && waiting.front().Answer == "Unrelated: a flaky test.", "only an answered run's answer is kept and waits");
+		const auto cut = core::babysat_prepared_answers(state, ref(2));
+		expect(cut.size() == 1U && cut.front().Answer.size() == core::maximum_babysat_prepared_answer_bytes - 1U, "a long answer is cut before a character it would split");
+		state = core::discard_babysat_preparation(std::move(state), answered);
+		expect(core::babysat_prepared_answers(state, ref(1)).empty(), "a discarded answer no longer waits");
 	}
 
 	void test_deterministic()
@@ -363,6 +438,8 @@ auto main() -> int
 	test_the_log_names_answers_for_a_raise_and_lists_runs();
 	test_runs_are_pruned_with_their_babysitting();
 	test_the_statement_and_the_entry_points();
+	test_a_reviewed_update_asks_on_its_conditions_and_no_other();
+	test_a_prepared_answer_waits_with_its_run();
 	test_deterministic();
 	std::cout << "babysitting-preparation-tests:pass\n";
 	return EXIT_SUCCESS;

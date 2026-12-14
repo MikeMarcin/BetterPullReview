@@ -13,7 +13,9 @@
 /// No real agent, no network, no cost; nothing is published.
 ///
 /// - Review src/engine/renderer.h answers a report whose first finding is on
-///   line 3 and names line 7. Draft comment drafts it on line 3.
+///   line 3 and names line 7. Draft comment drafts it on line 3, its
+///   suggested change as a code block ([[BPR-2323]]): GitHub attaches no
+///   line comment there, so a suggestion could never be published.
 /// - Ask follow-up, then "make it a nitpick": the chat shows a proposed
 ///   change, its label and comment before and after, and Discard changes
 ///   nothing.
@@ -33,6 +35,8 @@
 ///
 ///     finding_edit_public_path
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/diagnostic_files.hpp"
+#include "bpr/application/diagnostic_log_port.hpp"
 #include "bpr/core/finding_edit.hpp"
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
@@ -239,6 +243,13 @@ auto main(int argc, char** argv) -> int
 		wait([&] { return draft_at(*window, 3U).has_value(); }, "its draft stands on line 3");
 		const auto words = *draft_at(*window, 3U);
 		expect(words.contains(QStringLiteral("say which thread may call this")), "the draft holds the suggested comment: " + words.toStdString());
+		// [[BPR-2323]]. Its suggested change is on a line GitHub attaches no
+		// comment to: it is drafted as a code block in the file's language,
+		// never as a suggestion GitHub must refuse, and the finding says so.
+		expect(words.contains(QStringLiteral("```h\n// Call only from the render thread.\n```")) && !words.contains(QStringLiteral("```suggestion")),
+			   "the suggestion is drafted as a code block: " + words.toStdString());
+		expect(report->keep_state(thread).Why.startsWith(QStringLiteral("Line 3 is not in this pull request's changes, so its suggested change was drafted as a code block")),
+			   "and the finding says why: " + report->keep_state(thread).Why.toStdString());
 
 		// Ask follow-up: the chat about the finding.
 		auto* const chat = window->item_side_chat();
@@ -339,6 +350,17 @@ auto main(int argc, char** argv) -> int
 		expect(report->findings().at(0).First == 3U && report->dressed_view()->toPlainText().contains(QStringLiteral("src/engine/renderer.h:3")) && draft_at(*window, 7U).has_value(),
 			   "it reads on line 3 again, and the draft the reviewer moved stays where it is");
 		expect(access::review_mutation_evidence(*run.Application).Submissions == 0U, "nothing was published");
+		// [[BPR-2323]]. Restore original is one side chat line: the edit it
+		// undid and the comment's lengths, the finding named by its subject
+		// and never by its key.
+		{
+			const auto control = std::dynamic_pointer_cast<application::diagnostic_control_port>(access::diagnostic_log(*run.Application));
+			expect(control != nullptr && control->flush_for_export(false).has_value(), "the log is flushed");
+			const auto logs     = tests::read_diagnostic_logs(*dataRoot);
+			const auto restored = logs.find("action=side_chat_restore failure=none");
+			expect(restored != std::string::npos && logs.find("apply=edit_finding", restored) != std::string::npos, "the log has the Restore, naming the edit it undid");
+			expect(logs.find("finding:") == std::string::npos && logs.find("report:") == std::string::npos, "and no finding's key");
+		}
 
 		stop(run);
 		std::cout << "finding-edit:pass\n";

@@ -24,6 +24,7 @@
 #include "bpr/core/address_feedback.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/babysat_status.hpp"
 #include "bpr/core/chat_expansion.hpp"
 #include "bpr/core/comment_steps.hpp"
 #include "bpr/core/comparison_preparation.hpp"
@@ -31,13 +32,19 @@
 #include "bpr/core/discuss_preferences.hpp"
 #include "bpr/core/draft_state.hpp"
 #include "bpr/core/drawer_tabs.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_items.hpp"
+#include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/feedback_response.hpp"
+#include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/home_open.hpp"
 #include "bpr/core/off_hunk_fact.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/core/reference_page.hpp"
 #include "bpr/core/refresh_feedback.hpp"
 #include "bpr/core/release_maintenance.hpp"
+#include "bpr/core/replies_view.hpp"
 #include "bpr/core/report_chats.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/review_open_tabs.hpp"
@@ -70,6 +77,8 @@
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_refusal.hpp"
 #include "bpr/qt/home_status_line.hpp"
+#include "bpr/qt/local_change_card.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/profile_data_reset_views.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
 #include "bpr/qt/progress_mark.hpp"
@@ -151,8 +160,10 @@ class QVBoxLayout;
 
 namespace bpr::qt {
 	class compose_review_sheet;
+	class replies_sheet;
 	class home_babysitting_section;
 	class babysitting_log_dialog;
+	class babysitting_status_dialog;
 	class babysitting_options_dialog;
 	class babysitting_statement_dialog;
 	class discuss_layout_switch;
@@ -1110,6 +1121,7 @@ namespace bpr::qt {
 		/// Options… and Babysitting Log…, on a babysat row.
 		[[nodiscard]] auto home_babysitting_options_action() const noexcept -> QAction*;
 		[[nodiscard]] auto home_babysitting_log_action() const noexcept -> QAction*;
+		[[nodiscard]] auto home_show_as_new_action() const noexcept -> QAction*;
 		/// \brief RFC-BPR-0138 as amended 2026-12-08. Home's Babysitting
 		/// section, its log and Babysitting Options.
 		[[nodiscard]] auto babysitting_section() const noexcept -> home_babysitting_section*;
@@ -1128,6 +1140,17 @@ namespace bpr::qt {
 		void show_babysat_in_home(const core::pull_request_ref& aRef);
 		/// \brief Stop Babysitting from the Babysitting section's line.
 		void stop_babysitting(const core::pull_request_ref& aRef);
+		/// \brief RFC-BPR-0144 ([[BPR-2567]]). Opens a babysat pull request's
+		/// status, which counts as looking at it: from its line on Home, a
+		/// raise's notification and the Pull Request menu. False for a pull
+		/// request that is not babysat.
+		auto               open_babysitting_status(const core::pull_request_ref& aRef) -> bool;
+		[[nodiscard]] auto babysitting_status() const noexcept -> babysitting_status_dialog*;
+		/// \brief The status the core assembles for a babysat pull request now.
+		[[nodiscard]] auto babysat_status_for(const core::pull_request_ref& aRef) const -> std::optional<core::babysat_status>;
+		/// \brief The Pull Request menu's and the Home row menu's Babysitting Status.
+		[[nodiscard]] auto babysitting_status_pull_request_action() const noexcept -> QAction*;
+		[[nodiscard]] auto home_babysitting_status_action() const noexcept -> QAction*;
 		/// \brief [[BPR-0990]]. Where Home's refresh glyph and Home's
 		/// activation go: the profile's discovery, never a provider.
 		void set_queue_discovery_dispatch(workbench_queue_discovery_dispatch aDispatch);
@@ -1744,6 +1767,15 @@ namespace bpr::qt {
 		/// \brief [[BPR-2460]]. Where the gestures of Author's worktree row,
 		/// its left-drawer ask and the set-up dialog go.
 		void set_author_worktree_dispatch(author_worktree_dispatch aDispatch);
+		/// \brief [[BPR-2602]], owner 2026-12-09. The host's offer of Update
+		/// from target with agent for the shown pull request's own worktree:
+		/// Author's checklist has its row while the offer names a target.
+		void               set_author_update(author_update_offer aOffer);
+		[[nodiscard]] auto author_update() const noexcept -> const author_update_offer& { return AuthorUpdate; }
+		/// \brief [[BPR-2602]]. Overview Status's shortcut: Author, on its
+		/// Workflow tab, with the update started there. False, and nothing
+		/// changes, when Author offers no update.
+		auto start_author_update() -> bool;
 		/// \brief [[BPR-2460]]. The host's word on the shown pull request's
 		/// worktree: the row, the ask and the dialog follow it.
 		void present_author_worktree(const application::author_worktree_projection& aWorktree);
@@ -1784,6 +1816,138 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0122. Conversations asked about whose place on the
 		/// candidate has not come back yet.
 		[[nodiscard]] auto feedback_placing() const noexcept -> bool { return FeedbackPlacementsShown.size() < FeedbackAnchorsAsked.size(); }
+		/// \brief RFC-BPR-0145 AC07 ([[BPR-2573]]). What the replies view knows
+		/// of the shown pull request besides the roster: its number, the
+		/// signed-in login, its review conversations and its files' patches,
+		/// from the accepted read. Sent for every pull request, mine or one I
+		/// review.
+		struct replies_context
+		{
+			std::uint64_t                                    Number = 0U;
+			std::string                                      Viewer;
+			std::vector<core::feedback_thread_input>         Threads;
+			std::vector<std::pair<std::string, std::string>> Patches;
+
+			auto operator==(const replies_context&) const -> bool = default;
+		};
+		void set_replies_context(replies_context aContext);
+		/// \brief Where the replies view's gestures go: one draft command at
+		/// the revision the view listed (edit, hold back, discard).
+		void set_replies_dispatch(std::function<void(core::revisioned_review_draft_command)> aDispatch);
+		/// \brief Opens the replies sheet over the window, or closes it
+		/// keeping what was written. Nothing is sent.
+		void               open_replies();
+		void               close_replies();
+		[[nodiscard]] auto replies_open() const -> bool;
+		[[nodiscard]] auto replies_view_sheet() const noexcept -> replies_sheet* { return RepliesSheet; }
+		[[nodiscard]] auto replies_shown() const noexcept -> const core::replies_view& { return RepliesShown; }
+		/// \brief Feedback's Replies button.
+		[[nodiscard]] auto feedback_replies_button() const noexcept -> QPushButton* { return FeedbackRepliesButton; }
+		/// \brief RFC-BPR-0123 ([[BPR-2108]]). The line that says what the
+		/// evaluation did, and Accept all.
+		[[nodiscard]] auto feedback_evaluation_line() const noexcept -> QLabel* { return FeedbackEvaluationLine; }
+		/// \brief RFC-BPR-0145 ([[BPR-2571]]). The workflow's stages and their
+		/// decisions: Address feedback (Fix the failure; an agent control while
+		/// it starts Evaluate feedback) with Without an agent in its menu;
+		/// Iterate… and Implement on the proposal; Stop while the agent works;
+		/// Iterate…'s one-line field and what it is about.
+		[[nodiscard]] auto feedback_stage_shown() const noexcept -> core::feedback_stage { return FeedbackStageShown; }
+		[[nodiscard]] auto feedback_stages_label() const noexcept -> QLabel* { return FeedbackStages; }
+		[[nodiscard]] auto feedback_address_button() const noexcept -> QToolButton* { return FeedbackAddressButton; }
+		[[nodiscard]] auto feedback_without_agent_action() const noexcept -> QAction* { return FeedbackWithoutAgentAction; }
+		[[nodiscard]] auto feedback_iterate_button() const noexcept -> QPushButton* { return FeedbackIterateButton; }
+		[[nodiscard]] auto feedback_implement_button() const noexcept -> QPushButton* { return FeedbackImplementButton; }
+		[[nodiscard]] auto feedback_stop_button() const noexcept -> QPushButton* { return FeedbackStopButton; }
+		[[nodiscard]] auto feedback_iterate_field() const noexcept -> QLineEdit* { return FeedbackIterateField; }
+		[[nodiscard]] auto feedback_iterate_about() const noexcept -> QLabel* { return FeedbackIterateAbout; }
+		[[nodiscard]] auto feedback_selected() const noexcept -> const std::vector<std::string>& { return FeedbackSelected; }
+		/// \brief Select or clear an item for Iterate…, or for a first
+		/// evaluation ([[BPR-2607]]), as clicking its card or its Select box does.
+		void toggle_feedback_selection(const std::string& aItem);
+		/// \brief Pull Request › Address Feedback Without an Agent.
+		[[nodiscard]] auto address_feedback_plain_action() const noexcept -> QAction* { return AddressFeedbackPlainAction; }
+		[[nodiscard]] auto feedback_accept_all_button() const noexcept -> QPushButton* { return FeedbackAcceptAllButton; }
+		/// \brief RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items: the
+		/// composition's change run as it stands, whether a fix run may start
+		/// now and why not. Feedback shows the run's changes with the items
+		/// the agent attributes each file to, each item's report, Fix on an
+		/// item decided Fix, Check the fix per item and for every fixed item.
+		void present_feedback_fix(const application::local_change_projection& aProjection, bool aAvailable, const QString& aWhy);
+		/// \brief Keep, Revert and Show on Feedback's copy of the run's changes.
+		void               set_feedback_change_dispatch(local_change_card_dispatch aDispatch);
+		[[nodiscard]] auto feedback_fix_button() const noexcept -> QPushButton* { return FeedbackFixButton; }
+		[[nodiscard]] auto feedback_check_all_button() const noexcept -> QPushButton* { return FeedbackCheckAllButton; }
+		[[nodiscard]] auto feedback_change_card() const noexcept -> local_change_card* { return FeedbackChangeCard; }
+		/// \brief Implement: the proposal accepted as shown, then the fix run,
+		/// then Draft replies once the run's report is kept (RFC-BPR-0145 A8).
+		void implement_feedback();
+		/// \brief RFC-BPR-0123 ([[BPR-2110]]). Draft replies: one read-only
+		/// question for every item with a disposition and no reply yet (or the
+		/// items named). Its answer comes back through
+		/// `feedback_replies_drafted`.
+		void               draft_feedback_replies(std::vector<std::string> aItems);
+		[[nodiscard]] auto feedback_draft_replies_button() const noexcept -> QPushButton* { return FeedbackDraftRepliesButton; }
+		/// \brief The items that have a reply: unsent in this pull request's
+		/// drafts or the author's last word in the conversation, and the
+		/// reviews whose reply was written in the pull request's comment.
+		[[nodiscard]] auto feedback_answered() const -> std::vector<std::string>;
+		/// \brief The replies Draft replies' answer drafted: conversations'
+		/// go to the pull request's own unsent replies through the dispatch,
+		/// a review's into the pull request's comment, unsent. Nothing is posted.
+		void feedback_replies_drafted(std::vector<core::feedback_drafted_reply> aReplies);
+		/// RFC-BPR-0145 ([[BPR-2572]]). With replace, a redraft: an unsent
+		/// reply takes the new words in place of its own.
+		using feedback_reply_dispatch = std::function<void(std::vector<std::pair<std::string, std::string>>, bool, std::function<void(std::optional<std::size_t>)>)>;
+		void set_feedback_reply_dispatch(feedback_reply_dispatch aDispatch);
+		/// \brief RFC-BPR-0124 as amended by A8 ([[BPR-2112]]). Push and post
+		/// replies: the result page is the exact plan, and one press carries
+		/// it out in order. The author's own Git makes the commit and the push
+		/// through the worktree's host; the response is kept on the draft.
+		struct feedback_response_local
+		{
+			std::function<void(core::local_commit_request)>     Commit;
+			std::function<void()>                               Push;
+			std::function<void()>                               CheckAgain;
+			std::function<void(core::feedback_response_record)> Record;
+		};
+		void set_feedback_response_local(feedback_response_local aDispatch);
+		/// \brief Each GitHub step answers once: done, failed (known not to
+		/// have happened) or unknown (the answer was lost), with why.
+		using feedback_response_answer = std::function<void(core::response_outcome, std::string)>;
+		/// \brief The pull request's own GitHub paths: GitHub's head read
+		/// until it is the commit pushed; a reply posted through the existing
+		/// reply path (the step, and its words as posted); a resolution; a
+		/// review request; and a read of what GitHub has, before resuming.
+		struct feedback_response_github
+		{
+			std::function<void(std::string, feedback_response_answer)>                      Observe;
+			std::function<void(core::response_step, std::string, feedback_response_answer)> Reply;
+			std::function<void(std::string, feedback_response_answer)>                      Resolve;
+			std::function<void(std::string, feedback_response_answer)>                      Request;
+			/// The read finds, for the response it is given, each reply already
+			/// in its conversation, each conversation resolved and each review
+			/// requested; none when GitHub could not be read.
+			std::function<void(const core::feedback_response_record&, std::function<void(std::optional<core::response_observed>)>)> Read;
+		};
+		void set_feedback_response_github(feedback_response_github aDispatch);
+		/// \brief The GitHub steps as bound: what the press calls, for a
+		/// course that drives the application's own steps.
+		[[nodiscard]] auto feedback_response_github_bound() const noexcept -> const feedback_response_github& { return FeedbackResponseGitHub; }
+		/// \brief The press: a new response from the plan shown, or the
+		/// remainder of a stopped one.
+		void publish_feedback_response();
+		/// \brief The plan as the page shows it now; none off the stage.
+		[[nodiscard]] auto feedback_response_plan() const -> std::optional<core::response_plan>;
+		/// \brief The response pressed, as it stands.
+		[[nodiscard]] auto feedback_response_shown() const noexcept -> const std::optional<core::feedback_response_record>& { return FeedbackResponse; }
+		[[nodiscard]] auto feedback_respond_button() const noexcept -> QPushButton* { return FeedbackRespondButton; }
+		[[nodiscard]] auto feedback_response_part() const noexcept -> QWidget* { return FeedbackResponsePart; }
+		[[nodiscard]] auto feedback_response_subject() const noexcept -> QLineEdit* { return FeedbackResponseSubject; }
+		[[nodiscard]] auto feedback_response_description() const noexcept -> QPlainTextEdit* { return FeedbackResponseDescription; }
+		/// \brief A tick box of the plan: `resolve:<thread>` or `request:<login>`.
+		[[nodiscard]] auto feedback_response_tick(const std::string& aName) const -> QCheckBox*;
+		/// \brief The words the page says about the response (what failed, what to do).
+		[[nodiscard]] auto feedback_response_note() const noexcept -> QLabel* { return FeedbackResponseNote; }
 		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
 		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
@@ -3260,6 +3424,13 @@ namespace bpr::qt {
 		void dispatch_queue_rule(application::queue_rule_action aAction);
 		void update_queue_rule_actions();
 		void open_pull_request_item(const core::queue_item& aItem);
+		/// \brief [[BPR-2609]]. A Home row's Open: back to the review this
+		/// window shows when the row names it, otherwise the ordinary open.
+		void open_home_item(const core::queue_item& aItem);
+		/// \brief [[BPR-2609]]. Goes back to the review a Home gesture names
+		/// when the core decides it is this window's, saying a moved head;
+		/// false when the gesture should read.
+		[[nodiscard]] auto return_from_home(const core::home_reopen_facts& aFacts) -> bool;
 		/// \brief [[BPR-1338]]. What Open on GitHub names now: on Home the row
 		/// last made current, elsewhere the open pull request.
 		[[nodiscard]] auto pull_request_page_target() const -> std::optional<application::pull_request_page_intent>;
@@ -3659,6 +3830,7 @@ namespace bpr::qt {
 		QPushButton*                            AuthorAskChoose   = nullptr;
 		QPushButton*                            AuthorAskOpen     = nullptr;
 		author_worktree_dispatch                WorktreeDispatch;
+		author_update_offer                     AuthorUpdate;
 		author_folder_chooser                   WorktreeFolderChooser;
 		application::author_worktree_projection WorktreeShown;
 		QPointer<author_worktree_dialog>        WorktreeDialog;
@@ -3893,6 +4065,126 @@ namespace bpr::qt {
 		QPointer<destructive_question> DeleteLocalConfirmation;
 		void                           open_local_elsewhere(const std::string& aIdentity);
 		QWidget*                       TrayCommentsCount = nullptr;
+
+		/// RFC-BPR-0145 AC07 ([[BPR-2573]]). The replies view: what the read
+		/// says, the view shown, the sheet over the window and its backdrop,
+		/// Feedback's button, the dispatch and Discard's question.
+		replies_context    RepliesContext;
+		core::replies_view RepliesShown;
+		QWidget*           RepliesOverlay        = nullptr;
+		replies_sheet*     RepliesSheet          = nullptr;
+		QPushButton*       FeedbackRepliesButton = nullptr;
+		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback.
+		QLabel*                                  FeedbackEvaluationLine  = nullptr;
+		QPushButton*                             FeedbackAcceptAllButton = nullptr;
+		std::optional<core::feedback_evaluation> FeedbackEvaluationShown;
+		void                                     present_feedback_evaluation(bool aOurs);
+		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix.
+		QPushButton*                             FeedbackFixButton      = nullptr;
+		QPushButton*                             FeedbackCheckAllButton = nullptr;
+		local_change_card*                       FeedbackChangeCard     = nullptr;
+		local_change_card_dispatch               FeedbackChangeDispatch;
+		application::local_change_projection     FeedbackFixShown;
+		bool                                     FeedbackFixAvailable = false;
+		QString                                  FeedbackFixWhy;
+		std::optional<core::feedback_fix_record> FeedbackFixRecordShown;
+		void                                     fix_feedback(std::vector<std::string> aItems);
+		void                                     check_feedback(std::vector<std::string> aItems);
+		void                                     present_feedback_fix_controls();
+		[[nodiscard]] auto                       feedback_item_words(const std::string& aItem) const -> QString;
+		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies, and Implement's wait for
+		// its fix run's report (the record's run before it started).
+		QPushButton*                 FeedbackDraftRepliesButton = nullptr;
+		feedback_reply_dispatch      FeedbackReplyDispatch;
+		std::optional<std::uint64_t> FeedbackImplementPending;
+		// RFC-BPR-0145 ([[BPR-2572]]). Iterate… on the result waits for its
+		// run's report (the record's run before it started) and the items I
+		// selected, then redrafts the replies it affected; a redraft's
+		// replies take the place of the agent's earlier ones.
+		struct feedback_redraft
+		{
+			std::uint64_t            Run = 0U;
+			std::vector<std::string> Selected;
+		};
+		std::optional<feedback_redraft> FeedbackRedraftPending;
+		// RFC-BPR-0124 ([[BPR-2112]]). The response: its part on the result
+		// page, the press, the dispatches, the response pressed and the
+		// author's ticks and commit words.
+		enum class feedback_response_phase : std::uint8_t {
+			none,
+			committing,
+			pushing,
+			checking,
+			github,
+		};
+		QWidget*                                      FeedbackResponsePart        = nullptr;
+		QLabel*                                       FeedbackResponseHeading     = nullptr;
+		QWidget*                                      FeedbackResponseCommit      = nullptr;
+		QLineEdit*                                    FeedbackResponseSubject     = nullptr;
+		QPlainTextEdit*                               FeedbackResponseDescription = nullptr;
+		QLabel*                                       FeedbackResponseFiles       = nullptr;
+		QLabel*                                       FeedbackResponsePush        = nullptr;
+		QWidget*                                      FeedbackResponseLines       = nullptr;
+		QLabel*                                       FeedbackResponseNote        = nullptr;
+		QPushButton*                                  FeedbackRespondButton       = nullptr;
+		feedback_response_local                       FeedbackResponseLocal;
+		feedback_response_github                      FeedbackResponseGitHub;
+		std::optional<core::feedback_response_record> FeedbackResponse;
+		std::vector<std::string>                      FeedbackResolveTicked;
+		std::optional<std::vector<std::string>>       FeedbackRerequestTicked;
+		std::uint64_t                                 FeedbackResponseSuggestion  = 0U;
+		bool                                          FeedbackResponseWordsEdited = false;
+		feedback_response_phase                       FeedbackResponsePhase       = feedback_response_phase::none;
+		bool                                          FeedbackResponseLocalRan    = false;
+		std::optional<core::git_commit_oid>           FeedbackResponseHeadBefore;
+		bool                                          FeedbackResponseNewPress = false;
+		QString                                       FeedbackResponseWords;
+		std::string                                   FeedbackResponseLinesShown;
+		void                                          build_feedback_response(QVBoxLayout& aList, QWidget& aContent);
+		void                                          present_feedback_response();
+		void                                          advance_feedback_response();
+		void                                          run_feedback_response_step(std::size_t aStep);
+		void                                          perform_feedback_response_step(std::size_t aStep, bool aChecked);
+		std::string                                   FeedbackResponseDraft;
+		void                                          settle_feedback_response(std::size_t aStep, core::response_outcome aOutcome, std::string aWhy, std::string aMade = { });
+		void                                          follow_feedback_response_local();
+		[[nodiscard]] auto                            feedback_response_answer_for(std::size_t aStep) -> feedback_response_answer;
+		[[nodiscard]] auto                            feedback_run_files() const -> std::vector<std::string>;
+		bool                                          FeedbackRepliesReplace = false;
+		void                                          iterate_feedback_result();
+		void                                          redraft_feedback_replies(const std::vector<std::string>& aSelected);
+		std::vector<std::string>                      FeedbackReviewsAnswered;
+		// RFC-BPR-0145 ([[BPR-2571]]). The stages and their decisions.
+		QLabel*                  FeedbackStages             = nullptr;
+		QToolButton*             FeedbackAddressButton      = nullptr;
+		QAction*                 FeedbackWithoutAgentAction = nullptr;
+		QPushButton*             FeedbackIterateButton      = nullptr;
+		QPushButton*             FeedbackImplementButton    = nullptr;
+		QPushButton*             FeedbackStopButton         = nullptr;
+		QWidget*                 FeedbackIterateRow         = nullptr;
+		QLineEdit*               FeedbackIterateField       = nullptr;
+		QLabel*                  FeedbackIterateAbout       = nullptr;
+		QAction*                 AddressFeedbackPlainAction = nullptr;
+		core::feedback_stage     FeedbackStageShown         = core::feedback_stage::feedback;
+		bool                     FeedbackOurs               = false;
+		std::vector<std::string> FeedbackSelected;
+		/// [[BPR-2607]]. The cards were built with a face that selects
+		/// (while an agent can be asked).
+		bool FeedbackSelectable = false;
+		/// [[BPR-2607]]. The stage's rail, beside its name.
+		QWidget* FeedbackStageRail = nullptr;
+		/// A press of Address feedback from Home, the header or the menu,
+		/// waiting for the items to be read: whether it may start the agent.
+		std::optional<bool>                                        FeedbackPressWaiting;
+		void                                                       press_address_feedback(bool aWithoutAgent);
+		void                                                       send_feedback_iteration();
+		void                                                       present_feedback_stage(bool aOurs);
+		std::function<void(core::revisioned_review_draft_command)> RepliesDispatch;
+		QPointer<destructive_question>                             DiscardListedReply;
+		void                                                       build_replies();
+		void                                                       present_replies();
+		void                                                       place_replies();
+		void                                                       act_on_listed_reply(core::review_draft_id aDraft, std::optional<std::string> aWords, std::optional<bool> aHeldBack, bool aDiscard);
 
 		/// The Home button is the way back to the review behind Home.
 		bool HomeActionReturns = false;
@@ -4291,17 +4583,21 @@ namespace bpr::qt {
 		conversations_read_dispatch                                                          ConversationsReadDispatch;
 		QAction*                                                                             MarkAllCommentsRead = nullptr;
 		std::array<QAction*, 4>                                                              ReceiptActions{ };
-		std::array<drawer_entry, 3>                                                          Drawers{ };
-		files_tree_view*                                                                     FilesTree                = nullptr;
-		QComboBox*                                                                           FilesOrderSelector       = nullptr;
-		QLineEdit*                                                                           FilesFilter              = nullptr;
-		filter_empty_notice*                                                                 FilesFilterNotice        = nullptr;
-		repositories_tree_view*                                                              RepositoriesTree         = nullptr;
-		QLineEdit*                                                                           RepositoriesFilter       = nullptr;
-		filter_empty_notice*                                                                 RepositoriesFilterNotice = nullptr;
-		std::vector<server_card*>                                                            ServerCards;
-		QVBoxLayout*                                                                         ServerCardColumn = nullptr;
-		QWidget*                                                                             RulesEditor      = nullptr;
+		/// RFC-BPR-0140 AC07. Show as new on a file babysitting carried; shown
+		/// only then, below the four.
+		QAction*                    ReceiptShowAsNew          = nullptr;
+		QAction*                    ReceiptShowAsNewSeparator = nullptr;
+		std::array<drawer_entry, 3> Drawers{ };
+		files_tree_view*            FilesTree                = nullptr;
+		QComboBox*                  FilesOrderSelector       = nullptr;
+		QLineEdit*                  FilesFilter              = nullptr;
+		filter_empty_notice*        FilesFilterNotice        = nullptr;
+		repositories_tree_view*     RepositoriesTree         = nullptr;
+		QLineEdit*                  RepositoriesFilter       = nullptr;
+		filter_empty_notice*        RepositoriesFilterNotice = nullptr;
+		std::vector<server_card*>   ServerCards;
+		QVBoxLayout*                ServerCardColumn = nullptr;
+		QWidget*                    RulesEditor      = nullptr;
 		/// Set when a pull request was chosen from the repositories tree, so
 		/// it opens on its overview when it arrives.
 		bool OpenOnOverview = false;
@@ -4403,7 +4699,7 @@ namespace bpr::qt {
 		QCheckBox*                                         NotificationsPaused   = nullptr;
 		QPushButton*                                       NotificationPreview   = nullptr;
 		QPushButton*                                       NotificationReset     = nullptr;
-		QPushButton*                                       QueueDefaultsReset    = nullptr;
+		QAbstractButton*                                   QueueDefaultsReset    = nullptr;
 		QLabel*                                            NotificationStatus    = nullptr;
 		QLineEdit*                                         StorageLocation       = nullptr;
 		QAction*                                           SavedUpdateDrafts     = nullptr;
@@ -4447,7 +4743,15 @@ namespace bpr::qt {
 		QAction*                                                                                    BabysitPullRequest     = nullptr;
 		QAction*                                                                                    HomeBabysittingOptions = nullptr;
 		QAction*                                                                                    HomeBabysittingLog     = nullptr;
-		home_babysitting_section*                                                                   BabysittingSection     = nullptr;
+		/// RFC-BPR-0140 ([[BPR-2559]]). Show as New on a row babysitting marked seen.
+		QAction* HomeShowAsNew = nullptr;
+		// RFC-BPR-0144 ([[BPR-2567]]).
+		QAction*                   HomeBabysittingStatus        = nullptr;
+		QAction*                   BabysittingStatusPullRequest = nullptr;
+		babysitting_status_dialog* BabysittingStatus            = nullptr;
+		void                       press_babysat_button(const core::babysat_status& aStatus);
+		void                       refresh_babysitting_status();
+		home_babysitting_section*  BabysittingSection = nullptr;
 		/// [[BPR-2557]]. The section's wait, in the application's one loading look.
 		pending_veil*                 BabysittingVeil      = nullptr;
 		babysitting_log_dialog*       BabysittingLog       = nullptr;

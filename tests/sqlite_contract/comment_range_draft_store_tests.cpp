@@ -431,6 +431,60 @@ namespace {
 			expect(proposal && proposal->FileSubject && !proposal->StartLine, "its proposal is a file comment's");
 		}
 	}
+
+	/// [[BPR-2573]]. A reply held back in the replies view is version 6 and
+	/// comes back held back after a restart; an edit keeps it held back, and
+	/// let go it keeps its earlier version. A draft that is not a reply is
+	/// never held back.
+	void a_held_back_reply_survives_a_restart()
+	{
+		fixture f;
+		auto    one = review_draft_id{ };
+		{
+			desktop app(f, *f.Store);
+			auto    first = app.Drafts.allocate_draft(f.line(1), f.Index, "Renamed to parsed_config.");
+			expect(first && app.Shared.adopt(app.Authority, *first), "a draft");
+			one                      = first->records().front().Draft.Draft.Id;
+			auto answer              = pending(*app.Shared.read(app.Window, one).Accepted, review_draft_command_kind::edit, std::nullopt);
+			answer.ChangePending     = false;
+			answer.ChangeReplyTarget = true;
+			answer.ReplyToThread     = "PRRT_held_1";
+			const auto reply         = app.commit(answer);
+			expect(reply && reply->Draft.ReplyToThread == std::optional<std::string>{ "PRRT_held_1" } && !reply->Draft.HeldBack && record_version(f.ledger(), one) == 1U, "a reply is version 1");
+			auto hold           = pending(*reply, review_draft_command_kind::edit, std::nullopt);
+			hold.ChangePending  = false;
+			hold.ChangeHeldBack = true;
+			hold.HeldBack       = true;
+			const auto held     = app.commit(hold);
+			expect(held && held->Draft.HeldBack && held->Revision == reply->Revision + 1U && record_version(f.ledger(), one) == 6U, "held back, it is version 6");
+			auto edit          = pending(*held, review_draft_command_kind::edit, std::nullopt);
+			edit.ChangePending = false;
+			edit.Command.Body  = "Renamed to parsed_config here and in both callers.";
+			const auto edited  = app.commit(edit);
+			expect(edited && edited->Draft.HeldBack && record_version(f.ledger(), one) == 6U, "an edit keeps it held back");
+
+			auto second = app.Drafts.allocate_draft(f.line(2), f.Index, "nit: a line comment");
+			expect(second && app.Shared.adopt(app.Authority, *second), "a second draft");
+			auto stray           = pending(*app.Shared.read(app.Window, second->records().front().Draft.Draft.Id).Accepted, review_draft_command_kind::edit, std::nullopt);
+			stray.ChangePending  = false;
+			stray.ChangeHeldBack = true;
+			stray.HeldBack       = true;
+			expect(!app.Drafts.change_draft(stray), "a new comment is not held back");
+		}
+		auto reopened = std::move(*make_private_review_store(f.Config));
+		{
+			desktop    app(f, *reopened);
+			const auto first = app.restore(one);
+			expect(first.Draft.HeldBack && first.Draft.ReplyToThread == std::optional<std::string>{ "PRRT_held_1" } && first.Draft.Body == "Renamed to parsed_config here and in both callers.",
+				   "after a restart the reply is still held back, with its words");
+			auto release           = pending(first, review_draft_command_kind::edit, std::nullopt);
+			release.ChangePending  = false;
+			release.ChangeHeldBack = true;
+			release.HeldBack       = false;
+			const auto sent        = app.commit(release);
+			expect(sent && !sent->Draft.HeldBack && record_version(f.ledger(), one) == 1U, "let go, it keeps its earlier version");
+		}
+	}
 } // namespace
 
 int main()
@@ -440,6 +494,7 @@ int main()
 	a_pending_mark_survives_a_restart_and_a_review_holds_its_drafts();
 	a_draft_place_survives_a_restart();
 	a_converted_file_comment_survives_a_restart();
+	a_held_back_reply_survives_a_restart();
 	std::cout << "COMMENT_RANGE_DRAFT_STORE_OK\n";
 	return EXIT_SUCCESS;
 }

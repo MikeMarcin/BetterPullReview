@@ -98,6 +98,9 @@ namespace bpr::qt {
 			return;
 		}
 		SyncingDiscussFilters = true;
+		// RFC-BPR-0146 ([[BPR-2578]]). Tree is rebuilt while Cards shows too:
+		// Cards lists what Tree's rule leaves, my notes among it.
+		Finder->refresh();
 		// The bar's own toggles are Cards' (Only new, Hide resolved, Hide
 		// bots, Only this file, Threads you're in, Replies to you, a count's
 		// listing); Tree lists what they leave.
@@ -112,6 +115,9 @@ namespace bpr::qt {
 		}
 		// Find, Label and Show are Tree's; Cards lists what they leave.
 		ConversationPanel->set_found(Finder->found_threads());
+		// RFC-BPR-0146 ([[BPR-2578]]). My drafts and Local comments Tree
+		// lists are Cards' notes, by the same rule.
+		ConversationPanel->cards()->set_discuss_notes(Finder->listed_notes());
 		const auto& filters = Finder->filters();
 		ConversationPanel->present_discuss_extras(github_conversation_panel::discuss_extras{
 			.Label     = filters.Label.has_value(),

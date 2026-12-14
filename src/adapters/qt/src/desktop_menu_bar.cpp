@@ -104,6 +104,10 @@ namespace bpr::qt {
 		auto* const babysit = PullRequestMenu->addAction(QStringLiteral("Babysit"));
 		babysit->setObjectName(QStringLiteral("desktopBabysitPullRequestAction"));
 		babysit->setEnabled(false);
+		// RFC-BPR-0144 ([[BPR-2567]]). The window's Babysitting Status.
+		auto* const babysittingStatus = PullRequestMenu->addAction(QStringLiteral("Babysitting Status"));
+		babysittingStatus->setObjectName(QStringLiteral("desktopBabysittingStatusPullRequestAction"));
+		babysittingStatus->setEnabled(false);
 		// [[BPR-2049]], [[BPR-2073]]. The window's Seen and What changed,
 		// offered and disabled, so the bar stays the window's.
 		auto* const seen = PullRequestMenu->addAction(QStringLiteral("Mark New Commits &Seen"));

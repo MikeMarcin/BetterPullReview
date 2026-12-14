@@ -75,6 +75,7 @@ namespace bpr::app {
 		AccountSetupCliRequest.reset();
 		AccountSetupCliDeferred = false;
 		AccountSetupServerRequest.reset();
+		AccountSetupServerSubmitted = false;
 		AccountSetupToken.reset();
 	}
 
@@ -268,6 +269,11 @@ namespace bpr::app {
 	// An Enterprise server has a profile once the queue keeps it: one already
 	// kept answers at once; another is added as Settings' draft added it, and
 	// answers when `synchronize_setup_servers` registers it or the add fails.
+	// [[BPR-2228]]. A queue still restoring holds the add until it is ready,
+	// as a pasted link's Add server and continue does (`configure`): answering
+	// at once said the server was unavailable, and the link's own setup then
+	// began again over it, so Continue pressed while a loaded start restored
+	// the queue was lost.
 	void github_application::implementation::prepare_enterprise_server(const std::uint64_t aRequest, const std::string& aHostname)
 	{
 		if (!AccountSetup) {
@@ -280,12 +286,22 @@ namespace bpr::app {
 			AccountSetup->complete_enterprise_server(answer);
 			return;
 		}
-		if (!QueueHost || !SetupQueueReady) {
+		if (!QueueHost) {
 			AccountSetup->complete_enterprise_server(answer);
 			return;
 		}
-		AccountSetupServerRequest = std::pair{ aRequest, aHostname };
-		QueueHost->apply(application::saved_server_intent{ .Action = application::saved_server_action::add, .Server = { .Hostname = aHostname, .Account = { } } });
+		AccountSetupServerRequest   = std::pair{ aRequest, aHostname };
+		AccountSetupServerSubmitted = false;
+		submit_account_setup_server();
+	}
+
+	void github_application::implementation::submit_account_setup_server()
+	{
+		if (!QueueHost || !SetupQueueReady || !AccountSetupServerRequest || AccountSetupServerSubmitted) {
+			return;
+		}
+		AccountSetupServerSubmitted = true;
+		QueueHost->apply(application::saved_server_intent{ .Action = application::saved_server_action::add, .Server = { .Hostname = AccountSetupServerRequest->second, .Account = { } } });
 	}
 
 	void github_application::implementation::settle_account_setup_server(const bool aFailed)

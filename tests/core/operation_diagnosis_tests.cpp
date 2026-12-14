@@ -430,7 +430,7 @@ namespace {
 	void test_side_chat_lines()
 	{
 		auto asked = operation_diagnosis{ .Action = operation_action::side_chat_ask, .DurationMilliseconds = 1200U, .SideChat = side_chat_trace{ .Item = follow_up_subject_kind::suggested_comment, .Round = 2U, .QuestionChars = 31U, .AnswerChars = 410U } };
-		expect(describe(asked) == "action=side_chat_ask failure=none process=none exit=none duration_ms=1200 count=0 written=0 read_back=0 item=suggested_comment round=2 apply=none refusal=none question_chars=31 answer_chars=410 before_chars=0 after_chars=0",
+		expect(describe(asked) == "action=side_chat_ask failure=none process=none exit=none duration_ms=1200 count=0 written=0 read_back=0 item=suggested_comment round=2 apply=none refusal=none question_chars=31 answer_chars=410 before_chars=0 after_chars=0 agent=none",
 			   "an asked line holds its trace in order");
 		expect(parse_operation_diagnosis(describe(asked)) == asked && family(operation_action::side_chat_ask) == operation_diagnosis_family::side_chat, "and reads back as a side chat line");
 		auto used = operation_diagnosis{ .Action = operation_action::side_chat_apply, .Failure = operation_failure::refused, .SideChat = side_chat_trace{ .Item = follow_up_subject_kind::draft, .Round = 1U, .Apply = follow_up_apply::update_draft, .Refusal = follow_up_refusal::target_changed, .BeforeChars = 17U, .AfterChars = 64U } };
@@ -466,6 +466,34 @@ namespace {
 		auto unnamed            = discarded;
 		unnamed.SideChat->Apply = std::nullopt;
 		expect(describe(unnamed).empty(), "a Discard names its apply action");
+		// [[BPR-2323]]. The agent's protocol, never its program or profile.
+		auto withAgent            = asked;
+		withAgent.SideChat->Agent = agent_protocol::claude_stream_json;
+		expect(describe(withAgent).ends_with(" after_chars=0 agent=claude_stream_json") && parse_operation_diagnosis(describe(withAgent)) == withAgent, "a line names its agent's protocol and reads back");
+		auto codex            = asked;
+		codex.SideChat->Agent = agent_protocol::antigravity_acp;
+		expect(parse_operation_diagnosis(describe(codex)) == codex, "every protocol reads back");
+		expect(parse_operation_diagnosis("action=side_chat_ask failure=none process=none exit=none duration_ms=1200 count=0 written=0 read_back=0 item=suggested_comment round=2 apply=none refusal=none question_chars=31 answer_chars=410 before_chars=0 after_chars=0") == asked,
+			   "a line written before the agent reads back with none");
+		expect(!parse_operation_diagnosis(describe(asked).substr(0U, describe(asked).size() - 4U) + "claude"), "an unknown agent is refused");
+		expect(!parse_operation_diagnosis(describe(withAgent) + " agent=none"), "the agent is named once");
+		// [[BPR-2323]]. Update draft and Restore original, outside the chat.
+		const auto updated = operation_diagnosis{ .Action = operation_action::side_chat_update_draft, .SideChat = side_chat_trace{ .Item = follow_up_subject_kind::suggested_comment, .Apply = follow_up_apply::update_draft, .BeforeChars = 40U, .AfterChars = 52U } };
+		expect(family(operation_action::side_chat_update_draft) == operation_diagnosis_family::side_chat && parse_operation_diagnosis(describe(updated)) == updated && describe(updated).starts_with("action=side_chat_update_draft failure=none"),
+			   "Update draft is a side chat line");
+		auto refusedUpdate              = updated;
+		refusedUpdate.Failure           = operation_failure::refused;
+		refusedUpdate.SideChat->Refusal = follow_up_refusal::target_changed;
+		expect(parse_operation_diagnosis(describe(refusedUpdate)) == refusedUpdate, "a refused Update draft reads back with why");
+		const auto restored = operation_diagnosis{ .Action = operation_action::side_chat_restore, .SideChat = side_chat_trace{ .Item = follow_up_subject_kind::suggested_comment, .Round = 3U, .Apply = follow_up_apply::update_suggestion, .BeforeChars = 52U, .AfterChars = 40U, .Agent = agent_protocol::codex_app_server } };
+		expect(family(operation_action::side_chat_restore) == operation_diagnosis_family::side_chat && parse_operation_diagnosis(describe(restored)) == restored
+				   && describe(restored).find("apply=update_suggestion refusal=none") != std::string::npos,
+			   "Restore original is a side chat line naming what it undid");
+		auto unnamedRestore            = restored;
+		unnamedRestore.SideChat->Apply = std::nullopt;
+		expect(describe(unnamedRestore).empty(), "a Restore names its apply action");
+		expect(family(operation_action::change_draft_state) == operation_diagnosis_family::review_mutation && family(operation_action::head_fetch) == operation_diagnosis_family::clone_scan,
+			   "the actions before them keep their families");
 		// [[BPR-2325]]. Findings reopened because their draft was deleted.
 		const auto cleared = operation_diagnosis{ .Action = operation_action::finding_draft_cleared, .Count = 2U };
 		expect(describe(cleared) == "action=finding_draft_cleared failure=none process=none exit=none duration_ms=0 count=2 written=0 read_back=0" && parse_operation_diagnosis(describe(cleared)) == cleared

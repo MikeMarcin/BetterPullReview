@@ -808,6 +808,11 @@ namespace bpr::application {
 		/// core offers Seen for it and the head is still the one shown.
 		/// [[BPR-2249]]. `aAnswered`, if given, is told once what became of it.
 		void apply(queue_seen_intent aIntent, queue_seen_answer aAnswered = { });
+		/// \brief RFC-BPR-0140 ([[BPR-2559]]). Show as new: withdraws the Seen
+		/// recorded at `aHead` and restores `aPrior`, unless a later Seen or
+		/// read replaced it. The row is back where it was before; the store is
+		/// told.
+		void unsee(const core::pull_request_ref& aRef, const std::string& aHead, const std::string& aPrior);
 		/// \brief [[BPR-0989]]. Publishes the discovery status with the queue.
 		void present_discovery(queue_discovery_status aStatus);
 		void adopt(queue_session_id aSession);

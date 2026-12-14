@@ -143,15 +143,19 @@ if(BPR_BUILD_QT)
             src/github_application/application_desktop.cpp
             src/github_application/application_startup.cpp
             src/github_application/application_windows.cpp
+            src/github_application/babysat_preparation_runner.cpp
+            src/github_application/babysat_update_reader.cpp
             src/github_application/blob_sources.cpp
             src/github_application/cli_accounts.cpp
             src/github_application/defect_identity.cpp
             src/github_application/device_authorization_composition.cpp
+            src/github_application/first_answer_launch.cpp
             src/github_application/fixture_appearance_course.cpp
             src/github_application/fixture_course_modality.cpp
             src/github_application/fixture_course_support.cpp
             src/github_application/fixture_defect_course.cpp
             src/github_application/fixture_effect_holds_and_agent_evidence.cpp
+            src/github_application/fixture_feedback_response_course.cpp
             src/github_application/fixture_label_authoring_course.cpp
             src/github_application/fixture_reply_and_draft_courses.cpp
             src/github_application/fixture_review_ledger_course.cpp
@@ -201,6 +205,7 @@ if(BPR_BUILD_QT)
             src/github_application/window_navigation.cpp
             src/github_application/window_read_state.cpp
             src/github_application/window_returning_review.cpp
+            src/github_application/window_feedback_response.cpp
             src/github_application/window_review_drafts.cpp
             src/github_application/window_review_lanes.cpp
             src/github_application/window_review_ledger.cpp
@@ -562,6 +567,10 @@ if(BPR_BUILD_QT)
 		src/app/src/github_application/application_startup.cpp
 		src/app/src/github_application/application_startup.hpp
 		src/app/src/github_application/application_windows.cpp
+		src/app/src/github_application/babysat_preparation_runner.cpp
+		src/app/src/github_application/babysat_preparation_runner.hpp
+		src/app/src/github_application/babysat_update_reader.cpp
+		src/app/src/github_application/babysat_update_reader.hpp
 		src/app/src/github_application/blob_sources.cpp
 		src/app/src/github_application/blob_sources.hpp
 		src/app/src/github_application/cli_accounts.cpp
@@ -570,12 +579,15 @@ if(BPR_BUILD_QT)
 		src/app/src/github_application/defect_identity.hpp
 		src/app/src/github_application/device_authorization_composition.cpp
 		src/app/src/github_application/device_authorization_composition.hpp
+		src/app/src/github_application/first_answer_launch.cpp
+		src/app/src/github_application/first_answer_launch.hpp
 		src/app/src/github_application/fixture_appearance_course.cpp
 		src/app/src/github_application/fixture_course_modality.cpp
 		src/app/src/github_application/fixture_course_support.cpp
 		src/app/src/github_application/fixture_course_support.hpp
 		src/app/src/github_application/fixture_defect_course.cpp
 		src/app/src/github_application/fixture_effect_holds_and_agent_evidence.cpp
+		src/app/src/github_application/fixture_feedback_response_course.cpp
 		src/app/src/github_application/fixture_label_authoring_course.cpp
 		src/app/src/github_application/fixture_reply_and_draft_courses.cpp
 		src/app/src/github_application/fixture_review_ledger_course.cpp
@@ -641,6 +653,7 @@ if(BPR_BUILD_QT)
 		src/app/src/github_application/window_probe_states.hpp
 		src/app/src/github_application/window_read_state.cpp
 		src/app/src/github_application/window_returning_review.cpp
+		src/app/src/github_application/window_feedback_response.cpp
 		src/app/src/github_application/window_review_drafts.cpp
 		src/app/src/github_application/window_review_lanes.cpp
 		src/app/src/github_application/window_review_lanes.hpp

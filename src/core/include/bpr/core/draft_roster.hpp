@@ -85,6 +85,8 @@ namespace bpr::core {
 		file_comparison_digest     Comparison;
 		std::optional<std::string> ReplyToThread;
 		std::string                Body;
+		/// [[BPR-2573]]. A reply held back: not sent with the rest.
+		bool HeldBack = false;
 		/// For a draft not in the review: what Add marks, or why it cannot.
 		std::optional<review_pending_mark> Mark;
 		draft_add_refusal                  Refusal = draft_add_refusal::none;

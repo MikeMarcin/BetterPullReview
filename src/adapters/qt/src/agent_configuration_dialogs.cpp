@@ -80,8 +80,8 @@ namespace bpr::qt {
 			case core::review_setting::markdown_images:        return QObject::tr("Images");
 			case core::review_setting::others_drafts:          return QObject::tr("Others' drafts");
 			case core::review_setting::reading_width:          return QObject::tr("Reading width");
-			case core::review_setting::threads_width:          return QObject::tr("Threads width");
-			case core::review_setting::discuss_width:          return QObject::tr("Discuss width");
+			case core::review_setting::threads_width:          return QObject::tr("Tree width");
+			case core::review_setting::discuss_width:          return QObject::tr("Cards width");
 			case core::review_setting::reports_width:          return QObject::tr("Reports width");
 			case core::review_setting::label_columns:          return QObject::tr("Overview chips");
 			case core::review_setting::center_ribbon_width:    return QObject::tr("Center ribbon width");
@@ -421,7 +421,6 @@ namespace bpr::qt {
 			case core::agent_field::instructions:      return QObject::tr("Instructions");
 			case core::agent_field::skills:            return QObject::tr("Skills");
 			case core::agent_field::launch:            return QObject::tr("Launch profile");
-			case core::agent_field::check_tools:       return QObject::tr("Check tools");
 			}
 			return { };
 		}
@@ -464,7 +463,6 @@ namespace bpr::qt {
 				}
 				return lines.isEmpty() ? QObject::tr("its Standard") : lines.join(QLatin1Char(' '));
 			}
-			case core::agent_field::check_tools: return list(aEntry.CheckTools);
 			}
 			return { };
 		}
@@ -509,6 +507,8 @@ namespace bpr::qt {
 		case core::writing_hook::reconcile_move:            return QObject::tr("Reconcile after an update");
 		case core::writing_hook::review_check_failure:      return QObject::tr("Why a check failed");
 		case core::writing_hook::local_self_review:         return QObject::tr("Self-review");
+		case core::writing_hook::local_feedback_evaluate:   return QObject::tr("Evaluate feedback");
+		case core::writing_hook::local_feedback_reply:      return QObject::tr("Draft replies");
 		case core::writing_hook::comment_labels:            return QObject::tr("Comment labels");
 		}
 		return text_of(aPurpose);
@@ -2185,7 +2185,7 @@ namespace bpr::qt {
 			}
 		} else {
 			for (const auto field : { core::agent_field::protocol, core::agent_field::model, core::agent_field::effort, core::agent_field::strict_run_checks, core::agent_field::scratch_starts,
-									  core::agent_field::mcp_servers, core::agent_field::web_search, core::agent_field::check_tools, core::agent_field::instructions, core::agent_field::skills }) {
+									  core::agent_field::mcp_servers, core::agent_field::web_search, core::agent_field::instructions, core::agent_field::skills }) {
 				grid->addWidget(new QLabel{ field_words(field), box }, line, 0, Qt::AlignTop);
 				auto* const value = rich(field_value(after, field).toHtmlEscaped(), box);
 				value->setForegroundRole(QPalette::PlaceholderText);

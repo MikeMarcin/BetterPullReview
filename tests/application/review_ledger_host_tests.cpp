@@ -1197,6 +1197,20 @@ namespace {
 				   && rigged.Host.statistics().MaterialReceiptHits == 1U
 				   && rigged.Host.statistics().PersistenceRequests == 1U,
 			   "material observation distinguishes loads, hits, and carry-over writes");
+
+		// RFC-BPR-0140 AC07. A file babysitting decided is not new to me keeps
+		// its progress on the new material, durably, saying why.
+		store.Committed = old;
+		log.clear();
+		const auto babysat = rigged.observe(core::file_material_observation{
+			.File          = old.File,
+			.Material      = opaque<core::file_material_id>(23U),
+			.Uninteresting = core::uninteresting_reason::same_shown_change,
+		});
+		expect(babysat.has_value() && babysat->Material == opaque<core::file_material_id>(23U) && babysat->Read == core::file_read_state::read && babysat->Accepted
+				   && babysat->Origin == core::uninteresting_reason::same_shown_change,
+			   "a babysat carry keeps read and acceptance on the new material, with its origin");
+		expect(log == event_log{ "request", "committed", "published" }, "the babysat carry is durable before it is shown");
 	}
 
 	void test_material_load_failure_is_typed_and_changes_nothing()

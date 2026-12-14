@@ -231,6 +231,10 @@ namespace bpr::application {
 			/// babysat pull request; binds to no review-mutation scope, so the
 			/// review-mutation host refuses every operation presented under it.
 			babysitting,
+			/// RFC-BPR-0144 ([[BPR-2567]]). A press of Rerun, Merge the base in
+			/// or Ask again on a babysat pull request's status: one write of
+			/// that act on that pull request, once, within five minutes.
+			babysitting_press,
 		};
 
 		explicit review_mutation_execution_authority(
@@ -312,12 +316,16 @@ namespace bpr::application {
 		// request (its host and acting account included) and one act.
 		review_mutation_execution_authority(core::pull_request_ref aRef, core::babysat_act_kind aAct) noexcept;
 		[[nodiscard]] auto permits_babysitting(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) const noexcept -> bool;
+		review_mutation_execution_authority(core::pull_request_ref aRef, core::babysat_act_kind aAct, std::chrono::steady_clock::time_point aExpiresAt) noexcept;
+		[[nodiscard]] auto consume_press(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) noexcept -> bool;
 		void               revoke() noexcept;
 
 		friend class review_mutation_application_host;
 		friend auto issue_babysitting_grant(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) -> std::shared_ptr<review_mutation_execution_authority>;
 		friend auto babysitting_grant_permits(const std::shared_ptr<review_mutation_execution_authority>& aGrant, const core::pull_request_ref& aRef, core::babysat_act_kind aAct) noexcept -> bool;
 		friend void revoke_babysitting_grant(const std::shared_ptr<review_mutation_execution_authority>& aGrant) noexcept;
+		friend auto issue_babysitting_press_grant(const core::pull_request_ref& aRef, core::babysat_act_kind aAct) -> std::shared_ptr<review_mutation_execution_authority>;
+		friend auto consume_babysitting_press_grant(const std::shared_ptr<review_mutation_execution_authority>& aGrant, const core::pull_request_ref& aRef, core::babysat_act_kind aAct) noexcept -> bool;
 		friend class detail::designated_review_authority_bootstrap;
 		friend class detail::review_mutation_user_authority_issuer;
 #if defined(BPR_APPLICATION_TESTING) || defined(BPR_BUILD_TESTING)

@@ -1480,6 +1480,13 @@ namespace bpr::qt {
 			sync_discuss_filters();
 			update_discuss_expansion();
 		});
+		// RFC-BPR-0146 ([[BPR-2578]]). A note in Cards goes where its Tree
+		// row goes.
+		ConversationPanel->cards()->set_note_dispatch([this](const std::string& aId) {
+			if (Finder != nullptr) {
+				static_cast<void>(Finder->open_mine(aId));
+			}
+		});
 		// RFC-BPR-0146 ([[BPR-2577]]). The bar's Filters menu holds Tree's
 		// Label and Show; a pill's × turns one off; a pin asks the profile.
 		ConversationPanel->set_discuss_extra_menus([this](const core::discuss_filter aFilter, QMenu& aMenu) {

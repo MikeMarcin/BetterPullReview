@@ -77,6 +77,7 @@
 	#include <sddl.h>
 
 	#include "bpr/adapters/agent/windows_workspace_guard.hpp"
+	#include "bpr/platform/windows_kill_on_close_job.hpp"
 	#include "bpr/platform/windows_standard_handles.hpp"
 #endif
 
@@ -1449,104 +1450,21 @@ namespace bpr::adapters::git {
 				aRef);
 		}
 
+#if defined(Q_OS_WIN)
+		/// \brief [[BPR-1265]]. The kill-on-close job an unguarded Git is created
+		/// in. [[BPR-2603]] moved it to the platform target, which the author's
+		/// own Git runner shares; `job.holds` checks the child with
+		/// `IsProcessInJob` there.
+		using windows_job = bpr::platform::windows_kill_on_close_job;
+#else
+		/// \brief No job outside Windows: the process group is the tree.
 		class windows_job final
 		{
 		public:
-			windows_job()                                      = default;
-			windows_job(const windows_job&)                    = delete;
-			auto operator=(const windows_job&) -> windows_job& = delete;
-			~windows_job()
-			{
-#if defined(Q_OS_WIN)
-				if (Handle != nullptr) {
-					static_cast<void>(CloseHandle(Handle));
-				}
-#endif
-			}
-
-			/// \brief Creates the kill-on-close job, before the launch.
-			///
-			/// \details [[BPR-1265]]. The launch names this job in its creation
-			/// list (`launch_restriction::place_in_job`), so process creation
-			/// puts the child in it. Assigning the started child by its process
-			/// id instead raced it: a Git command that had already finished
-			/// could no longer be assigned (`ERROR_ACCESS_DENIED`), and the
-			/// request failed as `process_start` although Git had succeeded.
-			[[nodiscard]] auto create() noexcept -> bool
-			{
-#if defined(Q_OS_WIN)
-				Handle = CreateJobObjectW(nullptr, nullptr);
-				if (Handle == nullptr) {
-					return false;
-				}
-				JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{ };
-				limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-				return SetInformationJobObject(
-						   Handle,
-						   JobObjectExtendedLimitInformation,
-						   &limits,
-						   sizeof(limits))
-					!= 0;
-#else
-				return true;
-#endif
-			}
-
-#if defined(Q_OS_WIN)
-			[[nodiscard]] auto native() const noexcept -> HANDLE
-			{
-				return Handle;
-			}
-#endif
-
-			/// \brief Whether the started child is in this job.
-			///
-			/// \details Process creation added it or created nothing, so this
-			/// is a check, not an assignment. Qt still holds the child's handle,
-			/// so its process id names this child even after it has exited. A
-			/// child found outside the job, or one that cannot be checked, is
-			/// terminated and refused; one that has finished inside it is not
-			/// a failure.
-			[[nodiscard]] auto holds(const qint64 aProcessId) noexcept -> bool
-			{
-#if defined(Q_OS_WIN)
-				if (Handle == nullptr) {
-					return false;
-				}
-				const auto process = OpenProcess(
-					PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
-					FALSE,
-					static_cast<DWORD>(aProcessId));
-				if (process == nullptr) {
-					return false;
-				}
-				auto       inside  = FALSE;
-				const auto checked = IsProcessInJob(process, Handle, &inside) != 0;
-				if (!checked || inside == FALSE) {
-					static_cast<void>(TerminateProcess(process, 1U));
-				}
-				static_cast<void>(CloseHandle(process));
-				return checked && inside != FALSE;
-#else
-				static_cast<void>(aProcessId);
-				return true;
-#endif
-			}
-
-			auto terminate() noexcept -> void
-			{
-#if defined(Q_OS_WIN)
-				if (Handle != nullptr) {
-					static_cast<void>(TerminateJobObject(Handle, 1U));
-				}
-#endif
-			}
-
-		private:
-#if defined(Q_OS_WIN)
-			HANDLE Handle = nullptr;
-#endif
+			[[nodiscard]] static auto holds(const qint64 /*aProcessId*/) noexcept -> bool { return true; }
+			static auto               terminate() noexcept -> void { }
 		};
+#endif
 
 		[[nodiscard]] auto drain_channel(
 			QProcess&            aProcess,

@@ -24,6 +24,13 @@ class QListView;
 class QPaintEvent;
 
 namespace bpr::qt {
+	/// \brief [[BPR-2599]] (owner, 2026-12-10, choice A). \p aWidth, a
+	/// width budgeted to the platform's font, widened by as much as
+	/// the font of \p aWidget's window sets text wider than that font (a
+	/// pane's text zoom is not counted); never narrower than \p aWidth. The
+	/// review drawer's floor and the tour editor's minimum grow with it.
+	[[nodiscard]] auto font_widened_width(const QWidget& aWidget, int aWidth) -> int;
+
 	/// \brief Describes one drawer row by its stable presentation identity.
 	///
 	/// \details `Identity` is the only member the model reconciles against. It is
@@ -209,6 +216,8 @@ namespace bpr::qt {
 		void set_content_widget(QWidget* aWidget, QWidget* aFocusStop = nullptr);
 		/// \brief [[BPR-1290]]. The narrowest and widest the expanded drawer may
 		/// be dragged; the conversations drawer is 280 to 760 pixels.
+		/// [[BPR-2599]]. \p aMinimum is budgeted to the platform's font and
+		/// grows as the drawer's font sets text wider, up to \p aMaximum.
 		void set_expanded_width_bounds(int aMinimum, int aMaximum);
 		/// \brief [[BPR-1290]]. Whether the drawer's name is drawn above its
 		/// contents; it stays the drawer's accessible name either way.
@@ -276,6 +285,8 @@ namespace bpr::qt {
 
 		void present();
 		void apply_visibility();
+		/// \brief The expanded floor: the bound, widened with the font.
+		[[nodiscard]] auto expanded_minimum() const -> int;
 	};
 } // namespace bpr::qt
 

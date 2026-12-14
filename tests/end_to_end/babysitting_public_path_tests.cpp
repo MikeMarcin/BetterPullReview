@@ -10,12 +10,19 @@
 // [[BPR-2553]]: the Babysitting section lists it while its row keeps its
 // section with a Babysitting chip, its Log opens the activity log, and
 // Babysitting Options… and the Settings defaults change what is raised.
+// RFC-BPR-0144 ([[BPR-2567]]): the raised line carries the status's one
+// button without hover, the count of raised, unseen babysat pull requests is
+// on the application's icon and the tray until I look, the move word, the row
+// menu and the Pull Request menu open the status, which says what is wrong,
+// where it stands and what its one button will do, and the notification's
+// click opens the status, whose Fix the failure opens the pull request.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/application/babysitting_host.hpp"
+#include "bpr/qt/babysat_count.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
@@ -277,6 +284,20 @@ try {
 		}
 	}
 	expect(chipped, "the babysat row stays in its section and carries the Babysitting chip");
+	// RFC-BPR-0144 ([[BPR-2567]]) AC01, AC08. The raised line carries the
+	// status's one button, there without hover, and the count is on the
+	// application's icon and the tray.
+	{
+		auto* const button = section->action_button(0U);
+		expect(section->lines().front().Button == QStringLiteral("Fix the failure") && button != nullptr && !button->isHidden() && button->isEnabled()
+				   && button->text() == QStringLiteral("Fix the failure") && !button->toolTip().isEmpty(),
+			   "the raised line shows Fix the failure, saying what it will do: " + section->lines().front().Button.toStdString());
+		const auto chain = section->focus_chain();
+		expect(std::ranges::find(chain, static_cast<QWidget*>(button)) != chain.end(), "the keyboard reaches the line's button");
+		wait_for_state([&] { return qt::babysat_count_shown() == 1U && tray->toolTip().contains(QStringLiteral("1 babysat pull request needs you")); },
+					   "the count of raised, unseen babysat pull requests is on the icon and the tray",
+					   [&] { std::cout << "count=" << qt::babysat_count_shown() << " tip=" << tray->toolTip().toStdString() << '\n'; });
+	}
 	// Its Log opens the activity log, newest first, and counts as looking.
 	section->log_button(0U)->click();
 	auto* const log = window->babysitting_log();
@@ -290,6 +311,41 @@ try {
 		   "newest first: " + log->entries()->item(0, 1)->text().toStdString());
 	wait_for_state([&] { return !section->lines().front().Unseen; }, "opening the log counts as looking");
 	log->close();
+	wait_for_state([&] { return qt::babysat_count_shown() == 0U && !tray->toolTip().contains(QStringLiteral("needs you")); }, "looking clears the count");
+	// RFC-BPR-0144 AC01. One click on the line's move word opens the status:
+	// what is wrong, where it stands, what the button will do and the button.
+	{
+		auto* const move    = section->move_label(0U);
+		auto        release = QMouseEvent{ QEvent::MouseButtonRelease, QPointF{ 2, 2 }, move->mapToGlobal(QPointF{ 2, 2 }), Qt::LeftButton, Qt::NoButton, Qt::NoModifier };
+		QApplication::sendEvent(move, &release);
+		auto* const status = window->babysitting_status();
+		wait_for_state([&] { return status != nullptr && status->isVisible(); }, "the move word opens the status");
+		expect(status->heading()->text().startsWith(QStringLiteral("#17 ")), "headed by the pull request: " + status->heading()->text().toStdString());
+		const auto wrong = status->wrong();
+		expect(std::ranges::any_of(wrong, [](const QLabel* aLine) { return aLine->text() == QStringLiteral("build-linux failed"); }), "what is wrong names the failed check");
+		const auto standing = status->standing();
+		expect(std::ranges::any_of(standing, [](const QLabel* aLine) { return aLine->text().startsWith(QStringLiteral("Checks: ")); })
+				   && std::ranges::any_of(standing, [](const QLabel* aLine) { return aLine->text().startsWith(QStringLiteral("Response: ")); }),
+			   "where it stands gives its checks and where its response stands");
+		expect(status->primary()->text() == QStringLiteral("Fix the failure") && status->primary()->isDefault() && !status->will()->text().isEmpty()
+				   && status->check_now()->isVisible() && status->check_now()->isEnabled(),
+			   "one primary button, what it will do, and Check now beside it: " + status->will()->text().toStdString());
+		expect(!status->read_label()->text().isEmpty(), "and when it was last read: " + status->read_label()->text().toStdString());
+		const auto reads = host->statistics().Reads;
+		status->check_now()->click();
+		wait_for_state([&] { return host->statistics().Reads > reads && host->quiescent(); }, "Check now reads it at once", std::chrono::milliseconds{ 30'000 });
+		status->close();
+		select(babysat_number);
+		auto* const rowStatus = window->home_babysitting_status_action();
+		expect(window->home_row_menu()->actions().contains(rowStatus) && rowStatus->isVisible() && rowStatus->isEnabled(), "the babysat row's menu offers Babysitting Status");
+		rowStatus->trigger();
+		wait_for_state([&] { return status->isVisible() && status->status() && status->status()->Ref == ref; }, "the row menu opens the status");
+		status->close();
+		auto* const lineStatus = section->line_menu()->findChild<QAction*>(QStringLiteral("homeBabysatLineStatus"));
+		section->show_line_menu(0U, QPoint{ 10, 10 });
+		section->line_menu()->hide();
+		expect(lineStatus != nullptr && lineStatus->isEnabled(), "the line's menu offers Babysitting Status");
+	}
 	// The line where I last looked spans both columns between what was new
 	// and what was not.
 	{
@@ -358,12 +414,13 @@ try {
 		auto* const menu = section->line_menu();
 		wait_for_state([&] { return menu->isVisible(); }, "the line's menu opens");
 		auto* const lineOptions = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineOptions"));
-		// The owner, 2026-12-09: Show in Home and Stop Babysitting join it.
+		// The owner, 2026-12-09: Show in Home and Stop Babysitting join it;
+		// RFC-BPR-0144 ([[BPR-2567]]) puts Babysitting Status first.
 		auto names = QStringList{ };
 		for (auto* const action : menu->actions()) {
 			names << (action->isSeparator() ? QStringLiteral("-") : action->text());
 		}
-		expect(names == QStringList{ QStringLiteral("Show in Home"), QStringLiteral("-"), QStringLiteral("Babysitting Options\u2026"), QStringLiteral("Babysitting Log"), QStringLiteral("-"), QStringLiteral("Stop Babysitting") }
+		expect(names == QStringList{ QStringLiteral("Babysitting Status"), QStringLiteral("Show in Home"), QStringLiteral("-"), QStringLiteral("Babysitting Options\u2026"), QStringLiteral("Babysitting Log"), QStringLiteral("-"), QStringLiteral("Stop Babysitting") }
 				   && lineOptions != nullptr && lineOptions->isEnabled(),
 			   "the line's menu: " + names.join(QStringLiteral(", ")).toStdString());
 		menu->hide();
@@ -492,10 +549,11 @@ try {
 	}
 	window->settings()->hide();
 	window->choose_home(true);
-	expect(host->statistics().Requests == 2U, "one request per cycle");
+	// Two cycles, and the status's Check now (RFC-BPR-0144).
+	expect(host->statistics().Requests == 3U, "one request per cycle and per Check now");
 	// The same standing reason does not notify again.
-	cycle(3U);
-	expect(babysat().size() == 1U && host->statistics().Requests == 3U, "a standing failure is not told twice");
+	cycle(4U);
+	expect(babysat().size() == 1U && host->statistics().Requests == 4U, "a standing failure is not told twice");
 	// Pause and Resume are the section's, for every babysat read.
 	auto* const pause = section->pause_button();
 	pause->click();
@@ -529,11 +587,17 @@ try {
 			   && std::ranges::none_of(section->findChildren<QWidget*>(), [](const QWidget* aWidget) { return !aWidget->styleSheet().isEmpty(); }),
 		   "no part of the section is coloured by a style sheet");
 
-	// A click opens that pull request.
+	// RFC-BPR-0144 ([[BPR-2567]]). A click opens the status; its Fix the
+	// failure opens that pull request.
 	expect(window->shown_pull_request() != std::optional<core::pull_request_ref>{ ref }, "the pull request is not open yet");
 	emit tray->messageClicked();
+	wait_for_state([&] { return window->babysitting_status()->isVisible() && window->babysitting_status()->status() && window->babysitting_status()->status()->Ref == ref; },
+				   "the notification's click opens the babysat pull request's status");
+	expect(window->babysitting_status()->primary()->text() == QStringLiteral("Fix the failure"), "with the button the core chose");
+	window->babysitting_status()->primary()->click();
+	window->babysitting_status()->close();
 	wait_for_state([&] { const auto shown = window->shown_pull_request(); return shown && shown->Repository == ref.Repository && shown->Number == ref.Number; },
-				   "the notification's click opens the babysat pull request", [&] {
+				   "Fix the failure opens the babysat pull request", [&] {
 					   const auto& state  = host->state();
 					   const auto  found  = std::ranges::find(state.PullRequests, ref, &core::babysat_pull_request::Ref);
 					   const auto  shown  = window->shown_pull_request();
@@ -544,8 +608,20 @@ try {
 	// [[BPR-2553]]. The Pull Request menu offers Stop Babysitting on it.
 	auto* const menuBabysit = window->babysit_pull_request_action();
 	wait_for_state([&] { return menuBabysit->isEnabled() && menuBabysit->text() == QStringLiteral("Stop Babysitting"); }, "the Pull Request menu offers Stop Babysitting");
+	// RFC-BPR-0144: and Babysitting Status.
+	{
+		auto* const menuStatus = window->babysitting_status_pull_request_action();
+		expect(window->pull_request_menu()->actions().contains(menuStatus) && menuStatus->isEnabled(), "the Pull Request menu offers Babysitting Status");
+		menuStatus->trigger();
+		wait_for_state([&] { return window->babysitting_status()->isVisible(); }, "the Pull Request menu opens the status");
+		window->babysitting_status()->close();
+		// The status was the active window; the course goes on in the window.
+		window->activateWindow();
+		wait_for_state([&] { return QApplication::activeWindow() == window; }, "the window is active again");
+	}
 	menuBabysit->trigger();
 	expect(!core::babysat(host->state(), ref) && menuBabysit->text() == QStringLiteral("Babysit"), "Stop Babysitting from the Pull Request menu ends it");
+	expect(!window->babysitting_status_pull_request_action()->isEnabled(), "a pull request no longer babysat offers no status");
 
 	// A ninth is refused, with the reason.
 	window->choose_home(true);

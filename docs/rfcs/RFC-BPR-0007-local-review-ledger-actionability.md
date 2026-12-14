@@ -77,6 +77,15 @@ may hang at a line, as threads do:
 
 File receipts attach to `FileMaterialId`. A new epoch preserves a receipt only when the compared material identity remains equivalent. Conversation receipts record the latest seen/accepted comment identity and edit version. New or edited comments reopen unread state.
 
+Amended by [RFC-BPR-0140](RFC-BPR-0140-an-uninteresting-update-is-marked-seen-for-me.md)
+(amendment A4 of the babysit-pr-v1 pack): unchanged for a pull request that is
+not babysat. On a babysat pull request a receipt also survives a new head when
+the file is uninteresting as RFC-BPR-0140 defines (the same shown change,
+generated, Excluded, or no longer in the pull request), and the receipt then
+records that origin (`file_receipt::Origin`), which the review's Private
+progress names. A receipt made by a press or by presenting a file has none.
+Show as new returns such a file to unread and unaccepted.
+
 Amended 2026-10-08 by the owner's rule on [[BPR-1339]], verbatim: "Rule gap,
 marking it read updates it to read. Accepted is stronger than read or unread".
 Read, accepted and excluded stay independent facts on the receipt: accepting a
