@@ -1,8 +1,10 @@
 #include "review_ledger_database.hpp"
 
 #include "private_review_database.hpp"
+#include "prompt_check_snapshot.hpp"
 #include "storage_internal.hpp"
 
+#include "bpr/adapters/sqlite/storage_root.hpp"
 #include "bpr/core/hex.hpp"
 
 #include <sqlite3.h>
@@ -1078,12 +1080,7 @@ namespace bpr::adapters::sqlite::detail {
 					}
 					continue;
 				}
-				std::filesystem::permissions(
-					candidate,
-					std::filesystem::perms::owner_all,
-					std::filesystem::perm_options::replace,
-					error);
-				if (error) {
+				if (!make_storage_root_owner_private(candidate)) {
 					std::filesystem::remove(candidate, error);
 					return std::unexpected(failure::unavailable);
 				}
@@ -1143,11 +1140,11 @@ namespace bpr::adapters::sqlite::detail {
 			return { };
 		}
 
-		[[nodiscard]] auto preflight_existing_schema(
-			const std::filesystem::path& aPath)
+		template <class Capture, class Validate>
+		[[nodiscard]] auto preflight_snapshot(const std::filesystem::path& aPath, Capture aCapture, Validate aValidate)
 			-> std::expected<preflight_ledger_image, failure>
 		{
-			const auto before = capture_preflight_ledger(aPath);
+			const auto before = aCapture(aPath);
 			if (!before) {
 				return std::unexpected(before.error());
 			}
@@ -1198,7 +1195,28 @@ namespace bpr::adapters::sqlite::detail {
 			if (validation && (code != SQLITE_OK || database == nullptr)) {
 				validation = std::unexpected(failure::schema_mismatch);
 			} else if (validation) {
-				const auto version = scalar_integer(database, "PRAGMA user_version");
+				validation = aValidate(database);
+			}
+			owned.reset();
+			const auto cleanup = directory->cleanup();
+			if (!cleanup) {
+				return std::unexpected(cleanup.error());
+			}
+			const auto after = aCapture(aPath);
+			if (!after || *after != *before) {
+				return std::unexpected(failure::unavailable);
+			}
+			if (!validation) {
+				return std::unexpected(validation.error());
+			}
+			return *before;
+		}
+
+		[[nodiscard]] auto preflight_existing_schema(const std::filesystem::path& aPath) -> std::expected<preflight_ledger_image, failure>
+		{
+			return preflight_snapshot(aPath, capture_preflight_ledger, [](sqlite3* database) -> std::expected<void, failure> {
+				auto       validation = std::expected<void, failure>{ };
+				const auto version    = scalar_integer(database, "PRAGMA user_version");
 				if (!version) {
 					validation = std::unexpected(failure::schema_mismatch);
 				} else {
@@ -1237,20 +1255,24 @@ namespace bpr::adapters::sqlite::detail {
 							= validate_at_version(database, *version, expected);
 					}
 				}
-			}
-			owned.reset();
-			const auto cleanup = directory->cleanup();
-			if (!cleanup) {
-				return std::unexpected(cleanup.error());
-			}
-			const auto after = capture_preflight_ledger(aPath);
-			if (!after || *after != *before) {
+				return validation;
+			});
+		}
+
+		[[nodiscard]] auto capture_prompt_store(const std::filesystem::path& aPath) -> std::expected<preflight_ledger_image, failure>
+		{
+			// Only main and WAL contain durable pages. SQLite reconstructs
+			// its index on the private copy. Refuse interrupted rollbacks.
+			auto       main    = private_snapshot_bytes(aPath);
+			auto       wal     = private_snapshot_bytes(sibling(aPath, "-wal"));
+			const auto journal = private_snapshot_bytes(sibling(aPath, "-journal"));
+			if (!main || !wal || !journal || journal->has_value()) {
 				return std::unexpected(failure::unavailable);
 			}
-			if (!validation) {
-				return std::unexpected(validation.error());
-			}
-			return *before;
+			const auto image = [](auto& aBytes) {
+				return *aBytes ? preflight_file_image{ .Exists = true, .Bytes = std::move(**aBytes) } : preflight_file_image{ };
+			};
+			return preflight_ledger_image{ .Main = image(main), .Wal = image(wal) };
 		}
 
 		/// \brief Validates an existing ledger on a copy, then confirms that the
@@ -1272,6 +1294,30 @@ namespace bpr::adapters::sqlite::detail {
 			return { };
 		}
 	} // namespace
+
+	auto visit_store_snapshot(const std::filesystem::path& aPath, const std::function<bool(sqlite3*)>& aRead) -> bool
+	{
+		if (!sqlite_runtime_ready() || !validate_private_storage_root(aPath.parent_path())) {
+			return false;
+		}
+		const auto image = preflight_snapshot(aPath, capture_prompt_store, [&](sqlite3* aDatabase) -> std::expected<void, failure> {
+			if (!aRead(aDatabase)) {
+				return std::unexpected(failure::unavailable);
+			}
+			return { };
+		});
+		if (!image) {
+			return false;
+		}
+		if (image->Main.Exists) {
+			return true;
+		}
+		if (!aRead(nullptr)) {
+			return false;
+		}
+		const auto after = capture_prompt_store(aPath);
+		return after && *after == *image;
+	}
 
 #if defined(BPR_SQLITE_TESTING)
 	void set_review_ledger_preflight_boundary_hook_for_testing(

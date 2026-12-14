@@ -109,11 +109,65 @@ def linux_headless_sign_in(binary):
     print("tour-cli-headless-sign-in:pass")
 
 
+def check_prompts(binary, environment):
+    source = Path(__file__).resolve().parents[1] / "fixtures/agent-configuration/prompt-check.bprsettings"
+    with contained_temporary_directory(prefix="bpr-prompts-") as temporary:
+        area = Path(temporary).resolve()
+        root = area / "data"
+        mixed = area / "Team prompts.bprsettings"
+        mixed.write_bytes(source.read_bytes())
+        original = json.loads(mixed.read_bytes())
+        original["prompts"] = original["prompts"][:1]
+        original["prompt_pack"]["prompts"] = original["prompt_pack"]["prompts"][:1]
+        good = area / "valid.bprsettings"
+        good.write_text(json.dumps(original), encoding="utf-8")
+
+        def files():
+            return {p.relative_to(area): (p.stat().st_mode, p.stat().st_mtime_ns,
+                    p.read_bytes() if p.is_file() else None) for p in area.rglob("*")}
+
+        def run(path, code, *options):
+            before = files()
+            child = subprocess.run([binary, "prompts", "check", str(path), *options], env=environment,
+                                   capture_output=True, text=True, encoding="utf-8", timeout=20)
+            assert child.returncode == code, (child.returncode, child.stdout, child.stderr)
+            assert before == files(), "the prompt check must leave the file and profile alone"
+            return child.stdout.splitlines()
+
+        options = ["--profile", "Default", "--data-root", str(root)]
+        rows = run(mixed, 1)
+        assert len(rows) == 7
+        reasons = ["fixed Result", "unknown Result", "cannot carry", "placement", "unknown /bpr:"]
+        denied = [r for r in rows if r.startswith("Refused\t")]
+        assert len(denied) == 5 and all(reason in r for reason, r in zip(reasons, denied)), denied
+        assert run(good, 0) == ["Valid\tflow.tour.stop-comment", "Valid\tReview comments"]
+        assert not run(mixed, 2, *options) and not root.exists()
+        assert not run(mixed, 2, "--profile", "--data-root", str(root))
+        assert not run(mixed, 2, *options, "--profile", "Default")
+        assert not run(mixed, 2, "--data-root", str(root))
+        # The existing draft entry adopts Default before refusing this
+        # unknown name. It opens no draft, agent or GitHub connection.
+        setup = subprocess.run([binary, "draft", "open", str(area), "--profile", "Absent",
+                                "--data-root", str(root), "--json"], env=environment,
+                               capture_output=True, text=True, timeout=20)
+        assert setup.returncode == 2 and (root / "state/v1/profile-registry.sqlite3").is_file(), setup
+        compared = run(mixed, 1, *options)
+        assert [r for r in compared if r.startswith("Refused\t")] == denied
+        assert run(good, 0, *options) == ["Change\tflow.tour.stop-comment", "Add\tReview comments"]
+        assert not run(good, 2, "--profile", "Unknown", "--data-root", str(root))
+        malformed = area / "malformed.bprsettings"
+        malformed.write_bytes(b"{")
+        assert not run(malformed, 2)
+        malformed.write_bytes(b" " * 1048577)
+        assert not run(malformed, 2)
+
+
 def main():
     binary = str(Path(sys.argv[1]).resolve())
     environment = dict(os.environ, QT_QPA_PLATFORM="bpr-no-display", NO_COLOR="1")
     environment.pop("DISPLAY", None)
     environment.pop("WAYLAND_DISPLAY", None)
+    check_prompts(binary, environment)
     result = subprocess.run([binary, "tour", "capabilities", "--json"], env=environment,
                             capture_output=True, text=True, check=True, timeout=15)
     value = json.loads(result.stdout)

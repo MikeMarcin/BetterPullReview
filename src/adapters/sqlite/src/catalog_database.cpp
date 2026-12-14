@@ -1,6 +1,7 @@
 #include "catalog_database.hpp"
 
 #include "../../native/windows_private_storage.hpp"
+#include "prompt_check_snapshot.hpp"
 #include "sqlite_connection.hpp"
 #include "state_directory.hpp"
 #include "storage_diagnostics_internal.hpp"
@@ -3540,6 +3541,72 @@ namespace bpr::adapters::sqlite::detail {
 			return failure::unavailable;
 		}
 	} // namespace
+
+	auto private_snapshot_bytes(const std::filesystem::path& aPath) -> std::expected<std::optional<std::string>, state_directory_failure>
+	{
+		// Reads for the CLI must never bootstrap or narrow the source.
+		constexpr auto unavailable = std::unexpected(state_directory_failure::unavailable);
+		constexpr auto refused     = std::unexpected(state_directory_failure::invalid_permissions);
+		constexpr auto maximum     = 64U * 1024U * 1024U;
+#if defined(_WIN32)
+		const auto absent = path_missing(aPath);
+		if (!absent) {
+			return unavailable;
+		}
+		if (*absent) {
+			return std::nullopt;
+		}
+		auto security = private_security::load();
+		if (!security) {
+			return refused;
+		}
+		auto file = open_private_object(aPath, windows_object_kind::regular_file, *security, GENERIC_READ);
+		if (!file) {
+			return refused;
+		}
+		auto length = LARGE_INTEGER{ };
+		if (!::GetFileSizeEx(file->Handle.Value, &length) || length.QuadPart < 0 || length.QuadPart > maximum) {
+			return unavailable;
+		}
+		auto bytes = std::string(static_cast<std::size_t>(length.QuadPart), '\0');
+		auto read  = DWORD{ };
+		if (!::ReadFile(file->Handle.Value, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read != bytes.size()) {
+			return unavailable;
+		}
+#else
+		auto parent = open_private_directory(aPath.parent_path());
+		if (!parent) {
+			return refused;
+		}
+		auto file = file_descriptor{ ::openat(parent->Value, aPath.filename().c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW) };
+		if (file.Value < 0) {
+			if (errno == ENOENT) {
+				return std::nullopt;
+			}
+			return refused;
+		}
+		struct stat info{ };
+		if (::fstat(file.Value, &info) != 0 || !private_file(info)) {
+			return refused;
+		}
+		if (info.st_size < 0 || info.st_size > maximum) {
+			return unavailable;
+		}
+		auto bytes  = std::string(static_cast<std::size_t>(info.st_size), '\0');
+		auto offset = std::size_t{ };
+		while (offset < bytes.size()) {
+			const auto count = ::read(file.Value, bytes.data() + offset, bytes.size() - offset);
+			if (count < 0 && errno == EINTR) {
+				continue;
+			}
+			if (count <= 0) {
+				return unavailable;
+			}
+			offset += static_cast<std::size_t>(count);
+		}
+#endif
+		return bytes;
+	}
 
 	auto validate_private_storage_root(const std::filesystem::path& aRoot)
 		-> std::expected<void, state_directory_failure>

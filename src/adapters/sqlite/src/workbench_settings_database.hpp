@@ -169,7 +169,9 @@ namespace bpr::adapters::sqlite::detail {
 			state_directory& aDirectory, std::string_view aName, std::stop_token aStop)
 			-> std::expected<workbench_settings_database, failure>;
 
-		[[nodiscard]] auto handle() const noexcept -> ::sqlite3*;
+		/// The caller owns the snapshot connection. This skips migrations and writes.
+		[[nodiscard]] static auto read_settings(::sqlite3* aDatabase, std::stop_token aStop) -> std::expected<application::workbench_layout_settings, failure>;
+		[[nodiscard]] auto        handle() const noexcept -> ::sqlite3*;
 
 		/// \brief Writes the layout, replacing whatever it already holds.
 		///

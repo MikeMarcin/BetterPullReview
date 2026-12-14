@@ -75,6 +75,23 @@ one file hovers; two or more files are refused ("Drop one file at a time."),
 and a file that is not Profile Settings says why in the status bar. What a
 file is comes from its content, not its name ([[BPR-2282]]).
 
+### Checking prompts before import
+
+Run `bpr prompts check team.bprsettings` to validate each prompt against
+the built-in catalog. Each line names the prompt and reports **Valid** or
+**Refused**. Refusals include the same reason as the import preview.
+
+To compare with an existing profile, run
+`bpr prompts check team.bprsettings --profile "Work"`. The profile name
+or numeric ID must match exactly. The command reports **Add**, **Change**
+or **Unchanged** for each accepted prompt. It reads a temporary private
+copy of the relevant settings and leaves the profile and export unchanged.
+If the profile changes during the check, run the command again.
+
+Exit code 0 means all prompts passed. Code 1 means that at least one
+prompt was refused. Code 2 means the command could not complete the check.
+Import the file from Settings when you are ready to choose what to apply.
+
 ## Signing in
 
 - **Device sign-in** (GitHub.com) is remembered across restarts.

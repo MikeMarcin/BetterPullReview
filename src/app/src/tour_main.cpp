@@ -1,5 +1,6 @@
 #include "installed_runtime.hpp"
 #include "local_draft_cli.hpp"
+#include "prompt_check_cli.hpp"
 #include "tour_cli.hpp"
 #include <QCoreApplication>
 #include <QtLogging>
@@ -66,7 +67,8 @@ int main(int aCount, char** aArguments)
 	if (arguments.isEmpty() || arguments == QStringList{ QStringLiteral("help") } || arguments == QStringList{ QStringLiteral("--help") }) {
 		std::fputs("bpr - BetterPullReview from a terminal\n"
 				   "bpr tour   review tours of a pull request (bpr tour capabilities)\n"
-				   "bpr draft  a local PR draft of a Git worktree (bpr draft capabilities)\n",
+				   "bpr draft  a local PR draft of a Git worktree (bpr draft capabilities)\n"
+				   "bpr prompts check FILE [--profile NAME]  check prompts before import\n",
 				   stdout);
 		return 0;
 	}
@@ -80,6 +82,9 @@ int main(int aCount, char** aArguments)
 	// RFC-BPR-0108. The harness handoff to a local PR draft.
 	if (arguments.front() == QStringLiteral("draft")) {
 		return bpr::app::run_draft_cli(arguments.mid(1));
+	}
+	if (arguments.front() == QStringLiteral("prompts")) {
+		return bpr::app::run_prompt_check_cli(arguments.mid(1));
 	}
 	return bpr::app::run_tour_cli(arguments);
 }

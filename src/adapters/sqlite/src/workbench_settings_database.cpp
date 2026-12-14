@@ -1775,13 +1775,19 @@ namespace bpr::adapters::sqlite::detail {
 	auto workbench_settings_database::load(std::stop_token aStop)
 		-> std::expected<application::workbench_layout_settings, failure>
 	{
+		return read_settings(Handle, aStop);
+	}
+
+	auto workbench_settings_database::read_settings(sqlite3* aDatabase, std::stop_token aStop)
+		-> std::expected<application::workbench_layout_settings, failure>
+	{
 		if (aStop.stop_requested()) {
 			return std::unexpected(failure::cancelled);
 		}
-		const auto guard = progress_scope{ Handle, aStop };
+		const auto guard = progress_scope{ aDatabase, aStop };
 
 		auto statement = prepare(
-			Handle,
+			aDatabase,
 			"SELECT files_state, conversations_state, files_width,"
 			"conversations_width, line_numbers, repositories_state,"
 			"repositories_width, open_modality, continue_modality, mark_read,"
@@ -1806,7 +1812,7 @@ namespace bpr::adapters::sqlite::detail {
 			return application::workbench_layout_settings{ };
 		}
 		if (stepped != SQLITE_ROW) {
-			return std::unexpected(catalog_sql_failure(Handle));
+			return std::unexpected(catalog_sql_failure(aDatabase));
 		}
 
 		const auto files = drawer_state_of(
@@ -1927,7 +1933,7 @@ namespace bpr::adapters::sqlite::detail {
 			}
 			hooks.Overrides[i].assign(text, static_cast<std::size_t>(count));
 		}
-		if (!read_flow_edits(Handle, flow_table::profile, hooks)) {
+		if (!read_flow_edits(aDatabase, flow_table::profile, hooks)) {
 			return std::unexpected(failure::integrity_failure);
 		}
 		// [[BPR-1301]]. Read as stored, the CHECK having bounded it; whether

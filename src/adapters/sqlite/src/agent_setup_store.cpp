@@ -1,6 +1,8 @@
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 
+#include "bpr/adapters/sqlite/prompt_check.hpp"
+#include "prompt_check_snapshot.hpp"
 #include "sqlite_connection.hpp"
 #include "storage_internal.hpp"
 #include "workbench_settings_database.hpp"
@@ -5904,6 +5906,48 @@ namespace bpr::adapters::sqlite {
 			std::filesystem::path Root;
 		};
 	} // namespace
+
+	auto detail::read_prompt_settings(const std::filesystem::path& aRoot, prompt_check_settings& aSettings) -> bool
+	{
+		const auto state = aRoot / "state";
+		if (!validate_private_storage_root(aRoot) || !validate_private_storage_root(state)) {
+			return false;
+		}
+		const auto settings = [&](sqlite3* const aDatabase) {
+			if (!aDatabase) {
+				return true;
+			}
+			if (!configure_connection(aDatabase, true)) {
+				return false;
+			}
+			const auto loaded = workbench_settings_database::read_settings(aDatabase, { });
+			if (!loaded) {
+				return false;
+			}
+			aSettings.Hooks = loaded->WritingHooks;
+			return true;
+		};
+		// Nest the reads. Both sources must be unchanged throughout
+		// the inner visit, and an unfinished import needs desktop recovery.
+		return visit_store_snapshot(state / "v1" / agent_setup_file, [&](sqlite3* const aDatabase) {
+			if (aDatabase) {
+				if (!configure_connection(aDatabase, true)) {
+					return false;
+				}
+				const auto id      = scalar_integer(aDatabase, "PRAGMA application_id");
+				const auto pending = scalar_integer(aDatabase, "SELECT EXISTS (SELECT 1 FROM configuration_import_journal) OR EXISTS (SELECT 1 FROM flow_import_journal)");
+				if (!id || *id != agent_setup_application_id || !pending || *pending != 0) {
+					return false;
+				}
+				auto macros = prompt_macro_store::read(aDatabase);
+				if (!macros) {
+					return false;
+				}
+				aSettings.Macros = std::move(macros->Differences);
+			}
+			return visit_store_snapshot(state / "v1" / "workbench-settings.sqlite3", settings);
+		});
+	}
 
 	auto make_agent_configuration_store(const std::filesystem::path& aRoot) -> std::unique_ptr<application::agent_configuration_store_port>
 	{

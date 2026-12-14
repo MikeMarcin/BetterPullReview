@@ -7,9 +7,12 @@
 // gains it and keeps its prompts.
 #include "../support/test_expectation.hpp"
 #include "bpr/adapters/sqlite/agent_setup_store.hpp"
+#include "bpr/adapters/sqlite/profile_registry_store.hpp"
+#include "bpr/adapters/sqlite/prompt_check.hpp"
 #include "bpr/application/agent_configuration_exchange.hpp"
 #include "bpr/core/prompt_pack.hpp"
 #include "scratch_root.hpp"
+#include <map>
 
 #include <sqlite3.h>
 
@@ -132,8 +135,24 @@ namespace {
 	void check_mixed_import()
 	{
 		tests::sqlite_contract::scratch_root root{ "prompt-check" };
-		auto                                 viewer = profile{ root.path() };
-		const auto                           before = viewer.snapshot();
+		const auto                           inventory = [&] {
+			auto files = std::map<std::filesystem::path, std::string>{ };
+			for (const auto& entry : std::filesystem::recursive_directory_iterator(root.path())) {
+				if (entry.is_regular_file()) {
+					auto stream = std::ifstream{ entry.path(), std::ios::binary };
+					expect(stream.good(), "read each profile file for the before/after check");
+					files.emplace(entry.path(), std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{ } });
+				} else {
+					files.emplace(entry.path(), std::string{ });
+				}
+			}
+			return files;
+		};
+		const auto empty = inventory();
+		expect(!adapters::sqlite::read_profile_prompts(root.path(), "Default") && inventory() == empty, "checking a missing profile does not adopt Default");
+		expect(adapters::sqlite::make_profile_registry_store(root.path())->load({ }).has_value(), "a registered profile");
+		auto       viewer = profile{ root.path() };
+		const auto before = viewer.snapshot();
 		{
 			const auto cancelled = viewer.read(BPR_PROMPT_CHECK_FIXTURE);
 			expect(cancelled.File.PromptPack && cancelled.File.Prompts.size() == 2U && viewer.snapshot() == before, "opening the preview writes nothing");
@@ -150,6 +169,22 @@ namespace {
 		auto saved = profile{ root.path() }.snapshot();
 		expect(saved.Hooks.flow(core::flow_prompt::comment).Text == "Explain why this change belongs in the tour." && saved.Hooks.Revision == before.Hooks.Revision + 1U, "one changed flow");
 		expect(saved.PromptMacros.Revision == before.PromptMacros.Revision + 1U && saved.PromptMacros.Differences.Own.size() == 1U && saved.PromptMacros.Differences.Own.front().Id == "e71a9f0d-b8c2-46e9-9c46-e9521f71ac01", "one added suggested prompt");
+		const auto original = inventory();
+		const auto seen     = adapters::sqlite::read_profile_prompts(root.path(), "Default");
+		expect(seen && seen->Hooks == saved.Hooks && seen->Macros == saved.PromptMacros.Differences, "the check reads edits and suggested prompts through the same codecs");
+		expect(!adapters::sqlite::read_profile_prompts(root.path(), "Missing") && inventory() == original, "checks create no files and change no profile bytes");
+		const auto again = core::plan_prompt_pack_import(*preview.File.PromptPack, seen->Macros, core::shipped_prompt_macros());
+		expect(again.Items.front().Standing == core::prompt_pack_standing::unchanged, "an imported suggestion is no longer offered as Add");
+		// The open writer has committed an edit to its WAL. A main-file
+		// copy alone would silently report the old built-in text here.
+		sqlite3*   db   = nullptr;
+		const auto file = (root.path() / "state/v1/workbench-settings.sqlite3").u8string();
+		expect(sqlite3_open(reinterpret_cast<const char*>(file.c_str()), &db) == SQLITE_OK, "an open profile");
+		expect(sqlite3_exec(db, "UPDATE workbench_preferences SET writing_style='Keep it short.' WHERE singleton=1", nullptr, nullptr, nullptr) == SQLITE_OK && sqlite3_changes(db) == 1, "the writer commits new text");
+		const auto live    = inventory();
+		const auto changed = adapters::sqlite::read_profile_prompts(root.path(), "1");
+		expect(changed && changed->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::writing_style)] == "Keep it short." && inventory() == live, "committed WAL edits are visible without writing to the live database, WAL or index");
+		expect(sqlite3_close(db) == SQLITE_OK, "the writer can close normally");
 		saved.PromptMacros                           = before.PromptMacros;
 		saved.Hooks.flow(core::flow_prompt::comment) = before.Hooks.flow(core::flow_prompt::comment);
 		saved.Hooks.Revision                         = before.Hooks.Revision;
