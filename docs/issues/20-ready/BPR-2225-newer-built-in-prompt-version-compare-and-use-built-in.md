@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2225"
 title: "A shipped flow prompt or editable Feature says a newer built-in version exists, with Compare and Use built-in"
-status: "Backlog"
+status: "Ready"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2224"]
 priority: "P2"
