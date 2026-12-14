@@ -658,8 +658,11 @@ namespace bpr::qt {
 			add(name, kind_section, index++, static_cast<int>(std::min<std::uint32_t>(section.Depth, 3U)));
 		}
 		add({ }, kind_divider, 0, 0);
-		auto* const conversation = add(tr("Show in conversation"), kind_conversation, 0, 0);
-		conversation->setIcon(QIcon{ bubble_glyph(palette().color(QPalette::WindowText)) });
+		// A prepared report has no originating chat turn.
+		if (!Document.Question.isEmpty()) {
+			auto* const conversation = add(tr("Show in conversation"), kind_conversation, 0, 0);
+			conversation->setIcon(QIcon{ bubble_glyph(palette().color(QPalette::WindowText)) });
+		}
 		add(tr("View source"), kind_source, 0, 0)->setData(Qt::UserRole + 3, 0);
 		add(tr("Copy source"), kind_copy, 0, 0);
 		Scroll->verticalScrollBar()->setValue(0);
@@ -1100,6 +1103,7 @@ namespace bpr::qt {
 		const auto byline = said.join(QStringLiteral(" · "));
 		// No question, no link: an empty anchor is still a link to a screen
 		// reader, and with no report shown the line says nothing at all.
+		QuestionIcon->setVisible(!Document.Question.isEmpty());
 		const auto text = Document.Question.isEmpty()
 			? byline.toHtmlEscaped()
 			: QStringLiteral("<a href=\"conversation\" style=\"text-decoration:none;color:%1\">%2</a>%3")

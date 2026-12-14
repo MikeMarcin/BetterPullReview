@@ -1,3 +1,4 @@
+#include "bpr/core/agent_report.hpp"
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/review_comment_range.hpp"
@@ -16,6 +17,7 @@
 #include "bpr/qt/expansion_buttons.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
+#include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_filter_field.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
@@ -1948,6 +1950,24 @@ namespace bpr::qt {
 		// stays, unseen.
 		AgentTab = new agent_tab_view{ std::make_shared<agent_run_settings_source>(*AgentPanel), agentPage };
 		AgentTab->adopt_every_run(*everyRun);
+		AgentTab->prepared_answers()->set_report_dispatch(
+			[this](const core::babysat_preparation_run& aRun, const QString& aWhen) {
+				const auto key      = "prepared:" + std::to_string(aRun.Id);
+				const auto found    = Reports.find(key);
+				const auto serial   = found == Reports.end() ? AgentTab->reserve_report_identity() : found->second.Turn;
+				const auto markdown = core::read_report_answer(aRun.Answer).Report;
+				const auto card     = core::report_card_of(markdown, "What changed since my review");
+				open_report(key, agent_report_document{ .Turn = serial, .Title = QString::fromStdString(card.Title), .Markdown = QString::fromStdString(markdown), .Byline = { .Ending = tr("Prepared by babysitting"), .When = aWhen, .Head = QString::fromStdString(aRun.Head.substr(0U, 7U)) }, .Answer = QString::fromStdString(aRun.Answer) });
+			},
+			[this](const std::uint64_t aRun) {
+				const auto key = "prepared:" + std::to_string(aRun);
+				if (Reports.erase(key) != 0U && DocumentTabDispatch && TabsProjection) {
+					const auto tab = std::ranges::find(TabsProjection->Tabs, key, &application::document_tab_entry::Report);
+					if (tab != TabsProjection->Tabs.end()) {
+						DocumentTabDispatch(core::close_tab_intent{ .Tab = tab->Id });
+					}
+				}
+			});
 		AgentTab->set_intents({
 			.Start           = [this] { AgentPanel->start_action()->trigger(); },
 			.Stop            = [this] { AgentPanel->cancel_action()->trigger(); },

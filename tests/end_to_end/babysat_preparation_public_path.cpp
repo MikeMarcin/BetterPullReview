@@ -25,6 +25,7 @@
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
+#include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
@@ -39,9 +40,13 @@
 #include <QDir>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextEdit>
+#include <QTextLayout>
 #include <QToolButton>
 
 #include <algorithm>
@@ -142,8 +147,14 @@ auto main(int argc, char** argv) -> int
 									  std::move(options), [&](auto aResult) { terminal = true; if (aResult) { application = std::move(*aResult); } });
 		wait([&] { return terminal && startup && startup->is_quiescent(); }, "startup terminal");
 		expect(application != nullptr, "startup succeeds");
-		application->show();
 		auto& window = application->window();
+		// [[BPR-2564]]. A press during setup used to trip the assertion that
+		// no interactive run began during preparation. Only hand over the
+		// window once its sample has passed that check.
+		if (look) {
+			window.setAttribute(Qt::WA_DontShowOnScreen);
+		}
+		application->show();
 		window.resize(1440, 960);
 		window.github_connect_action()->trigger();
 		wait([&] { return window.github_open_action()->isEnabled(); }, "connected");
@@ -242,6 +253,21 @@ auto main(int argc, char** argv) -> int
 				expect(claims.contains(run.Subject), "Was this addressed's claim is on its conversation: " + run.Subject);
 			}
 		}
+		auto reportIndex = prepared->count();
+		for (auto index = std::size_t{ }; index < prepared->count(); ++index) {
+			if (prepared->report_button(index)) {
+				reportIndex = index;
+			}
+		}
+		expect(reportIndex < prepared->count(), "What changed has a report attachment");
+		const auto openReport = [&] {
+			prepared->report_button(reportIndex)->click();
+			wait([&] { return window.report_view() && window.report_view()->isVisible() && window.report_view()->document().Answer == prepared->answer(reportIndex); }, "the prepared answer opens in a report tab");
+			const auto& document = window.report_view()->document();
+			expect(document.Byline.Ending.contains(QStringLiteral("Prepared by babysitting")) && document.Byline.Head == QStringLiteral("cd24836") && !document.Byline.When.isEmpty(), "the file retains the preparation mark, head and time");
+			expect(window.report_view()->outline()->findItems(QStringLiteral("Show in conversation"), Qt::MatchExactly).empty(), "a prepared report has no link to a nonexistent conversation");
+			return document.Turn;
+		};
 		if (look) {
 			if (sample == "thread") {
 				auto* const cards = window.conversation_panel()->cards();
@@ -254,7 +280,27 @@ auto main(int argc, char** argv) -> int
 			} else {
 				window.open_agent_question();
 				wait([&] { return prepared->isVisible(); }, "Agent shows the prepared report");
+				const auto identity = openReport();
+				expect(identity != 0U && openReport() == identity && launchesAt() == 0U, "reopening a prepared report preserves identity and launches nothing");
+				wait([&] {
+					for (const auto* code : window.report_view()->findChildren<QTextEdit*>(QStringLiteral("markdownCodeBlockText"))) {
+						if (!code->isVisible()) {
+							continue;
+						}
+						const auto formats = code->document()->firstBlock().layout()->formats();
+						if (std::ranges::any_of(formats, [](const QTextLayout::FormatRange& aSpan) { return aSpan.length > 0 && aSpan.format.foreground().style() != Qt::NoBrush; })) {
+							return true;
+						}
+					}
+					return false;
+				},
+					 "the prepared report's C++ block has syntax colours");
+				prepared->report_button(reportIndex)->setFocus(Qt::OtherFocusReason);
 			}
+			expect(window.testAttribute(Qt::WA_DontShowOnScreen), "sample setup stays off screen until ready");
+			window.hide();
+			window.setAttribute(Qt::WA_DontShowOnScreen, false);
+			window.show();
 			QApplication::processEvents();
 			const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
 			if (!directory.isEmpty()) {
@@ -265,13 +311,27 @@ auto main(int argc, char** argv) -> int
 			if (argc == 7) {
 				return QApplication::exec();
 			}
+			if (sample == "report") {
+				auto* const tab      = window.agent_tab();
+				const auto  first    = tab->turn_count();
+				const auto  question = QStringLiteral("What changed since my review");
+				wait([&] { return tab->suggestions().contains(question); }, "What changed is offered beside the prepared report");
+				std::cout << "ATTENDED_ASK_CHANGE" << std::endl;
+				tab->choose_prompt(question, false);
+				wait([&] { return tab->turn_count() > first && !tab->turn_answer(first).isEmpty() && access::agent_invocation_evidence(*application).Quiescent; }, "What changed answers after the preparation");
+				expect(window.isVisible() && !application->status().ShutdownComplete, "the answer leaves the review open");
+				std::cout << "ATTENDED_ASK_ANSWERED" << std::endl;
+			}
 			application->begin_shutdown();
 			wait([&] { return application->status().ShutdownComplete; }, "shutdown");
 			return EXIT_SUCCESS;
 		}
-		const auto discarded = prepared->run(0U);
-		prepared->mark(0U)->discard_button()->click();
+		window.open_agent_question();
+		const auto opened    = openReport();
+		const auto discarded = prepared->run(reportIndex);
+		prepared->mark(reportIndex)->discard_button()->click();
 		wait([&] { return prepared->count() + 1U == all.size(); }, "Discard takes the answer away with one press");
+		wait([&] { return !window.report_view()->isVisible() || window.report_view()->document().Turn != opened; }, "discard also closes the open report");
 		expect(std::ranges::any_of(babysitting->state().Preparations, [&](const auto& aRun) { return aRun.Id == discarded && aRun.Discarded; }), "and babysitting keeps it discarded");
 		std::cout << "babysat-preparation: waiting=" << prepared->count() << " claims=" << claims.size() << '\n';
 

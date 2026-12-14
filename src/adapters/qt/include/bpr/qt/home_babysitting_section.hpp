@@ -473,6 +473,11 @@ namespace bpr::qt {
 		/// request's head as last read.
 		void present(const std::vector<core::babysat_preparation_run>& aRuns, const std::string& aCurrentHead);
 		void set_discard_dispatch(std::function<void(std::uint64_t)> aDispatch);
+		/// [[BPR-2564]]. A prepared report opens as a document and closes
+		/// when the preparation is discarded.
+		using report_dispatch = std::function<void(const core::babysat_preparation_run&, const QString&)>;
+		void               set_report_dispatch(report_dispatch aOpen, std::function<void(std::uint64_t)> aClose);
+		[[nodiscard]] auto report_button(std::size_t aIndex) const -> QPushButton*;
 		/// \brief Ask more: the question the answer answers, the answer, and
 		/// whether it answers a failed check (RFC-BPR-0143 AC09).
 		void set_ask_more_dispatch(std::function<void(const QString& aQuestion, const QString& aAnswer, bool aCheckAnswer)> aDispatch);
@@ -490,10 +495,12 @@ namespace bpr::qt {
 			core::babysat_preparation_run Run;
 			QWidget*                      Card    = nullptr;
 			prepared_answer_mark*         Mark    = nullptr;
-			markdown_body_view*           Body    = nullptr;
+			quiet_push_button*            Report  = nullptr;
 			quiet_push_button*            AskMore = nullptr;
 		};
 
+		report_dispatch                                           OpenReport;
+		std::function<void(std::uint64_t)>                        CloseReport;
 		QVBoxLayout*                                              Column = nullptr;
 		std::vector<item>                                         Items;
 		std::function<void(std::uint64_t)>                        DiscardDispatch;

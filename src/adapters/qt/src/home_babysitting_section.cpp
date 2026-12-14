@@ -1427,6 +1427,9 @@ namespace bpr::qt {
 			return;
 		}
 		for (auto& kept : Items) {
+			if (kept.Report && CloseReport && std::ranges::find(aRuns, kept.Run.Id, &core::babysat_preparation_run::Id) == aRuns.end()) {
+				CloseReport(kept.Run.Id);
+			}
 			kept.Card->deleteLater();
 		}
 		Items.clear();
@@ -1456,10 +1459,23 @@ namespace bpr::qt {
 				}
 			});
 			col->addWidget(kept.Mark);
-			kept.Body = new markdown_body_view{ card };
-			kept.Body->setObjectName(QStringLiteral("preparedAnswerBody"));
-			kept.Body->set_body(run.Answer, "prepared-" + std::to_string(run.Id));
-			col->addWidget(kept.Body);
+			if (run.Kind == core::babysat_preparation_kind::what_changed) {
+				kept.Report = new quiet_push_button{ tr("Open report"), card };
+				kept.Report->setObjectName(QStringLiteral("preparedAnswerReport"));
+				kept.Report->setAccessibleName(tr("Open report in a file tab: %1").arg(prepared_question(run)));
+				col->addWidget(kept.Report, 0, Qt::AlignLeft);
+				connect(kept.Report, &QPushButton::clicked, this, [this, id = run.Id] {
+					const auto found = std::ranges::find_if(Items, [id](const item& aItem) { return aItem.Run.Id == id; });
+					if (OpenReport && found != Items.end()) {
+						OpenReport(found->Run, clock_time(found->Run.EndedAt.value_or(found->Run.StartedAt)));
+					}
+				});
+			} else {
+				auto* const body = new markdown_body_view{ card };
+				body->setObjectName(QStringLiteral("preparedAnswerBody"));
+				body->set_body(run.Answer, "prepared-" + std::to_string(run.Id));
+				col->addWidget(body);
+			}
 			kept.AskMore = new quiet_push_button{ QStringLiteral("Ask more"), card };
 			kept.AskMore->setObjectName(QStringLiteral("preparedAnswerAskMore"));
 			kept.AskMore->setFlat(true);
@@ -1474,6 +1490,17 @@ namespace bpr::qt {
 			Items.push_back(kept);
 		}
 		setVisible(!Items.empty());
+	}
+
+	void prepared_answers_view::set_report_dispatch(report_dispatch aOpen, std::function<void(std::uint64_t)> aClose)
+	{
+		OpenReport  = std::move(aOpen);
+		CloseReport = std::move(aClose);
+	}
+
+	auto prepared_answers_view::report_button(const std::size_t aIndex) const -> QPushButton*
+	{
+		return aIndex < Items.size() ? Items[aIndex].Report : nullptr;
 	}
 
 	void prepared_answers_view::set_discard_dispatch(std::function<void(std::uint64_t)> aDispatch)

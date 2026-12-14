@@ -721,7 +721,10 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0128 ([[BPR-2166]]). A report card's row: the report
 		/// to open as a tab (or go to, when it is open).
 		using report_dispatch = std::function<void(const agent_report_document& aReport)>;
-		void set_report_dispatch(report_dispatch aDispatch) { ReportDispatch = std::move(aDispatch); }
+		/// [[BPR-2564]]. Prepared reports share the report reader with live
+		/// turns and need their own identity for findings and syntax colours.
+		[[nodiscard]] auto reserve_report_identity() noexcept -> std::uint64_t { return NextSerial++; }
+		void               set_report_dispatch(report_dispatch aDispatch) { ReportDispatch = std::move(aDispatch); }
 		/// \brief docs/design/report-card-v4: while a report's tab is active,
 		/// its card's row is selected; none clears it.
 		void mark_open_report(std::optional<std::uint64_t> aTurn);

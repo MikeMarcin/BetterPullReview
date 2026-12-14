@@ -71,3 +71,22 @@ released its candidates at event 21 and the host stopped.
 The conversation placement was accepted. The owner wants the report in
 a file tab and observed the sample close when trying What changed. The
 report and the follow-up interaction need another check.
+
+## File tab and launcher correction on 2026-12-13
+
+The launcher log matched a reproduced early press. The course showed its
+window while checking that preparation had launched no window requests.
+Pressing What changed during that check failed the assertion and ended
+the course. The sample now stays hidden until its checks finish.
+
+Open report places What changed in a file tab with the preparation time,
+head and source. It reuses that tab on a second press. Discard removes
+the open report. A prepared answer has no originating chat, so its menu
+omits Show in conversation. The separate thread answer stays where the
+owner accepted it.
+
+I used frontend-design:frontend-design and inspected the offscreen
+render. The attended check saw C++ colours, pressed What changed again,
+waited for the answer and verified that the window stayed open. The Qt
+report and preparation tests and the Ask menu and preparation public
+paths all passed. Only the corrected report needs another look.
