@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2229"
 title: "A self-describing prompt export, and an import that checks before it writes"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2224", "BPR-2149"]
 priority: "P2"
