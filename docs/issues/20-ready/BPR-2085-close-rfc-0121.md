@@ -2,12 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2085"
 title: "Verify and close RFC-BPR-0121"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0121"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0013-close-agent-insights.md","draft_title":"Close the Agents section in Insights"}
 depends_on: ["BPR-2084"]
 closeout_for: ["RFC-BPR-0121"]
-parked_on: "human-review"
 ---
 
 # BPR-2085: Verify and close RFC-BPR-0121
