@@ -53,3 +53,17 @@ The separate Accept or Reject decision on P09 is ready in session
 `bdc52da759d481d39e93843a3a8ad85d`, at
 `/Users/jaeger/.attended-review-state/bpr-home-rule-20261213.anyderpk/state`.
 No implementation or acceptance credit until the decision returns.
+
+## Returned decisions on 2026-12-13
+
+Session `bdc52da759d481d39e93843a3a8ad85d` returned through event 6.
+The reviewed revision was `5028718258411facca974deaa03e7747b83326b1`.
+
+- Accepted `after-request` (`f5924261-0fb3-4a99-a647-c8189bf6a178`).
+
+I verified the decisions against the original fingerprints. The session
+released its candidates at event 7 and the host stopped.
+
+The owner adopted P09. Apply the rule to individual reviewers whose
+latest changes request predates a new request for their review. A thread
+that still needs an answer takes precedence.
