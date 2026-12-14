@@ -475,3 +475,20 @@ Home took 8,579.63 ms, responsiveness took 10,826 ms from main to Home
 and history recorded a 768.15 ms gap. A single passing set in the suite
 does not establish the three required repetitions. [[BPR-2582]] records
 the full selection and failures.
+
+### Fifth direct Windows Release suite on 2026-12-13
+
+I matched the hashes of the four benchmark reports from `directFull5`
+on JaegAW at `d42b2b745` and all 1,182 JUnit rows, with 1,179 passing,
+three failing and zero skipped. History passed in 419.15 s, with a
+67.95 ms maximum gap. Shutdown took 128.77 ms with a 13.72 ms gap.
+The other two courses passed their startup limits and each missed one
+later limit. All times in the table are in ms.
+
+| Course | Failed phase | Elapsed | Limit | Mode gesture | Longest pulse gap in the phase |
+|---|---|---:|---:|---:|---:|
+| Launch | Light appearance | 204.79 | 100 | 3.96 | 29.49 |
+| Responsiveness | Dark appearance | 146.57 | 100 | 25.77 | 37.30 |
+
+`native_release_contract` was the third failure. [[BPR-2583]] records
+the configuration fix. The failures remain in this result.

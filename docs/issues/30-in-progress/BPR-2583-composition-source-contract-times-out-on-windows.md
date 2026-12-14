@@ -119,3 +119,14 @@ On JaegAW, `directFull4` at `99c61987a` passed
 `application_composition_contract` failed in its tests-off build.
 [[BPR-2582]] records all eight failures and the corrections. The two
 complete passing suites are still outstanding.
+
+### Fifth direct Windows Release suite on 2026-12-13
+
+The `application_composition_source_contract` row passed in 61.31 s on
+JaegAW at `d42b2b745`. The full `directFull5` run still failed three
+rows. Two were appearance timings on [[BPR-2526]]. The third was
+`native_release_contract`. The cold configuration read the option list
+before `BPR_BUILD_LIVE_FEEDBACK_COURSE` was declared. A warm cache
+already held its default. `34aa6accf` moves the declaration before the
+observation. The release contract and 20 focused local checks passed.
+Both full passing suites are still required.

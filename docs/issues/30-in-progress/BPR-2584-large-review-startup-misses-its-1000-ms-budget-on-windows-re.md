@@ -85,3 +85,11 @@ passed the 1,000 ms limit at 881.84 and 840.78 ms. Launch also met the
 process-to-Home budget at 920.43 ms. The immediately preceding
 standalone series missed the limit by several seconds. [[BPR-2526]]
 retains both results for the repeatability check.
+
+### Fifth direct Windows Release suite on 2026-12-13
+
+In `directFull5` on JaegAW at `d42b2b745`, composition took 820.28 ms
+in launch and 823.76 ms in responsiveness. Main to Home took 836.09
+and 840.72 ms, and process to Home took 859.27 ms in launch. Each met
+1,000 ms. The later theme phases failed as recorded in [[BPR-2526]].
+These startup results do not erase the standalone failures.

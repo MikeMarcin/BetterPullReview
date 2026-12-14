@@ -447,3 +447,11 @@ has been established.
   card. Its two local runs passed.
 
 The new Windows run uses `d42b2b745`. Local checks do not qualify it.
+
+### Fifth direct Windows Release suite on 2026-12-13
+
+On JaegAW at `d42b2b745`, `application_review_tour_publication_push`
+passed in 13.10 s. The Windows run `directFull5` passed 1,179 of 1,182,
+with three failures and no skips. Both publication and composition
+passed. [[BPR-2526]] records the two theme misses and the release
+contract failure. Neither required full-suite pass is claimed.
