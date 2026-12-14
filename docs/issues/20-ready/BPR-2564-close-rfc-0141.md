@@ -2,12 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2564"
 title: "Verify and close RFC-BPR-0141"
-status: "Blocked"
+status: "Ready"
 rfcs: ["RFC-BPR-0141"]
 depends_on: ["BPR-2561", "BPR-2562", "BPR-2563"]
 closeout_for: ["RFC-BPR-0141"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08","AC09","AC10","AC11","AC12"],"milestone_plan":{"id":"babysit-pr-v1","path":"docs/rfcs/plans/babysit-pr-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2551--BPR-2575--383fe83d58fc.json","imported_from":"docs/rfcs/assets/babysit-pr-v1/cards/DRAFT-0014-close-prepared-answers.md","draft_title":"Close prepared answers"}
-blocked_by: "rfc-bpr-0123"
 ---
 
 # BPR-2564: Verify and close RFC-BPR-0141
