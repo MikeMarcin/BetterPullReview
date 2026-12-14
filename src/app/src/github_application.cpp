@@ -563,7 +563,7 @@ namespace bpr::app {
 			.Agent        = "profile-" + std::to_string(profile->value()),
 			.AgentName    = agent_display_name(*profile).toStdString(),
 			.Profile      = profile->value(),
-			.Instructions = std::string{ application::effective_writing_hook(prefs->WritingHooks, core::writing_hook::local_description) },
+			.Instructions = application::flow_run_instructions(prefs->WritingHooks, core::flow_prompt::local_description),
 			.WritingStyle = application::writing_style_for(prefs->WritingHooks, true),
 		};
 		if (AgentSetup) {

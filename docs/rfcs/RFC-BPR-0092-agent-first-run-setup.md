@@ -1708,6 +1708,17 @@ its own command line, so it cannot pass on one no run writes ([[BPR-2467]],
 [[BPR-2320]], [[BPR-2348]]). Edit agent's **Test this agent** is the
 run-shaped check ([[BPR-2484]]). Every other obligation here stands.
 
+## Owner amendment for RFC-BPR-0129 on 2026-12-13
+
+[[BPR-2224]] amends this RFC for shipped flow prompts.
+
+The review method now ships in the text of Typed question
+(`flow.agent-tab.question`) and the review prompts. Agent tab rules
+apply independently of that text. Settings no longer has a separate
+review skill panel. The profile saves an edited `bpr-pr-review` copy
+as a file in Downloads before removing the old override. A failed save
+keeps the original. The notice names the saved file.
+
 ## Acceptance criteria
 
 - **AC01:** With no agent chosen for the profile, opening the Agent tab on a

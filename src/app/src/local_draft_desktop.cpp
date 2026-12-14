@@ -1,4 +1,5 @@
 #include "local_draft_desktop.hpp"
+#include "bpr/application/writing_hooks.hpp"
 
 #include "bpr/adapters/git/installed_author_git.hpp"
 #include "bpr/adapters/git/installed_git_publication.hpp"
@@ -992,7 +993,7 @@ namespace bpr::app {
 		// reviewers' words go as quoted data, kept on no turn.
 		ask_local({ .Thread          = std::string{ core::local_feedback_thread },
 					.Text            = std::move(aBrief.Question),
-					.Instructions    = choice->FeedbackEvaluate,
+					.Instructions    = application::with_flow_contract(core::flow_prompt::local_feedback_evaluate, choice->FeedbackEvaluate),
 					.Version         = choice->FeedbackEvaluateVersion,
 					.Brief           = core::feedback_evaluation_details(choice->FeedbackEvaluateBuiltIn, choice->FeedbackEvaluateVersion),
 					.Data            = std::move(aBrief.Data),
@@ -1052,7 +1053,7 @@ namespace bpr::app {
 			return;
 		}
 		ask_local({ .Text         = std::string{ core::self_review_question },
-					.Instructions = choice->SelfReview,
+					.Instructions = application::with_flow_contract(core::flow_prompt::local_self_review, choice->SelfReview),
 					.Version      = choice->SelfReviewVersion,
 					.Brief        = core::self_review_details(choice->SelfReviewBuiltIn, choice->SelfReviewVersion) });
 	}
@@ -1407,6 +1408,9 @@ namespace bpr::app {
 		aQuestion.Profile     = choice->Profile;
 		// Review my change brings its own prompt (the Self-review); every
 		// other question takes its purpose's.
+		// Only an ordinary discussion invites proposals. A description, a
+		// self-review or a feedback operation has its own output contract.
+		aQuestion.AcceptsProposals = !describing && aQuestion.Instructions.empty() && aQuestion.Thread != core::local_feedback_thread;
 		if (aQuestion.Instructions.empty()) {
 			aQuestion.Instructions = describing ? choice->Description : choice->Discussion;
 			aQuestion.Version      = describing ? choice->DescriptionVersion : choice->DiscussionVersion;

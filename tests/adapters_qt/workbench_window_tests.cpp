@@ -10,6 +10,7 @@
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/diff_semantics.hpp"
+#include "bpr/core/prompt_macro.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/agent_footer.hpp"
@@ -18163,7 +18164,11 @@ namespace {
 			expect(suggestionsShown->isHidden(), "and stay hidden while it writes");
 			window.agent_panel()->finish(identity, application::agent_run_result{ .Session = identity.Session.Id, .Outcome = application::agent_run_outcome::success });
 			process_events();
-			expect(agent->turn_count() == 3U && agent->turn_question(2U) == QStringLiteral("What could this change break? Show a small exact fix as /bpr:suggested-change.") && composer->toPlainText().isEmpty(),
+			const auto builtins = core::shipped_prompt_macros();
+			const auto risk     = std::ranges::find_if(builtins, [](const auto& aEntry) { return aEntry.Macro.Id == "agent-tab.what-could-break"; });
+			expect(risk != builtins.end() && risk->Macro.Body.Template.contains("<template>"), "the risk report includes the editable example");
+			const auto riskText = QString::fromStdString(risk->Macro.Body.Template);
+			expect(agent->turn_count() == 3U && agent->turn_question(2U) == riskText && composer->toPlainText().isEmpty(),
 				   "the suggestion is the next turn's question, exactly");
 			expect(!suggestionsShown->isHidden() && agent->state() != qt::agent_tab_state::working, "once the turn has finished the suggestions return");
 			expect(!agent->turn_answer(2U).contains(QStringLiteral("bpr-findings")) && agent->turn_answer(2U).endsWith(QStringLiteral("which counts resets")),
@@ -18234,7 +18239,7 @@ namespace {
 						   && agent->turn_question(3U) == QStringLiteral("Who is right?"),
 					   "the turn says which conversation it was about; a turn about the pull request says nothing");
 				auto* const about = agent->findChildren<QLabel*>(QStringLiteral("agentTurnAbout")).empty() ? nullptr : agent->findChildren<QLabel*>(QStringLiteral("agentTurnAbout")).back();
-				expect(agent->turn_asked(3U) == QStringLiteral("About src/engine/renderer.cpp line 34, 2 comments: Who is right?") && agent->turn_asked(2U) == QStringLiteral("What could this change break?: What could this change break? Show a small exact fix as /bpr:suggested-change.")
+				expect(agent->turn_asked(3U) == QStringLiteral("About src/engine/renderer.cpp line 34, 2 comments: Who is right?") && agent->turn_asked(2U) == QStringLiteral("What could this change break?: ") + riskText
 						   && about != nullptr && about->text() == QStringLiteral("About src/engine/renderer.cpp line 34, 2 comments") && about->font().weight() > QFont::Normal
 						   && about->foregroundRole() != QPalette::PlaceholderText,
 					   "the asked line reads \"About <conversation>: <question>\", the conversation named plainly in the question's colour, not greyed; a named prompt reads \"<name>: <its text>\"");

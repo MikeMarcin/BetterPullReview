@@ -282,7 +282,7 @@ namespace bpr::app {
 			const auto overview     = application::project_pull_request_overview(snapshot, { });
 			auto       source       = application::feedback_source_of(snapshot, Launch.Ref.Host, &overview);
 			const auto hooks        = Sources.Hooks ? Sources.Hooks() : core::writing_hook_settings{ };
-			auto       instructions = std::string{ application::effective_writing_hook(hooks, core::writing_hook::local_feedback_evaluate) };
+			auto       instructions = std::string{ application::effective_flow_prompt(hooks, core::flow_prompt::local_feedback_evaluate) };
 			auto       version      = std::string{ application::writing_hook_version_of(core::writing_hook::local_feedback_evaluate) };
 			ReadingDraft            = true;
 			Ports.LedgerEffects.post([this, alive = std::weak_ptr<bool>{ Alive }, decisions = &Ports.DecisionLane, root = Ports.ApplicationDataRoot, ref = Launch.Ref, feedbackSource = std::move(source), prompt = std::move(instructions), revision = std::move(version)]() mutable {
@@ -599,11 +599,7 @@ namespace bpr::app {
 			// The review brief, as a press's: the returning question's own
 			// prompt is its instructions, so no review skill rides with it, and
 			// a fresh first answer carries no earlier conversation.
-			auto brief          = application::read_review_brief(snapshot, std::nullopt);
-			brief.CommentFormat = application::suggested_comment_format(hooks);
-			if (!brief.CommentFormat) {
-				brief.CommentFormat = application::suggested_comment_format(core::writing_hook_settings{ });
-			}
+			auto brief        = application::read_review_brief(snapshot, std::nullopt);
 			observation.Brief = core::bound_review_brief(std::move(brief));
 			if (observation.Brief) {
 				observation.Brief->Conversation.clear();

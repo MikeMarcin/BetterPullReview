@@ -18,6 +18,8 @@
 /// current BPR bootstrap. Explicit replay callers additionally supply bounded
 /// earlier prose. Responses remain author-decided proposals.
 namespace bpr::application {
+	/// The fixed instructions shared by a request and the flow preview.
+	[[nodiscard]] auto tour_reply_instructions(bool aWholeTour) -> std::string;
 	/// \brief The schema an ask turn answers in.
 	inline constexpr std::string_view tour_ask_schema = "bpr.tour-ask.v2";
 	/// \brief [[BPR-1930]]. The schema a turn of the tour chat answers in: an
@@ -47,7 +49,7 @@ namespace bpr::application {
 	/// it travels in (`core::agent_tour_prompt`).
 	[[nodiscard]] auto build_tour_ask_prompt(std::string_view aTitle, std::string_view aDescription, std::span<const tour_draft_file> aFiles, const core::review_tour& aDraft, const core::tour_conversation& aConversation, const core::tour_thread& aThread,
 											 const std::optional<core::tour_passage>& aPassage, std::string_view aQuestion, bool aUpdate = false, const std::optional<core::tour_proposal>& aWaiting = std::nullopt, std::string_view aFocus = { },
-											 std::string_view aDirective = { }, const tour_agent_context& aContext = { }) -> std::optional<std::string>;
+											 std::string_view aDirective = { }, const tour_agent_context& aContext = { }, std::string_view aGuidance = { }) -> std::optional<std::string>;
 
 	/// \brief [[BPR-1935]]. What the tour's side chat says when the tour
 	/// session refused a run before it started: `aReason` is the refusal's

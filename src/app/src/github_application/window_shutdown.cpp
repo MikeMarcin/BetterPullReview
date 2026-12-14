@@ -182,9 +182,7 @@ namespace bpr::app {
 		if (AgentConfiguration) {
 			AgentConfiguration->shutdown();
 		}
-		if (ReviewSkill) {
-			ReviewSkill->shutdown();
-		}
+
 		if (AgentConversation) {
 			AgentConversation->shutdown();
 		}
@@ -342,7 +340,7 @@ namespace bpr::app {
 			|| (ClaudeWrapperEditor && !ClaudeWrapperEditor->is_quiescent())
 			|| (AgentSetup && !AgentSetup->is_quiescent())
 			|| (CloneLinks && !CloneLinks->is_quiescent())
-			|| (ReviewSkill && !ReviewSkill->is_quiescent()) || (AgentConfiguration && !AgentConfiguration->is_quiescent())
+			|| (AgentConfiguration && !AgentConfiguration->is_quiescent())
 			|| (AgentConversation && !AgentConversation->is_quiescent())
 			|| (AgentFindingCards && !AgentFindingCards->is_quiescent()) || (FindingEdits && !FindingEdits->is_quiescent())
 			|| (PromptTurnNames && !PromptTurnNames->is_quiescent()) || (PromptMacros && !PromptMacros->is_quiescent())

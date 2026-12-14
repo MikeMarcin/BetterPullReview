@@ -31,6 +31,8 @@
 /// the thread and the agent entry. The core decides; the host reads a
 /// candidate's bytes and hands them in.
 namespace bpr::core {
+	/// Output syntax shared by the request and its read-only preview.
+	[[nodiscard]] auto local_proposal_contract() noexcept -> std::string_view;
 	struct local_draft;
 	struct local_draft_candidate;
 
@@ -468,6 +470,7 @@ namespace bpr::core {
 		/// RFC-BPR-0123 ([[BPR-2108]]). Marked quoted data sent after the
 		/// question and kept on no turn: Evaluate feedback's review comments.
 		std::string Data;
+		bool        AcceptsProposals                         = true;
 		auto        operator<=>(const local_question&) const = default;
 	};
 	/// \brief The request's text and what it left out.

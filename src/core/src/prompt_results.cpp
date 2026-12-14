@@ -365,7 +365,7 @@ namespace bpr::core {
 	auto enhance_prompt_override(const std::string_view aId, const std::span<const prompt_macro> aMacros) -> std::optional<std::string>
 	{
 		if (aId == shorten_id) {
-			return "Make this text shorter. Remove repetition and filler. Keep the author's meaning, tone, technical details, code and links intact. Return the original if it is already concise.";
+			return std::string{ shorten_instructions };
 		}
 		const auto chosen = std::ranges::find_if(aMacros, [aId](const prompt_macro& aMacro) { return offered_in(aMacro, prompt_flow::enhance) && aMacro.Id == aId; });
 		if (chosen == aMacros.end() || aId == shipped_flow_prompt(prompt_flow::enhance).Id) {

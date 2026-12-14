@@ -1073,7 +1073,7 @@ namespace {
 		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: one reply per item of
 		// the quoted data, saying what its disposition was, naming no commit.
 		// It reads nothing and changes nothing.
-		if (holds(aRequest, "Draft a reply to the review feedback on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+		if (holds(aRequest, "bpr-feedback-replies") && holds(aRequest, "```bpr-feedback-items")) {
 			auto data = std::string{ };
 			for (std::size_t index = 0U; index < aRequest.size(); ++index) {
 				if (aRequest[index] == '\\' && index + 1U < aRequest.size() && aRequest[index + 1U] == '"') {
@@ -1153,7 +1153,7 @@ namespace {
 		// reads nothing and changes nothing.
 		// RFC-BPR-0145 ([[BPR-2571]]). Iterate…'s revision answers every item,
 		// the first with another verdict, so a course sees what changed.
-		if (holds(aRequest, "review feedback on this pull request:") && holds(aRequest, "```bpr-feedback-items")) {
+		if (holds(aRequest, "bpr-feedback-evaluation") && holds(aRequest, "```bpr-feedback-items")) {
 			const auto revising = holds(aRequest, "Revise your evaluation of the review feedback");
 			// The request is the stream-JSON line: its quotes come escaped.
 			auto data = std::string{ };
@@ -1225,7 +1225,7 @@ namespace {
 		// file the request carries, as a `bpr-findings` block, so a course
 		// and a look see finding cards with Keep local, Keep all local (3)
 		// and Fix. It reads nothing and changes nothing.
-		if (holds(aRequest, "Review my change before anyone else sees it.")) {
+		if (holds(aRequest, "listing every finding, as JSON:") && holds(aRequest, "bpr-findings")) {
 			const auto heading = aRequest.find("### ");
 			const auto opened  = heading == std::string::npos ? std::string::npos : aRequest.find(" (", heading);
 			if (opened == std::string::npos) {
@@ -1508,7 +1508,7 @@ namespace {
 		// [[BPR-2281]]. Draft Description: the description itself, title-free
 		// Markdown in the Description writing prompt's three parts, with no
 		// canned-answer line, since it goes into the pull request's body.
-		if (holds(aRequest, "bpr.description-draft.v1")) {
+		if (holds(aRequest, "bpr.description-draft.v1") || (holds(aRequest, "## Summary:") && holds(aRequest, "## What changed:") && holds(aRequest, "## How to test:"))) {
 			return "## Summary\n\n"
 				   "Each view now clears and draws its own scene between `begin_frame()` and `present()`, so two views in one frame no longer draw over each other.\n\n"
 				   "## What changed\n\n"
@@ -1533,7 +1533,31 @@ namespace {
 				: std::string{ };
 			return R"({"schema":"bpr.tour-draft.v2","stops":[)" + stops + "]}";
 		}
-		if (holds(aRequest, "bpr.review-preparation")) {
+		if (holds(aRequest, "bpr.review-preparation.result.v1")) {
+			// [[BPR-2224]]. Select by the fixed contract, even if all the guidance
+			// changed. Only cite a source the fixture actually received.
+			const auto supplied = [&aRequest](std::string_view aId) {
+				return holds(aRequest, "{\"id\":\"" + std::string{ aId } + "\",\"text\":") || holds(aRequest, "{\\\"id\\\":\\\"" + std::string{ aId } + "\\\",\\\"text\\\":");
+			};
+			if (holds(aRequest, "For an outline, return titles,")) {
+				const auto anchor = supplied("selected-source") ? "selected-source" : supplied("pr-description") ? "pr-description"
+					: supplied("test-source")                                                                    ? "test-source"
+																												 : "";
+				auto       stops  = std::string{ };
+				if (*anchor) {
+					stops = std::string{ R"({"title":"The selected change","anchor_ref":")" } + anchor + R"(","related_refs":[],"reason":"Read this change first.","author_question":""})";
+				}
+				return R"({"schema":"bpr.review-preparation.result.v1","kind":"outline","stops":[)" + stops + "]}";
+			}
+			if (holds(aRequest, R"("scope":"empty_field")") || holds(aRequest, R"(\"scope\":\"empty_field\")")) {
+				const auto source = supplied("stop-source") ? "stop-source" : supplied("pr-description") ? "pr-description"
+					: supplied("test-source")                                                            ? "test-source"
+																										 : "";
+				if (!*source) {
+					return R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"insufficient_context","reason":"There is no source for a draft."})";
+				}
+				return std::string{ R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"ok","replacement_text":"Could we explain why this change is needed?","notes":[{"kind":"inferred","text":"Ask about the reason for this change.","source_refs":[")" } + source + R"("]}]})";
+			}
 			return R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"ok","replacement_text":"Fixture rewrite: the loop does the same work twice. Could it run once?","notes":[]})";
 		}
 		// [[BPR-2078]]. Two drafts about renderer.cpp:6 in check-failure-v1.
@@ -1551,7 +1575,7 @@ namespace {
 		if (holds(aRequest, "suggest.")) {
 			return "These lines need no change for that comment.\n\n_Fixture agent: a canned answer, nothing was spent._";
 		}
-		if (holds(aRequest, "commit message") || holds(aRequest, "Commit message")) {
+		if (holds(aRequest, "The first line is the subject:") || holds(aRequest, "commit message") || holds(aRequest, "Commit message")) {
 			return "Clamp the resize to one pixel\n\nA zero-width frame asserted in the swap chain; the renderer now resizes to at least one pixel.";
 		}
 		// Findings no report holds. Asked whether anything is worth a comment,

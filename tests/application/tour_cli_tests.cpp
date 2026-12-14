@@ -395,70 +395,43 @@ namespace {
 		auto insufficient = context({ "--hook", "comment", "--field", "stop:1" });
 		auto more         = complete(ticketOf(insufficient), R"({"schema":"bpr.review-preparation.result.v1","kind":"rewrite","status":"insufficient_context","reason":"Need the failing input."})");
 		expect(more.Exit == 0 && more.json()["data"].toObject()["assist"].toObject()["reason"] == "insufficient_context" && problem() == text, "insufficient context is reported and changes nothing");
-		// Hooks are shared settings: what the CLI shows and edits is what the desktop uses.
-		auto hooks = call({ "tour", "hooks", "show", "--profile", "1", "--json" });
-		expect(hooks.Exit == 0 && hooks.json()["data"].toObject()["hooks"].toArray().size() == 16, "[[BPR-2274]] the two tour hooks, review feedback, the two Enhance prompts, [[BPR-2059]] the suggested-comment format, RFC-BPR-0110's three local-authoring prompts and RFC-BPR-0116's two returning questions and RFC-BPR-0117's Explain this file and RFC-BPR-0118's Suggest the change and RFC-BPR-0120's check and [[BPR-2264]]'s Writing style");
+		// [[BPR-2224]]. Flow prompts are edited in Settings, while the two
+		// editable Features remain available beside a running owner.
+		auto       hooks  = call({ "tour", "hooks", "show", "--profile", "1", "--json" });
+		const auto listed = hooks.json()["data"].toObject()["hooks"].toArray();
+		expect(hooks.Exit == 0 && listed.size() == 2 && listed[0].toObject()["purpose"] == "feature.writing-style" && listed[1].toObject()["purpose"] == "feature.comment-labels", "only the two editable Features are listed");
+		for (const auto* retired : { "outline", "comment", "feedback", "enhance-stop", "enhance-writing", "suggested-comment", "local-description", "review-proposed-fix", "local-run-check", "review-suggest-change" }) {
+			expect(code(call({ "tour", "hooks", "show", retired, "--profile", "1", "--json" })) == "invalid_hook", "a flow is no longer a hooks entry");
+		}
+		expect(code(call({ "tour", "hooks", "edit", "enhance-stop", "--file", put("hook.txt", "Write tersely."), "--profile", "1", "--json" })) == "invalid_hook" && code(call({ "tour", "hooks", "reset", "feedback", "--profile", "1", "--json" })) == "invalid_hook", "retired hook edits and resets are refused");
+		expect(code(context({ "--hook", "feedback", "--field", "stop:1" })) == "invalid_hook", "feedback writes no tour field");
 		const auto beforeHooks = hooks.json()["data"].toObject()["hooks_revision"].toString();
 		auto       pending     = context({ "--hook", "comment", "--field", "stop:1" });
-		auto       custom      = call({ "tour", "hooks", "edit", "enhance-stop", "--file", put("hook.txt", "Write tersely."), "--profile", "1", "--json" });
-		expect(custom.Exit == 0 && custom.json()["data"].toObject()["hooks_revision"].toString() != beforeHooks, "a hook edit advances the revision");
-		expect(code(complete(ticketOf(pending), rewrite_json("hook"))) == "stale", "an answer to the old hook is stale");
-		auto tersely = context({ "--hook", "comment", "--field", "stop:1" });
-		// [[BPR-2274]]. A written stop is rewritten under the stop's Enhance instructions.
-		expect(tersely.json()["data"].toObject()["assist"].toObject()["hook"].toObject()["name"] == "comment" && tersely.json()["data"].toObject()["assist"].toObject()["prompt"].toString().contains("Write tersely."), "the effective hook is the customized one");
+		{
+			auto admitted = app::admit_profile(dataRoot, "1");
+			expect(admitted.has_value(), "admit profile to edit a flow");
+			auto store = adapters::sqlite::make_workbench_defaults_store({ .StorageRoot = admitted->Root });
+			expect(store.has_value(), "open profile settings");
+			auto prefs = (*store)->load_preferences({ });
+			expect(prefs.has_value(), "read profile settings");
+			prefs->WritingHooks.flow(core::flow_prompt::enhance_stop).Text = "Write tersely.";
+			++prefs->WritingHooks.Revision;
+			expect((*store)->store_preferences(*prefs, { }).has_value(), "save the flow as Settings would");
+		}
+		expect(code(complete(ticketOf(pending), rewrite_json("hook"))) == "stale", "a changed flow invalidates a pending ticket");
+		const auto editedPacket = context({ "--hook", "comment", "--field", "stop:1" }).json()["data"].toObject()["assist"].toObject();
+		expect(editedPacket["hook"].toObject()["instructions"] == "Write tersely." && editedPacket["prompt"].toString().contains("Write tersely.") && editedPacket["prompt"].toString().contains("bpr.review-preparation.result.v1"), "assist uses the saved Enhance flow and the fixed rewrite schema");
 		// [[BPR-2264]]. An edited Writing style is what the next prompt sends.
 		expect(call({ "tour", "hooks", "edit", "writing-style", "--file", put("style.txt", "STYLE_CANARY: follow my house-style skill."), "--profile", "1", "--json" }).Exit == 0,
 			   "the Writing style is edited like a hook");
 		const auto styled = context({ "--hook", "comment", "--field", "stop:1" }).json()["data"].toObject()["assist"].toObject()["prompt"].toString();
 		expect(styled.contains("STYLE_CANARY: follow my house-style skill.") && !styled.contains("Put the point first"), "the override replaces the shipped style in what is sent");
 		expect(call({ "tour", "hooks", "reset", "writing-style", "--profile", "1", "--json" }).Exit == 0, "and resets like one");
-		expect(call({ "tour", "hooks", "reset", "enhance-stop", "--profile", "1", "--json" }).Exit == 0 && call({ "tour", "hooks", "show", "enhance-stop", "--profile", "1", "--json" }).json()["data"].toObject()["hooks"].toArray()[0].toObject()["customized"] == false, "reset returns to the shipped hook");
-		// [[BPR-1090]] The fifth hook, review feedback: listed, edited and reset like the others; it
-		// says when the label helper keeps it from being sent, and it is never a tour field's hook.
-		{
-			const auto  listed = hooks.json()["data"].toObject()["hooks"].toArray();
-			QStringList names;
-			for (const auto& entry : listed) {
-				names.append(entry.toObject()["name"].toString());
-			}
-			expect(names == QStringList{ "outline", "comment", "feedback", "enhance-stop", "enhance-writing", "suggested-comment", "local-description", "local-discussion", "local-commit-message", "review-latest-upload", "review-proposed-fix", "review-explain-file", "review-suggest-change", "local-run-check", "writing-style", "comment-labels" },
-				   "the hooks are listed in their stable order, [[BPR-2051]] the Enhance prompts, [[BPR-2059]] the suggested-comment format and RFC-BPR-0110's local-authoring prompts last");
-			expect(listed[5].toObject()["purpose"] == "review.suggested-comment" && listed[5].toObject()["version"] == "suggested-comment-v4", "[[BPR-2059]] the format names its purpose and version");
-			expect(listed[4].toObject()["purpose"] == "enhance.writing" && listed[4].toObject()["version"] == "enhance-writing-v1" && listed[1].toObject()["purpose"] == "tour.stop-comment",
-				   "[[BPR-2051]] each hook names its stable purpose and its own default's version");
-			const auto shipped = listed[2].toObject();
-			expect(shipped["version"] == "review-feedback-v4" && listed[0].toObject()["version"] == "review-preparation-v1", "each hook names its own default's version");
-			expect(shipped["customized"] == false && shipped["active"] == false && hooks.json()["data"].toObject()["label_helper"] == "off", "a new profile follows the default, and with the label helper off it is not sent");
-			expect(shipped["instructions"].toString().contains("`quibble`: ") && shipped["instructions"].toString().contains("GitHub suggested change"), "the shipped guidance is the default conventions text");
-			const auto human = call({ "tour", "hooks", "show", "feedback", "--profile", "1" });
-			expect(human.Exit == 0 && human.Out.starts_with("feedback (shipped) · off while the label helper is off\n"), "the listing says the hook is off while the label helper is off");
-			const auto before    = hooks.json()["data"].toObject()["hooks"].toArray();
-			auto       edited    = call({ "tour", "hooks", "edit", "feedback", "--file", put("feedback.txt", "Team rule: decorate every issue."), "--profile", "1", "--json" });
-			const auto afterEdit = edited.json()["data"].toObject()["hooks"].toArray();
-			expect(edited.Exit == 0 && afterEdit[2].toObject()["customized"] == true && afterEdit[2].toObject()["instructions"] == "Team rule: decorate every issue.", "an edit stores the profile's own guidance");
-			for (int index = 0; index < 2; ++index) {
-				expect(afterEdit[index].toObject()["customized"] == before[index].toObject()["customized"] && afterEdit[index].toObject()["instructions"] == before[index].toObject()["instructions"], "a feedback edit leaves the tour hooks as they were");
-			}
-			auto reread = call({ "tour", "hooks", "show", "feedback", "--profile", "1", "--json" });
-			expect(reread.json()["data"].toObject()["hooks"].toArray()[2].toObject()["instructions"] == "Team rule: decorate every issue.", "the override survives a new process");
-			expect(code(context({ "--hook", "feedback", "--field", "stop:1" })) == "invalid_hook", "the feedback hook writes no tour field");
-			{
-				auto admitted = app::admit_profile(dataRoot, "1");
-				expect(admitted.has_value(), "the profile admits for a settings write");
-				auto store = adapters::sqlite::make_workbench_defaults_store({ .StorageRoot = admitted->Root });
-				expect(store.has_value(), "the profile's settings open");
-				auto preferences = (*store)->load_preferences({ });
-				expect(preferences.has_value(), "and load");
-				preferences->Behaviour.LabelHelper = application::review_label_helper::on;
-				expect((*store)->store_preferences(*preferences, { }).has_value(), "the label helper is turned on as Settings would");
-			}
-			auto helped = call({ "tour", "hooks", "show", "feedback", "--profile", "1", "--json" });
-			expect(helped.json()["data"].toObject()["label_helper"] == "on" && helped.json()["data"].toObject()["hooks"].toArray()[2].toObject()["active"] == true, "with the label helper on the guidance is sent");
-			expect(call({ "tour", "hooks", "show", "feedback", "--profile", "1" }).Out.starts_with("feedback (customized)\n"), "and the listing no longer says off");
-			auto       reset    = call({ "tour", "hooks", "reset", "feedback", "--profile", "1", "--json" });
-			const auto restored = reset.json()["data"].toObject()["hooks"].toArray()[2].toObject();
-			expect(reset.Exit == 0 && restored["customized"] == false && restored["instructions"] == shipped["instructions"], "reset restores the shipped default");
-		}
+		const auto labels = call({ "tour", "hooks", "edit", "comment-labels", "--file", put("labels.txt", "Use a label."), "--profile", "1", "--json" });
+		expect(labels.Exit == 0 && labels.json()["data"].toObject()["hooks_revision"].toString() != beforeHooks, "a Feature edit advances the revision");
+		const auto changed = call({ "tour", "hooks", "show", "comment-labels", "--profile", "1", "--json" }).json()["data"].toObject()["hooks"].toArray();
+		expect(changed[1].toObject()["customized"] == true && changed[1].toObject()["instructions"] == "Use a label." && changed[0] == listed[0], "the edited Feature survives reopening and leaves the other untouched");
+		expect(call({ "tour", "hooks", "reset", "comment-labels", "--profile", "1", "--json" }).json()["data"].toObject()["hooks"].toArray() == listed, "reset restores both defaults");
 		// An outline is a body-free proposal; the author chooses from it.
 		auto outline = context({ "--hook", "outline", "--sources", "src/a.cpp:1-3,src/b.cpp:2-4" });
 		expect(outline.Exit == 0 && outline.json()["data"].toObject()["assist"].toObject()["sources"].toArray().size() >= 2, "an outline context carries the named code ranges");
@@ -538,12 +511,11 @@ namespace {
 			expect(binding.has_value(), "the holder owns the profile");
 			owner_thread serving{ *binding };
 			auto         hooks = call({ "tour", "hooks", "show", "--profile", "1", "--json" });
-			expect(hooks.Exit == 0 && hooks.json()["data"].toObject()["hooks"].toArray().size() == 16, "the owner answers every hook from its own settings");
-			// [[BPR-1090]] The owner channel carries the fifth hook and the label helper with it.
-			const auto owned = call({ "tour", "hooks", "show", "feedback", "--profile", "1", "--json" }).json()["data"].toObject();
-			expect(owned["label_helper"] == "off" && owned["hooks"].toArray()[2].toObject()["name"] == "feedback" && owned["hooks"].toArray()[2].toObject()["active"] == false, "the owner lists the feedback hook and that it is off");
-			expect(call({ "tour", "hooks", "edit", "feedback", "--file", put("hook.txt", "x"), "--profile", "1", "--json" }).Exit == 3, "nor is a running owner's feedback hook edited from outside");
-			expect(call({ "tour", "hooks", "edit", "comment", "--file", put("hook.txt", "x"), "--profile", "1", "--json" }).Exit == 3, "a running owner's settings are not edited from outside");
+			expect(hooks.Exit == 0 && hooks.json()["data"].toObject()["hooks"].toArray().size() == 2, "the owner lists the editable Features");
+			expect(code(call({ "tour", "hooks", "show", "feedback", "--profile", "1", "--json" })) == "invalid_hook", "the owner refuses retired names");
+			for (const auto* feature : { "writing-style", "comment-labels" }) {
+				expect(call({ "tour", "hooks", "edit", feature, "--file", put("hook.txt", "x"), "--profile", "1", "--json" }).Exit == 3, "a running owner's settings are its own");
+			}
 			expect(call({ "tour", "assist", "context", "--hook", "outline", "--sources", "src/a.cpp:1-3", "--profile", "1", "--draft", id, "--json" }).Exit == 3, "source reads are not forwarded");
 			auto ambiguous = context({ "--hook", "comment", "--field", "stop:1", "--quote", "Cache" });
 			expect(code(ambiguous) == "ambiguous_quote", "the owner resolves the quote itself");

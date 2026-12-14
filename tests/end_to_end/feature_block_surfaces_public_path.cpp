@@ -210,7 +210,9 @@ auto main(int argc, char** argv) -> int
 				return tab->turn_count() == before + 1U;
 			},
 				 aStep + ": sent");
+			const auto declaredAtSend = tab->turn_declared_features(before);
 			wait([&] { return answered(before); }, aStep + ": answered");
+			expect(tab->turn_declared_features(before) == declaredAtSend, aStep + ": presentation retained its declaration from send to answer");
 			return before;
 		};
 		const auto note = [&](const std::size_t aTurn) {
@@ -315,13 +317,12 @@ auto main(int argc, char** argv) -> int
 		expect(details->isHidden(), "the reasons fold away again");
 		std::cout << "feature-blocks: malformed=pass\n";
 
-		// AC15 (presented): an undeclared block is plain code.
-		const auto stray = ask(QStringLiteral("Answer with an undeclared block."), "undeclared");
-		const auto plain = actions_of(*tab, stray);
-		expect(tab->turn_declared_features(stray).empty() && tab->turn_answer(stray).contains(QStringLiteral("bpr-proposed-fix")) && plain.Keeps.empty() && plain.Applies.empty() && note(stray).isEmpty(),
-			   "an undeclared block is plain code with no action and no note");
-		bpr::tests::render_prompt_sample(*tab->turn_answer_view(stray), QStringLiteral("plain"));
-		std::cout << "feature-blocks: undeclared=pass\n";
+		// The shipped question supplies Suggested comment even when the
+		// reviewer did not type a Feature name.
+		const auto typed = ask(QStringLiteral("What should the author check?"), "typed flow");
+		expect(tab->turn_declared_features(typed).size() == 1U, "a typed turn retains its shipped declaration, got " + std::to_string(tab->turn_declared_features(typed).size()));
+		wait([&] { return keep_for(actions_of(*tab, typed), QStringLiteral("Suggested comment")) != nullptr || !note(typed).isEmpty(); }, "the shipped question's block settles");
+		expect(keep_for(actions_of(*tab, typed), QStringLiteral("Suggested comment")) != nullptr, "the shipped question contributes its own action: " + note(typed).toStdString());
 
 		// AC03: a person's own prompts answer in their Result's shape.
 		const auto saved = [&](const std::string& aId) {
@@ -348,6 +349,16 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return answered(before); }, aStep + ": answered");
 			return before;
 		};
+		access::add_own_prompt(*application, core::prompt_macro{ .Id = "own.undeclared", .Place = core::prompt_place::agent_tab, .Body = { .Name = "Undeclared example", .Template = "Answer with an undeclared block.", .Result = core::prompt_result::answer } }, { core::prompt_surface::pull_request_chips });
+		saved("own.undeclared");
+		// AC15 (presented): an undeclared block is plain code.
+		const auto stray = press(QStringLiteral("Undeclared example"), "undeclared");
+		const auto plain = actions_of(*tab, stray);
+		expect(tab->turn_declared_features(stray).empty() && tab->turn_answer(stray).contains(QStringLiteral("bpr-proposed-fix")) && plain.Keeps.empty() && plain.Applies.empty() && note(stray).isEmpty(),
+			   "an undeclared block is plain code with no action and no note");
+		bpr::tests::render_prompt_sample(*tab->turn_answer_view(stray), QStringLiteral("plain"));
+		std::cout << "feature-blocks: undeclared=pass\n";
+
 		const auto  findings = press(QStringLiteral("Look it over"), "own Findings report");
 		auto* const verdict  = tab->turn_verdict(findings);
 		expect(tab->turn_report_card(findings) != nullptr && verdict != nullptr && !verdict->isHidden() && !verdict->text().isEmpty(),

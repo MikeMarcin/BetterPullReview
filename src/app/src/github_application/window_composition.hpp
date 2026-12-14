@@ -3151,9 +3151,6 @@ namespace bpr::app {
 		bool                                      WorktreeClonesLoaded = false;
 		std::vector<application::repository_link> WorktreeCloneLinks;
 		std::vector<std::string>                  WorktreeCloneFolders;
-		/// [[BPR-1752]]. The review skill: store, then host.
-		std::unique_ptr<application::review_skill_store_port> ReviewSkillStore;
-		std::unique_ptr<application::review_skill_host>       ReviewSkill;
 		/// [[BPR-2016]], RFC-BPR-0107. Import and export of agents and prompts.
 		std::unique_ptr<application::agent_configuration_store_port> AgentConfigurationStore;
 		std::unique_ptr<application::agent_configuration_host>       AgentConfiguration;

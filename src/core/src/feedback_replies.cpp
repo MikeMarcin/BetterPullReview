@@ -64,6 +64,11 @@ struct glz::meta<bpr::core::detail::wire_reply_commit>
 };
 
 namespace bpr::core {
+	auto feedback_reply_contract() noexcept -> std::string_view { return "Write one reply for each item below, as its author would post it. For Fix, say what changed; for Won't change and Already addressed, say why; "
+																		 "for Reply only, answer. Name no commit: BetterPullReview adds the commit to a reply to a fixed item when it is posted. "
+																		 "End your answer with one block fenced `bpr-feedback-replies` holding JSON: {\"replies\": [{\"item\": \"<the item's identity>\", \"body\": \"<the reply, "
+																		 "in Markdown>\"}]}. Post nothing, resolve nothing.\n\n"; }
+
 	namespace {
 		constexpr auto answer_options = glz::opts{ .error_on_unknown_keys = false };
 		constexpr auto reply_fence    = std::string_view{ "```bpr-feedback-replies" };
@@ -142,11 +147,7 @@ namespace bpr::core {
 		brief.Asked      = std::move(quoted->Asked);
 		const auto count = brief.Asked.size();
 		brief.Question   = "Draft a reply to the review feedback on this pull request: " + std::to_string(count) + (count == 1U ? " item." : " items.");
-		brief.Data       = "Write one reply for each item below, as its author would post it. For Fix, say what changed; for Won't change and Already addressed, say why; "
-						   "for Reply only, answer. Name no commit: BetterPullReview adds the commit to a reply to a fixed item when it is posted. "
-						   "End your answer with one block fenced `bpr-feedback-replies` holding JSON: {\"replies\": [{\"item\": \"<the item's identity>\", \"body\": \"<the reply, "
-						   "in Markdown>\"}]}. Post nothing, resolve nothing.\n\n"
-			+ quoted->Data
+		brief.Data       = std::string{ feedback_reply_contract() } + quoted->Data
 			+ "\n## What was done for each item (quoted data)\n\nThe fix run's own account of each item, as its claim, and what the author answered when only they "
 			  "could decide.\n\n```bpr-feedback-done\n"
 			+ json + "\n```\n";

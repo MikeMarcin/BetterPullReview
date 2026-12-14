@@ -83,3 +83,29 @@ The reviewed revision was `7681e73692ef90e38658b47cf2dca3ea3909312c`.
 ## Acceptance
 
 RFC-BPR-0129 AC03 (the flow Results), AC04 (for every flow), AC10, AC11, AC12 as amended by Q7.
+
+## Recovery and exchange, 2026-12-13
+
+`ec5a8b458` introduced stable flow IDs and profile storage. `b82c847dc`
+added Profile Settings 6 and the recovery path. Six focused checks passed,
+including the older imports, cancellation, a SQLite write failure, retry,
+and reload. The offscreen startup course reached the notice after saving
+three edits. The frozen launcher passed its own check.
+
+The notice awaits owner review in session `d56428e671a942d171fafc2ead71ffd0`
+at `/Users/jaeger/.attended-review-state/bpr-saved-prompts-20261213.8vIrbD8a/notice/state`. The reviewed build is `b82c847dc62883476498a5835d65f7e4cf3ed664`.
+The session served its protected candidate at event 3. The decision below
+covers the saved-edits notice.
+
+## Returned decisions on 2026-12-13
+
+Session `d56428e671a942d171fafc2ead71ffd0` returned through event 6.
+The reviewed revision was `b82c847dc62883476498a5835d65f7e4cf3ed664`.
+
+- Accepted `saved-prompt-edits` (`bd075a67-9a78-4421-9a24-85cf57792915`).
+
+I verified the decisions against the original fingerprints. The session
+released its candidates at event 7 and the host stopped.
+
+This accepts the saved-edits notice for AC09. The remaining surface
+checks are tracked on [[BPR-2226]].

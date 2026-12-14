@@ -1973,7 +1973,7 @@ namespace bpr::qt {
 		});
 		const auto handRun = [this](const agent_tab_run_change aChange) {
 			if (AgentTab != nullptr) {
-				AgentTab->present_run(agent_tab_run_of(*AgentPanel), aChange);
+				AgentTab->present_composed_run(agent_tab_run_of(*AgentPanel), aChange);
 			}
 		};
 		AgentPanel->add_change_observer([handRun] { handRun(agent_tab_run_change::quiet); });

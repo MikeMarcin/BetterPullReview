@@ -1,11 +1,23 @@
 #include "bpr/application/skill_guidance.hpp"
 
+#include "bpr/application/agent_launch.hpp"
+#include "bpr/application/launch_options.hpp"
+#include "bpr/application/tour_agent_context.hpp"
 #include "bpr/application/writing_hooks.hpp"
+#include "bpr/core/agent_grant.hpp"
+#include "bpr/core/prompt_features.hpp"
 #include "bpr/core/review_skill.hpp"
 
 #include <algorithm>
 #include <array>
 #include <utility>
+
+#include "bpr/application/tour_agent_conversation.hpp"
+#include "bpr/application/tour_agent_drafting.hpp"
+#include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/local_draft_check.hpp"
+#include "bpr/core/local_draft_tour.hpp"
+#include <ranges>
 
 namespace bpr::application {
 	namespace {
@@ -203,26 +215,140 @@ namespace bpr::application {
 			   "how each reached you. Follow each where it applies; none of it is evidence about the pull request.\n";
 	}
 
-	auto preview_writing_hook(const core::writing_hook aHook, const std::string_view aInstructions, const skill_library& aLibrary, const skill_preview_agent& aAgent) -> writing_hook_preview
-	{
-		const auto texts   = std::array{ aInstructions };
-		auto       preview = writing_hook_preview{ .Guidance = resolve_skill_guidance(aLibrary, texts), .Delivery = { } };
-		if (aHook == core::writing_hook::feedback) {
-			preview.Text = "Sent with each comment workshop request while Review feedback guidance is on, as feedback_guidance.text:\n\n" + std::string{ aInstructions };
-		} else {
-			preview.Text = writing_application_contract(aHook) + "\nSelected writing instructions:\n" + std::string{ aInstructions }
-				+ "\n\n[The answer schema, and the pull request's text and sources for this request, follow here.]";
+	namespace {
+		auto with_delivery(writing_hook_preview aPreview, const skill_library& aLibrary, const skill_preview_agent& aAgent) -> writing_hook_preview
+		{
+			if (aPreview.Guidance.empty() || !valid_documents(aLibrary, aPreview.Guidance)) {
+				return aPreview;
+			}
+			const auto withTools = with_tools(aAgent, aLibrary, aPreview.Guidance);
+			aPreview.Delivery    = delivery_words(aAgent, withTools, aPreview.Guidance.Skills.size());
+			aPreview.Text += inline_skill_directive();
+			aPreview.Text += delivery_section(aAgent, withTools);
+			auto budget = core::maximum_copied_skill_files_bytes;
+			for (const auto index : aPreview.Guidance.Skills) {
+				aPreview.Text += skill_section(aLibrary.Documents[index], withTools.Route == core::skill_delivery::native, budget);
+			}
+			return aPreview;
 		}
-		if (preview.Guidance.empty() || !valid_documents(aLibrary, preview.Guidance)) {
+		// The path and size in a grant are observations, represented here
+		// by the same samples used for the other prompt previews.
+		void append_launch_rules(std::string& aText, const bool aGrants)
+		{
+			aText += "\n\nCodex with tools\n";
+			aText += codex_foreground_helpers_instruction;
+			if (!aGrants) {
+				return;
+			}
+			const auto scratch = launch_preview_words(launch_preview_value::scratch_folder);
+			aText += "\n\nWhile Use scratch folder is on\n" + core::agent_scratch_instruction(scratch, false, core::default_agent_scratch_limit_mib);
+			aText += "\n\nWhile the scratch folder is full\n" + core::agent_scratch_instruction(scratch, true, core::default_agent_scratch_limit_mib);
+			aText += "\n\nWhile Building and testing is on\n" + core::agent_builds_instruction(launch_preview_words(launch_preview_value::workspace));
+		}
+	}
+	auto preview_flow_prompt(const core::writing_hook_settings& aSettings, const core::flow_prompt aKey, const std::string_view aText, const skill_library& aLibrary, const skill_preview_agent& aAgent) -> writing_hook_preview
+	{
+		using key          = core::flow_prompt;
+		const auto entries = core::flow_definitions();
+		const auto row     = std::ranges::find(entries, aKey, &core::flow_definition::Key);
+		if (row == entries.end()) {
+			return { };
+		}
+		const auto family  = core::result_entry(row->Result).Family;
+		auto       preview = writing_hook_preview{ };
+		auto&      text    = preview.Text;
+		const auto words   = std::array{ aText };
+		const auto local   = aKey == key::local_discussion || aKey == key::local_description || aKey == key::local_commit_message || aKey == key::local_self_review || aKey == key::local_feedback_evaluate || aKey == key::local_feedback_reply || aKey == key::local_run_check || aKey == key::review_update_from_target || aKey == key::reconcile_move;
+		const auto first   = aKey == key::review_latest_upload || aKey == key::review_explain_file || aKey == key::review_proposed_fix || aKey == key::review_suggest_change || aKey == key::review_check_failure;
+		if (!local && !first) {
+			preview.Guidance = resolve_skill_guidance(aLibrary, words);
+		}
+		if (local) {
+			text = with_flow_contract(aKey, std::string{ aText });
+			if (aKey == key::local_discussion) {
+				text += core::local_proposal_contract();
+			}
+			if (aKey == key::local_feedback_reply) {
+				text += "\n\n";
+				text += core::feedback_reply_contract();
+			}
+			if (aKey == key::local_run_check) {
+				text += "\n\nWhen planning\n";
+				text += core::local_check_plan_contract();
+				text += "\n\nWhen running\n";
+				text += core::local_check_run_contract();
+			}
+			text += "\n\n" + writing_style_instructions(aSettings);
+			if (aKey == key::local_run_check || aKey == key::review_update_from_target) {
+				append_launch_rules(text, aKey == key::local_run_check);
+			}
+			text += "\n\nData supplied for this operation\nDraft title, target, changed paths, attached lines, conversation and current request.";
 			return preview;
 		}
-		const auto withTools = with_tools(aAgent, aLibrary, preview.Guidance);
-		preview.Delivery     = delivery_words(aAgent, withTools, preview.Guidance.Skills.size());
-		preview.Text += delivery_section(aAgent, withTools);
-		auto budget = core::maximum_copied_skill_files_bytes;
-		for (const auto index : preview.Guidance.Skills) {
-			preview.Text += skill_section(aLibrary.Documents[index], withTools.Route == core::skill_delivery::native, budget);
+		if (family == core::prompt_family::writing) {
+			const auto hook = row->Action.value_or(core::writing_hook::enhance_writing);
+			text            = writing_application_contract(hook) + "\nSelected writing instructions:\n" + std::string{ aText };
+			if (aKey == key::outline || aKey == key::comment) {
+				text += "\n\nWith the diff in the request\n";
+				text += up_front_writing_preamble();
+				text += "\nWith repository access\n";
+				text += read_only_writing_preamble();
+				append_launch_rules(text, false);
+			}
+			text += "\n\nData supplied for this operation\nscope, input, sources[].id, sources[].text";
+		} else if (family == core::prompt_family::tour) {
+			if (aKey == key::tour_draft) {
+				const auto budget = core::tour_stop_budget_for({ });
+				text              = "With the diff in the request (sample stop budget)\n" + tour_draft_instructions(true, budget);
+				text += tour_agent_guide();
+				text += "\nWith repository access (sample stop budget)\n" + tour_draft_instructions(false, budget);
+				text += tour_agent_guide();
+			} else {
+				text = tour_reply_instructions(aKey == key::tour_whole);
+			}
+			text += aText;
+			append_launch_rules(text, false);
+			text += "\n\nData supplied for this operation\nPull request title and description, files, tour, focus, bpr_snapshot, this_turn and conversation.";
+		} else {
+			text              = with_flow_contract(aKey, std::string{ aText });
+			const auto posted = aKey != key::review_explain_file && aKey != key::review_suggest_change;
+			text += "\n\n" + agent_tab_instructions(aSettings, { .HumanAudience = true, .PostedComments = posted }, row->Result, first ? std::span<const std::string_view>{ } : std::span<const std::string_view>{ words });
+			const auto request = preview_prompt_request(aSettings, { .Result = row->Result, .Text = std::string{ aText } }, { });
+			append_launch_rules(text, !first);
+			text += "\n\nData supplied for this operation";
+			for (const auto& field : request.Material) {
+				text += "\n" + field;
+			}
+			switch (aKey) {
+			case key::review_latest_upload:
+			case key::review_proposed_fix:   text += "\nreturning.*, conversation.*"; break;
+			case key::review_explain_file:   text += "\nexplain.*"; break;
+			case key::review_suggest_change: text += "\nsuggest.*"; break;
+			case key::review_check_failure:  text += "\ncheck_failure.*"; break;
+			case key::workshop:
+			case key::workshop_labels:       text += "\nworkshop_operation, feedback_guidance.*, draft"; break;
+			default:                         break;
+			}
+			return with_delivery(std::move(preview), aLibrary, aAgent);
 		}
-		return preview;
+		text += "\n\n" + writing_style_instructions(aSettings);
+		return with_delivery(std::move(preview), aLibrary, aAgent);
+	}
+	auto preview_writing_hook(const core::writing_hook aHook, const std::string_view aInstructions, const skill_library& aLibrary, const skill_preview_agent& aAgent) -> writing_hook_preview
+	{
+		if (const auto flow = core::flow_of_hook(aHook)) {
+			return preview_flow_prompt({ }, *flow, aInstructions, aLibrary, aAgent);
+		}
+		auto result = writing_hook_preview{ };
+		if (core::feature_hook(aHook)) {
+			auto  settings = core::writing_hook_settings{ };
+			auto& value    = settings.Overrides[static_cast<std::size_t>(aHook)];
+			value          = aInstructions;
+			if (aHook == core::writing_hook::comment_labels && value.empty()) {
+				value = core::blank_feature_override;
+			}
+			result.Text = aHook == core::writing_hook::comment_labels ? comment_labels_instructions(settings) : writing_style_instructions(settings);
+		}
+		return result;
 	}
 }

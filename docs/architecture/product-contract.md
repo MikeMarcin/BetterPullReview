@@ -561,8 +561,8 @@ the counts, asks the chosen agent one read-only question about every item, or
 only the items the author selected ([[BPR-2607]]: an item's leading **Select**
 box, or a click on its card; the press then says **Evaluate N selected**, and
 the selection was for that press): a tool-free run over the captured
-candidate, on the draft's own `feedback` conversation, briefed by the built-in prompt `local-draft.feedback-evaluate`
-(Settings › Agents › Built-in prompts, Local drafts) alone. The reviewers' and
+candidate, on the draft's own `feedback` conversation, briefed by the built-in prompt `flow.local-draft.feedback-evaluate`
+(Settings › Prompts › Flows and Features) and its fixed response rules. The reviewers' and
 checks' words go after the question as marked quoted data, JSON strings in one
 fenced block, and are kept on no turn; a conversation that instructs the
 agent changes neither the question, the prompt, the run's path nor its grant.

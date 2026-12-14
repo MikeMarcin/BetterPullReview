@@ -565,6 +565,13 @@ Profile Settings 6 exports these purposes and the two editable Features.
 Imports of versions 3–5 recognize retired hooks and the review skill as
 recovery choices. Reading or cancelling a preview never creates files.
 
+Settings lists the catalog once, alongside the two editable Features.
+Core maps a gesture to its Result. The application supplies the saved
+guidance and the fixed output rules. It captures the text and block
+Features before a continued conversation waits for realignment. The
+window presents the declaration from that turn. Prompt values and the
+review brief cannot add actions to an answer.
+
 After journal recovery and before the workbench reads its preferences,
 the application host gathers old edits. It also handles edits selected
 when confirming an older import. Composition writes each text to a new

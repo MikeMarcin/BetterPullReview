@@ -3764,15 +3764,8 @@ auto main(int argc, char** argv) -> int
 		};
 		briefSays = field("brief.title") == "Keep review snapshots deterministic" && field("brief.base_branch") == "main"
 			&& field("brief.workspace") == "private_copy" && field("brief.diff") == "git diff " + std::string{ fixture.BaseOid } + "..." + std::string{ fixture.HeadOneOid }
-			&& field("brief.description.cut_bytes") == "0" && field("brief.file.count") != "0" && field("brief.skill.source") == "built_in"
-			// [[BPR-2140]]. The skill's text rides the system prompt where the
-			// agent takes one, and the brief says so; otherwise the brief has it.
-			// [[BPR-2298]] made the shipped skill version 6.
-			&& field("brief.skill.version") == "8"
-			&& (field("brief.skill.text").find("name: bpr-pr-review") != std::string::npos || (field("brief.skill.text") == "<absent>" && field("brief.skill.location") == "system_prompt"))
-			// [[BPR-2059]]. The shipped suggested-comment format rides the brief.
-			&& field("brief.comment_format.source") == "shipped" && field("brief.comment_format.version") == "suggested-comment-v4"
-			&& field("brief.comment_format.text").find("the problem in one sentence, what goes wrong because of it, then the fix.") != std::string::npos
+			&& field("brief.description.cut_bytes") == "0" && field("brief.file.count") != "0" && field("brief.skill.present") == "0" && field("brief.skill.text") == "<absent>" && field("brief.comment_format.text") == "<absent>"
+			&& field("writing_style").find("Answer the reviewer’s question about this change.") != std::string::npos
 			// [[BPR-1753]], owner decision (b): the first turn about this
 			// pull request carries no earlier one.
 			&& field("brief.conversation.count") == "0" && field("brief.conversation.omitted") == "0"
@@ -3781,7 +3774,7 @@ auto main(int argc, char** argv) -> int
 			// [[BPR-2270]]: Comment labels comes first in it, since an Agent
 			// tab answer may hold comments for the reviewer to post.
 			// [[BPR-2222]]: the Agent tab contract leads, before Comment labels.
-			&& field("writing_style").starts_with("BetterPullReview's Agent tab (the Agent tab contract).")
+			&& field("writing_style").find("BetterPullReview's Agent tab (the Agent tab contract).") != std::string::npos
 			&& field("writing_style").find("Comment labels (the /bpr:comment-labels Feature).") != std::string::npos
 			&& field("writing_style").find("`suggestion`: an improvement to code that works") != std::string::npos
 			&& field("writing_style").find("Writing style (the /bpr:writing-style Feature).") > field("writing_style").find("`typo`") && field("writing_style").find("Put the point first") != std::string::npos;

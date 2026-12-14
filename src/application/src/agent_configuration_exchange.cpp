@@ -26,7 +26,7 @@ namespace bpr::application {
 			prompt.Purpose        = flow.Id;
 			prompt.Kind           = flow.Key == core::flow_prompt::question ? core::prompt_kind::question : core::prompt_kind::flow;
 			prompt.BuiltIn        = default_flow_prompt(flow.Key);
-			prompt.BuiltInVersion = flow.Action && flow.Key != core::flow_prompt::workshop ? writing_hook_version_of(*flow.Action) : std::string_view{ "flow-v1" };
+			prompt.BuiltInVersion = flow_version(flow.Key);
 			prompt.BuiltInDigest  = core::writing_digest(prompt.BuiltIn);
 			prompt.Override       = edit.Text;
 			if (!edit.Text.empty() && !edit.WrittenAgainst.empty()) {

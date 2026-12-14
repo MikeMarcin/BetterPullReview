@@ -24,6 +24,8 @@
 /// output can carry. Where a Result may be placed is decided in
 /// `prompt_macro.hpp` (`prompt_result_allowed`), beside the places.
 namespace bpr::core {
+	inline constexpr std::string_view shorten_instructions = "Make this text shorter. Remove repetition and filler. Keep the author's meaning, tone, technical details, code and links intact. Return the original if it is already concise.";
+
 	/// \brief The read-only rules shared by every run of one family.
 	enum class prompt_family : std::uint8_t {
 		agent_tab,

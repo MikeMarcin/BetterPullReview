@@ -57,6 +57,7 @@
 	#include "bpr/qt/agent_tab_view.hpp"
 	#include "bpr/qt/dif_runtime.hpp"
 	#include "bpr/qt/finding_queue_view.hpp"
+	#include "bpr/qt/flow_prompt_editor.hpp"
 	#include "bpr/qt/home_babysitting_section.hpp"
 	#include "bpr/qt/home_panel.hpp"
 	#include "bpr/qt/overview_status_drawer.hpp"
@@ -64,7 +65,6 @@
 	#include "bpr/qt/side_chat_panel.hpp"
 	#include "bpr/qt/suggest_change_control.hpp"
 	#include "bpr/qt/workshop_candidate_line.hpp"
-	#include "bpr/qt/writing_hooks_panel.hpp"
 	#include "github_application_fixture_access.hpp"
 	#include "src/discuss_busy_fixture.hpp"
 	#include "src/private_review_fixture_course.hpp"
@@ -6920,7 +6920,7 @@ namespace {
 				return;
 			}
 			auto&       window = aApplication.window();
-			auto* const hooks  = window.writing_hooks();
+			auto* const hooks  = window.flow_editor();
 			const auto  finish = [timer](const QString& aLine) {
 				QTextStream{ stdout } << aLine << '\n';
 				QTextStream{ stdout }.flush();
@@ -7401,7 +7401,7 @@ namespace {
 				return;
 			}
 			auto&       window = aApplication.window();
-			auto* const hooks  = window.writing_hooks();
+			auto* const hooks  = window.flow_editor();
 			auto* const agents = window.agent_programs();
 			// [[BPR-2198]]. The share buttons are on Settings › Profiles.
 			auto* const share  = window.profiles_settings();
@@ -10509,10 +10509,10 @@ namespace {
 			}
 			auto&       window = aApplication.window();
 			auto* const editor = window.review_editor();
-			auto* const hooks  = window.writing_hooks();
+			auto* const hooks  = window.flow_editor();
 			auto* const text   = hooks != nullptr ? hooks->findChild<QPlainTextEdit*>(QStringLiteral("writingHookInstructions")) : nullptr;
 			auto* const save   = hooks != nullptr ? hooks->findChild<QPushButton*>(QStringLiteral("writingHookSave")) : nullptr;
-			auto* const source = hooks != nullptr ? hooks->findChild<QLabel*>(QStringLiteral("writingHookSource")) : nullptr;
+			auto* const source = hooks != nullptr ? hooks->findChild<QLabel*>(QStringLiteral("writingHookBadge")) : nullptr;
 			auto* const scope  = hooks != nullptr ? hooks->findChild<QLabel*>(QStringLiteral("writingHookScope")) : nullptr;
 			if (editor == nullptr || hooks == nullptr || text == nullptr || save == nullptr || source == nullptr || scope == nullptr) {
 				finish(QStringLiteral("ATTENDED_WORKSHOP_FAILED:surfaces"));
@@ -10537,11 +10537,11 @@ namespace {
 				case bpr::app::detail::fixture_file_reveal_result::shown:
 					break;
 				}
-				hooks->select_hook(bpr::core::writing_hook::feedback);
+				hooks->select_row(static_cast<int>(bpr::core::flow_prompt::workshop_labels));
 				state->Step = step::guidance;
 				return;
 			case step::guidance:
-				if (!scope->text().startsWith(QStringLiteral("On."))) {
+				if (!scope->text().contains(QStringLiteral("uses this prompt now"))) {
 					return;
 				}
 				text->setPlainText(QString::fromUtf8(guidance.data(), static_cast<qsizetype>(guidance.size())));

@@ -2091,11 +2091,11 @@ namespace bpr::app {
 	}
 
 	/// [[BPR-1753]], RFC-BPR-0092. The Agent tab's setup and its
-	/// Settings rows: every press is a request to the setup, clone link or
-	/// review skill host, and their projections are all the view shows.
+	/// Settings rows dispatch to the setup and clone link hosts. The view
+	/// presents their projections.
 	void github_application::implementation::compose_agent_setup_view()
 	{
-		if (Window == nullptr || !AgentSetup || !CloneLinks || !ReviewSkill) {
+		if (Window == nullptr || !AgentSetup || !CloneLinks) {
 			return;
 		}
 		auto* const tab = Window->agent_tab();
@@ -2630,33 +2630,6 @@ namespace bpr::app {
 					}
 				},
 		});
-		const auto answered = [this](const application::review_skill_answer aAnswer) {
-			if (!Closing && Window != nullptr) {
-				Window->review_skill()->show_answer(aAnswer);
-			}
-		};
-		Window->review_skill()->set_dispatch(qt::review_skill_panel::dispatch{
-			.Save =
-				[this, answered](std::string aText) {
-					if (!Closing && ReviewSkill) {
-						ReviewSkill->save(std::move(aText), answered);
-					}
-				},
-			.UseBuiltIn =
-				[this, answered](const bool aSaveCopy) {
-					if (!Closing && ReviewSkill) {
-						ReviewSkill->use_built_in(aSaveCopy, answered);
-					}
-				},
-			.KeepMine =
-				[this, answered] {
-					if (!Closing && ReviewSkill) {
-						ReviewSkill->keep_mine(answered);
-					}
-				},
-		});
-		Window->review_skill()->present(ReviewSkill->projection(), std::string{ application::built_in_review_skill() });
-		Window->writing_hooks()->present_review_skill_changed(Window->review_skill()->changed());
 		present_setup_view();
 	}
 
@@ -3508,17 +3481,7 @@ namespace bpr::app {
 				Window->profiles_settings()->present_exchange(QObject::tr("The agent settings could not be read, so nothing was exported."));
 				return;
 			}
-			auto unsaved = std::vector<std::string>{ };
-			for (std::size_t index = 0U; index < core::writing_hook_count; ++index) {
-				const auto hook = static_cast<core::writing_hook>(index);
-				if (Window->writing_hooks()->has_unsaved(hook)) {
-					if (core::feature_hook(hook)) {
-						unsaved.emplace_back(application::writing_hook_purpose(hook));
-					} else if (const auto flow = core::flow_of_hook(hook)) {
-						unsaved.emplace_back(core::flow_definitions()[static_cast<std::size_t>(*flow)].Id);
-					}
-				}
-			}
+			auto unsaved = Window->flow_editor()->unsaved_ids();
 			// [[BPR-2283]]. The theme on screen is the Theme section.
 			auto theme = std::optional<core::portable_theme>{ };
 			if (AppearanceProfile) {
@@ -3776,9 +3739,6 @@ present_saved_prompts();
 				}
 				if (AgentSetup) {
 					AgentSetup->load();
-				}
-				if (ReviewSkill) {
-					ReviewSkill->load();
 				}
 				// RFC-BPR-0112. A draft's Workflow list follows the profile's.
 				if (DraftDesktop) {

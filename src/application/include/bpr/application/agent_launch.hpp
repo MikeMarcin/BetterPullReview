@@ -168,6 +168,12 @@ namespace bpr::application {
 		std::optional<core::supplement_subject>    Subject;
 		std::optional<core::supplement_looking_at> LookingAt;
 
+		/// [[BPR-2224]]. Captured when the turn is sent, before asynchronous
+		/// realignment. These instructions travel separately from the evidence
+		/// supplement. Its values must never declare answer actions.
+		std::string              TurnInstructions;
+		std::vector<std::string> DeclaredFeatures;
+
 		auto operator<=>(const agent_context_observation&) const = default;
 	};
 

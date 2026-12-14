@@ -1122,34 +1122,7 @@ namespace {
 		folders.findChild<QPushButton*>(QStringLiteral("settingsForgetLink"))->click();
 		expect(asked.back() == "forget engine", "Forget names the link it acts on");
 
-		auto skill   = qt::review_skill_panel{ };
-		auto pressed = std::vector<std::string>{ };
-		skill.set_dispatch({ .Save       = [&pressed](std::string aText) { pressed.push_back("save " + aText); },
-							 .UseBuiltIn = [&pressed](const bool aCopy) { pressed.emplace_back(aCopy ? "built-in with copy" : "built-in"); },
-							 .KeepMine   = [&pressed] { pressed.emplace_back("keep"); } });
-		auto view            = application::review_skill_projection{ };
-		view.Source          = core::review_skill_source::profile_copy;
-		view.Text            = "---\nname: bpr-pr-review\n---\nmine";
-		view.BuiltInVersion  = 2U;
-		view.CopyBaseVersion = 1U;
-		view.Offer           = 2U;
-		view.Generation      = 1U;
-		skill.present(view, "built-in text");
-		expect(skill.editor()->toPlainText() == QString::fromStdString(view.Text) && !skill.offer()->isHidden() && skill.findChild<QPushButton*>(QStringLiteral("reviewSkillUseVersion"))->text() == QStringLiteral("Use version 2"),
-			   "the copy shows with the newer version's offer");
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillKeepMine"))->click();
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillUseVersion"))->click();
-		skill.findChild<QCheckBox*>(QStringLiteral("reviewSkillKeepCopy"))->setChecked(false);
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillRestore"))->click();
-		skill.editor()->setPlainText(QStringLiteral("edited"));
-		skill.findChild<QPushButton*>(QStringLiteral("reviewSkillSave"))->click();
-		expect(pressed == std::vector<std::string>{ "keep", "built-in with copy", "built-in", "save edited" }, "Keep mine, Use version N, Restore default and Save are intents");
-		view.Refusal    = core::review_skill_refusal::name_changed;
-		view.Generation = 2U;
-		skill.present(view, "built-in text");
-		expect(skill.editor()->toPlainText() == QStringLiteral("edited") && skill.status_text().contains(QStringLiteral("must stay bpr-pr-review")), "a refused save keeps the text and says why");
-		skill.show_answer(application::review_skill_answer::copy_failed);
-		expect(skill.status_text().contains(QStringLiteral("nothing was removed")), "a failed Downloads copy says nothing was removed");
+		expect(folders.findChild<QWidget*>("reviewSkillPanel") == nullptr, "the review skill editor has been retired");
 	}
 	/// [[BPR-2305]]. A custom Codex whose check found its developer
 	/// instructions ignored: the failure says so, and one button switches the

@@ -21,6 +21,10 @@
 /// check copy and hands in what it saw. Nothing is recorded beyond the
 /// conversation, scored or published.
 namespace bpr::core {
+	/// Output syntax shared by the request and its read-only preview.
+	[[nodiscard]] auto local_check_run_contract() noexcept -> std::string_view;
+	/// Output syntax shared by the request and its read-only preview.
+	[[nodiscard]] auto local_check_plan_contract() noexcept -> std::string_view;
 	/// \brief The built-in prompt that briefs a plan and a run (P02).
 	inline constexpr std::string_view local_check_purpose = "local-draft.run-check";
 

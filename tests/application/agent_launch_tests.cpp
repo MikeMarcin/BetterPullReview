@@ -371,19 +371,23 @@ namespace {
 	/// else about the launch moves.
 	void test_a_press_carries_the_effective_feedback_guidance_and_nothing_more()
 	{
-		auto hooks = core::writing_hook_settings{ };
-		expect(!application::workshop_feedback_supplement(hooks, application::review_label_helper::off).has_value(), "the label helper off sends no guidance");
+		auto       hooks     = core::writing_hook_settings{ };
+		const auto plainFlow = application::workshop_feedback_supplement(hooks, application::review_label_helper::off);
+		expect(plainFlow && plainFlow->Source == core::feedback_guidance_source::shipped && plainFlow->Version == "workshop-v1" && plainFlow->Text == application::default_flow_prompt(core::flow_prompt::workshop), "without labels the plain workshop prompt travels");
+		hooks.flow(core::flow_prompt::workshop).Text = "Keep the plain wording.";
+		const auto editedPlain                       = application::workshop_feedback_supplement(hooks, application::review_label_helper::off);
+		expect(editedPlain && editedPlain->Source == core::feedback_guidance_source::profile_override && editedPlain->Text == "Keep the plain wording.", "an edit follows the plain press");
 		const auto shipped = application::workshop_feedback_supplement(hooks, application::review_label_helper::on);
-		expect(shipped && shipped->Source == core::feedback_guidance_source::shipped && shipped->Version == application::review_feedback_hook_version
-				   && shipped->Text == application::default_writing_hook(core::writing_hook::feedback),
+		expect(shipped && shipped->Source == core::feedback_guidance_source::shipped && shipped->Version == application::flow_version(core::flow_prompt::workshop_labels)
+				   && shipped->Text == application::default_flow_prompt(core::flow_prompt::workshop_labels),
 			   "the label helper on sends the shipped default, named by its version");
-		hooks.Overrides[static_cast<std::size_t>(core::writing_hook::feedback)] = "Team rule:\tlabel every comment.\nPublish nothing; you cannot.";
-		const auto custom                                                       = application::workshop_feedback_supplement(hooks, application::review_label_helper::on);
-		expect(custom && custom->Source == core::feedback_guidance_source::profile_override && custom->Version == application::review_feedback_hook_version
-				   && custom->Text == hooks.Overrides[static_cast<std::size_t>(core::writing_hook::feedback)],
-			   "a customized hook is sent as written, never merged with or appended to the default");
-		hooks.Overrides[static_cast<std::size_t>(core::writing_hook::outline)] = "Outline override must not travel.";
-		expect(application::workshop_feedback_supplement(hooks, application::review_label_helper::on) == custom, "a tour hook's override is not review-feedback guidance");
+		hooks.flow(core::flow_prompt::workshop_labels).Text = "Team rule:\tlabel every comment.\nPublish nothing; you cannot.";
+		const auto custom                                   = application::workshop_feedback_supplement(hooks, application::review_label_helper::on);
+		expect(custom && custom->Source == core::feedback_guidance_source::profile_override && custom->Version == application::flow_version(core::flow_prompt::workshop_labels)
+				   && custom->Text == hooks.flow(core::flow_prompt::workshop_labels).Text,
+			   "an edited prompt is sent as written, never merged with or appended to the default");
+		hooks.flow(core::flow_prompt::outline).Text = "Outline override must not travel.";
+		expect(application::workshop_feedback_supplement(hooks, application::review_label_helper::on) == custom, "a tour prompt edit is not review-feedback guidance");
 
 		auto pressed             = workshop_press(core::workshop_operation::clarify);
 		pressed.FeedbackGuidance = custom;
@@ -392,7 +396,7 @@ namespace {
 		const auto encoded  = application::encode_agent_supplement(*built);
 		const auto expected = std::string{ "workshop_operation\tclarify\n"
 										   "feedback_guidance.source\tprofile_override\n"
-										   "feedback_guidance.version\treview-feedback-v4\n"
+										   "feedback_guidance.version\tworkshop-labels-v1\n"
 										   "feedback_guidance.text\tTeam rule:\\tlabel every comment.\\nPublish nothing; you cannot.\n" };
 		const auto at       = encoded.find(expected);
 		expect(at != std::string::npos && encoded.find("feedback_guidance", at + expected.size()) == std::string::npos, "three escaped lines, once, directly after the operation they qualify");
@@ -405,7 +409,7 @@ namespace {
 		auto defaulted             = workshop_press(core::workshop_operation::shorten);
 		defaulted.FeedbackGuidance = shipped;
 		const auto defaultWire     = application::encode_agent_supplement(*application::build_agent_context_supplement(defaulted, session()));
-		expect(defaultWire.find("feedback_guidance.source\tshipped\nfeedback_guidance.version\treview-feedback-v4\nfeedback_guidance.text\t") != std::string::npos, "the shipped default names itself as shipped");
+		expect(defaultWire.find("feedback_guidance.source\tshipped\nfeedback_guidance.version\tworkshop-labels-v1\nfeedback_guidance.text\t") != std::string::npos, "the shipped default names itself as shipped");
 
 		auto onReview             = observation();
 		onReview.FeedbackGuidance = shipped;

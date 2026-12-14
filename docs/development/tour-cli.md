@@ -377,19 +377,14 @@ selected stop, and a stale edit is a `revision_conflict` that keeps both texts.
 
 ## Hooks and assistance for the active agent
 
-`hooks show [HOOK]`, `hooks edit HOOK [--file PATH|-]` and `hooks reset HOOK` read
-and change the profile's writing hooks, the same overrides the desktop's Agents
-& context settings edit; each change advances the hook revision. Two are the tour's
-(outline and comment; [[BPR-2274]] retired problem and solution). `feedback`
-([[BPR-1090]]) is the review-feedback conventions guidance (`review-feedback-v4`): it writes no tour field, so `assist context --hook feedback`
-is `invalid_hook`, and comment workshop requests carry it only while the label helper
-is on. Each listed hook gives its `version`, whether it is `customized` and whether it
-is `active`; the listing gives `label_helper`, and its text marks the feedback hook
-off while the helper is off. An override is kept exactly as written across upgrades;
-a hook with none follows the shipped default, and `reset` returns it there. A running
-desktop older than the feedback hook answers `hooks show feedback` with
-`owner_protocol_unsupported` (exit 4). `hooks show` also works beside a running desktop; `edit` and
-`reset` need the profile to themselves (a running desktop's settings are its own).
+`hooks show [HOOK]`, `hooks edit HOOK [--file PATH|-]` and `hooks reset HOOK`
+read and change the profile’s two editable Features, `writing-style` and
+`comment-labels`. Each change advances the revision. The listing reports
+the version and whether the text is customized. Reset returns the shipped
+value. A running desktop can answer `show`. Close it before editing or
+resetting. Other names return `invalid_hook`. Edit flow prompts in
+Settings › Prompts › Flows and Features. The `outline` and `comment`
+targets of `assist context` still name tour operations.
 
 `assist context` prepares a request for text and launches no model. It resolves the
 target, reads the draft, takes the effective hook and returns one JSON packet: the

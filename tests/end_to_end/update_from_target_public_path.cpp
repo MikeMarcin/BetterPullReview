@@ -6,11 +6,11 @@
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_window.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #include "private_data_root.hpp"
 #include "public_path_poll.hpp"
 
@@ -91,7 +91,7 @@ namespace {
 		QApplication::processEvents();
 		expect(suggestion->isHidden() && !page->projection()->UpdateFromTarget, "without the author's own worktree Status offers no update shortcut");
 		if (aViewerAuthors) {
-			auto* hooks = window.writing_hooks();
+			auto* hooks = window.flow_editor();
 			hooks->select_hook(core::writing_hook::review_update_from_target);
 			auto* instructions = hooks->findChild<QPlainTextEdit*>(QStringLiteral("writingHookInstructions"));
 			expect(instructions->toPlainText().contains(QStringLiteral("Do not push")) && !instructions->toPlainText().contains(QStringLiteral("fast-forward push")),

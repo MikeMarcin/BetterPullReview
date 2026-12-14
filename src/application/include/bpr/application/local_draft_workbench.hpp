@@ -215,6 +215,7 @@ namespace bpr::application {
 		/// (`local_draft_workbench_projection::DraftedReplies`) for the pull
 		/// request's own drafts; nothing is posted. Empty for any other question.
 		std::vector<core::feedback_asked_item> FeedbackReplies;
+		bool                                   AcceptsProposals = true;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a

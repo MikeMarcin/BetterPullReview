@@ -13,6 +13,19 @@
 /// launch's strict admission) is refused.
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "bpr/application/agent_launch.hpp"
+#include "bpr/application/tour_agent_conversation.hpp"
+#include "bpr/application/tour_agent_drafting.hpp"
+#include "bpr/application/writing_hooks.hpp"
+#include "bpr/core/agent_report.hpp"
+#include "bpr/core/description_draft.hpp"
+#include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/local_changes.hpp"
+#include "bpr/core/local_draft_check.hpp"
+#include "bpr/core/local_draft_tour.hpp"
+#include "bpr/core/returning_review.hpp"
+#include "bpr/core/suggest_change.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
@@ -26,8 +39,11 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QTemporaryDir>
 
@@ -56,6 +72,94 @@ namespace {
 		if (!aCondition) {
 			throw std::runtime_error{ aMessage };
 		}
+	}
+
+	// [[BPR-2224]]. Go through the admitted executable and the production
+	// decoder. Neither the editable sentence nor the material names a shape.
+	auto fixture_answer(const std::string& aFixture, const std::string& aPrompt) -> std::string
+	{
+		expect(aPrompt.contains("Explain the change carefully."), "the flow sends the one-sentence edit");
+		auto agent = QProcess{ };
+		auto env   = QProcessEnvironment::systemEnvironment();
+		env.insert(QStringLiteral("BPR_FIXTURE_AGENT_STEERABLE"), QStringLiteral("0"));
+		env.insert(QStringLiteral("BPR_FIXTURE_AGENT_PAUSE_MS"), QStringLiteral("0"));
+		agent.setProcessEnvironment(env);
+		agent.start(QString::fromStdString(aFixture), { QStringLiteral("-p"), QStringLiteral("--output-format"), QStringLiteral("stream-json") });
+		expect(agent.waitForStarted(), "the admitted writing fixture starts");
+		agent.write(QByteArray::fromStdString(aPrompt));
+		agent.closeWriteChannel();
+		expect(agent.waitForFinished() && agent.exitStatus() == QProcess::NormalExit && agent.exitCode() == 0, "the fixture completes the writing request");
+		const auto lines = agent.readAllStandardOutput().trimmed().split('\n');
+		return QJsonDocument::fromJson(lines.last()).object().value(QStringLiteral("result")).toString().toStdString();
+	}
+	void check_writing_results(const std::string& aFixture)
+	{
+		using hook    = core::writing_hook;
+		using flow    = core::flow_prompt;
+		auto settings = core::writing_hook_settings{ };
+		for (const auto key : { flow::outline, flow::comment, flow::enhance_writing }) {
+			settings.flow(key).Text = "Explain the change carefully.";
+		}
+		for (const auto target : { hook::outline, hook::comment, hook::enhance_writing }) {
+			const auto rewrite    = target == hook::enhance_writing;
+			auto       request    = core::writing_request{ };
+			request.Target.Hook   = target;
+			request.Scope         = rewrite ? core::writing_scope::field : core::writing_scope::empty_field;
+			request.Raw           = rewrite ? "This loop visits each item twice." : "";
+			request.Selection.End = request.Raw.size();
+			const auto sources    = std::vector<application::writing_source>{ { target == hook::outline ? "selected-source" : "stop-source", "The loop repeats the same work." } };
+			const auto prompt     = application::build_writing_prompt(settings, request, sources);
+			expect(prompt && prompt->contains("Explain the change carefully."), "one edited sentence reaches each writing request");
+			const auto answer = fixture_answer(aFixture, *prompt);
+			const auto parsed = application::decode_writing_result(answer, target, sources, target == hook::comment);
+			expect(parsed && !parsed->Insufficient && (target == hook::outline ? parsed->Stops.size() == 1U : !parsed->Replacement.empty()), "the fixture returns a usable outline, sourced draft or rewrite for the selected Result: " + answer);
+		}
+	}
+	void check_flow_results(const std::string& aFixture)
+	{
+		using flow    = core::flow_prompt;
+		auto settings = core::writing_hook_settings{ };
+		for (const auto& row : core::flow_definitions()) {
+			settings.flow(row.Key).Text = "Explain the change carefully.";
+		}
+		const auto run = [&](flow aKey, std::string aMaterial) {
+			return fixture_answer(aFixture, application::flow_run_instructions(settings, aKey) + "\n\n" + aMaterial);
+		};
+		expect(core::read_description_draft(run(flow::local_description, "Changed renderer.cpp")).has_value(), "the draft has the three description headings");
+		expect(core::read_commit_message_answer(run(flow::local_commit_message, "Changed renderer.cpp")).has_value(), "the draft has a commit subject and body");
+		const auto proposals = core::parse_local_answer(run(flow::local_discussion, std::string{ core::local_proposal_contract() } + "\nDraft the tour: propose stops on this candidate's lines.\n### parser.cpp (modified)\n1 one\n2 two\n"));
+		expect(!proposals.Malformed && proposals.Proposals.size() == 1U, "a discussion can still propose a stop");
+		const auto first = [&](flow aKey, core::prompt_result aResult, std::string aMaterial) {
+			return run(aKey, application::agent_tab_instructions(settings, { .HumanAudience = true, .PostedComments = aKey != flow::review_suggest_change && aKey != flow::review_explain_file }, aResult, { }) + "\n" + aMaterial);
+		};
+		const auto suggested = first(flow::review_suggest_change, core::prompt_result::line_suggestion, "suggest.lines\tsrc/engine/renderer.cpp\nsuggest.comment\tExplain why we draw before presenting.\n");
+		expect(core::read_suggested_replacement(suggested).has_value(), "a line suggestion keeps its exact source and replacement");
+		const auto claim = first(flow::review_proposed_fix, core::prompt_result::thread_claims, "");
+		expect(core::read_addressed_claim(claim).has_value(), "the returning question still yields a thread claim");
+		for (const auto key : { flow::review_explain_file, flow::review_latest_upload }) {
+			const auto report = core::read_report_answer(first(key, core::prompt_result::report, ""));
+			expect(report.Report.starts_with("# ") && report.Report.contains("\n## "), "a first answer has a report title and sections");
+		}
+		const auto session  = core::agent_session{ .Id = core::agent_session_id{ 1U } };
+		const auto findings = application::decode_agent_review_findings(run(flow::local_self_review, "### parser.cpp (modified)\n1 one\n2 two\n3 three\n4 four\n"), session, { });
+		expect(findings && findings->Findings.size() == 3U, "a local review still supplies the three finding cards");
+		const auto items    = std::string{ R"(```bpr-feedback-items
+[{"item":"thread:T1","kind":"thread","body":"Name the parser."}]
+```)" };
+		const auto asked    = std::vector<core::feedback_asked_item>{ { "thread:T1", "first" } };
+		const auto verdicts = core::read_feedback_evaluation(run(flow::local_feedback_evaluate, items), asked);
+		expect(!verdicts.Malformed && verdicts.Proposals.size() == 1U, "the matching feedback item receives a verdict");
+		const auto replies = core::read_feedback_replies(run(flow::local_feedback_reply, std::string{ core::feedback_reply_contract() } + "\n" + items), asked);
+		expect(!replies.Malformed && replies.Replies.size() == 1U, "the matching feedback item receives a reply");
+		const auto plan = core::read_check_plan(run(flow::local_run_check, std::string{ core::local_check_plan_contract() } + "\nThe author asks: run the parser tests."), 1U);
+		expect(plan.Plan.has_value(), "a check still returns a plan for approval");
+		const auto guidance = [&](flow aKey) { return std::string{ application::effective_flow_prompt(settings, aKey) }; };
+		for (const auto key : { flow::tour_stop, flow::tour_part, flow::tour_whole }) {
+			const auto reply = application::decode_tour_ask_answer(fixture_answer(aFixture, application::tour_reply_instructions(key == flow::tour_whole) + guidance(key)));
+			expect(reply && !reply->Reply.empty(), "an edited chat still answers the author");
+		}
+		const auto draft = application::decode_tour_draft_answer(fixture_answer(aFixture, application::tour_draft_instructions(true, core::tour_stop_budget_for({ })) + guidance(flow::tour_draft) + "\nsrc/engine/renderer.cpp"));
+		expect(draft && draft->Stops.size() == 2U, "drafting still returns the two fixture stops");
 	}
 }
 
@@ -116,6 +220,8 @@ auto main(int argc, char** argv) -> int
 			   "the fixture agent is admitted");
 		const auto bare = access::fixture_agent_admits(*application, "claude");
 		expect(bare && std::filesystem::path{ *bare }.parent_path() == fixtureFolder, "a bare claude starts the fixture agent, never the PATH's: " + bare.value_or("refused"));
+		check_writing_results(*bare);
+		check_flow_results(*bare);
 		for (const auto& refused : { (real / "claude").string(), (real / "codex").string(), std::string{ "/opt/homebrew/bin/claude" }, std::string{ "/usr/local/bin/some-wrapper" } }) {
 			expect(!access::fixture_agent_admits(*application, refused), "a real agent program is refused: " + refused);
 		}

@@ -1,4 +1,5 @@
 #include "bpr/qt/prompts_page.hpp"
+#include "wrapping_row.hpp"
 
 #include "bpr/application/agent_launch.hpp"
 #include "bpr/application/writing_hooks.hpp"
@@ -9,13 +10,13 @@
 
 #include "agent_card_frame.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/prompt_words.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "bpr/qt/skill_completer.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #include "conversation_glyphs.hpp"
 #include "held_editor.hpp"
 #include "pull_request_overview_support.hpp"
@@ -152,7 +153,7 @@ namespace bpr::qt {
 
 		constexpr auto mime_type   = "application/x-bpr-prompt-placement";
 		constexpr int  id_role     = Qt::UserRole + 1;
-		constexpr int  system_role = Qt::UserRole + 2;
+		constexpr int  flow_role   = Qt::UserRole + 2;
 		constexpr int  header_role = Qt::UserRole + 3;
 		constexpr int  tags_role   = Qt::UserRole + 4;
 		constexpr int  flags_role  = Qt::UserRole + 5;
@@ -527,7 +528,7 @@ namespace bpr::qt {
 
 			[[nodiscard]] auto mimeData(const QList<QListWidgetItem*>& aItems) const -> QMimeData* override
 			{
-				if (aItems.isEmpty() || aItems.front()->data(system_role).isValid() || aItems.front()->data(header_role).toBool()) {
+				if (aItems.isEmpty() || aItems.front()->data(flow_role).isValid() || aItems.front()->data(header_role).toBool()) {
 					return nullptr;
 				}
 				return mime_of(aItems.front()->data(id_role).toString().toStdString(), std::nullopt);
@@ -568,15 +569,15 @@ namespace bpr::qt {
 			return label;
 		}
 
-		/// The system prompt an action row sends (the coordinator's default:
-		/// what an action row sends is a system prompt).
-		[[nodiscard]] auto action_system_key(const core::prompt_action aAction) -> std::optional<int>
+		/// The flow prompt an action row sends (the coordinator's default:
+		/// what an action row sends is a flow prompt).
+		[[nodiscard]] auto action_flow_key(const core::prompt_action aAction) -> std::optional<int>
 		{
 			switch (aAction) {
-			case core::prompt_action::what_changed:  return static_cast<int>(core::writing_hook::review_latest_upload);
-			case core::prompt_action::was_addressed: return static_cast<int>(core::writing_hook::review_proposed_fix);
-			case core::prompt_action::explain_file:  return static_cast<int>(core::writing_hook::review_explain_file);
-			case core::prompt_action::check_failure: return static_cast<int>(core::writing_hook::review_check_failure);
+			case core::prompt_action::what_changed:  return static_cast<int>(core::flow_prompt::review_latest_upload);
+			case core::prompt_action::was_addressed: return static_cast<int>(core::flow_prompt::review_proposed_fix);
+			case core::prompt_action::explain_file:  return static_cast<int>(core::flow_prompt::review_explain_file);
+			case core::prompt_action::check_failure: return static_cast<int>(core::flow_prompt::review_check_failure);
 			case core::prompt_action::none:          return std::nullopt;
 			}
 			return std::nullopt;
@@ -742,7 +743,7 @@ namespace bpr::qt {
 					}
 					SelectedPlacement = std::pair{ surface, static_cast<std::size_t>(aRow) };
 					Selected          = id;
-					SelectedSystem.reset();
+					SelectedFlow.reset();
 					rebuild_surfaces();
 					rebuild_library();
 					refresh_editor();
@@ -855,10 +856,9 @@ namespace bpr::qt {
 		Segments = new QWidget{ this };
 		Segments->setObjectName(QStringLiteral("promptsFilterChoices"));
 		Filters->setExclusive(true);
-		auto* const segments = new QHBoxLayout{ Segments };
+		auto* const segments = new detail::wrapping_row{ Segments, 0, 4 };
 		segments->setContentsMargins(0, 0, 0, 0);
-		segments->setSpacing(0);
-		const auto names = std::array{ tr("All"), tr("Built-in"), tr("Yours"), tr("Not on a surface"), tr("System") };
+		const auto names = std::array{ tr("All"), tr("Built-in"), tr("Yours"), tr("Not on a surface"), tr("Flows and Features") };
 		for (std::size_t segment = 0U; segment < names.size(); ++segment) {
 			auto* const button = segmented(names.at(segment), Segments);
 			button->setObjectName(QStringLiteral("promptsFilter-%1").arg(segment));
@@ -866,9 +866,9 @@ namespace bpr::qt {
 			segments->addWidget(button);
 		}
 		Filters->button(0)->setChecked(true);
-		segments->addSpacing(8);
 		ChangedHere = new QCheckBox{ Segments };
 		ChangedHere->setObjectName(QStringLiteral("promptsChangedHere"));
+		ChangedHere->setContentsMargins(8, 0, 0, 0);
 		ChangedHere->hide();
 		connect(ChangedHere, &QCheckBox::toggled, this, [this](const bool aOn) { set_changed_here(aOn); });
 		segments->addWidget(ChangedHere);
@@ -913,14 +913,14 @@ namespace bpr::qt {
 			}
 			SelectedPlacement.reset();
 			// Rebuilt once the list's own signal returns.
-			if (const auto system = aItem->data(system_role); system.isValid()) {
-				QTimer::singleShot(0, this, [this, key = system.toInt()] { select_system(key); });
+			if (const auto flowKey = aItem->data(flow_role); flowKey.isValid()) {
+				QTimer::singleShot(0, this, [this, key = flowKey.toInt()] { select_flow(key); });
 				return;
 			}
 			QTimer::singleShot(0, this, [this, id = aItem->data(id_role).toString().toStdString()] { select(id); });
 		});
 		connect(LibraryList, &QListWidget::itemChanged, this, [this](QListWidgetItem* const aItem) {
-			if (Filling || aItem == nullptr || aItem->data(system_role).isValid() || aItem->data(header_role).toBool()) {
+			if (Filling || aItem == nullptr || aItem->data(flow_role).isValid() || aItem->data(header_role).toBool()) {
 				return;
 			}
 			QTimer::singleShot(0, this, [this, id = aItem->data(id_role).toString().toStdString(), on = aItem->checkState() == Qt::Checked] { set_on(id, on); });
@@ -931,11 +931,11 @@ namespace bpr::qt {
 				return;
 			}
 			auto menu = QMenu{ this };
-			if (const auto system = item->data(system_role); system.isValid()) {
-				menu.addAction(tr("Edit"), this, [this, key = system.toInt()] { select_system(key); });
+			if (const auto flowKey = item->data(flow_role); flowKey.isValid()) {
+				menu.addAction(tr("Edit"), this, [this, key = flowKey.toInt()] { select_flow(key); });
 				auto* const addTo = menu.addAction(tr("Add to"));
 				addTo->setEnabled(false);
-				addTo->setToolTip(tr("System prompts are sent by the app and can't be added to a surface."));
+				addTo->setToolTip(tr("The app chooses where this prompt runs."));
 				menu.setToolTipsVisible(true);
 			} else {
 				fill_library_menu(menu, item->data(id_role).toString().toStdString());
@@ -1021,7 +1021,7 @@ namespace bpr::qt {
 		ActionNote = secondary({ }, page);
 		ActionNote->setObjectName(QStringLiteral("promptsActionNote"));
 		ActionNote->setTextFormat(Qt::RichText);
-		connect(ActionNote, &QLabel::linkActivated, this, [this](const QString& aKey) { select_system(aKey.toInt()); });
+		connect(ActionNote, &QLabel::linkActivated, this, [this](const QString& aKey) { select_flow(aKey.toInt()); });
 		left->addWidget(ActionNote);
 		Text = new QPlainTextEdit{ page };
 		Text->setObjectName(QStringLiteral("promptsText"));
@@ -1286,25 +1286,25 @@ namespace bpr::qt {
 		});
 	}
 
-	void prompts_page::adopt_system_prompts(writing_hooks_panel* const aPanel)
+	void prompts_page::adopt_flow_editor(flow_prompt_editor* const aPanel)
 	{
-		if (aPanel == nullptr || System != nullptr) {
+		if (aPanel == nullptr || Flows != nullptr) {
 			return;
 		}
-		System = aPanel;
-		System->set_embedded(true);
-		System->setParent(EditorPages);
-		EditorPages->addWidget(System);
-		System->set_rows_changed([this] {
+		Flows = aPanel;
+
+		Flows->setParent(EditorPages);
+		EditorPages->addWidget(Flows);
+		Flows->set_rows_changed([this] {
 			if (!Filling) {
 				refilter();
 			}
 		});
-		// [[BPR-2223]]. The same skills the system prompts complete, for the
+		// [[BPR-2223]]. The same skills the flow prompts complete, for the
 		// text's `/` list and the skills it names in "Also sent".
-		Skills = System->skills();
+		Skills = Flows->skills();
 		Completer->present(Skills.Catalog);
-		System->on_skills([this](const application::skill_library& aLibrary) {
+		Flows->on_skills([this](const application::skill_library& aLibrary) {
 			Skills = aLibrary;
 			Completer->present(Skills.Catalog);
 			if (const auto* const macro = Selected ? find(*Selected) : nullptr; macro != nullptr) {
@@ -1558,7 +1558,7 @@ namespace bpr::qt {
 		const auto outcome = core::place_prompt(Editor, aId, aSurface, aAt);
 		if (outcome.Refusal == core::prompt_edit_refusal::none) {
 			Selected = aId;
-			SelectedSystem.reset();
+			SelectedFlow.reset();
 		}
 		if (!applied(outcome) && outcome.Refusal == core::prompt_edit_refusal::none) {
 			refresh_all();
@@ -1571,7 +1571,7 @@ namespace bpr::qt {
 		const auto outcome = core::drop_prompt(Editor, aId, aFrom, aTo, aAt, aCopy);
 		if (outcome.Refusal == core::prompt_edit_refusal::none) {
 			Selected = aId;
-			SelectedSystem.reset();
+			SelectedFlow.reset();
 			SelectedPlacement.reset();
 		}
 		auto message = QString{ };
@@ -1622,7 +1622,7 @@ namespace bpr::qt {
 			return { };
 		}
 		Selected = id;
-		SelectedSystem.reset();
+		SelectedFlow.reset();
 		set_filter(prompt_library_filter::all);
 		refresh_all();
 		Name->setFocus(Qt::OtherFocusReason);
@@ -1642,7 +1642,7 @@ namespace bpr::qt {
 			return std::nullopt;
 		}
 		Selected = id;
-		SelectedSystem.reset();
+		SelectedFlow.reset();
 		refresh_all();
 		Name->setFocus(Qt::OtherFocusReason);
 		Name->selectAll();
@@ -1791,7 +1791,7 @@ namespace bpr::qt {
 		const auto outcome = core::undo_prompt_edit(Editor);
 		if (outcome.Changed && outcome.Prompt) {
 			Selected = outcome.Prompt;
-			SelectedSystem.reset();
+			SelectedFlow.reset();
 			OpenConditions.clear();
 		}
 		return applied(outcome);
@@ -1803,7 +1803,7 @@ namespace bpr::qt {
 		const auto outcome = core::redo_prompt_edit(Editor);
 		if (outcome.Changed && outcome.Prompt) {
 			Selected = outcome.Prompt;
-			SelectedSystem.reset();
+			SelectedFlow.reset();
 			OpenConditions.clear();
 		}
 		return applied(outcome);
@@ -1815,7 +1815,7 @@ namespace bpr::qt {
 			return;
 		}
 		Selected = aId;
-		SelectedSystem.reset();
+		SelectedFlow.reset();
 		refresh_all();
 	}
 
@@ -1835,13 +1835,13 @@ namespace bpr::qt {
 		return Selected == aId;
 	}
 
-	void prompts_page::select_system(const int aKey)
+	void prompts_page::select_flow(const int aKey)
 	{
 		Selected.reset();
 		SelectedPlacement.reset();
-		SelectedSystem = aKey;
-		if (System != nullptr) {
-			System->select_system(aKey);
+		SelectedFlow = aKey;
+		if (Flows != nullptr) {
+			Flows->select_row(aKey);
 		}
 		refresh_all();
 	}
@@ -1863,7 +1863,7 @@ namespace bpr::qt {
 		case prompt_library_filter::built_in:         return aMacro.BuiltIn;
 		case prompt_library_filter::yours:            return !aMacro.BuiltIn;
 		case prompt_library_filter::not_on_a_surface: return core::surfaces_of(View.Surfaces, aMacro.Id).empty();
-		case prompt_library_filter::system:           return false;
+		case prompt_library_filter::flows:            return false;
 		}
 		return true;
 	}
@@ -1932,31 +1932,27 @@ namespace bpr::qt {
 				current = item;
 			}
 		}
-		if (System != nullptr && (Filter == prompt_library_filter::all || Filter == prompt_library_filter::system)) {
-			auto group  = QString{ };
-			auto titled = false;
-			for (const auto& row : System->system_rows()) {
+		if (Flows != nullptr && (Filter == prompt_library_filter::all || Filter == prompt_library_filter::built_in || Filter == prompt_library_filter::flows)) {
+			auto group = QString{ };
+
+			for (const auto& row : Flows->library_rows()) {
 				const auto needle = Search->text().trimmed();
-				if (!needle.isEmpty() && !row.Name.contains(needle, Qt::CaseInsensitive)) {
+				if (!needle.isEmpty() && !row.Name.contains(needle, Qt::CaseInsensitive) && !row.Usage.contains(needle, Qt::CaseInsensitive)) {
 					continue;
-				}
-				if (!titled) {
-					header(tr("System"));
-					titled = true;
 				}
 				if (row.Group != group) {
 					group = row.Group;
-					header(QStringLiteral("  ") + group);
+					header(group);
 				}
-				auto text = row.Name + QStringLiteral("   ") + tr("System");
+				auto text = row.Name + QStringLiteral("   ") + tr("Built-in");
 				if (!row.Marker.isEmpty()) {
 					text += QStringLiteral(", ") + row.Marker;
 				}
 				auto* const item = new QListWidgetItem{ text, LibraryList };
-				item->setData(system_role, row.Key);
+				item->setData(flow_role, row.Key);
 				item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-				item->setToolTip(tr("Sent by the app: %1. Edit and Reset only.").arg(row.Usage));
-				if (SelectedSystem && *SelectedSystem == row.Key) {
+				item->setToolTip(tr("The app uses %1. Edit its instructions or reset to the built-in text.").arg(row.Usage));
+				if (SelectedFlow && *SelectedFlow == row.Key) {
 					current = item;
 				}
 				any = true;
@@ -1969,7 +1965,7 @@ namespace bpr::qt {
 		// surface stays chosen though the library's filter hides it. A list
 		// showing none says so and hides the editor, keeping the selection
 		// for when the filter shows it again.
-		const auto lost  = !(Selected && find(*Selected) != nullptr) && !(SelectedSystem && System != nullptr);
+		const auto lost  = !(Selected && find(*Selected) != nullptr) && !(SelectedFlow && Flows != nullptr);
 		auto       moved = false;
 		if (current == nullptr && any && (aFiltered || lost)) {
 			for (int row = 0; row < LibraryList->count() && current == nullptr; ++row) {
@@ -1979,15 +1975,15 @@ namespace bpr::qt {
 				}
 				current = item;
 				SelectedPlacement.reset();
-				if (const auto system = item->data(system_role); system.isValid()) {
+				if (const auto flowKey = item->data(flow_role); flowKey.isValid()) {
 					Selected.reset();
-					SelectedSystem = system.toInt();
-					if (System != nullptr) {
-						System->select_system(*SelectedSystem);
+					SelectedFlow = flowKey.toInt();
+					if (Flows != nullptr) {
+						Flows->select_row(*SelectedFlow);
 					}
 				} else {
 					Selected = item->data(id_role).toString().toStdString();
-					SelectedSystem.reset();
+					SelectedFlow.reset();
 				}
 				moved = true;
 			}
@@ -2107,11 +2103,11 @@ namespace bpr::qt {
 		return name;
 	}
 
-	void prompts_page::show_system(const bool aShown)
+	void prompts_page::show_flow(const bool aShown)
 	{
-		if (System != nullptr) {
-			EditorPages->setCurrentWidget(aShown ? static_cast<QWidget*>(System) : EditorPages->widget(0));
-			// A system prompt's editor (preview, test, save) takes the room
+		if (Flows != nullptr) {
+			EditorPages->setCurrentWidget(aShown ? static_cast<QWidget*>(Flows) : EditorPages->widget(0));
+			// A flow prompt's editor (preview, test, save) takes the room
 			// it needs; the page scrolls.
 			EditorPages->parentWidget()->setMaximumHeight(QWIDGETSIZE_MAX);
 			EditorPages->parentWidget()->setMinimumHeight(aShown ? 560 : 360);
@@ -2120,11 +2116,11 @@ namespace bpr::qt {
 
 	void prompts_page::refresh_editor()
 	{
-		if (SelectedSystem && System != nullptr) {
-			show_system(true);
+		if (SelectedFlow && Flows != nullptr) {
+			show_flow(true);
 			return;
 		}
-		show_system(false);
+		show_flow(false);
 		Filling                 = true;
 		const auto* const macro = Selected ? find(*Selected) : nullptr;
 		const auto        shown = macro != nullptr;
@@ -2159,13 +2155,13 @@ namespace bpr::qt {
 		UnmetHide->setChecked(macro->Body.WhenUnmet == core::prompt_when_unmet::hide);
 		UnmetDisable->setChecked(macro->Body.WhenUnmet == core::prompt_when_unmet::disable);
 		WhenUnmetRow->setVisible(core::prompt_has_conditions(macro->Body));
-		const auto system = action_system_key(macro->Action);
+		const auto flowKey = action_flow_key(macro->Action);
 		// [[BPR-2227]] (AC14). A Rewrite text prompt is offered in Enhance's
 		// menu, and says so where an action row says what it runs.
-		const auto inFlow = !system && core::flow_of_result(macro->Body.Result).has_value();
-		ActionNote->setVisible(system.has_value() || inFlow);
-		Text->setVisible(!system.has_value());
-		InsertRow->setVisible(!system.has_value());
+		const auto inFlow = !flowKey && core::flow_of_result(macro->Body.Result).has_value();
+		ActionNote->setVisible(flowKey.has_value() || inFlow);
+		Text->setVisible(!flowKey.has_value());
+		InsertRow->setVisible(!flowKey.has_value());
 		{
 			// AC02. Every Result that opens where it asks, its own selected; an
 			// action's is its flow's, shown and not chosen.
@@ -2176,19 +2172,19 @@ namespace bpr::qt {
 				ResultChoice->setItemData(ResultChoice->count() - 1, QString::fromUtf8(entry.Description.data(), static_cast<qsizetype>(entry.Description.size())), Qt::ToolTipRole);
 			}
 			ResultChoice->setCurrentIndex(ResultChoice->findData(static_cast<int>(macro->Body.Result)));
-			ResultChoice->setEnabled(!system.has_value());
+			ResultChoice->setEnabled(!flowKey.has_value());
 			const auto& entry = core::result_entry(macro->Body.Result);
 			const auto  label = QString::fromUtf8(entry.Label.data(), static_cast<qsizetype>(entry.Label.size()));
-			ResultChoice->setToolTip(system ? tr("Fixed: this row runs an action, and its flow reads the answer as a %1.").arg(label)
-											: QString::fromUtf8(entry.Description.data(), static_cast<qsizetype>(entry.Description.size())));
-			ResultChoice->setAccessibleName(system ? tr("Result, fixed") : tr("Result"));
+			ResultChoice->setToolTip(flowKey ? tr("Fixed: this row runs an action, and its flow reads the answer as a %1.").arg(label)
+											 : QString::fromUtf8(entry.Description.data(), static_cast<qsizetype>(entry.Description.size())));
+			ResultChoice->setAccessibleName(flowKey ? tr("Result, fixed") : tr("Result"));
 			Completer->set_result(macro->Body.Result);
 		}
 		if (inFlow) {
 			ActionNote->setText(tr("Offered in the Enhance menu of a comment being written, after the built-in Enhance. No chat offers it."));
 		}
-		if (system) {
-			ActionNote->setText(tr("This row runs an action. What it sends is a system prompt: <a href=\"%1\">edit it in the library</a>.").arg(*system));
+		if (flowKey) {
+			ActionNote->setText(tr("This action uses a flow prompt. <a href=\"%1\">edit it in the library</a>.").arg(*flowKey));
 		} else if (Text->toPlainText().toStdString() != macro->Body.Template) {
 			Text->setPlainText(QString::fromStdString(macro->Body.Template));
 		}
@@ -2353,8 +2349,8 @@ namespace bpr::qt {
 			auto        selections = QList<QTextEdit::ExtraSelection>{ };
 			auto        unknown    = QStringList{ };
 			auto        lines      = QStringList{ };
-			const auto  system     = action_system_key(aMacro.Action);
-			for (const auto& mark : system ? std::vector<core::feature_reference_mark>{ } : core::feature_reference_marks(text, aMacro.Body.Result)) {
+			const auto  flowKey    = action_flow_key(aMacro.Action);
+			for (const auto& mark : flowKey ? std::vector<core::feature_reference_mark>{ } : core::feature_reference_marks(text, aMacro.Body.Result)) {
 				auto selection   = QTextEdit::ExtraSelection{ };
 				selection.cursor = QTextCursor{ Text->document() };
 				selection.cursor.setPosition(position_of(text, mark.Begin));
@@ -2379,12 +2375,12 @@ namespace bpr::qt {
 			FeatureNote->setText(lines.join(QLatin1Char('\n')));
 			FeatureNote->setVisible(!lines.isEmpty());
 		}
-		// "Also sent": an action row sends a system prompt, edited there.
-		if (action_system_key(aMacro.Action)) {
+		// "Also sent": an action row sends a flow prompt, edited there.
+		if (action_flow_key(aMacro.Action)) {
 			ResultBox->hide();
 			return;
 		}
-		const auto settings = System != nullptr ? System->settings() : core::writing_hook_settings{ };
+		const auto settings = Flows != nullptr ? Flows->settings() : core::writing_hook_settings{ };
 		const auto format   = aMacro.Body.Result == core::prompt_result::findings_report ? ReviewFormat.toStdString() : std::string{ };
 		auto       request  = application::preview_prompt_request(settings, { .Result = aMacro.Body.Result, .Place = aMacro.Place, .Text = aMacro.Body.Template, .ResultContract = format }, Skills);
 		const auto open     = ResultToggle->isChecked();
@@ -2398,7 +2394,7 @@ namespace bpr::qt {
 		ResultToggle->setAccessibleName(tr("Also sent with this prompt, read-only"));
 		ResultBox->show();
 		// Sizes: the text against its own bound, the instructions against the
-		// system prompt's and the request against the agent input limit.
+		// flow prompt's and the request against the agent input limit.
 		const auto instructions = request.AppendedBytes;
 		SentSize->setText(tr("The text is %1 of %2 bytes. With what is added, the instructions are %3 bytes: %4 Every request is at most %5 bytes; a larger one is refused before it starts.")
 							  .arg(bytes.toString(static_cast<qulonglong>(aMacro.Body.Template.size())), bytes.toString(static_cast<qulonglong>(core::maximum_prompt_template_bytes)),
@@ -2520,6 +2516,7 @@ namespace bpr::qt {
 		conditions->setEnabled(room.Condition);
 		for (const auto& name : { tr("Pull request"), tr("File"), tr("Thread"), tr("Chat") }) {
 			auto titled = false;
+
 			for (const auto fact : room.Facts) {
 				if (prompt_fact_group(fact) != name) {
 					continue;

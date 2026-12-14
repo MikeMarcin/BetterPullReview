@@ -19,10 +19,10 @@
 #include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/qt/agent_setup_settings.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/prompt_words.hpp"
 #include "bpr/qt/prompts_page.hpp"
 #include "bpr/qt/skill_completer.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 
 #include <QAbstractItemView>
 #include <QAccessible>
@@ -98,7 +98,7 @@ namespace {
 	{
 		QScrollArea                                                                    Scroll;
 		qt::prompts_page*                                                              Page  = nullptr;
-		qt::writing_hooks_panel*                                                       Hooks = nullptr;
+		qt::flow_prompt_editor*                                                        Hooks = nullptr;
 		std::vector<std::pair<std::vector<core::prompt_macro>, core::prompt_surfaces>> Saves;
 		std::vector<std::uint64_t>                                                     From;
 		core::prompt_macro_differences                                                 Stored;
@@ -116,9 +116,9 @@ namespace {
 		harness()
 		{
 			Page  = new qt::prompts_page;
-			Hooks = new qt::writing_hooks_panel{ Page };
-			Hooks->adopt_review_skill(new qt::review_skill_panel{ Page });
-			Page->adopt_system_prompts(Hooks);
+			Hooks = new qt::flow_prompt_editor{ Page };
+
+			Page->adopt_flow_editor(Hooks);
 			Page->set_identity_source([this] { return "own.minted-" + std::to_string(++Minted); });
 			Page->set_save_dispatch([this](core::prompt_save_request aRequest) {
 				From.push_back(aRequest.From);
@@ -344,6 +344,10 @@ namespace {
 			for (const auto* const widget : { static_cast<const QWidget*>(filter), static_cast<const QWidget*>(restore), static_cast<const QWidget*>(create), static_cast<const QWidget*>(segment), static_cast<const QWidget*>(segment0) }) {
 				expect(box(widget).left() >= 0 && box(widget).right() < right && widget->width() >= widget->minimumSizeHint().width(), here + widget->objectName().toStdString() + " fits unclipped");
 			}
+			for (auto index = 0; index < 5; ++index) {
+				const auto* option = page.findChild<QWidget*>(QStringLiteral("promptsFilter-%1").arg(index));
+				expect(option && option->width() >= option->minimumSizeHint().width() && box(option).left() >= 0 && box(option).right() < right && option->parentWidget()->rect().contains(option->geometry()), here + "each filter fits inside its wrapped row");
+			}
 			expect(sameRow(restore, filter) && sameRow(create, filter), here + "New prompt and Restore built-ins are on the filter's row");
 			expect(box(restore).left() > box(filter).right() && box(create).left() > box(restore).right(), here + "at its right, Restore then New prompt");
 			expect(box(create).right() >= right - 24, here + "New prompt ends the row");
@@ -373,12 +377,12 @@ namespace {
 		expect(page.library_list()->height() >= 360, "the library keeps its full height");
 		aHarness.Scroll.resize(1180, 840);
 		settle();
-		// The system prompts are in the library, under System.
+		// The flow prompts are in the library, under Flows.
 		auto system = false;
 		for (int row = 0; row < page.library_list()->count(); ++row) {
-			system = system || page.library_list()->item(row)->text() == QStringLiteral("System");
+			system = system || page.library_list()->item(row)->text() == QStringLiteral("Flows");
 		}
-		expect(system, "the system prompts are in the library");
+		expect(system, "the flow prompts are in the library");
 		render(aHarness, QStringLiteral("01-page"));
 	}
 
@@ -497,12 +501,12 @@ namespace {
 		page.fill_library_menu(menu, "agent-tab.what-could-break");
 		expect(std::ranges::none_of(menu.actions(), [](const QAction* aAction) { return aAction->text().startsWith(QStringLiteral("Delete")); }), "a built-in's menu has no Delete…");
 		// Filters.
-		page.set_filter(qt::prompt_library_filter::system);
+		page.set_filter(qt::prompt_library_filter::flows);
 		auto placeable = 0;
 		for (int row = 0; row < page.library_list()->count(); ++row) {
 			placeable += page.library_list()->item(row)->data(Qt::UserRole + 1).isValid() ? 1 : 0;
 		}
-		expect(placeable == 0 && page.library_list()->count() > 3, "System lists only the system prompts");
+		expect(placeable == 0 && page.library_list()->count() > 3, "Flows lists only the flow prompts");
 		page.set_filter(qt::prompt_library_filter::all);
 	}
 
@@ -837,21 +841,21 @@ namespace {
 	void test_system_prompts(harness& aHarness)
 	{
 		auto& page = *aHarness.Page;
-		page.select_system(static_cast<int>(core::writing_hook::feedback));
+		page.select_flow(static_cast<int>(core::flow_prompt::workshop));
 		settle();
-		expect(!page.selected() && aHarness.Hooks->isVisible() && aHarness.Hooks->selected_hook() == core::writing_hook::feedback, "a system prompt opens its own editor");
+		expect(!page.selected() && aHarness.Hooks->isVisible() && aHarness.Hooks->selected_hook() == core::writing_hook::feedback, "a flow prompt opens its own editor");
 		QListWidgetItem* row = nullptr;
 		for (int at = 0; at < page.library_list()->count(); ++at) {
-			if (page.library_list()->item(at)->data(Qt::UserRole + 2).toInt() == static_cast<int>(core::writing_hook::feedback) && page.library_list()->item(at)->data(Qt::UserRole + 2).isValid()) {
+			if (page.library_list()->item(at)->data(Qt::UserRole + 2).toInt() == static_cast<int>(core::flow_prompt::workshop) && page.library_list()->item(at)->data(Qt::UserRole + 2).isValid()) {
 				row = page.library_list()->item(at);
 			}
 		}
 		expect(row != nullptr && (row->flags() & Qt::ItemIsDragEnabled) == 0 && (row->flags() & Qt::ItemIsUserCheckable) == 0, "a system row is never dragged and has no on/off");
-		expect(row != nullptr && row->text().contains(QStringLiteral("System")), "and is marked System");
+		expect(row != nullptr && row->text().contains(QStringLiteral("Built-in")), "and is a built-in");
 		render(aHarness, QStringLiteral("04-system"));
-		page.select_system(static_cast<int>(core::writing_hook::enhance_writing));
+		page.select_flow(static_cast<int>(core::flow_prompt::enhance_writing));
 		settle();
-		expect(aHarness.Hooks->selected_hook() == core::writing_hook::enhance_writing, "Enhance writing is a system prompt");
+		expect(aHarness.Hooks->selected_hook() == core::writing_hook::enhance_writing, "Enhance writing is a flow prompt");
 		render(aHarness, QStringLiteral("enhance-writing"));
 	}
 } // namespace

@@ -58,7 +58,7 @@ add_library(
         src/keyboard_shortcuts.cpp
         src/keyboard_shortcuts_window.cpp
         src/about_window.cpp
-        src/writing_hooks_panel.cpp
+        src/flow_prompt_editor.cpp
         src/skill_completer.cpp
         src/claude_wrapper_panel.cpp
         src/release_maintenance_panel.cpp

@@ -1545,7 +1545,7 @@ namespace bpr::qt {
 			}
 			SettingsWindow->present(settings_page::prompts);
 			if (Prompts != nullptr) {
-				Prompts->select_system(static_cast<int>(core::writing_hook::feedback));
+				Prompts->select_flow(static_cast<int>(Behaviour.LabelHelper == application::review_label_helper::on ? core::flow_prompt::workshop_labels : core::flow_prompt::workshop));
 			}
 		});
 		auto* const countsInfo = new info_glyph{ QStringLiteral("Where the Overview's comment counts start. Open counts unresolved threads; All counts every one. Switching on an Overview changes only that view."), BehaviourEditor };

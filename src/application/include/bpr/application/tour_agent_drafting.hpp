@@ -17,6 +17,8 @@
 /// how it reads the answer, and what a read-only run's tool uses become in
 /// its transcript.
 namespace bpr::application {
+	/// The fixed instructions shared by a request and the flow preview.
+	[[nodiscard]] auto tour_draft_instructions(bool aDiffUpFront, core::tour_stop_budget aBudget) -> std::string;
 	/// \brief The schema a whole-tour draft answers in.
 	inline constexpr std::string_view tour_draft_schema = "bpr.tour-draft.v2";
 
@@ -68,7 +70,7 @@ namespace bpr::application {
 	/// `core::maximum_tour_prompt_bytes`, the bound of its carrier.
 	/// [[BPR-2141]]. `aDiffUpFront`: the run has no tools, and each file's
 	/// patch is in the evidence; otherwise it reads the repository.
-	[[nodiscard]] auto build_tour_draft_prompt(std::string_view aTitle, std::string_view aDescription, std::span<const tour_draft_file> aFiles, const core::review_tour& aDraft, std::string_view aFocus = { }, std::string_view aDirective = { }, const tour_agent_context& aContext = { }, bool aDiffUpFront = false)
+	[[nodiscard]] auto build_tour_draft_prompt(std::string_view aTitle, std::string_view aDescription, std::span<const tour_draft_file> aFiles, const core::review_tour& aDraft, std::string_view aFocus = { }, std::string_view aDirective = { }, const tour_agent_context& aContext = { }, bool aDiffUpFront = false, std::string_view aGuidance = { })
 		-> std::optional<std::string>;
 
 	/// \brief What a read-only Draft from PR context or Suggest an outline

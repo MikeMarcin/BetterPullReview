@@ -150,6 +150,22 @@ struct glz::meta<cw::asked_report>
 };
 
 namespace bpr::core {
+	auto local_check_run_contract() noexcept -> std::string_view { return "Run the plan below in the working folder, in order, and nothing else unless a command cannot run without it. Do not change files Git tracks. Then answer with a short paragraph and "
+																		  "exactly one fenced block named bpr-check-report holding JSON:\n"
+																		  "```bpr-check-report\n"
+																		  "{\"outcome\":\"passed|failed|couldnt_tell|didnt_run\",\"summary\":\"what happened, in a sentence or two\","
+																		  "\"commands\":[{\"command\":\"the command as run\",\"exit\":0}],\"output\":[\"the output lines that explain a failure\"],"
+																		  "\"references\":[{\"path\":\"path/in/the/change\",\"line\":12}],\"not_covered\":\"what the check did not cover\"}\n"
+																		  "```"; }
+
+	auto local_check_plan_contract() noexcept -> std::string_view { return "Answer with a short paragraph, then exactly one fenced block named bpr-check-plan holding JSON:\n"
+																		   "```bpr-check-plan\n"
+																		   "{\"commands\":[{\"command\":\"the exact shell command\",\"shows\":\"one line on what it shows\"}],"
+																		   "\"needs\":[\"scratch\",\"builds\"],\"not_covered\":\"what this plan will not cover\"}\n"
+																		   "```\n"
+																		   "List the commands in the order they run. In needs, name scratch when a command writes a script in your scratch folder, and builds when a command builds or runs this "
+																		   "change's code or tests. Run nothing now: this is a plan. Read only."; }
+
 	namespace {
 		constexpr auto all_states   = std::array{ local_check_state::planned, local_check_state::discarded, local_check_state::ran };
 		constexpr auto all_outcomes = std::array{ local_check_outcome::passed, local_check_outcome::failed, local_check_outcome::couldnt_tell, local_check_outcome::didnt_run,
@@ -477,13 +493,7 @@ namespace bpr::core {
 	{
 		auto out         = local_check_request{ };
 		out.Instructions = std::string{ aInstructions } + "\n\n(" + std::string{ local_check_purpose } + ", " + std::string{ aVersion } + ")\n\n"
-			+ "Answer with a short paragraph, then exactly one fenced block named bpr-check-plan holding JSON:\n"
-			  "```bpr-check-plan\n"
-			  "{\"commands\":[{\"command\":\"the exact shell command\",\"shows\":\"one line on what it shows\"}],"
-			  "\"needs\":[\"scratch\",\"builds\"],\"not_covered\":\"what this plan will not cover\"}\n"
-			  "```\n"
-			  "List the commands in the order they run. In needs, name scratch when a command writes a script in your scratch folder, and builds when a command builds or runs this "
-			  "change's code or tests. Run nothing now: this is a plan. Read only.";
+			+ std::string{ local_check_plan_contract() };
 		out.Text = "Plan a check of the local draft \"" + std::string{ aTitle } + "\", candidate " + std::to_string(aCandidate)
 			+ ". The working folder is a throwaway copy of exactly that candidate: its committed head and the uncommitted files the author included.\n\n";
 		const auto words = trimmed(aWords);
@@ -498,13 +508,7 @@ namespace bpr::core {
 	{
 		auto out         = local_check_request{ };
 		out.Instructions = std::string{ aInstructions } + "\n\n(" + std::string{ local_check_purpose } + ", " + std::string{ aVersion } + ")\n\n"
-			+ "Run the plan below in the working folder, in order, and nothing else unless a command cannot run without it. Do not change files Git tracks. Then answer with a short paragraph and "
-			  "exactly one fenced block named bpr-check-report holding JSON:\n"
-			  "```bpr-check-report\n"
-			  "{\"outcome\":\"passed|failed|couldnt_tell|didnt_run\",\"summary\":\"what happened, in a sentence or two\","
-			  "\"commands\":[{\"command\":\"the command as run\",\"exit\":0}],\"output\":[\"the output lines that explain a failure\"],"
-			  "\"references\":[{\"path\":\"path/in/the/change\",\"line\":12}],\"not_covered\":\"what the check did not cover\"}\n"
-			  "```";
+			+ std::string{ local_check_run_contract() };
 		out.Text = "Run the check you planned on the local draft \"" + std::string{ aTitle } + "\", candidate " + std::to_string(aCandidate)
 			+ ". The working folder is a throwaway copy of exactly that candidate.\n\nThe plan:\n";
 		for (std::size_t index = 0U; index < aPlan.Steps.size(); ++index) {

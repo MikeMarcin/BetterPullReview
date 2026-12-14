@@ -1,4 +1,5 @@
 #include "bpr/application/local_draft_workbench.hpp"
+#include "bpr/application/writing_hooks.hpp"
 
 #include "bpr/application/babysat_feedback.hpp"
 #include "bpr/application/babysitting_host.hpp"
@@ -486,7 +487,7 @@ namespace bpr::application {
 			return std::nullopt;
 		}
 		const auto files    = read_candidate_files(aStore, *candidate, { }, { }, { }, question_read_budget);
-		const auto question = core::local_question{ .Thread = std::string{ core::local_feedback_thread }, .Text = std::move(brief->Question), .Instructions = std::move(aInstructions), .Version = std::move(aVersion), .Data = std::move(brief->Data) };
+		const auto question = core::local_question{ .Thread = std::string{ core::local_feedback_thread }, .Text = std::move(brief->Question), .Instructions = with_flow_contract(core::flow_prompt::local_feedback_evaluate, std::move(aInstructions)), .Version = std::move(aVersion), .Data = std::move(brief->Data), .AcceptsProposals = false };
 		auto       request  = core::compose_local_request(*draft, question, nullptr, files);
 		if (!request) {
 			return std::nullopt;
@@ -1534,13 +1535,14 @@ namespace bpr::application {
 						}
 					}
 					out.Files  = read_candidate_files(*stored, candidate, { }, { }, preferred, question_read_budget);
-					auto local = core::local_question{ .Subject      = question.Subject,
-													   .Thread       = question.Thread,
-													   .Stop         = question.Stop,
-													   .Text         = question.Text,
-													   .Instructions = question.Instructions,
-													   .Version      = question.Version,
-													   .Data         = question.Data };
+					auto local = core::local_question{ .Subject          = question.Subject,
+													   .Thread           = question.Thread,
+													   .Stop             = question.Stop,
+													   .Text             = question.Text,
+													   .Instructions     = question.Instructions,
+													   .Version          = question.Version,
+													   .Data             = question.Data,
+													   .AcceptsProposals = question.AcceptsProposals };
 					if (!question.LinesPath.empty()) {
 						const auto file = std::ranges::find(out.Files, question.LinesPath, &core::local_file_reading::Path);
 						if (file != out.Files.end() && file->Text) {

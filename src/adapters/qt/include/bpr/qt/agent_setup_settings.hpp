@@ -297,51 +297,6 @@ namespace bpr::qt {
 		QPushButton*                       Forget  = nullptr;
 	};
 
-	/// \brief [[BPR-1753]], RFC-BPR-0092 (owner decision D1). Settings ›
-	/// Agents › Review skill: the skill's text, Save, Restore
-	/// default, and a newer default's Compare, Use version N and Keep mine.
-	class review_skill_panel final : public QWidget
-	{
-	public:
-		struct dispatch
-		{
-			std::function<void(std::string)> Save;
-			/// Restore default and Use version N; true saves a copy to Downloads first.
-			std::function<void(bool)> UseBuiltIn;
-			std::function<void()>     KeepMine;
-		};
-
-		explicit review_skill_panel(QWidget* aParent = nullptr);
-		void set_dispatch(dispatch aDispatch);
-		void present(const application::review_skill_projection& aProjection, const std::string& aBuiltIn);
-		void show_answer(application::review_skill_answer aAnswer);
-
-		[[nodiscard]] auto editor() const noexcept -> QPlainTextEdit* { return Editor; }
-		[[nodiscard]] auto status_text() const -> QString;
-		[[nodiscard]] auto offer() const noexcept -> QWidget* { return Offer; }
-		/// \brief [[BPR-1917]]. Shown as one of the built-in prompts: the
-		/// prompts pane gives its title, purpose and state, so its own heading
-		/// and introduction go, and its editor is the prompts' fixed-pitch one.
-		void show_as_built_in_prompt(const QFont& aEditorFont);
-		/// \brief Whether the profile has its own copy (Changed from built-in).
-		[[nodiscard]] auto changed() const noexcept -> bool { return Changed; }
-
-	private:
-		dispatch        Dispatch;
-		QLabel*         Heading    = nullptr;
-		QLabel*         Intro      = nullptr;
-		QPushButton*    Restore    = nullptr;
-		bool            Changed    = false;
-		std::uint64_t   Generation = 0U;
-		QPlainTextEdit* Editor     = nullptr;
-		QPlainTextEdit* Default    = nullptr;
-		QLabel*         Source     = nullptr;
-		QLabel*         Status     = nullptr;
-		QCheckBox*      KeepCopy   = nullptr;
-		QWidget*        Offer      = nullptr;
-		QLabel*         OfferText  = nullptr;
-		QPushButton*    UseVersion = nullptr;
-	};
 } // namespace bpr::qt
 
 #endif // BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_AGENT_SETUP_SETTINGS_HPP

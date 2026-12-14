@@ -538,7 +538,7 @@ owner amendment, and the amendment keeps every obligation it does not name.
 | RFC | What changes | Recorded by |
 |---|---|---|
 | RFC-BPR-0092 | `bpr-pr-review` splits into `flow.agent-tab.question`'s text and the Agent tab contract; an edited copy is dropped with its file saved (Q1). | M2 ([[BPR-2224]]) |
-| RFC-BPR-0107 | The file moves to version 2 with no compatibility in either direction; flow prompts are carried under `flow.*` IDs. | M2 ([[BPR-2224]]) |
+| RFC-BPR-0107 | Profile Settings 6 reads versions 3–5 under Q7 and carries shipped flow prompts under `flow.*` IDs. | M2 ([[BPR-2224]]) |
 | RFC-BPR-0107 | Every export carries the top-level `guide` section; import lists Add, Change or Refused with reasons before writing, and writes only on confirmation. | M2 ([[BPR-2229]]) |
 | RFC-BPR-0118 | Suggest the change's prompt is `flow.review.suggest-change` with the Line suggestion Result. | M2 ([[BPR-2224]]) |
 | RFC-BPR-0125 | *Ask as* becomes the Result field, and stored kinds migrate as above. Under Q6, `/` lists skills and Features. Queued prompts store a Result. [[BPR-2149]] carries Result, Features and placements in this RFC's version 2 file, with no version 1 and version 2 split. | M1 ([[BPR-2222]]). If [[BPR-2150]] closes RFC-BPR-0125 first, it is recorded as a post-closure amendment. |

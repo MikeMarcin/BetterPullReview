@@ -11,6 +11,7 @@
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/enhance_control.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/keyboard_focus_ring.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
@@ -23,7 +24,6 @@
 #include "bpr/qt/settings_window.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #include "private_data_root.hpp"
 #include "public_path_poll.hpp"
 #include "stub_claude_search.hpp"
@@ -939,7 +939,7 @@ auto main(int argc, char** argv) -> int
 
 			// Settings Test on the stop comment hook changes no draft.
 			{
-				auto*      hooks  = window.writing_hooks();
+				auto*      hooks  = window.flow_editor();
 				const auto before = *editor.shown().Draft;
 				hooks->select_hook(core::writing_hook::comment);
 				const auto calls = launches();
@@ -1251,10 +1251,10 @@ auto main(int argc, char** argv) -> int
 			// keeps the prompt saved when it was pressed: a save while it runs
 			// neither changes nor discards it.
 			{
-				auto* const hooks  = window.writing_hooks();
+				auto* const hooks  = window.flow_editor();
 				auto* const text   = hooks->findChild<QPlainTextEdit*>(QStringLiteral("writingHookInstructions"));
 				auto* const save   = hooks->findChild<QPushButton*>(QStringLiteral("writingHookSave"));
-				auto* const source = hooks->findChild<QLabel*>(QStringLiteral("writingHookSource"));
+				auto* const source = hooks->findChild<QLabel*>(QStringLiteral("writingHookBadge"));
 				hooks->select_hook(core::writing_hook::enhance_writing);
 				text->setPlainText(QStringLiteral("TEAM_PROMPT_CANARY WAIT_CANARY Keep it short."));
 				save->click();
@@ -1362,12 +1362,12 @@ auto main(int argc, char** argv) -> int
 			window.close_drawer_composer(true);
 			QApplication::processEvents();
 			// Each prompt in Settings, with its built-in and its restore.
-			auto* const hooks = window.writing_hooks();
-			for (const auto& [hook, title] : std::array{ std::pair{ core::writing_hook::enhance_writing, "Enhance writing" }, std::pair{ core::writing_hook::enhance_stop, "Enhance a stop" } }) {
+			auto* const hooks = window.flow_editor();
+			for (const auto& [hook, title] : std::array{ std::pair{ core::writing_hook::enhance_writing, "Enhance writing" }, std::pair{ core::writing_hook::enhance_stop, "Enhance a tour stop" } }) {
 				hooks->select_hook(hook);
 				QApplication::processEvents();
 				expect(hooks->findChild<QLabel*>(QStringLiteral("writingHookTitle"))->text() == QString::fromUtf8(title) && hooks->findChild<QPushButton*>(QStringLiteral("writingHookReset")) != nullptr,
-					   "each Enhance prompt is in Built-in prompts with its restore");
+					   "each Enhance flow has its own restore");
 			}
 			const auto mutationAfter = access::review_mutation_evidence(*application);
 			expect(mutationAfter.Submissions == mutationBefore.Submissions && mutationAfter.StoredComments == mutationBefore.StoredComments && mutationAfter.Replies == mutationBefore.Replies
@@ -1537,20 +1537,22 @@ auto main(int argc, char** argv) -> int
 			saved(editor);
 			wait([&] { return selector->findData(QVariant::fromValue<qulonglong>(core::claude_stream_json_profile_id.value())) >= 0; }, "agent available after source navigation");
 			selector->setCurrentIndex(selector->findData(QVariant::fromValue<qulonglong>(core::claude_stream_json_profile_id.value())));
-			auto* hooks = window.writing_hooks();
+			auto* hooks = window.flow_editor();
 			hooks->select_hook(core::writing_hook::comment);
 			hooks->findChild<QPlainTextEdit*>(QStringLiteral("writingHookInstructions"))->setPlainText(QStringLiteral("EMPTY_CANARY. Recover supported explanation with source references. No tools or publication."));
 			hooks->findChild<QPushButton*>(QStringLiteral("writingHookSave"))->click();
-			wait([&] { return hooks->findChild<QLabel*>(QStringLiteral("writingHookSource"))->text().contains("Changed from built-in"); }, "profile hook persisted through real Settings path");
+			wait([&] { return hooks->findChild<QLabel*>(QStringLiteral("writingHookBadge"))->text().contains("Changed from built-in"); }, "profile hook persisted through real Settings path");
 			// [[BPR-1090]] The review-feedback row follows the profile's real label helper preference.
 			{
 				auto* scope = hooks->findChild<QLabel*>(QStringLiteral("writingHookScope"));
-				hooks->select_hook(core::writing_hook::feedback);
-				expect(scope->text().startsWith("Off.") && !hooks->findChild<QPushButton*>(QStringLiteral("writingHookTest"))->isEnabled(), "the feedback row starts off with the label helper off");
+				hooks->select_row(static_cast<int>(core::flow_prompt::workshop_labels));
+				expect(scope->text().contains("helper is on") && !hooks->findChild<QPushButton*>(QStringLiteral("writingHookTest"))->isEnabled(), "the labelled flow starts inactive");
 				window.label_helper_switch()->setChecked(true);
-				wait([&] { return scope->text().startsWith("On."); }, "turning on the label helper in Settings turns the feedback guidance on");
+				wait([&] { return scope->text().contains("uses this prompt now"); }, "the helper activates the labelled flow");
 				window.label_helper_switch()->setChecked(false);
-				wait([&] { return scope->text().startsWith("Off."); }, "and turning it off turns the guidance off");
+				wait([&] { return scope->text().contains("helper is on"); }, "turning it off deactivates that flow");
+				hooks->select_hook(core::writing_hook::feedback);
+				expect(hooks->selected_id() == "flow.workshop" && scope->text().contains("uses this prompt now"), "the plain workshop is now active");
 				hooks->select_hook(core::writing_hook::comment);
 			}
 			const auto beforeStop = access::agent_invocation_evidence(*application).AgentProcessLauncherInvocations;

@@ -1164,7 +1164,7 @@ namespace bpr::qt {
 		// pull request uses is its footer's picker; what a question includes
 		// is the Agent tab's, as it was.
 		// [[BPR-1301]]. Saved for the profile, unlike the choices above, so
-		// it sits apart under its own heading, beside the writing hooks.
+		// it sits apart under its own heading.
 		// [[BPR-1753]]. Agent setup's saved programs, beside the wrapper.
 		AgentPrograms = new agent_programs_panel{ agents };
 		column->addWidget(AgentPrograms);
@@ -1176,15 +1176,11 @@ namespace bpr::qt {
 		ClaudeWrapper->hide();
 		// [[BPR-2179]]. The owner, 2026-11-14: agents and prompts are separate
 		// sections. Prompts holds Surfaces above the Prompt library; the
-		// system prompts (Built-in prompts until now) are in the library.
+		// flow prompts (Built-in prompts until now) are in the library.
 		Prompts      = new prompts_page;
-		WritingHooks = new writing_hooks_panel{ Prompts };
+		WritingHooks = new flow_prompt_editor{ Prompts };
 		WritingHooks->present_label_helper(Behaviour.LabelHelper);
-		// [[BPR-1917]]. The review skill is one of the built-in prompts: it is
-		// listed with them, under the Agent tab, and shows its own editor.
-		ReviewSkill = new review_skill_panel{ Prompts };
-		WritingHooks->adopt_review_skill(ReviewSkill);
-		Prompts->adopt_system_prompts(WritingHooks);
+		Prompts->adopt_flow_editor(WritingHooks);
 		SettingsWindow->adopt_panel(settings_page::agents_and_context, agents);
 		SettingsWindow->adopt_panel(settings_page::prompts, Prompts);
 		// [[BPR-1856]], owner 2026-11-04: Add repository comes first on
@@ -1519,7 +1515,7 @@ namespace bpr::qt {
 		NotificationPreview->setEnabled(writable && static_cast<bool>(NotificationPreviewDispatch)
 										&& QueueProjection.Preferences.Notifications.Enabled && !QueueProjection.Preferences.Notifications.Paused);
 		NotificationStatus->setText(!writable                         ? QStringLiteral("Preferences are unavailable or could not be saved; the last accepted choices remain in effect.")
-										: NotificationPreviewDispatch ? QStringLiteral("Notification delivery is available. System permission may still prevent presentation.")
+										: NotificationPreviewDispatch ? QStringLiteral("Notification delivery is available. Flows permission may still prevent presentation.")
 																	  : QStringLiteral("Notification delivery is unavailable in this environment."));
 	}
 

@@ -8,6 +8,13 @@ inline constexpr std::string_view WritingContractRewrite = R"BPR(@WRITING_CONTRA
 inline constexpr std::string_view WritingContractOutline = R"BPR(@WRITING_CONTRACT_OUTLINE@)BPR";
 // RFC-BPR-0128: the report shape the Agent tab's requests carry.
 inline constexpr std::string_view ReportTemplates = R"BPR(@WRITING_REPORT_TEMPLATES@)BPR";
+inline constexpr std::string_view ResultLocalDescription = R"BPR(@RESULT_LOCAL_DESCRIPTION@)BPR";
+inline constexpr std::string_view ResultLocalCommitMessage = R"BPR(@RESULT_LOCAL_COMMIT_MESSAGE@)BPR";
+inline constexpr std::string_view ResultLocalFeedbackEvaluate = R"BPR(@RESULT_LOCAL_FEEDBACK_EVALUATE@)BPR";
+inline constexpr std::string_view ResultLocalSelfReview = R"BPR(@RESULT_LOCAL_SELF_REVIEW@)BPR";
+inline constexpr std::string_view ResultReviewSuggestChange = R"BPR(@RESULT_REVIEW_SUGGEST_CHANGE@)BPR";
+inline constexpr std::string_view ResultReviewProposedFix = R"BPR(@RESULT_REVIEW_PROPOSED_FIX@)BPR";
+inline constexpr std::string_view FindingsReport = R"BPR(@WRITING_FINDINGS_REPORT@)BPR";
 // RFC-BPR-0096, owner continue-at-latest amendment: Ask the agent to reconcile.
 inline constexpr std::string_view ReconcileMove = R"BPR(@WRITING_RECONCILE_MOVE@)BPR";
 inline constexpr std::array<std::string_view, 22> WritingDefaults = {

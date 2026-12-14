@@ -154,15 +154,9 @@ def main():
                                     "--data-root", str(root)], capture_output=True, timeout=60)
             assert hooks.returncode == 0, hooks.stdout
             listed = json.loads(hooks.stdout)["data"]["hooks"]
-            assert [hook["name"] for hook in listed] == ["outline", "comment", "feedback", "enhance-stop",
-                                                         "enhance-writing", "suggested-comment", "local-description",
-                                                         "local-discussion", "local-commit-message", "review-latest-upload",
-                                                         "review-proposed-fix", "review-explain-file",
-                                                         "review-suggest-change", "local-run-check", "writing-style", "comment-labels",
-                                                         "review-update-from-target", "reconcile-move", "review-check-failure",
-                                                         "local-self-review"], hooks.stdout
-            assert all(hook["active"] for hook in listed[:2]) and listed[2]["active"] is False, hooks.stdout
-            assert listed[2]["version"] == "review-feedback-v4" and listed[2]["customized"] is False, hooks.stdout
+            assert [hook["name"] for hook in listed] == ["writing-style", "comment-labels"], hooks.stdout
+            assert [hook["purpose"] for hook in listed] == ["feature.writing-style", "feature.comment-labels"], hooks.stdout
+            assert all(hook["active"] and not hook["customized"] for hook in listed), hooks.stdout
             assert ask("compose 中", "COMPOSING") == "COMPOSING"
             busy = bpr("assist", "context", "--hook", "comment", "--field", typed_field, "--quote", "world")
             assert busy.returncode == 4 and code(busy) == "editor_busy", busy.stdout

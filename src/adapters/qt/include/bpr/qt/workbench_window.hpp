@@ -72,6 +72,7 @@
 #include "bpr/qt/explain_file_card.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
 #include "bpr/qt/files_tree.hpp"
+#include "bpr/qt/flow_prompt_editor.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/github_pull_request_panel.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -97,7 +98,6 @@
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_landing.hpp"
 #include "bpr/qt/workbench_strip.hpp"
-#include "bpr/qt/writing_hooks_panel.hpp"
 #if defined(_WIN32)
 	#include "bpr/qt/windows_caption_buttons.hpp"
 #endif
@@ -2131,7 +2131,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto conversation_panel() const noexcept
 			-> github_conversation_panel*;
 		[[nodiscard]] auto agent_panel() const noexcept -> agent_launch_panel*;
-		[[nodiscard]] auto writing_hooks() const noexcept -> writing_hooks_panel* { return WritingHooks; }
+		[[nodiscard]] auto flow_editor() const noexcept -> flow_prompt_editor* { return WritingHooks; }
 		/// \brief [[BPR-2179]]. Settings › Prompts: Surfaces and the Prompt
 		/// library, the system prompts among them.
 		[[nodiscard]] auto prompts() const noexcept -> prompts_page* { return Prompts; }
@@ -2156,7 +2156,6 @@ namespace bpr::qt {
 		[[nodiscard]] auto agent_setup() const noexcept -> agent_setup_view* { return AgentSetup; }
 		[[nodiscard]] auto agent_programs() const noexcept -> agent_programs_panel* { return AgentPrograms; }
 		[[nodiscard]] auto clone_folders() const noexcept -> clone_folders_panel* { return CloneFolders; }
-		[[nodiscard]] auto review_skill() const noexcept -> review_skill_panel* { return ReviewSkill; }
 		/// \brief The side chat, placed beside the agent launcher it belongs to.
 		///
 		/// \details BPR-0513. The panel is composed here because the drawer is
@@ -4958,7 +4957,7 @@ namespace bpr::qt {
 		github_pull_request_panel*                         PullRequestPanel   = nullptr;
 		appearance_settings_panel*                         AppearanceSettings = nullptr;
 		QPointer<settings_window>                          MountedSettings;
-		writing_hooks_panel*                               WritingHooks = nullptr;
+		flow_prompt_editor*                                WritingHooks = nullptr;
 		prompts_page*                                      Prompts      = nullptr;
 		/// [[BPR-2148]]. Undo after a chip's Turn off, in the status bar
 		/// beside its message, and the prompt it turns back on.
@@ -4970,7 +4969,6 @@ namespace bpr::qt {
 		agent_programs_panel*                             AgentPrograms    = nullptr;
 		profiles_settings_panel*                          ProfilesSettings = nullptr;
 		clone_folders_panel*                              CloneFolders     = nullptr;
-		review_skill_panel*                               ReviewSkill      = nullptr;
 		std::function<void()>                             InsightsPresenter;
 		std::function<void(std::optional<settings_page>)> SettingsPresenter;
 		settings_window*                                  SettingsWindow          = nullptr;

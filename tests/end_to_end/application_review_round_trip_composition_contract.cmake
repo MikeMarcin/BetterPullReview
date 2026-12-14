@@ -2903,8 +2903,11 @@ function(bpr_verify_full_application_digest source_variable)
     # [[BPR-2563]]. The same accepted snapshot, hostname and overview
     # supply the Feedback tab and preparation via feedback_source_of.
     # No mutation or credential admission changes.
-	set(bpr_expected_full_application_digest
-        "fc92e148c60624af2bd68075363bfa4d3a8c1e7b0cee5140d856354aa6839056"
+	# [[BPR-2224]] from b82c847dc. The description now receives the
+    # profile's flow text with the required Markdown format. The profile,
+    # delivery route and private inputs are unchanged.
+    set(bpr_expected_full_application_digest
+        "6abbc63152cdbcefa8642787453aea31f27af69161e8d4acfdaf88620db1a86a"
 	)
     if(NOT bpr_full_application_digest STREQUAL
         bpr_expected_full_application_digest
@@ -4913,8 +4916,13 @@ function(bpr_verify_app_source_tree app_source_root)
     # its preferences. The window offers each receipt once and binds
     # unsaved prompts by ID. Only a confirmed import or upgrade creates
     # private files in Downloads. No hosted grant or mutation change.
+    # [[BPR-2224]] from b82c847dc. One prompt library replaces the old
+    # editors. Questions keep the chosen instructions through realignment
+    # and a tour reads its own flow. The CLI exposes the two Features.
+    # Authoring and first answers receive the required output shapes.
+    # No grant, target, credential or mutation branch changes.
     set(bpr_expected_production_app_manifest_digest
-        "db4fbf61e24bd24c4d11260975a21e79ca963932169d750210831fee6a10a6b7"
+        "e28b6b4125104484dfe39b1c8bbef7e45e6f4191f622bf14d9ef274f386a6bfc"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
