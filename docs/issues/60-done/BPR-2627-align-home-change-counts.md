@@ -55,3 +55,7 @@ The following 14 checks passed on revision `6b0a249f1`.
   `application_home_return_public_path`,
   `application_address_feedback_public_path`, `qt_review_landing_model`
   and `architecture_boundaries` passed.
+
+I repeated the three Home list checks and all five public paths above
+on macOS at `6b42ff0b1` with `stress.jitter_seed` set to 2627, two
+competing jobs, 125% font stretch and time scale 3. All eight passed.
