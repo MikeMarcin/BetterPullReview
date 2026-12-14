@@ -152,6 +152,6 @@ to P09 in the [decision record](assets/address-review-feedback-v1/DECISIONS.md#d
 ## Proposed delivery
 
 [Publish response](../issues/60-done/BPR-2112-publish-response-in-order.md),
-[Home after a response](../issues/40-parked/BPR-2113-home-reads-waiting-after-a-response.md)
+[Home after a response](../issues/20-ready/BPR-2113-home-reads-waiting-after-a-response.md)
 and [closeout](../issues/10-backlog/BPR-2114-close-rfc-0124.md) form the third
 [milestone](plans/address-review-feedback-v1/milestone-plan.json).
