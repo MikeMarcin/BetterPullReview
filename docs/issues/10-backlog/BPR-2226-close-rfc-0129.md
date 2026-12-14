@@ -46,6 +46,23 @@ covered `core_prompt_results`, `core_agent_queue`, `core_prompt_editor`,
 `core_boundary_contract` and `test_waits_contract`.
 The in-progress opt-in reminder driver was outside these prompt behaviors.
 
+### Windows prompt checks on 2026-12-13
+
+The Windows Release suite on JaegAW at `8e2279243` failed
+`sqlite_prompt_pack_storage` on the first saved profile. The file
+handle reported an extended DOS path and the reader compared it with
+the unprefixed name. Matching the checked path fixed the stored reads.
+With a writer still open, SQLite had created a write-ahead log with
+inherited access. The reader now holds the private parent open and
+accepts the exact inherited owner grants only for the log.
+
+The original Windows course passed with the corrected reader. The
+extended course passed on the same machine with both new objects
+linked against that Release build. It checked the committed edit,
+unchanged protection and file bytes, then added an extra reader and
+checked refusal without a repair or a stale result. This covers the
+storage path of [[BPR-2230]] AC21.
+
 ## Closeout checklist
 
 | Criterion | Result | Revision |

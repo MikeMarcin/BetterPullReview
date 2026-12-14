@@ -3549,7 +3549,12 @@ namespace bpr::adapters::sqlite::detail {
 		constexpr auto refused     = std::unexpected(state_directory_failure::invalid_permissions);
 		constexpr auto maximum     = 64U * 1024U * 1024U;
 #if defined(_WIN32)
-		const auto absent = path_missing(aPath);
+		// Match the extended DOS spelling returned by GetFinalPathNameByHandleW.
+		const auto path = canonical_windows_root(aPath);
+		if (!path) {
+			return refused;
+		}
+		const auto absent = path_missing(*path);
 		if (!absent) {
 			return unavailable;
 		}
@@ -3560,17 +3565,26 @@ namespace bpr::adapters::sqlite::detail {
 		if (!security) {
 			return refused;
 		}
-		auto file = open_private_object(aPath, windows_object_kind::regular_file, *security, GENERIC_READ);
-		if (!file) {
+		// SQLite can create a live WAL with the private directory's inherited
+		// grants. Check those exact grants without protecting or rewriting them.
+		constexpr auto kind   = windows_object_kind::regular_file;
+		const auto     wal    = path->native().ends_with(L"-wal");
+		auto           parent = open_private_directory(path->parent_path(), *security, false);
+		if (!parent) {
+			return refused;
+		}
+		auto file = open_existing_object(*path, kind, GENERIC_READ);
+		if (!file || !identity_of(file->Value, kind) || !path_matches_handle(file->Value, *path)
+			|| !validate_private_security(file->Value, *security, kind, wal)) {
 			return refused;
 		}
 		auto length = LARGE_INTEGER{ };
-		if (!::GetFileSizeEx(file->Handle.Value, &length) || length.QuadPart < 0 || length.QuadPart > maximum) {
+		if (!::GetFileSizeEx(file->Value, &length) || length.QuadPart < 0 || length.QuadPart > maximum) {
 			return unavailable;
 		}
 		auto bytes = std::string(static_cast<std::size_t>(length.QuadPart), '\0');
 		auto read  = DWORD{ };
-		if (!::ReadFile(file->Handle.Value, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read != bytes.size()) {
+		if (!::ReadFile(file->Value, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read != bytes.size()) {
 			return unavailable;
 		}
 #else

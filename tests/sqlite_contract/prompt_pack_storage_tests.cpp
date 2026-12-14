@@ -11,6 +11,7 @@
 #include "bpr/adapters/sqlite/prompt_check.hpp"
 #include "bpr/application/agent_configuration_exchange.hpp"
 #include "bpr/core/prompt_pack.hpp"
+#include "platform_test_support.hpp"
 #include "scratch_root.hpp"
 #include <map>
 
@@ -181,9 +182,15 @@ namespace {
 		const auto file = (root.path() / "state/v1/workbench-settings.sqlite3").u8string();
 		expect(sqlite3_open(reinterpret_cast<const char*>(file.c_str()), &db) == SQLITE_OK, "an open profile");
 		expect(sqlite3_exec(db, "UPDATE workbench_preferences SET writing_style='Keep it short.' WHERE singleton=1", nullptr, nullptr, nullptr) == SQLITE_OK && sqlite3_changes(db) == 1, "the writer commits new text");
-		const auto live    = inventory();
-		const auto changed = adapters::sqlite::read_profile_prompts(root.path(), "1");
+		const auto wal             = root.path() / "state" / "v1" / "workbench-settings.sqlite3-wal";
+		const auto protectedBefore = tests::sqlite_contract::is_owner_private(wal, false);
+		const auto live            = inventory();
+		const auto changed         = adapters::sqlite::read_profile_prompts(root.path(), "1");
 		expect(changed && changed->Hooks.Overrides[static_cast<std::size_t>(core::writing_hook::writing_style)] == "Keep it short." && inventory() == live, "committed WAL edits are visible without writing to the live database, WAL or index");
+		expect(tests::sqlite_contract::is_owner_private(wal, false) == protectedBefore, "reading leaves WAL protection unchanged");
+		expect(tests::sqlite_contract::make_permissive(wal, false), "grant an extra reader on the disposable WAL");
+		expect(!adapters::sqlite::read_profile_prompts(root.path(), "1") && inventory() == live && !tests::sqlite_contract::is_owner_private(wal, false), "refuse a shared WAL without repairing it or falling back to stale settings");
+		expect(tests::sqlite_contract::make_owner_private(wal, false), "restore private access before closing the writer");
 		expect(sqlite3_close(db) == SQLITE_OK, "the writer can close normally");
 		saved.PromptMacros                           = before.PromptMacros;
 		saved.Hooks.flow(core::flow_prompt::comment) = before.Hooks.flow(core::flow_prompt::comment);
