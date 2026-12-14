@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-0153"
 title: "Confirm a GitHub-only collaborator understands a published defect"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: ["BPR-0149","BPR-0142"]
 metadata: {"original_parked_on":"awaiting-owner-verdict","origin_rfc":"RFC-BPR-0009","mandate_revision":"r4","disposition":"owner-deferred standalone follow-up; not an RFC-0009 closeout dependency","owner_answers":{"2026-10-09":{"bpr0153-reader":"not now","source":"wizard bpr-owner-inputs-20261009-v001, session 10567d12-3a30-44d5-ab84-ebbd3af1b500, revision 1"}},"milestone_plan":{"id":"bpr-0153-github-only-collaboration","path":"docs/rfcs/plans/bpr-0153-github-only-collaboration/milestone-plan.json"}}
