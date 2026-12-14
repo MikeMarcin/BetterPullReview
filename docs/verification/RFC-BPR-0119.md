@@ -108,4 +108,21 @@ the agent. The head, comment counts and state were unchanged. The
 driver closed the draft and removed its branch. The lowest observed
 remaining budget in this exercise was 4,956.
 
-The installed-agent answer is a separate exercise in [[BPR-2081]].
+### Installed agent on 2026-12-13
+
+An offscreen macOS application with a fresh profile opened the disposable
+MikeMarcin/BPR-Test #240 on head `09b3cabde2a6bb82a078af86c7ad3f09bf451259`.
+The course used the composed application from `78158946b`, including the
+uncommitted prompt import changes. A local extension of the second-account
+course selected an installed Claude Code 2.1.345 entry (Haiku), verified
+subscription sign-in and limited the tool-free launch to one turn.
+
+The passing file check had no action. On the failed whitespace check one
+press opened the Agent tab. The chip named the failed check, producer
+and commit. The answer located trailing whitespace on line 3 of
+`synthetic/checks.cpp` from the summary, said it had opened neither the file
+nor the log, and suggested removing the whitespace. The local Git check
+independently failed on that line. The head, comment counts and review
+state were unchanged. The driver closed the draft and removed the branch.
+The composed fixture, launch policy, settings storage and core checks
+also passed. [[BPR-2080]] records the owner's decisions.
