@@ -63,3 +63,11 @@ their checks. The samples are disposable and require no model calls.
 
 Session `886ae5faac53b31605c4f3d0355fb196` is open at sequence 6.
 Its external state is `/Users/jaeger/.attended-review-state/bpr-versions-20261213.HtMIT9kB/versions/state`.
+
+## Additional local checks on 2026-12-13
+
+`qt_prompts_page`
+passed at `0cc4db059` with jitter seed 2568, time scale 3, two
+contenders and font stretch 125. The first run changed revision while
+testing. The repeat kept the same inputs throughout. The pending
+owner decisions remain open.

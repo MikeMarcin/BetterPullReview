@@ -78,3 +78,12 @@ on `catalog`, `example` and `preview`.
 
 Session `8c9c84e826d47de569ec7d93584e534f` is open at sequence 9.
 Its external state is `/Users/jaeger/.attended-review-state/bpr-import-check-20261213.cCzNGRwh/prompt/state`.
+
+## Additional local checks on 2026-12-13
+
+`qt_agent_configuration_dialogs` and
+`application_profile_settings_export_public_path`
+passed at `0cc4db059` with jitter seed 2568, time scale 3, two
+contenders and font stretch 125. The first run changed revision while
+testing. The repeat kept the same inputs throughout. The pending
+owner decisions remain open.

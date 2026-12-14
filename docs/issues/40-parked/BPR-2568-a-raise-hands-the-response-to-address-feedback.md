@@ -44,3 +44,12 @@ button on [[BPR-2567]]. The frozen build passed both launcher checks.
 
 Session `6fabe88333ae6bddd8d6c3b90a0f2644` is open at sequence 6.
 Its external state is `/Users/jaeger/.attended-review-state/bpr-handoff-20261213.tQ6eu4qC/handoff/state`.
+
+## Additional local checks on 2026-12-13
+
+`application_babysitting_public_path` and
+`application_feedback_response_desktop_public_path`
+passed at `0cc4db059` with jitter seed 2568, time scale 3, two
+contenders and font stretch 125. The first run changed revision while
+testing. The repeat kept the same inputs throughout. The pending
+owner decisions remain open.
