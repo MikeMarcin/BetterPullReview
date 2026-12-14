@@ -295,11 +295,12 @@ namespace {
 		std::string      Model  = "sonnet";
 		std::string      Effort = "medium";
 		std::vector<int> Reads;
-		bool             Navigation  = false;
-		bool             Maintenance = false;
-		int              Approve     = 0;
-		std::uint32_t    FirstStop   = 0U;
-		std::uint32_t    SecondStop  = 0U;
+		bool             Navigation        = false;
+		bool             Maintenance       = false;
+		bool             ConversationStops = false;
+		int              Approve           = 0;
+		std::uint32_t    FirstStop         = 0U;
+		std::uint32_t    SecondStop        = 0U;
 		/// The gh account the course's own profile connects; empty: the
 		/// one the setup chooses (gh's active account).
 		std::string Login;
@@ -337,9 +338,10 @@ namespace {
 				result.FirstStop = static_cast<std::uint32_t>(std::stoul(value));
 			} else if (key == "--second-stop") {
 				result.SecondStop = static_cast<std::uint32_t>(std::stoul(value));
-			} else if (key == "--tour-case" && (value == "navigation" || value == "maintenance")) {
-				result.Maintenance = value == "maintenance";
-				result.Navigation  = true;
+			} else if (key == "--tour-case" && (value == "navigation" || value == "maintenance" || value == "off-hunk-comments")) {
+				result.Maintenance       = value == "maintenance";
+				result.ConversationStops = value == "off-hunk-comments";
+				result.Navigation        = true;
 			} else if (key == "--reads") {
 				for (const auto& number : aArguments[i + 1].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
 					result.Reads.push_back(number.toInt());
@@ -2400,7 +2402,11 @@ namespace {
 		// tour to one review for it: Keep it to one review instead, then
 		// Re-pin to current head on stop 1, and prepares again. Stop 2's lines
 		// are no longer in the diff and stay at the earlier version.
-		if (aOptions.Navigation && (!editor->publication_shown().KeepOneReview.empty() || !form->text().contains(QStringLiteral("All two stops go in one review.")))) {
+		if (aOptions.ConversationStops) {
+			if (aOptions.FirstStop != 28U || aOptions.SecondStop != 20U || !form->text().contains(QStringLiteral("Every stop goes as its own conversation comment.")) || !form->text().contains(QStringLiteral("Stop 1 sits outside")) || !status->text().contains(QStringLiteral("non-atomic"))) {
+				fail("the off-hunk check needs the explicit conversation plan with stop 1 outside the patch");
+			}
+		} else if (aOptions.Navigation && (!editor->publication_shown().KeepOneReview.empty() || !form->text().contains(QStringLiteral("All two stops go in one review.")))) {
 			fail("a navigation check needs both stops in one review");
 		}
 		if (!aOptions.Navigation && !form->text().contains(QStringLiteral("one review"))) {

@@ -9,7 +9,9 @@ Code account (one short Haiku question).
 For the website navigation check on BPR-1222, use --navigation with
 --approve none. It publishes two stops at the original head. It never
 pushes the second revision, runs an agent or approves a pull request.
-Use --off-hunk to select unchanged lines 29 and 30 in retry.cpp on a draft.
+Use --off-hunk to require a single review with unchanged lines 29 and 30
+in retry.cpp on a draft. With --conversation-stops, require the explicit
+separate-comment plan for that range instead. Neither accepts the other.
 Add --maintenance for a draft, one synthetic MikeMarcinTest reply and two
 explicit order updates. Both accounts check the three submitted versions.
 
@@ -204,7 +206,10 @@ def main() -> int:
     parser.add_argument("--navigation", action="store_true", help="exercise Files changed links at a single head (requires --approve none and no --agent)")
     parser.add_argument("--maintenance", action="store_true", help="add a reviewer reply and reorder the two stops twice (requires --navigation)")
     parser.add_argument("--off-hunk", action="store_true", help="put the first stop outside the patch (requires --navigation)")
+    parser.add_argument("--conversation-stops", action="store_true", help="allow only the explicit separate-comment off-hunk plan")
     arguments = parser.parse_args()
+    if arguments.conversation_stops and (not arguments.off_hunk or arguments.maintenance):
+        parser.error("--conversation-stops requires --off-hunk without --maintenance")
     if arguments.off_hunk and not arguments.navigation:
         parser.error("--off-hunk requires --navigation")
     if arguments.maintenance and not arguments.navigation:
@@ -277,7 +282,8 @@ def main() -> int:
     command = [str(arguments.course), "--course", "live-session", "--root", str(root), "--pull", str(tour_pull["number"]),
                "--path", retry, "--second", helper, "--first-stop", "28" if arguments.off_hunk else "9", "--second-stop", "20", "--reads", arguments.reads]
     if arguments.navigation:
-        command += ["--tour-case", "maintenance" if arguments.maintenance else "navigation"]
+        case = "maintenance" if arguments.maintenance else "navigation"
+        command += ["--tour-case", "off-hunk-comments" if arguments.conversation_stops else case]
     if approve:
         command += ["--approve", str(approve)]
     if arguments.agent:
@@ -365,6 +371,16 @@ def main() -> int:
                                 "description_unchanged": pull["body"] == tour_pull["body"],
                                 "lines": [{k: c.get(k) for k in ("id", "start_line", "line", "side", "subject_type",
                                                                  "pull_request_review_id")} for c in lines]}
+        if arguments.conversation_stops:
+            evidence["tour_case"] = "off-hunk-comments"
+            stops = [c for c in conversation if "[Tour overview]" in c["body"]]
+            # A successful fallback has one index and two linked comments
+            # on this head. Never count it as native review evidence.
+            evidence["conversation_stops"] = (not reviews and not review_comments and len(conversation) == 3
+                                              and len(stops) == 2 and pull["draft"] and pull["head"]["sha"] == head
+                                              and pull["base"]["sha"] == base and pull["body"] == tour_pull["body"]
+                                              and all(c["user"]["login"] == "MikeMarcin" for c in conversation)
+                                              and any("#L29-L30" in c["body"] for c in stops))
     if reviewer is not None:
         evidence["tour_case"] = "maintenance"
         evidence["maintenance"] = {"versions": observations, "reply": reply, "error": maintenance_error}
@@ -390,6 +406,8 @@ def main() -> int:
     else:
         (root / "leftovers.json").write_text(json.dumps({"pulls": opened, "branches": branches, "fork_branch": fork_branch}) + "\n")
         print(f"left open: {opened}; branches {branches}", flush=True)
+    if arguments.conversation_stops:
+        return 0 if process.returncode == 0 and evidence["conversation_stops"] else 1
     if arguments.off_hunk and not evidence["off_hunk"]["matched"]:
         print("The native off-hunk range and batch were not confirmed.", file=sys.stderr)
         return 1
