@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2225"
 title: "A shipped flow prompt or editable Feature says a newer built-in version exists, with Compare and Use built-in"
-status: "In Progress"
+status: "Parked"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2224"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M3","milestone_acceptance":"AC13","reconciled":"2026-12-07: the two editable Features (BPR-2264, BPR-2270) added; BPR-2264 left Compare for built-ins to this card","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+parked_on: "human-review"
 ---
 
 # A shipped flow prompt or editable Feature says a newer built-in version exists, with Compare and Use built-in
@@ -39,3 +40,26 @@ Compare for them ([[BPR-2264]], "Left out").
 ## Acceptance
 
 RFC-BPR-0129 AC13, for the flow prompts and the editable Features.
+
+## Implementation and verification on 2026-12-13
+
+At `36ff8b194` an edited flow prompt or Feature keeps its saved text
+across a newer shipped text revision. Compare names both versions and
+shows them read-only. Use built-in replaces the edit on request and
+Undo reset restores it. A blank Comment labels override stays off.
+The comparison checks revisions within the same prompt family. A new
+contract alone raises no flag. An untouched prompt follows the current
+guidance. The RFC-BPR-0125 amendment records these rules.
+
+I used `frontend-design:frontend-design` for the Qt work. The ten
+focused checks passed, including the keyboard course, Settings at
+both scales, registration, agent configuration and the composition
+source inventory. I inspected the two offscreen comparisons after
+filtering the list and scrolling the selected row into view.
+
+AC13 has automated evidence. AC09 still needs the two owner decisions
+on `compare-flow` and `compare-labels`. Both frozen launchers passed
+their checks. The samples are disposable and require no model calls.
+
+Session `886ae5faac53b31605c4f3d0355fb196` is open at sequence 6.
+Its external state is `/Users/jaeger/.attended-review-state/bpr-versions-20261213.HtMIT9kB/versions/state`.
