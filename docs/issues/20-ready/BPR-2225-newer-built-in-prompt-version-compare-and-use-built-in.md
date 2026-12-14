@@ -2,13 +2,12 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2225"
 title: "A shipped flow prompt or editable Feature says a newer built-in version exists, with Compare and Use built-in"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2224"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2222--BPR-2226--052c4bca31ba.json","milestone":"M3","milestone_acceptance":"AC13","reconciled":"2026-12-07: the two editable Features (BPR-2264, BPR-2270) added; BPR-2264 left Compare for built-ins to this card","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
-parked_on: "human-review"
 ---
 
 # A shipped flow prompt or editable Feature says a newer built-in version exists, with Compare and Use built-in
