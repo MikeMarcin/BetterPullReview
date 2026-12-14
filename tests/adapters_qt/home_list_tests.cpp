@@ -929,6 +929,7 @@ namespace {
 		home_fixture home;
 		auto         ignored = item(7, bucket::initial_review_requested, 2U, "Ignored work");
 		ignored.Ignored      = true;
+		ignored.Facts.Change = { .Additions = 23U, .Deletions = 4U, .Comments = 3U };
 		auto other           = item(8, bucket::quiet);
 		other.Ignored        = true;
 		home.Source.apply(core::ordered_queue(std::vector{ ignored, item(1, bucket::initial_review_requested), item(3, bucket::quiet), other }));
@@ -979,6 +980,8 @@ namespace {
 		expect(unignore != nullptr && unignore->isVisible() && unignore->text() == QStringLiteral("Unignore") && unignore->focusPolicy() == Qt::NoFocus
 				   && unignore->accessibleName() == QStringLiteral("Unignore octo/app#7"),
 			   "with the list focused, Unignore sits on the current row and names it");
+		const auto facts = home.List.row_delegate()->facts_rect(option_for(*view, first), first);
+		expect(!facts.isEmpty() && unignore->geometry().right() < facts.left(), "Unignore sits before the change figures");
 		click(*unignore, unignore->rect().center());
 		expect(asked == std::vector<std::pair<std::int64_t, bool>>{ { 7, true } }, "Unignore asks to unignore that row");
 		send_key(*view, Qt::Key_Backspace);
@@ -1672,6 +1675,67 @@ namespace {
 		expect(opened == std::vector<std::int64_t>{ 101 }, "a double-click opens it under that style too");
 		QObject::disconnect(activations);
 		view->setStyle(nullptr);
+	}
+
+	/// [[BPR-2627]]. A Returned row and its neighbour share the same column
+	/// even though their actions differ in width.
+	void test_change_facts_align_across_row_actions(const QString& aRenderPath)
+	{
+		constexpr auto now = std::int64_t{ 1'760'000'000 };
+		home_fixture   home;
+		auto           returned              = item(42, bucket::new_comments_or_author_replies, 1U, "Keep the current selection after a refresh");
+		returned.Membership.Role             = core::github_role::author;
+		returned.Facts.Waiting.AwaitingReply = 1U;
+		returned.Facts.Change                = { .OpenedAt = now - (5 * 86'400), .Additions = 1175U, .Deletions = 8U, .Comments = 47U };
+		auto quiet                           = item(43, bucket::quiet, 0U, "Refresh the keyboard shortcuts");
+		quiet.Membership.Role                = core::github_role::author;
+		quiet.Facts.Waiting.ReviewsKnown     = true;
+		quiet.Facts.Change                   = { .OpenedAt = now - (122 * 86'400), .Additions = 309U, .Deletions = 35U, .Comments = 17U };
+		home.Source.apply(core::ordered_queue(std::array{ returned, quiet }));
+		home.Source.set_now(now);
+		home.List.set_queue_status(true, true);
+		auto address = std::int64_t{ };
+		home.List.set_address_feedback_dispatch([&](const core::queue_item& aItem) { address = aItem.Ref.Number; });
+		home.List.show();
+		home.List.activateWindow();
+		settle(100);
+		auto* const view     = home.List.state_view(qt::home_group::my_pull_requests);
+		auto* const delegate = home.List.row_delegate();
+		const auto  first    = view->model()->index(0, 0);
+		const auto  second   = view->model()->index(1, 0);
+		expect(first.data(qt::home_row_role::row_action).toString() == QStringLiteral("Address feedback")
+				   && second.data(qt::home_row_role::row_action).toString().isEmpty() && !second.data(qt::home_row_role::icon_action).toString().isEmpty(),
+			   "the same Home list offers Address feedback and Open on GitHub");
+		const auto facts  = [&](const QModelIndex& aIndex) { return delegate->facts_rect(option_for(*view, aIndex), aIndex); };
+		const auto before = facts(first);
+		const auto other  = facts(second);
+		view->setCurrentIndex(first);
+		view->setFocus(Qt::OtherFocusReason);
+		settle(50);
+		auto* const button = view->findChild<QToolButton*>(QStringLiteral("homeRowAddressFeedbackButton"));
+		if (!aRenderPath.isEmpty()) {
+			expect(view->grab().save(QString{ aRenderPath }.replace(QStringLiteral(".png"), QStringLiteral("-mixed-actions.png"))), "render rows with different actions");
+		}
+		expect(!before.isEmpty() && !other.isEmpty() && before.right() == other.right(), "the size and history of a Returned row end at the same edge as an icon row");
+		expect(button && button->isVisible() && view->visualRect(first).contains(button->geometry()) && button->geometry().right() < before.left() && facts(first) == before, "focus shows the labelled action before the figures without moving them");
+		click(*button, button->rect().center());
+		expect(address == returned.Ref.Number, "the labelled action still addresses the Returned row");
+		const auto at     = QPointF{ view->visualRect(second).center() };
+		auto       motion = QMouseEvent{ QEvent::MouseMove, at, view->viewport()->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier };
+		QApplication::sendEvent(view->viewport(), &motion);
+		QApplication::processEvents();
+		auto* const icon = view->findChild<QToolButton*>(QStringLiteral("homeRowOpenOnGithubButton"));
+		expect(icon && icon->isVisible() && icon->geometry().left() > other.right() && facts(second) == other, "hover shows the GitHub icon to the right of the aligned figures");
+		const auto states = std::array{
+			std::pair{ qt::home_row_open_phase::opening, QString{ } },
+			std::pair{ qt::home_row_open_phase::waiting, QStringLiteral("Cancel") },
+			std::pair{ qt::home_row_open_phase::failed, QStringLiteral("Retry") },
+		};
+		for (const auto& [phase, label] : states) {
+			delegate->set_open({ first.data(qt::home_row_role::identity).toString(), phase, QStringLiteral("Opening"), label });
+			const auto action = delegate->open_action_rect(option_for(*view, first), first);
+			expect(facts(first).right() == other.right() && action.isEmpty() == label.isEmpty() && (action.isEmpty() || action.right() < facts(first).left()), "opening a Returned row leaves the figures aligned and readable");
+		}
 	}
 
 	/// [[BPR-1407]]. A row's size and history share one right-aligned column
@@ -2469,6 +2533,7 @@ auto main(int argc, char** argv) -> int
 	}
 	const auto scrolledPath = renderPath.isEmpty() ? QString{ } : QString{ renderPath }.replace(QStringLiteral(".png"), QStringLiteral("-scrolled.png"));
 
+	test_change_facts_align_across_row_actions(renderPath);
 	test_feedback_accent_follows_the_agent_across_arrangements();
 	test_authored_sections_in_every_home_arrangement(renderPath);
 	test_my_pull_requests_has_its_own_header_and_rail();
