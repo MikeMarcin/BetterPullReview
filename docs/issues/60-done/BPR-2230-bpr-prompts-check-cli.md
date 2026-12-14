@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2230"
 title: "bpr prompts check FILE: validate an exported prompt file before import"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2229"]
 priority: "P3"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2229--BPR-2230--95323aae2ed0.json","milestone":"M2","milestone_acceptance":"AC21","reconciled":"2026-12-07: unchanged; reviewed against BPR-2264, BPR-2270 and Profile Settings version 5","milestone_plan":{"id":"prompt-results-and-features-v1","path":"docs/rfcs/plans/prompt-results-and-features-v1/milestone-plan.json"}}
+acceptance: [{"criterion":"AC21","outcome":"pass","revision":"e0b029b70e17527bbd871306630a9e70e08eaf96","evidence":{"kind":"command","detail":"Fourteen focused checks passed. The mixed profile example gave the five import reasons and exit 1. The valid file gave exit 0 and a named profile identified Add and Change. File contents, modes and modification times stayed unchanged with both closed and active stores."}}]
 ---
 
 # bpr prompts check FILE: validate an exported prompt file before import
@@ -47,5 +48,6 @@ profile files, modes and modification times stayed unchanged. The store
 test found an already imported prompt unchanged and read a committed
 edit still in the open writer's WAL without writing to it or its index.
 
-The implementation is available for AC21. This card stays in Backlog
-until the import review on [[BPR-2229]] is accepted.
+AC21 passes. The three owner decisions on [[BPR-2229]] have been
+verified. The CLI and the preview share the import decisions. The CLI
+check wrote neither the profile nor the exported file.
