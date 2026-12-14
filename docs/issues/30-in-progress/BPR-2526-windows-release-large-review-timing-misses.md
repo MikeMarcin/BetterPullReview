@@ -492,3 +492,31 @@ later limit. All times in the table are in ms.
 
 `native_release_contract` was the third failure. [[BPR-2583]] records
 the configuration fix. The failures remain in this result.
+
+### Measuring the settled frame on 2026-12-13
+
+The readiness timer captured the entire window. After the same native
+event delivered its other callbacks, the required recheck captured the
+window again. Those two captures overwrote one image. The optimized Mac
+regression requiring one frame per theme failed before the correction.
+The readiness recheck remains. The interaction course now captures its
+frame once at the settled state, before the measurement ends. This keeps
+the durable write, quiet application, render, visibility check, pulse
+accounting and all original budgets. It changes the measuring code only.
+
+For a controlled comparison on JaegAW I linked two private Release
+drivers with the `d42b2b745` libraries. Both timed the frame grabs. In
+three paired runs the original driver grabbed twice per theme, the
+corrected one once. The report counted 41 and 25 interaction frames
+respectively. Whole phases as measured by the course, in ms, were
+
+| Theme | Original | One settled capture |
+|---|---|---|
+| Light | 52.34, 58.52, 50.74 | 42.18, 40.91, 46.78 |
+| Dark | 72.33, 70.73, 72.03 | 64.07, 60.67, 80.28 |
+
+The saving does not account for the full spikes on `directFull5`.
+These six diagnostic runs earn no Windows qualification credit.
+The nine registered arm64 Release checks passed including the timing
+control, active work, responsiveness, launch and History. Light and dark
+took 53.92 and 72.24 ms in responsiveness, 24.81 and 35.11 ms in launch.
