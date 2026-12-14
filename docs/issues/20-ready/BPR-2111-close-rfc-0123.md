@@ -2,12 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2111"
 title: "Verify and close RFC-BPR-0123"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0123"]
 depends_on: ["BPR-2108", "BPR-2109", "BPR-2110"]
 closeout_for: ["RFC-BPR-0123"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08","AC09"],"milestone_plan":{"id":"address-review-feedback-v1","path":"docs/rfcs/plans/address-review-feedback-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2105--BPR-2114--75fe99c5f481.json","imported_from":"docs/rfcs/assets/address-review-feedback-v1/cards/DRAFT-0007-close-agent-feedback-work.md","draft_title":"Close the agent's feedback work"}
-parked_on: "human-review"
 ---
 
 # BPR-2111: Verify and close RFC-BPR-0123
