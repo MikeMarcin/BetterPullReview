@@ -2,12 +2,11 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2079"
 title: "Verify and close RFC-BPR-0118"
-status: "Parked"
+status: "Ready"
 rfcs: ["RFC-BPR-0118"]
 metadata: {"criteria":["AC01","AC02","AC03","AC04","AC05","AC06"],"milestone_plan":{"id":"agent-assistance-v1","path":"docs/rfcs/plans/agent-assistance-v1/milestone-plan.json"},"reservation":"docs/issues/_reservations/BPR-2073--BPR-2085--88e53295c309.json","imported_from":"docs/rfcs/assets/agent-assistance-v1/cards/DRAFT-0007-close-suggest-the-change.md","draft_title":"Close Suggest the change"}
 depends_on: ["BPR-2078"]
 closeout_for: ["RFC-BPR-0118"]
-parked_on: "human-review"
 ---
 
 # BPR-2079: Verify and close RFC-BPR-0118
