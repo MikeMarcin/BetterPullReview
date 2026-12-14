@@ -309,5 +309,5 @@ evidence.
 [The grant, change runs and their changes](../issues/60-done/BPR-2068-worktree-grant-change-runs-keep-and-revert.md),
 [self-review with its own prompt, notes from findings, Fix and Check the fix](../issues/60-done/BPR-2069-notes-from-findings-fix-and-check-the-fix.md),
 [history runs](../issues/60-done/BPR-2070-history-runs-merge-squash-rebase.md) and
-[closeout](../issues/10-backlog/BPR-2071-close-rfc-0115.md) form the third and
+[closeout](../issues/20-ready/BPR-2071-close-rfc-0115.md) form the third and
 fourth [milestones](plans/local-draft-authoring-v1/milestone-plan.json).
