@@ -61,3 +61,18 @@ temporary repository. All launchers passed their offscreen checks.
 Session `b99ec5594aa1e9f0f2a4303cd67889cb` is ready and protected at event 9.
 State directory `/Users/jaeger/.attended-review-state/bpr-feedback-rounds-20261213.vAPPGcPj/rounds/state`.
 Frozen revision `e010ef9738f8c35cf78c09a8865442aa65accc41`.
+
+## Returned decisions on 2026-12-13
+
+Session `b99ec5594aa1e9f0f2a4303cd67889cb` returned through event 21.
+The reviewed revision was `e010ef9738f8c35cf78c09a8865442aa65accc41`.
+
+- Accepted `proposal-iterated` (`f68a6e55-9fe7-468b-ba49-7ca2422106ba`).
+- Accepted `response-replies` (`9c2e4bbd-0962-4e97-9173-ede2f85b9f95`).
+- Accepted `result-iterated` (`afc0ec25-37a3-43a2-88de-9ba499fe3fbd`).
+
+I verified the decisions against the original fingerprints. The session
+released its candidates at event 22 and the host stopped.
+
+The owner also asked for syntax highlighting in the code blocks on the
+reply step. Verify that separately from the accepted publication actions.
