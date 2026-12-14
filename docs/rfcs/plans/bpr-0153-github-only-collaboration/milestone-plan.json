@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-0153-github-only-collaboration",
+  "scope": {
+    "issues": [
+      "BPR-0153"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "owner-acceptance",
+      "outcome": "Record the owner\u2019s acceptance of real-world GitHub-only collaboration and close the standalone follow-up.",
+      "work": [
+        {
+          "issue": "BPR-0153"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Record the report and explicit decision replacing the original procedure. Preserve its unobserved steps as history.",
+        "Align the current card, workflow, RFC and ledger without changing the scope of the original RFC closeout."
+      ],
+      "boundary": "Use the owner\u2019s direct report. Do not seek collaborator identities, collect private threads, contact anyone or infer a separate tour qualification."
+    }
+  ],
+  "unplanned_work": []
+}
