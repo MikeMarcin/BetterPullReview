@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2627"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Align change counts on Home rows with different actions",
+  "created": "2026-12-14T08:58:32.969624+00:00",
+  "base": "2323762adc0c2cf63691abefe5a13227c9480157"
+}

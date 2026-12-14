@@ -1,0 +1,28 @@
+{
+  "schema": "implement-rfc.milestone-plan.v1",
+  "id": "bpr-2627-align-home-change-counts",
+  "scope": {
+    "issues": [
+      "BPR-2627"
+    ]
+  },
+  "coverage": "complete",
+  "milestones": [
+    {
+      "id": "aligned-counts",
+      "outcome": "Home keeps one right edge for changes and history, regardless of the action a row offers.",
+      "work": [
+        {
+          "issue": "BPR-2627"
+        }
+      ],
+      "depends_on": [],
+      "exit_criteria": [
+        "Reproduce the mismatch on synthetic Home rows and verify the fixed alignment with labelled and icon actions.",
+        "Check focus, hover, opening and the ordinary and stretched font cases offscreen."
+      ],
+      "boundary": "Keep the correction in Qt layout and use the existing row roles and actions. Do not copy private pull request data."
+    }
+  ],
+  "unplanned_work": []
+}
