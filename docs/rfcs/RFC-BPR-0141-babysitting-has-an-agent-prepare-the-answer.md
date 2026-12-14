@@ -193,5 +193,5 @@ P19 is settled: the owner accepted it on 2026-12-07, asked as its own question (
 [Consent, budget and admission](../issues/60-done/BPR-2561-preparation-runs-consent-budget-and-admission.md),
 [answers for a pull request I reviewed](../issues/60-done/BPR-2562-prepared-answers-for-a-pull-request-i-reviewed.md),
 [answers for a pull request of mine](../issues/60-done/BPR-2563-prepared-answers-for-a-pull-request-of-mine.md)
-and [closeout](../issues/40-parked/BPR-2564-close-rfc-0141.md) form the fourth
+and [closeout](../issues/50-blocked/BPR-2564-close-rfc-0141.md) form the fourth
 [milestone](plans/babysit-pr-v1/milestone-plan.json).
