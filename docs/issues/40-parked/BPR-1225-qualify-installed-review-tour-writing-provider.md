@@ -227,3 +227,14 @@ judgment of the saved examples on `writing-quality`.
 
 Session `bf7528895dd82f938da8e39cab97abdb` is open at sequence 3.
 Its external state is `/Users/jaeger/.attended-review-state/bpr-claude-writing-20261213.ked2et_m/state`.
+
+## Redo caret on 2026-12-13
+
+The installed run preserved the replacement bytes but Qt warned that
+position 228 was out of range. I reproduced the warning with the same
+three outputs through a local fixture. The new regression exposed the
+visible consequence. Typing after Redo could insert text at the start
+of the stop or past the punctuation. A command in the native undo
+block now separates later typing without formatting the selection.
+The [redo checks](../../verification/RFC-BPR-0039-0043.md#bpr-1225-redo-caret-on-2026-12-13)
+passed. The writing samples and pending quality judgment are unchanged.

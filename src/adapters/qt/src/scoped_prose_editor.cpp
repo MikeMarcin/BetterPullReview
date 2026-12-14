@@ -7,6 +7,14 @@
 #include <algorithm>
 namespace bpr::qt {
 	namespace {
+		// [[BPR-1225]]. End the rewrite with a document-owned command so
+		// later typing cannot merge into the insertion. A format command
+		// here makes Qt advance the redo caret by the formatted span.
+		struct rewrite_boundary final : QAbstractUndoItem
+		{
+			void undo() override { }
+			void redo() override { }
+		};
 		auto visible(std::string_view aRaw) -> QString
 		{
 			return QString::fromUtf8(aRaw.data(), static_cast<qsizetype>(aRaw.size())).replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace(QChar{ '\r' }, QChar{ '\n' }).replace(QChar{ 0x2029 }, QChar{ '\n' });
@@ -241,12 +249,8 @@ namespace bpr::qt {
 		Replacement = aEdit.Text;
 		cursor.beginEditBlock();
 		cursor.insertText(visible(aEdit.Replacement));
-		const auto finish = cursor.position();
-		if (finish > begin) {
-			// A trailing format command keeps subsequent typing out of this native undo block.
-			cursor.setPosition(begin, QTextCursor::KeepAnchor);
-			cursor.setCharFormat(QTextCharFormat{ });
-			cursor.setPosition(finish);
+		if (document()->isUndoRedoEnabled()) {
+			document()->appendUndoItem(new rewrite_boundary{ });
 		}
 		cursor.endEditBlock();
 		Replacement.reset();

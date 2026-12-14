@@ -31,6 +31,35 @@ namespace {
 		return result && aE.apply(*result);
 	}
 	void drain() { QApplication::processEvents(); }
+	// [[BPR-1225]]. A shorter sentence can put a twice-advanced redo
+	// caret past the end of the document, even when the text is correct.
+	void redo_keeps_the_caret_at_the_replacement()
+	{
+		for (const auto* replacement : { "shorter", "", "a", "👩‍💻", "one\r\ntwo", "end\r\n" }) {
+			qt::scoped_prose_editor editor;
+			editor.present("A longer sentence!");
+			auto selection = editor.textCursor();
+			selection.setPosition(2);
+			selection.setPosition(17, QTextCursor::KeepAnchor);
+			editor.setTextCursor(selection);
+			expect(rewrite(editor, replacement), "sentence rewrite applies");
+			const auto result = editor.raw();
+			const auto finish = editor.textCursor().position();
+			expect(result == std::string{ "A " } + replacement + "!" && finish == editor.toPlainText().size() - 1, "replacement ends just before the punctuation");
+			editor.insertPlainText("x");
+			editor.undo();
+			drain();
+			expect(editor.raw() == result, "typing stays separate from the rewrite");
+			editor.undo();
+			drain();
+			expect(editor.raw() == "A longer sentence!" && editor.textCursor().anchor() == 2 && editor.textCursor().position() == 17, "undo selects the original sentence");
+			editor.redo();
+			drain();
+			expect(editor.raw() == result && !editor.textCursor().hasSelection() && editor.textCursor().position() == finish, "redo leaves the caret immediately after the rewritten sentence");
+			editor.insertPlainText("y");
+			expect(editor.raw() == std::string{ "A " } + replacement + "y!", "typing after redo inserts at the replacement boundary");
+		}
+	}
 	void native_history()
 	{
 		qt::scoped_prose_editor e;
@@ -243,6 +272,7 @@ int main(int argc, char** argv)
 {
 	QApplication app(argc, argv);
 	native_history();
+	redo_keeps_the_caret_at_the_replacement();
 	unicode_paragraphs();
 	moved_caret_and_stale();
 	real_tour_buttons();
