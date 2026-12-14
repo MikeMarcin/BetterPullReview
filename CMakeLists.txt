@@ -115,6 +115,8 @@ if(BPR_BUILD_FUZZERS)
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -fsanitize=address,undefined")
     string(APPEND CMAKE_SHARED_LINKER_FLAGS " -fsanitize=address,undefined")
 endif()
+# [[BPR-2575]]. Record the same opt-in state on cold and warm configure.
+option(BPR_BUILD_LIVE_FEEDBACK_COURSE "Build the manual BPR-Test feedback course on macOS" OFF)
 # [[BPR-1442]]. RFC-BPR-0081's C++ identifier parser evaluation harness, in
 # tests/syntax_evaluation. It acquires the candidate parser and builds only
 # evaluation executables; with it off, as by default, no target acquires or
@@ -231,7 +233,6 @@ endif()
 
 # [[BPR-2575]]. Only the tests-disabled composition can post inline
 # replies on a real pull request. Never register this as a CTest row.
-option(BPR_BUILD_LIVE_FEEDBACK_COURSE "Build the manual BPR-Test feedback course on macOS" OFF)
 if(BPR_BUILD_LIVE_FEEDBACK_COURSE)
     if(NOT APPLE OR BUILD_TESTING OR BPR_DISTRIBUTION_BUILD OR NOT BPR_BUILD_QT OR NOT BPR_BUILD_AGENT_INTEGRATIONS)
         message(FATAL_ERROR "Use app-release for the manual feedback course")
