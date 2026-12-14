@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2230"
 title: "bpr prompts check FILE: validate an exported prompt file before import"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0129"]
 depends_on: ["BPR-2229"]
 priority: "P3"
