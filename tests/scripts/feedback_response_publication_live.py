@@ -11,9 +11,12 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
-import tempfile
+import sys
 import uuid
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.contained_temporary_support import contained_temporary_directory
 from feedback_response_live_course import GitHub, THREADS, content, environment
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,7 +64,7 @@ def main() -> None:
         before = github.graphql(THREADS, **variables)['repository']['pullRequest']
         if len(before['reviewThreads']['nodes']) != 2 or before['headRefOid'] != head:
             raise RuntimeError('The live return and its two comments are not visible')
-        with tempfile.TemporaryDirectory(prefix='bpr-2575-live-') as folder:
+        with contained_temporary_directory(prefix='bpr-2575-live-') as folder:
             root = Path(folder).resolve()
             worktree = root / 'worktree'
             profile = root / 'profile'

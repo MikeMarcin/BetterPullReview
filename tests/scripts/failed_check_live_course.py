@@ -11,9 +11,12 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+import sys
 import uuid
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.contained_temporary_support import contained_temporary_directory
 from feedback_response_live_course import CourseFailure, GitHub, content, environment
 
 
@@ -123,7 +126,7 @@ def main() -> None:
         if before["head"]["sha"] != head or any(before[key] != after[key] for key in ("comments", "review_comments", "state")):
             raise CourseFailure("the reader changed the review")
 
-    with tempfile.TemporaryDirectory(prefix="bpr-checks-") as root:
+    with contained_temporary_directory(prefix="bpr-checks-") as root:
         course(Path(root).resolve() / "sample", inspect)
 
 
