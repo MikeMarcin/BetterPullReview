@@ -20,6 +20,7 @@
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_response_record.hpp"
 #include "bpr/core/local_draft.hpp"
+#include "bpr/core/thread_reply_carry.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -185,11 +186,19 @@ namespace bpr::core {
 	[[nodiscard]] auto stable_name(response_standing aStanding) noexcept -> std::string_view;
 	[[nodiscard]] auto response_standing_of(const feedback_response_record& aRecord) noexcept -> response_standing;
 
+	/// \brief A background refresh must not retire an in-flight reply,
+	/// resolution or review request. The push's own head check still runs.
+	[[nodiscard]] auto response_holds_reread(const feedback_response_record& aRecord) noexcept -> bool;
+
 	/// \brief A step's answer was lost: GitHub must be read before resuming.
 	[[nodiscard]] auto response_needs_read(const feedback_response_record& aRecord) noexcept -> bool;
 
 	/// \brief The commit the response must push and observe.
 	[[nodiscard]] auto response_head(const feedback_response_record& aRecord) noexcept -> std::string_view;
+
+	/// Follow only the exact draft revisions carried by this push. The next
+	/// step journals their new identities before any reply can be sent.
+	void follow_response_replies(feedback_response_record& aRecord, std::string_view aHead, std::span<const thread_reply_carry> aCarried) noexcept;
 	/// \brief Only a reply with an uncertain outcome can be reconciled from history.
 	[[nodiscard]] auto response_reply_pending_read(const response_step& aStep) noexcept -> bool;
 	/// \brief A newly read reviewer comment invalidates an approved reply.

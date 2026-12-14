@@ -4862,6 +4862,10 @@ function(bpr_verify_app_source_tree app_source_root)
 	# since, counts as resolved before a read shows it. No new GitHub
 	# write, grant, provider or transport; the production mutation branch
 	# is unchanged.
+    # [[BPR-2575]] The response observes its new head together with the
+    # private store's transfer of approved replies. Its background reread
+    # waits for the last remote step or a stop. The same publication host
+    # still checks each draft, conversation and grant.
     # [[BPR-2174]] reseal over d6bfd4ed3..608c9ab5c plus this slice.
     # The intervening 56ca5a558 adds queue-save refusal wording. The
     # intervening dfb5f2c49 journals Feedback steps, rechecks the observed
@@ -4922,7 +4926,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # Authoring and first answers receive the required output shapes.
     # No grant, target, credential or mutation branch changes.
     set(bpr_expected_production_app_manifest_digest
-        "d2e663a2cddf799494eb605885dbac59abdbe2ec5469b972a89bdf1ae5b13a81"
+        "78174fd93d74d5d6b9bac74816f7f9550c4855ff0a2bede90fb026c31ddac517"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

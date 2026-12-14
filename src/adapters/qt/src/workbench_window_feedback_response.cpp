@@ -97,6 +97,13 @@ namespace bpr::qt {
 
 	void workbench_window::set_feedback_response_local(feedback_response_local aDispatch) { FeedbackResponseLocal = std::move(aDispatch); }
 
+	void workbench_window::follow_feedback_replies(const std::string_view aHead, const std::span<const core::thread_reply_carry> aCarried)
+	{
+		if (FeedbackResponse) {
+			core::follow_response_replies(*FeedbackResponse, aHead, aCarried);
+		}
+	}
+
 	void workbench_window::set_feedback_response_github(feedback_response_github aDispatch) { FeedbackResponseGitHub = std::move(aDispatch); }
 
 	auto workbench_window::feedback_response_tick(const std::string& aName) const -> QCheckBox*

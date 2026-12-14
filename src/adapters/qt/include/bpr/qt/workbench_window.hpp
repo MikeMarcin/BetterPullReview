@@ -1932,6 +1932,7 @@ namespace bpr::qt {
 			std::function<void(const core::feedback_response_record&, std::function<void(std::optional<core::response_observed>)>)> Read;
 		};
 		void set_feedback_response_github(feedback_response_github aDispatch);
+		void follow_feedback_replies(std::string_view aHead, std::span<const core::thread_reply_carry> aCarried);
 		/// \brief The GitHub steps as bound: what the press calls, for a
 		/// course that drives the application's own steps.
 		[[nodiscard]] auto feedback_response_github_bound() const noexcept -> const feedback_response_github& { return FeedbackResponseGitHub; }

@@ -3,9 +3,9 @@
 // account (MikeMarcinTest) authored or reviews.
 //
 // Run by hand on macOS, never as a registered row: it signs in through the
-// GitHub CLI account `gh` has active and reads live GitHub. It asks for no
-// write, and a tests-enabled composition could not make one: its review
-// composer is read-only without a fixture. Between steps the course writes
+// GitHub CLI account `gh` has active. Only the named publication courses
+// write to the disposable target. Tests-on builds cannot publish inline
+// replies against live GitHub. Between steps the course writes
 // `at-STEP` into its root and waits for `go-STEP`, so an independent client
 // can read GitHub's own state at exactly that point.
 //
@@ -20,6 +20,10 @@
 //   --course failed-check --root DIR --pull N --login MikeMarcin
 //       [[BPR-2081]]. Read the synthetic failed and successful checks on
 //       BPR-Test. Stop at the offered question, before starting any agent.
+//   --course feedback-response --root DIR --pull N --path WORKTREE
+//       --login MikeMarcin --agent FIXTURE --author EXPECTED_BRANCH
+//       [[BPR-2575]]. Only through feedback_response_publication_live.py.
+//       Posts replies and pushes to the disposable BPR-Test branch.
 //   --course address-feedback --root DIR --pull N --path WORKTREE --login LOGIN
 //       RFC-BPR-0122. From Overview, opens the author's verified worktree
 //       on Feedback without an agent and checks the two review threads and
@@ -348,11 +352,12 @@ namespace {
 			fail("the navigation course cannot approve a pull request or ask an agent");
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "tour-import" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "address-feedback" && result.Course != "failed-check")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-update" && result.Course != "feedback-response" && result.Course != "address-feedback" && result.Course != "failed-check")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
 			|| (result.Course == "tour-import" && (result.Login != "MikeMarcin" && result.Login != "MikeMarcinTest"))
 			|| (result.Course == "failed-check" && (result.Login != "MikeMarcin" || !result.Agent.empty()))
+			|| (result.Course == "feedback-response" && (result.Path.empty() || result.Login != "MikeMarcin" || !result.Author.starts_with("bpr-three-presses/") || std::filesystem::canonical(result.Agent).filename() != "bpr_fixture_agent" || std::filesystem::exists(result.Root / "data")))
 			|| (result.Course == "address-feedback" && (result.Path.empty() || result.Login != "MikeMarcin"))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
 			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update") && result.Path.empty())) {
@@ -782,6 +787,84 @@ namespace {
 			require([&] { return ask && ask->isVisible() == offer; }, std::string{ "the correct question state for " } + name);
 			say(std::string{ "failed-check:" } + name + (offer ? ":offered" : ":absent"));
 		}
+	}
+
+	/// [[BPR-2575]]. A separate profile, the fixture agent, and the real
+	/// Git and GitHub dispatches. The driver owns the branch and reads
+	/// both the commits and the threads back independently after exit.
+	void feedback_response_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		open_pull(aWindow, aOptions.Pull);
+		require([&] {
+			return aWindow.showing_overview() && aWindow.author_worktree().PullRequest && aWindow.address_feedback_action()->isEnabled();
+		},
+				"Address feedback on the sample");
+		const auto sample = [&] {
+			const auto& pull = aWindow.author_worktree().PullRequest;
+			return pull && pull->Repository.Host == "github.com" && pull->Repository.Owner == "MikeMarcin" && pull->Repository.Name == "BPR-Test" && pull->HeadRepository == pull->Repository && pull->Number == static_cast<std::uint64_t>(aOptions.Pull) && pull->HeadRef == aOptions.Author;
+		};
+		if (!sample()) {
+			fail("unexpected live pull request or branch");
+		}
+		aWindow.agent_programs()->set_editor([&](const core::agent_entry& aStart, QWidget*) -> std::optional<core::agent_entry> {
+			auto entry    = aStart;
+			entry.Program = aOptions.Agent;
+			entry.Model   = "haiku";
+			return entry;
+		});
+		auto*      panel = aWindow.agent_panel();
+		const auto id    = QVariant::fromValue<qulonglong>(core::entry_profile_id(core::agent_protocol::claude_stream_json, 1U).value());
+		require([&] {
+			if (panel->profile_selector()->findData(id) < 0) {
+				aWindow.agent_programs()->add_agent(core::setup_agent::claude_code);
+			}
+			return panel->profile_selector()->findData(id) >= 0;
+		},
+				"the fixture agent is offered", std::chrono::seconds{ 60 });
+		panel->profile_selector()->setCurrentIndex(panel->profile_selector()->findData(id));
+		aWindow.settings()->hide();
+
+		require([&] { return aWindow.local_draft() && aWindow.local_draft()->feedback_agent_ready(); }, "the fixture agent is ready for Feedback", std::chrono::seconds{ 45 });
+		aWindow.set_author_folder_chooser([path = QString::fromStdString(aOptions.Path)](const QString&, const QString&) { return path; });
+		const auto observe = QObject::connect(aWindow.statusBar(), &QStatusBar::messageChanged, &aWindow, [](const QString& aMessage) {
+			if (aMessage.contains(QStringLiteral("repl"), Qt::CaseInsensitive)) {
+				say("feedback-response:notice " + text(aMessage.left(140)));
+			}
+		});
+		say("feedback-response:1 Address feedback");
+		aWindow.address_feedback_action()->trigger();
+		require([&] { return aWindow.showing_local_draft() && aWindow.author_feedback_page()->isVisible(); }, "the associated draft");
+		auto* const implement = aWindow.feedback_implement_button();
+		if (!wait_for([&] { return aWindow.feedback_stage_shown() == core::feedback_stage::proposal && implement->isVisible() && implement->isEnabled(); }, "the fixture agent proposed fixes", std::chrono::seconds{ 90 })) {
+			fail("proposal unavailable: " + text(aWindow.feedback_evaluation_line()->text()) + " " + text(implement->toolTip()));
+		}
+		say("feedback-response:2 Implement");
+		implement->click();
+		auto* const send  = aWindow.feedback_respond_button();
+		const auto  ready = wait_for([&] {
+			if (aWindow.feedback_stage_shown() != core::feedback_stage::changes_and_replies || !send->isVisible() || !send->isEnabled()) {
+				return false;
+			}
+			const auto now = aWindow.feedback_response_plan();
+			return now && now->Commit && now->Replies.size() == 2U;
+		},
+									 "the commit and two saved replies", std::chrono::seconds{ 60 });
+		const auto  plan  = aWindow.feedback_response_plan();
+		say("feedback-response:plan sample=" + std::to_string(sample()) + " button=" + text(send->text()) + " commit=" + std::to_string(plan && plan->Commit) + " replies=" + std::to_string(plan ? plan->Replies.size() : 0U) + " branch=" + std::to_string(plan && plan->Branch == aOptions.Author) + " unpushed=" + std::to_string(plan ? plan->Unpushed : 0U) + " items=" + std::to_string(aWindow.feedback_shown().Items.size()));
+		if (!ready || !sample() || !plan || plan->Branch != aOptions.Author || !plan->Commit || plan->Unpushed != 0U || plan->Replies.size() != 2U || std::ranges::any_of(plan->Replies, &core::response_reply::HeldBack) || std::ranges::any_of(plan->Resolve, &core::response_choice::Ticked) || std::ranges::any_of(plan->Rerequest, [](const auto& aChoice) { return aChoice.Ticked && aChoice.Name != "MikeMarcinTest"; }) || send->text() != QStringLiteral("Push and post replies")) {
+			fail("expected one commit and two replies on the disposable branch, no resolutions, only the sample reviewer");
+		}
+		say("feedback-response:3 Push and post replies");
+		send->click();
+		const auto standing = [&] { return aWindow.feedback_response_shown() ? core::response_standing_of(*aWindow.feedback_response_shown()) : core::response_standing::none; };
+		require([&] { return standing() == core::response_standing::published || standing() == core::response_standing::stopped; }, "the response is terminal");
+		if (standing() != core::response_standing::published) {
+			for (const auto& step : aWindow.feedback_response_shown()->Steps) {
+				say("feedback-response:step " + std::to_string(static_cast<int>(step.Kind)) + " state=" + std::to_string(static_cast<int>(step.State)));
+			}
+			fail("the response stopped: " + text(send->text()) + " " + text(send->toolTip()));
+		}
+		say("feedback-response:published");
 	}
 
 	void address_feedback_course(const options& aOptions, qt::workbench_window& aWindow)
@@ -2886,6 +2969,15 @@ try {
 	QApplication qtApplication{ argc, argv };
 	QApplication::setQuitOnLastWindowClosed(false);
 	const auto chosen = parse(QCoreApplication::arguments());
+#if defined(BPR_LIVE_FEEDBACK_COURSE)
+	if (chosen.Course != "feedback-response" || std::filesystem::canonical(chosen.Agent) != std::filesystem::canonical(std::filesystem::path{ QCoreApplication::applicationDirPath().toStdString() } / "bpr_fixture_agent")) {
+		fail("this executable only runs the feedback course with its adjacent fixture agent");
+	}
+#else
+	if (chosen.Course == "feedback-response") {
+		fail("use the tests-disabled live_feedback course for inline publication");
+	}
+#endif
 	if (chosen.Course == "tour-import" && (std::filesystem::exists(chosen.Root / "data") || std::filesystem::exists(chosen.Root / "tour-import.json"))) {
 		fail("tour import needs a fresh root");
 	}
@@ -2926,7 +3018,7 @@ try {
 
 	app::github_application* owner    = nullptr;
 	auto                     terminal = false;
-	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "live-draft" || chosen.Course == "live-draft-push" }, [&](app::profile_desktop_startup_result aResult) {
+	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "live-draft" || chosen.Course == "live-draft-push" || chosen.Course == "feedback-response" }, [&](app::profile_desktop_startup_result aResult) {
 		terminal = true;
 		if (aResult) {
 			owner = *aResult;
@@ -2994,6 +3086,11 @@ try {
 			fail("the failed-check course requires the designated author");
 		}
 		failed_check_course(chosen, *window);
+	} else if (chosen.Course == "feedback-response") {
+		if (login != chosen.Login) {
+			fail("the owner must be the active account");
+		}
+		feedback_response_course(chosen, *window);
 	} else if (chosen.Course == "address-feedback") {
 		if (login != "MikeMarcin") {
 			fail("the Address feedback course requires the designated author");

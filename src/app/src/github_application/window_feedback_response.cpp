@@ -21,13 +21,23 @@
 #include "bpr/core/feedback_response.hpp"
 #include "review_mutation_execution_authority.hpp"
 
+#include <QTimer>
 #include <algorithm>
+#include <chrono>
+#include <memory>
 #include <string>
 #include <utility>
 
 namespace bpr::app {
 	namespace {
 		using answer = qt::workbench_window::feedback_response_answer;
+
+		[[nodiscard]] auto waiting_for_replies(const std::optional<core::feedback_response_record>& aPlan) -> bool
+		{
+			return aPlan && std::ranges::any_of(aPlan->Steps, [](const core::response_step& aStep) {
+					   return aStep.Kind == core::response_step_kind::reply && aStep.State == core::response_step_state::waiting;
+				   });
+		}
 
 		/// How many reads the observation waits through for GitHub's head.
 		constexpr auto response_rereads = std::uint32_t{ 6U };
@@ -55,7 +65,50 @@ namespace bpr::app {
 						return;
 					}
 					const auto& snapshot = *WindowRead->accepted_snapshot();
-					ResponseObservation  = response_observation{ .Head = std::move(aHead), .Asked = snapshot.Snapshot, .Answer = std::move(aAnswer) };
+					const auto  replies  = waiting_for_replies(Window->feedback_response_shown());
+					if (replies && PrivateReview && !SharedDrafts) {
+						aAnswer(core::response_outcome::failed, "the replies cannot be restored in this window");
+						return;
+					}
+					// A replacement, cancellation or terminal answer releases the
+					// observation. Neither callback can complete a later press.
+					auto completion     = std::make_shared<answer>(std::move(aAnswer));
+					ResponseObservation = response_observation{
+						.Head = std::move(aHead), .Asked = snapshot.Snapshot, .Answer = [completion](core::response_outcome aResult, std::string aWhy) {
+							(*completion)(aResult, std::move(aWhy));
+						}
+					};
+					// [[BPR-2575]]. A push changes the private draft owner. Its
+					// restore moves each unsent thread reply to a fresh id. Only
+					// that transaction can identify the approved revision again.
+					if (replies && PrivateReview && SharedDrafts) {
+						const auto authority = SharedDrafts->authority();
+						const auto request   = std::weak_ptr<answer>{ completion };
+						PrivateReview->on_restore([this, authority, request](core::git_commit_oid aRestored, std::span<const core::thread_reply_carry> aCarried, bool aAccepted) {
+							if (request.expired() || Closing || !ResponseObservation || core::canonical_hex(aRestored).view() != ResponseObservation->Head) {
+								return;
+							}
+							auto expected                = authority;
+							expected.Target.ExpectedHead = aRestored;
+							if (!aAccepted || !SharedDrafts || SharedDrafts->authority() != expected || ReadDrafts.lock() != SharedDrafts) {
+								auto failed = std::move(ResponseObservation->Answer);
+								ResponseObservation.reset();
+								failed(core::response_outcome::failed, "the replies on the pushed commit could not be restored");
+								return;
+							}
+							Window->follow_feedback_replies(ResponseObservation->Head, aCarried);
+							observe_feedback_response();
+						});
+						// An unavailable private review can finish without a
+						// restore. Bound that wait and never answer a later press.
+						QTimer::singleShot(std::chrono::seconds{ 90 }, Window.get(), [this, request] {
+							if (!request.expired() && !Closing && ResponseObservation) {
+								auto failed = std::move(ResponseObservation->Answer);
+								ResponseObservation.reset();
+								failed(core::response_outcome::failed, "the replies on the pushed commit are not ready");
+							}
+						});
+					}
 					reread_after_publication();
 				},
 			.Reply = [this](core::response_step aStep, std::string aText, answer aAnswer) { post_response_reply(std::move(aStep), std::move(aText), std::move(aAnswer)); },
@@ -110,6 +163,10 @@ namespace bpr::app {
 		const auto& snapshot = *WindowRead->accepted_snapshot();
 		if (ResponseObservation && ResponseObservation->Asked != std::optional{ snapshot.Snapshot }) {
 			if (std::string{ snapshot.PullRequest.HeadOid.value() } == ResponseObservation->Head) {
+				if (PrivateReview && waiting_for_replies(Window->feedback_response_shown())
+					&& (!SharedDrafts || ReadDrafts.lock() != SharedDrafts || core::canonical_hex(SharedDrafts->authority().Target.ExpectedHead).view() != ResponseObservation->Head)) {
+					return;
+				}
 				auto done = std::move(ResponseObservation->Answer);
 				ResponseObservation.reset();
 				done(core::response_outcome::done, { });

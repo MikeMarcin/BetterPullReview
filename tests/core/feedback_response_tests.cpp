@@ -13,6 +13,7 @@
 #include "bpr/core/feedback_response.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -231,6 +232,35 @@ namespace {
 		expect(core::response_reply_text(record.Steps[4].Text, record.Steps[4].Fixed, record.Made) == "I could not; it needs a design.", "another reply is posted as written");
 	}
 
+	void replies_follow_only_the_approved_revision()
+	{
+		auto record = core::start_response_step(run(pressed(), 2U), 2U);
+		expect(!core::response_holds_reread(record), "observing the push requires a fresh read");
+		for (auto step = std::size_t{ 3U }; step < 7U; ++step) {
+			const auto posting = core::start_response_step(run(pressed(), step), step);
+			expect(core::response_holds_reread(posting), "a background reread cannot retire a publication in progress");
+			expect(!core::response_holds_reread(core::settle_response_step(posting, step, response_outcome::failed, "refused")), "a stopped response releases the read");
+		}
+		expect(!core::response_holds_reread(run(pressed(), 7U)), "a completed response releases the read");
+		const auto initial = record;
+		const auto moves   = std::array{ core::thread_reply_carry{ 11U, 3U, 21U }, core::thread_reply_carry{ 12U, 2U, 22U } };
+		core::follow_response_replies(record, head, moves);
+		expect(record == initial, "a different head carries no authority");
+		core::follow_response_replies(record, made, moves);
+		auto expected              = initial;
+		expected.Steps[3].Draft    = 21U;
+		expected.Steps[3].Revision = 1U;
+		expect(record == expected, "the approved revision alone follows the carry, never a later edit");
+		const auto recovered = core::decode_feedback_response(core::encode_feedback_response(record));
+		expect(recovered && recovered->Steps[2].State == response_step_state::failed && recovered->Steps[2].Unknown
+				   && recovered->Steps[3] == expected.Steps[3] && recovered->Steps[4] == expected.Steps[4],
+			   "after interruption the read needs confirmation and the journal keeps the approved reply identities");
+		auto       finished  = run(pressed(), 7U);
+		const auto published = finished;
+		core::follow_response_replies(finished, made, moves);
+		expect(finished == published, "a later restore never rewrites completed replies");
+	}
+
 	void failures_stop_in_order()
 	{
 		// A refused commit or hook posts nothing.
@@ -370,6 +400,7 @@ auto main() -> int
 	plan_is_exact();
 	identity_binds_the_press();
 	steps_in_order();
+	replies_follow_only_the_approved_revision();
 	failures_stop_in_order();
 	lost_answer_reads_first();
 	done_items_and_the_record();

@@ -469,6 +469,14 @@ namespace bpr::core {
 																																	   : response_standing::running;
 	}
 
+	auto response_holds_reread(const feedback_response_record& aRecord) noexcept -> bool
+	{
+		return std::ranges::any_of(aRecord.Steps, [](const response_step& aStep) {
+			return aStep.State == response_step_state::running
+				&& (aStep.Kind == response_step_kind::reply || aStep.Kind == response_step_kind::resolve || aStep.Kind == response_step_kind::request_review);
+		});
+	}
+
 	auto response_needs_read(const feedback_response_record& aRecord) noexcept -> bool
 	{
 		return std::ranges::any_of(aRecord.Steps, [](const response_step& aStep) { return aStep.State == response_step_state::failed && aStep.Unknown; });
@@ -477,6 +485,25 @@ namespace bpr::core {
 	auto response_head(const feedback_response_record& aRecord) noexcept -> std::string_view
 	{
 		return aRecord.Commit ? aRecord.Made : aRecord.Head;
+	}
+
+	void follow_response_replies(feedback_response_record& aRecord, const std::string_view aHead, const std::span<const thread_reply_carry> aCarried) noexcept
+	{
+		if (aHead.empty() || response_head(aRecord) != aHead || !std::ranges::any_of(aRecord.Steps, [](const response_step& aStep) {
+				return aStep.Kind == response_step_kind::observe && aStep.State == response_step_state::running;
+			})) {
+			return;
+		}
+		for (auto& step : aRecord.Steps) {
+			if (step.Kind != response_step_kind::reply || step.State != response_step_state::waiting) {
+				continue;
+			}
+			const auto found = std::ranges::find(aCarried, step.Draft, &thread_reply_carry::Previous);
+			if (found != aCarried.end() && found->Revision == step.Revision && found->Current > found->Previous) {
+				step.Draft    = found->Current;
+				step.Revision = 1U;
+			}
+		}
 	}
 
 	auto response_reply_pending_read(const response_step& aStep) noexcept -> bool

@@ -7,6 +7,7 @@
 #include "bpr/application/remembered_connection_host.hpp"
 #include "bpr/core/anonymous_read_policy.hpp"
 #include "bpr/core/diff_compute.hpp"
+#include "bpr/core/feedback_response.hpp"
 #include "bpr/core/github_transition.hpp"
 #include "bpr/core/github_window_read.hpp"
 #include "bpr/core/refresh_feedback.hpp"
@@ -132,7 +133,11 @@ namespace bpr::app {
 			return;
 		}
 		const auto reading = WindowRead->state().PendingPullRequest.has_value();
-		const auto step    = core::decide_reread({ .Owed = RereadOwed, .Quiet = RereadQuiet, .Reading = reading, .Composing = Window->composing() });
+		// [[BPR-2575]]. A refresh after one reply retires the mutation
+		// host the next reply still needs. Coalesce these reads until the
+		// sequence finishes or stops. The head observation runs as usual.
+		const auto& response = Window->feedback_response_shown();
+		const auto  step     = response && core::response_holds_reread(*response) ? core::reread_step::wait : core::decide_reread({ .Owed = RereadOwed, .Quiet = RereadQuiet, .Reading = reading, .Composing = Window->composing() });
 		if (step == core::reread_step::wait) {
 			// A read under way pays it when it settles: its update schedules
 			// this again. Writing is asked about again shortly.
