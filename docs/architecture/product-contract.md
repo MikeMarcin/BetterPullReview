@@ -397,7 +397,20 @@ and offers two ways:
   the pull request's head repository (and one its base), it is on the pull
   request's head branch, and its head is the pull request's or ahead of it.
   Any other folder is refused with the one thing that is wrong and what to
-  do: nothing is fetched or moved to make them agree.
+  do: choosing fetches and moves nothing. A folder refused because it lacks
+  the pull request's head or is behind it offers **Fetch and Update** beside
+  the reason ([[BPR-2633]]; owner, 2026-12-15, after a merge made on GitHub:
+  "It had no recovery mechanism even though it could offer to run git pull
+  for me"). On that press the author's own Git fetches the pull request's
+  head (its branch from the head remote, or a fork's `refs/pull/N/head`
+  from the base), then fast-forwards the checked-out branch to it with
+  `merge --ff-only`, no hook and no autostash, only when no tracked file has
+  uncommitted changes, no merge or rebase is in progress and the move is a
+  fast-forward; the folder is then judged again and, accepted, becomes the
+  worktree. Diverged history, uncommitted changes, an unfinished merge or
+  rebase, a failed fetch and a fast-forward Git refuses are each refused by
+  name with the branch, index and files as they were; nothing is reset,
+  merged into or discarded. The row's tip shows both commands.
 - **Set Up a Worktree…** asks for a clone of the repository and where the
   worktree goes (beside the clone unless another folder is named; the folder
   is named for the clone and the pull request's number). The dialog shows the
@@ -434,8 +447,9 @@ a second one is never added. The author can still name another clone.
 A clone of the base repository serves a pull request from a fork: its branch
 is fetched from the base remote as `refs/pull/N/head`, and the new local
 branch tracks nothing BetterPullReview guessed. A branch behind or diverged
-from GitHub's is still refused and never moved; the refusal names where it is
-checked out and says to pull there.
+from GitHub's is still refused and never moved unasked; the refusal names
+where it is checked out, and Fetch and Update fast-forwards one that is
+behind.
 
 A remembered worktree is checked before it is reopened: if its folder is gone
 or it is on another branch, the row says so in plain words and the clones are
@@ -525,10 +539,14 @@ items are failed required checks on the head, Overview offers **Fix the
 failure**. Opening Feedback sends nothing to GitHub.
 
 With a local draft already associated with the pull request it opens that
-draft in Author on its **Feedback** tab. With none it asks for the folder
-where the branch is checked out, through the same chooser as Choose
-Existing…, and judges it exactly as Choose Existing… does; an accepted folder's
-draft opens on Feedback, and a refused one leaves the reason in Author. The
+draft in Author on its **Feedback** tab. With none it opens Author on its
+**Workflow** tab and opens no folder chooser by itself ([[BPR-2632]]): the
+worktree row and This update offer **Choose Existing…**, **Set Up a
+Worktree…** and, when one is found, its use. A folder given there while the
+pull request is shown is judged exactly as Choose Existing… judges any; an
+accepted folder's draft opens on Feedback, and a refused one leaves the reason
+in Author, where another folder can still be given. Showing another pull
+request drops the press. The
 Feedback tab, shown only for a draft associated with a pull request, says how
 the worktree's branch stands to the pull request: **At the pull request's
 head** or **Ahead of the pull request**, naming the commits, or, when it is

@@ -193,6 +193,7 @@ namespace bpr::qt {
 		LocalChangesShown = false;
 		FeedbackEvaluationWanted.reset();
 		FeedbackTabWanted = false;
+		FeedbackWorktreeAsked.reset();
 		LocalOpenedFor.clear();
 		if (LocalDraftObserver) {
 			LocalDraftObserver(false);

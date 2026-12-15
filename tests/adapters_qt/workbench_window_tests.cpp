@@ -1923,6 +1923,7 @@ namespace {
 		auto        setUps    = 0;
 		auto        stops     = 0;
 		auto        dismissed = 0;
+		auto        updates   = 0;
 		auto        titles    = QStringList{ };
 		auto        answer    = QString{ };
 
@@ -1947,6 +1948,7 @@ namespace {
 			.Stop           = [&stops] { ++stops; },
 			.Dismiss        = [&dismissed] { ++dismissed; },
 			.Open           = [&opened](const core::local_draft_id& aDraft) { opened.push_back(aDraft.Value); },
+			.Update         = [&updates] { ++updates; },
 		});
 		auto pullRequest             = core::pull_request_checkout{ };
 		pullRequest.Repository.Host  = "ghe.example.test";
@@ -1981,8 +1983,9 @@ namespace {
 		expect(titles.size() == 2 && chosen == std::vector<std::string>{ "/work/engine" }, "the folder named goes to the host");
 
 		// RFC-BPR-0122 ([[BPR-2105]]). Address feedback in the header: shown
-		// only while offered; with no draft it asks for the folder with the
-		// same chooser, and with one it opens that draft, asking nothing.
+		// only while offered; with no draft Author asks for the worktree on
+		// its Workflow tab, opening no chooser by itself ([[BPR-2632]]), and
+		// with one it opens that draft, asking nothing.
 		{
 			auto* const page   = aWindow.overview_page();
 			auto* const button = page->address_feedback_button();
@@ -1991,12 +1994,37 @@ namespace {
 			aWindow.set_address_feedback_offer(true);
 			expect(button->isVisibleTo(page) && button->text() == QStringLiteral("Address feedback") && action->isVisible() && action->isEnabled(),
 				   "offered, it ends the Overview's title line and is in the Pull Request menu");
+			// Owner: "When I clicked address feedback it went to the author
+			// tab and immediately opened up a file/folder dialog which was
+			// confusing and wrong." From Review, with Author last on Tour.
+			aWindow.author_tabs()->setCurrentIndex(1);
+			aWindow.choose_modality(qt::review_modality::review);
+			process_events();
 			answer = QString{ };
 			button->click();
-			expect(titles.size() == 3 && chosen.size() == 1 && opened.empty(), "with no draft it asks for the folder; cancelled, nothing is chosen");
+			process_events();
+			expect(titles.size() == 2 && chosen.size() == 1 && opened.empty() && QApplication::activeModalWidget() == nullptr,
+				   "with no draft the press opens no folder chooser and no dialog, and chooses nothing");
+			expect(aWindow.current_modality() == qt::review_modality::author && aWindow.author_tabs()->currentIndex() == 0 && aWindow.address_feedback_asking(),
+				   "it opens Author on its Workflow tab, waiting for the worktree");
+			expect(shown(row("authorChooseWorktree")) && shown(row("authorSetUpWorktree")) && shownAsk(asked("workbenchAuthorChooseWorktree")),
+				   "where Choose Existing… and Set Up a Worktree… ask for it");
+			asked("workbenchAuthorChooseWorktree")->click();
+			expect(titles.size() == 3 && chosen.size() == 1 && opened.empty() && aWindow.address_feedback_asking(),
+				   "Choose Existing… opens the chooser; cancelled, nothing is chosen and the press still waits");
 			answer = QStringLiteral("/work/feedback");
 			action->trigger();
-			expect(titles.size() == 4 && chosen.back() == "/work/feedback" && opened.empty(), "the folder named goes to the host to be judged");
+			expect(titles.size() == 3 && chosen.size() == 1, "the menu's Address Feedback opens no chooser either");
+			row("authorChooseWorktree")->click();
+			expect(titles.size() == 4 && chosen.back() == "/work/feedback" && opened.empty() && aWindow.address_feedback_asking(),
+				   "the folder named goes to the host to be judged, the press still waiting to open Feedback");
+			auto elsewhere                = worktree;
+			elsewhere.PullRequest->Number = 8U;
+			aWindow.present_author_worktree(elsewhere);
+			process_events();
+			expect(!aWindow.address_feedback_asking(), "another pull request shown drops the press");
+			aWindow.present_author_worktree(worktree);
+			process_events();
 			auto associated       = worktree;
 			associated.Associated = core::local_draft_id{ std::string(32U, 'f') };
 			aWindow.present_author_worktree(associated);
@@ -2045,6 +2073,68 @@ namespace {
 			   "a refused folder says why and what to do: " + (reason != nullptr ? plain(reason->text()).toStdString() : std::string{ }));
 		expect(shownAsk(aAsk.findChild<QLabel*>(QStringLiteral("workbenchAuthorAskReason"))) && shown(row("authorChooseWorktree")) && shown(row("authorSetUpWorktree")),
 			   "the ask says the same, and both ways are offered again");
+		expect(row("authorUpdateWorktree") == nullptr && !shownAsk(asked("workbenchAuthorUpdateWorktree")), "a refusal Fetch and Update cannot mend offers no update");
+
+		// [[BPR-2633]]. Owner, 2026-12-15: a merge made on GitHub left the
+		// checkout without the head. The refusal offers Fetch and Update beside
+		// it, in the row and in This update, and the press goes to the host.
+		{
+			auto missing     = application::author_worktree_outcome{ };
+			missing.Refusal  = core::worktree_refusal::head_missing;
+			missing.Location = "/work/engine";
+			missing.Branch   = "agent/search-ranking";
+			missing.Head     = core::parse_git_commit_oid(std::string(40U, 'b'));
+			missing.Update   = core::plan_worktree_update(pullRequest, "/work/engine", "agent/search-ranking",
+														  core::worktree_verdict{ .Refusal = core::worktree_refusal::head_missing, .HeadRemote = "origin", .BaseRemote = "origin" });
+			expect(missing.Update.has_value(), "the core plans the update");
+			worktree.Outcome = missing;
+			worktree.Offer   = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Updatable = true });
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			auto* const update = row("authorUpdateWorktree");
+			expect(shown(update) && update->text() == QStringLiteral("Fetch and Update") && update->toolTip().contains(QStringLiteral("merge --ff-only"))
+					   && update->toolTip().contains(QStringLiteral("fetch --no-tags")) && update->toolTip().contains(QStringLiteral("Never a reset")),
+				   "the row offers Fetch and Update, its tip naming both commands: " + (update != nullptr ? update->toolTip().toStdString() : std::string{ }));
+			auto* const because = workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"));
+			expect(shown(because) && plain(because->text()).contains(QStringLiteral("Fetch and Update fetches it")),
+				   "the reason says what Fetch and Update does: " + (because != nullptr ? plain(because->text()).toStdString() : std::string{ }));
+			update->click();
+			expect(updates == 1, "the row's press goes to the host");
+			auto* const askUpdate = asked("workbenchAuthorUpdateWorktree");
+			expect(shownAsk(askUpdate) && askUpdate->toolTip().contains(QStringLiteral("merge --ff-only")), "This update offers it too");
+			askUpdate->click();
+			expect(updates == 2, "and its press goes to the host");
+			worktree.Activity = core::worktree_activity::updating;
+			worktree.Outcome.reset();
+			worktree.Offer = { };
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			expect(row("authorUpdateWorktree") == nullptr && !shownAsk(asked("workbenchAuthorUpdateWorktree")) && workflow->text().contains(QStringLiteral("Fetching and updating the worktree…")),
+				   "while it runs the row says so and offers nothing");
+			auto dirty        = missing;
+			dirty.Refusal     = core::worktree_refusal::uncommitted_changes;
+			worktree.Activity = core::worktree_activity::idle;
+			worktree.Outcome  = dirty;
+			worktree.Offer    = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Updatable = true });
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			auto* const dirtyReason = workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"));
+			expect(shown(dirtyReason) && plain(dirtyReason->text()).contains(QStringLiteral("not committed")) && plain(dirtyReason->text()).contains(QStringLiteral("Nothing in it was changed"))
+					   && shown(row("authorUpdateWorktree")),
+				   "a dirty tree is named, that nothing changed, and Fetch and Update is offered again: " + (dirtyReason != nullptr ? plain(dirtyReason->text()).toStdString() : std::string{ }));
+			auto apart    = missing;
+			apart.Refusal = core::worktree_refusal::diverged;
+			apart.Update.reset();
+			worktree.Outcome = apart;
+			worktree.Offer   = offered;
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			expect(row("authorUpdateWorktree") == nullptr && plain(workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"))->text()).contains(QStringLiteral("cannot be fast-forwarded")),
+				   "diverged history offers no update and says why");
+			worktree.Outcome = refused;
+			aWindow.present_author_worktree(worktree);
+			process_events();
+		}
 
 		// Set Up a Worktree…: the dialog, the plan for the clone named, the
 		// commands before they run, the run, a refusal and the accepted end.
@@ -11541,7 +11631,7 @@ namespace {
 		// tab, the code's menu offers its lines for that stop. Taken, the stop
 		// is pointed at them through the editor's own retarget and the tour's
 		// tab is in front at the stop, still being written.
-		const auto lines_action = [](const QMenu& aMenu) -> QAction* {
+		const auto linesAction = [](const QMenu& aMenu) -> QAction* {
 			const auto offered = aMenu.actions();
 			const auto found   = std::ranges::find_if(offered, [](const QAction* aAction) { return aAction->objectName() == QStringLiteral("useLinesForTourStopAction"); });
 			return found != offered.end() ? *found : nullptr;
@@ -11550,7 +11640,7 @@ namespace {
 			fired.clear();
 			auto* const pane = window.comparison_surface()->right_pane();
 			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
-			auto* const use  = lines_action(*code);
+			auto* const use  = linesAction(*code);
 			expect(use != nullptr && use->text() == QStringLiteral("Use these lines for stop 1") && use->toolTip().contains(QStringLiteral("No code is copied")),
 				   "the code's menu offers these lines for the stop being written, by its number");
 			use->trigger();
@@ -11572,7 +11662,7 @@ namespace {
 		{
 			auto* const pane = window.comparison_surface()->right_pane();
 			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
-			expect(lines_action(*code) == nullptr, "with no stop being written the code's menu offers no lines for one");
+			expect(linesAction(*code) == nullptr, "with no stop being written the code's menu offers no lines for one");
 			delete code;
 		}
 		outline->setFocus(Qt::OtherFocusReason);
@@ -23551,8 +23641,7 @@ namespace {
 		// Show in Discuss opens the remembered layout, and in the List the
 		// thread opens under its row.
 		{
-			auto* const finder  = window.finder();
-			const auto  lateRow = std::string{ "row:review-thread:late/review-comment:late-1" };
+			auto* const finder = window.finder();
 			window.choose_modality(qt::review_modality::review);
 			process_events();
 			cards->open_thread_at("review-thread:late", "review-comment:late-2");

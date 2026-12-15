@@ -50,6 +50,9 @@ namespace bpr::application {
 		bool Created = false;
 		/// Git's own words after a refused fetch or add, bounded.
 		std::string Message;
+		/// [[BPR-2633]]. A folder refused for lacking the pull request's head
+		/// or being behind it: what Fetch and Update would run there.
+		std::optional<core::worktree_update_plan> Update;
 
 		[[nodiscard]] auto accepted() const noexcept -> bool { return Refusal == core::worktree_refusal::none && Draft.has_value(); }
 		auto               operator<=>(const author_worktree_outcome&) const = default;
@@ -69,6 +72,15 @@ namespace bpr::application {
 	[[nodiscard]] auto adopt_pull_request_worktree(local_draft_store& aStore, workspace_source_port& aSource, local_draft_git_port& aGit, std::string_view aLocation,
 												   const core::pull_request_checkout& aPullRequest, core::local_draft_id aNewId, std::int64_t aNow, std::stop_token aStop,
 												   author_git_port* aAuthorGit = nullptr, std::optional<local_draft_discovery>* aObserved = nullptr) -> author_worktree_outcome;
+
+	/// \brief [[BPR-2633]]. Fetch and Update through the author's own Git:
+	/// the plan's fetch, then `git status`, the merge or rebase in progress
+	/// and how the branch stands to the pull request's head, read as data;
+	/// the core decides; only its fast-forward moves the branch. A refusal
+	/// leaves the worktree's branch, index and files as they were (the fetch
+	/// writes only the remote's tracking ref). An outcome with no refusal is
+	/// a worktree to judge again; it carries no draft.
+	[[nodiscard]] auto update_pull_request_worktree(author_git_port& aGit, const core::worktree_update_plan& aPlan, std::stop_token aStop) -> author_worktree_outcome;
 
 	/// \brief [[BPR-2510]]. Lists a clone's worktrees and branches with the
 	/// author's own Git (read-only: `worktree list --porcelain` and
@@ -254,6 +266,9 @@ namespace bpr::application {
 		void plan(std::string aClone, std::string aParent);
 		/// \brief Set Up Worktree: runs the plan last published, then judges the new folder.
 		void set_up();
+		/// \brief [[BPR-2633]]. Fetch and Update: runs the update the last
+		/// refusal planned, then judges the folder again.
+		void update();
 		/// \brief The dialog was closed: the plan and a refusal shown in it are dropped.
 		void dismiss_plan();
 		/// \brief Stops what is running; what happened is then reported.

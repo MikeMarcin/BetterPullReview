@@ -455,6 +455,102 @@ namespace {
 		offer = core::decide_worktree_offer({ .PullRequest = true, .Associated = true, .GitAvailable = true, .Found = true });
 		expect(offer.Open && !offer.UseFound, "one already set up is opened");
 	}
+
+	/// [[BPR-2633]]. Fetch and Update. Owner, 2026-12-15: a merge made on
+	/// GitHub left the checkout without the pull request's head, and nothing
+	/// offered to bring it up to it.
+	void test_fetch_and_update()
+	{
+		const auto request = pull_request();
+		// Only a missing head or a branch behind the pull request is planned for.
+		auto verdict = core::decide_worktree_choice(request, checkout(head_relation::unknown));
+		expect(verdict.Refusal == worktree_refusal::head_missing && verdict.HeadRemote == "origin" && verdict.BaseRemote == "origin", "a missing head is refused with its remotes");
+		const auto plan = core::plan_worktree_update(request, "/work/engine/", "agent/search-ranking", verdict);
+		expect(plan.has_value() && plan->Worktree == "/work/engine" && plan->Branch == "agent/search-ranking" && plan->Head == commit('a'), "the update is planned for that worktree and branch");
+		expect(plan->Fetch.Directory == "/work/engine" && plan->Fetch.Remote == "origin" && plan->Fetch.Branches == std::vector<std::string>{ "agent/search-ranking" }
+				   && plan->Fetch.PullRequest == 0U
+				   && plan->Fetch.Text
+					   == "git -c core.hooksPath=/dev/null fetch --no-tags --no-recurse-submodules origin +refs/heads/agent/search-ranking:refs/remotes/origin/agent/search-ranking",
+			   "its fetch is the head branch's, from the head remote, hooks off: " + plan->Fetch.Text);
+		expect(plan->FastForward.Directory == "/work/engine" && plan->FastForward.Target == commit('a')
+				   && plan->FastForward.Text == "git -c core.hooksPath=/dev/null -c merge.autoStash=false merge --ff-only --no-stat " + std::string(40U, 'a'),
+			   "its move is a fast-forward only, to the pull request's head: " + plan->FastForward.Text);
+		expect(core::make_worktree_fast_forward_command("relative", commit('a')) == std::nullopt, "a relative worktree runs nothing");
+		verdict = core::decide_worktree_choice(request, checkout(head_relation::behind));
+		expect(verdict.Refusal == worktree_refusal::behind && core::plan_worktree_update(request, "/work/engine", "agent/search-ranking", verdict).has_value(), "behind is planned for");
+		for (const auto relation : { head_relation::diverged, head_relation::same, head_relation::ahead }) {
+			const auto other = core::decide_worktree_choice(request, checkout(relation));
+			expect(!core::plan_worktree_update(request, "/work/engine", "agent/search-ranking", other), "diverged, at and ahead of the head are not");
+		}
+		auto elsewhere   = checkout(head_relation::unknown);
+		elsewhere.Branch = "main";
+		expect(!core::plan_worktree_update(request, "/work/engine", "main", core::decide_worktree_choice(request, elsewhere)), "nor is another branch");
+		// A fork's pull request with no remote for the fork: its base's refs/pull/N/head.
+		auto fork                 = request;
+		fork.HeadRepository.Owner = "contributor";
+		const auto forked         = core::decide_worktree_choice(fork, checkout(head_relation::unknown));
+		const auto fromBase       = core::plan_worktree_update(fork, "/work/engine", "agent/search-ranking", forked);
+		expect(fromBase && fromBase->Fetch.Remote == "origin" && fromBase->Fetch.PullRequest == 128U && fromBase->Fetch.Branches.empty(), "a fork's head is fetched from its base");
+
+		// The refusals it mends, and those it offers again after.
+		for (const auto refusal : { worktree_refusal::head_missing, worktree_refusal::behind, worktree_refusal::fetch_failed, worktree_refusal::uncommitted_changes,
+									worktree_refusal::operation_in_progress, worktree_refusal::update_failed, worktree_refusal::cancelled }) {
+			expect(core::worktree_update_mends(refusal), "mended or offered again: " + std::string{ core::stable_name(refusal) });
+		}
+		for (const auto refusal : { worktree_refusal::diverged, worktree_refusal::head_not_fetched, worktree_refusal::other_branch, worktree_refusal::none }) {
+			expect(!core::worktree_update_mends(refusal), "never offered: " + std::string{ core::stable_name(refusal) });
+		}
+
+		// The step after the fetch.
+		const auto facts = [](const head_relation aRelation) {
+			return core::worktree_update_facts{ .HeadPresent = true, .Branch = "agent/search-ranking", .Local = commit('b'), .Relation = aRelation };
+		};
+		using core::worktree_update_step;
+		const auto step = [&plan](const core::worktree_update_facts& aFacts) { return core::decide_worktree_update(*plan, aFacts); };
+		expect(step(facts(head_relation::behind)) == core::worktree_update_decision{ .Step = worktree_update_step::fast_forward, .Refusal = worktree_refusal::none },
+			   "behind, clean, nothing in progress: fast-forward");
+		expect(step(facts(head_relation::same)).Step == worktree_update_step::judge && step(facts(head_relation::ahead)).Step == worktree_update_step::judge,
+			   "at or ahead of the head: nothing moves, it is judged again");
+		auto dirty        = facts(head_relation::behind);
+		dirty.Uncommitted = true;
+		expect(step(dirty) == core::worktree_update_decision{ .Step = worktree_update_step::refuse, .Refusal = worktree_refusal::uncommitted_changes }, "a dirty tree is never moved");
+		auto busy        = facts(head_relation::behind);
+		busy.InProgress  = true;
+		busy.Uncommitted = true;
+		expect(step(busy).Refusal == worktree_refusal::operation_in_progress, "an unfinished merge or rebase is named first");
+		auto apart        = facts(head_relation::diverged);
+		apart.Uncommitted = true;
+		expect(step(apart).Refusal == worktree_refusal::diverged, "diverged history is never merged or reset");
+		auto absent        = facts(head_relation::unknown);
+		absent.HeadPresent = false;
+		expect(step(absent).Refusal == worktree_refusal::head_not_fetched, "a fetch that did not bring the head says so");
+		auto moved   = facts(head_relation::behind);
+		moved.Branch = "main";
+		expect(step(moved).Refusal == worktree_refusal::other_branch, "another branch checked out since is not moved");
+		auto detached   = facts(head_relation::behind);
+		detached.Branch = { };
+		expect(step(detached).Refusal == worktree_refusal::no_branch, "nor is a detached head");
+		expect(core::stable_name(worktree_update_step::fast_forward) == "fast_forward" && core::stable_name(worktree_refusal::uncommitted_changes) == "uncommitted_changes"
+				   && core::stable_name(worktree_refusal::head_not_fetched) == "head_not_fetched",
+			   "stable names");
+
+		// Untracked files do not stop it (Git refuses to overwrite one); any other change does.
+		auto status = core::local_worktree_status{ };
+		status.Unstaged.push_back({ .Path = "notes.txt", .Original = { }, .Status = core::local_file_status::untracked });
+		expect(!core::blocks_fast_forward(status), "an untracked file alone");
+		status.Unstaged.push_back({ .Path = "src/a.cpp", .Original = { }, .Status = core::local_file_status::modified });
+		expect(core::blocks_fast_forward(status), "a modified file");
+		status.Unstaged.clear();
+		status.Staged.push_back({ .Path = "src/b.cpp", .Original = { }, .Status = core::local_file_status::added });
+		expect(core::blocks_fast_forward(status), "a staged file");
+
+		// The offer: beside a refusal it mends, where the author's Git runs.
+		expect(core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Updatable = true }).Update, "offered");
+		expect(!core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = false, .Updatable = true }).Update, "not without the author's Git");
+		expect(!core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Activity = core::worktree_activity::updating, .Updatable = true }).Update,
+			   "not while it runs");
+		expect(!core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true }).Update, "not without a planned update");
+	}
 } // namespace
 
 auto main() -> int
@@ -470,6 +566,7 @@ auto main() -> int
 	test_the_worktree_is_selected();
 	test_the_verdict_on_found_worktrees();
 	test_the_offer();
+	test_fetch_and_update();
 	std::cout << "author-worktree-tests:pass\n";
 	return EXIT_SUCCESS;
 }

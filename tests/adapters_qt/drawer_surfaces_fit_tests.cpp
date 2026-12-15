@@ -1052,7 +1052,9 @@ namespace {
 
 	/// \brief [[BPR-2460]]. My pull request with no worktree here: the row's
 	/// two buttons and the longest reason a refused set-up gives, Git's own
-	/// words with a long address and an unbroken token in them.
+	/// words with a long address and an unbroken token in them. [[BPR-2633]].
+	/// The refusal is a Fetch and Update whose fetch failed, so Fetch and
+	/// Update stands in the row as well.
 	[[nodiscard]] auto refused_worktree() -> application::author_worktree_projection
 	{
 		auto pullRequest             = core::pull_request_checkout{ };
@@ -1069,10 +1071,12 @@ namespace {
 		outcome.Location             = "/Users/someone/Documents/GitHub/a-rather-long-directory-name/engine-with-a-long-repository-name-pr-12345";
 		outcome.Message              = "fatal: unable to access 'https://ghe.a-rather-long-enterprise-host-name.example.test/an-organization-with-a-long-name/engine-with-a-long-repository-name.git/': "
 									   "The requested URL returned error: 403\nremote: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+		outcome.Update               = core::plan_worktree_update(pullRequest, outcome.Location, pullRequest.HeadRef,
+																  core::worktree_verdict{ .Refusal = core::worktree_refusal::head_missing, .HeadRemote = "origin", .BaseRemote = "origin" });
 		auto shown                   = application::author_worktree_projection{ };
 		shown.PullRequest            = std::move(pullRequest);
 		shown.GitAvailable           = true;
-		shown.Offer                  = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true });
+		shown.Offer                  = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Updatable = outcome.Update.has_value() });
 		shown.Outcome                = std::move(outcome);
 		return shown;
 	}
@@ -1087,6 +1091,7 @@ namespace {
 			.Stop           = [] { },
 			.Dismiss        = [] { },
 			.Open           = [](const core::local_draft_id&) { },
+			.Update         = [] { },
 		};
 	}
 
@@ -1185,6 +1190,8 @@ namespace {
 						expect(setUp != nullptr && setUp->isVisibleTo(drawer) && choose != nullptr && choose->isVisibleTo(drawer) && reason != nullptr && reason->isVisibleTo(drawer),
 							   "the worktree row shows both buttons and the reason" + at);
 						expect(setUp->width() >= setUp->sizeHint().width() && choose->width() >= choose->sizeHint().width(), "neither worktree button is cut" + at);
+						auto* const update = workflow->findChild<QPushButton*>(QStringLiteral("authorUpdateWorktree"));
+						expect(update != nullptr && update->isVisibleTo(drawer) && update->width() >= update->sizeHint().width(), "Fetch and Update shows beside the refusal, whole" + at);
 						expect(workflow->row_text("branch").isEmpty() && workflow->row_text("create").isEmpty(), "a pull request read from GitHub shows no publish steps" + at);
 						// The left drawer's ask holds the same row at its own width.
 						auto* const ask = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorAsk"));

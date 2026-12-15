@@ -165,6 +165,9 @@ namespace bpr::qt {
 		if ((WorktreeDispatch.Plan && WorktreeDispatch.SetUp) || WorktreeDispatch.ChooseExisting) {
 			row.UseFound = [this] { use_found_worktree(); };
 		}
+		if (WorktreeDispatch.Update) {
+			row.Update = [this] { update_author_worktree(); };
+		}
 		LocalDraft->workflow()->set_worktree_dispatch(std::move(row));
 	}
 
@@ -213,6 +216,9 @@ namespace bpr::qt {
 		AuthorAskUseFound->setToolTip(author_use_found_tip(WorktreeShown));
 		AuthorAskChoose->setVisible(offer.ChooseExisting && static_cast<bool>(WorktreeDispatch.ChooseExisting));
 		AuthorAskOpen->setVisible(offer.Open && static_cast<bool>(WorktreeDispatch.Open));
+		AuthorAskUpdate->setVisible(offer.Update && static_cast<bool>(WorktreeDispatch.Update));
+		AuthorAskUpdate->setToolTip(author_update_worktree_tip(WorktreeShown));
+		AuthorAskUpdate->setAccessibleDescription(AuthorAskUpdate->toolTip());
 		// [[BPR-2510]]. A refusal in the danger ink; a remembered worktree
 		// that no longer serves in the ordinary one.
 		const auto notice  = author_worktree_notice_text(WorktreeShown);
@@ -248,6 +254,14 @@ namespace bpr::qt {
 			return;
 		}
 		begin_worktree_setup();
+	}
+
+	void workbench_window::update_author_worktree()
+	{
+		// [[BPR-2633]]. The host fetches and fast-forwards; the window only asks.
+		if (WorktreeDispatch.Update && WorktreeShown.Offer.Update) {
+			WorktreeDispatch.Update();
+		}
 	}
 
 	void workbench_window::begin_worktree_setup()
@@ -448,6 +462,7 @@ namespace bpr::qt {
 				choices->addWidget(control);
 				return control;
 			};
+			AuthorAskUpdate   = choice(tr("Fetch and Update"), QStringLiteral("workbenchAuthorUpdateWorktree"), QString{ }, &workbench_window::update_author_worktree);
 			AuthorAskOpen     = choice(tr("Open Worktree"), QStringLiteral("workbenchAuthorOpenWorktree"), tr("Open the worktree set up for this pull request, to work on it."),
 									   &workbench_window::open_author_worktree);
 			AuthorAskUseFound = choice(author_use_found_text(WorktreeShown), QStringLiteral("workbenchAuthorUseFoundWorktree"), author_use_found_tip(WorktreeShown),

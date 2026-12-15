@@ -38,6 +38,8 @@ namespace bpr::qt {
 		std::function<void()> Dismiss;
 		/// Open Worktree: the draft already set up for this pull request.
 		std::function<void(const core::local_draft_id& aDraft)> Open;
+		/// [[BPR-2633]]. Fetch and Update: the update the last refusal planned.
+		std::function<void()> Update;
 	};
 
 	/// \brief Asks the person for a folder: the title, and where to start.
@@ -63,6 +65,10 @@ namespace bpr::qt {
 	/// uses the worktree, with it when it opens the dialog.
 	[[nodiscard]] auto author_use_found_text(const application::author_worktree_projection& aProjection) -> QString;
 	[[nodiscard]] auto author_use_found_tip(const application::author_worktree_projection& aProjection) -> QString;
+
+	/// \brief [[BPR-2633]]. Fetch and Update's tip: what it does, and the two
+	/// commands it runs; empty when no update is planned.
+	[[nodiscard]] auto author_update_worktree_tip(const application::author_worktree_projection& aProjection) -> QString;
 
 	/// \brief [[BPR-2510]]. How the dialog's clone was found, in the author's
 	/// words: linked for agent setup, or in their clone folders.

@@ -16,14 +16,16 @@ repositories made here from the fixture's own pack
 - wrong repository: a repository whose remote names another repository.
 
 Each run presses Address feedback in the pull request's header (the
-Overview's title line; the Pull Request menu offers it too) and names the
-worktree when the window asks for a folder. Equal and ahead are accepted: the
+Overview's title line; the Pull Request menu offers it too). The press opens
+Author on its Workflow tab and no folder chooser ([[BPR-2632]]); the run then
+presses Choose Existing… there and names the worktree. Equal and ahead are accepted: the
 window shows the worktree's draft, associated with the pull request, in
 Author on Feedback, with the head labelled. The run then goes back to the
 pull request and presses Address feedback again: the associated draft opens
 on Feedback without a folder being asked for. Behind and diverged are refused
-as a recovery task naming both commits; the wrong branch and repository are
-refused by name. Every worktree's refs, HEAD, index and files are compared
+as a recovery task naming both commits (behind offers Fetch and Update,
+[[BPR-2633]], which this run does not press); the wrong branch and repository
+are refused by name. Every worktree's refs, HEAD, index and files are compared
 before and after: nothing in it changes, and nothing is fetched into it.
 
 [[BPR-2106]]. Feedback then lists its items: the eleven unresolved
@@ -188,6 +190,9 @@ def test_case(parent: Path, case: str) -> None:
     after = state_of(worktree)
     expect(before == after, f"{case}: nothing in the worktree changes: {[key for key in before if before[key] != after[key]]}")
     expect("ATTENDED_ADDRESS_FEEDBACK_OFFERED:header=1:menu=1:" in log, f"{case}: the header and the menu offer Address feedback: {log[-600:]}")
+    asked = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_ADDRESS_FEEDBACK_ASKED:")), "")
+    expect(asked == "ATTENDED_ADDRESS_FEEDBACK_ASKED:chooser=0:mode=author:tab=Workflow:choose=1",
+           f"{case}: the press opens Author on Workflow with Choose Existing… and no folder chooser: {asked or log[-600:]}")
     short_mine, short_theirs = mine[:7], theirs[:7]
     if case in ("matching", "ahead"):
         opened = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_ADDRESS_FEEDBACK_OPENED:")), "")
@@ -211,7 +216,10 @@ def test_case(parent: Path, case: str) -> None:
     refusal = {"behind": "behind", "diverged": "diverged", "wrong-branch": "other_branch", "wrong-repository": "other_repository"}[case]
     expect(f"refusal={refusal}:mode=author:feedback=0:" in line, f"{case}: refused by name, in Author, with no draft opened: {line}")
     if case in ("behind", "diverged"):
-        expect(short_mine in line and short_theirs in line and "does not move a branch" in line, f"{case}: a recovery task naming both commits: {line}")
+        # [[BPR-2633]]. Behind offers Fetch and Update, a fast-forward on the
+        # author's press; diverged says it cannot be and that nothing changed.
+        recovery = "Fetch and Update fast-forwards" if case == "behind" else "cannot be fast-forwarded. Nothing in it was changed"
+        expect(short_mine in line and short_theirs in line and recovery in line, f"{case}: a recovery task naming both commits: {line}")
 
 
 def main() -> int:
