@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2628"
 title: "A pull request reread during tour publishing revokes the mutation lease the running publication holds, so its next request is refused locally as unavailable and the tour stops partway with no reason shown"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P1"
