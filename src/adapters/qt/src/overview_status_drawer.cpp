@@ -262,6 +262,7 @@ namespace bpr::qt {
 			Tabs->setCurrentIndex(index_of(overview_drawer_tab::status));
 		}
 		Tabs->setTabVisible(tour, aShown);
+		settle_tab();
 		fit_tabs();
 	}
 
@@ -274,15 +275,25 @@ namespace bpr::qt {
 		}
 		Tabs->setTabVisible(status, aShown);
 		Tabs->setTabVisible(commits, aShown && StatusPage == nullptr);
-		if (!aShown && (Tabs->currentIndex() == status || Tabs->currentIndex() == commits)) {
-			for (auto index = 0; index < Tabs->count(); ++index) {
-				if (Tabs->isTabVisible(index)) {
-					Tabs->setCurrentIndex(index);
-					break;
-				}
+		settle_tab();
+		fit_tabs();
+	}
+
+	void overview_status_drawer::settle_tab()
+	{
+		// Hiding the last shown tab leaves the bar on a hidden one, whose page
+		// then stood under the next tab shown: a new draft's one tab, Tour,
+		// over the commit list.
+		if (Tabs->isTabVisible(Tabs->currentIndex())) {
+			return;
+		}
+		for (auto index = 0; index < Tabs->count(); ++index) {
+			if (Tabs->isTabVisible(index)) {
+				Tabs->setCurrentIndex(index);
+				show_page(index);
+				return;
 			}
 		}
-		fit_tabs();
 	}
 
 	void overview_status_drawer::set_conversation_tabs_shown(const bool aShown)
@@ -300,6 +311,7 @@ namespace bpr::qt {
 			changed = true;
 		}
 		if (changed) {
+			settle_tab();
 			fit_tabs();
 		}
 	}

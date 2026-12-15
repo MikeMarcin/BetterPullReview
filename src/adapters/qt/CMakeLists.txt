@@ -41,6 +41,7 @@ add_library(
         src/keyboard_focus_ring.cpp
         src/button_surface.cpp
         src/quiet_tool_button.cpp
+        src/selected_row_ink.cpp
         src/quiet_push_button.cpp
         src/disclosure_button.cpp
         src/drawer_parts.cpp

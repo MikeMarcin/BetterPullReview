@@ -7,6 +7,7 @@
 /// and Escape in a list clears it; the draft's additions stand in the pull
 /// request window's own slots (Local Changes a tab beside Files and Search).
 
+#include "../support/cut_controls.hpp"
 #include "../support/present_while_editing.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
@@ -34,6 +35,7 @@
 #include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QTreeWidget>
 
 #include <algorithm>
 #include <cstdint>
@@ -75,6 +77,16 @@ namespace {
 	auto close(const QColor& aLeft, const QColor& aRight) -> bool
 	{
 		return std::abs(aLeft.red() - aRight.red()) <= 24 && std::abs(aLeft.green() - aRight.green()) <= 24 && std::abs(aLeft.blue() - aRight.blue()) <= 24;
+	}
+
+	/// Every button, check box and radio button shown is drawn whole.
+	void whole_controls(QWidget& aRoot, const std::string_view aWhere)
+	{
+		const auto cut = tests::cut_controls(aRoot);
+		for (const auto& line : cut) {
+			std::cerr << "cut control in " << aWhere << ": " << line << '\n';
+		}
+		expect(cut.empty(), "every control is drawn whole");
 	}
 
 	/// One short sentence: at most 60 characters and no second clause.
@@ -203,6 +215,39 @@ namespace {
 														   .Text      = "git push https://ghe.example.test/acme/engine.git feature/search:refs/heads/feature/search" };
 		local.Declined         = aDeclined;
 		return local;
+	}
+
+	/// A changed file's two counts are told apart by colour, as Files tells
+	/// them: what was added in green, what was removed in red.
+	void a_files_counts_are_green_and_red()
+	{
+		auto host  = QWidget{ };
+		auto panel = qt::local_changes_panel{ &host };
+		host.resize(360, 700);
+		host.show();
+		auto local            = worktree_changes(core::local_push_state::up_to_date);
+		local.Status.Unstaged = { core::local_status_entry{ .Path = "src/net/endpoint.cpp", .Added = 12U, .Removed = 7U } };
+		panel.present(local);
+		QApplication::processEvents();
+		auto* const tree = panel.unstaged();
+		auto* const item = *QTreeWidgetItemIterator{ tree, QTreeWidgetItemIterator::NoChildren };
+		expect(item != nullptr && item->text(1) == QStringLiteral("+12 −7"), "the row's words hold both counts");
+		tree->setCurrentItem(nullptr);
+		const auto index = tree->indexFromItem(item, 1);
+		const auto place = tree->visualRect(index);
+		const auto scale = tree->viewport()->devicePixelRatioF();
+		const auto image = tree->viewport()->grab().toImage();
+		auto       green = 0;
+		auto       red   = 0;
+		for (auto y = qRound(place.top() * scale); y < qRound((place.bottom() + 1) * scale) && y < image.height(); ++y) {
+			for (auto x = qRound(place.left() * scale); x < qRound((place.right() + 1) * scale) && x < image.width(); ++x) {
+				const auto pixel = image.pixelColor(x, y);
+				green += pixel.green() > pixel.red() + 40 && pixel.green() > pixel.blue() + 20 ? 1 : 0;
+				red += pixel.red() > pixel.green() + 60 && pixel.red() > pixel.blue() + 60 ? 1 : 0;
+			}
+		}
+		expect(green > 0 && red > 0, "added is drawn in green and removed in red: " + std::to_string(green) + " and " + std::to_string(red) + " pixels");
+		std::cout << "counts-green-and-red:pass\n";
 	}
 
 	/// \brief Every visible widget's words under `aRoot`, labels, buttons and fields alike.
@@ -358,6 +403,12 @@ namespace {
 		QApplication::processEvents();
 		expect(window.current_modality() == qt::review_modality::author && area->isVisibleTo(page) && visible_words(*page).contains(QStringLiteral("Not on GitHub")),
 			   "the unpublished draft shows its publish steps");
+		// The state is drawn in its own tone, not the tool bar's button ink.
+		const auto* const state = window.findChild<QLabel*>(QStringLiteral("localDraftPublishState"));
+		expect(state != nullptr && state->text() == QStringLiteral("● Push needed") && state->palette().color(state->foregroundRole()) == state->palette().color(QPalette::WindowText)
+				   && state->palette().color(state->foregroundRole()) != window.palette().color(QPalette::WindowText),
+			   "Push needed is drawn in its amber");
+		whole_controls(window, "Author on an unpublished draft");
 
 		// No worktree read: the push is the author's, behind Show command.
 		auto said = visible_words(*page);
@@ -502,6 +553,7 @@ namespace {
 		const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
 		const auto image     = aWindow.grab().toImage();
 		expect(!image.isNull(), "rendered " + aName.toStdString());
+		whole_controls(aWindow, aName.toStdString());
 		if (!directory.isEmpty()) {
 			QDir{ }.mkpath(directory);
 			expect(image.save(QDir{ directory }.filePath(aName + QStringLiteral(".png"))), "render saved");
@@ -612,6 +664,7 @@ auto main(int argc, char** argv) -> int
 {
 	auto application = QApplication{ argc, argv };
 	the_nib_is_beside_commit_in_the_accent();
+	a_files_counts_are_green_and_red();
 	the_draft_parts_stand_in_the_window();
 	home_selects_one_row();
 	an_associated_draft_is_on_github();

@@ -145,6 +145,10 @@ namespace bpr::qt {
 			Primary[index]->setObjectName(aName + action_name(action));
 			Quiet[index]->setObjectName(aName + action_name(action) + QStringLiteral("Quiet"));
 			for (auto* const control : { Primary[index], Quiet[index] }) {
+				// On the title row the bar is as tall as its buttons: laid out by
+				// the macOS style's smaller rect they were cut, and stood off
+				// Close tour beside them.
+				control->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 				control->hide();
 				connect(control, &QPushButton::clicked, this, [this, action] {
 					if (Dispatch) {

@@ -357,6 +357,9 @@ namespace bpr::qt {
 					line->setSpacing(4);
 					auto* const box = new QCheckBox{ row };
 					box->setObjectName(QStringLiteral("workbenchFeedbackResponseTick"));
+					// Laid out by the macOS style's smaller rect, the words began
+					// on the box's own edge.
+					box->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 					box->setProperty("bprTick", QString::fromStdString(aName));
 					box->setAccessibleName(aWords);
 					box->setChecked(aTicked);

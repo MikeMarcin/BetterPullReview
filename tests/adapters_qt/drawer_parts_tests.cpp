@@ -410,6 +410,19 @@ namespace {
 		drawer.set_tour_tab_shown(false);
 		settle();
 		expect(drawer.current_tab() == qt::overview_drawer_tab::status, "hiding the open Tour tab gives way to Status");
+		// A new local draft has one tab, Tour: the page under it is its own,
+		// in whichever order the others go and it comes.
+		drawer.set_status_tabs_shown(false);
+		drawer.set_conversation_tabs_shown(false);
+		settle();
+		drawer.set_tour_tab_shown(true);
+		settle();
+		expect(drawer.current_tab() == qt::overview_drawer_tab::tour && drawer.tour_summary()->isVisible(), "the one tab shown is open on its own page");
+		drawer.set_status_tabs_shown(true);
+		drawer.set_conversation_tabs_shown(true);
+		drawer.set_tour_tab_shown(false);
+		settle();
+		expect(drawer.current_tab() == qt::overview_drawer_tab::status && !drawer.tour_summary()->isVisible(), "Status comes back with its page when Tour goes");
 		// Collapsed, show_tab expands it as the rail does.
 		drawer.hide_button()->click();
 		settle();

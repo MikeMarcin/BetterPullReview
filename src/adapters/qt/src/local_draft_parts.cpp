@@ -7,7 +7,9 @@
 #include "bpr/qt/disclosure_button.hpp"
 #include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
+#include "bpr/qt/workbench_strip.hpp"
 #include "conversation_glyphs.hpp"
 #include "wrapping_row.hpp"
 
@@ -185,9 +187,16 @@ namespace bpr::qt {
 		trailing->setSpacing(8);
 		PublishState = new QLabel{ BarTrailing };
 		PublishState->setObjectName(QStringLiteral("localDraftPublishState"));
+		// Its tone is set on WindowText; a tool bar hands its labels ButtonText.
+		PublishState->setForegroundRole(QPalette::WindowText);
 		trailing->addWidget(PublishState);
-		Create = new QPushButton{ QStringLiteral("Create Draft PR…"), BarTrailing };
+		// As tall as the bar's other buttons. A native push button is taller
+		// than the bar: the macOS style squeezed it to a square bezel with its
+		// letters cut.
+		Create = new quiet_push_button{ QStringLiteral("Create Draft PR…"), BarTrailing };
 		Create->setObjectName(QStringLiteral("localDraftCreate"));
+		Create->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		Create->setFixedHeight(strip_style::button_height);
 		Create->setToolTip(QStringLiteral("Push and create the draft pull request."));
 		trailing->addWidget(Create);
 

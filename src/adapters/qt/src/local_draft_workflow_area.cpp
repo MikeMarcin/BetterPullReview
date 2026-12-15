@@ -35,6 +35,11 @@ namespace bpr::qt {
 		constexpr qsizetype publisher_name_length = 28;
 		constexpr qsizetype agent_name_length     = 20;
 
+		/// Lays a native control out by the whole of what it paints. The macOS
+		/// style's own layout rect is smaller, so at the edge of a row's widget
+		/// a button lost its lower edge and a check box its descenders.
+		void lay_out_whole(QWidget& aControl) { aControl.setAttribute(Qt::WA_LayoutUsesWidgetRect); }
+
 		[[nodiscard]] auto shortened(const QString& aName, const qsizetype aLength) -> QString
 		{
 			return aName.size() > aLength ? aName.left(aLength - 1).trimmed() + QStringLiteral("…") : aName;
@@ -388,6 +393,8 @@ namespace bpr::qt {
 		BuiltIn->setToolTip(QObject::tr("It does not run this workflow's checks."));
 		External = new QRadioButton{ PublisherRow };
 		External->setObjectName(QStringLiteral("localDraftWorkflowPublisherExternal"));
+		lay_out_whole(*BuiltIn);
+		lay_out_whole(*External);
 		PublisherGroup = new QButtonGroup{ PublisherRow };
 		PublisherGroup->addButton(BuiltIn, 0);
 		PublisherGroup->addButton(External, 1);
@@ -419,6 +426,7 @@ namespace bpr::qt {
 		footerRow->addWidget(Revision);
 		Update = new QPushButton{ QObject::tr("Use the Newer Revision"), Footer };
 		Update->setObjectName(QStringLiteral("localDraftWorkflowUpdate"));
+		lay_out_whole(*Update);
 		Update->hide();
 		footerRow->addWidget(Update);
 		column->addWidget(Footer);
@@ -773,6 +781,7 @@ namespace bpr::qt {
 			const auto button = [this, group, second](const QString& aText, const QString& aName, auto aDo) {
 				auto* const control = new QPushButton{ aText, group };
 				control->setObjectName(aName);
+				lay_out_whole(*control);
 				connect(control, &QPushButton::clicked, this, aDo);
 				second->addWidget(control);
 				return control;
@@ -831,6 +840,7 @@ namespace bpr::qt {
 			if (update && UpdateOffer.Running && UpdateOffer.SetPushWhenDone) {
 				auto* const box = new QCheckBox{ QString::fromUtf8(core::update_push_when_done_words.data(), static_cast<qsizetype>(core::update_push_when_done_words.size())), group };
 				box->setObjectName(QStringLiteral("authorUpdatePushWhenDone"));
+				lay_out_whole(*box);
 				box->setChecked(UpdateOffer.PushWhenDone);
 				box->setToolTip(QObject::tr("For this update only: when the merge finishes cleanly, push it to the pull request's branch. The push never forces, and stops if the branch on GitHub moved."));
 				box->setAccessibleDescription(box->toolTip());
@@ -972,6 +982,7 @@ namespace bpr::qt {
 				commandRow->addWidget(command);
 				auto* const copy = new QPushButton{ QObject::tr("Copy"), group };
 				copy->setObjectName(QStringLiteral("localDraftWorkflowPushCopy"));
+				lay_out_whole(*copy);
 				commandRow->addWidget(copy);
 				connect(copy, &QPushButton::clicked, this, [this, line = ManualPush.toStdString()] {
 					if (Dispatch.Copy) {
@@ -993,6 +1004,7 @@ namespace bpr::qt {
 				commandRow->addWidget(command);
 				auto* const copy = new QPushButton{ QObject::tr("Copy"), group };
 				copy->setObjectName(QStringLiteral("localDraftWorkflowCopy"));
+				lay_out_whole(*copy);
 				commandRow->addWidget(copy);
 				connect(copy, &QPushButton::clicked, this, [this, line = action->CommandLine] {
 					if (Dispatch.Copy) {
@@ -1002,6 +1014,7 @@ namespace bpr::qt {
 				if (recordState == core::workflow_action_state::handed_off) {
 					auto* const lost = new QPushButton{ QObject::tr("Its Answer Was Lost"), group };
 					lost->setObjectName(QStringLiteral("localDraftWorkflowLost"));
+					lay_out_whole(*lost);
 					commandRow->addWidget(lost);
 					connect(lost, &QPushButton::clicked, this, [this, id] {
 						if (Dispatch.Lost) {
@@ -1033,6 +1046,7 @@ namespace bpr::qt {
 				detail::show_kept(*answer);
 				auto* const proceed = new QPushButton{ QObject::tr("Continue"), group };
 				proceed->setObjectName(QStringLiteral("localDraftWorkflowContinue"));
+				lay_out_whole(*proceed);
 				answerRow->addWidget(proceed);
 				connect(proceed, &QPushButton::clicked, this, [this, id, answer] {
 					if (Dispatch.HandOff && !answer->text().isEmpty()) {

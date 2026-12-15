@@ -16,6 +16,7 @@
 #include <QTreeWidget>
 
 #include "../support/resize_cursor_hold_check.hpp"
+#include "../support/row_colours.hpp"
 #include "../support/test_font_stretch.hpp"
 
 #include "bpr/application/pull_request_overview.hpp"
@@ -358,6 +359,19 @@ namespace {
 		expect(page.files_heading()->text()
 				   == QStringLiteral("Files: 3 in this pull request, 2 changed since my last review, 2 not read"),
 			   "the files heading counts the files, the changed and the not read");
+		{
+			// A local draft: its files are listed, no read progress is kept,
+			// and no pull request exists yet.
+			auto draft            = projection();
+			draft.Number          = { };
+			draft.SinceLastReview = { };
+			draft.Progress        = { };
+			page.present(draft);
+			const auto words = page.files_heading()->text();
+			expect(words.startsWith(QStringLiteral("Files: 3 in this draft")) && !words.contains(QStringLiteral("not read")) && !words.contains(QStringLiteral("pull request")),
+				   "a draft's heading counts its own files and says nothing about reading: " + words.toStdString());
+			page.present(projection());
+		}
 
 		auto* const model    = page.file_model();
 		const auto  renderer = model->index(0, 0);
@@ -2297,6 +2311,7 @@ namespace {
 			const auto  lightRow = model->index_for_path(QString::fromStdString(lighting));
 			view->setCurrentIndex(voxelRow);
 			settle();
+			tests::expect_rows_keep_colours(page, name + " Overview", 4);
 			const auto plain = qt::overview_operation_mark_colours(application::overview_file_operation::modified, view->palette(), page.colours(), false);
 			expect(contrast(plain.Letter, plain.Fill) >= 4.5, name + ": a modified mark's letter reads on its tile, at least 4.5:1");
 			expect(contrast(plain.Outline, look.Base) >= 1.4, name + ": its outline shows on the row's ground");

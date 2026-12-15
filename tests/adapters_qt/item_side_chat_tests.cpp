@@ -577,6 +577,12 @@ namespace {
 		expect(first != nullptr && second != nullptr && third != nullptr && chats->row_button(3U) == nullptr && first->isVisible(), "a row each");
 		const auto label = [](const QAbstractButton* aRow, const QString& aName) { return aRow->findChild<QLabel*>(aName); };
 		expect(label(first, QStringLiteral("reportChatState"))->isVisible() && label(first, QStringLiteral("reportChatState"))->text() == QStringLiteral("New answer"), "an unread chat says New answer");
+		{
+			// The colour it is drawn in, not the one it was given: inside a
+			// button a label draws in ButtonText unless it is told otherwise.
+			const auto* const state = label(first, QStringLiteral("reportChatState"));
+			expect(state->palette().color(state->foregroundRole()) == qt::agent_accent(chats->palette()), "New answer is drawn in the agent's accent");
+		}
 		expect(label(first, QStringLiteral("reportChatTitle"))->font().bold(), "and its title stands out by weight, not only colour");
 		expect(label(first, QStringLiteral("reportChatPlace"))->text() == QStringLiteral("renderer.cpp:12–13, 2 questions"), "a row gives the finding's place and its questions: " + label(first, QStringLiteral("reportChatPlace"))->text().toStdString());
 		expect(label(second, QStringLiteral("reportChatState"))->text() == QStringLiteral("Answering…") && label(second, QStringLiteral("reportChatExcerpt"))->text() == QStringLiteral("You asked: Is the clamp tested?"),

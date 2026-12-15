@@ -5734,6 +5734,20 @@ if(TARGET Git::Git)
     if(bpr_fixture_shell_environment)
         set_property(TEST application_local_draft_author_desktop_public_path APPEND PROPERTY ENVIRONMENT "${bpr_fixture_shell_environment}")
     endif()
+    if(APPLE)
+        # As the owner's window draws it, every window kept off screen: the
+        # macOS style lays its controls out by less than it paints, and their
+        # containers cut the rest. Every capture holds them whole.
+        bpr_add_network_isolated_test(NAME application_local_draft_author_desktop_public_path_macos_style
+            COMMAND test_local_draft_author_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --fixture "${PROJECT_SOURCE_DIR}/tests/fixtures/local-draft/make_author_worktree.sh")
+        set_tests_properties(application_local_draft_author_desktop_public_path_macos_style PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-author-macos"
+            PASS_REGULAR_EXPRESSION "local-draft-author-desktop-public-path:(pass|skipped)"
+            TIMEOUT 240)
+        if(bpr_fixture_shell_environment)
+            set_property(TEST application_local_draft_author_desktop_public_path_macos_style APPEND PROPERTY ENVIRONMENT "${bpr_fixture_shell_environment}")
+        endif()
+    endif()
     # RFC-BPR-0110 ([[BPR-2026]], [[BPR-2027]]). The Description and Tour
     # areas through the same window and composition, with a scripted agent.
     bpr_add_executable(test_local_draft_tour_desktop_public_path local_draft_tour_desktop_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
@@ -5789,6 +5803,14 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-tour-draft-feedback"
         PASS_REGULAR_EXPRESSION "local-draft-tour-draft-feedback-public-path:pass"
         TIMEOUT 180)
+    if(APPLE)
+        bpr_add_network_isolated_test(NAME application_local_draft_tour_draft_feedback_public_path_macos_style
+            COMMAND test_local_draft_tour_draft_feedback_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+        set_tests_properties(application_local_draft_tour_draft_feedback_public_path_macos_style PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/local-draft-tour-draft-feedback-macos"
+            PASS_REGULAR_EXPRESSION "local-draft-tour-draft-feedback-public-path:pass"
+            TIMEOUT 180)
+    endif()
     # RFC-BPR-0115 ([[BPR-2069]]). Review my change on a local draft, its
     # finding cards kept as Local comments, Fix and Check the fix, with the
     # fixture agent, through the same window and composition.
@@ -5930,7 +5952,7 @@ if(TARGET Git::Git)
         # against a local bare repository standing in for GitHub, and
         # Author's Push sends the merge. Not on Windows, where the author-Git
         # runner is not qualified and the update is not offered.
-        bpr_add_executable(test_update_from_target_desktop_public_path update_from_target_desktop_public_path.cpp)
+        bpr_add_executable(test_update_from_target_desktop_public_path update_from_target_desktop_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
         target_link_libraries(test_update_from_target_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
         target_include_directories(test_update_from_target_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
         target_compile_features(test_update_from_target_desktop_public_path PRIVATE cxx_std_23)
@@ -5943,6 +5965,14 @@ if(TARGET Git::Git)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/update-from-target-desktop"
             PASS_REGULAR_EXPRESSION "update-from-target-desktop-public-path:pass"
             TIMEOUT 180)
+        if(APPLE)
+            bpr_add_network_isolated_test(NAME application_update_from_target_desktop_public_path_macos_style
+                COMMAND test_update_from_target_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+            set_tests_properties(application_update_from_target_desktop_public_path_macos_style PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/update-from-target-desktop-macos"
+                PASS_REGULAR_EXPRESSION "update-from-target-desktop-public-path:pass"
+                TIMEOUT 180)
+        endif()
         # [[BPR-2070]]. The five look launchers run these same courses.
         foreach(operation IN ITEMS merge_target squash rebase grant changes)
             bpr_add_network_isolated_test(NAME application_local_history_${operation}_desktop_public_path

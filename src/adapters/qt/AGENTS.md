@@ -307,9 +307,28 @@ themes, rendering mechanics, and event translation.
   `setAttribute(Qt::WA_LayoutUsesWidgetRect)`. The macOS style lays a push
   button out by its bezel, which is smaller than the widget, so without it
   each chip is drawn over the edge of its neighbour.
+- A native push button, check box or radio button at the edge of a container
+  with no margin takes the same attribute: the macOS style lays it out by
+  less than it paints and the container cuts the rest (a button's lower edge,
+  a check box's descenders). Offscreen never shows it. `tests::cut_controls`
+  (`tests/support/cut_controls.hpp`) finds them; a new surface with such
+  controls calls it and registers its course under Cocoa as well
+  (`*_native_look`, `*_macos_style`).
+- A label inside a `QToolBar` or a `QAbstractButton` draws in `ButtonText`,
+  so a tone set on its palette's `WindowText` is not seen. Give it
+  `setForegroundRole(QPalette::WindowText)`.
 - Custom delegates must retain native selection and focus painting, wrap
   remote literal text without elision, and derive colors and fonts from the
   current style option.
+- A colour that means something keeps its hue on a selected row. Qt draws a
+  selected item's text in `HighlightedText` whatever colour it was given, and
+  tints its icon. A delegate draws such a part in `row_ink`, hands the style
+  its text colour with `set_row_text_ink`, and makes a state's icon with
+  `row_icon`; a list whose items carry `setForeground` colours uses
+  `row_ink_delegate` (`selected_row_ink.hpp`). `tests::expect_rows_keep_colours`
+  (`tests/support/row_colours.hpp`) paints every row of every list of a window
+  both ways and names the ones that lose a colour: a new list's course calls
+  it.
 - Announce one combined, polite, deduplicated accessible status update for a
   published presentation change. Do not announce every field mutation.
 - The selected diff workbench admits results only for its exact current loading
@@ -327,7 +346,10 @@ themes, rendering mechanics, and event translation.
   `QT_QPA_PLATFORM=cocoa QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1
   BPR_NATIVE_LOOK=1` (and `BPR_NATIVE_LOOK_SCHEME=dark` or `light`):
   QMacStyle, the system palette and fonts, nothing on screen
-  (`native_look_startup.cpp`, `qt_native_look_*`). The owner's look of
+  (`native_look_startup.cpp`, `qt_native_look_*`). A target declared after
+  the loop that links that file, and every one of `tests/end_to_end`, hides
+  its windows only if it lists the file itself: without it a Cocoa run opens
+  them on the owner's desktop. The owner's look of
   2026-11-10 ("some kind of theme disparity ... between what I see and your
   offscreen renders") came from offscreen renders: Fusion, always Light,
   another font database.

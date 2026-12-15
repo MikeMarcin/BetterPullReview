@@ -7,6 +7,7 @@
 // what it shows, and an opened answer kept open while the same pull request is
 // presented again. `--render PREFIX` saves each surface, light and dark, for
 // an attended look.
+#include "../support/cut_controls.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/core/babysat_status.hpp"
 #include "bpr/qt/appearance_profile.hpp"
@@ -51,6 +52,7 @@ namespace {
 
 	void render(QWidget& aWidget, const std::string& aPrefix, const std::string& aName, const std::function<void()>& aPresent = { }, const bool aFit = true)
 	{
+		tests::expect_whole_controls(aWidget, aName);
 		if (aPrefix.empty()) {
 			return;
 		}

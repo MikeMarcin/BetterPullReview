@@ -723,7 +723,7 @@ namespace bpr::qt {
 		AddSavedRepository = new QAction{ tr("Add repository"), this };
 		AddSavedRepository->setObjectName(QStringLiteral("addSavedRepository"));
 		connect(AddSavedRepository, &QAction::triggered, this, [this] { open_repository_addition(); });
-		HomeAddRepositoryButton = new QToolButton{ HomeRepositoryRow };
+		HomeAddRepositoryButton = new quiet_tool_button{ HomeRepositoryRow };
 		HomeAddRepositoryButton->setObjectName(QStringLiteral("homeAddRepositoryButton"));
 		HomeAddRepositoryButton->setDefaultAction(AddSavedRepository);
 		HomeAddRepositoryButton->setFocusPolicy(Qt::StrongFocus);

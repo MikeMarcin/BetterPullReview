@@ -2,8 +2,11 @@
 
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/enhance_control.hpp"
+#include "bpr/qt/quiet_tool_button.hpp"
+#include "bpr/qt/selected_row_ink.hpp"
 
 #include <QAbstractButton>
+#include <QApplication>
 #include <QCheckBox>
 #include <QEvent>
 #include <QFontDatabase>
@@ -28,7 +31,9 @@
 
 namespace bpr::qt {
 	namespace {
-		constexpr int path_role = Qt::UserRole + 1;
+		constexpr int path_role    = Qt::UserRole + 1;
+		constexpr int added_role   = Qt::UserRole + 2;
+		constexpr int removed_role = Qt::UserRole + 3;
 
 		[[nodiscard]] auto text_of(const std::string& aText) -> QString { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); }
 		[[nodiscard]] auto utf8(const QString& aText) -> std::string { return aText.toUtf8().toStdString(); }
@@ -58,8 +63,47 @@ namespace bpr::qt {
 			painter.setPen(ink);
 			painter.drawText(QRectF{ 1.0, 1.0, 14.0, 14.0 }, Qt::AlignCenter, QString{ QLatin1Char{ aLetter } });
 			painter.end();
-			return QIcon{ pixmap };
+			return row_icon(pixmap);
 		}
+
+		/// A file's counts: what was added in green and what was removed in red,
+		/// as Files draws them. The item's text stays whole for the size, the
+		/// keyboard search and assistive technology.
+		class counts_delegate final : public row_ink_delegate
+		{
+		public:
+			using row_ink_delegate::row_ink_delegate;
+
+			void paint(QPainter* const aPainter, const QStyleOptionViewItem& aOption, const QModelIndex& aIndex) const override
+			{
+				const auto added   = aIndex.data(added_role).toULongLong();
+				const auto removed = aIndex.data(removed_role).toULongLong();
+				if (added == 0U || removed == 0U) {
+					row_ink_delegate::paint(aPainter, aOption, aIndex);
+					return;
+				}
+				// The row's own ground and selection, then the two counts, which
+				// keep their colours on it.
+				auto option = aOption;
+				initStyleOption(&option, aIndex);
+				const auto* const widget = option.widget;
+				auto* const       style  = widget != nullptr ? widget->style() : QApplication::style();
+				const auto        place  = style->subElementRect(QStyle::SE_ItemViewItemText, &option, widget);
+				const auto        margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &option, widget) + 1;
+				option.text.clear();
+				style->drawControl(QStyle::CE_ItemViewItem, &option, aPainter, widget);
+				const auto first = QStringLiteral("+%1 ").arg(added);
+				auto       text  = place.adjusted(margin, 0, -margin, 0);
+				aPainter->save();
+				aPainter->setFont(option.font);
+				aPainter->setPen(row_ink(option, green(option.palette)));
+				aPainter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, first);
+				text.setLeft(text.left() + option.fontMetrics.horizontalAdvance(first));
+				aPainter->setPen(row_ink(option, red(option.palette)));
+				aPainter->drawText(text, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, QStringLiteral("−%1").arg(removed));
+				aPainter->restore();
+			}
+		};
 
 		/// A text segment of the three-way pick, raised and neutral when picked.
 		class pick_segment final : public QAbstractButton
@@ -179,6 +223,7 @@ namespace bpr::qt {
 			made->header()->setStretchLastSection(false);
 			made->header()->setSectionResizeMode(0, QHeaderView::Stretch);
 			made->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+			made->setItemDelegateForColumn(1, new counts_delegate{ made });
 			connect(made, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* const aItem) {
 				if (!Presenting && aItem != nullptr && !aItem->data(0, path_role).toString().isEmpty() && Dispatch.OpenFile) {
 					Dispatch.OpenFile(utf8(aItem->data(0, path_role).toString()));
@@ -265,7 +310,7 @@ namespace bpr::qt {
 		commitRow->addStretch(1);
 		// Owner, 2026-11-13: the agent's nib belongs next to Commit, in the
 		// agent's accent, as every agent run's control is.
-		Suggest = new QToolButton{ box };
+		Suggest = new quiet_tool_button{ box };
 		Suggest->setObjectName(QStringLiteral("localChangesSuggest"));
 		Suggest->setAccessibleName(QStringLiteral("Write the commit message with the agent"));
 		Suggest->setAutoRaise(true);
@@ -462,6 +507,8 @@ namespace bpr::qt {
 			if (entry.Binary) {
 				item->setText(1, QStringLiteral("binary"));
 			} else if (entry.Added + entry.Removed > 0U) {
+				item->setData(1, added_role, QVariant::fromValue<qulonglong>(entry.Added));
+				item->setData(1, removed_role, QVariant::fromValue<qulonglong>(entry.Removed));
 				item->setText(1, entry.Removed == 0U ? QStringLiteral("+%1").arg(entry.Added) : entry.Added == 0U ? QStringLiteral("−%1").arg(entry.Removed)
 																												  : QStringLiteral("+%1 −%2").arg(entry.Added).arg(entry.Removed));
 			}

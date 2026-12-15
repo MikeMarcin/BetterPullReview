@@ -162,7 +162,7 @@
         "test_inline_drawer_follows_the_code_and_opens_threads_in_place",
         "test_a_suggestion_reads_against_the_compared_lines"
       ],
-      "source_sha256": "0216a6b2080ce2d6ee9802f61ab329cc110df8dd4aca59f39b80ff0734a0370e"
+      "source_sha256": "72c4af50bacee63d8c143f8df215160ffb993029dca92d4ea1990d6d0c4c8242"
     }
   ],
   "build_report_sha256": "9f3e1a252c099819d2a7f694fff03c4d2da7496f6952eb459395a79f4941c984"

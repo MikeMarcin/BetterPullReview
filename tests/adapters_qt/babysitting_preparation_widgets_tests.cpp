@@ -4,6 +4,7 @@
 // Babysit; the budget's numbers as settings; the log's run list; and the
 // prepared mark with the moved head and Discard. `--render PREFIX` saves each
 // surface, light and dark, for an attended look.
+#include "../support/cut_controls.hpp"
 #include "../support/test_expectation.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
 #include "bpr/qt/appearance_profile.hpp"
@@ -46,6 +47,7 @@ namespace {
 	/// \brief A sized window (the log) keeps its own size; the rest fit.
 	void render(QWidget& aWidget, const std::string& aPrefix, const char* aName, const bool aFit = true, const std::function<void()>& aPresent = { })
 	{
+		tests::expect_whole_controls(aWidget, aName);
 		if (aPrefix.empty()) {
 			return;
 		}

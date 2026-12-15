@@ -1,6 +1,7 @@
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/qt/identity_avatar.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
+#include "bpr/qt/selected_row_ink.hpp"
 #include "conversation_glyphs.hpp"
 #include "pull_request_overview_support.hpp"
 
@@ -396,10 +397,10 @@ namespace bpr::qt {
 				option.palette.setColor(QPalette::Text, option.palette.color(QPalette::PlaceholderText));
 			}
 			if (!folder && column == overview_file_model::added_column) {
-				option.palette.setColor(QPalette::Text, Colours.Accepted);
+				set_row_text_ink(option, Colours.Accepted);
 			}
 			if (!folder && column == overview_file_model::removed_column) {
-				option.palette.setColor(QPalette::Text, Colours.Defect);
+				set_row_text_ink(option, Colours.Defect);
 			}
 			if (remainder) {
 				option.font.setWeight(QFont::DemiBold);
@@ -533,10 +534,10 @@ namespace bpr::qt {
 				}
 				// The count is its digits beside the mark, as the selected design
 				// draws it: in Open, the open amber on every row; in All, the
-				// text ink with the state breakdown beneath it. A selected row
-				// keeps its highlighted ink, so the digits stay legible.
+				// text ink with the state breakdown beneath it. On a selected
+				// row the amber moves only as far as it takes to be read.
 				const auto pill = QRectF{ mark.right() + count_gap, box.top() + (open ? 0.5 : 0.0), box.width() - chip_mark - count_gap, open ? 15.0 : 13.5 };
-				aPainter->setPen(open && !selected ? Colours.States.Open : ink);
+				aPainter->setPen(open ? row_ink(aOption, Colours.States.Open) : ink);
 				aPainter->drawText(pill, Qt::AlignLeft | Qt::AlignVCenter, QString::number(static_cast<qulonglong>(chip.Count)));
 				if (!open) {
 					// Open, resolved, unknown and not resolvable, in proportion.

@@ -1,6 +1,8 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
+#include "../support/cut_controls.hpp"
 #include "../support/fixture_shell.hpp"
+#include "../support/row_colours.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
@@ -112,6 +114,8 @@ namespace {
 			expect(image.save(QDir{ directory }.filePath(aName + (scheme.isEmpty() ? QString{ } : QLatin1Char{ '-' } + scheme) + QStringLiteral(".png"))), "render saved");
 		}
 		std::cout << "RENDER " << aName.toStdString() << ' ' << image.width() << 'x' << image.height() << '\n';
+		tests::expect_whole_controls(aWidget, aName.toStdString());
+		tests::expect_rows_keep_colours(aWidget, aName.toStdString(), 0);
 	}
 
 	// [[BPR-2066]]. Answer the real question in its event loop, first

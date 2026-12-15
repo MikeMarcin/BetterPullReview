@@ -434,6 +434,18 @@ namespace bpr::core {
 		appearance_color aSyntax, appearance_color aFill, appearance_variant aVariant) noexcept
 		-> appearance_color;
 
+	/// \brief The colour a list row's coloured part (a green +8, an amber
+	/// count) is drawn in while the row is selected.
+	///
+	/// \details The owner, 2026-12-14: "Why does this selection highlight lose
+	/// the colored text for the + -." The colour carries the meaning, so it is
+	/// kept where it holds the indicator floor on the selection, as Home's
+	/// selected row keeps its own ([[BPR-2515]]), and otherwise moved along its
+	/// own hue by the least that reaches it: lighter or darker, whichever
+	/// leaves it more colourful. It never turns into another state's colour.
+	[[nodiscard]] auto selected_row_signal_ink(appearance_color aSignal, appearance_color aSelection) noexcept
+		-> appearance_color;
+
 	/// \brief The ink a syntax-coloured glyph is drawn in on an opaque text
 	/// selection.
 	///

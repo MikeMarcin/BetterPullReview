@@ -2668,6 +2668,16 @@ bpr_enable_hardening(test_babysitting_preparation_widgets)
 bpr_enable_warnings(test_babysitting_preparation_widgets)
 bpr_add_network_isolated_test(NAME qt_babysitting_preparation_widgets COMMAND test_babysitting_preparation_widgets)
 set_tests_properties(qt_babysitting_preparation_widgets PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "babysitting-preparation-widgets:pass" TIMEOUT 60)
+if(APPLE)
+    # The same course as the owner's window draws it: Cocoa and the macOS
+    # style, every window kept off screen (native_look_startup.cpp). That
+    # style lays a push button, check box and radio button out by less than it
+    # paints, and their containers cut the rest; offscreen never does.
+    bpr_add_network_isolated_test(NAME qt_babysitting_preparation_widgets_native_look COMMAND test_babysitting_preparation_widgets)
+    set_tests_properties(qt_babysitting_preparation_widgets_native_look PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
+        PASS_REGULAR_EXPRESSION "babysitting-preparation-widgets:pass" TIMEOUT 120)
+endif()
 # RFC-BPR-0144 ([[BPR-2567]]). The status dialog and the raised line's
 # button; `--render PREFIX` saves each, light and dark, for an attended look.
 bpr_add_executable(test_babysitting_status_widgets babysitting_status_widgets_tests.cpp)
@@ -2676,6 +2686,13 @@ bpr_enable_hardening(test_babysitting_status_widgets)
 bpr_enable_warnings(test_babysitting_status_widgets)
 bpr_add_network_isolated_test(NAME qt_babysitting_status_widgets COMMAND test_babysitting_status_widgets)
 set_tests_properties(qt_babysitting_status_widgets PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "babysitting-status-widgets:pass" TIMEOUT 60)
+if(APPLE)
+    # As the owner's window draws it, every window kept off screen.
+    bpr_add_network_isolated_test(NAME qt_babysitting_status_widgets_native_look COMMAND test_babysitting_status_widgets)
+    set_tests_properties(qt_babysitting_status_widgets_native_look PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
+        PASS_REGULAR_EXPRESSION "babysitting-status-widgets:pass" TIMEOUT 120)
+endif()
 
 bpr_add_executable(test_tour_stop_acceptance_card tour_stop_acceptance_card_tests.cpp)
 target_link_libraries(test_tour_stop_acceptance_card PRIVATE BetterPullReview::AdapterQt)

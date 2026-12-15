@@ -1,5 +1,7 @@
 #include "bpr/qt/repositories_drawer.hpp"
 
+#include "../support/row_colours.hpp"
+
 #include "bpr/core/review_queue.hpp"
 #include "bpr/core/review_queue_attention.hpp"
 
@@ -63,6 +65,8 @@ namespace {
 		view.set_open_dispatch([&opened](const core::queue_item& aItem) { opened.push_back(aItem); });
 		view.apply(items);
 		QApplication::processEvents();
+
+		tests::expect_rows_keep_colours(view, "the Repositories drawer");
 
 		auto* const model = view.tree_model();
 		expect(model->rowCount() == 2 && model->item_count() == 5U,

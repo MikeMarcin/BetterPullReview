@@ -770,6 +770,37 @@ namespace bpr::core {
 			};
 			return appearance_color{ scale(aColour.Red), scale(aColour.Green), scale(aColour.Blue), aColour.Alpha };
 		}
+
+		/// The least move of `aColour` toward `aTarget` (black or white) that
+		/// reaches `aMinimum` on `aFill`, its hue kept as long as it can be.
+		/// [[BPR-1709]]. Toward white the ink first brightens along its own
+		/// hue, as far as its largest channel can go, and only then tints:
+		/// blending straight toward white drains the hue, and a green comment
+		/// on a selected row's mark read as white. Toward black, compositing
+		/// only lowers the value, which already keeps hue and saturation.
+		[[nodiscard]] auto keeping_hue(const appearance_color aColour, const appearance_color aFill, const appearance_color aTarget, const std::uint32_t aMinimum) noexcept -> appearance_color
+		{
+			constexpr auto white    = appearance_color{ 255U, 255U, 255U, 255U };
+			constexpr auto fullPeak = std::uint32_t{ 255U };
+			auto           from     = aColour;
+			const auto     largest  = std::uint32_t{ std::max({ aColour.Red, aColour.Green, aColour.Blue }) };
+			if (aTarget == white && largest > 0U) {
+				for (auto peak = largest + 1U; peak <= fullPeak; ++peak) {
+					const auto candidate = scaled_to_peak(aColour, peak);
+					if (contrast_ratio_hundredths(candidate, aFill) >= aMinimum) {
+						return candidate;
+					}
+				}
+				from = scaled_to_peak(aColour, fullPeak);
+			}
+			for (auto alpha = std::uint16_t{ 1U }; alpha <= 255U; ++alpha) {
+				const auto candidate = composited(aTarget, from, static_cast<std::uint8_t>(alpha));
+				if (contrast_ratio_hundredths(candidate, aFill) >= aMinimum) {
+					return candidate;
+				}
+			}
+			return aTarget;
+		}
 	} // namespace
 
 	auto readable_emphasis_foreground(
@@ -788,31 +819,24 @@ namespace bpr::core {
 		const auto     adjustedMinimum    = std::min(
 			contrast_ratio_hundredths(target, aFill),
 			std::max(text_contrast_minimum_hundredths, minimum + adjustmentHeadroom));
-		// [[BPR-1709]]. Toward white the ink first brightens along its own
-		// hue, as far as its largest channel can go, and only then tints:
-		// blending straight toward white drains the hue, and a green comment
-		// on a selected row's mark read as white. Toward black, compositing
-		// only lowers the value, which already keeps hue and saturation.
-		constexpr auto white    = appearance_color{ 255U, 255U, 255U, 255U };
-		constexpr auto fullPeak = std::uint32_t{ 255U };
-		auto           from     = aSyntax;
-		const auto     largest  = std::uint32_t{ std::max({ aSyntax.Red, aSyntax.Green, aSyntax.Blue }) };
-		if (target == white && largest > 0U) {
-			for (auto peak = largest + 1U; peak <= fullPeak; ++peak) {
-				const auto candidate = scaled_to_peak(aSyntax, peak);
-				if (contrast_ratio_hundredths(candidate, aFill) >= adjustedMinimum) {
-					return candidate;
-				}
-			}
-			from = scaled_to_peak(aSyntax, fullPeak);
+		return keeping_hue(aSyntax, aFill, target, adjustedMinimum);
+	}
+
+	auto selected_row_signal_ink(const appearance_color aSignal, const appearance_color aSelection) noexcept -> appearance_color
+	{
+		if (contrast_ratio_hundredths(aSignal, aSelection) >= indicator_contrast_minimum_hundredths) {
+			return aSignal;
 		}
-		for (auto alpha = std::uint16_t{ 1U }; alpha <= 255U; ++alpha) {
-			const auto candidate = composited(target, from, static_cast<std::uint8_t>(alpha));
-			if (contrast_ratio_hundredths(candidate, aFill) >= adjustedMinimum) {
-				return candidate;
-			}
+		// Either way that reaches the floor will do, and the shorter keeps more
+		// of the colour: on a middling blue, an amber reads lighter or darker.
+		const auto darker  = keeping_hue(aSignal, aSelection, appearance_color{ 0U, 0U, 0U, 255U }, indicator_contrast_minimum_hundredths);
+		const auto lighter = keeping_hue(aSignal, aSelection, appearance_color{ 255U, 255U, 255U, 255U }, indicator_contrast_minimum_hundredths);
+		const auto reads   = [aSelection](const appearance_color aInk) { return contrast_ratio_hundredths(aInk, aSelection) >= indicator_contrast_minimum_hundredths; };
+		if (reads(darker) != reads(lighter)) {
+			return reads(darker) ? darker : lighter;
 		}
-		return target;
+		const auto spread = [](const appearance_color aInk) { return std::max({ aInk.Red, aInk.Green, aInk.Blue }) - std::min({ aInk.Red, aInk.Green, aInk.Blue }); };
+		return spread(darker) > spread(lighter) ? darker : lighter;
 	}
 
 	namespace {

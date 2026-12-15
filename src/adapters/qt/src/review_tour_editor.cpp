@@ -1764,6 +1764,7 @@ namespace bpr::qt {
 			DocTitleRow->setSpacing(12);
 			DocClose = new quiet_push_button{ tr("Close tour"), DocHeader };
 			DocClose->setObjectName(QStringLiteral("tourDocumentClose"));
+			DocClose->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 			DocClose->setToolTip(tr("Close the tour's tab and go back to the code. The tour is kept; Prepare review tour opens it again."));
 			DocClose->setAccessibleDescription(tr("Closes the tour's tab. The tour is kept."));
 			connect(DocClose, &QPushButton::clicked, this, [this] {

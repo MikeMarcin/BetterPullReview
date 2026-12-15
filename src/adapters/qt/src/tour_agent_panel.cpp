@@ -1603,6 +1603,9 @@ namespace bpr::qt {
 			// amended on 2026-11-13), in the stop's Accept look.
 			auto* const accept = make_tour_action(tour_proposal_apply_words(item.Part), box);
 			accept->setObjectName(QStringLiteral("tourProposalAccept"));
+			// The row ends the part: laid out by the macOS style's smaller
+			// rect, the button lost its lower edge there.
+			accept->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 			if (tour_proposal_accepts_stop(item.Part)) {
 				wear_stop_accept(*accept);
 			}
