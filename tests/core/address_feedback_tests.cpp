@@ -119,9 +119,9 @@ namespace {
 		using core::address_feedback_step;
 		expect(core::decide_address_feedback(true, true) == address_feedback_step::open_feedback, "an associated draft opens on Feedback");
 		expect(core::decide_address_feedback(false, true) == address_feedback_step::open_feedback, "it opens even before the pull request's head is read");
-		expect(core::decide_address_feedback(true, false) == address_feedback_step::choose_worktree, "none: the worktree is asked for");
+		expect(core::decide_address_feedback(true, false) == address_feedback_step::ask_for_worktree, "none: Author asks for the worktree");
 		expect(core::decide_address_feedback(false, false) == address_feedback_step::wait, "nothing is asked before the pull request is read");
-		expect(core::stable_name(address_feedback_step::choose_worktree) == "choose_worktree", "stable names");
+		expect(core::stable_name(address_feedback_step::ask_for_worktree) == "ask_for_worktree", "stable names");
 	}
 
 	void test_head_from_relation()

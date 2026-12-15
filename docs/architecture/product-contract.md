@@ -525,10 +525,14 @@ items are failed required checks on the head, Overview offers **Fix the
 failure**. Opening Feedback sends nothing to GitHub.
 
 With a local draft already associated with the pull request it opens that
-draft in Author on its **Feedback** tab. With none it asks for the folder
-where the branch is checked out, through the same chooser as Choose
-Existing…, and judges it exactly as Choose Existing… does; an accepted folder's
-draft opens on Feedback, and a refused one leaves the reason in Author. The
+draft in Author on its **Feedback** tab. With none it opens Author on its
+**Workflow** tab and opens no folder chooser by itself ([[BPR-2632]]): the
+worktree row and This update offer **Choose Existing…**, **Set Up a
+Worktree…** and, when one is found, its use. A folder given there while the
+pull request is shown is judged exactly as Choose Existing… judges any; an
+accepted folder's draft opens on Feedback, and a refused one leaves the reason
+in Author, where another folder can still be given. Showing another pull
+request drops the press. The
 Feedback tab, shown only for a draft associated with a pull request, says how
 the worktree's branch stands to the pull request: **At the pull request's
 head** or **Ahead of the pull request**, naming the commits, or, when it is

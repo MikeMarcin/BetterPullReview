@@ -1981,8 +1981,9 @@ namespace {
 		expect(titles.size() == 2 && chosen == std::vector<std::string>{ "/work/engine" }, "the folder named goes to the host");
 
 		// RFC-BPR-0122 ([[BPR-2105]]). Address feedback in the header: shown
-		// only while offered; with no draft it asks for the folder with the
-		// same chooser, and with one it opens that draft, asking nothing.
+		// only while offered; with no draft Author asks for the worktree on
+		// its Workflow tab, opening no chooser by itself ([[BPR-2632]]), and
+		// with one it opens that draft, asking nothing.
 		{
 			auto* const page   = aWindow.overview_page();
 			auto* const button = page->address_feedback_button();
@@ -1991,12 +1992,37 @@ namespace {
 			aWindow.set_address_feedback_offer(true);
 			expect(button->isVisibleTo(page) && button->text() == QStringLiteral("Address feedback") && action->isVisible() && action->isEnabled(),
 				   "offered, it ends the Overview's title line and is in the Pull Request menu");
+			// Owner: "When I clicked address feedback it went to the author
+			// tab and immediately opened up a file/folder dialog which was
+			// confusing and wrong." From Review, with Author last on Tour.
+			aWindow.author_tabs()->setCurrentIndex(1);
+			aWindow.choose_modality(qt::review_modality::review);
+			process_events();
 			answer = QString{ };
 			button->click();
-			expect(titles.size() == 3 && chosen.size() == 1 && opened.empty(), "with no draft it asks for the folder; cancelled, nothing is chosen");
+			process_events();
+			expect(titles.size() == 2 && chosen.size() == 1 && opened.empty() && QApplication::activeModalWidget() == nullptr,
+				   "with no draft the press opens no folder chooser and no dialog, and chooses nothing");
+			expect(aWindow.current_modality() == qt::review_modality::author && aWindow.author_tabs()->currentIndex() == 0 && aWindow.address_feedback_asking(),
+				   "it opens Author on its Workflow tab, waiting for the worktree");
+			expect(shown(row("authorChooseWorktree")) && shown(row("authorSetUpWorktree")) && shownAsk(asked("workbenchAuthorChooseWorktree")),
+				   "where Choose Existing… and Set Up a Worktree… ask for it");
+			asked("workbenchAuthorChooseWorktree")->click();
+			expect(titles.size() == 3 && chosen.size() == 1 && opened.empty() && aWindow.address_feedback_asking(),
+				   "Choose Existing… opens the chooser; cancelled, nothing is chosen and the press still waits");
 			answer = QStringLiteral("/work/feedback");
 			action->trigger();
-			expect(titles.size() == 4 && chosen.back() == "/work/feedback" && opened.empty(), "the folder named goes to the host to be judged");
+			expect(titles.size() == 3 && chosen.size() == 1, "the menu's Address Feedback opens no chooser either");
+			row("authorChooseWorktree")->click();
+			expect(titles.size() == 4 && chosen.back() == "/work/feedback" && opened.empty() && aWindow.address_feedback_asking(),
+				   "the folder named goes to the host to be judged, the press still waiting to open Feedback");
+			auto elsewhere                = worktree;
+			elsewhere.PullRequest->Number = 8U;
+			aWindow.present_author_worktree(elsewhere);
+			process_events();
+			expect(!aWindow.address_feedback_asking(), "another pull request shown drops the press");
+			aWindow.present_author_worktree(worktree);
+			process_events();
 			auto associated       = worktree;
 			associated.Associated = core::local_draft_id{ std::string(32U, 'f') };
 			aWindow.present_author_worktree(associated);
@@ -11541,7 +11567,7 @@ namespace {
 		// tab, the code's menu offers its lines for that stop. Taken, the stop
 		// is pointed at them through the editor's own retarget and the tour's
 		// tab is in front at the stop, still being written.
-		const auto lines_action = [](const QMenu& aMenu) -> QAction* {
+		const auto linesAction = [](const QMenu& aMenu) -> QAction* {
 			const auto offered = aMenu.actions();
 			const auto found   = std::ranges::find_if(offered, [](const QAction* aAction) { return aAction->objectName() == QStringLiteral("useLinesForTourStopAction"); });
 			return found != offered.end() ? *found : nullptr;
@@ -11550,7 +11576,7 @@ namespace {
 			fired.clear();
 			auto* const pane = window.comparison_surface()->right_pane();
 			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
-			auto* const use  = lines_action(*code);
+			auto* const use  = linesAction(*code);
 			expect(use != nullptr && use->text() == QStringLiteral("Use these lines for stop 1") && use->toolTip().contains(QStringLiteral("No code is copied")),
 				   "the code's menu offers these lines for the stop being written, by its number");
 			use->trigger();
@@ -11572,7 +11598,7 @@ namespace {
 		{
 			auto* const pane = window.comparison_surface()->right_pane();
 			auto* const code = window.code_context_menu(pane, QPoint{ 4, 4 });
-			expect(lines_action(*code) == nullptr, "with no stop being written the code's menu offers no lines for one");
+			expect(linesAction(*code) == nullptr, "with no stop being written the code's menu offers no lines for one");
 			delete code;
 		}
 		outline->setFocus(Qt::OtherFocusReason);
@@ -23551,8 +23577,7 @@ namespace {
 		// Show in Discuss opens the remembered layout, and in the List the
 		// thread opens under its row.
 		{
-			auto* const finder  = window.finder();
-			const auto  lateRow = std::string{ "row:review-thread:late/review-comment:late-1" };
+			auto* const finder = window.finder();
 			window.choose_modality(qt::review_modality::review);
 			process_events();
 			cards->open_thread_at("review-thread:late", "review-comment:late-2");

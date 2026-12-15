@@ -16,8 +16,9 @@ repositories made here from the fixture's own pack
 - wrong repository: a repository whose remote names another repository.
 
 Each run presses Address feedback in the pull request's header (the
-Overview's title line; the Pull Request menu offers it too) and names the
-worktree when the window asks for a folder. Equal and ahead are accepted: the
+Overview's title line; the Pull Request menu offers it too). The press opens
+Author on its Workflow tab and no folder chooser ([[BPR-2632]]); the run then
+presses Choose Existing… there and names the worktree. Equal and ahead are accepted: the
 window shows the worktree's draft, associated with the pull request, in
 Author on Feedback, with the head labelled. The run then goes back to the
 pull request and presses Address feedback again: the associated draft opens
@@ -188,6 +189,9 @@ def test_case(parent: Path, case: str) -> None:
     after = state_of(worktree)
     expect(before == after, f"{case}: nothing in the worktree changes: {[key for key in before if before[key] != after[key]]}")
     expect("ATTENDED_ADDRESS_FEEDBACK_OFFERED:header=1:menu=1:" in log, f"{case}: the header and the menu offer Address feedback: {log[-600:]}")
+    asked = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_ADDRESS_FEEDBACK_ASKED:")), "")
+    expect(asked == "ATTENDED_ADDRESS_FEEDBACK_ASKED:chooser=0:mode=author:tab=Workflow:choose=1",
+           f"{case}: the press opens Author on Workflow with Choose Existing… and no folder chooser: {asked or log[-600:]}")
     short_mine, short_theirs = mine[:7], theirs[:7]
     if case in ("matching", "ahead"):
         opened = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_ADDRESS_FEEDBACK_OPENED:")), "")

@@ -36,6 +36,18 @@ Earlier wording of the amended criteria:
 is Done and stands; its control gains the behaviour of the first row through
 [BPR-2571](../issues/60-done/BPR-2571-the-stages-address-feedback-and-the-proposal.md).
 
+## Owner correction: Address feedback opens no folder chooser (2026-12-15)
+
+The owner, of the press on a pull request with no associated draft: "When I
+clicked address feedback it went to the author tab and immediately opened up
+a file/folder dialog which was confusing and wrong." [[BPR-2632]] corrects
+the second bullet of Address feedback below. The press opens Author on its
+Workflow tab and opens no dialog; the worktree row and This update offer
+Choose Existing…, Set Up a Worktree… and a found worktree's use. A folder
+given there while the pull request is shown is judged as before, and an
+accepted one opens on Feedback. AC02's verification of the chosen worktree
+is unchanged.
+
 ## Problem and grounded current behavior
 
 The owner leaves BetterPullReview to answer a review: "I often leave BPR go
@@ -73,8 +85,10 @@ Agent** opens the current stage for manual work.
 
 - When the pull request has an associated local draft, it opens that draft
   on its Feedback area.
-- When it has none, it asks for the worktree through the same folder
-  chooser as Prepare pull request… and creates a local draft associated
+- When it has none, it opens Author on its Workflow tab, where the
+  worktree row asks for the worktree (Choose Existing… uses the same folder
+  chooser as Prepare pull request…); no chooser opens by itself (owner
+  correction below). A folder given there creates a local draft associated
   with the pull request, after verifying both of these: the worktree's
   repository resolves, through RFC-BPR-0108's chain, to the pull request's
   head repository; and the checked-out branch is the pull request's head

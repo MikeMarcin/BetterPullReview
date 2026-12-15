@@ -57,7 +57,6 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QEvent>
-#include <QFileDialog>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -515,6 +514,7 @@ namespace bpr::qt {
 		// RFC-BPR-0145 AC01. Once the items are read the press is decided:
 		// Evaluate feedback starts, or the workflow only opens.
 		FeedbackEvaluationWanted.reset();
+		FeedbackWorktreeAsked.reset();
 		if (!aWithoutAgent && pullRequest && LocalDraft != nullptr && LocalDraft->feedback_agent_ready()) {
 			FeedbackEvaluationWanted = core::local_draft_association{ .Host = pullRequest->Repository.Host, .Owner = pullRequest->Repository.Owner, .Name = pullRequest->Repository.Name, .Number = pullRequest->Number, .HeadRef = pullRequest->HeadRef };
 		}
@@ -530,29 +530,24 @@ namespace bpr::qt {
 				FeedbackTabWanted = false;
 			}
 			return;
-		case core::address_feedback_step::choose_worktree:
-			// In Author, where the reason shows if the folder is refused.
-			if (author_case().has_value() && current_modality() != review_modality::author) {
-				choose_modality(review_modality::author);
-			}
-			if (!WorktreeDispatch.ChooseExisting) {
+		case core::address_feedback_step::ask_for_worktree:
+			// [[BPR-2632]]. Owner: "When I clicked address feedback it went to
+			// the author tab and immediately opened up a file/folder dialog
+			// which was confusing and wrong." Author opens on Workflow, whose
+			// worktree row and This update ask; nothing opens by itself. A
+			// folder given there for this pull request opens on Feedback.
+			if (!WorktreeDispatch.ChooseExisting && !(WorktreeDispatch.Plan && WorktreeDispatch.SetUp)) {
 				FeedbackEvaluationWanted.reset();
 				return;
 			}
-			{
-				// The folder chooser Choose Existing… and Prepare Pull Request… use.
-				const auto target = pullRequest;
-				const auto title  = tr("Choose the Folder Where the Branch Is Checked Out");
-				const auto chosen = WorktreeFolderChooser ? WorktreeFolderChooser(title, QString{ }) : QFileDialog::getExistingDirectory(this, title);
-				// Cancelled: nothing is asked, so nothing opens on Feedback later.
-				FeedbackTabWanted = !chosen.isEmpty() && target == WorktreeShown.PullRequest;
-				if (!FeedbackTabWanted) {
-					FeedbackEvaluationWanted.reset();
-				}
-				if (FeedbackTabWanted) {
-					WorktreeDispatch.ChooseExisting(chosen.toStdString());
-				}
+			if (author_case().has_value() && current_modality() != review_modality::author) {
+				choose_modality(review_modality::author);
 			}
+			if (AuthorTabs != nullptr && current_modality() == review_modality::author && AuthorTabs->currentIndex() != author_workflow_tab) {
+				AuthorTabs->setCurrentIndex(author_workflow_tab);
+			}
+			FeedbackTabWanted     = true;
+			FeedbackWorktreeAsked = pullRequest;
 			return;
 		case core::address_feedback_step::wait:
 			FeedbackEvaluationWanted.reset();
@@ -568,7 +563,7 @@ namespace bpr::qt {
 		}
 		// The pull request opens, so its conversations are read behind the
 		// draft ([[BPR-2106]]); once its head is read its associated draft
-		// opens on Feedback, or the worktree is asked for.
+		// opens on Feedback, or Author asks for its worktree.
 		AddressFeedbackWaiting = address_feedback_wait{ .Ref = aItem.Ref, .WithoutAgent = aWithoutAgent };
 		open_pull_request_item(aItem);
 		follow_address_feedback();
@@ -597,7 +592,8 @@ namespace bpr::qt {
 		if (AddressFeedbackWaiting && matches(AddressFeedbackWaiting->Ref)) {
 			const auto waiting = *AddressFeedbackWaiting;
 			AddressFeedbackWaiting.reset();
-			// After the host's publication returns: the folder chooser is modal.
+			// After the host's publication returns: the window changes mode, and
+			// the babysitting folder destination opens a modal chooser.
 			QTimer::singleShot(0, this, [this, waiting, matches] {
 				if (!matches(waiting.Ref)) {
 					return;
@@ -616,7 +612,20 @@ namespace bpr::qt {
 			});
 			return;
 		}
-		// A folder refused: nothing opens on Feedback; the reason shows in Author.
+		// [[BPR-2632]]. Author asking a worktree for one pull request: another
+		// shown drops the press. A refused folder keeps it, with the reason in
+		// Author, so the next folder given still opens on Feedback.
+		if (FeedbackWorktreeAsked) {
+			const auto& shown = WorktreeShown.PullRequest;
+			if (!LocalDraftShown && shown
+				&& (!core::same_hosted_repository(shown->Repository, FeedbackWorktreeAsked->Repository) || shown->Number != FeedbackWorktreeAsked->Number)) {
+				FeedbackWorktreeAsked.reset();
+				FeedbackTabWanted = false;
+				FeedbackEvaluationWanted.reset();
+			}
+			return;
+		}
+		// A draft's folder refused: nothing opens on Feedback; the reason shows in Author.
 		if (FeedbackTabWanted && !LocalDraftShown && WorktreeShown.Activity == core::worktree_activity::idle && WorktreeShown.Outcome
 			&& WorktreeShown.Outcome->Refusal != core::worktree_refusal::none) {
 			FeedbackTabWanted = false;
@@ -639,6 +648,7 @@ namespace bpr::qt {
 			return;
 		}
 		FeedbackTabWanted = false;
+		FeedbackWorktreeAsked.reset();
 		if (ConflictWanted) {
 			const auto ref = *ConflictWanted;
 			ConflictWanted.reset();
