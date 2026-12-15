@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2628"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "tour publish stops when a reread revokes its lease",
+  "created": "2026-12-15T00:32:02.035052+00:00",
+  "base": "b11d50068d7e8e3a701dadc3edc4b89be2fbf143"
+}

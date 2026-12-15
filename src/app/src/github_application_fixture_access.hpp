@@ -529,6 +529,10 @@ namespace bpr::app::detail {
 	{
 		std::optional<std::uint64_t> Snapshot;
 		bool                         Reading = false;
+		/// [[BPR-2628]]. The window's review mutation lease while it is
+		/// active; none otherwise. A course compares it, or revokes it as
+		/// a changed account would.
+		application::review_mutation_transport Lease;
 	};
 
 	/// \brief [[BPR-1198]]. Read-only identities at an epoch refresh boundary.
@@ -787,7 +791,12 @@ namespace bpr::app::detail {
 		/// [[BPR-0657]]. Lets a course refresh the pull request: the recorded
 		/// read script is replayed for each session the product establishes,
 		/// with the fixture's replies and resolutions overlaid.
-		bool                                    RepeatReadSessions = false;
+		bool RepeatReadSessions = false;
+		/// [[BPR-2628]]. The signed-in account's wire is a mutation wire,
+		/// so the shipped provider mints the window's review mutation lease
+		/// for each accepted snapshot and the window revokes it as shipped.
+		/// It sends no mutation itself: every request it is asked refuses.
+		bool                                    WindowMutationLease = false;
 		std::shared_ptr<github_offline_fixture> Offline;
 		/// [[BPR-0657]]. Whether the fixture's mutation provider resolves
 		/// threads. Off, the composed editor reports the degradation, which

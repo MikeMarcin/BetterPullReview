@@ -160,7 +160,7 @@ auto main(int argc, char** argv) -> int
 	// [[BPR-2088]]. The home-open course holds the refresh that follows the
 	// publication, so Home's open is asked while it is still under way.
 	auto              delay            = std::make_shared<app::detail::github_read_delay_fixture>();
-	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}if(mode=="held-read"){options.ReadDelay=delay;}options.ViewerAuthors=true;options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
+	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true,.WindowMutationLease=!cliMode};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}if(mode=="held-read"){options.ReadDelay=delay;}options.ViewerAuthors=true;options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";if(mode=="push"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
 }});wait([&]{return terminal && startup && startup->is_quiescent();},"publication app starts");expect(started!=nullptr,"publication startup accepted");return started; };
 	const std::string originalTemplate = "# Existing template\r\n\r\nKeep [the ticket](https://example.invalid/123) and this checklist.\r\n- [ ] Original check\r\n";
 	if (mode != "description") {
@@ -974,6 +974,43 @@ auto main(int argc, char** argv) -> int
 		if (mode == "home-open") {
 			delay->RefreshMilliseconds = 4'000U;
 		}
+		// [[BPR-2628]]. The pull request is read again while the publication
+		// is held: its identity check, then after its first write. Each
+		// reread is accepted with the same account and pull request and
+		// keeps the lease the running publication holds, which then runs
+		// on to Published. Before the fix each reread revoked it and the
+		// publication's next request was refused before it was sent.
+		const auto rereadWhileHeld = [&](const std::size_t aHold, const char* aWhere) {
+			wait([&] { const auto lock = std::scoped_lock{ server->Mutex }; return server->StagedBlocked && server->StagedHolds == aHold; }, aWhere);
+			const auto before = access::window_read_progress(*application);
+			expect(before.Lease != nullptr, "the window holds the publishing lease the running publication holds");
+			expect(access::reread_pull_request(*application), "the pull request is read again mid-publication");
+			wait([&] { const auto progress = access::window_read_progress(*application); return progress.Snapshot != before.Snapshot && !progress.Reading; }, "the mid-publication reread is accepted");
+			expect(access::window_read_progress(*application).Lease == before.Lease, "a reread of the same pull request by the same account keeps the publication's lease");
+			{
+				const auto lock       = std::scoped_lock{ server->Mutex };
+				server->StagedBlocked = false;
+			}
+			server->StagedWait.notify_all();
+		};
+		if (mode == "native" && !cliMode) {
+			const auto lock            = std::scoped_lock{ server->Mutex };
+			server->StagedHoldIdentity = true;
+			server->StagedBlockNext    = true;
+		}
+		// [[BPR-2628]]. The window's lease is revoked, as a changed account
+		// revokes it, just before the second write is admitted.
+		auto revokedLease = application::review_mutation_transport{ };
+		if (mode == "revoked") {
+			revokedLease = access::window_read_progress(*application).Lease;
+			expect(revokedLease != nullptr, "the window holds a publishing lease to revoke");
+			const auto lock  = std::scoped_lock{ server->Mutex };
+			server->Boundary = [revokedLease](const std::size_t aIndex, const std::string_view aAt) {
+				if (aIndex == 1U && aAt == "prepared") {
+					revokedLease->revoke();
+				}
+			};
+		}
 		button(mode == "compat" && !cliMode ? "tourResume" : "tourPublish")->click();
 		// [[BPR-1782]]. From the press until GitHub answers, Publish reads as
 		// working, names the captured plan's stages, and Stop stays.
@@ -1065,6 +1102,32 @@ auto main(int argc, char** argv) -> int
 				expect(application->window().tour_tab_shown(), "the tour's tab shows the published state");
 				expect(application->window().grab().save(QString::fromUtf8(argv[cliMode ? 3 : 2]) + "-done.png"), "published capture saved");
 			}
+		} else if (mode == "revoked") {
+			// [[BPR-2628]]. Refused before it was sent; the banner and the
+			// step's row say the connection was replaced.
+			wait([&] { return !button("tourStop")->isEnabled(); }, "a revoked lease stops the publication");
+			auto* const banner  = editor.publication_banner();
+			const auto  stopped = editor.publication_steps()->row_texts();
+			std::cout << "revoked-banner: " << banner->why()->text().toStdString() << "\nrevoked-row: " << (stopped.size() > 1 ? stopped[1].toStdString() : std::string{ }) << '\n';
+			expect(!banner->isHidden() && banner->title()->text() == QStringLiteral("Publishing stopped at step 2 of 4") && banner->why()->text().contains(QStringLiteral("stopped: the publishing connection was replaced")) && !banner->why()->text().contains(QStringLiteral("not known")),
+				   "the stopped banner names the replaced connection");
+			expect(stopped.size() == 4 && stopped[0].startsWith(QStringLiteral("Sent: ")) && stopped[1].startsWith(QStringLiteral("Failed: ")) && stopped[1].endsWith(QStringLiteral("Connection replaced")),
+				   "the refused step's row is failed with its reason");
+			{
+				const auto lock = std::scoped_lock{ server->Mutex };
+				expect(server->StagedWrites == 1U, "nothing is sent on the revoked lease");
+				server->Boundary = { };
+			}
+			// A reread takes a new lease, and Resume finishes the tour.
+			const auto before = access::window_read_progress(*application);
+			expect(access::reread_pull_request(*application), "the pull request is read again");
+			wait([&] { const auto progress = access::window_read_progress(*application); return progress.Snapshot != before.Snapshot && !progress.Reading && progress.Lease != nullptr; }, "the reread takes a new publishing lease");
+			expect(access::window_read_progress(*application).Lease != revokedLease, "the revoked lease is never used again");
+			accept_every_stop(editor);
+			button("tourPreparePublication")->click();
+			wait([&] { return button("tourResume")->isEnabled(); }, "the stopped tour offers Resume");
+			button("tourResume")->click();
+			wait([&] { return status->text().startsWith(QStringLiteral("Published:")); }, "Resume on the new lease finishes the tour");
 		} else if (mode == "conflict") {
 			wait([&] { return status->text().contains(QStringLiteral("Publication conflict")); }, "existing pending conflict is visible");
 			auto* const banner = editor.publication_banner();
@@ -1086,7 +1149,18 @@ auto main(int argc, char** argv) -> int
 				accept_every_stop(editor);
 				button("tourPreparePublication")->click();
 				wait([&] { return button("tourResume")->isEnabled(); }, "reconciled exact prefix permits explicit Resume");
+				std::size_t holds = 0U;
+				{
+					const auto lock         = std::scoped_lock{ server->Mutex };
+					server->StagedBlockNext = true;
+					holds                   = server->StagedHolds;
+				}
 				button("tourResume")->click();
+				rereadWhileHeld(holds + 1U, "the resumed compatibility tour is held after its next comment");
+			}
+			if (mode == "native" && !cliMode) {
+				rereadWhileHeld(1U, "the native tour is held in its identity check");
+				rereadWhileHeld(2U, "the native tour is held after its first write");
 			}
 			wait([&] { return status->text().startsWith(mode == "compat" ? QStringLiteral("Published as compatibility") : QStringLiteral("Published:")); }, "normal Publish reaches verified success");
 			expect(working->isHidden() && !status->isHidden() && button("tourPublish")->text() == QStringLiteral("Published") && !button("tourStop")->isEnabled() && editor.findChild<QLabel*>(QStringLiteral("tourPublicationLink"))->text().contains(mode == "compat" ? QStringLiteral("#issuecomment-") : QStringLiteral("#pullrequestreview-")), "success says Published with where GitHub shows it");

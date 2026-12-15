@@ -4743,7 +4743,9 @@ bpr_enable_warnings(test_review_tour_publication_public_path)
 # BPR-2339: held-read holds a refresh over the website's text across the
 # cold-profile publication and a push; landing, it moves neither the tour's
 # head nor its words.
-foreach(course native compat stop conflict unsupported maintenance reconciliation held-read manual repairs mixed file push home-open)
+# BPR-2628: revoked revokes the window's lease at the second write's
+# admission; the publication stops there and says the connection was replaced.
+foreach(course native compat stop conflict unsupported maintenance reconciliation held-read manual repairs mixed file push home-open revoked)
     bpr_add_network_isolated_test(NAME application_review_tour_publication_${course} WINDOWS_UNCONTAINED COMMAND test_review_tour_publication_public_path ${course} "${CMAKE_CURRENT_BINARY_DIR}/review-tour-publication-${course}.png")
     set_tests_properties(application_review_tour_publication_${course} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 endforeach()

@@ -980,6 +980,48 @@ namespace {
 			}
 		}
 	}
+	/// [[BPR-2628]]. A lease revoked under a running publication stops it
+	/// before its next request leaves, and the stop names the replaced
+	/// connection: refused at the next write's admission, or at the read
+	/// that confirms the write just sent. A new session resumes it without
+	/// repeating a write.
+	void test_revoked_lease_stops_with_its_reason()
+	{
+		for (const auto compatibility : { false, true }) {
+			auto input          = plan();
+			input.Compatibility = compatibility;
+			std::size_t whole   = 0U;
+			{
+				scratch root;
+				server  remote;
+				expect(session(remote, root.Path)->publish_tour(input, { }, [](const auto&) { return true; }).State == publication_state::published, "the tour publishes whole on a live lease");
+				whole = remote.Writes;
+			}
+			for (const auto* const boundary : { "prepared", "applied" }) {
+				const auto admission = std::string_view{ boundary } == "prepared";
+				scratch    root;
+				server     remote;
+				auto       permission = std::make_shared<lease>();
+				remote.Boundary       = [&, admission](const std::size_t aIndex, const std::string_view aAt) {
+                    if (aIndex == (admission ? 1U : 0U) && aAt == (admission ? "prepared" : "applied")) {
+                        permission->revoke();
+                        remote.DenyWitness = admission;
+                    } };
+				review_submission_session provider{ remote, configuration(), permission, storage(root.Path) };
+				const auto                result = provider.publish_tour(input, { }, [](const auto&) { return true; });
+				expect(remote.Writes == 1U && result.Record && result.Failure == application::review_mutation_failure::unavailable && result.Diagnosis && result.Diagnosis->Step == application::staged_publication_step::lease,
+					   "a revoked lease stops the publication before its next request and says the connection was replaced");
+				expect(admission ? !result.Record->PossiblyTransmitted && result.State != publication_state::outcome_unknown && result.State != publication_state::published
+								 : result.State == publication_state::outcome_unknown,
+					   "refused at admission nothing more was sent; refused at the confirming read the sent write stays unknown");
+				remote.Boundary    = { };
+				remote.DenyWitness = false;
+				auto resumed       = session(remote, root.Path);
+				static_cast<void>(resumed->reconcile_tour(input));
+				expect(resumed->publish_tour(input, { }, [](const auto&) { return true; }).State == publication_state::published && remote.Writes == whole, "a new session on a live lease resumes it without repeating a write");
+			}
+		}
+	}
 	void test_compatibility_sessions()
 	{
 		auto input                         = plan();
@@ -2141,6 +2183,7 @@ try {
 		test_recovery_read_refusals_keep_unknown_writes();
 		test_baseline_refusal_diagnoses();
 		test_compatibility_sessions();
+		test_revoked_lease_stops_with_its_reason();
 		test_update_saved_before_acceptance_resumes();
 		test_mixed_sessions();
 		test_conversation_overview_namespace();

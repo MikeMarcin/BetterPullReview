@@ -1075,6 +1075,9 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # siblings; not yet measured on Windows.
     "application_review_tour_publication_push": "private-test-root-refused",
     "application_review_tour_publication_unsupported": "dos-volume-name",
+    # [[BPR-2628]]. The revoked-lease course, the same executable and private
+    # test root as its siblings; not yet measured on Windows.
+    "application_review_tour_publication_revoked": "unmeasured (registered on macOS)",
     "application_diagnostic_controls_public_path": "dos-volume-name",
     "application_review_submission_composition_scale_125": "dos-volume-name",
     "application_review_submission_composition_scale_200": "dos-volume-name",

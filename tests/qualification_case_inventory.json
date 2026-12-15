@@ -113,6 +113,7 @@
         "test_enrollment_acceptance_snapshot_and_exact_delete",
         "test_accepted_publication_account",
         "test_retained_mutation_lease_is_revoked_on_shutdown",
+        "test_same_authority_reread_keeps_mutation_lease",
         "test_accepted_snapshot_handoff_and_exact_invalidation",
         "test_running_idleness_is_distinct_from_shutdown_quiescence",
         "test_success_projection_is_safe_atomic_and_conversation_complete",
@@ -152,7 +153,7 @@
         "test_a_retained_slot_does_not_survive_a_failure_or_a_shutdown",
         "test_sign_out_and_account_change_diagnostics"
       ],
-      "source_sha256": "77f322eeecc28b875086bb4e9bda11c4f32947963defbe4a05ae04d81ce9a542"
+      "source_sha256": "feb383a62d666f3f5e6fce70a95b9b2f0078582e435ca3f73298314c65d16d17"
     },
     {
       "name": "qt_composed_inline_drawer_scale_100",

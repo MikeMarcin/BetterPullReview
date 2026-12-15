@@ -4932,8 +4932,16 @@ function(bpr_verify_app_source_tree app_source_root)
     # [[BPR-2225]]. Settings reads the two editable Features' saved
     # text revisions for Compare. The latest snapshot must match the
     # override in the editor. No new grant or publication path.
+    # [[BPR-2628]] reseal over b11d50068 (this card's commit is the only
+    # change). tour_publication_plan.cpp words a publication refused for a
+    # replaced connection ("stopped: the publishing connection was
+    # replaced", row "Connection replaced"); window_review_drafts.cpp hands
+    # the tests-on tour fixture the window's lease, inside
+    # BPR_BUILD_TESTING. No grant, target, provider, credential, transport
+    # or mutation path changes; the mutation-branch and full-application
+    # pins are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "c169fd0cb0c87e87b8a46e19ce27eb9ed51e3b6851936fdde49c34fea3c42520"
+        "48d01e4fd4b2ae0e801470533d21a07d08e2c136e1e2aa64d1a3d7ef1e8b9f0c"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

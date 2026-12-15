@@ -431,6 +431,12 @@ namespace bpr::app::detail {
 				const auto       issuePath = repository() + "/issues/" + std::to_string(Binding.Target.Number.value()) + "/comments";
 				if (w.Method == wire::http_method::get) {
 					if (w.Path == (Binding.Target.ServerContract == application::github_server_contract::github_com_2022_11_28 ? "/user" : "/api/v3/user")) {
+						if (std::exchange(State->StagedHoldIdentity, false)) {
+							++State->StagedHolds;
+							State->StagedBlocked = true;
+							State->StagedWait.wait(lock, aStop, [&] { return !State->StagedBlocked; });
+							State->StagedBlocked = false;
+						}
 						return success(user_json());
 					}
 					if (w.Operation == wire::review_mutation_operation::observe_merge_base) {
@@ -748,7 +754,8 @@ namespace bpr::app::detail {
 				}
 				if (State->StagedBlockNext) {
 					State->StagedBlockNext = false;
-					State->StagedBlocked   = true;
+					++State->StagedHolds;
+					State->StagedBlocked = true;
 					State->StagedWait.wait(lock, aStop, [&] { return !State->StagedBlocked; });
 					State->StagedBlocked = false;
 				}
@@ -760,9 +767,9 @@ namespace bpr::app::detail {
 		public:
 			staged_fixture_wire             Wire;
 			wire::review_submission_session Session;
-			staged_fixture_provider(std::shared_ptr<review_submission_fixture_state> aState, std::unique_ptr<application::review_submission_recovery_port> aStore, application::review_submission_live_binding aBinding, std::string aDescription, std::shared_ptr<application::diagnostic_log_port> aLog)
+			staged_fixture_provider(std::shared_ptr<review_submission_fixture_state> aState, std::unique_ptr<application::review_submission_recovery_port> aStore, application::review_submission_live_binding aBinding, std::string aDescription, std::shared_ptr<application::diagnostic_log_port> aLog, application::review_mutation_transport aLease)
 				: Wire{ std::move(aState), aBinding, std::move(aDescription) }
-				, Session{ Wire, { .CredentialContext = { .Request = core::request_id{ 1 }, .ApplicationSession = core::application_session_id{ 1 }, .Authority = { .Profile = core::host_profile_id{ 1 }, .ProfileRevision = application::github_profile_revision{ 1 }, .Host = aBinding.Target.Semantic.Host, .Hostname = aBinding.Target.Hostname, .Account = aBinding.ActingIdentity.Account, .ServerContract = aBinding.Target.ServerContract }, .IdentityGeneration = core::github_identity_generation{ 1 } }, .Target = aBinding.Target, .ActingIdentity = aBinding.ActingIdentity }, std::make_shared<staged_fixture_lease>(), std::move(aStore), std::move(aLog) }
+				, Session{ Wire, { .CredentialContext = { .Request = core::request_id{ 1 }, .ApplicationSession = core::application_session_id{ 1 }, .Authority = { .Profile = core::host_profile_id{ 1 }, .ProfileRevision = application::github_profile_revision{ 1 }, .Host = aBinding.Target.Semantic.Host, .Hostname = aBinding.Target.Hostname, .Account = aBinding.ActingIdentity.Account, .ServerContract = aBinding.Target.ServerContract }, .IdentityGeneration = core::github_identity_generation{ 1 } }, .Target = aBinding.Target, .ActingIdentity = aBinding.ActingIdentity }, aLease ? std::move(aLease) : std::make_shared<staged_fixture_lease>(), std::move(aStore), std::move(aLog) }
 			{ }
 			auto tour_destinations(const core::review_tour& aTour, std::stop_token aStop) -> application::tour_destination_observations override
 			{
@@ -799,7 +806,7 @@ namespace bpr::app::detail {
 			auto reconcile_tour(const application::staged_review_plan& aPlan, std::stop_token aStop) -> application::staged_publication_result override { return Session.reconcile_tour(aPlan, aStop); }
 		};
 	}
-	auto make_staged_review_fixture_provider(std::shared_ptr<review_submission_fixture_state> aState, std::unique_ptr<application::review_submission_recovery_port> aStore, application::review_submission_live_binding aBinding, std::string aDescription, std::shared_ptr<application::diagnostic_log_port> aLog) -> std::unique_ptr<application::review_submission_port> { return std::make_unique<staged_fixture_provider>(std::move(aState), std::move(aStore), std::move(aBinding), std::move(aDescription), std::move(aLog)); }
+	auto make_staged_review_fixture_provider(std::shared_ptr<review_submission_fixture_state> aState, std::unique_ptr<application::review_submission_recovery_port> aStore, application::review_submission_live_binding aBinding, std::string aDescription, std::shared_ptr<application::diagnostic_log_port> aLog, application::review_mutation_transport aLease) -> std::unique_ptr<application::review_submission_port> { return std::make_unique<staged_fixture_provider>(std::move(aState), std::move(aStore), std::move(aBinding), std::move(aDescription), std::move(aLog), std::move(aLease)); }
 	namespace {
 		/// [[BPR-1345]]. The ordinary provider's store, lent to the session.
 		class borrowed_recovery final : public application::review_submission_recovery_port
