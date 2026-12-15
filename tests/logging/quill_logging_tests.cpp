@@ -632,6 +632,45 @@ namespace {
 		live->close();
 	}
 
+	/// [[BPR-2630]]. Producers that record at the same moment wait their
+	/// turn: a burst far below the queue budgets loses nothing. Before, a
+	/// producer that found another one formatting dropped its record, so a
+	/// restarted app lost a tour reconciliation's admission, recovery and
+	/// factory lines while its storage opened on other threads.
+	void concurrent_producers_lose_nothing(const std::filesystem::path& aRoot)
+	{
+		using namespace bpr;
+		using status                          = application::diagnostic_log_status;
+		constexpr std::size_t    writerCount  = 6U;
+		constexpr std::size_t    perWriter    = 150U;
+		constexpr std::size_t    firstRequest = 50000U;
+		std::atomic<std::size_t> refused{ 0U };
+		{
+			adapters::logging::quill_log log{ aRoot, { }, { .Privacy = application::diagnostic_privacy::include_locally } };
+			expect(log.status() == status::available, "concurrent producer logger is open");
+			std::barrier              ready{ static_cast<std::ptrdiff_t>(writerCount) };
+			std::vector<std::jthread> writers;
+			writers.reserve(writerCount);
+			for (std::size_t writer = 0U; writer < writerCount; ++writer) {
+				writers.emplace_back([&, writer] {
+					ready.arrive_and_wait();
+					for (std::size_t index = 0U; index < perWriter; ++index) {
+						if (log.record({ .Request = firstRequest + writer * perWriter + index }) != status::available) {
+							++refused;
+						}
+					}
+				});
+			}
+			writers.clear();
+			log.close();
+		}
+		expect(refused.load() == 0U, "no producer's record is refused because another producer was recording");
+		const auto bytes = tests::read_diagnostic_logs(aRoot);
+		for (std::size_t request = firstRequest; request < firstRequest + writerCount * perWriter; ++request) {
+			expect(bytes.contains("\"request\":" + std::to_string(request) + ","), "every concurrently recorded line reaches the file");
+		}
+		expect(!bytes.contains("\"dropped\":1") && !bytes.contains("\"dropped\":2"), "no concurrent loss is reported");
+	}
 	void stress_loss_reporting(const std::filesystem::path& aRoot)
 	{
 		using namespace bpr;
@@ -712,6 +751,7 @@ try {
 	below_budget_tour_burst(private_root(root / "tour-queue-burst"));
 	structured_record_contract(private_root(root / "structured"));
 	hostile_summary_limits(private_root(root / "limits"));
+	concurrent_producers_lose_nothing(private_root(root / "concurrent-producers"));
 	stress_loss_reporting(private_root(root / "stress"));
 	live_session_export(private_root(root / "live-export"));
 	{

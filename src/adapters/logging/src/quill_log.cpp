@@ -292,6 +292,31 @@ namespace bpr::adapters::logging {
 		};
 		struct priority_frontend_options : frontend_options
 		{ };
+		/// [[BPR-2630]]. How long a producer waits for another producer's
+		/// record before it drops its own. A restarted app lost five records
+		/// in a 15 ms burst of storage opens on other threads; a turn longer
+		/// than that keeps them, and still bounds a stalled holder.
+		constexpr auto producer_turn = std::chrono::milliseconds{ 50 };
+		/// Sets `Controlling` while configure, clear, an export or close
+		/// holds the frontend mutex: those wait for the backend, so a
+		/// producer drops instead of waiting behind them.
+		class control_hold final
+		{
+		public:
+			explicit control_hold(std::atomic<bool>& aFlag) noexcept
+				: Flag{ aFlag }
+			{
+				Flag.store(true);
+			}
+			~control_hold() { Flag.store(false); }
+			control_hold(const control_hold&)                    = delete;
+			auto operator=(const control_hold&) -> control_hold& = delete;
+			control_hold(control_hold&&)                         = delete;
+			auto operator=(control_hold&&) -> control_hold&      = delete;
+
+		private:
+			std::atomic<bool>& Flag;
+		};
 		using frontend          = quill::FrontendImpl<frontend_options>;
 		using priority_frontend = quill::FrontendImpl<priority_frontend_options>;
 		auto normal_queue_has_priority_reserve() -> bool
@@ -613,7 +638,8 @@ namespace bpr::adapters::logging {
 		~implementation() { close(); }
 		void close() noexcept
 		{
-			std::lock_guard lock{ Mutex };
+			std::lock_guard    lock{ Mutex };
+			const control_hold controlling{ Controlling };
 			if (Closed) {
 				return;
 			}
@@ -649,8 +675,12 @@ namespace bpr::adapters::logging {
 		}
 		auto record(const application::diagnostic_event& aEvent) noexcept -> status_type
 		{
+			// [[BPR-2630]]. Another producer holds Mutex only while it formats
+			// and enqueues one record, unless the scheduler preempts it. Wait a
+			// bounded turn for it rather than lose this record; contention with
+			// a control operation, which waits for the backend, still drops.
 			std::unique_lock lock{ Mutex, std::try_to_lock };
-			if (!lock.owns_lock()) {
+			if (!lock.owns_lock() && (Controlling.load() || !lock.try_lock_for(producer_turn))) {
 				State->drop();
 				return status_type::dropped;
 			}
@@ -873,7 +903,8 @@ namespace bpr::adapters::logging {
 			if (!application::valid_diagnostic_preferences(aPreferences)) {
 				return false;
 			}
-			std::lock_guard lock{ Mutex };
+			std::lock_guard    lock{ Mutex };
+			const control_hold controlling{ Controlling };
 			if (Closed) {
 				return false;
 			}
@@ -891,7 +922,8 @@ namespace bpr::adapters::logging {
 		auto clear() noexcept -> application::diagnostic_clear_result
 		{
 			using result = application::diagnostic_clear_result;
-			std::lock_guard lock{ Mutex };
+			std::lock_guard    lock{ Mutex };
+			const control_hold controlling{ Controlling };
 			if (Closed) {
 				return result::unavailable;
 			}
@@ -936,7 +968,8 @@ namespace bpr::adapters::logging {
 		}
 		auto flush_for_export(bool aIncludeRecent) -> std::optional<application::diagnostic_export_capture>
 		{
-			std::lock_guard lock{ Mutex };
+			std::lock_guard    lock{ Mutex };
+			const control_hold controlling{ Controlling };
 			refresh_context();
 			flush();
 			// A Quill flush is timestamp-ordered. Bind the export to the
@@ -1028,7 +1061,8 @@ namespace bpr::adapters::logging {
 		std::uint64_t                       ContextGeneration = 1;
 		std::uint64_t                       NextIdentity      = 0;
 		priority_frontend::logger_t*        PriorityLogger    = nullptr;
-		std::mutex                          Mutex;
+		std::timed_mutex                    Mutex;
+		std::atomic<bool>                   Controlling{ false };
 		std::array<std::thread::id, 16>     Threads{ };
 		std::size_t                         ThreadCount = 0;
 		std::shared_ptr<capped_sink>        Sink;
