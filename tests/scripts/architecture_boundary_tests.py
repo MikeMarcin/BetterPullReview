@@ -7171,8 +7171,13 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             {"src/adapters/git/src/installed_author_git.cpp": 'auto command = "stash";\n'},
         )
         self.assert_reported(
-            "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone or pull",
+            "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone, pull, stash or merge other than by fast-forward",
             {"src/core/src/author_worktree.cpp": 'auto command = "clone";\n'},
+        )
+        # [[BPR-2633]]. Fetch and Update's merge is a fast-forward only.
+        self.assert_reported(
+            "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone, pull, stash or merge other than by fast-forward",
+            {"src/core/src/author_worktree.cpp": 'auto option = "--no-ff";\n'},
         )
 
     def test_author_git_runner_keeps_its_windows_launch(self) -> None:

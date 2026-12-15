@@ -3831,9 +3831,11 @@ namespace bpr::qt {
 		QLabel*      AuthorAskReason = nullptr;
 		QPushButton* AuthorAskSetUp  = nullptr;
 		/// [[BPR-2510]]. Use Found Worktree…: the same dialog, on the found one.
-		QPushButton*                            AuthorAskUseFound = nullptr;
-		QPushButton*                            AuthorAskChoose   = nullptr;
-		QPushButton*                            AuthorAskOpen     = nullptr;
+		QPushButton* AuthorAskUseFound = nullptr;
+		QPushButton* AuthorAskChoose   = nullptr;
+		QPushButton* AuthorAskOpen     = nullptr;
+		/// [[BPR-2633]]. Fetch and Update, beside the refusal it mends.
+		QPushButton*                            AuthorAskUpdate = nullptr;
 		author_worktree_dispatch                WorktreeDispatch;
 		author_update_offer                     AuthorUpdate;
 		author_folder_chooser                   WorktreeFolderChooser;
@@ -3841,6 +3843,7 @@ namespace bpr::qt {
 		QPointer<author_worktree_dialog>        WorktreeDialog;
 		void                                    begin_worktree_setup();
 		void                                    use_found_worktree();
+		void                                    update_author_worktree();
 		void                                    choose_existing_worktree();
 		void                                    open_author_worktree();
 		void                                    present_author_ask();

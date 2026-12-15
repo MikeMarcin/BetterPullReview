@@ -48,6 +48,24 @@ given there while the pull request is shown is judged as before, and an
 accepted one opens on Feedback. AC02's verification of the chosen worktree
 is unchanged.
 
+## Owner correction: a refused worktree can be fetched and updated (2026-12-15)
+
+The owner, after Use Found Worktree refused a checkout that lacked the pull
+request's head: "that's because i did a merge from master using the github
+interface. It had no recovery mechanism even though it could offer to run
+git pull for me." [[BPR-2633]] corrects the third bullet of Address feedback
+below for the worktree row and This update. Choosing a folder still fetches
+and moves nothing. A folder refused because it lacks the pull request's head
+or is behind it offers **Fetch and Update** beside the reason. On that press
+the author's own Git fetches the pull request's head and, only when the
+worktree has no uncommitted changes to tracked files, no merge or rebase in
+progress and the move is a fast-forward, runs `merge --ff-only` to it (no
+hook, no autostash); the folder is then judged again. Diverged history,
+uncommitted changes, an unfinished merge or rebase and a failed fetch are
+each refused by name with the worktree's branch, index and files as they
+were. Nothing is reset, merged into or discarded. The Feedback tab's
+recovery task for an associated draft is unchanged.
+
 ## Problem and grounded current behavior
 
 The owner leaves BetterPullReview to answer a review: "I often leave BPR go
@@ -96,7 +114,8 @@ Agent** opens the current stage for manual work.
 - A local head equal to the pull request's head, or ahead of it, is
   accepted and shown as such. A local head that is behind or has diverged
   is a specific recovery task that names both commits. BPR moves no branch
-  and fetches nothing to make them agree.
+  and fetches nothing to make them agree unasked; a refused folder offers
+  Fetch and Update, a fast-forward only (owner correction above).
 - Opening changes nothing in the worktree, as RFC-BPR-0108 already
   requires of opening any local draft.
 

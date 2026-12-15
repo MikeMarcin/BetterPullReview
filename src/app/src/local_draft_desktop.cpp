@@ -333,6 +333,7 @@ namespace bpr::app {
 					BringForward = true;
 					Host->resume(aDraft);
 				},
+			.Update = [this] { Worktrees->update(); },
 		});
 		Window.present_author_worktree(Worktrees->projection());
 		Window.set_local_draft_entry_dispatch(

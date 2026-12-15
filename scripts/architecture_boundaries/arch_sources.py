@@ -589,10 +589,10 @@ def author_worktree_commands(g: Gate) -> Iterator[str]:
     contents = g.read(path)
     if g.m(
         contents,
-        "\"(--force|-f|-B|--detach|--no-checkout|--prune|--tags|--mirror|--all|--orphan|--lock|clone|pull|--upload-pack|--recurse-submodules)\"",
+        "\"(--force|-f|-B|--detach|--no-checkout|--prune|--tags|--mirror|--all|--orphan|--lock|clone|pull|--upload-pack|--recurse-submodules|--no-ff|--autostash|--squash|reset|stash)\"",
     ):
         yield say(
-            "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone or pull"
+            "The author's worktree commands may not force, reset a branch, detach, prune, mirror, clone, pull, stash or merge other than by fast-forward"
         )
     for fragment in missing_fragments(
         contents,
@@ -603,6 +603,9 @@ def author_worktree_commands(g: Gate) -> Iterator[str]:
             "plain_remote(aRemote)",
             "plain_absolute_path(aPath)",
             "std::ranges::all_of(aBranches, plain_branch)",
+            # [[BPR-2633]]. Fetch and Update moves a branch by fast-forward only.
+            '"--ff-only"',
+            '"merge.autoStash=false"',
         ),
     ):
         yield say(f"The author's worktree commands lost their {fragment} boundary")

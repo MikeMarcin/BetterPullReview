@@ -99,6 +99,8 @@ namespace bpr::qt {
 		std::function<void()> Open;
 		/// Use Found Worktree: the only one found at once, or the dialog to choose.
 		std::function<void()> UseFound;
+		/// [[BPR-2633]]. Fetch and Update, beside a refusal it can mend.
+		std::function<void()> Update;
 	};
 
 	/// \brief [[BPR-2602]], owner 2026-12-09. Update from target with agent, as

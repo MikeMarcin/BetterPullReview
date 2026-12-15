@@ -23,8 +23,9 @@ window shows the worktree's draft, associated with the pull request, in
 Author on Feedback, with the head labelled. The run then goes back to the
 pull request and presses Address feedback again: the associated draft opens
 on Feedback without a folder being asked for. Behind and diverged are refused
-as a recovery task naming both commits; the wrong branch and repository are
-refused by name. Every worktree's refs, HEAD, index and files are compared
+as a recovery task naming both commits (behind offers Fetch and Update,
+[[BPR-2633]], which this run does not press); the wrong branch and repository
+are refused by name. Every worktree's refs, HEAD, index and files are compared
 before and after: nothing in it changes, and nothing is fetched into it.
 
 [[BPR-2106]]. Feedback then lists its items: the eleven unresolved
@@ -215,7 +216,10 @@ def test_case(parent: Path, case: str) -> None:
     refusal = {"behind": "behind", "diverged": "diverged", "wrong-branch": "other_branch", "wrong-repository": "other_repository"}[case]
     expect(f"refusal={refusal}:mode=author:feedback=0:" in line, f"{case}: refused by name, in Author, with no draft opened: {line}")
     if case in ("behind", "diverged"):
-        expect(short_mine in line and short_theirs in line and "does not move a branch" in line, f"{case}: a recovery task naming both commits: {line}")
+        # [[BPR-2633]]. Behind offers Fetch and Update, a fast-forward on the
+        # author's press; diverged says it cannot be and that nothing changed.
+        recovery = "Fetch and Update fast-forwards" if case == "behind" else "cannot be fast-forwarded. Nothing in it was changed"
+        expect(short_mine in line and short_theirs in line and recovery in line, f"{case}: a recovery task naming both commits: {line}")
 
 
 def main() -> int:

@@ -503,6 +503,143 @@ namespace {
 		host.shutdown();
 	}
 
+	/// [[BPR-2633]]. Fetch and Update. Owner, 2026-12-15: "When I went to the
+	/// author tab and clicked use found worktree it told me that my local
+	/// checkout didnt have the commit, that's because i did a merge from
+	/// master using the github interface." The base is merged into the pull
+	/// request's branch on "GitHub"; the author's worktree lacks that merge.
+	/// A failed fetch and a dirty tree are refused with the worktree as it
+	/// was; then, through the host, the offer, the fetch, the fast-forward
+	/// and the worktree bound; then a diverged branch refused and not moved.
+	void test_fetch_and_update(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit)
+	{
+		const auto branch   = std::string{ "agent/update" };
+		const auto first    = aFixture.agent_commit(branch, "src/update.cpp", "int update = 1;\n");
+		const auto clone    = aFixture.clone("update-clone");
+		const auto worktree = aFixture.Root / "update-clone-pr-131";
+		aFixture.Git(clone, { "fetch", "--quiet", "origin", "+refs/heads/" + branch + ":refs/remotes/origin/" + branch });
+		aFixture.Git(clone, { "worktree", "add", "--quiet", "-b", branch, worktree.string(), "origin/" + branch });
+		aFixture.Git(clone, { "branch", "--quiet", "--set-upstream-to=origin/" + branch, branch });
+		plant_hook(clone, "post-merge");
+		const auto at    = [&aFixture, &worktree] { return aFixture.out(worktree, { "rev-parse", "HEAD" }); };
+		const auto hex   = [](const core::git_commit_oid& aCommit) { return std::string{ core::canonical_hex(aCommit).view() }; };
+		const auto local = at();
+		expect(local == hex(first), "the worktree is at the pull request's first head");
+
+		// GitHub's "Update branch": main moves on and is merged into the branch there.
+		aFixture.Git(aFixture.Agent, { "checkout", "--quiet", "main" });
+		aFixture.Git(aFixture.Agent, { "pull", "--quiet", "--ff-only", "origin", "main" });
+		write_file(aFixture.Agent / "src" / "base.cpp", "int base = 1;\n");
+		aFixture.Git(aFixture.Agent, { "add", "src/base.cpp" });
+		aFixture.Git(aFixture.Agent, { "commit", "--quiet", "-m", "Base moves on" });
+		aFixture.Git(aFixture.Agent, { "push", "--quiet", "origin", "main" });
+		aFixture.Git(aFixture.Agent, { "checkout", "--quiet", branch });
+		aFixture.Git(aFixture.Agent, { "merge", "--quiet", "--no-ff", "-m", "Merge main into " + branch, "main" });
+		aFixture.Git(aFixture.Agent, { "push", "--quiet", "origin", branch });
+		const auto merged      = *core::parse_git_commit_oid(aFixture.out(aFixture.Agent, { "rev-parse", "HEAD" }));
+		const auto pullRequest = pull_request(131U, branch, merged);
+
+		const auto refused = aFixture.adopt_tracked(worktree, pullRequest);
+		expect(refused.Refusal == core::worktree_refusal::head_missing && refused.Update.has_value(), "the merge made on GitHub is not here, and an update is planned");
+		const auto& plan = *refused.Update;
+		expect(plan.Branch == branch && plan.Head == merged && same_folder(plan.Worktree, worktree) && plan.Fetch.Remote == "origin" && plan.FastForward.Target == merged,
+			   "the plan fetches from origin and fast-forwards that branch to the merge: " + plan.Fetch.Text + " / " + plan.FastForward.Text);
+
+		// A command the core did not build runs nothing.
+		auto forged = plan.FastForward;
+		forged.Arguments.insert(forged.Arguments.begin() + 5, "--no-ff");
+		const auto forgedRun = aFixture.Author->fast_forward(forged, { });
+		expect(!forgedRun && forgedRun.error().Failure == application::author_git_failure::malformed && at() == local, "a fast-forward with an added option is refused before it runs");
+
+		// The fetch fails: nothing in the worktree changes.
+		aFixture.Git(clone, { "config", "--unset", "url." + aFixture.Hosted.string() + ".insteadOf" });
+		aFixture.Git(clone, { "config", "url." + (aFixture.Root / "gone.git").string() + ".insteadOf", std::string{ hosted_url } });
+		const auto unfetched = application::update_pull_request_worktree(*aFixture.Author, plan, { });
+		expect(unfetched.Refusal == core::worktree_refusal::fetch_failed && !unfetched.Message.empty() && at() == local, "a failed fetch is refused in Git's words, the branch not moved");
+		expect(core::worktree_update_mends(unfetched.Refusal), "and may be pressed again");
+		aFixture.Git(clone, { "config", "--unset", "url." + (aFixture.Root / "gone.git").string() + ".insteadOf" });
+		aFixture.Git(clone, { "config", "url." + aFixture.Hosted.string() + ".insteadOf", std::string{ hosted_url } });
+
+		// A dirty tree: fetched, never moved, and the change kept.
+		write_file(worktree / "src" / "update.cpp", "int update = 2; // mine\n");
+		const auto dirty = application::update_pull_request_worktree(*aFixture.Author, plan, { });
+		expect(dirty.Refusal == core::worktree_refusal::uncommitted_changes && dirty.Relation == core::head_relation::behind, "uncommitted changes are refused by name");
+		expect(at() == local && read_file(worktree / "src" / "update.cpp") == "int update = 2; // mine\n" && !std::filesystem::exists(worktree / "src" / "base.cpp"),
+			   "the branch is not moved and the author's change is as it was");
+		expect(aFixture.out(worktree, { "stash", "list" }).empty(), "nothing was stashed");
+		aFixture.Git(worktree, { "checkout", "--quiet", "--", "src/update.cpp" });
+
+		// Through the host: the refusal offers Fetch and Update; the press binds it.
+		auto effects    = queue{ };
+		auto authorLane = queue{ };
+		auto decisions  = queue{ };
+		auto port       = recorder{ };
+		auto ids        = std::uint64_t{ 700U };
+		auto services   = application::author_worktree_services{ };
+		services.Store  = [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); };
+		services.Source = aFixture.Source.get();
+		services.Reader = [&aFixture, aGit](std::stop_token) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
+			auto made = adapters::git::make_installed_git_local_draft_reader(
+				{ .GitExecutable = aGit, .IsolationRoot = std::filesystem::canonical(aFixture.Root / "host-reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+			if (!made) {
+				return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
+			}
+			return std::move(*made);
+		};
+		services.AuthorGit = aFixture.Author.get();
+		services.NewId     = [&ids] { return core::local_draft_id{ std::string(29U, '0') + std::to_string(ids++) }; };
+		services.Now       = [] { return std::int64_t{ 4'000 }; };
+		auto       host    = application::author_worktree_host{ std::move(services), effects, authorLane, decisions, port };
+		const auto drain   = [&] {
+			while (!effects.Tasks.empty() || !authorLane.Tasks.empty() || !decisions.Tasks.empty()) {
+				for (auto* const lane : { &effects, &authorLane, &decisions }) {
+					while (!lane->Tasks.empty()) {
+						auto task = std::move(lane->Tasks.front());
+						lane->Tasks.pop_front();
+						task();
+					}
+				}
+			}
+		};
+		host.set_pull_request(pullRequest);
+		drain();
+		expect(!port.Last.Offer.Update, "nothing to update before a folder is refused");
+		host.update();
+		expect(port.Last.Activity == core::worktree_activity::idle, "an update with none planned runs nothing");
+		host.choose_existing(worktree.string());
+		drain();
+		// The fetch above brought the merge, so the worktree is behind now.
+		expect(port.Last.Outcome && port.Last.Outcome->Refusal == core::worktree_refusal::behind && port.Last.Outcome->Update && port.Last.Offer.Update && port.Adopted.empty(),
+			   "the refusal offers Fetch and Update");
+		host.update();
+		expect(port.Last.Activity == core::worktree_activity::updating && port.Last.Offer == core::worktree_offer{ }, "while it updates nothing else is offered");
+		drain();
+		expect(port.Last.Activity == core::worktree_activity::idle && port.Last.Outcome && port.Last.Outcome->accepted() && port.Last.Outcome->Relation == core::head_relation::same,
+			   "fetched, fast-forwarded and bound: " + (port.Last.Outcome ? std::string{ core::stable_name(port.Last.Outcome->Refusal) } + " " + port.Last.Outcome->Message : std::string{ }));
+		expect(port.Adopted.size() == 1U && port.Last.Associated == std::optional{ port.Adopted.front() } && port.Last.Offer.Open && !port.Last.Offer.Update,
+			   "its draft is handed to the window, and the row opens it");
+		expect(at() == hex(merged) && read_file(worktree / "src" / "base.cpp") == "int base = 1;\n", "the worktree is at the merge, with main's file");
+		expect(aFixture.out(worktree, { "rev-list", "--count", "--merges", local + ".." + hex(merged) }) == "1" && aFixture.out(worktree, { "rev-list", "--count", hex(merged) + "..HEAD" }) == "0",
+			   "a fast-forward: no commit of its own was made");
+		expect(!std::filesystem::exists(clone / ".git" / "hook-ran-post-merge"), "no hook ran");
+		expect(host.is_quiescent(), "nothing is left running");
+		host.shutdown();
+
+		// Diverged: the author's own commit, and GitHub's branch moved again.
+		write_file(worktree / "src" / "mine.cpp", "int mine = 1;\n");
+		aFixture.Git(worktree, { "add", "src/mine.cpp" });
+		aFixture.Git(worktree, { "commit", "--quiet", "-m", "Mine" });
+		const auto mine  = at();
+		const auto again = aFixture.agent_commit(branch, "src/again.cpp", "int again;\n");
+		const auto later = aFixture.adopt_tracked(worktree, pull_request(131U, branch, again));
+		expect(later.Refusal == core::worktree_refusal::head_missing && later.Update, "GitHub's newest commit is missing again, and an update is planned");
+		const auto apart = application::update_pull_request_worktree(*aFixture.Author, *later.Update, { });
+		expect(apart.Refusal == core::worktree_refusal::diverged && apart.Relation == core::head_relation::diverged && !core::worktree_update_mends(apart.Refusal),
+			   "diverged history is refused, and not offered again");
+		expect(at() == mine && aFixture.out(worktree, { "status", "--porcelain" }).empty(), "the author's commit stays, nothing merged, reset or left behind");
+		std::cout << "fetch-and-update:pass\n";
+	}
+
 	/// [[BPR-2510]]. The host looks for the pull request's worktree the way
 	/// agent setup looks for its clone (the linked clone, then the clone
 	/// folders), offers the one found instead of a set-up, and checks a
@@ -713,6 +850,7 @@ try {
 	test_a_fork_from_its_base(f, pullRequest);
 	test_the_host_finds_and_rechecks(f, profile, executable);
 	test_batched_blobs(f, engine);
+	test_fetch_and_update(f, profile, executable);
 	std::cout << "author-worktree:pass\n";
 	return EXIT_SUCCESS;
 } catch (...) {

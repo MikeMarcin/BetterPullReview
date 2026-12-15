@@ -26,9 +26,11 @@
 /// Changes, staging and unstaging paths or one change, a commit (with or
 /// without amend), a push of the draft's branch and, for a pull request's
 /// new worktree ([[BPR-2460]]), a fetch of its branches and one `worktree
-/// add`, both with the clone's hooks off, and ([[BPR-2510]]) the read-only
-/// listing of a clone's worktrees and branches. There is no force, delete, tag,
-/// reset of the worktree, stash or checkout of an existing worktree.
+/// add`, both with the clone's hooks off, ([[BPR-2510]]) the read-only
+/// listing of a clone's worktrees and branches, and ([[BPR-2633]]) one
+/// `merge --ff-only` of a chosen worktree to the pull request's head. There is
+/// no force, delete, tag, reset of the worktree, stash or checkout of an
+/// existing worktree.
 namespace bpr::application {
 	enum class author_git_failure : std::uint8_t {
 		/// The runner is not qualified on this platform, or Git cannot be run.
@@ -176,6 +178,15 @@ namespace bpr::application {
 		/// \brief Runs exactly the `worktree add` the core builds for the
 		/// command's clone, folder, branch and remote; nothing is forced.
 		virtual auto add_worktree(const core::worktree_add_command& aCommand, std::stop_token aStop) -> author_git_result<void> = 0;
+		/// \brief [[BPR-2633]]. Runs exactly the fast-forward the core builds
+		/// for the command's worktree and commit; anything else is refused
+		/// before it runs.
+		virtual auto fast_forward(const core::worktree_fast_forward_command& aCommand, std::stop_token aStop) -> author_git_result<void>
+		{
+			static_cast<void>(aCommand);
+			static_cast<void>(aStop);
+			return std::unexpected{ author_git_error{ .Failure = author_git_failure::unavailable } };
+		}
 
 		// [[BPR-2510]]. Finding the worktree a clone already has: reads only.
 		/// \brief `git worktree list --porcelain`, read by the core.

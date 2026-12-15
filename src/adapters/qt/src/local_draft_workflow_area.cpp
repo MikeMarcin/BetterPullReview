@@ -1010,6 +1010,12 @@ namespace bpr::qt {
 				if (offer.UseFound && Worktree.UseFound) {
 					button(author_use_found_text(WorktreeShown), QStringLiteral("authorUseFoundWorktree"), [this] { Worktree.UseFound(); })->setToolTip(author_use_found_tip(WorktreeShown));
 				}
+				// [[BPR-2633]]. Beside the refusal it mends: the way on from it.
+				if (offer.Update && Worktree.Update) {
+					auto* const fetchAndUpdate = button(QObject::tr("Fetch and Update"), QStringLiteral("authorUpdateWorktree"), [this] { Worktree.Update(); });
+					fetchAndUpdate->setToolTip(author_update_worktree_tip(WorktreeShown));
+					fetchAndUpdate->setAccessibleDescription(fetchAndUpdate->toolTip());
+				}
 				if (offer.SetUp && Worktree.SetUp) {
 					button(QObject::tr("Set Up a Worktree…"), QStringLiteral("authorSetUpWorktree"), [this] { Worktree.SetUp(); })
 						->setToolTip(QObject::tr("Fetch this pull request's branch into a clone you have, and add a worktree on it."));
