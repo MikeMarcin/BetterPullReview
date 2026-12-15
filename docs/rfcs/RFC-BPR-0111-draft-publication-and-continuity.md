@@ -275,6 +275,6 @@ not taken as checked by an earlier one's read. When GitHub has the worktree's
 newer commits and the candidate is older, the step is Refresh the candidate,
 which takes them and reads GitHub again. The headline says where the draft
 stands. No acceptance criterion changes.
-[BPR-2629](../issues/30-in-progress/BPR-2629-local-draft-publish-steps-are-one-checklist.md)
+[BPR-2629](../issues/60-done/BPR-2629-local-draft-publish-steps-are-one-checklist.md)
 builds it.
 
