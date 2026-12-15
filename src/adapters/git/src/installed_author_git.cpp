@@ -551,6 +551,18 @@ namespace bpr::adapters::git {
 				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Transfer, aStop, true));
 			}
 
+			auto fast_forward(const core::worktree_fast_forward_command& aCommand, std::stop_token aStop) -> author_git_result<void> override
+			{
+				// [[BPR-2633]]. The one `merge --ff-only` Fetch and Update
+				// shows: no hook, no autostash, no merge commit. Git itself
+				// refuses a move that is not a fast-forward and any file it
+				// would overwrite.
+				if (const auto rebuilt = core::make_worktree_fast_forward_command(aCommand.Directory, aCommand.Target); !rebuilt || *rebuilt != aCommand) {
+					return std::unexpected{ failure(author_git_failure::malformed) };
+				}
+				return expect_success(launch(aCommand.Directory, aCommand.Arguments, { }, 1024U * 1024U, Deadlines.Transfer, aStop, true));
+			}
+
 			/// [[BPR-2510]]. Reads only: no lock, no fsmonitor, no hook.
 			auto list_worktrees(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::listed_worktree>> override
 			{

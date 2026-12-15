@@ -81,6 +81,7 @@ namespace bpr::qt {
 		switch (aProjection.Activity) {
 		case core::worktree_activity::reading:    return QObject::tr("Reading the folder…");
 		case core::worktree_activity::setting_up: return QObject::tr("Setting up the worktree…");
+		case core::worktree_activity::updating:   return QObject::tr("Fetching and updating the worktree…");
 		case core::worktree_activity::idle:       break;
 		}
 		if (aProjection.Associated) {
@@ -150,6 +151,17 @@ namespace bpr::qt {
 		return { };
 	}
 
+	auto author_update_worktree_tip(const application::author_worktree_projection& aProjection) -> QString
+	{
+		if (!aProjection.Outcome || !aProjection.Outcome->Update) {
+			return { };
+		}
+		const auto& plan = *aProjection.Outcome->Update;
+		return QObject::tr("Fetch the pull request's commit %1, then fast-forward %2 to it if your worktree has no uncommitted changes and nothing of its own the pull request "
+						   "lacks. Never a reset, a merge commit or a discard. Runs in %3:\n%4\n%5")
+			.arg(short_commit(plan.Head), text_of(plan.Branch), text_of(plan.Worktree), text_of(plan.Fetch.Text), text_of(plan.FastForward.Text));
+	}
+
 	auto author_worktree_found_text(const application::author_worktree_discovery& aDiscovery) -> QString
 	{
 		if (aDiscovery.Clone.empty()) {
@@ -169,21 +181,42 @@ namespace bpr::qt {
 			return aOutcome.Branch.empty() ? author_worktree_refusal_text(aOutcome.Refusal, aPullRequest)
 										   : QObject::tr("That checkout is on %1. This pull request's branch is %2: check it out there, or set up a worktree for it.").arg(text_of(aOutcome.Branch), branch);
 		case core::worktree_refusal::behind:
-			// [[BPR-2510]]. Which worktree, and that nothing moves it but the author.
-			return QObject::tr("The worktree at %1 is at %2, behind the pull request's %3. BetterPullReview does not move a branch for you: pull there, then use it again.")
-				.arg(text_of(aOutcome.Location), mine, theirs);
+			// [[BPR-2510]]. Which worktree, and that nothing moves it unasked.
+			// [[BPR-2633]]. Fetch and Update moves it, on the author's press.
+			return aOutcome.Update ? QObject::tr("The worktree at %1 is at %2, behind the pull request's %3. Fetch and Update fast-forwards %4 to it.")
+										 .arg(text_of(aOutcome.Location), mine, theirs, branch)
+								   : QObject::tr("The worktree at %1 is at %2, behind the pull request's %3. Pull there, then use it again.").arg(text_of(aOutcome.Location), mine, theirs);
 		case core::worktree_refusal::diverged:
-			return QObject::tr("The worktree at %1 (%2) and the pull request (%3) each have commits the other lacks. BetterPullReview does not move a branch for you: bring them "
-							   "together there, then use it again.")
+			return QObject::tr("The worktree at %1 (%2) and the pull request (%3) each have commits the other lacks, so it cannot be fast-forwarded. Nothing in it was changed: "
+							   "bring them together there, then use it again.")
 				.arg(text_of(aOutcome.Location), mine, theirs);
 		case core::worktree_refusal::head_missing:
-			return QObject::tr("That checkout does not have the pull request's latest commit, %1. Pull %2, then choose it again.").arg(theirs, branch);
+			// Owner, 2026-12-15: a merge made on GitHub leaves the checkout without the head.
+			return aOutcome.Update ? QObject::tr("That checkout does not have the pull request's latest commit, %1: %2 changed on GitHub. Fetch and Update fetches it and "
+												 "fast-forwards your branch when it can.")
+										 .arg(theirs, branch)
+								   : QObject::tr("That checkout does not have the pull request's latest commit, %1. Pull %2, then choose it again.").arg(theirs, branch);
+		case core::worktree_refusal::uncommitted_changes:
+			return QObject::tr("The worktree at %1 has changes that are not committed, so %2 was not moved. Nothing in it was changed: commit or set them aside, then Fetch and "
+							   "Update again.")
+				.arg(text_of(aOutcome.Location), branch);
+		case core::worktree_refusal::operation_in_progress:
+			return with_git_words(QObject::tr("The worktree at %1 has a merge or rebase in progress, so %2 was not moved. Nothing in it was changed: finish or abort it, then Fetch "
+											  "and Update again.")
+									  .arg(text_of(aOutcome.Location), branch),
+								  aOutcome.Message);
+		case core::worktree_refusal::head_not_fetched:
+			return QObject::tr("The fetch did not bring the pull request's commit %1: %2 on GitHub has moved on since it was read. Nothing in the worktree was changed.").arg(theirs, branch);
+		case core::worktree_refusal::update_failed:
+			return with_git_words(QObject::tr("Git could not fast-forward %1 at %2. Nothing in it was changed.").arg(branch, text_of(aOutcome.Location)), aOutcome.Message);
 		case core::worktree_refusal::local_branch_behind:
 			return QObject::tr("The clone already has a %1 branch, at %2, that is behind GitHub's. Update or delete that branch, then set up again.").arg(branch, mine);
 		case core::worktree_refusal::local_branch_diverged:
 			return QObject::tr("The clone already has a %1 branch, at %2, that has gone its own way from GitHub's. Bring them together or delete that branch, then set up again.").arg(branch, mine);
 		case core::worktree_refusal::fetch_failed:
-			return with_git_words(QObject::tr("Git could not fetch %1 from %2.").arg(branch, repository_words(aPullRequest.HeadRepository)), aOutcome.Message);
+			return with_git_words(aOutcome.Update ? QObject::tr("Git could not fetch %1 from %2. Nothing in the worktree was changed.").arg(branch, repository_words(aPullRequest.HeadRepository))
+												  : QObject::tr("Git could not fetch %1 from %2.").arg(branch, repository_words(aPullRequest.HeadRepository)),
+								  aOutcome.Message);
 		case core::worktree_refusal::add_failed:
 			return with_git_words(QObject::tr("Git could not create the worktree at %1.").arg(text_of(aOutcome.Location)), aOutcome.Message);
 		case core::worktree_refusal::unreadable:
@@ -226,6 +259,10 @@ namespace bpr::qt {
 		case core::worktree_refusal::fetch_failed:          return QObject::tr("Git could not fetch %1.").arg(branch);
 		case core::worktree_refusal::add_failed:            return QObject::tr("Git could not create the worktree.");
 		case core::worktree_refusal::cancelled:             return QObject::tr("Stopped before it finished.");
+		case core::worktree_refusal::uncommitted_changes:   return QObject::tr("That worktree has changes that are not committed, so its branch was not moved.");
+		case core::worktree_refusal::operation_in_progress: return QObject::tr("That worktree has a merge or rebase in progress, so its branch was not moved.");
+		case core::worktree_refusal::head_not_fetched:      return QObject::tr("The fetch did not bring the pull request's latest commit: %1 has moved on since it was read.").arg(branch);
+		case core::worktree_refusal::update_failed:         return QObject::tr("Git could not fast-forward %1.").arg(branch);
 		}
 		return { };
 	}

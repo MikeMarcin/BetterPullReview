@@ -177,6 +177,8 @@ namespace bpr::application {
 		const auto verdict = core::decide_worktree_choice(aPullRequest, facts);
 		outcome.Relation   = verdict.Relation;
 		if (!verdict.accepted()) {
+			// [[BPR-2633]]. What Fetch and Update would run, when it can mend this.
+			outcome.Update = core::plan_worktree_update(aPullRequest, discovery.Root.Location, discovery.Branch, verdict);
 			return refuse(verdict.Refusal);
 		}
 		const auto target = target_of(discovery, verdict, aPullRequest);
@@ -341,6 +343,67 @@ namespace bpr::application {
 		return outcome;
 	}
 
+	auto update_pull_request_worktree(author_git_port& aGit, const core::worktree_update_plan& aPlan, const std::stop_token aStop) -> author_worktree_outcome
+	{
+		auto outcome     = author_worktree_outcome{ };
+		outcome.Location = aPlan.Worktree;
+		outcome.Branch   = aPlan.Branch;
+		// The fetch writes only the remote's tracking ref; nothing else here
+		// changes until the core says to fast-forward.
+		if (auto fetched = aGit.fetch(aPlan.Fetch, aStop); !fetched) {
+			return git_refusal(fetched.error(), core::worktree_refusal::fetch_failed, std::move(outcome));
+		}
+		auto       facts   = core::worktree_update_facts{ };
+		const auto present = aGit.has_commit(aPlan.Worktree, aPlan.Head, aStop);
+		if (!present) {
+			return git_refusal(present.error(), core::worktree_refusal::unreadable, std::move(outcome));
+		}
+		facts.HeadPresent = *present;
+		const auto status = aGit.status(aPlan.Worktree, aStop);
+		if (!status) {
+			return git_refusal(status.error(), core::worktree_refusal::unreadable, std::move(outcome));
+		}
+		facts.Branch          = status->Branch;
+		facts.Local           = status->Head;
+		facts.Uncommitted     = core::blocks_fast_forward(*status);
+		outcome.Head          = status->Head;
+		const auto unfinished = aGit.history_in_progress(aPlan.Worktree, aStop);
+		if (!unfinished) {
+			return git_refusal(unfinished.error(), core::worktree_refusal::unreadable, std::move(outcome));
+		}
+		facts.InProgress = !unfinished->empty();
+		if (facts.HeadPresent && facts.Local) {
+			facts.Relation = core::head_relation::same;
+			if (*facts.Local != aPlan.Head) {
+				const auto ahead  = aGit.count_commits(aPlan.Worktree, *facts.Local, aPlan.Head, aStop);
+				const auto behind = aGit.count_commits(aPlan.Worktree, aPlan.Head, *facts.Local, aStop);
+				if (!ahead || !behind) {
+					return git_refusal(!ahead ? ahead.error() : behind.error(), core::worktree_refusal::unreadable, std::move(outcome));
+				}
+				facts.Relation = core::relate_counts(*ahead, *behind);
+			}
+		}
+		outcome.Relation    = facts.Relation;
+		const auto decision = core::decide_worktree_update(aPlan, facts);
+		switch (decision.Step) {
+		case core::worktree_update_step::refuse:
+			outcome.Refusal = decision.Refusal;
+			if (!unfinished->empty()) {
+				outcome.Message = bounded(*unfinished);
+			}
+			return outcome;
+		case core::worktree_update_step::judge: return outcome;
+		case core::worktree_update_step::fast_forward:
+			if (auto moved = aGit.fast_forward(aPlan.FastForward, aStop); !moved) {
+				return git_refusal(moved.error(), core::worktree_refusal::update_failed, std::move(outcome));
+			}
+			outcome.Head     = aPlan.Head;
+			outcome.Relation = core::head_relation::same;
+			return outcome;
+		}
+		return outcome;
+	}
+
 	auto list_clone_worktrees(author_git_port& aGit, const core::clone_candidate& aClone, const std::stop_token aStop) -> std::optional<core::clone_worktree_facts>
 	{
 		auto worktrees = aGit.list_worktrees(aClone.Path, aStop);
@@ -444,12 +507,15 @@ namespace bpr::application {
 		{
 			const auto found = Projection.Discovery && Projection.Discovery->Selection.State != core::worktree_selection_state::none;
 			const auto one   = found && Projection.Discovery->Selection.State == core::worktree_selection_state::found && Projection.Discovery->Selection.Candidates.size() == 1U;
-			Projection.Offer = core::decide_worktree_offer({ .PullRequest  = Projection.PullRequest.has_value() && core::valid(*Projection.PullRequest),
-															 .Associated   = Projection.Associated.has_value(),
-															 .GitAvailable = Projection.GitAvailable,
-															 .Activity     = Projection.Activity,
-															 .Found        = found,
-															 .FoundOne     = one });
+			// [[BPR-2633]]. The last refusal planned an update it can mend.
+			const auto updatable = Projection.Outcome && Projection.Outcome->Update && core::worktree_update_mends(Projection.Outcome->Refusal);
+			Projection.Offer     = core::decide_worktree_offer({ .PullRequest  = Projection.PullRequest.has_value() && core::valid(*Projection.PullRequest),
+																 .Associated   = Projection.Associated.has_value(),
+																 .GitAvailable = Projection.GitAvailable,
+																 .Activity     = Projection.Activity,
+																 .Found        = found,
+																 .FoundOne     = one,
+																 .Updatable    = updatable });
 			++Projection.Revision;
 			Port.publish(Projection);
 		}
@@ -803,6 +869,37 @@ namespace bpr::application {
 				}
 				// The new folder is judged as any chosen one is.
 				aSelf.begin_adoption(std::move(aOutcome.Location), true);
+			});
+	}
+
+	void author_worktree_host::update()
+	{
+		auto& self = *Implementation;
+		if (self.Stopped || self.Projection.Activity != core::worktree_activity::idle || !self.Projection.Offer.Update || !self.Projection.Outcome || !self.Projection.Outcome->Update
+			|| self.Services.AuthorGit == nullptr) {
+			return;
+		}
+		const auto plan          = *self.Projection.Outcome->Update;
+		self.Projection.Activity = core::worktree_activity::updating;
+		self.Projection.Outcome.reset();
+		self.publish();
+		self.run(
+			self.AuthorGitLane,
+			[plan](implementation& aSelf, const std::stop_token aStop) { return update_pull_request_worktree(*aSelf.Services.AuthorGit, plan, aStop); },
+			[generation = self.Generation, again = plan](implementation& aSelf, author_worktree_outcome aOutcome) {
+				if (generation != aSelf.Generation) {
+					return;
+				}
+				if (aOutcome.Refusal != core::worktree_refusal::none) {
+					// Offered again when the author can put it right and press once more.
+					if (core::worktree_update_mends(aOutcome.Refusal)) {
+						aOutcome.Update = again;
+					}
+					aSelf.finished(generation, std::move(aOutcome));
+					return;
+				}
+				// At the head now, or already there: judged as any chosen folder is.
+				aSelf.begin_adoption(std::move(aOutcome.Location), false);
 			});
 	}
 

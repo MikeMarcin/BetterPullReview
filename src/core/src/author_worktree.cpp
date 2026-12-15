@@ -216,6 +216,10 @@ namespace bpr::core {
 		case worktree_refusal::fetch_failed:            return "fetch_failed";
 		case worktree_refusal::add_failed:              return "add_failed";
 		case worktree_refusal::cancelled:               return "cancelled";
+		case worktree_refusal::uncommitted_changes:     return "uncommitted_changes";
+		case worktree_refusal::operation_in_progress:   return "operation_in_progress";
+		case worktree_refusal::head_not_fetched:        return "head_not_fetched";
+		case worktree_refusal::update_failed:           return "update_failed";
 		}
 		return "none";
 	}
@@ -446,7 +450,112 @@ namespace bpr::core {
 		// Owner, 2026-12-08. The only one found needs no second press.
 		offer.UseFoundAtOnce = offer.UseFound && aFacts.FoundOne;
 		offer.SetUp          = aFacts.PullRequest && aFacts.GitAvailable && !aFacts.Found;
+		// [[BPR-2633]]. Beside a refusal it can mend, run by the author's Git.
+		offer.Update = aFacts.PullRequest && aFacts.GitAvailable && aFacts.Updatable;
 		return offer;
+	}
+
+	auto worktree_update_mends(const worktree_refusal aRefusal) noexcept -> bool
+	{
+		switch (aRefusal) {
+		case worktree_refusal::head_missing:
+		case worktree_refusal::behind:
+		// An update that stopped for something the author can put right, or
+		// that may pass another time, is offered again.
+		case worktree_refusal::fetch_failed:
+		case worktree_refusal::uncommitted_changes:
+		case worktree_refusal::operation_in_progress:
+		case worktree_refusal::update_failed:
+		case worktree_refusal::cancelled:             return true;
+		default:                                      return false;
+		}
+	}
+
+	auto make_worktree_fast_forward_command(const std::string_view aDirectory, const git_commit_oid& aTarget) -> std::optional<worktree_fast_forward_command>
+	{
+		if (!plain_absolute_path(aDirectory)) {
+			return std::nullopt;
+		}
+		// No hook runs, no autostash takes the author's changes aside, and
+		// `--ff-only` refuses whatever is not a fast-forward: no merge commit.
+		auto command = worktree_fast_forward_command{
+			.Directory = std::string{ aDirectory },
+			.Target    = aTarget,
+			.Arguments = { "-c", std::string{ no_hooks }, "-c", "merge.autoStash=false", "merge", "--ff-only", "--no-stat", std::string{ canonical_hex(aTarget).view() } },
+			.Text      = { },
+		};
+		command.Text = command_text(command.Arguments);
+		return command;
+	}
+
+	auto plan_worktree_update(const pull_request_checkout& aPullRequest, const std::string_view aWorktree, const std::string_view aBranch, const worktree_verdict& aVerdict)
+		-> std::optional<worktree_update_plan>
+	{
+		if (!valid(aPullRequest) || !worktree_update_mends(aVerdict.Refusal) || aVerdict.BaseRemote.empty() || !plain_branch(aBranch)) {
+			return std::nullopt;
+		}
+		const auto worktree = without_trailing_slashes(aWorktree);
+		// The head branch from the remote that names the head repository;
+		// a fork's with no such remote as the base keeps it, `refs/pull/N/head`.
+		const auto branches = aVerdict.HeadRemote.empty() ? std::vector<std::string>{ } : std::vector<std::string>{ aPullRequest.HeadRef };
+		auto       fetch    = aVerdict.HeadRemote.empty() ? make_worktree_fetch_command(worktree, aVerdict.BaseRemote, branches, aPullRequest.Number)
+														  : make_worktree_fetch_command(worktree, aVerdict.HeadRemote, branches);
+		auto       forward  = make_worktree_fast_forward_command(worktree, *aPullRequest.Head);
+		if (!fetch || !forward) {
+			return std::nullopt;
+		}
+		return worktree_update_plan{
+			.Worktree    = std::string{ worktree },
+			.Branch      = std::string{ aBranch },
+			.Head        = *aPullRequest.Head,
+			.Fetch       = std::move(*fetch),
+			.FastForward = std::move(*forward),
+		};
+	}
+
+	auto blocks_fast_forward(const local_worktree_status& aStatus) noexcept -> bool
+	{
+		const auto tracked = [](const local_status_entry& aEntry) { return aEntry.Status != local_file_status::untracked; };
+		return std::ranges::any_of(aStatus.Staged, tracked) || std::ranges::any_of(aStatus.Unstaged, tracked);
+	}
+
+	auto stable_name(const worktree_update_step aStep) noexcept -> std::string_view
+	{
+		switch (aStep) {
+		case worktree_update_step::judge:        return "judge";
+		case worktree_update_step::fast_forward: return "fast_forward";
+		case worktree_update_step::refuse:       return "refuse";
+		}
+		return "refuse";
+	}
+
+	auto decide_worktree_update(const worktree_update_plan& aPlan, const worktree_update_facts& aFacts) -> worktree_update_decision
+	{
+		const auto refuse = [](const worktree_refusal aRefusal) { return worktree_update_decision{ .Step = worktree_update_step::refuse, .Refusal = aRefusal }; };
+		if (!aFacts.HeadPresent) {
+			return refuse(worktree_refusal::head_not_fetched);
+		}
+		// The checkout changed under the press: what was planned is not it.
+		if (aFacts.Branch.empty() || !aFacts.Local) {
+			return refuse(worktree_refusal::no_branch);
+		}
+		if (aFacts.Branch != aPlan.Branch) {
+			return refuse(worktree_refusal::other_branch);
+		}
+		switch (aFacts.Relation) {
+		case head_relation::same:
+		case head_relation::ahead:    return { .Step = worktree_update_step::judge, .Refusal = worktree_refusal::none };
+		case head_relation::diverged: return refuse(worktree_refusal::diverged);
+		case head_relation::unknown:  return refuse(worktree_refusal::head_not_fetched);
+		case head_relation::behind:   break;
+		}
+		if (aFacts.InProgress) {
+			return refuse(worktree_refusal::operation_in_progress);
+		}
+		if (aFacts.Uncommitted) {
+			return refuse(worktree_refusal::uncommitted_changes);
+		}
+		return { .Step = worktree_update_step::fast_forward, .Refusal = worktree_refusal::none };
 	}
 
 	namespace {

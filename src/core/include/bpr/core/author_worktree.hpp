@@ -18,6 +18,7 @@
 
 #include "bpr/core/clone_discovery.hpp"
 #include "bpr/core/git_objects.hpp"
+#include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 
 #include <cstddef>
@@ -113,6 +114,17 @@ namespace bpr::core {
 		fetch_failed,
 		add_failed,
 		cancelled,
+		// [[BPR-2633]]. Fetch and Update: bringing a chosen worktree up to the
+		// pull request's head.
+		/// Tracked files have changes not committed: nothing is moved over them.
+		uncommitted_changes,
+		/// A merge, rebase or the like is unfinished there.
+		operation_in_progress,
+		/// The fetch ran, yet the pull request's head is still not here: GitHub's
+		/// branch has moved on from the head that was read.
+		head_not_fetched,
+		/// Git refused the fast-forward; its own words say why.
+		update_failed,
 	};
 	[[nodiscard]] auto stable_name(worktree_refusal aRefusal) noexcept -> std::string_view;
 
@@ -170,7 +182,8 @@ namespace bpr::core {
 	/// repository is not needed: its pull request can be fetched from the base
 	/// as `refs/pull/N/head` ([[BPR-2510]]), and `HeadRemote` is then empty. A
 	/// head that is behind, has diverged or lacks the pull request's commit is
-	/// refused by name: nothing is fetched or moved to make them agree.
+	/// refused by name: choosing a folder fetches and moves nothing. The
+	/// author may then ask for Fetch and Update ([[BPR-2633]]).
 	[[nodiscard]] auto decide_worktree_choice(const pull_request_checkout& aPullRequest, const checkout_facts& aFacts) -> worktree_verdict;
 
 	/// \brief The fetch that brings branches of one remote into a clone,
@@ -270,6 +283,8 @@ namespace bpr::core {
 		/// A chosen folder is being read.
 		reading,
 		setting_up,
+		/// [[BPR-2633]]. Fetch and Update is fetching and fast-forwarding.
+		updating,
 	};
 
 	/// \brief What the row is decided from.
@@ -288,6 +303,9 @@ namespace bpr::core {
 		/// Owner, 2026-12-08 ("it finds my worktree but then it's a bunch of
 		/// clicks to use it"). Exactly one was found: it is the one to use.
 		bool FoundOne = false;
+		/// [[BPR-2633]]. The last folder was refused for something Fetch and
+		/// Update mends (`worktree_update_mends`), and an update is planned.
+		bool Updatable = false;
 	};
 
 	/// \brief The row's buttons. None while it is busy.
@@ -305,13 +323,121 @@ namespace bpr::core {
 		/// it on that one press, judged as Choose Existing… judges a folder;
 		/// the set-up dialog is only for choosing among several.
 		bool UseFoundAtOnce = false;
+		/// [[BPR-2633]]. Fetch and Update: fetch the pull request's head into
+		/// the refused worktree, fast-forward its branch when that is safe,
+		/// and judge it again.
+		bool Update = false;
 
 		auto operator<=>(const worktree_offer&) const = default;
 	};
 	/// \brief The row's buttons: Open once a worktree is set up; otherwise
 	/// Use Found in place of Set Up while one was found (at once when it is
-	/// the only one), and Choose Existing.
+	/// the only one), and Choose Existing; and Fetch and Update beside a
+	/// refusal it can mend, where the author's own Git runs.
 	[[nodiscard]] auto decide_worktree_offer(const worktree_row_facts& aFacts) noexcept -> worktree_offer;
+
+	// [[BPR-2633]]. Fetch and Update. Owner, 2026-12-15: "When I went to the
+	// author tab and clicked use found worktree it told me that my local
+	// checkout didnt have the commit, that's because i did a merge from
+	// master using the github interface. It had no recovery mechanism even
+	// though it could offer to run git pull for me." A worktree refused for
+	// lacking the pull request's head, or for being behind it, can be brought
+	// up to it on the author's press: the head is fetched, and the branch is
+	// fast-forwarded only when the tree is clean and the move is a
+	// fast-forward. Never a reset, a merge commit, a stash or a discard.
+
+	/// \brief A refusal Fetch and Update can mend: a head missing or behind,
+	/// or an update that stopped for something the author can put right
+	/// (a failed fetch, uncommitted changes, an unfinished merge or rebase,
+	/// Git refusing the fast-forward, a stop) and may run again.
+	[[nodiscard]] auto worktree_update_mends(worktree_refusal aRefusal) noexcept -> bool;
+
+	/// \brief The fast-forward of a worktree's checked-out branch to one
+	/// commit, exactly as it runs: `merge --ff-only` with no hook and no
+	/// autostash, so Git makes no commit, refuses anything but a
+	/// fast-forward and refuses to overwrite any file.
+	struct worktree_fast_forward_command
+	{
+		/// The worktree it runs in: absolute.
+		std::string    Directory;
+		git_commit_oid Target;
+		/// Git's arguments after `git`, in order.
+		std::vector<std::string> Arguments;
+		/// The command as the row's tip shows it.
+		std::string Text;
+
+		auto operator<=>(const worktree_fast_forward_command&) const = default;
+	};
+	[[nodiscard]] auto make_worktree_fast_forward_command(std::string_view aDirectory, const git_commit_oid& aTarget) -> std::optional<worktree_fast_forward_command>;
+
+	/// \brief What Fetch and Update runs for one refused worktree.
+	struct worktree_update_plan
+	{
+		/// The worktree, absolute, and the branch checked out there.
+		std::string Worktree;
+		std::string Branch;
+		/// The pull request's head as read: the commit it is brought up to.
+		git_commit_oid Head;
+		/// The fetch of the pull request's head: its head branch from the
+		/// head remote, or a fork's `refs/pull/N/head` from the base remote.
+		worktree_fetch_command        Fetch;
+		worktree_fast_forward_command FastForward;
+
+		auto operator<=>(const worktree_update_plan&) const = default;
+	};
+
+	/// \brief The update for a worktree at `aWorktree` on `aBranch` that the
+	/// verdict refused; none unless `worktree_update_mends` its refusal, a
+	/// remote for the base is known and the path is one Git can be given.
+	[[nodiscard]] auto plan_worktree_update(const pull_request_checkout& aPullRequest, std::string_view aWorktree, std::string_view aBranch, const worktree_verdict& aVerdict)
+		-> std::optional<worktree_update_plan>;
+
+	/// \brief The changes that stop a fast-forward: any staged or unstaged
+	/// change but an untracked file (Git refuses to overwrite one).
+	[[nodiscard]] auto blocks_fast_forward(const local_worktree_status& aStatus) noexcept -> bool;
+
+	/// \brief What the host observed after the fetch, as data.
+	struct worktree_update_facts
+	{
+		/// The pull request's head is among the worktree's objects now.
+		bool HeadPresent = false;
+		/// What `git status` read: the branch and head checked out now.
+		std::string                   Branch;
+		std::optional<git_commit_oid> Local;
+		/// How `Local` stands to the pull request's head.
+		head_relation Relation = head_relation::unknown;
+		/// Changes not committed (`blocks_fast_forward`).
+		bool Uncommitted = false;
+		/// A merge, rebase, cherry-pick or revert is unfinished.
+		bool InProgress = false;
+
+		auto operator<=>(const worktree_update_facts&) const = default;
+	};
+
+	enum class worktree_update_step : std::uint8_t {
+		/// Nothing to move: judge the worktree again.
+		judge,
+		/// Run the plan's fast-forward, then judge the worktree again.
+		fast_forward,
+		/// Stop and say why; nothing in the worktree changes.
+		refuse,
+	};
+	[[nodiscard]] auto stable_name(worktree_update_step aStep) noexcept -> std::string_view;
+
+	struct worktree_update_decision
+	{
+		worktree_update_step Step    = worktree_update_step::refuse;
+		worktree_refusal     Refusal = worktree_refusal::none;
+
+		auto operator<=>(const worktree_update_decision&) const = default;
+	};
+
+	/// \brief The step after the fetch. Still no head: `head_not_fetched`.
+	/// No branch, or another one, checked out since: `no_branch` or
+	/// `other_branch`. At or ahead of the head: judge. Diverged: `diverged`.
+	/// Behind: `operation_in_progress` or `uncommitted_changes` when either
+	/// holds, else the fast-forward.
+	[[nodiscard]] auto decide_worktree_update(const worktree_update_plan& aPlan, const worktree_update_facts& aFacts) -> worktree_update_decision;
 
 	// [[BPR-2510]]. The worktree a clone already has for the pull request,
 	// found the way agent setup finds the clone: the host lists the clone's

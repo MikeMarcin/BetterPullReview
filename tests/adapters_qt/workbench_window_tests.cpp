@@ -1923,6 +1923,7 @@ namespace {
 		auto        setUps    = 0;
 		auto        stops     = 0;
 		auto        dismissed = 0;
+		auto        updates   = 0;
 		auto        titles    = QStringList{ };
 		auto        answer    = QString{ };
 
@@ -1947,6 +1948,7 @@ namespace {
 			.Stop           = [&stops] { ++stops; },
 			.Dismiss        = [&dismissed] { ++dismissed; },
 			.Open           = [&opened](const core::local_draft_id& aDraft) { opened.push_back(aDraft.Value); },
+			.Update         = [&updates] { ++updates; },
 		});
 		auto pullRequest             = core::pull_request_checkout{ };
 		pullRequest.Repository.Host  = "ghe.example.test";
@@ -2071,6 +2073,68 @@ namespace {
 			   "a refused folder says why and what to do: " + (reason != nullptr ? plain(reason->text()).toStdString() : std::string{ }));
 		expect(shownAsk(aAsk.findChild<QLabel*>(QStringLiteral("workbenchAuthorAskReason"))) && shown(row("authorChooseWorktree")) && shown(row("authorSetUpWorktree")),
 			   "the ask says the same, and both ways are offered again");
+		expect(row("authorUpdateWorktree") == nullptr && !shownAsk(asked("workbenchAuthorUpdateWorktree")), "a refusal Fetch and Update cannot mend offers no update");
+
+		// [[BPR-2633]]. Owner, 2026-12-15: a merge made on GitHub left the
+		// checkout without the head. The refusal offers Fetch and Update beside
+		// it, in the row and in This update, and the press goes to the host.
+		{
+			auto missing     = application::author_worktree_outcome{ };
+			missing.Refusal  = core::worktree_refusal::head_missing;
+			missing.Location = "/work/engine";
+			missing.Branch   = "agent/search-ranking";
+			missing.Head     = core::parse_git_commit_oid(std::string(40U, 'b'));
+			missing.Update   = core::plan_worktree_update(pullRequest, "/work/engine", "agent/search-ranking",
+														  core::worktree_verdict{ .Refusal = core::worktree_refusal::head_missing, .HeadRemote = "origin", .BaseRemote = "origin" });
+			expect(missing.Update.has_value(), "the core plans the update");
+			worktree.Outcome = missing;
+			worktree.Offer   = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Updatable = true });
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			auto* const update = row("authorUpdateWorktree");
+			expect(shown(update) && update->text() == QStringLiteral("Fetch and Update") && update->toolTip().contains(QStringLiteral("merge --ff-only"))
+					   && update->toolTip().contains(QStringLiteral("fetch --no-tags")) && update->toolTip().contains(QStringLiteral("Never a reset")),
+				   "the row offers Fetch and Update, its tip naming both commands: " + (update != nullptr ? update->toolTip().toStdString() : std::string{ }));
+			auto* const because = workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"));
+			expect(shown(because) && plain(because->text()).contains(QStringLiteral("Fetch and Update fetches it")),
+				   "the reason says what Fetch and Update does: " + (because != nullptr ? plain(because->text()).toStdString() : std::string{ }));
+			update->click();
+			expect(updates == 1, "the row's press goes to the host");
+			auto* const askUpdate = asked("workbenchAuthorUpdateWorktree");
+			expect(shownAsk(askUpdate) && askUpdate->toolTip().contains(QStringLiteral("merge --ff-only")), "This update offers it too");
+			askUpdate->click();
+			expect(updates == 2, "and its press goes to the host");
+			worktree.Activity = core::worktree_activity::updating;
+			worktree.Outcome.reset();
+			worktree.Offer = { };
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			expect(row("authorUpdateWorktree") == nullptr && !shownAsk(asked("workbenchAuthorUpdateWorktree")) && workflow->text().contains(QStringLiteral("Fetching and updating the worktree…")),
+				   "while it runs the row says so and offers nothing");
+			auto dirty        = missing;
+			dirty.Refusal     = core::worktree_refusal::uncommitted_changes;
+			worktree.Activity = core::worktree_activity::idle;
+			worktree.Outcome  = dirty;
+			worktree.Offer    = core::decide_worktree_offer({ .PullRequest = true, .GitAvailable = true, .Updatable = true });
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			auto* const dirtyReason = workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"));
+			expect(shown(dirtyReason) && plain(dirtyReason->text()).contains(QStringLiteral("not committed")) && plain(dirtyReason->text()).contains(QStringLiteral("Nothing in it was changed"))
+					   && shown(row("authorUpdateWorktree")),
+				   "a dirty tree is named, that nothing changed, and Fetch and Update is offered again: " + (dirtyReason != nullptr ? plain(dirtyReason->text()).toStdString() : std::string{ }));
+			auto apart    = missing;
+			apart.Refusal = core::worktree_refusal::diverged;
+			apart.Update.reset();
+			worktree.Outcome = apart;
+			worktree.Offer   = offered;
+			aWindow.present_author_worktree(worktree);
+			process_events();
+			expect(row("authorUpdateWorktree") == nullptr && plain(workflow->findChild<QLabel*>(QStringLiteral("authorWorktreeReason"))->text()).contains(QStringLiteral("cannot be fast-forwarded")),
+				   "diverged history offers no update and says why");
+			worktree.Outcome = refused;
+			aWindow.present_author_worktree(worktree);
+			process_events();
+		}
 
 		// Set Up a Worktree…: the dialog, the plan for the clone named, the
 		// commands before they run, the run, a refusal and the accepted end.
