@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2631"
+  ],
+  "reserve_for": "mac-debug-build-footprint",
+  "purpose": "",
+  "created": "2026-12-15T19:23:30.505931+00:00",
+  "base": "be25f77af647060e3e3e95c00d54be38711c6497"
+}

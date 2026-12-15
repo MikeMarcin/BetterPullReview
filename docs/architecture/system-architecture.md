@@ -648,7 +648,10 @@ Existing metadata export admits canonical v2/v3 and legacy v1 and discards all
 free-text and identity fields. BPR-1216 adds the adapter-owned native session-file owner:
 exclusive creation, current-file lifetime locks, a shared retention transaction,
 5 MiB segments, 50 MiB aggregate, 64 files and 30-day inactive age retention.
-Normal record inventory/pruning/writes run on the backend. Producer contention and
+Normal record inventory/pruning/writes run on the backend. A producer waits up to
+50 ms for another producer's record, so records written at the same moment are
+all kept ([BPR-2630](../issues/60-done/BPR-2630-diagnostic-log-drops-records-two-threads-write-at-once.md)).
+Contention with configure, clear, export or close, which wait for the backend, and
 backend lock contention drop with counters; I/O failure stays local. Maintenance
 recognizes the same closed filenames, separates incomplete file tails and leaves
 the coordination inode in place.
