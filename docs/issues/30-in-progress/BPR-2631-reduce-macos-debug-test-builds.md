@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2631"
 title: "Reduce the space used by macOS Debug test builds"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P1"
