@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2628"
 title: "A pull request reread during tour publishing revokes the mutation lease the running publication holds, so its next request is refused locally as unavailable and the tour stops partway with no reason shown"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2628--BPR-2628--88536d9e1d8b.json","amends":"BPR-2265","found_by":"owner, 2026-12-14, build 0.6.0 build.156 Release on macOS, a GitHub Enterprise Server host: a 7-stop compatibility (conversation comment) tour stopped twice, at step 8 of 15 the second time, with 'Step 8, the tour's index comment, was not sent.' Root cause traced from the session log and source","related_cards":["BPR-2265","BPR-2263","BPR-1572","BPR-1378"],"related_rfcs":[]}
-acceptance: []
+acceptance: [{"criterion":"AC1","outcome":"pass","revision":"54a708d05","evidence":{"kind":"command","detail":"application_review_tour_publication_native: the pull request is reread while the tour is held in its identity check and again after its first write; each reread is accepted, the window's lease is the same active lease, and the tour reaches Published with 4 writes. application_review_tour_publication_compat: a reread after the resumed tour's next conversation comment, same result, 5 writes. The tour fixture's production session holds the window's lease (WindowMutationLease mints it through the shipped provider). With the keep check disabled both courses fail."}},{"criterion":"AC2","outcome":"pass","revision":"54a708d05","evidence":{"kind":"command","detail":"application_github_host test_same_authority_reread_keeps_mutation_lease: two rereads (one with a moved head) keep the one lease; opening another pull request revokes it at once and the new snapshot takes a new lease while the old stays revoked. The existing profile-change, sign-out, window-close and shutdown revocation cases pass unchanged. staged_review_session test_revoked_lease_stops_with_its_reason: on a revoked lease no further request is sent (Writes stays 1), at a write's admission and at the confirming read."}},{"criterion":"AC3","outcome":"pass","revision":"54a708d05","evidence":{"kind":"command","detail":"application_review_tour_publication_revoked: the window's lease is revoked at the second write's admission; the banner reads 'Publishing stopped at step 2 of 4' / 'Step 2, Links for stop 1, stopped: the publishing connection was replaced.' and the row reads 'Failed: Links for stop 1. Connection replaced'; nothing more is sent; a reread takes a new lease and Resume publishes. staged_review_session: the result carries staged_publication_step::lease with unavailable for both native and compatibility plans, and a new session resumes without repeating a write."}},{"criterion":"AC4","outcome":"pass","revision":"54a708d05","evidence":{"kind":"command","detail":"The native course rereads during identity_check and after a stop's write; the compat course rereads after a create_issue_comment. Fixture server holds: StagedHoldIdentity (account read of the identity check) and StagedBlockNext (after a write), counted by StagedHolds."}},{"criterion":"AC5","outcome":"pass","revision":"51403cc46","evidence":{"kind":"command","detail":"ctest --preset core-only: 453/453 after the qualification inventory update; architecture_boundaries, application_review_round_trip_composition_contract (production-app manifest resealed), application_composition_contract, test_network_isolation_manifest, live_mutation_isolation pass in dev; coding-format-check passes; python3 scripts/verify_documentation.py --root . prints DOCUMENTATION_OK."}}]
 ---
 
 # BPR-2628: A reread during tour publishing revokes the running publication's lease
@@ -153,6 +153,31 @@ transport, none of which a same-identity reread changes. C names the
 reason when a lease is really revoked under a running publication. B is
 not needed once A holds.
 
+## Change
+
+- `github_window_read_host` keeps its review mutation lease when an
+  accepted snapshot has the same authority as the one it was taken for:
+  profile, host, account, viewer, access mode, repository and pull request
+  (`review_mutation_authority`). Any change of those, an inactive lease, a
+  new pull request, release and shutdown still revoke it. The lease binds
+  only the adopted profile, credential context and transport, which stay
+  fixed for the window until release, so a same-authority reread had
+  nothing to revoke. A moved head is still the running publication's
+  conflict through its own checks ([[BPR-1572]]).
+- `review_submission_session::execute_tour` reports a lease revoked under
+  it as `staged_publication_step::lease` with `unavailable`: at the
+  identity check, the baseline read, a verification or recovery read, and
+  a write its admission refused. The banner says "Step N, ..., stopped:
+  the publishing connection was replaced." and the step's row is
+  "Failed: ... Connection replaced"; when the last write's outcome is
+  unknown the banner keeps "Whether it reached GitHub is not known."
+- Tests-on only: the tour fixture's production session holds the
+  window's lease when it has one, and the opt-in fixture option
+  `WindowMutationLease` makes the signed-in account's recorded wire a
+  mutation wire (refusing every request), so the shipped provider mints
+  the window's lease and the window revokes it as shipped. The fixture
+  server can hold a tour's identity check (`StagedHoldIdentity`).
+
 ## Acceptance
 
 - AC1. A staged tour publication completes when pull request rereads are
@@ -168,6 +193,33 @@ not needed once A holds.
   compatibility tour and for a native review tour.
 - AC5. `core-only`, `architecture_boundaries`, and
   `python3 scripts/verify_documentation.py --root .` pass.
+
+## Result
+
+Landed in 54a708d05 and 51403cc46 on main.
+
+- Before the fix, with the lease-keeping check disabled, the native and
+  compat courses failed ("a reread of the same pull request by the same
+  account keeps the publication's lease"), and
+  `application_github_host` failed its new case. With the check disabled
+  and that assertion removed, the native tour stopped in its identity
+  check before any write, and the compat tour stopped after its next
+  comment with "Step 2, Stop 2, ..., stopped: the publishing connection
+  was replaced. Whether it reached GitHub is not known.", the owner's
+  failure with a reason.
+- After the fix: application_github_host, staged_review_session,
+  staged_review_restart, the 16 application_review_tour_publication
+  courses (revoked included), the review submission, conversation read,
+  inline publish, drafted tour, composition contract and boundary suites
+  (55 tests), test_network_isolation_manifest, core-only (453 tests,
+  qualification_case_inventory_contract included), coding-format-check,
+  and `python3 scripts/verify_documentation.py --root .` all pass, on
+  macOS, dev and core-only presets.
+- Not run: a live publication. Tests-on builds cannot publish to live
+  GitHub, and the owner's host was GitHub Enterprise Server over native
+  HTTPS, which BPR-Test on github.com does not reproduce. The owner step
+  below is left as a confirmation on the next build. It does not gate
+  this card.
 
 ## Owner step
 
