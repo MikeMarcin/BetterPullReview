@@ -443,15 +443,19 @@ auto main(int argc, char** argv) -> int
 
 		// AC-f. Settings › Prompts: the review prompt's body is its
 		// instructions, and under its editor the format that is always added.
+		// RFC-BPR-0129 ([[BPR-2224]]): the review template is the prompt's
+		// own editable text; the read-only Findings report contract states
+		// the form in words.
 		window.open_settings(qt::settings_page::prompts);
 		window.prompts()->select("agent-tab.review-pull-request");
 		QApplication::processEvents();
 		auto* const body   = window.prompts()->findChild<QPlainTextEdit*>(QStringLiteral("promptsText"));
 		auto* const format = window.prompts()->findChild<QPlainTextEdit*>(QStringLiteral("promptsResultText"));
-		expect(body != nullptr && body->toPlainText().startsWith(QStringLiteral("Review this pull request as a careful colleague would")) && body->toPlainText().contains(QStringLiteral("Sections, in this order")),
-			   "Settings › Prompts shows the review prompt's instructions as its body");
-		expect(window.prompts()->review_result_box()->isVisibleTo(window.prompts()) && format != nullptr && format->isReadOnly() && format->toPlainText().contains(QStringLiteral("# Review of #N"))
-				   && format->toPlainText().contains(QStringLiteral("**Verdict:**")),
+		expect(body != nullptr && body->toPlainText().startsWith(QStringLiteral("Review this pull request as a careful colleague would")) && body->toPlainText().contains(QStringLiteral("Sections, in this order"))
+				   && body->toPlainText().contains(QStringLiteral("# Review of #N")) && body->toPlainText().contains(QStringLiteral("**Verdict:**")),
+			   "Settings › Prompts shows the review prompt's instructions and its template as its body");
+		expect(window.prompts()->review_result_box()->isVisibleTo(window.prompts()) && format != nullptr && format->isReadOnly() && format->toPlainText().contains(QStringLiteral("The title is Review of #N"))
+				   && format->toPlainText().contains(QStringLiteral("Verdict in bold with its colon")),
 			   "and, read-only under it, the report format that is always added");
 		// For the look: the editor and the section under it, in view.
 		for (auto* parent = window.prompts()->review_result_box()->parentWidget(); parent != nullptr; parent = parent->parentWidget()) {
