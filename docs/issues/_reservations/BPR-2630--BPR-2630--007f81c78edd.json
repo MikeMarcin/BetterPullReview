@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2630"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "the diagnostic log keeps records two threads write at once",
+  "created": "2026-12-15T17:50:42.421956+00:00",
+  "base": "1a963fec80ec6bad98f8dbb1208a5c6899b5e9bd"
+}
