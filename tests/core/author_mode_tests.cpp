@@ -140,8 +140,9 @@ namespace {
 	{
 		auto plain = make_draft();
 		auto list  = core::decide_author_checklist({ .Case = author_case::local_draft, .Draft = &plain });
-		expect(list.Rows.size() == 2U && row(list, "branch").Mark == checklist_mark::not_yet && row(list, "create").Mark == checklist_mark::not_yet,
-			   "without a workflow the list is the built-in steps");
+		expect(list.Rows.size() == 2U && row(list, "branch").Mark == checklist_mark::not_yet && row(list, "create").Mark == checklist_mark::waiting
+				   && row(list, "create").Wait == core::checklist_wait::push,
+			   "without a workflow the list is the built-in steps; the creation waits for the push");
 		list = core::decide_author_checklist({ .Case = author_case::local_draft, .Draft = &plain, .Branch = core::hosted_branch_state::matches });
 		expect(row(list, "branch").Mark == checklist_mark::observed && row(list, "branch").Runner == core::checklist_runner::betterpullreview, "BetterPullReview saw the branch: filled");
 
@@ -261,6 +262,109 @@ namespace {
 			   "a local draft's branch row carries Push; it has no second push row");
 	}
 
+	/// [[BPR-2629]]. An unpublished draft's steps are said once, as rows: the
+	/// push, the creation that waits for it, what stopped it, or the pull
+	/// request already open, and the tour; and the headline's stage with them.
+	void test_the_publish_steps()
+	{
+		using core::checklist_wait;
+		using core::publish_stage;
+		const auto plain = make_draft();
+		const auto list  = [](const core::local_draft& aDraft, const core::hosted_branch_state aBranch, const core::checklist_publication& aRead, const core::push_run aRun = core::push_run::none) {
+			return core::decide_author_checklist({ .Case = author_case::local_draft, .Draft = &aDraft, .Branch = aBranch, .Publication = aRead, .PushRun = aRun });
+		};
+		const auto has     = [](const core::author_checklist& aList, const std::string_view aId) { return std::ranges::contains(aList.Rows, aId, &core::checklist_row::Id); };
+		const auto missing = core::checklist_publication{ .AccountAvailable = true, .Checked = true, .Refusal = core::local_publication_refusal::branch_missing };
+		const auto planned = core::checklist_publication{ .AccountAvailable = true, .Checked = true, .Planned = true };
+
+		// The push is the next step.
+		auto shown = list(plain, core::hosted_branch_state::missing, missing);
+		expect(row(shown, "branch").Task == "Push feature/search" && shown.Stage == publish_stage::not_on_github && !shown.CreateReady, "the step names the branch to push");
+		expect(row(shown, "create").Mark == checklist_mark::waiting && row(shown, "create").Wait == checklist_wait::push, "the creation waits for the push");
+		shown = list(plain, core::hosted_branch_state::missing, missing, core::push_run::running);
+		expect(row(shown, "branch").Mark == checklist_mark::in_hand, "the push runs");
+		shown = list(plain, core::hosted_branch_state::missing, missing, core::push_run::stopped);
+		expect(row(shown, "branch").Mark == checklist_mark::stopped, "the push stopped, on its own row");
+
+		// GitHub has the worktree's newer commits: the candidate is what is old.
+		const auto behind = [&plain, &missing](const core::local_push_state aState, const core::hosted_branch_state aBranch) {
+			const auto decided = core::decide_author_checklist({ .Case = author_case::local_draft, .Draft = &plain, .Branch = aBranch, .Publication = missing, .Push = core::local_push_decision{ .State = aState } });
+			expect(decided.CandidateBehind == (row(decided, "branch").Task == "Refresh the candidate"), "the step is named for what it asks");
+			return decided.CandidateBehind;
+		};
+		expect(behind(core::local_push_state::up_to_date, core::hosted_branch_state::differs), "up to date, and not this candidate: refresh comes next");
+		expect(!behind(core::local_push_state::ahead, core::hosted_branch_state::differs) && !behind(core::local_push_state::up_to_date, core::hosted_branch_state::matches)
+				   && !behind(core::local_push_state::up_to_date, core::hosted_branch_state::unobserved),
+			   "commits to push, a match and an unread branch ask for no refresh");
+
+		// Pushed and planned: nothing is left but Create.
+		shown = list(plain, core::hosted_branch_state::matches, planned, core::push_run::stopped);
+		expect(row(shown, "branch").Task == "Branch is on GitHub" && row(shown, "branch").Mark == checklist_mark::observed, "GitHub has the candidate, whatever an earlier push did");
+		expect(row(shown, "create").Mark == checklist_mark::not_yet && shown.CreateReady && shown.Stage == publish_stage::ready, "ready to create");
+		for (const auto& [refused, why] : { std::pair{ core::checklist_publication{ .Checked = true, .Planned = true }, "no account" },
+											std::pair{ core::checklist_publication{ .AccountAvailable = true, .Checked = true }, "no plan" },
+											std::pair{ core::checklist_publication{ .AccountAvailable = true, .Planned = true }, "not checked" },
+											std::pair{ core::checklist_publication{ .AccountAvailable = true, .Checked = true, .Planned = true, .Refusal = core::local_publication_refusal::no_permission }, "refused" } }) {
+			shown = list(plain, core::hosted_branch_state::matches, refused);
+			expect(!shown.CreateReady && shown.Stage == publish_stage::not_on_github, std::string{ "not ready: " } + why);
+		}
+		auto creating     = planned;
+		creating.Creating = true;
+		shown             = list(plain, core::hosted_branch_state::matches, creating);
+		expect(row(shown, "create").Mark == checklist_mark::in_hand && !shown.CreateReady, "it is being created: no second press");
+
+		// What stopped it stays on its row until the push comes first again.
+		auto refused                        = plain;
+		refused.Publication                 = core::local_draft_publication{ };
+		refused.Publication->Journal.Phase  = core::local_publication_phase::refused;
+		refused.Publication->Journal.Create = core::local_step_state::failed;
+		refused.Publication->Journal.Reason = "GitHub refused it (HTTP 403).";
+		shown                               = list(refused, core::hosted_branch_state::matches, planned);
+		expect(row(shown, "create").Mark == checklist_mark::stopped && !shown.CreateReady && shown.Stage == publish_stage::not_on_github, "refused: it stopped, and nothing is created");
+		expect(row(list(refused, core::hosted_branch_state::unobserved, { }), "create").Mark == checklist_mark::stopped, "and after a restart");
+		expect(row(list(refused, core::hosted_branch_state::differs, missing), "create").Mark == checklist_mark::waiting, "a newer candidate is pushed first");
+		auto unsent                        = refused;
+		unsent.Publication->Journal.Phase  = core::local_publication_phase::prepared;
+		unsent.Publication->Journal.Create = core::local_step_state::not_sent;
+		expect(row(list(unsent, core::hosted_branch_state::matches, planned), "create").Mark == checklist_mark::stopped, "not sent: it stopped too");
+		auto lost                       = unsent;
+		lost.Publication->Journal.Phase = core::local_publication_phase::uncertain;
+		for (const auto branch : { core::hosted_branch_state::matches, core::hosted_branch_state::differs, core::hosted_branch_state::unobserved }) {
+			shown = list(lost, branch, creating);
+			expect(row(shown, "create").Mark == checklist_mark::stopped && shown.Stage == publish_stage::unknown && !shown.CreateReady, "a lost answer stands until GitHub is read for it");
+		}
+
+		// One is open already: it is linked instead of creating another.
+		auto open        = planned;
+		open.Refusal     = core::local_publication_refusal::pull_request_exists;
+		open.OpenAlready = 41U;
+		shown            = list(plain, core::hosted_branch_state::matches, open);
+		expect(row(shown, "link").Task == "Link #41 to this draft" && !has(shown, "create") && shown.Stage == publish_stage::open_already && shown.OpenAlready == 41U, "the creation becomes the link");
+		open.Creating = true;
+		expect(row(list(plain, core::hosted_branch_state::matches, open), "link").Mark == checklist_mark::in_hand, "linking");
+
+		// The tour goes with it, and waits for it.
+		expect(!has(list(plain, core::hosted_branch_state::matches, planned), "publish-tour"), "no stops: no tour step");
+		auto toured = plain;
+		toured.Preparation.Tour.Stops.emplace_back();
+		shown = list(toured, core::hosted_branch_state::matches, planned);
+		expect(shown.Rows.back().Id == "publish-tour" && shown.Rows.back().Mark == checklist_mark::waiting && shown.Rows.back().Wait == checklist_wait::pull_request, "the tour waits for the pull request");
+
+		// A workflow's own publisher keeps its row; it is ready only with its checks met.
+		auto handed                = ok(core::select_workflow(plain, plain.Version, organization(), 101), "the workflow is selected");
+		handed.Workflow->Publisher = core::workflow_publisher::external;
+		shown                      = list(handed, core::hosted_branch_state::matches, open);
+		expect(has(shown, "publish") && has(shown, "link") && !has(shown, "create"), "its row stays beside the link to one already open");
+		shown = list(handed, core::hosted_branch_state::matches, planned);
+		expect(!shown.CreateReady && shown.Stage == publish_stage::not_on_github && row(shown, "publish").Wait == checklist_wait::required_check, "its required check comes first");
+
+		// On GitHub, nothing of this is left.
+		auto associated        = plain;
+		associated.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 7U, .HeadRef = "feature/search" };
+		shown                  = core::decide_author_checklist({ .Case = author_case::draft_pull_request, .Draft = &associated, .Publication = open });
+		expect(shown.Stage == publish_stage::none && shown.OpenAlready == 0U && !shown.CreateReady, "a pull request has no publish stage");
+	}
+
 	/// [[BPR-2602]], owner 2026-12-09. Update from target with agent is an
 	/// agent row of Author's checklist, before the push row whose Push sends
 	/// its merge; absent where the host does not offer it.
@@ -296,6 +400,7 @@ auto main() -> int
 	test_a_pull_request_without_a_worktree();
 	test_a_draft_on_github();
 	test_the_push_row();
+	test_the_publish_steps();
 	test_the_update_row();
 	std::cout << "author-mode-tests:pass\n";
 	return EXIT_SUCCESS;

@@ -525,7 +525,11 @@ namespace bpr::qt {
 			if (local && TrayTabs->currentIndex() == tray_comments_tab) {
 				TrayTabs->setCurrentIndex(tray_tour_tab);
 			}
-			if (TrayPages != nullptr) {
+			// [[BPR-2629]]. Author's own page stays: apply_author_surface below
+			// settles it. Going through the tray's page and back hid it on
+			// every presentation, and keyboard focus left its row.
+			const auto authors = TrayPages != nullptr && TrayPages->currentWidget() != nullptr && (TrayPages->currentWidget() == AuthorWorkflowHolder || TrayPages->currentWidget() == AuthorFeedbackPage);
+			if (TrayPages != nullptr && !authors) {
 				const auto index = TrayTabs->currentIndex();
 				if (local && index == tray_comments_tab && DrawerTabs.Context != core::drawer_context::report) {
 					TrayPages->setCurrentWidget(LocalDraft->notes_page());

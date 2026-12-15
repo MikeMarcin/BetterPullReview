@@ -191,7 +191,7 @@
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/review_queue.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include <QAction>
 #include <QApplication>
@@ -2687,7 +2687,14 @@ namespace {
 		aOwner.open_local_draft(aOptions.Path);
 		auto* const view = aWindow.local_draft();
 		require([&] { return view != nullptr && view->projection().Draft.has_value() && !view->projection().Busy; }, "the local draft opens");
-		auto* const area = view->publication();
+		auto* const area  = view->workflow();
+		const auto  steps = [&] {
+			for (const auto* const id : { "branch", "create", "link", "publish-tour", "pull-request" }) {
+				if (const auto row = area->row_text(id); !row.isEmpty()) {
+					say("live-draft:step " + text(row));
+				}
+			}
+		};
 		auto* const tour = aWindow.tour_editor();
 
 		// One stop on the commit's file, in the window's own Tour panel, accepted.
@@ -2709,28 +2716,29 @@ namespace {
 		require([&] { return view->projection().Draft->Preparation.Tour.Stops.front().Accepted; }, "the stop is accepted");
 		say("live-draft:stop accepted");
 
-		// Create Draft PR… opens Overview's Status tab and reads GitHub.
+		// Create Draft PR… opens Author's Workflow tab and reads GitHub.
 		view->create_button()->click();
 		require([&] { return !view->projection().Publishing.Checking && view->projection().Publishing.Checked; }, "GitHub is read before the push", std::chrono::seconds{ 120 });
-		say("live-draft:state " + text(area->state()->text()));
-		for (const auto& row : area->steps()->row_texts()) {
-			say("live-draft:step " + text(row));
-		}
+		steps();
 		const auto& first = view->projection().Publishing;
-		if (aWindow.current_modality() != qt::review_modality::overview || first.Branch != core::hosted_branch_state::missing || !first.Push || area->create_button()->isVisible()) {
-			fail("an unpushed branch must name the push and offer no creation: " + text(area->state()->text()));
+		if (aWindow.current_modality() != qt::review_modality::author || first.Branch != core::hosted_branch_state::missing || !first.Push
+			|| area->control(QStringLiteral("localDraftPublicationCreate")) != nullptr) {
+			fail("an unpushed branch must name the push and offer no creation: " + text(area->row_text("branch")));
 		}
 		say("live-draft:push " + first.Push->Command);
 		checkpoint(aOptions.Root, "push", "{\"command\":" + json_text(first.Push->Command) + "}");
-		require([&] { return area->check_button()->isEnabled(); }, "Check Again is available");
-		area->check_button()->click();
+		// Where the window offers its own Push the step has no Check GitHub;
+		// Create Draft PR… reads GitHub again either way ([[BPR-2629]]).
+		view->create_button()->click();
 		require([&] { return !view->projection().Publishing.Checking && view->projection().Publishing.Checked; }, "GitHub is read after the push", std::chrono::seconds{ 120 });
 		const auto& second = view->projection().Publishing;
-		if (second.Branch != core::hosted_branch_state::matches || !area->create_button()->isEnabled()) {
-			fail("the pushed branch must be the candidate: " + text(area->state()->text()));
+		if (second.Branch != core::hosted_branch_state::matches) {
+			fail("the pushed branch must be the candidate: " + text(area->row_text("branch")));
 		}
+		const auto create = [&] { return area->control(QStringLiteral("localDraftPublicationCreate")); };
+		require([&] { return create() != nullptr && create()->isEnabled(); }, "Create Draft PR is offered");
 		say("live-draft:sent " + text(area->sent_text()));
-		area->create_button()->click();
+		create()->click();
 		require(
 			[&] {
 				const auto& draft = view->projection().Draft;
@@ -2740,10 +2748,8 @@ namespace {
 			"Create draft PR answers", std::chrono::seconds{ 180 });
 		const auto  draft   = *view->projection().Draft;
 		const auto& journal = draft.Publication->Journal;
-		say("live-draft:phase " + std::string{ core::name(journal.Phase) } + " state " + text(area->state()->text()));
-		for (const auto& row : area->steps()->row_texts()) {
-			say("live-draft:step " + text(row));
-		}
+		say("live-draft:phase " + std::string{ core::name(journal.Phase) });
+		steps();
 		if (journal.Phase != core::local_publication_phase::linked || !journal.Link || !draft.Association) {
 			fail("the draft pull request was not created and linked: " + journal.Reason);
 		}
@@ -2781,7 +2787,7 @@ namespace {
 	/// BPR-Test on a new branch with one commit, not pushed. Through the
 	/// window's own controls: Check Again reads GitHub with the author's own
 	/// Git (the branch is missing), Push sends it with the author's own Git
-	/// and credential helper, and Create Draft PR… creates the pull request
+	/// and credential helper, and Create Draft PR creates the pull request
 	/// from the observed head without leaving the application. Then the
 	/// course waits at `at-commit` while the driver commits again in the
 	/// worktree; it resumes the draft, now associated with the pull request,
@@ -2794,7 +2800,7 @@ namespace {
 		auto* const view = aWindow.local_draft();
 		require([&] { return view != nullptr && view->projection().Draft.has_value() && !view->projection().Busy; }, "the local draft opens");
 		auto* const changes = view->local_changes();
-		auto* const area    = view->publication();
+		auto* const area    = view->workflow();
 		const auto  idle    = [&] { return view->local_projection().Observed && view->local_projection().Running == application::local_changes_operation::none; };
 		const auto  state   = [&] { return static_cast<int>(view->local_projection().Push.State); };
 		const auto  press   = [&](const std::string& aWhy) {
@@ -2815,14 +2821,16 @@ namespace {
 		}
 		const auto first = std::string{ core::canonical_hex(*view->projection().Head).view() };
 
-		// Create Draft PR… from the observed head, in the same window.
-		view->create_button()->click();
+		// [[BPR-2629]]. The push read GitHub when it ended: the creation is
+		// offered from the observed head, in the same window, with no other press.
 		require([&] { return !view->projection().Publishing.Checking && view->projection().Publishing.Checked; }, "GitHub is read for the creation", std::chrono::seconds{ 120 });
-		if (view->projection().Publishing.Branch != core::hosted_branch_state::matches || !area->create_button()->isEnabled()) {
-			fail("the pushed branch must be the candidate: " + text(area->state()->text()));
+		if (view->projection().Publishing.Branch != core::hosted_branch_state::matches) {
+			fail("the pushed branch must be the candidate: " + text(area->row_text("branch")));
 		}
+		const auto create = [&] { return area->control(QStringLiteral("localDraftPublicationCreate")); };
+		require([&] { return create() != nullptr && create()->isEnabled(); }, "Create Draft PR is offered");
 		say("live-draft-push:sent " + text(area->sent_text()));
-		area->create_button()->click();
+		create()->click();
 		require(
 			[&] {
 				const auto& draft = view->projection().Draft;

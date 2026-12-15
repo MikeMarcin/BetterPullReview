@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>A draft's push and create steps, once</title><style>
+*{box-sizing:border-box}
+html[data-theme=dark]{--canvas:#101113;--doc:#e6edf3;--doc2:#a3acb6;--link:#7fb0e8;--docrule:rgba(255,255,255,.14);--pick:rgba(63,185,80,.09);--pickline:rgba(63,185,80,.32);
+--bg:#1c2026;--btn:#2f3339;--well:#0d1117;--rule:#30363f;--rule2:#565d68;--ink:#e6edf3;--ink2:#939ba4;--ink3:#6c747e;--ok:#3fb950;--onok:#0d1117;--bad:#ff7b72;--badwash:rgba(255,123,114,.08);--badline:rgba(255,123,114,.38);--amber:#d29922;--def:#2b63b5;--tab:#2a2d32;--agent:#a3a0ff;--shadow:0 18px 44px rgba(0,0,0,.55);--edge:rgba(255,255,255,.14);--veil:rgba(0,0,0,.38)}
+html[data-theme=light]{--canvas:#dcdde1;--doc:#1b1c20;--doc2:#474a52;--link:#0b4fd6;--docrule:rgba(0,0,0,.14);--pick:rgba(26,127,55,.08);--pickline:rgba(26,127,55,.32);
+--bg:#f6f7f9;--btn:#e4e6ea;--well:#fff;--rule:#d9dee4;--rule2:#8c949e;--ink:#1f2328;--ink2:#666e77;--ink3:#8a929b;--ok:#1a7f37;--onok:#fff;--bad:#cf222e;--badwash:rgba(207,34,46,.06);--badline:rgba(207,34,46,.34);--amber:#9a6700;--def:#1f6fe0;--tab:#e6e8ec;--agent:#4a3fd6;--shadow:0 18px 44px rgba(0,0,0,.22);--edge:rgba(0,0,0,.2);--veil:rgba(0,0,0,.16)}
+html{background:var(--canvas)}
+body{margin:0;color:var(--doc);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1560px;margin:0 auto;padding:36px 36px 90px}
+.themes{float:right;font-size:13.5px}.themes a{color:var(--link);margin-left:14px}
+h1{font-size:29px;line-height:1.15;letter-spacing:-.02em;margin:0 0 8px}
+h2{font-size:21px;letter-spacing:-.014em;margin:56px 0 4px;padding-top:20px;border-top:1px solid var(--docrule)}
+p{max-width:78ch;margin:0 0 8px;color:var(--doc2)} p b{color:var(--doc)}
+.pick{background:var(--pick);box-shadow:inset 0 0 0 1px var(--pickline);border-radius:8px;padding:10px 14px;max-width:82ch}
+.row3{display:flex;flex-wrap:wrap;gap:26px;margin:20px 0 10px;align-items:flex-start}
+figure{margin:0}figcaption{font-size:13.5px;color:var(--doc2);margin:0 0 8px;max-width:371px}figcaption b{color:var(--doc)}
+figure img{display:block;width:371px;border-radius:9px;box-shadow:0 0 0 .5px var(--edge),var(--shadow)}
+table{border-collapse:collapse;margin:14px 0 0;font-size:14px;max-width:1340px}th,td{text-align:left;vertical-align:top;padding:8px 20px 8px 0;border-bottom:1px solid var(--docrule)}td{color:var(--doc2)}td:first-child{color:var(--doc);font-weight:600;max-width:34ch}
+/* the drawer */
+.dr{position:relative;width:371px;background:var(--bg);border-radius:9px;box-shadow:0 0 0 .5px var(--edge),var(--shadow);color:var(--ink);font-size:13px;line-height:16px;overflow:hidden;cursor:default}
+.bar{display:flex;align-items:center;justify-content:flex-end;gap:9px;height:32px;padding:0 5px;border-bottom:1px solid var(--rule)}
+.bar .need{color:var(--amber)}.bar .need:before,.bar .good:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:-1px}
+.bar .good{color:var(--ok)}.bar .good span{color:var(--ink)}
+.chip{display:inline-flex;align-items:center;height:22px;padding:0 6px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--rule2)}
+.chip.off{opacity:.45}
+.tabs{display:flex;height:23px;border-bottom:1px solid var(--rule)}.tabs span{padding:3px 16px 0;background:var(--tab);box-shadow:inset 0 0 0 .5px var(--rule2);color:var(--ink2);font-size:12px}.tabs span.on{color:var(--ink)}.tabs .ag:before{content:"✦ "}
+.in{padding:13px 14px 18px 16px}
+.hd{display:flex;align-items:center;gap:10px;font-weight:650;margin-bottom:15px}.hd i{margin-left:auto;font-style:normal;font-weight:400;color:var(--ink2)}
+.cap{font-weight:600;color:var(--ink2);margin:0 0 10px}.sec{margin-bottom:17px}
+.r{display:flex;gap:9px;margin:0 0 11px}.r .b{flex:1;min-width:0}
+.m{flex:none;width:14px;height:14px;margin-top:1px;border-radius:50%;box-shadow:inset 0 0 0 1.4px var(--rule2)}
+.m.half{background:radial-gradient(circle,var(--rule2) 0 2.4px,transparent 3px)}
+.m.ok{box-shadow:none;background:var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4 7.3l2.1 2L10 5.2' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+html[data-theme=dark] .m.ok{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4 7.3l2.1 2L10 5.2' fill='none' stroke='%230d1117' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.m.bad{box-shadow:inset 0 0 0 1.4px var(--bad);background:radial-gradient(circle,var(--bad) 0 2.4px,transparent 3px)}
+.m.sm{width:10px;height:10px;margin:3px 2px 0}
+.n{font-weight:600;display:flex;justify-content:space-between;gap:8px}.n i{font-style:normal;font-weight:400;color:var(--ink2)}
+.l{display:flex;flex-wrap:wrap;align-items:center;gap:6px 7px;color:var(--ink2);min-height:22px;margin-top:1px}.l .t{flex:1 1 auto;min-width:0}
+.later .n{font-weight:500;color:var(--ink2)}.later .l{color:var(--ink3)}
+.bt{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 13px;border-radius:5px;background:var(--btn);color:var(--ink)}
+.bt.def{background:var(--def);color:#fff}.bt.off{opacity:.45}
+.err{margin:5px 0 2px;padding:8px 10px;border-radius:6px;background:var(--badwash);box-shadow:inset 0 0 0 1px var(--badline)}.err b{display:block;color:var(--bad);font-weight:600}.err p{margin:2px 0 7px;color:var(--ink);font-size:13px;line-height:17px}
+.cmd{display:flex;gap:7px;align-items:center;margin-top:6px}.cmd code{flex:1;min-width:0;white-space:nowrap;overflow:hidden;background:var(--well);box-shadow:inset 0 0 0 1px var(--rule);padding:3px 6px;font:11px/15px "SF Mono",Menlo,monospace;color:var(--ink)}
+.dis{color:var(--ink2);margin-top:7px}.dis:before{content:"▶";display:inline-block;width:14px;font-size:8px;vertical-align:1.5px}.dis.open:before{content:"▼"}
+dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:7px 0 0}dt{color:var(--ink2)}dd{margin:0}
+.ind{padding-left:13px}
+.foot{display:flex;gap:9px;align-items:center;color:var(--ink2);border-top:1px solid var(--rule);padding-top:12px}.foot .bt{color:var(--ink2);opacity:.7}
+.say2{color:var(--ink2);margin:0 0 13px}
+/* B's sheet */
+.win{width:760px}.win .side{margin-left:389px;border-left:1px solid var(--rule)}.win .code{position:absolute;left:0;top:33px;bottom:0;width:389px;background:var(--well);color:var(--ink3);font:11.5px/19px "SF Mono",Menlo,monospace;padding:12px 14px;white-space:pre;overflow:hidden}
+.veil{position:absolute;inset:33px 0 0;background:var(--veil)}
+.sheet{position:absolute;left:150px;top:33px;width:440px;background:var(--bg);border-radius:0 0 10px 10px;box-shadow:0 0 0 .5px var(--edge),0 16px 40px rgba(0,0,0,.5);padding:16px 18px 14px}
+.sheet h4{margin:0 0 3px;font-size:14px}.sheet .bts{display:flex;gap:8px;margin-top:15px}.sheet .bts .sp{flex:1}
+body.shot{display:inline-block}body.shot .wrap{padding:26px;max-width:none}body.shot .wrap>*{display:none}body.shot .wrap>.sel{display:flex;margin:0;flex-wrap:nowrap}body.shot .dr,body.shot img{box-shadow:0 0 0 .5px var(--edge),0 6px 16px rgba(0,0,0,.28)}
+</style></head><body><div class="wrap" id="w"></div>
+<script>
+var q=new URLSearchParams(location.search),T=q.get('theme')||'dark';document.documentElement.dataset.theme=T;
+function bt(t,c){return '<span class="bt '+(c||'')+'">'+t+'</span>'}
+function r(m,n,l,o){o=o||{};return '<div class="r '+(o.later?'later':'')+'"><span class="m '+m+'"></span><div class="b"><div class="n"><span>'+n+'</span>'+(o.i?'<i>'+o.i+'</i>':'')+'</div>'+(l?'<div class="l">'+l+'</div>':'')+(o.x||'')+'</div></div>'}
+function t(s){return '<span class="t">'+s+'</span>'}
+var BR='fix/port-parsing';
+function sent(as){return '<dl><dt>From</dt><dd>bpr-fixtures/engine '+BR+'</dd><dt>Into</dt><dd>bpr-fixtures/engine main</dd>'+(as?'<dt>As</dt><dd>author</dd>':'')+'<dt>Version</dt><dd>Candidate 1, 828b0a4</dd><dt>Title</dt><dd>Port parsing</dd><dt>Unresolved</dt><dd>1 stop not accepted</dd><dt>Kept here</dt><dd>Local comments and conversations</dd></dl>'}
+function bar(n,off,good){return '<div class="bar">'+(n?'<span class="'+(good?'good':'need')+'"><span>'+n+'</span></span>':'')+'<span class="chip '+(off?'off':'')+'">Create Draft PR…</span></div>'}
+var TABS='<div class="tabs"><span class="on">Workflow</span><span>Tour</span><span class="ag">Agent</span></div>';
+function hd(m,h,a){return '<div class="hd"><span class="m '+m+'" style="margin:0"></span>'+h+(a?'<i>'+a+'</i>':'')+'</div>'}
+var PREP='<div class="sec"><div class="cap">Prepare</div>'+r('half','Review tour',t('Draft, 2 stops, 1 to accept')+bt('Open tour'))+'</div>';
+var FOOT='<div class="foot">'+bt('No workflow ⌄')+'<span>None is set up</span></div>';
+function dr(b,inn){return '<div class="dr">'+b+TABS+'<div class="in">'+inn+'</div></div>'}
+function fig(c,b,h){return '<figure><figcaption><b>'+c+'</b> '+b+'</figcaption>'+h+'</figure>'}
+function sec(rows){return '<div class="sec"><div class="cap">Create draft pull request</div>'+rows+'</div>'}
+var SHUT='<div class="dis">What is sent</div>',OPEN='<div class="dis open">What is sent</div><div class="ind">'+sent(1)+'</div>';
+var DONE=r('ok','Branch is on GitHub',t('Seen just now')+bt('Check Again'),{i:'Candidate 1'});
+var TOUR=r('','Publish the tour',t('After the pull request, from the Tour tab'),{later:1});
+var NOT=hd('','Not on GitHub'),RDY=hd('half','Ready to create');
+/* A */
+var A={
+push:dr(bar('Push needed'),NOT+PREP+sec(r('','Push '+BR,t('2 commits to push')+bt('Push'))+r('','Create the draft pull request',t('After the push'),{later:1,x:SHUT})+TOUR)+FOOT),
+ready:dr(bar(''),RDY+PREP+sec(DONE+r('','Create the draft pull request',t('A draft, into main')+bt('Create Draft PR','def'),{x:OPEN})+TOUR)+FOOT),
+lost:dr(bar(''),hd('bad','Not known yet')+PREP+sec(DONE+r('bad','Create the draft pull request','',{x:'<div class="err"><b>The draft pull request may have been created.</b><p>GitHub did not answer. Nothing is sent again until GitHub has been read.</p>'+bt('Check GitHub')+'</div>'+SHUT})+TOUR)+FOOT),
+hand:dr(bar('Push needed'),NOT+PREP+sec(r('','Push '+BR,'<span class="t" style="flex-basis:100%">Push it yourself, then check</span>'+bt('Hide command')+bt('Check GitHub'),{x:'<div class="cmd"><code>git -C ~/src/engine push https://github.com/bpr-fixtures/en</code>'+bt('Copy')+'</div>'})+r('','Create the draft pull request',t('After the push'),{later:1,x:SHUT})+TOUR)+FOOT),
+refused:dr(bar(''),hd('bad','Not on GitHub')+PREP+sec(DONE+r('bad','Create the draft pull request','',{x:'<div class="err"><b>GitHub refused the draft pull request.</b><p>The account cannot create one here (HTTP 403). Nothing was created.</p>'+bt('Check Again')+'</div>'+SHUT})+TOUR)+FOOT),
+exists:dr(bar(''),hd('half','#41 is open from this branch')+PREP+sec(DONE+r('','Link #41 to this draft',t('Instead of creating one')+bt('Link to this draft','def'))+TOUR)+FOOT)};
+/* B */
+var CODE='<div class="code">12  auto parse_port(std::string_view text)\n13      -> std::optional&lt;port&gt;\n14  {\n15      auto value = std::uint32_t{ };\n16      const auto* const end = text.data()\n17          + text.size();\n18      const auto read = std::from_chars(\n19          text.data(), end, value);\n20      if (read.ec != std::errc{ }) {\n21          return std::nullopt;\n22      }</div>';
+function win(b,inn,sh){return '<div class="dr win">'+b+CODE+'<div class="side">'+TABS+'<div class="in" style="min-height:300px">'+inn+'</div></div><div class="veil"></div><div class="sheet">'+sh+'</div></div>'}
+var BIN=RDY+PREP+sec(DONE+r('','Create the draft pull request',t('From the button above'))+TOUR)+FOOT;
+var B={
+push:dr(bar('Push needed',1),NOT+PREP+sec(r('','Push '+BR,t('2 commits to push')+bt('Push'))+r('','Create the draft pull request',t('After the push'),{later:1})+TOUR)+FOOT),
+ready:win(bar(''),BIN,'<h4>Create draft pull request</h4><span style="color:var(--ink2)">'+BR+' on GitHub is this candidate.</span>'+sent(1)+'<div class="bts">'+bt('Check Again')+'<span class="sp"></span>'+bt('Cancel')+bt('Create Draft PR','def')+'</div>'),
+lost:win(bar(''),BIN.replace('Ready to create','Not known yet'),'<h4>Create draft pull request</h4><div class="err"><b>The draft pull request may have been created.</b><p style="margin-bottom:2px">GitHub did not answer. Nothing is sent again until GitHub has been read.</p></div>'+sent(1)+'<div class="bts"><span class="sp"></span>'+bt('Close')+bt('Check GitHub','def')+'</div>')};
+/* C */
+function st(m,n){return '<div class="r" style="margin-bottom:5px"><span class="m sm '+m+'"></span><div style="color:'+(m==='ok'?'var(--ink)':'var(--ink2)')+'">'+n+'</div></div>'}
+function cb(say,steps,btns,as,err){return '<div class="cap">Create draft pull request</div><p class="say2" style="font-size:13px;line-height:17px">'+say+'</p>'+(err||'')+'<div style="margin-bottom:9px">'+steps+'</div>'+(btns?'<div class="l" style="margin-bottom:15px">'+btns+'</div>':'')+'<div class="cap" style="margin-bottom:3px">What is sent</div>'+sent(as)}
+var PF=PREP+'<div style="margin-bottom:17px">'+FOOT.replace('border-top','x')+'</div>';
+var S0=st('','Push '+BR)+st('','Create the draft pull request')+st('','Publish the tour (1 to accept)'),S1=st('ok','Push '+BR)+st('','Create the draft pull request')+st('','Publish the tour (1 to accept)');
+var C={
+push:dr(bar('Push needed'),NOT+PF+cb('2 commits to push. '+BR+' is not on GitHub.',S0,bt('Push')+bt('Check GitHub'))),
+ready:dr(bar(''),RDY+PF+cb(BR+' on GitHub is this candidate.',S1,bt('Check Again')+bt('Create Draft PR','def'),1)),
+lost:dr(bar(''),hd('bad','Not known yet')+PF+cb('The last creation’s answer was lost.',S1,'',1,'<div class="err" style="margin-bottom:12px"><b>The draft pull request may have been created.</b><p>Nothing is sent again until GitHub has been read.</p>'+bt('Check GitHub')+'</div>'))};
+function set(id,h){return '<div class="row3" id="'+id+'">'+h+'</div>'}
+document.getElementById('w').innerHTML='<div class="themes"><a href="?theme=light">Light</a><a href="?theme=dark">Dark</a></div>'
++'<h1>A draft’s push and create steps, once</h1><p>Author’s Workflow drawer for a local draft that is not on GitHub. Each version keeps Push, Show command and Copy, Check GitHub, Create Draft PR, the refusals, the link to an open pull request and What is sent.</p>'
++'<p class="pick"><b>Built: A,</b> the owner’s choice of 14 December 2026 (card BPR-2629). One state was added while building: when GitHub has newer commits than the candidate, the push step becomes Refresh the candidate.</p>'
++'<h2>Before</h2><p>Real renders of the application. Push and create are listed twice, under two “Not on GitHub” headlines. On the right the branch was just pushed, and the checklist says the same as before: it does not read GitHub again until you press Check GitHub. Whichever version is built, Push has to read GitHub when it finishes.</p>'
++set('today',fig('Commits to push.','','<img src="png/today-to-push-'+T+'.png" alt="">')+fig('Just pushed.','','<img src="png/today-pushed-'+T+'.png" alt="">'))
++'<h2>A. One checklist</h2><p>The rows do the work. Each step carries its own state, its own button and its own trouble, and What is sent folds out under the step that sends it, open when you are ready to create. While Push is offered, Create Draft PR… in the bar still reads GitHub, for a branch you pushed elsewhere.</p><p class="pick"><b>Recommended.</b> It is the list you accepted on 15 November, with what was settled since: the command stays behind Show command, and the marks are today’s.</p>'
++set('a',fig('Commits to push.','One button, on the next step.',A.push)+fig('Ready to create.','You read what is sent before you press.',A.ready)+fig('An answer was lost.','Said where it happened.',A.lost))
++set('a2',fig('Pushing by hand.','After declining BetterPullReview’s Git.',A.hand)+fig('GitHub refused it.','The reason, and what to do.',A.refused)+fig('Already open.','Create becomes the link.',A.exists))
++'<h2>B. Checklist, then a sheet</h2><p>The drawer only says where things stand and pushes. The bar’s Create Draft PR… opens a sheet with What is sent and the one button that creates.</p>'
++set('b',fig('Commits to push.','Create waits in the bar.',B.push)+fig('Ready to create.','',B.ready)+fig('An answer was lost.','',B.lost))
++'<h2>C. The steps stay below</h2><p>The checklist keeps Prepare and gives up push and create. The publish area below stays as it is, and takes over Push.</p>'
++set('c',fig('Commits to push.','',C.push)+fig('Ready to create.','',C.ready)+fig('An answer was lost.','',C.lost))
++'<h2>What each would change</h2><table><tr><th>Accepted before</th><th>A</th><th>B</th><th>C</th></tr>'
++[['The publish steps live in Workflow (look workflow-v002, 15 November)','Kept','Changed: creating moves to a sheet','Kept'],
+['One checklist of filled and outlined marks (same look)','Kept, and restored','Kept','Changed: publish steps leave the checklist'],
+['Create Draft PR… stays at the end of the bar (same look)','Kept: it opens Workflow at the create step','Changed: it opens the sheet and is off until the push','Kept'],
+['What is sent is shown in full (RFC-BPR-0111)','Changed: folded until you are ready to create','Changed: shown only in the sheet','Kept'],
+['The push command is behind Show command (BPR-2511)','Kept, offered once instead of twice','Same as A','Same as A'],
+['An unpublished draft’s steps, Check GitHub and What is sent stay as they were (BPR-2507, BPR-2511)','Changed: they join the checklist','Changed: split between the checklist and the sheet','Changed only by taking Push'],
+['Publish the tour is a publish step (RFC-BPR-0111)','Kept, as the third row','Kept, as the third row','Kept'],
+['“Compare with GitHub” and “Check GitHub” are separate','Changed: one Check GitHub','Changed: one, in the drawer or the sheet','Changed: one']].map(function(x){return '<tr><td>'+x.join('</td><td>')+'</td></tr>'}).join('')+'</table>';
+if(q.get('shot')){document.body.className='shot';document.getElementById(q.get('shot')).classList.add('sel')}
+</script></body></html>

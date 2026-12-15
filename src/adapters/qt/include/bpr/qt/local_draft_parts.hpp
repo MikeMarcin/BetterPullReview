@@ -36,7 +36,6 @@ class QWidget;
 
 namespace bpr::qt {
 	class disclosure_button;
-	class local_draft_publication_area;
 	class local_draft_workflow_area;
 	class suggestion_editor;
 
@@ -292,8 +291,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto save_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto create_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto branch_button() const noexcept -> QToolButton*;
-		[[nodiscard]] auto publication() const noexcept -> local_draft_publication_area*;
-		/// \brief RFC-BPR-0112. The optional workflow, above the publish steps.
+		/// \brief The author's checklist: the optional workflow (RFC-BPR-0112)
+		/// and the draft's publish steps (RFC-BPR-0111), one row per step.
 		[[nodiscard]] auto workflow() const noexcept -> local_draft_workflow_area*;
 
 		/// \brief Called after any presentation, so the window lays its slots out again.
@@ -370,12 +369,11 @@ namespace bpr::qt {
 		QString                                                               NoteFixWhy;
 		bool                                                                  NoteCheckReady = false;
 		QString                                                               NoteCheckWhy;
-		QLabel*                                                               EditName        = nullptr;
-		QLabel*                                                               EditState       = nullptr;
-		QPushButton*                                                          Save            = nullptr;
-		suggestion_editor*                                                    Editor          = nullptr;
-		local_draft_publication_area*                                         PublicationArea = nullptr;
-		local_draft_workflow_area*                                            WorkflowArea    = nullptr;
+		QLabel*                                                               EditName     = nullptr;
+		QLabel*                                                               EditState    = nullptr;
+		QPushButton*                                                          Save         = nullptr;
+		suggestion_editor*                                                    Editor       = nullptr;
+		local_draft_workflow_area*                                            WorkflowArea = nullptr;
 		local_draft_page_links                                                Links;
 		local_draft_author_mode                                               AuthorMode;
 		std::function<void(const std::string&, std::uint32_t, std::uint32_t)> RevealInComparison;

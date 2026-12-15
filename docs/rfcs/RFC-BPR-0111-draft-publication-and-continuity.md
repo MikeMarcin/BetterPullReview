@@ -259,3 +259,22 @@ window"); publishing that tour stays the pull request's Tour (RFC-BPR-0099),
 which X20 governs. The Publish-the-tour checkbox is gone: a draft with stops
 always carries its tour.
 
+Amended 2026-12-14 (owner: "Build A", of the three mockups in
+[local-draft-publish-steps-v1](../design/local-draft-publish-steps-v1/index.html)):
+the publish steps are rows of Author's checklist and nowhere else. They moved
+from Overview's Status tab to Author's Workflow tab with RFC-BPR-0112's
+amendment of 2026-11-15, as an area of their own under the checklist, and both
+then said the push and the creation. Now each step is one row with its own
+state, button and trouble: the branch (Push; Show command with Copy when the
+author must push by hand; Check GitHub), the creation (Create Draft PR, the
+error-role banner, and What is sent folded under it, open once the draft can be
+created), Link to this draft in its place when a pull request is already open
+from the branch, and the tour, which waits for the pull request. A push reads
+GitHub when it ends, one button reads GitHub's branch, and a newer candidate is
+not taken as checked by an earlier one's read. When GitHub has the worktree's
+newer commits and the candidate is older, the step is Refresh the candidate,
+which takes them and reads GitHub again. The headline says where the draft
+stands. No acceptance criterion changes.
+[BPR-2629](../issues/30-in-progress/BPR-2629-local-draft-publish-steps-are-one-checklist.md)
+builds it.
+

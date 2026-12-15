@@ -4940,8 +4940,18 @@ function(bpr_verify_app_source_tree app_source_root)
     # BPR_BUILD_TESTING. No grant, target, provider, credential, transport
     # or mutation path changes; the mutation-branch and full-application
     # pins are unchanged.
+    # [[BPR-2629]] reseal over ba52bc939. local_draft_desktop.{hpp,cpp}
+    # hands the publish steps' gestures to Author's checklist, whose rows
+    # replace local_draft_publication_area, and reads GitHub twice more
+    # without a press of its own: once when a push of an unpublished draft
+    # finishes, and once when the step's Refresh has recorded a newer
+    # candidate. Both use the existing check_publication read, for the draft
+    # they were asked on. main.cpp's tests-on worktree probe asks the rows
+    # what they offer. Creation and push still start only from their own
+    # buttons: no grant, provider, transport, mutation or publication path
+    # is added.
     set(bpr_expected_production_app_manifest_digest
-        "48d01e4fd4b2ae0e801470533d21a07d08e2c136e1e2aa64d1a3d7ef1e8b9f0c"
+        "845f6d88857db9b16a5bc095bd10e96a03562766f5522cb1c33b5926061c1b40"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

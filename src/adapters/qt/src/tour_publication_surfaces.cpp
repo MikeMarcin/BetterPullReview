@@ -550,6 +550,10 @@ namespace bpr::qt {
 			row->insertWidget(row->count() - 1, control);
 			first = false;
 		}
+		// The card was measured as it was shown, before its buttons: without
+		// this their height came one event pass per layout above it late, and
+		// the words were cut until then ([[BPR-2629]]).
+		Actions->updateGeometry();
 		const auto said = Title->text() + QStringLiteral(" ") + Why->text() + QStringLiteral(" ") + OnGitHub->text();
 		setAccessibleName(Title->text());
 		setAccessibleDescription(said.trimmed());

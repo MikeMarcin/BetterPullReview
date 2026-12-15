@@ -15,7 +15,7 @@ add_library(
         src/scoped_prose_editor.cpp
         src/suggestion_editor.cpp
         src/suggestion_composer.cpp
-        src/local_draft_publication_area.cpp
+        src/local_draft_publish_words.cpp
         src/local_draft_workflow_area.cpp
         src/author_worktree_dialog.cpp
         src/local_tour_publish_question.cpp

@@ -608,9 +608,31 @@ namespace bpr::application {
 			}
 			return draft;
 		}
+		/// [[BPR-2629]]. GitHub's branch was compared with one candidate. A
+		/// newer one was not checked, so what that read said (the branch is on
+		/// GitHub, the push to run, the refusal) no longer stands.
+		void forget_check_of_earlier_candidate()
+		{
+			auto& view = Projection.Publishing;
+			if (!view.Checked || !Projection.Draft) {
+				return;
+			}
+			const auto* const latest = core::latest_candidate(*Projection.Draft);
+			if ((latest == nullptr ? std::uint64_t{ 0U } : latest->Ordinal) == CheckedCandidate) {
+				return;
+			}
+			view.Checked = false;
+			view.Branch  = core::hosted_branch_state::unobserved;
+			view.Push.reset();
+			view.Refusal.reset();
+			view.Existing.reset();
+			view.Failure.clear();
+		}
+
 		void publish()
 		{
 			if (!Stopped) {
+				forget_check_of_earlier_candidate();
 				Projection.AgentAvailable  = AgentRunner && AgentLane != nullptr;
 				Projection.ChecksAvailable = Projection.AgentAvailable && CheckCopies != nullptr;
 				project_workflow();
@@ -2171,20 +2193,22 @@ namespace bpr::application {
 			publish();
 			auto self = shared_from_this();
 			++PublishPending;
-			PublishLane->post([self, effect = std::move(aEffect), draft = *Projection.Draft, generation = Generation, stop = PublishStop.get_token()]() mutable {
+			const auto* const latest = core::latest_candidate(*Projection.Draft);
+			PublishLane->post([self, effect = std::move(aEffect), draft = *Projection.Draft, candidate = latest == nullptr ? std::uint64_t{ 0U } : latest->Ordinal, generation = Generation,
+							   stop = PublishStop.get_token()]() mutable {
 				auto store = locked_store{ *self };
 				auto step  = effect(store, draft, self->Now(), stop);
-				self->Decisions.post([host = self, result = std::move(step), generation]() mutable {
+				self->Decisions.post([host = self, result = std::move(step), candidate, generation]() mutable {
 					--host->PublishPending;
 					if (host->Stopped) {
 						return;
 					}
-					host->published(generation, std::move(result));
+					host->published(generation, candidate, std::move(result));
 				});
 			});
 		}
 
-		void published(const std::uint64_t aGeneration, local_publication_step aStep)
+		void published(const std::uint64_t aGeneration, const std::uint64_t aCandidate, local_publication_step aStep)
 		{
 			auto& view    = Projection.Publishing;
 			view.Checking = false;
@@ -2193,6 +2217,7 @@ namespace bpr::application {
 				publish();
 				return;
 			}
+			CheckedCandidate            = aCandidate;
 			view.Checked                = true;
 			view.Branch                 = aStep.Branch;
 			view.Push                   = std::move(aStep.Push);
@@ -2355,7 +2380,9 @@ namespace bpr::application {
 		std::optional<local_draft_discovery> Discovery;
 		std::optional<core::history_result>  PendingHistory;
 		std::uint64_t                        Generation = 0;
-		std::atomic<std::uint64_t>           Pending{ 0U };
+		/// [[BPR-2629]]. The candidate `Publishing`'s read of GitHub was about, by ordinal.
+		std::uint64_t              CheckedCandidate = 0U;
+		std::atomic<std::uint64_t> Pending{ 0U };
 		/// Home's reads, which never make the page busy.
 		std::atomic<std::uint64_t> HomePending{ 0U };
 		bool                       Stopped = false;

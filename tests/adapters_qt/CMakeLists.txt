@@ -3514,8 +3514,9 @@ endforeach()
 # pull request window's own slots, and Home's one selection with Escape.
 # [[BPR-2507]], [[BPR-2508]]: a draft associated with a pull request opened
 # from GitHub is offered no publication, and the push state is one Workflow
-# row with its command behind Show command.
-bpr_add_executable(test_local_draft_window local_draft_window_tests.cpp)
+# row with its command behind Show command. [[BPR-2629]]: an unpublished
+# draft's publish steps are one checklist, each state through the window.
+bpr_add_executable(test_local_draft_window local_draft_window_tests.cpp native_look_startup.cpp)
 target_link_libraries(test_local_draft_window PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_local_draft_window)
 bpr_enable_warnings(test_local_draft_window)
@@ -3523,6 +3524,14 @@ bpr_add_network_isolated_test(NAME qt_local_draft_window COMMAND test_local_draf
 set_tests_properties(qt_local_draft_window PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment}"
     PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
+if(APPLE)
+    # [[BPR-2629]]. The publish steps in every state as the owner's window
+    # draws them, every window kept off screen: each control is drawn whole.
+    bpr_add_network_isolated_test(NAME qt_local_draft_window_native_look COMMAND test_local_draft_window --publish-steps)
+    set_tests_properties(qt_local_draft_window_native_look PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
+        PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
+endif()
 # Owner, 2026-11-15: the Settings item reads Settings… in every menu, the
 # macOS application menu (Qt's MAC_APPLICATION_MENU "Preferences...") included.
 bpr_add_executable(test_better_pull_review_qt_application_menu_wording_tests application_menu_wording_tests.cpp)

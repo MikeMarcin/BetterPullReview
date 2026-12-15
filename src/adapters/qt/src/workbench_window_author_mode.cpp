@@ -658,15 +658,28 @@ namespace bpr::qt {
 			.Case    = *shownCase,
 			.Handoff = core::author_handoff_of(*shownCase, external ? core::workflow_publisher::external : core::workflow_publisher::built_in),
 		};
+		// [[BPR-2629]]. The push as it runs, or how the last one ended.
+		const auto& changes    = LocalDraft->local_projection();
+		const auto  pushFailed = changes.Failure && changes.Failure->Operation == application::local_changes_operation::pushing;
+		const auto  pushRun    = changes.Running == application::local_changes_operation::pushing ? core::push_run::running : pushFailed ? core::push_run::stopped
+																																		 : core::push_run::none;
 		// [[BPR-2460]]. A pull request read from GitHub is on GitHub by its
 		// number, on whichever host; with no draft its worktree row waits.
 		const auto pullRequest = !LocalDraftShown && WorktreeShown.PullRequest ? WorktreeShown.PullRequest->Number : std::uint64_t{ 0U };
 		presented.Checklist    = core::decide_author_checklist({ .Case          = *shownCase,
 																 .Draft         = local ? &*view.Draft : nullptr,
 																 .Branch        = view.Publishing.Branch,
+																 .Publication   = { .AccountAvailable = view.Publishing.AccountAvailable,
+																					.Checked          = view.Publishing.Checked,
+																					.Creating         = view.Publishing.Creating,
+																					.Planned          = !view.Publishing.Digest.empty(),
+																					.Refusal          = view.Publishing.Refusal,
+																					.OpenAlready      = view.Publishing.Existing ? view.Publishing.Existing->Number : std::uint64_t{ 0U } },
 																 .PullRequest   = pullRequest,
 																 .WorktreeSetUp = !local && WorktreeShown.Associated.has_value(),
-																 .Push          = local && LocalDraft->local_projection().Active ? std::optional{ LocalDraft->local_projection().Push } : std::nullopt,
+																 .Push          = local && changes.Active ? std::optional{ changes.Push } : std::nullopt,
+																 .PushAhead     = changes.Hosted.Observed ? changes.Hosted.Ahead : 0U,
+																 .PushRun       = local && changes.Active ? pushRun : core::push_run::none,
 																 // [[BPR-2602]]. The host offers the update only in the author's own worktree.
 																 .UpdateTarget  = local && !AuthorUpdate.Target.empty() ? std::optional{ AuthorUpdate.Target } : std::nullopt,
 																 .UpdateRunning = AuthorUpdate.Running });

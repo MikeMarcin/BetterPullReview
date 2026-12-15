@@ -394,7 +394,15 @@ namespace {
 		expect(read.Draft && read.Draft->Publication->Journal.Phase == core::local_publication_phase::prepared
 				   && read.Draft->Publication->Journal.Create == core::local_step_state::not_sent && !read.Draft->Association,
 			   "AC04: nothing found after a lost answer: nothing is pretended and nothing resent");
-		auto retried = application::create_local_pull_request(*aFixture.Store, *read.Draft, account, read.Draft->Publication->Journal.Digest, 1'400, { });
+		// [[BPR-2629]]. Reading GitHub again for the same plan clears what
+		// stopped the last press; before, it stayed on the step for good.
+		expect(!read.Draft->Publication->Journal.Reason.empty(), "AC04: the step says why nothing was created");
+		const auto beforeCheck = aFixture.GitHub->Creates;
+		auto       again       = application::check_local_publication(*aFixture.Store, *read.Draft, &account, false, 1'350, { });
+		expect(again.Draft && again.Draft->Publication->Journal.Phase == core::local_publication_phase::prepared && again.Draft->Publication->Journal.Reason.empty()
+				   && again.Draft->Publication->Journal.Digest == read.Draft->Publication->Journal.Digest && aFixture.GitHub->Creates == beforeCheck,
+			   "AC04: checked again: the same plan, with nothing said against it and nothing sent");
+		auto retried = application::create_local_pull_request(*aFixture.Store, *again.Draft, account, again.Draft->Publication->Journal.Digest, 1'400, { });
 		expect(retried.Draft && retried.Draft->Publication->Journal.Phase == core::local_publication_phase::linked, "AC04: the author's new press creates it");
 
 		// Restart mid-creation: uncertain, recovered only by reading.

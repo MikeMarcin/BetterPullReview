@@ -6,13 +6,17 @@
 
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
+#include "bpr/qt/disclosure_button.hpp"
+#include "bpr/qt/tour_publication_surfaces.hpp"
 #include "held_editor.hpp"
+#include "local_draft_publish_words.hpp"
 #include "wrapping_row.hpp"
 
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFontDatabase>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -20,6 +24,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -34,6 +39,19 @@ namespace bpr::qt {
 		/// workflow-v002). The whole name is in the button's tooltip.
 		constexpr qsizetype publisher_name_length = 28;
 		constexpr qsizetype agent_name_length     = 20;
+
+		/// Whether \p aWidget, or what holds it below \p aWithin, was hidden on
+		/// purpose. A row just added is not shown until its layout runs; asking
+		/// `isVisibleTo` then would say the row is not there.
+		[[nodiscard]] auto put_away(const QWidget* aWidget, const QWidget* const aWithin) -> bool
+		{
+			for (; aWidget != nullptr && aWidget != aWithin; aWidget = aWidget->parentWidget()) {
+				if (aWidget->isHidden() && aWidget->testAttribute(Qt::WA_WState_ExplicitShowHide)) {
+					return true;
+				}
+			}
+			return false;
+		}
 
 		/// Lays a native control out by the whole of what it paints. The macOS
 		/// style's own layout rect is smaller, so at the edge of a row's widget
@@ -79,7 +97,8 @@ namespace bpr::qt {
 		[[nodiscard]] auto danger_ink(const QPalette& aPalette) -> QColor { return dark(aPalette) ? QColor{ 248, 81, 73 } : QColor{ 207, 34, 46 }; }
 
 		/// \brief A checklist row's mark: filled is seen by BetterPullReview,
-		/// outlined is reported, dotted waits, a ring has not run.
+		/// outlined is reported, dotted waits, a ring has not run, and a red
+		/// ring with a dot is BetterPullReview's own step that stopped.
 		class checklist_mark_view final : public QWidget
 		{
 		public:
@@ -147,6 +166,13 @@ namespace bpr::qt {
 					painter.drawEllipse(box);
 					cross(painter, box, bad);
 					return;
+				case core::checklist_mark::stopped:
+					painter.setPen(QPen{ bad, 1.4 });
+					painter.drawEllipse(box);
+					painter.setBrush(bad);
+					painter.setPen(Qt::NoPen);
+					painter.drawEllipse(box.center(), 2.5, 2.5);
+					return;
 				}
 			}
 
@@ -160,6 +186,7 @@ namespace bpr::qt {
 				case core::checklist_mark::observed:       return QObject::tr("Done, seen by BetterPullReview");
 				case core::checklist_mark::reported:       return QObject::tr("Reported done");
 				case core::checklist_mark::reported_unmet: return QObject::tr("Reported not met");
+				case core::checklist_mark::stopped:        return QObject::tr("Stopped");
 				}
 				return { };
 			}
@@ -263,23 +290,6 @@ namespace bpr::qt {
 			return { };
 		}
 
-		/// A row's short state, in the author's words.
-		/// [[BPR-2508]]. The push row's words: where the worktree's branch
-		/// stands against the pull request's on GitHub.
-		[[nodiscard]] auto push_state_words(const std::optional<core::local_push_state> aState) -> QString
-		{
-			switch (aState.value_or(core::local_push_state::unobserved)) {
-			case core::local_push_state::unobserved:  return QObject::tr("Not read from GitHub yet");
-			case core::local_push_state::missing:     return QObject::tr("The branch is not on GitHub yet");
-			case core::local_push_state::ahead:       return QObject::tr("Commits here to push");
-			case core::local_push_state::up_to_date:  return QObject::tr("Seen on GitHub");
-			case core::local_push_state::behind:
-			case core::local_push_state::diverged:
-			case core::local_push_state::unknown_tip: return QObject::tr("GitHub has commits this branch does not");
-			}
-			return { };
-		}
-
 		/// [[BPR-2602]]. The Update from target row's words: running, why it
 		/// cannot start, or that it pushes nothing by itself.
 		[[nodiscard]] auto update_state_words(const author_update_offer& aOffer) -> QString
@@ -296,12 +306,14 @@ namespace bpr::qt {
 			return QObject::tr("Merges %1 here; you push it").arg(QString::fromStdString(aOffer.Target));
 		}
 
+		/// A row's short state, in the author's words.
 		[[nodiscard]] auto short_state(const core::checklist_row& aRow, const application::local_draft_workflow_action_view* aAction) -> QString
 		{
 			switch (aRow.Wait) {
 			case core::checklist_wait::pull_request:   return QObject::tr("After the pull request exists");
 			case core::checklist_wait::required_check: return QObject::tr("Waits for the required check");
 			case core::checklist_wait::worktree:       return QObject::tr("Author works in your worktree");
+			case core::checklist_wait::push:           return QObject::tr("After the push");
 			case core::checklist_wait::none:           break;
 			}
 			if (aAction != nullptr && aAction->Prerequisite != core::workflow_prerequisite::ready) {
@@ -309,7 +321,7 @@ namespace bpr::qt {
 			}
 			const auto* const record = aAction != nullptr && aAction->Record ? &*aAction->Record : nullptr;
 			switch (aRow.Mark) {
-			case core::checklist_mark::not_yet: return aRow.Id == "branch" ? QObject::tr("Not pushed as this candidate") : QObject::tr("Not run");
+			case core::checklist_mark::not_yet: return QObject::tr("Not run");
 			case core::checklist_mark::waiting: return QObject::tr("Waiting");
 			case core::checklist_mark::in_hand:
 				if (record != nullptr && record->State == core::workflow_action_state::awaiting_input) {
@@ -320,7 +332,7 @@ namespace bpr::qt {
 				if (aRow.Runner == core::checklist_runner::agent) {
 					return QObject::tr("Answered");
 				}
-				return aRow.Id == "branch" || aRow.Id == core::pull_request_checklist_row_id ? QObject::tr("Seen on GitHub") : QObject::tr("Done");
+				return aRow.Id == core::pull_request_checklist_row_id ? QObject::tr("Seen on GitHub") : QObject::tr("Done");
 			case core::checklist_mark::reported: return QObject::tr("Reported");
 			case core::checklist_mark::reported_unmet:
 				if (record != nullptr && record->State == core::workflow_action_state::uncertain) {
@@ -330,8 +342,25 @@ namespace bpr::qt {
 					return QObject::tr("Reported: failed");
 				}
 				return QObject::tr("Reported: not met");
+			case core::checklist_mark::stopped: return QObject::tr("Stopped");
 			}
 			return { };
+		}
+
+		/// The failure card in the checklist's own words: its one action is
+		/// the branch step's Check GitHub / Check Again.
+		void name_checks(const tour_publication_banner_view& aBanner, const bool aEnabled)
+		{
+			for (auto* const action : aBanner.buttons()) {
+				if (action->objectName() == QStringLiteral("tourBannerCheckStatus")) {
+					action->setText(QObject::tr("Check GitHub"));
+					action->setToolTip(QObject::tr("Read GitHub for the draft pull request. Nothing is sent."));
+				} else if (action->objectName() == QStringLiteral("tourBannerPreviewAgain")) {
+					action->setText(QObject::tr("Check Again"));
+					action->setToolTip(QObject::tr("Read GitHub again before creating it."));
+				}
+				action->setEnabled(aEnabled);
+			}
 		}
 	} // namespace
 
@@ -458,16 +487,37 @@ namespace bpr::qt {
 		rebuild();
 	}
 
-	void local_draft_workflow_area::present_manual_push(const QString& aCommand)
+	void local_draft_workflow_area::present_push(local_draft_push_view aPush)
 	{
-		if (ManualPush == aCommand) {
+		if (Push == aPush) {
 			return;
 		}
-		ManualPush = aCommand;
-		if (aCommand.isEmpty()) {
-			ManualPushShown = false;
-		}
+		Push = std::move(aPush);
 		rebuild();
+	}
+
+	void local_draft_workflow_area::set_publication_dispatch(local_draft_publication_dispatch aDispatch)
+	{
+		Publication = std::move(aDispatch);
+		rebuild();
+	}
+
+	auto local_draft_workflow_area::manual_push(const core::checklist_row& aRow) const -> QString
+	{
+		// [[BPR-2511]]. The push GitHub's read named carries this candidate,
+		// which is what the creation needs; it is the author's to run only
+		// when the window offers no Push of its own.
+		if (aRow.Id == core::branch_checklist_row_id) {
+			// Nothing to push: the candidate is there, or is what is behind.
+			if (aRow.Mark == core::checklist_mark::observed || Checklist.CandidateBehind) {
+				return { };
+			}
+			if (Push.ByHand && Projection.Publishing.Push) {
+				return text_of(Projection.Publishing.Push->Command);
+			}
+			return Push.Command;
+		}
+		return aRow.Id == core::push_checklist_row_id ? Push.Command : QString{ };
 	}
 
 	void local_draft_workflow_area::present_update(author_update_offer aOffer)
@@ -506,6 +556,11 @@ namespace bpr::qt {
 	void local_draft_workflow_area::present(const application::local_draft_workbench_projection& aProjection)
 	{
 		Projection = aProjection;
+		if (auto id = aProjection.Draft ? aProjection.Draft->Id.Value : std::string{ }; id != PresentedDraft) {
+			PresentedDraft  = std::move(id);
+			ManualPushShown = false;
+			SentOpen.reset();
+		}
 		present_footer();
 		rebuild();
 	}
@@ -602,8 +657,109 @@ namespace bpr::qt {
 		Presenting = false;
 	}
 
+	void local_draft_workflow_area::hold_focus()
+	{
+		auto* const at = window()->focusWidget();
+		if (at == Actions) {
+			// Still waiting for the control a press left disabled.
+			return;
+		}
+		HeldFocus.reset();
+		if (at == nullptr || !Actions->isAncestorOf(at)) {
+			return;
+		}
+		if (const auto* const answer = qobject_cast<QLineEdit*>(at); answer != nullptr && answer->objectName() == QStringLiteral("localDraftWorkflowAnswer") && answer->isModified()) {
+			// RFC-BPR-0136. An answer being typed keeps its own focus.
+			return;
+		}
+		auto* row = at;
+		while (row->parentWidget() != Actions) {
+			row = row->parentWidget();
+		}
+		HeldFocus = held_focus{ .Row = row->objectName(), .Control = at->objectName() };
+		Actions->setFocus(Qt::OtherFocusReason);
+	}
+
+	void local_draft_workflow_area::give_focus_back()
+	{
+		if (!HeldFocus || window()->focusWidget() != Actions) {
+			return;
+		}
+		const auto  named = [this](const QString& aRow) { return Actions->findChild<QWidget*>(aRow, Qt::FindDirectChildrenOnly); };
+		const auto* row   = named(HeldFocus->Row);
+		if (row == nullptr && HeldFocus->Row == QStringLiteral("localDraftChecklist_create")) {
+			// One is open already: the creation became the link.
+			row = named(QStringLiteral("localDraftChecklist_link"));
+		}
+		if (row == nullptr) {
+			return;
+		}
+		auto* control = row->findChild<QWidget*>(HeldFocus->Control);
+		if (control != nullptr && !control->isEnabled()) {
+			return;
+		}
+		if (control == nullptr || control->isHidden()) {
+			// The row's next action; with none yet (it is creating), wait on.
+			// What is sent is a fold, not what a press leads to.
+			const auto buttons = row->findChildren<QPushButton*>();
+			const auto next    = std::ranges::find_if(buttons, [row](const QPushButton* const aButton) { return aButton->isEnabled() && aButton->isVisibleTo(row); });
+			control            = next == buttons.end() ? nullptr : *next;
+		}
+		if (control != nullptr) {
+			HeldFocus.reset();
+			control->setFocus(Qt::OtherFocusReason);
+		}
+	}
+
+	void local_draft_workflow_area::add_sent(QWidget& aGroup, QVBoxLayout& aRows)
+	{
+		// What is sent is read before Create is pressed, so it opens itself
+		// once the creation is offered; the author's own choice stands until then.
+		if (SentReady != Checklist.CreateReady) {
+			SentReady = Checklist.CreateReady;
+			SentOpen.reset();
+		}
+		const auto  open = SentOpen.value_or(SentReady);
+		auto* const fold = new QHBoxLayout{ };
+		fold->setContentsMargins(row_indent, 3, 0, 0);
+		auto* const toggle = new disclosure_button{ &aGroup };
+		toggle->setObjectName(QStringLiteral("localDraftPublicationSentToggle"));
+		toggle->setText(QObject::tr("What is sent"));
+		toggle->setCheckable(true);
+		toggle->setChecked(open);
+		fold->addWidget(toggle);
+		fold->addStretch(1);
+		aRows.addLayout(fold);
+		auto* const sent = new QWidget{ &aGroup };
+		sent->setObjectName(QStringLiteral("localDraftPublicationSent"));
+		auto* const form = new QFormLayout{ sent };
+		form->setContentsMargins(row_indent, 3, 0, 4);
+		form->setHorizontalSpacing(14);
+		form->setVerticalSpacing(4);
+		form->setLabelAlignment(Qt::AlignLeft);
+		// [[BPR-2506]]. Each value wraps at the row's width and is as tall as
+		// its words there. The macOS style keeps a form's fields at their size
+		// hint, and a wrapped value then got one line's height for two or three.
+		form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+		for (const auto& line : detail::sent_lines(*Projection.Draft)) {
+			auto* const name = new QLabel{ line.Label, sent };
+			name->setForegroundRole(QPalette::PlaceholderText);
+			auto* const value = label(line.Value, sent);
+			value->setTextFormat(Qt::PlainText);
+			form->addRow(name, value);
+		}
+		sent->setVisible(open);
+		aRows.addWidget(sent);
+		connect(toggle, &QToolButton::toggled, sent, [this, sent](const bool aOpen) {
+			SentOpen = aOpen;
+			sent->setVisible(aOpen);
+		});
+	}
+
 	void local_draft_workflow_area::rebuild()
 	{
+		// [[BPR-2629]]. A press that presents keeps keyboard focus in its row.
+		hold_focus();
 		// RFC-BPR-0136 ([[BPR-2539]]). An answer being typed stays, cursor
 		// and focus too, when the draft is presented again.
 		for (auto* const answer : findChildren<QLineEdit*>(QStringLiteral("localDraftWorkflowAnswer"))) {
@@ -632,13 +788,28 @@ namespace bpr::qt {
 		const auto draftOnGitHub = Projection.Draft && core::draft_on_github(*Projection.Draft);
 		const auto external      = Projection.Draft && Projection.Draft->Workflow && Projection.Draft->Workflow->Publisher == core::workflow_publisher::external;
 		const auto digest        = Projection.Publishing.Digest;
+		// [[BPR-2629]]. What stopped the creation, under the step that makes
+		// it. While it offers to read GitHub, the branch step does not too.
+		const auto& publishing = Projection.Publishing;
+		const auto  busy       = publishing.Checking || publishing.Creating || Projection.Busy || Checklist.PushRun == core::push_run::running;
+		const auto  stopped    = std::ranges::any_of(Checklist.Rows, [](const core::checklist_row& aRow) { return aRow.Id == core::create_checklist_row_id && aRow.Mark == core::checklist_mark::stopped; });
+		const auto  trouble    = Checklist.Publishable && Projection.Draft && (linked || stopped || external) ? detail::publication_banner(*Projection.Draft) : std::nullopt;
 
 		// The headline.
 		const auto onGithub = std::ranges::any_of(Checklist.Rows, [](const core::checklist_row& aRow) {
-			return (aRow.Id == "create" || aRow.Id == "pull-request") && aRow.Mark == core::checklist_mark::observed;
+			return (aRow.Id == core::create_checklist_row_id || aRow.Id == core::pull_request_checklist_row_id) && aRow.Mark == core::checklist_mark::observed;
 		});
 		switch (Case) {
-		case core::author_case::local_draft: Headline->setText(onGithub || draftOnGitHub ? QObject::tr("On GitHub") : QObject::tr("Not on GitHub")); break;
+		case core::author_case::local_draft:
+			switch (Checklist.Stage) {
+			case core::publish_stage::ready:         Headline->setText(QObject::tr("Ready to create")); break;
+			case core::publish_stage::unknown:       Headline->setText(QObject::tr("Not known yet")); break;
+			case core::publish_stage::open_already:  Headline->setText(QObject::tr("#%1 is open from this branch").arg(Checklist.OpenAlready)); break;
+			case core::publish_stage::none:
+			case core::publish_stage::not_on_github:
+			case core::publish_stage::on_github:     Headline->setText(onGithub || draftOnGitHub ? QObject::tr("On GitHub") : QObject::tr("Not on GitHub")); break;
+			}
+			break;
 		case core::author_case::draft_pull_request:
 			Headline->setText(Checklist.PullRequest != 0U ? QObject::tr("Draft pull request #%1").arg(Checklist.PullRequest) : QObject::tr("Draft pull request"));
 			break;
@@ -646,15 +817,22 @@ namespace bpr::qt {
 			Headline->setText(Checklist.PullRequest != 0U ? QObject::tr("Revising my pull request #%1").arg(Checklist.PullRequest) : QObject::tr("Revising my pull request"));
 			break;
 		}
+		// [[BPR-2629]]. Ready is not said while commits wait to go, nor of a
+		// local draft, whose headline says where it stands.
+		const auto settled = Checklist.Ready && Case != core::author_case::local_draft && !Checklist.PushOffered;
 		HeadlineAside->setText(Checklist.RequiredUnmet > 0U ? (Checklist.RequiredUnmet == 1U ? QObject::tr("1 check not met") : QObject::tr("%1 checks not met").arg(Checklist.RequiredUnmet))
-								   : Checklist.Ready        ? QObject::tr("Ready")
+								   : settled                ? QObject::tr("Ready")
 															: QString{ });
 		auto asidePalette = HeadlineAside->palette();
 		asidePalette.setColor(QPalette::WindowText, Checklist.RequiredUnmet > 0U ? danger_ink(palette()) : palette().color(QPalette::PlaceholderText));
 		HeadlineAside->setPalette(asidePalette);
 		auto* const headMark = static_cast<checklist_mark_view*>(HeadlineMark->findChild<QWidget*>(QStringLiteral("localDraftChecklistMark"), Qt::FindDirectChildrenOnly));
-		const auto  headKind = onGithub || draftOnGitHub ? core::checklist_mark::observed : Checklist.RequiredUnmet > 0U ? core::checklist_mark::reported_unmet
-																														 : core::checklist_mark::not_yet;
+		const auto  near     = Checklist.Stage == core::publish_stage::ready || Checklist.Stage == core::publish_stage::open_already;
+		const auto  headKind = onGithub || draftOnGitHub ? core::checklist_mark::observed
+			: stopped                                    ? core::checklist_mark::stopped
+			: Checklist.RequiredUnmet > 0U               ? core::checklist_mark::reported_unmet
+			: near                                       ? core::checklist_mark::in_hand
+														 : core::checklist_mark::not_yet;
 		if (headMark == nullptr) {
 			new checklist_mark_view{ headKind, HeadlineMark };
 		} else {
@@ -708,8 +886,9 @@ namespace bpr::qt {
 				required->setToolTip(QObject::tr("The workflow's own publisher requires it before it acts."));
 				first->addWidget(required, 0, Qt::AlignTop);
 			}
-			if (entry.Id == "branch" && entry.Mark == core::checklist_mark::observed) {
-				first->addWidget(secondary(new QLabel{ QObject::tr("Candidate %1").arg(Projection.Shown), group }), 0, Qt::AlignTop);
+			const auto branch = entry.Id == core::branch_checklist_row_id;
+			if (const auto* const latest = branch && entry.Mark == core::checklist_mark::observed && Projection.Draft ? core::latest_candidate(*Projection.Draft) : nullptr; latest != nullptr) {
+				first->addWidget(secondary(new QLabel{ QObject::tr("Candidate %1").arg(latest->Ordinal), group }), 0, Qt::AlignTop);
 			}
 			rows->addLayout(first);
 
@@ -735,16 +914,32 @@ namespace bpr::qt {
 				whereAt->addWidget(who, 0, Qt::AlignTop);
 			}
 			// RFC-BPR-0133. The Review tour row says where the tour stands.
-			const auto  tour     = entry.Id == core::tour_checklist_row_id;
-			const auto  worktree = entry.Id == core::worktree_checklist_row_id;
-			const auto  pushRow  = entry.Id == core::push_checklist_row_id;
-			const auto  update   = entry.Id == core::update_checklist_row_id;
-			auto* const state    = label(tour ? tour_state_words(TourRow) : worktree ? author_worktree_state_text(WorktreeShown)
-											 : pushRow                               ? push_state_words(Checklist.Push)
-											 : update                                ? update_state_words(UpdateOffer)
-																					 : short_state(entry, action),
-										 group, QStringLiteral("localDraftWorkflowState"));
-			if (entry.Mark == core::checklist_mark::reported_unmet) {
+			const auto tour     = entry.Id == core::tour_checklist_row_id;
+			const auto worktree = entry.Id == core::worktree_checklist_row_id;
+			const auto pushRow  = entry.Id == core::push_checklist_row_id;
+			const auto update   = entry.Id == core::update_checklist_row_id;
+			// [[BPR-2629]]. The publish steps: the creation and the link to one
+			// already open, the tour that waits, and the pull request itself.
+			const auto  creation    = entry.Id == core::create_checklist_row_id;
+			const auto  linking     = entry.Id == core::link_checklist_row_id;
+			const auto  publishTour = entry.Id == core::publish_tour_checklist_row_id;
+			const auto  pullRequest = entry.Id == core::pull_request_checklist_row_id && Projection.Draft;
+			const auto  pushing     = Checklist.PushRun == core::push_run::running;
+			auto* const state       = label(tour                      ? tour_state_words(TourRow)
+												: worktree            ? author_worktree_state_text(WorktreeShown)
+												: branch              ? detail::branch_step_words(Projection, Checklist, Push.Failure)
+												: creation || linking ? detail::creation_step_words(Projection, Checklist, entry)
+												: publishTour         ? QObject::tr("After the pull request, from the Tour tab")
+												: pullRequest         ? detail::pull_request_step_words(*Projection.Draft)
+												: pushRow && pushing  ? QObject::tr("Pushing…")
+												: pushRow             ? detail::push_state_words(Checklist.Push)
+												: update              ? update_state_words(UpdateOffer)
+																	  : short_state(entry, action),
+											group, QStringLiteral("localDraftWorkflowState"));
+			state->setTextFormat(Qt::PlainText);
+			// A step that stopped says so in its card, not on this line.
+			where->setHidden(state->text().isEmpty());
+			if (entry.Mark == core::checklist_mark::reported_unmet || (entry.Mark == core::checklist_mark::stopped && !branch) || (branch && entry.Mark == core::checklist_mark::stopped && !publishing.Checking)) {
 				auto statePalette = state->palette();
 				statePalette.setColor(QPalette::WindowText, danger_ink(palette()));
 				state->setPalette(statePalette);
@@ -768,6 +963,12 @@ namespace bpr::qt {
 			}
 			if (pushRow) {
 				tip << QObject::tr("Your worktree's branch against the pull request's branch on GitHub. Push sends the commits you made here; it never forces.");
+			}
+			if (branch) {
+				tip << QObject::tr("The pull request is created from this branch on GitHub, at this candidate. Push sends the commits you made here; it never forces.");
+				if (entry.Mark == core::checklist_mark::stopped) {
+					tip << Push.Failure;
+				}
 			}
 			if (update) {
 				tip << UpdateOffer.Tip;
@@ -856,24 +1057,60 @@ namespace bpr::qt {
 			// [[BPR-2508]]. Push, on the push row (a pull request's) or the
 			// branch row (a local draft's), only while commits wait to go;
 			// the command itself only when the push must be run by hand.
-			const auto pushHere = pushRow || (entry.Id == "branch" && entry.Mark != core::checklist_mark::observed);
-			if (pushHere && Checklist.PushOffered && PushDispatch) {
-				button(QObject::tr("Push"), QStringLiteral("localDraftWorkflowPush"), [this] { PushDispatch(); })->setToolTip(QObject::tr("Push your commits to the pull request's branch on GitHub."));
+			const auto pushHere = pushRow || (branch && entry.Mark != core::checklist_mark::observed);
+			if (pushHere && pushing && PushDispatch) {
+				// The same press as the Changes tab's: while it pushes, it stops.
+				button(QObject::tr("Stop"), QStringLiteral("localDraftWorkflowStopPush"), [this] { PushDispatch(); })->setToolTip(QObject::tr("Stop the push."));
+			} else if (pushHere && Checklist.PushOffered && PushDispatch) {
+				auto* const push = button(QObject::tr("Push"), QStringLiteral("localDraftWorkflowPush"), [this] { PushDispatch(); });
+				push->setToolTip(pushRow ? QObject::tr("Push your commits to the pull request's branch on GitHub.") : QObject::tr("Push your commits to this branch on GitHub, then check it."));
+				push->setEnabled(Push.Idle);
 			}
 			// GitHub's branch is read when the author asks, by a button that
 			// says what it does; a pull request's worktree reads it on opening
 			// too (owner, 2026-12-08), so this shows only until that read
-			// answers or when it failed.
-			if (pushHere && Checklist.Push == core::local_push_state::unobserved && PushDispatch) {
+			// answers or when it failed. A local draft's branch has the one
+			// Check GitHub below instead ([[BPR-2629]]).
+			if (pushRow && !pushing && Checklist.Push == core::local_push_state::unobserved && PushDispatch) {
 				button(QObject::tr("Compare with GitHub"), QStringLiteral("localDraftWorkflowComparePush"), [this] { PushDispatch(); })
 					->setToolTip(QObject::tr("Read the pull request's branch on GitHub and compare it with your worktree's. Nothing is sent."));
 			}
-			if (pushHere && !ManualPush.isEmpty()) {
+			const auto byHand = manual_push(entry);
+			if (pushHere && byHand.isEmpty()) {
+				ManualPushShown = false;
+			}
+			if (!byHand.isEmpty()) {
 				auto* const show = button(ManualPushShown ? QObject::tr("Hide command") : QObject::tr("Show command"), QStringLiteral("localDraftWorkflowShowPush"), [this] {
 					ManualPushShown = !ManualPushShown;
 					rebuild();
 				});
 				show->setToolTip(QObject::tr("The push to run in your terminal."));
+			}
+			// GitHub's branch against the candidate, and the worktree's against
+			// GitHub's, in one read. Not beside a Push that does the same when
+			// it ends, nor beside a failure card that offers it.
+			const auto pushes = pushHere && Checklist.PushOffered && PushDispatch && !Push.ByHand;
+			if (branch && Checklist.CandidateBehind && Publication.Refresh) {
+				auto* const refresh = button(QObject::tr("Refresh"), QStringLiteral("localDraftPublicationRefresh"), [this] { Publication.Refresh(); });
+				refresh->setToolTip(QObject::tr("Take your newer commits as a candidate, then check it."));
+				refresh->setEnabled(!busy);
+			} else if (branch && Publication.Check && !pushes && !pushing && !(trouble && !trouble->Actions.empty())) {
+				auto* const check = button(publishing.Checked ? QObject::tr("Check Again") : QObject::tr("Check GitHub"), QStringLiteral("localDraftPublicationCheck"),
+										   [this] { Publication.Check(); });
+				check->setToolTip(QObject::tr("Check that the branch on GitHub is this candidate."));
+				check->setEnabled(!busy);
+			}
+			if (creation && Checklist.CreateReady && Publication.Create) {
+				auto* const create = button(QObject::tr("Create Draft PR"), QStringLiteral("localDraftPublicationCreate"), [this, digest] { Publication.Create(digest); });
+				create->setToolTip(QObject::tr("Create the draft pull request as shown under What is sent."));
+				create->setEnabled(!busy);
+				create->setDefault(true);
+			}
+			if (linking && entry.Mark != core::checklist_mark::in_hand && Publication.Associate) {
+				auto* const associate = button(QObject::tr("Link to this draft"), QStringLiteral("localDraftPublicationAssociate"), [this, number = Checklist.OpenAlready] { Publication.Associate(number); });
+				associate->setToolTip(QObject::tr("Link the open pull request to this draft."));
+				associate->setEnabled(!busy && publishing.AccountAvailable);
+				associate->setDefault(true);
 			}
 			const auto recordState = action != nullptr && action->Record ? action->Record->State : core::workflow_action_state::idle;
 			const auto ready       = action != nullptr && action->Prerequisite == core::workflow_prerequisite::ready;
@@ -969,10 +1206,10 @@ namespace bpr::qt {
 					rows->addWidget(detail);
 				}
 			}
-			if (pushHere && !ManualPush.isEmpty() && ManualPushShown) {
+			if (!byHand.isEmpty() && ManualPushShown) {
 				auto* const commandRow = new detail::wrapping_row{ nullptr, 6, 4 };
 				commandRow->setContentsMargins(row_indent, 0, 0, 0);
-				auto* const command = new QLineEdit{ ManualPush, group };
+				auto* const command = new QLineEdit{ byHand, group };
 				command->setObjectName(QStringLiteral("localDraftWorkflowPushCommand"));
 				command->setAccessibleName(QObject::tr("Push command to run in your terminal"));
 				command->setReadOnly(true);
@@ -984,9 +1221,11 @@ namespace bpr::qt {
 				copy->setObjectName(QStringLiteral("localDraftWorkflowPushCopy"));
 				lay_out_whole(*copy);
 				commandRow->addWidget(copy);
-				connect(copy, &QPushButton::clicked, this, [this, line = ManualPush.toStdString()] {
+				connect(copy, &QPushButton::clicked, this, [this, line = byHand.toStdString()] {
 					if (Dispatch.Copy) {
 						Dispatch.Copy(line);
+					} else if (Publication.Copy) {
+						Publication.Copy(line);
 					}
 				});
 				rows->addLayout(commandRow);
@@ -1055,6 +1294,37 @@ namespace bpr::qt {
 				});
 				rows->addLayout(answerRow);
 			}
+			// [[BPR-2629]]. Under the step that makes the pull request: what
+			// stopped it, and what it sends. Under the pull request itself:
+			// where it is, and a follow-up that failed.
+			const auto publishes = creation || (external && action != nullptr && action->Action.Slot == core::workflow_slot::publish_draft);
+			if (pullRequest && Checklist.Publishable && !publishing.Linked.empty()) {
+				auto* const link = label(text_of(publishing.Linked), group, QStringLiteral("localDraftPublicationLink"));
+				link->setTextFormat(Qt::PlainText);
+				link->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+				link->setContentsMargins(row_indent, 0, 0, 0);
+				rows->addWidget(link);
+			}
+			if (trouble && (publishes || pullRequest)) {
+				auto* const indented = new QHBoxLayout{ };
+				indented->setContentsMargins(row_indent, 2, 0, 2);
+				auto* const card = new tour_publication_banner_view{ group };
+				card->setObjectName(QStringLiteral("localDraftPublicationBanner"));
+				card->present(trouble);
+				name_checks(*card, !busy);
+				card->set_dispatch([this](const application::tour_publication_remedy aRemedy, core::tour_stop_id) {
+					if (aRemedy == application::tour_publication_remedy::check_status && Publication.Recover) {
+						Publication.Recover();
+					} else if (aRemedy == application::tour_publication_remedy::preview_again && Publication.Check) {
+						Publication.Check();
+					}
+				});
+				indented->addWidget(card);
+				rows->addLayout(indented);
+			}
+			if (publishes && Projection.Draft && !draftOnGitHub) {
+				add_sent(*group, *rows);
+			}
 			Rows->addWidget(group);
 		}
 		for (auto& kept : KeptAnswers) {
@@ -1062,12 +1332,55 @@ namespace bpr::qt {
 		}
 		KeptAnswers.clear();
 		Actions->setVisible(!Checklist.Rows.empty());
+		if (HeldFocus) {
+			// Once the new rows are shown: a hidden control cannot hold focus.
+			QTimer::singleShot(0, this, [this] { give_focus_back(); });
+		}
+	}
+
+	auto local_draft_workflow_area::control(const QString& aName) const -> QPushButton*
+	{
+		auto* const found = Actions->findChild<QPushButton*>(aName);
+		return found != nullptr && !put_away(found, Actions) ? found : nullptr;
+	}
+
+	auto local_draft_workflow_area::row_text(const std::string_view aId) const -> QString
+	{
+		const auto* const row = Actions->findChild<QWidget*>(QStringLiteral("localDraftChecklist_") + text_of(aId), Qt::FindDirectChildrenOnly);
+		if (row == nullptr) {
+			return { };
+		}
+		const auto* const task  = row->findChild<QLabel*>(QStringLiteral("localDraftWorkflowTask"));
+		const auto* const state = row->findChild<QLabel*>(QStringLiteral("localDraftWorkflowState"));
+		return state->text().isEmpty() ? task->text() : task->text() + QStringLiteral(": ") + state->text();
+	}
+
+	auto local_draft_workflow_area::banner() const -> tour_publication_banner_view*
+	{
+		return static_cast<tour_publication_banner_view*>(Actions->findChild<QWidget*>(QStringLiteral("localDraftPublicationBanner")));
+	}
+
+	auto local_draft_workflow_area::sent_text() const -> QString
+	{
+		const auto* const sent = Actions->findChild<QWidget*>(QStringLiteral("localDraftPublicationSent"));
+		if (sent == nullptr || !Projection.Draft) {
+			return { };
+		}
+		auto lines = QStringList{ };
+		for (const auto& line : detail::sent_lines(*Projection.Draft)) {
+			lines << line.Label + QLatin1Char{ ' ' } + line.Value;
+		}
+		return lines.join(QLatin1Char{ '\n' });
 	}
 
 	auto local_draft_workflow_area::text() const -> QString
 	{
 		auto lines = QStringList{ Headline->text(), HeadlineAside->text(), Summary->text() };
 		for (auto* const child : Actions->findChildren<QLabel*>()) {
+			if (put_away(child, Actions)) {
+				// What is sent, folded, is not said.
+				continue;
+			}
 			lines << child->text();
 			if (!child->toolTip().isEmpty()) {
 				lines << child->toolTip();

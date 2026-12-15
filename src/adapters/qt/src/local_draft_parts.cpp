@@ -5,7 +5,6 @@
 #include "bpr/qt/agent_feature.hpp"
 
 #include "bpr/qt/disclosure_button.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
@@ -339,23 +338,20 @@ namespace bpr::qt {
 		noteColumn->addWidget(NoteEditor);
 		NotesPage->hide();
 
-		// [[BPR-2196]]. Author's Workflow tab: the author's checklist, then
-		// the publish steps (the accepted design moved them out of Status).
+		// [[BPR-2196]]. Author's Workflow tab: the author's checklist, the
+		// publish steps among its rows ([[BPR-2629]]).
 		auto* const status = new QScrollArea{ Owner };
 		status->setObjectName(QStringLiteral("localDraftWorkflowPage"));
 		status->setFrameShape(QFrame::NoFrame);
 		status->setWidgetResizable(true);
 		status->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-		// RFC-BPR-0112: the draft's optional workflow above the publish steps.
 		auto* const statusColumn = new QWidget{ status };
 		auto* const statusLayout = new QVBoxLayout{ statusColumn };
 		statusLayout->setContentsMargins(0, 0, 0, 0);
 		WorkflowArea = new local_draft_workflow_area{ statusColumn };
 		// [[BPR-2508]]. The push row's Push is the Changes tab's own push.
 		WorkflowArea->set_push_dispatch([this] { LocalChanges->push_button()->click(); });
-		PublicationArea = new local_draft_publication_area{ statusColumn };
 		statusLayout->addWidget(WorkflowArea);
-		statusLayout->addWidget(PublicationArea);
 		statusLayout->addStretch(1);
 		status->setWidget(statusColumn);
 		status->hide();
@@ -753,7 +749,6 @@ namespace bpr::qt {
 			PresentedDraft = std::move(id);
 			WorkingDisclosure->setChecked(false);
 		}
-		PublicationArea->present(aProjection);
 		WorkflowArea->present(aProjection);
 		present_header();
 		present_recovery();
@@ -768,13 +763,18 @@ namespace bpr::qt {
 	{
 		LocalProjection = aProjection;
 		LocalChanges->present(aProjection);
-		// [[BPR-2508]]. The push to run by hand reaches the Workflow drawer's
-		// push row only when the author declined BetterPullReview's Git.
-		WorkflowArea->present_manual_push(aProjection.Active && aProjection.Declined && aProjection.Command ? text_of(aProjection.Command->Text) : QString{ });
-		// [[BPR-2511]]. The publish steps' push is the author's to run only
-		// when the window offers no Push of its own: no worktree read, its
-		// Git declined, or nothing it may push.
-		PublicationArea->set_push_by_hand(!(aProjection.Active && !aProjection.Declined && aProjection.Push.Offered));
+		const auto stopped = aProjection.Failure && aProjection.Failure->Operation == application::local_changes_operation::pushing;
+		WorkflowArea->present_push({
+			// [[BPR-2511]]. The push is the author's to run only when the
+			// window offers no Push of its own: no worktree read, its Git
+			// declined, or nothing it may push.
+			.ByHand = !(aProjection.Active && !aProjection.Declined && aProjection.Push.Offered),
+			// [[BPR-2508]]. The Changes host names one only once the author
+			// declined BetterPullReview's Git.
+			.Command = aProjection.Active && aProjection.Declined && aProjection.Command ? text_of(aProjection.Command->Text) : QString{ },
+			.Idle    = aProjection.Running == application::local_changes_operation::none,
+			.Failure = stopped ? text_of(aProjection.Failure->Message) : QString{ },
+		});
 		// A save completed now (not an earlier one this projection still
 		// names): the disk holds what was saved, which the next Save checks
 		// against. RFC-BPR-0113 AC02: before, any later projection naming
@@ -1119,7 +1119,10 @@ namespace bpr::qt {
 		auto        ink        = Owner->palette().color(QPalette::WindowText);
 		if (!publishing.Linked.empty()) {
 			state = QStringLiteral("● On GitHub");
-		} else if ((author && local.Push.State == core::local_push_state::missing) || (publishing.Checked && publishing.Push)) {
+		} else if ((author && local.Push.State == core::local_push_state::missing)
+				   || (publishing.Checked && publishing.Push && !(author && local.Push.State == core::local_push_state::up_to_date))
+				   || (author && local.Push.Offered && Projection.Draft && !core::draft_on_github(*Projection.Draft))) {
+			// [[BPR-2629]]. Commits GitHub's branch lacks wait too, as the checklist's step says.
 			state = QStringLiteral("● Push needed");
 			ink   = Owner->palette().color(QPalette::Window).lightness() < 128 ? QColor{ 210, 153, 34 } : QColor{ 154, 103, 0 };
 		}
@@ -1135,13 +1138,6 @@ namespace bpr::qt {
 		AuthorMode = aAuthorMode;
 		WorkflowArea->present_tour(aAuthorMode.Tour);
 		WorkflowArea->present_checklist(aAuthorMode.Checklist, aAuthorMode.Case);
-		// [[BPR-2460]]. The publish steps (Not on GitHub, Create draft pull
-		// request, Check GitHub) are a local draft's. A pull request read
-		// from GitHub with no worktree has no draft: it is on GitHub, and
-		// the checklist's own row says so. [[BPR-2507]]: nor has a draft
-		// associated with a pull request opened from GitHub into its
-		// worktree; the core's Publishable says which is which.
-		PublicationArea->setVisible(aAuthorMode.Checklist.Publishable);
 		present_handoff();
 	}
 
@@ -1352,7 +1348,6 @@ namespace bpr::qt {
 	auto local_draft_parts::save_button() const noexcept -> QPushButton* { return Save; }
 	auto local_draft_parts::create_button() const noexcept -> QPushButton* { return Create; }
 	auto local_draft_parts::branch_button() const noexcept -> QToolButton* { return Branch; }
-	auto local_draft_parts::publication() const noexcept -> local_draft_publication_area* { return PublicationArea; }
 	auto local_draft_parts::workflow() const noexcept -> local_draft_workflow_area* { return WorkflowArea; }
 
 	auto local_draft_parts::candidate_actions() const -> QList<QAction*>
