@@ -145,6 +145,10 @@ namespace bpr::qt {
 			Primary[index]->setObjectName(aName + action_name(action));
 			Quiet[index]->setObjectName(aName + action_name(action) + QStringLiteral("Quiet"));
 			for (auto* const control : { Primary[index], Quiet[index] }) {
+				// On the title row the bar is as tall as its buttons: laid out by
+				// the macOS style's smaller rect they were cut, and stood off
+				// Close tour beside them.
+				control->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 				control->hide();
 				connect(control, &QPushButton::clicked, this, [this, action] {
 					if (Dispatch) {
@@ -546,6 +550,10 @@ namespace bpr::qt {
 			row->insertWidget(row->count() - 1, control);
 			first = false;
 		}
+		// The card was measured as it was shown, before its buttons: without
+		// this their height came one event pass per layout above it late, and
+		// the words were cut until then ([[BPR-2629]]).
+		Actions->updateGeometry();
 		const auto said = Title->text() + QStringLiteral(" ") + Why->text() + QStringLiteral(" ") + OnGitHub->text();
 		setAccessibleName(Title->text());
 		setAccessibleDescription(said.trimmed());

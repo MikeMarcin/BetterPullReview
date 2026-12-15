@@ -149,8 +149,10 @@ namespace bpr::application {
 		if (step.Existing) {
 			step.Refusal = core::local_publication_refusal::pull_request_exists;
 		}
-		// The same plan again keeps its journal; a changed one is recorded anew.
-		if (aDraft.Publication && aDraft.Publication->Journal.Phase == core::local_publication_phase::prepared
+		// The same plan again keeps its journal; a changed one is recorded
+		// anew. [[BPR-2629]]. So is one whose creation was not sent: GitHub
+		// was read since, so what stopped it then is not said of it now.
+		if (aDraft.Publication && aDraft.Publication->Journal.Phase == core::local_publication_phase::prepared && aDraft.Publication->Journal.Reason.empty()
 			&& aDraft.Publication->Journal.Digest == core::local_publication_digest(*plan)) {
 			return step;
 		}

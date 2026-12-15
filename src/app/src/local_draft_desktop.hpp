@@ -277,7 +277,7 @@ namespace bpr::app {
 		void tour_decide(std::size_t aIndex, core::tour_proposal_decision aDecision, const QString& aText);
 		/// \brief Overview's description Save, for this draft: the body, with the draft's title.
 		void save_description(const std::string& aBody);
-		/// \brief Create Draft PR…: Overview's Status tab, and GitHub read for the plan.
+		/// \brief Create Draft PR…: Author's Workflow tab, and GitHub read for the plan.
 		void open_publication();
 		/// \brief RFC-BPR-0111 as drawn: when the shown draft's pull request is
 		/// created (or linked), the window becomes that pull request.
@@ -424,7 +424,18 @@ namespace bpr::app {
 		core::update_push_step UpdateStep         = core::update_push_step::none;
 		void                   follow_update_end(const application::local_change_projection& aProjection);
 		void                   follow_update_push(const application::local_changes_projection& aProjection);
-		void                   ask_change(const QString& aWords);
+		/// [[BPR-2629]]. One read of GitHub for an unpublished draft: its
+		/// branch against the candidate, and against the worktree.
+		void check_github();
+		/// [[BPR-2629]]. A push of an unpublished draft is watched to its end,
+		/// and GitHub read then: the creation is offered without another press.
+		/// The draft it pushes, so that another one opened meanwhile is not read.
+		std::optional<std::string> DraftPushing;
+		/// [[BPR-2629]]. The publish step's Refresh: the newer candidate is
+		/// checked once it is recorded. The draft it was pressed on.
+		std::optional<std::string> CheckWhenRefreshed;
+		void                       follow_draft_push(const application::local_changes_projection& aProjection);
+		void                       ask_change(const QString& aWords);
 		// RFC-BPR-0115 ([[BPR-2069]]). Review my change, its finding cards,
 		// Fix on a note or finding, and Check the fix.
 		void review_change();

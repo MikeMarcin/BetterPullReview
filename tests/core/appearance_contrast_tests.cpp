@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -1094,6 +1095,44 @@ namespace {
 			   "where nothing reaches the floor, the extreme");
 	}
 
+	/// A coloured part of a selected row keeps its meaning: every state colour
+	/// of every theme holds the indicator floor on that theme's selection and
+	/// stays its own hue, so an amber never reads as a red.
+	auto test_a_selected_row_keeps_each_signal_its_own_hue() -> void
+	{
+		const auto hue = [](const appearance_color aColour) {
+			const auto red   = static_cast<double>(aColour.Red);
+			const auto green = static_cast<double>(aColour.Green);
+			const auto blue  = static_cast<double>(aColour.Blue);
+			const auto most  = std::max({ red, green, blue });
+			const auto range = most - std::min({ red, green, blue });
+			const auto turn  = most == red ? (green - blue) / range : most == green ? 2.0 + ((blue - red) / range)
+																					: 4.0 + ((red - green) / range);
+			return turn < 0.0 ? (turn + 6.0) * 60.0 : turn * 60.0;
+		};
+		struct theme
+		{
+			appearance_color                Selection;
+			std::array<appearance_color, 5> Signals;
+		};
+		const auto light = std::array{ srgb(0x1A7F37), srgb(0xCF222E), srgb(0x9A6700), srgb(0x0969DA), srgb(0x6E3FC9) };
+		const auto dark  = std::array{ srgb(0x3FB950), srgb(0xFF7B72), srgb(0xD29922), srgb(0x58A6FF), srgb(0xB8A2FF) };
+		// The built-in themes' selections, then the macOS accent in both
+		// appearances and Fusion's middling blue.
+		for (const auto& each : { theme{ srgb(0x7FB0E8), light }, theme{ srgb(0x28518C), dark }, theme{ srgb(0xFFE877), light }, theme{ srgb(0x002D6C), dark },
+								  theme{ srgb(0x0064E1), light }, theme{ srgb(0x0059D1), dark }, theme{ srgb(0x308CC6), light }, theme{ srgb(0x308CC6), dark } }) {
+			for (const auto signal : each.Signals) {
+				const auto ink  = selected_row_signal_ink(signal, each.Selection);
+				const auto turn = std::abs(hue(ink) - hue(signal));
+				expect(contrast_ratio_hundredths(ink, each.Selection) >= indicator_contrast_minimum_hundredths, "a state's colour reads on the selection");
+				expect(std::min(turn, 360.0 - turn) <= 6.0, "and is still that state's hue");
+				expect(std::max({ ink.Red, ink.Green, ink.Blue }) - std::min({ ink.Red, ink.Green, ink.Blue }) >= 30, "and still a colour, not black or white");
+			}
+		}
+		expect(selected_row_signal_ink(srgb(0x3FB950), srgb(0x28518C)) == srgb(0x3FB950) && selected_row_signal_ink(srgb(0xFF7B72), srgb(0x28518C)) == srgb(0xFF7B72),
+			   "Dark's green and red read on its selection and are kept exactly");
+	}
+
 	/// [[BPR-1798]]. A Find match's ring is the theme's amber at the indicator
 	/// ratio against the ground and the ground under the match's wash. The
 	/// owner's case: the dark match wash on the dark added row measured
@@ -1173,6 +1212,7 @@ int main()
 	test_focus_ring_reaches_the_indicator_floor();
 	test_muted_ink_reaches_the_text_floor_on_every_ground();
 	test_signal_ink_turns_amber_burnt_orange_not_brown();
+	test_a_selected_row_keeps_each_signal_its_own_hue();
 	test_find_ring_reaches_the_indicator_floor_on_its_ground();
 	return EXIT_SUCCESS;
 }

@@ -73,7 +73,6 @@
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/overview_tour_summary.hpp"
@@ -137,6 +136,10 @@ namespace {
 		for (int pass = 0; pass < 4; ++pass) {
 			QApplication::processEvents();
 		}
+		// A combo box sized to its contents takes its full hint from a timer
+		// about 20 ms after its items change, and queues the layout that puts
+		// it back. Nothing paints in between, so nothing is measured there.
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
 	}
 
 	struct theme
@@ -1087,6 +1090,66 @@ namespace {
 		};
 	}
 
+	/// [[BPR-2629]]. The publish steps in every state that has words or
+	/// controls of its own, with names as long as a real branch's.
+	void test_the_publish_steps_fit(qt::workbench_window& aWindow, const QWidget& aDrawer, const application::local_changes_projection& aDeclined, const std::string& aAt, const QString& aName)
+	{
+		auto* const workflow = aWindow.local_draft()->workflow();
+		workflow->set_publication_dispatch({ .Check = [] { }, .Refresh = [] { }, .Create = [](const std::string&) { }, .Recover = [] { }, .Associate = [](std::uint64_t) { }, .Copy = [](const std::string&) { } });
+		const auto judge = [&](const application::local_draft_workbench_projection& aProjection, const application::local_changes_projection& aChanges, const char* aState, const char* aControl) {
+			aWindow.present_local_draft(aProjection);
+			aWindow.present_local_changes(aChanges);
+			settle();
+			const auto* const control = workflow->control(QString::fromLatin1(aControl));
+			expect(control != nullptr, std::string{ aState } + " offers " + aControl + aAt + ": " + workflow->text().toStdString());
+			expect(control->width() >= control->sizeHint().width(), std::string{ aState } + ": " + aControl + " is not cut" + aAt);
+			require_drawer(aDrawer, std::string{ "Author's publish steps, " } + aState + aAt);
+			save(aWindow, QStringLiteral("author-publish-steps-%1-%2").arg(QString::fromLatin1(aState), aName));
+		};
+		auto pushable     = aDeclined;
+		pushable.Declined = false;
+		pushable.Command  = std::nullopt;
+		judge(workflow_draft(), pushable, "to-push", "localDraftWorkflowPush");
+		auto pushing    = pushable;
+		pushing.Running = application::local_changes_operation::pushing;
+		judge(workflow_draft(), pushing, "pushing", "localDraftWorkflowStopPush");
+		auto stopped    = pushable;
+		stopped.Failure = application::local_changes_failure{ .Operation = application::local_changes_operation::pushing,
+															  .Message   = "remote: Permission to synthetic-owner/synthetic-repository.git denied to another-account.\nfatal: unable to access" };
+		judge(workflow_draft(), stopped, "push-stopped", "localDraftWorkflowPush");
+		auto there                = pushable;
+		there.Push                = { .State = core::local_push_state::up_to_date };
+		there.Hosted.Observed     = true;
+		auto behind               = workflow_draft();
+		behind.Publishing.Checked = true;
+		behind.Publishing.Branch  = core::hosted_branch_state::differs;
+		behind.Publishing.Push    = core::named_push{ .Command = "git -C /work/engine push" };
+		judge(behind, there, "candidate-behind", "localDraftPublicationRefresh");
+		auto ready                        = workflow_draft();
+		ready.Publishing.AccountAvailable = true;
+		ready.Publishing.Checked          = true;
+		ready.Publishing.Branch           = core::hosted_branch_state::matches;
+		ready.Publishing.Digest           = "digest";
+		if (ready.Draft->Workflow) {
+			// The built-in creation, not the workflow's own publisher.
+			ready.Draft->Workflow.reset();
+		}
+		judge(ready, there, "ready", "localDraftPublicationCreate");
+		auto refused                               = ready;
+		refused.Draft->Publication                 = core::local_draft_publication{ };
+		refused.Draft->Publication->Journal.Phase  = core::local_publication_phase::refused;
+		refused.Draft->Publication->Journal.Create = core::local_step_state::failed;
+		refused.Draft->Publication->Journal.Reason = "GitHub refused it (HTTP 403): Resource not accessible by this account.";
+		judge(refused, there, "refused", "tourBannerPreviewAgain");
+		auto lost                              = refused;
+		lost.Draft->Publication->Journal.Phase = core::local_publication_phase::uncertain;
+		judge(lost, there, "answer-lost", "tourBannerCheckStatus");
+		auto open                = ready;
+		open.Publishing.Refusal  = core::local_publication_refusal::pull_request_exists;
+		open.Publishing.Existing = core::local_publication_link{ .Number = 123'456U };
+		judge(open, there, "already-open", "localDraftPublicationAssociate");
+	}
+
 	/// \brief Each of Author's drawer tabs, then (on a local draft) the
 	/// draft's Review and Overview tabs, at the narrowest and a wide width.
 	void test_the_author_drawer_fits()
@@ -1122,7 +1185,7 @@ namespace {
 						expect(setUp != nullptr && setUp->isVisibleTo(drawer) && choose != nullptr && choose->isVisibleTo(drawer) && reason != nullptr && reason->isVisibleTo(drawer),
 							   "the worktree row shows both buttons and the reason" + at);
 						expect(setUp->width() >= setUp->sizeHint().width() && choose->width() >= choose->sizeHint().width(), "neither worktree button is cut" + at);
-						expect(!window.local_draft()->publication()->isVisibleTo(drawer), "a pull request read from GitHub shows no publish steps" + at);
+						expect(workflow->row_text("branch").isEmpty() && workflow->row_text("create").isEmpty(), "a pull request read from GitHub shows no publish steps" + at);
 						// The left drawer's ask holds the same row at its own width.
 						auto* const ask = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorAsk"));
 						expect(ask != nullptr, "This update has its ask" + at);
@@ -1191,14 +1254,8 @@ namespace {
 						settle();
 						expect(workflow->findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowPushCommand")) != nullptr, "Show command shows the push" + at);
 						require_drawer(*drawer, "Author's Workflow with the push to run by hand" + at);
-						// [[BPR-2511]]. And the publish steps' push opened too.
-						auto* const area = window.local_draft()->publication();
-						expect(area->isVisibleTo(drawer) && area->show_push_button()->isVisibleTo(drawer) && !area->push_command()->isVisibleTo(drawer), "the publish steps' push is behind Show command" + at);
-						area->show_push_button()->click();
-						settle();
-						expect(area->push_command()->isVisibleTo(drawer) && area->copy_button()->isVisibleTo(drawer), "Show command shows the publish steps' push with Copy" + at);
-						require_drawer(*drawer, "Author's Workflow with the publish steps' push shown" + at);
 						save(window, QStringLiteral("author-workflow-publication-push-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+						test_the_publish_steps_fit(window, *drawer, changes, at, QStringLiteral("%1-%2").arg(QString::fromLatin1(name)).arg(width));
 						// RFC-BPR-0122 ([[BPR-2105]]). The draft associated with its
 						// pull request: Feedback, with the longest words it says,
 						// a diverged branch's recovery naming both commits.

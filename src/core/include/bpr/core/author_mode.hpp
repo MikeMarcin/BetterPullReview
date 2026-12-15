@@ -140,6 +140,9 @@ namespace bpr::core {
 		reported,
 		/// A companion reported it not met, failed, stopped or uncertain.
 		reported_unmet,
+		/// [[BPR-2629]]. BetterPullReview's own step was refused, or its
+		/// answer was lost: the row says which, and what to do.
+		stopped,
 	};
 	[[nodiscard]] auto stable_name(checklist_mark aMark) noexcept -> std::string_view;
 
@@ -152,6 +155,8 @@ namespace bpr::core {
 		required_check,
 		/// No worktree is associated with the pull request.
 		worktree,
+		/// [[BPR-2629]]. The branch on GitHub is not the candidate yet.
+		push,
 	};
 
 	/// \brief [[BPR-2460]]. The row that stands for the pull request's worktree
@@ -168,10 +173,43 @@ namespace bpr::core {
 	/// before the push row, whose Push sends what it made.
 	inline constexpr std::string_view update_checklist_row_id = "update-from-target";
 
+	/// \brief [[BPR-2629]]. A local draft's publish steps, each one row.
+	/// The branch on GitHub, the creation, a pull request already open from
+	/// the branch (which is linked instead of creating one), and the tour,
+	/// which waits for the pull request.
+	inline constexpr std::string_view branch_checklist_row_id       = "branch";
+	inline constexpr std::string_view create_checklist_row_id       = "create";
+	inline constexpr std::string_view link_checklist_row_id         = "link";
+	inline constexpr std::string_view publish_tour_checklist_row_id = "publish-tour";
+
+	/// \brief [[BPR-2629]]. Where an unpublished local draft stands, for the
+	/// headline over its steps.
+	enum class publish_stage : std::uint8_t {
+		/// No local draft is being published here.
+		none,
+		not_on_github,
+		/// Nothing is left but Create.
+		ready,
+		/// A creation's answer was lost: GitHub is read before anything else.
+		unknown,
+		/// A pull request is open from the draft's branch already.
+		open_already,
+		on_github,
+	};
+	[[nodiscard]] auto stable_name(publish_stage aStage) noexcept -> std::string_view;
+
+	/// \brief [[BPR-2629]]. The author's own push, as the Changes host runs it.
+	enum class push_run : std::uint8_t {
+		none,
+		running,
+		/// The last push stopped or was refused.
+		stopped,
+	};
+
 	/// \brief One row of the author's checklist.
 	struct checklist_row
 	{
-		/// The workflow action's ID, or a built-in row's own ("branch", "create", "worktree").
+		/// The workflow action's ID, or a built-in row's own (the `*_checklist_row_id` above).
 		std::string       Id;
 		std::string       Task;
 		checklist_section Section = checklist_section::prepare;
@@ -196,21 +234,52 @@ namespace bpr::core {
 		/// workflow and its publish steps (Create draft pull request) shown.
 		/// A pull request read from GitHub with no worktree has neither.
 		bool Drafted = false;
-		/// [[BPR-2507]]. The draft's publish area is shown: a draft backs the
-		/// checklist and is not on GitHub by association alone. A pull
-		/// request opened from GitHub into a worktree is on GitHub already,
-		/// so nothing offers to push, check or create it.
+		/// [[BPR-2507]]. The draft is BetterPullReview's to publish: a draft
+		/// backs the checklist and is not on GitHub by association alone. A
+		/// pull request opened from GitHub into a worktree is on GitHub
+		/// already, so nothing offers to push, check or create it.
 		bool Publishable = false;
+		/// [[BPR-2629]]. Where the unpublished draft stands, for the headline.
+		publish_stage Stage = publish_stage::none;
+		/// [[BPR-2629]]. The creation can be confirmed as planned.
+		bool CreateReady = false;
+		/// [[BPR-2629]]. The pull request already open from the draft's
+		/// branch, by number; zero when there is none.
+		std::uint64_t OpenAlready = 0U;
 		/// [[BPR-2508]]. Where the worktree's branch stands against GitHub's,
 		/// when the author's own worktree was read; the push row's words.
 		std::optional<local_push_state> Push;
 		/// [[BPR-2508]]. Commits wait to go: the row offers Push.
 		bool PushOffered = false;
+		/// [[BPR-2629]]. How many, when GitHub has the branch.
+		std::uint64_t PushAhead = 0U;
+		/// [[BPR-2629]]. The push now, or how the last one ended.
+		push_run PushRun = push_run::none;
+		/// [[BPR-2629]]. GitHub has what the worktree has, and the latest
+		/// candidate is older: it is refreshed next, and nothing is pushed.
+		bool CandidateBehind = false;
 		/// The pull request's number once it is on GitHub, for the headline;
 		/// zero for a local draft that has none yet.
 		std::uint64_t PullRequest = 0U;
 
 		auto operator<=>(const author_checklist&) const = default;
+	};
+
+	/// \brief [[BPR-2629]]. What the last read of GitHub left for an
+	/// unpublished draft's plan. The draft's own journal says the rest.
+	struct checklist_publication
+	{
+		/// An account that can create pull requests is signed in.
+		bool AccountAvailable = false;
+		/// GitHub was read for the latest candidate.
+		bool Checked = false;
+		/// A creation, its recovery or a link is under way.
+		bool Creating = false;
+		/// The plan the author confirms is recorded.
+		bool                                     Planned = false;
+		std::optional<local_publication_refusal> Refusal;
+		/// The pull request already open from the draft's branch, or zero.
+		std::uint64_t OpenAlready = 0U;
 	};
 
 	/// \brief What the checklist is decided from.
@@ -221,6 +290,8 @@ namespace bpr::core {
 		const local_draft* Draft = nullptr;
 		/// The hosted branch as BetterPullReview last read it.
 		hosted_branch_state Branch = hosted_branch_state::unobserved;
+		/// [[BPR-2629]]. The rest of that read.
+		checklist_publication Publication;
 		/// [[BPR-2460]]. The number of the pull request read from GitHub, when
 		/// the window shows one; a draft's own link is used when it has one.
 		std::uint64_t PullRequest = 0U;
@@ -229,6 +300,9 @@ namespace bpr::core {
 		/// [[BPR-2508]]. With the author's own worktree: where its branch
 		/// stands against GitHub's, and whether Push can run.
 		std::optional<local_push_decision> Push;
+		/// [[BPR-2629]]. Commits GitHub's branch lacks, and the push itself.
+		std::uint64_t PushAhead = 0U;
+		push_run      PushRun   = push_run::none;
 		/// [[BPR-2602]]. The pull request's target branch when Update from
 		/// target with agent is offered (`update_from_target_offered`); none
 		/// otherwise, and the row is absent.
@@ -241,7 +315,12 @@ namespace bpr::core {
 	/// then publishing (a local draft) or the pull request's state, then
 	/// follow-up.
 	///
-	/// \details [[BPR-2460]]. A pull request read from GitHub with no draft
+	/// \details [[BPR-2629]]. An unpublished draft's steps are rows here and
+	/// nowhere else: the branch, the creation (or the link to a pull request
+	/// already open), and the tour when it has stops. The creation waits for
+	/// the push until GitHub's branch is the candidate.
+	///
+	/// [[BPR-2460]]. A pull request read from GitHub with no draft
 	/// (no worktree here yet) has two rows: its worktree, which waits, and
 	/// the pull request, which is on GitHub because it was read from there,
 	/// on github.com or a GHES host alike. It is never offered Create draft

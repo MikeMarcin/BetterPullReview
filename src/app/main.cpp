@@ -21,7 +21,6 @@
 #include "bpr/qt/line_details_pane.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/nested_scroll_latch.hpp"
 #include "bpr/qt/profile_data_reset_views.hpp"
@@ -5833,7 +5832,7 @@ namespace {
 			}
 			const auto  words       = workflow->text();
 			const auto& pullRequest = *worktree.PullRequest;
-			if (words.contains(QStringLiteral("Not on GitHub")) || words.contains(QStringLiteral("Create draft pull request")) || aWindow.local_draft()->publication()->isVisible()
+			if (words.contains(QStringLiteral("Not on GitHub")) || words.contains(QStringLiteral("Create draft pull request")) || workflow->control(QStringLiteral("localDraftPublicationCheck")) != nullptr
 				|| !words.contains(QStringLiteral("pull request is on GitHub"))) {
 				aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_FAILED:not-on-github"));
 				return true;
@@ -6054,11 +6053,10 @@ namespace {
 			}
 			auto* const leftTabs = aWindow.file_search_tabs();
 			const auto  leftTab  = leftTabs == nullptr ? QString{ } : leftTabs->tabText(leftTabs->currentIndex());
-			// [[BPR-2507]]. The publication area under the checklist is judged
-			// too: an associated draft is offered no push, check or creation.
-			const auto* const publication = aWindow.local_draft()->publication();
-			const auto        offered     = publication->isVisibleTo(aWindow.local_draft()->workflow_page()) || workflow->text().contains(QStringLiteral("Not on GitHub"))
-				|| workflow->text().contains(QStringLiteral("Create draft pull request"));
+			// [[BPR-2507]]. The checklist's publish steps are judged too: an
+			// associated draft is offered no check or creation.
+			const auto offered = workflow->control(QStringLiteral("localDraftPublicationCheck")) != nullptr || workflow->control(QStringLiteral("localDraftPublicationCreate")) != nullptr
+				|| workflow->text().contains(QStringLiteral("Not on GitHub")) || workflow->text().contains(QStringLiteral("Create draft pull request"));
 			QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_LOADED:left=" << leftTab << ":whole=" << local.WholePullRequest.size() << '\n';
 			aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_SET_UP:location=%1:branch=%2:pull-request=%3/%4/%5#%6:mode=%7:publish-steps=%8:checked=%9")
 						.arg(text(draft->Worktree.Location), text(draft->Branch), text(draft->Association->Host), text(draft->Association->Owner), text(draft->Association->Name))

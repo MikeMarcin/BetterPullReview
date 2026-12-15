@@ -117,6 +117,7 @@
 #include <vector>
 
 #include "../support/qualification_build.hpp"
+#include "../support/row_colours.hpp"
 
 namespace {
 #if defined(NDEBUG)
@@ -5718,6 +5719,7 @@ namespace {
 		// row keeps its state colours on it.
 		const auto selection = qt::home_selection_ground(palette, QPalette::Active, queue->hasFocus(), window.home_list()->row_delegate()->state_colours());
 		expect(near_colour(selectedGround, selection), "the selected row is the selection's wash");
+		tests::expect_rows_keep_colours(window, "Home");
 		expect(!near_colour(openGround, selection), "the open review is not painted with the selection's wash");
 		expect(near_colour(openGround, recent->palette().color(QPalette::Active, QPalette::Base)),
 			   "the open review's Recently viewed row keeps the list's ground ([[BPR-1843]])");
@@ -5984,6 +5986,8 @@ namespace {
 				   && model->index(0, 0).data().toString() == QStringLiteral("better-pull-review/desktop")
 				   && drawer->rail()->summary() == QStringLiteral("1"),
 			   "the queue's pull requests hang under their repository and the rail counts the ones that need me");
+		// Every list of the window, shown or not.
+		tests::expect_rows_keep_colours(window, "the composed window");
 
 		// Choosing a row opens its pull request, which arrives on Overview.
 		intents.clear();

@@ -4,7 +4,7 @@
 #include "../workspace_contract/workspace_fixture.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
@@ -43,13 +43,16 @@
 /// \brief RFC-BPR-0111 AC07 and AC04 ([[BPR-2029]], [[BPR-2030]]) through
 /// the real workbench window and the real local-draft composition, on a real
 /// Git worktree, with a scripted pull request catalog in place of GitHub:
-/// Create Draft PR… opens Overview's Status tab with the publish steps (the
-/// accepted design); the unpushed branch names the push; after the push what
-/// is sent is shown and Create Draft PR is offered; a lost answer is read
-/// for, never resent, and said in the error-role banner with its recovering
-/// action; a creation held in flight leaves the draft's own lane free and
-/// shows Sending; released, the steps read Sent, the draft is linked with no
-/// second creation offered, the window is asked to open the pull request,
+/// Create Draft PR… opens Author's Workflow tab, whose checklist has the
+/// publish steps once each ([[BPR-2629]]); the unpushed branch offers Push,
+/// and names the push to run by hand once the author declined
+/// BetterPullReview's Git; Push sends the branch and GitHub is read when it
+/// ends, so what is sent is shown and Create Draft PR is offered with no other
+/// press; a lost answer is read for, never resent, and said in the error-role
+/// banner under its step with the action that moves on; a creation held in
+/// flight leaves the draft's own lane free and says so; released, the pull
+/// request's own row says it is linked, with no second creation offered, the
+/// window is asked to open the pull request,
 /// and the draft's tour is carried onto the pull request's tour draft at its
 /// head (and anchors nothing at another head).
 
@@ -265,84 +268,166 @@ try {
 	expect(page->create_button()->text() == QStringLiteral("Create Draft PR…") && page->create_button()->isVisible(), "Create Draft PR… in Author's bar");
 	page->create_button()->click();
 	settle(lanes);
-	auto* const area   = page->publication();
+	auto* const area   = page->workflow();
 	auto* const status = window->overview_page()->status_drawer();
 	expect(window->current_modality() == qt::review_modality::author && window->author_tabs()->currentIndex() == 0 && page->workflow_page()->isVisible() && area->isVisible()
 			   && status->status_page() == nullptr,
 		   "the publish steps are Author's Workflow tab, not Overview's Status");
+	const auto shows = [area](const char* aName) { return area->control(QString::fromLatin1(aName)); };
+	const auto idle  = [page] { return page->local_projection().Observed && page->local_projection().Running == application::local_changes_operation::none; };
+	const auto say   = [area] {
+		for (const auto* const id : { "branch", "create", "link", "publish-tour", "pull-request" }) {
+			if (const auto row = area->row_text(id); !row.isEmpty()) {
+				std::cout << "STEP " << row.toStdString() << '\n';
+			}
+		}
+	};
 
-	// AC01, AC07: the unpushed branch names the push; nothing is offered.
-	await(lanes, [&] { return page->projection().Publishing.Checked && !page->projection().Publishing.Checking; }, "GitHub is read");
+	// AC01, AC07: the branch is not on GitHub; the one press is Push, and
+	// nothing is offered to create. [[BPR-2629]]: each step is one row.
+	await(lanes, [&] { return page->projection().Publishing.Checked && !page->projection().Publishing.Checking && idle() && page->local_projection().Hosted.Observed; }, "GitHub is read");
 	capture(*window, QStringLiteral("status-push"));
-	const auto steps = area->steps()->row_texts();
-	for (const auto& row : steps) {
-		std::cout << "STEP " << row.toStdString() << '\n';
-	}
-	expect(area->headline()->text() == QStringLiteral("Not on GitHub") && area->state()->text().contains(QStringLiteral("is not on GitHub")) && !area->create_button()->isVisibleTo(page->workflow_page()),
-		   "AC01: the branch is not on GitHub and Create Draft PR is not offered");
-	// [[BPR-2511]]. The push to run by hand is behind Show command, with Copy.
-	expect(!area->push_command()->isVisibleTo(page->workflow_page()) && !area->copy_button()->isVisibleTo(page->workflow_page()) && area->show_push_button()->isVisibleTo(page->workflow_page())
-			   && area->show_push_button()->text() == QStringLiteral("Show command"),
-		   "the push is behind Show command");
-	area->show_push_button()->click();
-	expect(area->push_command()->isVisibleTo(page->workflow_page()) && area->copy_button()->isVisibleTo(page->workflow_page()) && area->show_push_button()->text() == QStringLiteral("Hide command")
-			   && area->push_command()->text().startsWith(QStringLiteral("git -C ")) && area->push_command()->text().contains(QStringLiteral("https://github.com/acme/engine.git")),
-		   "AC01: Show command names the push, with Copy");
-	expect(steps.size() == 3U && steps[0] == QStringLiteral("Waiting: Push feature/cancel") && steps[1] == QStringLiteral("Waiting: Create the draft pull request")
-			   && steps[2] == QStringLiteral("Waiting: Publish the tour"),
-		   "the three steps, in the accepted step list");
-	area->copy_button()->click();
-	expect(copied == area->push_command()->text().toStdString(), "Copy hands the exact command to the clipboard");
+	say();
+	expect(area->headline()->text() == QStringLiteral("Not on GitHub") && area->row_text("branch") == QStringLiteral("Push feature/cancel: Not on GitHub yet")
+			   && area->row_text("create") == QStringLiteral("Create the draft pull request: After the push")
+			   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the Tour tab"),
+		   "AC01: the steps in order, the branch not on GitHub: " + area->text().toStdString());
+	expect(shows("localDraftWorkflowPush") != nullptr && shows("localDraftPublicationCreate") == nullptr && shows("localDraftWorkflowShowPush") == nullptr && shows("localDraftPublicationCheck") == nullptr,
+		   "AC01: Push is the one button, and Create Draft PR is not offered");
+	expect(area->text().count(QStringLiteral("Push feature/cancel")) == 1 && area->text().count(QStringLiteral("Create the draft pull request")) == 1, "each step is said once");
 
-	// The author pushes with their own Git.
+	// The author declines BetterPullReview's Git: the push is theirs to run,
+	// behind Show command with Copy ([[BPR-2511]]), and nothing is sent.
+	auto asked = 0;
+	auto allow = false;
+	drafts->set_consent_question([&asked, &allow] {
+		++asked;
+		return allow;
+	});
+	shows("localDraftWorkflowPush")->click();
+	await(lanes, [&] { return page->local_projection().Declined && idle(); }, "the one-time question is declined");
+	settle(lanes);
+	expect(asked == 1 && git->output(hosted, { "for-each-ref", "refs/heads/feature/cancel" }, root / "declined.txt").empty(), "declined: nothing was pushed");
+	const auto command = [area, page] {
+		auto* const line = area->findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowPushCommand"));
+		return line != nullptr && line->isVisibleTo(page->workflow_page()) ? line : nullptr;
+	};
+	expect(command() == nullptr && shows("localDraftWorkflowPushCopy") == nullptr && shows("localDraftWorkflowShowPush") != nullptr
+			   && shows("localDraftWorkflowShowPush")->text() == QStringLiteral("Show command") && shows("localDraftPublicationCheck") != nullptr,
+		   "the push is behind Show command, beside the check that follows it");
+	shows("localDraftWorkflowShowPush")->click();
+	settle(lanes);
+	expect(command() != nullptr && shows("localDraftWorkflowPushCopy") != nullptr && shows("localDraftWorkflowShowPush")->text() == QStringLiteral("Hide command")
+			   && command()->text().startsWith(QStringLiteral("git -C ")) && command()->text().contains(QStringLiteral("https://github.com/acme/engine.git")),
+		   "AC01: Show command names the push, with Copy");
+	shows("localDraftWorkflowPushCopy")->click();
+	expect(copied == command()->text().toStdString(), "Copy hands the exact command to the clipboard");
+	capture(*window, QStringLiteral("status-push-by-hand"));
+
+	// The author allows it after all: Push sends the branch with their own
+	// Git, and GitHub is read when it ends, with no other press.
+	const auto head = page->projection().Draft->Candidates.back().Head;
 	{
-		const auto head = page->projection().Draft->Candidates.back().Head;
 		const auto lock = std::scoped_lock{ github->Mutex };
 		github->Branches.emplace("feature/cancel", head);
 	}
-	area->check_button()->click();
-	await(lanes, [&] { return !page->projection().Publishing.Checking && page->projection().Publishing.Branch == core::hosted_branch_state::matches; }, "the pushed branch");
+	allow = true;
+	shows("localDraftWorkflowPush")->click();
+	await(lanes, [&] { return idle() && !page->projection().Publishing.Checking && page->projection().Publishing.Branch == core::hosted_branch_state::matches; }, "the pushed branch is checked by itself");
+	settle(lanes);
+	expect(asked == 2 && git->output(hosted, { "rev-parse", "refs/heads/feature/cancel" }, root / "pushed.txt") == std::string{ core::canonical_hex(head).view() }, "Push sent the candidate");
+	say();
 	std::cout << "SENT " << area->sent_text().toStdString() << '\n';
-	expect(area->create_button()->isEnabled() && !area->push_command()->isVisibleTo(page->workflow_page()) && area->sent_text().contains(QStringLiteral("As author"))
-			   && area->sent_text().contains(QStringLiteral("From acme/engine feature/cancel")) && area->sent_text().contains(QStringLiteral("Into acme/engine main"))
-			   && area->steps()->row_texts().at(0) == QStringLiteral("Sent: Push feature/cancel"),
+	const auto* const sent = area->findChild<QWidget*>(QStringLiteral("localDraftPublicationSent"));
+	expect(area->headline()->text() == QStringLiteral("Ready to create") && shows("localDraftPublicationCreate") != nullptr && shows("localDraftPublicationCreate")->isEnabled()
+			   && shows("localDraftWorkflowPush") == nullptr && shows("localDraftWorkflowShowPush") == nullptr && command() == nullptr && sent != nullptr && sent->isVisibleTo(page->workflow_page())
+			   && area->sent_text().contains(QStringLiteral("As author")) && area->sent_text().contains(QStringLiteral("From acme/engine feature/cancel"))
+			   && area->sent_text().contains(QStringLiteral("Into acme/engine main")) && area->row_text("branch") == QStringLiteral("Branch is on GitHub: Seen on GitHub"),
 		   "AC02: what is sent is shown and Create Draft PR is offered");
 	capture(*window, QStringLiteral("status-ready"));
 
+	// [[BPR-2629]]. A commit made since and pushed, with the candidate older:
+	// the step's Refresh takes it and GitHub is checked, in one press.
+	commit(*git, worktree, "src/stop.cpp", "int stop();\n", "stop");
+	(*git)(worktree, { "push", "--quiet", "origin", "feature/cancel" });
+	{
+		const auto pushed = git->output(worktree, { "rev-parse", "HEAD" }, root / "newer.txt");
+		const auto lock   = std::scoped_lock{ github->Mutex };
+		github->Branches.insert_or_assign("feature/cancel", *core::parse_git_commit_oid(pushed));
+	}
+	shows("localDraftPublicationCheck")->click();
+	await(lanes, [&] { return idle() && !page->projection().Publishing.Checking && shows("localDraftPublicationRefresh") != nullptr; }, "GitHub has newer commits than the candidate");
+	settle(lanes);
+	say();
+	expect(shows("localDraftWorkflowPush") == nullptr && shows("localDraftWorkflowShowPush") == nullptr && shows("localDraftPublicationCreate") == nullptr, "nothing to push, and the older candidate is not created");
+	capture(*window, QStringLiteral("status-candidate-behind"));
+	shows("localDraftPublicationRefresh")->click();
+	await(lanes, [&] { return page->projection().Draft->Candidates.size() == 2U && idle() && !page->projection().Publishing.Checking && shows("localDraftPublicationCreate") != nullptr; }, "refreshed and checked: the creation is offered");
+
+	// [[BPR-2629]]. A commit made since, taken as a new candidate: the read
+	// was of the earlier one, so the creation is no longer offered and the
+	// branch waits for a push again. Before, the earlier read still counted.
+	commit(*git, worktree, "src/cancel.cpp", "int cancel();\n", "cancel");
+	drafts->host().refresh();
+	await(lanes, [&] { return page->projection().Draft->Candidates.size() == 3U && !page->projection().Busy && idle(); }, "the third candidate");
+	settle(lanes);
+	say();
+	expect(!page->projection().Publishing.Checked && shows("localDraftPublicationCreate") == nullptr && area->headline()->text() == QStringLiteral("Not on GitHub")
+			   && !area->row_text("branch").contains(QStringLiteral("Branch is on GitHub")),
+		   "a newer candidate was not checked: nothing is ready from the earlier read: " + area->text().toStdString());
+	capture(*window, QStringLiteral("status-newer-candidate"));
+	if (shows("localDraftWorkflowPush") == nullptr) {
+		shows("localDraftPublicationCheck")->click();
+		await(lanes, [&] { return idle() && !page->projection().Publishing.Checking && shows("localDraftWorkflowPush") != nullptr; }, "the new commit is there to push");
+	}
+	{
+		const auto lock = std::scoped_lock{ github->Mutex };
+		github->Branches.insert_or_assign("feature/cancel", page->projection().Draft->Candidates.back().Head);
+	}
+	expect(area->row_text("branch") == QStringLiteral("Push feature/cancel: 1 commit to push"), "the step counts what waits: " + area->row_text("branch").toStdString());
+	shows("localDraftWorkflowPush")->click();
+	await(lanes, [&] { return idle() && !page->projection().Publishing.Checking && page->projection().Publishing.Branch == core::hosted_branch_state::matches; }, "the newer candidate is pushed and checked");
+	settle(lanes);
+	expect(asked == 2 && shows("localDraftPublicationCreate") != nullptr, "the second push asks nothing again, and the creation is offered");
+
 	// AC04, AC07: a lost answer is read for, said in the error role and never resent.
 	github->LoseRequest = true;
-	area->create_button()->click();
+	shows("localDraftPublicationCreate")->click();
 	await(lanes, [&] { return !page->projection().Publishing.Creating && page->projection().Draft->Publication->Journal.Phase == core::local_publication_phase::prepared; }, "the lost answer is read for");
-	expect(github->Creates == 1 && area->banner()->isVisibleTo(page->workflow_page()) && area->banner()->title()->text() == QStringLiteral("The draft pull request was not created.")
-			   && area->banner()->buttons().size() == 1U && area->banner()->buttons().front()->text() == QStringLiteral("Preview again"),
+	settle(lanes);
+	capture(*window, QStringLiteral("status-lost-answer"));
+	expect(github->Creates == 1 && area->banner() != nullptr && area->banner()->isVisibleTo(page->workflow_page())
+			   && area->banner()->title()->text() == QStringLiteral("The draft pull request was not created.") && area->banner()->buttons().size() == 1U
+			   && area->banner()->buttons().front()->text() == QStringLiteral("Check Again") && shows("localDraftPublicationCreate") == nullptr,
 		   "AC07: nothing found after the lost answer: an error-role banner with its recovering action, and nothing resent");
 	std::cout << "BANNER " << area->banner()->title()->text().toStdString() << " / " << area->banner()->why()->text().toStdString() << " / "
 			  << area->banner()->on_github()->text().toStdString() << '\n';
 	area->banner()->buttons().front()->click();
-	await(lanes, [&] { return !page->projection().Publishing.Checking && area->create_button()->isEnabled(); }, "checked again");
+	await(lanes, [&] { return idle() && !page->projection().Publishing.Checking && shows("localDraftPublicationCreate") != nullptr && shows("localDraftPublicationCreate")->isEnabled(); }, "checked again");
+	expect(area->banner() == nullptr && area->headline()->text() == QStringLiteral("Ready to create"), "checked again: the failure is gone and the creation is offered");
 
 	// AC07: a creation in flight holds up nothing else on the page.
 	github->Hold = true;
-	area->create_button()->click();
+	shows("localDraftPublicationCreate")->click();
 	await(lanes, [&] { return github->Holding.load(); }, "the creation is in flight");
 	settle(lanes);
-	expect(page->projection().Publishing.Creating && !area->create_button()->isEnabled() && !area->check_button()->isEnabled(), "Creating: no second press");
+	expect(page->projection().Publishing.Creating && shows("localDraftPublicationCreate") == nullptr && !shows("localDraftPublicationCheck")->isEnabled()
+			   && area->row_text("create") == QStringLiteral("Create the draft pull request: Creating the draft pull request…"),
+		   "Creating: no second press");
 	const auto notes = page->projection().Draft->Notes.size();
 	drafts->host().add_note("Written while GitHub was creating it.", "");
 	settle(lanes);
 	expect(page->projection().Draft->Notes.size() == notes + 1U, "AC07: the page's own lane works while the creation is in flight");
 	github->Hold = false;
 	await(lanes, [&] { return !page->projection().Publishing.Creating && page->projection().Draft->Publication->Journal.Phase == core::local_publication_phase::linked; }, "the creation answers");
-	const auto rows = area->steps()->row_texts();
-	for (const auto& row : rows) {
-		std::cout << "STEP " << row.toStdString() << '\n';
-	}
-	expect(github->Creates == 2 && rows.size() == 3U && rows[0] == QStringLiteral("Sent: Push feature/cancel") && rows[1] == QStringLiteral("Sent: Create the draft pull request")
-			   && rows[2] == QStringLiteral("Waiting: Publish the tour (from the Tour tab)"),
-		   "AC07: each step advanced to Sent; the tour waits for the pull request's Tour");
-	expect(area->headline()->text() == QStringLiteral("Draft pull request #7") && area->state()->text() == QStringLiteral("Draft pull request #7 is on GitHub, linked to this draft.")
-			   && area->link()->text() == QStringLiteral("https://github.com/acme/engine/pull/7") && !area->create_button()->isVisibleTo(page->workflow_page())
-			   && !area->check_button()->isVisibleTo(page->workflow_page()) && !area->banner()->isVisibleTo(page->workflow_page()),
+	settle(lanes);
+	say();
+	const auto* const link = area->findChild<QLabel*>(QStringLiteral("localDraftPublicationLink"));
+	expect(github->Creates == 2 && area->headline()->text() == QStringLiteral("Draft pull request #7") && area->row_text("pull-request").contains(QStringLiteral("Linked to this draft"))
+			   && link != nullptr && link->text() == QStringLiteral("https://github.com/acme/engine/pull/7"),
+		   "AC07: the pull request's own row says it is on GitHub, linked, and where: " + area->text().toStdString());
+	expect(area->row_text("create").isEmpty() && area->row_text("branch").isEmpty() && shows("localDraftPublicationCreate") == nullptr && shows("localDraftPublicationCheck") == nullptr && area->banner() == nullptr
+			   && area->findChild<QWidget*>(QStringLiteral("localDraftPublicationSent")) == nullptr,
 		   "AC05: linked, and no second creation offered");
 	expect(page->projection().Draft->Association && page->projection().Draft->Association->Number == 7U, "the draft is associated");
 	expect(opened == std::tuple{ std::string{ "github.com" }, std::string{ "acme" }, std::string{ "engine" }, std::uint64_t{ 7U } }, "on creation the window opens the pull request");

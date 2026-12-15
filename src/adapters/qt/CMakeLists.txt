@@ -15,7 +15,7 @@ add_library(
         src/scoped_prose_editor.cpp
         src/suggestion_editor.cpp
         src/suggestion_composer.cpp
-        src/local_draft_publication_area.cpp
+        src/local_draft_publish_words.cpp
         src/local_draft_workflow_area.cpp
         src/author_worktree_dialog.cpp
         src/local_tour_publish_question.cpp
@@ -41,6 +41,7 @@ add_library(
         src/keyboard_focus_ring.cpp
         src/button_surface.cpp
         src/quiet_tool_button.cpp
+        src/selected_row_ink.cpp
         src/quiet_push_button.cpp
         src/disclosure_button.cpp
         src/drawer_parts.cpp

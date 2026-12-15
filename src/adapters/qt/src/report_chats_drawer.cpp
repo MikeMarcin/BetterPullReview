@@ -69,7 +69,9 @@ namespace bpr::qt {
 				update();
 			}
 
-			[[nodiscard]] auto sizeHint() const -> QSize override { return { diameter() + 2, diameter() }; }
+			/// As tall as the title's first line, which the mark is centred on:
+			/// any shorter and the dot is cut at the bottom.
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { diameter() + 2, fontMetrics().height() + 2 }; }
 
 		protected:
 			void paintEvent(QPaintEvent* /*aEvent*/) override
@@ -133,6 +135,9 @@ namespace bpr::qt {
 				column->addWidget(Place);
 				State = new elided_line{ this };
 				State->setObjectName(QStringLiteral("reportChatState"));
+				// The accent is set on WindowText; inside a button a label's own
+				// role is ButtonText.
+				State->setForegroundRole(QPalette::WindowText);
 				small(State);
 				column->addWidget(State);
 				Excerpt = new elided_line{ this };

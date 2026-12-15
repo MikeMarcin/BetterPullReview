@@ -1,12 +1,12 @@
 #include "bpr/qt/feedback_label_settings.hpp"
 
 #include "bpr/qt/anchored_tooltip.hpp"
+#include "bpr/qt/selected_row_ink.hpp"
 
 #include <QApplication>
 #include <QDropEvent>
 #include <QEvent>
 #include <QFontMetrics>
-#include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QPainter>
@@ -384,7 +384,7 @@ namespace bpr::qt {
 		for (std::size_t index = 0U; index < Rows.size(); ++index) {
 			const auto label = static_cast<core::feedback_label>(index);
 			auto*      row   = Rows[index];
-			row->setIcon(QIcon{ feedback_mark_pixmap(label, feedback_mark_emphasis{ }, feedback_mark_colours_for(Theme, label, palette()), ratio) });
+			row->setIcon(row_icon(feedback_mark_pixmap(label, feedback_mark_emphasis{ }, feedback_mark_colours_for(Theme, label, palette()), ratio)));
 			const auto at = std::ranges::find(chosen, label);
 			row->setData(Qt::AccessibleDescriptionRole,
 						 at == chosen.end()

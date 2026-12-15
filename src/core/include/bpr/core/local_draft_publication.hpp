@@ -39,9 +39,8 @@ namespace bpr::core {
 	/// \brief [[BPR-2507]]. The draft is on GitHub: it is associated with a
 	/// pull request (one opened from GitHub into this worktree, or one the
 	/// author chose), or BetterPullReview's own creation linked it.
-	/// \details The one rule the checklist, the publication area and the
-	/// Workflow area read; a draft on GitHub is never offered Create draft
-	/// pull request.
+	/// \details The one rule the checklist and the Workflow area read; a
+	/// draft on GitHub is never offered Create draft pull request.
 	[[nodiscard]] auto draft_on_github(const local_draft& aDraft) noexcept -> bool;
 
 	/// \brief [[BPR-2507]]. The draft's pull request by number: its

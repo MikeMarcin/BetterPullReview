@@ -1,10 +1,12 @@
 #include "../support/qt_ink_raster.hpp"
+#include "../support/row_colours.hpp"
 #include "../support/window_system_mouse.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/progress_mark.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/resident_filter.hpp"
+#include "bpr/qt/selected_row_ink.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -360,13 +362,17 @@ namespace {
 					const auto detailArea = QRect{ 300, 0, 180, image.height() };
 					expect(pixels(image, nameArea, normal) > 8, "filenames keep ordinary native text instead of semantic operation ink");
 					for (const auto& [count, role] : { std::pair{ row.Additions, core::appearance_role::state_accepted }, std::pair{ row.Deletions, core::appearance_role::state_defect } }) {
-						const auto colour = selected ? normal : profile.color(role);
+						// A selected row keeps the colour, moved only as far as it
+						// takes to be read on the selection.
+						const auto colour = qt::row_ink(option, profile.color(role));
+						expect(!selected || colour != normal, "a selected row's line count is not the selection's plain ink");
 						if (count != 0U) {
 							expect(pixels(image, detailArea, colour) > 0, "each nonzero line count has its own semantic ink, including modified files");
 						}
 					}
 				}
 			}
+			tests::expect_rows_keep_colours(view, "Files, theme " + std::to_string(static_cast<int>(mode)), 4);
 			const auto root = qEnvironmentVariable("BPR_FILES_TREE_RENDER_ROOT");
 			if (!root.isEmpty()) {
 				expect(view.grab().save(root + QStringLiteral("/files-tree-%1.png").arg(static_cast<int>(mode))), "capture themed drawer rendering");

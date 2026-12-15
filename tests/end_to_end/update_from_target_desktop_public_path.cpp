@@ -1,5 +1,6 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
+#include "../support/cut_controls.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
@@ -87,6 +88,7 @@ namespace {
 			expect(image.save(QDir{ directory }.filePath(aName + QStringLiteral(".png"))), "render saved");
 		}
 		std::cout << "RENDER " << aName.toStdString() << ' ' << image.width() << 'x' << image.height() << '\n';
+		tests::expect_whole_controls(aWidget, aName.toStdString());
 	}
 
 	void commit(const git_runner& aGit, const std::filesystem::path& aCheckout, const std::string& aPath, const std::string& aBytes, const std::string& aMessage)

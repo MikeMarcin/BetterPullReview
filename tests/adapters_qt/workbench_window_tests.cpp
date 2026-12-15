@@ -43,7 +43,6 @@
 #include "bpr/qt/keyboard_shortcuts_window.hpp"
 #include "bpr/qt/line_details_pane.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
@@ -1929,7 +1928,7 @@ namespace {
 
 		// Before any host speaks: no button stands in the row wired to nothing.
 		expect(row("authorChooseWorktree") == nullptr && row("authorSetUpWorktree") == nullptr && row("authorOpenWorktree") == nullptr, "no worktree button is drawn that could do nothing");
-		expect(!aWindow.local_draft()->publication()->isVisibleTo(&aDrawer), "a pull request read from GitHub is offered no publish steps");
+		expect(workflow->row_text("branch").isEmpty() && workflow->row_text("create").isEmpty(), "a pull request read from GitHub is offered no publish steps");
 		expect(!workflow->text().contains(QStringLiteral("Not on GitHub")) && !workflow->text().contains(QStringLiteral("Create draft pull request"))
 				   && !workflow->text().contains(QStringLiteral("None is set up")),
 			   "nothing says it is not on GitHub, offers to create it, or says none is set up: " + workflow->text().toStdString());

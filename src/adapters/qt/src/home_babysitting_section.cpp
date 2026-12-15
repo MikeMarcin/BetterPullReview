@@ -434,7 +434,8 @@ namespace bpr::qt {
 			widgets.Dot = new QLabel{ this };
 			widgets.Dot->setObjectName(QStringLiteral("homeBabysatDot"));
 			widgets.Dot->setText(line.Unseen ? QStringLiteral("●") : QString{ });
-			widgets.Dot->setFixedWidth(10);
+			// Room for the whole mark in the font that draws it.
+			widgets.Dot->setFixedWidth(std::max(10, widgets.Dot->fontMetrics().horizontalAdvance(QStringLiteral("●")) + 1));
 			if (line.Raised && line.Tone.isValid()) {
 				ink_colour(*widgets.Dot, line.Tone);
 			} else {
@@ -1056,6 +1057,9 @@ namespace bpr::qt {
 
 		MergeBase = new QCheckBox{ QStringLiteral("Merge the base in"), acts };
 		MergeBase->setObjectName(QStringLiteral("babysittingMergeBase"));
+		// The last row of its own widget while its grant is hidden: laid out by
+		// the macOS style's smaller rect, its box and descenders were cut.
+		MergeBase->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 		actsColumn->addWidget(MergeBase);
 		MergeGrant = new grant_label{ acts };
 		MergeGrant->setObjectName(QStringLiteral("babysittingMergeGrant"));

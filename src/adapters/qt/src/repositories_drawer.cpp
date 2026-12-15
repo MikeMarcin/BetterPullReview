@@ -1,5 +1,6 @@
 #include "bpr/qt/repositories_drawer.hpp"
 #include "bpr/qt/resident_filter.hpp"
+#include "bpr/qt/selected_row_ink.hpp"
 
 #include <QFont>
 #include <QHeaderView>
@@ -618,10 +619,11 @@ namespace bpr::qt {
 			auto       font         = option.font;
 			font.setPointSizeF(font.pointSizeF() * 0.9);
 			option.font = std::move(font);
-			option.palette.setColor(
-				QPalette::Text,
-				needsMe && !repository ? Marker
-									   : option.palette.color(QPalette::Active, QPalette::PlaceholderText));
+			if (needsMe && !repository) {
+				set_row_text_ink(option, Marker);
+			} else {
+				option.palette.setColor(QPalette::Text, option.palette.color(QPalette::Active, QPalette::PlaceholderText));
+			}
 			if (repository && needsMe) {
 				option.palette.setColor(QPalette::Text, option.palette.color(QPalette::Active, QPalette::Text));
 			}
@@ -644,7 +646,7 @@ namespace bpr::qt {
 			aPainter->save();
 			aPainter->setRenderHint(QPainter::Antialiasing, true);
 			aPainter->setPen(Qt::NoPen);
-			aPainter->setBrush(Accent);
+			aPainter->setBrush(row_ink(option, Accent));
 			const auto centre = QPointF{ static_cast<qreal>(aOption.rect.left()) + unread_dot_inset / 2.0,
 										 static_cast<qreal>(aOption.rect.center().y()) + 0.5 };
 			aPainter->drawEllipse(centre, 3.0, 3.0);

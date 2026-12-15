@@ -9,7 +9,6 @@
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
@@ -383,7 +382,7 @@ try {
 	window->show_local_publication();
 	settle(lanes);
 	expect(area->isVisible() && window->current_modality() == qt::review_modality::author && window->author_tabs()->currentIndex() == 0,
-		   "[[BPR-2196]]: the checklist is Author's Workflow tab, above the publish steps");
+		   "[[BPR-2196]]: the checklist is Author's Workflow tab, the publish steps among its rows");
 	expect(window->overview_page()->status_drawer()->status_page() == nullptr, "Status keeps its one meaning: the workflow is not in it");
 	capture(*window, QStringLiteral("workflow-selected"));
 

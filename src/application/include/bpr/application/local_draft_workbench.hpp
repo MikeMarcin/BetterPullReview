@@ -356,7 +356,8 @@ namespace bpr::application {
 		bool Checking = false;
 		/// The creation (or a recovery read) is under way.
 		bool Creating = false;
-		/// The last check ran.
+		/// The last check ran, for the latest candidate. [[BPR-2629]]. A new
+		/// candidate was not checked: what the read said is forgotten with it.
 		bool                      Checked = false;
 		core::hosted_branch_state Branch  = core::hosted_branch_state::unobserved;
 		/// The push to run, when the hosted branch is not the candidate.

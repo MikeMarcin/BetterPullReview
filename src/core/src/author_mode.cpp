@@ -93,16 +93,97 @@ namespace bpr::core {
 			}
 		}
 
-		void add_publication(const local_draft& aDraft, const hosted_branch_state aBranch, const std::size_t aUnmet, std::vector<checklist_row>& aRows)
+		/// [[BPR-2629]]. Where the creation stands, from the draft's journal
+		/// and the last read of GitHub.
+		[[nodiscard]] auto creation_mark(const local_draft& aDraft, const checklist_facts& aFacts) -> checklist_mark
 		{
+			if (linked(aDraft)) {
+				return checklist_mark::observed;
+			}
+			const auto* const journal = aDraft.Publication ? &aDraft.Publication->Journal : nullptr;
+			const auto        phase   = journal == nullptr ? local_publication_phase::prepared : journal->Phase;
+			// A lost answer stands until GitHub was read for it, whatever else is under way.
+			if (phase == local_publication_phase::uncertain) {
+				return checklist_mark::stopped;
+			}
+			if (aFacts.Publication.Creating || phase == local_publication_phase::authorized || phase == local_publication_phase::creating) {
+				return checklist_mark::in_hand;
+			}
+			const auto pushed = aFacts.Branch == hosted_branch_state::matches;
+			// Once GitHub's branch was read and is not the candidate, the push
+			// comes first; the creation is confirmed anew after it.
+			const auto pushFirst = !pushed && aFacts.Publication.Checked && aFacts.Branch != hosted_branch_state::unobserved;
+			const auto failed    = phase == local_publication_phase::refused || (journal != nullptr && journal->Create == local_step_state::not_sent && !journal->Reason.empty());
+			if (failed && !pushFirst) {
+				return checklist_mark::stopped;
+			}
+			return pushed ? checklist_mark::not_yet : checklist_mark::waiting;
+		}
+
+		[[nodiscard]] auto publish_stage_of(const local_draft& aDraft, const author_checklist& aChecklist) -> publish_stage
+		{
+			if (linked(aDraft)) {
+				return publish_stage::on_github;
+			}
+			if (aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::uncertain) {
+				return publish_stage::unknown;
+			}
+			if (aChecklist.OpenAlready != 0U) {
+				return publish_stage::open_already;
+			}
+			return aChecklist.CreateReady && aChecklist.RequiredUnmet == 0U ? publish_stage::ready : publish_stage::not_on_github;
+		}
+
+		/// The tour goes with the pull request and is published from its own
+		/// tab afterwards: one row says so while the draft has stops.
+		void add_tour_publication(const local_draft& aDraft, std::vector<checklist_row>& aRows)
+		{
+			if (aDraft.Preparation.Tour.Stops.empty()) {
+				return;
+			}
 			const auto isLinked = linked(aDraft);
 			aRows.push_back({
-				.Id      = "branch",
-				.Task    = "Branch is on GitHub",
+				.Id      = std::string{ publish_tour_checklist_row_id },
+				.Task    = "Publish the tour",
+				.Section = checklist_section::publish,
+				.Runner  = checklist_runner::author,
+				.Mark    = isLinked ? checklist_mark::not_yet : checklist_mark::waiting,
+				.Wait    = isLinked ? checklist_wait::none : checklist_wait::pull_request,
+			});
+		}
+
+		void add_publication(const local_draft& aDraft, const checklist_facts& aFacts, author_checklist& aChecklist)
+		{
+			auto&      rows        = aChecklist.Rows;
+			const auto isLinked    = linked(aDraft);
+			const auto pushed      = isLinked || aFacts.Branch == hosted_branch_state::matches;
+			const auto creation    = creation_mark(aDraft, aFacts);
+			const auto lost        = aDraft.Publication && aDraft.Publication->Journal.Phase == local_publication_phase::uncertain;
+			aChecklist.OpenAlready = isLinked || lost ? 0U : aFacts.Publication.OpenAlready;
+			aChecklist.CreateReady = !isLinked && pushed && creation == checklist_mark::not_yet && aChecklist.OpenAlready == 0U && aFacts.Publication.Checked && aFacts.Publication.Planned
+				&& aFacts.Publication.AccountAvailable && !aFacts.Publication.Refusal;
+			rows.push_back({
+				.Id      = std::string{ branch_checklist_row_id },
+				.Task    = pushed ? "Branch is on GitHub" : aChecklist.CandidateBehind ? "Refresh the candidate"
+																					   : "Push " + aDraft.Branch,
 				.Section = checklist_section::publish,
 				.Runner  = checklist_runner::betterpullreview,
-				.Mark    = isLinked || aBranch == hosted_branch_state::matches ? checklist_mark::observed : checklist_mark::not_yet,
+				.Mark    = pushed                         ? checklist_mark::observed
+					: aFacts.PushRun == push_run::running ? checklist_mark::in_hand
+					: aFacts.PushRun == push_run::stopped ? checklist_mark::stopped
+														  : checklist_mark::not_yet,
 			});
+			const auto addLink = [&rows, &aChecklist, &aFacts] {
+				if (aChecklist.OpenAlready != 0U) {
+					rows.push_back({
+						.Id      = std::string{ link_checklist_row_id },
+						.Task    = "Link #" + std::to_string(aChecklist.OpenAlready) + " to this draft",
+						.Section = checklist_section::publish,
+						.Runner  = checklist_runner::betterpullreview,
+						.Mark    = aFacts.Publication.Creating ? checklist_mark::in_hand : checklist_mark::not_yet,
+					});
+				}
+			};
 			const auto* const workflow = aDraft.Workflow ? &*aDraft.Workflow : nullptr;
 			const auto* const publish  = workflow == nullptr ? nullptr : [workflow]() -> const workflow_action* {
 				const auto found = std::ranges::find(workflow->Workflow.Actions, workflow_slot::publish_draft, &workflow_action::Slot);
@@ -111,20 +192,31 @@ namespace bpr::core {
 			if (publish != nullptr && workflow->Publisher == workflow_publisher::external) {
 				auto mark = isLinked ? checklist_mark::observed : action_mark(*workflow, *publish);
 				auto wait = checklist_wait::none;
-				if (mark == checklist_mark::not_yet && aUnmet > 0U) {
+				if (mark == checklist_mark::not_yet && aChecklist.RequiredUnmet > 0U) {
 					mark = checklist_mark::waiting;
 					wait = checklist_wait::required_check;
 				}
-				aRows.push_back({ .Id = publish->Id, .Task = publish->Task, .Section = checklist_section::publish, .Runner = checklist_runner::companion, .Mark = mark, .Wait = wait });
+				// The plan is handed off once: in flight or answered, it is not ready again.
+				aChecklist.CreateReady = aChecklist.CreateReady && mark == checklist_mark::not_yet;
+				rows.push_back({ .Id = publish->Id, .Task = publish->Task, .Section = checklist_section::publish, .Runner = checklist_runner::companion, .Mark = mark, .Wait = wait });
+				addLink();
+				add_tour_publication(aDraft, rows);
 				return;
 			}
-			aRows.push_back({
-				.Id      = "create",
-				.Task    = "Create the draft pull request",
-				.Section = checklist_section::publish,
-				.Runner  = checklist_runner::betterpullreview,
-				.Mark    = isLinked ? checklist_mark::observed : checklist_mark::not_yet,
-			});
+			if (aChecklist.OpenAlready != 0U) {
+				// One is open from this branch: it is linked instead of creating another.
+				addLink();
+			} else {
+				rows.push_back({
+					.Id      = std::string{ create_checklist_row_id },
+					.Task    = "Create the draft pull request",
+					.Section = checklist_section::publish,
+					.Runner  = checklist_runner::betterpullreview,
+					.Mark    = creation,
+					.Wait    = creation == checklist_mark::waiting ? checklist_wait::push : checklist_wait::none,
+				});
+			}
+			add_tour_publication(aDraft, rows);
 		}
 
 		void add_follow_up(const local_draft& aDraft, std::vector<checklist_row>& aRows)
@@ -234,8 +326,22 @@ namespace bpr::core {
 		case checklist_mark::observed:       return "observed";
 		case checklist_mark::reported:       return "reported";
 		case checklist_mark::reported_unmet: return "reported_unmet";
+		case checklist_mark::stopped:        return "stopped";
 		}
 		return "not_yet";
+	}
+
+	auto stable_name(const publish_stage aStage) noexcept -> std::string_view
+	{
+		switch (aStage) {
+		case publish_stage::none:          return "none";
+		case publish_stage::not_on_github: return "not_on_github";
+		case publish_stage::ready:         return "ready";
+		case publish_stage::unknown:       return "unknown";
+		case publish_stage::open_already:  return "open_already";
+		case publish_stage::on_github:     return "on_github";
+		}
+		return "none";
 	}
 
 	auto decide_author_checklist(const checklist_facts& aFacts) -> author_checklist
@@ -272,6 +378,10 @@ namespace bpr::core {
 		if (aFacts.Push) {
 			checklist.Push        = aFacts.Push->State;
 			checklist.PushOffered = aFacts.Push->Offered && (aFacts.Push->State == local_push_state::ahead || aFacts.Push->State == local_push_state::missing);
+			checklist.PushAhead   = aFacts.PushAhead;
+			checklist.PushRun     = aFacts.PushRun;
+			checklist.CandidateBehind
+				= !linked(draft) && aFacts.Publication.Checked && aFacts.Branch == hosted_branch_state::differs && aFacts.Push->State == local_push_state::up_to_date;
 		}
 		checklist.PullRequest   = number_of_pull_request(draft, aFacts.PullRequest);
 		const auto checks       = draft.Workflow ? required_checks(draft) : std::vector<check_status>{ };
@@ -280,7 +390,8 @@ namespace bpr::core {
 			add_preparation(draft, checks, checklist.Rows);
 		}
 		if (aFacts.Case == author_case::local_draft) {
-			add_publication(draft, aFacts.Branch, checklist.RequiredUnmet, checklist.Rows);
+			add_publication(draft, aFacts, checklist);
+			checklist.Stage = publish_stage_of(draft, checklist);
 		} else {
 			// [[BPR-2508]]. The pull request is on GitHub; what may not be is
 			// the author's latest commits. One row says so, and offers Push
@@ -302,7 +413,10 @@ namespace bpr::core {
 					.Task    = "Your commits are on GitHub",
 					.Section = checklist_section::publish,
 					.Runner  = checklist_runner::betterpullreview,
-					.Mark    = aFacts.Push->State == local_push_state::up_to_date ? checklist_mark::observed : checklist_mark::not_yet,
+					.Mark    = aFacts.PushRun == push_run::running           ? checklist_mark::in_hand
+						: aFacts.Push->State == local_push_state::up_to_date ? checklist_mark::observed
+						: aFacts.PushRun == push_run::stopped                ? checklist_mark::stopped
+																			 : checklist_mark::not_yet,
 				});
 			}
 			checklist.Rows.push_back({

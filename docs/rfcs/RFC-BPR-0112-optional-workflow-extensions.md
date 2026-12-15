@@ -45,6 +45,9 @@ The Edit view and the Changes tab (This update) leave Review for Author.
 [BPR-2196](../issues/60-done/BPR-2196-author-the-authors-mode.md)
 builds it; the acceptance criteria are unchanged. The design named the mode
 Revise; the owner renamed it before it landed: "I changed my mind, make it Author".
+Since 2026-12-14 the publish steps are rows of that checklist, not an area under
+it ([RFC-BPR-0111](RFC-BPR-0111-draft-publication-and-continuity.md)); with a
+workflow's own publisher, its Hand Off Plan row stands in the creation's place.
 
 ## Problem and grounded current behavior
 

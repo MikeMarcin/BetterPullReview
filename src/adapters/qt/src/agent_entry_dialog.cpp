@@ -4,6 +4,7 @@
 #include "bpr/core/antigravity_review_scope.hpp"
 #include "bpr/qt/info_glyph.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
+#include "bpr/qt/selected_row_ink.hpp"
 
 #include "pull_request_overview_support.hpp"
 #include "settings_card.hpp"
@@ -929,6 +930,7 @@ namespace bpr::qt {
 		ArgumentList->setHeaderHidden(true);
 		ArgumentList->setRootIsDecorated(false);
 		ArgumentList->setUniformRowHeights(true);
+		ArgumentList->setItemDelegate(new row_ink_delegate{ ArgumentList });
 		ArgumentList->setSelectionMode(QAbstractItemView::MultiSelection);
 		ArgumentList->setFocusPolicy(Qt::StrongFocus);
 		ArgumentList->setMinimumWidth(420);

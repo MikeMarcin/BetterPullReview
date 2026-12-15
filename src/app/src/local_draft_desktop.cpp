@@ -17,7 +17,6 @@
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_run_status.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -408,6 +407,17 @@ namespace bpr::app {
 				const auto& repository = draft.Target.Target.Repository;
 				OpenPullRequest(repository.Host, repository.Owner, repository.Name, link->Number);
 			}
+		}
+		if (const auto refreshed = aProjection.Busy ? std::nullopt : std::exchange(CheckWhenRefreshed, std::nullopt); refreshed && aProjection.Draft && aProjection.Draft->Id.Value == *refreshed) {
+			// Once this presentation is over: the check presents again.
+			QMetaObject::invokeMethod(
+				&Window,
+				[this] {
+					if (!Closing) {
+						check_github();
+					}
+				},
+				Qt::QueuedConnection);
 		}
 		if (!aProjection.Busy) {
 			TourEditInFlight = false;
@@ -1698,13 +1708,47 @@ namespace bpr::app {
 			return;
 		}
 		Window.show_local_publication();
+		check_github();
+	}
+
+	void local_draft_desktop::check_github()
+	{
 		const auto& view = View->projection().Publishing;
 		// [[BPR-2507]]. A draft on GitHub already (associated with a pull
 		// request opened from GitHub, or linked) has nothing to check.
 		const auto& draft = View->projection().Draft;
-		if (!view.Checking && !view.Creating && draft && !core::draft_on_github(*draft)) {
-			Host->check_publication(!View->projection().Draft->Preparation.Tour.Stops.empty());
+		if (view.Checking || view.Creating || !draft || core::draft_on_github(*draft)) {
+			return;
 		}
+		Host->check_publication(!draft->Preparation.Tour.Stops.empty());
+		// The worktree against the same branch, so that Push is offered for
+		// the commits GitHub lacks. A write under way reads it when it ends.
+		const auto& changes = Changes->projection();
+		if (changes.Active && (changes.Running == application::local_changes_operation::none || changes.Running == application::local_changes_operation::reading)) {
+			Changes->check_again();
+		}
+	}
+
+	void local_draft_desktop::follow_draft_push(const application::local_changes_projection& aProjection)
+	{
+		if (aProjection.Running == application::local_changes_operation::pushing) {
+			if (!DraftPushing && View->projection().Draft) {
+				DraftPushing = View->projection().Draft->Id.Value;
+			}
+			return;
+		}
+		if (!DraftPushing || aProjection.Running != application::local_changes_operation::none) {
+			return;
+		}
+		const auto pushed = std::exchange(DraftPushing, std::nullopt);
+		// A push that stopped may have reached GitHub all the same, and the
+		// Changes host read the branch again after it; the step says what Git
+		// said, and nothing is planned from it until the author checks.
+		const auto& draft = View->projection().Draft;
+		if (aProjection.Failure || !draft || draft->Id.Value != *pushed || core::draft_on_github(*draft)) {
+			return;
+		}
+		Host->check_publication(!draft->Preparation.Tour.Stops.empty());
 	}
 
 	void local_draft_desktop::follow_author_state(const application::local_draft_workbench_projection& aProjection)
@@ -1750,6 +1794,7 @@ namespace bpr::app {
 			Window.present_local_changes(aProjection);
 			follow_tour_push(aProjection);
 			follow_update_push(aProjection);
+			follow_draft_push(aProjection);
 			// RFC-BPR-0113 AC04. A save is a worktree change: the draft reads
 			// the worktree again with the saved file selected, so Refresh
 			// offers a successor holding the saved bytes.
@@ -1924,8 +1969,15 @@ namespace bpr::app {
 			PublishLane = std::make_unique<worker_executor>();
 		}
 		Host->set_publishing(std::move(aAccount), PublishLane.get());
-		View->publication()->set_dispatch({
-			.Check     = [this](const bool aTour) { Host->check_publication(aTour); },
+		View->workflow()->set_publication_dispatch({
+			.Check = [this] { check_github(); },
+			.Refresh =
+				[this] {
+					if (const auto& draft = View->projection().Draft) {
+						CheckWhenRefreshed = draft->Id.Value;
+						Host->refresh();
+					}
+				},
 			.Create    = [this](const std::string& aDigest) { Host->create_pull_request(aDigest); },
 			.Recover   = [this] { Host->recover_publication(); },
 			.Associate = [this](const std::uint64_t aNumber) { Host->associate_pull_request(aNumber); },
@@ -2072,7 +2124,7 @@ namespace bpr::app {
 			Window.set_local_syntax_dispatch({ });
 			Window.set_local_change_dispatch({ });
 			View->set_dispatch({ });
-			View->publication()->set_dispatch({ });
+			View->workflow()->set_publication_dispatch({ });
 			View->workflow()->set_dispatch({ });
 			View->local_changes()->set_dispatch({ });
 			Window.set_local_draft_entry_dispatch({ }, { });

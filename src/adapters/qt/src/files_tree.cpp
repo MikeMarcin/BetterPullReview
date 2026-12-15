@@ -2,6 +2,7 @@
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/resident_filter.hpp"
+#include "bpr/qt/selected_row_ink.hpp"
 #include "bpr/qt/steady_columns.hpp"
 #include "context_click.hpp"
 #include "copy_relative_path_action.hpp"
@@ -904,11 +905,11 @@ namespace bpr::qt {
 											: colours.color(QPalette::Active, QPalette::Text);
 		const auto operationKind = aIndex.data(files_tree_model::operation_kind_role).toInt();
 		auto       operationInk  = QColor{ };
-		if (!folder && !selected) {
+		if (!folder) {
 			if (operationKind == static_cast<int>(application::overview_file_operation::added)) {
-				operationInk = Added;
+				operationInk = row_ink(option, Added);
 			} else if (operationKind == static_cast<int>(application::overview_file_operation::removed)) {
-				operationInk = Removed;
+				operationInk = row_ink(option, Removed);
 			}
 		}
 		auto rect = option.rect.adjusted(4, 0, -4, 0);
@@ -960,8 +961,8 @@ namespace bpr::qt {
 			const auto additions = aIndex.data(files_tree_model::additions_role).toULongLong();
 			const auto deletions = aIndex.data(files_tree_model::deletions_role).toULongLong();
 			details[0]           = { aIndex.data(files_tree_model::operation_role).toString(), operationInk.isValid() ? operationInk : detailInk };
-			details[1]           = { additions == 0U ? QString{ } : QStringLiteral("+%1").arg(additions), !selected && Added.isValid() ? Added : detailInk };
-			details[2]           = { deletions == 0U ? QString{ } : QStringLiteral("−%1").arg(deletions), !selected && Removed.isValid() ? Removed : detailInk };
+			details[1]           = { additions == 0U ? QString{ } : QStringLiteral("+%1").arg(additions), Added.isValid() ? row_ink(option, Added) : detailInk };
+			details[2]           = { deletions == 0U ? QString{ } : QStringLiteral("−%1").arg(deletions), Removed.isValid() ? row_ink(option, Removed) : detailInk };
 		}
 		auto detailLeft = rect.right() + 1;
 		aPainter->setFont(small);
@@ -978,7 +979,7 @@ namespace bpr::qt {
 		if (!folder && unread > 0) {
 			// [[BPR-0656]]. Unread comments: the accent dot, before the counts.
 			aPainter->setPen(Qt::NoPen);
-			aPainter->setBrush(selected ? ink : Accent);
+			aPainter->setBrush(row_ink(option, Accent));
 			aPainter->drawEllipse(QPointF{ static_cast<qreal>(detailLeft) - 2.0, static_cast<qreal>(rect.center().y()) + 0.5 }, 3.0, 3.0);
 			detailLeft -= 11;
 		}

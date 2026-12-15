@@ -471,11 +471,15 @@ namespace bpr::qt {
 	{
 		const auto& since   = aProjection.SinceLastReview;
 		const auto  notRead = aProjection.Progress.FilesTotal - std::min(aProjection.Progress.FilesRead, aProjection.Progress.FilesTotal);
+		// A local draft's Overview lists its files and keeps no read progress:
+		// the count is the list's, and nothing is said to be read or not. Until
+		// the pull request exists there is none to name.
+		const auto keepsProgress = aProjection.Progress.FilesTotal != 0U || aProjection.Files.empty();
+		const auto total         = keepsProgress ? aProjection.Progress.FilesTotal : aProjection.Files.size();
 		// RFC-BPR-0089. A filtered count says so, and why.
 		auto heading = aProjection.CommitFilterComparisonFiles
-			? QStringLiteral("Files: %1 of %2 in this pull request")
-				  .arg(count_text(aProjection.Progress.FilesTotal), count_text(*aProjection.CommitFilterComparisonFiles))
-			: QStringLiteral("Files: %1 in this pull request").arg(count_text(aProjection.Progress.FilesTotal));
+			? QStringLiteral("Files: %1 of %2 in this pull request").arg(count_text(total), count_text(*aProjection.CommitFilterComparisonFiles))
+			: (aProjection.Number.value() == 0U ? QStringLiteral("Files: %1 in this draft") : QStringLiteral("Files: %1 in this pull request")).arg(count_text(total));
 		if (aProjection.CommitFilterComparisonFiles) {
 			if (aProjection.FilteredByCommits) {
 				heading += QStringLiteral(", filtered by commits");
@@ -511,7 +515,11 @@ namespace bpr::qt {
 			heading += QStringLiteral(", changes since my last review not yet resolved");
 		}
 		switch (aProjection.Progress.FilesReadiness) {
-		case application::overview_readiness::ready:       heading += QStringLiteral(", %1 not read").arg(count_text(notRead)); break;
+		case application::overview_readiness::ready:
+			if (keepsProgress) {
+				heading += QStringLiteral(", %1 not read").arg(count_text(notRead));
+			}
+			break;
 		case application::overview_readiness::loading:     heading += QStringLiteral(", read progress loading…"); break;
 		case application::overview_readiness::unavailable: heading += QStringLiteral(", read progress unavailable"); break;
 		}

@@ -7,6 +7,7 @@
 /// and Escape in a list clears it; the draft's additions stand in the pull
 /// request window's own slots (Local Changes a tab beside Files and Search).
 
+#include "../support/cut_controls.hpp"
 #include "../support/present_while_editing.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
@@ -17,8 +18,8 @@
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
-#include "bpr/qt/local_draft_publication_area.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
+#include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QAbstractButton>
@@ -34,6 +35,7 @@
 #include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QTreeWidget>
 
 #include <algorithm>
 #include <cstdint>
@@ -75,6 +77,16 @@ namespace {
 	auto close(const QColor& aLeft, const QColor& aRight) -> bool
 	{
 		return std::abs(aLeft.red() - aRight.red()) <= 24 && std::abs(aLeft.green() - aRight.green()) <= 24 && std::abs(aLeft.blue() - aRight.blue()) <= 24;
+	}
+
+	/// Every button, check box and radio button shown is drawn whole.
+	void whole_controls(QWidget& aRoot, const std::string_view aWhere)
+	{
+		const auto cut = tests::cut_controls(aRoot);
+		for (const auto& line : cut) {
+			std::cerr << "cut control in " << aWhere << ": " << line << '\n';
+		}
+		expect(cut.empty(), "every control is drawn whole");
 	}
 
 	/// One short sentence: at most 60 characters and no second clause.
@@ -205,6 +217,39 @@ namespace {
 		return local;
 	}
 
+	/// A changed file's two counts are told apart by colour, as Files tells
+	/// them: what was added in green, what was removed in red.
+	void a_files_counts_are_green_and_red()
+	{
+		auto host  = QWidget{ };
+		auto panel = qt::local_changes_panel{ &host };
+		host.resize(360, 700);
+		host.show();
+		auto local            = worktree_changes(core::local_push_state::up_to_date);
+		local.Status.Unstaged = { core::local_status_entry{ .Path = "src/net/endpoint.cpp", .Added = 12U, .Removed = 7U } };
+		panel.present(local);
+		QApplication::processEvents();
+		auto* const tree = panel.unstaged();
+		auto* const item = *QTreeWidgetItemIterator{ tree, QTreeWidgetItemIterator::NoChildren };
+		expect(item != nullptr && item->text(1) == QStringLiteral("+12 −7"), "the row's words hold both counts");
+		tree->setCurrentItem(nullptr);
+		const auto index = tree->indexFromItem(item, 1);
+		const auto place = tree->visualRect(index);
+		const auto scale = tree->viewport()->devicePixelRatioF();
+		const auto image = tree->viewport()->grab().toImage();
+		auto       green = 0;
+		auto       red   = 0;
+		for (auto y = qRound(place.top() * scale); y < qRound((place.bottom() + 1) * scale) && y < image.height(); ++y) {
+			for (auto x = qRound(place.left() * scale); x < qRound((place.right() + 1) * scale) && x < image.width(); ++x) {
+				const auto pixel = image.pixelColor(x, y);
+				green += pixel.green() > pixel.red() + 40 && pixel.green() > pixel.blue() + 20 ? 1 : 0;
+				red += pixel.red() > pixel.green() + 60 && pixel.red() > pixel.blue() + 60 ? 1 : 0;
+			}
+		}
+		expect(green > 0 && red > 0, "added is drawn in green and removed in red: " + std::to_string(green) + " and " + std::to_string(red) + " pixels");
+		std::cout << "counts-green-and-red:pass\n";
+	}
+
 	/// \brief Every visible widget's words under `aRoot`, labels, buttons and fields alike.
 	[[nodiscard]] auto visible_words(const QWidget& aRoot) -> QString
 	{
@@ -256,7 +301,7 @@ namespace {
 
 		const auto said = visible_words(*parts->workflow_page());
 		expect(workflow->headline()->text() == QStringLiteral("Draft pull request #41"), "the headline names the pull request by number: " + workflow->headline()->text().toStdString());
-		expect(!parts->publication()->isVisibleTo(parts->workflow_page()), "an associated draft is offered no publish steps");
+		expect(workflow->row_text("branch").isEmpty() && workflow->row_text("create").isEmpty(), "an associated draft is offered no publish steps");
 		for (const auto* const refused : { "Not on GitHub", "Create draft pull request", "Check GitHub", "Check Again", "What is sent", "git push", "cannot create pull requests" }) {
 			expect(!said.contains(QString::fromLatin1(refused)), std::string{ "the Workflow drawer does not say \"" } + refused + "\": " + said.toStdString());
 		}
@@ -317,23 +362,24 @@ namespace {
 		window.present_local_draft(open);
 		window.present_local_changes(worktree_changes(core::local_push_state::up_to_date));
 		QApplication::processEvents();
-		expect(!parts->publication()->isVisibleTo(parts->workflow_page()) && !visible_words(*parts->workflow_page()).contains(QStringLiteral("Not on GitHub")),
+		expect(workflow->row_text("create").isEmpty() && !visible_words(*parts->workflow_page()).contains(QStringLiteral("Not on GitHub"))
+				   && !visible_words(*parts->workflow_page()).contains(QStringLiteral("What is sent")),
 			   "an associated draft with a stale publication plan is still not offered one");
 
 		// An unpublished local draft keeps its publish steps.
 		window.present_local_draft(draft_projection());
 		window.present_local_changes(worktree_changes(core::local_push_state::missing));
 		QApplication::processEvents();
-		expect(parts->publication()->isVisibleTo(parts->workflow_page()) && visible_words(*parts->workflow_page()).contains(QStringLiteral("Not on GitHub")),
-			   "an unpublished local draft still shows its publication area");
+		expect(!workflow->row_text("branch").isEmpty() && !workflow->row_text("create").isEmpty() && visible_words(*parts->workflow_page()).contains(QStringLiteral("Not on GitHub")),
+			   "an unpublished local draft still shows its publish steps");
 		std::cout << "associated-draft-on-github:pass\n";
 	}
 
-	/// [[BPR-2511]]. An unpublished local draft's publish steps print no git
-	/// command by default. When the window pushes for the author (its Git
-	/// allowed and commits to push) the area offers no command at all; when
-	/// the author must push by hand it is behind Show command, as the
-	/// Workflow row's is ([[BPR-2508]]), and shows with Copy when pressed.
+	/// [[BPR-2511]], [[BPR-2629]]. An unpublished local draft's push prints no
+	/// git command by default. When the window pushes for the author (its Git
+	/// allowed and commits to push) the branch step offers Push and no command
+	/// at all; when the author must push by hand it is behind Show command,
+	/// with Copy when pressed, beside Check GitHub.
 	void an_unpublished_drafts_push_is_behind_show_command()
 	{
 		auto window = qt::workbench_window{ };
@@ -341,10 +387,15 @@ namespace {
 		window.show();
 		QApplication::processEvents();
 		auto* const parts  = window.local_draft();
-		auto* const area   = parts->publication();
+		auto* const area   = parts->workflow();
 		auto* const page   = parts->workflow_page();
 		auto        copied = std::string{ };
-		area->set_dispatch({ .Copy = [&copied](const std::string& aText) { copied = aText; } });
+		area->set_publication_dispatch({ .Check = [] { }, .Copy = [&copied](const std::string& aText) { copied = aText; } });
+		const auto shows   = [area](const char* aName) { return area->control(QString::fromLatin1(aName)); };
+		const auto command = [area, page] {
+			auto* const line = area->findChild<QLineEdit*>(QStringLiteral("localDraftWorkflowPushCommand"));
+			return line != nullptr && line->isVisibleTo(page) ? line : nullptr;
+		};
 
 		auto projected               = draft_projection();
 		projected.Publishing.Checked = true;
@@ -356,36 +407,46 @@ namespace {
 		window.present_local_draft(projected);
 		window.choose_modality(qt::review_modality::author);
 		QApplication::processEvents();
-		expect(window.current_modality() == qt::review_modality::author && area->isVisibleTo(page) && visible_words(*page).contains(QStringLiteral("Not on GitHub")),
-			   "the unpublished draft shows its publish steps");
+		expect(window.current_modality() == qt::review_modality::author && area->row_text("branch") == QStringLiteral("Push feature/search: Not on GitHub. Push it, then check again.")
+				   && area->headline()->text() == QStringLiteral("Not on GitHub"),
+			   "the unpublished draft's first step is the push: " + area->row_text("branch").toStdString());
+		// The state is drawn in its own tone, not the tool bar's button ink.
+		const auto* const state = window.findChild<QLabel*>(QStringLiteral("localDraftPublishState"));
+		expect(state != nullptr && state->text() == QStringLiteral("● Push needed") && state->palette().color(state->foregroundRole()) == state->palette().color(QPalette::WindowText)
+				   && state->palette().color(state->foregroundRole()) != window.palette().color(QPalette::WindowText),
+			   "Push needed is drawn in its amber");
+		whole_controls(window, "Author on an unpublished draft");
 
 		// No worktree read: the push is the author's, behind Show command.
 		auto said = visible_words(*page);
-		expect(!said.contains(QStringLiteral("git ")) && !area->push_command()->isVisibleTo(page) && !area->copy_button()->isVisibleTo(page), "no git command is visible by default: " + said.toStdString());
-		expect(area->show_push_button()->isVisibleTo(page) && area->show_push_button()->text() == QStringLiteral("Show command"), "the push to run by hand is behind Show command");
-		area->show_push_button()->click();
+		expect(!said.contains(QStringLiteral("git ")) && command() == nullptr && shows("localDraftWorkflowPushCopy") == nullptr, "no git command is visible by default: " + said.toStdString());
+		expect(shows("localDraftWorkflowShowPush") != nullptr && shows("localDraftWorkflowShowPush")->text() == QStringLiteral("Show command") && shows("localDraftPublicationCheck") != nullptr
+				   && shows("localDraftWorkflowPush") == nullptr,
+			   "the push to run by hand is behind Show command, beside the check that follows it");
+		shows("localDraftWorkflowShowPush")->click();
 		QApplication::processEvents();
-		expect(area->push_command()->isVisibleTo(page) && area->push_command()->isReadOnly() && area->push_command()->text().startsWith(QStringLiteral("git -C "))
-				   && area->copy_button()->isVisibleTo(page) && area->copy_button()->text() == QStringLiteral("Copy") && area->show_push_button()->text() == QStringLiteral("Hide command"),
+		expect(command() != nullptr && command()->isReadOnly() && command()->text().startsWith(QStringLiteral("git -C ")) && shows("localDraftWorkflowPushCopy") != nullptr
+				   && shows("localDraftWorkflowPushCopy")->text() == QStringLiteral("Copy") && shows("localDraftWorkflowShowPush")->text() == QStringLiteral("Hide command"),
 			   "Show command shows the read-only push with Copy");
-		area->copy_button()->click();
-		expect(copied == area->push_command()->text().toStdString(), "Copy hands the exact push");
-		area->show_push_button()->click();
+		shows("localDraftWorkflowPushCopy")->click();
+		expect(copied == projected.Publishing.Push->Command, "Copy hands the exact push");
+		shows("localDraftWorkflowShowPush")->click();
 		QApplication::processEvents();
-		expect(!area->push_command()->isVisibleTo(page) && !visible_words(*page).contains(QStringLiteral("git ")), "Hide command hides it again");
+		expect(command() == nullptr && !visible_words(*page).contains(QStringLiteral("git ")), "Hide command hides it again");
 
-		// Commits wait and BetterPullReview's Git may push: the row's Push is the push; no command here.
+		// Commits wait and BetterPullReview's Git may push: Push is the one button, and no command.
 		window.present_local_changes(worktree_changes(core::local_push_state::missing));
 		QApplication::processEvents();
 		said = visible_words(*page);
-		expect(!area->show_push_button()->isVisibleTo(page) && !said.contains(QStringLiteral("git ")) && parts->workflow()->findChild<QPushButton*>(QStringLiteral("localDraftWorkflowPush")) != nullptr,
-			   "the window pushes: the branch row offers Push and the publish steps offer no command: " + said.toStdString());
+		expect(shows("localDraftWorkflowPush") != nullptr && shows("localDraftWorkflowShowPush") == nullptr && shows("localDraftPublicationCheck") == nullptr && !said.contains(QStringLiteral("git ")),
+			   "the window pushes: the branch step offers Push alone: " + said.toStdString());
 
 		// Declined: the push is the author's again, still hidden until asked for.
 		window.present_local_changes(worktree_changes(core::local_push_state::missing, true));
 		QApplication::processEvents();
 		said = visible_words(*page);
-		expect(area->show_push_button()->isVisibleTo(page) && !area->push_command()->isVisibleTo(page) && !said.contains(QStringLiteral("git ")), "declined: Show command, no command text: " + said.toStdString());
+		expect(shows("localDraftWorkflowShowPush") != nullptr && shows("localDraftPublicationCheck") != nullptr && command() == nullptr && !said.contains(QStringLiteral("git ")),
+			   "declined: Show command, no command text: " + said.toStdString());
 		std::cout << "unpublished-push-behind-show-command:pass\n";
 	}
 
@@ -502,10 +563,218 @@ namespace {
 		const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
 		const auto image     = aWindow.grab().toImage();
 		expect(!image.isNull(), "rendered " + aName.toStdString());
+		whole_controls(aWindow, aName.toStdString());
 		if (!directory.isEmpty()) {
 			QDir{ }.mkpath(directory);
 			expect(image.save(QDir{ directory }.filePath(aName + QStringLiteral(".png"))), "render saved");
 		}
+	}
+
+	/// [[BPR-2629]], the owner's choice of 2026-12-14 ("Build A"). An
+	/// unpublished draft's push and creation are said once, as the checklist's
+	/// rows: each with its own state, button and trouble, What is sent folded
+	/// under the creation and open once it can be created, and the headline
+	/// saying where the draft stands. A press keeps keyboard focus in its row.
+	void the_publish_steps_are_one_checklist()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1400, 900);
+		window.show();
+		window.activateWindow();
+		QApplication::processEvents();
+		auto* const parts     = window.local_draft();
+		auto* const area      = parts->workflow();
+		auto* const page      = parts->workflow_page();
+		auto        checks    = 0;
+		auto        recovers  = 0;
+		auto        refreshes = 0;
+		auto        pushes    = 0;
+		auto        created   = std::vector<std::string>{ };
+		auto        linked    = std::vector<std::uint64_t>{ };
+		area->set_publication_dispatch({ .Check     = [&checks] { ++checks; },
+										 .Refresh   = [&refreshes] { ++refreshes; },
+										 .Create    = [&created](const std::string& aDigest) { created.push_back(aDigest); },
+										 .Recover   = [&recovers] { ++recovers; },
+										 .Associate = [&linked](const std::uint64_t aNumber) { linked.push_back(aNumber); } });
+		QObject::connect(parts->local_changes()->push_button(), &QPushButton::clicked, [&pushes] { ++pushes; });
+		const auto shows = [area](const char* aName) { return area->control(QString::fromLatin1(aName)); };
+		const auto mark  = [area](const char* aRow) {
+			const auto* const row = area->findChild<QWidget*>(QStringLiteral("localDraftChecklist_") + QString::fromLatin1(aRow));
+			return row == nullptr ? QString{ } : row->property("bprMark").toString();
+		};
+		const auto folded = [area, page] {
+			const auto* const sent = area->findChild<QWidget*>(QStringLiteral("localDraftPublicationSent"));
+			expect(sent != nullptr, "What is sent is under the creation");
+			return !sent->isVisibleTo(page);
+		};
+		const auto present = [&window](const application::local_draft_workbench_projection& aProjection, const application::local_changes_projection& aChanges, const char* aName) {
+			window.present_local_draft(aProjection);
+			window.present_local_changes(aChanges);
+			QApplication::processEvents();
+			QApplication::processEvents();
+			capture_render(window, QStringLiteral("publish-steps-") + QString::fromLatin1(aName));
+		};
+		const auto once = [page](const char* aWords) { return visible_words(*page).count(QString::fromLatin1(aWords)) == 1; };
+
+		// Two commits to push, one button.
+		auto projected                        = draft_projection();
+		projected.Publishing.AccountAvailable = true;
+		projected.Draft->Preparation.Tour.Stops.push_back({ .Id = 1U, .Title = "Search returns two" });
+		window.show_local_draft(QStringLiteral("Search ranking"));
+		window.present_local_draft(projected);
+		window.choose_modality(qt::review_modality::author);
+		// Asked at once, before the new rows are laid out: they are there.
+		window.present_local_changes(worktree_changes(core::local_push_state::unobserved));
+		expect(area->text().contains(QStringLiteral("Push feature/search")) && shows("localDraftPublicationCheck") != nullptr, "a row is there as soon as it is presented");
+		present(projected, worktree_changes(core::local_push_state::unobserved), "unchecked");
+		expect(area->row_text("branch") == QStringLiteral("Push feature/search: Not checked on GitHub yet") && shows("localDraftPublicationCheck") != nullptr
+				   && shows("localDraftPublicationCheck")->text() == QStringLiteral("Check GitHub") && shows("localDraftWorkflowComparePush") == nullptr,
+			   "not read yet: one button reads GitHub");
+		shows("localDraftPublicationCheck")->click();
+		expect(checks == 1 && pushes == 0, "Check GitHub reads and pushes nothing");
+		auto missing               = projected;
+		missing.Publishing.Checked = true;
+		missing.Publishing.Branch  = core::hosted_branch_state::differs;
+		missing.Publishing.Refusal = core::local_publication_refusal::branch_differs;
+		missing.Publishing.Push    = core::named_push{ .Command = "git -C /work/engine push" };
+		present(missing, worktree_changes(core::local_push_state::ahead), "to-push");
+		expect(area->headline()->text() == QStringLiteral("Not on GitHub") && !visible_words(*page).contains(QStringLiteral("Ready")), "commits wait: nothing says Ready");
+		expect(area->row_text("branch") == QStringLiteral("Push feature/search: 2 commits to push") && area->row_text("create") == QStringLiteral("Create the draft pull request: After the push")
+				   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the Tour tab"),
+			   "the steps in order: " + area->row_text("branch").toStdString());
+		expect(once("Push feature/search") && once("Create the draft pull request") && once("Not on GitHub"), "each is said once: " + visible_words(*page).toStdString());
+		expect(shows("localDraftPublicationCreate") == nullptr && shows("localDraftPublicationCheck") == nullptr && folded() && mark("create") == QStringLiteral("waiting"), "Push is the one button of the steps");
+
+		// Pushing, from the keyboard: the press stays in its row, and stops it.
+		auto* const push = shows("localDraftWorkflowPush");
+		expect(push != nullptr && push->isEnabled(), "Push is offered");
+		push->setFocus(Qt::TabFocusReason);
+		push->click();
+		expect(pushes == 1, "Push is the Changes tab's own push");
+		auto running    = worktree_changes(core::local_push_state::ahead);
+		running.Running = application::local_changes_operation::pushing;
+		present(missing, running, "pushing");
+		expect(area->row_text("branch") == QStringLiteral("Push feature/search: Pushing…") && mark("branch") == QStringLiteral("in_hand") && shows("localDraftWorkflowPush") == nullptr
+				   && shows("localDraftWorkflowStopPush") != nullptr,
+			   "while it pushes the button stops it, and says so");
+		expect(window.focusWidget() == shows("localDraftWorkflowStopPush"), "keyboard focus stays in the row");
+
+		// It stopped: on its own row, in Git's words, with Push to try again.
+		auto failed    = worktree_changes(core::local_push_state::ahead);
+		failed.Failure = application::local_changes_failure{ .Operation = application::local_changes_operation::pushing, .Message = "remote: Permission to acme/engine.git denied.\nfatal: unable to access" };
+		present(missing, failed, "push-stopped");
+		expect(area->row_text("branch") == QStringLiteral("Push feature/search: The push stopped: remote: Permission to acme/engine.git denied.") && mark("branch") == QStringLiteral("stopped")
+				   && shows("localDraftWorkflowPush") != nullptr && window.focusWidget() == shows("localDraftWorkflowPush"),
+			   "what stopped the push is on its row: " + area->row_text("branch").toStdString());
+
+		// GitHub has the worktree's newer commits; the candidate is older.
+		present(missing, worktree_changes(core::local_push_state::up_to_date), "candidate-behind");
+		expect(area->row_text("branch") == QStringLiteral("Refresh the candidate: GitHub has newer commits than this candidate.") && area->row_text("create").endsWith(QStringLiteral("After the refresh"))
+				   && shows("localDraftWorkflowPush") == nullptr && shows("localDraftWorkflowShowPush") == nullptr && shows("localDraftPublicationCheck") == nullptr
+				   && shows("localDraftPublicationRefresh") != nullptr && window.findChild<QLabel*>(QStringLiteral("localDraftPublishState"))->text().isEmpty(),
+			   "nothing to push: the candidate is refreshed, and no older one is offered to push: " + area->row_text("branch").toStdString());
+		shows("localDraftPublicationRefresh")->click();
+		expect(refreshes == 1 && checks == 1, "Refresh is the host's, which checks GitHub after it");
+
+		// Ready: What is sent is open before Create is pressed.
+		auto ready               = projected;
+		ready.Publishing.Checked = true;
+		ready.Publishing.Branch  = core::hosted_branch_state::matches;
+		ready.Publishing.Digest  = "digest-1";
+		const auto onGitHub      = worktree_changes(core::local_push_state::up_to_date);
+		present(ready, onGitHub, "ready");
+		expect(area->headline()->text() == QStringLiteral("Ready to create") && area->row_text("branch") == QStringLiteral("Branch is on GitHub: Seen on GitHub") && mark("branch") == QStringLiteral("observed")
+				   && area->row_text("create") == QStringLiteral("Create the draft pull request: A draft, into main"),
+			   "pushed and planned: ready to create");
+		expect(!folded() && area->sent_text().contains(QStringLiteral("From acme/engine feature/search")) && area->sent_text().contains(QStringLiteral("Into acme/engine main"))
+				   && visible_words(*page).contains(QStringLiteral("Local comments and conversations")),
+			   "What is sent is open: " + area->sent_text().toStdString());
+		auto* const fold = area->findChild<QAbstractButton*>(QStringLiteral("localDraftPublicationSentToggle"));
+		fold->click();
+		expect(folded(), "the author folds it");
+		present(ready, onGitHub, "ready-folded");
+		expect(folded(), "and it stays folded when the draft is presented again");
+		present(missing, worktree_changes(core::local_push_state::ahead), "to-push-again");
+		present(ready, onGitHub, "ready-again");
+		expect(!folded(), "a new push opens it again: it is read before Create");
+
+		// Create sends the plan shown, once.
+		auto* const create = shows("localDraftPublicationCreate");
+		expect(create != nullptr && create->isEnabled() && create->isDefault() && shows("localDraftPublicationCheck")->text() == QStringLiteral("Check Again"), "Create Draft PR is the step's action");
+		create->setFocus(Qt::TabFocusReason);
+		create->click();
+		expect(created == std::vector<std::string>{ "digest-1" }, "Create confirms the plan shown");
+		auto creating                = ready;
+		creating.Publishing.Creating = true;
+		present(creating, onGitHub, "creating");
+		expect(area->row_text("create") == QStringLiteral("Create the draft pull request: Creating the draft pull request…") && shows("localDraftPublicationCreate") == nullptr
+				   && !shows("localDraftPublicationCheck")->isEnabled(),
+			   "creating: no second press");
+
+		// Refused: the reason and the next step, under the step it stopped.
+		auto refused                               = ready;
+		refused.Draft->Publication                 = core::local_draft_publication{ };
+		refused.Draft->Publication->Journal.Phase  = core::local_publication_phase::refused;
+		refused.Draft->Publication->Journal.Create = core::local_step_state::failed;
+		refused.Draft->Publication->Journal.Reason = "GitHub refused it (HTTP 403).";
+		present(refused, onGitHub, "refused");
+		expect(area->banner() != nullptr && area->banner()->title()->text() == QStringLiteral("GitHub refused the draft pull request.") && area->banner()->buttons().size() == 1U
+				   && area->banner()->buttons().front()->text() == QStringLiteral("Check Again") && mark("create") == QStringLiteral("stopped"),
+			   "refused: the failure card is under the creation");
+		expect(shows("localDraftPublicationCreate") == nullptr && shows("localDraftPublicationCheck") == nullptr && area->headline()->text() == QStringLiteral("Not on GitHub"),
+			   "its Check Again is the only one, and nothing is created from a refused plan");
+		expect(window.focusWidget() == area->banner()->buttons().front(), "keyboard focus goes to what moves on");
+		area->banner()->buttons().front()->click();
+		expect(checks == 2, "Check Again reads GitHub");
+
+		// A lost answer: not known, and only read for.
+		auto lost                              = refused;
+		lost.Draft->Publication->Journal.Phase = core::local_publication_phase::uncertain;
+		present(lost, onGitHub, "answer-lost");
+		expect(area->headline()->text() == QStringLiteral("Not known yet") && area->banner() != nullptr && area->banner()->buttons().front()->text() == QStringLiteral("Check GitHub")
+				   && shows("localDraftPublicationCreate") == nullptr,
+			   "a lost answer is said where it happened");
+		area->banner()->buttons().front()->click();
+		expect(recovers == 1 && checks == 2 && created.size() == 1U, "it is read for, and nothing is sent");
+
+		// One is open from this branch: it is linked instead.
+		auto open                = ready;
+		open.Publishing.Refusal  = core::local_publication_refusal::pull_request_exists;
+		open.Publishing.Existing = core::local_publication_link{ .Number = 41U };
+		present(open, onGitHub, "already-open");
+		expect(area->headline()->text() == QStringLiteral("#41 is open from this branch") && area->row_text("link") == QStringLiteral("Link #41 to this draft: Instead of creating one")
+				   && area->row_text("create").isEmpty() && shows("localDraftPublicationCreate") == nullptr,
+			   "already open: the creation becomes the link");
+		shows("localDraftPublicationAssociate")->click();
+		expect(linked == std::vector<std::uint64_t>{ 41U }, "and links that one");
+
+		// What else keeps it from being created is said on its step.
+		auto barred               = ready;
+		barred.Publishing.Refusal = core::local_publication_refusal::no_permission;
+		present(barred, onGitHub, "no-permission");
+		expect(area->row_text("create") == QStringLiteral("Create the draft pull request: This account cannot push to acme/engine."), "no permission: " + area->row_text("create").toStdString());
+		auto signedOut                        = projected;
+		signedOut.Publishing.Checked          = true;
+		signedOut.Publishing.AccountAvailable = false;
+		signedOut.Publishing.Refusal          = core::local_publication_refusal::no_account;
+		present(signedOut, onGitHub, "signed-out");
+		expect(area->row_text("branch").contains(QStringLiteral("Sign in to GitHub to check it")), "no account: " + area->row_text("branch").toStdString());
+
+		// Linked: the pull request's own row says where it is.
+		auto done                                  = ready;
+		done.Draft->Association                    = core::local_draft_association{ .Host = "ghe.example.test", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		done.Draft->Publication                    = core::local_draft_publication{ };
+		done.Draft->Publication->Plan.Candidate    = 1U;
+		done.Draft->Publication->Journal.Phase     = core::local_publication_phase::linked;
+		done.Draft->Publication->Journal.Link      = core::local_publication_link{ .Number = 41U, .Draft = true, .Drifted = true };
+		done.Draft->Publication->Journal.FollowUps = { { .Kind = core::local_follow_up::association, .State = core::local_step_state::failed, .Reason = "The draft changed meanwhile." } };
+		done.Publishing.Linked                     = "https://ghe.example.test/acme/engine/pull/41";
+		present(done, onGitHub, "linked");
+		expect(area->headline()->text() == QStringLiteral("Draft pull request #41") && visible_words(*page).contains(QStringLiteral("https://ghe.example.test/acme/engine/pull/41"))
+				   && area->row_text("pull-request").contains(QStringLiteral("Its head is not candidate 1")) && area->banner() != nullptr
+				   && area->banner()->title()->text() == QStringLiteral("The link was not recorded.") && area->row_text("create").isEmpty(),
+			   "linked: where it is, its drift and a follow-up that failed: " + visible_words(*page).toStdString());
+		std::cout << "publish-steps-one-checklist:pass\n";
 	}
 
 	/// [[BPR-2602]], owner 2026-12-09: "I think we should move this option into
@@ -611,11 +880,19 @@ namespace {
 auto main(int argc, char** argv) -> int
 {
 	auto application = QApplication{ argc, argv };
+	if (argc > 1 && std::string_view{ argv[1] } == "--publish-steps") {
+		// The publish steps alone, for a run in the platform's own style.
+		the_publish_steps_are_one_checklist();
+		std::cout << "local-draft-window:pass\n";
+		return EXIT_SUCCESS;
+	}
 	the_nib_is_beside_commit_in_the_accent();
+	a_files_counts_are_green_and_red();
 	the_draft_parts_stand_in_the_window();
 	home_selects_one_row();
 	an_associated_draft_is_on_github();
 	an_unpublished_drafts_push_is_behind_show_command();
+	the_publish_steps_are_one_checklist();
 	a_workflow_answer_stays_while_presented();
 	fix_is_absent_without_its_dispatch();
 	the_update_row_is_in_author();

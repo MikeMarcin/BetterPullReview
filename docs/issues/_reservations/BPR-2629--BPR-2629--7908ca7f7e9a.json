@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2629"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "a local draft's push and create steps are one checklist",
+  "created": "2026-12-15T04:34:34.319954+00:00",
+  "base": "d14b32963dba7ea51ffde4fcd481963ab8866741"
+}
