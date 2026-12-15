@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2632",
+    "BPR-2633"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Address feedback opens no picker; fetch-and-update recovery for missing commit",
+  "created": "2026-12-15T19:58:54.097716+00:00",
+  "base": "cd46abba55b18229756e412a958325a04202b737"
+}
