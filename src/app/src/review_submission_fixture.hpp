@@ -41,11 +41,16 @@ namespace bpr::app::detail {
 		std::optional<application::review_mutation_failure> TourFactoryFailure;
 		/// [[BPR-2263]]. The next this many review submission providers are
 		/// refused, as a stale connection lease refuses them.
-		std::size_t                                         SubmissionFactoryFailures = 0U;
-		int                                                 StagedBaselineStatus      = 0;
-		std::size_t                                         StagedBaselineReads = 0U, StagedFaultAtRead = 0U;
-		bool                                                StagedMalformedBaseline = false, StagedLargeBaseline = false;
-		bool                                                StagedFileQualified = false, StagedQualified = true, StagedConflict = false, StagedRejectDescription = false, StagedBlockNext = false, StagedBlocked = false;
+		std::size_t SubmissionFactoryFailures = 0U;
+		int         StagedBaselineStatus      = 0;
+		std::size_t StagedBaselineReads = 0U, StagedFaultAtRead = 0U;
+		bool        StagedMalformedBaseline = false, StagedLargeBaseline = false;
+		bool        StagedFileQualified = false, StagedQualified = true, StagedConflict = false, StagedRejectDescription = false, StagedBlockNext = false, StagedBlocked = false;
+		/// [[BPR-2628]]. Hold the next account read of a tour's identity
+		/// check, as `StagedBlockNext` holds a write, until `StagedBlocked`
+		/// is cleared; and how many holds have begun, write or read.
+		bool                                                StagedHoldIdentity = false;
+		std::size_t                                         StagedHolds        = 0U;
 		std::vector<application::review_submission_request> Reviews;
 		bool                                                LoseNextResponse = false;
 		bool                                                RefuseBeforeSend = false;
@@ -116,7 +121,10 @@ namespace bpr::app::detail {
 		/// Native POSTs at such a line, answered or not.
 		std::size_t OffHunkNativePosts = 0U;
 	};
-	[[nodiscard]] auto make_staged_review_fixture_provider(std::shared_ptr<review_submission_fixture_state>, std::unique_ptr<application::review_submission_recovery_port>, application::review_submission_live_binding, std::string, std::shared_ptr<application::diagnostic_log_port> = { }) -> std::unique_ptr<application::review_submission_port>;
+	/// \brief The tour's synthetic server behind the production session.
+	/// [[BPR-2628]]. A window lease given is the one the session holds, as
+	/// the shipped provider holds it; with none it holds a lease of its own.
+	[[nodiscard]] auto make_staged_review_fixture_provider(std::shared_ptr<review_submission_fixture_state>, std::unique_ptr<application::review_submission_recovery_port>, application::review_submission_live_binding, std::string, std::shared_ptr<application::diagnostic_log_port> = { }, application::review_mutation_transport = { }) -> std::unique_ptr<application::review_submission_port>;
 	[[nodiscard]] auto make_review_submission_fixture_provider(
 		std::shared_ptr<review_submission_fixture_state>              aState,
 		std::unique_ptr<application::review_submission_recovery_port> aStore,

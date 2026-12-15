@@ -268,6 +268,34 @@ namespace bpr::application {
 			return std::visit([](const auto& aValue) { return aValue.Request; }, aCompletion);
 		}
 
+		/// \brief [[BPR-2628]]. What a review mutation lease answers for in
+		/// one accepted snapshot: the profile, host, account and viewer, the
+		/// access mode, and the repository and pull request.
+		struct review_mutation_authority
+		{
+			core::host_profile_id    Profile;
+			core::git_host_id        Host;
+			core::github_account_id  Account;
+			github_actor_id          Viewer;
+			core::github_access_mode Mode{ };
+			core::repository_id      Repository;
+			core::pull_request_id    PullRequest;
+
+			auto operator==(const review_mutation_authority&) const -> bool = default;
+		};
+
+		[[nodiscard]] auto review_mutation_authority_of(const github_pull_request_snapshot& aSnapshot) -> review_mutation_authority
+		{
+			return {
+				.Profile     = aSnapshot.Profile,
+				.Host        = aSnapshot.Host,
+				.Account     = aSnapshot.Account,
+				.Viewer      = aSnapshot.Viewer.Actor,
+				.Mode        = aSnapshot.Mode,
+				.Repository  = aSnapshot.Repository.Repository,
+				.PullRequest = aSnapshot.PullRequest.PullRequest,
+			};
+		}
 	}
 	struct github_window_read_host::implementation final : std::enable_shared_from_this<implementation>
 	{
@@ -699,10 +727,26 @@ namespace bpr::application {
 				ReviewMutationTransport->revoke();
 				ReviewMutationTransport.reset();
 			}
+			ReviewMutationAuthority.reset();
 		}
 
-		void renew_review_mutation_transport() noexcept
+		/// \brief [[BPR-2628]]. Keeps the lease across a snapshot of the
+		/// same authority; replaces it otherwise.
+		///
+		/// \details The lease binds the window's adopted profile, credential
+		/// context and transport, which stay fixed until release revokes
+		/// it. A reread of the same pull request by the same account changes
+		/// none of them, and revoking there cut off every publication
+		/// running across it: a tour's own comments change the pull request,
+		/// so the app rereads it between the tour's steps. A publication
+		/// still checks the head, target and acting identity before each
+		/// write, and a moved pull request is its conflict.
+		void renew_review_mutation_transport(const review_mutation_authority& aAuthority) noexcept
 		{
+			if (ReviewMutationTransport != nullptr && ReviewMutationTransport->active()
+				&& ReviewMutationAuthority == aAuthority) {
+				return;
+			}
 			revoke_review_mutation_transport();
 			if (AccountTransport == nullptr) {
 				return;
@@ -716,6 +760,9 @@ namespace bpr::application {
 			if (ReviewMutationTransport != nullptr
 				&& !ReviewMutationTransport->active()) {
 				ReviewMutationTransport.reset();
+			}
+			if (ReviewMutationTransport != nullptr) {
+				ReviewMutationAuthority = aAuthority;
 			}
 		}
 
@@ -799,7 +846,7 @@ namespace bpr::application {
 			retry_pending_avatars();
 			if (!is_public_preview()) {
 				// Signed out there is no mutation lease to acquire.
-				renew_review_mutation_transport();
+				renew_review_mutation_transport(review_mutation_authority_of(*AcceptedSnapshot));
 			}
 			static_cast<void>(merge(RateLimits, AcceptedSnapshot->RateLimits));
 		}
@@ -2250,16 +2297,18 @@ namespace bpr::application {
 		std::atomic_size_t                                  Outstanding{ 0 };
 		std::uint32_t                                       ProgressSequence = 0U;
 		review_mutation_transport                           ReviewMutationTransport;
-		github_rate_limit_state                             RateLimits;
-		std::optional<github_provider_error>                LastError;
-		std::optional<github_public_preview_refusal>        PublicPreviewRefusal;
-		bool                                                InitialEpochAdmitted = false;
-		std::shared_ptr<accepted_pull_request_handoff>      PendingInitialEpoch;
-		std::optional<pull_request_authority_invalidation>  ActiveEpochAuthority;
-		std::shared_ptr<smart_authority_state>              ActiveEpochSmartAuthority;
-		github_window_read_host::access_loss_observer       AccessLoss;
-		bool                                                Closing = false, EpochHandoffDeliveryFailed = false, EpochHandoffUnavailable = false;
-		std::atomic_bool                                    ProjectionDeliveryFailed{ false };
+		/// [[BPR-2628]]. The authority the lease above was taken for.
+		std::optional<review_mutation_authority>           ReviewMutationAuthority;
+		github_rate_limit_state                            RateLimits;
+		std::optional<github_provider_error>               LastError;
+		std::optional<github_public_preview_refusal>       PublicPreviewRefusal;
+		bool                                               InitialEpochAdmitted = false;
+		std::shared_ptr<accepted_pull_request_handoff>     PendingInitialEpoch;
+		std::optional<pull_request_authority_invalidation> ActiveEpochAuthority;
+		std::shared_ptr<smart_authority_state>             ActiveEpochSmartAuthority;
+		github_window_read_host::access_loss_observer      AccessLoss;
+		bool                                               Closing = false, EpochHandoffDeliveryFailed = false, EpochHandoffUnavailable = false;
+		std::atomic_bool                                   ProjectionDeliveryFailed{ false };
 	};
 
 	namespace {

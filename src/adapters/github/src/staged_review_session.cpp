@@ -658,8 +658,16 @@ namespace bpr::adapters::github::detail {
 				application::record_tour_publication(Log.get(), aStage, &aPlan, nullptr, aStarted, aFailure);
 			}
 		};
+		// [[BPR-2628]]. A request refused because this publication's lease
+		// was revoked under it says so, rather than reading as a failed
+		// check or an unsent step: the connection was replaced.
+		const auto revoked   = [&] { return !aStop.stop_requested() && (!Lease || !Lease->active()); };
+		const auto leaseLost = [&] {
+			trace(core::tour_publication_stage::lease, false, core::operation_failure::unavailable);
+			return refused(step::lease, failure::unavailable);
+		};
 		const auto paused = [&](const record& aRecord, const staged_read_failure& aProblem, step aStep) {
-			auto result   = refused(aStep, aProblem.Failure, aProblem.Operation, aProblem.HttpStatus);
+			auto result   = revoked() ? leaseLost() : refused(aStep, aProblem.Failure, aProblem.Operation, aProblem.HttpStatus);
 			result.State  = status(aRecord);
 			result.Record = aRecord;
 			return result;
@@ -724,6 +732,11 @@ namespace bpr::adapters::github::detail {
 				}
 				std::optional<staged_read_failure> identityProblem;
 				const auto                         identity = observe_exact(aStop, false, leftLine, &identityProblem);
+				if (identityProblem || !identity) {
+					if (revoked()) {
+						return leaseLost();
+					}
+				}
 				if (identityProblem) {
 					return refused(step::identity_check, identityProblem->Failure, identityProblem->Operation, identityProblem->HttpStatus);
 				}
@@ -747,6 +760,9 @@ namespace bpr::adapters::github::detail {
 				trace(core::tour_publication_stage::baseline_read, true);
 				const auto baseline = observe_staged(request(current, aPlan.Compatibility ? operation::list_issue_comments : operation::list_reviews), aStop);
 				if (!baseline) {
+					if (revoked()) {
+						return leaseLost();
+					}
 					return refused(step::baseline_read, baseline.error().Failure, aPlan.Compatibility ? operation::list_issue_comments : operation::list_reviews, baseline.error().HttpStatus);
 				}
 				trace(core::tour_publication_stage::baseline_read);
@@ -882,6 +898,9 @@ namespace bpr::adapters::github::detail {
 					if (refused != nullptr && refused->Transmission == github_mutation_transmission::definitely_not_sent
 						&& (refused->Failure == application::review_mutation_failure::target_moved || refused->Failure == application::review_mutation_failure::stale_head)) {
 						return { current.Published ? state::description_attention : state::conflict, current, refused->Failure };
+					}
+					if (revoked()) {
+						return paused(current, { failure::unavailable }, step::lease);
 					}
 					return { status(current), current };
 				}

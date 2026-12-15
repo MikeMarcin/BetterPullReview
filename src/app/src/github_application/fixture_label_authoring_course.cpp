@@ -176,6 +176,7 @@ namespace bpr::app {
 		return {
 			.Snapshot = snapshot ? std::optional{ snapshot->Snapshot.value() } : std::nullopt,
 			.Reading  = implementation->WindowRead->state().PendingPullRequest.has_value() || implementation->RereadOwed || implementation->RereadQueued,
+			.Lease    = [&]() -> application::review_mutation_transport { auto lease = implementation->WindowRead->mutation_transport(); return lease && lease->active() ? lease : nullptr; }(),
 		};
 	}
 

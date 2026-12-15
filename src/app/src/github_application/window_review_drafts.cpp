@@ -94,10 +94,13 @@ namespace bpr::app {
 		if (TourPublication) {
 #if defined(BPR_BUILD_TESTING)
 			// [[BPR-2265]]. A fixture window's lease, when it has one, is read
-			// at each call as the shipped factory reads it.
+			// at each call as the shipped factory reads it. [[BPR-2628]] The
+			// session holds it as the shipped provider does, so a reread that
+			// revoked it would stop the running publication here too.
 			auto tourFactory = [configuration, binding, server = ReviewSubmissionServer, description = WindowRead->accepted_snapshot()->PullRequest.Body, log = DiagnosticLog, window = std::weak_ptr<const application::publication_lease>{ PublicationLease },
 								leased = WindowRead->mutation_transport() != nullptr]() -> std::expected<std::unique_ptr<application::review_submission_port>, application::review_mutation_failure> {
-				if (leased && !application::publication_lease::read(window)) {
+				auto held = application::publication_lease::read(window);
+				if (leased && !held) {
 					return std::unexpected(application::review_mutation_failure::unavailable);
 				}
 				{
@@ -110,7 +113,7 @@ namespace bpr::app {
 				if (!store) {
 					return std::unexpected(application::review_mutation_failure::unavailable);
 				}
-				return detail::make_staged_review_fixture_provider(server, std::move(*store), binding, description, log);
+				return detail::make_staged_review_fixture_provider(server, std::move(*store), binding, description, log, std::move(held));
 			};
 			if (designatedLive) {
 				// As a shipped build: the publishing connection, qualified.

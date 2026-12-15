@@ -432,6 +432,11 @@ namespace bpr::app {
 		[[nodiscard]] auto step_failure(const application::staged_publication_result& aResult) -> step_failure_words
 		{
 			using failure = application::review_mutation_failure;
+			// [[BPR-2628]]. Refused before it was sent because the publishing
+			// connection was replaced under the running publication.
+			if (aResult.Diagnosis && aResult.Diagnosis->Step == application::staged_publication_step::lease) {
+				return { "Connection replaced", "stopped: the publishing connection was replaced" };
+			}
 			switch (aResult.Failure.value_or(failure::unavailable)) {
 			case failure::refused_by_server:
 			case failure::refused_not_published:  return { "Refused by GitHub", "was refused by GitHub" };

@@ -2537,6 +2537,7 @@ namespace bpr::app::detail {
 			// kept, so a course that reads them still reads the truth.
 			bool                                             RepeatSessions          = false;
 			bool                                             RepeatSetupBootstrap    = false;
+			bool                                             WindowMutationLease     = false;
 			bool                                             LargeReviewForeignPosts = false;
 			bool                                             ThreadOriginalCommits   = false;
 			bool                                             ReviewTourCourse        = false;
@@ -3857,7 +3858,7 @@ namespace bpr::app::detail {
 			return QJsonDocument{ QJsonObject{ { "data", QJsonObject{ { "repository", QJsonObject{ { "id", QStringLiteral("R_freshness") }, { "pullRequest", pull } } } } } } }.toJson(QJsonDocument::Compact).toStdString();
 		}
 
-		class fixture_recorded_wire_transport final
+		class fixture_recorded_wire_transport
 			: public github_wire_transport_port,
 			  public application::git_smart_transport_factory_port
 		{
@@ -4842,6 +4843,24 @@ namespace bpr::app::detail {
 			bool                                     SnapshotRead;
 		};
 
+		/// \brief [[BPR-2628]]. The account's recorded wire, which the
+		/// shipped provider also takes for a mutation wire: it mints the
+		/// window's review mutation lease over it. Nothing is ever sent on
+		/// it; a publication course sends through its own synthetic server.
+		class fixture_leasing_wire_transport final
+			: public fixture_recorded_wire_transport,
+			  public adapters::github::detail::github_mutation_wire_transport
+		{
+		public:
+			using fixture_recorded_wire_transport::fixture_recorded_wire_transport;
+
+			[[nodiscard]] auto perform_review_mutation(const adapters::github::detail::github_mutation_wire_request& /*aRequest*/, std::stop_token /*aStop*/, adapters::github::detail::github_mutation_transmission_witness /*aWitness*/)
+				-> adapters::github::detail::github_mutation_wire_completion override
+			{
+				return adapters::github::detail::github_mutation_wire_error{ };
+			}
+		};
+
 		class fixture_transport_factory final
 			: public github_wire_transport_factory_port
 		{
@@ -4853,7 +4872,7 @@ namespace bpr::app::detail {
 					std::make_shared<fixture_recorded_wire_transport>(
 						State, fixture_transport_role::bootstrap)
 				}
-				, AccountTransport{ std::make_shared<fixture_recorded_wire_transport>(State, fixture_transport_role::account) }
+				, AccountTransport{ State->WindowMutationLease ? std::make_shared<fixture_leasing_wire_transport>(State, fixture_transport_role::account) : std::make_shared<fixture_recorded_wire_transport>(State, fixture_transport_role::account) }
 				, AnonymousTransport{ std::make_shared<fixture_recorded_wire_transport>(State, fixture_transport_role::anonymous) }
 			{
 			}
@@ -6948,6 +6967,7 @@ namespace bpr::app::detail {
 				|| aOptions.IndependentWindowReads;
 			Recording->RepeatSetupBootstrap = aOptions.SetupUnconfiguredEnterprise;
 			Recording->RepeatReads          = aOptions.RepeatReadSessions || aOptions.LoseFirstReviewMutationResult;
+			Recording->WindowMutationLease  = aOptions.WindowMutationLease;
 			// [[BPR-1741]]. Two others gave the first thread's first post
 			// a thumbs up.
 			Recording->ReactionsServed       = aOptions.ServesReactions;

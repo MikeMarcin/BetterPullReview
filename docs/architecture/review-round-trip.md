@@ -392,9 +392,16 @@ request binding before admission, and the coordinator/provider re-observe the
 target during execution. The provider does not decide its own designation.
 
 The application host exposes only an opaque mutation transport lease minted for
-one accepted snapshot. Replacing the pull-request identity, profile, account, or
-accepted snapshot and shutting down the host revoke the shared monotonic state
-seen by every retained copy. A revoked lease makes both the live factory and the
+the authority of an accepted snapshot: its profile, host, account and viewer,
+access mode, repository and pull request. Replacing any of those, and shutting
+down the host, revoke the shared monotonic state seen by every retained copy.
+A later snapshot of the same authority keeps the lease ([[BPR-2628]]): a
+publication's own comments change the pull request and the window reads it
+again between its steps, so revoking there stopped every multi-step tour
+part-way. The publication still checks head, target and acting identity before
+each write, and a moved pull request is its conflict. A publication whose lease
+is revoked under it stops before its next request and reports the replaced
+connection (`staged_publication_step::lease`). A revoked lease makes both the live factory and the
 provider protocol return `unavailable` before transport use. Separately, each
 accepted asynchronous publication owns a monotonic stop source. Supersession,
 explicit cancellation, and shutdown request stop; the same token reaches both
@@ -758,7 +765,9 @@ moved or changed pull request:
 | Stale head or moved target | Ask the window to read the pull request again (`set_reread_request`); never sent until the reviewer submits again |
 | Anything else, or a second refusal | Show the reason's sentence and stop |
 
-Every reread replaces the window's publishing lease. [[BPR-2265]]: no
+A reread that changes the account, profile, host or pull request replaces the
+window's publishing lease; one that changes none of them keeps it
+([[BPR-2628]]). [[BPR-2265]]: no
 publication factory holds a lease. The window records its current lease on
 the decision lane each time it builds a factory (on composition and on a
 repair), and each factory call reads it through a weak reference, as inline

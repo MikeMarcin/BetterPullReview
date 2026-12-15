@@ -2014,6 +2014,53 @@ namespace {
 			   "shutdown revokes every retained mutation lease synchronously");
 	}
 
+	/// [[BPR-2628]]. A reread of the same pull request by the same account
+	/// keeps the mutation lease a running publication holds, whatever else
+	/// it changed; opening another pull request replaces it.
+	auto test_same_authority_reread_keeps_mutation_lease() -> void
+	{
+		host_fixture fixture;
+		const auto   lease = establish_native_session(fixture);
+		fixture.Host.dispatch(core::open_pull_request_intent{
+			.Repository = { .Owner = "openai", .Name = "better-pull-review" },
+			.Number     = core::pull_request_number{ 27U },
+		});
+		const auto first = fixture.Provider.PullRequests.front().Request;
+		fixture.Provider.PullRequests.front().Completion(application::github_pull_request_success{ .Request = first, .Snapshot = snapshot(first) });
+		fixture.Lane.run_next();
+		const auto held = fixture.Host.accepted_review_mutation_transport();
+		expect(held != nullptr && held->active() && lease->MutationLeases.size() == 1U, "the accepted snapshot takes one mutation lease");
+
+		// A publication's own comment changes the pull request; the app
+		// reads it again, and then again with a moved head.
+		for (const auto& head : { "2222222222222222222222222222222222222222", "3333333333333333333333333333333333333333" }) {
+			fixture.Host.dispatch(core::refresh_pull_request_intent{ });
+			const auto again           = fixture.Provider.PullRequests.back().Request;
+			auto       reread          = snapshot(again);
+			reread.Snapshot            = core::provider_snapshot_id{ fixture.Provider.PullRequests.size() + 90U };
+			reread.PullRequest.HeadOid = application::commit_oid{ head };
+			fixture.Provider.PullRequests.back().Completion(application::github_pull_request_success{ .Request = again, .Snapshot = reread });
+			fixture.Lane.run_next();
+			expect(fixture.Host.accepted_snapshot() && fixture.Host.accepted_snapshot()->Snapshot == reread.Snapshot, "the reread is accepted");
+			expect(fixture.Host.accepted_review_mutation_transport() == held && held->active() && lease->MutationLeases.size() == 1U,
+				   "a reread of the same pull request by the same account keeps the lease a running publication holds");
+		}
+
+		fixture.Host.dispatch(core::open_pull_request_intent{
+			.Repository = { .Owner = "openai", .Name = "better-pull-review" },
+			.Number     = core::pull_request_number{ 28U },
+		});
+		expect(!held->active() && fixture.Host.accepted_review_mutation_transport() == nullptr, "opening another pull request revokes the lease at once");
+		const auto other             = fixture.Provider.PullRequests.back().Request;
+		auto       next              = snapshot(other);
+		next.PullRequest.PullRequest = core::pull_request_id{ 82U };
+		fixture.Provider.PullRequests.back().Completion(application::github_pull_request_success{ .Request = other, .Snapshot = next });
+		fixture.Lane.run_next();
+		const auto replaced = fixture.Host.accepted_review_mutation_transport();
+		expect(replaced != nullptr && replaced != held && replaced->active() && !held->active() && lease->MutationLeases.size() == 2U,
+			   "the other pull request takes a new lease; the old one stays revoked");
+	}
+
 	/// [[BPR-1177]]. The accepted account's publication catalog: present with
 	/// no pull request snapshot, under exactly that account's identity, absent
 	/// for a wire that cannot carry publication, and withdrawn with the identity.
@@ -7888,6 +7935,7 @@ auto main() -> int
 	bpr::tests::run_qualification_case("test_enrollment_acceptance_snapshot_and_exact_delete", &test_enrollment_acceptance_snapshot_and_exact_delete);
 	bpr::tests::run_qualification_case("test_accepted_publication_account", &test_accepted_publication_account);
 	bpr::tests::run_qualification_case("test_retained_mutation_lease_is_revoked_on_shutdown", &test_retained_mutation_lease_is_revoked_on_shutdown);
+	bpr::tests::run_qualification_case("test_same_authority_reread_keeps_mutation_lease", &test_same_authority_reread_keeps_mutation_lease);
 	bpr::tests::run_qualification_case("test_accepted_snapshot_handoff_and_exact_invalidation", &test_accepted_snapshot_handoff_and_exact_invalidation);
 	bpr::tests::run_qualification_case("test_running_idleness_is_distinct_from_shutdown_quiescence", &test_running_idleness_is_distinct_from_shutdown_quiescence);
 	bpr::tests::run_qualification_case("test_success_projection_is_safe_atomic_and_conversation_complete", &test_success_projection_is_safe_atomic_and_conversation_complete);
