@@ -863,6 +863,19 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2632]]. Address feedback with no draft associated opens Author on
+	/// Workflow and no folder chooser: the course presses Choose Existing….
+	/// With a draft associated the press opened it, and nothing is asked.
+	void choose_worktree_after_address_feedback(qt::workbench_window& aWindow)
+	{
+		if (aWindow.showing_local_draft() || !aWindow.address_feedback_asking()) {
+			return;
+		}
+		const auto choose = [&] { return aWindow.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorChooseWorktree")); };
+		require([&] { return aWindow.current_modality() == qt::review_modality::author && choose() != nullptr && choose()->isVisible(); }, "Author's Choose Existing…");
+		choose()->click();
+	}
+
 	/// [[BPR-2575]]. A separate profile, the fixture agent, and the real
 	/// Git and GitHub dispatches. The driver owns the branch and reads
 	/// both the commits and the threads back independently after exit.
@@ -907,6 +920,7 @@ namespace {
 		});
 		say("feedback-response:1 Address feedback");
 		aWindow.address_feedback_action()->trigger();
+		choose_worktree_after_address_feedback(aWindow);
 		require([&] { return aWindow.showing_local_draft() && aWindow.author_feedback_page()->isVisible(); }, "the associated draft");
 		auto* const implement = aWindow.feedback_implement_button();
 		if (!wait_for([&] { return aWindow.feedback_stage_shown() == core::feedback_stage::proposal && implement->isVisible() && implement->isEnabled(); }, "the fixture agent proposed fixes", std::chrono::seconds{ 90 })) {
@@ -951,6 +965,7 @@ namespace {
 				"Address feedback on the authored pull request");
 		aWindow.set_author_folder_chooser([path = QString::fromStdString(aOptions.Path)](const QString&, const QString&) { return path; });
 		aWindow.address_feedback_plain_action()->trigger();
+		choose_worktree_after_address_feedback(aWindow);
 		require([&] {
 			const auto& worktree = aWindow.author_worktree();
 			if (worktree.Outcome && worktree.Outcome->Refusal != core::worktree_refusal::none) {

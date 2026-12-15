@@ -1868,6 +1868,9 @@ namespace bpr::qt {
 		void toggle_feedback_selection(const std::string& aItem);
 		/// \brief Pull Request › Address Feedback Without an Agent.
 		[[nodiscard]] auto address_feedback_plain_action() const noexcept -> QAction* { return AddressFeedbackPlainAction; }
+		/// \brief [[BPR-2632]]. A press of Address feedback waiting in Author
+		/// for the worktree of the pull request shown.
+		[[nodiscard]] auto address_feedback_asking() const noexcept -> bool { return FeedbackWorktreeAsked.has_value(); }
 		[[nodiscard]] auto feedback_accept_all_button() const noexcept -> QPushButton* { return FeedbackAcceptAllButton; }
 		/// \brief RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items: the
 		/// composition's change run as it stands, whether a fix run may start
@@ -3859,12 +3862,15 @@ namespace bpr::qt {
 		bool                                 AddressFeedbackOffered = false;
 		QAction*                             AddressFeedbackAction  = nullptr;
 		std::optional<address_feedback_wait> AddressFeedbackWaiting;
-		bool                                 FeedbackTabWanted  = false;
-		QWidget*                             AuthorFeedbackPage = nullptr;
-		QLabel*                              FeedbackHeading    = nullptr;
-		QLabel*                              FeedbackHeadState  = nullptr;
-		QLabel*                              FeedbackHeadDetail = nullptr;
-		QLabel*                              FeedbackItemsNote  = nullptr;
+		bool                                 FeedbackTabWanted = false;
+		/// [[BPR-2632]]. The pull request whose press Author is asking a
+		/// worktree for: a folder given while it is shown opens on Feedback.
+		std::optional<core::pull_request_checkout> FeedbackWorktreeAsked;
+		QWidget*                                   AuthorFeedbackPage = nullptr;
+		QLabel*                                    FeedbackHeading    = nullptr;
+		QLabel*                                    FeedbackHeadState  = nullptr;
+		QLabel*                                    FeedbackHeadDetail = nullptr;
+		QLabel*                                    FeedbackItemsNote  = nullptr;
 		/// RFC-BPR-0122 ([[BPR-2106]]). The read Feedback's items come from,
 		/// the items and placements shown, the anchors last asked about (for
 		/// which candidate), and the list's widgets.

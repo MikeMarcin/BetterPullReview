@@ -5952,8 +5952,25 @@ namespace {
 			}
 			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_OFFERED:header=1:menu=1:mode=" << (aWindow.current_modality() == bpr::qt::review_modality::author ? "author" : "other")
 								  << '\n';
-			aWindow.set_author_folder_chooser([](const QString&, const QString&) { return QString::fromStdString(AttendedAddressFeedbackWorktree); });
+			// [[BPR-2632]]. The press opens Author on Workflow and no chooser;
+			// Choose Existing… there asks for the folder.
+			const auto chooserOpened = std::make_shared<int>(0);
+			aWindow.set_author_folder_chooser([chooserOpened](const QString&, const QString&) {
+				++*chooserOpened;
+				return QString::fromStdString(AttendedAddressFeedbackWorktree);
+			});
 			address->click();
+			auto* const choose = aWindow.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorChooseWorktree"));
+			auto* const tabs   = aWindow.author_tabs();
+			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_ASKED:chooser=" << *chooserOpened
+								  << ":mode=" << (aWindow.current_modality() == bpr::qt::review_modality::author ? "author" : "other")
+								  << ":tab=" << (tabs == nullptr ? QString{ } : tabs->tabText(tabs->currentIndex()))
+								  << ":choose=" << (choose != nullptr && choose->isVisibleTo(&aWindow) ? 1 : 0) << '\n';
+			if (choose == nullptr) {
+				aFinish(QStringLiteral("ATTENDED_ADDRESS_FEEDBACK_FAILED:no Choose Existing… in Author's worktree row"));
+				return true;
+			}
+			choose->click();
 			aStage = 21;
 			return false;
 		}

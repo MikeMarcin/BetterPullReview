@@ -4950,8 +4950,13 @@ function(bpr_verify_app_source_tree app_source_root)
     # what they offer. Creation and push still start only from their own
     # buttons: no grant, provider, transport, mutation or publication path
     # is added.
+    # [[BPR-2632]] reseal over 281016c8b. main.cpp's tests-on Address
+    # feedback stage counts the folder chooser, reports that the press
+    # opened Author on Workflow without it, and presses Choose Existing...
+    # itself. Only that attended stage changed: no grant, provider,
+    # transport, mutation or publication path is added.
     set(bpr_expected_production_app_manifest_digest
-        "845f6d88857db9b16a5bc095bd10e96a03562766f5522cb1c33b5926061c1b40"
+        "2a6455c1e9b12c13c0f13b05c80a04f5d63d8371bfa9fc931dbcb81d71d44c92"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

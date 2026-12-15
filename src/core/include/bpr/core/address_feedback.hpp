@@ -68,13 +68,16 @@ namespace bpr::core {
 		wait,
 		/// Open the associated local draft, in Author, on Feedback.
 		open_feedback,
-		/// Ask for the worktree with the folder chooser, then judge it.
-		choose_worktree,
+		/// Open Author on its Workflow tab, where the worktree row and This
+		/// update ask for the worktree. No folder chooser opens by itself
+		/// ([[BPR-2632]]); a folder the author then gives is judged, and an
+		/// accepted one opens on Feedback.
+		ask_for_worktree,
 	};
 	[[nodiscard]] auto stable_name(address_feedback_step aStep) noexcept -> std::string_view;
 
-	/// \brief The step for a press: an associated draft opens; otherwise a
-	/// worktree is asked for once the pull request's head is read.
+	/// \brief The step for a press: an associated draft opens; otherwise
+	/// Author asks for a worktree once the pull request's head is read.
 	[[nodiscard]] auto decide_address_feedback(bool aPullRequestRead, bool aAssociated) noexcept -> address_feedback_step;
 
 	/// \brief How the author's worktree stands to the pull request it answers.

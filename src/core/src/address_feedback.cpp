@@ -51,9 +51,9 @@ namespace bpr::core {
 	auto stable_name(const address_feedback_step aStep) noexcept -> std::string_view
 	{
 		switch (aStep) {
-		case address_feedback_step::wait:            return "wait";
-		case address_feedback_step::open_feedback:   return "open_feedback";
-		case address_feedback_step::choose_worktree: return "choose_worktree";
+		case address_feedback_step::wait:             return "wait";
+		case address_feedback_step::open_feedback:    return "open_feedback";
+		case address_feedback_step::ask_for_worktree: return "ask_for_worktree";
 		}
 		return "wait";
 	}
@@ -63,7 +63,7 @@ namespace bpr::core {
 		if (aAssociated) {
 			return address_feedback_step::open_feedback;
 		}
-		return aPullRequestRead ? address_feedback_step::choose_worktree : address_feedback_step::wait;
+		return aPullRequestRead ? address_feedback_step::ask_for_worktree : address_feedback_step::wait;
 	}
 
 	auto stable_name(const feedback_head_state aState) noexcept -> std::string_view
