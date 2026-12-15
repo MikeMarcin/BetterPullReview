@@ -268,11 +268,16 @@ if(BPR_BUILD_QT)
         # commit observer with that jitter; the declaration is test-build only.
         target_compile_definitions(better_pull_review_composition PRIVATE BPR_SQLITE_TESTING=1)
     endif()
-    add_library(
-        BetterPullReview::Composition
-        ALIAS
-        better_pull_review_composition
-    )
+    # [[BPR-2631]]. More than a hundred macOS Debug test drivers would
+    # otherwise each carry the same code and Mach-O symbol tables. Reuse
+    # the app's compiled objects, including their full debug information.
+    if(BPR_SHARE_TEST_COMPOSITION)
+        add_library(better_pull_review_test_composition SHARED $<TARGET_OBJECTS:better_pull_review_composition>)
+        target_link_libraries(better_pull_review_test_composition PUBLIC better_pull_review_composition)
+        add_library(BetterPullReview::Composition ALIAS better_pull_review_test_composition)
+    else()
+        add_library(BetterPullReview::Composition ALIAS better_pull_review_composition)
+    endif()
 
     target_link_libraries(
         better_pull_review_composition
@@ -773,7 +778,8 @@ if(BPR_BUILD_QT)
     target_link_libraries(
         app_better_pull_review
         PRIVATE
-            BetterPullReview::Composition
+            # Keep the application itself static even in a tests-enabled build.
+            better_pull_review_composition
             better_pull_review_command_line
     )
     # [[BPR-1901]]. Keep the volatile source fingerprint out of main.cpp and
