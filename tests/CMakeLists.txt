@@ -1496,11 +1496,15 @@ if(NOT bpr_automated_executables)
         "against an empty manifest."
     )
 endif()
+if(TARGET better_pull_review_test_composition)
+    # [[BPR-2631]]. Scan the code that moved out of the test executables too.
+    list(APPEND bpr_automated_executables better_pull_review_test_composition)
+endif()
 list(LENGTH bpr_automated_executables bpr_automated_executable_count)
 message(
     STATUS
     "bpr: live_mutation_isolation covers ${bpr_automated_executable_count} "
-    "non-production executables"
+    "non-production binaries"
 )
 
 # The manifest embeds $<TARGET_FILE:...>, whose value differs per
@@ -1525,6 +1529,18 @@ file(
     OUTPUT "${bpr_automated_executable_manifest}"
     CONTENT "${bpr_automated_executable_files}"
 )
+
+if(BPR_SHARE_TEST_COMPOSITION)
+    bpr_add_network_isolated_test(
+        NAME macos_test_composition_linkage
+        COMMAND "${CMAKE_COMMAND}"
+            "-DDRIVER=$<TARGET_FILE:test_setup_destination_public_path>"
+            "-DAPPLICATION=$<TARGET_FILE:app_better_pull_review>"
+            "-DLIBRARY=$<TARGET_FILE:better_pull_review_test_composition>"
+            "-DMANIFEST=${bpr_automated_executable_manifest}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/macos_test_composition.cmake"
+    )
+endif()
 
 # The MSVC linker consumes the COFF symbol table, so `dumpbin /symbols` reports
 # only a section summary for a linked image and the binary half of the guard

@@ -115,6 +115,14 @@ if(BPR_BUILD_FUZZERS)
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -fsanitize=address,undefined")
     string(APPEND CMAKE_SHARED_LINKER_FLAGS " -fsanitize=address,undefined")
 endif()
+# [[BPR-2631]]. Keep this out of release configuration inputs, even if a
+# developer explicitly requests it in a build that cannot use it.
+include(CMakeDependentOption)
+cmake_dependent_option(
+    BPR_SHARE_TEST_COMPOSITION "Share the composition across macOS Debug tests" ON
+    "BUILD_TESTING;BPR_BUILD_QT;CMAKE_SYSTEM_NAME STREQUAL Darwin;CMAKE_BUILD_TYPE STREQUAL Debug;NOT CMAKE_CONFIGURATION_TYPES;NOT BPR_BUILD_FUZZERS"
+    OFF
+)
 # [[BPR-2575]]. Record the same opt-in state on cold and warm configure.
 option(BPR_BUILD_LIVE_FEEDBACK_COURSE "Build the manual BPR-Test feedback course on macOS" OFF)
 # [[BPR-1442]]. RFC-BPR-0081's C++ identifier parser evaluation harness, in

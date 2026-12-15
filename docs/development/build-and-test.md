@@ -204,6 +204,26 @@ another preset, change the local `CompileFlags.CompilationDatabase` path to
 that preset's build tree (for example `build/windows-dev`) and restore
 `build/dev` before committing. Do not commit a compile database.
 
+## macOS Debug build size
+
+In `dev`, more than a hundred end-to-end test executables use the same
+application code. Linking it statically puts a copy of that code and its
+symbol tables in each executable. The tests now load one
+`build/dev/src/app/libbetter_pull_review_test_composition.dylib` per build
+tree. Keep the build tree available when you run a test. The app still
+links the composition statically. Debug symbols and the test selection
+stay intact.
+
+This applies to single-configuration macOS Debug builds with Qt and tests
+enabled, excluding fuzz builds. To compare with static test executables,
+configure with `-DBPR_SHARE_TEST_COMPOSITION=OFF`. Set it back to `ON`
+to restore sharing. Reconfigure and rebuild an idle tree to replace the
+old executables. A focused build only replaces the targets it relinks.
+
+To check logical sizes on macOS, run `du -Ahd 2 build` and
+`du -Ahd 1 build/dev/tests`. Each worktree and preset still has its own
+outputs. The compiler cache limit below applies only to the cache.
+
 ## Shared compiler cache
 
 Every checkout and worktree used to compile the whole graph from nothing.
