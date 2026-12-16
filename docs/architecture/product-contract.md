@@ -586,6 +586,8 @@ Each document's own chats are in the drawer beside it, as before: **Chats**
 beside the Feedback report, **Tour** beside the tour's tab. Review keeps
 Comments, Tour and Agent, and a tour is followed there: Start tour, a
 tour's link or Open in tour asked for in Author puts the window in Review.
+A stop's place pressed in the tour's tab opens its file's tab in Author,
+with no follower beside it; the tour's tab stays one press back.
 
 A local draft's file is a **document tab** ([[BPR-2642]]; the owner,
 2026-12-15: "If I click open first file it goes to review tab, not author,

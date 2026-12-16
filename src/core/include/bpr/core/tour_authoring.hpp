@@ -107,8 +107,9 @@ namespace bpr::core {
 
 	/// \brief [[BPR-2653]]. The mode a tour is followed in.
 	/// \param aShown The mode the window shows.
-	/// \param aPlaceFromTourTab A stop's place was pressed in the tour's own
-	/// tab, which stands in Author alone.
+	/// \param aPlaceFromTourTab The tour's own surface asked for a stop's
+	/// place: pressed in the tour's tab, or a stop gone to as that tab opens.
+	/// In Author the tour has no other surface.
 	/// \details The owner, 2026-12-16: "I'm not sure that the tour drawer
 	/// tab or feedback drawer tab justify their existence anymore", and "in
 	/// author that is, in review tour tab is still fine." Author's drawer has

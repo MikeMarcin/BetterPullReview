@@ -572,13 +572,19 @@ gives Author's own tabs. Built by [[BPR-2653]]:
   **Edit tour** as before.
 - **A tour is followed in Review.** Start tour, a tour's link, Open in tour
   and Import, asked for in Author, put the window in Review, where the
-  follower is; before this they stayed in Author on its Tour tab. A stop's
-  place pressed in the tour's own tab still opens that file's tab beside the
-  tour's, in Author: the author is writing, not following.
+  follower is; before this they stayed in Author on its Tour tab.
+- **A stop's place pressed in the tour's tab keeps Author.** It still opens
+  that file's tab beside the tour's ("Code and explanation stay together"),
+  and the drawer beside it is Author's Workflow and Agent: no follower
+  stands there, where one did. The tour's tab is one press back in the
+  strip, and each stop's card in it has Accept. Stepping through the stops
+  beside the code, with Accept and **Edit tour**, is Review's Tour tab.
 
 The core decides (`core::decide_drawer_tabs`, `core::route_drawer_tab`,
 `core::tour_follow_mode`). AC04 ("Beside a file's tab the drawer's Tour tab
 shows the tour to follow") now holds in Review; AC03 and AC06 are unchanged.
+The entry-point table's **Edit tour** row is Review's: the author follows
+their own tour there.
 
 ## Cards
 

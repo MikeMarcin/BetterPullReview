@@ -1449,9 +1449,13 @@ namespace bpr::qt {
 		void close_tour_tab();
 		/// \brief RFC-BPR-0133 ([[BPR-2448]]). Follows the tour in the
 		/// drawer's Tour tab, beside the code: the drawer open on Tour, in
-		/// Review or, where the window already is, Author.
-		/// \param aKeepStep Arriving from the follower itself: the keyboard
-		/// stays where it is.
+		/// Review. [[BPR-2653]]: Author's drawer has no Tour tab, so a tour
+		/// followed from Author is followed in Review
+		/// (`core::tour_follow_mode`).
+		/// \param aKeepStep Arriving from the tour's own surface (the
+		/// follower, or a stop's place in the tour's tab): the keyboard stays
+		/// where it is, and in Author the window stays there with no
+		/// follower.
 		void follow_tour(bool aKeepStep = false);
 		/// \brief RFC-BPR-0133. Whether tour writing is offered to the
 		/// viewer: `core::tour_writing_offered` of the window's author case.

@@ -2975,9 +2975,11 @@ in front, and the core decides them (`core::decide_drawer_tabs`):
   the report's chats stay the drawer's one tab beside their document. A
   tour is followed in Review, where the Tour tab is: Start tour, a tour's
   link or Open in tour asked for in Author puts the window there
-  (`core::tour_follow_mode`), and a stop's place pressed in the tour's own
-  tab opens that file's tab in Author as before. The Tour tab asked for
-  while Author's row shows is remembered for Review and turns nothing
+  (`core::tour_follow_mode`). A stop's place pressed in the tour's own tab
+  opens that file's tab in Author as before, with Workflow and Agent beside
+  it and no follower; the tour's tab is one press back in the strip, and
+  Accept is on each stop's card there. The Tour tab asked for while
+  Author's row shows is remembered for Review and turns nothing
   (`core::route_drawer_tab`).
 - **Overview and Discuss** (either layout) show no document tab: their drawers and
   pages are their own, whatever tab is active behind them.

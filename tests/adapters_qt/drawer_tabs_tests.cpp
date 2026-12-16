@@ -534,6 +534,23 @@ namespace {
 		window.choose_modality(qt::review_modality::review);
 		settle();
 		expect(tray->currentIndex() == 1 && shown_tabs(*tray) == (std::vector{ 0, 1, 2 }), where + "and Review comes back on the Tour tab it was left on: tab " + std::to_string(tray->currentIndex()));
+		// A tour is followed in Review. From Author, Start tour, a tour's
+		// link and Open in tour go there; a place the tour's own surface asks
+		// for keeps Author, with no follower beside the code it opens.
+		tray->setCurrentIndex(0);
+		settle();
+		window.choose_modality(qt::review_modality::author);
+		settle();
+		tabs.front(file_tab);
+		window.follow_tour(true);
+		settle();
+		expect(window.current_modality() == qt::review_modality::author && authorHead->isVisibleTo(&window) && author->currentIndex() == 0 && workflow->isVisibleTo(&window) && !window.tour_editor()->isVisibleTo(&window),
+			   where + "a stop's place asked for by the tour's own surface keeps Author, on Workflow");
+		window.follow_tour();
+		settle();
+		expect(window.current_modality() == qt::review_modality::review && trayHeader->isVisibleTo(&window) && !authorHead->isVisibleTo(&window) && tray->currentIndex() == 1
+				   && held(window.drawer_tabs()) == (std::vector{ tab::comments, tab::tour, tab::agent }),
+			   where + "a tour followed from Author is followed in Review, on its Tour tab: tab " + std::to_string(tray->currentIndex()));
 		window.hide();
 	}
 
