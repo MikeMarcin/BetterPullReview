@@ -87,6 +87,44 @@ namespace bpr::core {
 	/// pull request exists, so a draft left there opens in Author.
 	[[nodiscard]] auto opening_mode(std::optional<author_case> aCase, std::optional<author_mode> aLeftIn, author_mode aOtherwise) noexcept -> author_mode;
 
+	/// \brief [[BPR-2652]]. Why Discuss is not offered where a window
+	/// stands, or none: it is offered.
+	enum class discuss_refusal : std::uint8_t {
+		none,
+		/// A local draft whose pull request does not exist yet has no
+		/// conversation.
+		no_pull_request,
+		/// The local draft's pull request exists, but the window has not
+		/// read its conversation: it holds none, or another pull request's.
+		conversation_unread,
+	};
+	[[nodiscard]] auto stable_name(discuss_refusal aRefusal) noexcept -> std::string_view;
+
+	/// \brief What a window knows when it decides whether Discuss is offered.
+	struct discuss_facts
+	{
+		/// The local draft shown; none on a pull request read from GitHub.
+		const local_draft* Draft = nullptr;
+		/// The pull request whose conversation the window has read: its
+		/// owner, its repository and its number, zero when it read none.
+		std::string_view ReadOwner;
+		std::string_view ReadRepository;
+		std::uint64_t    ReadNumber = 0U;
+	};
+
+	/// \brief [[BPR-2652]]. Decides whether Discuss is offered.
+	///
+	/// \details The owner, 2026-12-16, in Author on a pull request opened as
+	/// a local draft with a worktree: "discuss (cmd+3) doesn't work at all."
+	/// Discuss is the pull request's conversation. A pull request read from
+	/// GitHub always offers it. A local draft offers it once its pull request
+	/// exists (associated or linked, `draft_on_github`) and the window has
+	/// read that pull request's conversation, as Address feedback leaves it:
+	/// the same owner and repository (without regard to ASCII case, as GitHub
+	/// compares them) and number. Before the pull request exists Discuss
+	/// waits, as design `local-draft-pr-window-v1` draws it.
+	[[nodiscard]] auto discuss_refusal_of(const discuss_facts& aFacts) noexcept -> discuss_refusal;
+
 	/// \brief [[BPR-2642]]. The mode a local draft's code is read in when a
 	/// person asks for a file of it (a file chosen, Next file, Open first
 	/// file, a cited line).
