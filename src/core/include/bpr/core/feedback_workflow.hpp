@@ -11,12 +11,14 @@
 /// never kept as a mode: the same facts give the same stage. Nothing here
 /// starts a run, reads a file or talks to GitHub.
 
+#include "bpr/core/author_mode.hpp"
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace bpr::core {
@@ -86,6 +88,68 @@ namespace bpr::core {
 	[[nodiscard]] auto fix_the_failure(const feedback_list& aList) noexcept -> bool;
 	/// \brief The first decision's name: Fix the failure or Address feedback.
 	[[nodiscard]] auto feedback_workflow_words(const feedback_list& aList) noexcept -> std::string_view;
+
+	// --- Feedback in Author's Workflow checklist --------------------------------
+
+	/// \brief [[BPR-2653]]. Feedback's row of Author's Workflow checklist.
+	///
+	/// \details The owner, 2026-12-16, of Author's Tour and Feedback drawer
+	/// tabs: "I'm not sure that the tour drawer tab or feedback drawer tab
+	/// justify their existence anymore. Both could just be opened from a
+	/// button in workflow I think." The Feedback tab held a summary (the
+	/// stage, the counts, the branch's standing when it is a recovery task)
+	/// and Open Feedback Report. This row holds the same in one line, and
+	/// the report's own head says all of it in full.
+	struct feedback_workflow_row
+	{
+		/// The row exists: the draft is on GitHub, so its report is offered.
+		bool Shown = false;
+		/// The pull request's feedback was read for this draft. Until then
+		/// the row says so and counts nothing.
+		bool Read = false;
+		/// GitHub gave that read the review conversations.
+		bool           Conversations = false;
+		feedback_stage Stage         = feedback_stage::feedback;
+		/// The items to answer, and how many of them have no disposition.
+		std::size_t ToAnswer  = 0U;
+		std::size_t Undecided = 0U;
+		/// The worktree's branch and the pull request's must be brought
+		/// together before anything is answered (`feedback_head::recovery`).
+		bool Recovery = false;
+
+		auto operator==(const feedback_workflow_row&) const -> bool = default;
+	};
+
+	/// \brief Decides the row.
+	/// \param aOffered Feedback's report is offered: a draft on GitHub.
+	/// \param aList The items as read for this draft; null until they are.
+	/// \param aStage Where Feedback stands (`decide_feedback_stage`).
+	/// \param aRecovery The branch's standing is a recovery task.
+	[[nodiscard]] auto decide_feedback_workflow_row(bool aOffered, const feedback_list* aList, feedback_stage aStage, bool aRecovery) -> feedback_workflow_row;
+
+	/// \brief What the row says, in one line: "Not read yet", "Nothing to
+	/// answer", "The feedback, 4 to answer", "The proposal, 4 to answer, 3
+	/// undecided", "Changes and replies, 4 to answer, all decided",
+	/// "Published". Empty for a row not shown. What is undecided is said
+	/// except at the first stage with nothing decided, where what is to
+	/// answer already says it.
+	[[nodiscard]] auto feedback_row_words(const feedback_workflow_row& aRow) -> std::string;
+
+	/// \brief The checklist row's ID, and its one button's name.
+	inline constexpr std::string_view feedback_checklist_row_id  = "feedback";
+	inline constexpr std::string_view open_feedback_report_words = "Open Feedback Report";
+
+	/// \brief `aChecklist` with Feedback's row at the head of what is on
+	/// GitHub, before the update and the push that send what answering it
+	/// makes (last, where the checklist has no such rows); the checklist as
+	/// it was when the row is not shown.
+	/// \details The row is the author's own and never required: it changes
+	/// neither the checks not met nor whether the handoff is ready. Its mark
+	/// is stopped for a recovery task, not yet run while items wait at the
+	/// first stage or nothing was read, under way at the proposal and at
+	/// changes and replies, and seen done once the response is published or
+	/// the read found nothing to answer.
+	[[nodiscard]] auto with_feedback_row(author_checklist aChecklist, const feedback_workflow_row& aFeedback) -> author_checklist;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_FEEDBACK_WORKFLOW_HPP

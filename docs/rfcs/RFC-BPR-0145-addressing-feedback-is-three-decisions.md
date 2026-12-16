@@ -31,6 +31,20 @@ is Author's alone.)
 The full correction is in
 [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-feedback-is-a-report-in-a-document-tab-2026-12-15).
 
+## Owner correction: the stage is said in the Workflow, not in a drawer tab (2026-12-16)
+
+The owner: "I'm not sure that the tour drawer tab or feedback drawer tab
+justify their existence anymore. Both could just be opened from a button in
+workflow I think." And: "in author that is, in review tour tab is still
+fine." [[BPR-2653]] removes Author's Feedback tab from the drawer. The
+summary it kept is a **Feedback** row of Author's Workflow checklist: the
+stage by the names this RFC gives it (The feedback, The proposal, Changes
+and replies, Published), how many items are to answer and how many are
+undecided, a recovery task under it, and **Open Feedback Report**. The
+three decisions, their order and what each may do are unchanged, and are
+still made in the report. The full correction is in
+[RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-authors-drawer-has-no-feedback-tab-the-report-opens-from-the-workflow-2026-12-16).
+
 ## Problem and grounded current behavior
 
 The owner, on how a returned pull request should be answered

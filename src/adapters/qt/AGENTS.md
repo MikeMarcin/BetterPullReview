@@ -250,12 +250,24 @@ themes, rendering mechanics, and event translation.
   needs to move to a document tab report style"): `AuthorFeedbackPage` is a
   page of the document column under the tab keyed
   `core::feedback_report_key`, shown and hidden by `apply_report_surface`
-  like the agent's report, never a drawer page. The drawer's Feedback tab is
-  `AuthorFeedbackSummary`. Its asks leave as a `core::feedback_suggestion_plan`
-  through `local_draft_dispatch::SuggestFeedback` and its Chat as a
+  like the agent's report, never a drawer page. Its asks leave as a
+  `core::feedback_suggestion_plan` through
+  `local_draft_dispatch::SuggestFeedback` and its Chat as a
   `core::follow_up_subject`; the page starts no run. A test that needs the
   report opens it through a tab dispatch
   (`tests/support/document_tab_stand_in.hpp`), not by showing the page.
+- Author's drawer beside the code is Workflow and Agent, with no Tour and no
+  Feedback tab ([[BPR-2653]]; owner, 2026-12-16: "I'm not sure that the tour
+  drawer tab or feedback drawer tab justify their existence anymore. Both
+  could just be opened from a button in workflow I think.", and "in author
+  that is, in review tour tab is still fine"). The tour's tab and Feedback's
+  report open from rows of the Workflow checklist: `core::with_tour_row`
+  (button `authorReviewTour`) and `core::with_feedback_row` (button
+  `workbenchFeedbackOpenReport`, state from
+  `core::decide_feedback_workflow_row`, a recovery task under it as
+  `workbenchFeedbackStanding`). Add no drawer tab to Author for a document:
+  give the Workflow a row. Review keeps Comments, Tour and Agent, and a tour
+  is followed there (`core::tour_follow_mode`).
 - A local draft's file has a document tab ([[BPR-2642]]; owner, 2026-12-15:
   "then I have a file open without a document tab"). While a draft shows,
   the comparison shows a file exactly while the strip has the tab

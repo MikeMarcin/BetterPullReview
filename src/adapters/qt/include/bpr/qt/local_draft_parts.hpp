@@ -13,6 +13,7 @@
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/code_sample_painter.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/view_picker.hpp"
 
 #include <QObject>
@@ -117,6 +118,8 @@ namespace bpr::qt {
 		/// RFC-BPR-0133. Where the tour stands, for the checklist's Review
 		/// tour row.
 		core::tour_workflow_row Tour;
+		/// [[BPR-2653]]. Where Feedback stands, for the checklist's Feedback row.
+		local_draft_feedback_view Feedback;
 	};
 
 	/// \brief Lines chosen in the window's comparison: a file of the latest

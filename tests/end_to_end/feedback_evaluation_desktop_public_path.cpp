@@ -318,7 +318,7 @@ namespace {
 				button->click();
 			}
 			settle(aSession.Lanes);
-			expect(window.showing_local_draft() && window.author_tabs()->currentIndex() == 3, "the header reopens the associated draft on Feedback");
+			expect(window.showing_local_draft() && window.current_modality() == qt::review_modality::author && window.author_tabs()->count() == 2, "the header reopens the associated draft in Author, whose drawer has no Feedback tab");
 			expect(window.feedback_report_shown() && window.author_feedback_page()->isVisible(), "BPR-2634: Address feedback opens the report itself");
 		};
 		open("elsewhere.example", false);
@@ -360,21 +360,22 @@ try {
 	window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
 	settle(s.Lanes);
 	auto* const tabs = window.author_tabs();
-	expect(tabs != nullptr && tabs->isTabVisible(3) && tabs->tabText(3) == QStringLiteral("Feedback"), "the associated draft has Feedback");
-	tabs->setCurrentIndex(3);
-	settle(s.Lanes);
+	expect(tabs != nullptr && tabs->count() == 2 && tabs->tabText(0) == QStringLiteral("Workflow") && tabs->tabText(1) == QStringLiteral("Agent") && tabs->currentIndex() == 0,
+		   "BPR-2653: Author's drawer is Workflow and Agent, with no Feedback tab");
 	expect(window.feedback_shown().Items.size() == 4U, "four items to answer");
-	// [[BPR-2634]]. Author's Feedback tab is a summary; the report is a
-	// document's tab, opened from it, standing where the comparison stood.
+	// [[BPR-2653]] (owner, 2026-12-16: "Both could just be opened from a
+	// button in workflow I think"). Feedback is a row of the Workflow: where
+	// it stands and the button that opens its report, a document's tab
+	// standing where the comparison stood ([[BPR-2634]]).
 	{
-		auto* const summary = window.author_feedback_summary();
-		auto* const report  = window.author_feedback_page();
-		auto* const open    = window.feedback_open_report_button();
-		expect(summary != nullptr && summary->isVisibleTo(window.conversations_drawer()) && !window.feedback_report_shown() && !report->isVisible(),
-			   "BPR-2634: the drawer's Feedback tab is a summary, not the items");
-		expect(open != nullptr && open->isVisibleTo(summary) && open->text() == QStringLiteral("Open Feedback Report")
-				   && summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryCounts"))->text() == QStringLiteral("4 to answer."),
-			   "BPR-2634: the summary counts the items and offers the report");
+		auto* const workflow = window.local_draft()->workflow();
+		auto* const report   = window.author_feedback_page();
+		auto* const open     = window.feedback_open_report_button();
+		expect(workflow->isVisibleTo(window.conversations_drawer()) && !window.feedback_report_shown() && !report->isVisible(), "BPR-2653: the Workflow is in front, and the items are not in the drawer");
+		expect(open != nullptr && open->isVisibleTo(window.conversations_drawer()) && open->text() == QStringLiteral("Open Feedback Report")
+				   && workflow->row_text("feedback") == QStringLiteral("Feedback: The feedback, 4 to answer"),
+			   "BPR-2653: the Feedback row says the stage and what is to answer, and offers the report: " + workflow->row_text("feedback").toStdString());
+		capture(window, QStringLiteral("feedback-workflow-row"));
 		open->click();
 		settle(s.Lanes);
 		const auto& strip  = window.document_tabs()->tabs();
@@ -697,13 +698,16 @@ try {
 
 	// RFC-BPR-0145 AC01, AC13: an evaluation already made is current, so
 	// Feedback opens on the proposal again, and reading the items starts nothing.
-	tabs->setCurrentIndex(0);
+	tabs->setCurrentIndex(1);
 	settle(s.Lanes);
-	tabs->setCurrentIndex(3);
+	tabs->setCurrentIndex(0);
 	window.set_feedback_source(source(false));
 	settle(s.Lanes);
 	expect(s.Runs.size() == 1U && window.feedback_stage_shown() == core::feedback_stage::proposal && !address->isVisibleTo(feedback),
 		   "a prepared evaluation opens on the proposal with no run");
+	// [[BPR-2653]]. The Workflow's row follows the stage and the decisions.
+	expect(window.local_draft()->workflow()->row_text("feedback") == QStringLiteral("Feedback: The proposal, 4 to answer, all decided"),
+		   "BPR-2653: the Feedback row says the proposal and that every item is decided: " + window.local_draft()->workflow()->row_text("feedback").toStdString());
 
 	// RFC-BPR-0145 AC03: Iterate… about the selected item, with a conversation
 	// that instructs the agent. RFC-BPR-0123 AC02: neither changes what is run or granted.

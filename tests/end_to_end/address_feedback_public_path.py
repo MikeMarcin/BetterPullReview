@@ -197,7 +197,7 @@ def test_case(parent: Path, case: str) -> None:
     if case in ("matching", "ahead"):
         opened = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_ADDRESS_FEEDBACK_OPENED:")), "")
         state = "same" if case == "matching" else "ahead"
-        prefix = f"location={worktree}:pull-request=bpr-fixtures/conversations#418:mode=author:tab=Feedback:head={state}:words="
+        prefix = f"location={worktree}:pull-request=bpr-fixtures/conversations#418:mode=author:tab=Workflow:head={state}:words="
         expect(opened == "ATTENDED_ADDRESS_FEEDBACK_OPENED:" + opened.split(":", 1)[-1] and opened.split(":", 1)[-1].startswith(prefix),
                f"{case}: the worktree's associated draft opens in Author on Feedback with its head labelled: {opened or line or log[-800:]}")
         label = "At the pull request's head" if case == "matching" else "Ahead of the pull request"

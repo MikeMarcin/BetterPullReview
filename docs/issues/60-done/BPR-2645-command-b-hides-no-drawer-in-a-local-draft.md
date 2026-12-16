@@ -73,6 +73,17 @@ request's path is unchanged, and the course's pull request window takes the
 same code. That course runs under Cocoa and takes the keyboard on the
 desktop, so it was not run here (AGENTS.md: the owner's desktop is shared).
 
+## Owner verdict
+
+Attended session `29993bc4f280f1f875d47937854b3b35`, 2026-12-16. The owner
+accepted all seven of its candidates.
+
+| Candidate | Outcome | The owner |
+|---|---|---|
+| `command-b-drawers` | Accepted | No note passed on. |
+
+The look under "Left for the owner" below is taken.
+
 ## Left for the owner
 
 Overview and Discuss keep their rule: Overview keeps every drawer closed and

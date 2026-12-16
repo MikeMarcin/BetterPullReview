@@ -2089,17 +2089,28 @@ auto main(int argc, char** argv) -> int
 			window->resize(size);
 			settle();
 		}
-		// The follower. The first stop's place opens its file's tab at its
-		// lines: the tour's tab stays in the strip, and beside the code the
-		// drawer's Tour tab follows the tour, with none of the writer's
-		// controls. Accept and Edit tour are the author's.
+		// The first stop's place opens its file's tab at its lines, in
+		// Author: the tour's tab stays in the strip. [[BPR-2653]] (the owner,
+		// 2026-12-16: "I'm not sure that the tour drawer tab or feedback
+		// drawer tab justify their existence anymore"; "in author that is, in
+		// review tour tab is still fine"): Author's drawer beside that code
+		// is Workflow and Agent, with no Tour tab and no follower.
 		editor->go_to_stop(stop.Stop);
 		{
 			auto* const place = editor->findChild<QLabel*>(QStringLiteral("tourStopSource"));
 			expect(place != nullptr && place->isVisibleTo(page), "the open stop shows its place");
 			place->linkActivated(QStringLiteral("stop"));
 			wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path; }, "the stop's place opens its file's tab");
-			wait([&] { return editor->mode() == qt::tour_editor_mode::route && editor->isVisibleTo(run.drawer()); }, "and the drawer's Tour tab follows the tour beside it");
+			settle();
+			expect(window->current_modality() == qt::review_modality::author && window->drawer_tabs().Context == core::drawer_context::code && !window->drawer_tabs().holds(core::drawer_tab::tour)
+					   && window->author_tabs()->isVisibleTo(run.drawer()) && window->author_tabs()->count() == 2 && window->author_tabs()->currentIndex() == 0 && !editor->isVisibleTo(run.drawer())
+					   && std::ranges::any_of(window->document_tabs()->tabs(), [](const qt::document_tab_presentation& aTab) { return aTab.Tour; }),
+				   "the place keeps Author: Workflow and Agent beside the code, no Tour tab, and the tour's tab one press back in the strip");
+			// The follower is Review's: its Tour tab follows the tour beside
+			// the code, with none of the writer's controls. Accept and Edit
+			// tour are the author's.
+			window->follow_tour();
+			wait([&] { return window->current_modality() == qt::review_modality::review && editor->mode() == qt::tour_editor_mode::route && editor->isVisibleTo(run.drawer()); }, "and Review's Tour tab follows the tour beside it");
 			expect(window->tour_drawer_content() == core::tour_drawer_content::follower, "beside a file's tab the drawer holds the follower");
 			const auto hidden = [&](const QString& aName) {
 				const auto parts = run.drawer()->findChildren<QWidget*>(aName);

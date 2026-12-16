@@ -105,6 +105,22 @@ namespace bpr::core {
 	/// is invited, and anyone else with none has no Tour tab.
 	[[nodiscard]] auto decide_tour_drawer_content(overview_tour_kind aTour, bool aTourTabInFront, bool aWriting) noexcept -> tour_drawer_content;
 
+	/// \brief [[BPR-2653]]. The mode a tour is followed in.
+	/// \param aShown The mode the window shows.
+	/// \param aPlaceFromTourTab The tour's own surface asked for a stop's
+	/// place: pressed in the tour's tab, or a stop gone to as that tab opens.
+	/// In Author the tour has no other surface.
+	/// \details The owner, 2026-12-16: "I'm not sure that the tour drawer
+	/// tab or feedback drawer tab justify their existence anymore", and "in
+	/// author that is, in review tour tab is still fine." Author's drawer has
+	/// no Tour tab, so a tour is followed in Review, where the drawer's Tour
+	/// tab is: Start tour, a link to a published tour and Open in tour all
+	/// go there, from Author too. One thing keeps Author: a stop's place
+	/// pressed in the tour's tab, whose file opens beside that tab, one
+	/// press back (RFC-BPR-0133, "Code and explanation stay together"). The
+	/// author is writing then, not following.
+	[[nodiscard]] auto tour_follow_mode(author_mode aShown, bool aPlaceFromTourTab) noexcept -> author_mode;
+
 	/// \brief How many of a part's answers the author has seen.
 	struct tour_chat_seen
 	{

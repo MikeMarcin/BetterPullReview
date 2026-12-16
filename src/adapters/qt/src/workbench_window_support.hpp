@@ -82,12 +82,11 @@ namespace bpr::qt {
 	/// \brief Author's drawer tabs, in order: Workflow first (the owner,
 	/// v001: "it should become the first tab and become active when we enter
 	/// that mode"). There is no Notes tab (owner, v002).
+	/// [[BPR-2653]]. And no Tour or Feedback tab (owner, 2026-12-16: "Both
+	/// could just be opened from a button in workflow"): Workflow's Review
+	/// tour and Feedback rows open the tour's tab and Feedback's report.
 	constexpr int author_workflow_tab = 0;
-	constexpr int author_tour_tab     = 1;
-	constexpr int author_agent_tab    = 2;
-	/// \brief RFC-BPR-0122 ([[BPR-2105]]). Feedback, last, for a draft
-	/// associated with a pull request only.
-	constexpr int author_feedback_tab = 3;
+	constexpr int author_agent_tab    = 1;
 
 	/// \brief [[BPR-0775]]. Dif's resting size in the bottom-left corner, in logical pixels.
 	///

@@ -646,7 +646,7 @@ namespace {
 		present(missing, worktree_changes(core::local_push_state::ahead), "to-push");
 		expect(area->headline()->text() == QStringLiteral("Not on GitHub") && !visible_words(*page).contains(QStringLiteral("Ready")), "commits wait: nothing says Ready");
 		expect(area->row_text("branch") == QStringLiteral("Push feature/search: 2 commits to push") && area->row_text("create") == QStringLiteral("Create the draft pull request: After the push")
-				   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the Tour tab"),
+				   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the tour's tab"),
 			   "the steps in order: " + area->row_text("branch").toStdString());
 		expect(once("Push feature/search") && once("Create the draft pull request") && once("Not on GitHub"), "each is said once: " + visible_words(*page).toStdString());
 		expect(shows("localDraftPublicationCreate") == nullptr && shows("localDraftPublicationCheck") == nullptr && folded() && mark("create") == QStringLiteral("waiting"), "Push is the one button of the steps");

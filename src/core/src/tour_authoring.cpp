@@ -125,6 +125,11 @@ namespace bpr::core {
 		return aWriting ? tour_drawer_content::invitation : tour_drawer_content::nothing;
 	}
 
+	auto tour_follow_mode(const author_mode aShown, const bool aPlaceFromTourTab) noexcept -> author_mode
+	{
+		return aShown == author_mode::author && aPlaceFromTourTab ? author_mode::author : author_mode::review;
+	}
+
 	auto plan_tour_chats(const review_tour& aTour, const tour_agent_session& aSession, const std::optional<tour_proposal>& aProposal, const std::span<const tour_chat_seen> aSeen) -> std::vector<tour_chat_row>
 	{
 		auto rows = std::vector<tour_chat_row>{ };

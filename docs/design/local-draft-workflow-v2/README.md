@@ -118,6 +118,34 @@ and ready.
 - The Comments, Notes and Agent tabs of Revise's drawer.
 - The workflow's rarer states, as in round 1.
 
+## Owner correction (2026-12-16): the Workflow opens the tour and the Feedback report
+
+After this design was built, Author's drawer gained a Tour tab
+(RFC-BPR-0133) and a Feedback tab (RFC-BPR-0122). The owner, 2026-12-16:
+
+> I'm not sure that the tour drawer tab or feedback drawer tab justify their
+> existence anymore. Both could just be opened from a button in workflow I
+> think.
+
+And: "in author that is, in review tour tab is still fine."
+
+[[BPR-2653]] removes both from Author. The drawer beside the code is
+**Workflow** and **Agent**, and the checklist this design drew holds the two
+ways in as rows, each with one line of state and one button:
+
+- **Review tour**, under Prepare: "Not started", "Draft, 2 stops, 1 to
+  accept" or "Published", with **Prepare tour** or **Open tour**. It opens
+  the tour's tab.
+- **Feedback**, at the head of On GitHub, for a draft associated with a pull
+  request: the stage and what is left ("The proposal, 4 to answer, 3
+  undecided"), a recovery task under it when the branch must be recovered,
+  and **Open Feedback Report**. It opens the report's tab.
+
+The rows are the list's own: the same marks, the same line of state, the
+same buttons at the row's end. No panel, heading or second list was added
+for them. Review's drawer keeps Comments, Tour and Agent. The mockups below
+predate both tabs and are not redrawn.
+
 ## Renders
 
 As round 1's: Chrome's headless mode on a throwaway profile, one frame and

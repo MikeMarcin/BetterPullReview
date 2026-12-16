@@ -75,11 +75,15 @@ namespace bpr::core {
 		case drawer_context::tour:   return tabs_of(context, { drawer_tab::tour });
 		case drawer_context::code:   break;
 		}
-		const auto first = aFacts.Mode == author_mode::author ? drawer_tab::workflow : drawer_tab::comments;
-		if (aFacts.Tour == tour_drawer_content::nothing) {
-			return tabs_of(context, { first, drawer_tab::agent });
+		// [[BPR-2653]]. Author's own row: the tour's tab and Feedback's report
+		// are opened from Workflow, so the row has no tab for either.
+		if (aFacts.Mode == author_mode::author) {
+			return tabs_of(context, { drawer_tab::workflow, drawer_tab::agent });
 		}
-		return tabs_of(context, { first, drawer_tab::tour, drawer_tab::agent });
+		if (aFacts.Tour == tour_drawer_content::nothing) {
+			return tabs_of(context, { drawer_tab::comments, drawer_tab::agent });
+		}
+		return tabs_of(context, { drawer_tab::comments, drawer_tab::tour, drawer_tab::agent });
 	}
 
 	auto drawer_tab_in_front(const drawer_tabs& aTabs, const drawer_tab aChosen) noexcept -> drawer_tab
@@ -93,6 +97,10 @@ namespace bpr::core {
 	auto route_drawer_tab(const drawer_tabs& aTabs, const drawer_tab aWanted, const drawer_tab_ask aAsk) noexcept -> drawer_tab_route
 	{
 		if (aTabs.Context == drawer_context::code) {
+			// [[BPR-2653]]. Author's row (the one with Workflow) has no Tour tab.
+			if (aWanted == drawer_tab::tour && aTabs.holds(drawer_tab::workflow)) {
+				return { .Remember = true };
+			}
 			return { .Turn = true, .Remember = true };
 		}
 		if (aTabs.holds(aWanted)) {

@@ -1996,7 +1996,7 @@ namespace {
 				   "offered, it ends the Overview's title line and is in the Pull Request menu");
 			// Owner: "When I clicked address feedback it went to the author
 			// tab and immediately opened up a file/folder dialog which was
-			// confusing and wrong." From Review, with Author last on Tour.
+			// confusing and wrong." From Review, with Author last on Agent.
 			aWindow.author_tabs()->setCurrentIndex(1);
 			aWindow.choose_modality(qt::review_modality::review);
 			process_events();
@@ -2453,11 +2453,13 @@ namespace {
 		expect(window.author_tabs() != nullptr && window.author_tabs()->isVisibleTo(drawer) && window.author_tabs()->currentIndex() == 0 && window.author_tabs()->tabText(0) == QStringLiteral("Workflow")
 				   && !window.tray_tabs()->isVisibleTo(drawer) && window.local_draft()->workflow_page()->isVisibleTo(drawer),
 			   "Author's drawer opens on Workflow, its first tab");
-		// RFC-BPR-0122: Feedback is the fourth, hidden unless the draft is
-		// associated with a pull request.
-		expect(window.author_tabs()->count() == 4 && window.author_tabs()->tabText(1) == QStringLiteral("Tour") && window.author_tabs()->tabText(2) == QStringLiteral("Agent")
-				   && window.author_tabs()->tabText(3) == QStringLiteral("Feedback") && !window.author_tabs()->isTabVisible(3),
-			   "Workflow, Tour and Agent, Feedback hidden: there is no Notes tab");
+		// [[BPR-2653]]. The owner, 2026-12-16: "I'm not sure that the tour
+		// drawer tab or feedback drawer tab justify their existence anymore.
+		// Both could just be opened from a button in workflow I think."
+		expect(window.author_tabs()->count() == 2 && window.author_tabs()->tabText(1) == QStringLiteral("Agent") && window.author_tabs()->isTabVisible(0) && window.author_tabs()->isTabVisible(1),
+			   "Workflow and Agent: Author's drawer has no Tour, Feedback or Notes tab");
+		expect(window.drawer_tabs().Context == core::drawer_context::code && !window.drawer_tabs().holds(core::drawer_tab::tour) && !window.tray_tabs()->isVisibleTo(drawer),
+			   "the core's tabs for Author hold no Tour, and the tray's own row, which has one, is not shown");
 		auto* const handoff = window.local_draft()->create_button();
 		expect(handoff->isVisibleTo(&window) && handoff->text() == QStringLiteral("Publish update…") && !handoff->isEnabled(), "the handoff is Publish update…, waiting for a worktree");
 		auto* const ask = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorAsk"));
@@ -2472,7 +2474,10 @@ namespace {
 					   && std::ranges::count(rows, core::checklist_wait::worktree, &core::checklist_row::Wait) == 1,
 				   "the Review tour row stands under Prepare, and the row that needs a worktree waits for it");
 			auto* const tour = window.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorReviewTour"));
-			expect(tour != nullptr && tour->isVisibleTo(drawer) && tour->text() == QStringLiteral("Prepare"), "with no tour yet the row says Prepare");
+			expect(tour != nullptr && tour->isVisibleTo(drawer) && tour->text() == QStringLiteral("Prepare tour"), "with no tour yet the row's button is Prepare tour");
+			expect(window.local_draft()->workflow()->control(QStringLiteral("workbenchFeedbackOpenReport")) == nullptr && window.feedback_open_report_button() == nullptr
+					   && std::ranges::find(rows, core::feedback_checklist_row_id, &core::checklist_row::Id) == rows.end(),
+				   "a pull request with no draft on GitHub here has no Feedback row");
 		}
 		test_the_author_worktree_row(window, *drawer, *ask);
 		window.author_tabs()->setCurrentIndex(1);

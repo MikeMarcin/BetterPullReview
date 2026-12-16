@@ -538,6 +538,54 @@ shares); the window performs it through the tab host whenever the mode is
 applied or the tabs are published. The tab's chats in the drawer leave with
 it: beside the code in Review the drawer's Tour tab is the follower.
 
+### Owner correction (2026-12-16): Author's drawer has no Tour tab
+
+The owner, after accepting `tour-tab-author-only` and the six other
+candidates of attended session `29993bc4f280f1f875d47937854b3b35`,
+2026-12-16:
+
+> I'm not sure that the tour drawer tab or feedback drawer tab justify their
+> existence anymore. Both could just be opened from a button in workflow I
+> think.
+
+And, asked where: "in author that is, in review tour tab is still fine."
+
+This corrects "Author's drawer (Workflow, Tour, Agent)" under "The tour's
+chats are in the drawer" and the owner amendment of 2026-12-01 where it
+gives Author's own tabs. Built by [[BPR-2653]]:
+
+- **Author's drawer beside the code is Workflow and Agent.** It has no Tour
+  tab, whatever the tour is: no invitation, no follower.
+- **The Workflow's Review tour row is the way in**, as "How the tab is
+  opened" already gave it: "Not started", "Draft, 2 stops, 1 to accept" or
+  "Published", with **Prepare tour** (was Prepare) or **Open tour**. That
+  line is the tour's state the drawer's tab showed in Author; the stops,
+  their readiness and Accept are in the tour's tab itself. The Pull Request
+  menu's Prepare review tour, Overview's Tour tab and Add tour stop are
+  unchanged.
+- **The tour's chats are unchanged.** Beside the tour's tab the drawer has
+  its one tab, Tour, holding the tour's chats (the owner amendment of
+  2026-12-01). That is the tour's document's drawer, not a tab of Author's
+  own row.
+- **Review keeps its Tour tab**, for the reader who follows a published tour
+  and for the author who reads their own beside the code, with Accept and
+  **Edit tour** as before.
+- **A tour is followed in Review.** Start tour, a tour's link, Open in tour
+  and Import, asked for in Author, put the window in Review, where the
+  follower is; before this they stayed in Author on its Tour tab.
+- **A stop's place pressed in the tour's tab keeps Author.** It still opens
+  that file's tab beside the tour's ("Code and explanation stay together"),
+  and the drawer beside it is Author's Workflow and Agent: no follower
+  stands there, where one did. The tour's tab is one press back in the
+  strip, and each stop's card in it has Accept. Stepping through the stops
+  beside the code, with Accept and **Edit tour**, is Review's Tour tab.
+
+The core decides (`core::decide_drawer_tabs`, `core::route_drawer_tab`,
+`core::tour_follow_mode`). AC04 ("Beside a file's tab the drawer's Tour tab
+shows the tour to follow") now holds in Review; AC03 and AC06 are unchanged.
+The entry-point table's **Edit tour** row is Review's: the author follows
+their own tour there.
+
 ## Cards
 
 Allocated 2026-12-01 (`docs/issues/_reservations/BPR-2445--BPR-2453--2decdf27c515.json`).
