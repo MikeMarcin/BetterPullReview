@@ -6,6 +6,7 @@
 #include "bpr/app/native_filesystem_path.hpp"
 #include "bpr/application/review_tour_source.hpp"
 #include "bpr/application/skill_guidance.hpp"
+#include "bpr/core/author_tab.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/enhance_prompts.hpp"
 #include "bpr/core/insights_agents.hpp"
@@ -196,12 +197,19 @@ namespace bpr::app {
 
 	auto github_application::implementation::tour_tab_in_front() const -> bool
 	{
-		if (!TabHost) {
+		if (!TabHost || !Window) {
 			return false;
 		}
 		const auto& tabs   = TabHost->state();
 		const auto* active = tabs.Active ? core::find_tab(tabs, *tabs.Active) : nullptr;
-		return active != nullptr && active->Tour;
+		// [[BPR-2654]]. The tour's tab is Author's ([[BPR-2644]]): leaving
+		// Author asks the strip to close it, and until the decision lane
+		// applies that close the strip still names it active. The window
+		// already shows the code there, so a stop's place pressed beside
+		// Review's follower in that turn is not the tab's: it is not held
+		// for a settling refresh and dropped when the tab goes.
+		return active != nullptr
+			&& core::author_tab_stands(Window->current_modality() == qt::review_modality::author && Window->author_case().has_value(), Window->tour_writing_offered(), active->Tour);
 	}
 
 	auto github_application::implementation::epoch_settling() const -> bool
