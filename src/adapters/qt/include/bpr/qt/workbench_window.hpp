@@ -4037,14 +4037,32 @@ namespace bpr::qt {
 		void              go_to_next_undecided();
 		/// \brief Who Find's key belongs to now (`core::decide_find_key`).
 		[[nodiscard]] auto find_key_owner() const -> core::find_key_owner;
-		/// [[BPR-2639]]. The draft (`author_key`) whose report was open when
-		/// Author was left; the close this window sent and the host has not
-		/// yet published; and the guard against settling within a settle.
-		/// [[BPR-2643]]. And whether it stood behind the code when left.
-		bool                                         FeedbackReportKeptBehind = false;
-		QString                                      FeedbackReportKeptFor;
-		std::optional<core::document_tab_id>         FeedbackReportClosing;
-		bool                                         FeedbackReportSettling = false;
+		/// [[BPR-2639]], [[BPR-2644]]. What the window keeps of an Author
+		/// document's tab (Feedback's report, the tour) across a leave of
+		/// Author: the pull request or draft (`author_key`) whose tab was
+		/// open when Author was left, whether it stood behind the code
+		/// ([[BPR-2643]]) and where among the code's tabs; the close this
+		/// window sent and the host has not yet published; and the guard
+		/// against settling within a settle.
+		struct author_tab_keeping
+		{
+			bool                                    Kept = false;
+			QString                                 KeptFor;
+			bool                                    KeptBehind = false;
+			std::optional<core::document_tab_place> KeptPlace;
+			std::optional<core::document_tab_id>    Closing;
+			bool                                    Settling = false;
+		};
+		/// The two Author documents a tab can hold.
+		enum class author_document : std::uint8_t {
+			feedback_report,
+			tour,
+		};
+		/// \brief Performs `core::decide_author_tab` for one Author
+		/// document's tab, through the tab host.
+		void                                         settle_author_tab(author_document aDocument);
+		author_tab_keeping                           FeedbackReportKeeping;
+		author_tab_keeping                           TourTabKeeping;
 		std::vector<QWidget*>                        FeedbackMeasured;
 		std::optional<std::uint32_t>                 FeedbackReadingLimit;
 		bool                                         FeedbackReportShown = false;
@@ -4145,6 +4163,10 @@ namespace bpr::qt {
 		/// [[BPR-2643]]: Feedback's report stays beside it; the tour's tab is
 		/// unchanged.
 		void close_local_tour_tab();
+		/// \brief [[BPR-2644]]. The tour's tab is Author's, as Feedback's
+		/// report is: it leaves the strip when the window leaves Author and
+		/// is back where it stood when the window returns, if it was open.
+		void settle_tour_tab();
 		/// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: the
 		/// entry points exist for them alone.
 		void apply_tour_authoring();

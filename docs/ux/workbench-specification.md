@@ -1012,6 +1012,13 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
   again. Esc does not close it: inside the tab Esc already cancels a stop's
   edit, keeps a stop being removed and restores an expanded chat, and a
   second Esc would take the author out of the tab.
+- **The tour's tab is Author's** ([[BPR-2644]]; the owner, 2026-12-16: "The
+  tour tab closes but tour tab stays open in review and discuss when it
+  should be author only."). Choosing Overview, Review or Discuss takes it out
+  of the strip; Author brings it back if it was open, in front or behind as
+  it was left, right after the code tab it stood after. A tour's tab closed
+  in Author stays closed. `core::decide_author_tab` decides, as for
+  Feedback's report.
 - **Publishing from the tour's tab.** The owner, 2026-12-08: "I don't even
   see how to publish a tour anymore". On a pull request's tour, the head's
   action (Publish…, Update on GitHub…, Resume or Details) stands on the

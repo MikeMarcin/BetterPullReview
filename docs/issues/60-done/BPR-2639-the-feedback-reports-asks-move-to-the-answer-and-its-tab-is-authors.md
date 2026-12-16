@@ -147,8 +147,14 @@ with a worktree.
 | `code-closes-report` | Rejected; the change is [[BPR-2643]] | "Not sure why it doesn't keep my in author to click on a code link. At the very least if it moves me to review it should still keep feedback open as a tab in author. I wish cmd+f find worked on this page." |
 | `return-after-code` | Rejected; the change is [[BPR-2643]] | "It should not close the report it should stay open in author." |
 | `address-all-first-stage` | Answered **Always show**: Address all stays at the first stage, as built | "I wish I could jump to next not decided. Right now it seems I have no way to even know that there is one that wants my answer still unless I'm looking at it." ([[BPR-2643]]) |
+| `tour-tab-close` (2026-12-16) | Rejected; the change is [[BPR-2644]] | "The tour tab closes but tour tab stays open in review and discuss when it should be author only." |
 
 The first open design question below is answered by `address-all-first-stage`.
+
+The second verdict on `tour-tab-close` reverses this card's reading under
+"The tour's tab" that its lifetime across Review and Author was RFC-BPR-0133's
+decision and not a leak: the owner corrected RFC-BPR-0133 on 2026-12-16, and
+[[BPR-2644]] makes the tour's tab Author's by this card's decision.
 
 ## Left for the owner
 

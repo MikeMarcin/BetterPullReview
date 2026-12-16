@@ -200,6 +200,35 @@ namespace bpr::core {
 		auto operator==(const set_window_comparison_intent&) const -> bool = default;
 	};
 
+	/// \brief [[BPR-2644]]. Where an Author document tab (Feedback's report,
+	/// the tour) stood among the code's tabs when Author was left, so that
+	/// it comes back there.
+	///
+	/// \details `After` is the nearest code tab to its left (a pull
+	/// request's file or a local draft's file); absent when it stood before
+	/// every code tab. Another document between them is not a place: it may
+	/// be gone, or Author's too, by the time the tab comes back.
+	struct document_tab_place
+	{
+		std::optional<document_tab_id> After = std::nullopt;
+
+		auto operator==(const document_tab_place&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2644]]. One tab as a place is read from: its identity
+	/// and whether it is a code tab.
+	struct document_tab_slot
+	{
+		document_tab_id Id;
+		bool            Code = false;
+
+		auto operator==(const document_tab_slot&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2644]]. The place of `aTab` in a strip read left to
+	/// right; absent when the strip does not hold it.
+	[[nodiscard]] auto document_tab_place_of(const std::vector<document_tab_slot>& aStrip, document_tab_id aTab) -> std::optional<document_tab_place>;
+
 	/// \brief RFC-BPR-0128 ([[BPR-2166]], owner Q8: "file tab is more
 	/// flexible"). A report card's Open: the report's tab, after the active
 	/// tab, made active; an open report's tab is activated again.
@@ -209,10 +238,16 @@ namespace bpr::core {
 	/// when the author had left it behind their code): it opens after the
 	/// active tab and the active tab stays. With no active tab it is the
 	/// active one. An open report's tab is left where it is.
+	///
+	/// [[BPR-2644]]. `Place` is where it stood when Author was left: it opens
+	/// right after that code tab, past any document already opened there,
+	/// or first when it stood first. A place whose code tab has closed since
+	/// is no place, and the tab opens after the active tab.
 	struct open_report_tab_intent
 	{
-		std::string Report;
-		bool        Front = true;
+		std::string                       Report;
+		bool                              Front = true;
+		std::optional<document_tab_place> Place = std::nullopt;
 
 		auto operator==(const open_report_tab_intent&) const -> bool = default;
 	};
@@ -220,8 +255,16 @@ namespace bpr::core {
 	/// \brief RFC-BPR-0133 ([[BPR-2445]]). An entry point of tour writing:
 	/// the tour's tab, after the active tab, made active; the open tour's
 	/// tab is activated again. A window has one.
+	///
+	/// \details [[BPR-2644]]. The tour's tab is Author's, as Feedback's
+	/// report is, and comes back as the report does: `Front` false opens it
+	/// behind the tab in front, and `Place` puts it where it stood
+	/// (`open_report_tab_intent`).
 	struct open_tour_tab_intent
 	{
+		bool                              Front = true;
+		std::optional<document_tab_place> Place = std::nullopt;
+
 		auto operator==(const open_tour_tab_intent&) const -> bool = default;
 	};
 

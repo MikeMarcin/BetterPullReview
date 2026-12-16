@@ -59,36 +59,6 @@ namespace bpr::core {
 
 	auto is_feedback_report(const std::string_view aKey) noexcept -> bool { return aKey == feedback_report_key; }
 
-	auto stable_name(const feedback_report_tab_step aStep) noexcept -> std::string_view
-	{
-		switch (aStep) {
-		case feedback_report_tab_step::none:  return "none";
-		case feedback_report_tab_step::close: return "close";
-		case feedback_report_tab_step::open:  return "open";
-		}
-		return "none";
-	}
-
-	auto decide_feedback_report_tab(const feedback_report_tab_facts& aFacts) noexcept -> feedback_report_tab_decision
-	{
-		// No draft on GitHub: no report, and nothing to bring back.
-		if (!aFacts.Offered) {
-			return { .Step = aFacts.Open ? feedback_report_tab_step::close : feedback_report_tab_step::none, .Kept = false };
-		}
-		// Outside Author the tab is not in the strip; that it was is kept,
-		// and whether it stood behind the author's code.
-		if (!aFacts.Author) {
-			return aFacts.Open ? feedback_report_tab_decision{ .Step = feedback_report_tab_step::close, .Kept = true, .Behind = aFacts.Behind }
-							   : feedback_report_tab_decision{ .Step = feedback_report_tab_step::none, .Kept = aFacts.Kept, .Behind = aFacts.Kept && aFacts.KeptBehind };
-		}
-		// In Author: back once if it was left open, where it stood, and then
-		// the author's own.
-		if (!aFacts.Open && aFacts.Kept) {
-			return { .Step = feedback_report_tab_step::open, .Kept = false, .Behind = aFacts.KeptBehind };
-		}
-		return { };
-	}
-
 	auto undecided_feedback_items(const feedback_list& aList) -> std::vector<std::string>
 	{
 		auto undecided = std::vector<std::string>{ };
@@ -137,8 +107,6 @@ namespace bpr::core {
 		}
 		return *aCurrent > 0U ? report_find_step{ .At = *aCurrent - 1U, .Wrapped = false } : report_find_step{ .At = aCount - 1U, .Wrapped = true };
 	}
-
-	auto feedback_report_stands(const bool aAuthor, const bool aOffered, const bool aTabInFront) noexcept -> bool { return aAuthor && aOffered && aTabInFront; }
 
 	auto stable_name(const feedback_suggestion_scope aScope) noexcept -> std::string_view
 	{

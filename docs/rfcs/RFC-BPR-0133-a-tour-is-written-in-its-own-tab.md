@@ -216,8 +216,9 @@ Decided (question 4: Accept).
 - **For the author:** Prepare review tour, Add tour stop, Draft Tour, every
   tour chat, Publish… and the tour's tab exist. Whatever brings the tour's
   tab in front, from Overview, Review, Discuss or Threads, puts the window in
-  Author. Nothing else changes mode: the author who chooses Review with the
-  tab in front keeps the tab and its chats.
+  Author. Nothing else changes mode: ~~the author who chooses Review with the
+  tab in front keeps the tab and its chats.~~ The tab is Author's alone; see
+  the [owner correction of 2026-12-16](#owner-correction-2026-12-16-the-tours-tab-is-authors-alone).
 - **For anyone else:** none of those exist. The Pull Request menu has no
   Prepare review tour or Add tour stop, the code's context menu has no Add
   tour stop, and no surface offers Draft Tour or a tour chat. What remains is
@@ -506,6 +507,36 @@ The core decides the tabs (`core::decide_drawer_tabs`,
 [workbench specification](../ux/workbench-specification.md) ("The drawer's
 tabs follow the document tab in front") holds the rule. AC03, AC04 and AC06
 are unchanged in what they ask; AC10's look is taken again on this.
+
+### Owner correction (2026-12-16): the tour's tab is Author's alone
+
+The owner rejected candidate `tour-tab-close` in attended session
+`9f8c59baa19939056007b3a5d8230194`, 2026-12-16:
+
+> The tour tab closes but tour tab stays open in review and discuss when it
+> should be author only.
+
+This reverses the decision under "Author only, and Author is where it
+happens" that the author who chooses Review with the tab in front keeps the
+tab and its chats. Built by [[BPR-2644]]:
+
+- **The tour's tab is Author's**, as Feedback's report is ([[BPR-2639]]):
+  choosing Overview, Review or Discuss takes it out of the strip and its
+  document off the page. Returning to Author brings it back if it was open
+  when Author was left, in front or behind as it was left, right after the
+  code tab it stood after. A tour's tab the author closed stays closed.
+- **Opening the tour from anywhere enters Author**, unchanged: Prepare review
+  tour, Edit tour, Open tour, Add tour stop and a tour chat.
+- **The follower is not changed.** Following a tour, the author's or a
+  published one, is the drawer's Tour tab beside the code in Review ("Following
+  a tour stays in the drawer"); it was never the tour's document tab.
+- **The cross stays**: the tab's close control at rest ([[BPR-2639]]), Close
+  tour and Close review tour.
+
+The core decides (`core::decide_author_tab`, which Feedback's report now
+shares); the window performs it through the tab host whenever the mode is
+applied or the tabs are published. The tab's chats in the drawer leave with
+it: beside the code in Review the drawer's Tour tab is the follower.
 
 ## Cards
 

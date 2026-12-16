@@ -383,13 +383,17 @@ try {
 		capture(window, QStringLiteral("local-draft-tour-proposals"));
 		// The owner, rejecting the local Overview on 2026-11-13: "the other
 		// mode's drawers aren't being closed when going to overview." With
-		// Review's Files drawer, its tray and the tour's chat open, Overview
+		// Author's Files drawer, its tray and the tour's chat open, Overview
 		// shows none of them, and its own drawer lends nothing a draft lacks;
-		// Review brings them back as they were.
+		// Author brings them back as they were.
 		{
 			auto* const files         = window.files_drawer();
 			auto* const conversations = window.conversations_drawer();
-			expect(files->isVisible() && conversations->isVisible() && tour->side_chat()->isVisible(), "Review shows its Files drawer, its tray and the tour's chat");
+			// The side chat opened the tour's tab, in Author. [[BPR-2644]]: that
+			// tab is Author's, so Author is the mode that brings it back.
+			const auto left = window.current_modality();
+			expect(left == qt::review_modality::author && window.tour_tab_shown() && files->isVisible() && conversations->isVisible() && tour->side_chat()->isVisible(),
+				   "Author shows its Files drawer, its tray and, beside the tour's tab, the tour's chat");
 			window.choose_modality(qt::review_modality::overview);
 			settle(s.Lanes);
 			auto* const drawer = window.overview_page()->status_drawer();
@@ -398,9 +402,9 @@ try {
 			expect(!drawer->conversation_tabs_shown() && !drawer->tabs()->isTabVisible(static_cast<int>(qt::overview_drawer_tab::status)),
 				   "Overview's own drawer has no Comments or Agent for a draft, and no Status until its pull request exists ([[BPR-2196]])");
 			capture(window, QStringLiteral("local-draft-overview-drawers-closed"));
-			window.choose_modality(qt::review_modality::review);
+			window.choose_modality(left);
 			settle(s.Lanes);
-			expect(files->isVisible() && conversations->isVisible() && tour->side_chat()->isVisible(), "Review brings its drawers and the tour's chat back");
+			expect(window.tour_tab_shown() && files->isVisible() && conversations->isVisible() && tour->side_chat()->isVisible(), "Author brings its drawers, the tour's tab and the tour's chat back");
 		}
 		// AC02, AC05: the exact preview carries the description byte for byte
 		// and the tour; nothing private.

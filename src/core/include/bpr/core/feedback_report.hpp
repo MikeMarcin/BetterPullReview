@@ -39,6 +39,7 @@
 /// a file, runs an agent or talks to GitHub.
 
 #include "bpr/core/agent_follow_up.hpp"
+#include "bpr/core/author_tab.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/local_draft.hpp"
@@ -65,47 +66,12 @@ namespace bpr::core {
 	/// \brief Whether a report tab's key is Feedback's.
 	[[nodiscard]] auto is_feedback_report(std::string_view aKey) noexcept -> bool;
 
-	/// \brief [[BPR-2639]]. What the window does with the report's tab.
-	enum class feedback_report_tab_step : std::uint8_t {
-		none,
-		/// The tab leaves the strip.
-		close,
-		/// The tab opens again, as it was left.
-		open,
-	};
-	[[nodiscard]] auto stable_name(feedback_report_tab_step aStep) noexcept -> std::string_view;
-
-	/// \brief What the report's tab is decided from.
-	struct feedback_report_tab_facts
-	{
-		/// The window stands in Author.
-		bool Author = false;
-		/// The window shows a draft on GitHub: there is feedback to report.
-		bool Offered = false;
-		/// The report's tab is in the strip.
-		bool Open = false;
-		/// The tab was open when Author was last left (`Kept` of the
-		/// decision before this one).
-		bool Kept = false;
-		/// [[BPR-2643]]. The open tab stands behind another tab: the author
-		/// is reading the code a line of it cited.
-		bool Behind = false;
-		/// It stood behind another tab when Author was last left (`Behind`
-		/// of the decision before this one).
-		bool KeptBehind                                          = false;
-		auto operator<=>(const feedback_report_tab_facts&) const = default;
-	};
-
-	/// \brief The step to take, and what to keep for the next decision.
-	struct feedback_report_tab_decision
-	{
-		feedback_report_tab_step Step = feedback_report_tab_step::none;
-		bool                     Kept = false;
-		/// [[BPR-2643]]. With `open`: the tab opens behind the tab in front,
-		/// as it was left. With `Kept`: it was behind when Author was left.
-		bool Behind                                                 = false;
-		auto operator<=>(const feedback_report_tab_decision&) const = default;
-	};
+	/// \brief [[BPR-2639]]. The report's tab is an Author document's tab
+	/// (`author_tab.hpp`): [[BPR-2644]] gave the tour's tab the same decision,
+	/// and these names are the report's for it.
+	using feedback_report_tab_step     = author_tab_step;
+	using feedback_report_tab_facts    = author_tab_facts;
+	using feedback_report_tab_decision = author_tab_decision;
 
 	/// \brief [[BPR-2639]]. The report's tab belongs to Author. Leaving
 	/// Author with it open closes it and keeps that it was open; coming back
@@ -120,13 +86,19 @@ namespace bpr::core {
 	/// tab and the report's tab stays in the strip, so a report can now
 	/// stand behind the code. Leaving Author keeps that too, and coming back
 	/// opens it behind the tab in front: the author returns to what they
-	/// were reading.
-	[[nodiscard]] auto decide_feedback_report_tab(const feedback_report_tab_facts& aFacts) noexcept -> feedback_report_tab_decision;
+	/// were reading. [[BPR-2644]]: and where it stood among the code's tabs.
+	[[nodiscard]] inline auto decide_feedback_report_tab(const feedback_report_tab_facts& aFacts) noexcept -> feedback_report_tab_decision
+	{
+		return decide_author_tab(aFacts);
+	}
 
 	/// \brief Whether the report's page stands where the comparison stands:
 	/// its tab is the one in front, there is feedback to report, and the
 	/// window is in Author. In Review, Discuss and Overview it never does.
-	[[nodiscard]] auto feedback_report_stands(bool aAuthor, bool aOffered, bool aTabInFront) noexcept -> bool;
+	[[nodiscard]] inline auto feedback_report_stands(const bool aAuthor, const bool aOffered, const bool aTabInFront) noexcept -> bool
+	{
+		return author_tab_stands(aAuthor, aOffered, aTabInFront);
+	}
 
 	// --- What is left to decide --------------------------------------------------------
 
