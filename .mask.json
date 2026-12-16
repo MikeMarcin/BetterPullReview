@@ -39,10 +39,7 @@
       "agentskills/writing-for-agents"
     ]
   },
-  "default_agents": [
-    "claude",
-    "codex"
-  ],
+  "default_agents": "all",
   "schema_version": 2,
   "skills": [
     {
