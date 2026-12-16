@@ -1809,15 +1809,20 @@ namespace bpr::qt {
 		/// (`core::feedback_report_key`): `author_feedback_page` is that
 		/// report's page, in front while its tab is. Author's Feedback tab
 		/// holds a summary with Open Feedback Report, which opens the tab as
-		/// Address feedback does. The page offers Ask for all (and Ask again
-		/// for all once some item is decided or suggested for), each item Ask
-		/// for a suggestion and Chat; a chat is the report's item chat, opened
+		/// Address feedback does. A chat is the report's item chat, opened
 		/// through `set_feedback_chat_dispatch` with the item as its subject.
+		///
+		/// [[BPR-2639]]. The page's head offers Address all (one ask about
+		/// every item not decided and not suggested for) and Close report;
+		/// each item has its own ask as a glyph beside its disposition
+		/// (`workbenchFeedbackItemSuggest`). The report's tab is Author's: it
+		/// leaves the strip when the window leaves Author and is back when
+		/// the window returns, if it was open (`core::decide_feedback_report_tab`).
 		[[nodiscard]] auto author_feedback_summary() const noexcept -> QWidget* { return AuthorFeedbackSummary; }
 		[[nodiscard]] auto feedback_open_report_button() const noexcept -> QPushButton* { return FeedbackOpenReportButton; }
 		[[nodiscard]] auto feedback_report_shown() const noexcept -> bool { return FeedbackReportShown; }
-		[[nodiscard]] auto feedback_ask_all_button() const noexcept -> QPushButton* { return FeedbackAskAllButton; }
-		[[nodiscard]] auto feedback_ask_all_again_button() const noexcept -> QPushButton* { return FeedbackAskAllAgainButton; }
+		[[nodiscard]] auto feedback_address_all_button() const noexcept -> QPushButton* { return FeedbackAddressAllButton; }
+		[[nodiscard]] auto feedback_close_report_button() const noexcept -> QPushButton* { return FeedbackCloseButton; }
 		void               open_feedback_report();
 		void               set_feedback_chat_dispatch(std::function<void(core::follow_up_subject)> aOpen);
 		/// \brief The subject of the item a feedback chat's key names, as the
@@ -3923,21 +3928,31 @@ namespace bpr::qt {
 		void                                    present_author_feedback();
 		void                                    open_feedback_tab();
 		/// [[BPR-2634]]. The report's tab, the asks and an item's chat.
-		void                                         close_feedback_report();
-		[[nodiscard]] auto                           feedback_report_title() const -> QString;
-		void                                         set_feedback_reading_limit(std::optional<std::uint32_t> aLimit);
-		void                                         suggest_feedback(const std::string& aItem);
-		void                                         suggest_all_feedback(bool aAgain);
-		void                                         chat_feedback(const std::string& aItem);
-		void                                         present_feedback_suggestions();
-		QWidget*                                     AuthorFeedbackSummary     = nullptr;
-		QLabel*                                      FeedbackSummaryStage      = nullptr;
-		QLabel*                                      FeedbackSummaryCounts     = nullptr;
-		QLabel*                                      FeedbackSummaryHead       = nullptr;
-		QPushButton*                                 FeedbackOpenReportButton  = nullptr;
-		QLabel*                                      FeedbackTitle             = nullptr;
-		QPushButton*                                 FeedbackAskAllButton      = nullptr;
-		QPushButton*                                 FeedbackAskAllAgainButton = nullptr;
+		void               close_feedback_report();
+		[[nodiscard]] auto feedback_report_title() const -> QString;
+		void               set_feedback_reading_limit(std::optional<std::uint32_t> aLimit);
+		void               suggest_feedback(const std::string& aItem);
+		void               suggest_all_feedback();
+		/// [[BPR-2639]]. Performs `core::decide_feedback_report_tab` for the
+		/// mode the window is in: the report's tab is Author's.
+		void               settle_feedback_report_tab();
+		[[nodiscard]] auto feedback_report_in_author() const -> bool;
+		void               chat_feedback(const std::string& aItem);
+		void               present_feedback_suggestions();
+		QWidget*           AuthorFeedbackSummary    = nullptr;
+		QLabel*            FeedbackSummaryStage     = nullptr;
+		QLabel*            FeedbackSummaryCounts    = nullptr;
+		QLabel*            FeedbackSummaryHead      = nullptr;
+		QPushButton*       FeedbackOpenReportButton = nullptr;
+		QLabel*            FeedbackTitle            = nullptr;
+		QPushButton*       FeedbackAddressAllButton = nullptr;
+		QPushButton*       FeedbackCloseButton      = nullptr;
+		/// [[BPR-2639]]. The draft (`author_key`) whose report was open when
+		/// Author was left; the close this window sent and the host has not
+		/// yet published; and the guard against settling within a settle.
+		QString                                      FeedbackReportKeptFor;
+		std::optional<core::document_tab_id>         FeedbackReportClosing;
+		bool                                         FeedbackReportSettling = false;
 		std::vector<QWidget*>                        FeedbackMeasured;
 		std::optional<std::uint32_t>                 FeedbackReadingLimit;
 		bool                                         FeedbackReportShown = false;

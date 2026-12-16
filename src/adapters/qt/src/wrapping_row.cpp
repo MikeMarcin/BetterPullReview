@@ -190,7 +190,10 @@ namespace bpr::qt::detail {
 		if (aPlace) {
 			for (const auto& entry : items) {
 				const auto row = static_cast<std::size_t>(entry.Row);
-				entry.Item->setGeometry(QRect{ entry.Box.x(), tops[row] + (heights[row] - entry.Box.height()) / 2, entry.Box.width(), entry.Box.height() });
+				// Centred on its row, unless the item asks for the row's top
+				// (`setAlignment(item, Qt::AlignTop)`).
+				const auto atTop = entry.Item->alignment().testFlag(Qt::AlignTop);
+				entry.Item->setGeometry(QRect{ entry.Box.x(), tops[row] + (atTop ? 0 : (heights[row] - entry.Box.height()) / 2), entry.Box.width(), entry.Box.height() });
 			}
 		}
 		return tops.back() + heights.back() - area.y() + margins.top() + margins.bottom();

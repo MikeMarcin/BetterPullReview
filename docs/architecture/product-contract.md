@@ -560,6 +560,22 @@ Report**. Beside the report the drawer holds the report's **Chats**. A local
 draft has no file tabs, so showing code closes the report's tab and Open
 Feedback Report brings it back as it was scrolled.
 
+The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
+the first look on 2026-12-15: "And why does this feedback document table
+follow me out of author into discuss and review? I can't even figure out how
+to close it."). Leaving Author for Overview, Review or Discuss takes the tab
+out of the strip and the report off the page; returning to Author brings it
+back if it was open when Author was left, and a report the author closed
+stays closed. A report left for its code (a cited line, Show lines) is closed
+by that, as above, and is not brought back by the mode. Opening the report
+from any mode enters Author. It closes three
+ways: the tab's own close control, **Close report** at the end of the
+report's title row, and **Close Tab** (Ctrl+W, Cmd+W on macOS). Every
+document tab, a file's, an agent report's, Feedback's and the tour's, has
+that close control drawn on it at rest, not only under the pointer. The
+tour's tab is the author's across Review and Author, as RFC-BPR-0133 decides;
+only Feedback's report leaves with the mode.
+
 The report says how
 the worktree's branch stands to the pull request: **At the pull request's
 head** or **Ahead of the pull request**, naming the commits, or, when it is
@@ -610,17 +626,36 @@ decided and keeps a disposition set by hand. The latest evaluation is kept
 with the draft and a new one replaces it; Stop ends a run and keeps the last.
 The agent resolves nothing, posts nothing and marks nothing Done.
 
-Each item also offers **Ask for a suggestion** ([[BPR-2634]]): the same
-question about that item alone. The answer is a proposal on the item, with
-its reason, and it joins the evaluation, so every other item keeps what it
-had; the press then says **Ask again**. **Ask for all (N)**, beside the
-counts (the owner: "Should also be one ask for all"), is one request for the
-N open items that have neither a disposition nor a suggestion made for their
-latest comment. **Ask again for all (N)** asks about every open item. Neither
-changes a disposition: Accept, Accept all (N) and the disposition menu do.
-One request runs at a time and the core names it; an answer for any other
-request is dropped, an item the answer leaves out reads Not evaluated, and a
-run that fails or is stopped leaves every suggestion as it was.
+Each item also offers a suggestion ([[BPR-2634]]): the same question about
+that item alone. The answer is a proposal on the item, with its reason, and
+it joins the evaluation, so every other item keeps what it had. The report
+offers one ask for every item (the owner: "Should also be one ask for all"):
+one request for the open items that have neither a disposition nor a
+suggestion made for their latest comment. Neither changes a disposition:
+Accept, Accept all (N) and the disposition menu do. One request runs at a
+time and the core names it; an answer for any other request is dropped, an
+item the answer leaves out reads Not evaluated, and a run that fails or is
+stopped leaves every suggestion as it was.
+
+Where the two asks stand and what they are called is the owner's correction
+of 2026-12-15 ([[BPR-2639]]), rejecting the first look: "These feel like the
+wrong questions in the wrong place. I would put it as a smaller AI glyph
+almost like enhance but different next to the answer dropdown in the top
+right corner where it's asking. Ask for all doesn't sound good either. Like
+"Address all" in blue maybe. I also don't much see the point of ask again
+for all." So an item's ask is a small glyph button (a spark with a tick,
+in the agent accent) immediately left of the item's disposition menu, at the
+card's top right corner. Its name and tooltip are **Suggest an answer**,
+then **Suggest an answer again** once the item was asked about; while the
+agent is asked about the item the glyph is a stop square and a press stops
+the question. The report's ask is **Address all**, at the right end of the
+counts' row, its words and glyph in the agent accent on a wash of it. Its
+tooltip says how many items it asks about; while its request runs it reads
+**Addressing N items…**. It is shown while some item is left to ask about.
+There is no asking every item again: an item's own glyph asks about that
+item again. **Accept all (N)** stays in the report's foot: the asks propose
+and change nothing, Accept all takes what was proposed, and an author who
+wants no run keeps a way to take every proposal at once.
 
 Each item offers **Chat**: the side chat the agent's review report opens on
 a finding, about this item (the conversation and its lines, the review's

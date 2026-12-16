@@ -97,13 +97,16 @@ shown, and adds two things to each item.
   The answer is shown on the item as the agent's proposal and changes no
   disposition: **Accept** takes it, and the disposition menu chooses
   another. It joins the draft's evaluation: every other item keeps what it
-  had. Once an item was asked about the press says **Ask again**.
+  had. Once an item was asked about the press says **Ask again**. (Where
+  the press stands and its name: the correction below.)
 - **Ask for all**, beside the counts, is one request for every open item
   that has neither a disposition nor a suggestion made for its latest
   comment, and names how many that is. An item passed over keeps what it
   has. **Ask again for all** asks about every open item, the decided ones
   included, and still changes no disposition. **Accept all (N)** takes every
-  suggestion on an item the author has not decided, as before.
+  suggestion on an item the author has not decided, as before. (Ask for all
+  is now Address all and Ask again for all is removed: the correction
+  below.)
 - **One request at a time.** The core gives each ask an identity and names
   the items it covers; the answer of any other request is dropped, an item
   the answer says nothing of reads Not evaluated, and a run that fails or
@@ -120,6 +123,66 @@ shown, and adds two things to each item.
 
 AC04's items, AC05's dispositions and AC06's placement are unchanged; they
 are read in the report instead of the drawer.
+
+## Owner correction: the asks move to the answer, and the report is Author's (2026-12-15)
+
+The owner rejected the attended look at the asks above (session
+`1383867aa474bfce9a9ad3b23425532b`, candidate `feedback-ask-all`): "These
+feel like the wrong questions in the wrong place. I would put it as a
+smaller AI glyph almost like enhance but different next to the answer
+dropdown in the top right corner where it's asking. Ask for all doesn't
+sound good either. Like "Address all" in blue maybe. I also don't much see
+the point of ask again for all.
+
+And why does this feedback document table follow me out of author into
+discuss and review? I can't even figure out how to close it."
+
+[[BPR-2639]] replaces the **Ask for a suggestion**, **Ask for all** and
+**Ask again for all** bullets of the correction above. What an ask is, what
+it may do and how its answer joins the evaluation are unchanged.
+
+- **An item's ask is a glyph beside its answer.** Each item's head ends, at
+  the card's top right corner, in the disposition menu, and immediately left
+  of it a small button drawn as a spark with a tick in the agent accent. It
+  is a sibling of Enhance's nib-and-spark and is neither it nor the Agent
+  tab's pair of sparks. It has no words; its accessible name and tooltip are
+  **Suggest an answer**, then **Suggest an answer again** once the item was
+  asked about. While the agent is asked about the item it is a stop square
+  and a press stops the question, as Enhance does. The item's row of tools
+  keeps Fix and Chat.
+- **Address all** replaces Ask for all, at the right end of the counts'
+  row: its words and glyph in the agent accent on a wash of the accent. It
+  is not filled, so the stage's decision in the foot stays the page's one
+  filled button. It asks about the same items Ask for all did (open, no
+  disposition, no suggestion made for the latest comment), says how many in
+  its tooltip, reads **Addressing N items…** while its request runs and is
+  not shown when no item is left to ask about.
+- **No asking every item again.** Ask again for all is removed, with its
+  plan and its request's `Again` in the core. An item's own glyph asks
+  about that item again, whatever it has.
+- **Accept all (N) stays.** The asks propose and change no disposition, so
+  taking proposals is a separate press: Accept on an item, or Accept all in
+  the foot. It is not folded into Address all because Address all only asks,
+  and the stage's Implement already takes what is proposed and unanswered.
+- **The report's tab is Author's.** The tab was one of the window's document
+  tabs, which Review and Author share, and nothing took it out of the strip
+  when the mode changed. The core now decides it
+  (`decide_feedback_report_tab`): leaving Author for Overview, Review or
+  Discuss closes the tab and remembers that it was open; returning to Author
+  opens it once; a report the author closed stays closed; with no draft on
+  GitHub it closes. Opening the report from any mode enters Author. The
+  report's page is shown only in Author. Showing code from the report (a
+  cited line, Show lines) still closes its tab as the correction above says,
+  and that close is the author's: the mode does not bring the report back.
+- **It can be closed.** The strip had left a tab's close control to the
+  platform style, which on macOS draws it only while the pointer is over the
+  tab. Every document tab (a file's, an agent report's, Feedback's, the
+  tour's) now has a close control the strip draws at rest. The report's
+  title row ends in **Close report**, as the tour's document has Close tour,
+  and Close Tab (Ctrl+W, Cmd+W on macOS) closes it as before.
+
+The other four questions of that look (the report tab, one item's ask, the
+item chat and code closing the report) came back unanswered and stay open.
 
 ## Problem and grounded current behavior
 

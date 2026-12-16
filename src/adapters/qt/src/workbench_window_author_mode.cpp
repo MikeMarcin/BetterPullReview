@@ -800,6 +800,9 @@ namespace bpr::qt {
 			present_tray_tab(TrayTabs->currentIndex());
 		}
 		present_author_description_offer();
+		// [[BPR-2639]]. Feedback's report is Author's: its tab leaves the
+		// strip with the mode and is back with it.
+		settle_feedback_report_tab();
 		present_author_feedback();
 		present_address_feedback_offer();
 		// Overview: a local draft has no Status tab until its pull request exists.

@@ -90,6 +90,14 @@ And of the suggestions: "Should also be one ask for all".
 - App: `local_draft_desktop::suggest_feedback`, and `window_follow_up.cpp`
   opens the item chat on a feedback item and routes Use on its drafted reply.
 
+## Owner verdict
+
+Rejected, 2026-12-15: attended session `1383867aa474bfce9a9ad3b23425532b`,
+candidate `feedback-ask-all` (Ask for all, Ask again for all, Accept all).
+The owner's note and the change it asks for are [[BPR-2639]]. The session's
+other four questions (the report tab, one item's ask, the item chat, code
+closing the report) came back unanswered and stay open.
+
 ## Left for the owner
 
 A look at the report on a frozen tests-on build with the Fixture agent. In a

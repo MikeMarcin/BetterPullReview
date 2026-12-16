@@ -216,12 +216,12 @@ namespace bpr::application {
 		/// (`local_draft_workbench_projection::DraftedReplies`) for the pull
 		/// request's own drafts; nothing is posted. Empty for any other question.
 		std::vector<core::feedback_asked_item> FeedbackReplies;
-		/// [[BPR-2634]]. Ask for a suggestion, for one item or for all: what
-		/// the ask covers, with `Evaluation` naming its items. The answer's
-		/// verdicts join the draft's evaluation for those items and leave
-		/// every other item's as they were. None for any other question.
+		/// [[BPR-2634]], [[BPR-2639]]. Suggest an answer, for one item or
+		/// for all (Address all): what the ask covers, with `Evaluation`
+		/// naming its items. The answer's verdicts join the draft's
+		/// evaluation for those items and leave every other item's as they
+		/// were. None for any other question.
 		std::optional<core::feedback_suggestion_scope> Suggestion;
-		bool                                           SuggestionAgain = false;
 		/// The request the host began for it (`core::begin_feedback_suggestions`);
 		/// set by the host, never by the asker.
 		std::uint64_t SuggestionRequest = 0U;

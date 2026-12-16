@@ -1516,7 +1516,7 @@ namespace bpr::application {
 			// [[BPR-2634]]. An ask for suggestions is one request of the core's:
 			// it is in force until its run ends, and only its answer is taken.
 			if (aQuestion.Suggestion) {
-				auto begun = core::begin_feedback_suggestions(Suggestions, *aQuestion.Suggestion, aQuestion.SuggestionAgain, aQuestion.Evaluation);
+				auto begun = core::begin_feedback_suggestions(Suggestions, *aQuestion.Suggestion, aQuestion.Evaluation);
 				if (!begun) {
 					return;
 				}

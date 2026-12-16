@@ -660,12 +660,20 @@ namespace bpr::qt {
 				return local_draft_lines{ .Path = LocalShown->Path, .First = std::min(*first, *last), .Last = std::max(*first, *last) };
 			},
 			[this](const std::string& aPath, const std::uint32_t aFirst, const std::uint32_t aLast) {
+				// [[BPR-2639]]. Lines asked for from Feedback's report take
+				// its place ([[BPR-2634]]): the report is left for its code,
+				// not for a mode, so returning to Author does not bring it
+				// back. Open Feedback Report does.
+				const auto fromReport = FeedbackReportShown;
 				if (current_modality() != review_modality::review) {
 					choose_modality(review_modality::review);
 				}
 				// RFC-BPR-0133. A stop's place shows its lines in place of
 				// the tour's tab; the drawer then follows the tour.
 				close_local_tour_tab();
+				if (fromReport) {
+					FeedbackReportKeptFor.clear();
+				}
 				if (aFirst == 0U) {
 					return;
 				}

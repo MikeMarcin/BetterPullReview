@@ -21,6 +21,10 @@ namespace bpr::qt::detail {
 	/// is never wider than the width it is given, unless one item cannot be
 	/// narrower than its own minimum.
 	///
+	/// Each item is centred on the height of its row. An item aligned to the
+	/// top (`setAlignment(widget, Qt::AlignTop)`) keeps the row's top instead:
+	/// what stands at a card's corner beside a taller block ([[BPR-2639]]).
+	///
 	/// A row of a part's quiet choices that ends in its one primary action
 	/// says so (`set_last_trails`): the last item then keeps the row's right
 	/// end, where a stop's own primary action stands. On one row the space
