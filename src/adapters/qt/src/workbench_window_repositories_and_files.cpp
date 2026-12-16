@@ -615,9 +615,11 @@ namespace bpr::qt {
 					FileSearchTabs->setCurrentIndex(0);
 				}
 				LocalDraft->open_file(*path, ReviewViewPicker != nullptr && ReviewViewPicker->view() == review_view::edit);
-				apply_local_comparison();
 				// RFC-BPR-0133. The file chosen shows in place of the tour's tab.
 				close_local_tour_tab();
+				// [[BPR-2642]]. And in a tab of its own, in front: the mode
+				// the author is in stays.
+				show_local_code(*path);
 			}
 			return;
 		}

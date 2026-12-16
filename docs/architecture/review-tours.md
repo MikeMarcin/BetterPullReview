@@ -195,10 +195,11 @@ What the host does around the tab:
 - **Start tour and a tour link** follow the tour beside its code: started
   while the tour's tab is in front, the first stop's file comes in front and
   the drawer follows.
-- **A local draft.** Its files are not tabs, so its tour's tab is the one
-  tab: choosing a file, or a stop's place, closes the tour's tab and the
-  drawer follows the tour beside the code; Edit tour, Add tour stop or a
-  chat opens it again. Add tour stop from the draft's code brings the tab in
+- **A local draft.** Choosing a file, or a stop's place, closes the tour's
+  tab and the drawer follows the tour beside the code; Edit tour, Add tour
+  stop or a chat opens it again. This was built when a draft's files were
+  not tabs. Since [[BPR-2642]] the draft's file has a tab of its own, which
+  comes in front as the tour's tab closes; the tour's tab still closes. Add tour stop from the draft's code brings the tab in
   front as on a pull request.
 - **A draft shown nowhere is not written to.** For a private draft on a pull
   request the account did not open, the host does not note the head the

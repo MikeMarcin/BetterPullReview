@@ -317,7 +317,8 @@ namespace bpr::qt {
 
 	void workbench_window::leave_document_for_code(const core::drawer_tab aTab)
 	{
-		// A local draft's files are not tabs: its tour's tab closes for its code.
+		// In a local draft the tour's tab closes for its code (RFC-BPR-0133,
+		// as built); the draft's file tab ([[BPR-2642]]) is then in front.
 		if (LocalDraftShown && TourShown) {
 			close_local_tour_tab();
 			return;

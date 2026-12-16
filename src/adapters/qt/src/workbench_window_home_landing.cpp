@@ -1310,7 +1310,8 @@ namespace bpr::qt {
 		// A local draft counts its own files, as the core counts a pull request's.
 		if (LocalDraftShown && LocalDraft != nullptr) {
 			const auto& shown = LocalDraft->projection().File;
-			const auto  found = shown ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
+			// With the file's tab closed no file is open ([[BPR-2642]]).
+			const auto found = shown && LocalTabClosedFor.empty() ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
 			if (found != LocalFiles.end()) {
 				fileWords = QStringLiteral("File %1 of %2").arg(std::distance(LocalFiles.begin(), found) + 1).arg(LocalFiles.size());
 				fileText  = fileWords;
@@ -1628,7 +1629,7 @@ namespace bpr::qt {
 				describe_action(SourceFilesActions[index], filesCommands[index], index == 0 ? tr("Search full changed files in the active comparison") : tr("Open the next exact search occurrence"), tr("Open a pull request and leave modal dialogs"));
 			}
 		}
-		const auto commands = core::project_source_find_commands({ .Reader         = !showing_home() && !CompositionPage && current_modality() == review_modality::review,
+		const auto commands = core::project_source_find_commands({ .Reader         = reading_code(),
 																   .Material       = ComparisonSurface->source_find_available(),
 																   .EditorOwnsFind = textFocus && !sourceFocus && !queryFocus,
 																   .Modal          = QApplication::activeModalWidget() != nullptr,

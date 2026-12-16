@@ -256,6 +256,18 @@ themes, rendering mechanics, and event translation.
   `core::follow_up_subject`; the page starts no run. A test that needs the
   report opens it through a tab dispatch
   (`tests/support/document_tab_stand_in.hpp`), not by showing the page.
+- A local draft's file has a document tab ([[BPR-2642]]; owner, 2026-12-15:
+  "then I have a file open without a document tab"). While a draft shows,
+  the comparison shows a file exactly while the strip has the tab
+  `core::show_local_file_tab_intent` keeps. A person's gesture for a draft's
+  code goes through `workbench_window::show_local_code`, which brings that
+  tab in front; `apply_local_comparison` names it behind whatever is in
+  front. Do not `choose_modality(review_modality::review)` for a draft's
+  code: `core::local_code_mode` decides the mode, and Author stays Author.
+  The left drawer's tabs are `core::decide_left_drawer_tabs`' (Author has
+  Files and Search beside This update). Author's Edit view is a page of the
+  document column placed by `place_document_column`, never a page of
+  `CentreStack`, so the tab strip stays over it.
 - A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
   chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
   part that changes as Before and After, what the new place takes

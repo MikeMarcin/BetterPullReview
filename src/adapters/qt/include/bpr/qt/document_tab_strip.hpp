@@ -46,6 +46,9 @@ namespace bpr::qt {
 		/// RFC-BPR-0133 ([[BPR-2446]]). The pull request's tour: the
 		/// drawer's route glyph, and Close alone in its menu.
 		bool Tour = false;
+		/// [[BPR-2642]]. A local draft's file: a file's tab with no
+		/// comparison of its own, so Close and its path alone in its menu.
+		bool Local = false;
 
 		auto operator==(const document_tab_presentation&) const -> bool = default;
 	};

@@ -556,9 +556,19 @@ where the comparison stands, keeps the reading width of the agent's review
 report and follows Text zoom. A window has one. Author's **Feedback** tab in
 the drawer, shown only for a draft associated with a pull request, is a
 summary: the stage, the counts, how the branch stands and **Open Feedback
-Report**. Beside the report the drawer holds the report's **Chats**. A local
-draft has no file tabs, so showing code closes the report's tab and Open
-Feedback Report brings it back as it was scrolled.
+Report**. Beside the report the drawer holds the report's **Chats**. Showing
+code closes the report's tab and Open Feedback Report brings it back as it
+was scrolled.
+
+A local draft's file is a **document tab** ([[BPR-2642]]; the owner,
+2026-12-15: "If I click open first file it goes to review tab, not author,
+and then I have a file open without a document tab"). A window has one such
+tab; it names the file the draft shows, and closing it leaves no file open,
+with **Open first file** offered as on a pull request. Asking for a draft's
+file keeps the mode that reads it: Author stays Author and Review stays
+Review, and from Overview or Discuss the file is read in Review. Author's
+left drawer has **Files**, **Search** and **This update**, opening on This
+update; its Edit view stands where the comparison stands, under the tabs.
 
 The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
 the first look on 2026-12-15: "And why does this feedback document table

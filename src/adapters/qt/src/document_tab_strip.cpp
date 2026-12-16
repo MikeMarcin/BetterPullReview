@@ -512,6 +512,16 @@ namespace bpr::qt {
 			add(QStringLiteral("Close Tour"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
 			return menu;
 		}
+		if (tab.Local) {
+			// [[BPR-2642]]. A local draft shows one file and has no
+			// comparison to choose: the tab closes, and names its path.
+			add(QStringLiteral("Close Tab"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
+			if (!tab.Path.isEmpty()) {
+				menu->addSeparator();
+				add_copy_relative_path_action(*menu, tab.Path, QStringLiteral("documentTabCopyRelativePath"));
+			}
+			return menu;
+		}
 		add(QStringLiteral("Duplicate Tab"), "documentTabDuplicate", core::duplicate_tab_intent{ .Tab = tab.Id }, true);
 		add(QStringLiteral("Close Tab"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
 		add(QStringLiteral("Close Other Tabs"), "documentTabCloseOthers", core::close_other_tabs_intent{ .Tab = tab.Id }, Tabs.size() > 1U);
@@ -788,7 +798,8 @@ namespace bpr::qt {
 				Bar->setCurrentIndex(current);
 			}
 		}
-		NewTab->setEnabled(active() != nullptr);
+		// A local draft's file has no second view to open beside it.
+		NewTab->setEnabled(active() != nullptr && !active()->Local);
 		Rebuilding = false;
 		layout_tabs();
 		updateGeometry();

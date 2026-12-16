@@ -675,6 +675,10 @@ namespace bpr::qt {
 			return true;
 		}
 		const auto active = std::ranges::find(TabsProjection->Tabs, true, &application::document_tab_entry::Active);
+		// [[BPR-2642]]. A local draft's file tab never loads: it is settled.
+		if (active != TabsProjection->Tabs.end() && !active->Local.empty()) {
+			return true;
+		}
 		return active == TabsProjection->Tabs.end() || (active->Report.empty() && active->State != core::document_tab_view_state::idle && active->State != core::document_tab_view_state::loading);
 	}
 

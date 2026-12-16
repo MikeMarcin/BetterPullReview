@@ -34,6 +34,7 @@
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTimer>
 
 #include <algorithm>
 #include <utility>
@@ -204,6 +205,15 @@ namespace bpr::qt {
 		LocalShown.reset();
 		LocalFiles.clear();
 		LocalPageTitle.clear();
+		// [[BPR-2642]]. The draft's file leaves the strip with the draft.
+		LocalTabAsked.reset();
+		LocalFrontWanted.reset();
+		LocalTabClosedFor.clear();
+		LocalTabSeen = false;
+		if (const auto* const tab = local_file_tab(); tab != nullptr && DocumentTabDispatch) {
+			LocalTabClosing = tab->Id;
+			DocumentTabDispatch(core::close_local_file_tab_intent{ });
+		}
 		if (Modality != nullptr) {
 			for (const auto waiting : { review_modality::discuss }) {
 				if (auto* const action = Modality->action(waiting); action != nullptr) {
@@ -338,6 +348,14 @@ namespace bpr::qt {
 		const auto& local = LocalDraft->local_projection();
 		const auto& draft = LocalDraft->projection();
 		LocalChangesShown = local.Active && FileSearchTabs != nullptr && FileSearchTabs->currentIndex() == local_changes_tab();
+		// [[BPR-2642]]. A file whose tab the author closed is not shown again
+		// until a person asks for code, or the draft shows another file.
+		if (!LocalTabClosedFor.empty()) {
+			if (local_file_path() == LocalTabClosedFor) {
+				return;
+			}
+			LocalTabClosedFor.clear();
+		}
 		// [[BPR-2215]]. While This update has no file of its own (as when the
 		// author's Git cannot run), the viewer shows the draft's proposed
 		// diff, not nothing.
@@ -346,6 +364,117 @@ namespace bpr::qt {
 		} else {
 			present_local_comparison(draft.File ? draft.File->Presented : nullptr);
 		}
+		sync_local_file_tab();
+	}
+
+	auto workbench_window::local_file_path() const -> std::string
+	{
+		if (LocalDraft == nullptr || !LocalDraftShown) {
+			return { };
+		}
+		const auto& local = LocalDraft->local_projection();
+		const auto& draft = LocalDraft->projection();
+		if (LocalChangesShown && local.File) {
+			return local.File->Path;
+		}
+		return draft.File ? draft.File->Path : std::string{ };
+	}
+
+	auto workbench_window::local_file_tab() const -> const application::document_tab_entry*
+	{
+		if (!TabsProjection) {
+			return nullptr;
+		}
+		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return !aTab.Local.empty(); });
+		return found == TabsProjection->Tabs.end() ? nullptr : &*found;
+	}
+
+	void workbench_window::show_local_code(const std::string& aPath)
+	{
+		if (!LocalDraftShown || aPath.empty()) {
+			return;
+		}
+		// A person asked for this file: its tab comes in front once the
+		// draft shows it, and a tab closed before opens again.
+		LocalTabClosedFor.clear();
+		LocalFrontWanted = aPath;
+		apply_local_comparison();
+	}
+
+	void workbench_window::sync_local_file_tab()
+	{
+		if (!DocumentTabDispatch || !LocalDraftShown) {
+			return;
+		}
+		const auto        path = local_file_path();
+		const auto* const tab  = local_file_tab();
+		if (path.empty()) {
+			// The draft shows no file. A host that changes candidates drops
+			// its file and opens the first one in the same turn, so the tab
+			// closes only if the draft still shows none once that turn ends.
+			if (tab != nullptr) {
+				QTimer::singleShot(0, this, [this] {
+					const auto* const open = local_file_tab();
+					if (LocalDraftShown && local_file_path().empty() && open != nullptr && DocumentTabDispatch && LocalTabClosing != std::optional{ open->Id }) {
+						LocalTabClosing = open->Id;
+						LocalTabAsked.reset();
+						DocumentTabDispatch(core::close_local_file_tab_intent{ });
+					}
+				});
+			}
+			return;
+		}
+		const auto front = LocalFrontWanted == std::optional{ path };
+		if (front) {
+			LocalFrontWanted.reset();
+		}
+		const auto named = tab != nullptr && tab->Local == path;
+		// Named already, or asked for and not yet answered: nothing to send.
+		// A person's gesture is sent unless the tab is in front as well.
+		if (front ? (named && tab->Active) : (named || LocalTabAsked == std::optional{ path })) {
+			return;
+		}
+		LocalTabAsked = path;
+		DocumentTabDispatch(core::show_local_file_tab_intent{ .Path = path, .Front = front });
+	}
+
+	void workbench_window::settle_local_file_tab()
+	{
+		const auto* const tab = local_file_tab();
+		if (LocalTabClosing && (tab == nullptr || tab->Id != *LocalTabClosing)) {
+			LocalTabClosing.reset();
+		}
+		if (tab != nullptr) {
+			LocalTabSeen = true;
+			if (LocalTabAsked == std::optional{ tab->Local }) {
+				LocalTabAsked.reset();
+			}
+			// A draft's file has no tab once the window left the draft.
+			if (!LocalDraftShown && DocumentTabDispatch && LocalTabClosing != std::optional{ tab->Id }) {
+				LocalTabClosing = tab->Id;
+				DocumentTabDispatch(core::close_local_file_tab_intent{ });
+			}
+			return;
+		}
+		// A tab that was in the strip and is not: the author closed it (its
+		// cross, Close Tab), unless this window asked for it to go or has
+		// asked for one that is not published yet.
+		if (!std::exchange(LocalTabSeen, false) || !LocalDraftShown || LocalTabAsked) {
+			return;
+		}
+		const auto path = local_file_path();
+		if (path.empty()) {
+			return;
+		}
+		// No file is open, as on a pull request whose last tab closed: the
+		// comparison says so and offers Open first file.
+		LocalTabClosedFor = path;
+		LocalFrontWanted.reset();
+		LocalShown.reset();
+		if (ComparisonSurface != nullptr) {
+			ComparisonSurface->clear();
+		}
+		update_status_text();
 	}
 
 	void workbench_window::present_local_comparison(const std::shared_ptr<const application::local_presentation>& aPresentation)
@@ -442,9 +571,11 @@ namespace bpr::qt {
 		if (LocalFiles.empty() || LocalDraft == nullptr) {
 			return;
 		}
-		const auto& shown   = LocalDraft->projection().File;
-		const auto  current = shown ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
-		auto        index   = current == LocalFiles.end() ? (aNext ? std::size_t{ 0U } : LocalFiles.size() - 1U) : static_cast<std::size_t>(std::distance(LocalFiles.begin(), current));
+		const auto& shown = LocalDraft->projection().File;
+		// [[BPR-2642]]. With its tab closed no file is open: Next file (and
+		// Open first file) starts at the first, Previous file at the last.
+		const auto current = shown && LocalTabClosedFor.empty() ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
+		auto       index   = current == LocalFiles.end() ? (aNext ? std::size_t{ 0U } : LocalFiles.size() - 1U) : static_cast<std::size_t>(std::distance(LocalFiles.begin(), current));
 		if (current != LocalFiles.end()) {
 			if (aNext && index + 1U < LocalFiles.size()) {
 				++index;
@@ -456,6 +587,8 @@ namespace bpr::qt {
 			FileSearchTabs->setCurrentIndex(0);
 		}
 		LocalDraft->open_file(LocalFiles[index], ReviewViewPicker != nullptr && ReviewViewPicker->view() == review_view::edit);
+		// The file stepped to is the one in front, in its tab.
+		show_local_code(LocalFiles[index]);
 	}
 
 	auto workbench_window::local_draft_status() const -> QString
@@ -464,7 +597,7 @@ namespace bpr::qt {
 			return { };
 		}
 		const auto& shown = LocalDraft->projection().File;
-		const auto  found = shown ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
+		const auto  found = shown && LocalTabClosedFor.empty() ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
 		const auto  file  = found == LocalFiles.end() ? 0 : static_cast<int>(std::distance(LocalFiles.begin(), found)) + 1;
 		return LocalDraft->status_text(file, static_cast<int>(LocalFiles.size()));
 	}
@@ -559,15 +692,12 @@ namespace bpr::qt {
 				OverviewPage->set_description_editable(LocalDraft->projection().Draft.has_value());
 			}
 		}
-		// The centre: the Edit view's page covers the comparison in Review.
-		if (CentreStack != nullptr && LocalEditHolder != nullptr) {
-			const auto editing = revising && ReviewViewPicker != nullptr && ReviewViewPicker->view() == review_view::edit;
-			if (editing) {
-				CentreStack->setCurrentWidget(LocalEditHolder);
-			} else if (CentreStack->currentWidget() == LocalEditHolder || local) {
-				CentreStack->setCurrentWidget(current_modality() == review_modality::overview && local ? static_cast<QWidget*>(OverviewPage) : ComparisonPage);
-			}
+		// The centre: Overview's page or the comparison's, where the Edit
+		// view stands in the comparison's place under the tabs.
+		if (CentreStack != nullptr && local) {
+			CentreStack->setCurrentWidget(current_modality() == review_modality::overview ? static_cast<QWidget*>(OverviewPage) : ComparisonPage);
 		}
+		place_document_column();
 		// Explain this file asks about a pull request's file; a draft's waits.
 		refresh_ask_controls();
 		if (EpochSelectors != nullptr) {
@@ -624,6 +754,9 @@ namespace bpr::qt {
 					update_status_text();
 				}
 			});
+			// [[BPR-2642]]. A file pressed in This update is asked for: its
+			// tab comes in front, beside a report as anywhere.
+			LocalDraft->local_changes()->set_file_gesture([this](const std::string& aPath) { show_local_code(aPath); });
 		}
 		// A recovery or a target choice, above the centre, only when there is one.
 		if (CentreStack != nullptr) {
@@ -631,8 +764,17 @@ namespace bpr::qt {
 			if (auto* const centre = qobject_cast<QBoxLayout*>(CentreStack->parentWidget()->layout()); centre != nullptr) {
 				centre->insertWidget(centre->indexOf(CentreStack), LocalNoticeHolder);
 			}
+			// [[BPR-2642]]. The Edit view stands where the comparison
+			// stands, under the document tabs. As a page of the centre it
+			// covered the strip, so the file edited had no tab, and it
+			// covered a report whose tab was in front.
 			LocalEditHolder = LocalDraft->edit_page();
-			CentreStack->addWidget(LocalEditHolder);
+			if (DocumentColumn != nullptr && DocumentColumn->layout() != nullptr) {
+				static_cast<QVBoxLayout*>(DocumentColumn->layout())->addWidget(LocalEditHolder, 1);
+			} else {
+				CentreStack->addWidget(LocalEditHolder);
+			}
+			LocalEditHolder->hide();
 		}
 		// The tray's Comments shows the draft's notes while it shows; its Tour
 		// is the window's own Tour panel, which the composition gives the
@@ -677,6 +819,8 @@ namespace bpr::qt {
 				if (fromReport) {
 					FeedbackReportKeptFor.clear();
 				}
+				// [[BPR-2642]]. The lines' file has its tab, in front.
+				show_local_code(aPath);
 				if (aFirst == 0U) {
 					return;
 				}

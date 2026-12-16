@@ -23,6 +23,9 @@ namespace bpr::application {
 		std::string Report;
 		/// RFC-BPR-0133. The tab is the pull request's tour.
 		bool Tour = false;
+		/// [[BPR-2642]]. The path of the local draft's file the tab shows;
+		/// empty for every other tab.
+		std::string Local;
 
 		auto operator==(const document_tab_entry&) const -> bool = default;
 	};
